@@ -101,6 +101,21 @@ CREATE TABLE IF NOT EXISTS api_keys (
 CREATE INDEX IF NOT EXISTS api_keys_active ON api_keys(key_hash, revoked);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS api_keys_user ON api_keys(user_id);
+CREATE TABLE IF NOT EXISTS panel_tasks (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ task_type TEXT NOT NULL CHECK (length(task_type) BETWEEN 1 AND 64),
+ title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 256),
+ status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'interrupted')),
+ progress INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+ message TEXT NOT NULL DEFAULT '',
+ error TEXT NOT NULL DEFAULT '',
+ created_at_ns INTEGER NOT NULL,
+ updated_at_ns INTEGER NOT NULL,
+ started_at_ns INTEGER,
+ finished_at_ns INTEGER
+);
+CREATE INDEX IF NOT EXISTS panel_tasks_owner_id ON panel_tasks(owner_id, id);
 CREATE TABLE IF NOT EXISTS user_login_state (
  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  locked_password_hash TEXT,

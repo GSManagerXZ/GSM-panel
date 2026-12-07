@@ -15,6 +15,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/tasks"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,6 +28,7 @@ var loginSlots = make(chan struct{}, maxConcurrentPasswordChecks)
 
 type Server struct {
 	Store    *store.Store
+	Tasks    *tasks.Runner
 	Audit    *audit.Store
 	RunLog   *runlog.Writer
 	Logger   *slog.Logger

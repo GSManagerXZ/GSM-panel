@@ -71,7 +71,10 @@ export function AuditTable({ items, loading, showActor, emptyText, onOpenDetail 
         dataIndex: 'requesterIp',
         width: 150,
         render: (_value: unknown, record: AuditSummary) => (
-          <span className={styles.mono}>{record.requesterIp}</span>
+          // 面板内部任务记录没有客户端 IP，用破折号占位，不留空单元格
+          <span className={styles.mono}>
+            {record.requesterIp.trim() === '' ? '—' : record.requesterIp}
+          </span>
         ),
       },
       {

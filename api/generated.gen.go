@@ -120,6 +120,33 @@ func (e SessionResponseRole) Valid() bool {
 	}
 }
 
+// Defines values for TaskStatus.
+const (
+	Failed      TaskStatus = "failed"
+	Interrupted TaskStatus = "interrupted"
+	Queued      TaskStatus = "queued"
+	Running     TaskStatus = "running"
+	Succeeded   TaskStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the TaskStatus enum.
+func (e TaskStatus) Valid() bool {
+	switch e {
+	case Failed:
+		return true
+	case Interrupted:
+		return true
+	case Queued:
+		return true
+	case Running:
+		return true
+	case Succeeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserSummaryRole.
 const (
 	UserSummaryRoleAdmin UserSummaryRole = "admin"
@@ -150,6 +177,42 @@ func (e VersionComponentStatus) Valid() bool {
 	case VersionComponentStatusReady:
 		return true
 	case VersionComponentStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskScope.
+const (
+	TaskScopeAll  TaskScope = "all"
+	TaskScopeMine TaskScope = "mine"
+)
+
+// Valid indicates whether the value is a known member of the TaskScope enum.
+func (e TaskScope) Valid() bool {
+	switch e {
+	case TaskScopeAll:
+		return true
+	case TaskScopeMine:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListTasksParamsScope.
+const (
+	ListTasksParamsScopeAll  ListTasksParamsScope = "all"
+	ListTasksParamsScopeMine ListTasksParamsScope = "mine"
+)
+
+// Valid indicates whether the value is a known member of the ListTasksParamsScope enum.
+func (e ListTasksParamsScope) Valid() bool {
+	switch e {
+	case ListTasksParamsScopeAll:
+		return true
+	case ListTasksParamsScopeMine:
 		return true
 	default:
 		return false
@@ -218,22 +281,22 @@ type AuditDetail struct {
 	// DurationMs 记录的操作耗时，单位为毫秒。
 	DurationMs int64 `json:"durationMs"`
 
-	// Method 关联请求的 HTTP 方法。
+	// Method 关联请求的 HTTP 方法；面板内部事件返回空字符串。
 	Method string `json:"method"`
 
 	// Request 该业务操作的审计摘要，不是原始请求。
 	Request AuditSummary `json:"request"`
 
-	// Route 注册的路由模板，不含路径参数值、查询参数或凭据
+	// Route 注册的路由模板，不含路径参数值、查询参数或凭据；面板内部事件返回空字符串。
 	Route string `json:"route"`
 
-	// Status HTTP 响应状态；取消且尚未写出响应时为 0
+	// Status HTTP 响应状态；面板内部事件或请求取消且未写出响应时为 0。
 	Status int `json:"status"`
 
 	// TargetId 已核实的操作对象编号，不是凭据
 	TargetId *string `json:"targetId,omitempty"`
 
-	// Transport 操作所用的传输协议，当前业务记录为 rest。
+	// Transport 触发操作的途径；REST 为 rest，面板内部任务事件为 internal。
 	Transport string `json:"transport"`
 }
 
@@ -263,7 +326,7 @@ type AuditSummary struct {
 	// Outcome success、failure 或 cancelled
 	Outcome string `json:"outcome"`
 
-	// RequesterIp 按面板可信代理配置得出的客户端 IP。
+	// RequesterIp 按面板可信代理配置得出的客户端 IP；面板内部任务事件无客户端 IP，返回空字符串。
 	RequesterIp string `json:"requesterIp"`
 
 	// UserId 已认证的操作者编号；匿名操作省略。
@@ -426,6 +489,60 @@ type StatusResponse struct {
 	Version string `json:"version"`
 }
 
+// TaskPage defines model for TaskPage.
+type TaskPage struct {
+	// Items 本页任务，按编号降序。
+	Items []TaskSummary `json:"items"`
+
+	// NextBefore 存在下一页时作为后续请求的 before 游标。
+	NextBefore *int64 `json:"nextBefore,omitempty"`
+}
+
+// TaskStatus 任务状态：排队中、运行中、已完成、失败或面板重启后执行结果不确定。
+type TaskStatus string
+
+// TaskSummary defines model for TaskSummary.
+type TaskSummary struct {
+	// CreatedAt 任务创建时间，UTC。
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Error 失败或中断时的安全摘要，不应包含凭据、原始请求或敏感正文。
+	Error string `json:"error"`
+
+	// FinishedAt 完成、中断或失败时间，UTC；尚未结束时省略。
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	// Id 任务唯一编号，用于分页游标。
+	Id int64 `json:"id"`
+
+	// Message 当前阶段说明；业务代码不得写入凭据或敏感正文。
+	Message string `json:"message"`
+
+	// OwnerId 创建任务的账号编号。
+	OwnerId int64 `json:"ownerId"`
+
+	// Progress 任务进度百分比；只有成功完成时为 100。
+	Progress int `json:"progress"`
+
+	// StartedAt 开始执行时间，UTC；尚未开始时省略。
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+
+	// Status 任务当前生命周期状态。
+	Status TaskStatus `json:"status"`
+
+	// Title 供任务列表展示的任务标题。
+	Title string `json:"title"`
+
+	// Type 由面板业务代码定义的稳定任务类型标识。
+	Type string `json:"type"`
+
+	// UpdatedAt 任务最近更新时间，UTC。
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Username 创建任务的账号名；仅在管理员查看全部任务时也用于区分创建者。
+	Username string `json:"username"`
+}
+
 // TransportStatus defines model for TransportStatus.
 type TransportStatus struct {
 	// Https 面板是否按原生或反代 HTTPS 模式运行。
@@ -492,6 +609,9 @@ type From = time.Time
 // Limit defines model for Limit.
 type Limit = int
 
+// TaskScope defines model for TaskScope.
+type TaskScope string
+
 // To defines model for To.
 type To = time.Time
 
@@ -545,6 +665,21 @@ type ListMyAuditParams struct {
 	// Limit 每页最多返回的记录数，省略时为 50。
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// ListTasksParams defines parameters for ListTasks.
+type ListTasksParams struct {
+	// Scope 查询范围，省略或 mine 仅看本人；仅超级管理可指定 all 查看全部用户。
+	Scope *ListTasksParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// Before 使用上一页的 nextBefore 查询编号小于该值的记录；首屏省略。
+	Before *Before `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit 每页最多返回的记录数，省略时为 50。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListTasksParamsScope defines parameters for ListTasks.
+type ListTasksParamsScope string
 
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
@@ -623,6 +758,9 @@ type ServerInterface interface {
 	// GetStatus 读取面板框架状态
 	// (GET /api/v1/status)
 	GetStatus(c *gin.Context)
+	// ListTasks 分页读取面板异步任务
+	// (GET /api/v1/tasks)
+	ListTasks(c *gin.Context, params ListTasksParams)
 	// ListUsers 超级管理按固定用户组与编号游标查看账号
 	// (GET /api/v1/users)
 	ListUsers(c *gin.Context, params ListUsersParams)
@@ -1006,6 +1144,49 @@ func (siw *ServerInterfaceWrapper) GetStatus(c *gin.Context) {
 	siw.Handler.GetStatus(c)
 }
 
+// ListTasks operation middleware
+func (siw *ServerInterfaceWrapper) ListTasks(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTasksParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", c.Request.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scope: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListTasks(c, params)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(c *gin.Context) {
 
@@ -1192,6 +1373,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/keys", wrapper.ListAPIKeys)
 	router.POST(options.BaseURL+"/api/v1/keys", wrapper.CreateAPIKey)
 	router.DELETE(options.BaseURL+"/api/v1/keys/:keyID", wrapper.RevokeAPIKey)
+	router.GET(options.BaseURL+"/api/v1/tasks", wrapper.ListTasks)
 	router.GET(options.BaseURL+"/api/v1/audit", wrapper.ListAudit)
 	router.GET(options.BaseURL+"/api/v1/audit/:auditID", wrapper.GetAudit)
 	router.GET(options.BaseURL+"/api/v1/me/audit", wrapper.ListMyAudit)

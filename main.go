@@ -26,6 +26,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
@@ -113,19 +114,30 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		return err
 	}
 	defer data.Close()
+	if err := data.InterruptUnfinishedTasks(context.Background()); err != nil {
+		return err
+	}
 	history, err := audit.Open(filepath.Join(cfg.DataDir, "audit.sqlite"), time.Duration(cfg.AuditRetentionDays)*24*time.Hour)
 	if err != nil {
 		return err
 	}
 	defer history.Close()
-	app := &server.Server{Store: data, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	taskRunner := tasks.NewRunner(ctx, data, history, logger)
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := taskRunner.Shutdown(shutdownCtx); err != nil {
+			logger.Warn("等待面板异步任务退出超时，未结束状态将在下次启动时核对", "error", err)
+		}
+	}()
+	app := &server.Server{Store: data, Tasks: taskRunner, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
 	gin.SetMode(gin.ReleaseMode)
 	router, err := newPanelRouter(app, static, cfg.TrustedProxies)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	prunePanelHistory(ctx, history, logs, logger)
 	maintenance := make(chan struct{})
 	go func() {

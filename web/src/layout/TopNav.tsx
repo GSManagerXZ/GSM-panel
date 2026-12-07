@@ -7,6 +7,7 @@ import {
   IconHistory,
   IconHome,
   IconListView,
+  IconOrderedList,
   IconSetting,
   IconUserGroup,
 } from '@douyinfe/semi-icons';
@@ -27,6 +28,8 @@ interface NavGroup {
 }
 
 const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome /> };
+
+const TASKS: NavLeaf = { key: 'tasks', label: '任务中心', icon: <IconOrderedList /> };
 
 const USERS: NavLeaf = { key: 'users', label: '用户管理', icon: <IconUserGroup /> };
 
@@ -124,6 +127,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
   return (
     <nav className={styles.nav} aria-label="主导航">
       {renderLeaf(DASHBOARD)}
+      {renderLeaf(TASKS)}
       {isAdmin ? renderLeaf(USERS) : null}
       {renderGroup(VERIFY_GROUP)}
       {isAdmin ? renderGroup(SETTINGS_GROUP) : null}

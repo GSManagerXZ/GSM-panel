@@ -50,11 +50,20 @@ function AuditDetailBody({ auditID, variant }: AuditDetailBodyProps) {
 function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: 'admin' | 'self' }) {
   const request = detail.request;
   const meta = outcomeMeta(request.outcome);
+  // 面板内部操作没有 HTTP 请求：方法、路由模板与状态码都不适用，来源 IP 也不存在
+  const isInternal = detail.transport === 'internal';
   const facts = [
     { key: '编号', value: <span className={styles.mono}>{request.id}</span> },
     { key: '时间（UTC）', value: <span className={styles.mono}>{formatUtc(request.occurredAt)}</span> },
     { key: '操作者', value: auditActorLabel(request) },
-    { key: '来源 IP', value: <span className={styles.mono}>{request.requesterIp}</span> },
+    {
+      key: '来源 IP',
+      value: isInternal ? (
+        <Typography.Text type="secondary">不适用（面板内部操作）</Typography.Text>
+      ) : (
+        <span className={styles.mono}>{request.requesterIp}</span>
+      ),
+    },
     { key: '操作', value: request.operation },
     {
       key: '结果',
@@ -65,20 +74,24 @@ function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: '
       ),
     },
     { key: '传输', value: transportLabel(detail.transport) },
-    { key: '方法', value: <span className={styles.mono}>{detail.method}</span> },
-    {
-      key: '路由模板',
-      value: <span className={`${styles.mono} ${styles.wrapAny}`}>{detail.route}</span>,
-    },
-    {
-      key: 'HTTP 状态',
-      value:
-        detail.status === 0 ? (
-          <span>0（取消时尚未写出响应）</span>
-        ) : (
-          <span className={styles.mono}>{detail.status}</span>
-        ),
-    },
+    ...(isInternal
+      ? []
+      : [
+          { key: '方法', value: <span className={styles.mono}>{detail.method}</span> },
+          {
+            key: '路由模板',
+            value: <span className={`${styles.mono} ${styles.wrapAny}`}>{detail.route}</span>,
+          },
+          {
+            key: 'HTTP 状态',
+            value:
+              detail.status === 0 ? (
+                <span>0（取消时尚未写出响应）</span>
+              ) : (
+                <span className={styles.mono}>{detail.status}</span>
+              ),
+          },
+        ]),
     { key: '耗时', value: <span className={styles.mono}>{`${detail.durationMs} ms`}</span> },
     {
       key: '对象编号',
@@ -91,14 +104,17 @@ function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: '
     },
   ];
 
+  const note =
+    variant === 'self'
+      ? '这里只返回你本人的审计记录，不包含其他账号或未认证请求。'
+      : isInternal
+        ? '面板内部操作没有 HTTP 请求，详情只包含审计摘要；导出使用与列表相同的筛选和保留策略。'
+        : '详情只包含审计摘要与路由模板，不返回原始请求、响应或凭据；导出使用与列表相同的筛选和保留策略。';
+
   return (
     <div className={styles.stack}>
       <Descriptions align="left" data={facts} />
-      <p className={styles.note}>
-        {variant === 'admin'
-          ? '详情只包含审计摘要与路由模板，不返回原始请求、响应或凭据；导出使用与列表相同的筛选和保留策略。'
-          : '这里只返回你本人的审计记录，不包含其他账号或未认证请求。'}
-      </p>
+      <p className={styles.note}>{note}</p>
     </div>
   );
 }

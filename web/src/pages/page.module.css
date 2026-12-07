@@ -665,3 +665,30 @@
     width: 44px;
   }
 }
+
+/* 任务中心：详情弹层里的长文本与失败原因 */
+
+.detailText {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.detailDanger {
+  color: var(--semi-color-danger);
+}
+
+.detailWarning {
+  color: var(--semi-color-warning);
+}
+
+/* 列表里的标题与错误摘要最多两行：后台允许较长的标题和说明，完整内容在详情弹层 */
+.clampTwo {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}

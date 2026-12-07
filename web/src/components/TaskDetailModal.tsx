@@ -1,0 +1,114 @@
+import { Button, Descriptions, Modal, Progress, Tag, Typography } from '@douyinfe/semi-ui';
+import type { TaskSummary } from '../api/tasks';
+import { formatUtc } from '../lib/format';
+import {
+  taskErrorMeta,
+  taskOwnerLabel,
+  taskProgressPercent,
+  taskProgressStroke,
+  taskStatusMeta,
+  taskTitleText,
+  taskTypeText,
+} from '../lib/tasks';
+import styles from '../pages/page.module.css';
+
+/** 可选的起止时间在没到时写明「尚未开始／尚未结束」，不显示假日期 */
+function timeCell(value: string | undefined, emptyText: string) {
+  if (value === undefined || value.trim() === '') {
+    return <Typography.Text type="secondary">{emptyText}</Typography.Text>;
+  }
+  return <span className={styles.mono}>{formatUtc(value)}</span>;
+}
+
+function TaskDetailFacts({ task }: { task: TaskSummary }) {
+  const status = taskStatusMeta(task.status);
+  const errorMeta = taskErrorMeta(task.status);
+  const message = task.message.trim();
+  const error = task.error.trim();
+  const facts = [
+    { key: '标题', value: <span className={styles.wrapAny}>{taskTitleText(task)}</span> },
+    { key: '编号', value: <span className={styles.mono}>{task.id}</span> },
+    { key: '类型', value: <span className={`${styles.mono} ${styles.wrapAny}`}>{taskTypeText(task)}</span> },
+    {
+      key: '状态',
+      value: (
+        <Tag size="small" color={status.tone}>
+          {status.label}
+        </Tag>
+      ),
+    },
+    {
+      key: '进度',
+      value: (
+        <Progress
+          percent={taskProgressPercent(task)}
+          stroke={taskProgressStroke(task.status)}
+          showInfo
+          aria-label={`任务 #${task.id} 的进度`}
+          style={{ maxWidth: 240 }}
+        />
+      ),
+    },
+    { key: '创建者', value: <span className={styles.wrapAny}>{taskOwnerLabel(task)}</span> },
+    { key: '创建时间（UTC）', value: <span className={styles.mono}>{formatUtc(task.createdAt)}</span> },
+    { key: '开始时间（UTC）', value: timeCell(task.startedAt, '尚未开始') },
+    { key: '结束时间（UTC）', value: timeCell(task.finishedAt, '尚未结束') },
+    { key: '更新时间（UTC）', value: <span className={styles.mono}>{formatUtc(task.updatedAt)}</span> },
+  ];
+
+  return (
+    <div className={styles.stack}>
+      <Descriptions align="left" data={facts} />
+
+      {error === '' ? null : (
+        <section className={styles.stackTight}>
+          <Typography.Title heading={5} component="h3" className={styles.sectionTitle}>
+            {errorMeta.title}
+          </Typography.Title>
+          <p
+            className={`${styles.detailText} ${errorMeta.warning ? styles.detailWarning : styles.detailDanger}`}
+          >
+            {error}
+          </p>
+        </section>
+      )}
+
+      {message === '' ? null : (
+        <section className={styles.stackTight}>
+          <Typography.Title heading={5} component="h3" className={styles.sectionTitle}>
+            进度说明
+          </Typography.Title>
+          <p className={styles.detailText}>{message}</p>
+        </section>
+      )}
+
+      {error === '' && message === '' ? (
+        <p className={styles.note}>后台没有返回进度说明或失败原因。</p>
+      ) : null}
+
+      <p className={styles.note}>
+        进度与状态由后台任务系统更新；这里只读，不提供重试、取消或修改操作。
+      </p>
+    </div>
+  );
+}
+
+interface TaskDetailModalProps {
+  task: TaskSummary | null;
+  onClose: () => void;
+}
+
+/** 详情直接用列表已经读到的记录渲染，不额外请求接口，也不在弹层里缓存别处数据 */
+export function TaskDetailModal({ task, onClose }: TaskDetailModalProps) {
+  return (
+    <Modal
+      visible={task !== null}
+      title={task === null ? '任务详情' : `任务详情 #${task.id}`}
+      width="min(684px, calc(100vw - 32px))"
+      onCancel={onClose}
+      footer={<Button onClick={onClose}>关闭</Button>}
+    >
+      {task === null ? null : <TaskDetailFacts task={task} />}
+    </Modal>
+  );
+}

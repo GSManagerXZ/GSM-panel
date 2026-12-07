@@ -1,0 +1,76 @@
+package tasks
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+)
+
+func TestRunnerKeepsAcceptedTaskAfterRequestCancellation(t *testing.T) {
+	dir := t.TempDir()
+	data, err := store.Open(filepath.Join(dir, "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	history, err := audit.Open(filepath.Join(dir, "audit.sqlite"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Close()
+	actor, err := data.CreateUser("worker", "fixture-test-password", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	runner := NewRunner(ctx, data, history, slog.New(slog.DiscardHandler))
+	defer runner.Shutdown(ctx)
+	request, disconnect := context.WithCancel(ctx)
+	defer disconnect()
+	release := make(chan struct{})
+	reported := make(chan error, 1)
+	task, err := runner.Submit(request, actor.User, "test.task", "导入测试存档", func(ctx context.Context, report Report) error {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		err := report(50, "已校验存档")
+		reported <- err
+		return err
+	})
+	if err != nil || task.ID < 1 || task.Status != "queued" {
+		t.Fatalf("异步提交未返回任务编号：%+v，%v", task, err)
+	}
+	disconnect()
+	close(release)
+	select {
+	case err := <-reported:
+		if err != nil {
+			t.Fatalf("提交请求断开后仍应能更新进度：%v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("任务未执行进度回调")
+	}
+	if err := runner.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items, err := data.ListTasks(ctx, actor.ID, 0, 10)
+	if err != nil || len(items) != 1 || items[0].Status != "succeeded" || items[0].Progress != 100 || items[0].Message != "已校验存档" {
+		t.Fatalf("任务终态不正确：%+v，%v", items, err)
+	}
+	entries, err := history.List(ctx, actor.ID, 0, 10)
+	if err != nil || len(entries) != 2 || entries[0].Operation != "finishPanelTask" || entries[1].Operation != "submitPanelTask" || entries[0].Outcome != "success" {
+		t.Fatalf("任务操作审计不正确：%+v，%v", entries, err)
+	}
+	if _, err := runner.Submit(ctx, actor.User, "test.task", "不可提交", func(context.Context, Report) error { return nil }); !errors.Is(err, ErrStopping) {
+		t.Fatalf("停止后不能再接受任务：%v", err)
+	}
+}

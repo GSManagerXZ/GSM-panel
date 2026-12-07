@@ -173,8 +173,12 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 	if err := second.db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 {
-		t.Fatalf("迁移版本=%d", version)
+	if version != SchemaVersion {
+		t.Fatalf("迁移版本=%d，期望=%d", version, SchemaVersion)
+	}
+	var taskTable int
+	if err := second.db.QueryRow("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'panel_tasks'").Scan(&taskTable); err != nil || taskTable != 1 {
+		t.Fatalf("面板任务表缺失：count=%d err=%v", taskTable, err)
 	}
 	var rows int
 	if err := second.db.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&rows); err != nil || rows != 1 {

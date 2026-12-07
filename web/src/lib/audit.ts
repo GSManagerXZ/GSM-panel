@@ -34,5 +34,9 @@ export function transportLabel(transport: string): string {
   if (transport === 'mcp') {
     return 'MCP';
   }
+  // 面板运行器自己记录的任务审计：没有浏览器/接口请求，也没有来源 IP 与 HTTP 状态
+  if (transport === 'internal') {
+    return '面板内部';
+  }
   return transport.trim() === '' ? '未返回' : transport;
 }

@@ -4,6 +4,7 @@
  */
 export type PanelRoute =
   | 'dashboard'
+  | 'tasks'
   | 'config'
   | 'page'
   | 'users'
@@ -14,6 +15,7 @@ export type PanelRoute =
 
 export const ROUTE_TITLES: Record<PanelRoute, string> = {
   dashboard: '框架概览',
+  tasks: '任务中心',
   config: '配置验证',
   page: '页面渲染',
   users: '用户管理',
@@ -25,6 +27,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
 
 export const ROUTE_HASH: Record<PanelRoute, string> = {
   dashboard: '#/dashboard',
+  tasks: '#/tasks',
   config: '#/config',
   page: '#/page',
   users: '#/users',

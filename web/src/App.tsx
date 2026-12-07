@@ -6,6 +6,7 @@ import { ThemeProvider } from './theme/ThemeProvider';
 import { AppShell } from './layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { TasksPage } from './pages/TasksPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { PagePage } from './pages/PagePage';
 import { UsersPage } from './pages/users/UsersPage';
@@ -24,6 +25,9 @@ function renderPanelPage(route: PanelRoute, role: string): ReactNode {
   switch (route) {
     case 'dashboard':
       return <DashboardPage />;
+    case 'tasks':
+      // 任务中心对所有账号开放：普通账号只读本人任务，切换全部由接口再校验
+      return <TasksPage />;
     case 'config':
       return <ConfigPage />;
     case 'page':
