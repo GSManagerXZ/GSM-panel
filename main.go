@@ -9,17 +9,21 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/config"
+	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
@@ -42,7 +46,7 @@ func main() {
 func run() error {
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed] | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS")
+		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed] | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
 		return nil
 	}
 	if len(args) == 1 && args[0] == "release-info" {
@@ -82,6 +86,24 @@ func run() error {
 	if err := waitForManagedStart(); err != nil {
 		return err
 	}
+	logs, err := runlog.Open(filepath.Join(cfg.DataDir, "backend-logs"), cfg.LogRetentionDays)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := logs.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
+	logger := newLogger(logs)
+	if err := servePanel(cfg, logs, logger); err != nil {
+		logger.Error("面板无法继续运行", "error", err)
+		return err
+	}
+	return nil
+}
+
+func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) error {
 	static, err := embeddedWeb()
 	if err != nil {
 		return err
@@ -91,11 +113,84 @@ func run() error {
 		return err
 	}
 	defer data.Close()
-	app := &server.Server{Store: data, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
-
+	history, err := audit.Open(filepath.Join(cfg.DataDir, "audit.sqlite"), time.Duration(cfg.AuditRetentionDays)*24*time.Hour)
+	if err != nil {
+		return err
+	}
+	defer history.Close()
+	app := &server.Server{Store: data, Audit: history, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
 	gin.SetMode(gin.ReleaseMode)
+	router, err := newPanelRouter(app, static, cfg.TrustedProxies)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	prunePanelHistory(ctx, history, logs, logger)
+	maintenance := make(chan struct{})
+	go func() {
+		defer close(maintenance)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				prunePanelHistory(ctx, history, logs, logger)
+			}
+		}
+	}()
+	defer func() { stop(); <-maintenance }()
+
+	httpServer := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           router,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	shutdownDone := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		shutdownDone <- httpServer.Shutdown(shutdownCtx)
+	}()
+	logger.Info("启动面板监听", "version", cfg.Version, "scheme", scheme(cfg.NativeHTTPS()), "listen", cfg.Listen)
+	var serveErr error
+	if cfg.NativeHTTPS() {
+		serveErr = httpServer.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+	} else {
+		serveErr = httpServer.ListenAndServe()
+	}
+	if errors.Is(serveErr, http.ErrServerClosed) {
+		if err := <-shutdownDone; err != nil {
+			return errors.Join(fmt.Errorf("等待面板请求退出超时：%w", err), httpServer.Close())
+		}
+		logger.Info("面板已停止")
+		return nil
+	}
+	return fmt.Errorf("启动面板监听失败：%w", serveErr)
+}
+
+func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.Engine, error) {
 	router := gin.New()
-	router.Use(gin.Recovery())
+	router.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	if err := router.SetTrustedProxies(proxies); err != nil {
+		return nil, fmt.Errorf("配置可信反向代理失败：%w", err)
+	}
+	capture, err := app.AuditRequests()
+	if err != nil {
+		return nil, fmt.Errorf("初始化操作审计路由失败：%w", err)
+	}
+	router.Use(capture, gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
+		// 不输出 panic 值或原始请求，这些内容可能含凭据。
+		app.Logger.Error("处理面板请求时发生异常", "route", c.FullPath())
+		c.AbortWithStatusJSON(http.StatusInternalServerError, api.ErrorResponse{Error: "处理面板请求时发生异常"})
+	}))
 	router.Use(func(c *gin.Context) {
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("X-Frame-Options", "DENY")
@@ -109,10 +204,12 @@ func run() error {
 		}
 		c.Next()
 	})
-	api.RegisterHandlers(router, app)
+	api.RegisterHandlersWithOptions(router, app, api.GinServerOptions{ErrorHandler: func(c *gin.Context, _ error, status int) {
+		c.AbortWithStatusJSON(status, api.ErrorResponse{Error: "请求参数格式不正确，请修正后重试"})
+	}})
 	mcpServer, tools, err := newMCPServer(app)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	app.MCPTools = tools
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpServer }, &mcp.StreamableHTTPOptions{
@@ -128,33 +225,7 @@ func run() error {
 		serveWeb(c, static)
 	})
 
-	httpServer := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           router,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = httpServer.Shutdown(shutdownCtx)
-	}()
-	fmt.Printf("GSManager 面板 %s 已启动：%s://%s\n", cfg.Version, scheme(cfg.NativeHTTPS()), cfg.Listen)
-	var serveErr error
-	if cfg.NativeHTTPS() {
-		serveErr = httpServer.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
-	} else {
-		serveErr = httpServer.ListenAndServe()
-	}
-	if errors.Is(serveErr, http.ErrServerClosed) {
-		return nil
-	}
-	return fmt.Errorf("启动面板监听失败：%w", serveErr)
+	return router, nil
 }
 
 func embeddedWeb() (fs.FS, error) {
@@ -252,12 +323,26 @@ func newMCPServer(app *server.Server) (*mcp.Server, []string, error) {
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, api.VersionResponse, error) {
 		return nil, api.VersionResponse{Version: app.Version}, nil
 	})
+	mcpServer.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, request)
+			if method == "tools/call" {
+				operation := "mcp.tools.call"
+				if params, ok := request.GetParams().(*mcp.CallToolParamsRaw); ok && params != nil && params.Name == toolName {
+					operation = toolName
+				}
+				toolResult, _ := result.(*mcp.CallToolResult)
+				server.SetAuditMCPTool(ctx, operation, err != nil || (toolResult != nil && toolResult.IsError))
+			}
+			return result, err
+		}
+	})
 	return mcpServer, []string{toolName}, nil
 }
 
 func apiKeyHandler(app *server.Server, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, err := server.AuthenticateAPIKeyHeader(r.Header.Get("Authorization"), app.Store)
+		user, err := server.AuthenticateAPIKeyHeader(r.Header.Get("Authorization"), app.Store)
 		if errors.Is(err, store.ErrKeyNotFound) {
 			http.Error(w, "API Key 无效或已撤销", http.StatusUnauthorized)
 			return
@@ -266,6 +351,7 @@ func apiKeyHandler(app *server.Server, next http.Handler) http.Handler {
 			http.Error(w, "验证 API Key 失败，可重试", http.StatusInternalServerError)
 			return
 		}
+		server.SetAuditActor(r.Context(), user)
 		next.ServeHTTP(w, r)
 	})
 }

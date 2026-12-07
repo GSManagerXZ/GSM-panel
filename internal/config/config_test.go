@@ -26,6 +26,35 @@ func TestLoadExternalHTTPSAndDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadLogRetentionAndTrustedProxies(t *testing.T) {
+	t.Setenv("GSM_PANEL_DATA_DIR", t.TempDir())
+	t.Setenv("GSM_PANEL_AUDIT_RETENTION_DAYS", "")
+	t.Setenv("GSM_PANEL_LOG_RETENTION_DAYS", "")
+	t.Setenv("GSM_PANEL_TRUSTED_PROXIES", "")
+	cfg, err := Load()
+	if err != nil || cfg.AuditRetentionDays != 7 || cfg.LogRetentionDays != 30 || len(cfg.TrustedProxies) != 0 {
+		t.Fatalf("日志配置默认值错误：%+v, %v", cfg, err)
+	}
+	t.Setenv("GSM_PANEL_AUDIT_RETENTION_DAYS", "14")
+	t.Setenv("GSM_PANEL_LOG_RETENTION_DAYS", "60")
+	t.Setenv("GSM_PANEL_TRUSTED_PROXIES", "127.0.0.1, 2001:db8::/64")
+	cfg, err = Load()
+	if err != nil || cfg.AuditRetentionDays != 14 || cfg.LogRetentionDays != 60 || len(cfg.TrustedProxies) != 2 {
+		t.Fatalf("自定义日志配置错误：%+v, %v", cfg, err)
+	}
+	for _, value := range []string{"proxy.example", "0.0.0.0/0", "2001:db8::/0", "127.0.0.1,"} {
+		t.Setenv("GSM_PANEL_TRUSTED_PROXIES", value)
+		if _, err := Load(); err == nil {
+			t.Fatalf("不应接受代理配置 %q", value)
+		}
+	}
+	t.Setenv("GSM_PANEL_TRUSTED_PROXIES", "")
+	t.Setenv("GSM_PANEL_LOG_RETENTION_DAYS", "0")
+	if _, err := Load(); err == nil {
+		t.Fatal("不应接受 0 天保留期")
+	}
+}
+
 func TestLoadNativeHTTPSUsesLocalTLS(t *testing.T) {
 	t.Setenv("GSM_PANEL_DATA_DIR", filepath.Join(t.TempDir(), "panel-data"))
 	t.Setenv("GSM_PANEL_TLS_CERT", "cert.pem")

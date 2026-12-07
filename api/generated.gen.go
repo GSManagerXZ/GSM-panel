@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/gin-gonic/gin"
@@ -138,6 +139,44 @@ type APIKeyResponse struct {
 	Name string `json:"name"`
 }
 
+// AuditDetail defines model for AuditDetail.
+type AuditDetail struct {
+	DurationMs int64        `json:"durationMs"`
+	Method     string       `json:"method"`
+	Request    AuditSummary `json:"request"`
+
+	// Route 注册的路由模板，不含路径参数值、查询参数或凭据
+	Route string `json:"route"`
+
+	// Status HTTP 响应状态；取消且尚未写出响应时为 0
+	Status int `json:"status"`
+
+	// TargetId 已核实的操作对象编号，不是凭据
+	TargetId *string `json:"targetId,omitempty"`
+
+	// Transport rest 或 mcp
+	Transport string `json:"transport"`
+}
+
+// AuditPage defines model for AuditPage.
+type AuditPage struct {
+	Items      []AuditSummary `json:"items"`
+	NextBefore *int64         `json:"nextBefore,omitempty"`
+}
+
+// AuditSummary defines model for AuditSummary.
+type AuditSummary struct {
+	Id         int64     `json:"id"`
+	OccurredAt time.Time `json:"occurredAt"`
+	Operation  string    `json:"operation"`
+
+	// Outcome success、failure 或 cancelled
+	Outcome     string  `json:"outcome"`
+	RequesterIp string  `json:"requesterIp"`
+	UserId      *int64  `json:"userId,omitempty"`
+	Username    *string `json:"username,omitempty"`
+}
+
 // ComponentStatus defines model for ComponentStatus.
 type ComponentStatus struct {
 	Status ComponentStatusStatus `json:"status"`
@@ -237,6 +276,15 @@ type VersionResponse struct {
 // Error defines model for Error.
 type Error = ErrorResponse
 
+// ListAuditParams defines parameters for ListAudit.
+type ListAuditParams struct {
+	UserId *int64 `form:"userId,omitempty" json:"userId,omitempty"`
+
+	// Before 上一页返回的 nextBefore
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -245,6 +293,12 @@ type CreateAPIKeyJSONRequestBody = APIKeyRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAudit 分页读取操作审计
+	// (GET /api/v1/audit)
+	ListAudit(c *gin.Context, params ListAuditParams)
+	// GetAudit 读取单条操作审计详情
+	// (GET /api/v1/audit/{auditID})
+	GetAudit(c *gin.Context, auditID int64)
 	// Login 创建浏览器会话
 	// (POST /api/v1/auth/login)
 	Login(c *gin.Context)
@@ -279,6 +333,74 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(c *gin.Context)
+
+// ListAudit operation middleware
+func (siw *ServerInterfaceWrapper) ListAudit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditParams
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", c.Request.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAudit(c, params)
+}
+
+// GetAudit operation middleware
+func (siw *ServerInterfaceWrapper) GetAudit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "auditID" -------------
+	var auditID int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "auditID", c.Param("auditID"), &auditID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter auditID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetAudit(c, auditID)
+}
 
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(c *gin.Context) {
@@ -431,6 +553,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/version", wrapper.GetPanelVersion)
 	router.POST(options.BaseURL+"/api/v1/keys", wrapper.CreateAPIKey)
 	router.DELETE(options.BaseURL+"/api/v1/keys/:keyID", wrapper.RevokeAPIKey)
+	router.GET(options.BaseURL+"/api/v1/audit", wrapper.ListAudit)
+	router.GET(options.BaseURL+"/api/v1/audit/:auditID", wrapper.GetAudit)
 }
 
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
@@ -438,32 +562,44 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -4,21 +4,26 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // Version 是当前二进制的发行版本，不受运行环境覆盖。
-var Version = "0.1.2"
+var Version = "0.1.3"
 
 type Config struct {
-	Listen        string
-	DataDir       string
-	Version       string
-	TLSCert       string
-	TLSKey        string
-	ExternalHTTPS bool
+	Listen             string
+	DataDir            string
+	Version            string
+	TLSCert            string
+	TLSKey             string
+	ExternalHTTPS      bool
+	TrustedProxies     []string
+	AuditRetentionDays int
+	LogRetentionDays   int
 }
 
 type Network struct {
@@ -63,7 +68,44 @@ func Load() (Config, error) {
 	if (cert == "") != (key == "") {
 		return Config{}, fmt.Errorf("HTTPS 配置不完整：GSM_PANEL_TLS_CERT 和 GSM_PANEL_TLS_KEY 必须同时设置")
 	}
-	return Config{Listen: listen, DataDir: dataDir, Version: Version, TLSCert: cert, TLSKey: key, ExternalHTTPS: externalHTTPS}, nil
+	auditDays, err := retentionDays("GSM_PANEL_AUDIT_RETENTION_DAYS", 7)
+	if err != nil {
+		return Config{}, err
+	}
+	logDays, err := retentionDays("GSM_PANEL_LOG_RETENTION_DAYS", 30)
+	if err != nil {
+		return Config{}, err
+	}
+	var proxies []string
+	if value := strings.TrimSpace(os.Getenv("GSM_PANEL_TRUSTED_PROXIES")); value != "" {
+		for _, item := range strings.Split(value, ",") {
+			item = strings.TrimSpace(item)
+			if net.ParseIP(item) == nil {
+				_, network, err := net.ParseCIDR(item)
+				if err != nil {
+					return Config{}, fmt.Errorf("GSM_PANEL_TRUSTED_PROXIES 必须是逗号分隔的代理 IP 或网段")
+				}
+				if size, _ := network.Mask.Size(); size == 0 {
+					return Config{}, fmt.Errorf("GSM_PANEL_TRUSTED_PROXIES 不能信任整个地址空间")
+				}
+			}
+			proxies = append(proxies, item)
+		}
+	}
+	return Config{Listen: listen, DataDir: dataDir, Version: Version, TLSCert: cert, TLSKey: key,
+		ExternalHTTPS: externalHTTPS, TrustedProxies: proxies, AuditRetentionDays: auditDays, LogRetentionDays: logDays}, nil
+}
+
+func retentionDays(key string, fallback int) (int, error) {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback, nil
+	}
+	days, err := strconv.Atoi(value)
+	if err != nil || days < 1 || days > 3650 {
+		return 0, fmt.Errorf("%s 必须是 1 到 3650 之间的整数天数", key)
+	}
+	return days, nil
 }
 
 func readNetwork(path string) (Network, error) {

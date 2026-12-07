@@ -18,7 +18,14 @@
 
 参考范围来自 MCSManager 的[中文说明](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/README_ZH.md#功能特性)、[面板路由](https://github.com/MCSManager/MCSManager/tree/da1cb82382750bbceed0783e54269cdf994042a6/panel/src/app/routers)、[功能规格](https://github.com/MCSManager/MCSManager/tree/da1cb82382750bbceed0783e54269cdf994042a6/openspec/specs)和[前端模块](https://github.com/MCSManager/MCSManager/tree/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/widgets)。每轮开工从对应项补齐入口、角色、Agent 能力、失败/断线语义，不以出现菜单代替功能完成。
 
-## 本轮：P1 面板框架与统一部署
+## 本轮：面板操作审计与运行日志
+
+- 仅改 GSM-panel 后端，不改 Agent、前端、主库 schema 或安装器。由面板框架统一采集已注册的 REST 功能及 MCP 请求；单个 MCP 工具实际执行时可辨认工具名。健康探针、静态资源、审计查询本身不写入操作审计。
+- 独立 SQLite 保存已核实操作者、请求来源 IP、功能、结果及必要的请求元数据，默认保留 7 天。列表按用户编号过滤、以游标分页；管理员可查看全部，普通浏览器会话仅能读取自己的活动。详情用记录编号读取，不保存原始 URI、头、凭据、正文或响应。IP 默认取 TCP 对端，仅在显式信任反代时读取转发链。运行时审计写入失败不能把已执行的业务伪报为失败，必须留运行诊断。
+- 运行日志写入数据目录下独立的纯文本日志目录，按 UTC 日期归档，默认保留 30 天；保留标准输出给既有开发/托管入口。两类保留天数可分别配置，启动及运行期间都清理，不涉安装环境权限变更。
+- 验证独立库清理、分页与按用户查询、角色隔离、敏感信息不落盘、来源 IP 取值、日志轮换和归档清理；Windows/Linux x86_64 无 CGO 构建并交付，不安装、不启动正式服务，不做前端或节点实测。
+
+## P1 框架待完成事项与既有证据
 
 **状态：统一部署接线已实现，P1 尚未结项。** 维护版 `0.1.2` 修复 Go 嵌入漏掉的 Remote 运行时分块（`_virtual_*`），不改前端协议或 SQLite schema。开发菜单 `6` 分别跟踪各日志目录的读取位置，不再循环输出旧日志；菜单 `5`、`6` 启动 Go 后端和 Vite 前端，浏览器默认打开 Vite，正式制品仍只需要 Go 二进制。前一版的 SQLite 路径、浏览器打开目标和 Linux 旧 systemd 单元修复保留。不改 Agent 业务内核或节点协议。交付与静态验证见[使用文档](usage.md)；未做服务安装、浏览器和实际更新实测，待负责人验收。驱动注册、Agent Go 客户端和 WebSocket 流契约仍按第 4 节另行完成。规划基线：Agent `054c153`，Panel `6357ccd`。[Agent R5 实测和缺口](../../GSM-agent/docs/usage.md#r5-resources-and-maintenance)及[本机全停验证状态](../../GSM-agent/docs/usage.md#build-cache-verification)原样保留，不是本轮要补测的任务。
 

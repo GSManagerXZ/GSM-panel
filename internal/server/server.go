@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -24,6 +26,8 @@ var loginSlots = make(chan struct{}, maxConcurrentPasswordChecks)
 
 type Server struct {
 	Store    *store.Store
+	Audit    *audit.Store
+	Logger   *slog.Logger
 	Version  string
 	WebReady bool
 	HTTPS    bool
@@ -89,6 +93,7 @@ func (s *Server) Login(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "登录失败：读取用户凭据时发生错误，可重试")
 		return
 	}
+	SetAuditActor(c.Request.Context(), user)
 	token, err := s.Store.CreateSession(user.ID, sessionTTL)
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "登录失败：无法保存会话，可重试")
@@ -110,11 +115,9 @@ func (s *Server) Logout(c *gin.Context) {
 	if !sameOrigin(c, s.HTTPS) {
 		return
 	}
-	user, ok := s.session(c)
-	if !ok {
+	if _, ok := s.session(c); !ok {
 		return
 	}
-	_ = user
 	if token, err := c.Cookie(sessionCookie); err == nil {
 		if err := s.Store.RevokeSession(token); err != nil {
 			writeError(c, http.StatusInternalServerError, "退出登录失败：无法撤销会话，可重试")
@@ -193,6 +196,7 @@ func (s *Server) CreateAPIKey(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "保存 API Key 失败，可重试")
 		return
 	}
+	setAuditTarget(c, key.ID)
 	c.JSON(http.StatusCreated, api.APIKeyResponse{Id: key.ID, Name: key.Name, Key: key.Key})
 }
 
@@ -211,6 +215,7 @@ func (s *Server) RevokeAPIKey(c *gin.Context, keyID string) {
 		writeError(c, http.StatusInternalServerError, "撤销 API Key 失败，可重试")
 		return
 	}
+	setAuditTarget(c, keyID)
 	c.Status(http.StatusNoContent)
 }
 
@@ -230,6 +235,7 @@ func (s *Server) session(c *gin.Context) (store.User, bool) {
 		writeError(c, http.StatusInternalServerError, "读取会话失败，可重试")
 		return store.User{}, false
 	}
+	SetAuditActor(c.Request.Context(), user)
 	return user, true
 }
 
@@ -252,6 +258,7 @@ func (s *Server) apiKey(c *gin.Context) (store.User, bool) {
 		writeError(c, http.StatusInternalServerError, "验证 API Key 失败，可重试")
 		return store.User{}, false
 	}
+	SetAuditActor(c.Request.Context(), user)
 	return user, true
 }
 

@@ -2,16 +2,16 @@
 
 ## 当前交付状态
 
-面板版本 `0.1.2`（SQLite schema 1），静态包含 Host 和随包验证 Remote。本版修复 `remoteEntry.js` 可访问，但 Go 嵌入丢失下划线开头的分块、导致 `RUNTIME-015` 的问题。本次制品仅包含 `gsm-panel`，更新不影响 Agent 或调试客户端；前一版的 SQLite 和 Linux 旧 systemd 单元修复保留。含 Panel 的包采用 v3，请使用同批安装入口。新入口仍读取 Agent-only 的 v1/v2 包；将合包用于远程 Agent 更新时也不能更新面板。
+面板版本 `0.1.3`（主库 SQLite schema 1），新增操作审计与后端纯文本日志归档。沿用既有 Host 和验证 Remote 资源，未增加审计页面或修改 Agent。**已构建交付，未做运行实测。**
 
 ### 制品
 
-使用下表同批、同目录的离线包和安装入口，只选择 `gsm-panel` 即可修复旧版。程序嵌入前端资源，安装面板无需 Go、Node.js、SQLite 服务或 Docker。归档不需要手工解压。
+本轮提供独立程序，按下文「独立运行」使用，不需要 Go、Node.js、SQLite 服务或 Docker。不提供新版离线包或安装入口；已受管部署请沿用「统一离线安装和管理」流程，待同版本离线包生成后再更新，不要直接覆盖受管载荷。
 
-| 平台 | 制品 | 离线包 SHA-256 | 入口 SHA-256 |
-| --- | --- | --- | --- |
-| Windows x86_64 | [ZIP](../dist/p1-remote-fix/windows-x86_64-final/releases/release-c27363a96cd4438dd8d9756486052dc77d3228cea4374a1ce56daa17ff174fdf/gsmanager-windows-x86_64.zip) · [EXE](../dist/p1-remote-fix/windows-x86_64-final/releases/release-c27363a96cd4438dd8d9756486052dc77d3228cea4374a1ce56daa17ff174fdf/gsm-setup.exe) | `8DF9B3562DE8716FA2BBFEF74D7DB7B54B206C90B72CBAC4080A75A9A4D966D0` | `9D3C293D1FB741D326C92F8D919FB8A9A3187888C95B44EC22ACEAB40FEA162F` |
-| Linux x86_64 | [TAR.GZ](../dist/p1-remote-fix/linux-x86_64/gsmanager-linux-x86_64.tar.gz) · [Shell](../dist/p1-remote-fix/linux-x86_64/gsm-setup.sh) | `08F94A0CE8A2571EF19B3502DB001ED5BDC4B7B4AD43DE8163D8F300C042ACD5` | `E38F880B5CA992DAC140541F03105DB9BE952BB314CF7F05283A116C92045B62` |
+| 平台 | 独立程序 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [EXE](../dist/audit-0.1.3/gsm-panel-windows-amd64.exe) | `AE79EDABA12B026BF7DC37E188C944BEDF9EE811CFA762FB9842FD1C85D2F27D` |
+| Linux x86_64 | [ELF](../dist/audit-0.1.3/gsm-panel-linux-amd64) | `2396E8745DDBD051CFFF209A762DD9549EC97B193A8A36AB687E79596C513C8C` |
 
 ## 统一离线安装和管理
 
@@ -36,16 +36,16 @@ Windows 受管数据默认位于 `%LocalAppData%\GSManager Panel\data`；Linux �
 Windows PowerShell：
 
 ```powershell
-.\gsm-panel.exe init-admin
-.\gsm-panel.exe
+.\gsm-panel-windows-amd64.exe init-admin
+.\gsm-panel-windows-amd64.exe
 ```
 
 Linux：
 
 ```sh
-chmod +x ./gsm-panel
-./gsm-panel init-admin
-./gsm-panel
+chmod +x ./gsm-panel-linux-amd64
+./gsm-panel-linux-amd64 init-admin
+./gsm-panel-linux-amd64
 ```
 
 默认监听地址为 `127.0.0.1:2080`。启动后访问 `http://127.0.0.1:2080/` 并用刚初始化的管理员账号登录。程序在前台运行，按 Ctrl+C 停止；当前制品不会自行安装或托管系统服务。
@@ -61,19 +61,22 @@ chmod +x ./gsm-panel
 | `GSM_PANEL_TLS_CERT` | 未设置 | 原生 HTTPS 证书文件路径；需与私钥变量同时设置。 |
 | `GSM_PANEL_TLS_KEY` | 未设置 | 原生 HTTPS 私钥文件路径；需与证书变量同时设置。 |
 | `GSM_PANEL_EXTERNAL_HTTPS` | `false` | 反向代理终止 TLS 时设为 `true`，使面板按 HTTPS 设置安全 Cookie。只接受 `true` 或 `false`。 |
+| `GSM_PANEL_TRUSTED_PROXIES` | 未设置 | 逗号分隔的明确代理 IP 或网段，供审计识别请求 IP；不影响登录、同源校验或授权。 |
+| `GSM_PANEL_AUDIT_RETENTION_DAYS` | `7` | 操作审计保留期，按连续 24 小时计；接受 1 至 3650 天。 |
+| `GSM_PANEL_LOG_RETENTION_DAYS` | `30` | 后端日志保留的 UTC 自然日数量（含当天）；接受 1 至 3650 天。 |
 
 例如在 PowerShell 中指定独立数据目录：
 
 ```powershell
 $env:GSM_PANEL_DATA_DIR = 'D:\GSManager\panel-data'
 $env:GSM_PANEL_LISTEN = '127.0.0.1:2080'
-.\gsm-panel.exe
+.\gsm-panel-windows-amd64.exe
 ```
 
 Linux 可在同一条命令前设置变量，例如：
 
 ```sh
-GSM_PANEL_LISTEN=127.0.0.1:2080 ./gsm-panel
+GSM_PANEL_LISTEN=127.0.0.1:2080 ./gsm-panel-linux-amd64
 ```
 
 ## HTTPS 与反向代理
@@ -100,8 +103,17 @@ curl -H 'Authorization: Bearer <API_KEY>' http://127.0.0.1:2080/api/v1/version
 
 MCP 使用 Streamable HTTP 端点 `/mcp`，同样通过 `Authorization: Bearer <API_KEY>` 鉴权。本轮只注册只读工具 `get_panel_version`。不要把 API Key 放进 URL、 shell 历史或日志。
 
+## 操作审计与后端日志
+
+- **操作审计**：面板第一次启动时在数据目录创建独立的 `audit.sqlite`，默认保留最近 7×24 小时。记录已注册 REST 操作和 `/mcp` 请求；不记录静态资源、健康探针或审计查询本身。操作者从实际通过认证的会话或 API Key 获取；未验证的请求不归属到用户名。审计详情包括请求方式、路由模板、HTTP 状态和耗时；签发或撤销成功时还可见已核实的 Key 编号。MCP 工具的协议层失败即使随 HTTP 200 返回，也会标为失败。Cookie、密码、Key 正文、原始路径和查询参数、请求头、请求和响应正文均不存储。
+- **列表和详情**：用已登录的浏览器会话发 `GET /api/v1/audit?limit=50`，返回 `items` 和可选的 `nextBefore`。下一页使用 `before=<nextBefore>`；可用 `userId=<用户编号>` 筛选。管理员可读取含匿名请求在内的全部记录，普通用户只能查询本人；`GET /api/v1/audit/<id>` 返回一条详情。过期、不存在或不属于当前普通用户的记录均返回 404。列表和详情不接受 API Key，当前没有对应页面。接口以 [OpenAPI 契约](../api/openapi.json) 为准。
+- **来源 IP**：默认记录直接连接面板的 IP。确有反向代理时，管理员可以配置 `GSM_PANEL_TRUSTED_PROXIES`（例如仅填代理的 `127.0.0.1`）；不信任其它连接提供的 `X-Forwarded-For`。代理要覆盖客户端提供的转发头，或在转发链末尾追加真实对端地址。不要将普通客户端可直连的地址误设为可信代理。
+- **运行日志**：数据目录下 `backend-logs/panel-YYYY-MM-DD.log` 是纯文本，每行一条 JSON，按 UTC 日期追加，换日后旧文件即为历史档，不压缩。默认保留含当天的 30 个 UTC 自然日，清理只作用于该目录内命名匹配的过期普通日志。启动、停止、请求内部错误、审计写入失败等诊断仍可通过既有标准输出途径查看；托管器捕获的 stdout/stderr 或系统日志由其自己的策略保留，不受这 30 天控制。
+- **清理和故障**：启动时和运行中每小时清理；审计查询会立即滤掉超过保留期的记录。运行中写审计失败会留下运行诊断，已执行的业务不会因此改报失败，也不会自动重放；这段时间可能有审计缺口。日志写入故障另报到标准错误。两个目录均含运行信息，请按持有面板数据的同等权限备份和读取。
+
 ## 更新、备份与回退
 
+独立运行的 `0.1.3` 可在停机并备份数据后沿用原配置和数据目录，无需再次初始化。回退到 `0.1.2` 时主库仍兼容，旧版不读写新的审计库和归档目录；它也不会继续收集和清理两类记录。保持单实例使用同一数据目录。
 把所需目标版本的离线包与同批新版入口放在一起，从「从离线包安装 / 更新」选择目标组件。只选 `gsm-panel` 不重启 Agent；只选 Agent 或插件不改面板数据。两者都选时先一起校验载荷，再分别提交；菜单分别报告各组件结果，后一个失败不撤销先前已完成的组件。版本和摘要一致不会重启；面板原先停止则保持停止。
 
 候选面板未通过就绪检查时，入口恢复原程序与原运行状态。Linux 旧入口报「面板 systemd 当前加载内容与登记者不符」时，请换用 `0.1.1` 或更新版本随附的入口。看到「上次未收尾」先选 `8` 恢复原事务，再选 `4` 并输入 `gsm-panel`。如果旧事务是首装，恢复后界面会回到待安装状态，这时同样选 `4` 安装。入口会迁移原样保留的旧 systemd 单元，保留数据目录和配置。请保留事务记录和暂存副本供入口核对。已有自定义单元或覆盖时，以菜单给出的具体诊断为准。主动回退时，可用新版入口选择保留的同一 SQLite schema 的旧发行包。
@@ -110,7 +122,18 @@ P1 安装器只自动切换相同 SQLite schema 的制品；跨 schema 包会在
 
 ## 构建与验证记录
 
+### 操作审计版（`0.1.3`）
+
+- Windows 上 `go test ./... -count=1` 与 `go vet ./...` 通过。临时数据库与内存请求验证了记录、分页、角色隔离、代理 IP、MCP 协议层失败、敏感信息不落审计库、审计库不可用时保持业务结果，以及过期数据清理和纯文件轮换。Windows 日志符号链接用例因创建权限不足跳过。
+- OpenAPI 重生成摘要一致。Windows/Linux x86_64 均以 `CGO_ENABLED=0` 编译并核对制品摘要，复用未改的前端资源。Windows 制品的 `release-info` 报告 `0.1.3`、schema 1；Linux 为交叉构建，未运行。
+- 未安装、未启动服务、未做浏览器或真实节点验证；未生成新版统一离线安装包。
+
 ### 修复版（`0.1.2`）
+
+| 平台 | 历史离线包 SHA-256 | 历史入口 SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | `8DF9B3562DE8716FA2BBFEF74D7DB7B54B206C90B72CBAC4080A75A9A4D966D0` | `9D3C293D1FB741D326C92F8D919FB8A9A3187888C95B44EC22ACEAB40FEA162F` |
+| Linux x86_64 | `08F94A0CE8A2571EF19B3502DB001ED5BDC4B7B4AD43DE8163D8F300C042ACD5` | `E38F880B5CA992DAC140541F03105DB9BE952BB314CF7F05283A116C92045B62` |
 
 - 现场旧版的 `remoteEntry.js` 返回 `200`，其引用的 `_virtual_*.js` 返回 `404`。新增真实产物对照测试在旧规则下发现 6 个漏嵌入分块，修复后通过；Windows、Linux 的 Go 单测、`go vet`、前端构建、类型检查及两平台归档摘要核对通过。
 - Windows、Linux 的 `gsm-dev-run` 各通过 19 项测试，覆盖两个目录同时跟随时只输出新日志。两端用隔离源码和数据目录执行开发菜单 `5`、`7 → 2`，通过 HTTP 核对 Vite 首页、同源登录与 Cookie 会话、Remote 分块 `200`、CSS 修改无需重启即可读取和停止后前端端口关闭；隔离目录已清理。未打开浏览器、未连接 Agent 或修改正式服务。
