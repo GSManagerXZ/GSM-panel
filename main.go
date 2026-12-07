@@ -1,0 +1,336 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net/http"
+	"os"
+	"os/signal"
+	"path"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/config"
+	"github.com/GSManagerXZ/GSM-panel/internal/server"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/gin-gonic/gin"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/term"
+)
+
+// Federation 生成的 _virtual_* 分块也是运行时资源，不能按默认规则跳过。
+//
+//go:embed all:web/dist
+var webFiles embed.FS
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "面板操作未完成：%s\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	args := os.Args[1:]
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed] | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS")
+		return nil
+	}
+	if len(args) == 1 && args[0] == "release-info" {
+		if _, err := embeddedWeb(); err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Version string `json:"version"`
+			Schema  int    `json:"schema"`
+		}{config.Version, store.SchemaVersion})
+	}
+	init := len(args) > 0 && args[0] == "init-admin"
+	ifNeeded := init && len(args) == 2 && args[1] == "--if-needed"
+	checking := len(args) == 3 && args[0] == "probe"
+	validateNetwork := len(args) == 1 && args[0] == "check-network"
+	if len(args) > 0 && !(init && len(args) == 1 || ifNeeded || checking || validateNetwork) {
+		return fmt.Errorf("参数不受支持，请使用 --help")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if init {
+		return initAdmin(cfg, ifNeeded)
+	}
+	if checking {
+		return probe(cfg, args[1], args[2])
+	}
+	if validateNetwork {
+		if cfg.NativeHTTPS() {
+			if _, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey); err != nil {
+				return fmt.Errorf("无法读取配置的面板证书和私钥：%w", err)
+			}
+		}
+		return nil
+	}
+	if err := waitForManagedStart(); err != nil {
+		return err
+	}
+	static, err := embeddedWeb()
+	if err != nil {
+		return err
+	}
+	data, err := store.Open(cfg.DatabasePath())
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+	app := &server.Server{Store: data, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+
+	gin.SetMode(gin.ReleaseMode)
+	router := gin.New()
+	router.Use(gin.Recovery())
+	router.Use(func(c *gin.Context) {
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("X-Frame-Options", "DENY")
+		if c.Request.URL.Path == "/api/v1/health" {
+			if owner := healthOwner(c.Request.RemoteAddr); owner != "" {
+				c.Header("X-GSM-Panel-Pid", owner)
+			}
+		}
+		if strings.HasPrefix(c.Request.URL.Path, "/api/") || c.Request.URL.Path == "/mcp" {
+			c.Header("Cache-Control", "no-store")
+		}
+		c.Next()
+	})
+	api.RegisterHandlers(router, app)
+	mcpServer, tools, err := newMCPServer(app)
+	if err != nil {
+		return err
+	}
+	app.MCPTools = tools
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpServer }, &mcp.StreamableHTTPOptions{
+		Stateless:                    true,
+		JSONResponse:                 true,
+		MaxRequestBodyBytes:          1 << 20,
+		PropagateRequestCancellation: true,
+	})
+	router.POST("/mcp", gin.WrapH(apiKeyHandler(app, mcpHandler)))
+	router.GET("/mcp", gin.WrapH(apiKeyHandler(app, mcpHandler)))
+	router.DELETE("/mcp", gin.WrapH(apiKeyHandler(app, mcpHandler)))
+	router.NoRoute(func(c *gin.Context) {
+		serveWeb(c, static)
+	})
+
+	httpServer := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
+	fmt.Printf("GSManager 面板 %s 已启动：%s://%s\n", cfg.Version, scheme(cfg.NativeHTTPS()), cfg.Listen)
+	var serveErr error
+	if cfg.NativeHTTPS() {
+		serveErr = httpServer.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+	} else {
+		serveErr = httpServer.ListenAndServe()
+	}
+	if errors.Is(serveErr, http.ErrServerClosed) {
+		return nil
+	}
+	return fmt.Errorf("启动面板监听失败：%w", serveErr)
+}
+
+func embeddedWeb() (fs.FS, error) {
+	static, err := fs.Sub(webFiles, "web/dist")
+	if err != nil {
+		return nil, fmt.Errorf("读取前端资源失败：%w", err)
+	}
+	if err := checkWeb(static); err != nil {
+		return nil, err
+	}
+	return static, nil
+}
+
+func checkWeb(static fs.FS) error {
+	for _, name := range []string{"index.html", "remote/remoteEntry.js"} {
+		info, err := fs.Stat(static, name)
+		if err != nil {
+			return fmt.Errorf("缺少前端启动资源 %s：%w", name, err)
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return fmt.Errorf("前端启动资源 %s 不是有效文件", name)
+		}
+	}
+	return nil
+}
+
+func initAdmin(cfg config.Config, ifNeeded bool) error {
+	data, err := store.Open(cfg.DatabasePath())
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+	initialized, err := data.Initialized()
+	if err != nil {
+		return err
+	}
+	if initialized {
+		if ifNeeded {
+			return nil
+		}
+		return store.ErrAlreadyInitialized
+	}
+	reader := bufio.NewReader(os.Stdin)
+	username, err := promptLine(reader, "管理员用户名：")
+	if err != nil {
+		return fmt.Errorf("读取管理员用户名失败：%w", err)
+	}
+	fmt.Print("管理员密码：")
+	var passwordBytes []byte
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		passwordBytes, err = term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Println()
+	} else {
+		var password string
+		password, err = reader.ReadString('\n')
+		passwordBytes = []byte(strings.TrimRight(password, "\r\n"))
+	}
+	if err != nil {
+		return fmt.Errorf("读取管理员密码失败：%w", err)
+	}
+	if err := data.CreateAdmin(username, string(passwordBytes)); err != nil {
+		return err
+	}
+	fmt.Println("管理员初始化完成，请启动面板后登录。")
+	return nil
+}
+
+func promptLine(reader *bufio.Reader, prompt string) (string, error) {
+	fmt.Print(prompt)
+	line, err := reader.ReadString('\n')
+	return strings.TrimSpace(line), err
+}
+
+func newMCPServer(app *server.Server) (*mcp.Server, []string, error) {
+	spec, err := api.GetSpec()
+	if err != nil {
+		return nil, nil, fmt.Errorf("读取嵌入的 OpenAPI 契约失败：%w", err)
+	}
+	pathItem := spec.Paths.Find("/api/v1/version")
+	if pathItem == nil || pathItem.Get == nil {
+		return nil, nil, fmt.Errorf("OpenAPI 契约缺少 MCP 版本查询操作")
+	}
+	operation := pathItem.Get
+	toolName, ok := operation.Extensions["x-mcp-tool"].(string)
+	if !ok || toolName == "" {
+		return nil, nil, fmt.Errorf("OpenAPI 版本查询操作缺少有效的 x-mcp-tool")
+	}
+
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "gsm-panel", Title: "GSManager 面板", Version: app.Version}, nil)
+	mcp.AddTool[struct{}, api.VersionResponse](mcpServer, &mcp.Tool{
+		Name:        toolName,
+		Title:       operation.Summary,
+		Description: operation.Description,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
+	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, api.VersionResponse, error) {
+		return nil, api.VersionResponse{Version: app.Version}, nil
+	})
+	return mcpServer, []string{toolName}, nil
+}
+
+func apiKeyHandler(app *server.Server, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := server.AuthenticateAPIKeyHeader(r.Header.Get("Authorization"), app.Store)
+		if errors.Is(err, store.ErrKeyNotFound) {
+			http.Error(w, "API Key 无效或已撤销", http.StatusUnauthorized)
+			return
+		}
+		if err != nil {
+			http.Error(w, "验证 API Key 失败，可重试", http.StatusInternalServerError)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func serveWeb(c *gin.Context, files fs.FS) {
+	requested := strings.TrimPrefix(path.Clean(c.Request.URL.Path), "/")
+	if requested == "" || requested == "." {
+		requested = "index.html"
+	}
+	if strings.HasPrefix(requested, "api/") || strings.HasPrefix(requested, "mcp") {
+		c.AbortWithStatus(http.StatusNotFound)
+		return
+	}
+	if strings.HasPrefix(requested, "remote/") {
+		if requested != "remote/remoteEntry.js" && !strings.HasPrefix(requested, "remote/assets/") {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+		if _, err := fs.Stat(files, requested); err != nil {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+	} else if _, err := fs.Stat(files, requested); err != nil {
+		requested = "index.html"
+	}
+	data, err := fs.ReadFile(files, requested)
+	if err != nil {
+		c.String(http.StatusNotFound, "前端资源不存在：%s", requested)
+		return
+	}
+	extension := strings.ToLower(path.Ext(requested))
+	contentType := mime.TypeByExtension(extension)
+	if extension == ".map" {
+		contentType = "application/json; charset=utf-8"
+	}
+	if contentType == "" {
+		switch extension {
+		case ".wasm":
+			contentType = "application/wasm"
+		case ".woff2":
+			contentType = "font/woff2"
+		case ".woff":
+			contentType = "font/woff"
+		case ".ttf":
+			contentType = "font/ttf"
+		default:
+			contentType = "application/octet-stream"
+		}
+	}
+	if strings.HasPrefix(contentType, "text/") && !strings.Contains(contentType, "charset=") {
+		contentType += "; charset=utf-8"
+	}
+	if strings.HasPrefix(requested, "assets/") || strings.HasPrefix(requested, "remote/assets/") {
+		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		c.Header("Cache-Control", "no-cache")
+	}
+	c.Data(http.StatusOK, contentType, data)
+}
+
+func scheme(https bool) string {
+	if https {
+		return "https"
+	}
+	return "http"
+}
+
+func boolPtr(value bool) *bool { return &value }

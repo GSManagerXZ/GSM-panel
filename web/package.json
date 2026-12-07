@@ -1,0 +1,34 @@
+{
+  "name": "gsm-panel-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "GSManager 4.0 面板前端宿主与随包框架验证 Remote",
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "dev": "vite",
+    "dev:remote": "vite -c vite.remote.config.ts",
+    "build:remote": "vite build -c vite.remote.config.ts",
+    "build:host": "vite build",
+    "check:remote": "node scripts/check-remote-output.mjs",
+    "build": "npm run clean && npm run build:remote && npm run check:remote && npm run build:host",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit"
+  },
+  "dependencies": {
+    "@douyinfe/semi-icons": "2.105.2",
+    "@douyinfe/semi-ui": "2.105.2",
+    "@module-federation/enhanced": "2.9.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@module-federation/vite": "1.25.3",
+    "@types/node": "^26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "~5.9.3",
+    "vite": "8.4.1"
+  }
+}

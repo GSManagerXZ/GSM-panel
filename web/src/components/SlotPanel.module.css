@@ -1,0 +1,103 @@
+.panel {
+  background-color: var(--semi-color-bg-1);
+}
+
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+  text-align: center;
+}
+
+.entryUrl {
+  word-break: break-all;
+}
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.details {
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.details summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+}
+
+.diagnosis {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0 12px 12px;
+  font-size: 13px;
+}
+
+.diagnosis dt {
+  color: var(--semi-color-text-2);
+}
+
+.diagnosis dd {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  min-width: 0;
+}
+
+.footerBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.report {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reportNote {
+  margin: 12px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}

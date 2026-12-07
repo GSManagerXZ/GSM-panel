@@ -1,0 +1,88 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ApiError, api } from '../api/http';
+import type { SessionUser } from '../federation/contract';
+
+type SessionPhase = 'loading' | 'anonymous' | 'authenticated';
+
+interface SessionState {
+  phase: SessionPhase;
+  user?: SessionUser;
+  /** 会话校验失败的原因；401 表示未登录，不算错误 */
+  error?: string;
+}
+
+interface SessionContextValue {
+  state: SessionState;
+  login: (username: string, password: string) => Promise<void>;
+  logout: () => Promise<string | null>;
+}
+
+const SessionContext = createContext<SessionContextValue | null>(null);
+
+function messageOf(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return '未知错误';
+}
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<SessionState>({ phase: 'loading' });
+  const generation = useRef(0);
+
+  useEffect(() => {
+    const current = ++generation.current;
+    api
+      .session()
+      .then((user) => {
+        if (generation.current !== current) {
+          return;
+        }
+        setState({ phase: 'authenticated', user });
+      })
+      .catch((error: unknown) => {
+        if (generation.current !== current) {
+          return;
+        }
+        if (error instanceof ApiError && error.status === 401) {
+          setState({ phase: 'anonymous' });
+          return;
+        }
+        setState({ phase: 'anonymous', error: `校验登录状态失败：${messageOf(error)}` });
+      });
+  }, []);
+
+  const login = useCallback(async (username: string, password: string) => {
+    generation.current += 1;
+    await api.login(username, password);
+    const user = await api.session();
+    setState({ phase: 'authenticated', user });
+  }, []);
+
+  const logout = useCallback(async () => {
+    generation.current += 1;
+    let failure: string | null = null;
+    try {
+      await api.logout();
+    } catch (error) {
+      failure = `已清除本页登录状态，但通知后端退出失败：${messageOf(error)}`;
+    }
+    setState({ phase: 'anonymous' });
+    return failure;
+  }, []);
+
+  const value = useMemo<SessionContextValue>(() => ({ state, login, logout }), [state, login, logout]);
+
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useSession(): SessionContextValue {
+  const context = useContext(SessionContext);
+  if (context === null) {
+    throw new Error('useSession 必须在 SessionProvider 内使用');
+  }
+  return context;
+}

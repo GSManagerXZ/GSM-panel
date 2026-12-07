@@ -1,0 +1,10 @@
+# Frontend dependencies and generated assets
+web/node_modules/
+web/dist/
+web/.vite/
+web/.turbo/
+web/coverage/
+
+# Local build output
+bin/
+dist/

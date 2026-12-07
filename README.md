@@ -1,5 +1,5 @@
 # GSM-panel
 
-这是 GSManager 4.0 正式面板的独立仓库，目前仅占位，不安排功能、不初始化前端或后端工程。
+这是 GSManager 4.0 正式面板的独立仓库。面板负责多节点管理、用户授权和业务调度；[GSM-agent](https://github.com/GSManagerXZ/GSM-agent) 负责执行。
 
-节点和协议先在 [GSM-agent](https://github.com/GSManagerXZ/GSM-agent) 开发。开发期供真人测试的客户端属于 Agent 仓，不是本仓的第一版面板。查看 [GSManager4 路线图](https://github.com/GSManagerXZ/GSManager4/blob/main/docs/roadmap.md) 和[本仓规则](AGENTS.md)。
+开发从[面板开发文档](docs/development.md)进入，并遵守[本仓规则](AGENTS.md)。首轮计划是框架、统一开发入口和离线部署，尚未实现。涉及联合构建、安装和更新，请从 [GSManager4 主仓](https://github.com/GSManagerXZ/GSManager4)检出两个子模块。Agent 调试客户端继续留在 Agent 仓，正式面板不以它为前端。

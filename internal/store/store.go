@@ -1,0 +1,310 @@
+package store
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/argon2"
+	_ "modernc.org/sqlite"
+)
+
+const SchemaVersion = 1
+const dummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+var (
+	ErrInvalidCredentials = errors.New("用户名或密码不正确")
+	ErrSessionNotFound    = errors.New("会话无效或已过期")
+	ErrKeyNotFound        = errors.New("API Key 不存在或不属于当前用户")
+	ErrAlreadyInitialized = errors.New("面板已经初始化管理员")
+)
+
+type User struct {
+	ID       int64
+	Username string
+	Role     string
+}
+
+type APIKey struct {
+	ID   string
+	Name string
+	Key  string
+}
+
+type Store struct {
+	db *sql.DB
+}
+
+func Open(path string) (*Store, error) {
+	// Windows 原样路径中的 ? 及文件名中的 URI 字符不能被当作连接参数。
+	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("打开 SQLite 数据库 %q 失败：%w", path, err)
+	}
+	store := &Store{db: db}
+	if err := store.migrate(); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("初始化 SQLite 数据库 %q 失败：%w", path, err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("设置 SQLite 数据库文件权限失败：%w", err)
+	}
+	return store, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate() error {
+	const schema = `
+CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ username TEXT NOT NULL UNIQUE,
+ password_hash TEXT NOT NULL,
+ role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+ created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+ id TEXT PRIMARY KEY,
+ token_hash BLOB NOT NULL UNIQUE,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ expires_at INTEGER NOT NULL,
+ revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1)),
+ created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_active ON sessions(token_hash, revoked, expires_at);
+CREATE TABLE IF NOT EXISTS api_keys (
+ id TEXT PRIMARY KEY,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ name TEXT NOT NULL,
+ key_hash BLOB NOT NULL UNIQUE,
+ revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1)),
+ created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS api_keys_active ON api_keys(key_hash, revoked);
+`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开始 SQLite 迁移事务失败：%w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(schema); err != nil {
+		return fmt.Errorf("初始化 SQLite 表失败：%w", err)
+	}
+	var version int
+	if err := tx.QueryRow("SELECT COALESCE(MAX(version), 0) FROM schema_version").Scan(&version); err != nil {
+		return fmt.Errorf("读取 SQLite 迁移版本失败：%w", err)
+	}
+	if version > SchemaVersion {
+		return fmt.Errorf("SQLite 数据库版本 %d 高于本面板支持的版本 %d", version, SchemaVersion)
+	}
+	if version == 0 {
+		if _, err := tx.Exec("INSERT INTO schema_version(version) VALUES (?)", SchemaVersion); err != nil {
+			return fmt.Errorf("写入 SQLite 迁移版本失败：%w", err)
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM schema_version WHERE rowid NOT IN (SELECT MIN(rowid) FROM schema_version)"); err != nil {
+		return fmt.Errorf("清理重复的 SQLite 迁移标记失败：%w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交 SQLite 迁移失败：%w", err)
+	}
+	return nil
+}
+
+func (s *Store) Initialized() (bool, error) {
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
+		return false, fmt.Errorf("读取初始化状态失败：%w", err)
+	}
+	return count > 0, nil
+}
+
+func (s *Store) CreateAdmin(username, password string) error {
+	username = strings.TrimSpace(username)
+	passwordLength := utf8.RuneCountInString(password)
+	if username == "" || utf8.RuneCountInString(username) > 64 || len(password) > 512 || passwordLength < 12 || passwordLength > 128 {
+		return fmt.Errorf("管理员用户名不能为空且密码长度必须为 12 到 128 个字符")
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return fmt.Errorf("生成密码摘要失败：%w", err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开始初始化事务失败：%w", err)
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
+		return fmt.Errorf("检查初始化状态失败：%w", err)
+	}
+	if count != 0 {
+		return ErrAlreadyInitialized
+	}
+	if _, err := tx.Exec("INSERT INTO users(username, password_hash, role, created_at) VALUES (?, ?, 'admin', ?)", username, hash, time.Now().Unix()); err != nil {
+		return fmt.Errorf("保存管理员失败：%w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交管理员初始化失败：%w", err)
+	}
+	return nil
+}
+
+func (s *Store) Authenticate(username, password string) (User, error) {
+	var user User
+	var hash string
+	err := s.db.QueryRow("SELECT id, username, role, password_hash FROM users WHERE username = ?", strings.TrimSpace(username)).Scan(&user.ID, &user.Username, &user.Role, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		_ = verifyPassword(password, dummyPasswordHash)
+		return User{}, ErrInvalidCredentials
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("读取用户失败：%w", err)
+	}
+	if !verifyPassword(password, hash) {
+		return User{}, ErrInvalidCredentials
+	}
+	return user, nil
+}
+
+func (s *Store) CreateSession(userID int64, ttl time.Duration) (string, error) {
+	token, err := randomToken(32)
+	if err != nil {
+		return "", fmt.Errorf("生成会话令牌失败：%w", err)
+	}
+	id, err := randomToken(16)
+	if err != nil {
+		return "", fmt.Errorf("生成会话编号失败：%w", err)
+	}
+	now := time.Now()
+	if _, err := s.db.Exec("INSERT INTO sessions(id, token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)", id, tokenHash(token), userID, now.Add(ttl).Unix(), now.Unix()); err != nil {
+		return "", fmt.Errorf("保存会话失败：%w", err)
+	}
+	return token, nil
+}
+
+func (s *Store) Session(token string) (User, error) {
+	var user User
+	var expires int64
+	err := s.db.QueryRow(`SELECT u.id, u.username, u.role, s.expires_at
+FROM sessions s JOIN users u ON u.id = s.user_id
+WHERE s.token_hash = ? AND s.revoked = 0`, tokenHash(token)).Scan(&user.ID, &user.Username, &user.Role, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrSessionNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("读取会话失败：%w", err)
+	}
+	if time.Now().Unix() >= expires {
+		_, _ = s.db.Exec("UPDATE sessions SET revoked = 1 WHERE token_hash = ?", tokenHash(token))
+		return User{}, ErrSessionNotFound
+	}
+	return user, nil
+}
+
+func (s *Store) RevokeSession(token string) error {
+	if _, err := s.db.Exec("UPDATE sessions SET revoked = 1 WHERE token_hash = ?", tokenHash(token)); err != nil {
+		return fmt.Errorf("撤销会话失败：%w", err)
+	}
+	return nil
+}
+
+func (s *Store) CreateAPIKey(userID int64, name string) (APIKey, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 64 || len(name) > 256 {
+		return APIKey{}, fmt.Errorf("API Key 名称不能为空且不能超过 64 个字符")
+	}
+	id, err := randomToken(12)
+	if err != nil {
+		return APIKey{}, fmt.Errorf("生成 API Key 编号失败：%w", err)
+	}
+	key, err := randomToken(32)
+	if err != nil {
+		return APIKey{}, fmt.Errorf("生成 API Key 失败：%w", err)
+	}
+	if _, err := s.db.Exec("INSERT INTO api_keys(id, user_id, name, key_hash, created_at) VALUES (?, ?, ?, ?, ?)", id, userID, name, tokenHash(key), time.Now().Unix()); err != nil {
+		return APIKey{}, fmt.Errorf("保存 API Key 失败：%w", err)
+	}
+	return APIKey{ID: id, Name: name, Key: key}, nil
+}
+
+func (s *Store) RevokeAPIKey(userID int64, id string) error {
+	result, err := s.db.Exec("UPDATE api_keys SET revoked = 1 WHERE id = ? AND user_id = ? AND revoked = 0", id, userID)
+	if err != nil {
+		return fmt.Errorf("撤销 API Key 失败：%w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count != 1 {
+		return ErrKeyNotFound
+	}
+	return nil
+}
+
+func (s *Store) APIKey(key string) (User, error) {
+	var user User
+	err := s.db.QueryRow(`SELECT u.id, u.username, u.role
+FROM api_keys k JOIN users u ON u.id = k.user_id
+WHERE k.key_hash = ? AND k.revoked = 0`, tokenHash(key)).Scan(&user.ID, &user.Username, &user.Role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrKeyNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("读取 API Key 所属用户失败：%w", err)
+	}
+	return user, nil
+}
+
+func randomToken(bytes int) (string, error) {
+	value := make([]byte, bytes)
+	if _, err := rand.Read(value); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(value), nil
+}
+
+func tokenHash(token string) []byte {
+	hash := sha256.Sum256([]byte(token))
+	return hash[:]
+}
+
+func hashPassword(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	key := argon2.IDKey([]byte(password), salt, 3, 64*1024, 2, 32)
+	return fmt.Sprintf("$argon2id$v=19$m=65536,t=3,p=2$%s$%s", base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
+}
+
+func verifyPassword(password, encoded string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 6 || parts[1] != "argon2id" || parts[2] != "v=19" || parts[3] != "m=65536,t=3,p=2" {
+		return false
+	}
+	salt, err1 := base64.RawStdEncoding.DecodeString(parts[4])
+	encodedKey, err2 := base64.RawStdEncoding.DecodeString(parts[5])
+	if err1 != nil || err2 != nil || len(salt) != 16 || len(encodedKey) != 32 {
+		return false
+	}
+	key := argon2.IDKey([]byte(password), salt, 3, 64*1024, 2, 32)
+	return subtle.ConstantTimeCompare(key, encodedKey) == 1
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

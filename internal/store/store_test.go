@@ -1,0 +1,195 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAdminSessionAndAPIKeyLifecycle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	initialized, err := store.Initialized()
+	if err != nil || initialized {
+		t.Fatalf("初始状态错误：initialized=%v err=%v", initialized, err)
+	}
+	if err := store.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateAdmin("second", "correct horse battery staple"); !errors.Is(err, ErrAlreadyInitialized) {
+		t.Fatalf("重复初始化错误=%v", err)
+	}
+	user, err := store.Authenticate("admin", "correct horse battery staple")
+	if err != nil || user.Role != "admin" {
+		t.Fatalf("认证失败：user=%+v err=%v", user, err)
+	}
+	if _, err := store.Authenticate("admin", "wrong password"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("错误密码错误=%v", err)
+	}
+	var plaintext int
+	if err := store.db.QueryRow("SELECT COUNT(*) FROM users WHERE password_hash = ?", "correct horse battery staple").Scan(&plaintext); err != nil || plaintext != 0 {
+		t.Fatalf("密码明文存储：count=%d err=%v", plaintext, err)
+	}
+	token, err := store.CreateSession(user.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Session(token); err != nil {
+		t.Fatalf("新会话不可读：%v", err)
+	}
+	if err := store.RevokeSession(token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Session(token); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("撤销会话仍可用：%v", err)
+	}
+	key, err := store.CreateAPIKey(user.ID, strings.Repeat("键", 30))
+	if err != nil {
+		t.Fatalf("30 个汉字的 API Key 名称应有效：%v", err)
+	}
+	if _, err := store.APIKey(key.Key); err != nil {
+		t.Fatalf("API Key 不可用：%v", err)
+	}
+	if err := store.RevokeAPIKey(user.ID, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.APIKey(key.Key); !errors.Is(err, ErrKeyNotFound) {
+		t.Fatalf("撤销 API Key 仍可用：%v", err)
+	}
+}
+
+func TestSessionExpirySurvivesDatabaseReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	user, err := store.Authenticate("admin", "correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := store.CreateSession(user.ID, -time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.Session(token); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("过期会话仍可用：%v", err)
+	}
+}
+
+func TestSessionDatabaseFailureIsNotReportedAsExpired(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	user, err := store.Authenticate("admin", "correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := store.CreateSession(user.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec("DROP TABLE sessions"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Session(token)
+	if err == nil || errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("数据库错误被当成过期会话：%v", err)
+	}
+	_ = store.Close()
+}
+
+func TestPasswordLimitsCountUnicodeCharacters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.CreateAdmin("admin", strings.Repeat("界", 11)); err == nil {
+		t.Fatal("11 个字符的密码应被拒绝")
+	}
+	if err := store.CreateAdmin("admin", strings.Repeat("界", 12)); err != nil {
+		t.Fatalf("12 个字符的密码应被接受：%v", err)
+	}
+}
+
+func TestOpenDatabaseWithURIPunctuation(t *testing.T) {
+	name := "配置 # %2f"
+	if runtime.GOOS != "windows" {
+		name += " ?mode=ro"
+	}
+	dir := filepath.Join(t.TempDir(), name)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "panel.sqlite")
+	openPath := path
+	if runtime.GOOS == "windows" {
+		openPath = `\\?\` + path
+		if strings.HasPrefix(path, `\\`) {
+			openPath = `\\?\UNC\` + strings.TrimPrefix(path, `\\`)
+		}
+	}
+	data, err := Open(openPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("没有打开指定的数据库文件：%v", err)
+	}
+}
+
+func TestMigrationsAreIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	var version int
+	if err := second.db.QueryRow("SELECT version FROM schema_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 1 {
+		t.Fatalf("迁移版本=%d", version)
+	}
+	var rows int
+	if err := second.db.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("迁移标记行数=%d err=%v", rows, err)
+	}
+}

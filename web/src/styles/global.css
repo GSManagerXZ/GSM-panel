@@ -1,0 +1,38 @@
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  background-color: var(--semi-color-bg-0);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--semi-color-primary-light-default);
+  color: var(--semi-color-text-0);
+}
+
+:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-color: var(--semi-color-fill-2) transparent;
+  scrollbar-width: thin;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

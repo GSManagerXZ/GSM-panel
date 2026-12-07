@@ -1,0 +1,273 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GSManager Panel API",
+    "version": "0.1.0",
+    "description": "面板框架健康、会话和版本接口。"
+  },
+  "servers": [{ "url": "/" }],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "读取公开健康状态",
+        "responses": {
+          "200": {
+            "description": "面板健康状态",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponse" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "创建浏览器会话",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "会话已创建",
+            "headers": { "Set-Cookie": { "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionResponse" } } }
+          },
+          "401": { "description": "用户名或密码不正确" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "operationId": "getSession",
+        "summary": "读取当前浏览器会话",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "当前用户",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionResponse" } } }
+          },
+          "401": { "description": "会话无效或已过期" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "summary": "撤销当前浏览器会话",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "204": { "description": "会话已撤销" },
+          "401": { "description": "会话无效或已过期" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "读取面板框架状态",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "已认证的面板框架状态",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StatusResponse" } } }
+          },
+          "401": { "description": "需要有效的浏览器会话" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "operationId": "getPanelVersion",
+        "summary": "读取面板版本",
+        "description": "读取当前 GSManager 面板版本。此工具只读，不改变面板状态。",
+        "x-mcp-tool": "get_panel_version",
+        "security": [{ "apiKey": [] }],
+        "responses": {
+          "200": {
+            "description": "面板版本",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VersionResponse" } } }
+          },
+          "401": { "description": "API Key 无效或已撤销" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/keys": {
+      "post": {
+        "operationId": "createAPIKey",
+        "summary": "签发当前用户的 API Key",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/APIKeyRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "密钥仅在此响应中返回一次",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/APIKeyResponse" } } }
+          },
+          "401": { "description": "需要有效的浏览器会话" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/keys/{keyID}": {
+      "delete": {
+        "operationId": "revokeAPIKey",
+        "summary": "撤销 API Key",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "keyID", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }],
+        "responses": {
+          "204": { "description": "密钥已撤销" },
+          "401": { "description": "需要有效的浏览器会话" },
+          "404": { "description": "密钥不存在或不属于当前用户" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "Error": {
+        "description": "请求失败",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      }
+    },
+    "securitySchemes": {
+      "sessionCookie": { "type": "apiKey", "in": "cookie", "name": "gsm_session" },
+      "apiKey": { "type": "http", "scheme": "bearer", "bearerFormat": "opaque API Key" }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["status", "version", "initialized", "webReady"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ready", "starting"] },
+          "version": { "type": "string" },
+          "initialized": { "type": "boolean" },
+          "webReady": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "password": { "type": "string", "minLength": 12, "maxLength": 128 }
+        },
+        "additionalProperties": false
+      },
+      "SessionResponse": {
+        "type": "object",
+        "required": ["username", "role"],
+        "properties": {
+          "username": { "type": "string" },
+          "role": { "type": "string", "enum": ["admin", "user"] }
+        },
+        "additionalProperties": false
+      },
+      "VersionResponse": {
+        "type": "object",
+        "required": ["version"],
+        "properties": { "version": { "type": "string" } },
+        "additionalProperties": false
+      },
+      "StatusResponse": {
+        "type": "object",
+        "required": ["version", "ready", "components", "transport"],
+        "properties": {
+          "version": { "type": "string" },
+          "ready": { "type": "boolean" },
+          "components": { "$ref": "#/components/schemas/StatusComponents" },
+          "transport": { "$ref": "#/components/schemas/TransportStatus" }
+        },
+        "additionalProperties": false
+      },
+      "StatusComponents": {
+        "type": "object",
+        "required": ["panel", "database", "rest", "mcp", "federation"],
+        "properties": {
+          "panel": { "$ref": "#/components/schemas/VersionComponent" },
+          "database": { "$ref": "#/components/schemas/ComponentStatus" },
+          "rest": { "$ref": "#/components/schemas/ComponentStatus" },
+          "mcp": { "$ref": "#/components/schemas/MCPStatus" },
+          "federation": { "$ref": "#/components/schemas/FederationStatus" }
+        },
+        "additionalProperties": false
+      },
+      "ComponentStatus": {
+        "type": "object",
+        "required": ["status"],
+        "properties": { "status": { "type": "string", "enum": ["ready", "unavailable"] } },
+        "additionalProperties": false
+      },
+      "VersionComponent": {
+        "type": "object",
+        "required": ["status", "version"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ready", "unavailable"] },
+          "version": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "MCPStatus": {
+        "type": "object",
+        "required": ["status", "endpoint", "tools"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ready", "unavailable"] },
+          "endpoint": { "type": "string" },
+          "tools": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "FederationStatus": {
+        "type": "object",
+        "required": ["status", "remoteId", "endpoint"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ready", "unavailable"] },
+          "remoteId": { "type": "string" },
+          "endpoint": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "TransportStatus": {
+        "type": "object",
+        "required": ["https"],
+        "properties": {
+          "https": { "type": "boolean" },
+          "warning": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "APIKeyRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 64 } },
+        "additionalProperties": false
+      },
+      "APIKeyResponse": {
+        "type": "object",
+        "required": ["id", "name", "key"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "key": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

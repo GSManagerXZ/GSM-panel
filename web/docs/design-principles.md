@@ -1,0 +1,101 @@
+# 面板前端设计约束（P1 框架页）
+
+本文件记录本轮前端的设计判断，供后续页面与 Remote 作者沿用。视觉规范以负责人要求和实际项目为准，此处只固定已有决定；不是对外文档。
+
+> 关于设计工具产物：本仓写入范围只到 `GSM-panel/web/**`，因此不创建仓库根的 `PRODUCT.md` / `DESIGN.md`，也不生成 `.impeccable/` 工作目录。`impeccable context` 因此报 `NO_PRODUCT_MD`，机械检测器 `detect` 仍可运行并对源码给出结论。本文件代替本轮的设计系统记录；方向契约见文末。
+
+## 场景与界面模式
+
+- 使用者是本轮的首个管理员，在办公机、笔记本或弱光机房旁检查刚部署的 GSM 4.0 面板：登录、确认版本与就绪、确认 REST/MCP/插件接线。典型任务是核对，不是长时间创作。
+- 因此本轮界面为 Operate 型工作界面：熟悉的中后台结构（顶栏 + 侧栏 + 内容区）、Semi 标准控件、紧凑密度。表达只出现在四处：字号层级、色盘用法、密度、一个签名动作。
+
+## 主题与色板
+
+- 主题由宿主集中持有，切到暗色只走 Semi 官方机制：`document.body[theme-mode="dark"]`。默认跟随系统 `prefers-color-scheme`，用户可显式选择浅色/暗色/跟随系统。
+- 不覆写任何 `--semi-*` 设计变量，不改 Semi 全局选择器。自有样式只用 `--semi-color-*`、`--semi-shadow-*` 等变量取值，因此明暗两套色盘自动跟随。
+- 颜色只承担语义：`success` 绿=正常，`warning` 琥珀=降级/提示，`danger` 红=错误，`grey` 中性=未知。不做纯装饰性着色。
+
+## 字体与密度
+
+- 正文与标题沿用 Semi 默认字体栈与字号；页面标题 `Typography.Title heading={3}`，区块标题 `heading={5}`。
+- 辅助说明固定 13px，页脚注脚 12px；不覆写 Semi 组件内部字号。版本号、端点、时间戳、协议版本等测量性数据用等宽栈（CSS Modules 内定义 `.mono`），避免与正文混淆。等宽只用于这类数据，不用于装饰。
+- 间距节奏：区块之间 32px，卡片内部 16px，行内元素 8px。标题上方留白大于下方。
+
+## 签名动作
+
+- 仪表盘核心是一条「接线链」：用 Semi `Timeline` 的连接线表示框架组件的依赖顺序（面板进程 → 数据库 → 会话 → REST → MCP → 前端 Remote），节点颜色即真实状态，节点内容是该组件真实返回值（版本、端点、工具名、Remote ID）。链不是装饰图，每一环都必须来自 `/api/v1/status` 的实际响应。
+
+## 状态矩阵
+
+| 状态 | 表现 |
+| --- | --- |
+| 会话加载 | 居中 `Spin`，`aria-busy`，不闪烁布局 |
+| 未登录 / 401 | 登录页；不展示任何业务数据 |
+| status 请求失败 | `Banner type="danger"` 说明失败步骤与原因，提供「重试」 |
+| 组件状态未知字段 | 原样显示后端字符串，Tag 用灰色，不猜测语义 |
+| Remote 加载中 | 插槽内 `Spin` + 文案「正在加载随包 Remote」 |
+| Remote 加载失败 | `Banner type="danger"` + 可展开诊断（错误信息与入口地址）+「重试」 |
+| Remote 协议不兼容 | `Banner type="warning"` 列出期望范围与实际版本，不渲染 Remote 组件 |
+| 明文 HTTP | `status.transport.warning` 为真时显示 `Banner type="warning"`，只提示不阻断 |
+| 长文本 | 端点、ID 用等宽并可换行；`Typography.Text ellipsis` 仅在有明确宽度时使用 |
+
+## 可访问性
+
+- 所有图标按钮带 `aria-label`；桌面同时显示文字，窄屏只留图标与可读名称。导航用 `Nav` 的键盘行为。
+- 焦点可见：全局 `:focus-visible` 用 `--semi-color-focus-border` 描边，不依赖颜色变化。
+- 异步状态容器用 `aria-live="polite"`（状态区）与 `aria-busy`（加载区）。
+- 尊重 `prefers-reduced-motion: reduce`：关闭自有过渡，仅保留 Semi 组件默认行为。
+
+## 隔离与工程约束
+
+- Host 与 Remote 均使用 CSS Modules（`*.module.css`）；Remote 不引入 Semi 全局 CSS，也不写全局选择器。
+- 只允许两条 bundle：宿主 `dist/` 与 Remote `dist/remote/`（`base` 为 `/remote/`），运行时用 `document.baseURI` 解析 Remote 入口，保证同源相对、无 CDN。
+- Remote 构建用空的 `rollupOptions.input`：`remoteEntry.js` 与暴露模块由 federation 插件产出，不需要应用入口（不写 input 会回退到宿主 `index.html`，把整个宿主壳层再打包一份）。`dts: false` 关闭 `@mf-types` 声明生成。
+- `npm run build` 在 `build:remote` 后运行 `scripts/check-remote-output.mjs`：断言 `dist/remote` 顶层只有 `remoteEntry.js` 与 `assets/`（不含 `.html` 占位或 `@mf-types*`），并检查产物 CSS 无全局选择器、`:global`、Semi 全局类与 `@import`，阻止 Remote 源码写 `theme-mode` 或 `--semi-*`。
+- React / ReactDOM / `@douyinfe/semi-ui` / `@douyinfe/semi-icons` 由宿主单例提供；Remote 以 `singleton` 声明，且 `react` 需 `eager`，否则 `jsx-runtime` 在模块求值期不可用。
+- 插槽内容按组件级错误边界隔离：任一 Remote 面板抛错或版本不兼容，只降级该插槽，宿主壳层保持可用。
+
+## 方向契约（P1 框架页）
+
+**THESIS**：一个可核对的接线视图。首屏不是「指标卡片墙」，而是一条从面板进程到前端 Remote 的链；链上每一环都带后端真实返回值，异常处就地重试。链不是装饰图，删掉任何一环都会让「框架到底接没接上」无法回答。
+
+**OWN-WORLD**：Semi 2.x 标准控件 + `--semi-*` 变量。中性底（`bg-0` 内容、`bg-1` 侧栏与卡片），单一 `primary` 色只用于主操作、当前导航项和链上的「进行中」节点；`success/warning/danger` 只承担状态语义。等宽字体仅出现在版本号、端点、协议版本、工具名这类测量数据上；不用渐变、不用自绘图标、不给卡片叠阴影。
+
+**STORY**：管理员登录后十秒内回答三个问题——面板版本对不对、库和会话活着吗、REST/MCP/Remote 是否接上。发现不对时能读到失败步骤、原始错误与入口地址，并能重试；即使 Remote 加载失败，后端状态仍然可读。
+
+**FIRST VIEWPORT**：56px 顶栏（品牌、主题、账号），左侧 224px 插槽导航；内容区首屏是标题行（右侧「刷新状态」是唯一主操作）、左 1.4fr 的接线链与右 1fr 的框架事实并列，再往下是 Dashboard 插槽面板。窄屏把侧栏导航折叠进顶栏第二行，链与事实改为单列。
+
+**FORM**：Operate 界面，代码主导（无设计稿、无竞品截图，负责人仅指定 Semi + 克制的工作界面）。签名动作 = Semi `Timeline` 绘制的接线链，节点颜色即真实状态。`seed: none (pinned)`：方向由本轮委派说明与既有 `design-principles.md` 固定，未跑 concept-seed 掷签，也没有可视化 comp。
+
+**FINISH**：unreviewed and undocumented is unfinished；本轮的「review」受写入范围限制，只做类型检查、构建与机械检测，浏览器实测由负责人执行；设计记录只写在本文件。
+
+## 布局与信息架构（本轮落地）
+
+| 区域 | 内容 | 说明 |
+| --- | --- | --- |
+| 顶栏 | 品牌、主题选择、账号与退出 | 主题选择列出「跟随系统/浅色/深色」，当前项打勾；账号菜单显示真实角色 |
+| 侧栏 | 框架概览 / 配置验证 / 页面渲染 | 三个插槽各一页；底部署名宿主插槽协议与 Remote ID，均为契约常量 |
+| 框架概览 | 接线链 + 框架事实 + 传输提示 + Dashboard 插槽 + 原始响应 | 数据只来自 `/api/v1/status` 与 `/api/v1/auth/session` |
+| 配置验证 | 宿主/Remote 边界说明 + Config 插槽 | Remote 只读 `--semi-*` 采样，证明主题由宿主单点持有 |
+| 页面渲染 | 插槽说明 + Page 插槽 | Remote 展示端点复制与浏览器传输事实，验证整页内容与复制降级 |
+
+插槽面板统一为 Semi `Card`：标题、Remote 状态标签（加载中/已挂载/加载失败/协议不兼容）、内容区、页脚的单例核对报告。面板内部不再嵌套卡片。
+
+## 组件与状态映射
+
+| 需求 | 组件与规则 |
+| --- | --- |
+| 页面标题 / 区块标题 | `Typography.Title heading={3}` / `heading={5}` |
+| 链、状态标签 | `Timeline`（`dataSource`）+ `Tag`；未知状态原样显示后端字符串，色只用灰 |
+| 键值事实 | `Descriptions`（`align="left"`），测量值套等宽类 |
+| 加载 | 首屏会话用居中 `Spin`；状态区用 `Skeleton`；插槽内用 `Spin` +「正在加载随包 Remote」 |
+| 失败 / 降级 | `Banner type="danger"` 说明失败步骤、原因、可否重试；协议不兼容用 `type="warning"` |
+| 空态 | `Empty`：说明缺哪个字段、去哪里看原始响应 |
+| 复制（Remote） | `Button`（`aria-label="复制…"`）+ 自有 `copyText`：先试异步剪贴板，HTTP 或权限被拒时退回隐藏 textarea + `execCommand`，按真实结果提示「已复制」或「手动选中」 |
+| 主题/账号菜单 | `Dropdown`（`trigger="click"`、`showTick`） |
+| 导航 | `Nav`（桌面竖直、窄屏水平），`items` 在模块级定义一次以保持引用稳定 |
+
+## 验证边界
+
+- 本轮只做 `npm run typecheck`、`npm run build` 与机械检测；不启动正式服务、不做浏览器实机与截图评审。裁决口径：**已构建交付，未实测／待负责人验收**。
+- 暗色与窄屏依据 Semi 官方机制与 CSS 断点编写，未经实机截图确认。
