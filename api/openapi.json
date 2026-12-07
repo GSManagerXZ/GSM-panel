@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "GSManager Panel API",
-    "version": "0.1.6",
+    "version": "0.1.8",
     "description": "GSManager 面板 REST 接口。仅标记为 API Key 的操作使用与 MCP 共用的 Authorization: Bearer <API_KEY>；会话接口不能用 API Key 代替。浏览器登录和写操作要求 Origin 与面板地址同源。所有 JSON 请求体上限为 16 KiB。"
   },
   "servers": [{ "url": "/" }],
@@ -237,6 +237,90 @@
           "403": { "$ref": "#/components/responses/Error", "description": "Origin 缺失或不同源" },
           "404": { "$ref": "#/components/responses/Error", "description": "不存在、已撤销或不属于当前用户" },
           "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/system-upgrade/inspections": {
+      "post": {
+        "operationId": "submitSystemUpgradeInspection",
+        "summary": "上传并分析一个离线升级包",
+        "description": "仅超级管理可使用浏览器会话上传一个 Windows ZIP 或 Linux TAR.GZ。面板只读校验，不执行包内内容；接收完整归档并成功入队后返回预检编号和任务编号。上传必须同源，断连时先按预检编号查询，不要自动重传。请求体中的文件字段必须且只能是 archive，实际大小上限为 1 GiB。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "description": "唯一的离线归档文件字段 archive；不使用客户端文件名作为路径或组件标识。",
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["archive"],
+                "properties": { "archive": { "type": "string", "format": "binary", "description": "单个 Windows ZIP 或 Linux TAR.GZ 文件，最多 1 GiB。" } },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": { "description": "完整归档已接收并进入面板任务队列", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SystemUpgradeInspectionAccepted" } } } },
+          "400": { "$ref": "#/components/responses/Error", "description": "请求不是单个 archive 文件，或 multipart 格式无效" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可上传，或 Origin 缺失/不同源；拒绝发生在读取归档之前" },
+          "408": { "$ref": "#/components/responses/Error", "description": "归档上传超时，未入队；可重新选择文件提交" },
+          "409": { "$ref": "#/components/responses/Error", "description": "已有归档接收或分析正在进行" },
+          "413": { "$ref": "#/components/responses/Error", "description": "请求或压缩包超过 1 GiB 上限" },
+          "415": { "$ref": "#/components/responses/Error", "description": "请求必须使用 multipart/form-data" },
+          "503": { "$ref": "#/components/responses/Error", "description": "面板任务队列不可用；归档未入队" },
+          "507": { "$ref": "#/components/responses/Error", "description": "私有暂存或磁盘空间不足；归档未入队" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/system-upgrade/inspections/{inspectionID}": {
+      "get": {
+        "operationId": "getSystemUpgradeInspection",
+        "summary": "读取离线升级包分析状态和结果",
+        "description": "仅发起该预检的超级管理可查询。结果为短期内存摘要；面板重启、编号不存在或结果过期均返回 404。查询只读且不记录操作审计。只有符合受管面板及发行信任条件的候选包可以另行确认应用；预检不执行升级。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "inspectionID", "in": "path", "required": true, "description": "上传成功响应中返回的服务端预检编号。", "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" } }],
+        "responses": {
+          "200": { "description": "预检状态及可选的结构化归档分析结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SystemUpgradeInspection" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可读取" },
+          "404": { "$ref": "#/components/responses/Error", "description": "编号不存在、无权访问、结果过期或面板已重启" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/system-upgrade/inspections/{inspectionID}/apply": {
+      "post": {
+        "operationId": "applyPanelUpgrade",
+        "summary": "确认应用已预检的面板升级",
+        "description": "仅发起预检的超级管理可同源确认，无需请求体。确认绑定原包和当前构建，仅切换受管面板。短时断开时查询原编号，不要自动重发。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "inspectionID", "in": "path", "required": true, "description": "原预检编号，亦为升级应用编号。", "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" } }],
+        "responses": {
+          "202": { "description": "已记录确认，按同一编号查询执行结果", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PanelUpgradeApplication" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "仅允许超级管理使用同源 Cookie 会话" },
+          "404": { "$ref": "#/components/responses/Error", "description": "预检不存在、已失效或不属于当前用户" },
+          "409": { "$ref": "#/components/responses/Error", "description": "候选不可应用，或已有升级在途" },
+          "503": { "$ref": "#/components/responses/Error", "description": "无法确认执行器或交接状态，请按原编号核对" }
+        }
+      }
+    },
+    "/api/v1/system-upgrade/applications/{inspectionID}": {
+      "get": {
+        "operationId": "getPanelUpgradeApplication",
+        "summary": "读取面板升级的持久回执",
+        "description": "仅确认该升级的超级管理可查询。回执可跨面板重启，查询不重放请求，不另记录操作审计。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "inspectionID", "in": "path", "required": true, "description": "确认升级所用的原预检编号。", "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" } }],
+        "responses": {
+          "200": { "description": "面板升级状态或终态回执", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PanelUpgradeApplication" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "仅限超级管理读取" },
+          "404": { "$ref": "#/components/responses/Error", "description": "编号未确认或不属于当前用户" },
+          "503": { "$ref": "#/components/responses/Error", "description": "暂时无法查询持久状态" }
         }
       }
     },
@@ -571,6 +655,89 @@
         "properties": {
           "items": { "type": "array", "description": "本页任务，按编号降序。", "items": { "$ref": "#/components/schemas/TaskSummary" } },
           "nextBefore": { "type": "integer", "format": "int64", "description": "存在下一页时作为后续请求的 before 游标。" }
+        },
+        "additionalProperties": false
+      },
+      "SystemUpgradeInspectionAccepted": {
+        "type": "object", "required": ["inspectionId", "taskId"],
+        "properties": {
+          "inspectionId": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "服务端生成的预检编号，用于读取分析结果；不是文件路径。" },
+          "taskId": { "type": "integer", "format": "int64", "minimum": 1, "description": "面板任务中心中的异步分析任务编号。" }
+        },
+        "additionalProperties": false
+      },
+      "SystemUpgradeInspection": {
+        "type": "object", "required": ["inspectionId", "taskId", "status", "progress", "message", "createdAt", "updatedAt"],
+        "properties": {
+          "inspectionId": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "服务端生成的预检编号。" },
+          "taskId": { "type": "integer", "format": "int64", "minimum": 1, "description": "对应的面板异步任务编号。" },
+          "status": { "$ref": "#/components/schemas/TaskStatus", "description": "分析任务状态。" },
+          "progress": { "type": "integer", "minimum": 0, "maximum": 100, "description": "分析阶段的进度百分比。" },
+          "message": { "type": "string", "description": "可面向用户展示的当前阶段说明。" },
+          "error": { "type": "string", "description": "失败时的安全中文原因；不包含原始错误、路径或凭据。" },
+          "createdAt": { "type": "string", "format": "date-time", "description": "预检创建时间，UTC。" },
+          "updatedAt": { "type": "string", "format": "date-time", "description": "预检状态最后更新时间，UTC。" },
+          "result": { "$ref": "#/components/schemas/SystemUpgradeInspectionResult", "description": "分析完成后的结构化归档结果；任务结束前省略。" }
+        },
+        "additionalProperties": false
+      },
+      "PanelUpgradeApplication": {
+        "type": "object", "required": ["id", "archiveSha256", "version", "status"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "与原预检相同的升级编号。" },
+          "archiveSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "已确认的整包 SHA-256。" },
+          "version": { "type": "string", "description": "尝试应用的面板版本，成功前不代表当前运行版本。" },
+          "status": { "type": "string", "enum": ["pending", "succeeded", "failed", "rolled_back", "recovery_required"], "description": "确认后的持久执行状态；必须核对回执，不能根据重连推断成功。" },
+          "message": { "type": "string", "description": "安全的中文状态说明。" }
+        },
+        "additionalProperties": false
+      },
+      "SystemUpgradeInspectionResult": {
+        "type": "object", "required": ["archiveSha256", "targetOS", "targetArch", "manifestVersion", "signatureStatus", "applyAvailable", "upgradeable", "nodeComponents", "auxiliaryComponents"],
+        "properties": {
+          "archiveSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "完整压缩归档内容的 SHA-256；不代表发行源可信。" },
+          "targetOS": { "type": "string", "description": "清单声明的发行目标操作系统。" },
+          "targetArch": { "type": "string", "description": "清单声明的发行目标架构。" },
+          "manifestVersion": { "type": "integer", "minimum": 1, "maximum": 3, "description": "release-manifest.json 的格式版本。" },
+          "signatureStatus": { "type": "string", "enum": ["absent", "present_unverified", "verified"], "description": "发行签名不存在、未通过本机信任验证或已验证。" },
+          "applyAvailable": { "type": "boolean", "description": "是否可为此预检另行确认应用面板自升级。" },
+          "applyUnavailableReason": { "type": "string", "description": "不可应用时的中文原因。" },
+          "upgradeable": { "type": "boolean", "description": "是否至少声明一个面板、Agent 或插件候选项，不代表兼容、可信或允许执行。" },
+          "panel": { "$ref": "#/components/schemas/SystemUpgradePanelComponent", "description": "清单声明的面板候选项；包内没有面板时省略。" },
+          "nodeComponents": { "type": "array", "description": "Agent 与插件候选项；节点管理尚未开放，本轮不验证实际节点兼容性。", "items": { "$ref": "#/components/schemas/SystemUpgradeComponent" } },
+          "auxiliaryComponents": { "type": "array", "description": "调试客户端及 Linux 文件执行器等辅助载荷，不作为独立远程升级目标。", "items": { "$ref": "#/components/schemas/SystemUpgradeComponent" } }
+        },
+        "additionalProperties": false
+      },
+      "SystemUpgradePanelComponent": {
+        "type": "object", "required": ["version", "panelSchema", "currentVersion", "currentSchema", "currentOS", "currentArch", "compatible", "mismatches"],
+        "properties": {
+          "version": { "type": "string", "description": "归档内面板组件声明版本；版本相同不代表构建相同。" },
+          "panelSchema": { "type": "integer", "minimum": 1, "description": "归档内面板要求的 SQLite schema 版本。" },
+          "currentVersion": { "type": "string", "description": "当前运行面板版本。" },
+          "currentSchema": { "type": "integer", "minimum": 1, "description": "当前面板 SQLite schema 版本。" },
+          "currentOS": { "type": "string", "description": "本机运行面板的操作系统标识。" },
+          "currentArch": { "type": "string", "description": "本机运行面板的架构标识。" },
+          "compatible": { "type": "boolean", "description": "目标平台与 SQLite schema 是否符合当前面板分析条件。" },
+          "mismatches": { "type": "array", "description": "不兼容时列出的具体平台或 schema 原因。", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "SystemUpgradeComponent": {
+        "type": "object", "required": ["id", "kind", "version", "dependencies"],
+        "properties": {
+          "id": { "type": "string", "description": "发行清单校验通过的组件标识。" },
+          "kind": { "type": "string", "enum": ["agent", "plugin", "devClient", "fileExecutor"], "description": "发行清单声明且已校验的组件类型。" },
+          "version": { "type": "string", "description": "发行清单声明且已校验的组件版本。" },
+          "dependencies": { "type": "array", "description": "发行清单声明且已校验的组件依赖。", "items": { "$ref": "#/components/schemas/SystemUpgradeDependency" } }
+        },
+        "additionalProperties": false
+      },
+      "SystemUpgradeDependency": {
+        "type": "object", "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "description": "依赖组件标识。" },
+          "ipcMajor": { "type": "integer", "minimum": 1, "description": "插件依赖的 Agent IPC 主版本；其他依赖不返回此字段。" }
         },
         "additionalProperties": false
       },

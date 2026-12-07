@@ -14,7 +14,8 @@
     "build": "npm run clean && npm run build:remote && npm run check:remote && npm run build:host",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "test:openapi": "node --test tests/openapi.test.mjs"
+    "test:openapi": "node --test tests/openapi.test.mjs",
+    "test:upgrade": "node --test tests/system-upgrade.test.mjs"
   },
   "dependencies": {
     "@douyinfe/semi-icons": "2.105.2",

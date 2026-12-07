@@ -10,6 +10,7 @@ import {
   IconOrderedList,
   IconSetting,
   IconUserGroup,
+  IconVersionStroked,
 } from '@douyinfe/semi-icons';
 import type { PanelRoute } from '../routes';
 import styles from './TopNav.module.css';
@@ -49,6 +50,7 @@ const SETTINGS_GROUP: NavGroup = {
   icon: <IconSetting />,
   items: [
     { key: 'settings', label: '面板设置', icon: <IconSetting /> },
+    { key: 'upgrade', label: '系统升级', icon: <IconVersionStroked /> },
     { key: 'audit', label: '操作审计', icon: <IconHistory /> },
     { key: 'logs', label: '面板日志', icon: <IconFile /> },
   ],

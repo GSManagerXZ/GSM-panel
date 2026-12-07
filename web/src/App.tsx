@@ -13,6 +13,7 @@ import { UsersPage } from './pages/users/UsersPage';
 import { AuditPage } from './pages/AuditPage';
 import { LogsPage } from './pages/LogsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { UpgradePage } from './pages/system-upgrade/UpgradePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ROUTE_HASH, canAccess, resolveRoute, type PanelRoute } from './routes';
 import styles from './App.module.css';
@@ -40,6 +41,8 @@ function renderPanelPage(route: PanelRoute, role: string): ReactNode {
       return role === 'admin' ? <LogsPage /> : <DashboardPage />;
     case 'settings':
       return role === 'admin' ? <SettingsPage /> : <DashboardPage />;
+    case 'upgrade':
+      return role === 'admin' ? <UpgradePage /> : <DashboardPage />;
     case 'me':
       return <ProfilePage />;
   }

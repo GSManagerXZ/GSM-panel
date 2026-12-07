@@ -26,6 +26,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,9 +56,10 @@ func run() error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(struct {
-			Version string `json:"version"`
-			Schema  int    `json:"schema"`
-		}{config.Version, store.SchemaVersion})
+			Version              string `json:"version"`
+			Schema               int    `json:"schema"`
+			PanelUpgradeProtocol int    `json:"panelUpgradeProtocol"`
+		}{config.Version, store.SchemaVersion, 1})
 	}
 	init := len(args) > 0 && args[0] == "init-admin"
 	ifNeeded := init && len(args) == 2 && args[1] == "--if-needed"
@@ -122,6 +124,10 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		return err
 	}
 	defer history.Close()
+	upgradeManager, err := systemupgrade.OpenManager(filepath.Join(cfg.DataDir, "system-upgrade"))
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	taskRunner := tasks.NewRunner(ctx, data, history, logger)
@@ -132,7 +138,28 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 			logger.Warn("等待面板异步任务退出超时，未结束状态将在下次启动时核对", "error", err)
 		}
 	}()
-	app := &server.Server{Store: data, Tasks: taskRunner, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	updater, err := systemupgrade.OpenUpdater(os.Getenv(systemupgrade.UpdaterDirEnv))
+	if err != nil {
+		logger.Warn("面板更新执行器不可用，仍支持离线包只读预检", "error", err)
+	}
+	app := &server.Server{Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	if updater != nil {
+		applicationDone := make(chan struct{})
+		go func() {
+			defer close(applicationDone)
+			ticker := time.NewTicker(2 * time.Second)
+			defer ticker.Stop()
+			for {
+				app.ReconcilePanelUpgrade(ctx)
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { stop(); <-applicationDone }()
+	}
 	gin.SetMode(gin.ReleaseMode)
 	router, err := newPanelRouter(app, static, cfg.TrustedProxies)
 	if err != nil {

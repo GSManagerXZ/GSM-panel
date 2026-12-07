@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/tasks"
 	"github.com/gin-gonic/gin"
 )
@@ -27,15 +29,18 @@ const maxConcurrentPasswordChecks = 4
 var loginSlots = make(chan struct{}, maxConcurrentPasswordChecks)
 
 type Server struct {
-	Store    *store.Store
-	Tasks    *tasks.Runner
-	Audit    *audit.Store
-	RunLog   *runlog.Writer
-	Logger   *slog.Logger
-	Version  string
-	WebReady bool
-	HTTPS    bool
-	MCPTools []string
+	Store          *store.Store
+	Tasks          *tasks.Runner
+	SystemUpgrade  *systemupgrade.Manager
+	PanelUpdater   *systemupgrade.Updater
+	upgradeApplyMu sync.Mutex
+	Audit          *audit.Store
+	RunLog         *runlog.Writer
+	Logger         *slog.Logger
+	Version        string
+	WebReady       bool
+	HTTPS          bool
+	MCPTools       []string
 }
 
 func (s *Server) GetHealth(c *gin.Context) {

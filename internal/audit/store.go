@@ -145,6 +145,18 @@ CREATE INDEX entries_occurred_at ON entries(occurred_at_ns);
 }
 
 func (s *Store) Record(ctx context.Context, entry Entry) error {
+	return s.record(ctx, entry, false)
+}
+
+// RecordOnce is for durable transitions with a stable, non-reused target ID.
+func (s *Store) RecordOnce(ctx context.Context, entry Entry) error {
+	if entry.TargetID == "" {
+		return fmt.Errorf("写入幂等审计记录失败：缺少目标编号")
+	}
+	return s.record(ctx, entry, true)
+}
+
+func (s *Store) record(ctx context.Context, entry Entry, once bool) error {
 	occurredAt := entry.OccurredAt
 	if occurredAt.IsZero() {
 		occurredAt = time.Now()
@@ -153,11 +165,16 @@ func (s *Store) Record(ctx context.Context, entry Entry) error {
 	if !time.Unix(0, occurredAtNS).Equal(occurredAt) {
 		return fmt.Errorf("写入审计记录失败：发生时间超出可存储范围")
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO entries
+	query := `INSERT INTO entries
  (occurred_at_ns, user_id, username, requester_ip, operation, operation_label, transport, method, route, status, duration_ms, outcome, target_id)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, occurredAtNS, entry.UserID, entry.Username,
-		entry.RequesterIP, entry.Operation, entry.OperationLabel, entry.Transport, entry.Method, entry.Route, entry.Status,
-		entry.DurationMS, entry.Outcome, entry.TargetID)
+ SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
+	args := []any{occurredAtNS, entry.UserID, entry.Username, entry.RequesterIP, entry.Operation, entry.OperationLabel, entry.Transport,
+		entry.Method, entry.Route, entry.Status, entry.DurationMS, entry.Outcome, entry.TargetID}
+	if once {
+		query += ` WHERE NOT EXISTS (SELECT 1 FROM entries WHERE operation=? AND target_id=?)`
+		args = append(args, entry.Operation, entry.TargetID)
+	}
+	_, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("写入审计记录失败：%w", err)
 	}

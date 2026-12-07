@@ -104,7 +104,8 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
   return readJson<T>(response, path);
 }
 
-function extractErrorReason(body: string): string {
+/** 从后端错误响应里取出可直接展示的原因；XHR 上传与 fetch 请求共用同一口径 */
+export function extractErrorReason(body: string): string {
   const trimmed = body.trim();
   if (trimmed === '' || trimmed.startsWith('<')) {
     return '';

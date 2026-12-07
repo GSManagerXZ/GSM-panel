@@ -11,6 +11,7 @@ export type PanelRoute =
   | 'audit'
   | 'logs'
   | 'settings'
+  | 'upgrade'
   | 'me';
 
 export const ROUTE_TITLES: Record<PanelRoute, string> = {
@@ -22,6 +23,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
   audit: '操作审计',
   logs: '面板日志',
   settings: '面板设置',
+  upgrade: '系统升级',
   me: '个人中心',
 };
 
@@ -34,10 +36,17 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
   audit: '#/audit',
   logs: '#/logs',
   settings: '#/settings',
+  upgrade: '#/upgrade',
   me: '#/me',
 };
 
-const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>(['users', 'audit', 'logs', 'settings']);
+const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
+  'users',
+  'audit',
+  'logs',
+  'settings',
+  'upgrade',
+]);
 
 export function isAdminRoute(route: PanelRoute): boolean {
   return ADMIN_ROUTES.has(route);

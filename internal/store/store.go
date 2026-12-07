@@ -116,6 +116,16 @@ CREATE TABLE IF NOT EXISTS panel_tasks (
  finished_at_ns INTEGER
 );
 CREATE INDEX IF NOT EXISTS panel_tasks_owner_id ON panel_tasks(owner_id, id);
+CREATE TABLE IF NOT EXISTS panel_upgrades (
+ id TEXT PRIMARY KEY,
+ owner_id INTEGER NOT NULL REFERENCES users(id),
+ username TEXT NOT NULL,
+ archive_sha256 TEXT NOT NULL,
+ version TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (status IN ('pending', 'succeeded', 'failed', 'rolled_back', 'recovery_required')),
+ submitted_at_ns INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS panel_upgrades_one_pending ON panel_upgrades(status) WHERE status = 'pending';
 CREATE TABLE IF NOT EXISTS user_login_state (
  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  locked_password_hash TEXT,

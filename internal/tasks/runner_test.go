@@ -12,6 +12,71 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
+func TestRunnerUsesBusinessAuditEvents(t *testing.T) {
+	dir := t.TempDir()
+	data, err := store.Open(filepath.Join(dir, "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	history, err := audit.Open(filepath.Join(dir, "audit.sqlite"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Close()
+	actor, err := data.CreateUser("worker", "fixture-test-password", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	runner := NewRunner(ctx, data, history, slog.New(slog.DiscardHandler))
+	defer runner.Shutdown(ctx)
+	finished := make(chan string, 1)
+	targetID := "0123456789abcdef0123456789abcdef"
+	_, err = runner.Submit(ctx, actor.User, "system-upgrade.inspection", "分析离线升级包", func(context.Context, Report) error {
+		return nil
+	}, SubmitOption{
+		Audit: &AuditEvents{
+			SubmitCode: "submitUpgradeInspection", SubmitLabel: "提交系统升级包分析：「" + targetID + "」",
+			FinishCode: "finishUpgradeInspection", FinishLabel: "完成系统升级包分析：「" + targetID + "」", TargetID: targetID,
+		},
+		OnFinish: func(status, _ string) { finished <- status },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case status := <-finished:
+		if status != "succeeded" {
+			t.Fatalf("终态回调 = %s", status)
+		}
+	case <-ctx.Done():
+		t.Fatal("任务没有完成")
+	}
+	if err := runner.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := history.List(ctx, actor.ID, 0, 10)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("应只有两条业务审计：%+v，%v", entries, err)
+	}
+	codes := map[string]audit.Entry{}
+	for _, entry := range entries {
+		codes[entry.Operation] = entry
+		detail, err := history.Get(ctx, entry.ID, actor.ID)
+		if err != nil || detail.TargetID != targetID {
+			t.Fatalf("审计目标编号错误：%+v，详情=%+v，%v", entry, detail, err)
+		}
+	}
+	if codes["submitUpgradeInspection"].OperationLabel == "" || codes["finishUpgradeInspection"].OperationLabel == "" {
+		t.Fatalf("缺少业务审计事件：%+v", codes)
+	}
+	if _, ok := codes["submitPanelTask"]; ok {
+		t.Fatal("业务审计模式不得重复写入泛化任务审计")
+	}
+}
+
 func TestRunnerKeepsAcceptedTaskAfterRequestCancellation(t *testing.T) {
 	dir := t.TempDir()
 	data, err := store.Open(filepath.Join(dir, "panel.sqlite"))

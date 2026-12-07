@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for ComponentStatusStatus.
@@ -102,6 +103,33 @@ func (e MCPStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for PanelUpgradeApplicationStatus.
+const (
+	PanelUpgradeApplicationStatusFailed           PanelUpgradeApplicationStatus = "failed"
+	PanelUpgradeApplicationStatusPending          PanelUpgradeApplicationStatus = "pending"
+	PanelUpgradeApplicationStatusRecoveryRequired PanelUpgradeApplicationStatus = "recovery_required"
+	PanelUpgradeApplicationStatusRolledBack       PanelUpgradeApplicationStatus = "rolled_back"
+	PanelUpgradeApplicationStatusSucceeded        PanelUpgradeApplicationStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the PanelUpgradeApplicationStatus enum.
+func (e PanelUpgradeApplicationStatus) Valid() bool {
+	switch e {
+	case PanelUpgradeApplicationStatusFailed:
+		return true
+	case PanelUpgradeApplicationStatusPending:
+		return true
+	case PanelUpgradeApplicationStatusRecoveryRequired:
+		return true
+	case PanelUpgradeApplicationStatusRolledBack:
+		return true
+	case PanelUpgradeApplicationStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionResponseRole.
 const (
 	SessionResponseRoleAdmin SessionResponseRole = "admin"
@@ -120,27 +148,72 @@ func (e SessionResponseRole) Valid() bool {
 	}
 }
 
+// Defines values for SystemUpgradeComponentKind.
+const (
+	Agent        SystemUpgradeComponentKind = "agent"
+	DevClient    SystemUpgradeComponentKind = "devClient"
+	FileExecutor SystemUpgradeComponentKind = "fileExecutor"
+	Plugin       SystemUpgradeComponentKind = "plugin"
+)
+
+// Valid indicates whether the value is a known member of the SystemUpgradeComponentKind enum.
+func (e SystemUpgradeComponentKind) Valid() bool {
+	switch e {
+	case Agent:
+		return true
+	case DevClient:
+		return true
+	case FileExecutor:
+		return true
+	case Plugin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SystemUpgradeInspectionResultSignatureStatus.
+const (
+	Absent            SystemUpgradeInspectionResultSignatureStatus = "absent"
+	PresentUnverified SystemUpgradeInspectionResultSignatureStatus = "present_unverified"
+	Verified          SystemUpgradeInspectionResultSignatureStatus = "verified"
+)
+
+// Valid indicates whether the value is a known member of the SystemUpgradeInspectionResultSignatureStatus enum.
+func (e SystemUpgradeInspectionResultSignatureStatus) Valid() bool {
+	switch e {
+	case Absent:
+		return true
+	case PresentUnverified:
+		return true
+	case Verified:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskStatus.
 const (
-	Failed      TaskStatus = "failed"
-	Interrupted TaskStatus = "interrupted"
-	Queued      TaskStatus = "queued"
-	Running     TaskStatus = "running"
-	Succeeded   TaskStatus = "succeeded"
+	TaskStatusFailed      TaskStatus = "failed"
+	TaskStatusInterrupted TaskStatus = "interrupted"
+	TaskStatusQueued      TaskStatus = "queued"
+	TaskStatusRunning     TaskStatus = "running"
+	TaskStatusSucceeded   TaskStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the TaskStatus enum.
 func (e TaskStatus) Valid() bool {
 	switch e {
-	case Failed:
+	case TaskStatusFailed:
 		return true
-	case Interrupted:
+	case TaskStatusInterrupted:
 		return true
-	case Queued:
+	case TaskStatusQueued:
 		return true
-	case Running:
+	case TaskStatusRunning:
 		return true
-	case Succeeded:
+	case TaskStatusSucceeded:
 		return true
 	default:
 		return false
@@ -438,6 +511,27 @@ type PanelLogPage struct {
 	Items []PanelLogEntry `json:"items"`
 }
 
+// PanelUpgradeApplication defines model for PanelUpgradeApplication.
+type PanelUpgradeApplication struct {
+	// ArchiveSha256 已确认的整包 SHA-256。
+	ArchiveSha256 string `json:"archiveSha256"`
+
+	// Id 与原预检相同的升级编号。
+	Id string `json:"id"`
+
+	// Message 安全的中文状态说明。
+	Message *string `json:"message,omitempty"`
+
+	// Status 确认后的持久执行状态；必须核对回执，不能根据重连推断成功。
+	Status PanelUpgradeApplicationStatus `json:"status"`
+
+	// Version 尝试应用的面板版本，成功前不代表当前运行版本。
+	Version string `json:"version"`
+}
+
+// PanelUpgradeApplicationStatus 确认后的持久执行状态；必须核对回执，不能根据重连推断成功。
+type PanelUpgradeApplicationStatus string
+
 // PasswordRequest defines model for PasswordRequest.
 type PasswordRequest struct {
 	// Password 目标普通用户的新密码，区分大小写。
@@ -486,6 +580,138 @@ type StatusResponse struct {
 	Transport TransportStatus `json:"transport"`
 
 	// Version 正在运行的面板版本。
+	Version string `json:"version"`
+}
+
+// SystemUpgradeComponent defines model for SystemUpgradeComponent.
+type SystemUpgradeComponent struct {
+	// Dependencies 发行清单声明且已校验的组件依赖。
+	Dependencies []SystemUpgradeDependency `json:"dependencies"`
+
+	// Id 发行清单校验通过的组件标识。
+	Id string `json:"id"`
+
+	// Kind 发行清单声明且已校验的组件类型。
+	Kind SystemUpgradeComponentKind `json:"kind"`
+
+	// Version 发行清单声明且已校验的组件版本。
+	Version string `json:"version"`
+}
+
+// SystemUpgradeComponentKind 发行清单声明且已校验的组件类型。
+type SystemUpgradeComponentKind string
+
+// SystemUpgradeDependency defines model for SystemUpgradeDependency.
+type SystemUpgradeDependency struct {
+	// Id 依赖组件标识。
+	Id string `json:"id"`
+
+	// IpcMajor 插件依赖的 Agent IPC 主版本；其他依赖不返回此字段。
+	IpcMajor *int `json:"ipcMajor,omitempty"`
+}
+
+// SystemUpgradeInspection defines model for SystemUpgradeInspection.
+type SystemUpgradeInspection struct {
+	// CreatedAt 预检创建时间，UTC。
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Error 失败时的安全中文原因；不包含原始错误、路径或凭据。
+	Error *string `json:"error,omitempty"`
+
+	// InspectionId 服务端生成的预检编号。
+	InspectionId string `json:"inspectionId"`
+
+	// Message 可面向用户展示的当前阶段说明。
+	Message string `json:"message"`
+
+	// Progress 分析阶段的进度百分比。
+	Progress int `json:"progress"`
+
+	// Result 分析完成后的结构化归档结果；任务结束前省略。
+	Result *SystemUpgradeInspectionResult `json:"result,omitempty"`
+
+	// Status 分析任务状态。
+	Status TaskStatus `json:"status"`
+
+	// TaskId 对应的面板异步任务编号。
+	TaskId int64 `json:"taskId"`
+
+	// UpdatedAt 预检状态最后更新时间，UTC。
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// SystemUpgradeInspectionAccepted defines model for SystemUpgradeInspectionAccepted.
+type SystemUpgradeInspectionAccepted struct {
+	// InspectionId 服务端生成的预检编号，用于读取分析结果；不是文件路径。
+	InspectionId string `json:"inspectionId"`
+
+	// TaskId 面板任务中心中的异步分析任务编号。
+	TaskId int64 `json:"taskId"`
+}
+
+// SystemUpgradeInspectionResult defines model for SystemUpgradeInspectionResult.
+type SystemUpgradeInspectionResult struct {
+	// ApplyAvailable 是否可为此预检另行确认应用面板自升级。
+	ApplyAvailable bool `json:"applyAvailable"`
+
+	// ApplyUnavailableReason 不可应用时的中文原因。
+	ApplyUnavailableReason *string `json:"applyUnavailableReason,omitempty"`
+
+	// ArchiveSha256 完整压缩归档内容的 SHA-256；不代表发行源可信。
+	ArchiveSha256 string `json:"archiveSha256"`
+
+	// AuxiliaryComponents 调试客户端及 Linux 文件执行器等辅助载荷，不作为独立远程升级目标。
+	AuxiliaryComponents []SystemUpgradeComponent `json:"auxiliaryComponents"`
+
+	// ManifestVersion release-manifest.json 的格式版本。
+	ManifestVersion int `json:"manifestVersion"`
+
+	// NodeComponents Agent 与插件候选项；节点管理尚未开放，本轮不验证实际节点兼容性。
+	NodeComponents []SystemUpgradeComponent `json:"nodeComponents"`
+
+	// Panel 清单声明的面板候选项；包内没有面板时省略。
+	Panel *SystemUpgradePanelComponent `json:"panel,omitempty"`
+
+	// SignatureStatus 发行签名不存在、未通过本机信任验证或已验证。
+	SignatureStatus SystemUpgradeInspectionResultSignatureStatus `json:"signatureStatus"`
+
+	// TargetArch 清单声明的发行目标架构。
+	TargetArch string `json:"targetArch"`
+
+	// TargetOS 清单声明的发行目标操作系统。
+	TargetOS string `json:"targetOS"`
+
+	// Upgradeable 是否至少声明一个面板、Agent 或插件候选项，不代表兼容、可信或允许执行。
+	Upgradeable bool `json:"upgradeable"`
+}
+
+// SystemUpgradeInspectionResultSignatureStatus 发行签名不存在、未通过本机信任验证或已验证。
+type SystemUpgradeInspectionResultSignatureStatus string
+
+// SystemUpgradePanelComponent defines model for SystemUpgradePanelComponent.
+type SystemUpgradePanelComponent struct {
+	// Compatible 目标平台与 SQLite schema 是否符合当前面板分析条件。
+	Compatible bool `json:"compatible"`
+
+	// CurrentArch 本机运行面板的架构标识。
+	CurrentArch string `json:"currentArch"`
+
+	// CurrentOS 本机运行面板的操作系统标识。
+	CurrentOS string `json:"currentOS"`
+
+	// CurrentSchema 当前面板 SQLite schema 版本。
+	CurrentSchema int `json:"currentSchema"`
+
+	// CurrentVersion 当前运行面板版本。
+	CurrentVersion string `json:"currentVersion"`
+
+	// Mismatches 不兼容时列出的具体平台或 schema 原因。
+	Mismatches []string `json:"mismatches"`
+
+	// PanelSchema 归档内面板要求的 SQLite schema 版本。
+	PanelSchema int `json:"panelSchema"`
+
+	// Version 归档内面板组件声明版本；版本相同不代表构建相同。
 	Version string `json:"version"`
 }
 
@@ -666,6 +892,12 @@ type ListMyAuditParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// SubmitSystemUpgradeInspectionMultipartBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
+type SubmitSystemUpgradeInspectionMultipartBody struct {
+	// Archive 单个 Windows ZIP 或 Linux TAR.GZ 文件，最多 1 GiB。
+	Archive openapi_types.File `json:"archive"`
+}
+
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
 	// Scope 查询范围，省略或 mine 仅看本人；仅超级管理可指定 all 查看全部用户。
@@ -701,6 +933,9 @@ type LoginJSONRequestBody = LoginRequest
 
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyRequest
+
+// SubmitSystemUpgradeInspectionMultipartRequestBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
+type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspectionMultipartBody
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequest
@@ -758,6 +993,18 @@ type ServerInterface interface {
 	// GetStatus 读取面板框架状态
 	// (GET /api/v1/status)
 	GetStatus(c *gin.Context)
+	// GetPanelUpgradeApplication 读取面板升级的持久回执
+	// (GET /api/v1/system-upgrade/applications/{inspectionID})
+	GetPanelUpgradeApplication(c *gin.Context, inspectionID string)
+	// SubmitSystemUpgradeInspection 上传并分析一个离线升级包
+	// (POST /api/v1/system-upgrade/inspections)
+	SubmitSystemUpgradeInspection(c *gin.Context)
+	// GetSystemUpgradeInspection 读取离线升级包分析状态和结果
+	// (GET /api/v1/system-upgrade/inspections/{inspectionID})
+	GetSystemUpgradeInspection(c *gin.Context, inspectionID string)
+	// ApplyPanelUpgrade 确认应用已预检的面板升级
+	// (POST /api/v1/system-upgrade/inspections/{inspectionID}/apply)
+	ApplyPanelUpgrade(c *gin.Context, inspectionID string)
 	// ListTasks 分页读取面板异步任务
 	// (GET /api/v1/tasks)
 	ListTasks(c *gin.Context, params ListTasksParams)
@@ -1144,6 +1391,94 @@ func (siw *ServerInterfaceWrapper) GetStatus(c *gin.Context) {
 	siw.Handler.GetStatus(c)
 }
 
+// GetPanelUpgradeApplication operation middleware
+func (siw *ServerInterfaceWrapper) GetPanelUpgradeApplication(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inspectionID" -------------
+	var inspectionID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionID", c.Param("inspectionID"), &inspectionID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inspectionID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetPanelUpgradeApplication(c, inspectionID)
+}
+
+// SubmitSystemUpgradeInspection operation middleware
+func (siw *ServerInterfaceWrapper) SubmitSystemUpgradeInspection(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SubmitSystemUpgradeInspection(c)
+}
+
+// GetSystemUpgradeInspection operation middleware
+func (siw *ServerInterfaceWrapper) GetSystemUpgradeInspection(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inspectionID" -------------
+	var inspectionID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionID", c.Param("inspectionID"), &inspectionID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inspectionID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSystemUpgradeInspection(c, inspectionID)
+}
+
+// ApplyPanelUpgrade operation middleware
+func (siw *ServerInterfaceWrapper) ApplyPanelUpgrade(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inspectionID" -------------
+	var inspectionID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionID", c.Param("inspectionID"), &inspectionID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inspectionID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ApplyPanelUpgrade(c, inspectionID)
+}
+
 // ListTasks operation middleware
 func (siw *ServerInterfaceWrapper) ListTasks(c *gin.Context) {
 
@@ -1373,6 +1708,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/keys", wrapper.ListAPIKeys)
 	router.POST(options.BaseURL+"/api/v1/keys", wrapper.CreateAPIKey)
 	router.DELETE(options.BaseURL+"/api/v1/keys/:keyID", wrapper.RevokeAPIKey)
+	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections", wrapper.SubmitSystemUpgradeInspection)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID", wrapper.GetSystemUpgradeInspection)
+	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/apply", wrapper.ApplyPanelUpgrade)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/applications/:inspectionID", wrapper.GetPanelUpgradeApplication)
 	router.GET(options.BaseURL+"/api/v1/tasks", wrapper.ListTasks)
 	router.GET(options.BaseURL+"/api/v1/audit", wrapper.ListAudit)
 	router.GET(options.BaseURL+"/api/v1/audit/:auditID", wrapper.GetAudit)
