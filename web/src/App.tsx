@@ -1,18 +1,77 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Spin } from '@douyinfe/semi-ui';
 import { SessionProvider, useSession } from './auth/SessionProvider';
 import { StatusProvider } from './status/StatusProvider';
 import { ThemeProvider } from './theme/ThemeProvider';
-import { AppShell, type PanelPage } from './layout/AppShell';
+import { AppShell } from './layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { PagePage } from './pages/PagePage';
+import { UsersPage } from './pages/users/UsersPage';
+import { AuditPage } from './pages/AuditPage';
+import { LogsPage } from './pages/LogsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { ROUTE_HASH, canAccess, resolveRoute, type PanelRoute } from './routes';
 import styles from './App.module.css';
+
+/**
+ * 路由只映射到页面组件；管理页在路由解析和渲染处都按角色兜底，
+ * 普通用户既看不到入口，也不会挂载管理页面或触发其请求。
+ */
+function renderPanelPage(route: PanelRoute, role: string): ReactNode {
+  switch (route) {
+    case 'dashboard':
+      return <DashboardPage />;
+    case 'config':
+      return <ConfigPage />;
+    case 'page':
+      return <PagePage />;
+    case 'users':
+      return role === 'admin' ? <UsersPage /> : <DashboardPage />;
+    case 'audit':
+      return role === 'admin' ? <AuditPage /> : <DashboardPage />;
+    case 'logs':
+      return role === 'admin' ? <LogsPage /> : <DashboardPage />;
+    case 'settings':
+      return role === 'admin' ? <SettingsPage /> : <DashboardPage />;
+    case 'me':
+      return <ProfilePage />;
+  }
+}
 
 function SessionGate() {
   const { state } = useSession();
-  const [page, setPage] = useState<PanelPage>('dashboard');
+  const [route, setRoute] = useState<PanelRoute>('dashboard');
+  const role = state.user?.role;
+
+  useEffect(() => {
+    if (role === undefined) {
+      return;
+    }
+    const syncFromHash = () => {
+      const next = resolveRoute(window.location.hash, role);
+      setRoute(next);
+      if (window.location.hash !== ROUTE_HASH[next]) {
+        window.history.replaceState(null, '', ROUTE_HASH[next]);
+      }
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [role]);
+
+  const handleNavigate = useCallback(
+    (next: PanelRoute) => {
+      if (role === undefined || !canAccess(next, role)) {
+        return;
+      }
+      window.location.hash = ROUTE_HASH[next];
+      setRoute(next);
+    },
+    [role],
+  );
 
   if (state.phase === 'loading') {
     return (
@@ -27,10 +86,15 @@ function SessionGate() {
     return <LoginPage initialError={state.error} />;
   }
 
+  const user = state.user;
+  if (user === undefined) {
+    return null;
+  }
+
   return (
     <StatusProvider>
-      <AppShell page={page} onNavigate={setPage}>
-        {page === 'dashboard' ? <DashboardPage /> : page === 'config' ? <ConfigPage /> : <PagePage />}
+      <AppShell route={route} role={user.role} onNavigate={handleNavigate}>
+        {renderPanelPage(route, user.role)}
       </AppShell>
     </StatusProvider>
   );

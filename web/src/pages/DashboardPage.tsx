@@ -164,7 +164,7 @@ export function DashboardPage() {
     <div className={styles.page}>
       <div className={styles.head}>
         <div className={styles.headText}>
-          <Typography.Title heading={3} className={styles.title}>
+          <Typography.Title heading={3} component="h1" className={styles.title}>
             框架概览
           </Typography.Title>
           <p className={styles.lede}>

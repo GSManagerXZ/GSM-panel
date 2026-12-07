@@ -12,7 +12,7 @@ import (
 )
 
 // Version 是当前二进制的发行版本，不受运行环境覆盖。
-var Version = "0.1.3"
+var Version = "0.1.6"
 
 type Config struct {
 	Listen             string

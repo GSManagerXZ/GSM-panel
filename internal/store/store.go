@@ -26,6 +26,12 @@ var (
 	ErrSessionNotFound    = errors.New("会话无效或已过期")
 	ErrKeyNotFound        = errors.New("API Key 不存在或不属于当前用户")
 	ErrAlreadyInitialized = errors.New("面板已经初始化管理员")
+	ErrUsernameTaken      = errors.New("用户名已存在，请换一个用户名")
+	ErrInvalidUsername    = errors.New("用户名去除首尾空白后须为 1 到 64 个字符")
+	ErrInvalidPassword    = errors.New("密码长度必须为 12 到 128 个字符")
+	ErrInvalidRole        = errors.New("用户组必须是超级管理或普通用户")
+	ErrOrdinaryUserOnly   = errors.New("只能修改普通用户账号")
+	ErrUserNotFound       = errors.New("账号不存在")
 )
 
 type User struct {
@@ -93,6 +99,13 @@ CREATE TABLE IF NOT EXISTS api_keys (
  created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS api_keys_active ON api_keys(key_hash, revoked);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS api_keys_user ON api_keys(user_id);
+CREATE TABLE IF NOT EXISTS user_login_state (
+ user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ locked_password_hash TEXT,
+ generation INTEGER NOT NULL
+);
 `
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -133,9 +146,11 @@ func (s *Store) Initialized() (bool, error) {
 
 func (s *Store) CreateAdmin(username, password string) error {
 	username = strings.TrimSpace(username)
-	passwordLength := utf8.RuneCountInString(password)
-	if username == "" || utf8.RuneCountInString(username) > 64 || len(password) > 512 || passwordLength < 12 || passwordLength > 128 {
-		return fmt.Errorf("管理员用户名不能为空且密码长度必须为 12 到 128 个字符")
+	if err := ValidateUsername(username); err != nil {
+		return err
+	}
+	if err := ValidatePassword(password); err != nil {
+		return err
 	}
 	hash, err := hashPassword(password)
 	if err != nil {
@@ -162,24 +177,39 @@ func (s *Store) CreateAdmin(username, password string) error {
 	return nil
 }
 
-func (s *Store) Authenticate(username, password string) (User, error) {
-	var user User
-	var hash string
-	err := s.db.QueryRow("SELECT id, username, role, password_hash FROM users WHERE username = ?", strings.TrimSpace(username)).Scan(&user.ID, &user.Username, &user.Role, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		_ = verifyPassword(password, dummyPasswordHash)
-		return User{}, ErrInvalidCredentials
-	}
+func (s *Store) Login(username, password string, ttl time.Duration) (User, string, error) {
+	user, hash, generation, err := s.verifyLogin(username, password)
 	if err != nil {
-		return User{}, fmt.Errorf("读取用户失败：%w", err)
+		return User{}, "", err
 	}
-	if !verifyPassword(password, hash) {
-		return User{}, ErrInvalidCredentials
+	token, err := s.createSession(user.ID, hash, generation, ttl)
+	if err != nil {
+		return User{}, "", err
 	}
-	return user, nil
+	return user, token, nil
 }
 
-func (s *Store) CreateSession(userID int64, ttl time.Duration) (string, error) {
+func (s *Store) verifyLogin(username, password string) (User, string, int64, error) {
+	var user User
+	var hash string
+	var generation int64
+	err := s.db.QueryRow(`SELECT u.id, u.username, u.role, u.password_hash, COALESCE(st.generation, 0)
+FROM users u LEFT JOIN user_login_state st ON st.user_id = u.id
+WHERE u.username = ? AND st.locked_password_hash IS NULL`, strings.TrimSpace(username)).Scan(&user.ID, &user.Username, &user.Role, &hash, &generation)
+	if errors.Is(err, sql.ErrNoRows) {
+		_ = verifyPassword(password, dummyPasswordHash)
+		return User{}, "", 0, ErrInvalidCredentials
+	}
+	if err != nil {
+		return User{}, "", 0, fmt.Errorf("读取用户失败：%w", err)
+	}
+	if !verifyPassword(password, hash) {
+		return User{}, "", 0, ErrInvalidCredentials
+	}
+	return user, hash, generation, nil
+}
+
+func (s *Store) createSession(userID int64, verifiedHash string, generation int64, ttl time.Duration) (string, error) {
 	token, err := randomToken(32)
 	if err != nil {
 		return "", fmt.Errorf("生成会话令牌失败：%w", err)
@@ -189,8 +219,17 @@ func (s *Store) CreateSession(userID int64, ttl time.Duration) (string, error) {
 		return "", fmt.Errorf("生成会话编号失败：%w", err)
 	}
 	now := time.Now()
-	if _, err := s.db.Exec("INSERT INTO sessions(id, token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)", id, tokenHash(token), userID, now.Add(ttl).Unix(), now.Unix()); err != nil {
+	// 核对已验证的摘要仍有效，防止重置密码后用旧验证结果写入新会话。
+	result, err := s.db.Exec(`INSERT INTO sessions(id, token_hash, user_id, expires_at, created_at)
+SELECT ?, ?, u.id, ?, ? FROM users u LEFT JOIN user_login_state st ON st.user_id = u.id
+WHERE u.id = ? AND u.password_hash = ? AND st.locked_password_hash IS NULL AND COALESCE(st.generation, 0) = ?`, id, tokenHash(token), now.Add(ttl).Unix(), now.Unix(), userID, verifiedHash, generation)
+	if err != nil {
 		return "", fmt.Errorf("保存会话失败：%w", err)
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return "", fmt.Errorf("核对会话写入结果失败：%w", err)
+	} else if n != 1 {
+		return "", ErrInvalidCredentials
 	}
 	return token, nil
 }
@@ -200,7 +239,8 @@ func (s *Store) Session(token string) (User, error) {
 	var expires int64
 	err := s.db.QueryRow(`SELECT u.id, u.username, u.role, s.expires_at
 FROM sessions s JOIN users u ON u.id = s.user_id
-WHERE s.token_hash = ? AND s.revoked = 0`, tokenHash(token)).Scan(&user.ID, &user.Username, &user.Role, &expires)
+WHERE s.token_hash = ? AND s.revoked = 0
+ AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = u.id AND locked_password_hash IS NOT NULL)`, tokenHash(token)).Scan(&user.ID, &user.Username, &user.Role, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrSessionNotFound
 	}
@@ -221,7 +261,7 @@ func (s *Store) RevokeSession(token string) error {
 	return nil
 }
 
-func (s *Store) CreateAPIKey(userID int64, name string) (APIKey, error) {
+func (s *Store) CreateAPIKey(userID int64, sessionToken, name string) (APIKey, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 64 || len(name) > 256 {
 		return APIKey{}, fmt.Errorf("API Key 名称不能为空且不能超过 64 个字符")
@@ -234,29 +274,41 @@ func (s *Store) CreateAPIKey(userID int64, name string) (APIKey, error) {
 	if err != nil {
 		return APIKey{}, fmt.Errorf("生成 API Key 失败：%w", err)
 	}
-	if _, err := s.db.Exec("INSERT INTO api_keys(id, user_id, name, key_hash, created_at) VALUES (?, ?, ?, ?, ?)", id, userID, name, tokenHash(key), time.Now().Unix()); err != nil {
+	now := time.Now().Unix()
+	// 在写入时再次校验同一个会话，防止已撤销的会话在解禁后继续签发。
+	result, err := s.db.Exec(`INSERT INTO api_keys(id, user_id, name, key_hash, created_at)
+SELECT ?, user_id, ?, ?, ? FROM sessions
+WHERE token_hash = ? AND user_id = ? AND revoked = 0 AND expires_at > ?
+ AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = sessions.user_id AND locked_password_hash IS NOT NULL)`, id, name, tokenHash(key), now, tokenHash(sessionToken), userID, now)
+	if err != nil {
 		return APIKey{}, fmt.Errorf("保存 API Key 失败：%w", err)
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return APIKey{}, fmt.Errorf("核对 API Key 写入结果失败：%w", err)
+	} else if n != 1 {
+		return APIKey{}, ErrSessionNotFound
 	}
 	return APIKey{ID: id, Name: name, Key: key}, nil
 }
 
-func (s *Store) RevokeAPIKey(userID int64, id string) error {
-	result, err := s.db.Exec("UPDATE api_keys SET revoked = 1 WHERE id = ? AND user_id = ? AND revoked = 0", id, userID)
+func (s *Store) RevokeAPIKey(userID int64, id string) (string, error) {
+	var name string
+	err := s.db.QueryRow(`UPDATE api_keys SET revoked = 1 WHERE id = ? AND user_id = ? AND revoked = 0 RETURNING name`, id, userID).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrKeyNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("撤销 API Key 失败：%w", err)
+		return "", fmt.Errorf("撤销 API Key 失败：%w", err)
 	}
-	count, err := result.RowsAffected()
-	if err != nil || count != 1 {
-		return ErrKeyNotFound
-	}
-	return nil
+	return name, nil
 }
 
 func (s *Store) APIKey(key string) (User, error) {
 	var user User
 	err := s.db.QueryRow(`SELECT u.id, u.username, u.role
 FROM api_keys k JOIN users u ON u.id = k.user_id
-WHERE k.key_hash = ? AND k.revoked = 0`, tokenHash(key)).Scan(&user.ID, &user.Username, &user.Role)
+WHERE k.key_hash = ? AND k.revoked = 0
+ AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = u.id AND locked_password_hash IS NOT NULL)`, tokenHash(key)).Scan(&user.ID, &user.Username, &user.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrKeyNotFound
 	}

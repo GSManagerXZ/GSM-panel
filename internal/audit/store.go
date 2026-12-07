@@ -15,23 +15,24 @@ import (
 const (
 	applicationID = 0x47534155 // GSAU
 	schemaVersion = 1
-	entryColumns  = `id, occurred_at_ns, user_id, username, requester_ip, operation, transport, method, route, status, duration_ms, outcome`
+	entryColumns  = `id, occurred_at_ns, user_id, username, requester_ip, operation, operation_label, transport, method, route, status, duration_ms, outcome`
 )
 
 type Entry struct {
-	ID          int64
-	OccurredAt  time.Time
-	UserID      int64
-	Username    string
-	RequesterIP string
-	Operation   string
-	Transport   string
-	Method      string
-	Route       string
-	Status      int
-	DurationMS  int64
-	Outcome     string
-	TargetID    string
+	ID             int64
+	OccurredAt     time.Time
+	UserID         int64
+	Username       string
+	RequesterIP    string
+	Operation      string
+	OperationLabel string
+	Transport      string
+	Method         string
+	Route          string
+	Status         int
+	DurationMS     int64
+	Outcome        string
+	TargetID       string
 }
 
 type Store struct {
@@ -86,6 +87,17 @@ func initSchema(db *sql.DB) error {
 	}
 	switch {
 	case appID == applicationID && version == schemaVersion:
+		var labelColumn int
+		if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('entries') WHERE name = 'operation_label'`).Scan(&labelColumn); err != nil {
+			return fmt.Errorf("检查审计库事件字段失败：%w", err)
+		}
+		if labelColumn == 0 {
+			// 只加列且保留默认值，旧程序仍可打开数据库和写入请求记录。
+			if _, err := tx.Exec(`ALTER TABLE entries ADD COLUMN operation_label TEXT NOT NULL DEFAULT ''`); err != nil {
+				return fmt.Errorf("新增审计库事件字段失败：%w", err)
+			}
+			return tx.Commit()
+		}
 		return nil
 	case appID != 0 && appID != applicationID:
 		return fmt.Errorf("数据库标识不匹配，不是面板审计库")
@@ -115,7 +127,8 @@ CREATE TABLE entries (
  status INTEGER NOT NULL,
  duration_ms INTEGER NOT NULL,
  outcome TEXT NOT NULL,
- target_id TEXT NOT NULL DEFAULT ''
+ target_id TEXT NOT NULL DEFAULT '',
+ operation_label TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX entries_user_id ON entries(user_id, id);
 CREATE INDEX entries_occurred_at ON entries(occurred_at_ns);
@@ -141,9 +154,9 @@ func (s *Store) Record(ctx context.Context, entry Entry) error {
 		return fmt.Errorf("写入审计记录失败：发生时间超出可存储范围")
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO entries
- (occurred_at_ns, user_id, username, requester_ip, operation, transport, method, route, status, duration_ms, outcome, target_id)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, occurredAtNS, entry.UserID, entry.Username,
-		entry.RequesterIP, entry.Operation, entry.Transport, entry.Method, entry.Route, entry.Status,
+ (occurred_at_ns, user_id, username, requester_ip, operation, operation_label, transport, method, route, status, duration_ms, outcome, target_id)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, occurredAtNS, entry.UserID, entry.Username,
+		entry.RequesterIP, entry.Operation, entry.OperationLabel, entry.Transport, entry.Method, entry.Route, entry.Status,
 		entry.DurationMS, entry.Outcome, entry.TargetID)
 	if err != nil {
 		return fmt.Errorf("写入审计记录失败：%w", err)
@@ -151,15 +164,72 @@ func (s *Store) Record(ctx context.Context, entry Entry) error {
 	return nil
 }
 
+type Filter struct {
+	UserID   int64
+	From, To *time.Time
+}
+
+func (f Filter) Valid() bool {
+	for _, bound := range []*time.Time{f.From, f.To} {
+		if bound != nil && !time.Unix(0, bound.UnixNano()).Equal(*bound) {
+			return false
+		}
+	}
+	return f.From == nil || f.To == nil || f.From.Before(*f.To)
+}
+
+// Snapshot 固定导出的留存起点和记录上界，各批独立读取。
+type Snapshot struct {
+	Filter
+	cutoff, maxID int64
+}
+
+func (s *Store) Snapshot(ctx context.Context, filter Filter) (Snapshot, error) {
+	snapshot := Snapshot{Filter: filter, cutoff: s.cutoff()}
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM entries`).Scan(&snapshot.maxID)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("读取审计记录导出上界失败：%w", err)
+	}
+	return snapshot, nil
+}
+
 func (s *Store) List(ctx context.Context, userID, before int64, limit int) ([]Entry, error) {
+	return s.ListFiltered(ctx, Filter{UserID: userID}, before, limit)
+}
+
+func (s *Store) ListFiltered(ctx context.Context, filter Filter, before int64, limit int) ([]Entry, error) {
+	return s.list(ctx, Snapshot{Filter: filter, cutoff: s.cutoff()}, before, limit, false)
+}
+
+func (s *Store) ListSnapshot(ctx context.Context, snapshot Snapshot, before int64, limit int) ([]Entry, error) {
+	return s.list(ctx, snapshot, before, limit, true)
+}
+
+func (s *Store) list(ctx context.Context, snapshot Snapshot, before int64, limit int, detail bool) ([]Entry, error) {
 	if limit < 1 || limit > 101 {
 		return nil, fmt.Errorf("查询审计记录失败：单次查询条数必须在 1 至 101 之间")
 	}
-	query := `SELECT ` + entryColumns + `, '' FROM entries WHERE occurred_at_ns >= ?`
-	args := []any{s.cutoff()}
-	if userID != 0 {
+	from := snapshot.cutoff
+	if snapshot.From != nil {
+		from = max(from, snapshot.From.UnixNano())
+	}
+	target := `''`
+	if detail {
+		target = `target_id`
+	}
+	query := `SELECT ` + entryColumns + `, ` + target + ` FROM entries WHERE occurred_at_ns >= ? AND operation_label <> ''`
+	args := []any{from}
+	if snapshot.To != nil {
+		query += ` AND occurred_at_ns < ?`
+		args = append(args, snapshot.To.UnixNano())
+	}
+	if snapshot.UserID != 0 {
 		query += ` AND user_id = ?`
-		args = append(args, userID)
+		args = append(args, snapshot.UserID)
+	}
+	if detail {
+		query += ` AND id <= ?`
+		args = append(args, snapshot.maxID)
 	}
 	if before != 0 {
 		query += ` AND id < ?`
@@ -188,7 +258,7 @@ func (s *Store) List(ctx context.Context, userID, before int64, limit int) ([]En
 
 func (s *Store) Get(ctx context.Context, id, userID int64) (Entry, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+entryColumns+`, target_id FROM entries
- WHERE id = ? AND occurred_at_ns >= ? AND (? = 0 OR user_id = ?)`, id, s.cutoff(), userID, userID)
+ WHERE id = ? AND occurred_at_ns >= ? AND operation_label <> '' AND (? = 0 OR user_id = ?)`, id, s.cutoff(), userID, userID)
 	entry, err := scanEntry(row)
 	if err != nil && err != sql.ErrNoRows {
 		return Entry{}, fmt.Errorf("读取审计记录详情失败：%w", err)
@@ -200,7 +270,7 @@ func scanEntry(row interface{ Scan(...any) error }) (Entry, error) {
 	var entry Entry
 	var occurredAtNS int64
 	if err := row.Scan(&entry.ID, &occurredAtNS, &entry.UserID, &entry.Username, &entry.RequesterIP,
-		&entry.Operation, &entry.Transport, &entry.Method, &entry.Route, &entry.Status, &entry.DurationMS,
+		&entry.Operation, &entry.OperationLabel, &entry.Transport, &entry.Method, &entry.Route, &entry.Status, &entry.DurationMS,
 		&entry.Outcome, &entry.TargetID); err != nil {
 		return Entry{}, err
 	}

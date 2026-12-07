@@ -1,6 +1,7 @@
 package runlog
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -182,6 +183,12 @@ func TestDoesNotFollowLogSymlink(t *testing.T) {
 		t.Fatalf("链接轮换写入 = %d, %v", n, err)
 	}
 	checkBody(t, dir, "target.txt", "不能修改")
+	if f, _, err := w.OpenDownload(context.Background(), now.Format(time.DateOnly)); !errors.Is(err, ErrChanged) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("日志下载未拒绝符号链接：%v", err)
+	}
 }
 
 func TestConcurrentWriteAndPrune(t *testing.T) {

@@ -118,7 +118,7 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		return err
 	}
 	defer history.Close()
-	app := &server.Server{Store: data, Audit: history, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	app := &server.Server{Store: data, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
 	gin.SetMode(gin.ReleaseMode)
 	router, err := newPanelRouter(app, static, cfg.TrustedProxies)
 	if err != nil {
@@ -182,11 +182,7 @@ func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.En
 	if err := router.SetTrustedProxies(proxies); err != nil {
 		return nil, fmt.Errorf("配置可信反向代理失败：%w", err)
 	}
-	capture, err := app.AuditRequests()
-	if err != nil {
-		return nil, fmt.Errorf("初始化操作审计路由失败：%w", err)
-	}
-	router.Use(capture, gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
+	router.Use(gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
 		// 不输出 panic 值或原始请求，这些内容可能含凭据。
 		app.Logger.Error("处理面板请求时发生异常", "route", c.FullPath())
 		c.AbortWithStatusJSON(http.StatusInternalServerError, api.ErrorResponse{Error: "处理面板请求时发生异常"})
@@ -203,6 +199,9 @@ func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.En
 			c.Header("Cache-Control", "no-store")
 		}
 		c.Next()
+		if c.Writer.Status() >= http.StatusInternalServerError {
+			app.Logger.Error("面板请求未完成", "route", c.FullPath(), "status", c.Writer.Status())
+		}
 	})
 	api.RegisterHandlersWithOptions(router, app, api.GinServerOptions{ErrorHandler: func(c *gin.Context, _ error, status int) {
 		c.AbortWithStatusJSON(status, api.ErrorResponse{Error: "请求参数格式不正确，请修正后重试"})
@@ -323,26 +322,13 @@ func newMCPServer(app *server.Server) (*mcp.Server, []string, error) {
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, api.VersionResponse, error) {
 		return nil, api.VersionResponse{Version: app.Version}, nil
 	})
-	mcpServer.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
-			result, err := next(ctx, method, request)
-			if method == "tools/call" {
-				operation := "mcp.tools.call"
-				if params, ok := request.GetParams().(*mcp.CallToolParamsRaw); ok && params != nil && params.Name == toolName {
-					operation = toolName
-				}
-				toolResult, _ := result.(*mcp.CallToolResult)
-				server.SetAuditMCPTool(ctx, operation, err != nil || (toolResult != nil && toolResult.IsError))
-			}
-			return result, err
-		}
-	})
+
 	return mcpServer, []string{toolName}, nil
 }
 
 func apiKeyHandler(app *server.Server, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, err := server.AuthenticateAPIKeyHeader(r.Header.Get("Authorization"), app.Store)
+		_, err := server.AuthenticateAPIKeyHeader(r.Header.Get("Authorization"), app.Store)
 		if errors.Is(err, store.ErrKeyNotFound) {
 			http.Error(w, "API Key 无效或已撤销", http.StatusUnauthorized)
 			return
@@ -351,7 +337,6 @@ func apiKeyHandler(app *server.Server, next http.Handler) http.Handler {
 			http.Error(w, "验证 API Key 失败，可重试", http.StatusInternalServerError)
 			return
 		}
-		server.SetAuditActor(r.Context(), user)
 		next.ServeHTTP(w, r)
 	})
 }

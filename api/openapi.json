@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "GSManager Panel API",
-    "version": "0.1.3",
-    "description": "面板框架健康、会话、版本和操作审计接口。"
+    "version": "0.1.6",
+    "description": "GSManager 面板 REST 接口。仅标记为 API Key 的操作使用与 MCP 共用的 Authorization: Bearer <API_KEY>；会话接口不能用 API Key 代替。浏览器登录和写操作要求 Origin 与面板地址同源。所有 JSON 请求体上限为 16 KiB。"
   },
   "servers": [{ "url": "/" }],
   "paths": {
@@ -11,6 +11,7 @@
       "get": {
         "operationId": "getHealth",
         "summary": "读取公开健康状态",
+        "description": "无需登录。返回面板进程版本、管理员初始化和前端资源就绪情况，不表示 Agent 或游戏实例健康。",
         "responses": {
           "200": {
             "description": "面板健康状态",
@@ -24,17 +25,24 @@
       "post": {
         "operationId": "login",
         "summary": "创建浏览器会话",
+        "description": "使用面板用户名和密码登录，无需已有会话。要求 Origin 同源；登录成功设置 HttpOnly 会话 Cookie，HTTPS 时额外设置 Secure。被封禁账号不能登录。",
         "requestBody": {
+          "description": "登录账号凭据。",
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } }
         },
         "responses": {
           "200": {
             "description": "会话已创建",
-            "headers": { "Set-Cookie": { "schema": { "type": "string" } } },
+            "headers": { "Set-Cookie": { "description": "新会话凭据，通常由浏览器管理。", "schema": { "type": "string" } } },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionResponse" } } }
           },
-          "401": { "description": "用户名或密码不正确" },
+          "400": { "$ref": "#/components/responses/Error", "description": "账号输入或 JSON 格式不正确" },
+          "401": { "$ref": "#/components/responses/Error", "description": "凭据无效或账号不可登录" },
+          "403": { "$ref": "#/components/responses/Error", "description": "Origin 缺失或不同源" },
+          "409": { "$ref": "#/components/responses/Error", "description": "面板尚未初始化管理员" },
+          "413": { "$ref": "#/components/responses/BodyTooLarge" },
+          "429": { "$ref": "#/components/responses/PasswordBusy" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -43,13 +51,14 @@
       "get": {
         "operationId": "getSession",
         "summary": "读取当前浏览器会话",
+        "description": "返回当前登录账号的用户名和角色，不返回会话令牌。",
         "security": [{ "sessionCookie": [] }],
         "responses": {
           "200": {
             "description": "当前用户",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionResponse" } } }
           },
-          "401": { "description": "会话无效或已过期" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -58,10 +67,12 @@
       "post": {
         "operationId": "logout",
         "summary": "撤销当前浏览器会话",
+        "description": "要求 Origin 同源。退出当前登录会话并清除其 Cookie，不撤销 API Key 或其他浏览器会话。",
         "security": [{ "sessionCookie": [] }],
         "responses": {
           "204": { "description": "会话已撤销" },
-          "401": { "description": "会话无效或已过期" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "Origin 缺失或不同源" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -70,13 +81,27 @@
       "get": {
         "operationId": "getStatus",
         "summary": "读取面板框架状态",
+        "description": "返回面板、数据库、REST、MCP、前端 Remote 与传输状态，供已登录用户查看，不查询 Agent。",
         "security": [{ "sessionCookie": [] }],
         "responses": {
           "200": {
             "description": "已认证的面板框架状态",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StatusResponse" } } }
           },
-          "401": { "description": "需要有效的浏览器会话" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPIDocument",
+        "summary": "读取当前版本的 API 文档",
+        "description": "已登录用户可获取本次编译嵌入的 OpenAPI 3.1 JSON，包含接口、请求参数、响应和鉴权。不含账号数据或密钥。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "当前构建的 OpenAPI 3.1 契约", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -85,7 +110,7 @@
       "get": {
         "operationId": "getPanelVersion",
         "summary": "读取面板版本",
-        "description": "读取当前 GSManager 面板版本。此工具只读，不改变面板状态。",
+        "description": "使用与 MCP 共用的 API Key 读取当前 GSManager 面板版本。此操作只读，不改变面板状态。",
         "x-mcp-tool": "get_panel_version",
         "security": [{ "apiKey": [] }],
         "responses": {
@@ -93,17 +118,96 @@
             "description": "面板版本",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VersionResponse" } } }
           },
-          "401": { "description": "API Key 无效或已撤销" },
+          "401": { "$ref": "#/components/responses/Error", "description": "未提供 API Key，或 Key 无效、已撤销" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
     },
+    "/api/v1/users": {
+      "get": {
+        "operationId": "listUsers",
+        "summary": "超级管理按固定用户组与编号游标查看账号",
+        "description": "仅超级管理。按账号编号降序分页；不返回密码、会话令牌或 API Key。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "name": "role", "in": "query", "description": "用户组过滤：admin 为超级管理，user 为普通用户；省略时查询两个用户组。", "schema": { "type": "string", "enum": ["admin", "user"] } },
+          { "$ref": "#/components/parameters/Before" }, { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": { "description": "账号摘要，按 ID 降序", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserPage" } } } },
+          "400": { "$ref": "#/components/responses/Error", "description": "用户组、游标或分页大小无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可读取" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createUser",
+        "summary": "超级管理创建用户",
+        "description": "仅超级管理，要求 Origin 同源。创建时须选择超级管理或普通用户；用户名重复时返回冲突。响应中断时先查列表核对结果再重试。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": { "description": "新账号的用户名、初始密码和固定用户组。", "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateUserRequest" } } } },
+        "responses": {
+          "201": { "description": "账号已创建", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserSummary" } } } },
+          "400": { "$ref": "#/components/responses/Error", "description": "账号输入、用户组或 JSON 格式不正确" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足或 Origin 校验失败" }, "409": { "$ref": "#/components/responses/Error", "description": "用户名已存在" },
+          "413": { "$ref": "#/components/responses/BodyTooLarge" }, "429": { "$ref": "#/components/responses/PasswordBusy" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/users/{userID}/password": {
+      "put": {
+        "operationId": "resetUserPassword",
+        "summary": "超级管理重置普通用户密码并撤销其浏览器会话",
+        "description": "仅超级管理，要求 Origin 同源。无需旧密码；现有 API Key 与封禁状态不变。响应中断时先核对账号状态再决定是否重试。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/UserIDPath" }],
+        "requestBody": { "description": "要设置的新密码。", "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PasswordRequest" } } } },
+        "responses": {
+          "204": { "description": "密码已重置" },
+          "400": { "$ref": "#/components/responses/Error", "description": "用户编号、密码或 JSON 格式不正确" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标不是普通用户或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" },
+          "413": { "$ref": "#/components/responses/BodyTooLarge" }, "429": { "$ref": "#/components/responses/PasswordBusy" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/users/{userID}/ban": {
+      "put": {
+        "operationId": "banUser",
+        "summary": "超级管理封禁普通用户并撤销其浏览器会话与 API Key",
+        "description": "仅超级管理，要求 Origin 同源。封禁后账号不能登录，会话与 Key 一并失效。不停止游戏进程；响应中断时可先刷新状态。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/UserIDPath" }],
+        "responses": {
+          "204": { "description": "账号处于封禁状态" },
+          "400": { "$ref": "#/components/responses/Error", "description": "用户编号无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标不是普通用户或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "operationId": "unbanUser",
+        "summary": "超级管理解除普通用户封禁",
+        "description": "仅超级管理，要求 Origin 同源。允许目标账号重新登录；被撤销的会话和 Key 不会恢复。响应中断时可先刷新状态。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/UserIDPath" }],
+        "responses": {
+          "204": { "description": "账号处于未封禁状态" },
+          "400": { "$ref": "#/components/responses/Error", "description": "用户编号无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标不是普通用户或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/keys": {
+      "get": {
+        "operationId": "listAPIKeys",
+        "summary": "读取当前用户的 API Key 元数据",
+        "description": "仅返回当前账号的密钥编号、名称、创建时间和撤销状态，从不返回密钥明文或哈希。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "API Key 元数据，含已撤销记录", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/APIKeyPage" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
       "post": {
         "operationId": "createAPIKey",
         "summary": "签发当前用户的 API Key",
+        "description": "要求 Origin 同源。签发一把 REST 与 MCP 共用的 Key，明文只能在本次响应看到。响应丢失后先核对列表，有新条目就撤销后重新签发。",
         "security": [{ "sessionCookie": [] }],
         "requestBody": {
+          "description": "新密钥的管理名称。",
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/APIKeyRequest" } } }
         },
@@ -112,7 +216,10 @@
             "description": "密钥仅在此响应中返回一次",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/APIKeyResponse" } } }
           },
-          "401": { "description": "需要有效的浏览器会话" },
+          "400": { "$ref": "#/components/responses/Error", "description": "密钥名称或 JSON 格式不正确" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "Origin 缺失或不同源" },
+          "413": { "$ref": "#/components/responses/BodyTooLarge" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -121,12 +228,14 @@
       "delete": {
         "operationId": "revokeAPIKey",
         "summary": "撤销 API Key",
+        "description": "仅能撤销本人 Key，要求 Origin 同源。撤销后 REST 和 MCP 均拒绝该 Key，浏览器会话保持有效。响应中断时先查看撤销状态。",
         "security": [{ "sessionCookie": [] }],
-        "parameters": [{ "name": "keyID", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }],
+        "parameters": [{ "name": "keyID", "in": "path", "required": true, "description": "Key 列表返回的 id，不是密钥明文。", "schema": { "type": "string", "minLength": 1 } }],
         "responses": {
           "204": { "description": "密钥已撤销" },
-          "401": { "description": "需要有效的浏览器会话" },
-          "404": { "description": "密钥不存在或不属于当前用户" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "Origin 缺失或不同源" },
+          "404": { "$ref": "#/components/responses/Error", "description": "不存在、已撤销或不属于当前用户" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -135,12 +244,11 @@
       "get": {
         "operationId": "listAudit",
         "summary": "分页读取操作审计",
-        "description": "管理员可查询所有用户（含未认证请求）；普通用户仅可查询自己的记录。按 ID 降序。",
+        "description": "超级管理可查询所有用户及未认证操作；普通用户仅可查询自己的记录。只返回仍在保留期内的业务操作，按编号降序。",
         "security": [{ "sessionCookie": [] }],
         "parameters": [
-          { "name": "userId", "in": "query", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
-          { "name": "before", "in": "query", "description": "上一页返回的 nextBefore", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
-          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } }
+          { "$ref": "#/components/parameters/UserIDQuery" }, { "$ref": "#/components/parameters/From" }, { "$ref": "#/components/parameters/To" },
+          { "$ref": "#/components/parameters/Before" }, { "$ref": "#/components/parameters/Limit" }
         ],
         "responses": {
           "200": {
@@ -160,7 +268,7 @@
         "summary": "读取单条操作审计详情",
         "description": "普通用户只能读取自己的记录；不返回原始请求、响应或凭据。",
         "security": [{ "sessionCookie": [] }],
-        "parameters": [{ "name": "auditID", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } }],
+        "parameters": [{ "name": "auditID", "in": "path", "required": true, "description": "审计列表返回的记录 id。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } }],
         "responses": {
           "200": {
             "description": "操作审计详情",
@@ -172,34 +280,108 @@
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
+    },
+    "/api/v1/me/audit": {
+      "get": {
+        "operationId": "listMyAudit", "summary": "分页读取当前会话用户的操作审计",
+        "description": "两种角色均只能读取当前账号自己的操作记录，按编号降序，不返回匿名操作。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Before" }, { "$ref": "#/components/parameters/Limit" }],
+        "responses": {
+          "200": { "description": "本人操作审计摘要和可选的下一页游标", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuditPage" } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/me/audit/{auditID}": {
+      "get": {
+        "operationId": "getMyAudit", "summary": "读取当前会话用户的一条操作审计详情",
+        "description": "两种角色均只能读取本人的审计详情；编号不存在、已过期或不属于本人时返回 404。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "auditID", "in": "path", "required": true, "description": "审计列表返回的记录 id。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } }],
+        "responses": {
+          "200": { "description": "本人操作审计详情", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuditDetail" } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/audit/export": {
+      "get": {
+        "operationId": "exportAudit", "summary": "超级管理导出当前筛选结果",
+        "description": "仅超级管理。下载匹配筛选条件的 UTF-8 JSON Lines 文件，按编号降序，每行一条审计详情，不受列表分页限制。单次上限 32 MiB，超限或准备超时时可缩小时间范围再试。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/UserIDQuery" }, { "$ref": "#/components/parameters/From" }, { "$ref": "#/components/parameters/To" }],
+        "responses": {
+          "200": { "description": "操作审计附件", "headers": { "Content-Disposition": { "description": "服务端生成的附件文件名。", "schema": { "type": "string" } }, "Cache-Control": { "description": "不得缓存审计附件。", "schema": { "type": "string", "enum": ["no-store"] } } }, "content": { "application/x-ndjson": { "schema": { "type": "string", "format": "binary" } } } },
+          "400": { "$ref": "#/components/responses/Error", "description": "操作者编号或时间范围无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可导出" }, "413": { "$ref": "#/components/responses/Error", "description": "导出超过 32 MiB，请缩小时间范围" }, "504": { "$ref": "#/components/responses/Error", "description": "导出准备超时，请缩小时间范围后重试" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/logs": {
+      "get": {
+        "operationId": "listPanelLogs", "summary": "超级管理列出仍在保留期内的面板运行日志，含当天",
+        "description": "仅超级管理。返回面板后端日志归档的 UTC 日期和文件大小，不返回日志内容或主机路径。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "按日期降序的日志归档", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PanelLogPage" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可读取" }, "409": { "$ref": "#/components/responses/Error", "description": "日志目录无法核对" }, "503": { "$ref": "#/components/responses/Error", "description": "日志归档不可用" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/logs/{date}": {
+      "get": {
+        "operationId": "downloadPanelLog", "summary": "超级管理下载指定 UTC 日期的面板运行日志",
+        "description": "仅超级管理。按日期下载纯文本日志；不接收磁盘文件路径。传输中断时重新下载可用归档。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "date", "in": "path", "required": true, "description": "从日志列表取得的 UTC 日期，须为有效的 YYYY-MM-DD。", "schema": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" } }],
+        "responses": {
+          "200": { "description": "面板日志附件，写入中的日志以本次下载开始时的文件大小为准", "headers": { "Content-Disposition": { "description": "服务端生成的附件文件名。", "schema": { "type": "string" } }, "Cache-Control": { "description": "不得缓存日志附件。", "schema": { "type": "string", "enum": ["no-store"] } } }, "content": { "text/plain": { "schema": { "type": "string", "format": "binary" } } } },
+          "400": { "$ref": "#/components/responses/Error", "description": "UTC 日期无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可下载" }, "404": { "$ref": "#/components/responses/Error", "description": "日志不存在或已过期" }, "409": { "$ref": "#/components/responses/Error", "description": "日志文件或目录无法核对" }, "503": { "$ref": "#/components/responses/Error", "description": "日志归档不可用" }, "504": { "$ref": "#/components/responses/Error", "description": "下载准备超时" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
+    "parameters": {
+      "UserIDPath": { "name": "userID", "in": "path", "required": true, "description": "用户列表返回的目标普通用户 id。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
+      "UserIDQuery": { "name": "userId", "in": "query", "description": "按操作者的用户编号筛选。超级管理省略时不限制用户；普通用户只能查询自己。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
+      "From": { "name": "from", "in": "query", "description": "包含该时刻的 RFC 3339 时间下界，按 UTC 比较，须早于 to（如提供）。", "schema": { "type": "string", "format": "date-time" } },
+      "To": { "name": "to", "in": "query", "description": "不包含该时刻的 RFC 3339 时间上界，按 UTC 比较。", "schema": { "type": "string", "format": "date-time" } },
+      "Before": { "name": "before", "in": "query", "description": "使用上一页的 nextBefore 查询编号小于该值的记录；首屏省略。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
+      "Limit": { "name": "limit", "in": "query", "description": "每页最多返回的记录数，省略时为 50。", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } }
+    },
     "responses": {
       "Error": {
-        "description": "请求失败",
+        "description": "请求失败，错误正文说明实际原因",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "SessionRequired": { "$ref": "#/components/responses/Error", "description": "需要有效的浏览器会话，请重新登录" },
+      "BodyTooLarge": { "$ref": "#/components/responses/Error", "description": "JSON 正文超过 16 KiB" },
+      "PasswordBusy": {
+        "description": "密码校验繁忙，按 Retry-After 稍后重试",
+        "headers": { "Retry-After": { "description": "建议重试前等待的秒数。", "schema": { "type": "integer", "minimum": 1 } } },
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
       }
     },
     "securitySchemes": {
-      "sessionCookie": { "type": "apiKey", "in": "cookie", "name": "gsm_session" },
-      "apiKey": { "type": "http", "scheme": "bearer", "bearerFormat": "opaque API Key" }
+      "sessionCookie": { "type": "apiKey", "in": "cookie", "name": "gsm_session", "description": "登录成功后由浏览器管理的面板会话；写请求需同源。" },
+      "apiKey": { "type": "http", "scheme": "bearer", "bearerFormat": "opaque API Key", "description": "个人中心签发的 Key，REST 与 MCP 共用。放入 Authorization: Bearer <API_KEY>，不要放入 URL。" }
     },
     "schemas": {
       "ErrorResponse": {
         "type": "object",
         "required": ["error"],
-        "properties": { "error": { "type": "string" } },
+        "properties": { "error": { "type": "string", "description": "请求失败的具体原因及可采取的处理方式。" } },
         "additionalProperties": false
       },
       "HealthResponse": {
         "type": "object",
         "required": ["status", "version", "initialized", "webReady"],
         "properties": {
-          "status": { "type": "string", "enum": ["ready", "starting"] },
-          "version": { "type": "string" },
-          "initialized": { "type": "boolean" },
-          "webReady": { "type": "boolean" }
+          "status": { "type": "string", "enum": ["ready", "starting"], "description": "面板进程报告的健康状态。" },
+          "version": { "type": "string", "description": "正在运行的面板版本。" },
+          "initialized": { "type": "boolean", "description": "是否已初始化首个管理员。" },
+          "webReady": { "type": "boolean", "description": "是否已装载面板前端资源。" }
         },
         "additionalProperties": false
       },
@@ -207,8 +389,18 @@
         "type": "object",
         "required": ["username", "password"],
         "properties": {
-          "username": { "type": "string", "minLength": 1, "maxLength": 64 },
-          "password": { "type": "string", "minLength": 12, "maxLength": 128 }
+          "username": { "type": "string", "minLength": 1, "maxLength": 64, "description": "登录用的账号名；服务端去掉首尾空白。" },
+          "password": { "type": "string", "minLength": 12, "maxLength": 128, "description": "账号密码，区分大小写；创建账号时为初始密码。" }
+        },
+        "additionalProperties": false
+      },
+      "CreateUserRequest": {
+        "type": "object",
+        "required": ["username", "password", "role"],
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "maxLength": 64, "description": "新账号的用户名；服务端去掉首尾空白。" },
+          "password": { "type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true, "description": "新账号的初始密码，区分大小写。" },
+          "role": { "type": "string", "enum": ["admin", "user"], "description": "固定用户组：admin 为超级管理，user 为普通用户。" }
         },
         "additionalProperties": false
       },
@@ -216,25 +408,25 @@
         "type": "object",
         "required": ["username", "role"],
         "properties": {
-          "username": { "type": "string" },
-          "role": { "type": "string", "enum": ["admin", "user"] }
+          "username": { "type": "string", "description": "当前登录账号的用户名。" },
+          "role": { "type": "string", "enum": ["admin", "user"], "description": "账号的角色：admin 为超级管理，user 为普通用户。" }
         },
         "additionalProperties": false
       },
       "VersionResponse": {
         "type": "object",
         "required": ["version"],
-        "properties": { "version": { "type": "string" } },
+        "properties": { "version": { "type": "string", "description": "正在运行的面板版本。" } },
         "additionalProperties": false
       },
       "StatusResponse": {
         "type": "object",
         "required": ["version", "ready", "components", "transport"],
         "properties": {
-          "version": { "type": "string" },
-          "ready": { "type": "boolean" },
-          "components": { "$ref": "#/components/schemas/StatusComponents" },
-          "transport": { "$ref": "#/components/schemas/TransportStatus" }
+          "version": { "type": "string", "description": "正在运行的面板版本。" },
+          "ready": { "type": "boolean", "description": "管理员已初始化且前端资源就绪。" },
+          "components": { "$ref": "#/components/schemas/StatusComponents", "description": "面板各组件的状态。" },
+          "transport": { "$ref": "#/components/schemas/TransportStatus", "description": "当前传输配置。" }
         },
         "additionalProperties": false
       },
@@ -242,26 +434,26 @@
         "type": "object",
         "required": ["panel", "database", "rest", "mcp", "federation"],
         "properties": {
-          "panel": { "$ref": "#/components/schemas/VersionComponent" },
-          "database": { "$ref": "#/components/schemas/ComponentStatus" },
-          "rest": { "$ref": "#/components/schemas/ComponentStatus" },
-          "mcp": { "$ref": "#/components/schemas/MCPStatus" },
-          "federation": { "$ref": "#/components/schemas/FederationStatus" }
+          "panel": { "$ref": "#/components/schemas/VersionComponent", "description": "面板进程状态和版本。" },
+          "database": { "$ref": "#/components/schemas/ComponentStatus", "description": "账号库是否已初始化。" },
+          "rest": { "$ref": "#/components/schemas/ComponentStatus", "description": "REST 路由状态。" },
+          "mcp": { "$ref": "#/components/schemas/MCPStatus", "description": "MCP 端点及工具。" },
+          "federation": { "$ref": "#/components/schemas/FederationStatus", "description": "前端验证 Remote 资源状态。" }
         },
         "additionalProperties": false
       },
       "ComponentStatus": {
         "type": "object",
         "required": ["status"],
-        "properties": { "status": { "type": "string", "enum": ["ready", "unavailable"] } },
+        "properties": { "status": { "type": "string", "enum": ["ready", "unavailable"], "description": "组件就绪或不可用。" } },
         "additionalProperties": false
       },
       "VersionComponent": {
         "type": "object",
         "required": ["status", "version"],
         "properties": {
-          "status": { "type": "string", "enum": ["ready", "unavailable"] },
-          "version": { "type": "string" }
+          "status": { "type": "string", "enum": ["ready", "unavailable"], "description": "组件就绪或不可用。" },
+          "version": { "type": "string", "description": "组件版本号。" }
         },
         "additionalProperties": false
       },
@@ -269,9 +461,9 @@
         "type": "object",
         "required": ["status", "endpoint", "tools"],
         "properties": {
-          "status": { "type": "string", "enum": ["ready", "unavailable"] },
-          "endpoint": { "type": "string" },
-          "tools": { "type": "array", "items": { "type": "string" } }
+          "status": { "type": "string", "enum": ["ready", "unavailable"], "description": "MCP 服务就绪或不可用。" },
+          "endpoint": { "type": "string", "description": "MCP Streamable HTTP 的相对路径。" },
+          "tools": { "type": "array", "description": "已注册的 MCP 工具名称。", "items": { "type": "string" } }
         },
         "additionalProperties": false
       },
@@ -279,9 +471,9 @@
         "type": "object",
         "required": ["status", "remoteId", "endpoint"],
         "properties": {
-          "status": { "type": "string", "enum": ["ready", "unavailable"] },
-          "remoteId": { "type": "string" },
-          "endpoint": { "type": "string" }
+          "status": { "type": "string", "enum": ["ready", "unavailable"], "description": "验证 Remote 资源就绪或不可用。" },
+          "remoteId": { "type": "string", "description": "前端 Remote 模块标识。" },
+          "endpoint": { "type": "string", "description": "Remote 入口脚本的相对路径。" }
         },
         "additionalProperties": false
       },
@@ -289,27 +481,77 @@
         "type": "object",
         "required": ["https"],
         "properties": {
-          "https": { "type": "boolean" },
-          "warning": { "type": "string" }
+          "https": { "type": "boolean", "description": "面板是否按原生或反代 HTTPS 模式运行。" },
+          "warning": { "type": "string", "description": "未加密传输等情况下的风险提示。" }
         },
+        "additionalProperties": false
+      },
+      "PasswordRequest": {
+        "type": "object", "required": ["password"],
+        "properties": { "password": { "type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true, "description": "目标普通用户的新密码，区分大小写。" } },
+        "additionalProperties": false
+      },
+      "UserSummary": {
+        "type": "object", "required": ["id", "username", "role", "createdAt", "banned"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64", "description": "账号唯一编号，用于后续查询和管理。" },
+          "username": { "type": "string", "description": "账号的登录用户名。" },
+          "role": { "type": "string", "enum": ["admin", "user"], "description": "admin 为超级管理，user 为普通用户。" },
+          "createdAt": { "type": "string", "format": "date-time", "description": "账号创建时间。" },
+          "banned": { "type": "boolean", "description": "该账号是否处于封禁状态。" }
+        },
+        "additionalProperties": false
+      },
+      "UserPage": {
+        "type": "object", "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "description": "本页账号，按编号降序。", "items": { "$ref": "#/components/schemas/UserSummary" } },
+          "nextBefore": { "type": "integer", "format": "int64", "description": "有下一页时作为下一次请求的 before。" }
+        },
+        "additionalProperties": false
+      },
+      "APIKeySummary": {
+        "type": "object", "required": ["id", "name", "createdAt", "revoked"],
+        "properties": {
+          "id": { "type": "string", "description": "用于管理和撤销的密钥编号，不是密钥明文。" },
+          "name": { "type": "string", "description": "创建时填写的管理名称。" },
+          "createdAt": { "type": "string", "format": "date-time", "description": "密钥签发时间。" },
+          "revoked": { "type": "boolean", "description": "密钥是否已撤销。" }
+        },
+        "additionalProperties": false
+      },
+      "APIKeyPage": {
+        "type": "object", "required": ["items"],
+        "properties": { "items": { "type": "array", "description": "当前账号的密钥元数据，包含已撤销的条目。", "items": { "$ref": "#/components/schemas/APIKeySummary" } } },
+        "additionalProperties": false
+      },
+      "PanelLogEntry": {
+        "type": "object", "required": ["date", "size"],
+        "properties": { "date": { "type": "string", "description": "UTC 日期，格式 YYYY-MM-DD。" }, "size": { "type": "integer", "format": "int64", "minimum": 0, "description": "列出归档时记录的字节数。" } },
+        "additionalProperties": false
+      },
+      "PanelLogPage": {
+        "type": "object", "required": ["items"],
+        "properties": { "items": { "type": "array", "description": "可下载的日志归档，按日期降序。", "items": { "$ref": "#/components/schemas/PanelLogEntry" } } },
         "additionalProperties": false
       },
       "APIKeyRequest": {
         "type": "object",
         "required": ["name"],
-        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 64 } },
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "便于识别用途的名称，服务端去掉首尾空白。" } },
         "additionalProperties": false
       },
       "AuditSummary": {
         "type": "object",
-        "required": ["id", "occurredAt", "requesterIp", "operation", "outcome"],
+        "required": ["id", "occurredAt", "requesterIp", "operation", "operationCode", "outcome"],
         "properties": {
-          "id": { "type": "integer", "format": "int64" },
-          "occurredAt": { "type": "string", "format": "date-time" },
-          "userId": { "type": "integer", "format": "int64" },
-          "username": { "type": "string" },
-          "requesterIp": { "type": "string" },
-          "operation": { "type": "string" },
+          "id": { "type": "integer", "format": "int64", "description": "审计记录编号，用于查询详情。" },
+          "occurredAt": { "type": "string", "format": "date-time", "description": "操作发生的 UTC 时间。" },
+          "userId": { "type": "integer", "format": "int64", "description": "已认证的操作者编号；匿名操作省略。" },
+          "username": { "type": "string", "description": "已认证的操作者用户名；匿名操作省略。" },
+          "requesterIp": { "type": "string", "description": "按面板可信代理配置得出的客户端 IP。" },
+          "operation": { "type": "string", "description": "面向用户的中文操作说明，包含已核实的对象名称（如有）" },
+          "operationCode": { "type": "string", "description": "供程序识别的稳定业务操作编号" },
           "outcome": { "type": "string", "description": "success、failure 或 cancelled" }
         },
         "additionalProperties": false
@@ -318,8 +560,8 @@
         "type": "object",
         "required": ["items"],
         "properties": {
-          "items": { "type": "array", "items": { "$ref": "#/components/schemas/AuditSummary" } },
-          "nextBefore": { "type": "integer", "format": "int64" }
+          "items": { "type": "array", "description": "本页操作记录，按编号降序。", "items": { "$ref": "#/components/schemas/AuditSummary" } },
+          "nextBefore": { "type": "integer", "format": "int64", "description": "有下一页时作为下一次请求的 before。" }
         },
         "additionalProperties": false
       },
@@ -327,12 +569,12 @@
         "type": "object",
         "required": ["request", "transport", "method", "route", "status", "durationMs"],
         "properties": {
-          "request": { "$ref": "#/components/schemas/AuditSummary" },
-          "transport": { "type": "string", "description": "rest 或 mcp" },
-          "method": { "type": "string" },
+          "request": { "$ref": "#/components/schemas/AuditSummary", "description": "该业务操作的审计摘要，不是原始请求。" },
+          "transport": { "type": "string", "description": "操作所用的传输协议，当前业务记录为 rest。" },
+          "method": { "type": "string", "description": "关联请求的 HTTP 方法。" },
           "route": { "type": "string", "description": "注册的路由模板，不含路径参数值、查询参数或凭据" },
           "status": { "type": "integer", "description": "HTTP 响应状态；取消且尚未写出响应时为 0" },
-          "durationMs": { "type": "integer", "format": "int64" },
+          "durationMs": { "type": "integer", "format": "int64", "description": "记录的操作耗时，单位为毫秒。" },
           "targetId": { "type": "string", "description": "已核实的操作对象编号，不是凭据" }
         },
         "additionalProperties": false
@@ -341,9 +583,9 @@
         "type": "object",
         "required": ["id", "name", "key"],
         "properties": {
-          "id": { "type": "string" },
-          "name": { "type": "string" },
-          "key": { "type": "string" }
+          "id": { "type": "string", "description": "用于管理和撤销的密钥编号。" },
+          "name": { "type": "string", "description": "新密钥的管理名称。" },
+          "key": { "type": "string", "description": "仅签发时返回的密钥明文，用于 Bearer 鉴权；请妥善保存。" }
         },
         "additionalProperties": false
       }

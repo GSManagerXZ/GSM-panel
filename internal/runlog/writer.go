@@ -43,7 +43,10 @@ func open(dir string, retentionDays int, now func() time.Time) (*Writer, error) 
 	if dir == "" {
 		return nil, fmt.Errorf("打开运行日志失败：日志目录不能为空：%w", fs.ErrInvalid)
 	}
-	dir = filepath.Clean(dir)
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("解析运行日志目录失败：%w", err)
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, fmt.Errorf("创建运行日志目录失败：%w", err)
 	}

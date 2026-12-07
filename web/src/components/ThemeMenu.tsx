@@ -41,6 +41,7 @@ export function ThemeMenu({ compact = false }: { compact?: boolean }) {
       <Button
         theme="borderless"
         icon={resolved === 'dark' ? <IconMoon /> : <IconSun />}
+        title={`界面主题：${description}`}
         aria-label={`界面主题：${description}，点击切换`}
       >
         {compact ? null : label}

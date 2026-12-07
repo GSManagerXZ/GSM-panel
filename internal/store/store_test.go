@@ -27,42 +27,38 @@ func TestAdminSessionAndAPIKeyLifecycle(t *testing.T) {
 	if err := store.CreateAdmin("second", "correct horse battery staple"); !errors.Is(err, ErrAlreadyInitialized) {
 		t.Fatalf("重复初始化错误=%v", err)
 	}
-	user, err := store.Authenticate("admin", "correct horse battery staple")
+	user, token, err := store.Login("admin", "correct horse battery staple", time.Hour)
 	if err != nil || user.Role != "admin" {
 		t.Fatalf("认证失败：user=%+v err=%v", user, err)
 	}
-	if _, err := store.Authenticate("admin", "wrong password"); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := store.Login("admin", "wrong password", time.Hour); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("错误密码错误=%v", err)
 	}
 	var plaintext int
 	if err := store.db.QueryRow("SELECT COUNT(*) FROM users WHERE password_hash = ?", "correct horse battery staple").Scan(&plaintext); err != nil || plaintext != 0 {
 		t.Fatalf("密码明文存储：count=%d err=%v", plaintext, err)
 	}
-	token, err := store.CreateSession(user.ID, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if _, err := store.Session(token); err != nil {
 		t.Fatalf("新会话不可读：%v", err)
 	}
-	if err := store.RevokeSession(token); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Session(token); !errors.Is(err, ErrSessionNotFound) {
-		t.Fatalf("撤销会话仍可用：%v", err)
-	}
-	key, err := store.CreateAPIKey(user.ID, strings.Repeat("键", 30))
+	key, err := store.CreateAPIKey(user.ID, token, strings.Repeat("键", 30))
 	if err != nil {
 		t.Fatalf("30 个汉字的 API Key 名称应有效：%v", err)
 	}
 	if _, err := store.APIKey(key.Key); err != nil {
 		t.Fatalf("API Key 不可用：%v", err)
 	}
-	if err := store.RevokeAPIKey(user.ID, key.ID); err != nil {
-		t.Fatal(err)
+	if name, err := store.RevokeAPIKey(user.ID, key.ID); err != nil || name != key.Name {
+		t.Fatalf("撤销 API Key 未返回原名称：%q，%v", name, err)
 	}
 	if _, err := store.APIKey(key.Key); !errors.Is(err, ErrKeyNotFound) {
 		t.Fatalf("撤销 API Key 仍可用：%v", err)
+	}
+	if err := store.RevokeSession(token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Session(token); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("撤销会话仍可用：%v", err)
 	}
 }
 
@@ -75,11 +71,7 @@ func TestSessionExpirySurvivesDatabaseReopen(t *testing.T) {
 	if err := store.CreateAdmin("admin", "correct horse battery staple"); err != nil {
 		t.Fatal(err)
 	}
-	user, err := store.Authenticate("admin", "correct horse battery staple")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := store.CreateSession(user.ID, -time.Second)
+	_, token, err := store.Login("admin", "correct horse battery staple", -time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +97,7 @@ func TestSessionDatabaseFailureIsNotReportedAsExpired(t *testing.T) {
 	if err := store.CreateAdmin("admin", "correct horse battery staple"); err != nil {
 		t.Fatal(err)
 	}
-	user, err := store.Authenticate("admin", "correct horse battery staple")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := store.CreateSession(user.ID, time.Hour)
+	_, token, err := store.Login("admin", "correct horse battery staple", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

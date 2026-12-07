@@ -13,6 +13,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -27,6 +28,7 @@ var loginSlots = make(chan struct{}, maxConcurrentPasswordChecks)
 type Server struct {
 	Store    *store.Store
 	Audit    *audit.Store
+	RunLog   *runlog.Writer
 	Logger   *slog.Logger
 	Version  string
 	WebReady bool
@@ -56,11 +58,7 @@ func (s *Server) Login(c *gin.Context) {
 	if !bindJSON(c, &request) {
 		return
 	}
-	username := strings.TrimSpace(request.Username)
-	usernameLength := utf8.RuneCountInString(username)
-	passwordLength := utf8.RuneCountInString(request.Password)
-	if usernameLength == 0 || usernameLength > 64 || len(username) > 256 || len(request.Password) > 512 || passwordLength < 12 || passwordLength > 128 {
-		writeError(c, http.StatusBadRequest, "用户名不能为空，密码长度必须为 12 到 128 个字符")
+	if !validAccountInput(c, request.Username, request.Password) {
 		return
 	}
 	initialized, err := s.Store.Initialized()
@@ -72,33 +70,23 @@ func (s *Server) Login(c *gin.Context) {
 		writeError(c, http.StatusConflict, "面板尚未初始化管理员，请从本机入口执行初始化")
 		return
 	}
-	timer := time.NewTimer(time.Second)
-	defer timer.Stop()
-	select {
-	case loginSlots <- struct{}{}:
-		defer func() { <-loginSlots }()
-	case <-timer.C:
-		c.Header("Retry-After", "1")
-		writeError(c, http.StatusTooManyRequests, "登录校验繁忙，请稍后重试")
-		return
-	case <-c.Request.Context().Done():
+	if !acquirePasswordSlot(c) {
 		return
 	}
-	user, err := s.Store.Authenticate(request.Username, request.Password)
+	defer func() { <-loginSlots }()
+	started := time.Now()
+	user, token, err := s.Store.Login(request.Username, request.Password, sessionTTL)
 	if errors.Is(err, store.ErrInvalidCredentials) {
+		c.Status(http.StatusUnauthorized)
+		s.recordOperation(c, store.User{}, started, "login", "登录面板（凭据无效）", "", "failure")
 		writeError(c, http.StatusUnauthorized, "用户名或密码不正确")
 		return
 	}
 	if err != nil {
-		writeError(c, http.StatusInternalServerError, "登录失败：读取用户凭据时发生错误，可重试")
+		writeError(c, http.StatusInternalServerError, "登录失败：无法校验凭据或保存会话，可重试")
 		return
 	}
-	SetAuditActor(c.Request.Context(), user)
-	token, err := s.Store.CreateSession(user.ID, sessionTTL)
-	if err != nil {
-		writeError(c, http.StatusInternalServerError, "登录失败：无法保存会话，可重试")
-		return
-	}
+	s.recordOperation(c, user, started, "login", "登录面板", "", "success")
 	setSessionCookie(c, token, s.HTTPS)
 	c.JSON(http.StatusOK, sessionResponse(user))
 }
@@ -115,17 +103,19 @@ func (s *Server) Logout(c *gin.Context) {
 	if !sameOrigin(c, s.HTTPS) {
 		return
 	}
-	if _, ok := s.session(c); !ok {
+	user, ok := s.session(c)
+	if !ok {
 		return
 	}
-	if token, err := c.Cookie(sessionCookie); err == nil {
-		if err := s.Store.RevokeSession(token); err != nil {
-			writeError(c, http.StatusInternalServerError, "退出登录失败：无法撤销会话，可重试")
-			return
-		}
+	started := time.Now()
+	token, _ := c.Cookie(sessionCookie)
+	if err := s.Store.RevokeSession(token); err != nil {
+		writeError(c, http.StatusInternalServerError, "退出登录失败：无法撤销会话，可重试")
+		return
 	}
 	setSessionCookieValue(c, "", -1, s.HTTPS)
 	c.Status(http.StatusNoContent)
+	s.recordOperation(c, user, started, "logout", "退出登录", "", "success")
 }
 
 func (s *Server) GetStatus(c *gin.Context) {
@@ -167,6 +157,13 @@ func (s *Server) GetStatus(c *gin.Context) {
 	})
 }
 
+func (s *Server) GetOpenAPIDocument(c *gin.Context) {
+	if _, ok := s.session(c); !ok {
+		return
+	}
+	c.Data(http.StatusOK, "application/json; charset=utf-8", []byte(api.OpenAPIJSON()))
+}
+
 func (s *Server) GetPanelVersion(c *gin.Context) {
 	if _, ok := s.apiKey(c); !ok {
 		return
@@ -191,12 +188,20 @@ func (s *Server) CreateAPIKey(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "API Key 名称不能为空且不能超过 64 个字符")
 		return
 	}
-	key, err := s.Store.CreateAPIKey(user.ID, name)
+	token, _ := c.Cookie(sessionCookie)
+	started := time.Now()
+	key, err := s.Store.CreateAPIKey(user.ID, token, name)
+	if errors.Is(err, store.ErrSessionNotFound) {
+		setSessionCookieValue(c, "", -1, s.HTTPS)
+		writeError(c, http.StatusUnauthorized, "会话无效或已过期，请重新登录")
+		return
+	}
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, "保存 API Key 失败，可重试")
 		return
 	}
-	setAuditTarget(c, key.ID)
+	c.Status(http.StatusCreated)
+	s.recordOperation(c, user, started, "createAPIKey", "创建 API 令牌：「"+key.Name+"」", key.ID, "success")
 	c.JSON(http.StatusCreated, api.APIKeyResponse{Id: key.ID, Name: key.Name, Key: key.Key})
 }
 
@@ -208,15 +213,18 @@ func (s *Server) RevokeAPIKey(c *gin.Context, keyID string) {
 	if !ok {
 		return
 	}
-	if err := s.Store.RevokeAPIKey(user.ID, keyID); errors.Is(err, store.ErrKeyNotFound) {
+	started := time.Now()
+	name, err := s.Store.RevokeAPIKey(user.ID, keyID)
+	if errors.Is(err, store.ErrKeyNotFound) {
 		writeError(c, http.StatusNotFound, err.Error())
 		return
-	} else if err != nil {
+	}
+	if err != nil {
 		writeError(c, http.StatusInternalServerError, "撤销 API Key 失败，可重试")
 		return
 	}
-	setAuditTarget(c, keyID)
 	c.Status(http.StatusNoContent)
+	s.recordOperation(c, user, started, "revokeAPIKey", "撤销 API 令牌：「"+name+"」", keyID, "success")
 }
 
 func (s *Server) session(c *gin.Context) (store.User, bool) {
@@ -235,7 +243,6 @@ func (s *Server) session(c *gin.Context) (store.User, bool) {
 		writeError(c, http.StatusInternalServerError, "读取会话失败，可重试")
 		return store.User{}, false
 	}
-	SetAuditActor(c.Request.Context(), user)
 	return user, true
 }
 
@@ -258,7 +265,6 @@ func (s *Server) apiKey(c *gin.Context) (store.User, bool) {
 		writeError(c, http.StatusInternalServerError, "验证 API Key 失败，可重试")
 		return store.User{}, false
 	}
-	SetAuditActor(c.Request.Context(), user)
 	return user, true
 }
 

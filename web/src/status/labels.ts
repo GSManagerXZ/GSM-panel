@@ -47,7 +47,7 @@ export function timelineTone(value: string | undefined): TimelineTone {
 /** 界面只认识契约里的两个角色，其余原样显示 */
 export function roleLabel(role: string): string {
   if (role === 'admin') {
-    return '管理员';
+    return '超级管理';
   }
   if (role === 'user') {
     return '普通用户';

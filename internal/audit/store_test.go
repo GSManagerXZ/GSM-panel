@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -44,7 +45,7 @@ func TestPersistenceAndSQLitePath(t *testing.T) {
 	s := openTestStore(t, openPath)
 	entry := Entry{
 		OccurredAt: time.Now().UTC(), UserID: 7, Username: "test'admin", RequesterIP: "2001:db8::123",
-		Operation: "readStatus", Transport: "rest", Method: "GET", Route: "/api/status",
+		Operation: "readStatus", OperationLabel: "查询面板状态", Transport: "rest", Method: "GET", Route: "/api/status",
 		Status: 200, DurationMS: 5, Outcome: "ok", TargetID: "test-key-id",
 	}
 	ctx := context.Background()
@@ -73,7 +74,7 @@ func TestListPaginationAndOwnership(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t, filepath.Join(t.TempDir(), "audit.sqlite"))
 	for _, userID := range []int64{7, 0, 8, 7, 8, 7} {
-		if err := s.Record(ctx, Entry{UserID: userID}); err != nil {
+		if err := s.Record(ctx, Entry{UserID: userID, OperationLabel: "显式操作"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,7 +120,7 @@ func TestExpirationAndPrune(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t, filepath.Join(t.TempDir(), "audit.sqlite"))
 	for _, age := range []time.Duration{0, testRetention - time.Hour, testRetention + time.Hour} {
-		if err := s.Record(ctx, Entry{UserID: 7, OccurredAt: time.Now().Add(-age)}); err != nil {
+		if err := s.Record(ctx, Entry{UserID: 7, OperationLabel: "显式操作", OccurredAt: time.Now().Add(-age)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,12 +143,67 @@ func TestExpirationAndPrune(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT count(*) FROM entries`).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("清理后物理记录数 = %d, %v；期望 2", count, err)
 	}
-	if err := s.Record(ctx, Entry{UserID: 7}); err != nil {
+	if err := s.Record(ctx, Entry{UserID: 7, OperationLabel: "新操作"}); err != nil {
 		t.Fatal(err)
 	}
 	entries, err = s.List(ctx, 7, 0, 1)
 	if err != nil || len(entries) != 1 || entries[0].ID != 4 {
 		t.Fatalf("清理后新记录 ID 必须递增，查询结果 = %+v, %v", entries, err)
+	}
+}
+
+func TestLegacyRequestRecordsArePreservedButHidden(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(fmt.Sprintf(`
+PRAGMA application_id = %d;
+PRAGMA user_version = %d;
+CREATE TABLE entries (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ occurred_at_ns INTEGER NOT NULL,
+ user_id INTEGER NOT NULL,
+ username TEXT NOT NULL,
+ requester_ip TEXT NOT NULL,
+ operation TEXT NOT NULL,
+ transport TEXT NOT NULL,
+ method TEXT NOT NULL,
+ route TEXT NOT NULL,
+ status INTEGER NOT NULL,
+ duration_ms INTEGER NOT NULL,
+ outcome TEXT NOT NULL,
+ target_id TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO entries (occurred_at_ns, user_id, username, requester_ip, operation, transport, method, route, status, duration_ms, outcome)
+VALUES (%d, 9, 'legacy', '127.0.0.1', 'getStatus', 'rest', 'GET', '/api/v1/status', 200, 1, 'success');`, applicationID, schemaVersion, time.Now().UnixNano()))
+	if err != nil {
+		_ = db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := openTestStore(t, path)
+	entries, err := s.List(context.Background(), 0, 0, 10)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("历史请求记录不应出现在操作列表：%+v，%v", entries, err)
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM entries`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("迁移不应删除历史记录：count=%d，err=%v", count, err)
+	}
+	if err := s.Record(context.Background(), Entry{Operation: "createAPIKey", OperationLabel: "创建 API 令牌：「部署」"}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err = s.List(context.Background(), 0, 0, 10)
+	if err != nil || len(entries) != 1 || entries[0].Operation != "createAPIKey" || entries[0].OperationLabel != "创建 API 令牌：「部署」" {
+		t.Fatalf("新增显式操作没有显示：%+v，%v", entries, err)
+	}
+	if _, err := s.Get(context.Background(), 1, 0); err != sql.ErrNoRows {
+		t.Fatalf("历史请求记录不应可作为操作详情读取：%v", err)
 	}
 }
 

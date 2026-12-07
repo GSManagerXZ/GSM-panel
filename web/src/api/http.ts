@@ -27,6 +27,9 @@ export class ApiError extends Error {
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/** 已登录状态下收到 401 时广播：由会话提供者统一退回登录页 */
+export const SESSION_EXPIRED_EVENT = 'gsm:session-expired';
+
 function withTimeout(): { signal: AbortSignal; clear: () => void } {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -80,6 +83,10 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     const reason = extractErrorReason(body);
+    if (response.status === 401) {
+      // 登录接口本身返回 401 时页面还处于未登录态，监听方会忽略这次广播
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
     const hint =
       response.status === 401
         ? '登录状态已失效，请重新登录'

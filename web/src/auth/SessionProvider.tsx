@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ApiError, api } from '../api/http';
+import { ApiError, SESSION_EXPIRED_EVENT, api } from '../api/http';
 import type { SessionUser } from '../federation/contract';
 
 type SessionPhase = 'loading' | 'anonymous' | 'authenticated';
@@ -53,6 +53,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
         setState({ phase: 'anonymous', error: `校验登录状态失败：${messageOf(error)}` });
       });
+  }, []);
+
+  // 任何已认证请求收到 401 都说明会话已失效：退回登录页，避免页面继续显示过期数据
+  useEffect(() => {
+    const handleExpired = () => {
+      setState((previous) =>
+        previous.phase === 'authenticated'
+          ? { phase: 'anonymous', error: '登录状态已失效，请重新登录。' }
+          : previous,
+      );
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {

@@ -1,0 +1,196 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// 旧版认证不会读取封禁状态，但会拒绝非 Argon2id 的摘要。
+const lockedPassword = "disabled"
+
+type UserSummary struct {
+	User
+	CreatedAt time.Time
+	Banned    bool
+}
+
+type APIKeySummary struct {
+	ID, Name  string
+	CreatedAt time.Time
+	Revoked   bool
+}
+
+func ValidateUsername(username string) error {
+	username = strings.TrimSpace(username)
+	if username == "" || !utf8.ValidString(username) || utf8.RuneCountInString(username) > 64 {
+		return ErrInvalidUsername
+	}
+	return nil
+}
+
+func ValidatePassword(password string) error {
+	if !utf8.ValidString(password) || len(password) > 512 {
+		return ErrInvalidPassword
+	}
+	if n := utf8.RuneCountInString(password); n < 12 || n > 128 {
+		return ErrInvalidPassword
+	}
+	return nil
+}
+
+func (s *Store) ListUsers(role string, before int64, limit int) ([]UserSummary, error) {
+	rows, err := s.db.Query(`SELECT u.id, u.username, u.role, u.created_at, st.locked_password_hash IS NOT NULL
+FROM users u LEFT JOIN user_login_state st ON st.user_id = u.id
+WHERE (? = '' OR u.role = ?) AND (? = 0 OR u.id < ?) ORDER BY u.id DESC LIMIT ?`, role, role, before, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var users []UserSummary
+	for rows.Next() {
+		var user UserSummary
+		var created int64
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &created, &user.Banned); err != nil {
+			return nil, err
+		}
+		user.CreatedAt = time.Unix(created, 0).UTC()
+		users = append(users, user)
+	}
+	return users, rows.Err()
+}
+
+func (s *Store) CreateUser(username, password, role string) (UserSummary, error) {
+	username = strings.TrimSpace(username)
+	if role != "admin" && role != "user" {
+		return UserSummary{}, ErrInvalidRole
+	}
+	if err := ValidateUsername(username); err != nil {
+		return UserSummary{}, err
+	}
+	if err := ValidatePassword(password); err != nil {
+		return UserSummary{}, err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return UserSummary{}, fmt.Errorf("生成密码摘要失败：%w", err)
+	}
+	created := time.Now().UTC().Truncate(time.Second)
+	user := UserSummary{User: User{Username: username, Role: role}, CreatedAt: created}
+	err = s.db.QueryRow(`INSERT INTO users(username, password_hash, role, created_at) VALUES (?, ?, ?, ?)
+ON CONFLICT(username) DO NOTHING RETURNING id`, username, hash, role, created.Unix()).Scan(&user.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UserSummary{}, ErrUsernameTaken
+	}
+	return user, err
+}
+
+func (s *Store) ResetUserPassword(id int64, password string) error {
+	if err := ValidatePassword(password); err != nil {
+		return err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return fmt.Errorf("生成密码摘要失败：%w", err)
+	}
+	return s.changeUser(id, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?
+ AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = ? AND locked_password_hash IS NOT NULL)`, hash, id, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE user_login_state SET locked_password_hash = ? WHERE user_id = ? AND locked_password_hash IS NOT NULL`, hash, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0`, id)
+		return err
+	})
+}
+
+func (s *Store) BanUser(id int64) error {
+	return s.changeUser(id, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO user_login_state(user_id, locked_password_hash, generation)
+ SELECT id, password_hash, 1 FROM users WHERE id = ?
+ ON CONFLICT(user_id) DO UPDATE SET locked_password_hash = excluded.locked_password_hash, generation = user_login_state.generation + 1
+ WHERE user_login_state.locked_password_hash IS NULL`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, lockedPassword, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE api_keys SET revoked = 1 WHERE user_id = ? AND revoked = 0`, id)
+		return err
+	})
+}
+
+func (s *Store) UnbanUser(id int64) error {
+	return s.changeUser(id, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE users SET password_hash = COALESCE(
+ (SELECT locked_password_hash FROM user_login_state WHERE user_id = ?), password_hash) WHERE id = ?`, id, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE user_login_state SET locked_password_hash = NULL WHERE user_id = ? AND locked_password_hash IS NOT NULL`, id)
+		return err
+	})
+}
+
+func (s *Store) changeUser(id int64, change func(*sql.Tx) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// 先取得 SQLite 写锁，再读写状态，避免读事务升级写锁与凭据写入竞态。
+	var found int64
+	err = tx.QueryRow(`UPDATE users SET role = role WHERE id = ? AND role = 'user' RETURNING id`, id).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		var role string
+		err = tx.QueryRow(`SELECT role FROM users WHERE id = ?`, id).Scan(&role)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		if err == nil {
+			return ErrOrdinaryUserOnly
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := change(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) UserName(id int64) (string, error) {
+	var username string
+	err := s.db.QueryRow(`SELECT username FROM users WHERE id = ?`, id).Scan(&username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrUserNotFound
+	}
+	return username, err
+}
+
+func (s *Store) ListAPIKeys(userID int64) ([]APIKeySummary, error) {
+	rows, err := s.db.Query(`SELECT id, name, created_at, revoked FROM api_keys WHERE user_id = ? ORDER BY created_at DESC, id DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []APIKeySummary
+	for rows.Next() {
+		var key APIKeySummary
+		var created int64
+		if err := rows.Scan(&key.ID, &key.Name, &created, &key.Revoked); err != nil {
+			return nil, err
+		}
+		key.CreatedAt = time.Unix(created, 0).UTC()
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
+}

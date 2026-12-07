@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
@@ -39,11 +40,11 @@ func TestMCPUsesOpenAPIToolNameAndAPIKeyGate(t *testing.T) {
 	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
 		t.Fatal(err)
 	}
-	user, err := data.Authenticate("admin", "correct horse battery staple")
+	user, session, err := data.Login("admin", "correct horse battery staple", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := data.CreateAPIKey(user.ID, "mcp")
+	key, err := data.CreateAPIKey(user.ID, session, "mcp")
 	if err != nil {
 		t.Fatal(err)
 	}

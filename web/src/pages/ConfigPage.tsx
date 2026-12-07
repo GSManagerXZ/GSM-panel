@@ -7,7 +7,7 @@ export function ConfigPage() {
     <div className={styles.page}>
       <div className={styles.head}>
         <div className={styles.headText}>
-          <Typography.Title heading={3} className={styles.title}>
+          <Typography.Title heading={3} component="h1" className={styles.title}>
             配置验证
           </Typography.Title>
           <p className={styles.lede}>
@@ -18,7 +18,7 @@ export function ConfigPage() {
       </div>
 
       <section className={styles.section} aria-label="宿主与 Remote 的边界">
-        <Typography.Title heading={5} className={styles.sectionTitle}>
+        <Typography.Title heading={5} component="h2" className={styles.sectionTitle}>
           本轮边界
         </Typography.Title>
         <ul className={styles.bullets}>

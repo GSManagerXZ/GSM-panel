@@ -4,17 +4,10 @@
 package api
 
 import (
-	"bytes"
-	"compress/flate"
-	"encoding/base64"
 	"fmt"
 	"net/http"
-	"net/url"
-	"path"
-	"strings"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/gin-gonic/gin"
 	"github.com/oapi-codegen/runtime"
 )
@@ -31,6 +24,24 @@ func (e ComponentStatusStatus) Valid() bool {
 	case ComponentStatusStatusReady:
 		return true
 	case ComponentStatusStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateUserRequestRole.
+const (
+	CreateUserRequestRoleAdmin CreateUserRequestRole = "admin"
+	CreateUserRequestRoleUser  CreateUserRequestRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the CreateUserRequestRole enum.
+func (e CreateUserRequestRole) Valid() bool {
+	switch e {
+	case CreateUserRequestRoleAdmin:
+		return true
+	case CreateUserRequestRoleUser:
 		return true
 	default:
 		return false
@@ -93,16 +104,34 @@ func (e MCPStatusStatus) Valid() bool {
 
 // Defines values for SessionResponseRole.
 const (
-	Admin SessionResponseRole = "admin"
-	User  SessionResponseRole = "user"
+	SessionResponseRoleAdmin SessionResponseRole = "admin"
+	SessionResponseRoleUser  SessionResponseRole = "user"
 )
 
 // Valid indicates whether the value is a known member of the SessionResponseRole enum.
 func (e SessionResponseRole) Valid() bool {
 	switch e {
-	case Admin:
+	case SessionResponseRoleAdmin:
 		return true
-	case User:
+	case SessionResponseRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UserSummaryRole.
+const (
+	UserSummaryRoleAdmin UserSummaryRole = "admin"
+	UserSummaryRoleUser  UserSummaryRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the UserSummaryRole enum.
+func (e UserSummaryRole) Valid() bool {
+	switch e {
+	case UserSummaryRoleAdmin:
+		return true
+	case UserSummaryRoleUser:
 		return true
 	default:
 		return false
@@ -127,23 +156,73 @@ func (e VersionComponentStatus) Valid() bool {
 	}
 }
 
+// Defines values for ListUsersParamsRole.
+const (
+	ListUsersParamsRoleAdmin ListUsersParamsRole = "admin"
+	ListUsersParamsRoleUser  ListUsersParamsRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the ListUsersParamsRole enum.
+func (e ListUsersParamsRole) Valid() bool {
+	switch e {
+	case ListUsersParamsRoleAdmin:
+		return true
+	case ListUsersParamsRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// APIKeyPage defines model for APIKeyPage.
+type APIKeyPage struct {
+	// Items 当前账号的密钥元数据，包含已撤销的条目。
+	Items []APIKeySummary `json:"items"`
+}
+
 // APIKeyRequest defines model for APIKeyRequest.
 type APIKeyRequest struct {
+	// Name 便于识别用途的名称，服务端去掉首尾空白。
 	Name string `json:"name"`
 }
 
 // APIKeyResponse defines model for APIKeyResponse.
 type APIKeyResponse struct {
-	Id   string `json:"id"`
-	Key  string `json:"key"`
+	// Id 用于管理和撤销的密钥编号。
+	Id string `json:"id"`
+
+	// Key 仅签发时返回的密钥明文，用于 Bearer 鉴权；请妥善保存。
+	Key string `json:"key"`
+
+	// Name 新密钥的管理名称。
 	Name string `json:"name"`
+}
+
+// APIKeySummary defines model for APIKeySummary.
+type APIKeySummary struct {
+	// CreatedAt 密钥签发时间。
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id 用于管理和撤销的密钥编号，不是密钥明文。
+	Id string `json:"id"`
+
+	// Name 创建时填写的管理名称。
+	Name string `json:"name"`
+
+	// Revoked 密钥是否已撤销。
+	Revoked bool `json:"revoked"`
 }
 
 // AuditDetail defines model for AuditDetail.
 type AuditDetail struct {
-	DurationMs int64        `json:"durationMs"`
-	Method     string       `json:"method"`
-	Request    AuditSummary `json:"request"`
+	// DurationMs 记录的操作耗时，单位为毫秒。
+	DurationMs int64 `json:"durationMs"`
+
+	// Method 关联请求的 HTTP 方法。
+	Method string `json:"method"`
+
+	// Request 该业务操作的审计摘要，不是原始请求。
+	Request AuditSummary `json:"request"`
 
 	// Route 注册的路由模板，不含路径参数值、查询参数或凭据
 	Route string `json:"route"`
@@ -154,136 +233,333 @@ type AuditDetail struct {
 	// TargetId 已核实的操作对象编号，不是凭据
 	TargetId *string `json:"targetId,omitempty"`
 
-	// Transport rest 或 mcp
+	// Transport 操作所用的传输协议，当前业务记录为 rest。
 	Transport string `json:"transport"`
 }
 
 // AuditPage defines model for AuditPage.
 type AuditPage struct {
-	Items      []AuditSummary `json:"items"`
-	NextBefore *int64         `json:"nextBefore,omitempty"`
+	// Items 本页操作记录，按编号降序。
+	Items []AuditSummary `json:"items"`
+
+	// NextBefore 有下一页时作为下一次请求的 before。
+	NextBefore *int64 `json:"nextBefore,omitempty"`
 }
 
 // AuditSummary defines model for AuditSummary.
 type AuditSummary struct {
-	Id         int64     `json:"id"`
+	// Id 审计记录编号，用于查询详情。
+	Id int64 `json:"id"`
+
+	// OccurredAt 操作发生的 UTC 时间。
 	OccurredAt time.Time `json:"occurredAt"`
-	Operation  string    `json:"operation"`
+
+	// Operation 面向用户的中文操作说明，包含已核实的对象名称（如有）
+	Operation string `json:"operation"`
+
+	// OperationCode 供程序识别的稳定业务操作编号
+	OperationCode string `json:"operationCode"`
 
 	// Outcome success、failure 或 cancelled
-	Outcome     string  `json:"outcome"`
-	RequesterIp string  `json:"requesterIp"`
-	UserId      *int64  `json:"userId,omitempty"`
-	Username    *string `json:"username,omitempty"`
+	Outcome string `json:"outcome"`
+
+	// RequesterIp 按面板可信代理配置得出的客户端 IP。
+	RequesterIp string `json:"requesterIp"`
+
+	// UserId 已认证的操作者编号；匿名操作省略。
+	UserId *int64 `json:"userId,omitempty"`
+
+	// Username 已认证的操作者用户名；匿名操作省略。
+	Username *string `json:"username,omitempty"`
 }
 
 // ComponentStatus defines model for ComponentStatus.
 type ComponentStatus struct {
+	// Status 组件就绪或不可用。
 	Status ComponentStatusStatus `json:"status"`
 }
 
-// ComponentStatusStatus defines model for ComponentStatus.Status.
+// ComponentStatusStatus 组件就绪或不可用。
 type ComponentStatusStatus string
+
+// CreateUserRequest defines model for CreateUserRequest.
+type CreateUserRequest struct {
+	// Password 新账号的初始密码，区分大小写。
+	Password *string `json:"password,omitempty"`
+
+	// Role 固定用户组：admin 为超级管理，user 为普通用户。
+	Role CreateUserRequestRole `json:"role"`
+
+	// Username 新账号的用户名；服务端去掉首尾空白。
+	Username string `json:"username"`
+}
+
+// CreateUserRequestRole 固定用户组：admin 为超级管理，user 为普通用户。
+type CreateUserRequestRole string
 
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
+	// Error 请求失败的具体原因及可采取的处理方式。
 	Error string `json:"error"`
 }
 
 // FederationStatus defines model for FederationStatus.
 type FederationStatus struct {
-	Endpoint string                 `json:"endpoint"`
-	RemoteId string                 `json:"remoteId"`
-	Status   FederationStatusStatus `json:"status"`
+	// Endpoint Remote 入口脚本的相对路径。
+	Endpoint string `json:"endpoint"`
+
+	// RemoteId 前端 Remote 模块标识。
+	RemoteId string `json:"remoteId"`
+
+	// Status 验证 Remote 资源就绪或不可用。
+	Status FederationStatusStatus `json:"status"`
 }
 
-// FederationStatusStatus defines model for FederationStatus.Status.
+// FederationStatusStatus 验证 Remote 资源就绪或不可用。
 type FederationStatusStatus string
 
 // HealthResponse defines model for HealthResponse.
 type HealthResponse struct {
-	Initialized bool                 `json:"initialized"`
-	Status      HealthResponseStatus `json:"status"`
-	Version     string               `json:"version"`
-	WebReady    bool                 `json:"webReady"`
+	// Initialized 是否已初始化首个管理员。
+	Initialized bool `json:"initialized"`
+
+	// Status 面板进程报告的健康状态。
+	Status HealthResponseStatus `json:"status"`
+
+	// Version 正在运行的面板版本。
+	Version string `json:"version"`
+
+	// WebReady 是否已装载面板前端资源。
+	WebReady bool `json:"webReady"`
 }
 
-// HealthResponseStatus defines model for HealthResponse.Status.
+// HealthResponseStatus 面板进程报告的健康状态。
 type HealthResponseStatus string
 
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
+	// Password 账号密码，区分大小写；创建账号时为初始密码。
 	Password string `json:"password"`
+
+	// Username 登录用的账号名；服务端去掉首尾空白。
 	Username string `json:"username"`
 }
 
 // MCPStatus defines model for MCPStatus.
 type MCPStatus struct {
-	Endpoint string          `json:"endpoint"`
-	Status   MCPStatusStatus `json:"status"`
-	Tools    []string        `json:"tools"`
+	// Endpoint MCP Streamable HTTP 的相对路径。
+	Endpoint string `json:"endpoint"`
+
+	// Status MCP 服务就绪或不可用。
+	Status MCPStatusStatus `json:"status"`
+
+	// Tools 已注册的 MCP 工具名称。
+	Tools []string `json:"tools"`
 }
 
-// MCPStatusStatus defines model for MCPStatus.Status.
+// MCPStatusStatus MCP 服务就绪或不可用。
 type MCPStatusStatus string
+
+// PanelLogEntry defines model for PanelLogEntry.
+type PanelLogEntry struct {
+	// Date UTC 日期，格式 YYYY-MM-DD。
+	Date string `json:"date"`
+
+	// Size 列出归档时记录的字节数。
+	Size int64 `json:"size"`
+}
+
+// PanelLogPage defines model for PanelLogPage.
+type PanelLogPage struct {
+	// Items 可下载的日志归档，按日期降序。
+	Items []PanelLogEntry `json:"items"`
+}
+
+// PasswordRequest defines model for PasswordRequest.
+type PasswordRequest struct {
+	// Password 目标普通用户的新密码，区分大小写。
+	Password *string `json:"password,omitempty"`
+}
 
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
-	Role     SessionResponseRole `json:"role"`
-	Username string              `json:"username"`
+	// Role 账号的角色：admin 为超级管理，user 为普通用户。
+	Role SessionResponseRole `json:"role"`
+
+	// Username 当前登录账号的用户名。
+	Username string `json:"username"`
 }
 
-// SessionResponseRole defines model for SessionResponse.Role.
+// SessionResponseRole 账号的角色：admin 为超级管理，user 为普通用户。
 type SessionResponseRole string
 
 // StatusComponents defines model for StatusComponents.
 type StatusComponents struct {
-	Database   ComponentStatus  `json:"database"`
+	// Database 账号库是否已初始化。
+	Database ComponentStatus `json:"database"`
+
+	// Federation 前端验证 Remote 资源状态。
 	Federation FederationStatus `json:"federation"`
-	Mcp        MCPStatus        `json:"mcp"`
-	Panel      VersionComponent `json:"panel"`
-	Rest       ComponentStatus  `json:"rest"`
+
+	// Mcp MCP 端点及工具。
+	Mcp MCPStatus `json:"mcp"`
+
+	// Panel 面板进程状态和版本。
+	Panel VersionComponent `json:"panel"`
+
+	// Rest REST 路由状态。
+	Rest ComponentStatus `json:"rest"`
 }
 
 // StatusResponse defines model for StatusResponse.
 type StatusResponse struct {
+	// Components 面板各组件的状态。
 	Components StatusComponents `json:"components"`
-	Ready      bool             `json:"ready"`
-	Transport  TransportStatus  `json:"transport"`
-	Version    string           `json:"version"`
+
+	// Ready 管理员已初始化且前端资源就绪。
+	Ready bool `json:"ready"`
+
+	// Transport 当前传输配置。
+	Transport TransportStatus `json:"transport"`
+
+	// Version 正在运行的面板版本。
+	Version string `json:"version"`
 }
 
 // TransportStatus defines model for TransportStatus.
 type TransportStatus struct {
-	Https   bool    `json:"https"`
+	// Https 面板是否按原生或反代 HTTPS 模式运行。
+	Https bool `json:"https"`
+
+	// Warning 未加密传输等情况下的风险提示。
 	Warning *string `json:"warning,omitempty"`
 }
 
-// VersionComponent defines model for VersionComponent.
-type VersionComponent struct {
-	Status  VersionComponentStatus `json:"status"`
-	Version string                 `json:"version"`
+// UserPage defines model for UserPage.
+type UserPage struct {
+	// Items 本页账号，按编号降序。
+	Items []UserSummary `json:"items"`
+
+	// NextBefore 有下一页时作为下一次请求的 before。
+	NextBefore *int64 `json:"nextBefore,omitempty"`
 }
 
-// VersionComponentStatus defines model for VersionComponent.Status.
+// UserSummary defines model for UserSummary.
+type UserSummary struct {
+	// Banned 该账号是否处于封禁状态。
+	Banned bool `json:"banned"`
+
+	// CreatedAt 账号创建时间。
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id 账号唯一编号，用于后续查询和管理。
+	Id int64 `json:"id"`
+
+	// Role admin 为超级管理，user 为普通用户。
+	Role UserSummaryRole `json:"role"`
+
+	// Username 账号的登录用户名。
+	Username string `json:"username"`
+}
+
+// UserSummaryRole admin 为超级管理，user 为普通用户。
+type UserSummaryRole string
+
+// VersionComponent defines model for VersionComponent.
+type VersionComponent struct {
+	// Status 组件就绪或不可用。
+	Status VersionComponentStatus `json:"status"`
+
+	// Version 组件版本号。
+	Version string `json:"version"`
+}
+
+// VersionComponentStatus 组件就绪或不可用。
 type VersionComponentStatus string
 
 // VersionResponse defines model for VersionResponse.
 type VersionResponse struct {
+	// Version 正在运行的面板版本。
 	Version string `json:"version"`
 }
 
-// Error defines model for Error.
+// Before defines model for Before.
+type Before = int64
+
+// From defines model for From.
+type From = time.Time
+
+// Limit defines model for Limit.
+type Limit = int
+
+// To defines model for To.
+type To = time.Time
+
+// UserIDPath defines model for UserIDPath.
+type UserIDPath = int64
+
+// UserIDQuery defines model for UserIDQuery.
+type UserIDQuery = int64
+
+// Error defines model for BodyTooLarge.
 type Error = ErrorResponse
+
+// PasswordBusy defines model for PasswordBusy.
+type PasswordBusy = ErrorResponse
 
 // ListAuditParams defines parameters for ListAudit.
 type ListAuditParams struct {
-	UserId *int64 `form:"userId,omitempty" json:"userId,omitempty"`
+	// UserId 按操作者的用户编号筛选。超级管理省略时不限制用户；普通用户只能查询自己。
+	UserId *UserIDQuery `form:"userId,omitempty" json:"userId,omitempty"`
 
-	// Before 上一页返回的 nextBefore
-	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
-	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+	// From 包含该时刻的 RFC 3339 时间下界，按 UTC 比较，须早于 to（如提供）。
+	From *From `form:"from,omitempty" json:"from,omitempty"`
+
+	// To 不包含该时刻的 RFC 3339 时间上界，按 UTC 比较。
+	To *To `form:"to,omitempty" json:"to,omitempty"`
+
+	// Before 使用上一页的 nextBefore 查询编号小于该值的记录；首屏省略。
+	Before *Before `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit 每页最多返回的记录数，省略时为 50。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// ExportAuditParams defines parameters for ExportAudit.
+type ExportAuditParams struct {
+	// UserId 按操作者的用户编号筛选。超级管理省略时不限制用户；普通用户只能查询自己。
+	UserId *UserIDQuery `form:"userId,omitempty" json:"userId,omitempty"`
+
+	// From 包含该时刻的 RFC 3339 时间下界，按 UTC 比较，须早于 to（如提供）。
+	From *From `form:"from,omitempty" json:"from,omitempty"`
+
+	// To 不包含该时刻的 RFC 3339 时间上界，按 UTC 比较。
+	To *To `form:"to,omitempty" json:"to,omitempty"`
+}
+
+// ListMyAuditParams defines parameters for ListMyAudit.
+type ListMyAuditParams struct {
+	// Before 使用上一页的 nextBefore 查询编号小于该值的记录；首屏省略。
+	Before *Before `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit 每页最多返回的记录数，省略时为 50。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListUsersParams defines parameters for ListUsers.
+type ListUsersParams struct {
+	// Role 用户组过滤：admin 为超级管理，user 为普通用户；省略时查询两个用户组。
+	Role *ListUsersParamsRole `form:"role,omitempty" json:"role,omitempty"`
+
+	// Before 使用上一页的 nextBefore 查询编号小于该值的记录；首屏省略。
+	Before *Before `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit 每页最多返回的记录数，省略时为 50。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListUsersParamsRole defines parameters for ListUsers.
+type ListUsersParamsRole string
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -291,11 +567,20 @@ type LoginJSONRequestBody = LoginRequest
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyRequest
 
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = CreateUserRequest
+
+// ResetUserPasswordJSONRequestBody defines body for ResetUserPassword for application/json ContentType.
+type ResetUserPasswordJSONRequestBody = PasswordRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListAudit 分页读取操作审计
 	// (GET /api/v1/audit)
 	ListAudit(c *gin.Context, params ListAuditParams)
+	// ExportAudit 超级管理导出当前筛选结果
+	// (GET /api/v1/audit/export)
+	ExportAudit(c *gin.Context, params ExportAuditParams)
 	// GetAudit 读取单条操作审计详情
 	// (GET /api/v1/audit/{auditID})
 	GetAudit(c *gin.Context, auditID int64)
@@ -311,15 +596,48 @@ type ServerInterface interface {
 	// GetHealth 读取公开健康状态
 	// (GET /api/v1/health)
 	GetHealth(c *gin.Context)
+	// ListAPIKeys 读取当前用户的 API Key 元数据
+	// (GET /api/v1/keys)
+	ListAPIKeys(c *gin.Context)
 	// CreateAPIKey 签发当前用户的 API Key
 	// (POST /api/v1/keys)
 	CreateAPIKey(c *gin.Context)
 	// RevokeAPIKey 撤销 API Key
 	// (DELETE /api/v1/keys/{keyID})
 	RevokeAPIKey(c *gin.Context, keyID string)
+	// ListPanelLogs 超级管理列出仍在保留期内的面板运行日志，含当天
+	// (GET /api/v1/logs)
+	ListPanelLogs(c *gin.Context)
+	// DownloadPanelLog 超级管理下载指定 UTC 日期的面板运行日志
+	// (GET /api/v1/logs/{date})
+	DownloadPanelLog(c *gin.Context, date string)
+	// ListMyAudit 分页读取当前会话用户的操作审计
+	// (GET /api/v1/me/audit)
+	ListMyAudit(c *gin.Context, params ListMyAuditParams)
+	// GetMyAudit 读取当前会话用户的一条操作审计详情
+	// (GET /api/v1/me/audit/{auditID})
+	GetMyAudit(c *gin.Context, auditID int64)
+	// GetOpenAPIDocument 读取当前版本的 API 文档
+	// (GET /api/v1/openapi.json)
+	GetOpenAPIDocument(c *gin.Context)
 	// GetStatus 读取面板框架状态
 	// (GET /api/v1/status)
 	GetStatus(c *gin.Context)
+	// ListUsers 超级管理按固定用户组与编号游标查看账号
+	// (GET /api/v1/users)
+	ListUsers(c *gin.Context, params ListUsersParams)
+	// CreateUser 超级管理创建用户
+	// (POST /api/v1/users)
+	CreateUser(c *gin.Context)
+	// UnbanUser 超级管理解除普通用户封禁
+	// (DELETE /api/v1/users/{userID}/ban)
+	UnbanUser(c *gin.Context, userID UserIDPath)
+	// BanUser 超级管理封禁普通用户并撤销其浏览器会话与 API Key
+	// (PUT /api/v1/users/{userID}/ban)
+	BanUser(c *gin.Context, userID UserIDPath)
+	// ResetUserPassword 超级管理重置普通用户密码并撤销其浏览器会话
+	// (PUT /api/v1/users/{userID}/password)
+	ResetUserPassword(c *gin.Context, userID UserIDPath)
 	// GetPanelVersion 读取面板版本
 	// (GET /api/v1/version)
 	GetPanelVersion(c *gin.Context)
@@ -351,6 +669,22 @@ func (siw *ServerInterfaceWrapper) ListAudit(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", c.Request.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", c.Request.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter to: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	// ------------- Optional query parameter "before" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
@@ -375,6 +709,49 @@ func (siw *ServerInterfaceWrapper) ListAudit(c *gin.Context) {
 	}
 
 	siw.Handler.ListAudit(c, params)
+}
+
+// ExportAudit operation middleware
+func (siw *ServerInterfaceWrapper) ExportAudit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ExportAuditParams
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", c.Request.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", c.Request.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", c.Request.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter to: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ExportAudit(c, params)
 }
 
 // GetAudit operation middleware
@@ -454,6 +831,19 @@ func (siw *ServerInterfaceWrapper) GetHealth(c *gin.Context) {
 	siw.Handler.GetHealth(c)
 }
 
+// ListAPIKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListAPIKeys(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAPIKeys(c)
+}
+
 // CreateAPIKey operation middleware
 func (siw *ServerInterfaceWrapper) CreateAPIKey(c *gin.Context) {
 
@@ -492,6 +882,117 @@ func (siw *ServerInterfaceWrapper) RevokeAPIKey(c *gin.Context) {
 	siw.Handler.RevokeAPIKey(c, keyID)
 }
 
+// ListPanelLogs operation middleware
+func (siw *ServerInterfaceWrapper) ListPanelLogs(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListPanelLogs(c)
+}
+
+// DownloadPanelLog operation middleware
+func (siw *ServerInterfaceWrapper) DownloadPanelLog(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "date" -------------
+	var date string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "date", c.Param("date"), &date, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter date: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DownloadPanelLog(c, date)
+}
+
+// ListMyAudit operation middleware
+func (siw *ServerInterfaceWrapper) ListMyAudit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyAuditParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListMyAudit(c, params)
+}
+
+// GetMyAudit operation middleware
+func (siw *ServerInterfaceWrapper) GetMyAudit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "auditID" -------------
+	var auditID int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "auditID", c.Param("auditID"), &auditID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter auditID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMyAudit(c, auditID)
+}
+
+// GetOpenAPIDocument operation middleware
+func (siw *ServerInterfaceWrapper) GetOpenAPIDocument(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetOpenAPIDocument(c)
+}
+
 // GetStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetStatus(c *gin.Context) {
 
@@ -503,6 +1004,137 @@ func (siw *ServerInterfaceWrapper) GetStatus(c *gin.Context) {
 	}
 
 	siw.Handler.GetStatus(c)
+}
+
+// ListUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListUsers(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUsersParams
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", c.Request.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter role: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", c.Request.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter before: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListUsers(c, params)
+}
+
+// CreateUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateUser(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateUser(c)
+}
+
+// UnbanUser operation middleware
+func (siw *ServerInterfaceWrapper) UnbanUser(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userID" -------------
+	var userID UserIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userID", c.Param("userID"), &userID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UnbanUser(c, userID)
+}
+
+// BanUser operation middleware
+func (siw *ServerInterfaceWrapper) BanUser(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userID" -------------
+	var userID UserIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userID", c.Param("userID"), &userID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.BanUser(c, userID)
+}
+
+// ResetUserPassword operation middleware
+func (siw *ServerInterfaceWrapper) ResetUserPassword(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userID" -------------
+	var userID UserIDPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userID", c.Param("userID"), &userID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ResetUserPassword(c, userID)
 }
 
 // GetPanelVersion operation middleware
@@ -550,145 +1182,21 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/auth/session", wrapper.GetSession)
 	router.POST(options.BaseURL+"/api/v1/auth/logout", wrapper.Logout)
 	router.GET(options.BaseURL+"/api/v1/status", wrapper.GetStatus)
+	router.GET(options.BaseURL+"/api/v1/openapi.json", wrapper.GetOpenAPIDocument)
 	router.GET(options.BaseURL+"/api/v1/version", wrapper.GetPanelVersion)
+	router.GET(options.BaseURL+"/api/v1/users", wrapper.ListUsers)
+	router.POST(options.BaseURL+"/api/v1/users", wrapper.CreateUser)
+	router.PUT(options.BaseURL+"/api/v1/users/:userID/password", wrapper.ResetUserPassword)
+	router.DELETE(options.BaseURL+"/api/v1/users/:userID/ban", wrapper.UnbanUser)
+	router.PUT(options.BaseURL+"/api/v1/users/:userID/ban", wrapper.BanUser)
+	router.GET(options.BaseURL+"/api/v1/keys", wrapper.ListAPIKeys)
 	router.POST(options.BaseURL+"/api/v1/keys", wrapper.CreateAPIKey)
 	router.DELETE(options.BaseURL+"/api/v1/keys/:keyID", wrapper.RevokeAPIKey)
 	router.GET(options.BaseURL+"/api/v1/audit", wrapper.ListAudit)
 	router.GET(options.BaseURL+"/api/v1/audit/:auditID", wrapper.GetAudit)
-}
-
-// Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
-// Stored as a slice of fixed-width chunks rather than one concatenated
-// const string: with thousands of chunks the chained `+` fold is several
-// times slower for the Go compiler than parsing a slice literal.
-var swaggerSpec = []string{
-	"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",
-}
-
-// decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
-// after base64-decoding and flate-decompressing the embedded blob.
-func decodeSpec() ([]byte, error) {
-	encoded := strings.Join(swaggerSpec, "")
-	compressed, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return nil, fmt.Errorf("error base64 decoding spec: %w", err)
-	}
-	zr := flate.NewReader(bytes.NewReader(compressed))
-	var buf bytes.Buffer
-	if _, err := buf.ReadFrom(zr); err != nil {
-		return nil, fmt.Errorf("read flate: %w", err)
-	}
-	if err := zr.Close(); err != nil {
-		return nil, fmt.Errorf("close flate reader: %w", err)
-	}
-
-	return buf.Bytes(), nil
-}
-
-var rawSpec = decodeSpecCached()
-
-// a naive cache of the decoded OpenAPI spec
-func decodeSpecCached() func() ([]byte, error) {
-	data, err := decodeSpec()
-	return func() ([]byte, error) {
-		return data, err
-	}
-}
-
-// Constructs a synthetic filesystem for resolving external references when loading openapi specifications.
-func PathToRawSpec(pathToFile string) map[string]func() ([]byte, error) {
-	res := make(map[string]func() ([]byte, error))
-	if len(pathToFile) > 0 {
-		res[pathToFile] = rawSpec
-	}
-
-	return res
-}
-
-// GetSpec returns the OpenAPI specification corresponding to the generated
-// code in this file. External references in the spec are resolved through
-// PathToRawSpec; externally-referenced files must be embedded in their
-// corresponding Go packages (via the import-mapping feature). URL-based
-// external refs are not supported.
-func GetSpec() (swagger *openapi3.T, err error) {
-	resolvePath := PathToRawSpec("")
-
-	loader := openapi3.NewLoader()
-	loader.IsExternalRefsAllowed = true
-	loader.ReadFromURIFunc = func(loader *openapi3.Loader, url *url.URL) ([]byte, error) {
-		pathToFile := url.String()
-		pathToFile = path.Clean(pathToFile)
-		getSpec, ok := resolvePath[pathToFile]
-		if !ok {
-			err1 := fmt.Errorf("path not found: %s", pathToFile)
-			return nil, err1
-		}
-		return getSpec()
-	}
-	var specData []byte
-	specData, err = rawSpec()
-	if err != nil {
-		return
-	}
-	swagger, err = loader.LoadFromData(specData)
-	if err != nil {
-		return
-	}
-	return
-}
-
-// GetSpecJSON returns the raw JSON bytes of the embedded OpenAPI
-// specification: decompressed but not unmarshaled. External references
-// are not resolved here; the bytes are the spec exactly as embedded by
-// codegen. The result is cached at package init time, so repeated calls
-// are cheap.
-func GetSpecJSON() ([]byte, error) {
-	return rawSpec()
-}
-
-// GetSwagger returns the OpenAPI specification corresponding to the
-// generated code in this file.
-//
-// Deprecated: GetSwagger predates kin-openapi renaming openapi3.Swagger
-// to openapi3.T. Use [GetSpec] instead. This wrapper is retained for
-// backwards compatibility.
-func GetSwagger() (*openapi3.T, error) {
-	return GetSpec()
+	router.GET(options.BaseURL+"/api/v1/me/audit", wrapper.ListMyAudit)
+	router.GET(options.BaseURL+"/api/v1/me/audit/:auditID", wrapper.GetMyAudit)
+	router.GET(options.BaseURL+"/api/v1/audit/export", wrapper.ExportAudit)
+	router.GET(options.BaseURL+"/api/v1/logs", wrapper.ListPanelLogs)
+	router.GET(options.BaseURL+"/api/v1/logs/:date", wrapper.DownloadPanelLog)
 }

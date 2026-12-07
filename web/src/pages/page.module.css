@@ -21,6 +21,7 @@
 
 .title {
   margin: 0;
+  text-wrap: balance;
 }
 
 .lede {
@@ -29,6 +30,7 @@
   color: var(--semi-color-text-2);
   font-size: 13px;
   line-height: 1.7;
+  text-wrap: pretty;
 }
 
 .grid {
@@ -144,5 +146,522 @@
 @media (max-width: 1080px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 管理页与个人中心共用的布局块 */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stackTight {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gridTwo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.card {
+  background-color: var(--semi-color-bg-1);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.filterPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.filterGrid {
+  display: grid;
+  grid-template-columns: 150px minmax(190px, 220px) minmax(190px, 220px) auto;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.filterField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.filterLabel {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.filterActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding-bottom: 1px;
+}
+
+.datePicker {
+  width: 100%;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.exportBar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.downloadStatus {
+  min-height: 1.7em;
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.note {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.metaText {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.sectionHint {
+  margin: 0 0 10px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.cellWrap {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.userCell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.userCell .mono {
+  flex: none;
+}
+
+.wrapAny {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.table {
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.skeletonBox {
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.dateCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* 个人中心：MCP 与密钥 */
+
+.codeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.codeLabel {
+  flex: none;
+  width: 48px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.codeBox {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  white-space: pre-wrap;
+  user-select: all;
+}
+
+.keyCode {
+  user-select: all;
+}
+
+.keyIssueRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.keyIssueRow > :first-child {
+  flex: 1 1 240px;
+}
+
+.oneTimeKey {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--semi-color-warning);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.oneTimeHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 用户管理弹层 */
+
+.targetBox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.dialogNote {
+  margin: 0 0 12px;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dialogBanner {
+  margin: 0 0 12px;
+}
+
+@media (max-width: 1080px) {
+  .gridTwo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filterGrid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .filterActions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .filterGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 个人中心：REST API 对接与接口文档 */
+
+.docsBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.docsHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.docsToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.docsIntro {
+  margin: 0;
+  max-width: 78ch;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+
+.docsSearch {
+  flex: 1 1 240px;
+  min-width: 200px;
+  max-width: 320px;
+}
+
+.docsList {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.docsGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.docsGroupTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.opHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding-right: 4px;
+}
+
+.opMethod {
+  flex: none;
+  width: 52px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.methodRead {
+  color: var(--semi-color-text-2);
+}
+
+.methodWrite {
+  color: var(--semi-color-primary);
+}
+
+.methodDelete {
+  color: var(--semi-color-danger);
+}
+
+.opPath {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.opSummary {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+}
+
+.opBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.opDesc {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.opAuthLine {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.opSectionTitle {
+  margin: 10px 0 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fieldList,
+.responseList {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+  list-style: none;
+}
+
+.fieldItem,
+.responseItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 12px;
+}
+
+.fieldItem + .fieldItem,
+.responseItem + .responseItem {
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.fieldHead,
+.responseHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.fieldName {
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.fieldType {
+  color: var(--semi-color-text-1);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.fieldDesc {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.responseDesc {
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.responseMeta {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .docsSearch {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .opMethod {
+    width: 44px;
   }
 }

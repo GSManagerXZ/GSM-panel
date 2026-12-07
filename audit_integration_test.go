@@ -3,13 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,12 +38,15 @@ func TestPanelAuditRESTAndMCP(t *testing.T) {
 	if err := data.CreateAdmin("admin", password); err != nil {
 		t.Fatal(err)
 	}
-	admin, err := data.Authenticate("admin", password)
+	admin, _, err := data.Login("admin", password, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	userID := insertAuditTestUser(t, mainPath)
-	session, err := data.CreateSession(userID, time.Hour)
+	if _, err := data.CreateUser("user", password, "user"); err != nil {
+		t.Fatal(err)
+	}
+	user, session, err := data.Login("user", password, time.Hour)
+	userID := user.ID
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,55 +91,70 @@ func TestPanelAuditRESTAndMCP(t *testing.T) {
 	decodeAuditTest(t, issued, &key)
 	const forgedTarget = "Path-and-query-credential-must-not-persist"
 	call("DELETE", "/api/v1/keys/"+forgedTarget+"?token="+forgedTarget, "", session, direct, "", 404)
+	const documentPath = "/api/v1/openapi.json"
+	call("GET", documentPath, "", "", direct, "", 401)
+	call("GET", documentPath, "", "", direct, key.Key, 401)
+	for _, cookie := range []string{adminSession, session} {
+		w := call("GET", documentPath, "", cookie, direct, "", 200)
+		if w.Header().Get("Content-Type") != "application/json; charset=utf-8" || w.Header().Get("Cache-Control") != "no-store" || w.Body.String() != api.OpenAPIJSON() {
+			t.Fatal("文档响应没有返回当前构建的契约原文，或缓存设置不正确")
+		}
+	}
 	call("GET", "/api/v1/version", "", "", direct, key.Key, 200)
-	call("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_panel_version","arguments":{}}}`, "", direct, key.Key, 200)
+	const versionToolCall = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_panel_version","arguments":{}}}`
+	mcpVersion := call("POST", "/mcp", versionToolCall, "", direct, key.Key, 200)
+	if !strings.Contains(mcpVersion.Body.String(), `"structuredContent":{"version":"test"}`) {
+		t.Fatal("MCP 未返回版本工具的实际结果")
+	}
 	const forgedTool = "Unregistered-tool-secret-must-not-persist"
 	call("POST", "/mcp", fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, forgedTool), "", direct, key.Key, 200)
 	call("DELETE", "/api/v1/keys/"+key.Id, "", session, direct, "", 204)
+	call("GET", "/api/v1/version", "", "", direct, key.Key, 401)
+	call("POST", "/mcp", versionToolCall, "", direct, key.Key, 401)
 
 	entries, err := history.List(context.Background(), 0, 0, 20)
-	if err != nil || len(entries) != 8 {
-		t.Fatalf("预期八条操作记录，得到 %+v，%v", entries, err)
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("预期仅记录四个显式操作，得到 %+v，%v", entries, err)
 	}
-	if entries[7].UserID != admin.ID || entries[7].RequesterIP != "203.0.113.4" || entries[6].UserID != 0 || entries[6].Outcome != "failure" {
-		t.Fatalf("登录身份或非可信转发头采集错误：%+v", entries[6:])
+	if entries[0].Operation != "revokeAPIKey" || entries[0].OperationLabel != "撤销 API 令牌：「"+keyName+"」" || entries[0].UserID != userID {
+		t.Fatalf("令牌撤销操作名称或对象错误：%+v，全部=%+v", entries[0], entries)
 	}
-	if entries[5].Operation != "createAPIKey" || entries[5].UserID != userID || entries[5].RequesterIP != "198.51.100.17" {
-		t.Fatalf("可信代理链或普通用户身份错误：%+v", entries[5])
+	if entries[1].Operation != "createAPIKey" || entries[1].OperationLabel != "创建 API 令牌：「"+keyName+"」" || entries[1].UserID != userID || entries[1].RequesterIP != "198.51.100.17" {
+		t.Fatalf("令牌创建操作名称或可信代理链错误：%+v，全部=%+v", entries[1], entries)
 	}
-	if entries[2].Operation != "get_panel_version" || entries[2].UserID != userID || entries[2].Transport != "mcp" || entries[2].Outcome != "success" || entries[1].Operation != "mcp.tools.call" || entries[1].Outcome != "failure" {
-		t.Fatalf("MCP 操作或协议层结果错误：%+v", entries[1:3])
+	if entries[2].UserID != 0 || entries[2].Outcome != "failure" || entries[2].OperationLabel == "" || entries[3].UserID != admin.ID || entries[3].RequesterIP != "203.0.113.4" {
+		t.Fatalf("登录动作身份或来源记录错误：%+v", entries[:2])
 	}
 
 	const list = "/api/v1/audit"
 	call("GET", list, "", "", direct, key.Key, 401)
 	call("GET", fmt.Sprintf("%s?userId=%d", list, admin.ID), "", session, direct, "", 403)
-	call("GET", fmt.Sprintf("%s/%d", list, entries[7].ID), "", session, direct, "", 404)
+	call("GET", fmt.Sprintf("%s/%d", list, entries[3].ID), "", session, direct, "", 404)
 	call("GET", list+"?limit=0", "", adminSession, direct, "", 400)
 	call("GET", list+"/0", "", adminSession, direct, "", 400)
 	var page api.AuditPage
-	decodeAuditTest(t, call("GET", list+"?limit=2", "", session, direct, "", 200), &page)
-	if len(page.Items) != 2 || page.NextBefore == nil || *page.NextBefore != entries[1].ID {
+	decodeAuditTest(t, call("GET", list+"?limit=1", "", session, direct, "", 200), &page)
+	if len(page.Items) != 1 || page.Items[0].Id != entries[0].ID || page.NextBefore == nil || *page.NextBefore != entries[0].ID {
 		t.Fatalf("本人的审计分页错误：%+v", page)
 	}
 	decodeAuditTest(t, call("GET", fmt.Sprintf("%s?userId=%d&before=%d", list, userID, *page.NextBefore), "", adminSession, direct, "", 200), &page)
-	if len(page.Items) != 4 || page.Items[0].Id != entries[2].ID || page.Items[3].Id != entries[5].ID {
+	if len(page.Items) != 1 || page.Items[0].Id != entries[1].ID || page.Items[0].Operation != "创建 API 令牌：「"+keyName+"」" {
 		t.Fatalf("管理员筛选和游标错误：%+v", page)
 	}
 	var detail api.AuditDetail
 	decodeAuditTest(t, call("GET", fmt.Sprintf("%s/%d", list, entries[0].ID), "", session, direct, "", 200), &detail)
-	if detail.TargetId == nil || *detail.TargetId != key.Id || detail.Method != "DELETE" || detail.Route != "/api/v1/keys/{keyID}" || detail.Status != 204 {
+	if detail.TargetId == nil || *detail.TargetId != key.Id || detail.Request.Operation != "撤销 API 令牌：「"+keyName+"」" || detail.Method != "DELETE" || detail.Route != "/api/v1/keys/{keyID}" || detail.Status != 204 {
 		t.Fatalf("详情缺少核对后的请求信息：%+v", detail)
 	}
 	entries, err = history.List(context.Background(), 0, 0, 20)
-	if err != nil || len(entries) != 8 {
-		t.Fatalf("审计查询不应新增操作记录：%+v，%v", entries, err)
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("审计查询、状态与 MCP 只读调用不应生成操作记录：%+v，%v", entries, err)
 	}
 	content, err := os.ReadFile(auditPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, secret := range []string{password, rejectedPassword, session, adminSession, key.Key, keyName, forgedTarget, forgedTool} {
+	for i, secret := range []string{password, rejectedPassword, session, adminSession, key.Key, forgedTarget, forgedTool} {
 		if bytes.Contains(content, []byte(secret)) {
 			t.Fatalf("审计库文件写入了不应留存的信息，检查项 %d", i)
 		}
@@ -154,24 +170,6 @@ func TestPanelAuditRESTAndMCP(t *testing.T) {
 	if !strings.Contains(logOutput.String(), "保存操作审计失败") || strings.Contains(logOutput.String(), key.Key) {
 		t.Fatal("审计失败应留下不包含密钥的运行诊断")
 	}
-}
-
-func insertAuditTestUser(t *testing.T, filename string) int64 {
-	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: filename}).EscapedPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	result, err := db.Exec(`INSERT INTO users(username, password_hash, role, created_at) VALUES ('user', '', 'user', 0)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, err := result.LastInsertId()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
 }
 
 func decodeAuditTest(t *testing.T, response *httptest.ResponseRecorder, target any) {
