@@ -99,3 +99,18 @@
 
 - 本轮只做 `npm run typecheck`、`npm run build` 与机械检测；不启动正式服务、不做浏览器实机与截图评审。裁决口径：**已构建交付，未实测／待负责人验收**。
 - 暗色与窄屏依据 Semi 官方机制与 CSS 断点编写，未经实机截图确认。
+
+## 登录页（按负责人参考界面重做）
+
+负责人提供了参考实现（`web/参考界面/GSM-panel/prototype/src/features/auth/` 与 `styles/global.css` 的登录段），并要求按该样式重做登录页，另外加品牌 logo、标签页图标、游戏风格与打字机效果。该要求优先于上文「不做渐变、等宽只用于测量数据」的默认口径，**只作用于登录这一张页面**，其余页面不改。
+
+- 结构：全屏舞台 = 点阵背景（`pages/LoginDotRippleCanvas.tsx`）+ 56px 透明顶栏（logo、品牌名、版本 chip、主题菜单）+ 居中玻璃卡片 + 卡片下方握手日志 + 40px 页脚。
+- 色：只从 `--semi-color-*` 取值，不覆写 Semi 变量。卡片底色 `color-mix(in srgb, var(--semi-color-bg-1) 82%, transparent)`，此前先写一条不透明回退；背景辉光用 `primary-light-default` / `info-light-default`，随 `theme-mode` 自动换成明暗两套。
+- 点阵 canvas：颜色从 `--semi-color-text-2 / primary / info / success` 解析。自定义属性在计算值里可能是 `rgba(var(--semi-blue-5), 1)` 这种引用，所以挂一个隐藏探针元素读浏览器解析后的真实颜色；主题切换时整块重建。`prefers-reduced-motion: reduce` 时只画静态点阵，不生成波纹、不跑环境波。
+- 游戏化装饰只有两处：卡片四角的 HUD 角标（`::after` 的 8 层背景渐变，零额外 DOM）与等宽的数字/端点。不用霓虹渐变文字、不自绘图标、不给卡片叠加多层阴影。
+- 打字机：卡片下方一行握手日志逐字输出（32ms/字），文本来自 `/api/v1/health` 的真实结果（版本、数据库、前端资源），失败时输出失败原因。`prefers-reduced-motion` 时一次显示完整文本；视觉打字部分 `aria-hidden`，同一句话放进 `.srOnly` 给读屏一次读完。
+- 反馈：登录成功 `Toast.success`；凭据错误与参数缺失一律 `Toast.warning`（负责人口径：错误用警告）。失败文案优先用后端给出的原因（`ApiError.reason`），网络/5xx 保留「哪一步失败、实际原因、能否重试」的完整说明。登录失败不再用常驻 Banner，表单只保留必填校验（`validateStatus` 标红 + `aria-invalid`）。
+- 传输提示按事实显示：HTTPS「TLS 加密」、回环 HTTP「本机明文」、非回环 HTTP「明文传输」并保留风险 Banner；用 `Tag type="ghost"`，避免明暗两套下出现高饱和实心胶囊。
+- 品牌资产：`web/public/logo/logo2.png`（与 `GameServerManager-网站/client/public/logo/logo2.png` 同一张图）用于顶栏；`favicon-64.png` 由同一张图缩放生成，供 `index.html` 的 `<link rel="icon">`。
+- 工程约束：`vite.remote.config.ts` 增加 `publicDir: false`。宿主的 `public/` 只属于宿主，否则 Remote 构建会把它复制进 `dist/remote`，`check:remote` 会因顶层出现 `logo/` 直接失败。
+- 验证：`npm run typecheck`、`npm run build`（含 `check:remote`）与 `impeccable detect --json --changed`（空结果）通过；用构建产物在 1440×900、390×844 核对明暗两套与两种 Toast，实测走本轮临时静态服务 + Playwright，不涉及正式服务与真实节点。

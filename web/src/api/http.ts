@@ -4,6 +4,8 @@ export interface ApiErrorDetail {
   status: number;
   path: string;
   retryable: boolean;
+  /** 后端在 error/message/detail 字段里给出的原因；没有就不填 */
+  reason?: string;
 }
 
 /** 统一的接口错误：说明哪一步失败、实际原因、是否可重试 */
@@ -11,6 +13,7 @@ export class ApiError extends Error {
   readonly status: number;
   readonly path: string;
   readonly retryable: boolean;
+  readonly reason: string;
 
   constructor(message: string, detail: ApiErrorDetail) {
     super(message);
@@ -18,6 +21,7 @@ export class ApiError extends Error {
     this.status = detail.status;
     this.path = detail.path;
     this.retryable = detail.retryable;
+    this.reason = detail.reason ?? '';
   }
 }
 
@@ -86,6 +90,7 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
       status: response.status,
       path,
       retryable: response.status >= 500 || response.status === 0,
+      reason,
     });
   }
 

@@ -4,6 +4,7 @@ web/dist/
 web/.vite/
 web/.turbo/
 web/coverage/
+web/参考界面
 
 # Local build output
 bin/

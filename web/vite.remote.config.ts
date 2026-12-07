@@ -9,6 +9,9 @@ import { defineConfig } from 'vite';
  */
 export default defineConfig({
   base: '/remote/',
+  // 宿主 public/ 只属于宿主（当前是 logo 与 favicon）；Remote 不需要静态资源，
+  // 关掉后不会再把它们复制进 dist/remote，产物顶层仍只有 remoteEntry.js 与 assets/。
+  publicDir: false,
   plugins: [
     react(),
     federation({
