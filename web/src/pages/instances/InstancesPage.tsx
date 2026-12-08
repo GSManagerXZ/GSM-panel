@@ -427,7 +427,7 @@ export function InstancesPage({
         return (
           <div className={styles.compactCell}>
             <span className={expiry.tone === 'amber' ? styles.warningText : styles.compactPrimary}>
-              {expiry.at === undefined ? expiry.label : expiry.label}
+              {expiry.label}
             </span>
             <span className={styles.compactMetaSingle} title={subText}>
               {subText}
@@ -439,7 +439,7 @@ export function InstancesPage({
     {
       title: '电源',
       align: 'right' as const,
-      width: 96,
+      width: 112,
       render: (_value: unknown, record: InstanceSummary) => {
         const hasRun = record.runId !== undefined && record.runId.trim() !== '';
         const rowDispatching = dispatchingById[record.id];
