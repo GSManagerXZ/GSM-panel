@@ -841,6 +841,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           closeOnEsc={!submitting}
           closable={!submitting}
           width={560}
+          style={{ maxWidth: 'calc(100vw - 24px)' }}
           bodyStyle={{ maxHeight: '70vh', overflowY: 'auto' }}
         >
           <Descriptions

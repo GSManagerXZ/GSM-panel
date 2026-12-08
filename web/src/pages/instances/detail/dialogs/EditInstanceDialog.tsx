@@ -157,6 +157,8 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
       title={`编辑实例：${instance.name}`}
       visible={visible}
       width={760}
+      style={{ maxWidth: 'calc(100vw - 24px)' }}
+      bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
       maskClosable={false}
       closeOnEsc={submitting === null}
       onCancel={onClose}

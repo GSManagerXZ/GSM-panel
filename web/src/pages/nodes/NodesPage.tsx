@@ -22,6 +22,7 @@ import {
 import { ApiError } from '../../api/http';
 import { nodesApi, type NodeRecord } from '../../api/nodes';
 import { PageHeader } from '../../components/PageHeader';
+import { StatusDot } from '../../components/StatusDot';
 import { useApiResource } from '../../hooks/useApiResource';
 import { formatUtc, messageOf } from '../../lib/format';
 import { NodeDetail } from './NodeDetail';
@@ -255,7 +256,8 @@ export function NodesPage() {
         return (
           <div className={local.cellStack}>
             <span className={local.statusLine}>
-              <Tag size="small" color={status.tone}>
+              <StatusDot tone={status.tone} pulse={record.status === 'online'} />
+              <Tag size="small" type="light" color={status.tone}>
                 {status.label}
               </Tag>
             </span>
@@ -336,7 +338,8 @@ export function NodesPage() {
     <div className={styles.page}>
       <div ref={headingRef} tabIndex={-1}>
         <PageHeader
-          title="节点"
+          title="节点管理"
+          badge={<span className={styles.countBadge}>{nodes.length} 个节点</span>}
           description="超级管理在这里登记节点、维护本面板的下线与恢复，并管理节点内插件。地址、令牌和证书指纹来自节点安装器；下线只断开本面板连接，不停止 Agent、插件或游戏。插件只从节点本地候选安装，本页不上传包、不重启 Agent。节点包升级从「设置 → 系统升级」发起。"
           actions={
             <>
@@ -390,35 +393,39 @@ export function NodesPage() {
         </div>
       ) : null}
 
-      <div className={styles.toolbar}>
-        <span className={styles.metaText}>
-          节点状态为最近一次读取的结果；下线与恢复意图由后端持久保存，面板重启后仍生效。
-        </span>
-        <span className={styles.metaText}>
-          共 {nodes.length} 个节点
-        </span>
-      </div>
-
       {firstLoading ? (
         <div className={styles.skeletonBox} role="status" aria-live="polite" aria-busy="true">
           <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
         </div>
       ) : (
-        <Table
-          className={styles.table}
-          dataSource={nodes}
-          columns={columns}
-          rowKey="id"
-          loading={resource.phase === 'loading'}
-          pagination={false}
-          scroll={{ x: 1120 }}
-          empty={
-            <Empty
-              title="还没有登记节点"
-              description="在节点安装器中取得接入地址、令牌和适用的证书指纹后，用右上角「登记节点」接入；面板会主动连接并绑定节点 ID。"
+        <section className={styles.tableCard} aria-label="节点名册表">
+          <div className={styles.tableCardHeader}>
+            <span className={styles.metaText}>
+              节点状态为最近一次读取的结果；下线与恢复意图由后端持久保存，面板重启后仍生效。
+            </span>
+            <span className={styles.countBadge}>共 {nodes.length} 个节点</span>
+          </div>
+          <div className={styles.tableCardBody}>
+            <Table
+              className={
+                nodes.length > 0 ? `${styles.table} ${styles.tableMin980}` : styles.table
+              }
+              dataSource={nodes}
+              columns={columns}
+              rowKey="id"
+              loading={resource.phase === 'loading'}
+              pagination={false}
+              empty={
+                <div className={local.emptyBox}>
+                  <Empty
+                    title="还没有登记节点"
+                    description="在节点安装器中取得接入地址、令牌和适用的证书指纹后，用右上角「登记节点」接入；面板会主动连接并绑定节点 ID。"
+                  />
+                </div>
+              }
             />
-          }
-        />
+          </div>
+        </section>
       )}
 
       <NodeFormDialog

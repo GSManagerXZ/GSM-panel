@@ -16,6 +16,7 @@ import { ROUTE_TITLES } from '../../routes';
 import { ConfirmDialog } from './ConfirmDialog';
 import { NodeFormDialog } from './NodeFormDialog';
 import { PluginSection } from './PluginSection';
+import { StatusDot } from '../../components/StatusDot';
 import {
   apiVersionText,
   fingerprintText,
@@ -187,15 +188,18 @@ export function NodeDetail({
         返回节点列表
       </Button>
 
-      <div className={local.viewHead}>
+      <div className={local.heroCard}>
         <div className={local.viewHeadText}>
           <div className={local.titleWrap} ref={headingRef} tabIndex={-1}>
             <Typography.Title heading={3} component="h1" className={local.title}>
               {node.name}
             </Typography.Title>
-            <Tag size="small" color={status.tone}>
-              {status.label}
-            </Tag>
+            <span className={local.statusLine}>
+              <StatusDot tone={status.tone} pulse={node.status === 'online'} />
+              <Tag size="small" type="light" color={status.tone}>
+                {status.label}
+              </Tag>
+            </span>
             {node.status === 'online' ? null : (
               <span className={local.nodeMeta}>
                 {node.lastSeenAt === undefined ? '尚无观测记录' : `上次观测 ${formatUtc(node.lastSeenAt)}`}
@@ -206,7 +210,7 @@ export function NodeDetail({
             <span>
               接入地址：<span className={`${styles.mono} ${styles.wrapAny}`}>{node.endpoint}</span>
             </span>
-            <Tag size="small" color={transport.plaintext ? 'amber' : 'grey'}>
+            <Tag size="small" type="light" color={transport.plaintext ? 'amber' : 'grey'}>
               {transport.label}
             </Tag>
             <span>

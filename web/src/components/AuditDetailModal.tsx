@@ -5,6 +5,7 @@ import { adminApi, type AuditDetail } from '../api/admin';
 import { useApiResource } from '../hooks/useApiResource';
 import { auditActorLabel, outcomeMeta, transportLabel } from '../lib/audit';
 import { formatUtc } from '../lib/format';
+import { StatusDot } from './StatusDot';
 import styles from '../pages/page.module.css';
 
 interface AuditDetailBodyProps {
@@ -50,10 +51,9 @@ function AuditDetailBody({ auditID, variant }: AuditDetailBodyProps) {
 function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: 'admin' | 'self' }) {
   const request = detail.request;
   const meta = outcomeMeta(request.outcome);
-  // 面板内部操作没有 HTTP 请求：方法、路由模板与状态码都不适用，来源 IP 也不存在
   const isInternal = detail.transport === 'internal';
   const facts = [
-    { key: '编号', value: <span className={styles.mono}>{request.id}</span> },
+    { key: '编号', value: <span className={styles.mono}>#{request.id}</span> },
     { key: '时间（UTC）', value: <span className={styles.mono}>{formatUtc(request.occurredAt)}</span> },
     { key: '操作者', value: auditActorLabel(request) },
     {
@@ -68,9 +68,12 @@ function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: '
     {
       key: '结果',
       value: (
-        <Tag size="small" color={meta.tone}>
-          {meta.label}
-        </Tag>
+        <span className={styles.statusInline}>
+          <StatusDot tone={meta.tone} />
+          <Tag size="small" type="light" color={meta.tone}>
+            {meta.label}
+          </Tag>
+        </span>
       ),
     },
     { key: '传输', value: transportLabel(detail.transport) },
@@ -131,7 +134,8 @@ export function AuditDetailModal({ auditID, variant, onClose }: AuditDetailModal
     <Modal
       visible={auditID !== null}
       title={auditID === null ? '审计详情' : `审计详情 #${auditID}`}
-      size="medium"
+      width="min(620px, calc(100vw - 24px))"
+      bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
       onCancel={onClose}
       footer={<Button onClick={onClose}>关闭</Button>}
     >

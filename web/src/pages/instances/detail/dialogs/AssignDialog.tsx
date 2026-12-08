@@ -198,6 +198,8 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
       title="分配实例"
       visible={visible}
       width={620}
+      style={{ maxWidth: 'calc(100vw - 24px)' }}
+      bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
       maskClosable={false}
       closeOnEsc={!submitting}
       onCancel={onClose}

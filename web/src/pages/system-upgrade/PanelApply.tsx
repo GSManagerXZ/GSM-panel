@@ -554,6 +554,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
           closeOnEsc={!submitting}
           closable={!submitting}
           width={560}
+          style={{ maxWidth: 'calc(100vw - 24px)' }}
+          bodyStyle={{ maxHeight: '70vh', overflowY: 'auto' }}
         >
           <Descriptions align="left" data={confirmFacts} />
           <p className={styles.note}>

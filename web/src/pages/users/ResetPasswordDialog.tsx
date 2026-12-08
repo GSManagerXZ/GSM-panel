@@ -1,9 +1,13 @@
-import { useState } from 'react';
-import { Banner, Button, Form, Modal, Toast, Typography } from '@douyinfe/semi-ui';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Banner, Button, Input, Modal, Tag, Toast, Typography } from '@douyinfe/semi-ui';
+import { IconCopy, IconKey } from '@douyinfe/semi-icons';
 import { ApiError } from '../../api/http';
 import { adminApi, type UserSummary } from '../../api/admin';
+import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
+import { evaluatePasswordStrength, generateStrongPassword, type StrengthTone } from './passwordUtils';
 import styles from '../page.module.css';
+import local from './userDialogs.module.css';
 
 interface ResetPasswordDialogProps {
   target: UserSummary | null;
@@ -12,15 +16,42 @@ interface ResetPasswordDialogProps {
   onUncertain: (message: string) => void;
 }
 
-interface FormValues {
-  password?: string;
-  confirm?: string;
-}
+const SEGMENT_CLASS: Record<StrengthTone, string> = {
+  grey: '',
+  red: local.segRed,
+  amber: local.segAmber,
+  blue: local.segBlue,
+  green: local.segGreen,
+};
 
 /** 超级管理直接设置普通用户的新密码，不需要旧密码；提交后撤销该用户全部浏览器会话 */
-export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: ResetPasswordDialogProps) {
+export function ResetPasswordDialog({
+  target,
+  onClose,
+  onDone,
+  onUncertain,
+}: ResetPasswordDialogProps) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [generatedPreview, setGeneratedPreview] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const generatedRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (target !== null) {
+      setPassword('');
+      setConfirm('');
+      setGeneratedPreview(null);
+      setCopyStatus(null);
+      setFieldErrors({});
+      setFailure(null);
+    }
+  }, [target]);
+
+  const strength = evaluatePasswordStrength(password);
 
   const close = () => {
     if (submitting) {
@@ -30,14 +61,41 @@ export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: Re
     onClose();
   };
 
-  const handleSubmit = async (values: Record<string, unknown>) => {
+  const handleGenerate = () => {
+    const next = generateStrongPassword(18);
+    setPassword(next);
+    setConfirm(next);
+    setGeneratedPreview(next);
+    setCopyStatus(null);
+    setFieldErrors({});
+  };
+
+  const handleCopyGenerated = async () => {
+    if (generatedPreview === null) {
+      return;
+    }
+    setCopyStatus(await copyWithNotice(generatedPreview, '新密码', generatedRef.current));
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (target === null || submitting) {
       return;
     }
-    const formValues = values as FormValues;
-    const password = formValues.password ?? '';
+    const nextErrors: Record<string, string> = {};
     if (password === '') {
-      setFailure('请填写新密码。');
+      nextErrors.password = '请设置新密码';
+    } else if (password.length < 12 || password.length > 128) {
+      nextErrors.password = '密码长度应为 12–128 个字符';
+    }
+    if (confirm === '') {
+      nextErrors.confirm = '请再次输入新密码';
+    } else if (confirm !== password) {
+      nextErrors.confirm = '两次输入的密码不一致';
+    }
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setFailure('请先按提示修正表单内容。');
       return;
     }
 
@@ -69,44 +127,140 @@ export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: Re
       closeOnEsc={!submitting}
       closable={!submitting}
       width={520}
+      style={{ maxWidth: 'calc(100vw - 24px)' }}
+      bodyStyle={{ maxHeight: '72vh', overflowY: 'auto' }}
     >
       {target === null ? null : (
-        <Form layout="vertical" autoComplete="off" onSubmit={handleSubmit}>
+        <form onSubmit={(event) => void handleSubmit(event)} autoComplete="off" noValidate>
           <div className={styles.targetBox}>
-            <Typography.Text strong>{target.username}</Typography.Text>
-            <span className={styles.mono}>ID {target.id}</span>
-            <Typography.Text type="secondary">普通用户</Typography.Text>
+            <div className={styles.targetBoxMain}>
+              <Typography.Text strong>{target.username}</Typography.Text>
+              <span className={styles.mono}>#{target.id}</span>
+            </div>
+            <Tag size="small" type="light" color="grey">
+              普通用户
+            </Tag>
           </div>
+
           <p className={styles.dialogNote}>
             提交后该账号的全部浏览器会话会立即撤销，需要重新登录；API Key 不受影响，封禁状态不变。
           </p>
-          <Form.Input
-            field="password"
-            label="新密码"
-            mode="password"
-            placeholder="12–128 个字符"
-            maxLength={128}
-            autoComplete="off"
-            extraText="旧密码与旧会话在提交后不可再用；请通过安全渠道交给该用户。"
-            rules={[
-              { required: true, message: '请设置新密码' },
-              { min: 12, max: 128, message: '密码长度应为 12–128 个字符' },
-            ]}
-          />
-          <Form.Input
-            field="confirm"
-            label="确认新密码"
-            mode="password"
-            placeholder="再次输入新密码"
-            maxLength={128}
-            autoComplete="off"
-            validator={(value: string, values: Record<string, any>) => {
-              if (value === undefined || value === '') {
-                return '请再次输入新密码';
-              }
-              return value === values.password ? '' : '两次输入的密码不一致';
-            }}
-          />
+
+          <div className={local.fieldBlock}>
+            <div className={local.fieldLabelRow}>
+              <label className={local.fieldLabel} htmlFor="reset-user-password">
+                新密码
+              </label>
+              <Button
+                size="small"
+                theme="borderless"
+                type="primary"
+                icon={<IconKey />}
+                disabled={submitting}
+                onClick={handleGenerate}
+              >
+                生成随机强密码
+              </Button>
+            </div>
+            <Input
+              id="reset-user-password"
+              mode="password"
+              placeholder="12–128 个字符"
+              maxLength={128}
+              autoComplete="new-password"
+              disabled={submitting}
+              value={password}
+              validateStatus={fieldErrors.password === undefined ? 'default' : 'error'}
+              onChange={(value) => {
+                setPassword(value);
+                setGeneratedPreview(null);
+                setFieldErrors((previous) => {
+                  const copy = { ...previous };
+                  delete copy.password;
+                  return copy;
+                });
+              }}
+            />
+
+            <div className={local.strengthBox}>
+              <div className={local.strengthBars} aria-hidden="true">
+                {[1, 2, 3, 4].map((index) => (
+                  <span
+                    key={index}
+                    className={
+                      strength.score >= index
+                        ? `${local.strengthSeg} ${SEGMENT_CLASS[strength.tone]}`
+                        : local.strengthSeg
+                    }
+                  />
+                ))}
+              </div>
+              <div className={local.strengthMeta}>
+                <span>
+                  密码强度：
+                  <Tag size="small" type="light" color={strength.tone}>
+                    {strength.label}
+                  </Tag>
+                </span>
+                <span className={styles.mono}>{password.length} / 128</span>
+              </div>
+            </div>
+
+            {generatedPreview === null ? null : (
+              <div className={local.genNotice}>
+                <span ref={generatedRef} className={local.genValue}>
+                  {generatedPreview}
+                </span>
+                <Button size="small" icon={<IconCopy />} onClick={() => void handleCopyGenerated()}>
+                  复制密码
+                </Button>
+                {copyStatus === null ? null : (
+                  <span className={styles.metaText} role="status" aria-live="polite">
+                    {copyStatus}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <p className={local.fieldHelp}>
+              旧密码与旧会话在提交后不可再用；请通过安全渠道交给该用户。
+            </p>
+            {fieldErrors.password === undefined ? null : (
+              <p className={local.fieldError} role="alert">
+                {fieldErrors.password}
+              </p>
+            )}
+          </div>
+
+          <div className={local.fieldBlock}>
+            <label className={local.fieldLabel} htmlFor="reset-user-confirm">
+              确认新密码
+            </label>
+            <Input
+              id="reset-user-confirm"
+              mode="password"
+              placeholder="再次输入新密码"
+              maxLength={128}
+              autoComplete="new-password"
+              disabled={submitting}
+              value={confirm}
+              validateStatus={fieldErrors.confirm === undefined ? 'default' : 'error'}
+              onChange={(value) => {
+                setConfirm(value);
+                setFieldErrors((previous) => {
+                  const copy = { ...previous };
+                  delete copy.confirm;
+                  return copy;
+                });
+              }}
+            />
+            {fieldErrors.confirm === undefined ? null : (
+              <p className={local.fieldError} role="alert">
+                {fieldErrors.confirm}
+              </p>
+            )}
+          </div>
+
           {failure === null ? null : (
             <Banner
               type="danger"
@@ -118,6 +272,7 @@ export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: Re
               description={failure}
             />
           )}
+
           <div className={styles.dialogActions}>
             <Button htmlType="button" disabled={submitting} onClick={close}>
               取消
@@ -126,7 +281,7 @@ export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: Re
               重置密码
             </Button>
           </div>
-        </Form>
+        </form>
       )}
     </Modal>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Banner,
   Button,
@@ -10,12 +10,10 @@ import {
   RadioGroup,
   Skeleton,
   Tag,
-  Typography,
 } from '@douyinfe/semi-ui';
-import { IconCopy, IconDownload, IconRefresh, IconSearch } from '@douyinfe/semi-icons';
+import { IconDownload, IconRefresh, IconSearch } from '@douyinfe/semi-icons';
 import { OPENAPI_DOC_PATH, OPENAPI_DOWNLOAD_NAME, fetchOpenAPIDocument } from '../api/docs';
 import { useApiResource } from '../hooks/useApiResource';
-import { copyWithNotice } from '../lib/clipboard';
 import {
   filterApiOperations,
   groupApiOperations,
@@ -26,9 +24,6 @@ import {
 import { ApiOperationBody, ApiOperationHeader } from './ApiOperation';
 import styles from '../pages/page.module.css';
 
-const REST_BASE_PATH = '/api/v1';
-const REST_HEADER_SAMPLE = 'Authorization: Bearer <API_KEY>';
-
 const AUTH_FILTERS: { value: ApiAuthFilter; label: string }[] = [
   { value: 'apiKey', label: '对接接口' },
   { value: 'public', label: '公开' },
@@ -36,12 +31,9 @@ const AUTH_FILTERS: { value: ApiAuthFilter; label: string }[] = [
   { value: 'all', label: '全部' },
 ];
 
-const PLACEHOLDER_NOTE =
-  '示例里的 <API_KEY> 是占位符，请替换为已签发的密钥；不要把密钥放进 URL 或提交到版本库。';
-
 /**
- * 个人中心的 REST API 对接入口。
- * 连接信息与接口文档并列：文档来自面板编译时嵌入的 OpenAPI，页面只读展示，
+ * OpenAPI 3.1 只读接口文档面板。
+ * 文档来自面板编译时嵌入的 GET /api/v1/openapi.json，页面只读展示，
  * 不在这里发起接口调用，也不请求文档里出现的外部链接。
  */
 export function RestApiPanel() {
@@ -52,12 +44,6 @@ export function RestApiPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const [authFilter, setAuthFilter] = useState<ApiAuthFilter | null>(null);
   const [keyword, setKeyword] = useState('');
-  const baseRef = useRef<HTMLDivElement | null>(null);
-  const headerRef = useRef<HTMLDivElement | null>(null);
-  const sampleRef = useRef<HTMLDivElement | null>(null);
-
-  const baseURL = `${window.location.origin}${REST_BASE_PATH}`;
-  const sample = `curl -sS -H "${REST_HEADER_SAMPLE}" ${baseURL}/version`;
 
   // 默认只看需要 API Key 的对接接口；文档里暂时没有这类接口时退回全部
   const apiKeyCount = doc === undefined ? 0 : filterApiOperations(doc.operations, 'apiKey').length;
@@ -72,10 +58,6 @@ export function RestApiPanel() {
     );
   }, [doc, activeFilter, keyword]);
   const groups = useMemo(() => groupApiOperations(filtered), [filtered]);
-
-  const copy = async (text: string, label: string, node: HTMLElement | null) => {
-    setNotice(await copyWithNotice(text, label, node));
-  };
 
   const downloadDocument = () => {
     const link = document.createElement('a');
@@ -98,100 +80,40 @@ export function RestApiPanel() {
   return (
     <Card
       className={styles.card}
-      title="REST API 对接"
+      title="OpenAPI 接口文档"
       headerExtraContent={
-        <Tag size="small" type="ghost" color="grey">
-          {doc === undefined ? 'OpenAPI 3.1' : `OpenAPI ${doc.specVersion}`}
-        </Tag>
+        <div className={styles.actions}>
+          <Tag size="small" type="ghost" color="grey">
+            {doc === undefined ? 'OpenAPI 3.1' : `OpenAPI ${doc.specVersion}`}
+          </Tag>
+          <Button
+            size="small"
+            theme="borderless"
+            icon={<IconRefresh />}
+            loading={resource.phase === 'loading'}
+            onClick={resource.reload}
+          >
+            刷新
+          </Button>
+          <Button
+            size="small"
+            theme="borderless"
+            icon={<IconDownload />}
+            onClick={downloadDocument}
+          >
+            下载 OpenAPI JSON
+          </Button>
+        </div>
       }
     >
-      <p className={styles.sectionHint}>
-        REST 与 MCP 共用同一把 API Key，撤销后两边立即失效；这里不显示、不保存密钥明文。
-      </p>
-
-      <div className={styles.codeRow}>
-        <span className={styles.codeLabel}>基地址</span>
-        <div className={styles.codeBox} ref={baseRef}>
-          <code translate="no">{baseURL}</code>
-        </div>
-        <Button
-          size="small"
-          icon={<IconCopy />}
-          aria-label="复制 REST 基地址"
-          onClick={() => copy(baseURL, 'REST 基地址', baseRef.current)}
-        >
-          复制
-        </Button>
-      </div>
-
-      <div className={styles.codeRow}>
-        <span className={styles.codeLabel}>请求头</span>
-        <div className={styles.codeBox} ref={headerRef}>
-          <code translate="no">{REST_HEADER_SAMPLE}</code>
-        </div>
-        <Button
-          size="small"
-          icon={<IconCopy />}
-          aria-label="复制 REST Authorization 请求头示例"
-          onClick={() => copy(REST_HEADER_SAMPLE, '请求头示例', headerRef.current)}
-        >
-          复制
-        </Button>
-      </div>
-
-      <div className={styles.codeRow}>
-        <span className={styles.codeLabel}>示例</span>
-        <div className={styles.codeBox} ref={sampleRef}>
-          <code translate="no">{sample}</code>
-        </div>
-        <Button
-          size="small"
-          icon={<IconCopy />}
-          aria-label="复制带 Bearer 的版本查询示例"
-          onClick={() => copy(sample, '调用示例', sampleRef.current)}
-        >
-          复制
-        </Button>
-      </div>
-
-      <p className={styles.downloadStatus} role="status" aria-live="polite">
-        {notice ?? PLACEHOLDER_NOTE}
-      </p>
-
-      <p className={styles.note}>
-        示例调用 GET /api/v1/version，只读且不改变面板状态。浏览器会话接口（用户管理、审计、日志等）需要登录后的会话
-        Cookie，并按要求具备相应角色；API Key 不能替代浏览器会话。登录和写操作还要求 Origin 与面板地址同源，GET
-        查询不校验 Origin。这些接口见下方「浏览器会话」分组。
-      </p>
-
       <div className={styles.docsBlock}>
-        <div className={styles.docsHead}>
-          <div className={styles.stackTight}>
-            <Typography.Title heading={5} component="h2" className={styles.sectionTitle}>
-              接口文档
-            </Typography.Title>
-            <span className={styles.metaText}>{metaLine}</span>
-          </div>
-          <div className={styles.actions}>
-            <Button
-              size="small"
-              theme="borderless"
-              icon={<IconRefresh />}
-              loading={resource.phase === 'loading'}
-              onClick={resource.reload}
-            >
-              刷新
-            </Button>
-            <Button
-              size="small"
-              theme="borderless"
-              icon={<IconDownload />}
-              onClick={downloadDocument}
-            >
-              下载 OpenAPI JSON
-            </Button>
-          </div>
-        </div>
+        <span className={styles.metaText}>{metaLine}</span>
+
+        {notice === null ? null : (
+          <p className={styles.downloadStatus} role="status" aria-live="polite">
+            {notice}
+          </p>
+        )}
 
         {resource.error === undefined ? null : (
           <Banner
@@ -230,6 +152,7 @@ export function RestApiPanel() {
             <div className={styles.docsToolbar}>
               <RadioGroup
                 type="button"
+                buttonSize="small"
                 value={activeFilter}
                 aria-label="按鉴权方式筛选接口"
                 onChange={(event) => setAuthFilter(event.target.value as ApiAuthFilter)}
@@ -254,14 +177,16 @@ export function RestApiPanel() {
             </div>
 
             {filtered.length === 0 ? (
-              <Empty
-                title="当前筛选下没有接口"
-                description={
-                  keyword.trim() === ''
-                    ? '切换上方分组查看其他鉴权方式，或选择「全部」。'
-                    : `没有匹配「${keyword.trim()}」的接口，可清空搜索或切换分组。`
-                }
-              />
+              <div className={styles.emptyBlock}>
+                <Empty
+                  title="当前筛选下没有接口"
+                  description={
+                    keyword.trim() === ''
+                      ? '切换上方分组查看其他鉴权方式，或选择「全部」。'
+                      : `没有匹配「${keyword.trim()}」的接口，可清空搜索或切换分组。`
+                  }
+                />
+              </div>
             ) : (
               <div className={styles.docsList}>
                 {groups.map((group) => (
@@ -274,7 +199,7 @@ export function RestApiPanel() {
                       <span className={styles.mono} translate="no">
                         {group.name}
                       </span>
-                      <span className={styles.metaText}>{group.operations.length} 个接口</span>
+                      <span className={styles.countBadge}>{group.operations.length}</span>
                     </h3>
                     <Collapse
                       defaultActiveKey={filterApiOperations(group.operations, 'apiKey').map(

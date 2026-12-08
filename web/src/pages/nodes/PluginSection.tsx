@@ -19,6 +19,7 @@ import {
 import { messageOf } from '../../lib/format';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PluginConfigDialog } from './PluginConfigDialog';
+import { StatusDot } from '../../components/StatusDot';
 import {
   candidateInstallState,
   forceStopPayload,
@@ -264,14 +265,14 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
         />
       )}
 
-      <div className={local.pluginMeta} aria-live="polite">
-        <span>
+      <div className={local.pluginSummaryBar} aria-live="polite">
+        <span className={local.summaryChip}>
           节点启动标识：<span className={styles.mono}>{inventory.bootId.trim() === '' ? '未提供' : inventory.bootId}</span>
         </span>
-        <span>手动重载：{inventory.supportsReload ? '支持' : '不支持'}</span>
-        <span>配置编辑：{inventory.supportsConfigEdit ? '支持' : '不支持'}</span>
-        <span>
-          已安装 {installedCount} 个（启用 {enabledCount} 个），本地候选 {inventory.candidates.length} 个
+        <span className={local.summaryChip}>手动重载：{inventory.supportsReload ? '支持' : '不支持'}</span>
+        <span className={local.summaryChip}>配置编辑：{inventory.supportsConfigEdit ? '支持' : '不支持'}</span>
+        <span className={local.summaryChip}>
+          已装 {installedCount}（启用 {enabledCount}） · 本地候选 {inventory.candidates.length}
         </span>
       </div>
 
@@ -296,7 +297,10 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
       )}
 
       <div className={local.subSection}>
-        <h3 className={local.subTitle}>已安装插件</h3>
+        <div className={local.subHeadRow}>
+          <h3 className={local.subTitle}>已安装插件</h3>
+          <span className={styles.countBadge}>{installedCount} 个</span>
+        </div>
         {installedCount === 0 ? (
           <div className={local.list}>
             <div className={local.emptyBox}>
@@ -307,7 +311,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
             </div>
           </div>
         ) : (
-          <div className={local.list}>
+          <div className={local.cardList}>
             {inventory.installed.map((installed) => {
               const pluginId = installed.metadata.pluginId;
               const name = pluginDisplayName(installed.metadata);
@@ -326,15 +330,19 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
               const dependencies = installed.metadata.dependencies ?? [];
 
               return (
-                <div className={local.listRow} key={pluginId}>
+                <article className={local.pluginCard} key={pluginId}>
                   <div className={local.pluginHead}>
                     <div className={local.pluginTitle}>
+                      <StatusDot
+                        tone={installed.problem !== undefined ? 'red' : installed.enabled ? 'green' : 'grey'}
+                        pulse={installed.enabled && installed.problem === undefined}
+                      />
                       <span className={local.pluginName}>{name}</span>
-                      <span className={styles.mono}>
+                      <span className={local.pluginIdBadge}>
                         {pluginId}@{installed.metadata.version}
                       </span>
                       {installedStateTags(installed).map((tag) => (
-                        <Tag size="small" color={tag.tone} key={tag.label}>
+                        <Tag size="small" type="light" color={tag.tone} key={tag.label}>
                           {tag.label}
                         </Tag>
                       ))}
@@ -464,7 +472,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
                       )}
                     </div>
                   </details>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -472,7 +480,10 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
       </div>
 
       <div className={local.subSection}>
-        <h3 className={local.subTitle}>本地候选</h3>
+        <div className={local.subHeadRow}>
+          <h3 className={local.subTitle}>本地候选</h3>
+          <span className={styles.countBadge}>{inventory.candidates.length} 个</span>
+        </div>
         <p className={local.subMeta}>
           候选来自节点本地离线包目录；安装会绑定插件 ID 与归档、组件双摘要，不下载也不上传包。节点平台：{locationText(node)}。
         </p>
@@ -486,21 +497,22 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
             </div>
           </div>
         ) : (
-          <div className={local.list}>
+          <div className={local.cardList}>
             {inventory.candidates.map((candidate) => {
               const state = candidateInstallState(candidate);
               const name = pluginDisplayName(candidate.metadata);
               const target = targetText(candidate.metadata.packageTarget);
               const key = `${candidate.metadata.pluginId}:install`;
               return (
-                <div className={local.listRow} key={`${candidate.metadata.pluginId}:${candidate.archiveSha256}:${candidate.packageDigest}`}>
+                <article className={local.pluginCard} key={`${candidate.metadata.pluginId}:${candidate.archiveSha256}:${candidate.packageDigest}`}>
                   <div className={local.pluginHead}>
                     <div className={local.pluginTitle}>
+                      <StatusDot tone={state.ok ? 'blue' : 'amber'} />
                       <span className={local.pluginName}>{name}</span>
-                      <span className={styles.mono}>
+                      <span className={local.pluginIdBadge}>
                         {candidate.metadata.pluginId}@{candidate.metadata.version}
                       </span>
-                      <Tag size="small" color={state.ok ? 'blue' : 'amber'}>
+                      <Tag size="small" type="light" color={state.ok ? 'blue' : 'amber'}>
                         {state.ok ? '可安装' : '不可选'}
                       </Tag>
                     </div>
@@ -566,7 +578,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
                       </div>
                     </div>
                   </details>
-                </div>
+                </article>
               );
             })}
           </div>

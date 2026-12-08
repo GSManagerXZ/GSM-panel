@@ -1,16 +1,23 @@
-/* 节点页专用布局：只用 Semi 设计变量，明暗两套自动跟随 */
+/* 节点与插件页专用布局：严格使用 Semi 语义变量，零硬编码色值 */
 
 .backButton {
   align-self: flex-start;
-  margin-bottom: -12px;
+  margin-bottom: -8px;
 }
 
-.viewHead {
+.heroCard {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px 18px;
   flex-wrap: wrap;
+  padding: 16px 20px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
 }
 
 .viewHeadText {
@@ -18,29 +25,34 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  flex: 1 1 340px;
 }
 
 .titleWrap {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
   min-width: 0;
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 6px;
 }
 
 .title {
   margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
 .metaLine {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  align-items: center;
+  gap: 6px 12px;
   color: var(--semi-color-text-2);
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 12.5px;
+  line-height: 1.6;
 }
 
 .tableName {
@@ -53,58 +65,94 @@
 .cellStack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
 .statusLine {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
 .rowActions {
   display: flex;
   align-items: center;
-  gap: 2px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
 }
 
 .nodeMeta {
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
+.nodeMetaSingle {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .idList {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
-  background-color: var(--semi-color-fill-0);
+  margin-top: 14px;
 }
 
 .idRow {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
 }
 
 .idLabel {
   color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* 插件与能力卡片化清单 */
+
+.pluginSummaryBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+  font-size: 12px;
+  color: var(--semi-color-text-1);
+}
+
+.summaryChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-1);
   font-size: 12px;
 }
 
 .subSection {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin-top: 20px;
 }
 
@@ -112,18 +160,48 @@
   margin-top: 0;
 }
 
+.subHeadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .subTitle {
   margin: 0;
   color: var(--semi-color-text-0);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .subMeta {
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
+}
+
+.cardList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pluginCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+  transition: border-color 150ms ease;
+}
+
+.pluginCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 28%, var(--semi-color-border));
 }
 
 .list {
@@ -131,20 +209,8 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-bg-1);
-}
-
-.listRow {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  min-width: 0;
-}
-
-.listRow + .listRow {
-  border-top: 1px solid var(--semi-color-border);
 }
 
 .pluginHead {
@@ -166,15 +232,26 @@
 .pluginName {
   color: var(--semi-color-text-0);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
   overflow-wrap: anywhere;
+}
+
+.pluginIdBadge {
+  padding: 1px 7px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-1);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .pluginDesc {
   margin: 0;
   color: var(--semi-color-text-1);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
@@ -182,10 +259,10 @@
 .pluginMeta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: 6px 14px;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -200,28 +277,31 @@
   margin: 0;
   color: var(--semi-color-text-1);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
 .details {
+  overflow: hidden;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
-  background-color: var(--semi-color-fill-0);
+  border-radius: 8px;
+  background-color: var(--semi-color-bg-1);
 }
 
 .details summary {
   cursor: pointer;
-  padding: 6px 10px;
+  padding: 7px 11px;
   color: var(--semi-color-text-2);
   font-size: 12px;
+  font-weight: 500;
 }
 
 .detailsBody {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 0 10px 10px;
+  padding: 8px 11px 10px;
+  border-top: 1px solid var(--semi-color-border);
 }
 
 .digestRow {
@@ -233,13 +313,14 @@
 
 .digestLabel {
   color: var(--semi-color-text-2);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
 .digestValue {
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--semi-color-text-1);
   overflow-wrap: anywhere;
   word-break: break-all;
@@ -249,8 +330,8 @@
 .capRow {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 14px 16px;
   min-width: 0;
 }
 
@@ -276,13 +357,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 7px;
   background-color: var(--semi-color-fill-0);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
-  color: var(--semi-color-text-1);
+  color: var(--semi-color-text-0);
   overflow-wrap: anywhere;
 }
 
@@ -290,22 +371,29 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
 .emptyBox {
-  padding: 12px 0;
+  padding: 20px 12px;
+  text-align: center;
 }
+
+/* 插件配置与确认弹层 */
 
 .configFacts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: 6px 14px;
   margin-bottom: 12px;
-  color: var(--semi-color-text-2);
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
@@ -332,9 +420,10 @@
 }
 
 .configFieldLabel {
-  color: var(--semi-color-text-1);
+  color: var(--semi-color-text-0);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
+  font-weight: 550;
   overflow-wrap: anywhere;
 }
 
@@ -350,7 +439,7 @@
   margin: 0 0 8px;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .configStatus {
@@ -364,15 +453,32 @@
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 16px;
+  padding-top: 14px;
+  padding-bottom: 20px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.confirmFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+@media (max-width: 900px) {
+  .idList {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 640px) {
-  .listRow,
-  .capRow {
-    padding: 12px;
+  .heroCard {
+    padding: 14px;
   }
 
-  .idList {
-    padding: 10px 12px;
+  .pluginCard,
+  .capRow {
+    padding: 12px;
   }
 }

@@ -13,7 +13,7 @@ interface MetricCardProps {
 }
 
 /**
- * 极小面积折线：SVG 只画趋势，数值与刻度用文本给出，
+ * 带水平参考线的面积折线图：SVG 只画趋势，数值与刻度用文本给出，
  * 这样读屏和窄屏都能拿到确切数字，不依赖图形。
  */
 export function MetricCard({ label, valueText, hint, values, formatValue, tone }: MetricCardProps) {
@@ -49,6 +49,9 @@ export function MetricCard({ label, valueText, hint, values, formatValue, tone }
             role="img"
             aria-label={summary}
           >
+            <line x1="0" y1="2" x2="100" y2="2" className={styles.metricGridLine} vectorEffect="non-scaling-stroke" />
+            <line x1="0" y1="16" x2="100" y2="16" className={styles.metricGridLine} vectorEffect="non-scaling-stroke" />
+            <line x1="0" y1="30" x2="100" y2="30" className={styles.metricGridLine} vectorEffect="non-scaling-stroke" />
             <path d={area} className={styles.metricArea} />
             <path d={line} className={styles.metricLine} vectorEffect="non-scaling-stroke" />
           </svg>

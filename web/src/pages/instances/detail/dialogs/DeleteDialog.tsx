@@ -205,6 +205,8 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
       title={thorough ? `彻底删除实例：${instance.name}` : `删除实例：${instance.name}`}
       visible={visible}
       width={640}
+      style={{ maxWidth: 'calc(100vw - 24px)' }}
+      bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
       maskClosable={false}
       closeOnEsc={!submitting}
       onCancel={onClose}
@@ -286,7 +288,7 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
           </div>
 
           <div className={styles.dialogLists}>
-            <div>
+            <div className={`${styles.pathCard} ${styles.pathCardDanger}`}>
               <h3 className={styles.subTitle}>将删除</h3>
               {lists.remove.length === 0 ? (
                 <p className={styles.note}>
@@ -302,7 +304,7 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
                 </ul>
               )}
             </div>
-            <div>
+            <div className={styles.pathCard}>
               <h3 className={styles.subTitle}>将保留</h3>
               {lists.keep.length === 0 ? (
                 <p className={styles.note}>服务端没有声明保留对象。</p>

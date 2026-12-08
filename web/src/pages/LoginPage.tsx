@@ -157,6 +157,7 @@ export function LoginPage({ initialError }: LoginPageProps) {
     setSubmitting(true);
     try {
       await login(cleanUsername, password);
+      Toast.destroyAll();
       Toast.success({ content: '登录成功，正在进入控制台', duration: 2.2 });
     } catch (reason: unknown) {
       Toast.warning({ content: `登录失败：${loginFailureText(reason)}`, duration: 4, stack: true });

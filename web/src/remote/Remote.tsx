@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as SemiUI from '@douyinfe/semi-ui';
-import { Button, Descriptions, Empty, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Empty, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconCopy } from '@douyinfe/semi-icons';
 import {
   HOST_PROTOCOL_VERSION,
@@ -13,7 +13,7 @@ import {
   type SlotProps,
 } from '../federation/contract';
 import { SEMI_UI_VERSION } from '../federation/versions';
-import { statusTone, statusText, roleLabel } from '../status/labels';
+import { statusTone, statusText, roleLabel, type StatusTone } from '../status/labels';
 import styles from './Remote.module.css';
 
 export const remoteMeta: RemoteMeta = {
@@ -43,6 +43,13 @@ const TOKEN_NAMES = [
   '--semi-color-danger',
 ] as const;
 
+const DOT_CLASS: Record<StatusTone, string> = {
+  green: styles.dotGreen,
+  amber: styles.dotAmber,
+  red: styles.dotRed,
+  grey: styles.dotGrey,
+};
+
 interface Identity {
   reactVersion: string;
   semiVersion: string;
@@ -62,10 +69,6 @@ function useIdentity(host: SlotProps['host']): Identity {
       sameSemiInstance: sharedSemi !== undefined && sharedSemi.Button === (SemiUI as { Button?: unknown }).Button,
     };
   }, [host.shared.react, host.shared.semi]);
-}
-
-function mono(value: string): React.ReactNode {
-  return <span className={styles.mono}>{value}</span>;
 }
 
 function componentMeta(entry: ComponentStatus | undefined): string {
@@ -101,16 +104,28 @@ function DashboardView({ status, session }: SlotProps) {
         <p className={styles.note}>
           以下信息由 Remote 自己生成；组件状态来自宿主传入的 status，Remote 不额外请求接口。
         </p>
-        <Descriptions
-          align="left"
-          data={[
-            { key: 'Remote ID', value: mono(remoteMeta.id) },
-            { key: '插槽协议', value: mono(remoteMeta.protocolVersion) },
-            { key: '兼容宿主范围', value: mono(remoteMeta.compatibleHostRange) },
-            { key: '导出组件', value: mono(remoteMeta.exports.join('、')) },
-            { key: '当前会话', value: `${session.username} · ${roleLabel(session.role)}` },
-          ]}
-        />
+        <div className={styles.factGrid}>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>Remote ID</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{remoteMeta.id}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>插槽协议</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{remoteMeta.protocolVersion}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>兼容宿主范围</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{remoteMeta.compatibleHostRange}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>导出组件</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{remoteMeta.exports.join('、')}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>当前会话</span>
+            <span className={styles.factVal}>{`${session.username} · ${roleLabel(session.role)}`}</span>
+          </div>
+        </div>
       </section>
 
       <section className={styles.section} aria-label="后端组件状态">
@@ -120,20 +135,26 @@ function DashboardView({ status, session }: SlotProps) {
         {keys.length === 0 ? (
           <Empty
             title="宿主没有传入组件状态"
-            description="宿主可能还没读取成功，或接口没有返回 components 字段。请到「框架概览」查看原始响应。"
+            description="宿主可能还没读取成功，或接口没有返回 components 字段。请到「概览」查看原始响应。"
           />
         ) : (
           <ul className={styles.statusList}>
             {keys.map((key) => {
               const entry = components?.[key];
               const meta = componentMeta(entry);
+              const tone = statusTone(entry?.status);
               return (
                 <li key={key} className={styles.statusRow}>
                   <span className={styles.statusName}>{COMPONENT_LABELS[key] ?? key}</span>
-                  <Tag size="small" color={statusTone(entry?.status)}>
-                    {statusText(entry?.status)}
-                  </Tag>
-                  <span className={styles.statusMeta}>{meta === '' ? '未提供版本或端点' : mono(meta)}</span>
+                  <span className={styles.statusPill}>
+                    <span className={`${styles.dot} ${DOT_CLASS[tone]}`} aria-hidden="true" />
+                    <Tag size="small" type="light" color={tone}>
+                      {statusText(entry?.status)}
+                    </Tag>
+                  </span>
+                  <span className={styles.statusMeta}>
+                    {meta === '' ? '未提供版本或端点' : <span className={styles.mono}>{meta}</span>}
+                  </span>
                 </li>
               );
             })}
@@ -182,8 +203,10 @@ function ConfigView() {
               style={{ backgroundColor: `var(${sample.name})` }}
               aria-hidden="true"
             />
-            <span className={styles.tokenName}>{sample.name}</span>
-            <code className={styles.tokenValue}>{sample.value === '' ? '未定义' : sample.value}</code>
+            <div className={styles.tokenInfo}>
+              <span className={styles.tokenName}>{sample.name}</span>
+              <code className={styles.tokenValue}>{sample.value === '' ? '未定义' : sample.value}</code>
+            </div>
           </li>
         ))}
       </ul>
@@ -248,10 +271,14 @@ function CopyableEndpoint({ label, value }: { label: string; value: string }) {
         onClick={() => {
           void copyText(value).then((ok) => setState(ok ? 'copied' : 'failed'));
         }}
-      />
-      <span className={styles.copyState} role="status" aria-live="polite">
-        {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败，请手动选中文本复制' : ''}
-      </span>
+      >
+        复制
+      </Button>
+      {state === 'idle' ? null : (
+        <span className={styles.copyState} role="status" aria-live="polite">
+          {state === 'copied' ? '已复制' : '复制失败，请手动选中文本复制'}
+        </span>
+      )}
     </div>
   );
 }
@@ -289,18 +316,36 @@ function PageView({ status, session }: SlotProps) {
         <Typography.Title heading={5} className={styles.sectionTitle}>
           浏览器与传输
         </Typography.Title>
-        <Descriptions
-          align="left"
-          data={[
-            { key: '页面来源', value: mono(window.location.origin) },
-            { key: 'document.baseURI', value: mono(document.baseURI) },
-            { key: '传输协议', value: mono(window.location.protocol) },
-            { key: '安全上下文', value: window.isSecureContext ? '是' : '否' },
-            { key: '实时连接预期', value: mono(wsProtocol) },
-            { key: '异步剪贴板 API', value: clipboardAvailable ? '可用' : '不可用，复制走降级路径' },
-            { key: '当前会话', value: `${session.username} · ${roleLabel(session.role)}` },
-          ]}
-        />
+        <div className={styles.factGrid}>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>页面来源</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{window.location.origin}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>传输协议</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{window.location.protocol}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>安全上下文</span>
+            <span className={styles.factVal}>{window.isSecureContext ? '是' : '否'}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>实时连接预期</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{wsProtocol}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>异步剪贴板 API</span>
+            <span className={styles.factVal}>{clipboardAvailable ? '可用' : '不可用，复制走降级路径'}</span>
+          </div>
+          <div className={styles.factItem}>
+            <span className={styles.factKey}>当前会话</span>
+            <span className={styles.factVal}>{`${session.username} · ${roleLabel(session.role)}`}</span>
+          </div>
+          <div className={`${styles.factItem} ${styles.factItemWide}`}>
+            <span className={styles.factKey}>document.baseURI</span>
+            <span className={`${styles.factVal} ${styles.mono}`}>{document.baseURI}</span>
+          </div>
+        </div>
         <p className={styles.note}>
           明文 HTTP 是可正式使用的部署方式；上表只描述浏览器事实，不代表功能被禁用。
         </p>

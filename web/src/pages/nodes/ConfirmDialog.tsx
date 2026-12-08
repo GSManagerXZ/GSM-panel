@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Banner, Button, Modal } from '@douyinfe/semi-ui';
 import styles from '../page.module.css';
+import local from './nodes.module.css';
 
 interface ConfirmDialogProps {
   visible: boolean;
@@ -43,7 +44,7 @@ export function ConfirmDialog({
       closable={!busy}
       style={{ maxWidth: 'calc(100vw - 32px)' }}
       footer={
-        <div className={styles.dialogActions}>
+        <div className={local.confirmFooter}>
           <Button disabled={busy} onClick={close}>
             取消
           </Button>

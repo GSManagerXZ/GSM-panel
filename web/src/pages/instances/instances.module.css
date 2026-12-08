@@ -1,44 +1,210 @@
-/* 实例列表与创建向导：只用 Semi 设计变量，明暗两套自动跟随 */
+/* 实例列表与创建向导：严格使用 Semi 语义变量，零硬编码色值 */
+
+/* 紧凑列表行 + 整行点击 + 原型风语义电源图标按钮 */
+
+.instanceTableWrap :global(.semi-table-tbody > .semi-table-row > .semi-table-row-cell) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  vertical-align: middle;
+}
+
+.instanceTableWrap :global(.semi-table-pagination-outer) {
+  padding: 12px 16px;
+  margin: 0;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.clickableRow {
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.clickableRow:hover {
+  background-color: var(--semi-color-fill-0);
+}
+
+.clickableRow:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+.compactCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.instanceNameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.instanceNameLink {
+  color: var(--semi-color-text-0);
+  transition: color 140ms ease;
+}
+
+.clickableRow:hover .instanceNameLink {
+  color: var(--semi-color-primary);
+}
+
+.compactPrimary {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.compactMeta {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.compactMetaSingle {
+  max-width: 220px;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.powerIconGroup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+button.powerIconBtn:global(.semi-button) {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+button.powerIconBtn:global(.semi-button):not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+button.powerIconStart:global(.semi-button) {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-success) 34%, transparent);
+  color: var(--semi-color-success);
+}
+
+button.powerIconStart:global(.semi-button):not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--semi-color-success) 24%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-success) 52%, transparent);
+  color: var(--semi-color-success-hover);
+}
+
+button.powerIconRestart:global(.semi-button) {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 36%, transparent);
+  color: var(--semi-color-warning);
+}
+
+button.powerIconRestart:global(.semi-button):not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 24%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 52%, transparent);
+  color: var(--semi-color-warning-hover);
+}
+
+button.powerIconStop:global(.semi-button) {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 13%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-danger) 34%, transparent);
+  color: var(--semi-color-danger);
+}
+
+button.powerIconStop:global(.semi-button):not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 24%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-danger) 52%, transparent);
+  color: var(--semi-color-danger-hover);
+}
+
+button.powerIconForceStop:global(.semi-button) {
+  background-color: var(--semi-color-danger);
+  border-color: var(--semi-color-danger);
+  color: var(--semi-color-white);
+}
+
+button.powerIconForceStop:global(.semi-button):not(:disabled):hover {
+  background-color: var(--semi-color-danger-hover);
+  border-color: var(--semi-color-danger-hover);
+  color: var(--semi-color-white);
+}
+
+button.powerIconBtn:global(.semi-button):disabled {
+  background-color: var(--semi-color-fill-0);
+  border-color: var(--semi-color-border);
+  color: var(--semi-color-disabled-text);
+  opacity: 0.72;
+}
+
+/* 五步创建向导 */
 
 .wizard {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .wizardHead {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   align-items: flex-start;
 }
 
 .wizardTitleBlock {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
 .title {
   margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 
 .wizardLede {
   margin: 0;
-  max-width: 78ch;
+  max-width: 80ch;
   color: var(--semi-color-text-2);
   font-size: 13px;
-  line-height: 1.75;
+  line-height: 1.65;
   text-wrap: pretty;
+}
+
+.stepsBar {
+  padding: 14px 18px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  overflow-x: auto;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
 }
 
 .wizardBody {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 312px;
   align-items: start;
-  gap: 24px;
+  gap: 20px;
 }
 
 .wizardMain {
@@ -51,26 +217,32 @@
 .stepCard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 20px;
+  gap: 10px;
+  padding: 20px 22px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
 }
 
 .stepCardHead {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--semi-color-border);
 }
 
 .stepTitle {
   margin: 0;
   color: var(--semi-color-text-0);
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
   line-height: 1.4;
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 6px;
 }
 
 .stepBody {
@@ -78,15 +250,15 @@
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .stepLede {
   margin: 0;
   max-width: 80ch;
-  color: var(--semi-color-text-1);
+  color: var(--semi-color-text-2);
   font-size: 13px;
-  line-height: 1.75;
+  line-height: 1.65;
   text-wrap: pretty;
 }
 
@@ -96,15 +268,17 @@
   justify-content: space-between;
   gap: 12px 16px;
   flex-wrap: wrap;
-  padding-top: 16px;
-  border-top: 1px solid var(--semi-color-border);
+  padding: 14px 18px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
 }
 
 .footerHint {
   flex: 1 1 260px;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
 .footerActions {
@@ -114,24 +288,31 @@
   flex-wrap: wrap;
 }
 
+/* 右侧常驻草稿摘要卡 */
+
 .summary {
   position: sticky;
-  top: 16px;
+  top: 72px;
   align-self: start;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px;
+  padding: 16px 18px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
 }
 
 .summaryTitle {
   margin: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--semi-color-border);
   color: var(--semi-color-text-0);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .summaryList {
@@ -146,11 +327,23 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--semi-color-border);
+}
+
+.summaryRow:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
 }
 
 .summaryRow dt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   color: var(--semi-color-text-2);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 1.5;
 }
 
@@ -162,7 +355,7 @@
   margin: 0;
   color: var(--semi-color-text-0);
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -175,8 +368,8 @@
 .summaryMeta {
   display: block;
   color: var(--semi-color-text-2);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 11.5px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -188,8 +381,12 @@
   background: none;
   color: var(--semi-color-primary);
   font-size: 12px;
-  line-height: 1.6;
+  font-weight: 500;
+  line-height: 1.5;
   cursor: pointer;
+}
+
+.summaryEdit:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -203,16 +400,20 @@
 .summaryEdit:focus-visible {
   outline: 2px solid var(--semi-color-focus-border);
   outline-offset: 2px;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 .summaryRequest {
   margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--semi-color-border);
   color: var(--semi-color-text-2);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 11.5px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
+
+/* 表单字段 */
 
 .field {
   display: flex;
@@ -222,9 +423,9 @@
 }
 
 .fieldLabel {
-  color: var(--semi-color-text-1);
+  color: var(--semi-color-text-0);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
   line-height: 1.5;
 }
 
@@ -232,7 +433,7 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
@@ -241,6 +442,7 @@
   color: var(--semi-color-text-2);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -277,13 +479,13 @@
 }
 
 .errorSummary {
-  padding: 12px 14px;
-  border: 1px solid var(--semi-color-danger);
-  border-radius: var(--semi-border-radius-small);
-  background-color: var(--semi-color-fill-0);
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-danger) 55%, var(--semi-color-border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 45%, var(--semi-color-bg-1));
   color: var(--semi-color-text-0);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .errorSummaryHead {
@@ -307,7 +509,7 @@
 .modeOptions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
 }
 
@@ -340,7 +542,7 @@
   gap: 4px 12px;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -349,7 +551,7 @@
   margin-top: 4px;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -372,7 +574,7 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12.5px;
-  line-height: 1.7;
+  line-height: 1.65;
   text-align: left;
   text-wrap: pretty;
 }
@@ -380,7 +582,7 @@
 .modeTags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 
 .optionsBox {
@@ -389,7 +591,7 @@
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-fill-0);
 }
 
@@ -423,12 +625,13 @@
   gap: 4px 12px;
   align-items: baseline;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .factRow dt {
   color: var(--semi-color-text-2);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .factRow dd {
@@ -461,9 +664,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-fill-0);
 }
 
@@ -481,9 +684,9 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-fill-0);
   font-size: 13px;
   line-height: 1.6;
@@ -503,7 +706,7 @@
   flex-wrap: wrap;
   padding: 12px 14px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-fill-0);
 }
 
@@ -537,7 +740,7 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
   text-wrap: pretty;
 }
 
@@ -570,7 +773,7 @@
 .envList {
   overflow: hidden;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-bg-1);
 }
 
@@ -602,8 +805,10 @@
 
 .portHead,
 .mountHead {
+  background-color: var(--semi-color-fill-0);
   color: var(--semi-color-text-2);
   font-size: 12px;
+  font-weight: 500;
   line-height: 1.6;
   border-bottom: 1px solid var(--semi-color-border);
 }
@@ -657,16 +862,16 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px;
+  padding: 16px 18px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-fill-0);
 }
 
 .confirmTitle {
   margin: 0;
   color: var(--semi-color-text-0);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 
@@ -681,7 +886,7 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
   text-wrap: pretty;
 }
 
@@ -691,11 +896,11 @@
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-fill-0);
   color: var(--semi-color-text-0);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .operationHead {
@@ -709,7 +914,7 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12.5px;
-  line-height: 1.7;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
@@ -728,7 +933,7 @@
   gap: 8px;
   flex-wrap: wrap;
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
@@ -751,34 +956,38 @@
 .cellMeta {
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
 .statusLine {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
 .warningText {
   color: var(--semi-color-warning);
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .emptyBox {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 12px;
-  padding: 12px 0;
+  padding: 24px 12px;
+  text-align: center;
 }
 
 .dialogNote {
   margin: 0 0 12px;
   color: var(--semi-color-text-2);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
   text-wrap: pretty;
 }
 
@@ -788,39 +997,48 @@
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+  padding-bottom: 4px;
 }
 
 .dialogFooterNote {
   flex: 1 1 220px;
+  text-align: left;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .skeletonBox {
   padding: 16px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-bg-1);
 }
+
+/* 远端目录浏览弹窗 */
 
 .dirMeta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
 }
 
 .dirNode {
   color: var(--semi-color-text-0);
+  font-size: 13px;
   font-weight: 600;
 }
 
 .dirPath {
-  color: var(--semi-color-text-2);
+  color: var(--semi-color-text-1);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
@@ -846,9 +1064,11 @@
 }
 
 .dirCrumbs {
-  margin: 4px 0 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--semi-color-border);
+  margin: 4px 0 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
   overflow-wrap: anywhere;
 }
 
@@ -857,14 +1077,15 @@
 }
 
 .dirEmpty {
-  padding: 4px 0;
+  padding: 12px 0;
+  text-align: center;
 }
 
 .dirList {
   margin: 0;
   padding: 0;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-bg-1);
   list-style: none;
   overflow: hidden;
@@ -876,6 +1097,11 @@
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
+  transition: background-color 140ms ease;
+}
+
+.dirRow:hover {
+  background-color: var(--semi-color-fill-0);
 }
 
 .dirRow + .dirRow {
@@ -883,7 +1109,7 @@
 }
 
 .dirIcon {
-  color: var(--semi-color-text-2);
+  color: var(--semi-color-primary);
 }
 
 .dirName {
@@ -892,7 +1118,8 @@
   background: none;
   color: var(--semi-color-text-0);
   font-size: 13px;
-  line-height: 1.6;
+  font-weight: 500;
+  line-height: 1.55;
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -905,7 +1132,7 @@
 .dirName:focus-visible {
   outline: 2px solid var(--semi-color-focus-border);
   outline-offset: 2px;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 .dirPathSmall {
@@ -913,7 +1140,7 @@
   color: var(--semi-color-text-3);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -983,15 +1210,16 @@
     padding: 16px;
   }
 
+  .stepsBar {
+    padding: 12px 14px;
+  }
+
   .wizardFooter {
     align-items: stretch;
+    padding: 12px 14px;
   }
 
   .footerActions {
     justify-content: flex-end;
-  }
-
-  .dirRow {
-    grid-template-columns: 20px minmax(0, 1fr) auto;
   }
 }

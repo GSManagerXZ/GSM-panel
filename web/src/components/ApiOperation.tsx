@@ -57,7 +57,7 @@ export function ApiOperationHeader({ operation }: { operation: ApiOperation }) {
         {operation.path}
       </code>
       <span className={styles.opSummary}>{operation.summary}</span>
-      <Tag size="small" type="ghost" color={AUTH_TAG_COLOR[operation.auth]}>
+      <Tag size="small" type="light" color={AUTH_TAG_COLOR[operation.auth]}>
         {AUTH_LABELS[operation.auth]}
       </Tag>
     </div>
@@ -72,7 +72,9 @@ function FieldRow({ field }: { field: ApiField }) {
           {field.name}
         </code>
         <span className={styles.fieldType}>{field.type}</span>
-        <span className={styles.metaText}>{field.required ? '必填' : '可选'}</span>
+        <Tag size="small" type="ghost" color={field.required ? 'amber' : 'grey'}>
+          {field.required ? '必填' : '可选'}
+        </Tag>
       </div>
       {field.description === undefined ? null : (
         <p className={styles.fieldDesc}>{field.description}</p>
@@ -108,7 +110,7 @@ function ResponseRow({ response }: { response: ApiResponse }) {
   return (
     <li className={styles.responseItem}>
       <div className={styles.responseHead}>
-        <Tag size="small" color={statusColor(response.status)}>
+        <Tag size="small" type="light" color={statusColor(response.status)}>
           {response.status}
         </Tag>
         <span className={styles.responseDesc}>{response.description}</span>
@@ -144,13 +146,15 @@ export function ApiOperationBody({ operation }: { operation: ApiOperation }) {
             <li className={styles.fieldItem} key={`${parameter.location}:${parameter.name}`}>
               <div className={styles.fieldHead}>
                 <code className={styles.fieldName} translate="no">
-                {parameter.name}
-              </code>
+                  {parameter.name}
+                </code>
                 <span className={styles.fieldType}>{parameter.type}</span>
                 <span className={styles.metaText}>
-                  {PARAMETER_LOCATION_LABELS[parameter.location] ?? parameter.location} ·{' '}
-                  {parameter.required ? '必填' : '可选'}
+                  {PARAMETER_LOCATION_LABELS[parameter.location] ?? parameter.location}
                 </span>
+                <Tag size="small" type="ghost" color={parameter.required ? 'amber' : 'grey'}>
+                  {parameter.required ? '必填' : '可选'}
+                </Tag>
               </div>
               {parameter.description === undefined ? null : (
                 <p className={styles.fieldDesc}>{parameter.description}</p>

@@ -31,6 +31,8 @@ function useCompactLayout(): boolean {
 
 interface AppShellProps {
   route: PanelRoute;
+  /** 切页过渡动画标识；路由或子详情变化时更新 */
+  transitionKey?: string;
   /** 页面标题；实例详情等子页面可覆盖路由名 */
   title?: string;
   role: string;
@@ -38,8 +40,15 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-/** 已登录壳层：顶栏导航 + 主题 + 账号，只负责导航与页面标题，不展示业务数据 */
-export function AppShell({ route, title, role, onNavigate, children }: AppShellProps) {
+/** 已登录壳层：磨砂吸顶顶栏 + 顶部细装饰线 + 切页淡入上移动效，只负责导航与外壳 */
+export function AppShell({
+  route,
+  transitionKey,
+  title,
+  role,
+  onNavigate,
+  children,
+}: AppShellProps) {
   const { state, logout } = useSession();
   const compact = useCompactLayout();
   const [notice, setNotice] = useState<string | null>(null);
@@ -59,11 +68,12 @@ export function AppShell({ route, title, role, onNavigate, children }: AppShellP
 
   const user = state.user;
   if (user === undefined) {
-    // 壳层只在会话校验通过后挂载；这里只是类型收窄
     return null;
   }
 
   const accountLabel = `${user.username}（${roleLabel(user.role)}）`;
+  const accountActive = route === 'me' || route === 'api';
+  const initial = user.username.trim().slice(0, 1).toUpperCase() || 'U';
 
   return (
     <Layout className={styles.shell}>
@@ -71,59 +81,81 @@ export function AppShell({ route, title, role, onNavigate, children }: AppShellP
         跳到主要内容
       </a>
       <Layout.Header className={styles.header}>
-        <div className={styles.brand}>
-          <img className={styles.brandMark} src="/logo/logo2.png" alt="" width={24} height={24} />
-          <span className={styles.brandName}>GSManager</span>
-          <span className={styles.brandMeta}>面板</span>
-        </div>
-        <div className={styles.topNav}>
-          <TopNav route={route} role={role} onNavigate={onNavigate} />
-        </div>
-        <div className={styles.actions}>
-          <ThemeMenu />
-          <Dropdown
-            trigger="click"
-            position="bottomRight"
-            closeOnEsc
-            clickToHide
-            render={
-              <Dropdown.Menu>
-                <Dropdown.Title>{`${user.username} · ${roleLabel(user.role)}`}</Dropdown.Title>
-                <Dropdown.Item icon={<IconIdCard />} onClick={() => onNavigate('me')}>
-                  个人中心
-                </Dropdown.Item>
-                <Dropdown.Divider />
-                <Dropdown.Item icon={<IconExit />} onClick={handleLogout}>
-                  退出登录
-                </Dropdown.Item>
-              </Dropdown.Menu>
-            }
+        <div className={styles.headerInner}>
+          <button
+            type="button"
+            className={styles.brand}
+            aria-label="返回概览"
+            onClick={() => onNavigate('dashboard')}
           >
-            <Button
-              theme="borderless"
-              type="tertiary"
-              icon={<IconUser />}
-              title={`账号：${accountLabel}`}
-              aria-label={`账号：${accountLabel}，打开账号菜单`}
+            <img className={styles.brandMark} src="/logo/logo2.png" alt="" width={24} height={24} />
+            <span className={styles.brandName}>GSManager</span>
+            <span className={styles.brandMeta}>4.0</span>
+          </button>
+
+          <div className={styles.topNav}>
+            <TopNav route={route} role={role} onNavigate={onNavigate} />
+          </div>
+
+          <div className={styles.actions}>
+            <ThemeMenu compact={compact} />
+            <Dropdown
+              trigger="click"
+              position="bottomRight"
+              closeOnEsc
+              clickToHide
+              render={
+                <Dropdown.Menu>
+                  <Dropdown.Title>{`${user.username} · ${roleLabel(user.role)}`}</Dropdown.Title>
+                  <Dropdown.Item
+                    icon={<IconIdCard />}
+                    active={route === 'me'}
+                    onClick={() => onNavigate('me')}
+                  >
+                    个人中心
+                  </Dropdown.Item>
+                  <Dropdown.Divider />
+                  <Dropdown.Item icon={<IconExit />} onClick={handleLogout}>
+                    退出登录
+                  </Dropdown.Item>
+                </Dropdown.Menu>
+              }
             >
-              <span className={styles.accountName}>{compact ? '账号' : user.username}</span>
-            </Button>
-          </Dropdown>
+              <Button
+                theme="borderless"
+                type="tertiary"
+                className={accountActive ? `${styles.accountBtn} ${styles.accountBtnActive}` : styles.accountBtn}
+                title={`账号：${accountLabel}`}
+                aria-label={`账号：${accountLabel}，打开账号菜单`}
+              >
+                <span className={styles.avatarBadge} aria-hidden="true">
+                  {compact ? <IconUser size="small" /> : initial}
+                </span>
+                {compact ? null : <span className={styles.accountName}>{user.username}</span>}
+              </Button>
+            </Dropdown>
+          </div>
         </div>
       </Layout.Header>
+
       {notice === null ? null : (
-        <Banner
-          type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          description={notice}
-          onClose={() => setNotice(null)}
-        />
+        <div className={styles.bannerWrap}>
+          <Banner
+            type="warning"
+            fullMode={false}
+            bordered
+            icon={null}
+            description={notice}
+            onClose={() => setNotice(null)}
+          />
+        </div>
       )}
+
       <Layout.Content className={styles.content}>
         <div className={styles.inner} id="panel-main" tabIndex={-1}>
-          {children}
+          <div key={transitionKey ?? route} className={styles.pageEnter}>
+            {children}
+          </div>
         </div>
       </Layout.Content>
     </Layout>

@@ -23,44 +23,54 @@ interface NavLeaf {
   icon: ReactNode;
 }
 
-interface NavGroup {
-  key: string;
-  label: string;
-  icon: ReactNode;
+interface MenuSection {
+  title: string;
   items: NavLeaf[];
 }
 
 const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome /> };
+const INSTANCES: NavLeaf = { key: 'instances', label: '实例', icon: <IconAppCenter /> };
+const USERS: NavLeaf = { key: 'users', label: '用户', icon: <IconUserGroup /> };
 
-const TASKS: NavLeaf = { key: 'tasks', label: '任务中心', icon: <IconOrderedList /> };
+const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
+  {
+    title: '运维与资源',
+    items: [
+      { key: 'nodes', label: '节点管理', icon: <IconServer /> },
+      { key: 'tasks', label: '任务中心', icon: <IconOrderedList /> },
+    ],
+  },
+  {
+    title: '系统与审计',
+    items: [
+      { key: 'settings', label: '面板设置', icon: <IconSetting /> },
+      { key: 'upgrade', label: '系统升级', icon: <IconVersionStroked /> },
+      { key: 'audit', label: '操作审计', icon: <IconHistory /> },
+      { key: 'logs', label: '面板日志', icon: <IconFile /> },
+    ],
+  },
+  {
+    title: '框架验证',
+    items: [
+      { key: 'config', label: '配置验证', icon: <IconCheckList /> },
+      { key: 'page', label: '页面渲染', icon: <IconListView /> },
+    ],
+  },
+];
 
-const INSTANCES: NavLeaf = { key: 'instances', label: '实例列表', icon: <IconAppCenter /> };
-
-const NODES: NavLeaf = { key: 'nodes', label: '节点', icon: <IconServer /> };
-
-const USERS: NavLeaf = { key: 'users', label: '用户管理', icon: <IconUserGroup /> };
-
-const VERIFY_GROUP: NavGroup = {
-  key: 'verify',
-  label: '验证',
-  icon: <IconCheckList />,
-  items: [
-    { key: 'config', label: '配置验证', icon: <IconSetting /> },
-    { key: 'page', label: '页面渲染', icon: <IconListView /> },
-  ],
-};
-
-const SETTINGS_GROUP: NavGroup = {
-  key: 'settings',
-  label: '设置',
-  icon: <IconSetting />,
-  items: [
-    { key: 'settings', label: '面板设置', icon: <IconSetting /> },
-    { key: 'upgrade', label: '系统升级', icon: <IconVersionStroked /> },
-    { key: 'audit', label: '操作审计', icon: <IconHistory /> },
-    { key: 'logs', label: '面板日志', icon: <IconFile /> },
-  ],
-};
+const USER_SETTINGS_SECTIONS: MenuSection[] = [
+  {
+    title: '任务',
+    items: [{ key: 'tasks', label: '任务中心', icon: <IconOrderedList /> }],
+  },
+  {
+    title: '框架验证',
+    items: [
+      { key: 'config', label: '配置验证', icon: <IconCheckList /> },
+      { key: 'page', label: '页面渲染', icon: <IconListView /> },
+    ],
+  },
+];
 
 interface TopNavProps {
   route: PanelRoute;
@@ -69,13 +79,17 @@ interface TopNavProps {
 }
 
 /**
- * 顶栏主导航。桌面与窄屏共用同一组入口，不设侧边栏：
- * 一级入口 + 两个下拉分组（验证、设置），每个入口都带图标与文字，
- * 触屏不需要依赖悬停理解入口；下拉用 click 触发并支持键盘操作。
- * 「节点」只在超级管理下出现，与路由层的角色守卫一致。
+ * 顶栏主导航（无全局侧栏）：
+ * 严格按「概览 / 实例 / 用户 / 设置 ▾」排序（普通用户隐藏「用户」）；
+ * 节点管理、任务中心、面板设置、系统升级、操作审计、面板日志及框架验证按角色分组收纳在「设置 ▾」中；
+ * API 接口页（#/api）不放入顶栏，仅从个人中心对应卡片一键跳转进入。
  */
 export function TopNav({ route, role, onNavigate }: TopNavProps) {
   const isAdmin = role === 'admin';
+  const sections = isAdmin ? ADMIN_SETTINGS_SECTIONS : USER_SETTINGS_SECTIONS;
+  const settingsActive = sections.some((section) =>
+    section.items.some((item) => item.key === route),
+  );
 
   const renderLeaf = (item: NavLeaf) => {
     const active = route === item.key;
@@ -95,26 +109,35 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
     );
   };
 
-  const renderGroup = (group: NavGroup) => {
-    const active = group.items.some((item) => item.key === route);
-    return (
+  return (
+    <nav className={styles.nav} aria-label="主导航">
+      {renderLeaf(DASHBOARD)}
+      {renderLeaf(INSTANCES)}
+      {isAdmin ? renderLeaf(USERS) : null}
+
       <Dropdown
-        key={group.key}
         trigger="click"
         position="bottomLeft"
         closeOnEsc
+        clickToHide
         showTick
         render={
-          <Dropdown.Menu>
-            {group.items.map((item) => (
-              <Dropdown.Item
-                key={item.key}
-                icon={item.icon}
-                active={route === item.key}
-                onClick={() => onNavigate(item.key)}
-              >
-                {item.label}
-              </Dropdown.Item>
+          <Dropdown.Menu className={styles.dropdownMenu}>
+            {sections.map((section, index) => (
+              <div key={section.title}>
+                {index > 0 ? <Dropdown.Divider /> : null}
+                <Dropdown.Title>{section.title}</Dropdown.Title>
+                {section.items.map((item) => (
+                  <Dropdown.Item
+                    key={item.key}
+                    icon={item.icon}
+                    active={route === item.key}
+                    onClick={() => onNavigate(item.key)}
+                  >
+                    {item.label}
+                  </Dropdown.Item>
+                ))}
+              </div>
             ))}
           </Dropdown.Menu>
         }
@@ -122,26 +145,14 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
         <Button
           theme="borderless"
           type="tertiary"
-          icon={group.icon}
-          className={active ? `${styles.navButton} ${styles.navButtonActive}` : styles.navButton}
-          aria-label={`${group.label}菜单`}
+          icon={<IconSetting />}
+          className={settingsActive ? `${styles.navButton} ${styles.navButtonActive}` : styles.navButton}
+          aria-label="设置与更多功能菜单"
         >
-          {group.label}
+          设置
           <IconChevronDown className={styles.chevron} aria-hidden="true" />
         </Button>
       </Dropdown>
-    );
-  };
-
-  return (
-    <nav className={styles.nav} aria-label="主导航">
-      {renderLeaf(DASHBOARD)}
-      {renderLeaf(TASKS)}
-      {renderLeaf(INSTANCES)}
-      {isAdmin ? renderLeaf(NODES) : null}
-      {isAdmin ? renderLeaf(USERS) : null}
-      {renderGroup(VERIFY_GROUP)}
-      {isAdmin ? renderGroup(SETTINGS_GROUP) : null}
     </nav>
   );
 }

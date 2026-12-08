@@ -68,6 +68,8 @@ export function OperationDialog({ visible, operationId, onClose }: OperationDial
       title={`操作 #${operationId}`}
       visible={visible}
       width={620}
+      style={{ maxWidth: 'calc(100vw - 24px)' }}
+      bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
       onCancel={onClose}
       footer={
         <div className={styles.dialogFooter}>

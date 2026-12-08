@@ -36,6 +36,7 @@ import { useInstanceOptions } from './useInstanceOptions';
 import { AssignmentStep } from './AssignmentStep';
 import { DirectoryPicker } from './DirectoryPicker';
 import { InstanceConfigFields } from './InstanceConfigFields';
+import { StatusDot } from '../../components/StatusDot';
 import {
   assignmentText,
   availableModes,
@@ -991,11 +992,13 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         </div>
       </div>
 
-      <Steps type="basic" size="small" current={step - 1} onChange={(index) => goToStep(index + 1)}>
-        {STEP_TITLES.map((title, index) => (
-          <Steps.Step key={STEP_KEYS[index]} title={title} />
-        ))}
-      </Steps>
+      <div className={styles.stepsBar}>
+        <Steps type="basic" size="small" current={step - 1} onChange={(index) => goToStep(index + 1)}>
+          {STEP_TITLES.map((title, index) => (
+            <Steps.Step key={STEP_KEYS[index]} title={title} />
+          ))}
+        </Steps>
+      </div>
 
       <div className={styles.wizardBody}>
         <div className={styles.wizardMain}>
@@ -1024,6 +1027,9 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
               <h2 className={styles.stepTitle} id="wizard-step-title" tabIndex={-1} ref={stepHeadingRef}>
                 {STEP_TITLES[step - 1]}
               </h2>
+              <Tag size="small" type="light" color="grey">
+                步骤 {step} / {STEP_TITLES.length}
+              </Tag>
             </div>
             {step === 1
               ? renderNodeStep()
@@ -1169,8 +1175,9 @@ function NodeOption({ node }: { node: NodeRecord }) {
     >
       <span className={styles.nodeOptionBody}>
         <span className={styles.nodeOptionTitle}>
+          <StatusDot tone={meta.tone} pulse={meta.tone === 'green'} />
           <span className={styles.nodeOptionName}>{node.name}</span>
-          <Tag size="small" color={meta.tone}>
+          <Tag size="small" type="light" color={meta.tone}>
             {meta.label}
           </Tag>
         </span>

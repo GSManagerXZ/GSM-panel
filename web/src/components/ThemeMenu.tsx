@@ -23,6 +23,7 @@ export function ThemeMenu({ compact = false }: { compact?: boolean }) {
       position="bottomRight"
       showTick
       closeOnEsc
+      clickToHide
       render={
         <Dropdown.Menu>
           <Dropdown.Title>界面主题</Dropdown.Title>
@@ -40,6 +41,7 @@ export function ThemeMenu({ compact = false }: { compact?: boolean }) {
     >
       <Button
         theme="borderless"
+        type="tertiary"
         icon={resolved === 'dark' ? <IconMoon /> : <IconSun />}
         title={`界面主题：${description}`}
         aria-label={`界面主题：${description}，点击切换`}
