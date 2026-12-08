@@ -1,6 +1,7 @@
-import { Button, Tooltip } from '@douyinfe/semi-ui';
+import type { ReactNode } from 'react';
+import { Tooltip } from '@douyinfe/semi-ui';
 import { IconPlay, IconRefresh, IconStop } from '@douyinfe/semi-icons';
-import { applyPowerBlocks, powerButtons, type PowerAction, type PowerButton } from './model';
+import { applyPowerBlocks, powerButtons, type PowerAction } from './model';
 import styles from './detail.module.css';
 
 interface PowerBarProps {
@@ -17,31 +18,23 @@ interface PowerBarProps {
   /** 删除中等整体阻塞原因 */
   blockedReason?: string;
   onAction: (action: PowerAction) => void;
+  /** 电源组右侧附属工具（例如刷新按钮） */
+  trailing?: ReactNode;
 }
 
-function iconOf(action: PowerAction) {
+function iconOf(action: PowerAction, loading: boolean) {
   if (action === 'start') {
-    return <IconPlay />;
+    return <IconPlay size="small" />;
   }
   if (action === 'restart') {
-    return <IconRefresh />;
+    return <IconRefresh size="small" className={loading ? styles.powerSpin : undefined} />;
   }
-  return <IconStop />;
-}
-
-function themeOf(button: PowerButton): 'solid' | 'light' | 'borderless' {
-  if (button.tone === 'primary') {
-    return 'solid';
-  }
-  if (button.tone === 'danger') {
-    return button.action === 'forceStop' ? 'solid' : 'light';
-  }
-  return 'borderless';
+  return <IconStop size="small" />;
 }
 
 /**
- * 电源组：位置固定、按状态换形。禁用的按钮仍保留文字与原因，
- * 触屏与键盘用户不需要悬停也能知道为什么不能点。
+ * 电源组：位置固定、按状态换形（对齐原型语义电源条）。
+ * 禁用的按钮仍保留文字与原因，触屏与键盘用户不需要悬停也能知道为什么不能点。
  * 「已受理」只出现在 HTTP 返回之后，轮询期间不锁死独立的立即终止。
  */
 export function PowerBar({
@@ -54,6 +47,7 @@ export function PowerBar({
   activeAction,
   blockedReason,
   onAction,
+  trailing,
 }: PowerBarProps) {
   const buttons = applyPowerBlocks(
     powerButtons({
@@ -74,26 +68,33 @@ export function PowerBar({
   return (
     <div className={styles.powerGroup} role="group" aria-label="电源操作">
       <div className={styles.powerRow}>
-        {buttons.map((button) => (
-          <Tooltip key={button.action} content={button.hint} trigger="hover">
-            <Button
-              icon={iconOf(button.action)}
-              theme={themeOf(button)}
-              type={
-                button.action === 'start'
-                  ? 'primary'
-                  : button.tone === 'danger'
-                    ? 'danger'
-                    : 'tertiary'
-              }
-              loading={activeAction === button.action}
-              disabled={button.disabled}
-              onClick={() => onAction(button.action)}
-            >
-              {button.label}
-            </Button>
-          </Tooltip>
-        ))}
+        {buttons.map((button) => {
+          const isLoading = activeAction === button.action;
+          return (
+            <Tooltip key={button.action} content={button.hint} trigger="hover">
+              <span className={styles.powerTipWrap}>
+                <button
+                  type="button"
+                  className={styles.powerBtn}
+                  data-action={button.action}
+                  data-loading={isLoading ? 'true' : undefined}
+                  disabled={button.disabled || isLoading}
+                  aria-busy={isLoading ? true : undefined}
+                  onClick={() => onAction(button.action)}
+                >
+                  {iconOf(button.action, isLoading)}
+                  <span>{isLoading ? `${button.label}中…` : button.label}</span>
+                </button>
+              </span>
+            </Tooltip>
+          );
+        })}
+        {trailing === undefined ? null : (
+          <>
+            <span className={styles.heroDivider} aria-hidden="true" />
+            {trailing}
+          </>
+        )}
       </div>
       {hint === '' ? null : <p className={styles.powerHint}>{hint}</p>}
     </div>

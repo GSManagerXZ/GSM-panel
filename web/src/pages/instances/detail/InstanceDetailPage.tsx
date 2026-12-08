@@ -4,9 +4,11 @@ import {
   IconAlertCircle,
   IconArrowLeft,
   IconChevronRight,
+  IconClock,
   IconCopy,
   IconDelete,
   IconEdit,
+  IconFolderOpen,
   IconHistory,
   IconPulse,
   IconRefresh,
@@ -19,7 +21,6 @@ import { instanceDetailApi, instanceExtras, requireInstanceVersion, waitOperatio
 import {
   describeEditOperation,
   isRunningState,
-  metaParts,
   operationDetailText,
   operationInFlight,
   powerActionLabel,
@@ -52,6 +53,7 @@ import {
   instanceModeMeta,
   instanceStateMeta,
   instanceStateNote,
+  shortInstanceId,
 } from '../model';
 import styles from './detail.module.css';
 
@@ -405,35 +407,37 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     const denied = loadError !== undefined && /返回 (403|404)/.test(loadError);
     return (
       <div className={styles.page}>
-        <Button theme="borderless" icon={<IconArrowLeft />} onClick={onBack}>
-          返回实例列表
-        </Button>
+        <div className={styles.loadingTop}>
+          <Button theme="borderless" icon={<IconArrowLeft />} onClick={onBack}>
+            返回实例列表
+          </Button>
+        </div>
         {loadError === undefined ? (
           <div className={styles.loadingBox} role="status" aria-live="polite" aria-busy="true">
             <Skeleton active placeholder={<Skeleton.Paragraph rows={10} />} loading />
           </div>
         ) : (
-          <Banner
-            type={denied ? 'warning' : 'danger'}
-            fullMode={false}
-            bordered
-            icon={null}
-            title={denied ? '没有访问权限或实例不存在' : '读取实例详情失败'}
-            description={
-              denied
-                ? `${loadError}。可能未分配给当前账号、已被删除，或已到期失去访问权限。`
-                : `${loadError}。可以重试；不会因此派发任何操作。`
-            }
-          />
+          <>
+            <Banner
+              type={denied ? 'warning' : 'danger'}
+              fullMode={false}
+              bordered
+              icon={null}
+              title={denied ? '没有访问权限或实例不存在' : '读取实例详情失败'}
+              description={
+                denied
+                  ? `${loadError}。可能未分配给当前账号、已被删除，或已到期失去访问权限。`
+                  : `${loadError}。可以重试；不会因此派发任何操作。`
+              }
+            />
+            <div className={styles.actions}>
+              <Button icon={<IconRefresh />} onClick={reload}>
+                重试读取
+              </Button>
+              <Button onClick={onBack}>返回实例列表</Button>
+            </div>
+          </>
         )}
-        <div className={styles.actions}>
-          {loadError === undefined ? null : (
-            <Button icon={<IconRefresh />} onClick={reload}>
-              重试读取
-            </Button>
-          )}
-          <Button onClick={onBack}>返回实例列表</Button>
-        </div>
       </div>
     );
   }
@@ -479,14 +483,16 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     <div className={styles.page}>
       <div className={styles.shell}>
         <aside className={styles.rail} aria-label="实例功能">
-          <Button
-            theme="borderless"
-            icon={<IconArrowLeft />}
-            className={styles.backButton}
-            onClick={onBack}
-          >
-            返回实例列表
-          </Button>
+          <div className={styles.railHead}>
+            <Button
+              theme="borderless"
+              icon={<IconArrowLeft />}
+              className={styles.backButton}
+              onClick={onBack}
+            >
+              返回实例列表
+            </Button>
+          </div>
 
           <nav className={styles.railNav} aria-label="实例分区">
             {sections.map((section) => (
@@ -559,6 +565,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               </span>
               <div className={styles.identityText}>
                 <div className={styles.titleRow} ref={headingRef} tabIndex={-1}>
+                  <span className={styles.statusDot} data-tone={stateMeta.tone} aria-hidden="true" />
                   <Typography.Title heading={4} component="h1" className={styles.title}>
                     {instance.name}
                   </Typography.Title>
@@ -581,12 +588,22 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                     </Tag>
                   ) : null}
                 </div>
-                <p className={styles.metaLine}>
-                  {metaParts(instance).map((part) => (
-                    <span key={part}>{part}</span>
-                  ))}
-                  {instance.runMode === undefined ? null : <span>运行方式 {instance.runMode}</span>}
-                </p>
+                <div className={styles.metaLine}>
+                  <span className={styles.metaPill}>
+                    {instance.nodeName ?? instance.nodeId} · {modeMeta.label}
+                  </span>
+                  <span className={styles.mono} title={instance.id}>
+                    ID {shortInstanceId(instance.id)}
+                  </span>
+                  {instance.runId === undefined || instance.runId === '' ? null : (
+                    <span className={styles.mono} title={instance.runId}>
+                      代次 {shortInstanceId(instance.runId)}
+                    </span>
+                  )}
+                  {instance.runMode === undefined || instance.runMode === instance.mode ? null : (
+                    <span>当前运行 {instanceModeMeta(instance.runMode).label}</span>
+                  )}
+                </div>
               </div>
             </div>
             <div className={styles.heroActions}>
@@ -600,18 +617,26 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                 blockedActions={blockedActions}
                 blockedReason={blockedReason}
                 onAction={handlePower}
+                trailing={
+                  <Tooltip content="重新读取实例详情与运行状态" trigger="hover">
+                    <button
+                      type="button"
+                      className={styles.refreshIconBtn}
+                      aria-label="刷新实例详情"
+                      disabled={detail.phase === 'loading'}
+                      onClick={() => {
+                        setNotice(null);
+                        reload();
+                      }}
+                    >
+                      <IconRefresh
+                        size="small"
+                        className={detail.phase === 'loading' ? styles.powerSpin : undefined}
+                      />
+                    </button>
+                  </Tooltip>
+                }
               />
-              <Tooltip content="重新读取实例详情与运行状态" trigger="hover">
-                <Button
-                  icon={<IconRefresh />}
-                  aria-label="刷新实例详情"
-                  loading={detail.phase === 'loading'}
-                  onClick={() => {
-                    setNotice(null);
-                    reload();
-                  }}
-                />
-              </Tooltip>
             </div>
           </header>
 
@@ -762,51 +787,70 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           <section aria-label="运行事实">
             <div className={styles.factGrid}>
               <article className={styles.fact}>
-                <p className={styles.factLabel}>节点与类型</p>
+                <p className={styles.factLabel}>
+                  <IconServer size="small" className={styles.factIcon} aria-hidden="true" />
+                  <span>节点与类型</span>
+                </p>
                 <p className={styles.factValue}>{instance.nodeName ?? instance.nodeId}</p>
                 <p className={styles.factSub}>
                   {modeMeta.label}
                   {modeMeta.known ? '' : '（未识别的类型，按后端原值显示）'}
-                  <span className={styles.mono}> · {instance.nodeId}</span>
+                </p>
+                <p className={`${styles.factSubMono} ${styles.mono}`} title={instance.nodeId}>
+                  {instance.nodeId}
                 </p>
               </article>
 
               <article className={styles.fact}>
-                <p className={styles.factLabel}>运行状态</p>
-                <p className={styles.factValue}>
-                  <Tag size="small" color={stateMeta.tone}>
-                    {stateMeta.label}
-                  </Tag>
-                  {running && uptime !== '' ? <span className={styles.factUptime}>已运行 {uptime}</span> : null}
+                <p className={styles.factLabel}>
+                  <IconClock size="small" className={styles.factIcon} aria-hidden="true" />
+                  <span>运行状态</span>
                 </p>
+                <div className={styles.factStatusRow}>
+                  <span className={styles.factStatusLeft}>
+                    <span className={styles.statusDot} data-tone={stateMeta.tone} aria-hidden="true" />
+                    <Tag size="small" color={stateMeta.tone}>
+                      {stateMeta.label}
+                    </Tag>
+                  </span>
+                  {running && uptime !== '' ? (
+                    <span className={`${styles.factUptime} ${styles.mono}`}>{uptime}</span>
+                  ) : null}
+                </div>
                 <p className={styles.factSub}>
-                  {stateNote === '' ? `实例 ID ${instance.id}` : stateNote}
+                  {stateNote === '' ? `实例 ID ${shortInstanceId(instance.id)}` : stateNote}
                 </p>
               </article>
 
               {isAdmin ? (
                 <article className={styles.fact}>
-                  <p className={styles.factLabel}>工作目录</p>
-                  <p className={`${styles.factValue} ${styles.mono} ${styles.wrapAny}`}>
-                    <span ref={workDirRef}>
+                  <p className={styles.factLabel}>
+                    <IconFolderOpen size="small" className={styles.factIcon} aria-hidden="true" />
+                    <span>工作目录</span>
+                  </p>
+                  <div className={styles.factPathRow}>
+                    <span
+                      ref={workDirRef}
+                      className={`${styles.factPathText} ${styles.mono}`}
+                      title={(instance.workDir ?? '') === '' ? undefined : instance.workDir}
+                    >
                       {(instance.workDir ?? '') === '' ? '未返回' : instance.workDir}
                     </span>
-                  </p>
-                  <div className={styles.factActions}>
                     <Tooltip content="复制工作目录" trigger="hover">
-                      <Button
-                        theme="borderless"
-                        size="small"
-                        icon={<IconCopy />}
+                      <button
+                        type="button"
+                        className={styles.factCopyBtn}
                         aria-label="复制工作目录"
                         disabled={(instance.workDir ?? '') === ''}
                         onClick={() => void handleCopyWorkDir()}
-                      />
+                      >
+                        <IconCopy size="small" />
+                      </button>
                     </Tooltip>
-                    {instance.createDirectory === true ? (
-                      <span className={styles.factSub}>提交时会创建缺失的目录</span>
-                    ) : null}
                   </div>
+                  {instance.createDirectory === true ? (
+                    <p className={styles.factSub}>提交时会创建缺失的目录</p>
+                  ) : null}
                   {copyStatus === '' ? null : (
                     <p className={styles.factSub} role="status">
                       {copyStatus}
@@ -816,7 +860,10 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               ) : null}
 
               <article className={styles.fact}>
-                <p className={styles.factLabel}>{isAdmin ? '分配与到期' : '到期时间'}</p>
+                <p className={styles.factLabel}>
+                  <IconUserGroup size="small" className={styles.factIcon} aria-hidden="true" />
+                  <span>{isAdmin ? '分配与到期' : '到期时间'}</span>
+                </p>
                 <p className={styles.factValue}>
                   {isAdmin ? assignmentText(instance.memberIds) : '按分配关系访问本实例'}
                 </p>

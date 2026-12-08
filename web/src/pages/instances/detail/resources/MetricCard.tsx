@@ -49,6 +49,9 @@ export function MetricCard({ label, valueText, hint, values, formatValue, tone }
             role="img"
             aria-label={summary}
           >
+            <line x1="0" y1="8" x2="100" y2="8" className={styles.metricGridLine} vectorEffect="non-scaling-stroke" />
+            <line x1="0" y1="16" x2="100" y2="16" className={styles.metricGridLine} vectorEffect="non-scaling-stroke" />
+            <line x1="0" y1="24" x2="100" y2="24" className={styles.metricGridLine} vectorEffect="non-scaling-stroke" />
             <path d={area} className={styles.metricArea} />
             <path d={line} className={styles.metricLine} vectorEffect="non-scaling-stroke" />
           </svg>

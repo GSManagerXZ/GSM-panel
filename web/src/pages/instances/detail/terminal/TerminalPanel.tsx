@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Banner, Button, Tooltip } from '@douyinfe/semi-ui';
-import { IconCopy, IconRefresh, IconChevronDown } from '@douyinfe/semi-icons';
+import {
+  IconCopy,
+  IconRefresh,
+  IconChevronDown,
+  IconFullScreenStroked,
+  IconShrinkScreenStroked,
+} from '@douyinfe/semi-icons';
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import { copyWithNotice } from '../../../../lib/clipboard';
@@ -82,6 +88,7 @@ export function TerminalPanel({
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const [statusNotice, setStatusNotice] = useState('');
   const [lastSeqText, setLastSeqText] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
 
   // 停止中也保持附着：玩家需要看到关服过程；只有真正没有代次时才不连
   const running = isRunningState(state) || isStoppingState(state);
@@ -181,26 +188,26 @@ export function TerminalPanel({
           fontFamily:
             "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace",
           theme: {
-            background: '#0b1410',
-            foreground: '#e6f2ea',
-            cursor: '#7fe3b4',
-            selectionBackground: '#2c4d3f',
-            black: '#0b1410',
-            red: '#ff7a7a',
-            green: '#7fe3b4',
-            yellow: '#f0d17a',
-            blue: '#7fb8ff',
-            magenta: '#d3a2ff',
-            cyan: '#7fe0e0',
-            white: '#e6f2ea',
-            brightBlack: '#7a8a82',
-            brightRed: '#ff9d9d',
-            brightGreen: '#a4f0c8',
-            brightYellow: '#ffe6a3',
-            brightBlue: '#a8d0ff',
-            brightMagenta: '#e3c1ff',
-            brightCyan: '#b4f2f2',
-            brightWhite: '#ffffff',
+            background: '#0a0e14',
+            foreground: '#e6edf3',
+            cursor: '#38bdf8',
+            selectionBackground: 'rgba(56, 189, 248, 0.28)',
+            black: '#0a0e14',
+            red: '#fb7185',
+            green: '#34d399',
+            yellow: '#fbbf24',
+            blue: '#38bdf8',
+            magenta: '#c084fc',
+            cyan: '#22d3ee',
+            white: '#e6edf3',
+            brightBlack: '#64748b',
+            brightRed: '#fda4af',
+            brightGreen: '#6ee7b7',
+            brightYellow: '#fde68a',
+            brightBlue: '#7dd3fc',
+            brightMagenta: '#d8b4fe',
+            brightCyan: '#67e8f9',
+            brightWhite: '#f8fafc',
           },
         });
         // 不允许远端终端控制序列触发链接、网页标题或剪贴板动作
@@ -539,12 +546,33 @@ export function TerminalPanel({
       ? '程序未运行，没有可附着的终端。启动后这里会显示实时输出。'
       : null;
 
+  useEffect(() => {
+    if (!fullscreen) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullscreen]);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => fitAndSend());
+    return () => window.cancelAnimationFrame(raf);
+  }, [fullscreen, fitAndSend]);
+
   if (accessLost) {
     return <Banner type="warning" fullMode={false} bordered description="终端访问已失效，已清除本页输出。请刷新实例详情核对权限。" />;
   }
 
   return (
-    <section className={styles.terminal} aria-label="实例终端">
+    <section
+      className={fullscreen ? `${styles.terminal} ${styles.terminalFullscreen}` : styles.terminal}
+      aria-label="实例终端"
+    >
       <div className={styles.terminalBar}>
         <span className={styles.terminalPhase} data-phase={phase}>
           {phaseText}
@@ -588,6 +616,15 @@ export function TerminalPanel({
           >
             接回
           </Button>
+          <Tooltip content={fullscreen ? '退出全屏 (Esc)' : '全屏终端'} trigger="hover">
+            <Button
+              theme="borderless"
+              size="small"
+              icon={fullscreen ? <IconShrinkScreenStroked /> : <IconFullScreenStroked />}
+              aria-label={fullscreen ? '退出全屏终端' : '全屏终端'}
+              onClick={() => setFullscreen((value) => !value)}
+            />
+          </Tooltip>
         </div>
       </div>
 
