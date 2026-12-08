@@ -1,9 +1,19 @@
-import { useState } from 'react';
-import { Banner, Button, Form, Modal, Toast, Typography } from '@douyinfe/semi-ui';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Avatar, Banner, Button, Input, Modal, Tag, Toast } from '@douyinfe/semi-ui';
+import { IconBolt, IconCopy, IconLock, IconTick, IconTickCircle } from '@douyinfe/semi-icons';
 import { ApiError } from '../../api/http';
 import { adminApi, type UserSummary } from '../../api/admin';
+import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
-import styles from '../page.module.css';
+import {
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  evaluatePassword,
+  generateStrongPassword,
+  type PasswordEvaluation,
+} from './passwordUtils';
+import pageStyles from '../page.module.css';
+import styles from './userDialogs.module.css';
 
 interface ResetPasswordDialogProps {
   target: UserSummary | null;
@@ -12,15 +22,43 @@ interface ResetPasswordDialogProps {
   onUncertain: (message: string) => void;
 }
 
-interface FormValues {
-  password?: string;
-  confirm?: string;
+const SEG_CLASS: Record<PasswordEvaluation['tone'], string> = {
+  idle: '',
+  danger: styles.segDanger,
+  warning: styles.segWarning,
+  primary: styles.segPrimary,
+  success: styles.segSuccess,
+};
+
+function initialOf(username: string): string {
+  const trimmed = username.trim();
+  return trimmed === '' ? 'U' : trimmed.slice(0, 1).toUpperCase();
 }
 
 /** 超级管理直接设置普通用户的新密码，不需要旧密码；提交后撤销该用户全部浏览器会话 */
 export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: ResetPasswordDialogProps) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [generated, setGenerated] = useState(false);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ password?: string; confirm?: string }>({});
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (target !== null) {
+      setPassword('');
+      setConfirm('');
+      setGenerated(false);
+      setCopyNotice(null);
+      setFieldErrors({});
+      setFailure(null);
+    }
+  }, [target]);
+
+  const strength = useMemo(() => evaluatePassword(password), [password]);
+  const confirmMatched = confirm !== '' && confirm === password;
+  const confirmMismatch = confirm !== '' && confirm !== password;
 
   const close = () => {
     if (submitting) {
@@ -30,17 +68,48 @@ export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: Re
     onClose();
   };
 
-  const handleSubmit = async (values: Record<string, unknown>) => {
+  const handleGenerate = () => {
+    const next = generateStrongPassword(16);
+    setPassword(next);
+    setConfirm(next);
+    setGenerated(true);
+    setCopyNotice(null);
+    setFieldErrors({});
+  };
+
+  const handleCopyGenerated = async () => {
+    if (password === '') {
+      return;
+    }
+    setCopyNotice(await copyWithNotice(password, '新密码', null));
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (target === null || submitting) {
       return;
     }
-    const formValues = values as FormValues;
-    const password = formValues.password ?? '';
+
+    const errors: { password?: string; confirm?: string } = {};
     if (password === '') {
-      setFailure('请填写新密码。');
+      errors.password = '请设置新密码';
+    } else if (password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
+      errors.password = `密码长度应为 ${PASSWORD_MIN}–${PASSWORD_MAX} 个字符`;
+    }
+
+    if (confirm === '') {
+      errors.confirm = '请再次输入新密码';
+    } else if (confirm !== password) {
+      errors.confirm = '两次输入的密码不一致';
+    }
+
+    if (errors.password !== undefined || errors.confirm !== undefined) {
+      setFieldErrors(errors);
+      setFailure(null);
       return;
     }
 
+    setFieldErrors({});
     setSubmitting(true);
     setFailure(null);
     try {
@@ -68,45 +137,171 @@ export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: Re
       maskClosable={false}
       closeOnEsc={!submitting}
       closable={!submitting}
-      width={520}
+      width="min(540px, calc(100vw - 24px))"
     >
       {target === null ? null : (
-        <Form layout="vertical" autoComplete="off" onSubmit={handleSubmit}>
-          <div className={styles.targetBox}>
-            <Typography.Text strong>{target.username}</Typography.Text>
-            <span className={styles.mono}>ID {target.id}</span>
-            <Typography.Text type="secondary">普通用户</Typography.Text>
+        <form className={styles.form} autoComplete="off" onSubmit={handleSubmit} noValidate>
+          <div className={styles.targetCard}>
+            <div className={styles.targetLeft}>
+              <Avatar size="small" color={target.banned ? 'red' : 'grey'}>
+                {initialOf(target.username)}
+              </Avatar>
+              <span className={styles.targetName}>{target.username}</span>
+              <span className={`${pageStyles.userIdTag} ${pageStyles.mono}`}>#{target.id}</span>
+            </div>
+            <Tag size="small" color="grey">
+              普通用户
+            </Tag>
           </div>
-          <p className={styles.dialogNote}>
-            提交后该账号的全部浏览器会话会立即撤销，需要重新登录；API Key 不受影响，封禁状态不变。
-          </p>
-          <Form.Input
-            field="password"
-            label="新密码"
-            mode="password"
-            placeholder="12–128 个字符"
-            maxLength={128}
-            autoComplete="off"
-            extraText="旧密码与旧会话在提交后不可再用；请通过安全渠道交给该用户。"
-            rules={[
-              { required: true, message: '请设置新密码' },
-              { min: 12, max: 128, message: '密码长度应为 12–128 个字符' },
-            ]}
+
+          <Banner
+            type="info"
+            fullMode={false}
+            bordered
+            icon={null}
+            closeIcon={null}
+            description="提交后该账号的全部浏览器会话将立即撤销，需使用新密码重新登录；已签发的 API Key 与封禁状态保持不变。"
           />
-          <Form.Input
-            field="confirm"
-            label="确认新密码"
-            mode="password"
-            placeholder="再次输入新密码"
-            maxLength={128}
-            autoComplete="off"
-            validator={(value: string, values: Record<string, any>) => {
-              if (value === undefined || value === '') {
-                return '请再次输入新密码';
-              }
-              return value === values.password ? '' : '两次输入的密码不一致';
-            }}
-          />
+
+          <section className={styles.passwordSection} aria-label="设置新密码">
+            <div className={styles.passwordSectionHead}>
+              <span className={styles.passwordSectionTitle}>设置新密码</span>
+              <Button
+                htmlType="button"
+                size="small"
+                theme="light"
+                icon={<IconBolt />}
+                disabled={submitting}
+                onClick={handleGenerate}
+              >
+                生成 16 位强密码
+              </Button>
+            </div>
+
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label className={styles.fieldLabel} htmlFor="reset-user-password">
+                  新密码 <span className={styles.requiredMark}>*</span>
+                </label>
+                <span className={styles.fieldCount}>{`${password.length} / ${PASSWORD_MIN}–${PASSWORD_MAX}`}</span>
+              </div>
+              <Input
+                id="reset-user-password"
+                mode="password"
+                prefix={<IconLock />}
+                placeholder="12–128 个字符"
+                maxLength={PASSWORD_MAX}
+                autoComplete="new-password"
+                autoFocus
+                value={password}
+                validateStatus={fieldErrors.password === undefined ? 'default' : 'error'}
+                onChange={(value) => {
+                  setPassword(value);
+                  setGenerated(false);
+                  setCopyNotice(null);
+                  if (fieldErrors.password !== undefined) {
+                    setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                  }
+                }}
+              />
+              <div className={styles.strengthRow} aria-live="polite">
+                <div className={styles.strengthBars} aria-hidden="true">
+                  {[1, 2, 3, 4].map((step) => (
+                    <span
+                      key={step}
+                      className={`${styles.strengthSeg} ${
+                        strength.score >= step ? SEG_CLASS[strength.tone] : ''
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className={styles.strengthMeta}>
+                  <span>强度：{strength.label}</span>
+                  <span className={styles.checkPills}>
+                    <span className={`${styles.checkPill} ${strength.validLength ? styles.checkPillOk : ''}`}>
+                      {strength.validLength ? <IconTick size="extra-small" /> : null}
+                      12+ 位
+                    </span>
+                    <span
+                      className={`${styles.checkPill} ${
+                        strength.hasUpper && strength.hasLower ? styles.checkPillOk : ''
+                      }`}
+                    >
+                      大小写
+                    </span>
+                    <span className={`${styles.checkPill} ${strength.hasDigit ? styles.checkPillOk : ''}`}>
+                      数字
+                    </span>
+                    <span className={`${styles.checkPill} ${strength.hasSymbol ? styles.checkPillOk : ''}`}>
+                      符号
+                    </span>
+                  </span>
+                </div>
+              </div>
+              {fieldErrors.password === undefined ? null : (
+                <p className={styles.fieldError} role="alert">
+                  {fieldErrors.password}
+                </p>
+              )}
+            </div>
+
+            {generated ? (
+              <div className={styles.generatedBar}>
+                <span className={styles.generatedText}>
+                  {copyNotice ?? '已生成 16 位强密码并填入确认框，请复制后通过安全渠道交给用户。'}
+                </span>
+                <Button
+                  htmlType="button"
+                  size="small"
+                  theme="borderless"
+                  icon={<IconCopy />}
+                  onClick={handleCopyGenerated}
+                >
+                  复制密码
+                </Button>
+              </div>
+            ) : null}
+
+            <div className={styles.field}>
+              <div className={styles.fieldHead}>
+                <label className={styles.fieldLabel} htmlFor="reset-user-confirm">
+                  确认新密码 <span className={styles.requiredMark}>*</span>
+                </label>
+                {confirmMatched ? (
+                  <span className={styles.matchHintOk}>
+                    <IconTickCircle size="small" aria-hidden="true" />
+                    两次输入一致
+                  </span>
+                ) : null}
+              </div>
+              <Input
+                id="reset-user-confirm"
+                mode="password"
+                prefix={<IconLock />}
+                placeholder="再次输入新密码"
+                maxLength={PASSWORD_MAX}
+                autoComplete="new-password"
+                value={confirm}
+                validateStatus={fieldErrors.confirm !== undefined || confirmMismatch ? 'error' : 'default'}
+                onChange={(value) => {
+                  setConfirm(value);
+                  if (fieldErrors.confirm !== undefined) {
+                    setFieldErrors((prev) => ({ ...prev, confirm: undefined }));
+                  }
+                }}
+              />
+              {fieldErrors.confirm !== undefined ? (
+                <p className={styles.fieldError} role="alert">
+                  {fieldErrors.confirm}
+                </p>
+              ) : confirmMismatch ? (
+                <p className={styles.fieldError} role="alert">
+                  两次输入的密码不一致
+                </p>
+              ) : null}
+            </div>
+          </section>
+
           {failure === null ? null : (
             <Banner
               type="danger"
@@ -114,19 +309,19 @@ export function ResetPasswordDialog({ target, onClose, onDone, onUncertain }: Re
               bordered
               icon={null}
               closeIcon={null}
-              className={styles.dialogBanner}
               description={failure}
             />
           )}
-          <div className={styles.dialogActions}>
+
+          <div className={styles.footer}>
             <Button htmlType="button" disabled={submitting} onClick={close}>
               取消
             </Button>
             <Button htmlType="submit" theme="solid" type="primary" loading={submitting}>
-              重置密码
+              确认重置密码
             </Button>
           </div>
-        </Form>
+        </form>
       )}
     </Modal>
   );

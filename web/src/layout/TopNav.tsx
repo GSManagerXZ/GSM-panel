@@ -3,6 +3,7 @@ import { Button, Dropdown } from '@douyinfe/semi-ui';
 import {
   IconCheckList,
   IconChevronDown,
+  IconCode,
   IconFile,
   IconHistory,
   IconHome,
@@ -34,6 +35,8 @@ const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome 
 const TASKS: NavLeaf = { key: 'tasks', label: '任务中心', shortLabel: '任务', icon: <IconOrderedList /> };
 
 const USERS: NavLeaf = { key: 'users', label: '用户管理', shortLabel: '用户', icon: <IconUserGroup /> };
+
+const API_DOCS: NavLeaf = { key: 'api', label: 'API 接口', shortLabel: 'API', icon: <IconCode /> };
 
 const VERIFY_GROUP: NavGroup = {
   key: 'verify',
@@ -138,6 +141,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
       {renderLeaf(DASHBOARD)}
       {renderLeaf(TASKS)}
       {isAdmin ? renderLeaf(USERS) : null}
+      {renderLeaf(API_DOCS)}
       {renderGroup(VERIFY_GROUP)}
       {isAdmin ? renderGroup(SETTINGS_GROUP) : null}
     </nav>

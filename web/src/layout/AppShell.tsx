@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Avatar, Banner, Button, Dropdown, Layout, Tag } from '@douyinfe/semi-ui';
-import { IconChevronDown, IconExit, IconIdCard } from '@douyinfe/semi-icons';
+import { IconChevronDown, IconCode, IconExit, IconIdCard } from '@douyinfe/semi-icons';
 import { useSession } from '../auth/SessionProvider';
 import { useStatus } from '../status/StatusProvider';
 import { ROUTE_TITLES, type PanelRoute } from '../routes';
@@ -119,6 +119,13 @@ export function AppShell({ route, role, onNavigate, children }: AppShellProps) {
                     onClick={() => onNavigate('me')}
                   >
                     个人中心
+                  </Dropdown.Item>
+                  <Dropdown.Item
+                    icon={<IconCode />}
+                    active={route === 'api'}
+                    onClick={() => onNavigate('api')}
+                  >
+                    API 接口
                   </Dropdown.Item>
                   <Dropdown.Divider />
                   <Dropdown.Item icon={<IconExit />} type="danger" onClick={handleLogout}>

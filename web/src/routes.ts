@@ -5,9 +5,10 @@
 export type PanelRoute =
   | 'dashboard'
   | 'tasks'
+  | 'users'
+  | 'api'
   | 'config'
   | 'page'
-  | 'users'
   | 'audit'
   | 'logs'
   | 'settings'
@@ -17,9 +18,10 @@ export type PanelRoute =
 export const ROUTE_TITLES: Record<PanelRoute, string> = {
   dashboard: '框架概览',
   tasks: '任务中心',
+  users: '用户管理',
+  api: 'API 接口',
   config: '配置验证',
   page: '页面渲染',
-  users: '用户管理',
   audit: '操作审计',
   logs: '面板日志',
   settings: '面板设置',
@@ -30,9 +32,10 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
 export const ROUTE_HASH: Record<PanelRoute, string> = {
   dashboard: '#/dashboard',
   tasks: '#/tasks',
+  users: '#/users',
+  api: '#/api',
   config: '#/config',
   page: '#/page',
-  users: '#/users',
   audit: '#/audit',
   logs: '#/logs',
   settings: '#/settings',

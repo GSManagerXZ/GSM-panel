@@ -11,10 +11,16 @@ import {
   Tag,
   Toast,
 } from '@douyinfe/semi-ui';
-import { IconCopy, IconIdCard, IconPlus, IconRefresh } from '@douyinfe/semi-icons';
+import {
+  IconChevronRight,
+  IconCode,
+  IconCopy,
+  IconIdCard,
+  IconPlus,
+  IconRefresh,
+} from '@douyinfe/semi-icons';
 import { adminApi, PAGE_LIMIT, type APIKeySummary, type CreatedAPIKey } from '../api/admin';
 import { PageHeader } from '../components/PageHeader';
-import { RestApiPanel } from '../components/RestApiPanel';
 import { AuditTable } from '../components/AuditTable';
 import { AuditDetailModal } from '../components/AuditDetailModal';
 import { useSession } from '../auth/SessionProvider';
@@ -22,21 +28,26 @@ import { useApiResource } from '../hooks/useApiResource';
 import { copyWithNotice } from '../lib/clipboard';
 import { formatUtc, messageOf } from '../lib/format';
 import { roleLabel } from '../status/labels';
+import type { PanelRoute } from '../routes';
 import styles from './page.module.css';
 
 const KEY_NAME_MAX = 64;
-const MCP_HEADER_SAMPLE = 'Authorization: Bearer <API_KEY>';
 
 function initialOf(username: string): string {
   const trimmed = username.trim();
   return trimmed === '' ? 'U' : trimmed.slice(0, 1).toUpperCase();
 }
 
+interface ProfilePageProps {
+  onNavigate?: (route: PanelRoute) => void;
+}
+
 /**
- * 个人中心：本人账号、活动记录、API Key 与 MCP 连接信息。
+ * 个人中心：聚焦本人账号身份、API Key 签发与撤销、以及本人活动记录。
+ * REST API 与 MCP 接口地址及 OpenAPI 文档已独立至「API 接口」页面（#/api）。
  * 明文密钥只保存在本组件内存里，离开页面即销毁；不写 localStorage、不放进 URL。
  */
-export function ProfilePage() {
+export function ProfilePage({ onNavigate }: ProfilePageProps) {
   const { state: sessionState } = useSession();
   const user = sessionState.user;
 
@@ -51,10 +62,6 @@ export function ProfilePage() {
 
   const [auditCursor, setAuditCursor] = useState<number | undefined>(undefined);
   const [detailID, setDetailID] = useState<number | null>(null);
-
-  const [mcpNotice, setMcpNotice] = useState<string | null>(null);
-  const endpointRef = useRef<HTMLDivElement | null>(null);
-  const headerRef = useRef<HTMLDivElement | null>(null);
   const keyRef = useRef<HTMLDivElement | null>(null);
 
   const loadKeys = useCallback(() => adminApi.listKeys(), []);
@@ -68,7 +75,7 @@ export function ProfilePage() {
   const auditEntries = auditPage?.items ?? [];
   const auditNextBefore = auditPage?.nextBefore;
 
-  const endpoint = `${window.location.origin}/mcp`;
+  const activeKeyCount = useMemo(() => keys.filter((item) => !item.revoked).length, [keys]);
 
   const copyWithFallback = async (
     text: string,
@@ -77,6 +84,14 @@ export function ProfilePage() {
     setNotice: (notice: string) => void,
   ) => {
     setNotice(await copyWithNotice(text, label, node));
+  };
+
+  const openApiDocs = () => {
+    if (onNavigate !== undefined) {
+      onNavigate('api');
+    } else {
+      window.location.hash = '#/api';
+    }
   };
 
   const issueKey = async () => {
@@ -226,7 +241,12 @@ export function ProfilePage() {
             {roleLabel(user.role)}
           </Tag>
         }
-        description="查看本人账号、API Key、MCP / REST 对接凭证与活动记录。明文密钥仅在签发瞬间显示一次，不落盘浏览器存储。"
+        description="查看本人账号身份、管理个人 API Key 与活动记录。明文密钥仅在签发瞬间显示一次，不落盘浏览器存储。"
+        actions={
+          <Button icon={<IconCode />} onClick={openApiDocs}>
+            查看 API 接口与文档
+          </Button>
+        }
       />
 
       <div className={styles.gridTwo}>
@@ -268,59 +288,48 @@ export function ProfilePage() {
 
         <Card
           className={styles.card}
-          title="MCP 连接"
+          title="API 与 MCP 接入"
           headerExtraContent={
-            <Tag size="small" type="ghost" color="grey">
-              Streamable HTTP
+            <Tag size="small" type="ghost" color="blue">
+              独立文档页
             </Tag>
           }
         >
           <p className={styles.sectionHint}>
-            当前访问：{window.location.protocol === 'https:' ? 'HTTPS' : 'HTTP'} · MCP 传输：Streamable HTTP
+            REST API 接入地址、MCP Streamable HTTP 端点、调用示例与完整 OpenAPI 3.1 只读文档已独立成页，方便集中对接与检索。
           </p>
-          <div className={styles.codeGroup}>
-            <div className={styles.codeRow}>
-              <span className={styles.codeLabel}>地址</span>
-              <div className={styles.codeBox} ref={endpointRef}>
-                <code>{endpoint}</code>
-              </div>
-              <Button
-                size="small"
-                icon={<IconCopy />}
-                aria-label="复制 MCP 地址"
-                onClick={() => copyWithFallback(endpoint, 'MCP 地址', endpointRef.current, setMcpNotice)}
-              >
-                复制
-              </Button>
+
+          <div className={styles.factGrid} style={{ marginBottom: 14 }}>
+            <div className={styles.factRow}>
+              <span className={styles.factKey}>REST 基地址</span>
+              <span className={`${styles.factVal} ${styles.mono}`}>{`${window.location.origin}/api/v1`}</span>
             </div>
-            <div className={styles.codeRow}>
-              <span className={styles.codeLabel}>请求头</span>
-              <div className={styles.codeBox} ref={headerRef}>
-                <code>{MCP_HEADER_SAMPLE}</code>
-              </div>
-              <Button
-                size="small"
-                icon={<IconCopy />}
-                aria-label="复制 Authorization 请求头示例"
-                onClick={() =>
-                  copyWithFallback(MCP_HEADER_SAMPLE, '请求头示例', headerRef.current, setMcpNotice)
-                }
-              >
-                复制
-              </Button>
+            <div className={styles.factRow}>
+              <span className={styles.factKey}>MCP 端点</span>
+              <span className={`${styles.factVal} ${styles.mono}`}>{`${window.location.origin}/mcp`}</span>
+            </div>
+            <div className={styles.factRow}>
+              <span className={styles.factKey}>有效 API Key</span>
+              <span className={styles.factVal}>
+                <Tag size="small" color={activeKeyCount > 0 ? 'green' : 'grey'}>
+                  {`${activeKeyCount} 把有效`}
+                </Tag>
+              </span>
             </div>
           </div>
-          <p className={styles.downloadStatus} role="status" aria-live="polite">
-            {mcpNotice ?? '请求头里的 <API_KEY> 是占位符，请替换为签发的密钥；不要把密钥粘贴到 URL 或共享给他人。'}
-          </p>
-          <p className={styles.note} style={{ marginTop: 6 }}>
-            面板 MCP 使用 Streamable HTTP，只读工具 get_panel_version；账号、审计和日志端点不注册为 MCP
-            工具。MCP 与 REST 对接共用同一把 API Key，撤销后两边立即失效。
+
+          <div className={styles.actions} style={{ marginBottom: 10 }}>
+            <Button theme="solid" type="primary" icon={<IconCode />} onClick={openApiDocs}>
+              打开 API 接口页
+              <IconChevronRight style={{ marginLeft: 4 }} aria-hidden="true" />
+            </Button>
+          </div>
+
+          <p className={styles.note}>
+            在下方签发 API Key 后即可同时用于 REST 与 MCP 对接，撤销后两边立即失效。
           </p>
         </Card>
       </div>
-
-      <RestApiPanel />
 
       <Card
         className={styles.card}

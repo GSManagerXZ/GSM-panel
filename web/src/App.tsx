@@ -15,6 +15,7 @@ import { LogsPage } from './pages/LogsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UpgradePage } from './pages/system-upgrade/UpgradePage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ApiDocsPage } from './pages/ApiDocsPage';
 import { ROUTE_HASH, canAccess, resolveRoute, type PanelRoute } from './routes';
 import styles from './App.module.css';
 
@@ -47,8 +48,10 @@ function renderPanelPage(
       return role === 'admin' ? <SettingsPage onNavigate={onNavigate} /> : <DashboardPage />;
     case 'upgrade':
       return role === 'admin' ? <UpgradePage /> : <DashboardPage />;
+    case 'api':
+      return <ApiDocsPage onNavigate={onNavigate} />;
     case 'me':
-      return <ProfilePage />;
+      return <ProfilePage onNavigate={onNavigate} />;
   }
 }
 
