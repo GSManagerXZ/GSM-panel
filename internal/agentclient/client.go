@@ -22,11 +22,14 @@ import (
 )
 
 type Client struct {
-	Node     agentv1.NodeServiceClient
-	Plugins  agentv1.PluginManagementServiceClient
-	Packages agentv1.PackageServiceClient
-	Tasks    agentv1.TaskServiceClient
-	conn     *grpc.ClientConn
+	Node      agentv1.NodeServiceClient
+	Plugins   agentv1.PluginManagementServiceClient
+	Packages  agentv1.PackageServiceClient
+	Tasks     agentv1.TaskServiceClient
+	Invoke    agentv1.PluginServiceClient
+	Terminal  agentv1.TerminalServiceClient
+	Resources agentv1.ResourceServiceClient
+	conn      *grpc.ClientConn
 }
 
 // Dial 创建惰性连接；调用方须以带期限的 GetNodeInfo 确认连通、认证与节点身份。
@@ -78,7 +81,9 @@ func Dial(endpoint, token, fingerprint string) (*Client, error) {
 	}
 	return &Client{
 		Node: agentv1.NewNodeServiceClient(conn), Plugins: agentv1.NewPluginManagementServiceClient(conn),
-		Packages: agentv1.NewPackageServiceClient(conn), Tasks: agentv1.NewTaskServiceClient(conn), conn: conn,
+		Packages: agentv1.NewPackageServiceClient(conn), Tasks: agentv1.NewTaskServiceClient(conn),
+		Invoke: agentv1.NewPluginServiceClient(conn), Terminal: agentv1.NewTerminalServiceClient(conn),
+		Resources: agentv1.NewResourceServiceClient(conn), conn: conn,
 	}, nil
 }
 

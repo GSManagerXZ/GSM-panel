@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS panel_nodes (
 var (
 	ErrNodeNotFound    = errors.New("节点未登记")
 	ErrNodeMaintenance = errors.New("本面板已将节点维护下线；请先恢复连接")
-	ErrNodeBusy        = errors.New("节点仍有未对账的升级，请先查询原批次")
+	ErrNodeBusy        = errors.New("节点仍有实例、未核实的实例操作或未对账的升级，请先处理原记录")
 	ErrNodeExists      = errors.New("该节点已经登记")
 )
 
@@ -92,7 +92,9 @@ func (s *Store) ObserveNode(ctx context.Context, id string, at time.Time) error 
 }
 
 func (s *Store) RemoveNode(ctx context.Context, id string) error {
-	r, err := s.db.ExecContext(ctx, `DELETE FROM panel_nodes WHERE id=? AND NOT EXISTS(SELECT 1 FROM panel_node_upgrade_targets WHERE node_id=panel_nodes.id AND status IN ('pending','uploading','preparing','applying','needsReview'))`, id)
+	r, err := s.db.ExecContext(ctx, `DELETE FROM panel_nodes WHERE id=? AND NOT EXISTS(SELECT 1 FROM panel_node_upgrade_targets WHERE node_id=panel_nodes.id AND status IN ('pending','uploading','preparing','applying','needsReview'))
+ AND NOT EXISTS(SELECT 1 FROM panel_instances WHERE node_id=panel_nodes.id)
+ AND NOT EXISTS(SELECT 1 FROM panel_instance_operations WHERE node_id=panel_nodes.id AND status NOT IN ('completed','failed'))`, id)
 	if err := nodeChanged(r, err, ErrNodeBusy); err != nil {
 		return err
 	}

@@ -1,10 +1,11 @@
 /**
  * 顶栏路由表。页面状态放在 URL hash 里，刷新和直接打开链接都能落到同一页；
- * 管理页只对超级管理可见，普通用户在路由层就会退回框架概览，不挂载对应页面，也不发管理请求。
+ * 管理页与实例详情只对相应角色可见，普通用户在路由层就不会挂载管理页面，也不发管理请求。
  */
 export type PanelRoute =
   | 'dashboard'
   | 'tasks'
+  | 'instances'
   | 'nodes'
   | 'config'
   | 'page'
@@ -18,6 +19,7 @@ export type PanelRoute =
 export const ROUTE_TITLES: Record<PanelRoute, string> = {
   dashboard: '框架概览',
   tasks: '任务中心',
+  instances: '实例列表',
   nodes: '节点',
   config: '配置验证',
   page: '页面渲染',
@@ -32,6 +34,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
 export const ROUTE_HASH: Record<PanelRoute, string> = {
   dashboard: '#/dashboard',
   tasks: '#/tasks',
+  instances: '#/instances',
   nodes: '#/nodes',
   config: '#/config',
   page: '#/page',
@@ -52,6 +55,9 @@ const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
   'upgrade',
 ]);
 
+/** 实例列表两种角色都有；详情由列表进入，归属由后端校验 */
+const INSTANCE_ROUTE: PanelRoute = 'instances';
+
 export function isAdminRoute(route: PanelRoute): boolean {
   return ADMIN_ROUTES.has(route);
 }
@@ -60,17 +66,60 @@ export function canAccess(route: PanelRoute, role: string): boolean {
   return role === 'admin' || !isAdminRoute(route);
 }
 
-function routeFromHash(hash: string): PanelRoute | null {
-  const path = hash.replace(/^#\/?/, '').split('?')[0];
-  const match = (Object.keys(ROUTE_HASH) as PanelRoute[]).find((route) => route === path);
-  return match ?? null;
+export interface PanelLocation {
+  route: PanelRoute;
+  /** 实例详情路径里的实例 ID；仅 route=instances 时出现 */
+  instanceId?: string;
 }
 
-/** 空 hash、未知路径和越权路径都落到框架概览 */
-export function resolveRoute(hash: string, role: string): PanelRoute {
-  const parsed = routeFromHash(hash);
-  if (parsed === null || !canAccess(parsed, role)) {
-    return 'dashboard';
+function decodeSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function locationFromHash(hash: string): PanelLocation | null {
+  const path = hash.replace(/^#\/?/, '').split('?')[0];
+  if (path === '') {
+    return null;
+  }
+  const [first, second] = path.split('/');
+  const route = (Object.keys(ROUTE_HASH) as PanelRoute[]).find((item) => item === first);
+  if (route === undefined) {
+    return null;
+  }
+  if (route === INSTANCE_ROUTE && second !== undefined && second !== '') {
+    return { route, instanceId: decodeSegment(second) };
+  }
+  return { route };
+}
+
+export function locationHash(location: PanelLocation): string {
+  if (location.route === INSTANCE_ROUTE && location.instanceId !== undefined) {
+    return `${ROUTE_HASH.instances}/${encodeURIComponent(location.instanceId)}`;
+  }
+  return ROUTE_HASH[location.route];
+}
+
+export function instanceHash(instanceId: string): string {
+  return `${ROUTE_HASH.instances}/${encodeURIComponent(instanceId)}`;
+}
+
+/**
+ * 空 hash、未知路径、越权路径和缺少实例 ID 的详情路径都落到对应角色的安全页面。
+ * 普通用户直达别人的实例详情不在路由层拦截，由详情接口返回 403/404，页面自行说明。
+ */
+export function resolveLocation(hash: string, role: string): PanelLocation {
+  const parsed = locationFromHash(hash);
+  if (parsed === null || !canAccess(parsed.route, role)) {
+    return { route: 'dashboard' };
   }
   return parsed;
+}
+
+/** 兼容旧调用：只关心页面键时使用 */
+export function resolveRoute(hash: string, role: string): PanelRoute {
+  return resolveLocation(hash, role).route;
 }

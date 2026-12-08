@@ -210,6 +210,7 @@ func (s *Server) userChangeResult(c *gin.Context, actor store.User, started time
 		}
 		return
 	}
+	s.Instances.NotifyAccessChange()
 	c.Status(http.StatusNoContent)
 	s.recordOperation(c, actor, started, operation, action+"：「"+username+"」", strconv.FormatInt(userID, 10), "success")
 }

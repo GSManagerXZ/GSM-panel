@@ -1,0 +1,331 @@
+package instancewire
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
+	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
+)
+
+const (
+	terminalMethod = "/gsm.agent.v1.TerminalService/Attach"
+	resourceMethod = "/gsm.agent.v1.ResourceService/Watch"
+	resourceGet    = "instance.resources.get"
+)
+
+type ModeCaps struct {
+	Terminal       bool `json:"terminal"`
+	Resources      bool `json:"resources"`
+	Limits         bool `json:"limits"`
+	UDP            bool `json:"udp"`
+	Env            bool `json:"env"`
+	WorkingDir     bool `json:"workingDir"`
+	GracefulStop   bool `json:"gracefulStop"`
+	ForceStop      bool `json:"forceStop"`
+	StopOnStdinEof bool `json:"stopOnStdinEof"`
+}
+
+type Caps struct {
+	Modes               []string            `json:"modes"`
+	DirectoryPreview    bool                `json:"directoryPreview"`
+	DirectoryBinding    bool                `json:"directoryBinding"`
+	Limits              []string            `json:"limits"`
+	UDP                 bool                `json:"udp"`
+	Env                 bool                `json:"env"`
+	WorkingDir          bool                `json:"workingDir"`
+	GracefulStop        bool                `json:"gracefulStop"`
+	ForceStop           bool                `json:"forceStop"`
+	StopOnStdinEof      bool                `json:"stopOnStdinEof"`
+	Images              []string            `json:"images"`
+	Reasons             []string            `json:"reasons"`
+	OS                  string              `json:"os"`
+	FileRoot            string              `json:"fileRoot"`
+	ByMode              map[string]ModeCaps `json:"byMode"`
+	DirectoryGeneration string              `json:"-"`
+	actions             map[string]map[string]*pb.Action
+	inventory           *pb.PluginInventory
+}
+
+func (c Caps) InventoryKnown() bool { return c.inventory != nil }
+
+func (c Caps) HasProvider(plugin string) bool {
+	if _, ready := c.actions[plugin]; ready {
+		return true
+	}
+	for _, item := range c.inventory.GetInstalled() {
+		if item.GetMetadata().GetPluginId() == plugin {
+			return true
+		}
+	}
+	return false
+}
+
+func (c Caps) unavailable(plugin string) string {
+	if _, ready := c.actions[plugin]; ready {
+		return plugin + " 未发布兼容且完整的实例动作"
+	}
+	for _, item := range c.inventory.GetInstalled() {
+		if item.GetMetadata().GetPluginId() != plugin {
+			continue
+		}
+		if reason := pluginProblem(item.GetProblem()); reason != "" {
+			return plugin + "：" + reason
+		}
+		if !item.GetEnabled() {
+			return plugin + " 已安装但未启用"
+		}
+		return plugin + " 已启用但未就绪"
+	}
+	for _, item := range c.inventory.GetCandidates() {
+		if item.GetMetadata().GetPluginId() != plugin {
+			continue
+		}
+		if reason := pluginProblem(item.GetProblem()); reason != "" {
+			return plugin + "：" + reason
+		}
+	}
+	if c.InventoryKnown() {
+		return plugin + " 未安装"
+	}
+	return plugin + " 未就绪，且无法核实安装状态"
+}
+
+func pluginProblem(problem *pb.PluginProblem) string {
+	switch problem.GetCode() {
+	case pb.PluginProblemCode_PLUGIN_PROBLEM_CODE_PLATFORM_MISMATCH, pb.PluginProblemCode_PLUGIN_PROBLEM_CODE_MISSING_PLATFORM_BUILD:
+		return "节点平台不适用或缺少对应的构建"
+	case pb.PluginProblemCode_PLUGIN_PROBLEM_CODE_AGENT_VERSION_MISMATCH, pb.PluginProblemCode_PLUGIN_PROBLEM_CODE_IPC_MISMATCH:
+		return "Agent 或插件接口版本不兼容"
+	case pb.PluginProblemCode_PLUGIN_PROBLEM_CODE_DEPENDENCY:
+		return "插件依赖未就绪"
+	case pb.PluginProblemCode_PLUGIN_PROBLEM_CODE_INVALID_PACKAGE, pb.PluginProblemCode_PLUGIN_PROBLEM_CODE_LIFECYCLE_FAILURE:
+		return "插件安装或运行失败，请在节点插件页面核查"
+	}
+	return ""
+}
+
+func (c Caps) SupportsAction(plugin, action string, asynchronous bool) bool {
+	a := c.actions[plugin][action]
+	return a != nil && a.GetAsynchronous() == asynchronous
+}
+
+func (c *Caps) add(mode string, m ModeCaps) {
+	c.Modes = append(c.Modes, mode)
+	c.ByMode[mode] = m
+	if m.Limits {
+		c.Limits = append(c.Limits, mode)
+	}
+	c.UDP = c.UDP || m.UDP
+	c.Env = c.Env || m.Env
+	c.WorkingDir = c.WorkingDir || m.WorkingDir
+	c.GracefulStop = c.GracefulStop || m.GracefulStop
+	c.ForceStop = c.ForceStop || m.ForceStop
+	c.StopOnStdinEof = c.StopOnStdinEof || m.StopOnStdinEof
+}
+
+func property(schema map[string]any, fields ...string) map[string]any {
+	for _, field := range fields {
+		props, _ := schema["properties"].(map[string]any)
+		schema, _ = props[field].(map[string]any)
+	}
+	return schema
+}
+
+func advertisedEnum(schema map[string]any, value string) bool {
+	values, _ := schema["enum"].([]any)
+	return slices.Contains(values, any(value))
+}
+
+func (s *Service) Capabilities(ctx context.Context, node string) (Caps, error) {
+	var out Caps
+	err := s.onNode(ctx, node, func(n store.Node, c *agentclient.Client) error {
+		var err error
+		out, err = probeCapabilities(ctx, n.ID, c)
+		return err
+	})
+	return out, err
+}
+
+func readInventory(ctx context.Context, c *agentclient.Client) *pb.PluginInventory {
+	call, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+	inventory, err := c.Plugins.ListPlugins(call, &emptypb.Empty{})
+	if err != nil {
+		return nil
+	}
+	return inventory
+}
+
+func probeCapabilities(ctx context.Context, node string, client *agentclient.Client) (Caps, error) {
+	call, cancel := context.WithTimeout(ctx, rpcTimeout)
+	list, err := client.Node.ListCapabilities(call, &emptypb.Empty{})
+	cancel()
+	if err != nil {
+		return Caps{}, err
+	}
+	if list == nil {
+		return Caps{}, errors.New("Agent 未返回实例能力清单")
+	}
+	c := Caps{Modes: []string{}, Limits: []string{}, Images: []string{}, Reasons: []string{},
+		ByMode: map[string]ModeCaps{}, actions: map[string]map[string]*pb.Action{}}
+	streams := map[string][]string{}
+	for _, plugin := range list.GetPlugins() {
+		id := plugin.GetPluginId()
+		streams[id] = plugin.GetStreamingMethods()
+		c.actions[id] = map[string]*pb.Action{}
+		for _, action := range plugin.GetActions() {
+			c.actions[id][action.GetName()] = action
+		}
+	}
+	if client.Plugins != nil {
+		c.inventory = readInventory(ctx, client)
+		c.OS = c.inventory.GetNodeTarget().GetOs()
+	}
+	probe := func(plugin, action string, input map[string]any) (map[string]any, error) {
+		req, err := request(plugin, action, newRequestID(), input)
+		if err != nil {
+			return nil, err
+		}
+		reply, err := invoke(ctx, client, req)
+		if err != nil {
+			return nil, err
+		}
+		if reply.GetTask() != nil {
+			return nil, errors.New("Agent 能力探测意外返回任务")
+		}
+		return reply.GetOutput().AsMap(), nil
+	}
+	ready := func(plugin string) bool {
+		return c.SupportsAction(plugin, "instance.list", false) && c.SupportsAction(plugin, "instance.get", false) &&
+			c.SupportsAction(plugin, "instance.save", false) && c.SupportsAction(plugin, "instance.start", true)
+	}
+	if ready(Native) {
+		config := property(c.actions[Native]["instance.save"].GetInputSchema().AsMap(), "config")
+		control, err := probe(Native, "instance.list", nil)
+		_, listed := control["instances"].([]any)
+		if err == nil && listed {
+			var probeControl map[string]any
+			if c.SupportsAction(Native, "instance.controlCapabilities", false) {
+				probeControl, err = probe(Native, "instance.controlCapabilities", nil)
+				if err != nil {
+					c.Reasons = append(c.Reasons, "无法核实原生 Runner 控制能力；请重试")
+				}
+			}
+			grace := flag(probeControl, "gracefulStop") && c.SupportsAction(Native, "instance.stopGracefully", true)
+			force := flag(probeControl, "forceStop") && grace && c.SupportsAction(Native, "instance.forceStop", false)
+			if !grace {
+				c.Reasons = append(c.Reasons, "当前原生 Runner 未确认正常停止能力；不会改用旧强制停止")
+			}
+			confirmedResource := false
+			if c.SupportsAction(Native, resourceGet, false) && advertisedEnum(property(config, "mode"), "native") {
+				// 以不存在的合法代次探测协议，不启动进程、不采样；NotFound 须来自 Runner 的实例查找。
+				_, probeErr := probe(Native, resourceGet, map[string]any{"instanceId": newRequestID(), "runId": newRequestID()})
+				st := status.Convert(probeErr)
+				confirmedResource = st != nil && st.Code() == codes.NotFound && st.Message() == "实例不存在"
+				if !confirmedResource {
+					c.Reasons = append(c.Reasons, "未能核实原生 Runner 的资源协议；暂不显示普通原生限额或资源")
+				}
+			}
+			if advertisedEnum(property(config, "mode"), "native") {
+				c.add("native", ModeCaps{Limits: confirmedResource && property(config, "limits") != nil,
+					Resources:    confirmedResource && slices.Contains(streams[Native], resourceMethod),
+					GracefulStop: grace, ForceStop: force, StopOnStdinEof: grace && flag(probeControl, "stopOnStdinEof") && property(config, "stopOnStdinEof") != nil})
+			}
+			if advertisedEnum(property(config, "mode"), "pty") && slices.Contains(streams[Native], terminalMethod) {
+				c.add("pty", ModeCaps{Terminal: true, GracefulStop: grace, ForceStop: force})
+			}
+		} else {
+			c.Reasons = append(c.Reasons, "无法读取原生实例，暂不提供原生创建")
+		}
+	} else {
+		c.Reasons = append(c.Reasons, c.unavailable(Native))
+	}
+	if ready(Docker) && c.SupportsAction(Docker, "image.list", false) {
+		config := property(c.actions[Docker]["instance.save"].GetInputSchema().AsMap(), "config")
+		if advertisedEnum(property(config, "mode"), "docker") {
+			data, err := probe(Docker, "image.list", nil)
+			images, valid := imageNames(data)
+			if err == nil && valid {
+				c.Images = images
+				ports, _ := property(config, "ports")["items"].(map[string]any)
+				grace := c.SupportsAction(Docker, "instance.stop", true)
+				c.add("docker", ModeCaps{Terminal: slices.Contains(streams[Docker], terminalMethod),
+					Resources: c.SupportsAction(Docker, resourceGet, false) && slices.Contains(streams[Docker], resourceMethod),
+					Limits:    property(config, "limits") != nil, UDP: advertisedEnum(property(ports, "protocol"), "udp"),
+					Env: property(config, "env") != nil, WorkingDir: property(config, "workingDir") != nil,
+					GracefulStop: grace, ForceStop: grace && c.SupportsAction(Docker, "instance.forceStop", false)})
+			} else {
+				c.Reasons = append(c.Reasons, "无法核实 Docker Engine 和本机镜像；检查节点后重试")
+			}
+		} else {
+			c.Reasons = append(c.Reasons, "Docker 提供方未声明兼容的保存配置模式")
+		}
+	} else {
+		c.Reasons = append(c.Reasons, c.unavailable(Docker))
+	}
+	if len(c.Limits) > 0 {
+		c.Reasons = append(c.Reasons, "限额配置可提交；宿主计量及能否执行以 Agent 保存或启动时核验为准")
+	}
+	c.DirectoryPreview = c.SupportsAction(Files, "file.list", false)
+	if c.DirectoryPreview && c.OS == "linux" {
+		c.FileRoot = "/"
+	}
+	if c.SupportsAction(Files, "file.directoryCapabilities", false) {
+		data, err := probe(Files, "file.directoryCapabilities", nil)
+		if err == nil && MatchesDirectoryNode(node, wireString(data, "nodeId")) && wireString(data, "generation") != "" {
+			c.DirectoryGeneration = wireString(data, "generation")
+			c.DirectoryBinding = data["bindingVersion"] == float64(1) &&
+				c.SupportsAction(Files, "file.resolveDirectory", false) && c.SupportsAction(Files, "file.createBoundDirectory", false) &&
+				c.SupportsAction(Files, boundSubmit, false) && c.SupportsAction(Files, boundTask, true)
+		} else {
+			c.DirectoryPreview, c.FileRoot = false, ""
+			c.Reasons = append(c.Reasons, "无法核实文件视图的节点身份或授权代次；请重试")
+		}
+	}
+	if !c.DirectoryPreview {
+		c.Reasons = append(c.Reasons, "节点暂不能预览目录，可手填已有宿主工作目录")
+	}
+	if !c.DirectoryBinding {
+		c.Reasons = append(c.Reasons, "节点未确认目录归属绑定及条件清理；不会自动认领目录")
+	}
+	return c, ctx.Err()
+}
+
+func flag(data map[string]any, key string) bool { value, _ := data[key].(bool); return value }
+
+func imageNames(data map[string]any) ([]string, bool) {
+	rows, ok := data["images"].([]any)
+	if !ok {
+		return nil, false
+	}
+	images := []string{}
+	for _, row := range rows {
+		image, _ := row.(map[string]any)
+		id := wireString(image, "id")
+		tags, ok := image["tags"].([]any)
+		if id == "" || !ok {
+			return nil, false
+		}
+		count := len(images)
+		for _, raw := range tags {
+			tag, ok := raw.(string)
+			if !ok {
+				return nil, false
+			}
+			if tag != "" && tag != "<none>:<none>" {
+				images = append(images, tag)
+			}
+		}
+		if count == len(images) {
+			images = append(images, id)
+		}
+	}
+	slices.Sort(images)
+	return slices.Compact(images), true
+}

@@ -1,0 +1,53 @@
+package api
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestInstanceOpenAPIContract(t *testing.T) {
+	spec, err := GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spec.Validate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	config := spec.Components.Schemas["InstanceConfig"].Value
+	mount := spec.Components.Schemas["InstanceMount"].Value
+	if config.Properties["startCommand"] == nil || !config.Properties["program"].Value.WriteOnly || !config.Properties["args"].Value.WriteOnly || !mount.Properties["useWorkDir"].Value.WriteOnly {
+		t.Fatal("实例契约未区分启动命令、旧参数和工作目录挂载引用")
+	}
+	for _, route := range []struct{ path, method, status string }{
+		{"/instances", "GET", "200"}, {"/instances", "POST", "202"},
+		{"/instances/{id}", "GET", "200"}, {"/instances/{id}", "PUT", "202"},
+		{"/instances/{id}/assignment", "PUT", "200"}, {"/instances/{id}/power", "POST", "202"},
+		{"/instances/{id}/delete-preview", "POST", "200"}, {"/instances/{id}/delete", "POST", "202"},
+		{"/instance-operations/{op}", "GET", "200"},
+		{"/nodes/{nodeId}/instance-options", "GET", "200"}, {"/nodes/{nodeId}/instance-options", "PUT", "200"},
+		{"/nodes/{nodeId}/instance-directories", "GET", "200"},
+		{"/instances/{id}/terminal", "GET", "101"}, {"/instances/{id}/resources", "GET", "101"},
+	} {
+		item := spec.Paths.Find("/api/v1" + route.path)
+		if item == nil {
+			t.Errorf("缺少实例路径 %s", route.path)
+			continue
+		}
+		op := item.GetOperation(route.method)
+		if op == nil || op.Responses.Value(route.status) == nil {
+			t.Errorf("%s %s 缺少状态 %s", route.method, route.path, route.status)
+			continue
+		}
+		if op.Security == nil || len(*op.Security) != 1 || len((*op.Security)[0]) != 1 {
+			t.Errorf("%s %s 必须只接受面板会话", route.method, route.path)
+		} else if _, ok := (*op.Security)[0]["sessionCookie"]; !ok {
+			t.Errorf("%s %s 未声明会话 Cookie", route.method, route.path)
+		}
+		if route.status == "101" {
+			run := item.Parameters.GetByInAndName("query", "runId")
+			if run == nil || !run.Required || !strings.Contains(op.Description, "同源 Origin") {
+				t.Errorf("%s 缺少运行代次或同源约束", route.path)
+			}
+		}
+	}
+}

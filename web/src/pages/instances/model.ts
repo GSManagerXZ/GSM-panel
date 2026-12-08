@@ -1,0 +1,1469 @@
+/**
+ * 实例列表与创建向导的纯逻辑：状态/方式映射、节点与能力可用性、路径建议与目录分页、
+ * 创建草稿的校验和 Agent 配置形状转换。不依赖 React、不发请求，便于用 `node --test` 直接覆盖。
+ * 未识别状态一律原样展示，不把「未知」当成「已停止」。
+ */
+import type {
+  CreateInstancePayload,
+  InstanceCapabilities,
+  InstanceConfig,
+  InstanceDirectoryEntry,
+  InstanceFeatures,
+  InstanceLimits,
+  InstanceMode,
+  InstanceModeCaps,
+  InstanceNodeOptions,
+  InstanceOperationView,
+  InstanceSummary,
+} from '../../api/instances';
+
+export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
+
+export interface ToneMeta {
+  label: string;
+  tone: Tone;
+}
+
+export interface InstanceStateMeta extends ToneMeta {
+  known: boolean;
+  /** 运行中或启动中：列表与详情都据此决定是否显示运行事实 */
+  active: boolean;
+}
+
+const INSTANCE_STATES: Record<string, Omit<InstanceStateMeta, 'label'>> = {
+  running: { tone: 'green', known: true, active: true },
+  starting: { tone: 'amber', known: true, active: true },
+  stopping: { tone: 'amber', known: true, active: true },
+  stopped: { tone: 'grey', known: true, active: false },
+  exited: { tone: 'grey', known: true, active: false },
+  unknown: { tone: 'grey', known: true, active: false },
+  error: { tone: 'red', known: true, active: false },
+  failed: { tone: 'red', known: true, active: false },
+  expired: { tone: 'amber', known: true, active: false },
+};
+
+const STATE_LABELS: Record<string, string> = {
+  running: '运行中',
+  starting: '启动中',
+  stopping: '停止中',
+  stopped: '已停止',
+  exited: '已退出',
+  unknown: '未知',
+  error: '异常',
+  failed: '失败',
+  expired: '已到期',
+};
+
+/** 已知状态给中文名与语义色；其余原样灰色，语义由后端解释 */
+export function instanceStateMeta(state: string | undefined): InstanceStateMeta {
+  const value = (state ?? '').trim();
+  const normalized = value.toLowerCase();
+  const meta = INSTANCE_STATES[normalized];
+  if (meta !== undefined) {
+    return { label: STATE_LABELS[normalized] ?? value, ...meta };
+  }
+  return {
+    label: value === '' ? '未返回状态' : value,
+    tone: 'grey',
+    known: false,
+    active: false,
+  };
+}
+
+export interface InstanceModeMeta extends ToneMeta {
+  known: boolean;
+  description: string;
+}
+
+const MODE_META: Record<InstanceMode, InstanceModeMeta> = {
+  native: {
+    label: '普通进程',
+    tone: 'blue',
+    known: true,
+    description: '宿主直接运行程序，无网页终端或命令输入；只提供状态、电源及可用的资源读数。',
+  },
+  pty: {
+    label: '通用控制台（PTY）',
+    tone: 'blue',
+    known: true,
+    description: '宿主运行程序并持有真正的交互终端，适合需要键入、补全或调整窗口的程序。',
+  },
+  docker: {
+    label: 'Docker',
+    tone: 'blue',
+    known: true,
+    description: '以节点本机已有镜像运行；配置端口和数据挂载，终端连接容器主进程。',
+  },
+};
+
+export function instanceModeMeta(mode: string | undefined): InstanceModeMeta {
+  const value = (mode ?? '').trim();
+  if (value === 'native' || value === 'pty' || value === 'docker') {
+    return MODE_META[value];
+  }
+  return {
+    label: value === '' ? '未返回类型' : value,
+    tone: 'grey',
+    known: false,
+    description: '未识别的实例类型；按后端返回值原样展示。',
+  };
+}
+
+export function instanceModeLabel(mode: string | undefined): string {
+  return instanceModeMeta(mode).label;
+}
+
+/** 时间统一按 UTC 展示，避免同一台机器换时区后对不上 */
+export function formatUtcTimestamp(value: string | undefined): string {
+  const text = (value ?? '').trim();
+  if (text === '') {
+    return '—';
+  }
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) {
+    return text;
+  }
+  return `${date.toISOString().slice(0, 19).replace('T', ' ')}Z`;
+}
+
+function validDate(value: string | Date | undefined): Date | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+export interface ExpiryMeta extends ToneMeta {
+  /** 到期时间；不限期或非法时为空 */
+  at?: Date;
+  /** 到期后自动删除的天数；未启用自动删除时为空 */
+  deleteAfterDays?: number;
+  autoDelete: boolean;
+  expired: boolean;
+}
+
+const DEFAULT_DELETE_DAYS = 7;
+
+/** 实例期限与到期后的删除策略；不限期与非法值都不猜成某个时间 */
+export function instanceExpiryMeta(
+  instance: { expiresAt?: string; autoDelete?: boolean; deleteAfterDays?: number },
+  now: Date = new Date(),
+): ExpiryMeta {
+  const at = validDate(instance.expiresAt);
+  const autoDelete = instance.autoDelete === true;
+  const days =
+    autoDelete && typeof instance.deleteAfterDays === 'number' && instance.deleteAfterDays > 0
+      ? instance.deleteAfterDays
+      : autoDelete
+        ? DEFAULT_DELETE_DAYS
+        : undefined;
+  if (at === undefined) {
+    return {
+      label: instance.expiresAt === undefined ? '不限期' : `未识别期限：${instance.expiresAt}`,
+      tone: 'grey',
+      autoDelete: false,
+      expired: false,
+    };
+  }
+  const expired = at.getTime() <= now.getTime();
+  return {
+    label: formatUtcTimestamp(at.toISOString()),
+    tone: expired ? 'amber' : 'grey',
+    at,
+    autoDelete,
+    deleteAfterDays: days,
+    expired,
+  };
+}
+
+export function expiryPolicyText(meta: ExpiryMeta): string {
+  if (meta.at === undefined) {
+    return '不限期，不会自动停机或删除';
+  }
+  if (meta.expired) {
+    return meta.autoDelete && meta.deleteAfterDays !== undefined
+      ? `已到期；按策略将在到期后 ${meta.deleteAfterDays} 天彻底删除`
+      : '已到期；按策略只停机，不自动删除';
+  }
+  return meta.autoDelete && meta.deleteAfterDays !== undefined
+    ? `到期后 ${meta.deleteAfterDays} 天彻底删除`
+    : '到期只停机，不自动删除';
+}
+
+export function assignmentText(memberIds: Array<string | number> | undefined): string {
+  const count = (memberIds ?? []).filter((value) => String(value).trim() !== '').length;
+  return count === 0 ? '仅超级管理' : `已分配给 ${count} 个普通用户`;
+}
+
+/** 列表状态说明：未知不是已停止；离线/失联用最后观测时间标识 */
+export function instanceStateNote(
+  instance: { state?: string; observedAt?: string; expiryPending?: boolean },
+): string {
+  const meta = instanceStateMeta(instance.state);
+  const observed =
+    instance.observedAt === undefined ? '' : `最后观测 ${formatUtcTimestamp(instance.observedAt)}`;
+  const pending = instance.expiryPending === true ? '已到期，待停机' : '';
+  const parts: string[] = [];
+  if (!meta.known) {
+    parts.push('状态未识别；不能当作已停止');
+  } else if (meta.label === '未知') {
+    parts.push('状态未知；不能当作已停止');
+  }
+  if (pending !== '') {
+    parts.push(pending);
+  }
+  if (observed !== '') {
+    parts.push(observed);
+  }
+  return parts.join('。');
+}
+
+export interface NodeChoiceLike {
+  id: string;
+  name: string;
+  status: string;
+  lastSeenAt?: string;
+  os?: string;
+  arch?: string;
+}
+
+export interface NodeChoiceMeta extends ToneMeta {
+  selectable: boolean;
+  reason?: string;
+}
+
+/** 节点状态决定能否进入创建向导；维护下线与离线都给出可读原因 */
+export function nodeChoiceMeta(node: NodeChoiceLike): NodeChoiceMeta {
+  const status = node.status.trim();
+  if (status === 'online') {
+    return { label: '在线', tone: 'green', selectable: true };
+  }
+  if (status === 'maintenance') {
+    return {
+      label: '维护下线',
+      tone: 'amber',
+      selectable: false,
+      reason: '面板对该节点处于维护下线；恢复连接并确认在线后才能创建实例。',
+    };
+  }
+  if (status === 'offline') {
+    return {
+      label: '离线',
+      tone: 'red',
+      selectable: false,
+      reason: '向导打开时该节点不在线；请先在「节点」恢复连接并确认状态。',
+    };
+  }
+  return {
+    label: status === '' ? '未识别状态' : status,
+    tone: 'grey',
+    selectable: false,
+    reason: `节点状态为「${status === '' ? '未返回' : status}」，未确认可创建实例。`,
+  };
+}
+
+export interface ModeAvailability {
+  mode: InstanceMode;
+  available: boolean;
+  reason?: string;
+  caps?: InstanceModeCaps;
+}
+
+const MODE_NAMES: Record<InstanceMode, string> = {
+  native: '普通进程',
+  pty: '通用控制台（PTY）',
+  docker: 'Docker',
+};
+
+/**
+ * 每种方式是否可用：只看节点的能力表 modes 与 byMode 字段。
+ * 不按 OS 名称猜；能力表说不能就不显示为可选。
+ */
+export function modeAvailability(
+  options: InstanceNodeOptions | undefined,
+  mode: InstanceMode,
+): ModeAvailability {
+  if (options === undefined) {
+    return { mode, available: false, reason: '尚未读取节点能力，请稍后重试。' };
+  }
+  const modes = Array.isArray(options.modes) ? options.modes : [];
+  if (!modes.includes(mode)) {
+    const reasons = (options.reasons ?? []).filter((reason) => reason.trim() !== '');
+    return {
+      mode,
+      available: false,
+      reason:
+        reasons.length > 0
+          ? `节点未提供该方式：${reasons.join('；')}`
+          : `该节点未提供${MODE_NAMES[mode]}方式。`,
+    };
+  }
+  return { mode, available: true, caps: options.byMode?.[mode] ?? {} };
+}
+
+/** 只列出真实可用的方式；卡片按此渲染，不显示不可用的假选项 */
+export function availableModes(options: InstanceNodeOptions | undefined): InstanceMode[] {
+  return (['native', 'pty', 'docker'] as InstanceMode[]).filter(
+    (mode) => modeAvailability(options, mode).available,
+  );
+}
+
+const NO_FEATURES: InstanceFeatures = {
+  limits: false,
+  udp: false,
+  env: false,
+  workingDir: false,
+  stopInput: false,
+  recordLogs: false,
+};
+
+/** 该方式可用的字段能力；缺省能力按不支持处理，不显示假字段 */
+export function featuresForMode(
+  options: InstanceNodeOptions | undefined,
+  mode: InstanceMode | '',
+): InstanceFeatures {
+  if (mode === '') {
+    return NO_FEATURES;
+  }
+  const availability = modeAvailability(options, mode);
+  const caps = availability.caps;
+  if (!availability.available || caps === undefined) {
+    return NO_FEATURES;
+  }
+  const limitsByMode = Array.isArray(options?.limits) && options.limits.includes(mode);
+  return {
+    limits: caps.limits === true || limitsByMode,
+    udp: mode === 'docker' && caps.udp === true,
+    env: mode === 'docker' && caps.env === true,
+    workingDir: mode === 'docker' && caps.workingDir === true,
+    stopInput: mode === 'pty' && caps.gracefulStop === true,
+    recordLogs: mode === 'native',
+  };
+}
+
+/** 详情能力表转成编辑表单可用的字段能力；缺省视为不支持 */
+export function featuresFromCapabilities(caps?: InstanceCapabilities): InstanceFeatures {
+  return {
+    limits: caps?.limits === true,
+    udp: caps?.ports === true,
+    env: caps?.env === true,
+    workingDir: caps?.workingDir === true,
+    stopInput: caps?.stopInput === true,
+    recordLogs: true,
+  };
+}
+
+export function isWindowsOs(os: string | undefined): boolean {
+  return /^win/i.test((os ?? '').trim());
+}
+
+export function isAbsoluteUnixPath(path: string): boolean {
+  return path.startsWith('/') && !path.includes('\0');
+}
+
+export function isAbsoluteNodePath(path: string, os?: string): boolean {
+  const value = path.trim();
+  if (value === '' || value.includes('\0')) {
+    return false;
+  }
+  const windowsStyle = /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value);
+  if (isWindowsOs(os)) {
+    return windowsStyle;
+  }
+  if (os === undefined || os.trim() === '') {
+    return isAbsoluteUnixPath(value) || windowsStyle;
+  }
+  return isAbsoluteUnixPath(value);
+}
+
+function separatorFor(path: string): string {
+  return path.includes('\\') && !path.includes('/') ? '\\' : '/';
+}
+
+export function trimTrailingSeparators(path: string): string {
+  const value = path.trim();
+  if (value === '/' || /^[A-Za-z]:[\\/]$/.test(value)) {
+    return value;
+  }
+  const trimmed = value.replace(/[\\/]+$/, '');
+  return trimmed === '' ? value : trimmed;
+}
+
+export function joinNodePath(base: string, child: string, os?: string): string {
+  const root = trimTrailingSeparators(base);
+  const name = child.replace(/^[\\/]+/, '');
+  if (root === '') {
+    return name;
+  }
+  const separator = os !== undefined && isWindowsOs(os) ? '\\' : separatorFor(root);
+  if (root.endsWith('/') || root.endsWith('\\')) {
+    return `${root}${name}`;
+  }
+  return `${root}${separator}${name}`;
+}
+
+/** 建议目录：节点起点 + 唯一子目录，不用实例名保证唯一 */
+export function suggestInstanceWorkDir(basePath: string, token: string, os?: string): string {
+  const base = trimTrailingSeparators(basePath);
+  if (base === '') {
+    return '';
+  }
+  const clean = token.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'instance';
+  return joinNodePath(base, `instance-${clean}`, os);
+}
+
+export function createUniqueToken(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi !== undefined && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID().replace(/-/g, '').slice(0, 12);
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** 创建请求编号按 UUID 形状生成；无法读取 crypto 时退回 UUID 形式的随机值 */
+export function createRequestId(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi !== undefined && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (cryptoApi !== undefined && typeof cryptoApi.getRandomValues === 'function') {
+    cryptoApi.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function validateWorkDir(path: string, os?: string): string | undefined {
+  const value = path.trim();
+  if (value === '') {
+    return '请填写实例的工作目录';
+  }
+  if (!isAbsoluteNodePath(value, os)) {
+    return isWindowsOs(os)
+      ? '请填写 Windows 绝对路径，例如 C:\\GSM\\instance-a1b2'
+      : '请填写绝对路径，例如 /srv/gsm/instance-a1b2';
+  }
+  if (value === '/' || /^[A-Za-z]:[\\/]$/.test(value)) {
+    return '不要把文件系统根目录作为实例工作目录';
+  }
+  return undefined;
+}
+
+export function validateBasePath(path: string): string | undefined {
+  const value = path.trim();
+  if (value === '') {
+    return '请填写节点建议目录的起点';
+  }
+  if (!isAbsoluteNodePath(value)) {
+    return '请填写绝对路径，例如 /srv/gsm 或 D:\\GSM';
+  }
+  return undefined;
+}
+
+export interface PathCrumb {
+  label: string;
+  path: string;
+}
+
+/** 由路径文本生成面包屑；后端给了 parentPath 时以它为准 */
+export function pathCrumbs(path: string, os?: string): PathCrumb[] {
+  const value = path.trim();
+  if (value === '') {
+    return [];
+  }
+  const windows = isWindowsOs(os) || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
+  if (windows) {
+    const unc = /^\\\\[^\\]+\\[^\\]+/.exec(value);
+    if (unc !== null) {
+      const root = unc[0];
+      const rest = value.slice(root.length).split(/[\\/]+/).filter(Boolean);
+      const crumbs: PathCrumb[] = [{ label: root, path: root }];
+      let current = root;
+      for (const part of rest) {
+        current = `${current}\\${part}`;
+        crumbs.push({ label: part, path: current });
+      }
+      return crumbs;
+    }
+    const drive = /^([A-Za-z]:)[\\/]?/.exec(value);
+    if (drive === null) {
+      return [{ label: value, path: value }];
+    }
+    const root = `${drive[1]}\\`;
+    const rest = value.slice(drive[0].length).split(/[\\/]+/).filter(Boolean);
+    const crumbs: PathCrumb[] = [{ label: root, path: root }];
+    let current = root;
+    for (const part of rest) {
+      current = `${current}${part}`;
+      crumbs.push({ label: part, path: current });
+      current = `${current}\\`;
+    }
+    return crumbs;
+  }
+  const parts = value.split('/').filter(Boolean);
+  const crumbs: PathCrumb[] = [{ label: '/', path: '/' }];
+  let current = '';
+  for (const part of parts) {
+    current = `${current}/${part}`;
+    crumbs.push({ label: part, path: current });
+  }
+  return crumbs;
+}
+
+export function childDirectoryPath(current: string, name: string, os?: string): string {
+  return joinNodePath(current, name, os);
+}
+
+export function parentDirectoryPath(path: string, os?: string): string | undefined {
+  const crumbs = pathCrumbs(path, os);
+  if (crumbs.length <= 1) {
+    return undefined;
+  }
+  return crumbs[crumbs.length - 2].path;
+}
+
+/** 目录预览接口只返回目录；过滤空名称，避免渲染不可用的行 */
+export function directoryEntries(entries: InstanceDirectoryEntry[] | undefined): InstanceDirectoryEntry[] {
+  return (entries ?? []).filter((entry) => entry.name.trim() !== '' && entry.path.trim() !== '');
+}
+
+/**
+ * 目录分页只合并同一路径与同一授权代次的续页。
+ * 路径或 generation 变化时返回新页，绝不把两段目录拼在一起。
+ */
+export function mergeDirectoryPage<T extends { path: string; generation?: string; entries: InstanceDirectoryEntry[] }>(
+  previous: T | undefined,
+  next: T,
+  append: boolean,
+): T {
+  if (!append || previous === undefined) {
+    return next;
+  }
+  const samePath = trimTrailingSeparators(previous.path) === trimTrailingSeparators(next.path);
+  const sameGeneration = (previous.generation ?? '') === (next.generation ?? '');
+  if (!samePath || !sameGeneration) {
+    return next;
+  }
+  return { ...next, entries: [...previous.entries, ...next.entries] };
+}
+
+export interface PortDraft {
+  hostIp: string;
+  hostPort: string;
+  containerPort: string;
+  protocol: 'tcp' | 'udp';
+}
+
+export interface MountDraft {
+  source: string;
+  useWorkDir?: boolean;
+  target: string;
+  readOnly: boolean;
+}
+
+export interface EnvDraft {
+  key: string;
+  value: string;
+}
+
+export interface ConfigDraft {
+  startCommand: string;
+  recordLogs: boolean;
+  cols: string;
+  rows: string;
+  image: string;
+  ports: PortDraft[];
+  mounts: MountDraft[];
+  env: EnvDraft[];
+  workingDir: string;
+  cpuMillicores: string;
+  memoryMiB: string;
+  taskLimit: string;
+  stopInput: string;
+}
+
+export function emptyConfigDraft(): ConfigDraft {
+  return {
+    startCommand: '',
+    recordLogs: true,
+    cols: '',
+    rows: '',
+    image: '',
+    ports: [],
+    mounts: [],
+    env: [],
+    workingDir: '',
+    cpuMillicores: '',
+    memoryMiB: '',
+    taskLimit: '',
+    stopInput: '',
+  };
+}
+
+function memoryMiBText(bytes: string | undefined): string {
+  if (bytes === undefined || bytes.trim() === '') {
+    return '';
+  }
+  try {
+    const value = BigInt(bytes.trim());
+    if (value <= 0n) {
+      return '';
+    }
+    return (value / (1024n * 1024n)).toString();
+  } catch {
+    const number = Number(bytes);
+    return Number.isFinite(number) && number > 0 ? String(Math.round(number / (1024 * 1024))) : '';
+  }
+}
+
+/** 草稿 → 共用参数表单的受控值（InstanceConfig） */
+export function configValueFromDraft(mode: InstanceMode, config: ConfigDraft): InstanceConfig {
+  if (mode === 'docker') {
+    const env: Record<string, string> = {};
+    for (const item of config.env) {
+      const key = item.key.trim();
+      if (key !== '') {
+        env[key] = item.value;
+      }
+    }
+    return {
+      mode: 'docker',
+      image: config.image,
+      startCommand: config.startCommand,
+      ports: config.ports.map((port) => ({
+        hostPort: Number(port.hostPort) || 0,
+        containerPort: Number(port.containerPort) || 0,
+        ...(port.hostIp.trim() === '' ? {} : { hostIp: port.hostIp.trim() }),
+        ...(port.protocol === 'udp' ? { protocol: 'udp' as const } : {}),
+      })),
+      mounts: config.mounts.map((mount) => ({
+        ...(mount.useWorkDir ? { useWorkDir: true } : { source: mount.source }),
+        target: mount.target,
+        ...(mount.readOnly ? { readOnly: true } : {}),
+      })),
+      ...(buildLimits(config) === undefined ? {} : { limits: buildLimits(config) }),
+      ...(Object.keys(env).length === 0 ? {} : { env }),
+      ...(config.workingDir.trim() === '' ? {} : { workingDir: config.workingDir }),
+    };
+  }
+  return {
+    mode: mode === 'pty' ? 'pty' : 'native',
+    startCommand: config.startCommand,
+    ...(mode === 'native' ? { recordLogs: config.recordLogs } : {}),
+    ...(buildLimits(config) === undefined ? {} : { limits: buildLimits(config) }),
+    ...(mode === 'pty'
+      ? {
+          cols: parsePositive(config.cols, 65535),
+          rows: parsePositive(config.rows, 65535),
+        }
+      : {}),
+  };
+}
+
+/** 共用参数表单的受控值 → 草稿；保留 stopInput 等表单外字段 */
+export function configDraftFromValue(
+  mode: InstanceMode,
+  value: InstanceConfig,
+  previous: ConfigDraft,
+): ConfigDraft {
+  if (mode === 'docker' && value.mode === 'docker') {
+    return {
+      ...previous,
+      image: value.image,
+      startCommand: value.startCommand ?? '',
+      ports: value.ports.map((port) => ({
+        hostIp: port.hostIp ?? '',
+        hostPort: String(port.hostPort),
+        containerPort: String(port.containerPort),
+        protocol: port.protocol === 'udp' ? 'udp' : 'tcp',
+      })),
+      mounts: value.mounts.map((mount) => ({
+        source: mount.source ?? '',
+        useWorkDir: mount.useWorkDir === true,
+        target: mount.target,
+        readOnly: mount.readOnly === true,
+      })),
+      env: Object.entries(value.env ?? {}).map(([key, envValue]) => ({ key, value: envValue })),
+      workingDir: value.workingDir ?? '',
+      cpuMillicores:
+        value.limits?.cpuMillicores === undefined ? '' : String(value.limits.cpuMillicores),
+      memoryMiB: memoryMiBText(value.limits?.memoryBytes),
+      taskLimit: value.limits?.taskLimit === undefined ? '' : String(value.limits.taskLimit),
+      stopInput: previous.stopInput,
+    };
+  }
+  if (mode !== 'docker' && value.mode !== 'docker') {
+    return {
+      ...previous,
+      startCommand: value.startCommand,
+      recordLogs: value.recordLogs !== false,
+      cols: value.cols === undefined ? previous.cols : String(value.cols),
+      rows: value.rows === undefined ? previous.rows : String(value.rows),
+      cpuMillicores:
+        value.limits?.cpuMillicores === undefined ? '' : String(value.limits.cpuMillicores),
+      memoryMiB: memoryMiBText(value.limits?.memoryBytes),
+      taskLimit: value.limits?.taskLimit === undefined ? '' : String(value.limits.taskLimit),
+      stopInput: previous.stopInput,
+    };
+  }
+  return previous;
+}
+
+/** suggested=节点建议的宿主路径；preview=文件视图预览选中；manual=手填宿主绝对路径 */
+export type WorkDirSource = 'suggested' | 'preview' | 'manual';
+
+export interface WizardDraft {
+  nodeId: string;
+  mode: InstanceMode | '';
+  name: string;
+  workDir: string;
+  workDirSource: WorkDirSource;
+  /** 预览选中时随请求回送的授权代次 */
+  directoryGeneration?: string;
+  createDirectory: boolean;
+  config: ConfigDraft;
+  memberIds: string[];
+  expiresAt?: Date;
+  autoDelete: boolean;
+  deleteAfterDays: string;
+}
+
+export function newWizardDraft(): WizardDraft {
+  return {
+    nodeId: '',
+    mode: '',
+    name: '',
+    workDir: '',
+    workDirSource: 'suggested',
+    createDirectory: false,
+    config: emptyConfigDraft(),
+    memberIds: [],
+    autoDelete: false,
+    deleteAfterDays: String(DEFAULT_DELETE_DAYS),
+  };
+}
+
+export type FieldErrors = Record<string, string>;
+
+export interface StepContext {
+  options?: InstanceNodeOptions;
+  nodeOs?: string;
+  now?: Date;
+}
+
+export function hasErrors(errors: FieldErrors): boolean {
+  return Object.keys(errors).length > 0;
+}
+
+export function validateInstanceName(name: string): string | undefined {
+  const value = name.trim();
+  if (value === '') {
+    return '请填写实例名称';
+  }
+  if (Array.from(value).length > 64) {
+    return '实例名称最多 64 个字符';
+  }
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(value)) {
+    return '实例名称不能包含控制字符';
+  }
+  return undefined;
+}
+
+export function isIpAddress(value: string): boolean {
+  const text = value.trim();
+  if (text === '') {
+    return false;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) {
+    return text.split('.').every((part) => Number(part) >= 0 && Number(part) <= 255);
+  }
+  // IPv6：最多 8 组十六进制，允许一次 :: 压缩
+  if (!/^[0-9A-Fa-f:]+$/.test(text) || !text.includes(':')) {
+    return false;
+  }
+  const doubleIndex = text.indexOf('::');
+  if (doubleIndex !== -1 && text.indexOf('::', doubleIndex + 1) !== -1) {
+    return false;
+  }
+  const head = doubleIndex === -1 ? text.split(':') : text.slice(0, doubleIndex).split(':').filter(Boolean);
+  const tail = doubleIndex === -1 ? [] : text.slice(doubleIndex + 2).split(':').filter(Boolean);
+  const groups = [...head, ...tail];
+  const embeddedIpv4 = groups.length > 0 && /^\d{1,3}(\.\d{1,3}){3}$/.test(groups[groups.length - 1]);
+  const hexGroups = embeddedIpv4 ? groups.slice(0, -1) : groups;
+  if (embeddedIpv4 && !isIpAddress(groups[groups.length - 1])) {
+    return false;
+  }
+  if (!hexGroups.every((part) => /^[0-9A-Fa-f]{1,4}$/.test(part))) {
+    return false;
+  }
+  const total = hexGroups.length + (embeddedIpv4 ? 2 : 0);
+  return doubleIndex === -1 ? total === 8 : total < 8;
+}
+
+function parsePort(value: string): number | undefined {
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) {
+    return undefined;
+  }
+  const parsed = Number(text);
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535 ? parsed : undefined;
+}
+
+function parsePositive(value: string, max?: number): number | undefined {
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) {
+    return undefined;
+  }
+  const parsed = Number(text);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    return undefined;
+  }
+  if (max !== undefined && parsed > max) {
+    return undefined;
+  }
+  return parsed;
+}
+
+export function utf8Length(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/** 创建向导第 4 步：名称与运行参数；不通过时返回字段级错误 */
+export function validateConfigDraft(
+  mode: InstanceMode | '',
+  name: string,
+  config: ConfigDraft,
+  features: InstanceFeatures,
+  workDir: string,
+  _nodeOs?: string,
+  workDirSource: WorkDirSource = 'manual',
+): FieldErrors {
+  const errors: FieldErrors = {};
+  const nameError = validateInstanceName(name);
+  if (nameError !== undefined) {
+    errors.name = nameError;
+  }
+  if (mode === '') {
+    errors.mode = '请先选择运行方式';
+    return errors;
+  }
+
+  if (mode === 'docker') {
+    const image = config.image.trim();
+    if (image === '') {
+      errors.image = '请填写节点上已有的镜像';
+    } else if (/\s/.test(image) || image.includes('\0')) {
+      errors.image = '镜像名不能包含空格或空字符';
+    }
+    if (config.startCommand.includes('\0')) {
+      errors.startCommand = '启动命令不能包含空字符';
+    }
+    config.ports.forEach((port, index) => {
+      if (port.protocol === 'udp' && !features.udp) {
+        errors[`ports.${index}.protocol`] = '该节点不支持 UDP 端口映射';
+      }
+      if (parsePort(port.hostPort) === undefined) {
+        errors[`ports.${index}.hostPort`] = '宿主端口必须是 1–65535 的整数';
+      }
+      if (parsePort(port.containerPort) === undefined) {
+        errors[`ports.${index}.containerPort`] = '容器端口必须是 1–65535 的整数';
+      }
+      if (port.hostIp.trim() !== '' && !isIpAddress(port.hostIp)) {
+        errors[`ports.${index}.hostIp`] = '主机地址必须是 IP 地址，留空表示不绑定指定地址';
+      }
+    });
+    const seenPorts = new Set<string>();
+    config.ports.forEach((port, index) => {
+      const key = `${port.hostIp.trim()}|${port.hostPort.trim()}|${port.protocol}`;
+      if (seenPorts.has(key)) {
+        errors[`ports.${index}.hostPort`] = '同一主机地址、端口和协议重复映射';
+      }
+      seenPorts.add(key);
+    });
+    config.mounts.forEach((mount, index) => {
+      if (!mount.useWorkDir && !isAbsoluteUnixPath(mount.source.trim())) {
+        errors[`mounts.${index}.source`] = '挂载来源必须是宿主上的绝对 Unix 路径';
+      }
+      if (!isAbsoluteUnixPath(mount.target.trim())) {
+        errors[`mounts.${index}.target`] = '容器内路径必须是绝对 Unix 路径';
+      }
+    });
+    const normalizedWorkDir = trimTrailingSeparators(workDir);
+    if (
+      normalizedWorkDir !== '' &&
+      !config.mounts.some((mount) => mount.useWorkDir ||
+        (workDirSource !== 'preview' && trimTrailingSeparators(mount.source.trim()) === normalizedWorkDir))
+    ) {
+      errors.mounts = '请把工作目录添加为持久数据挂载，否则数据不会保留在宿主目录';
+    }
+    const seenTargets = new Set<string>();
+    config.mounts.forEach((mount, index) => {
+      const target = trimTrailingSeparators(mount.target.trim());
+      if (target !== '' && seenTargets.has(target)) {
+        errors[`mounts.${index}.target`] = '容器内挂载路径重复';
+      }
+      seenTargets.add(target);
+    });
+    if (features.env) {
+      const seenEnv = new Set<string>();
+      config.env.forEach((env, index) => {
+        const key = env.key.trim();
+        if (key === '') {
+          errors[`env.${index}.key`] = '环境变量名不能为空';
+        } else if (key.includes('=') || key.includes('\0')) {
+          errors[`env.${index}.key`] = '环境变量名不能包含等号或空字符';
+        } else if (seenEnv.has(key)) {
+          errors[`env.${index}.key`] = '环境变量名重复';
+        }
+        seenEnv.add(key);
+        if (env.value.includes('\0')) {
+          errors[`env.${index}.value`] = '环境变量值不能包含空字符';
+        }
+      });
+    }
+    if (features.workingDir && config.workingDir.trim() !== '' && !isAbsoluteUnixPath(config.workingDir.trim())) {
+      errors.workingDir = '容器内工作目录必须是绝对 Unix 路径，留空表示保留镜像默认';
+    }
+    if (features.limits) {
+      const limitErrors = validateLimits(config);
+      Object.assign(errors, limitErrors);
+    }
+    return errors;
+  }
+
+  if (config.startCommand.trim() === '') {
+    errors.startCommand = '请填写启动命令';
+  } else if (config.startCommand.includes('\0')) {
+    errors.startCommand = '启动命令不能包含空字符';
+  }
+  if (mode === 'pty') {
+    if (features.stopInput) {
+      const bytes = utf8Length(config.stopInput);
+      if (config.stopInput !== '' && (bytes < 1 || bytes > 4096)) {
+        errors.stopInput = `停止输入必须是 1–4096 字节的 UTF-8 文本，当前 ${bytes} 字节`;
+      }
+    }
+  }
+  if (mode === 'native' && features.limits) {
+    Object.assign(errors, validateLimits(config));
+  }
+  if (workDir.trim() === '') {
+    errors.workDir = '请先在「工作目录」步骤填写目录';
+  }
+  return errors;
+}
+
+export function validateEditConfig(
+  config: InstanceConfig,
+  name: string,
+  features: InstanceFeatures,
+  workDir: string,
+  workDirSource: WorkDirSource,
+): FieldErrors {
+  const errors = validateConfigDraft(
+    config.mode, name, configDraftFromValue(config.mode, config, emptyConfigDraft()),
+    features, workDir, undefined, workDirSource,
+  );
+  return Object.fromEntries(Object.entries(errors).filter(([key]) =>
+    key === 'startCommand' || key === 'mounts' || key.startsWith('mounts.'),
+  ));
+}
+
+function validateLimits(config: ConfigDraft): FieldErrors {
+  const errors: FieldErrors = {};
+  if (config.cpuMillicores.trim() !== '' && parsePositive(config.cpuMillicores) === undefined) {
+    errors.cpuMillicores = 'CPU 限额必须是大于 0 的整数毫核（1000 毫核 = 1 核）';
+  }
+  if (
+    config.memoryMiB.trim() !== '' &&
+    parsePositive(config.memoryMiB, 1_048_576) === undefined
+  ) {
+    errors.memoryMiB = '内存限额必须是 1–1048576 之间的整数 MiB（上限 1 TiB）';
+  }
+  if (config.taskLimit.trim() !== '' && parsePositive(config.taskLimit) === undefined) {
+    errors.taskLimit = '任务数限额必须是大于 0 的整数';
+  }
+  return errors;
+}
+
+export function hasResourceLimits(config: ConfigDraft): boolean {
+  return (
+    config.cpuMillicores.trim() !== '' ||
+    config.memoryMiB.trim() !== '' ||
+    config.taskLimit.trim() !== ''
+  );
+}
+
+function buildLimits(config: ConfigDraft): InstanceLimits | undefined {
+  const limits: InstanceLimits = {};
+  const cpu = parsePositive(config.cpuMillicores);
+  const memory = parsePositive(config.memoryMiB, 1_048_576);
+  const tasks = parsePositive(config.taskLimit);
+  if (cpu !== undefined) {
+    limits.cpuMillicores = cpu;
+  }
+  if (memory !== undefined) {
+    // Agent 契约用十进制字节字符串，避免超过 JS 安全整数
+    limits.memoryBytes = (BigInt(memory) * 1024n * 1024n).toString();
+  }
+  if (tasks !== undefined) {
+    limits.taskLimit = tasks;
+  }
+  return Object.keys(limits).length === 0 ? undefined : limits;
+}
+
+/** 组装 Agent 的配置形状；只提交所选方式与能力允许的字段 */
+export function buildInstanceConfig(
+  mode: InstanceMode,
+  config: ConfigDraft,
+  features: InstanceFeatures,
+  workDir: string,
+): InstanceConfig {
+  if (mode === 'docker') {
+    const env: Record<string, string> = {};
+    if (features.env) {
+      for (const item of config.env) {
+        const key = item.key.trim();
+        if (key !== '') {
+          env[key] = item.value;
+        }
+      }
+    }
+    const limits = features.limits ? buildLimits(config) : undefined;
+    return {
+      mode: 'docker',
+      image: config.image.trim(),
+      startCommand: config.startCommand,
+      ports: config.ports.map((port) => ({
+        hostPort: Number(port.hostPort.trim()),
+        containerPort: Number(port.containerPort.trim()),
+        ...(port.hostIp.trim() === '' ? {} : { hostIp: port.hostIp.trim() }),
+        ...(port.protocol === 'udp' ? { protocol: 'udp' as const } : {}),
+      })),
+      mounts: config.mounts.map((mount) => ({
+        ...(mount.useWorkDir ? { useWorkDir: true } : { source: mount.source.trim() }),
+        target: mount.target.trim(),
+        ...(mount.readOnly ? { readOnly: true } : {}),
+      })),
+      ...(limits === undefined ? {} : { limits }),
+      ...(features.env && Object.keys(env).length > 0 ? { env } : {}),
+      ...(features.workingDir && config.workingDir.trim() !== ''
+        ? { workingDir: config.workingDir.trim() }
+        : {}),
+    };
+  }
+
+  const limits = mode === 'native' && features.limits ? buildLimits(config) : undefined;
+  return {
+    mode,
+    startCommand: config.startCommand,
+    ...(workDir.trim() === '' ? {} : { cwd: workDir.trim() }),
+    ...(mode === 'native' ? { recordLogs: config.recordLogs } : {}),
+    ...(limits === undefined ? {} : { limits }),
+  };
+}
+
+/** 第 1 步：节点已选且能力已读取；第 2 步：方式可用 */
+export function validateWizardStep(
+  step: number,
+  draft: WizardDraft,
+  context: StepContext = {},
+): FieldErrors {
+  const errors: FieldErrors = {};
+  if (step === 1) {
+    if (draft.nodeId.trim() === '') {
+      errors.nodeId = '请选择一个节点';
+    } else if (context.options === undefined) {
+      errors.nodeId = '节点能力尚未读取成功，请重试后再继续';
+    } else if (availableModes(context.options).length === 0) {
+      errors.nodeId = '该节点当前没有可用的实例提供方，请换一个节点';
+    }
+  }
+  if (step === 2) {
+    if (draft.mode === '') {
+      errors.mode = '请选择一种运行方式';
+    } else {
+      const availability = modeAvailability(context.options, draft.mode);
+      if (!availability.available) {
+        errors.mode = availability.reason ?? '该运行方式当前不可用';
+      }
+    }
+  }
+  if (step === 3) {
+    if (draft.workDirSource === 'preview') {
+      if (draft.workDir.trim() === '') {
+        errors.workDir = '请选择或填写实例的工作目录';
+      } else if ((draft.directoryGeneration ?? '').trim() === '') {
+        errors.workDir = '目录预览没有返回授权代次，请刷新目录后重新选择';
+      }
+    } else {
+      const workDirError = validateWorkDir(draft.workDir, context.nodeOs);
+      if (workDirError !== undefined) {
+        errors.workDir = workDirError;
+      }
+    }
+    const options = context.options;
+    // 建议目录是尚未创建的新目录；节点没有目录绑定能力时后端不会核实它是否存在，不能直接提交。
+    if (errors.workDir === undefined && options !== undefined && options.directoryBinding !== true) {
+      if (draft.workDirSource === 'suggested') {
+        errors.workDir =
+          '建议目录尚未创建，且当前节点不能创建目录；请改填节点上已有的宿主绝对路径，或恢复节点目录能力后再继续';
+      } else if (draft.workDirSource === 'preview') {
+        errors.workDir = '目录预览依赖的文件绑定能力已不可用，请重新选择或改填已有宿主绝对路径';
+      } else if (draft.createDirectory) {
+        errors.workDir =
+          '当前节点不能创建目录；请取消勾选「提交时创建该目录」并确认该路径已存在，或恢复节点目录能力后再提交';
+      }
+    }
+  }
+  if (step === 4) {
+    const features = featuresForMode(context.options, draft.mode);
+    Object.assign(
+      errors,
+      validateConfigDraft(
+        draft.mode,
+        draft.name,
+        draft.config,
+        features,
+        draft.workDir,
+        context.nodeOs,
+        draft.workDirSource,
+      ),
+    );
+  }
+  if (step === 5) {
+    const now = context.now ?? new Date();
+    for (const [index, memberId] of draft.memberIds.entries()) {
+      const value = memberId.trim();
+      if (value === '') {
+        errors[`memberIds.${index}`] = '分配对象不能为空';
+      } else if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0) {
+        errors[`memberIds.${index}`] = '分配对象必须是有效的用户 ID';
+      }
+    }
+    if (new Set(draft.memberIds.map((id) => id.trim())).size !== draft.memberIds.length) {
+      errors.memberIds = '分配对象不能重复';
+    }
+    if (draft.expiresAt !== undefined) {
+      if (Number.isNaN(draft.expiresAt.getTime())) {
+        errors.expiresAt = '到期时间无法识别';
+      } else if (draft.expiresAt.getTime() <= now.getTime()) {
+        errors.expiresAt = '到期时间必须晚于当前时间';
+      }
+    }
+    if (draft.autoDelete) {
+      if (draft.expiresAt === undefined) {
+        errors.autoDelete = '启用自动删除前必须先设置到期时间';
+      }
+      if (parsePositive(draft.deleteAfterDays) === undefined) {
+        errors.deleteAfterDays = '删除延迟必须是大于 0 的整数天';
+      }
+    }
+  }
+  return errors;
+}
+
+/** 已分配给用户但未设资源限额：只提示一次，不阻止提交 */
+export function assignmentWithoutLimits(draft: WizardDraft): boolean {
+  if (draft.memberIds.length === 0) {
+    return false;
+  }
+  if (draft.mode === 'pty') {
+    return false;
+  }
+  return !hasResourceLimits(draft.config);
+}
+
+export interface BuildPayloadSuccess {
+  ok: true;
+  payload: CreateInstancePayload;
+}
+
+export interface BuildPayloadFailure {
+  ok: false;
+  errors: FieldErrors;
+}
+
+/** 最终提交体；调用方一次生成 requestId，之后重试沿用同一个值 */
+export function buildCreatePayload(
+  draft: WizardDraft,
+  requestId: string,
+  context: StepContext = {},
+): BuildPayloadSuccess | BuildPayloadFailure {
+  const errors: FieldErrors = {};
+  for (const step of [1, 2, 3, 4, 5]) {
+    Object.assign(errors, validateWizardStep(step, draft, context));
+  }
+  if (draft.mode === '') {
+    errors.mode = '请选择一种运行方式';
+  }
+  if (hasErrors(errors) || draft.mode === '') {
+    return { ok: false, errors };
+  }
+  const features = featuresForMode(context.options, draft.mode);
+  const config = buildInstanceConfig(draft.mode, draft.config, features, draft.workDir);
+  const expiresAt = draft.expiresAt?.toISOString();
+  return {
+    ok: true,
+    payload: {
+      requestId,
+      nodeId: draft.nodeId,
+      name: draft.name.trim(),
+      mode: draft.mode,
+      workDir: draft.workDirSource === 'preview' ? draft.workDir : draft.workDir.trim(),
+      createDirectory: draft.createDirectory,
+      ...(draft.workDirSource === 'preview'
+        ? {
+            directoryView: 'file' as const,
+            ...(draft.directoryGeneration === undefined || draft.directoryGeneration === ''
+              ? {}
+              : { directoryGeneration: draft.directoryGeneration }),
+          }
+        : {}),
+      config,
+      assignment: {
+        // 后端 AssignmentInput 是 []int64；这里只在安全整数校验通过后转数字
+        memberIds: draft.memberIds
+          .map((id) => Number(id.trim()))
+          .filter((id) => Number.isSafeInteger(id) && id > 0),
+        // 创建接口的 InitialAssignment 要求四个字段都显式给出
+        expiresAt: expiresAt ?? null,
+        autoDelete: draft.autoDelete && expiresAt !== undefined,
+        deleteAfterDays:
+          draft.autoDelete && expiresAt !== undefined
+            ? (parsePositive(draft.deleteAfterDays) ?? DEFAULT_DELETE_DAYS)
+            : 0,
+      },
+      ...(draft.mode === 'pty' && features.stopInput && draft.config.stopInput !== ''
+        ? { stopInput: draft.config.stopInput }
+        : {}),
+    },
+  };
+}
+
+/** 切换运行方式：清掉不适用且容易误提交的值，保留可复用字段 */
+export function draftWithMode(draft: WizardDraft, mode: InstanceMode): WizardDraft {
+  return {
+    ...draft,
+    mode,
+    config: mode === 'pty' ? draft.config : { ...draft.config, stopInput: '' },
+  };
+}
+
+/** 换节点：清除节点相关选择，保留名称与已填参数；目录起点由新节点重新建议 */
+export function draftWithNode(draft: WizardDraft): WizardDraft {
+  return {
+    ...draft,
+    nodeId: '',
+    mode: '',
+    workDir: '',
+    workDirSource: 'suggested',
+    directoryGeneration: undefined,
+    createDirectory: false,
+    config: { ...draft.config, stopInput: '' },
+  };
+}
+
+/**
+ * 用当前节点的建议目录刷新草稿。建议路径与 requestId 成对生成，重新读取能力时一起更新；
+ * 只处理仍处于「建议目录」的来源，手填（含清空）与预览选择不被覆盖。
+ * 有能力才默认勾选提交时创建；同一路径的重读保留用户自己的勾选结果。
+ */
+export function draftWithDirectoryOptions(draft: WizardDraft, options: InstanceNodeOptions): WizardDraft {
+  if (draft.workDirSource !== 'suggested') {
+    return draft;
+  }
+  const suggested = options.suggestedPath.trim();
+  if (suggested === '') {
+    return draft.workDir === ''
+      ? draft
+      : { ...draft, workDir: '', directoryGeneration: undefined, createDirectory: false };
+  }
+  const samePath = draft.workDir.trim() === suggested;
+  return {
+    ...draft,
+    workDir: suggested,
+    workDirSource: 'suggested',
+    directoryGeneration: undefined,
+    createDirectory: options.directoryBinding ? (samePath ? draft.createDirectory : true) : false,
+  };
+}
+
+export function draftWithSuggestedWorkDir(
+  draft: WizardDraft,
+  suggested: string,
+  canCreate: boolean,
+): WizardDraft {
+  if (suggested.trim() === '') {
+    return draft;
+  }
+  return {
+    ...draft,
+    workDir: suggested,
+    workDirSource: 'suggested',
+    directoryGeneration: undefined,
+    createDirectory: canCreate,
+  };
+}
+
+/** 目录预览选中：按文件视图路径与授权代次提交，不猜宿主路径 */
+export function draftWithPreviewWorkDir(
+  draft: WizardDraft,
+  path: string,
+  generation: string,
+): WizardDraft {
+  return {
+    ...draft,
+    workDir: path,
+    workDirSource: 'preview',
+    directoryGeneration: generation,
+    createDirectory: false,
+  };
+}
+
+/** 手填宿主绝对路径：去掉文件视图绑定；是否新建由用户显式勾选 */
+export function draftWithManualWorkDir(
+  draft: WizardDraft,
+  path: string,
+  createDirectory: boolean,
+): WizardDraft {
+  return {
+    ...draft,
+    workDir: path,
+    workDirSource: 'manual',
+    directoryGeneration: undefined,
+    createDirectory,
+  };
+}
+
+export interface OperationOutcome {
+  kind: 'pending' | 'success' | 'failed' | 'unknown';
+  label: string;
+  instanceId?: string;
+  message?: string;
+}
+
+const OPERATION_SUCCESS = new Set(['completed']);
+const OPERATION_FAILURE = new Set(['failed']);
+const OPERATION_PENDING = new Set(['pending', 'running']);
+const OPERATION_REVIEW = new Set(['needsreview', 'needs_review']);
+
+export function operationErrorText(operation: InstanceOperationView): string {
+  const message = (operation.message ?? '').trim();
+  if (message !== '') {
+    return message;
+  }
+  const failed = (operation.steps ?? [])
+    .filter((step) => {
+      const status = (step.status ?? '').trim().toLowerCase();
+      return OPERATION_FAILURE.has(status) || OPERATION_REVIEW.has(status);
+    })
+    .map((step) => (step.message ?? '').trim())
+    .filter((text) => text !== '');
+  return failed.length === 0 ? '操作失败，节点未给出原因' : failed.join('；');
+}
+
+export interface OperationStepMeta extends ToneMeta {
+  known: boolean;
+}
+
+/** 操作步骤状态；leftUnchanged 表示本次有意未改动，不是失败 */
+export function operationStepStatusMeta(status: string | undefined): OperationStepMeta {
+  switch ((status ?? '').trim().toLowerCase()) {
+    case 'pending':
+      return { label: '等待', tone: 'grey', known: true };
+    case 'running':
+      return { label: '执行中', tone: 'blue', known: true };
+    case 'completed':
+      return { label: '完成', tone: 'green', known: true };
+    case 'failed':
+      return { label: '失败', tone: 'red', known: true };
+    case 'needsreview':
+    case 'needs_review':
+      return { label: '待核查', tone: 'amber', known: true };
+    case 'leftunchanged':
+    case 'left_unchanged':
+      return { label: '未改动', tone: 'grey', known: true };
+    default: {
+      const raw = (status ?? '').trim();
+      return {
+        label: raw === '' ? '未返回状态' : raw,
+        tone: 'grey',
+        known: false,
+      };
+    }
+  }
+}
+
+/**
+ * 从操作视图判断真实终态：completed 必须有实例 ID；needsReview 停止自动轮询并保留核查。
+ * 只有状态词、没有实例 ID 时不算成功；不猜测哪一边对。
+ */
+export function operationOutcome(operation: InstanceOperationView): OperationOutcome {
+  const status = (operation.status ?? '').trim().toLowerCase();
+  const instanceId = (operation.instanceId ?? '').trim();
+  if (OPERATION_FAILURE.has(status)) {
+    return { kind: 'failed', label: '操作失败', message: operationErrorText(operation) };
+  }
+  if (OPERATION_REVIEW.has(status)) {
+    return {
+      kind: 'unknown',
+      label: '操作结果待核查',
+      message:
+        operationErrorText(operation) === '操作失败，节点未给出原因'
+          ? '节点未给出可信终态；已停止自动轮询，请按操作编号核对，不会自动重放。'
+          : `${operationErrorText(operation)}；已停止自动轮询，不会自动重放。`,
+    };
+  }
+  if (OPERATION_SUCCESS.has(status)) {
+    return instanceId === ''
+      ? {
+          kind: 'unknown',
+          label: '操作报告完成但未返回实例 ID',
+          message: '请在实例列表中核对实际结果；不要按同名认领或重复创建。',
+        }
+      : { kind: 'success', label: '实例已创建', instanceId };
+  }
+  if (instanceId !== '') {
+    return {
+      kind: 'unknown',
+      label: '操作状态未完成但已返回实例 ID',
+      instanceId,
+      message: `操作状态为「${operation.status}」；以实例列表与实例详情为准，不会重复创建。`,
+    };
+  }
+  if (status === '' || OPERATION_PENDING.has(status)) {
+    return {
+      kind: 'pending',
+      label: status === 'running' ? '节点正在执行' : '等待节点执行',
+    };
+  }
+  return {
+    kind: 'unknown',
+    label: `未识别操作状态：${operation.status}`,
+    message: '请按操作编号查询原操作或实例列表核对；不要重复创建。',
+  };
+}
+
+/** POST 创建本身的结果不明：断网、超时与 5xx 不能当成确定失败后重放 */
+export function isUncertainCreateStatus(status: number): boolean {
+  return status === 0 || status >= 500;
+}
+
+/** 列表里显示实例 ID 的短形式用于窄屏；完整值仍在详情 */
+export function shortInstanceId(id: string): string {
+  const value = id.trim();
+  return value.length <= 12 ? value : `${value.slice(0, 8)}…${value.slice(-4)}`;
+}
+
+export function instanceSortKey(instance: InstanceSummary): string {
+  return (instance.name || instance.id).toLowerCase();
+}

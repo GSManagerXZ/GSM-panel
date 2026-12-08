@@ -31,20 +31,23 @@ function useCompactLayout(): boolean {
 
 interface AppShellProps {
   route: PanelRoute;
+  /** 页面标题；实例详情等子页面可覆盖路由名 */
+  title?: string;
   role: string;
   onNavigate: (route: PanelRoute) => void;
   children: ReactNode;
 }
 
 /** 已登录壳层：顶栏导航 + 主题 + 账号，只负责导航与页面标题，不展示业务数据 */
-export function AppShell({ route, role, onNavigate, children }: AppShellProps) {
+export function AppShell({ route, title, role, onNavigate, children }: AppShellProps) {
   const { state, logout } = useSession();
   const compact = useCompactLayout();
   const [notice, setNotice] = useState<string | null>(null);
+  const pageTitle = title ?? ROUTE_TITLES[route];
 
   useEffect(() => {
-    document.title = `${ROUTE_TITLES[route]} · GSManager 面板`;
-  }, [route]);
+    document.title = `${pageTitle} · GSManager 面板`;
+  }, [pageTitle]);
 
   const handleLogout = useCallback(async () => {
     setNotice(null);

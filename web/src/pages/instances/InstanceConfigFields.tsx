@@ -1,0 +1,681 @@
+import type { ReactNode } from 'react';
+import {
+  Button,
+  Checkbox,
+  Input,
+  TextArea,
+  InputNumber,
+  Select,
+  Tag,
+  Typography,
+} from '@douyinfe/semi-ui';
+import { IconPlus, IconDelete } from '@douyinfe/semi-icons';
+import type {
+  DockerInstanceConfig,
+  InstanceConfig,
+  InstanceFeatures,
+  InstanceMode,
+  NativeInstanceConfig,
+} from '../../api/instances';
+import {
+  trimTrailingSeparators,
+  type FieldErrors,
+  type WorkDirSource,
+} from './model';
+import styles from './instances.module.css';
+
+export interface InstanceConfigFieldsProps {
+  mode: InstanceMode;
+  value: InstanceConfig;
+  onChange: (next: InstanceConfig) => void;
+  features: InstanceFeatures;
+  disabled?: boolean;
+  idPrefix?: string;
+  /** 提交前校验结果；字段组件只负责显示，不在内部发请求 */
+  errors?: FieldErrors;
+  /** 创建时用于“工作目录加为挂载”的便捷入口；编辑可不传 */
+  workDir?: string;
+  workDirSource?: WorkDirSource;
+  /** Docker 镜像候选：节点本机已有镜像；不传时仍可手填 */
+  imageOptions?: string[];
+}
+
+interface FieldProps {
+  id: string;
+  label: ReactNode;
+  help?: ReactNode;
+  error?: string;
+  children: ReactNode;
+  className?: string;
+}
+
+function Field({ id, label, help, error, children, className }: FieldProps) {
+  return (
+    <div className={className === undefined ? styles.field : `${styles.field} ${className}`}>
+      <label className={styles.fieldLabel} htmlFor={id}>
+        {label}
+      </label>
+      {children}
+      {help === undefined ? null : <p className={styles.fieldHelp}>{help}</p>}
+      {error === undefined ? null : (
+        <p className={styles.fieldError} id={`${id}-error`}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function numberOrUndefined(value: string): number | undefined {
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) {
+    return undefined;
+  }
+  const parsed = Number(text);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+function RowErrors({
+  errors,
+  prefix,
+  label,
+}: {
+  errors: FieldErrors;
+  prefix: 'ports' | 'mounts' | 'env';
+  label: string;
+}) {
+  const items = Object.entries(errors).filter(([key]) => key.startsWith(`${prefix}.`));
+  if (items.length === 0) {
+    return null;
+  }
+  return (
+    <ul className={styles.rowErrorList}>
+      {items.map(([key, message]) => {
+        const index = Number(key.split('.')[1]);
+        return (
+          <li key={key} className={styles.fieldError}>
+            {label}第 {Number.isFinite(index) ? index + 1 : ''} 项：{message}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function updateNative(
+  value: InstanceConfig,
+  mode: InstanceMode,
+  patch: Partial<NativeInstanceConfig>,
+): NativeInstanceConfig {
+  const base: NativeInstanceConfig =
+    value.mode === 'docker'
+      ? { mode: mode === 'pty' ? 'pty' : 'native', startCommand: '' }
+      : value;
+  return {
+    ...base,
+    ...patch,
+    mode: mode === 'pty' ? 'pty' : 'native',
+  };
+}
+
+function updateDocker(
+  value: InstanceConfig,
+  patch: Partial<DockerInstanceConfig>,
+): DockerInstanceConfig {
+  const base: DockerInstanceConfig =
+    value.mode === 'docker'
+      ? value
+      : { mode: 'docker', image: '', startCommand: '', ports: [], mounts: [] };
+  return { ...base, ...patch, mode: 'docker' };
+}
+
+/**
+ * 创建与编辑共用的运行参数表单：纯受控、不发请求、不依赖 Semi Form 内部状态。
+ * 只渲染当前方式与节点能力允许的字段；旧节点缺少的能力不显示假字段。
+ */
+export function InstanceConfigFields({
+  mode,
+  value,
+  onChange,
+  features,
+  disabled = false,
+  idPrefix = 'instance-config',
+  errors = {},
+  workDir,
+  workDirSource,
+  imageOptions = [],
+}: InstanceConfigFieldsProps) {
+  const nativeValue = mode === 'docker' ? undefined : (value as NativeInstanceConfig);
+  const dockerValue = mode === 'docker' ? (value as DockerInstanceConfig) : undefined;
+  const prefix = idPrefix;
+
+  const renderCommand = (command: string, update: (next: string) => void, optional: boolean) => (
+    <Field
+      id={`${prefix}-command`}
+      label="启动命令"
+      help={optional
+        ? "留空使用镜像默认命令；填写时保留镜像 ENTRYPOINT。单双引号可将含空格的路径或参数分组；默认不经过 Shell，需要时显式使用 /bin/sh -c '…'。"
+        : "填写程序及参数；单双引号可将含空格的路径或参数分组。默认不经过 Shell；如需使用 Shell，请显式指定对应系统的 Shell，例如 Linux 的 /bin/sh -c '…'。"}
+      error={errors.startCommand}
+    >
+      <TextArea id={`${prefix}-command`} value={command} disabled={disabled} autoComplete="off" rows={1} autosize={{ minRows: 1, maxRows: 5 }}
+        spellCheck={false} aria-invalid={errors.startCommand !== undefined}
+        validateStatus={errors.startCommand === undefined ? 'default' : 'error'}
+        onChange={update} />
+    </Field>
+  );
+
+  if (mode === 'docker') {
+    const docker = dockerValue ?? {
+      mode: 'docker' as const,
+      image: '',
+      startCommand: '',
+      ports: [],
+      mounts: [],
+    };
+    const patch = (next: Partial<DockerInstanceConfig>) =>
+      onChange(updateDocker(value, next));
+    const workDirText = (workDir ?? '').trim();
+    const hasWorkDirMount =
+      workDirText !== '' &&
+      docker.mounts.some(
+        (mount) => mount.useWorkDir === true || (workDirSource !== 'preview' &&
+          mount.source !== undefined && trimTrailingSeparators(mount.source) === trimTrailingSeparators(workDirText)),
+      );
+
+    return (
+      <div className={styles.configFields}>
+        <Field
+          id={`${prefix}-image`}
+          label="镜像"
+          help="只使用节点本机已有镜像，提交不会自动拉取；镜像名不能包含空格。"
+          error={errors.image}
+        >
+          <Select
+            id={`${prefix}-image`}
+            value={docker.image}
+            disabled={disabled}
+            filter
+            allowCreate
+            showClear
+            placeholder="选择本机已有镜像，或输入完整镜像名"
+            style={{ width: '100%' }}
+            optionList={imageOptions.map((image) => ({ value: image, label: image }))}
+            emptyContent="节点没有列出镜像；仍可输入本机已有的完整镜像名"
+            onChange={(next) => patch({ image: String(next ?? '') })}
+          />
+        </Field>
+
+        {renderCommand(docker.startCommand ?? '', (next) => patch({ startCommand: next }), true)}
+
+        <fieldset className={styles.fieldGroup}>
+          <legend className={styles.sectionTitle}>端口映射</legend>
+          <p className={styles.sectionHint}>
+            宿主端口与容器端口都是 1–65535。主机地址留空表示不绑定指定地址；协议按节点能力显示。
+          </p>
+          {docker.ports.length === 0 ? (
+            <Typography.Text type="tertiary" size="small">
+              还没有端口映射；不添加时容器只能通过节点本机访问。
+            </Typography.Text>
+          ) : (
+            <div className={styles.portList} role="group" aria-label="端口映射">
+              <div className={styles.portHead} aria-hidden="true">
+                <span>主机地址</span>
+                <span>宿主端口</span>
+                <span>容器端口</span>
+                <span>协议</span>
+                <span>操作</span>
+              </div>
+              {docker.ports.map((port, index) => (
+                <div className={styles.portRow} key={`port-${index}`}>
+                  <Input
+                    value={port.hostIp ?? ''}
+                    disabled={disabled}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="留空不绑定"
+                    aria-label={`端口映射 ${index + 1} 的主机地址`}
+                    onChange={(next) => {
+                      const ports = [...docker.ports];
+                      ports[index] = { ...port, hostIp: next.trim() === '' ? undefined : next };
+                      patch({ ports });
+                    }}
+                  />
+                  <InputNumber
+                    value={numberOrUndefined(String(port.hostPort))}
+                    disabled={disabled}
+                    min={1}
+                    max={65535}
+                    innerButtons
+                    placeholder="宿主端口"
+                    aria-label={`端口映射 ${index + 1} 的宿主端口`}
+                    style={{ width: '100%' }}
+                    onChange={(next) => {
+                      const ports = [...docker.ports];
+                      ports[index] = {
+                        ...port,
+                        hostPort: typeof next === 'number' ? next : Number(next) || 0,
+                      };
+                      patch({ ports });
+                    }}
+                  />
+                  <InputNumber
+                    value={numberOrUndefined(String(port.containerPort))}
+                    disabled={disabled}
+                    min={1}
+                    max={65535}
+                    innerButtons
+                    placeholder="容器端口"
+                    aria-label={`端口映射 ${index + 1} 的容器端口`}
+                    style={{ width: '100%' }}
+                    onChange={(next) => {
+                      const ports = [...docker.ports];
+                      ports[index] = {
+                        ...port,
+                        containerPort: typeof next === 'number' ? next : Number(next) || 0,
+                      };
+                      patch({ ports });
+                    }}
+                  />
+                  {features.udp ? (
+                    <Select
+                      value={port.protocol ?? 'tcp'}
+                      disabled={disabled}
+                      aria-label={`端口映射 ${index + 1} 的协议`}
+                      style={{ width: '100%' }}
+                      optionList={[
+                        { value: 'tcp', label: 'TCP' },
+                        { value: 'udp', label: 'UDP' },
+                      ]}
+                      onChange={(next) => {
+                        const ports = [...docker.ports];
+                        ports[index] = {
+                          ...port,
+                          protocol: next === 'udp' ? 'udp' : 'tcp',
+                        };
+                        patch({ ports });
+                      }}
+                    />
+                  ) : (
+                    <Tag size="small" color="grey">
+                      TCP
+                    </Tag>
+                  )}
+                  <Button
+                    icon={<IconDelete />}
+                    theme="borderless"
+                    type="danger"
+                    disabled={disabled}
+                    aria-label={`删除端口映射 ${index + 1}`}
+                    onClick={() => patch({ ports: docker.ports.filter((_, i) => i !== index) })}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+          {errors.ports === undefined ? null : <p className={styles.fieldError}>{errors.ports}</p>}
+          <RowErrors errors={errors} prefix="ports" label="端口映射" />
+          <div>
+            <Button
+              icon={<IconPlus />}
+              disabled={disabled}
+              onClick={() =>
+                patch({
+                  ports: [
+                    ...docker.ports,
+                    { hostPort: 0, containerPort: 0, protocol: 'tcp' },
+                  ],
+                })
+              }
+            >
+              添加端口映射
+            </Button>
+          </div>
+        </fieldset>
+
+        <fieldset className={styles.fieldGroup}>
+          <legend className={styles.sectionTitle}>数据挂载</legend>
+          <p className={styles.sectionHint}>
+            引用工作目录时由后端确定实际宿主目录；其他来源填写宿主绝对路径，目标填写容器内绝对路径。
+            容器内工作目录不由挂载自动改变。
+          </p>
+          {docker.mounts.length === 0 ? (
+            <Typography.Text type="tertiary" size="small">
+              还没有挂载；Docker 实例需要至少一个持久数据挂载。
+            </Typography.Text>
+          ) : (
+            <div className={styles.mountList} role="group" aria-label="数据挂载">
+              <div className={styles.mountHead} aria-hidden="true">
+                <span>宿主路径</span>
+                <span>容器内路径</span>
+                <span>只读</span>
+                <span>操作</span>
+              </div>
+              {docker.mounts.map((mount, index) => (
+                <div className={styles.mountRow} key={`mount-${index}`}>
+                  {mount.useWorkDir ? (
+                    <Typography.Text>使用工作目录：{workDirText || '未填写'}{workDirSource === 'preview' ? '（文件视图，宿主目录提交后核实）' : '（宿主目录）'}</Typography.Text>
+                  ) : <Input
+                    value={mount.source ?? ''}
+                    disabled={disabled}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="/srv/gsm/data"
+                    aria-label={`挂载 ${index + 1} 的宿主路径`}
+                    onChange={(next) => {
+                      const mounts = [...docker.mounts];
+                      mounts[index] = { ...mount, source: next };
+                      patch({ mounts });
+                    }}
+                  />}
+                  <Input
+                    value={mount.target}
+                    disabled={disabled}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="/data"
+                    aria-label={`挂载 ${index + 1} 的容器内路径`}
+                    onChange={(next) => {
+                      const mounts = [...docker.mounts];
+                      mounts[index] = { ...mount, target: next };
+                      patch({ mounts });
+                    }}
+                  />
+                  <Checkbox
+                    checked={mount.readOnly === true}
+                    disabled={disabled}
+                    aria-label={`挂载 ${index + 1} 是否只读`}
+                    onChange={(event) => {
+                      const mounts = [...docker.mounts];
+                      mounts[index] = { ...mount, readOnly: Boolean(event.target.checked) };
+                      patch({ mounts });
+                    }}
+                  />
+                  <Button
+                    icon={<IconDelete />}
+                    theme="borderless"
+                    type="danger"
+                    disabled={disabled}
+                    aria-label={`删除挂载 ${index + 1}`}
+                    onClick={() => patch({ mounts: docker.mounts.filter((_, i) => i !== index) })}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+          {errors.mounts === undefined ? null : <p className={styles.fieldError}>{errors.mounts}</p>}
+          <RowErrors errors={errors} prefix="mounts" label="挂载" />
+          <div className={styles.rowActions}>
+            <Button
+              icon={<IconPlus />}
+              disabled={disabled}
+              onClick={() =>
+                patch({
+                  mounts: [...docker.mounts, { source: '', target: '', readOnly: false }],
+                })
+              }
+            >
+              添加挂载
+            </Button>
+            {workDirText === '' || hasWorkDirMount ? null : (
+              <Button
+                disabled={disabled}
+                onClick={() =>
+                  patch({
+                    mounts: [
+                      ...docker.mounts,
+                      { useWorkDir: true, target: '', readOnly: false },
+                    ],
+                  })
+                }
+              >
+                把工作目录添加为挂载
+              </Button>
+            )}
+          </div>
+          {workDirSource === 'preview' ? (
+            <p className={styles.fieldHelp}>
+              工作目录是文件视图路径；引用该目录时，提交后由后端核实实际宿主目录并在详情回显。
+            </p>
+          ) : null}
+        </fieldset>
+
+        {features.env ? (
+          <fieldset className={styles.fieldGroup}>
+            <legend className={styles.sectionTitle}>环境变量</legend>
+            <p className={styles.sectionHint}>
+              名称不能为空或含等号；值原样传入。普通用户、审计与客户端日志不会看到这些值。
+            </p>
+            {docker.env !== undefined && Object.keys(docker.env).length > 0 ? (
+              <div className={styles.envList} role="group" aria-label="环境变量">
+                {Object.entries(docker.env).map(([key, envValue], index) => (
+                  <div className={styles.envRow} key={`env-${key}`}>
+                    <Input
+                      value={key}
+                      disabled={disabled}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="变量名"
+                      aria-label={`环境变量 ${index + 1} 的名称`}
+                      onChange={(next) => {
+                        const entries = Object.entries(docker.env ?? {});
+                        entries[index] = [next, envValue];
+                        patch({ env: Object.fromEntries(entries.filter(([k]) => k !== '')) });
+                      }}
+                    />
+                    <Input
+                      value={envValue}
+                      disabled={disabled}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="变量值"
+                      aria-label={`环境变量 ${index + 1} 的值`}
+                      onChange={(next) => {
+                        const entries = Object.entries(docker.env ?? {});
+                        entries[index] = [key, next];
+                        patch({ env: Object.fromEntries(entries.filter(([k]) => k !== '')) });
+                      }}
+                    />
+                    <Button
+                      icon={<IconDelete />}
+                      theme="borderless"
+                      type="danger"
+                      disabled={disabled}
+                      aria-label={`删除环境变量 ${index + 1}`}
+                      onClick={() =>
+                        patch({
+                          env: Object.fromEntries(
+                            Object.entries(docker.env ?? {}).filter(([item]) => item !== key),
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Typography.Text type="tertiary" size="small">
+                还没有环境变量。
+              </Typography.Text>
+            )}
+            {errors['env.0.key'] === undefined ? null : (
+              <p className={styles.fieldError}>{errors['env.0.key']}</p>
+            )}
+            <RowErrors errors={errors} prefix="env" label="环境变量" />
+            <div>
+              <Button
+                icon={<IconPlus />}
+                disabled={disabled}
+                onClick={() => {
+                  const entries = Object.entries(docker.env ?? {});
+                  let candidate = 'VAR';
+                  let suffix = 1;
+                  while (entries.some(([key]) => key === candidate)) {
+                    suffix += 1;
+                    candidate = `VAR${suffix}`;
+                  }
+                  patch({ env: { ...(docker.env ?? {}), [candidate]: '' } });
+                }}
+              >
+                添加环境变量
+              </Button>
+            </div>
+          </fieldset>
+        ) : null}
+
+        {features.workingDir ? (
+          <Field
+            id={`${prefix}-container-workdir`}
+            label="容器内工作目录（可选）"
+            help="容器内的绝对路径；留空保留镜像默认。它不会因为挂载而自动改变，也不等于宿主工作目录。"
+            error={errors.workingDir}
+          >
+            <Input
+              id={`${prefix}-container-workdir`}
+              value={docker.workingDir ?? ''}
+              disabled={disabled}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="/data"
+              onChange={(next) => patch({ workingDir: next.trim() === '' ? undefined : next })}
+            />
+          </Field>
+        ) : null}
+
+        {features.limits ? renderLimits(docker, patch, features, disabled, prefix, errors) : null}
+      </div>
+    );
+  }
+
+  const native = nativeValue ?? {
+    mode: mode === 'pty' ? ('pty' as const) : ('native' as const),
+    startCommand: '',
+  };
+  const patchNative = (next: Partial<NativeInstanceConfig>) =>
+    onChange(updateNative(value, mode, next));
+
+  return (
+    <div className={styles.configFields}>
+      {renderCommand(native.startCommand, (next) => patchNative({ startCommand: next }), false)}
+
+      {mode === 'native' ? (
+        <div className={styles.inlineCheck}>
+          <Checkbox
+            checked={native.recordLogs !== false}
+            disabled={disabled}
+            onChange={(event) => patchNative({ recordLogs: Boolean(event.target.checked) })}
+          >
+            记录进程日志
+          </Checkbox>
+          <p className={styles.fieldHelp}>
+            只影响下一次运行；不勾选仍会持续排空输出，但不新增该运行的落盘日志。普通进程不提供网页终端。
+          </p>
+        </div>
+      ) : null}
+
+      {mode === 'native' && features.limits
+        ? renderLimits(native, patchNative, features, disabled, prefix, errors)
+        : null}
+    </div>
+  );
+}
+
+function renderLimits(
+  value: { limits?: { cpuMillicores?: number; memoryBytes?: string; taskLimit?: number } },
+  patch: (next: { limits?: { cpuMillicores?: number; memoryBytes?: string; taskLimit?: number } }) => void,
+  _features: InstanceFeatures,
+  disabled: boolean,
+  prefix: string,
+  errors: FieldErrors,
+) {
+  const limits = value.limits ?? {};
+  const memoryMiB =
+    limits.memoryBytes === undefined
+      ? undefined
+      : Math.round(Number(limits.memoryBytes) / (1024 * 1024));
+  const update = (next: {
+    cpuMillicores?: number;
+    memoryBytes?: string;
+    taskLimit?: number;
+  }) => {
+    const cleaned = Object.fromEntries(
+      Object.entries(next).filter(([, item]) => item !== undefined && item !== ''),
+    );
+    patch({
+      limits:
+        Object.keys(cleaned).length === 0
+          ? undefined
+          : (cleaned as { cpuMillicores?: number; memoryBytes?: string; taskLimit?: number }),
+    });
+  };
+
+  return (
+    <fieldset className={styles.fieldGroup}>
+      <legend className={styles.sectionTitle}>资源限额（可选）</legend>
+      <p className={styles.sectionHint}>
+        节点声明可提交这些限额；实际能否生效由 Agent 在保存/启动时结合宿主能力核对。
+        留空表示不设置，不能填 0。
+      </p>
+      <div className={styles.limitsGrid}>
+        <Field id={`${prefix}-cpu`} label="CPU（毫核）" error={errors.cpuMillicores}>
+          <InputNumber
+            id={`${prefix}-cpu`}
+            value={limits.cpuMillicores}
+            disabled={disabled}
+            min={1}
+            precision={0}
+            innerButtons
+            suffix="毫核"
+            style={{ width: '100%' }}
+            placeholder="1000 = 1 核"
+            onChange={(next) =>
+              update({
+                ...limits,
+                cpuMillicores: typeof next === 'number' ? next : undefined,
+              })
+            }
+          />
+        </Field>
+        <Field id={`${prefix}-memory`} label="内存（MiB）" error={errors.memoryMiB}>
+          <InputNumber
+            id={`${prefix}-memory`}
+            value={Number.isFinite(memoryMiB) ? memoryMiB : undefined}
+            disabled={disabled}
+            min={1}
+            max={1048576}
+            precision={0}
+            innerButtons
+            suffix="MiB"
+            style={{ width: '100%' }}
+            placeholder="例如 2048"
+            onChange={(next) =>
+              update({
+                ...limits,
+                memoryBytes:
+                  typeof next === 'number' && Number.isFinite(next)
+                    ? (BigInt(Math.trunc(next)) * 1024n * 1024n).toString()
+                    : undefined,
+              })
+            }
+          />
+        </Field>
+        <Field id={`${prefix}-tasks`} label="任务数" error={errors.taskLimit}>
+          <InputNumber
+            id={`${prefix}-tasks`}
+            value={limits.taskLimit}
+            disabled={disabled}
+            min={1}
+            precision={0}
+            innerButtons
+            suffix="个"
+            style={{ width: '100%' }}
+            placeholder="进程/任务上限"
+            onChange={(next) =>
+              update({ ...limits, taskLimit: typeof next === 'number' ? next : undefined })
+            }
+          />
+        </Field>
+      </div>
+    </fieldset>
+  );
+}

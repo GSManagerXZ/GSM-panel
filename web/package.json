@@ -15,12 +15,16 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test:openapi": "node --test tests/openapi.test.mjs",
-    "test:upgrade": "node --test tests/system-upgrade.test.mjs"
+    "test:upgrade": "node --test tests/system-upgrade.test.mjs",
+    "test:instances": "node --test tests/instances.test.mjs",
+    "test:detail": "node --test tests/instance-detail.test.mjs"
   },
   "dependencies": {
     "@douyinfe/semi-icons": "2.105.2",
     "@douyinfe/semi-ui": "2.105.2",
     "@module-federation/enhanced": "2.9.7",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

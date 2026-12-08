@@ -1,0 +1,25 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// FinishInstanceDeletion 逐项核对结果确认后，在同一事务释放实例归属并结束原操作。
+func (s *Store) FinishInstanceDeletion(ctx context.Context, operation, instance, node, provider, remote string, data []byte) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='completed',data=? WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed')`, data, operation, node, instance)
+	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
+		return fmt.Errorf("结束原删除操作失败：%w", err)
+	}
+	res, err = tx.ExecContext(ctx, `DELETE FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, instance, node, provider, remote)
+	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
+		return fmt.Errorf("释放已核实的实例归属失败：%w", err)
+	}
+	return tx.Commit()
+}

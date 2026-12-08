@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Banner,
+  Button,
+  Input,
+  Modal,
+  Select,
+  Skeleton,
+} from '@douyinfe/semi-ui';
+import { instancesApi } from '../../api/instances';
+import { nodesApi } from '../../api/nodes';
+import { useApiResource } from '../../hooks/useApiResource';
+import { messageOf } from '../../lib/format';
+import { useInstanceOptions } from './useInstanceOptions';
+import { validateBasePath } from './model';
+import styles from './instances.module.css';
+
+interface NodeBasePathDialogProps {
+  visible: boolean;
+  onClose: () => void;
+}
+
+/**
+ * 管理员维护节点级「建议目录起点」。这是持久设置，只从实例列表的独立入口打开，
+ * 不放进创建向导：向导的取消/后退不能改动任何节点配置。
+ */
+export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps) {
+  const loadNodes = useCallback(() => nodesApi.list(), []);
+  const nodesResource = useApiResource(loadNodes, 'instance-base-path-nodes');
+  const [nodeId, setNodeId] = useState('');
+  const optionsResource = useInstanceOptions(nodeId);
+  const [value, setValue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const appliedRef = useRef('');
+
+  useEffect(() => {
+    if (visible) {
+      setFailure(null);
+      setSuccess(null);
+      setSaving(false);
+      setNodeId('');
+      setValue('');
+      appliedRef.current = '';
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    const data = optionsResource.data;
+    if (data === undefined || data.nodeId === undefined || data.nodeId === '') {
+      return;
+    }
+    if (appliedRef.current === data.nodeId) {
+      return;
+    }
+    appliedRef.current = data.nodeId;
+    setValue(data.basePath);
+  }, [optionsResource.data]);
+
+  const nodes = nodesResource.data?.nodes ?? [];
+  const options = optionsResource.data;
+  const currentBase = options?.basePath ?? '';
+  const suggested = options?.suggestedPath ?? '';
+
+  const save = async () => {
+    if (nodeId === '' || saving) {
+      return;
+    }
+    const validation = validateBasePath(value);
+    if (validation !== undefined) {
+      setFailure(validation);
+      return;
+    }
+    setSaving(true);
+    setFailure(null);
+    setSuccess(null);
+    try {
+      const saved = await instancesApi.saveBasePath(nodeId, value.trim());
+      optionsResource.apply(saved);
+      setValue(saved.basePath);
+      setSuccess(
+        saved.suggestedPath.trim() === ''
+          ? '已保存节点建议起点；该节点暂未给出新的建议目录。'
+          : `已保存节点建议起点；新的建议目录为 ${saved.suggestedPath}。只影响后续创建，不改变已有实例。`,
+      );
+    } catch (error: unknown) {
+      setFailure(`保存节点建议起点失败：${messageOf(error)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      title="节点建议目录起点"
+      width={620}
+      style={{ maxWidth: 'calc(100vw - 24px)' }}
+      onCancel={onClose}
+      footer={
+        <div className={styles.dialogFooter}>
+          <span className={styles.dialogFooterNote}>
+            只影响后续创建的建议目录，不改变已有实例；取消不保存。
+          </span>
+          <Button onClick={onClose} disabled={saving}>
+            关闭
+          </Button>
+          <Button
+            type="primary"
+            theme="solid"
+            loading={saving}
+            disabled={saving || nodeId === '' || options === undefined}
+            onClick={() => void save()}
+          >
+            保存起点
+          </Button>
+        </div>
+      }
+    >
+      <p className={styles.dialogNote}>
+        每个节点可以配置自己的建议起点。创建实例时面板用它加唯一子目录生成建议目录；
+        这不是强制工作根，用户仍可选择已有目录或手填合法宿主路径。
+      </p>
+
+      {nodesResource.error === undefined ? null : (
+        <>
+          <Banner
+            type="danger"
+            fullMode={false}
+            bordered
+            icon={null}
+            title="读取节点失败"
+            description={`${nodesResource.error}；可重试后继续。`}
+          />
+          <Button onClick={nodesResource.reload}>重试读取节点</Button>
+        </>
+      )}
+      {nodesResource.data === undefined && nodesResource.error === undefined ? (
+        <div className={styles.skeletonBox} role="status" aria-live="polite" aria-busy="true">
+          <Skeleton active placeholder={<Skeleton.Paragraph rows={3} />} loading />
+        </div>
+      ) : (
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor="base-path-node">
+            节点
+          </label>
+          <Select
+            id="base-path-node"
+            value={nodeId}
+            filter
+            showClear
+            placeholder="选择要配置的节点"
+            style={{ width: '100%' }}
+            optionList={nodes.map((node) => ({
+              value: node.id,
+              label: node.name,
+            }))}
+            onChange={(next) => {
+              const id = next === undefined ? '' : String(next);
+              appliedRef.current = '';
+              setNodeId(id);
+              setValue('');
+              setFailure(null);
+              setSuccess(null);
+            }}
+          />
+          <p className={styles.fieldHelp}>
+            节点状态不影响保存这项设置；如果能力读取失败，下面会给出原因。
+          </p>
+        </div>
+      )}
+
+      {nodeId === '' ? null : optionsResource.phase === 'loading' ? (
+        <div className={styles.optionsLoading} role="status" aria-live="polite" aria-busy="true">
+          <Skeleton active placeholder={<Skeleton.Paragraph rows={2} />} loading />
+        </div>
+      ) : optionsResource.phase === 'error' ? (
+        <>
+          <Banner
+            type="danger"
+            fullMode={false}
+            bordered
+            icon={null}
+            title="读取该节点的实例选项失败"
+            description={`${optionsResource.error ?? '节点没有返回原因'}；可以重试。`}
+          />
+          <Button onClick={optionsResource.reload}>重试读取该节点选项</Button>
+        </>
+      ) : options === undefined ? null : (
+        <>
+          <dl className={styles.factList}>
+            <div className={styles.factRow}>
+              <dt>当前起点</dt>
+              <dd>
+                <span className={styles.mono}>{currentBase === '' ? '未配置' : currentBase}</span>
+              </dd>
+            </div>
+            <div className={styles.factRow}>
+              <dt>当前建议目录</dt>
+              <dd>
+                <span className={styles.mono}>{suggested === '' ? '未生成' : suggested}</span>
+              </dd>
+            </div>
+            <div className={styles.factRow}>
+              <dt>平台</dt>
+              <dd>{options.os === '' ? '未读取' : options.os}</dd>
+            </div>
+          </dl>
+
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor="base-path-value">
+              新的建议起点
+            </label>
+            <Input
+              id="base-path-value"
+              value={value}
+              disabled={saving}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={options.os !== undefined && /^win/i.test(options.os) ? 'D:\\GSM' : '/srv/gsm'}
+              onChange={setValue}
+            />
+            <p className={styles.fieldHelp}>
+              必须是绝对路径。保存后只影响之后创建的建议目录；已有实例的工作目录不受影响。
+            </p>
+          </div>
+        </>
+      )}
+
+      {failure === null ? null : (
+        <div role="alert">
+          <Banner type="danger" fullMode={false} bordered icon={null} description={failure} />
+        </div>
+      )}
+      {success === null ? null : (
+        <div role="status" aria-live="polite">
+          <Banner type="success" fullMode={false} bordered icon={null} description={success} />
+        </div>
+      )}
+    </Modal>
+  );
+}

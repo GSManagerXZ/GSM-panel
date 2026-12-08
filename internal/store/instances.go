@@ -1,0 +1,126 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+// 实例定义由节点保存。面板记录跨重启需要的身份、分配、目录归属和原操作回执。
+const instanceSchema = `
+CREATE TABLE IF NOT EXISTS panel_instances (
+ id TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES panel_nodes(id), provider TEXT NOT NULL, remote_id TEXT NOT NULL, data BLOB NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS panel_instances_target ON panel_instances(node_id,provider,remote_id) WHERE remote_id<>'';
+CREATE TABLE IF NOT EXISTS panel_instance_operations (
+ id TEXT PRIMARY KEY, node_id TEXT NOT NULL, instance_id TEXT NOT NULL, status TEXT NOT NULL, data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS panel_instance_ops_instance ON panel_instance_operations(instance_id,status);
+CREATE INDEX IF NOT EXISTS panel_instance_ops_node ON panel_instance_operations(node_id,status);
+CREATE TABLE IF NOT EXISTS panel_instance_bases (node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,path TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS panel_node_pending_instance BEFORE DELETE ON panel_nodes
+WHEN EXISTS(SELECT 1 FROM panel_instance_operations WHERE node_id=OLD.id AND status NOT IN ('completed','failed'))
+BEGIN SELECT RAISE(ABORT,'节点仍有未核实的实例操作'); END;
+`
+
+func (s *Store) SaveInstance(ctx context.Context, id, node, provider, remote string, data []byte) error {
+	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET remote_id=excluded.remote_id,data=excluded.data WHERE node_id=excluded.node_id AND provider=excluded.provider AND (remote_id='' OR remote_id=excluded.remote_id)`, id, node, provider, remote, data)
+	return nodeChanged(r, err, errors.New("已记录的实例身份不匹配，拒绝更换目标"))
+}
+func (s *Store) Instance(ctx context.Context, id string) (b []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instances WHERE id=?`, id).Scan(&b)
+	return
+}
+func (s *Store) LookupInstance(ctx context.Context, node, provider, id string) (b []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instances WHERE node_id=? AND provider=? AND remote_id=? AND remote_id<>''`, node, provider, id).Scan(&b)
+	return
+}
+func blobs(rows *sql.Rows, err error) ([][]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]byte
+	for rows.Next() {
+		var b []byte
+		if err = rows.Scan(&b); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+func (s *Store) Instances(ctx context.Context) ([][]byte, error) {
+	return blobs(s.db.QueryContext(ctx, `SELECT data FROM panel_instances ORDER BY id`))
+}
+func (s *Store) WriteInstanceOperation(ctx context.Context, id, node, instance, status string, data []byte, insert bool) error {
+	var r sql.Result
+	var err error
+	if insert {
+		r, err = s.db.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_nodes WHERE id=?)`, id, node, instance, status, data, node)
+	} else {
+		r, err = s.db.ExecContext(ctx, `UPDATE panel_instance_operations SET status=?,data=?,instance_id=? WHERE id=? AND node_id=? AND (instance_id='' OR instance_id=?) AND status NOT IN ('completed','failed')`, status, data, instance, id, node, instance)
+	}
+	return nodeChanged(r, err, sql.ErrNoRows)
+}
+func (s *Store) InstanceOperation(ctx context.Context, id string) (b []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instance_operations WHERE id=?`, id).Scan(&b)
+	return
+}
+func (s *Store) InstanceOperations(ctx context.Context, instance string, activeOnly bool) ([][]byte, error) {
+	query := `SELECT data FROM panel_instance_operations WHERE 1=1`
+	var args []any
+	if instance != "" {
+		query += ` AND instance_id=?`
+		args = append(args, instance)
+	}
+	if activeOnly {
+		query += ` AND status NOT IN ('completed','failed')`
+	}
+	return blobs(s.db.QueryContext(ctx, query+` ORDER BY rowid`, args...))
+}
+func (s *Store) InstanceBase(ctx context.Context, node string) (path string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT path FROM panel_instance_bases WHERE node_id=?`, node).Scan(&path)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return
+}
+func (s *Store) SetInstanceBase(ctx context.Context, node, path string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO panel_instance_bases(node_id,path) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET path=excluded.path`, node, path)
+	return err
+}
+
+// 持久操作只保存会话行号，不能用于登录；到期、登出或封禁后不可补派新的写动作。
+func (s *Store) InstanceSessionID(ctx context.Context, token string, userID int64) (id string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM sessions WHERE token_hash=? AND user_id=? AND revoked=0 AND expires_at>unixepoch()`, tokenHash(token), userID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrSessionNotFound
+	}
+	return
+}
+func (s *Store) CheckInstanceSession(ctx context.Context, id string, userID int64) error {
+	_, err := s.InstanceSessionUntil(ctx, id, userID)
+	return err
+}
+func (s *Store) InstanceSessionUntil(ctx context.Context, id string, userID int64) (time.Time, error) {
+	var seconds int64
+	err := s.db.QueryRowContext(ctx, `SELECT s.expires_at FROM sessions s LEFT JOIN user_login_state st ON st.user_id=s.user_id WHERE s.id=? AND s.user_id=? AND s.revoked=0 AND s.expires_at>unixepoch() AND st.locked_password_hash IS NULL`, id, userID).Scan(&seconds)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrSessionNotFound
+	}
+	return time.Unix(seconds, 0).UTC(), err
+}
+func (s *Store) InstanceUser(ctx context.Context, id int64) (u User, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT u.id,u.username,u.role FROM users u LEFT JOIN user_login_state st ON u.id=st.user_id WHERE u.id=? AND st.locked_password_hash IS NULL`, id).Scan(&u.ID, &u.Username, &u.Role)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUserNotFound
+	}
+	return
+}
+func (s *Store) ActiveOrdinary(ctx context.Context, id int64) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u LEFT JOIN user_login_state st ON u.id=st.user_id WHERE u.id=? AND u.role='user' AND st.locked_password_hash IS NULL)`, id).Scan(&ok)
+	return ok, err
+}

@@ -155,6 +155,7 @@ func (s *Server) SetNodeConnection(c *gin.Context, id api.NodePath) {
 		s.nodeError(c, err)
 		return
 	}
+	s.Instances.NotifyAccessChange()
 	code, label := "reconnectNode", "恢复节点连接"
 	if *in.Maintenance {
 		code, label = "disconnectNode", "维护下线节点"

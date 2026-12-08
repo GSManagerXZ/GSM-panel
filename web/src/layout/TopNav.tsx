@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Dropdown } from '@douyinfe/semi-ui';
 import {
+  IconAppCenter,
   IconCheckList,
   IconChevronDown,
   IconFile,
@@ -32,6 +33,8 @@ interface NavGroup {
 const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome /> };
 
 const TASKS: NavLeaf = { key: 'tasks', label: '任务中心', icon: <IconOrderedList /> };
+
+const INSTANCES: NavLeaf = { key: 'instances', label: '实例列表', icon: <IconAppCenter /> };
 
 const NODES: NavLeaf = { key: 'nodes', label: '节点', icon: <IconServer /> };
 
@@ -134,6 +137,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
     <nav className={styles.nav} aria-label="主导航">
       {renderLeaf(DASHBOARD)}
       {renderLeaf(TASKS)}
+      {renderLeaf(INSTANCES)}
       {isAdmin ? renderLeaf(NODES) : null}
       {isAdmin ? renderLeaf(USERS) : null}
       {renderGroup(VERIFY_GROUP)}

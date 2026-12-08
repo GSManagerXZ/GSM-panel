@@ -14,6 +14,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
@@ -35,6 +36,7 @@ type Server struct {
 	Tasks          *tasks.Runner
 	SystemUpgrade  *systemupgrade.Manager
 	PanelUpdater   *systemupgrade.Updater
+	Instances      *instances.Service
 	Nodes          *nodes.Service
 	NodeUpgrade    *nodeupgrade.Service
 	upgradeApplyMu sync.Mutex
@@ -124,6 +126,7 @@ func (s *Server) Logout(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "退出登录失败：无法撤销会话，可重试")
 		return
 	}
+	s.Instances.NotifyAccessChange()
 	setSessionCookieValue(c, "", -1, s.HTTPS)
 	c.Status(http.StatusNoContent)
 	s.recordOperation(c, user, started, "logout", "退出登录", "", "success")

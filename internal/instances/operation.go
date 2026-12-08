@@ -1,0 +1,273 @@
+package instances
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/google/uuid"
+)
+
+const (
+	opPending     = "pending"
+	opRunning     = "running"
+	opReview      = "needsReview"
+	opCompleted   = "completed"
+	opFailed      = "failed"
+	stepPreserved = "leftUnchanged"
+)
+
+type OperationView struct {
+	ID         string              `json:"id"`
+	InstanceID string              `json:"instanceId"`
+	Action     string              `json:"action"`
+	Status     string              `json:"status"`
+	Message    string              `json:"message"`
+	CreatedAt  time.Time           `json:"createdAt"`
+	UpdatedAt  time.Time           `json:"updatedAt"`
+	Steps      []OperationStepView `json:"steps"`
+}
+
+type OperationStepView struct {
+	Action    string `json:"action"`
+	Target    string `json:"target,omitempty"`
+	Status    string `json:"status"`
+	Message   string `json:"message,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+	TaskID    string `json:"taskId,omitempty"`
+}
+
+type operationRecord struct {
+	OperationView
+	NodeID, NodeName, Provider, RemoteID, Name     string
+	ActorID                                        int64
+	ActorName, ActorRole, SessionID                string
+	ActorIP                                        string
+	Version, RemoteRevision                        int64
+	PayloadDigest                                  string
+	ScopeDigest                                    [32]byte
+	CatalogRecord                                  *Record
+	Automatic, Thorough                            bool
+	ExpiresAt                                      *time.Time
+	RunID, RunMode, StopInput, OriginalOperationID string
+	StopMode                                       string
+	Bindings                                       map[int]map[string]any
+	DeletionReviewAudit                            map[int]uint8 `json:",omitempty"`
+	CleanupRetryAt                                 *time.Time    `json:",omitempty"`
+	// 不能证明已派发的步骤可安全继续时，持久保留原清单与关联。
+	Frozen bool
+}
+
+func operationID() string { return uuid.NewString() }
+
+func operationPersist(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+}
+
+func (s *Service) newOperation(a Actor, r Record, action string, automatic bool) operationRecord {
+	return operationRecord{
+		OperationView: OperationView{ID: operationID(), InstanceID: r.ID, Action: action, Status: opPending, CreatedAt: s.now().UTC(), Steps: []OperationStepView{}},
+		NodeID:        r.NodeID, NodeName: r.NodeName, Provider: r.Provider, RemoteID: r.RemoteID, Name: r.Name,
+		ActorID: a.User.ID, ActorName: a.User.Username, ActorRole: a.User.Role, ActorIP: a.IP, SessionID: a.SessionID,
+		Version: r.Version, ExpiresAt: r.ExpiresAt, Automatic: automatic,
+	}
+}
+
+func (s *Service) writeOperation(ctx context.Context, op *operationRecord, insert bool) error {
+	op.UpdatedAt = s.now().UTC()
+	b, err := json.Marshal(op)
+	if err != nil {
+		return err
+	}
+	return s.db.WriteInstanceOperation(ctx, op.ID, op.NodeID, op.InstanceID, op.Status, b, insert)
+}
+
+func (s *Service) readOperation(ctx context.Context, id string) (op operationRecord, err error) {
+	b, err := s.db.InstanceOperation(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return op, ErrNotFound
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &op)
+	}
+	return op, err
+}
+
+func (s *Service) operations(ctx context.Context, instance string, activeOnly bool) ([]operationRecord, error) {
+	rows, err := s.db.InstanceOperations(ctx, instance, activeOnly)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]operationRecord, len(rows))
+	for i, b := range rows {
+		if err := json.Unmarshal(b, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) ensureInstanceIdle(ctx context.Context, id string) error {
+	ops, err := s.operations(ctx, id, true)
+	if err != nil {
+		return err
+	}
+	if len(ops) != 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (s *Service) Operation(ctx context.Context, a Actor, opID string) (OperationView, error) {
+	if err := a.check(false); err != nil {
+		return OperationView{}, err
+	}
+	op, err := s.readOperation(ctx, opID)
+	if err != nil {
+		return OperationView{}, err
+	}
+	if a.User.Role != "admin" {
+		if op.ActorID != a.User.ID || !isPower(op.Action) {
+			return OperationView{}, ErrNotFound
+		}
+		if _, err := s.authorized(ctx, a, op.InstanceID, false); err != nil {
+			return OperationView{}, err
+		}
+	}
+	return op.view(a), nil
+}
+
+func (op operationRecord) view(a Actor) OperationView {
+	v := op.OperationView
+	if a.User.Role == "admin" {
+		return v
+	}
+	v.Steps = []OperationStepView{}
+	v.Message = map[string]string{
+		opPending: "等待派发", opRunning: "正在核对运行结果", opReview: "无法核实原操作；不会重新派发", opCompleted: "操作完成", opFailed: "操作未完成，请刷新实例状态",
+	}[v.Status]
+	return v
+}
+
+func isPower(action string) bool {
+	switch action {
+	case "start", "stop", "restart", "forceStop":
+		return true
+	}
+	return false
+}
+
+func opLive(status string) bool { return status != opCompleted && status != opFailed }
+
+func (s *Service) operationAudit(ctx context.Context, op *operationRecord, result bool) {
+	code, label := "", ""
+	switch op.Action {
+	case "start":
+		code, label = "startInstance", "开启实例"
+	case "stop":
+		code, label = "stopInstance", "停止实例"
+	case "restart":
+		code, label = "restartInstance", "重启实例"
+	case "forceStop":
+		code, label = "forceStopInstance", "立即终止实例"
+	case "expire":
+		code, label = "expireInstance", "实例到期停机"
+	case "delete":
+		code, label = "deleteInstance", deletionAuditLabel(op, "删除实例")
+	}
+	if code == "" {
+		return
+	}
+	outcome := op.Status
+	if result && op.Action != "delete" {
+		outcome = "结果：" + outcome
+	}
+	s.writeLifecycleAudit(ctx, op, code, label, outcome)
+}
+
+func deletionAuditLabel(op *operationRecord, label string) string {
+	if op.Thorough {
+		label += "（彻底删除）"
+	} else {
+		label += "（保留游戏数据）"
+	}
+	if op.Automatic {
+		return label + "（到期自动）"
+	}
+	return label + "（手动）"
+}
+
+func (s *Service) writeLifecycleAudit(ctx context.Context, op *operationRecord, code, label, outcome string) {
+	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP}, code, label+"："+op.NodeName+" / "+op.Name, op.NodeID+"/"+op.InstanceID+"/"+op.ID, outcome)
+}
+
+func (s *Service) enqueueOperation(ctx context.Context, op *operationRecord) error {
+	if err := s.writeOperation(ctx, op, true); err != nil {
+		return err
+	}
+	s.operationAudit(ctx, op, false)
+	s.changed()
+	return nil
+}
+
+func (s *Service) recordOperationState(ctx context.Context, op *operationRecord, status, message string) error {
+	logChange := op.Status != status && (!opLive(status) || status == opReview)
+	if op.Action == "delete" && status == opReview {
+		i := nextStep(*op)
+		// 分别记录「尚未派发」和「原任务待核查」，每一步每类只记一次。
+		kind := uint8(1)
+		if i >= 0 && op.Steps[i].Status == opPending {
+			kind = 2
+		}
+		logChange = op.DeletionReviewAudit[i]&kind == 0
+		if logChange {
+			if op.DeletionReviewAudit == nil {
+				op.DeletionReviewAudit = make(map[int]uint8)
+			}
+			op.DeletionReviewAudit[i] |= kind
+		}
+	}
+	op.Status, op.Message = status, message
+	if err := s.writeOperation(ctx, op, false); err != nil {
+		return err
+	}
+	if logChange {
+		s.operationAudit(ctx, op, true)
+	}
+	return nil
+}
+
+func (s *Service) actorCanDispatch(ctx context.Context, op operationRecord, r Record) error {
+	if op.Automatic {
+		return nil
+	}
+	u, err := s.db.InstanceUser(ctx, op.ActorID)
+	if err != nil {
+		return err
+	}
+	if u.Role != op.ActorRole || op.SessionID == "" {
+		return ErrForbidden
+	}
+	if err := s.db.CheckInstanceSession(ctx, op.SessionID, u.ID); err != nil {
+		return err
+	}
+	if u.Role == "admin" {
+		return nil
+	}
+	if !isPower(op.Action) || !containsMember(r.MemberIDs, u.ID) || expiredAt(r, s.now()) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func containsMember(ids []int64, id int64) bool {
+	for _, v := range ids {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
