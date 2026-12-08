@@ -23,6 +23,8 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/config"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -142,7 +144,13 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	if err != nil {
 		logger.Warn("面板更新执行器不可用，仍支持离线包只读预检", "error", err)
 	}
-	app := &server.Server{Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	nodeService := nodes.New(data)
+	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access)
+	app := &server.Server{Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})
+	go func() { defer close(nodesDone); nodeService.Run(ctx) }()
+	go func() { defer close(nodeUpdatesDone); nodeUpdates.Run(ctx) }()
+	defer func() { stop(); <-nodeUpdatesDone; <-nodesDone }()
 	if updater != nil {
 		applicationDone := make(chan struct{})
 		go func() {

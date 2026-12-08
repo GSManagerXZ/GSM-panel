@@ -1,0 +1,513 @@
+package nodeupgrade
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
+	v1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/structpb"
+)
+
+var hash = strings.Repeat("a", 64)
+
+const secret = "1234567890abcdef1234567890abcdef"
+const uploadID = "0123456789abcdef0123456789abcdef"
+
+type fakeNode struct {
+	v1.PluginManagementServiceClient
+	v1.PackageServiceClient
+	v1.TaskServiceClient
+	now                                         func() time.Time
+	host                                        string
+	policy                                      *v1.PackagePolicy
+	upload                                      *v1.PackageUpload
+	prepare, apply                              *v1.TaskStatus
+	losePrepare, loseApply, loseTicket, offline bool
+	tickets, prepares, applies                  int
+}
+
+func (n *fakeNode) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOption) (*v1.PluginInventory, error) {
+	return &v1.PluginInventory{NodeTarget: &v1.PluginTarget{Os: "linux", Arch: "x86_64"}, AgentVersion: "4.0.0"}, nil
+}
+func (n *fakeNode) GetPolicy(context.Context, *emptypb.Empty, ...grpc.CallOption) (*v1.PackagePolicy, error) {
+	return n.policy, nil
+}
+func (n *fakeNode) BeginUpload(_ context.Context, r *v1.BeginPackageUploadRequest, _ ...grpc.CallOption) (*v1.TransferAccess, error) {
+	n.tickets++
+	if r.GetSize() != 42 || r.GetArchiveSha256() != hash || r.GetRequestId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "无效测试请求")
+	}
+	if n.loseTicket {
+		return nil, status.Error(codes.Unavailable, secret)
+	}
+	return &v1.TransferAccess{TransferId: uploadID, HttpsUrl: "https://" + n.host + ":443/gsm/package-upload/" + uploadID + "/" + secret, ExpiresAtUnixSeconds: n.now().Add(time.Minute).Unix()}, nil
+}
+func (n *fakeNode) GetUpload(context.Context, *v1.TransferQuery, ...grpc.CallOption) (*v1.PackageUpload, error) {
+	return n.upload, nil
+}
+func (n *fakeNode) Prepare(_ context.Context, r *v1.PreparePackageRequest, _ ...grpc.CallOption) (*v1.TaskStatus, error) {
+	n.prepares++
+	if r.GetUploadId() != uploadID || r.GetRequestId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "无效测试请求")
+	}
+	n.prepare = &v1.TaskStatus{TaskId: "prepare-1", PluginId: taskOwner, Action: prepareAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"uploadId": uploadID, "archiveSha256": hash, "components": []any{map[string]any{"id": "gsm-agent", "kind": "agent", "selectable": true, "currentDigest": hash}, map[string]any{"id": "unrelated", "kind": "plugin", "selectable": true}}})}
+	if n.losePrepare {
+		return nil, status.Error(codes.Unavailable, secret)
+	}
+	return n.prepare, nil
+}
+func (n *fakeNode) Apply(_ context.Context, r *v1.ApplyPackageRequest, _ ...grpc.CallOption) (*v1.TaskStatus, error) {
+	n.applies++
+	if n.prepare == nil || r.GetPreparationTaskId() != n.prepare.GetTaskId() || r.GetArchiveSha256() != hash || !slices.Equal(r.GetComponentIds(), []string{"gsm-agent"}) {
+		return nil, status.Error(codes.InvalidArgument, "无效测试请求")
+	}
+	n.apply = &v1.TaskStatus{TaskId: "apply-1", PluginId: taskOwner, Action: applyAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"archiveSha256": hash, "applied": []any{"gsm-agent"}, "agentRestarted": true})}
+	if n.loseApply {
+		return nil, status.Error(codes.Unavailable, secret)
+	}
+	return n.apply, nil
+}
+func (n *fakeNode) GetTask(_ context.Context, r *v1.GetTaskRequest, _ ...grpc.CallOption) (*v1.TaskStatus, error) {
+	k := r.GetSubmissionKey()
+	if k.GetPluginId() != taskOwner {
+		return nil, status.Error(codes.NotFound, "归属错误")
+	}
+	var task *v1.TaskStatus
+	switch k.GetAction() {
+	case prepareAction:
+		task = n.prepare
+	case applyAction:
+		task = n.apply
+	}
+	if task == nil || task.GetRequestId() != k.GetRequestId() {
+		return nil, status.Error(codes.NotFound, "无原任务")
+	}
+	return task, nil
+}
+func object(v map[string]any) *structpb.Struct {
+	s, err := structpb.NewStruct(v)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+func sealed(digest string, state v1.TransferState) *v1.PackageUpload {
+	size := uint64(42)
+	return &v1.PackageUpload{Transfer: &v1.TransferStatus{TransferId: uploadID, State: state, BytesTransferred: size, TotalSize: &size}, ArchiveSha256: &digest}
+}
+
+type fixture struct {
+	ctx                context.Context
+	now                time.Time
+	db                 *store.Store
+	log                *audit.Store
+	s                  *Service
+	actor, other, user store.User
+	nodes              map[string]*fakeNode
+	locks              map[string]*sync.Mutex
+}
+
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	log, err := audit.Open(filepath.Join(dir, "audit.db"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { log.Close() })
+	f := &fixture{ctx: context.Background(), now: time.Now().UTC(), db: db, log: log, nodes: map[string]*fakeNode{}, locks: map[string]*sync.Mutex{}}
+	for _, u := range []struct {
+		out        *store.User
+		name, role string
+	}{{&f.actor, "first", "admin"}, {&f.other, "other", "admin"}, {&f.user, "normal", "user"}} {
+		v, err := db.CreateUser(u.name, "test-password-123", u.role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*u.out = store.User{ID: v.ID, Username: v.Username, Role: v.Role}
+	}
+	for _, id := range []string{"A", "B"} {
+		host := strings.ToLower(id) + ".example.test"
+		f.nodes[id] = &fakeNode{now: func() time.Time { return f.now }, host: host, policy: &v1.PackagePolicy{MaxArchiveBytes: 100, SupportsAgentUpdate: true, AcceptsUnsignedArchives: true}, upload: sealed(hash, v1.TransferState_TRANSFER_STATE_COMPLETE)}
+		f.locks[id] = &sync.Mutex{}
+		if err := db.AddNode(f.ctx, store.Node{ID: id, Name: "节点 " + id, Endpoint: "https://" + host, Token: "hidden-token"}, f.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.restart()
+	return f
+}
+func (f *fixture) restart() {
+	f.s = New(f.db, f.log, func(ctx context.Context, id string, run func(store.Node, *agentclient.Client) error) error {
+		if f.locks[id] != nil {
+			f.locks[id].Lock()
+			defer f.locks[id].Unlock()
+		}
+		n, err := f.db.Node(ctx, id)
+		if err != nil {
+			return err
+		}
+		if n.Maintenance {
+			return store.ErrNodeMaintenance
+		}
+		fake := f.nodes[id]
+		if fake == nil || fake.offline {
+			return status.Error(codes.Unavailable, secret)
+		}
+		return run(n, &agentclient.Client{Plugins: fake, Packages: fake, Tasks: fake})
+	})
+	f.s.now = func() time.Time { return f.now }
+}
+func inspection() Inspection {
+	return Inspection{ArchiveSha256: hash, Size: 42, TargetOS: "linux", TargetArch: "x86_64", SignatureStatus: "absent", HasAgent: true}
+}
+func (f *fixture) create(id string, nodes ...string) (Batch, error) {
+	return f.s.Create(f.ctx, f.actor, "original", CreateRequest{ConfirmationID: id, ArchiveSha256: hash, NodeIDs: nodes}, func(commit func(Inspection, []store.Node) error) error {
+		all, err := f.db.Nodes(f.ctx)
+		if err != nil {
+			return err
+		}
+		return commit(inspection(), all)
+	})
+}
+func (f *fixture) ticket(t *testing.T, batch, node string) {
+	t.Helper()
+	got, err := f.s.Ticket(f.ctx, f.actor, batch, node, false)
+	if err != nil || got.UploadID != uploadID || !strings.Contains(got.URL, secret) {
+		t.Fatalf("签票失败：%+v %v", got, err)
+	}
+}
+func (f *fixture) target(t *testing.T, id, node, want string) Target {
+	t.Helper()
+	b, err := f.s.Get(f.ctx, f.actor, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range b.Targets {
+		if v.NodeID == node {
+			if v.Status != want || strings.Contains(v.Message, secret) {
+				t.Fatalf("%s 状态 %+v，预期 %s", node, v, want)
+			}
+			return v
+		}
+	}
+	t.Fatal("缺少目标", node)
+	return Target{}
+}
+
+func TestNodeUpgradeOnlySelectedAndLostReplies(t *testing.T) {
+	f := setup(t)
+	const batch = "confirmation-one"
+	if _, err := f.create(batch, "A"); err != nil {
+		t.Fatal(err)
+	}
+	a, b := f.nodes["A"], f.nodes["B"]
+	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "B", false); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Get(f.ctx, f.other, batch); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if list, err := f.s.List(f.ctx, f.other); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+	if _, err := f.s.List(f.ctx, f.user); !errors.Is(err, ErrForbidden) {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Create(f.ctx, f.actor, "original", CreateRequest{ConfirmationID: batch, ArchiveSha256: hash, NodeIDs: []string{"A"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.create(batch, "B"); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	a.losePrepare, a.loseApply = true, true
+	f.ticket(t, batch, "A")
+	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	f.s.reconcile(f.ctx)
+	if got := f.target(t, batch, "A", "preparing"); got.PrepareTaskID != "" {
+		t.Fatal(got)
+	}
+	f.restart()
+	f.s.reconcile(f.ctx)
+	if got := f.target(t, batch, "A", "applying"); got.PrepareTaskID == "" || got.ApplyTaskID != "" {
+		t.Fatal(got)
+	}
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	if got := f.target(t, batch, "A", "updated"); got.ApplyTaskID == "" {
+		t.Fatal(got)
+	}
+	if a.tickets != 1 || a.prepares != 1 || a.applies != 1 || b.tickets != 0 || b.prepares != 0 || b.applies != 0 {
+		t.Fatal("未选择节点被写入或出现重放")
+	}
+	events, err := f.log.List(f.ctx, f.actor.ID, 0, 20)
+	if err != nil || len(events) != 3 {
+		t.Fatalf("审计应只有确认、签票、终态：%+v %v", events, err)
+	}
+	for _, e := range events {
+		if strings.Contains(e.TargetID+e.Outcome+e.OperationLabel+e.Route, secret+"") || strings.Contains(e.TargetID+e.Route, "https://") {
+			t.Fatal("审计泄漏上传票据")
+		}
+	}
+}
+
+func TestNodeUpgradeNodeFailuresAndProtection(t *testing.T) {
+	f := setup(t)
+	const batch = "confirmation-two"
+	if _, err := f.create(batch, "B", "A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.create("confirmation-busy", "A"); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	if err := f.db.RemoveNode(f.ctx, "A"); !errors.Is(err, store.ErrNodeBusy) {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.ticket(t, batch, "B")
+	f.nodes["B"].upload = sealed(strings.Repeat("b", 64), v1.TransferState_TRANSFER_STATE_COMPLETE)
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "B", "failed")
+	f.s.reconcile(f.ctx)
+	a := f.nodes["A"]
+	a.offline = true
+	f.now = f.now.Add(applyReviewWindow + time.Second)
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "needsReview")
+	if active, err := f.db.HasActiveNodeUpgrade("A"); err != nil || !active {
+		t.Fatal(active, err)
+	}
+	if err := f.db.RemoveNode(f.ctx, "A"); !errors.Is(err, store.ErrNodeBusy) {
+		t.Fatal(err)
+	}
+	if _, err := f.create("confirmation-retry", "A"); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	a.offline = false
+	a.apply.State = v1.TaskState_TASK_STATE_FAILED
+	a.apply.Output = object(map[string]any{"archiveSha256": hash, "applied": []any{}, "rolledBack": true})
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "rolledBack")
+	if a.applies != 1 || f.nodes["B"].prepares != 0 || f.nodes["B"].applies != 0 {
+		t.Fatal("节点任务未隔离")
+	}
+	if err := f.db.RemoveNode(f.ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNodeUpgradePolicyMaintenanceAndUnsubmitted(t *testing.T) {
+	f := setup(t)
+	a, b := f.nodes["A"], f.nodes["B"]
+	b.policy.SupportsAgentUpdate = false
+	nodes, _ := f.db.Nodes(f.ctx)
+	result, err := f.s.Targets(f.ctx, inspection(), nodes, false)
+	if err != nil || !result.Targets[0].Eligible || result.Targets[1].Eligible || !strings.Contains(result.Targets[1].Reason, "独立更新执行器") {
+		t.Fatal(result, err)
+	}
+	wrong := inspection()
+	wrong.TargetArch = "aarch64"
+	if options, err := f.s.Targets(f.ctx, wrong, nodes, false); err != nil || options.Targets[0].Eligible {
+		t.Fatal(options, err)
+	}
+	b.policy.SupportsAgentUpdate = true
+	b.policy.AcceptsUnsignedArchives = false
+	b.policy.TrustedKeyIds = []string{"key-b"}
+	exact := inspection()
+	exact.SignatureStatus, exact.SigningKeyID = "verified", "key-a"
+	if options, err := f.s.Targets(f.ctx, exact, nodes, false); err != nil || options.Targets[1].Eligible {
+		t.Fatal(options, err)
+	}
+	exact.SigningKeyID = "key-b"
+	if options, err := f.s.Targets(f.ctx, exact, nodes, false); err != nil || !options.Targets[1].Eligible {
+		t.Fatal(options, err)
+	}
+	noAgent := inspection()
+	noAgent.HasAgent = false
+	if _, err := f.s.Targets(f.ctx, noAgent, nodes, false); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	const batch = "confirmation-three"
+	if _, err := f.create(batch, "A"); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.s.reconcile(f.ctx)
+	if err := f.db.SetNodeMaintenance(f.ctx, "A", true); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "notSubmitted")
+	if a.applies != 0 {
+		t.Fatal("维护后错误派发")
+	}
+	if err := f.db.SetNodeMaintenance(f.ctx, "A", false); err != nil {
+		t.Fatal(err)
+	}
+	const noTicket = "confirmation-lost-ticket"
+	if _, err := f.create(noTicket, "A"); err != nil {
+		t.Fatal(err)
+	}
+	a.loseTicket = true
+	if _, err := f.s.Ticket(f.ctx, f.actor, noTicket, "A", false); !errors.Is(err, ErrConflict) || strings.Contains(err.Error(), secret) {
+		t.Fatal(err)
+	}
+	f.s.reconcile(f.ctx)
+	f.target(t, noTicket, "A", "notSubmitted")
+	if a.tickets != 2 || a.prepares != 1 {
+		t.Fatal("签票不确定后被重放")
+	}
+	const untouched = "confirmation-no-browser"
+	if _, err := f.create(untouched, "A"); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(unsubmittedWindow + time.Second)
+	f.s.reconcile(f.ctx)
+	f.target(t, untouched, "A", "notSubmitted")
+}
+
+func TestNodeUpgradeSameBuildAndUntrustedTicket(t *testing.T) {
+	f := setup(t)
+	const batch = "confirmation-same"
+	if _, err := f.create(batch, "A"); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	f.nodes["A"].apply.Output = object(map[string]any{"archiveSha256": hash, "alreadyCurrent": true, "applied": []any{}, "agentRestarted": false})
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "alreadyCurrent")
+	base := "https://a.example.test"
+	path := "/gsm/package-upload/" + uploadID + "/" + secret
+	valid := &v1.TransferAccess{TransferId: uploadID, HttpsUrl: base + path, ExpiresAtUnixSeconds: f.now.Add(time.Minute).Unix()}
+	if _, ok := ticketFrom(base, valid, f.now); !ok {
+		t.Fatal("应接受合法票据")
+	}
+	for _, bad := range []string{"http://a.example.test" + path, "https://b.example.test" + path, "https://a.example.test:444" + path, "https://other@a.example.test" + path, base + path + "?", base + path + "#", base + path + "/extra", base + "/gsm/package-upload/" + uploadID + "/%2e%2e", base + "/gsm/package-upload/" + uploadID + "/" + strings.ToUpper(secret), base + "/gsm/package-upload/" + uploadID + "/" + secret[:31], base + "/gsm/package-upload/" + secret + "/" + secret} {
+		if _, ok := ticketFrom(base, &v1.TransferAccess{TransferId: uploadID, HttpsUrl: bad, ExpiresAtUnixSeconds: valid.ExpiresAtUnixSeconds}, f.now); ok {
+			t.Fatal("接受不可信票据", bad)
+		}
+	}
+	for _, id := range []string{"id", strings.ToUpper(uploadID), uploadID[:31]} {
+		if _, ok := ticketFrom(base, &v1.TransferAccess{TransferId: id, HttpsUrl: base + "/gsm/package-upload/" + id + "/" + secret, ExpiresAtUnixSeconds: valid.ExpiresAtUnixSeconds}, f.now); ok {
+			t.Fatal("接受错误上传编号", id)
+		}
+	}
+	if _, ok := ticketFrom(base, valid, time.Unix(valid.ExpiresAtUnixSeconds, 0)); ok {
+		t.Fatal("接受过期票据")
+	}
+}
+
+func TestNodeUpgradeMixedTransportDoesNotSign(t *testing.T) {
+	f := setup(t)
+	n, err := f.db.Node(f.ctx, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Endpoint = "http://a.example.test"
+	if err := f.db.UpdateNode(f.ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	for _, secure := range []bool{true, false} {
+		options, err := f.s.Targets(f.ctx, inspection(), []store.Node{n}, secure)
+		if err != nil || options.Targets[0].Eligible == secure || secure && options.Targets[0].Reason != mixedContentReason {
+			t.Fatal(options, err)
+		}
+	}
+	const batch = "confirmation-mixed"
+	if _, err := f.create(batch, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", true); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), mixedContentReason) {
+		t.Fatal(err)
+	}
+	f.target(t, batch, "A", "pending")
+	if f.nodes["A"].tickets != 0 {
+		t.Fatal("被拦截的节点仍然签票")
+	}
+}
+
+func TestNodeUpgradeConfirmAuditSurvivesRequestCancellation(t *testing.T) {
+	f := setup(t)
+	const id = "confirmation-cancelled"
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	b, err := f.s.Create(ctx, f.actor, "inspection", CreateRequest{ConfirmationID: id, ArchiveSha256: hash, NodeIDs: []string{"A"}}, func(commit func(Inspection, []store.Node) error) error {
+		nodes, err := f.db.Nodes(ctx)
+		if err != nil {
+			return err
+		}
+		err = commit(inspection(), nodes)
+		cancel()
+		return err
+	})
+	if err != nil || b.ID != id {
+		t.Fatal(b, err)
+	}
+	entries, err := f.log.List(f.ctx, f.actor.ID, 0, 10)
+	if err != nil || len(entries) != 1 || entries[0].Operation != "submitNodeUpgrade" {
+		t.Fatal(entries, err)
+	}
+	detail, err := f.log.Get(f.ctx, entries[0].ID, f.actor.ID)
+	if err != nil || detail.TargetID != id {
+		t.Fatal(detail, err)
+	}
+}
+
+func TestNodeUpgradeConcurrentTicketAndMismatchedTask(t *testing.T) {
+	f := setup(t)
+	const batch = "confirmation-concurrent"
+	if _, err := f.create(batch, "A"); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	for range 2 {
+		wg.Go(func() { _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); results <- err })
+	}
+	wg.Wait()
+	close(results)
+	successes := 0
+	for err := range results {
+		if err == nil {
+			successes++
+		} else if !errors.Is(err, ErrConflict) {
+			t.Fatal(err)
+		}
+	}
+	a := f.nodes["A"]
+	if successes != 1 || a.tickets != 1 {
+		t.Fatal("同一目标重复签票")
+	}
+	f.s.reconcile(f.ctx)
+	a.prepare.PluginId = "other-owner"
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "failed")
+	if a.applies != 0 {
+		t.Fatal("错误归属任务触发应用")
+	}
+}

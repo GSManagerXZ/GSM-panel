@@ -8,6 +8,7 @@ import {
   IconHome,
   IconListView,
   IconOrderedList,
+  IconServer,
   IconSetting,
   IconUserGroup,
   IconVersionStroked,
@@ -31,6 +32,8 @@ interface NavGroup {
 const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome /> };
 
 const TASKS: NavLeaf = { key: 'tasks', label: '任务中心', icon: <IconOrderedList /> };
+
+const NODES: NavLeaf = { key: 'nodes', label: '节点', icon: <IconServer /> };
 
 const USERS: NavLeaf = { key: 'users', label: '用户管理', icon: <IconUserGroup /> };
 
@@ -66,6 +69,7 @@ interface TopNavProps {
  * 顶栏主导航。桌面与窄屏共用同一组入口，不设侧边栏：
  * 一级入口 + 两个下拉分组（验证、设置），每个入口都带图标与文字，
  * 触屏不需要依赖悬停理解入口；下拉用 click 触发并支持键盘操作。
+ * 「节点」只在超级管理下出现，与路由层的角色守卫一致。
  */
 export function TopNav({ route, role, onNavigate }: TopNavProps) {
   const isAdmin = role === 'admin';
@@ -130,6 +134,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
     <nav className={styles.nav} aria-label="主导航">
       {renderLeaf(DASHBOARD)}
       {renderLeaf(TASKS)}
+      {isAdmin ? renderLeaf(NODES) : null}
       {isAdmin ? renderLeaf(USERS) : null}
       {renderGroup(VERIFY_GROUP)}
       {isAdmin ? renderGroup(SETTINGS_GROUP) : null}

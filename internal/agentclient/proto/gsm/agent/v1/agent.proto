@@ -1,0 +1,384 @@
+syntax = "proto3";
+
+package gsm.agent.v1;
+option go_package = "github.com/GSManagerXZ/GSM-agent/gen/go/gsm/agent/v1;agentv1";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+// R1：空宿主即可提供节点和能力查询，业务动作由当前就绪的插件发布。
+service NodeService {
+  rpc GetNodeInfo(google.protobuf.Empty) returns (NodeInfo);
+  rpc ListCapabilities(google.protobuf.Empty) returns (CapabilityList);
+}
+service PluginService {
+  rpc Invoke(InvokeRequest) returns (InvokeReply);
+}
+
+message NodeInfo {
+  string node_id = 1;
+  string boot_id = 2;
+  string agent_version = 3;
+  uint32 api_major = 4;
+  uint32 api_minor = 5;
+}
+message Action {
+  string name = 1;
+  google.protobuf.Struct input_schema = 2;
+  google.protobuf.Struct output_schema = 3;
+  bool asynchronous = 4;
+  bool cooperative_cancel = 5;
+}
+message Capability {
+  string plugin_id = 1;
+  string plugin_version = 2;
+  uint64 generation = 3;
+  repeated Action actions = 4;
+  repeated string streaming_methods = 5;
+}
+message CapabilityList { repeated Capability plugins = 1; }
+message InvokeRequest {
+  string request_id = 1;
+  string plugin_id = 2;
+  string action = 3;
+  google.protobuf.Struct input = 4;
+}
+message InvokeReply {
+  string request_id = 1;
+  string plugin_version = 2;
+  uint64 generation = 3;
+  google.protobuf.Struct output = 4;
+  // 仅异步动作返回；output 同时提供 taskId 和 state，供旧客户端查看。
+  TaskStatus task = 5;
+}
+
+// 与其他节点管理接口共用监听与鉴权；提交仍由 PluginService.Invoke 负责。
+service TaskService {
+  rpc GetTask(GetTaskRequest) returns (TaskStatus);
+  rpc CancelTask(CancelTaskRequest) returns (TaskStatus);
+}
+message GetTaskRequest {
+  oneof lookup {
+    string task_id = 1;
+    TaskSubmissionKey submission_key = 2;
+  }
+}
+message TaskSubmissionKey {
+  string plugin_id = 1;
+  string action = 2;
+  string request_id = 3;
+}
+// 排队任务可直接取消；运行中仅支持已协商的动作。断开 RPC 不取消任务。
+message CancelTaskRequest { string task_id = 1; }
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;
+  TASK_STATE_QUEUED = 1;
+  TASK_STATE_RUNNING = 2;
+  TASK_STATE_SUCCEEDED = 3;
+  TASK_STATE_FAILED = 4;
+  TASK_STATE_OUTCOME_UNKNOWN = 5;
+  TASK_STATE_CANCELLED = 6;
+}
+message TaskStatus {
+  string task_id = 1;
+  string plugin_id = 2;
+  string action = 3;
+  string request_id = 4;
+  TaskState state = 5;
+  int64 created_at_ms = 6;
+  int64 updated_at_ms = 7;
+  string plugin_version = 8;
+  optional uint64 generation = 9;
+  google.protobuf.Struct output = 10;
+  optional string error = 11;
+  // 仅运行中任务可能带进度；进度不持久化。
+  TaskProgress progress = 12;
+  // 仅支持协作取消的运行中任务携带；true 是请求，不是终态。
+  optional bool cancellation_requested = 13;
+}
+message TaskProgress {
+  string phase = 1;
+  uint64 bytes_transferred = 2;
+  optional uint64 total_bytes = 3;
+  optional uint64 bytes_per_second = 4;
+}
+
+// 管理接口在空节点上也可用；候选由节点本地发现，不接受上传或路径。
+service PluginManagementService {
+  rpc ListPlugins(google.protobuf.Empty) returns (PluginInventory);
+  rpc InstallPlugin(InstallPluginRequest) returns (PluginMutationReply);
+  rpc SetPluginEnabled(SetPluginEnabledRequest) returns (PluginMutationReply);
+  rpc ForceStopPlugin(ForceStopPluginRequest) returns (PluginMutationReply);
+  rpc UninstallPlugin(UninstallPluginRequest) returns (PluginMutationReply);
+  rpc ReloadPlugin(ReloadPluginRequest) returns (PluginMutationReply);
+  rpc GetPluginConfig(GetPluginConfigRequest) returns (GetPluginConfigReply);
+  rpc SavePluginConfig(SavePluginConfigRequest) returns (SavePluginConfigReply);
+}
+
+message PluginTarget { string os = 1; string arch = 2; }
+message PluginDependency { string plugin_id = 1; optional string version_requirement = 2; }
+message PluginMetadata {
+  string plugin_id = 1;
+  string version = 2;
+  string name = 3;
+  string description = 4;
+  PluginTarget package_target = 5;
+  repeated PluginTarget supported_targets = 6;
+  repeated PluginDependency dependencies = 7;
+  optional string agent_version_requirement = 8;
+  uint32 ipc_major = 9;
+  bool default_enabled = 10;
+}
+enum PluginProblemCode {
+  PLUGIN_PROBLEM_CODE_UNSPECIFIED = 0;
+  PLUGIN_PROBLEM_CODE_PLATFORM_MISMATCH = 1;
+  PLUGIN_PROBLEM_CODE_MISSING_PLATFORM_BUILD = 2;
+  PLUGIN_PROBLEM_CODE_AGENT_VERSION_MISMATCH = 3;
+  PLUGIN_PROBLEM_CODE_IPC_MISMATCH = 4;
+  PLUGIN_PROBLEM_CODE_INVALID_PACKAGE = 5;
+  PLUGIN_PROBLEM_CODE_DEPENDENCY = 6;
+  PLUGIN_PROBLEM_CODE_CANDIDATE_CHANGED = 7;
+  PLUGIN_PROBLEM_CODE_LIFECYCLE_FAILURE = 8;
+  PLUGIN_PROBLEM_CODE_CATALOG_UNAVAILABLE = 9;
+}
+message PluginProblem {
+  PluginProblemCode code = 1;
+  string message = 2;
+  repeated string related_plugin_ids = 3;
+  optional string required = 4;
+  optional string actual = 5;
+}
+message InstalledPlugin {
+  PluginMetadata metadata = 1;
+  string package_digest = 2;
+  bool enabled = 3;
+  optional uint64 generation = 4;
+  repeated uint64 stopping_generations = 5;
+  bool uninstall_pending = 6;
+  PluginProblem problem = 7;
+  optional uint64 worker_generation = 8;
+  bool custom_reload = 9;
+  bool has_editable_config = 10;
+}
+message PluginCandidate {
+  PluginMetadata metadata = 1;
+  string archive_sha256 = 2;
+  string package_digest = 3;
+  bool selectable = 4;
+  PluginProblem problem = 5;
+}
+message PluginInventory {
+  string boot_id = 1;
+  string agent_version = 2;
+  PluginTarget node_target = 3;
+  repeated InstalledPlugin installed = 4;
+  repeated PluginCandidate candidates = 5;
+  repeated PluginProblem catalog_problems = 6;
+  bool supports_reload = 7;
+  bool supports_config_edit = 8;
+}
+message InstallPluginRequest {
+  string request_id = 1;
+  string plugin_id = 2;
+  string archive_sha256 = 3;
+  string package_digest = 4;
+}
+message SetPluginEnabledRequest {
+  string request_id = 1;
+  string plugin_id = 2;
+  optional bool enabled = 3;
+}
+message ForceStopPluginRequest {
+  string request_id = 1;
+  string plugin_id = 2;
+  uint64 generation = 3;
+  string boot_id = 4;
+}
+message UninstallPluginRequest { string request_id = 1; string plugin_id = 2; }
+message ReloadPluginRequest { string request_id = 1; string plugin_id = 2; }
+message PluginMutationReply {
+  string request_id = 1;
+  bool applied = 2;
+  InstalledPlugin installed = 3;
+  PluginProblem problem = 4;
+}
+
+message GetPluginConfigRequest { string plugin_id = 1; }
+
+enum PluginConfigMode {
+  PLUGIN_CONFIG_MODE_UNSPECIFIED = 0;
+  PLUGIN_CONFIG_MODE_IN_PLACE = 1;
+  PLUGIN_CONFIG_MODE_RESTART_WORKER = 2;
+  PLUGIN_CONFIG_MODE_SAVE_ONLY = 3;
+}
+message PluginConfigField {
+  string key = 1;
+  string json_value = 2;
+}
+message GetPluginConfigReply {
+  string plugin_id = 1;
+  string revision = 2;
+  // 成功时总是提供；既有配置为空时也明确传空字符串。
+  optional string json_text = 3;
+  PluginConfigMode mode = 4;
+  repeated PluginConfigField fields = 5;
+  bool form_available = 6;
+}
+message SavePluginConfigRequest {
+  string request_id = 1;
+  string plugin_id = 2;
+  string expected_revision = 3;
+  optional string json_text = 4;
+}
+enum PluginConfigOutcome {
+  PLUGIN_CONFIG_OUTCOME_UNSPECIFIED = 0;
+  PLUGIN_CONFIG_OUTCOME_RELOADED = 1;
+  PLUGIN_CONFIG_OUTCOME_SAVED = 2;
+  PLUGIN_CONFIG_OUTCOME_UNCHANGED = 3;
+  PLUGIN_CONFIG_OUTCOME_RESTORED = 4;
+  PLUGIN_CONFIG_OUTCOME_NEEDS_REVIEW = 5;
+}
+message SavePluginConfigReply {
+  string request_id = 1;
+  InstalledPlugin installed = 2;
+  optional string revision = 3;
+  PluginConfigOutcome outcome = 4;
+  optional string message = 5;
+}
+
+// R3 原生、R5 容器复用同一终端契约。这里定义传输，不代表已提供后端。
+service TerminalService {
+  rpc Attach(stream TerminalRequest) returns (stream TerminalEvent);
+}
+service LogService {
+  rpc FollowLogs(LogSubscription) returns (stream LogEvent);
+}
+message RunRef { string instance_id = 1; string run_id = 2; }
+message Subscription { RunRef run = 1; optional uint64 after_seq = 2; }
+message Input { uint64 id = 1; bytes data = 2; }
+message Resize { uint64 id = 1; uint32 cols = 2; uint32 rows = 3; }
+message TerminalRequest {
+  oneof frame { Subscription open = 1; Input input = 2; Resize resize = 3; }
+}
+message Resized { uint64 id = 1; bool applied = 2; uint32 cols = 3; uint32 rows = 4; string error = 5; }
+message Output { uint64 seq = 1; bytes data = 2; }
+message HistoryGap { uint64 first_available_seq = 1; }
+message RunExit { optional int32 exit_code = 1; }
+message TerminalEvent {
+  oneof frame {
+    RunRef attached = 1;
+    Output output = 2;
+    uint64 accepted_input_id = 3;
+    Resized resized = 4;
+    HistoryGap gap = 5;
+    RunExit exited = 6;
+  }
+}
+message LogSubscription { Subscription cursor = 1; string source = 2; }
+message LogEvent { oneof frame { Output entry = 1; HistoryGap gap = 2; RunExit ended = 3; } }
+
+// 只订阅一个已存在的运行代次；结束订阅不等于停止实例，不回放历史样本。
+service ResourceService {
+  rpc Watch(ResourceWatchRequest) returns (stream ResourceReading);
+}
+message ResourceWatchRequest {
+  string plugin_id = 1;
+  RunRef run = 2;
+}
+message ResourceLimits {
+  optional uint32 cpu_millicores = 1;
+  optional uint64 memory_bytes = 2;
+  optional uint32 task_limit = 3;
+}
+message ResourceReading {
+  RunRef run = 1;
+  uint64 sampled_at_unix_ms = 2;
+  // 100% 表示占用一个逻辑核；缺省不是 0%。
+  optional double cpu_percent = 3;
+  optional uint64 memory_bytes = 4;
+  optional string memory_kind = 5;
+  optional uint64 task_count = 6;
+  optional string task_kind = 7;
+  optional uint64 rx_bytes = 8;
+  optional uint64 tx_bytes = 9;
+  optional uint64 read_bytes = 10;
+  optional uint64 write_bytes = 11;
+  ResourceLimits limits = 12;
+}
+
+// R4 文件插件：只在这里建任务、查状态；文件正文经浏览器可访问的 HTTPS 地址传输。
+service FileTransferService {
+  rpc CreateTransfer(CreateTransferRequest) returns (TransferAccess);
+  rpc GetTransferStatus(TransferQuery) returns (TransferStatus);
+}
+enum TransferDirection {
+  TRANSFER_DIRECTION_UNSPECIFIED = 0;
+  TRANSFER_DIRECTION_UPLOAD = 1;
+  TRANSFER_DIRECTION_DOWNLOAD = 2;
+}
+message CreateTransferRequest {
+  string request_id = 1;
+  TransferDirection direction = 2;
+  string path = 3;
+  // 仅下载可指定；省略或 0 表示不限速。
+  optional uint64 max_bytes_per_second = 4;
+  // 仅上传可指定；缺省不覆盖现有文件。
+  bool overwrite = 5;
+}
+message TransferAccess {
+  string transfer_id = 1;
+  string https_url = 2;
+  int64 expires_at_unix_seconds = 3;
+}
+message TransferQuery { string transfer_id = 1; }
+enum TransferState {
+  TRANSFER_STATE_UNSPECIFIED = 0;
+  TRANSFER_STATE_READY = 1;
+  TRANSFER_STATE_IN_PROGRESS = 2;
+  TRANSFER_STATE_COMPLETE = 3;
+  TRANSFER_STATE_FAILED = 4;
+  TRANSFER_STATE_EXPIRED = 5;
+  TRANSFER_STATE_OUTCOME_UNKNOWN = 6;
+}
+message TransferStatus {
+  string transfer_id = 1;
+  TransferState state = 2;
+  uint64 bytes_transferred = 3;
+  optional uint64 total_size = 4;
+  string error = 5;
+}
+
+// 维护归档在框架私有区暂存，不经过文件插件、不接受宿主目标路径。
+service PackageService {
+  rpc GetPolicy(google.protobuf.Empty) returns (PackagePolicy);
+  rpc BeginUpload(BeginPackageUploadRequest) returns (TransferAccess);
+  rpc GetUpload(TransferQuery) returns (PackageUpload);
+  rpc Prepare(PreparePackageRequest) returns (TaskStatus);
+  rpc Apply(ApplyPackageRequest) returns (TaskStatus);
+}
+message PackagePolicy {
+  uint64 max_archive_bytes = 1;
+  bool supports_agent_update = 2;
+  // 旧节点返回的发行信任提示；新节点不再要求发行签名。
+  repeated string trusted_key_ids = 3 [deprecated = true];
+  bool accepts_unsigned_archives = 4;
+}
+message BeginPackageUploadRequest {
+  string request_id = 1;
+  uint64 size = 2;
+  optional string archive_sha256 = 3;
+}
+message PackageUpload {
+  TransferStatus transfer = 1;
+  optional string archive_sha256 = 2;
+}
+message PreparePackageRequest {
+  string request_id = 1;
+  string upload_id = 2;
+}
+message ApplyPackageRequest {
+  string request_id = 1;
+  string preparation_task_id = 2;
+  string archive_sha256 = 3;
+  repeated string component_ids = 4;
+}

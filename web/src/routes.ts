@@ -5,6 +5,7 @@
 export type PanelRoute =
   | 'dashboard'
   | 'tasks'
+  | 'nodes'
   | 'config'
   | 'page'
   | 'users'
@@ -17,6 +18,7 @@ export type PanelRoute =
 export const ROUTE_TITLES: Record<PanelRoute, string> = {
   dashboard: '框架概览',
   tasks: '任务中心',
+  nodes: '节点',
   config: '配置验证',
   page: '页面渲染',
   users: '用户管理',
@@ -30,6 +32,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
 export const ROUTE_HASH: Record<PanelRoute, string> = {
   dashboard: '#/dashboard',
   tasks: '#/tasks',
+  nodes: '#/nodes',
   config: '#/config',
   page: '#/page',
   users: '#/users',
@@ -41,6 +44,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
 };
 
 const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
+  'nodes',
   'users',
   'audit',
   'logs',

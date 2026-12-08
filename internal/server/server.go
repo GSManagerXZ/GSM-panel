@@ -14,6 +14,8 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
@@ -33,6 +35,8 @@ type Server struct {
 	Tasks          *tasks.Runner
 	SystemUpgrade  *systemupgrade.Manager
 	PanelUpdater   *systemupgrade.Updater
+	Nodes          *nodes.Service
+	NodeUpgrade    *nodeupgrade.Service
 	upgradeApplyMu sync.Mutex
 	Audit          *audit.Store
 	RunLog         *runlog.Writer

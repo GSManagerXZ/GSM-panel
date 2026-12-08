@@ -36,6 +36,7 @@ type Manager struct {
 	mu          sync.Mutex
 	busy        bool
 	retained    string
+	latest      string
 	inspections map[string]Inspection
 }
 
@@ -96,6 +97,7 @@ func (m *Manager) Begin() (bool, error) {
 		m.inspections[m.retained] = item
 	}
 	m.retained = ""
+	m.latest = ""
 	m.busy = true
 	return true, nil
 }
@@ -195,6 +197,9 @@ func (m *Manager) Finish(id, status, message, safeError string, result *Result) 
 		if status == "succeeded" {
 			item.Progress = 100
 			item.Result = result
+			if result != nil {
+				m.latest = id
+			}
 		}
 		item.UpdatedAt = time.Now().UTC()
 		m.inspections[id] = item
@@ -225,6 +230,18 @@ func (m *Manager) Get(id string, ownerID int64) (Inspection, bool) {
 		return Inspection{}, false
 	}
 	return item, true
+}
+
+// WithNodeInspection keeps a new upload from invalidating the preview before a local batch commit.
+func (m *Manager) WithNodeInspection(id string, ownerID int64, use func(Inspection) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pruneLocked(time.Now().UTC())
+	item, ok := m.inspections[id]
+	if !ok || m.latest != id || item.OwnerID != ownerID || item.Status != "succeeded" || item.Result == nil {
+		return os.ErrNotExist
+	}
+	return use(item)
 }
 
 // ClaimArchive keeps later uploads from deleting the archive while confirmation is in progress.

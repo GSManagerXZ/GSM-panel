@@ -29,6 +29,7 @@ import {
   type ApplyReconciliation,
 } from '../../lib/systemUpgrade';
 import { InspectionPreview } from './InspectionPreview';
+import { NodeUpgrade } from './NodeUpgrade';
 import { PanelApply } from './PanelApply';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
@@ -58,6 +59,8 @@ export function UpgradePage() {
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadFailure, setUploadFailure] = useState<UploadFailure | null>(null);
   const [inspectionId, setInspectionId] = useState<string | undefined>(readStoredInspectionId);
+  // 只有仍持有本次上传的 File 时才允许节点升级复用它；刷新或恢复旧预检时为 null
+  const [inspectionFile, setInspectionFile] = useState<File | null>(null);
   const [receiptTaskId, setReceiptTaskId] = useState<number | undefined>(undefined);
   const [staleNotice, setStaleNotice] = useState<string | null>(null);
   const [adoptedNotice, setAdoptedNotice] = useState<string | null>(null);
@@ -119,6 +122,7 @@ export function UpgradePage() {
   const resetToPicker = useCallback(() => {
     clearStoredInspectionId();
     setInspectionId(undefined);
+    setInspectionFile(null);
     setReceiptTaskId(undefined);
     setSelected(null);
     setUploading(false);
@@ -163,6 +167,7 @@ export function UpgradePage() {
       setPendingUpload(false);
       setUploadFailure(null);
       setSelected(null);
+      setInspectionFile(null);
       setUploadProgress(null);
       setStaleNotice(null);
       setAdoptedNotice('已读取本机保存的预检编号，没有重复上传。分析状态见下方。');
@@ -194,6 +199,7 @@ export function UpgradePage() {
         setPendingUpload(false);
         setReceiptTaskId(receipt.taskId);
         setInspectionId(receipt.inspectionId);
+        setInspectionFile(selected);
         setUploading(false);
         setUploadProgress(null);
       })
@@ -284,6 +290,7 @@ export function UpgradePage() {
     }
     setUploadFailure(null);
     setSelected(null);
+    setInspectionFile(null);
     setUploadProgress(null);
     setStaleNotice(null);
     setAdoptedNotice('已读取本机保存的预检编号，没有重复上传。分析状态见下方。');
@@ -608,7 +615,7 @@ export function UpgradePage() {
     <div className={pageStyles.page}>
       <PageHeader
         title="系统升级"
-        description="上传发行包做只读分析，核对包内清单、整包摘要和可升级项。预检通过、包通过本机发行公钥验证且与当前平台、schema 相符时，可在此确认面板自升级；不提供节点升级入口。"
+        description="上传发行包做只读分析，核对包内清单、整包摘要和可升级项。面板自升级与节点 Agent 升级分别确认、互不捆绑：面板包通过本机发行公钥验证且与当前平台、schema 相符时可确认面板升级；包内含 gsm-agent 时可在下方选择节点。"
       />
 
       {inspectionId === undefined ? (
@@ -633,6 +640,7 @@ export function UpgradePage() {
               />
             )}
             {pendingUpload ? pendingPanel : picker}
+            <NodeUpgrade inspectionFile={null} />
           </div>
           <aside className={styles.aside} aria-labelledby="upgrade-scope-title">
             <div className={styles.asideBlock}>
@@ -649,7 +657,10 @@ export function UpgradePage() {
                 <li>
                   面板自升级：只切换面板程序（Go 后端与内嵌前端一起更新），不更新 Agent、插件、节点或独立运行实例；需通过本机发行公钥验证。
                 </li>
-                <li>分析在面板后台继续：刷新页面可按预检编号恢复；确认结果按原编号读取，断线不自动重发。</li>
+                <li>
+                  节点 Agent 升级：仅当包内含 gsm-agent 时开放；只更新所选节点的 Agent 本体，不更新插件、游戏或面板。由浏览器直接上传到节点，面板不转发包内容。
+                </li>
+                <li>分析在面板后台继续：刷新页面可按预检编号恢复；确认结果按原编号读取，断线不自动重发。节点批次关闭或刷新后也可按批次编号找回。</li>
               </ul>
             </div>
             <div className={styles.asideBlock}>
@@ -658,7 +669,9 @@ export function UpgradePage() {
               </Typography.Title>
               <ul className={styles.scopeList}>
                 <li>面板项对照当前版本、平台与 SQLite schema；版本相同不代表构建相同。</li>
-                <li>节点组件只显示包内声明；节点管理尚未开放，未验证兼容性。</li>
+                <li>
+                  节点是否可选由后端按节点身份、在线状态、OS/架构及节点包策略逐台判断；页面原样显示不可选原因，不用面板平台、schema 或签名结论代替节点策略。
+                </li>
                 <li>签名区分未携带、已携带未验证与已验证；已验证只说明与本机发行公钥匹配，不代表网页会执行包内程序。</li>
               </ul>
             </div>
@@ -696,6 +709,11 @@ export function UpgradePage() {
               </>
             )
           ) : null}
+          <NodeUpgrade
+            inspectionId={inspectionId}
+            result={inspection?.status === 'succeeded' ? inspectionResult : undefined}
+            inspectionFile={inspectionFile}
+          />
         </div>
       )}
     </div>

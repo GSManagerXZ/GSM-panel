@@ -103,6 +103,99 @@ func (e MCPStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for NodeStatus.
+const (
+	Maintenance NodeStatus = "maintenance"
+	Offline     NodeStatus = "offline"
+	Online      NodeStatus = "online"
+)
+
+// Valid indicates whether the value is a known member of the NodeStatus enum.
+func (e NodeStatus) Valid() bool {
+	switch e {
+	case Maintenance:
+		return true
+	case Offline:
+		return true
+	case Online:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodePluginActionAction.
+const (
+	Disable   NodePluginActionAction = "disable"
+	Enable    NodePluginActionAction = "enable"
+	ForceStop NodePluginActionAction = "forceStop"
+	Install   NodePluginActionAction = "install"
+	Reload    NodePluginActionAction = "reload"
+	Uninstall NodePluginActionAction = "uninstall"
+)
+
+// Valid indicates whether the value is a known member of the NodePluginActionAction enum.
+func (e NodePluginActionAction) Valid() bool {
+	switch e {
+	case Disable:
+		return true
+	case Enable:
+		return true
+	case ForceStop:
+		return true
+	case Install:
+		return true
+	case Reload:
+		return true
+	case Uninstall:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodeUpgradeBatchTargetsStatus.
+const (
+	NodeUpgradeBatchTargetsStatusAlreadyCurrent NodeUpgradeBatchTargetsStatus = "alreadyCurrent"
+	NodeUpgradeBatchTargetsStatusApplying       NodeUpgradeBatchTargetsStatus = "applying"
+	NodeUpgradeBatchTargetsStatusFailed         NodeUpgradeBatchTargetsStatus = "failed"
+	NodeUpgradeBatchTargetsStatusNeedsReview    NodeUpgradeBatchTargetsStatus = "needsReview"
+	NodeUpgradeBatchTargetsStatusNotSubmitted   NodeUpgradeBatchTargetsStatus = "notSubmitted"
+	NodeUpgradeBatchTargetsStatusPending        NodeUpgradeBatchTargetsStatus = "pending"
+	NodeUpgradeBatchTargetsStatusPreparing      NodeUpgradeBatchTargetsStatus = "preparing"
+	NodeUpgradeBatchTargetsStatusRolledBack     NodeUpgradeBatchTargetsStatus = "rolledBack"
+	NodeUpgradeBatchTargetsStatusUpdated        NodeUpgradeBatchTargetsStatus = "updated"
+	NodeUpgradeBatchTargetsStatusUploading      NodeUpgradeBatchTargetsStatus = "uploading"
+)
+
+// Valid indicates whether the value is a known member of the NodeUpgradeBatchTargetsStatus enum.
+func (e NodeUpgradeBatchTargetsStatus) Valid() bool {
+	switch e {
+	case NodeUpgradeBatchTargetsStatusAlreadyCurrent:
+		return true
+	case NodeUpgradeBatchTargetsStatusApplying:
+		return true
+	case NodeUpgradeBatchTargetsStatusFailed:
+		return true
+	case NodeUpgradeBatchTargetsStatusNeedsReview:
+		return true
+	case NodeUpgradeBatchTargetsStatusNotSubmitted:
+		return true
+	case NodeUpgradeBatchTargetsStatusPending:
+		return true
+	case NodeUpgradeBatchTargetsStatusPreparing:
+		return true
+	case NodeUpgradeBatchTargetsStatusRolledBack:
+		return true
+	case NodeUpgradeBatchTargetsStatusUpdated:
+		return true
+	case NodeUpgradeBatchTargetsStatusUploading:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PanelUpgradeApplicationStatus.
 const (
 	PanelUpgradeApplicationStatusFailed           PanelUpgradeApplicationStatus = "failed"
@@ -268,6 +361,33 @@ func (e TaskScope) Valid() bool {
 	case TaskScopeAll:
 		return true
 	case TaskScopeMine:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SaveNodePluginConfig200JSONResponseBodyOutcome.
+const (
+	SaveNodePluginConfig200JSONResponseBodyOutcomeNeedsReview SaveNodePluginConfig200JSONResponseBodyOutcome = "needsReview"
+	SaveNodePluginConfig200JSONResponseBodyOutcomeReloaded    SaveNodePluginConfig200JSONResponseBodyOutcome = "reloaded"
+	SaveNodePluginConfig200JSONResponseBodyOutcomeRestored    SaveNodePluginConfig200JSONResponseBodyOutcome = "restored"
+	SaveNodePluginConfig200JSONResponseBodyOutcomeSaved       SaveNodePluginConfig200JSONResponseBodyOutcome = "saved"
+	SaveNodePluginConfig200JSONResponseBodyOutcomeUnchanged   SaveNodePluginConfig200JSONResponseBodyOutcome = "unchanged"
+)
+
+// Valid indicates whether the value is a known member of the SaveNodePluginConfig200JSONResponseBodyOutcome enum.
+func (e SaveNodePluginConfig200JSONResponseBodyOutcome) Valid() bool {
+	switch e {
+	case SaveNodePluginConfig200JSONResponseBodyOutcomeNeedsReview:
+		return true
+	case SaveNodePluginConfig200JSONResponseBodyOutcomeReloaded:
+		return true
+	case SaveNodePluginConfig200JSONResponseBodyOutcomeRestored:
+		return true
+	case SaveNodePluginConfig200JSONResponseBodyOutcomeSaved:
+		return true
+	case SaveNodePluginConfig200JSONResponseBodyOutcomeUnchanged:
 		return true
 	default:
 		return false
@@ -495,6 +615,379 @@ type MCPStatus struct {
 
 // MCPStatusStatus MCP 服务就绪或不可用。
 type MCPStatusStatus string
+
+// Node defines model for Node.
+type Node struct {
+	// AgentVersion 节点当前报告的 Agent 版本。
+	AgentVersion *string `json:"agentVersion,omitempty"`
+
+	// ApiMajor 节点管理 API 主版本。
+	ApiMajor *int `json:"apiMajor,omitempty"`
+
+	// ApiMinor 节点管理 API 次版本。
+	ApiMinor *int `json:"apiMinor,omitempty"`
+
+	// Arch 节点报告的处理器架构。
+	Arch *string `json:"arch,omitempty"`
+
+	// BootId 当前 Agent 启动编号。
+	BootId *string `json:"bootId,omitempty"`
+
+	// Endpoint 节点公布的 HTTP(S) 接入地址。
+	Endpoint string `json:"endpoint"`
+
+	// Fingerprint 接入时指定的 TLS 证书指纹。
+	Fingerprint *string `json:"fingerprint,omitempty"`
+
+	// Id 首次认证绑定的稳定节点编号。
+	Id string `json:"id"`
+
+	// LastSeenAt 最近通过节点身份校验的时间。
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+
+	// Name 面板登记的节点名称。
+	Name string `json:"name"`
+
+	// Os 节点报告的操作系统。
+	Os *string `json:"os,omitempty"`
+
+	// Reason 连接失败或维护状态说明。
+	Reason *string `json:"reason,omitempty"`
+
+	// Status 当前面板的连接状态或维护意图。
+	Status NodeStatus `json:"status"`
+}
+
+// NodeStatus 当前面板的连接状态或维护意图。
+type NodeStatus string
+
+// NodeCapability defines model for NodeCapability.
+type NodeCapability struct {
+	// Actions 该插件当前公开的可调用动作。
+	Actions []struct {
+		// Asynchronous 是否提交持久异步任务。
+		Asynchronous bool `json:"asynchronous"`
+
+		// CooperativeCancel 运行中是否支持协作取消。
+		CooperativeCancel bool `json:"cooperativeCancel"`
+
+		// Name 在面板核实的节点或插件显示名称。
+		Name string `json:"name"`
+	} `json:"actions"`
+
+	// Generation 节点报告的代次，十进制字符串以保留完整精度。
+	Generation string `json:"generation"`
+
+	// PluginId 节点清单中的稳定插件编号。
+	PluginId string `json:"pluginId"`
+
+	// PluginVersion 发布就绪能力的插件版本。
+	PluginVersion string `json:"pluginVersion"`
+
+	// StreamingMethods 该就绪插件公开的流方法名称。
+	StreamingMethods []string `json:"streamingMethods"`
+}
+
+// NodeChange defines model for NodeChange.
+type NodeChange struct {
+	// Endpoint Agent 发布的 HTTP(S) 地址，不带管理令牌或路径。
+	Endpoint string `json:"endpoint"`
+
+	// Fingerprint 可选的 TLS 叶证书 SHA-256 指纹；更新时省略保留、空串清除。
+	Fingerprint *string `json:"fingerprint,omitempty"`
+
+	// Name 在面板核实的节点或插件显示名称。
+	Name string `json:"name"`
+
+	// Token 节点安装入口提供的令牌，只用于接入验证，不在响应回显。
+	Token *string `json:"token,omitempty"`
+}
+
+// NodeInstalledPlugin defines model for NodeInstalledPlugin.
+type NodeInstalledPlugin struct {
+	// CustomReload 是否由 Worker 原位重载；否则节点可重启相应 Worker。
+	CustomReload bool `json:"customReload"`
+
+	// Enabled 插件是否已启用，不等同于已就绪。
+	Enabled bool `json:"enabled"`
+
+	// Generation 节点报告的代次，十进制字符串以保留完整精度。
+	Generation *string `json:"generation,omitempty"`
+
+	// HasEditableConfig 节点是否发现已有可编辑配置。
+	HasEditableConfig bool               `json:"hasEditableConfig"`
+	Metadata          NodePluginMetadata `json:"metadata"`
+
+	// PackageDigest 节点原插件候选的组件 SHA-256，防止候选变更。
+	PackageDigest string             `json:"packageDigest"`
+	Problem       *NodePluginProblem `json:"problem,omitempty"`
+
+	// StoppingGenerations 正在停止的 Worker 代次列表。
+	StoppingGenerations *[]string `json:"stoppingGenerations,omitempty"`
+
+	// UninstallPending 当前插件是否正在等待卸载收尾。
+	UninstallPending bool `json:"uninstallPending"`
+
+	// WorkerGeneration 可强停的 Worker 代次，十进制字符串。
+	WorkerGeneration *string `json:"workerGeneration,omitempty"`
+}
+
+// NodePluginAction defines model for NodePluginAction.
+type NodePluginAction struct {
+	// Action 要执行的插件生命周期动作。
+	Action NodePluginActionAction `json:"action"`
+
+	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
+	ArchiveSha256 *string `json:"archiveSha256,omitempty"`
+
+	// BootId 本次 Agent 启动编号，固定强停的 Worker 所属启动。
+	BootId *string `json:"bootId,omitempty"`
+
+	// Generation 节点报告的代次，十进制字符串以保留完整精度。
+	Generation *string `json:"generation,omitempty"`
+
+	// PackageDigest 节点原插件候选的组件 SHA-256，防止候选变更。
+	PackageDigest *string `json:"packageDigest,omitempty"`
+}
+
+// NodePluginActionAction 要执行的插件生命周期动作。
+type NodePluginActionAction string
+
+// NodePluginCandidate defines model for NodePluginCandidate.
+type NodePluginCandidate struct {
+	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
+	ArchiveSha256 string             `json:"archiveSha256"`
+	Metadata      NodePluginMetadata `json:"metadata"`
+
+	// PackageDigest 节点原插件候选的组件 SHA-256，防止候选变更。
+	PackageDigest string             `json:"packageDigest"`
+	Problem       *NodePluginProblem `json:"problem,omitempty"`
+
+	// Selectable 节点上该候选是否可安装。
+	Selectable bool `json:"selectable"`
+}
+
+// NodePluginConfig defines model for NodePluginConfig.
+type NodePluginConfig struct {
+	// Fields Agent 提供的可编辑字段及各字段 JSON 原值。
+	Fields *[]struct {
+		// JsonValue 字段原有的 JSON 值文本。
+		JsonValue *string `json:"jsonValue,omitempty"`
+
+		// Key 配置字段键。
+		Key *string `json:"key,omitempty"`
+	} `json:"fields,omitempty"`
+
+	// FormAvailable 是否可按结构化字段编辑此配置。
+	FormAvailable bool `json:"formAvailable"`
+
+	// JsonText 完整插件 JSON 原文，不写入审计。
+	JsonText string `json:"jsonText"`
+
+	// Mode 节点支持的配置保存或重载方式。
+	Mode string `json:"mode"`
+
+	// Revision 读取时取得的配置版本；保存时用于并发检查。
+	Revision string `json:"revision"`
+}
+
+// NodePluginMetadata defines model for NodePluginMetadata.
+type NodePluginMetadata struct {
+	// AgentVersionRequirement 插件要求的 Agent 版本范围。
+	AgentVersionRequirement *string `json:"agentVersionRequirement,omitempty"`
+
+	// Dependencies 插件声明的依赖。
+	Dependencies *[]struct {
+		// PluginId 依赖的插件 ID。
+		PluginId *string `json:"pluginId,omitempty"`
+
+		// VersionRequirement 依赖版本要求。
+		VersionRequirement *string `json:"versionRequirement,omitempty"`
+	} `json:"dependencies,omitempty"`
+
+	// Description 节点提供的插件用途。
+	Description string `json:"description"`
+
+	// Name 在面板核实的节点或插件显示名称。
+	Name string `json:"name"`
+
+	// PackageTarget 包声明的目标平台。
+	PackageTarget *struct {
+		// Arch 目标架构。
+		Arch *string `json:"arch,omitempty"`
+
+		// Os 目标操作系统。
+		Os *string `json:"os,omitempty"`
+	} `json:"packageTarget,omitempty"`
+
+	// PluginId 节点清单中的稳定插件编号。
+	PluginId string `json:"pluginId"`
+
+	// SupportedTargets 插件支持的平台列表。
+	SupportedTargets *[]struct {
+		// Arch 目标架构。
+		Arch *string `json:"arch,omitempty"`
+
+		// Os 目标操作系统。
+		Os *string `json:"os,omitempty"`
+	} `json:"supportedTargets,omitempty"`
+
+	// Version 插件包声明的版本。
+	Version string `json:"version"`
+}
+
+// NodePluginProblem defines model for NodePluginProblem.
+type NodePluginProblem struct {
+	// Code Agent 返回的稳定问题类别。
+	Code string `json:"code"`
+
+	// Message 节点报告或面板归纳的处理结果说明，不用于推断成功。
+	Message string `json:"message"`
+
+	// RelatedPluginIds 与问题相关的插件编号。
+	RelatedPluginIds *[]string `json:"relatedPluginIds,omitempty"`
+}
+
+// NodePlugins defines model for NodePlugins.
+type NodePlugins struct {
+	// BootId 本次 Agent 启动编号，固定强停的 Worker 所属启动。
+	BootId string `json:"bootId"`
+
+	// Candidates 节点本地发现的候选包，不接收浏览器上传。
+	Candidates []NodePluginCandidate `json:"candidates"`
+
+	// Capabilities 节点实际就绪的插件能力，不表示已安装的全部插件。
+	Capabilities []NodeCapability `json:"capabilities"`
+
+	// CatalogProblems 节点发现本地候选时产生的问题。
+	CatalogProblems []NodePluginProblem `json:"catalogProblems"`
+
+	// Installed 已安装插件及当前生命周期状态。
+	Installed []NodeInstalledPlugin `json:"installed"`
+
+	// SupportsConfigEdit 目标节点是否支持读取和保存已有配置。
+	SupportsConfigEdit bool `json:"supportsConfigEdit"`
+
+	// SupportsReload 目标节点是否支持手动重载插件。
+	SupportsReload bool `json:"supportsReload"`
+}
+
+// NodeRegistration defines model for NodeRegistration.
+type NodeRegistration struct {
+	// Endpoint Agent 发布的 HTTP(S) 地址，不带管理令牌或路径。
+	Endpoint string `json:"endpoint"`
+
+	// Fingerprint 可选的 TLS 叶证书 SHA-256 指纹；更新时省略保留、空串清除。
+	Fingerprint *string `json:"fingerprint,omitempty"`
+
+	// Name 在面板核实的节点或插件显示名称。
+	Name string `json:"name"`
+
+	// Token 节点安装入口提供的令牌，只用于接入验证，不在响应回显。
+	Token *string `json:"token,omitempty"`
+}
+
+// NodeUpgradeBatch defines model for NodeUpgradeBatch.
+type NodeUpgradeBatch struct {
+	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
+	ArchiveSha256 string `json:"archiveSha256"`
+
+	// CreatedAt 批次确认并持久化的 UTC 时间。
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id 稳定节点编号；批次中使用原确认编号。
+	Id string `json:"id"`
+
+	// InspectionId 归档本次面板预检编号。
+	InspectionId string `json:"inspectionId"`
+
+	// Size 经面板预检记录的归档压缩字节数。
+	Size int64 `json:"size"`
+
+	// Targets 逐节点的资格初筛或原批次状态。
+	Targets []struct {
+		// ApplyTaskId Agent 持久记录的原 Agent 应用任务编号。
+		ApplyTaskId *string `json:"applyTaskId,omitempty"`
+
+		// Message 节点报告或面板归纳的处理结果说明，不用于推断成功。
+		Message *string `json:"message,omitempty"`
+
+		// Name 在面板核实的节点或插件显示名称。
+		Name string `json:"name"`
+
+		// NodeId 登记时校验绑定的稳定节点编号。
+		NodeId string `json:"nodeId"`
+
+		// PrepareTaskId Agent 持久记录的原包准备任务编号。
+		PrepareTaskId *string `json:"prepareTaskId,omitempty"`
+
+		// Status 节点连接或原升级任务的当前状态。
+		Status NodeUpgradeBatchTargetsStatus `json:"status"`
+
+		// UploadId Agent 返回的原上传编号。
+		UploadId *string `json:"uploadId,omitempty"`
+	} `json:"targets"`
+}
+
+// NodeUpgradeBatchTargetsStatus 节点连接或原升级任务的当前状态。
+type NodeUpgradeBatchTargetsStatus string
+
+// NodeUpgradeConfirmation defines model for NodeUpgradeConfirmation.
+type NodeUpgradeConfirmation struct {
+	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
+	ArchiveSha256 string `json:"archiveSha256"`
+
+	// ConfirmationId 客户端生成的原确认编号；重试必须保持原摘要及目标集合。
+	ConfirmationId string `json:"confirmationId"`
+
+	// NodeIds 本次明确勾选的节点编号集合。
+	NodeIds []string `json:"nodeIds"`
+}
+
+// NodeUpgradeOptions defines model for NodeUpgradeOptions.
+type NodeUpgradeOptions struct {
+	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
+	ArchiveSha256 string `json:"archiveSha256"`
+
+	// Size 经面板预检记录的归档压缩字节数。
+	Size int64 `json:"size"`
+
+	// Targets 逐节点的资格初筛或原批次状态。
+	Targets []struct {
+		// AgentVersion 节点当前报告的 Agent 版本。
+		AgentVersion *string `json:"agentVersion,omitempty"`
+
+		// Arch 节点实际报告的处理器架构。
+		Arch *string `json:"arch,omitempty"`
+
+		// Eligible 是否通过面板初筛；仍须由节点最终预检。
+		Eligible bool `json:"eligible"`
+
+		// Name 在面板核实的节点或插件显示名称。
+		Name string `json:"name"`
+
+		// NodeId 登记时校验绑定的稳定节点编号。
+		NodeId string `json:"nodeId"`
+
+		// Os 节点实际报告的操作系统。
+		Os *string `json:"os,omitempty"`
+
+		// Reason 离线、维护或不满足选点条件的原因。
+		Reason *string `json:"reason,omitempty"`
+	} `json:"targets"`
+}
+
+// NodeUploadTicket defines model for NodeUploadTicket.
+type NodeUploadTicket struct {
+	// ExpiresAt 该单次票据失效的 UTC 时间。
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// UploadId Agent 返回的原上传编号。
+	UploadId string `json:"uploadId"`
+
+	// Url 单次传输权限，不应记录或缓存。
+	Url string `json:"url"`
+}
 
 // PanelLogEntry defines model for PanelLogEntry.
 type PanelLogEntry struct {
@@ -835,6 +1328,18 @@ type From = time.Time
 // Limit defines model for Limit.
 type Limit = int
 
+// NodeBatchPath defines model for NodeBatchPath.
+type NodeBatchPath = string
+
+// NodeInspectionPath defines model for NodeInspectionPath.
+type NodeInspectionPath = string
+
+// NodePath defines model for NodePath.
+type NodePath = string
+
+// PluginPath defines model for PluginPath.
+type PluginPath = string
+
 // TaskScope defines model for TaskScope.
 type TaskScope string
 
@@ -892,6 +1397,24 @@ type ListMyAuditParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// SetNodeConnectionJSONBody defines body for SetNodeConnection for application/json ContentType.
+type SetNodeConnectionJSONBody struct {
+	// Maintenance true 仅断开当前面板；false 恢复并核对原节点身份。
+	Maintenance bool `json:"maintenance"`
+}
+
+// SaveNodePluginConfigJSONBody defines body for SaveNodePluginConfig for application/json ContentType.
+type SaveNodePluginConfigJSONBody struct {
+	// ExpectedRevision 读取配置时取得的版本号，变化时拒绝覆盖。
+	ExpectedRevision string `json:"expectedRevision"`
+
+	// JsonText 完整插件 JSON 原文，不写入审计。
+	JsonText string `json:"jsonText"`
+}
+
+// SaveNodePluginConfig200JSONResponseBodyOutcome defines model for SaveNodePluginConfig200JSONResponseBody.Outcome.
+type SaveNodePluginConfig200JSONResponseBodyOutcome string
+
 // SubmitSystemUpgradeInspectionMultipartBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartBody struct {
 	// Archive 单个 Windows ZIP 或 Linux TAR.GZ 文件，最多 1 GiB。
@@ -934,8 +1457,26 @@ type LoginJSONRequestBody = LoginRequest
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyRequest
 
+// AddNodeJSONRequestBody defines body for AddNode for application/json ContentType.
+type AddNodeJSONRequestBody = NodeRegistration
+
+// UpdateNodeJSONRequestBody defines body for UpdateNode for application/json ContentType.
+type UpdateNodeJSONRequestBody = NodeChange
+
+// SetNodeConnectionJSONRequestBody defines body for SetNodeConnection for application/json ContentType.
+type SetNodeConnectionJSONRequestBody SetNodeConnectionJSONBody
+
+// ActOnNodePluginJSONRequestBody defines body for ActOnNodePlugin for application/json ContentType.
+type ActOnNodePluginJSONRequestBody = NodePluginAction
+
+// SaveNodePluginConfigJSONRequestBody defines body for SaveNodePluginConfig for application/json ContentType.
+type SaveNodePluginConfigJSONRequestBody SaveNodePluginConfigJSONBody
+
 // SubmitSystemUpgradeInspectionMultipartRequestBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspectionMultipartBody
+
+// SubmitNodeUpgradeJSONRequestBody defines body for SubmitNodeUpgrade for application/json ContentType.
+type SubmitNodeUpgradeJSONRequestBody = NodeUpgradeConfirmation
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequest
@@ -987,6 +1528,36 @@ type ServerInterface interface {
 	// GetMyAudit 读取当前会话用户的一条操作审计详情
 	// (GET /api/v1/me/audit/{auditID})
 	GetMyAudit(c *gin.Context, auditID int64)
+	// ListNodes 读取节点名册
+	// (GET /api/v1/nodes)
+	ListNodes(c *gin.Context)
+	// AddNode 登记并校验节点身份
+	// (POST /api/v1/nodes)
+	AddNode(c *gin.Context)
+	// RemoveNode 仅移除面板登记
+	// (DELETE /api/v1/nodes/{nodeId})
+	RemoveNode(c *gin.Context, nodeId NodePath)
+	// GetNode 读取节点连接状态
+	// (GET /api/v1/nodes/{nodeId})
+	GetNode(c *gin.Context, nodeId NodePath)
+	// UpdateNode 修改已登记节点
+	// (PATCH /api/v1/nodes/{nodeId})
+	UpdateNode(c *gin.Context, nodeId NodePath)
+	// SetNodeConnection 维护下线或恢复连接
+	// (PUT /api/v1/nodes/{nodeId}/connection)
+	SetNodeConnection(c *gin.Context, nodeId NodePath)
+	// ListNodePlugins 读取节点插件及就绪能力
+	// (GET /api/v1/nodes/{nodeId}/plugins)
+	ListNodePlugins(c *gin.Context, nodeId NodePath)
+	// ActOnNodePlugin 执行一项插件生命周期操作
+	// (POST /api/v1/nodes/{nodeId}/plugins/{pluginId}/actions)
+	ActOnNodePlugin(c *gin.Context, nodeId NodePath, pluginId PluginPath)
+	// GetNodePluginConfig 读取已有插件配置
+	// (GET /api/v1/nodes/{nodeId}/plugins/{pluginId}/config)
+	GetNodePluginConfig(c *gin.Context, nodeId NodePath, pluginId PluginPath)
+	// SaveNodePluginConfig 按版本保存已有插件配置
+	// (PUT /api/v1/nodes/{nodeId}/plugins/{pluginId}/config)
+	SaveNodePluginConfig(c *gin.Context, nodeId NodePath, pluginId PluginPath)
 	// GetOpenAPIDocument 读取当前版本的 API 文档
 	// (GET /api/v1/openapi.json)
 	GetOpenAPIDocument(c *gin.Context)
@@ -1005,6 +1576,24 @@ type ServerInterface interface {
 	// ApplyPanelUpgrade 确认应用已预检的面板升级
 	// (POST /api/v1/system-upgrade/inspections/{inspectionID}/apply)
 	ApplyPanelUpgrade(c *gin.Context, inspectionID string)
+	// SubmitNodeUpgrade 确认选中的节点升级批次
+	// (POST /api/v1/system-upgrade/inspections/{inspectionID}/node-applications)
+	SubmitNodeUpgrade(c *gin.Context, inspectionID NodeInspectionPath)
+	// ListNodeUpgradeTargets 查询本人的预检可用节点
+	// (GET /api/v1/system-upgrade/inspections/{inspectionID}/node-targets)
+	ListNodeUpgradeTargets(c *gin.Context, inspectionID NodeInspectionPath)
+	// ListNodeUpgrades 列出本人确认的节点升级批次
+	// (GET /api/v1/system-upgrade/node-applications)
+	ListNodeUpgrades(c *gin.Context)
+	// GetNodeUpgrade 查询本人节点升级原批次
+	// (GET /api/v1/system-upgrade/node-applications/{batchId})
+	GetNodeUpgrade(c *gin.Context, batchId NodeBatchPath)
+	// IssueNodeUpgradeTicket 为确认批次的单个节点领取一次性直传票据
+	// (POST /api/v1/system-upgrade/node-applications/{batchId}/nodes/{nodeId}/ticket)
+	IssueNodeUpgradeTicket(c *gin.Context, batchId NodeBatchPath, nodeId NodePath)
+	// CheckNodeUpgradeUpload 核对一次已签票的直传
+	// (POST /api/v1/system-upgrade/node-applications/{batchId}/nodes/{nodeId}/uploaded)
+	CheckNodeUpgradeUpload(c *gin.Context, batchId NodeBatchPath, nodeId NodePath)
 	// ListTasks 分页读取面板异步任务
 	// (GET /api/v1/tasks)
 	ListTasks(c *gin.Context, params ListTasksParams)
@@ -1365,6 +1954,259 @@ func (siw *ServerInterfaceWrapper) GetMyAudit(c *gin.Context) {
 	siw.Handler.GetMyAudit(c, auditID)
 }
 
+// ListNodes operation middleware
+func (siw *ServerInterfaceWrapper) ListNodes(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListNodes(c)
+}
+
+// AddNode operation middleware
+func (siw *ServerInterfaceWrapper) AddNode(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.AddNode(c)
+}
+
+// RemoveNode operation middleware
+func (siw *ServerInterfaceWrapper) RemoveNode(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RemoveNode(c, nodeId)
+}
+
+// GetNode operation middleware
+func (siw *ServerInterfaceWrapper) GetNode(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNode(c, nodeId)
+}
+
+// UpdateNode operation middleware
+func (siw *ServerInterfaceWrapper) UpdateNode(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateNode(c, nodeId)
+}
+
+// SetNodeConnection operation middleware
+func (siw *ServerInterfaceWrapper) SetNodeConnection(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetNodeConnection(c, nodeId)
+}
+
+// ListNodePlugins operation middleware
+func (siw *ServerInterfaceWrapper) ListNodePlugins(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListNodePlugins(c, nodeId)
+}
+
+// ActOnNodePlugin operation middleware
+func (siw *ServerInterfaceWrapper) ActOnNodePlugin(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pluginId" -------------
+	var pluginId PluginPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pluginId", c.Param("pluginId"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pluginId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ActOnNodePlugin(c, nodeId, pluginId)
+}
+
+// GetNodePluginConfig operation middleware
+func (siw *ServerInterfaceWrapper) GetNodePluginConfig(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pluginId" -------------
+	var pluginId PluginPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pluginId", c.Param("pluginId"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pluginId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodePluginConfig(c, nodeId, pluginId)
+}
+
+// SaveNodePluginConfig operation middleware
+func (siw *ServerInterfaceWrapper) SaveNodePluginConfig(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "pluginId" -------------
+	var pluginId PluginPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pluginId", c.Param("pluginId"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pluginId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SaveNodePluginConfig(c, nodeId, pluginId)
+}
+
 // GetOpenAPIDocument operation middleware
 func (siw *ServerInterfaceWrapper) GetOpenAPIDocument(c *gin.Context) {
 
@@ -1477,6 +2319,162 @@ func (siw *ServerInterfaceWrapper) ApplyPanelUpgrade(c *gin.Context) {
 	}
 
 	siw.Handler.ApplyPanelUpgrade(c, inspectionID)
+}
+
+// SubmitNodeUpgrade operation middleware
+func (siw *ServerInterfaceWrapper) SubmitNodeUpgrade(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inspectionID" -------------
+	var inspectionID NodeInspectionPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionID", c.Param("inspectionID"), &inspectionID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inspectionID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SubmitNodeUpgrade(c, inspectionID)
+}
+
+// ListNodeUpgradeTargets operation middleware
+func (siw *ServerInterfaceWrapper) ListNodeUpgradeTargets(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inspectionID" -------------
+	var inspectionID NodeInspectionPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionID", c.Param("inspectionID"), &inspectionID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inspectionID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListNodeUpgradeTargets(c, inspectionID)
+}
+
+// ListNodeUpgrades operation middleware
+func (siw *ServerInterfaceWrapper) ListNodeUpgrades(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListNodeUpgrades(c)
+}
+
+// GetNodeUpgrade operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeUpgrade(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "batchId" -------------
+	var batchId NodeBatchPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "batchId", c.Param("batchId"), &batchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter batchId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeUpgrade(c, batchId)
+}
+
+// IssueNodeUpgradeTicket operation middleware
+func (siw *ServerInterfaceWrapper) IssueNodeUpgradeTicket(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "batchId" -------------
+	var batchId NodeBatchPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "batchId", c.Param("batchId"), &batchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter batchId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.IssueNodeUpgradeTicket(c, batchId, nodeId)
+}
+
+// CheckNodeUpgradeUpload operation middleware
+func (siw *ServerInterfaceWrapper) CheckNodeUpgradeUpload(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "batchId" -------------
+	var batchId NodeBatchPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "batchId", c.Param("batchId"), &batchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter batchId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CheckNodeUpgradeUpload(c, batchId, nodeId)
 }
 
 // ListTasks operation middleware
@@ -1693,6 +2691,22 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 		ErrorHandler:       errorHandler,
 	}
 
+	router.GET(options.BaseURL+"/api/v1/nodes", wrapper.ListNodes)
+	router.POST(options.BaseURL+"/api/v1/nodes", wrapper.AddNode)
+	router.DELETE(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.RemoveNode)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.GetNode)
+	router.PATCH(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.UpdateNode)
+	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/connection", wrapper.SetNodeConnection)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/plugins", wrapper.ListNodePlugins)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/plugins/:pluginId/actions", wrapper.ActOnNodePlugin)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/plugins/:pluginId/config", wrapper.GetNodePluginConfig)
+	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/plugins/:pluginId/config", wrapper.SaveNodePluginConfig)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/node-targets", wrapper.ListNodeUpgradeTargets)
+	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/node-applications", wrapper.SubmitNodeUpgrade)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/node-applications", wrapper.ListNodeUpgrades)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId", wrapper.GetNodeUpgrade)
+	router.POST(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId/nodes/:nodeId/ticket", wrapper.IssueNodeUpgradeTicket)
+	router.POST(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId/nodes/:nodeId/uploaded", wrapper.CheckNodeUpgradeUpload)
 	router.GET(options.BaseURL+"/api/v1/health", wrapper.GetHealth)
 	router.POST(options.BaseURL+"/api/v1/auth/login", wrapper.Login)
 	router.GET(options.BaseURL+"/api/v1/auth/session", wrapper.GetSession)
