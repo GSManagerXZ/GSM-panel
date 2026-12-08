@@ -46,7 +46,6 @@ export function AuditPage() {
 
   const appliedFrom = isoFromDate(applied.from);
   const appliedTo = isoFromDate(applied.to);
-  // 筛选与游标共同构成查询身份：请求失败时保留的旧数据不能冒充新查询，也不能继续旧分页
   const queryKey = `${applied.userId ?? ''}|${appliedFrom ?? ''}|${appliedTo ?? ''}|${cursor ?? ''}`;
   const load = useCallback(
     () =>
@@ -108,6 +107,7 @@ export function AuditPage() {
     <div className={styles.page}>
       <PageHeader
         title="操作审计"
+        badge={page === undefined ? null : <span className={styles.countBadge}>本页 {entries.length} 条</span>}
         description="查询所有账号的操作记录，包含未认证请求。列表按编号降序；详情不包含原始请求、响应或凭据。"
         actions={
           <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
@@ -197,56 +197,58 @@ export function AuditPage() {
         )}
       </section>
 
-      <div className={styles.exportBar}>
-        <div className={styles.stackTight}>
-          <span className={styles.metaText}>当前筛选：{filterSummary(applied)}</span>
-          {dirty ? (
-            <Typography.Text type="warning" size="small">
-              筛选条件有未应用的修改；导出仍使用最近一次应用的筛选。
-            </Typography.Text>
-          ) : null}
-        </div>
-        <Typography.Text
-          link={{ href: exportUrl, target: '_blank', rel: 'noopener noreferrer' }}
-          icon={<IconDownload />}
-          underline
-          onClick={describeDownload}
-        >
-          导出当前筛选结果（JSON Lines）
-        </Typography.Text>
-      </div>
-
-      <p className={styles.downloadStatus} role="status" aria-live="polite">
-        {downloadNotice ?? '导出为 UTF-8 JSON Lines，按编号降序；数据量过大时请缩小时间范围后重试。'}
-      </p>
-
       {firstLoadFailed ? null : (
         <AuditTable
           items={entries}
           loading={page === undefined || resource.phase === 'loading'}
           showActor
+          header={
+            <>
+              <div className={styles.stackTight}>
+                <span className={styles.metaText}>当前筛选：{filterSummary(applied)}</span>
+                {dirty ? (
+                  <Typography.Text type="warning" size="small">
+                    筛选条件有未应用的修改；导出仍使用最近一次应用的筛选。
+                  </Typography.Text>
+                ) : null}
+              </div>
+              <Typography.Text
+                link={{ href: exportUrl, target: '_blank', rel: 'noopener noreferrer' }}
+                icon={<IconDownload />}
+                underline
+                onClick={describeDownload}
+              >
+                导出筛选结果（JSONL）
+              </Typography.Text>
+            </>
+          }
+          footer={
+            <>
+              <span className={styles.metaText}>
+                {nextBefore === undefined ? '已到末页' : '还有更早的记录'} · 每次 {PAGE_LIMIT} 条
+              </span>
+              <div className={styles.actions}>
+                {nextBefore === undefined ? null : (
+                  <Button size="small" onClick={() => setCursor(nextBefore)}>
+                    下一页
+                  </Button>
+                )}
+                {cursor === undefined ? null : (
+                  <Button size="small" theme="borderless" onClick={() => setCursor(undefined)}>
+                    回到最新
+                  </Button>
+                )}
+              </div>
+            </>
+          }
           emptyText="当前筛选下没有审计记录。可以清除时间范围或用户 ID 后重试。"
           onOpenDetail={setDetailID}
         />
       )}
 
-      {firstLoadFailed ? null : (
-        <div className={styles.pager}>
-          <span className={styles.metaText}>
-            {nextBefore === undefined ? '已到末页' : '还有更早的记录'}
-          </span>
-          <div className={styles.actions}>
-            {nextBefore === undefined ? null : (
-              <Button onClick={() => setCursor(nextBefore)}>下一页</Button>
-            )}
-            {cursor === undefined ? null : (
-              <Button theme="borderless" onClick={() => setCursor(undefined)}>
-                回到最新
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
+      <p className={styles.downloadStatus} role="status" aria-live="polite">
+        {downloadNotice ?? '导出为 UTF-8 JSON Lines，按编号降序；数据量过大时请缩小时间范围后重试。'}
+      </p>
 
       <AuditDetailModal auditID={detailID} variant="admin" onClose={() => setDetailID(null)} />
     </div>

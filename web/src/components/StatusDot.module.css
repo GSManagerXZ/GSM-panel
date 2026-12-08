@@ -1,0 +1,74 @@
+.dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.green {
+  background-color: var(--semi-color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-success) 20%, transparent);
+}
+
+.amber {
+  background-color: var(--semi-color-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-warning) 20%, transparent);
+}
+
+.red {
+  background-color: var(--semi-color-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-danger) 20%, transparent);
+}
+
+.blue {
+  background-color: var(--semi-color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-primary) 20%, transparent);
+}
+
+.violet {
+  background-color: var(--semi-color-info);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-info) 20%, transparent);
+}
+
+.grey {
+  background-color: var(--semi-color-text-3);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-text-3) 14%, transparent);
+}
+
+.pulse::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background-color: currentColor;
+  opacity: 0;
+  animation: dotPulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.green.pulse {
+  color: var(--semi-color-success);
+}
+
+.amber.pulse {
+  color: var(--semi-color-warning);
+}
+
+.blue.pulse {
+  color: var(--semi-color-primary);
+}
+
+@keyframes dotPulse {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.45;
+  }
+
+  70%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}

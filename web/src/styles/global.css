@@ -4,11 +4,19 @@ body,
   height: 100%;
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
   color: var(--semi-color-text-0);
   background-color: var(--semi-color-bg-0);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 ::selection {
@@ -21,9 +29,41 @@ body {
   outline-offset: 2px;
 }
 
+/* 程序化聚焦容器（如切换路由后的主内容与标题锚点）不绘制整块外框，保留所有交互控件的焦点可见性 */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
 * {
   scrollbar-color: var(--semi-color-fill-2) transparent;
   scrollbar-width: thin;
+}
+
+/* 统一 Semi Modal 视觉质感与 footer={null} 表单底部呼吸空间，不覆写任何 --semi-* 变量 */
+.semi-modal-content {
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+}
+
+.semi-modal-footer {
+  padding-bottom: 18px;
+}
+
+/* 统一表格内圆角与紧凑行质感（不覆写 Semi 变量） */
+.semi-table-thead > .semi-table-row > .semi-table-row-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--semi-color-text-2);
+  background-color: var(--semi-color-fill-0);
+  white-space: nowrap;
+}
+
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  transition: background-color 140ms ease;
+}
+
+.semi-table-placeholder {
+  text-align: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -41,6 +41,7 @@ import { DeleteDialog } from './dialogs/DeleteDialog';
 import { OperationDialog } from './dialogs/OperationDialog';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { useSession } from '../../../auth/SessionProvider';
+import { StatusDot } from '../../../components/StatusDot';
 import { instancesApi, type InstanceDetail } from '../../../api/instances';
 import { messageOf } from '../../../lib/format';
 import { copyWithNotice } from '../../../lib/clipboard';
@@ -562,21 +563,24 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   <Typography.Title heading={4} component="h1" className={styles.title}>
                     {instance.name}
                   </Typography.Title>
-                  <Tag size="small" color={stateMeta.tone}>
-                    {stateMeta.label}
-                  </Tag>
+                  <span className={styles.statusInline}>
+                    <StatusDot tone={stateMeta.tone} pulse={running} />
+                    <Tag size="small" type="light" color={stateMeta.tone}>
+                      {stateMeta.label}
+                    </Tag>
+                  </span>
                   {extras.deleting ? (
-                    <Tag size="small" color="red">
+                    <Tag size="small" type="light" color="red">
                       删除中
                     </Tag>
                   ) : null}
                   {extras.expiryPending ? (
-                    <Tag size="small" color="amber">
+                    <Tag size="small" type="light" color="amber">
                       到期，待停机
                     </Tag>
                   ) : null}
                   {expiryMeta.expired && !extras.expiryPending ? (
-                    <Tag size="small" color="amber">
+                    <Tag size="small" type="light" color="amber">
                       已到期
                     </Tag>
                   ) : null}
@@ -764,19 +768,26 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               <article className={styles.fact}>
                 <p className={styles.factLabel}>节点与类型</p>
                 <p className={styles.factValue}>{instance.nodeName ?? instance.nodeId}</p>
-                <p className={styles.factSub}>
-                  {modeMeta.label}
-                  {modeMeta.known ? '' : '（未识别的类型，按后端原值显示）'}
-                  <span className={styles.mono}> · {instance.nodeId}</span>
+                <p className={styles.factSubSingle}>
+                  <span className={styles.factModeLabel}>
+                    {modeMeta.label}
+                    {modeMeta.known ? '' : '（未识别）'} ·
+                  </span>
+                  <span className={`${styles.mono} ${styles.nodeIdEllipsis}`} title={instance.nodeId}>
+                    {instance.nodeId}
+                  </span>
                 </p>
               </article>
 
               <article className={styles.fact}>
                 <p className={styles.factLabel}>运行状态</p>
                 <p className={styles.factValue}>
-                  <Tag size="small" color={stateMeta.tone}>
-                    {stateMeta.label}
-                  </Tag>
+                  <span className={styles.statusInline}>
+                    <StatusDot tone={stateMeta.tone} pulse={running} />
+                    <Tag size="small" type="light" color={stateMeta.tone}>
+                      {stateMeta.label}
+                    </Tag>
+                  </span>
                   {running && uptime !== '' ? <span className={styles.factUptime}>已运行 {uptime}</span> : null}
                 </p>
                 <p className={styles.factSub}>
@@ -787,12 +798,14 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               {isAdmin ? (
                 <article className={styles.fact}>
                   <p className={styles.factLabel}>工作目录</p>
-                  <p className={`${styles.factValue} ${styles.mono} ${styles.wrapAny}`}>
-                    <span ref={workDirRef}>
+                  <div className={styles.workDirRow}>
+                    <span
+                      ref={workDirRef}
+                      className={styles.workDirPath}
+                      title={(instance.workDir ?? '') === '' ? undefined : instance.workDir}
+                    >
                       {(instance.workDir ?? '') === '' ? '未返回' : instance.workDir}
                     </span>
-                  </p>
-                  <div className={styles.factActions}>
                     <Tooltip content="复制工作目录" trigger="hover">
                       <Button
                         theme="borderless"
@@ -803,14 +816,15 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                         onClick={() => void handleCopyWorkDir()}
                       />
                     </Tooltip>
-                    {instance.createDirectory === true ? (
-                      <span className={styles.factSub}>提交时会创建缺失的目录</span>
-                    ) : null}
                   </div>
-                  {copyStatus === '' ? null : (
+                  {copyStatus !== '' ? (
                     <p className={styles.factSub} role="status">
                       {copyStatus}
                     </p>
+                  ) : instance.createDirectory === true ? (
+                    <p className={styles.factSub}>提交时会创建缺失的目录</p>
+                  ) : (
+                    <p className={styles.factSub}>节点宿主路径</p>
                   )}
                 </article>
               ) : null}

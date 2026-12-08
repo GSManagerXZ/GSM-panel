@@ -1,13 +1,15 @@
+/* Remote 纯 CSS Modules 样式：严格隔离，零全局选择器，仅消费宿主提供的 --semi-color-* */
+
 .root {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -18,9 +20,9 @@
 .note {
   margin: 0;
   color: var(--semi-color-text-2);
-  font-size: 13px;
-  line-height: 1.7;
-  max-width: 70ch;
+  font-size: 12.5px;
+  line-height: 1.65;
+  max-width: 78ch;
 }
 
 .mono {
@@ -29,33 +31,109 @@
   word-break: break-word;
 }
 
+.factGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.factItem {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.factItemWide {
+  grid-column: 1 / -1;
+}
+
+.factKey {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.factVal {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .statusList {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--semi-color-border);
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
 }
 
 .statusRow {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px 12px;
   flex-wrap: wrap;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--semi-color-border);
+  padding: 10px 14px;
+}
+
+.statusRow + .statusRow {
+  border-top: 1px solid var(--semi-color-border);
 }
 
 .statusName {
   min-width: 96px;
   color: var(--semi-color-text-0);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.dotGreen {
+  background-color: var(--semi-color-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-success) 20%, transparent);
+}
+
+.dotAmber {
+  background-color: var(--semi-color-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-warning) 20%, transparent);
+}
+
+.dotRed {
+  background-color: var(--semi-color-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-danger) 20%, transparent);
+}
+
+.dotGrey {
+  background-color: var(--semi-color-text-3);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semi-color-text-3) 14%, transparent);
 }
 
 .statusMeta {
   color: var(--semi-color-text-2);
   font-size: 12px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tokenList {
@@ -63,39 +141,45 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 4px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
 }
 
 .tokenRow {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 4px 8px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--semi-color-border);
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
 }
 
 .swatch {
-  grid-column: 1;
-  grid-row: 1;
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   border: 1px solid var(--semi-color-border);
 }
 
+.tokenInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .tokenName {
-  grid-column: 2;
-  grid-row: 1;
-  color: var(--semi-color-text-1);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
+  font-weight: 500;
   word-break: break-all;
 }
 
 .tokenValue {
-  grid-column: 2;
-  grid-row: 2;
   color: var(--semi-color-text-2);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 11px;
@@ -111,20 +195,26 @@
 .copyRow {
   display: flex;
   align-items: center;
-  gap: 4px 12px;
+  gap: 8px 10px;
   flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
   font-size: 13px;
 }
 
 .copyLabel {
-  min-width: 88px;
+  min-width: 84px;
   color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .copyValue {
-  flex: 0 1 auto;
+  flex: 1 1 200px;
   min-width: 0;
-  color: var(--semi-color-text-1);
+  color: var(--semi-color-text-0);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12px;
   word-break: break-all;

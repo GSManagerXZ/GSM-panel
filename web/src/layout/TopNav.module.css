@@ -1,7 +1,7 @@
 .nav {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -11,12 +11,18 @@
 .navButton {
   flex: none;
   height: 32px;
-  padding: 0 10px;
-  border-radius: var(--semi-border-radius-small);
+  padding: 0 11px;
+  border-radius: 8px;
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--semi-color-text-1);
   white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.navButton:hover {
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
 }
 
 .navButton.navButtonActive {
@@ -26,7 +32,7 @@
 }
 
 .navButton.navButtonActive:hover {
-  background-color: var(--semi-color-primary-light-default);
+  background-color: var(--semi-color-primary-light-hover);
   color: var(--semi-color-primary);
 }
 
@@ -36,19 +42,26 @@
 }
 
 .chevron {
-  margin-left: 2px;
+  margin-left: 3px;
   font-size: 12px;
   color: var(--semi-color-text-3);
   vertical-align: -1px;
 }
 
+.dropdownMenu {
+  min-width: 184px;
+}
+
 @media (max-width: 900px) {
   .nav {
-    gap: 0;
-    padding-bottom: 2px;
+    gap: 2px;
+    width: 100%;
+    padding: 2px 0 0;
   }
 
   .navButton {
-    padding: 0 8px;
+    padding: 0 10px;
+    height: 30px;
+    font-size: 13px;
   }
 }

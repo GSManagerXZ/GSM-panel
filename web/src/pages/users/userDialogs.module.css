@@ -1,0 +1,176 @@
+/* 用户管理弹层：角色选择卡与密码强度条，仅使用 Semi 语义变量 */
+
+.roleGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.roleCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.roleCard:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 42%, var(--semi-color-border));
+}
+
+.roleCardActive {
+  border-color: var(--semi-color-primary);
+  background-color: var(--semi-color-primary-light-default);
+  box-shadow: 0 0 0 1px var(--semi-color-primary);
+}
+
+.roleCard:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.roleCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.roleIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-primary);
+  font-size: 14px;
+}
+
+.roleTitle {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.roleDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.fieldBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.fieldLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fieldLabel {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.fieldHelp {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.strengthBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.strengthBars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.strengthSeg {
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--semi-color-fill-1);
+  transition: background-color 160ms ease;
+}
+
+.segRed {
+  background-color: var(--semi-color-danger);
+}
+
+.segAmber {
+  background-color: var(--semi-color-warning);
+}
+
+.segBlue {
+  background-color: var(--semi-color-primary);
+}
+
+.segGreen {
+  background-color: var(--semi-color-success);
+}
+
+.strengthMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+}
+
+.genNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  font-size: 12px;
+  color: var(--semi-color-text-1);
+}
+
+.genValue {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--semi-color-text-0);
+  word-break: break-all;
+  user-select: all;
+}
+
+@media (max-width: 540px) {
+  .roleGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

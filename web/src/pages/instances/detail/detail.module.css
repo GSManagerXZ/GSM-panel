@@ -1,4 +1,4 @@
-/* 实例详情：只用 --semi-* 变量；终端画布是唯一固定深色区域（ANSI 输出需要稳定对比度） */
+/* 实例详情：统一使用 --semi-color-* 变量；仅 .terminal 作用域内固定 #0a0e14 曜石深底 */
 
 .page {
   display: flex;
@@ -9,56 +9,63 @@
 
 .shell {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 196px minmax(0, 1fr);
   align-items: start;
-  gap: 20px;
+  gap: 18px;
   min-width: 0;
 }
 
-/* 实例功能侧栏：只作用于当前实例，不替代顶栏 */
+/* 实例功能侧栏：与顶部身份卡严格齐平，仅作用于当前实例 */
 
 .rail {
   position: sticky;
-  top: 0;
+  top: 72px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
   padding: 10px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
 }
 
 .backButton {
   justify-content: flex-start;
   width: 100%;
+  border-radius: 8px;
   color: var(--semi-color-text-1);
+  font-weight: 500;
 }
 
 .railNav,
 .railActions {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
 .railNav {
+  padding-top: 6px;
   padding-bottom: 6px;
+  border-top: 1px solid var(--semi-color-border);
   border-bottom: 1px solid var(--semi-color-border);
 }
 
 .railActions {
-  padding-top: 6px;
-  border-top: 1px solid var(--semi-color-border);
+  padding-top: 4px;
 }
 
 .railLabel {
-  margin: 0 0 4px;
-  padding: 0 12px;
+  margin: 2px 0 4px;
+  padding: 0 10px;
   color: var(--semi-color-text-2);
   font-size: 11px;
+  font-weight: 600;
   letter-spacing: 0.04em;
 }
 
@@ -67,13 +74,15 @@
   justify-content: flex-start;
   width: 100%;
   gap: 8px;
+  border-radius: 8px;
   color: var(--semi-color-text-1);
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .railItemActive {
   background-color: var(--semi-color-primary-light-default);
   color: var(--semi-color-primary);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .railChevron {
@@ -83,7 +92,7 @@
 
 .railNote {
   margin: 0;
-  padding: 4px 12px 2px;
+  padding: 4px 10px 2px;
   color: var(--semi-color-text-2);
   font-size: 11.5px;
   line-height: 1.6;
@@ -92,22 +101,25 @@
 .main {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   min-width: 0;
 }
 
-/* 身份行 + 电源 */
+/* 顶部紧凑身份栏 + 原型风语义电源组 */
 
 .hero {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 16px;
-  padding: 14px 16px;
+  padding: 14px 18px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
 }
 
 .identity {
@@ -115,15 +127,16 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex: 1 1 320px;
 }
 
 .avatar {
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   background-color: var(--semi-color-primary-light-default);
   color: var(--semi-color-primary);
   font-size: 18px;
@@ -140,19 +153,27 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 6px 8px;
   min-width: 0;
 }
 
-.titleRow:focus-visible {
-  outline: 2px solid var(--semi-color-focus-border);
-  outline-offset: 2px;
-  border-radius: var(--semi-border-radius-small);
+.titleRow:focus {
+  outline: none;
 }
 
 .title {
   margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+}
+
+.statusInline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .metaLine {
@@ -162,7 +183,7 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .heroActions {
@@ -170,6 +191,7 @@
   align-items: flex-start;
   gap: 8px;
   margin-left: auto;
+  flex-wrap: wrap;
 }
 
 .powerGroup {
@@ -183,7 +205,69 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
+}
+
+button.powerBtn:global(.semi-button) {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-weight: 550;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+button.powerBtnStart:global(.semi-button) {
+  background-color: var(--semi-color-success);
+  border-color: var(--semi-color-success);
+  color: var(--semi-color-white);
+}
+
+button.powerBtnStart:global(.semi-button):not(:disabled):hover {
+  background-color: var(--semi-color-success-hover);
+  border-color: var(--semi-color-success-hover);
+  color: var(--semi-color-white);
+}
+
+button.powerBtnRestart:global(.semi-button) {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 36%, transparent);
+  color: var(--semi-color-warning);
+}
+
+button.powerBtnRestart:global(.semi-button):not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 24%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 52%, transparent);
+  color: var(--semi-color-warning-hover);
+}
+
+button.powerBtnStop:global(.semi-button) {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 13%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-danger) 34%, transparent);
+  color: var(--semi-color-danger);
+}
+
+button.powerBtnStop:global(.semi-button):not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 24%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-danger) 52%, transparent);
+  color: var(--semi-color-danger-hover);
+}
+
+button.powerBtnForceStop:global(.semi-button) {
+  background-color: var(--semi-color-danger);
+  border-color: var(--semi-color-danger);
+  color: var(--semi-color-white);
+}
+
+button.powerBtnForceStop:global(.semi-button):not(:disabled):hover {
+  background-color: var(--semi-color-danger-hover);
+  border-color: var(--semi-color-danger-hover);
+  color: var(--semi-color-white);
+}
+
+button.powerBtn:global(.semi-button):disabled {
+  background-color: var(--semi-color-fill-0);
+  border-color: var(--semi-color-border);
+  color: var(--semi-color-disabled-text);
+  opacity: 0.75;
 }
 
 .powerHint {
@@ -191,7 +275,7 @@
   max-width: 340px;
   color: var(--semi-color-text-2);
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.45;
   text-align: right;
 }
 
@@ -215,27 +299,27 @@
   margin: 0;
   color: var(--semi-color-text-0);
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 650;
   outline: none;
 }
 
 .sectionTitle:focus-visible {
   outline: 2px solid var(--semi-color-focus-border);
   outline-offset: 2px;
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 6px;
 }
 
 .sectionMeta {
   min-width: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .subTitle {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   color: var(--semi-color-text-0);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
@@ -245,6 +329,7 @@
   background: none;
   color: var(--semi-color-primary);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -252,21 +337,36 @@
   text-decoration: underline;
 }
 
-/* 终端：固定深色画布，仅在本作用域内定义颜色 */
+/* 终端画布：严格限定在 .terminal 作用域内的曜石深底 #0a0e14 */
 
 .terminal {
-  --gsm-term-bg: #0b1410;
-  --gsm-term-bar: #11201a;
-  --gsm-term-text: #e6f2ea;
-  --gsm-term-muted: #9fb5aa;
-  --gsm-term-line: rgba(230, 242, 234, 0.12);
+  --gsm-term-bg: #0a0e14;
+  --gsm-term-bar: #101621;
+  --gsm-term-text: #e2e8f0;
+  --gsm-term-muted: #94a3b8;
+  --gsm-term-line: rgba(148, 163, 184, 0.16);
+  --gsm-term-ok: #34d399;
+  --gsm-term-warn: #fbbf24;
+  --gsm-term-bad: #f87171;
 
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--gsm-term-bg);
+  box-shadow:
+    0 2px 6px color-mix(in srgb, var(--semi-color-black) 8%, transparent),
+    0 8px 24px color-mix(in srgb, var(--semi-color-black) 6%, transparent);
+}
+
+.terminalFullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  height: 100vh;
+  border: none;
+  border-radius: 0;
 }
 
 .terminalBar {
@@ -274,26 +374,55 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 14px;
-  min-height: 40px;
-  padding: 4px 10px;
+  min-height: 42px;
+  padding: 4px 12px;
   border-bottom: 1px solid var(--gsm-term-line);
   background-color: var(--gsm-term-bar);
   color: var(--gsm-term-muted);
   font-size: 12px;
 }
 
+.terminalPhaseWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.terminalDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--gsm-term-muted);
+}
+
+.terminalDot[data-phase='attached'] {
+  background-color: var(--gsm-term-ok);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
+}
+
+.terminalDot[data-phase='connecting'] {
+  background-color: var(--gsm-term-warn);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.22);
+}
+
+.terminalDot[data-phase='error'],
+.terminalDot[data-phase='exited'] {
+  background-color: var(--gsm-term-bad);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.22);
+}
+
 .terminalPhase {
   color: var(--gsm-term-text);
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .terminalPhase[data-phase='attached'] {
-  color: #7fe3b4;
+  color: var(--gsm-term-ok);
 }
 
 .terminalPhase[data-phase='error'],
 .terminalPhase[data-phase='exited'] {
-  color: #ffb4a8;
+  color: var(--gsm-term-bad);
 }
 
 .terminalFact {
@@ -314,14 +443,25 @@
   color: var(--gsm-term-text);
 }
 
+.terminalActions :global(.semi-button:hover:not(:disabled)) {
+  background-color: rgba(148, 163, 184, 0.14);
+}
+
 .terminalBanner {
-  margin: 8px;
+  margin: 8px 10px 0;
 }
 
 .terminalScreen {
   position: relative;
   height: 46vh;
-  padding: 8px 4px 4px 8px;
+  min-height: 320px;
+  padding: 10px 6px 6px 10px;
+}
+
+.terminalFullscreen .terminalScreen {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
 }
 
 .terminalHost {
@@ -344,7 +484,7 @@
   place-items: center;
   margin: 0;
   padding: 24px;
-  background-color: rgba(11, 20, 16, 0.88);
+  background-color: rgba(10, 14, 20, 0.88);
   color: var(--gsm-term-muted);
   font-size: 13px;
   line-height: 1.7;
@@ -357,114 +497,162 @@
   border-top: 1px solid var(--gsm-term-line);
   color: var(--gsm-term-muted);
   font-size: 11.5px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .terminalStatus {
-  min-height: 1.7em;
+  min-height: 1.6em;
   margin: 0;
   padding: 2px 12px 10px;
   color: var(--gsm-term-text);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
-/* 普通进程没有终端时的状态块 */
+/* 无终端状态面板 */
 
 .statusPanel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px;
+  gap: 10px;
+  padding: 18px 20px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
 }
 
 .statusPanelTitle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   margin: 0;
   color: var(--semi-color-text-0);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 
-/* 事实卡 */
+/* 底部 4 卡事实信息条：工作目录与复制按钮单行左右对齐，节点 ID 单行省略 */
 
 .factGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
   gap: 12px;
 }
 
 .fact {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 13px 15px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
 }
 
 .factLabel {
   margin: 0;
   color: var(--semi-color-text-2);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
 }
 
 .factValue {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   margin: 0;
+  min-width: 0;
   color: var(--semi-color-text-0);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.5;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .factSub {
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 11.5px;
-  line-height: 1.6;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.factSubSingle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.factModeLabel {
+  flex: none;
+  white-space: nowrap;
+}
+
+.nodeIdEllipsis {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workDirRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workDirPath {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .factUptime {
   color: var(--semi-color-text-2);
   font-size: 12px;
   font-weight: 400;
+  white-space: nowrap;
 }
 
-.factActions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-/* 指标卡 */
+/* 带参考线的资源面积图指标卡 */
 
 .metricGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
   gap: 12px;
 }
 
 .metric {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
 }
 
 .metricHead {
@@ -478,20 +666,24 @@
 .metricLabel {
   color: var(--semi-color-text-2);
   font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
 }
 
 .metricValue {
   color: var(--semi-color-text-0);
-  font-size: 14px;
-  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 14.5px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .metricPlot {
   display: flex;
   align-items: stretch;
-  gap: 6px;
-  height: 74px;
+  gap: 8px;
+  height: 78px;
 }
 
 .metricAxis {
@@ -499,11 +691,13 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  width: 46px;
+  width: 48px;
   color: var(--semi-color-text-3);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
 }
 
 .metricSvg {
@@ -511,19 +705,27 @@
   width: 100%;
   height: 100%;
   min-width: 0;
+  overflow: visible;
+}
+
+.metricGridLine {
+  stroke: var(--semi-color-border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.85;
 }
 
 .metricLine {
   fill: none;
   stroke: var(--semi-color-primary);
-  stroke-width: 1.5;
+  stroke-width: 1.75;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .metricArea {
   fill: var(--semi-color-primary-light-default);
-  opacity: 0.75;
+  opacity: 0.72;
 }
 
 .metric[data-tone='memory'] .metricLine {
@@ -547,6 +749,9 @@
   display: grid;
   place-items: center;
   margin: 0;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
   color: var(--semi-color-text-3);
   font-size: 11.5px;
   text-align: center;
@@ -556,23 +761,23 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 11px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .resourcePlaceholder {
   padding: 14px 16px;
   border: 1px dashed var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-fill-0);
   color: var(--semi-color-text-2);
   font-size: 12.5px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .metricPairs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 12px;
+  gap: 6px 12px;
   margin: 0;
 }
 
@@ -584,54 +789,61 @@
 .metricPairs dd {
   margin: 0;
   color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 
-/* 已保存配置 */
+/* 等高双栏「已保存配置」卡（标签列足够宽避免折行） */
 
 .configGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 12px;
+  align-items: stretch;
+  gap: 14px;
 }
 
 .panel {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px 18px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
 }
 
 .dl {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
 }
 
 .dl > div {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 10px;
   align-items: baseline;
 }
 
 .dl dt {
   color: var(--semi-color-text-2);
   font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .dl dd {
   margin: 0;
   color: var(--semi-color-text-0);
   font-size: 12.5px;
-  line-height: 1.7;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
-/* 通用文本 */
+/* 通用文本与在办提示 */
 
 .mono {
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
@@ -648,7 +860,7 @@
   margin: 0;
   color: var(--semi-color-text-2);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .actions {
@@ -659,16 +871,16 @@
 }
 
 .loadingBox {
-  padding: 16px;
+  padding: 18px 20px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 12px;
   background-color: var(--semi-color-bg-1);
 }
 
 .pendingStack {
   position: sticky;
-  bottom: 0;
-  z-index: 2;
+  bottom: 12px;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -677,18 +889,18 @@
 .pendingLine {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
-  padding: 8px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
   background-color: var(--semi-color-bg-2);
-  color: var(--semi-color-text-1);
-  font-size: 12px;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
   box-shadow: var(--semi-shadow-elevated);
 }
 
-/* 弹窗内的字段 */
+/* 弹层与子面板 */
 
 .operationNotice {
   display: flex;
@@ -696,10 +908,10 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 8px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
-  background-color: var(--semi-color-fill-0);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
 }
 
 .operationText {
@@ -716,15 +928,16 @@
   max-height: 320px;
   overflow: auto;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
   list-style: none;
 }
 
 .stepRow {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 8px 12px;
+  gap: 4px;
+  padding: 10px 14px;
   border-top: 1px solid var(--semi-color-border);
 }
 
@@ -739,10 +952,12 @@
   gap: 6px 8px;
   color: var(--semi-color-text-0);
   font-size: 12.5px;
+  font-weight: 550;
 }
 
 .stepIndex {
   color: var(--semi-color-text-3);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -766,7 +981,7 @@
   margin: 0 0 12px;
   color: var(--semi-color-text-2);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .dialogBanner {
@@ -778,33 +993,51 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  padding-bottom: 4px;
 }
 
 .dialogFacts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 16px;
-  margin: 0 0 12px;
+  gap: 8px 16px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
 }
 
 .dialogFacts dt {
   color: var(--semi-color-text-2);
   font-size: 11.5px;
+  font-weight: 500;
 }
 
 .dialogFacts dd {
-  margin: 0 0 6px;
+  margin: 2px 0 0;
   color: var(--semi-color-text-0);
   font-size: 12.5px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 
 .dialogLists {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin: 8px 0;
+  gap: 12px;
+  margin: 10px 0;
+}
+
+.pathCard {
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.pathCardDanger {
+  border-color: color-mix(in srgb, var(--semi-color-danger) 40%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 32%, var(--semi-color-bg-1));
 }
 
 .pathList {
@@ -824,9 +1057,12 @@
 .confirmGate {
   min-height: 1.7em;
   margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
   color: var(--semi-color-text-1);
   font-size: 12.5px;
-  line-height: 1.7;
+  line-height: 1.65;
 }
 
 .field {
@@ -844,7 +1080,7 @@
   gap: 6px;
   color: var(--semi-color-text-0);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .fieldHint {
@@ -873,15 +1109,15 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .memberBox {
   margin: 0 0 14px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--semi-color-border);
-  border-radius: var(--semi-border-radius-small);
-  background-color: var(--semi-color-bg-1);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
 }
 
 .memberList {
@@ -897,8 +1133,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 2px;
-  border-bottom: 1px solid var(--semi-color-fill-0);
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--semi-color-border);
+}
+
+.memberRow:last-child {
+  border-bottom: none;
 }
 
 .memberName {
@@ -935,10 +1175,10 @@
 
 .nextRunBox {
   margin: 0 0 14px;
-  padding: 10px 12px;
-  border: 1px solid var(--semi-color-warning);
-  border-radius: var(--semi-border-radius-small);
-  background-color: var(--semi-color-fill-0);
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-warning) 50%, var(--semi-color-border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--semi-color-warning-light-default) 35%, var(--semi-color-bg-1));
 }
 
 .nextRunBox:focus-visible {
@@ -953,7 +1193,7 @@
   margin: 0 0 4px;
   color: var(--semi-color-text-0);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .nextRunList {
@@ -961,7 +1201,7 @@
   padding-left: 18px;
   color: var(--semi-color-text-1);
   font-size: 12px;
-  line-height: 1.8;
+  line-height: 1.75;
 }
 
 .configFields {
@@ -982,7 +1222,7 @@
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
-    padding: 8px;
+    padding: 8px 10px;
   }
 
   .railNav,
@@ -1038,6 +1278,11 @@
   .hero {
     flex-direction: column;
     align-items: stretch;
+    padding: 14px;
+  }
+
+  .identity {
+    flex: 0 1 auto;
   }
 
   .heroActions {
@@ -1045,7 +1290,13 @@
     margin-left: 0;
   }
 
+  .terminalScreen {
+    height: 300px;
+    min-height: 260px;
+  }
+
   .dl > div {
     grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }

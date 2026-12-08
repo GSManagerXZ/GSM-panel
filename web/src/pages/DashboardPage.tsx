@@ -1,12 +1,15 @@
-import { useMemo, version as reactVersion } from 'react';
-import { Banner, Button, Card, Descriptions, Empty, Skeleton, Tag, Timeline, Typography } from '@douyinfe/semi-ui';
-import { IconRefresh } from '@douyinfe/semi-icons';
+import { useMemo, useRef, useState, version as reactVersion } from 'react';
+import { Banner, Button, Card, Empty, Skeleton, Tag, Timeline, Typography } from '@douyinfe/semi-ui';
+import { IconCopy, IconRefresh } from '@douyinfe/semi-icons';
 import { useSession } from '../auth/SessionProvider';
 import { useStatus } from '../status/StatusProvider';
 import { roleLabel, statusText, statusTone, timelineTone } from '../status/labels';
 import { HOST_PROTOCOL_VERSION, type PanelStatus, type SessionUser } from '../federation/contract';
 import { SEMI_UI_VERSION } from '../federation/versions';
+import { PageHeader } from '../components/PageHeader';
 import { SlotPanel } from '../components/SlotPanel';
+import { StatusDot } from '../components/StatusDot';
+import { copyWithNotice } from '../lib/clipboard';
 import styles from './page.module.css';
 
 interface ChainNode {
@@ -86,100 +89,124 @@ export function DashboardPage() {
   const { state: sessionState } = useSession();
   const { status, phase, error, updatedAt, reload } = useStatus();
   const user = sessionState.user;
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const rawPreRef = useRef<HTMLPreElement | null>(null);
 
   const chain = useMemo(
     () => (status === undefined || user === undefined ? [] : buildChain(status, user)),
     [status, user],
   );
 
+  const componentSummary = useMemo(() => {
+    const entries = Object.values(status?.components ?? {}).filter((entry) => entry !== undefined);
+    const total = entries.length;
+    const healthy = entries.filter((entry) => statusTone(entry?.status) === 'green').length;
+    return { total, healthy };
+  }, [status]);
+
   const timelineData = useMemo(
     () =>
-      chain.map((node) => ({
-        type: timelineTone(node.status),
-        content: (
-          <div className={styles.node}>
-            <div className={styles.nodeHead}>
-              <span className={styles.nodeName}>{node.name}</span>
-              <Tag size="small" color={statusTone(node.status)}>
-                {node.statusLabel ?? statusText(node.status)}
-              </Tag>
-            </div>
-            {node.text === undefined ? null : <span className={styles.nodeText}>{node.text}</span>}
-            {node.details.length === 0 ? null : (
-              <div className={styles.nodeMeta}>
-                {node.details.map((detail) => (
-                  <span key={detail} className={styles.mono}>
-                    {detail}
-                  </span>
-                ))}
+      chain.map((node) => {
+        const tone = statusTone(node.status);
+        return {
+          type: timelineTone(node.status),
+          content: (
+            <div className={styles.node}>
+              <div className={styles.nodeHead}>
+                <span className={styles.nodeName}>{node.name}</span>
+                <span className={styles.statusInline}>
+                  <StatusDot tone={tone} pulse={tone === 'green' && node.key === 'panel'} />
+                  <Tag size="small" type="light" color={tone}>
+                    {node.statusLabel ?? statusText(node.status)}
+                  </Tag>
+                </span>
               </div>
-            )}
-          </div>
-        ),
-      })),
+              {node.text === undefined ? null : <span className={styles.nodeText}>{node.text}</span>}
+              {node.details.length === 0 ? null : (
+                <div className={styles.nodeMeta}>
+                  {node.details.map((detail) => (
+                    <span key={detail} className={styles.metaChip}>
+                      {detail}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ),
+        };
+      }),
     [chain],
   );
 
-  const readyTag =
-    status?.ready === true ? (
-      <Tag size="small" color="green">
-        就绪
-      </Tag>
-    ) : status?.ready === false ? (
-      <Tag size="small" color="amber">
-        未就绪
-      </Tag>
-    ) : (
-      <Tag size="small" color="grey">
-        未返回
-      </Tag>
-    );
+  const readyTone =
+    status?.ready === true ? 'green' : status?.ready === false ? 'amber' : 'grey';
+  const readyLabel =
+    status?.ready === true ? '就绪' : status?.ready === false ? '未就绪' : '未返回';
 
-  const facts = [
-    { key: '面板版本', value: <span className={styles.mono}>{statusText(status?.version)}</span> },
-    { key: '整体就绪', value: readyTag },
-    {
-      key: '传输',
-      value:
-        status?.transport?.https === true ? 'HTTPS' : status?.transport?.https === false ? 'HTTP' : '未返回',
-    },
-    {
-      key: '前端运行时',
-      value: <span className={styles.mono}>{`React ${reactVersion} · Semi ${SEMI_UI_VERSION}`}</span>,
-    },
-    { key: '宿主插槽协议', value: <span className={styles.mono}>{HOST_PROTOCOL_VERSION}</span> },
-    {
-      key: 'Remote 声明',
-      value: <span className={styles.mono}>{status?.components?.federation?.remoteId ?? '未返回'}</span>,
-    },
-    {
-      key: 'Remote 入口',
-      value: <span className={styles.mono}>{status?.components?.federation?.endpoint ?? '未返回'}</span>,
-    },
-  ];
+  const readyTag = (
+    <span className={styles.statusInline}>
+      <StatusDot tone={readyTone} pulse={status?.ready === true} />
+      <Tag size="small" type="light" color={readyTone}>
+        {readyLabel}
+      </Tag>
+    </span>
+  );
+
+  const transportLabel =
+    status?.transport?.https === true
+      ? 'HTTPS'
+      : status?.transport?.https === false
+        ? 'HTTP'
+        : '未返回';
+  const transportTone =
+    status?.transport?.https === true
+      ? 'green'
+      : status?.transport?.warning === true
+        ? 'amber'
+        : 'grey';
+
+  const rawJson = useMemo(
+    () =>
+      status === undefined
+        ? '尚无成功响应；失败原因见页面上方提示。'
+        : JSON.stringify(status, null, 2),
+    [status],
+  );
+
+  const handleCopyJson = async () => {
+    if (status === undefined) {
+      return;
+    }
+    setCopyNotice(await copyWithNotice(rawJson, '原始状态 JSON', rawPreRef.current));
+  };
 
   const loadingFirst = phase === 'loading' && status === undefined;
 
   return (
     <div className={styles.page}>
-      <div className={styles.head}>
-        <div className={styles.headText}>
-          <Typography.Title heading={3} component="h1" className={styles.title}>
-            框架概览
-          </Typography.Title>
-          <p className={styles.lede}>
-            数值直接取自 <span className={styles.mono}>GET /api/v1/status</span> 与会话接口。接口没返回的字段显示「未返回」，不用替代值填充。
-          </p>
-        </div>
-        <div className={styles.actions}>
-          <Button icon={<IconRefresh />} loading={phase === 'loading'} onClick={reload}>
+      <PageHeader
+        title="框架概览"
+        badge={loadingFirst ? null : readyTag}
+        description={
+          <>
+            数值直接取自 <span className={styles.mono}>GET /api/v1/status</span> 与会话接口。接口未返回的字段如实显示「未返回」，不使用占位估值填充。
+          </>
+        }
+        actions={
+          <Button
+            theme="solid"
+            type="primary"
+            icon={<IconRefresh />}
+            loading={phase === 'loading'}
+            onClick={reload}
+          >
             刷新状态
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {error === undefined ? null : (
-        <div className={styles.section}>
+        <div className={styles.stack}>
           <Banner
             type="danger"
             fullMode={false}
@@ -191,14 +218,90 @@ export function DashboardPage() {
           />
           <div className={styles.actions}>
             <Button icon={<IconRefresh />} loading={phase === 'loading'} onClick={reload}>
-              重试
+              重试读取
             </Button>
           </div>
         </div>
       )}
 
+      {/* 真实数据 KPI 卡片条 */}
+      <section className={styles.kpiGrid} aria-label="核心运行状态" aria-busy={loadingFirst}>
+        <article className={styles.kpiCard}>
+          <div className={styles.kpiLabelRow}>
+            <span className={styles.kpiLabel}>面板就绪状态</span>
+            <StatusDot tone={readyTone} pulse={status?.ready === true} />
+          </div>
+          <div className={styles.kpiValue}>{loadingFirst ? '—' : readyLabel}</div>
+          <span className={`${styles.kpiSub} ${styles.mono}`}>
+            面板版本 {statusText(status?.version)}
+          </span>
+        </article>
+
+        <article className={styles.kpiCard}>
+          <div className={styles.kpiLabelRow}>
+            <span className={styles.kpiLabel}>核心组件健康</span>
+            <StatusDot
+              tone={
+                componentSummary.total === 0
+                  ? 'grey'
+                  : componentSummary.healthy === componentSummary.total
+                    ? 'green'
+                    : 'amber'
+              }
+            />
+          </div>
+          <div className={styles.kpiValue}>
+            {loadingFirst || componentSummary.total === 0
+              ? '—'
+              : `${componentSummary.healthy} / ${componentSummary.total}`}
+          </div>
+          <span className={styles.kpiSub}>
+            {componentSummary.total === 0
+              ? '等待 /api/v1/status 返回'
+              : componentSummary.healthy === componentSummary.total
+                ? '全部已回报组件正常'
+                : '存在非正常或未返回状态组件'}
+          </span>
+        </article>
+
+        <article className={styles.kpiCard}>
+          <div className={styles.kpiLabelRow}>
+            <span className={styles.kpiLabel}>传输与插槽协议</span>
+            <StatusDot tone={transportTone} />
+          </div>
+          <div className={styles.kpiValue}>{loadingFirst ? '—' : transportLabel}</div>
+          <span className={`${styles.kpiSub} ${styles.mono}`}>
+            Host Protocol v{HOST_PROTOCOL_VERSION}
+          </span>
+        </article>
+
+        <article className={styles.kpiCard}>
+          <div className={styles.kpiLabelRow}>
+            <span className={styles.kpiLabel}>当前会话身份</span>
+            <Tag size="small" type="light" color={user?.role === 'admin' ? 'blue' : 'grey'}>
+              {user === undefined ? '—' : roleLabel(user.role)}
+            </Tag>
+          </div>
+          <div className={styles.kpiValue}>{user?.username ?? '—'}</div>
+          <span className={`${styles.kpiSub} ${styles.mono}`}>
+            {updatedAt === undefined ? '尚未读取状态' : `读取于 ${formatTime(updatedAt)}`}
+          </span>
+        </article>
+      </section>
+
+      {status?.transport?.warning === true ? (
+        <Banner
+          type="warning"
+          fullMode={false}
+          bordered
+          icon={null}
+          closeIcon={null}
+          description="后端报告当前为明文传输：登录凭据与接口数据在传输中未加密。非回环部署建议改用 HTTPS 或置于反向代理之后。"
+        />
+      ) : null}
+
       <div className={styles.grid} aria-busy={loadingFirst}>
-        <Card className={styles.card} title="接线链" headerExtraContent={readyTag}>
+        <Card className={styles.card} title="架构接线链" headerExtraContent={readyTag}>
           <Skeleton loading={loadingFirst} active placeholder={<Skeleton.Paragraph rows={8} />}>
             {chain.length === 0 ? (
               <div className={styles.emptyBlock}>
@@ -215,37 +318,78 @@ export function DashboardPage() {
 
         <Card
           className={styles.card}
-          title="框架事实"
+          title="运行事实"
           headerExtraContent={
             <Typography.Text type="secondary" size="small" className={styles.mono}>
-              {updatedAt === undefined ? '尚未读取' : `读取于 ${formatTime(updatedAt)}`}
+              {updatedAt === undefined ? '尚未读取' : formatTime(updatedAt)}
             </Typography.Text>
           }
         >
           <Skeleton loading={loadingFirst} active placeholder={<Skeleton.Paragraph rows={7} />}>
-            <Descriptions align="left" data={facts} />
+            <div className={styles.factGrid}>
+              <div className={styles.factCell}>
+                <span className={styles.factKey}>面板版本</span>
+                <span className={`${styles.factVal} ${styles.mono}`}>{statusText(status?.version)}</span>
+              </div>
+              <div className={styles.factCell}>
+                <span className={styles.factKey}>传输通道</span>
+                <span className={styles.factVal}>{transportLabel}</span>
+              </div>
+              <div className={styles.factCell}>
+                <span className={styles.factKey}>宿主插槽协议</span>
+                <span className={`${styles.factVal} ${styles.mono}`}>{HOST_PROTOCOL_VERSION}</span>
+              </div>
+              <div className={styles.factCell}>
+                <span className={styles.factKey}>Remote 声明</span>
+                <span className={`${styles.factVal} ${styles.mono}`}>
+                  {status?.components?.federation?.remoteId ?? '未返回'}
+                </span>
+              </div>
+              <div className={`${styles.factCell} ${styles.factCellWide}`}>
+                <span className={styles.factKey}>前端运行时</span>
+                <span className={`${styles.factVal} ${styles.mono}`}>
+                  {`React ${reactVersion} · Semi Design ${SEMI_UI_VERSION}`}
+                </span>
+              </div>
+              <div className={`${styles.factCell} ${styles.factCellWide}`}>
+                <span className={styles.factKey}>Remote 入口</span>
+                <span className={`${styles.factVal} ${styles.mono}`}>
+                  {status?.components?.federation?.endpoint ?? '未返回'}
+                </span>
+              </div>
+              <div className={`${styles.factCell} ${styles.factCellWide}`}>
+                <span className={styles.factKey}>MCP 端点</span>
+                <span className={`${styles.factVal} ${styles.mono}`}>
+                  {status?.components?.mcp?.endpoint ?? '未返回'}
+                </span>
+              </div>
+            </div>
           </Skeleton>
         </Card>
       </div>
 
-      {status?.transport?.warning === true ? (
-        <Banner
-          type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
-          description="后端报告当前为明文传输：登录凭据与接口数据在传输中未加密。非回环部署建议改用 HTTPS 或置于反向代理之后。"
-        />
-      ) : null}
-
       <SlotPanel slot="dashboard" title="Dashboard 插槽" />
 
       <details className={styles.details}>
-        <summary>原始响应（诊断用）</summary>
-        <pre className={styles.rawPre}>
-          {status === undefined ? '尚无成功响应；失败原因见页面上方提示。' : JSON.stringify(status, null, 2)}
-        </pre>
+        <summary>原始状态响应 JSON（诊断用）</summary>
+        <div className={styles.detailsBody}>
+          <div className={styles.detailsToolbar}>
+            <span className={styles.metaText} role="status" aria-live="polite">
+              {copyNotice ?? '完整保留 GET /api/v1/status 原始返回内容，便于排障核对。'}
+            </span>
+            <Button
+              size="small"
+              icon={<IconCopy />}
+              disabled={status === undefined}
+              onClick={() => void handleCopyJson()}
+            >
+              复制 JSON
+            </Button>
+          </div>
+          <pre ref={rawPreRef} className={styles.rawPre}>
+            {rawJson}
+          </pre>
+        </div>
       </details>
     </div>
   );

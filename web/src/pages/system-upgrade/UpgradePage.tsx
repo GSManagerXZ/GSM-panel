@@ -9,6 +9,7 @@ import {
   type UploadProgress,
 } from '../../api/systemUpgrade';
 import { PageHeader } from '../../components/PageHeader';
+import { StatusDot } from '../../components/StatusDot';
 import { useInspectionPolling } from '../../hooks/useInspectionPolling';
 import { formatBytes, formatUtc, messageOf } from '../../lib/format';
 import {
@@ -328,50 +329,51 @@ export function UpgradePage() {
         </div>
       </div>
 
-      <div className={styles.pickerRow}>
-        <input
-          ref={fileInputRef}
-          type="file"
-          name="archive"
-          hidden
-          tabIndex={-1}
-          aria-label="选择发行包文件"
-          onChange={handleInputChange}
-          disabled={uploading}
-        />
-        <Button
-          icon={<IconUpload />}
-          disabled={uploading}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          选择压缩包
-        </Button>
-        {selected === null ? (
-          <span className={styles.pickerHint}>尚未选择文件</span>
-        ) : (
-          <div className={styles.fileSummary}>
-            <IconArchive className={styles.fileIcon} aria-hidden="true" />
-            <div className={styles.fileText}>
-              <span className={styles.fileName} title={selected.name}>
-                {selected.name}
-              </span>
-              <span className={styles.fileMeta}>{formatBytes(selected.size)} · 只读分析</span>
+      <div className={styles.pickerBox}>
+        <div className={styles.pickerRow}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            name="archive"
+            hidden
+            tabIndex={-1}
+            aria-label="选择发行包文件"
+            onChange={handleInputChange}
+            disabled={uploading}
+          />
+          <Button
+            icon={<IconUpload />}
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            选择压缩包
+          </Button>
+          {selected === null ? (
+            <span className={styles.pickerHint}>尚未选择文件</span>
+          ) : (
+            <div className={styles.fileSummary}>
+              <IconArchive className={styles.fileIcon} aria-hidden="true" />
+              <div className={styles.fileText}>
+                <span className={styles.fileName} title={selected.name}>
+                  {selected.name}
+                </span>
+                <span className={styles.fileMeta}>{formatBytes(selected.size)} · 只读分析</span>
+              </div>
+              <Button
+                theme="borderless"
+                icon={<IconClose />}
+                title="移除所选文件"
+                aria-label={`移除所选文件 ${selected.name}`}
+                disabled={uploading}
+                onClick={clearSelected}
+              />
             </div>
-            <Button
-              theme="borderless"
-              icon={<IconClose />}
-              title="移除所选文件"
-              aria-label={`移除所选文件 ${selected.name}`}
-              disabled={uploading}
-              onClick={clearSelected}
-            />
-          </div>
-        )}
+          )}
+        </div>
+        <p className={styles.note}>
+          支持 Windows ZIP 与 Linux TAR.GZ。面板按包内 release-manifest.json 识别，不使用文件名或扩展名，改名不影响识别。
+        </p>
       </div>
-
-      <p className={styles.note}>
-        支持 Windows ZIP 与 Linux TAR.GZ。面板按包内 release-manifest.json 识别，不使用文件名或扩展名，改名不影响识别。
-      </p>
 
       {uploading && uploadProgress !== null ? (
         <div className={styles.progressBlock}>
@@ -496,9 +498,15 @@ export function UpgradePage() {
           </p>
         </div>
         {statusMeta === undefined ? (
-          <Tag color="grey">读取中</Tag>
+          <span className={styles.statusInline}>
+            <StatusDot tone="grey" />
+            <Tag type="light" color="grey">读取中</Tag>
+          </span>
         ) : (
-          <Tag color={statusMeta.tone}>{statusMeta.label}</Tag>
+          <span className={styles.statusInline}>
+            <StatusDot tone={statusMeta.tone} pulse={active} />
+            <Tag type="light" color={statusMeta.tone}>{statusMeta.label}</Tag>
+          </span>
         )}
       </div>
 

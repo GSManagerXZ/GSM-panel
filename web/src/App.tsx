@@ -18,6 +18,7 @@ import { LogsPage } from './pages/LogsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UpgradePage } from './pages/system-upgrade/UpgradePage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ApiDocsPage } from './pages/ApiDocsPage';
 import {
   ROUTE_TITLES,
   canAccess,
@@ -51,7 +52,6 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
     case 'dashboard':
       return <DashboardPage />;
     case 'tasks':
-      // 任务中心对所有账号开放：普通账号只读本人任务，切换全部由接口再校验
       return <TasksPage />;
     case 'instances':
       if (location.instanceId !== undefined) {
@@ -73,7 +73,6 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
         />
       );
     case 'nodes':
-      // 节点名册、接入凭据与插件维护只属于超级管理；普通用户不挂载此页，也不发节点请求
       return role === 'admin' ? <NodesPage /> : <DashboardPage />;
     case 'config':
       return <ConfigPage />;
@@ -86,11 +85,13 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
     case 'logs':
       return role === 'admin' ? <LogsPage /> : <DashboardPage />;
     case 'settings':
-      return role === 'admin' ? <SettingsPage /> : <DashboardPage />;
+      return role === 'admin' ? <SettingsPage onNavigate={callbacks.onNavigate} /> : <DashboardPage />;
     case 'upgrade':
       return role === 'admin' ? <UpgradePage /> : <DashboardPage />;
     case 'me':
-      return <ProfilePage />;
+      return <ProfilePage onNavigate={callbacks.onNavigate} />;
+    case 'api':
+      return <ApiDocsPage onBack={() => callbacks.onNavigate('me')} />;
   }
 }
 
@@ -172,10 +173,17 @@ function SessionGate() {
     location.route === 'instances' && location.instanceId !== undefined
       ? '实例详情'
       : ROUTE_TITLES[location.route];
+  const transitionKey = `${location.route}:${location.instanceId ?? ''}`;
 
   return (
     <StatusProvider>
-      <AppShell route={location.route} title={title} role={user.role} onNavigate={handleNavigate}>
+      <AppShell
+        route={location.route}
+        transitionKey={transitionKey}
+        title={title}
+        role={user.role}
+        onNavigate={handleNavigate}
+      >
         {renderPanelPage(location, user.role, {
           onOpenInstance: handleOpenInstance,
           onInstanceDeleted: (name) => {

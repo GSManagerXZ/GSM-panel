@@ -10,6 +10,7 @@ import {
   taskTitleText,
   taskTypeText,
 } from '../lib/tasks';
+import { StatusDot } from './StatusDot';
 import styles from '../pages/page.module.css';
 
 /** 可选的起止时间在没到时写明「尚未开始／尚未结束」，不显示假日期 */
@@ -32,9 +33,12 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
     {
       key: '状态',
       value: (
-        <Tag size="small" color={status.tone}>
-          {status.label}
-        </Tag>
+        <span className={styles.statusInline}>
+          <StatusDot tone={status.tone} pulse={task.status === 'running'} />
+          <Tag size="small" type="light" color={status.tone}>
+            {status.label}
+          </Tag>
+        </span>
       ),
     },
     {
@@ -61,8 +65,8 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
       <Descriptions align="left" data={facts} />
 
       {error === '' ? null : (
-        <section className={styles.stackTight}>
-          <Typography.Title heading={5} component="h3" className={styles.sectionTitle}>
+        <section className={styles.detailSection}>
+          <Typography.Title heading={6} component="h3" className={styles.sectionTitle}>
             {errorMeta.title}
           </Typography.Title>
           <p
@@ -74,8 +78,8 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
       )}
 
       {message === '' ? null : (
-        <section className={styles.stackTight}>
-          <Typography.Title heading={5} component="h3" className={styles.sectionTitle}>
+        <section className={styles.detailSection}>
+          <Typography.Title heading={6} component="h3" className={styles.sectionTitle}>
             进度说明
           </Typography.Title>
           <p className={styles.detailText}>{message}</p>
@@ -104,7 +108,8 @@ export function TaskDetailModal({ task, onClose }: TaskDetailModalProps) {
     <Modal
       visible={task !== null}
       title={task === null ? '任务详情' : `任务详情 #${task.id}`}
-      width="min(684px, calc(100vw - 32px))"
+      width="min(684px, calc(100vw - 24px))"
+      bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
       onCancel={onClose}
       footer={<Button onClick={onClose}>关闭</Button>}
     >

@@ -1,6 +1,6 @@
 import { Button, Tooltip } from '@douyinfe/semi-ui';
 import { IconPlay, IconRefresh, IconStop } from '@douyinfe/semi-icons';
-import { applyPowerBlocks, powerButtons, type PowerAction, type PowerButton } from './model';
+import { applyPowerBlocks, powerButtons, type PowerAction } from './model';
 import styles from './detail.module.css';
 
 interface PowerBarProps {
@@ -29,19 +29,32 @@ function iconOf(action: PowerAction) {
   return <IconStop />;
 }
 
-function themeOf(button: PowerButton): 'solid' | 'light' | 'borderless' {
-  if (button.tone === 'primary') {
-    return 'solid';
+function typeOf(action: PowerAction): 'warning' | 'danger' | 'tertiary' {
+  if (action === 'restart') {
+    return 'warning';
   }
-  if (button.tone === 'danger') {
-    return button.action === 'forceStop' ? 'solid' : 'light';
+  if (action === 'stop' || action === 'forceStop') {
+    return 'danger';
   }
-  return 'borderless';
+  return 'tertiary';
+}
+
+function classOf(action: PowerAction): string {
+  switch (action) {
+    case 'start':
+      return `${styles.powerBtn} ${styles.powerBtnStart}`;
+    case 'restart':
+      return `${styles.powerBtn} ${styles.powerBtnRestart}`;
+    case 'stop':
+      return `${styles.powerBtn} ${styles.powerBtnStop}`;
+    case 'forceStop':
+      return `${styles.powerBtn} ${styles.powerBtnForceStop}`;
+  }
 }
 
 /**
- * 电源组：位置固定、按状态换形。禁用的按钮仍保留文字与原因，
- * 触屏与键盘用户不需要悬停也能知道为什么不能点。
+ * 电源组：位置固定、按状态换形（绿开启 / 黄重启 / 红停止 / 实心红立即终止）。
+ * 禁用的按钮仍保留文字与原因，触屏与键盘用户不需要悬停也能知道为什么不能点。
  * 「已受理」只出现在 HTTP 返回之后，轮询期间不锁死独立的立即终止。
  */
 export function PowerBar({
@@ -68,7 +81,6 @@ export function PowerBar({
   const hint =
     blockedReason ??
     buttons.find((button) => button.disabled)?.hint ??
-    buttons[0]?.hint ??
     '';
 
   return (
@@ -77,15 +89,10 @@ export function PowerBar({
         {buttons.map((button) => (
           <Tooltip key={button.action} content={button.hint} trigger="hover">
             <Button
+              type={typeOf(button.action)}
+              theme={button.action === 'start' || button.action === 'forceStop' ? 'solid' : 'light'}
               icon={iconOf(button.action)}
-              theme={themeOf(button)}
-              type={
-                button.action === 'start'
-                  ? 'primary'
-                  : button.tone === 'danger'
-                    ? 'danger'
-                    : 'tertiary'
-              }
+              className={classOf(button.action)}
               loading={activeAction === button.action}
               disabled={button.disabled}
               onClick={() => onAction(button.action)}

@@ -1,6 +1,7 @@
 /**
- * 顶栏路由表。页面状态放在 URL hash 里，刷新和直接打开链接都能落到同一页；
+ * 顶栏与子页面路由表。页面状态放在 URL hash 里，刷新和直接打开链接都能落到同一页；
  * 管理页与实例详情只对相应角色可见，普通用户在路由层就不会挂载管理页面，也不发管理请求。
+ * API 接口页（#/api）不放入顶栏，仅从个人中心对应卡片一键跳转进入。
  */
 export type PanelRoute =
   | 'dashboard'
@@ -14,13 +15,14 @@ export type PanelRoute =
   | 'logs'
   | 'settings'
   | 'upgrade'
-  | 'me';
+  | 'me'
+  | 'api';
 
 export const ROUTE_TITLES: Record<PanelRoute, string> = {
-  dashboard: '框架概览',
+  dashboard: '概览',
   tasks: '任务中心',
   instances: '实例列表',
-  nodes: '节点',
+  nodes: '节点管理',
   config: '配置验证',
   page: '页面渲染',
   users: '用户管理',
@@ -29,6 +31,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
   settings: '面板设置',
   upgrade: '系统升级',
   me: '个人中心',
+  api: 'API 接口',
 };
 
 export const ROUTE_HASH: Record<PanelRoute, string> = {
@@ -44,6 +47,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
   settings: '#/settings',
   upgrade: '#/upgrade',
   me: '#/me',
+  api: '#/api',
 };
 
 const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([

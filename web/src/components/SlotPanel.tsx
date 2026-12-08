@@ -12,6 +12,7 @@ import {
 } from '../federation/remoteLoader';
 import { REMOTE_ID, type RemoteReport, type SlotName } from '../federation/contract';
 import { SlotErrorBoundary } from '../federation/ErrorBoundary';
+import { StatusDot } from './StatusDot';
 import styles from './SlotPanel.module.css';
 
 interface SlotPanelProps {
@@ -73,7 +74,6 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
 
   const user = sessionState.user;
   if (user === undefined) {
-    // 壳层只在已登录时挂载插槽；这里只是类型收窄
     return null;
   }
 
@@ -82,17 +82,26 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
 
   const stateTag =
     load.kind === 'loading' ? (
-      <Tag size="small" color="grey">
-        加载中
-      </Tag>
+      <span className={styles.statusInline}>
+        <StatusDot tone="blue" pulse />
+        <Tag size="small" type="light" color="grey">
+          加载中
+        </Tag>
+      </span>
     ) : load.kind === 'ready' ? (
-      <Tag size="small" color="green">
-        已挂载
-      </Tag>
+      <span className={styles.statusInline}>
+        <StatusDot tone="green" />
+        <Tag size="small" type="light" color="green">
+          已挂载
+        </Tag>
+      </span>
     ) : (
-      <Tag size="small" color={incompatible ? 'amber' : 'red'}>
-        {incompatible ? '协议不兼容' : '加载失败'}
-      </Tag>
+      <span className={styles.statusInline}>
+        <StatusDot tone={incompatible ? 'amber' : 'red'} />
+        <Tag size="small" type="light" color={incompatible ? 'amber' : 'red'}>
+          {incompatible ? '协议不兼容' : '加载失败'}
+        </Tag>
+      </span>
     );
 
   let body: ReactNode;
@@ -120,7 +129,7 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
         />
         <div className={styles.actions}>
           <Button icon={<IconRefresh />} onClick={handleRetry}>
-            重试
+            重试加载
           </Button>
           <Typography.Text type="secondary" size="small">
             入口：<code className={styles.mono}>{REMOTE_ENTRY_URL}</code>
@@ -167,9 +176,7 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
       title={
         <div className={styles.title}>
           <span>{title}</span>
-          <Typography.Text size="small" type="secondary" className={styles.mono}>
-            {REMOTE_ID}
-          </Typography.Text>
+          <span className={styles.remoteBadge}>{REMOTE_ID}</span>
         </div>
       }
       headerExtraContent={stateTag}
@@ -187,20 +194,20 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
                 </Typography.Text>
               ) : (
                 <>
-                  <Tag size="small" color={report.sameReactInstance ? 'green' : 'red'}>
+                  <Tag size="small" type="light" color={report.sameReactInstance ? 'green' : 'red'}>
                     React {report.reactVersion} · {report.sameReactInstance ? '共用同一实例' : '不是同一实例'}
                   </Tag>
-                  <Tag size="small" color={report.sameSemiInstance ? 'green' : 'red'}>
+                  <Tag size="small" type="light" color={report.sameSemiInstance ? 'green' : 'red'}>
                     Semi {report.semiVersion} · {report.sameSemiInstance ? '共用同一实例' : '不是同一实例'}
                   </Tag>
-                  <Tag size="small" color="grey">
+                  <Tag size="small" type="ghost" color="grey">
                     Remote 协议 {report.protocolVersion}
                   </Tag>
                 </>
               )}
             </div>
             {load.kind === 'ready' ? (
-              <Button theme="borderless" size="small" onClick={handleRetry}>
+              <Button theme="borderless" size="small" icon={<IconRefresh />} onClick={handleRetry}>
                 重新加载
               </Button>
             ) : null}

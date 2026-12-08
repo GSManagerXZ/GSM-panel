@@ -1,30 +1,39 @@
-import { Typography } from '@douyinfe/semi-ui';
+import { Tag, Typography } from '@douyinfe/semi-ui';
+import { PageHeader } from '../components/PageHeader';
 import { SlotPanel } from '../components/SlotPanel';
 import styles from './page.module.css';
 
 export function ConfigPage() {
   return (
     <div className={styles.page}>
-      <div className={styles.head}>
-        <div className={styles.headText}>
-          <Typography.Title heading={3} component="h1" className={styles.title}>
-            配置验证
-          </Typography.Title>
-          <p className={styles.lede}>
+      <PageHeader
+        title="配置验证"
+        badge={
+          <Tag size="small" type="light" color="blue">
+            Config 插槽
+          </Tag>
+        }
+        description={
+          <>
             配置插槽承载 Remote 提供的配置界面。宿主只交付主题与协议：Remote 读取{' '}
             <span className={styles.mono}>--semi-*</span> 变量，不写 token、不切 theme-mode、不改全局选择器。
-          </p>
-        </div>
-      </div>
+          </>
+        }
+      />
 
-      <section className={styles.section} aria-label="宿主与 Remote 的边界">
-        <Typography.Title heading={5} component="h2" className={styles.sectionTitle}>
-          本轮边界
-        </Typography.Title>
+      <section className={styles.surfaceCard} aria-label="宿主与 Remote 的边界">
+        <div className={styles.surfaceHead}>
+          <Typography.Title heading={5} component="h2" className={styles.surfaceTitle}>
+            主题与样式边界
+          </Typography.Title>
+          <Tag size="small" type="ghost" color="grey">
+            CSS Modules 隔离
+          </Tag>
+        </div>
         <ul className={styles.bullets}>
           <li>主题只有一份：宿主负责设置 body 的 theme-mode，明暗两套色盘由 Semi 提供，Remote 只消费变量。</li>
-          <li>下面的采样由 Remote 在挂载与主题变化时从 document.body 读取计算样式，用于证明变量确实来自宿主。</li>
-          <li>P1 不提供真实业务配置项，也不做插件市场或远端任意脚本加载。</li>
+          <li>下方采样由 Remote 在挂载与主题切换时从 document.body 读取计算样式，用于核验变量确实由宿主下发。</li>
+          <li>本页仅用于验证插件插槽契约与主题隔离，不提供业务写配置，也不加载远端任意脚本。</li>
         </ul>
       </section>
 

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Banner, Button, Tooltip } from '@douyinfe/semi-ui';
-import { IconCopy, IconRefresh, IconChevronDown } from '@douyinfe/semi-icons';
+import {
+  IconChevronDown,
+  IconCopy,
+  IconExpand,
+  IconRefresh,
+  IconShrink,
+} from '@douyinfe/semi-icons';
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import { copyWithNotice } from '../../../../lib/clipboard';
@@ -47,7 +53,8 @@ interface AppliedSize {
 /**
  * 网页终端：xterm 负责 ANSI 渲染与键盘采集，Panel 用同源 ws 绑定当前 runId。
  * 事实口径：附着前不发输入；每条输入有递增 id，接收回执不等于程序执行；
- * 尺寸以节点 resized 回执为准；断线只按最后已消费 seq 接回，不重放未确认输入。
+ * 尺寸以节点 resized 回执为准；断线只按最后已消费 seq 接回，不重放未确认输入；
+ * 支持全屏切换与 Esc 退出全屏，严格禁用 OSC 0/1/2/8/52。
  */
 export function TerminalPanel({
   instanceId,
@@ -82,8 +89,9 @@ export function TerminalPanel({
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const [statusNotice, setStatusNotice] = useState('');
   const [lastSeqText, setLastSeqText] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
 
-  // 停止中也保持附着：玩家需要看到关服过程；只有真正没有代次时才不连
+  // 停止中也保持附着：需要看到关服过程；只有真正没有代次时才不连
   const running = isRunningState(state) || isStoppingState(state);
   const writableRef = useRef(false);
   writableRef.current = isRunningState(state) && capable;
@@ -164,7 +172,38 @@ export function TerminalPanel({
     sentSizeRef.current = { ...clamped, id };
   }, []);
 
-  // 挂载终端：等组件与样式都到位后 open，关闭 OSC 0/1/2/8/52，远端输出不能改标题或碰剪贴板
+  // 全屏模式：Esc 退出全屏，锁定页面滚动并重新拟合终端尺寸
+  useEffect(() => {
+    if (!fullscreen) {
+      return;
+    }
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    const timer = window.setTimeout(() => fitAndSend(), 60);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.clearTimeout(timer);
+    };
+  }, [fullscreen, fitAndSend]);
+
+  useEffect(() => {
+    if (fullscreen) {
+      return;
+    }
+    const timer = window.setTimeout(() => fitAndSend(), 60);
+    return () => window.clearTimeout(timer);
+  }, [fullscreen, fitAndSend]);
+
+  // 挂载终端：曜石深底 #0a0e14，关闭 OSC 0/1/2/8/52，远端输出不能改标题或碰剪贴板
   useEffect(() => {
     let cancelled = false;
     loadTerminalModules()
@@ -177,30 +216,30 @@ export function TerminalPanel({
           cursorBlink: false,
           convertEol: false,
           fontSize: 13,
-          lineHeight: 1.2,
+          lineHeight: 1.25,
           fontFamily:
             "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace",
           theme: {
-            background: '#0b1410',
-            foreground: '#e6f2ea',
-            cursor: '#7fe3b4',
-            selectionBackground: '#2c4d3f',
-            black: '#0b1410',
-            red: '#ff7a7a',
-            green: '#7fe3b4',
-            yellow: '#f0d17a',
-            blue: '#7fb8ff',
-            magenta: '#d3a2ff',
-            cyan: '#7fe0e0',
-            white: '#e6f2ea',
-            brightBlack: '#7a8a82',
-            brightRed: '#ff9d9d',
-            brightGreen: '#a4f0c8',
-            brightYellow: '#ffe6a3',
-            brightBlue: '#a8d0ff',
-            brightMagenta: '#e3c1ff',
-            brightCyan: '#b4f2f2',
-            brightWhite: '#ffffff',
+            background: '#0a0e14',
+            foreground: '#e2e8f0',
+            cursor: '#34d399',
+            selectionBackground: '#263b52',
+            black: '#0a0e14',
+            red: '#f87171',
+            green: '#34d399',
+            yellow: '#fbbf24',
+            blue: '#60a5fa',
+            magenta: '#c084fc',
+            cyan: '#22d3ee',
+            white: '#e2e8f0',
+            brightBlack: '#64748b',
+            brightRed: '#fca5a5',
+            brightGreen: '#6ee7b7',
+            brightYellow: '#fde68a',
+            brightBlue: '#93c5fd',
+            brightMagenta: '#d8b4fe',
+            brightCyan: '#67e8f9',
+            brightWhite: '#f8fafc',
           },
         });
         // 不允许远端终端控制序列触发链接、网页标题或剪贴板动作
@@ -544,10 +583,16 @@ export function TerminalPanel({
   }
 
   return (
-    <section className={styles.terminal} aria-label="实例终端">
+    <section
+      className={fullscreen ? `${styles.terminal} ${styles.terminalFullscreen}` : styles.terminal}
+      aria-label="实例终端"
+    >
       <div className={styles.terminalBar}>
-        <span className={styles.terminalPhase} data-phase={phase}>
-          {phaseText}
+        <span className={styles.terminalPhaseWrap}>
+          <span className={styles.terminalDot} data-phase={phase} aria-hidden="true" />
+          <span className={styles.terminalPhase} data-phase={phase}>
+            {phaseText}
+          </span>
         </span>
         <span className={styles.terminalFact}>
           尺寸{' '}
@@ -577,6 +622,15 @@ export function TerminalPanel({
               disabled={selection === ''}
               aria-label="复制终端中选中的文本"
               onClick={() => void handleCopySelection()}
+            />
+          </Tooltip>
+          <Tooltip content={fullscreen ? '退出全屏（Esc）' : '全屏终端'} trigger="hover">
+            <Button
+              theme="borderless"
+              size="small"
+              icon={fullscreen ? <IconShrink /> : <IconExpand />}
+              aria-label={fullscreen ? '退出终端全屏' : '全屏显示终端'}
+              onClick={() => setFullscreen((previous) => !previous)}
             />
           </Tooltip>
           <Button
@@ -637,7 +691,7 @@ export function TerminalPanel({
 
       <p className={styles.terminalHint}>
         运行时键盘输入直接发送到实例：Ctrl+C 会作为中断发送，复制请先拖选再按 Ctrl+Shift+C 或用工具栏按钮。
-        停止后只保留本页已收到的输出，刷新页面无法恢复；尺寸以节点回执为准。
+        {fullscreen ? '按 Esc 或点击右上角按钮退出全屏。' : '停止后只保留本页已收到的输出，刷新页面无法恢复；尺寸以节点回执为准。'}
       </p>
       <p className={styles.terminalStatus} role="status" aria-live="polite">
         {statusNotice}
