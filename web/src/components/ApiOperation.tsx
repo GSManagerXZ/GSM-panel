@@ -72,7 +72,13 @@ function FieldRow({ field }: { field: ApiField }) {
           {field.name}
         </code>
         <span className={styles.fieldType}>{field.type}</span>
-        <span className={styles.metaText}>{field.required ? '必填' : '可选'}</span>
+        {field.required ? (
+          <Tag size="small" color="amber">
+            必填
+          </Tag>
+        ) : (
+          <span className={styles.metaText}>可选</span>
+        )}
       </div>
       {field.description === undefined ? null : (
         <p className={styles.fieldDesc}>{field.description}</p>
@@ -148,9 +154,15 @@ export function ApiOperationBody({ operation }: { operation: ApiOperation }) {
               </code>
                 <span className={styles.fieldType}>{parameter.type}</span>
                 <span className={styles.metaText}>
-                  {PARAMETER_LOCATION_LABELS[parameter.location] ?? parameter.location} ·{' '}
-                  {parameter.required ? '必填' : '可选'}
+                  {PARAMETER_LOCATION_LABELS[parameter.location] ?? parameter.location}
                 </span>
+                {parameter.required ? (
+                  <Tag size="small" color="amber">
+                    必填
+                  </Tag>
+                ) : (
+                  <span className={styles.metaText}>可选</span>
+                )}
               </div>
               {parameter.description === undefined ? null : (
                 <p className={styles.fieldDesc}>{parameter.description}</p>

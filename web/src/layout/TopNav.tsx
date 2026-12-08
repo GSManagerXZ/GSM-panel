@@ -18,6 +18,7 @@ import styles from './TopNav.module.css';
 interface NavLeaf {
   key: PanelRoute;
   label: string;
+  shortLabel?: string;
   icon: ReactNode;
 }
 
@@ -30,9 +31,9 @@ interface NavGroup {
 
 const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome /> };
 
-const TASKS: NavLeaf = { key: 'tasks', label: '任务中心', icon: <IconOrderedList /> };
+const TASKS: NavLeaf = { key: 'tasks', label: '任务中心', shortLabel: '任务', icon: <IconOrderedList /> };
 
-const USERS: NavLeaf = { key: 'users', label: '用户管理', icon: <IconUserGroup /> };
+const USERS: NavLeaf = { key: 'users', label: '用户管理', shortLabel: '用户', icon: <IconUserGroup /> };
 
 const VERIFY_GROUP: NavGroup = {
   key: 'verify',
@@ -83,7 +84,12 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
         aria-label={item.label}
         onClick={() => onNavigate(item.key)}
       >
-        {item.label}
+        <span className={styles.labelFull}>{item.label}</span>
+        {item.shortLabel === undefined ? null : (
+          <span className={styles.labelShort} aria-hidden="true">
+            {item.shortLabel}
+          </span>
+        )}
       </Button>
     );
   };
@@ -96,6 +102,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
         trigger="click"
         position="bottomLeft"
         closeOnEsc
+        clickToHide
         showTick
         render={
           <Dropdown.Menu>
@@ -119,7 +126,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
           className={active ? `${styles.navButton} ${styles.navButtonActive}` : styles.navButton}
           aria-label={`${group.label}菜单`}
         >
-          {group.label}
+          <span>{group.label}</span>
           <IconChevronDown className={styles.chevron} aria-hidden="true" />
         </Button>
       </Dropdown>

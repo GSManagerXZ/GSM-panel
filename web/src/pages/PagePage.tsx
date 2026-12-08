@@ -1,30 +1,53 @@
-import { Typography } from '@douyinfe/semi-ui';
+import { Tag } from '@douyinfe/semi-ui';
+import { IconCopy, IconGlobe, IconListView, IconShield } from '@douyinfe/semi-icons';
+import { PageHeader } from '../components/PageHeader';
 import { SlotPanel } from '../components/SlotPanel';
 import styles from './page.module.css';
+
+const VERIFY_SPECS = [
+  {
+    icon: <IconGlobe />,
+    title: '整页托管渲染',
+    desc: '整页业务区由随包 Remote 独立渲染，宿主仅透传框架状态、会话身份与主题上下文。',
+  },
+  {
+    icon: <IconCopy />,
+    title: '明文复制降级',
+    desc: '端点支持一键复制；非安全上下文（HTTP）自动退回兼容路径，仍失败时引导手动选中。',
+  },
+  {
+    icon: <IconShield />,
+    title: '故障局部隔离',
+    desc: 'Remote 抛错或协议版本不兼容时仅降级当前插槽，顶栏导航与其余系统页面持续可用。',
+  },
+];
 
 export function PagePage() {
   return (
     <div className={styles.page}>
-      <div className={styles.head}>
-        <div className={styles.headText}>
-          <Typography.Title heading={3} component="h1" className={styles.title}>
-            页面渲染
-          </Typography.Title>
-          <p className={styles.lede}>
-            页面插槽承载 Remote 的整页内容：它可以读取宿主传入的框架状态，也可以展示自己负责的诊断信息，但仍受宿主主题与协议约束。
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="页面渲染"
+        icon={<IconListView />}
+        badge={
+          <Tag size="small" type="ghost" color="grey">
+            Page 插槽
+          </Tag>
+        }
+        description="验证 Remote 整页插槽的挂载、宿主状态透传、剪贴板兼容与错误边界隔离。"
+      />
 
-      <section className={styles.section} aria-label="页面插槽的验证点">
-        <Typography.Title heading={5} component="h2" className={styles.sectionTitle}>
-          本页验证
-        </Typography.Title>
-        <ul className={styles.bullets}>
-          <li>整页内容由 Remote 渲染，宿主只提供外壳、会话与状态数据。</li>
-          <li>端点等文本可直接复制；浏览器不支持异步剪贴板时（例如明文 HTTP），提示手动选中文本。</li>
-          <li>Remote 抛错或版本不兼容时只降级本插槽，顶栏导航与其它页面仍然可用。</li>
-        </ul>
+      <section className={styles.specGrid} aria-label="页面插槽的验证点">
+        {VERIFY_SPECS.map((spec) => (
+          <article key={spec.title} className={styles.specCard}>
+            <span className={styles.specIcon} aria-hidden="true">
+              {spec.icon}
+            </span>
+            <div className={styles.specBody}>
+              <span className={styles.specTitle}>{spec.title}</span>
+              <p className={styles.specDesc}>{spec.desc}</p>
+            </div>
+          </article>
+        ))}
       </section>
 
       <SlotPanel slot="page" title="Page 插槽" />

@@ -11,7 +11,7 @@ import {
   Tag,
   Typography,
 } from '@douyinfe/semi-ui';
-import { IconRefresh } from '@douyinfe/semi-icons';
+import { IconEyeOpened, IconOrderedList, IconRefresh } from '@douyinfe/semi-icons';
 import { TASK_PAGE_LIMIT, taskApi, type TaskScope, type TaskSummary } from '../api/tasks';
 import { useSession } from '../auth/SessionProvider';
 import { PageHeader } from '../components/PageHeader';
@@ -40,9 +40,7 @@ export function TasksPage() {
   const [cursor, setCursor] = useState<number | undefined>(undefined);
   const [detail, setDetail] = useState<TaskSummary | null>(null);
 
-  // 普通账号永远按 mine 查询；切换控件对他们不渲染，服务端仍会再校验一次权限
   const effectiveScope: TaskScope = isAdmin ? scope : 'mine';
-  // 查看范围与游标共同构成查询身份：失败后保留的旧页不能冒充新查询，也不能继续旧分页
   const queryKey = `${effectiveScope}|${cursor ?? ''}`;
   const load = useCallback(
     () => taskApi.listTasks({ scope: effectiveScope, before: cursor, limit: TASK_PAGE_LIMIT }),
@@ -55,10 +53,25 @@ export function TasksPage() {
   const firstLoadFailed = resource.error !== undefined && page === undefined;
   const firstLoading = !firstLoadFailed && page === undefined;
 
+  const pageCounts = useMemo(() => {
+    let active = 0;
+    let succeeded = 0;
+    let abnormal = 0;
+    for (const item of tasks) {
+      if (item.status === 'queued' || item.status === 'running') {
+        active += 1;
+      } else if (item.status === 'succeeded') {
+        succeeded += 1;
+      } else if (item.status === 'failed' || item.status === 'interrupted') {
+        abnormal += 1;
+      }
+    }
+    return { total: tasks.length, active, succeeded, abnormal };
+  }, [tasks]);
+
   const handleScopeChange = (next: TaskScope) => {
     setScope(next);
     setCursor(undefined);
-    // 详情是上一范围里的快照，切换后不再保留
     setDetail(null);
   };
 
@@ -69,17 +82,16 @@ export function TasksPage() {
       {
         title: '任务',
         dataIndex: 'title',
-        width: 280,
         render: (_value: unknown, record: TaskSummary) => (
           <div className={styles.stackTight} title={taskTitleText(record)}>
             <Typography.Text strong className={`${styles.cellWrap} ${styles.clampTwo}`}>
               {taskTitleText(record)}
             </Typography.Text>
             <span className={styles.metaText}>
-              <span className={styles.mono} title={`任务编号 ${record.id}`}>
+              <span className={`${styles.userIdTag} ${styles.mono}`} title={`任务编号 ${record.id}`}>
                 #{record.id}
               </span>
-              {' · '}
+              {' '}
               <span className={styles.mono} title="任务类型">
                 {taskTypeText(record)}
               </span>
@@ -90,7 +102,7 @@ export function TasksPage() {
       {
         title: '状态',
         dataIndex: 'status',
-        width: 96,
+        width: 100,
         render: (_value: unknown, record: TaskSummary) => {
           const meta = taskStatusMeta(record.status);
           return (
@@ -103,7 +115,7 @@ export function TasksPage() {
       {
         title: '进度',
         dataIndex: 'progress',
-        width: 150,
+        width: 160,
         render: (_value: unknown, record: TaskSummary) => (
           <Progress
             percent={taskProgressPercent(record)}
@@ -121,7 +133,7 @@ export function TasksPage() {
               width: 170,
               render: (_value: unknown, record: TaskSummary) => (
                 <span className={styles.userCell}>
-                  <span className={styles.mono} title={`账号编号 ${record.ownerId}`}>
+                  <span className={`${styles.userIdTag} ${styles.mono}`} title={`账号编号 ${record.ownerId}`}>
                     #{record.ownerId}
                   </span>
                   <Typography.Text ellipsis={{ showTooltip: true }} style={{ maxWidth: 110 }}>
@@ -135,9 +147,9 @@ export function TasksPage() {
       {
         title: '更新时间（UTC）',
         dataIndex: 'updatedAt',
-        width: 180,
+        width: 190,
         render: (_value: unknown, record: TaskSummary) => (
-          <span className={styles.mono} title={record.updatedAt}>
+          <span className={`${styles.mono} ${styles.nowrap}`} title={record.updatedAt}>
             {formatUtc(record.updatedAt)}
           </span>
         ),
@@ -145,7 +157,6 @@ export function TasksPage() {
       {
         title: '说明',
         dataIndex: 'message',
-        width: 240,
         render: (_value: unknown, record: TaskSummary) => {
           const error = record.error.trim();
           const message = record.message.trim();
@@ -183,11 +194,12 @@ export function TasksPage() {
       },
       {
         title: '详情',
-        width: 76,
+        width: 90,
         render: (_value: unknown, record: TaskSummary) => (
           <Button
             theme="borderless"
             size="small"
+            icon={<IconEyeOpened />}
             aria-label={`查看任务 #${record.id} 的详情`}
             onClick={() => setDetail(record)}
           >
@@ -204,13 +216,19 @@ export function TasksPage() {
     : '还没有你创建的任务。面板功能提交异步任务后会出现在这里。';
 
   const description = isAdmin
-    ? '面板异步任务的记录，按编号降序，时间按 UTC 显示。默认只看你本人创建的任务，可切换到全部账号。'
-    : '面板异步任务的记录，按编号降序，时间按 UTC 显示。这里只列出你本人创建的任务。';
+    ? '面板异步任务的运行记录，按编号降序、UTC 时间展示。默认仅看本人任务，可切换至全部账号。'
+    : '面板异步任务的运行记录，按编号降序、UTC 时间展示。这里仅列出本人创建的任务。';
 
   return (
     <div className={styles.page}>
       <PageHeader
         title="任务中心"
+        icon={<IconOrderedList />}
+        badge={
+          <Tag size="small" type="ghost" color="grey">
+            {effectiveScope === 'all' ? '全部账号' : '本人任务'}
+          </Tag>
+        }
         description={description}
         actions={
           <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
@@ -243,57 +261,82 @@ export function TasksPage() {
         </div>
       ) : null}
 
-      <div className={styles.toolbar}>
-        {isAdmin ? (
-          <div className={styles.filterField}>
-            <span className={styles.filterLabel}>查看范围</span>
-            <RadioGroup
-              type="button"
-              value={scope}
-              aria-label="任务查看范围"
-              onChange={(event) => handleScopeChange(event.target.value as TaskScope)}
-            >
-              <Radio value="mine">我的任务</Radio>
-              <Radio value="all">全部任务</Radio>
-            </RadioGroup>
+      {firstLoadFailed ? null : (
+        <section className={styles.tableCard} aria-label="任务列表">
+          <div className={styles.tableCardHead}>
+            <div className={styles.toolbarGroup}>
+              {isAdmin ? (
+                <RadioGroup
+                  type="button"
+                  value={scope}
+                  aria-label="任务查看范围"
+                  onChange={(event) => handleScopeChange(event.target.value as TaskScope)}
+                >
+                  <Radio value="mine">我的任务</Radio>
+                  <Radio value="all">全部任务</Radio>
+                </RadioGroup>
+              ) : (
+                <span className={styles.metaText}>仅显示本人任务</span>
+              )}
+              {page === undefined ? null : (
+                <div className={styles.summaryRow}>
+                  <span className={styles.summaryChip}>
+                    本页 <b>{pageCounts.total}</b> 条
+                  </span>
+                  {pageCounts.active > 0 ? (
+                    <span className={styles.summaryChip}>
+                      进行中 <b>{pageCounts.active}</b>
+                    </span>
+                  ) : null}
+                  {pageCounts.abnormal > 0 ? (
+                    <span className={styles.summaryChip}>
+                      异常 <b>{pageCounts.abnormal}</b>
+                    </span>
+                  ) : null}
+                </div>
+              )}
+            </div>
+            <span className={styles.metaText}>按编号降序 · 每页 {TASK_PAGE_LIMIT} 条</span>
           </div>
-        ) : null}
-        <span className={styles.metaText}>按编号降序 · 每次 {TASK_PAGE_LIMIT} 条</span>
-      </div>
 
-      {firstLoadFailed ? null : firstLoading ? (
-        <div className={styles.skeletonBox}>
-          <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
-        </div>
-      ) : (
-        <Table
-          className={styles.table}
-          dataSource={tasks}
-          columns={columns}
-          rowKey="id"
-          loading={resource.phase === 'loading'}
-          pagination={false}
-          scroll={{ x: showOwner ? 1192 : 1022 }}
-          empty={<Empty title="没有任务" description={emptyText} />}
-        />
-      )}
-
-      {page === undefined ? null : (
-        <div className={styles.pager}>
-          <span className={styles.metaText}>
-            {nextBefore === undefined ? '已到末页' : '还有更早的任务'}
-          </span>
-          <div className={styles.actions}>
-            {nextBefore === undefined ? null : (
-              <Button onClick={() => setCursor(nextBefore)}>下一页</Button>
-            )}
-            {cursor === undefined ? null : (
-              <Button theme="borderless" onClick={() => setCursor(undefined)}>
-                回到最新
-              </Button>
+          <div className={styles.tableCardBody}>
+            {firstLoading ? (
+              <div className={styles.skeletonBox} style={{ border: 0, borderRadius: 0 }}>
+                <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
+              </div>
+            ) : (
+              <Table
+                className={styles.table}
+                dataSource={tasks}
+                columns={columns}
+                rowKey="id"
+                loading={resource.phase === 'loading'}
+                pagination={false}
+                empty={<Empty title="暂无异步任务" description={emptyText} />}
+              />
             )}
           </div>
-        </div>
+
+          {page === undefined ? null : (
+            <div className={styles.tableCardFooter}>
+              <span className={styles.metaText}>
+                {nextBefore === undefined ? '已到末页' : '还有更早的任务记录'}
+              </span>
+              <div className={styles.actions}>
+                {nextBefore === undefined ? null : (
+                  <Button size="small" onClick={() => setCursor(nextBefore)}>
+                    下一页
+                  </Button>
+                )}
+                {cursor === undefined ? null : (
+                  <Button size="small" theme="borderless" onClick={() => setCursor(undefined)}>
+                    回到最新
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
       )}
 
       <TaskDetailModal task={detail} onClose={() => setDetail(null)} />

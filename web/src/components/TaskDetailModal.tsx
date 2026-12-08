@@ -17,7 +17,7 @@ function timeCell(value: string | undefined, emptyText: string) {
   if (value === undefined || value.trim() === '') {
     return <Typography.Text type="secondary">{emptyText}</Typography.Text>;
   }
-  return <span className={styles.mono}>{formatUtc(value)}</span>;
+  return <span className={`${styles.mono} ${styles.nowrap}`}>{formatUtc(value)}</span>;
 }
 
 function TaskDetailFacts({ task }: { task: TaskSummary }) {
@@ -26,17 +26,8 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
   const message = task.message.trim();
   const error = task.error.trim();
   const facts = [
-    { key: '标题', value: <span className={styles.wrapAny}>{taskTitleText(task)}</span> },
-    { key: '编号', value: <span className={styles.mono}>{task.id}</span> },
+    { key: '编号', value: <span className={styles.mono}>#{task.id}</span> },
     { key: '类型', value: <span className={`${styles.mono} ${styles.wrapAny}`}>{taskTypeText(task)}</span> },
-    {
-      key: '状态',
-      value: (
-        <Tag size="small" color={status.tone}>
-          {status.label}
-        </Tag>
-      ),
-    },
     {
       key: '进度',
       value: (
@@ -50,19 +41,30 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
       ),
     },
     { key: '创建者', value: <span className={styles.wrapAny}>{taskOwnerLabel(task)}</span> },
-    { key: '创建时间（UTC）', value: <span className={styles.mono}>{formatUtc(task.createdAt)}</span> },
+    { key: '创建时间（UTC）', value: <span className={`${styles.mono} ${styles.nowrap}`}>{formatUtc(task.createdAt)}</span> },
     { key: '开始时间（UTC）', value: timeCell(task.startedAt, '尚未开始') },
     { key: '结束时间（UTC）', value: timeCell(task.finishedAt, '尚未结束') },
-    { key: '更新时间（UTC）', value: <span className={styles.mono}>{formatUtc(task.updatedAt)}</span> },
+    { key: '更新时间（UTC）', value: <span className={`${styles.mono} ${styles.nowrap}`}>{formatUtc(task.updatedAt)}</span> },
   ];
 
   return (
     <div className={styles.stack}>
+      <div className={styles.modalHero}>
+        <span className={`${styles.modalHeroTitle} ${styles.wrapAny}`}>{taskTitleText(task)}</span>
+        <Tag size="small" color={status.tone}>
+          {status.label}
+        </Tag>
+      </div>
+
       <Descriptions align="left" data={facts} />
 
       {error === '' ? null : (
-        <section className={styles.stackTight}>
-          <Typography.Title heading={5} component="h3" className={styles.sectionTitle}>
+        <section
+          className={`${styles.detailBlock} ${
+            errorMeta.warning ? styles.detailBlockWarning : styles.detailBlockDanger
+          }`}
+        >
+          <Typography.Title heading={6} component="h3" className={styles.sectionTitle}>
             {errorMeta.title}
           </Typography.Title>
           <p
@@ -74,8 +76,8 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
       )}
 
       {message === '' ? null : (
-        <section className={styles.stackTight}>
-          <Typography.Title heading={5} component="h3" className={styles.sectionTitle}>
+        <section className={styles.detailBlock}>
+          <Typography.Title heading={6} component="h3" className={styles.sectionTitle}>
             进度说明
           </Typography.Title>
           <p className={styles.detailText}>{message}</p>

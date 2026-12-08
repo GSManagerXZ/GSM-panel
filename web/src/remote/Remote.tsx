@@ -1,7 +1,7 @@
 import * as React from 'react';
 import * as SemiUI from '@douyinfe/semi-ui';
-import { Button, Descriptions, Empty, Tag, Typography } from '@douyinfe/semi-ui';
-import { IconCopy } from '@douyinfe/semi-icons';
+import { Button, Empty, Tag, Typography } from '@douyinfe/semi-ui';
+import { IconCopy, IconTick } from '@douyinfe/semi-icons';
 import {
   HOST_PROTOCOL_VERSION,
   HOST_SUPPORTED_REMOTE_RANGE,
@@ -22,6 +22,14 @@ export const remoteMeta: RemoteMeta = {
   compatibleHostRange: HOST_SUPPORTED_REMOTE_RANGE,
   exports: [REMOTE_EXPORT],
 };
+
+const COMPONENT_ORDER: (keyof PanelComponents)[] = [
+  'panel',
+  'database',
+  'rest',
+  'mcp',
+  'federation',
+];
 
 const COMPONENT_LABELS: Record<keyof PanelComponents, string> = {
   panel: '面板进程',
@@ -88,35 +96,59 @@ function componentMeta(entry: ComponentStatus | undefined): string {
   return parts.join(' · ');
 }
 
+/** 与宿主服务接线链保持一致的依赖顺序，额外未知键附在末尾 */
+function orderedComponentKeys(components: PanelComponents | undefined): (keyof PanelComponents)[] {
+  if (components === undefined) {
+    return [];
+  }
+  const present = new Set(Object.keys(components) as (keyof PanelComponents)[]);
+  const ordered = COMPONENT_ORDER.filter((key) => present.has(key));
+  for (const key of present) {
+    if (!ordered.includes(key)) {
+      ordered.push(key);
+    }
+  }
+  return ordered;
+}
+
 function DashboardView({ status, session }: SlotProps) {
   const components = status.components;
-  const keys = components === undefined ? [] : (Object.keys(components) as (keyof PanelComponents)[]);
+  const keys = orderedComponentKeys(components);
+
+  const metaFacts = [
+    { key: 'Remote ID', value: mono(remoteMeta.id) },
+    { key: '插槽协议', value: mono(remoteMeta.protocolVersion) },
+    { key: '兼容宿主范围', value: mono(remoteMeta.compatibleHostRange) },
+    { key: '导出组件', value: mono(remoteMeta.exports.join('、')) },
+    { key: '透传会话', value: `${session.username} · ${roleLabel(session.role)}` },
+  ];
 
   return (
-    <>
+    <div className={styles.dashboardLayout}>
       <section className={styles.section} aria-label="Remote 挂载报告">
-        <Typography.Title heading={5} className={styles.sectionTitle}>
-          Remote 已接管 Dashboard 插槽
-        </Typography.Title>
-        <p className={styles.note}>
-          以下信息由 Remote 自己生成；组件状态来自宿主传入的 status，Remote 不额外请求接口。
-        </p>
-        <Descriptions
-          align="left"
-          data={[
-            { key: 'Remote ID', value: mono(remoteMeta.id) },
-            { key: '插槽协议', value: mono(remoteMeta.protocolVersion) },
-            { key: '兼容宿主范围', value: mono(remoteMeta.compatibleHostRange) },
-            { key: '导出组件', value: mono(remoteMeta.exports.join('、')) },
-            { key: '当前会话', value: `${session.username} · ${roleLabel(session.role)}` },
-          ]}
-        />
+        <div className={styles.sectionHead}>
+          <Typography.Title heading={6} className={styles.sectionTitle}>
+            Remote 挂载报告
+          </Typography.Title>
+          <span className={styles.sectionSub}>由 Remote 自报，不额外请求接口</span>
+        </div>
+        <div className={styles.factList}>
+          {metaFacts.map((item) => (
+            <div key={item.key} className={styles.factRow}>
+              <span className={styles.factKey}>{item.key}</span>
+              <span className={styles.factValue}>{item.value}</span>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className={styles.section} aria-label="后端组件状态">
-        <Typography.Title heading={5} className={styles.sectionTitle}>
-          后端组件状态（宿主透传）
-        </Typography.Title>
+        <div className={styles.sectionHead}>
+          <Typography.Title heading={6} className={styles.sectionTitle}>
+            宿主透传组件态
+          </Typography.Title>
+          <span className={styles.sectionSub}>按依赖顺序与宿主接线链对齐</span>
+        </div>
         {keys.length === 0 ? (
           <Empty
             title="宿主没有传入组件状态"
@@ -129,18 +161,22 @@ function DashboardView({ status, session }: SlotProps) {
               const meta = componentMeta(entry);
               return (
                 <li key={key} className={styles.statusRow}>
-                  <span className={styles.statusName}>{COMPONENT_LABELS[key] ?? key}</span>
-                  <Tag size="small" color={statusTone(entry?.status)}>
-                    {statusText(entry?.status)}
-                  </Tag>
-                  <span className={styles.statusMeta}>{meta === '' ? '未提供版本或端点' : mono(meta)}</span>
+                  <div className={styles.statusLeft}>
+                    <span className={styles.statusName}>{COMPONENT_LABELS[key] ?? key}</span>
+                    <Tag size="small" color={statusTone(entry?.status)}>
+                      {statusText(entry?.status)}
+                    </Tag>
+                  </div>
+                  <span className={styles.statusMeta}>
+                    {meta === '' ? '未提供版本或端点' : mono(meta)}
+                  </span>
                 </li>
               );
             })}
           </ul>
         )}
       </section>
-    </>
+    </div>
   );
 }
 
@@ -168,28 +204,32 @@ function ConfigView() {
 
   return (
     <section className={styles.section} aria-label="主题变量采样">
-      <Typography.Title heading={5} className={styles.sectionTitle}>
-        主题由宿主持有，Remote 只读取变量
-      </Typography.Title>
+      <div className={styles.sectionHead}>
+        <Typography.Title heading={6} className={styles.sectionTitle}>
+          Semi 语义令牌实时采样
+        </Typography.Title>
+        <Tag size="small" type="ghost" color="grey">
+          {themeMode === '' ? 'theme-mode: 浅色（默认）' : `theme-mode: ${themeMode}`}
+        </Tag>
+      </div>
       <p className={styles.note}>
-        body 的 theme-mode 当前为 {themeMode === '' ? '未设置（浅色）' : `「${themeMode}」`}。Remote 不写 token、不改 theme-mode、不覆盖 Semi 选择器。
+        色块直接消费宿主提供的 CSS 变量，Remote 不写 token、不改 theme-mode、不覆盖 Semi 选择器；切换顶栏主题可即时观察下方 9 组令牌联动。
       </p>
-      <ul className={styles.tokenList}>
+      <ul className={styles.tokenGrid}>
         {samples.map((sample) => (
-          <li key={sample.name} className={styles.tokenRow}>
+          <li key={sample.name} className={styles.tokenCard}>
             <span
               className={styles.swatch}
               style={{ backgroundColor: `var(${sample.name})` }}
               aria-hidden="true"
             />
-            <span className={styles.tokenName}>{sample.name}</span>
-            <code className={styles.tokenValue}>{sample.value === '' ? '未定义' : sample.value}</code>
+            <div className={styles.tokenBody}>
+              <span className={styles.tokenName}>{sample.name}</span>
+              <code className={styles.tokenValue}>{sample.value === '' ? '未定义' : sample.value}</code>
+            </div>
           </li>
         ))}
       </ul>
-      <p className={styles.note}>
-        左列色块直接用 var() 绘制；右列是自定义属性的原始值，可能仍是 rgba(var(...)) 形式，这属于 Semi 的正常写法。
-      </p>
     </section>
   );
 }
@@ -237,21 +277,31 @@ function CopyableEndpoint({ label, value }: { label: string; value: string }) {
   const [state, setState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
 
   return (
-    <div className={styles.copyRow}>
+    <div className={styles.copyCard}>
       <span className={styles.copyLabel}>{label}</span>
       <code className={styles.copyValue}>{value}</code>
-      <Button
-        theme="borderless"
-        size="small"
-        icon={<IconCopy />}
-        aria-label={`复制${label}`}
-        onClick={() => {
-          void copyText(value).then((ok) => setState(ok ? 'copied' : 'failed'));
-        }}
-      />
-      <span className={styles.copyState} role="status" aria-live="polite">
-        {state === 'copied' ? '已复制' : state === 'failed' ? '复制失败，请手动选中文本复制' : ''}
-      </span>
+      <div className={styles.copyAction}>
+        <Button
+          size="small"
+          theme="light"
+          icon={state === 'copied' ? <IconTick /> : <IconCopy />}
+          aria-label={`复制${label}`}
+          onClick={() => {
+            void copyText(value).then((ok) => setState(ok ? 'copied' : 'failed'));
+          }}
+        >
+          {state === 'copied' ? '已复制' : '复制'}
+        </Button>
+      </div>
+      {state === 'failed' ? (
+        <span className={styles.copyState} role="status" aria-live="polite">
+          复制失败，请手动选中文本复制
+        </span>
+      ) : (
+        <span className={styles.srOnly} role="status" aria-live="polite">
+          {state === 'copied' ? `${label}已复制` : ''}
+        </span>
+      )}
     </div>
   );
 }
@@ -262,15 +312,25 @@ function PageView({ status, session }: SlotProps) {
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const clipboardAvailable = typeof navigator.clipboard?.writeText === 'function';
 
+  const envFacts = [
+    { key: '页面来源', value: mono(window.location.origin) },
+    { key: 'document.baseURI', value: mono(document.baseURI) },
+    { key: '传输协议', value: mono(window.location.protocol) },
+    { key: '安全上下文', value: window.isSecureContext ? '是（SecureContext）' : '否（明文 HTTP 兼容模式）' },
+    { key: '实时连接预期', value: mono(wsProtocol) },
+    { key: '异步剪贴板 API', value: clipboardAvailable ? '可用' : '不可用（已启用降级复制）' },
+    { key: '当前会话', value: `${session.username} · ${roleLabel(session.role)}` },
+  ];
+
   return (
-    <>
+    <div className={styles.pageLayout}>
       <section className={styles.section} aria-label="端点与复制">
-        <Typography.Title heading={5} className={styles.sectionTitle}>
-          端点与复制
-        </Typography.Title>
-        <p className={styles.note}>
-          端点取自宿主读取的 status。复制优先用异步剪贴板；明文 HTTP 或权限被拒时退回旧式复制，仍失败会提示手动选中文本。
-        </p>
+        <div className={styles.sectionHead}>
+          <Typography.Title heading={6} className={styles.sectionTitle}>
+            服务端点快捷复制
+          </Typography.Title>
+          <span className={styles.sectionSub}>支持 HTTPS 剪贴板与明文 HTTP 降级路径</span>
+        </div>
         <div className={styles.copyList}>
           {mcpEndpoint === undefined ? (
             <p className={styles.note}>宿主没有提供 MCP 端点。</p>
@@ -286,26 +346,22 @@ function PageView({ status, session }: SlotProps) {
       </section>
 
       <section className={styles.section} aria-label="浏览器与传输">
-        <Typography.Title heading={5} className={styles.sectionTitle}>
-          浏览器与传输
-        </Typography.Title>
-        <Descriptions
-          align="left"
-          data={[
-            { key: '页面来源', value: mono(window.location.origin) },
-            { key: 'document.baseURI', value: mono(document.baseURI) },
-            { key: '传输协议', value: mono(window.location.protocol) },
-            { key: '安全上下文', value: window.isSecureContext ? '是' : '否' },
-            { key: '实时连接预期', value: mono(wsProtocol) },
-            { key: '异步剪贴板 API', value: clipboardAvailable ? '可用' : '不可用，复制走降级路径' },
-            { key: '当前会话', value: `${session.username} · ${roleLabel(session.role)}` },
-          ]}
-        />
-        <p className={styles.note}>
-          明文 HTTP 是可正式使用的部署方式；上表只描述浏览器事实，不代表功能被禁用。
-        </p>
+        <div className={styles.sectionHead}>
+          <Typography.Title heading={6} className={styles.sectionTitle}>
+            浏览器运行环境
+          </Typography.Title>
+          <span className={styles.sectionSub}>明文 HTTP 为受支持部署方式，不禁用功能</span>
+        </div>
+        <div className={styles.factList}>
+          {envFacts.map((fact) => (
+            <div key={fact.key} className={styles.factRow}>
+              <span className={styles.factKey}>{fact.key}</span>
+              <span className={styles.factValue}>{fact.value}</span>
+            </div>
+          ))}
+        </div>
       </section>
-    </>
+    </div>
   );
 }
 

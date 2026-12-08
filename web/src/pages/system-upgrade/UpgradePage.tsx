@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Banner, Button, Progress, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
-import { IconArchive, IconClose, IconRefresh, IconUpload } from '@douyinfe/semi-icons';
+import {
+  IconArchive,
+  IconCheckList,
+  IconClose,
+  IconCloudUploadStroked,
+  IconRefresh,
+  IconShield,
+  IconUpload,
+  IconVersionStroked,
+} from '@douyinfe/semi-icons';
 import {
   InspectionUploadError,
   MAX_ARCHIVE_BYTES,
@@ -9,6 +18,7 @@ import {
   type UploadProgress,
 } from '../../api/systemUpgrade';
 import { PageHeader } from '../../components/PageHeader';
+import { useStatus } from '../../status/StatusProvider';
 import { useInspectionPolling } from '../../hooks/useInspectionPolling';
 import { formatBytes, formatUtc, messageOf } from '../../lib/format';
 import {
@@ -53,7 +63,9 @@ function readTime(updatedAt: number | undefined): string {
  * 刷新后按 sessionStorage 里的预检编号恢复查询，回执不确定时不会自动重传。
  */
 export function UpgradePage() {
+  const { status } = useStatus();
   const [selected, setSelected] = useState<File | null>(null);
+  const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [uploadFailure, setUploadFailure] = useState<UploadFailure | null>(null);
@@ -267,6 +279,37 @@ export function UpgradePage() {
     setUploadFailure(null);
   }, []);
 
+  const handleDragOver = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      if (!uploading) {
+        setDragActive(true);
+      }
+    },
+    [uploading],
+  );
+
+  const handleDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setDragActive(false);
+    }
+  }, []);
+
+  const handleDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setDragActive(false);
+      if (uploading) {
+        return;
+      }
+      const file = event.dataTransfer.files?.[0] ?? null;
+      if (file !== null) {
+        applySelection(file);
+      }
+    },
+    [uploading, applySelection],
+  );
+
   const adoptStoredInspection = useCallback(() => {
     const stored = readStoredInspectionId();
     if (stored === undefined) {
@@ -317,54 +360,100 @@ export function UpgradePage() {
           <Typography.Title heading={5} component="h2" id="upgrade-upload-title" className={styles.panelTitle}>
             选择发行包
           </Typography.Title>
-          <p className={styles.panelMeta}>一次一个包。选择文件后点「上传并分析」才会提交。</p>
+          <p className={styles.panelMeta}>一次上传一个离线发行包。选定后需点击「上传并分析」才会提交。</p>
         </div>
+        <Tag size="small" type="ghost" color="grey">
+          最大 {MAX_ARCHIVE_LABEL}
+        </Tag>
       </div>
 
-      <div className={styles.pickerRow}>
-        <input
-          ref={fileInputRef}
-          type="file"
-          name="archive"
-          hidden
-          tabIndex={-1}
-          aria-label="选择发行包文件"
-          onChange={handleInputChange}
-          disabled={uploading}
-        />
-        <Button
-          icon={<IconUpload />}
-          disabled={uploading}
-          onClick={() => fileInputRef.current?.click()}
+      <input
+        ref={fileInputRef}
+        type="file"
+        name="archive"
+        hidden
+        tabIndex={-1}
+        aria-label="选择发行包文件"
+        onChange={handleInputChange}
+        disabled={uploading}
+      />
+
+      {selected === null ? (
+        <div
+          role="button"
+          tabIndex={uploading ? -1 : 0}
+          aria-disabled={uploading}
+          className={`${styles.dropzone} ${dragActive ? styles.dropzoneActive : ''} ${
+            uploading ? styles.dropzoneDisabled : ''
+          }`}
+          onClick={() => {
+            if (!uploading) {
+              fileInputRef.current?.click();
+            }
+          }}
+          onKeyDown={(event) => {
+            if (!uploading && (event.key === 'Enter' || event.key === ' ')) {
+              event.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
         >
-          选择压缩包
-        </Button>
-        {selected === null ? (
-          <span className={styles.pickerHint}>尚未选择文件</span>
-        ) : (
-          <div className={styles.fileSummary}>
-            <IconArchive className={styles.fileIcon} aria-hidden="true" />
-            <div className={styles.fileText}>
-              <span className={styles.fileName} title={selected.name}>
-                {selected.name}
-              </span>
-              <span className={styles.fileMeta}>{formatBytes(selected.size)} · 只读分析</span>
-            </div>
-            <Button
-              theme="borderless"
-              icon={<IconClose />}
-              title="移除所选文件"
-              aria-label={`移除所选文件 ${selected.name}`}
-              disabled={uploading}
-              onClick={clearSelected}
-            />
+          <span className={styles.dropzoneIcon} aria-hidden="true">
+            <IconCloudUploadStroked />
+          </span>
+          <span className={styles.dropzoneTitle}>拖拽发行包到此处，或点击选择压缩包</span>
+          <p className={styles.dropzoneSub}>
+            支持 Windows ZIP 与 Linux TAR.GZ；按包内 release-manifest.json 识别，改名不影响校验。
+          </p>
+          <Button
+            icon={<IconUpload />}
+            disabled={uploading}
+            onClick={(event) => {
+              event.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+          >
+            选择压缩包
+          </Button>
+        </div>
+      ) : (
+        <div className={styles.fileSummary}>
+          <span className={styles.fileIcon} aria-hidden="true">
+            <IconArchive />
+          </span>
+          <div className={styles.fileText}>
+            <span className={styles.fileName} title={selected.name}>
+              {selected.name}
+            </span>
+            <span className={styles.fileMeta}>{formatBytes(selected.size)} · 只读预检分析</span>
           </div>
-        )}
-      </div>
+          <Button
+            size="small"
+            theme="borderless"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            更换
+          </Button>
+          <Button
+            theme="borderless"
+            icon={<IconClose />}
+            title="移除所选文件"
+            aria-label={`移除所选文件 ${selected.name}`}
+            disabled={uploading}
+            onClick={clearSelected}
+          />
+        </div>
+      )}
 
-      <p className={styles.note}>
-        支持 Windows ZIP 与 Linux TAR.GZ。面板按包内 release-manifest.json 识别，不使用文件名或扩展名，改名不影响识别。
-      </p>
+      {selected === null ? null : (
+        <p className={styles.note}>
+          支持 Windows ZIP 与 Linux TAR.GZ。面板按包内 release-manifest.json 识别，不使用文件名或扩展名，改名不影响识别。
+        </p>
+      )}
 
       {uploading && uploadProgress !== null ? (
         <div className={styles.progressBlock}>
@@ -409,6 +498,7 @@ export function UpgradePage() {
       <div className={styles.actions}>
         <Button
           type="primary"
+          theme="solid"
           icon={<IconUpload />}
           loading={uploading}
           disabled={
@@ -608,6 +698,14 @@ export function UpgradePage() {
     <div className={pageStyles.page}>
       <PageHeader
         title="系统升级"
+        icon={<IconVersionStroked />}
+        badge={
+          status?.version ? (
+            <Tag size="small" type="ghost" color="blue">
+              {`当前面板 v${status.version}`}
+            </Tag>
+          ) : null
+        }
         description="上传发行包做只读分析，核对包内清单、整包摘要和可升级项。预检通过、包通过本机发行公钥验证且与当前平台、schema 相符时，可在此确认面板自升级；不提供节点升级入口。"
       />
 
@@ -635,15 +733,20 @@ export function UpgradePage() {
             {pendingUpload ? pendingPanel : picker}
           </div>
           <aside className={styles.aside} aria-labelledby="upgrade-scope-title">
-            <div className={styles.asideBlock}>
-              <Typography.Title
-                heading={6}
-                component="h2"
-                id="upgrade-scope-title"
-                className={styles.asideTitle}
-              >
-                本次工作范围
-              </Typography.Title>
+            <section className={styles.asideCard}>
+              <div className={styles.asideHead}>
+                <span className={styles.asideIcon} aria-hidden="true">
+                  <IconShield />
+                </span>
+                <Typography.Title
+                  heading={6}
+                  component="h2"
+                  id="upgrade-scope-title"
+                  className={styles.asideTitle}
+                >
+                  本次工作范围
+                </Typography.Title>
+              </div>
               <ul className={styles.scopeList}>
                 <li>只读分析：流式读取包内条目与清单，不执行包内程序。</li>
                 <li>
@@ -651,17 +754,22 @@ export function UpgradePage() {
                 </li>
                 <li>分析在面板后台继续：刷新页面可按预检编号恢复；确认结果按原编号读取，断线不自动重发。</li>
               </ul>
-            </div>
-            <div className={styles.asideBlock}>
-              <Typography.Title heading={6} component="h2" className={styles.asideTitle}>
-                判定口径
-              </Typography.Title>
+            </section>
+            <section className={styles.asideCard}>
+              <div className={styles.asideHead}>
+                <span className={styles.asideIcon} aria-hidden="true">
+                  <IconCheckList />
+                </span>
+                <Typography.Title heading={6} component="h2" className={styles.asideTitle}>
+                  判定口径
+                </Typography.Title>
+              </div>
               <ul className={styles.scopeList}>
                 <li>面板项对照当前版本、平台与 SQLite schema；版本相同不代表构建相同。</li>
                 <li>节点组件只显示包内声明；节点管理尚未开放，未验证兼容性。</li>
                 <li>签名区分未携带、已携带未验证与已验证；已验证只说明与本机发行公钥匹配，不代表网页会执行包内程序。</li>
               </ul>
-            </div>
+            </section>
           </aside>
         </div>
       ) : (

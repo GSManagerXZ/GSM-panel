@@ -1,12 +1,6 @@
 import { useCallback, useState } from 'react';
-import {
-  Banner,
-  Button,
-  DatePicker,
-  InputNumber,
-  Typography,
-} from '@douyinfe/semi-ui';
-import { IconDownload, IconRefresh } from '@douyinfe/semi-icons';
+import { Banner, Button, DatePicker, InputNumber, Tag, Typography } from '@douyinfe/semi-ui';
+import { IconDownload, IconFilter, IconHistory, IconRefresh } from '@douyinfe/semi-icons';
 import { PAGE_LIMIT, adminApi } from '../api/admin';
 import { AuditDetailModal } from '../components/AuditDetailModal';
 import { AuditTable } from '../components/AuditTable';
@@ -46,7 +40,6 @@ export function AuditPage() {
 
   const appliedFrom = isoFromDate(applied.from);
   const appliedTo = isoFromDate(applied.to);
-  // 筛选与游标共同构成查询身份：请求失败时保留的旧数据不能冒充新查询，也不能继续旧分页
   const queryKey = `${applied.userId ?? ''}|${appliedFrom ?? ''}|${appliedTo ?? ''}|${cursor ?? ''}`;
   const load = useCallback(
     () =>
@@ -73,6 +66,7 @@ export function AuditPage() {
     (userIdDraft ?? null) !== (applied.userId ?? null) ||
     (fromDraft?.getTime() ?? null) !== (applied.from?.getTime() ?? null) ||
     (toDraft?.getTime() ?? null) !== (applied.to?.getTime() ?? null);
+  const hasFilters = applied.userId !== undefined || applied.from !== undefined || applied.to !== undefined;
   const firstLoadFailed = resource.error !== undefined && page === undefined;
 
   const applyFilters = () => {
@@ -108,11 +102,29 @@ export function AuditPage() {
     <div className={styles.page}>
       <PageHeader
         title="操作审计"
-        description="查询所有账号的操作记录，包含未认证请求。列表按编号降序；详情不包含原始请求、响应或凭据。"
+        icon={<IconHistory />}
+        badge={
+          <Tag size="small" type="ghost" color="grey">
+            UTC · 编号降序
+          </Tag>
+        }
+        description="查询所有账号及未认证请求的操作审计记录；详情仅含摘要与路由模板，不保存原始请求、响应或凭据。"
         actions={
-          <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
-            刷新
-          </Button>
+          <>
+            <a
+              className={styles.downloadLinkBtn}
+              href={exportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={describeDownload}
+            >
+              <IconDownload aria-hidden="true" />
+              导出 JSON Lines
+            </a>
+            <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
+              刷新
+            </Button>
+          </>
         }
       />
 
@@ -179,17 +191,19 @@ export function AuditPage() {
             />
           </label>
           <div className={styles.filterActions}>
-            <Button theme="solid" type="primary" onClick={applyFilters}>
+            <Button icon={<IconFilter />} theme="solid" type="primary" onClick={applyFilters}>
               应用筛选
             </Button>
             <Button theme="borderless" onClick={resetFilters}>
-              清除筛选
+              清除
             </Button>
           </div>
         </div>
+
         <p className={styles.note}>
           时间按浏览器本地时区选择，提交时换算为 UTC 的 RFC 3339；开始时间包含该时刻，结束时间不包含该时刻。
         </p>
+
         {formError === null ? null : (
           <p className={styles.fieldError} role="alert">
             {formError}
@@ -197,56 +211,63 @@ export function AuditPage() {
         )}
       </section>
 
-      <div className={styles.exportBar}>
-        <div className={styles.stackTight}>
-          <span className={styles.metaText}>当前筛选：{filterSummary(applied)}</span>
-          {dirty ? (
-            <Typography.Text type="warning" size="small">
-              筛选条件有未应用的修改；导出仍使用最近一次应用的筛选。
-            </Typography.Text>
-          ) : null}
-        </div>
-        <Typography.Text
-          link={{ href: exportUrl, target: '_blank', rel: 'noopener noreferrer' }}
-          icon={<IconDownload />}
-          underline
-          onClick={describeDownload}
-        >
-          导出当前筛选结果（JSON Lines）
-        </Typography.Text>
-      </div>
-
-      <p className={styles.downloadStatus} role="status" aria-live="polite">
-        {downloadNotice ?? '导出为 UTF-8 JSON Lines，按编号降序；数据量过大时请缩小时间范围后重试。'}
-      </p>
-
       {firstLoadFailed ? null : (
-        <AuditTable
-          items={entries}
-          loading={page === undefined || resource.phase === 'loading'}
-          showActor
-          emptyText="当前筛选下没有审计记录。可以清除时间范围或用户 ID 后重试。"
-          onOpenDetail={setDetailID}
-        />
-      )}
-
-      {firstLoadFailed ? null : (
-        <div className={styles.pager}>
-          <span className={styles.metaText}>
-            {nextBefore === undefined ? '已到末页' : '还有更早的记录'}
-          </span>
-          <div className={styles.actions}>
-            {nextBefore === undefined ? null : (
-              <Button onClick={() => setCursor(nextBefore)}>下一页</Button>
-            )}
-            {cursor === undefined ? null : (
-              <Button theme="borderless" onClick={() => setCursor(undefined)}>
-                回到最新
-              </Button>
+        <section className={styles.tableCard} aria-label="审计记录表">
+          <div className={styles.tableCardHead}>
+            <div className={styles.toolbarGroup}>
+              <span className={styles.metaText}>当前筛选：{filterSummary(applied)}</span>
+              {hasFilters ? (
+                <Tag size="small" color="blue">
+                  已筛选
+                </Tag>
+              ) : null}
+              {dirty ? (
+                <Typography.Text type="warning" size="small">
+                  筛选条件有未应用修改；导出使用已应用条件
+                </Typography.Text>
+              ) : null}
+            </div>
+            {page === undefined ? null : (
+              <span className={styles.summaryChip}>
+                本页 <b>{entries.length}</b> 条
+              </span>
             )}
           </div>
-        </div>
+
+          <AuditTable
+            embedded
+            items={entries}
+            loading={page === undefined || resource.phase === 'loading'}
+            showActor
+            emptyText="当前筛选下没有审计记录。可以清除时间范围或用户 ID 后重试。"
+            onOpenDetail={setDetailID}
+          />
+
+          <div className={styles.tableCardFooter}>
+            <span className={styles.metaText}>
+              {nextBefore === undefined ? '已到末页' : '还有更早的审计记录'} · 每页 {PAGE_LIMIT} 条
+            </span>
+            <div className={styles.actions}>
+              {nextBefore === undefined ? null : (
+                <Button size="small" onClick={() => setCursor(nextBefore)}>
+                  下一页
+                </Button>
+              )}
+              {cursor === undefined ? null : (
+                <Button size="small" theme="borderless" onClick={() => setCursor(undefined)}>
+                  回到最新
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
       )}
+
+      <div className={styles.footerStrip}>
+        <p className={styles.downloadStatus} role="status" aria-live="polite">
+          {downloadNotice ?? '导出为 UTF-8 JSON Lines 流式附件，按编号降序；数据量过大时请缩小时间范围后重试。'}
+        </p>
+      </div>
 
       <AuditDetailModal auditID={detailID} variant="admin" onClose={() => setDetailID(null)} />
     </div>

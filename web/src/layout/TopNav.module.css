@@ -1,54 +1,100 @@
 .nav {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 2px;
   min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 2px 0;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-fill-0);
+  scrollbar-width: none;
+}
+
+.nav::-webkit-scrollbar {
+  display: none;
 }
 
 .navButton {
   flex: none;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--semi-border-radius-small);
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--semi-color-text-1);
   white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.navButton:hover {
+  color: var(--semi-color-text-0);
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 65%, transparent);
 }
 
 .navButton.navButtonActive {
-  background-color: var(--semi-color-primary-light-default);
+  background-color: var(--semi-color-bg-1);
   color: var(--semi-color-primary);
   font-weight: 600;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 8%, transparent),
+    inset 0 0 0 1px var(--semi-color-border);
 }
 
 .navButton.navButtonActive:hover {
-  background-color: var(--semi-color-primary-light-default);
+  background-color: var(--semi-color-bg-1);
   color: var(--semi-color-primary);
 }
 
 .navButton.navButtonActive:focus-visible {
   outline: 2px solid var(--semi-color-focus-border);
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+
+.labelShort {
+  display: none;
 }
 
 .chevron {
   margin-left: 2px;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--semi-color-text-3);
   vertical-align: -1px;
 }
 
 @media (max-width: 900px) {
   .nav {
-    gap: 0;
-    padding-bottom: 2px;
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    padding: 2px;
+    border-radius: 9px;
   }
 
   .navButton {
-    padding: 0 8px;
+    flex: 1 1 auto;
+    height: 30px;
+    padding: 0 7px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 520px) {
+  .navButton {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .labelFull:has(+ .labelShort) {
+    display: none;
+  }
+
+  .labelShort {
+    display: inline;
   }
 }

@@ -50,11 +50,10 @@ function AuditDetailBody({ auditID, variant }: AuditDetailBodyProps) {
 function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: 'admin' | 'self' }) {
   const request = detail.request;
   const meta = outcomeMeta(request.outcome);
-  // 面板内部操作没有 HTTP 请求：方法、路由模板与状态码都不适用，来源 IP 也不存在
   const isInternal = detail.transport === 'internal';
   const facts = [
-    { key: '编号', value: <span className={styles.mono}>{request.id}</span> },
-    { key: '时间（UTC）', value: <span className={styles.mono}>{formatUtc(request.occurredAt)}</span> },
+    { key: '编号', value: <span className={styles.mono}>#{request.id}</span> },
+    { key: '时间（UTC）', value: <span className={`${styles.mono} ${styles.nowrap}`}>{formatUtc(request.occurredAt)}</span> },
     { key: '操作者', value: auditActorLabel(request) },
     {
       key: '来源 IP',
@@ -62,15 +61,6 @@ function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: '
         <Typography.Text type="secondary">不适用（面板内部操作）</Typography.Text>
       ) : (
         <span className={styles.mono}>{request.requesterIp}</span>
-      ),
-    },
-    { key: '操作', value: request.operation },
-    {
-      key: '结果',
-      value: (
-        <Tag size="small" color={meta.tone}>
-          {meta.label}
-        </Tag>
       ),
     },
     { key: '传输', value: transportLabel(detail.transport) },
@@ -113,6 +103,16 @@ function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: '
 
   return (
     <div className={styles.stack}>
+      <div className={styles.modalHero}>
+        <span className={styles.modalHeroTitle}>{request.operation}</span>
+        <div className={styles.actions}>
+          <Tag size="small" color={meta.tone}>
+            {meta.label}
+          </Tag>
+          <span className={`${styles.userIdTag} ${styles.mono}`}>{`${detail.durationMs} ms`}</span>
+        </div>
+      </div>
+
       <Descriptions align="left" data={facts} />
       <p className={styles.note}>{note}</p>
     </div>

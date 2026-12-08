@@ -1,6 +1,24 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Banner, Button, Empty, Radio, RadioGroup, Skeleton, Table, Tag, Typography } from '@douyinfe/semi-ui';
-import { IconPlus, IconRefresh } from '@douyinfe/semi-icons';
+import {
+  Avatar,
+  Banner,
+  Button,
+  Empty,
+  Radio,
+  RadioGroup,
+  Skeleton,
+  Table,
+  Tag,
+  Typography,
+} from '@douyinfe/semi-ui';
+import {
+  IconKey,
+  IconLock,
+  IconPlus,
+  IconRefresh,
+  IconUnlock,
+  IconUserGroup,
+} from '@douyinfe/semi-icons';
 import { PAGE_LIMIT, adminApi, type UserSummary } from '../../api/admin';
 import { PageHeader } from '../../components/PageHeader';
 import { useApiResource } from '../../hooks/useApiResource';
@@ -24,26 +42,37 @@ interface BanTarget {
   mode: BanMode;
 }
 
+function initialOf(name: string): string {
+  const trimmed = name.trim();
+  return trimmed === '' ? 'U' : trimmed.slice(0, 1).toUpperCase();
+}
+
 const columnsBase = [
   {
-    title: '用户名',
+    title: '账号',
     dataIndex: 'username',
-    width: 280,
     render: (_value: unknown, record: UserSummary) => (
       <span className={styles.userCell}>
-        <span className={styles.mono} title={`账号编号 ${record.id}`}>
-          #{record.id}
-        </span>
-        <Typography.Text strong ellipsis={{ showTooltip: true }} style={{ maxWidth: 200 }}>
+        <Avatar
+          size="extra-small"
+          color={record.banned ? 'red' : record.role === 'admin' ? 'blue' : 'grey'}
+          className={styles.userAvatar}
+        >
+          {initialOf(record.username)}
+        </Avatar>
+        <Typography.Text strong ellipsis={{ showTooltip: true }} style={{ maxWidth: 220 }}>
           {record.username}
         </Typography.Text>
+        <span className={`${styles.userIdTag} ${styles.mono}`} title={`账号编号 ${record.id}`}>
+          #{record.id}
+        </span>
       </span>
     ),
   },
   {
     title: '用户组',
     dataIndex: 'role',
-    width: 120,
+    width: 130,
     render: (_value: unknown, record: UserSummary) =>
       record.role === 'admin' ? (
         <Tag size="small" color="blue">
@@ -62,9 +91,9 @@ const columnsBase = [
   {
     title: '创建时间（UTC）',
     dataIndex: 'createdAt',
-    width: 180,
+    width: 210,
     render: (_value: unknown, record: UserSummary) => (
-      <span className={styles.mono} title={record.createdAt}>
+      <span className={`${styles.mono} ${styles.nowrap}`} title={record.createdAt}>
         {formatUtc(record.createdAt)}
       </span>
     ),
@@ -72,7 +101,7 @@ const columnsBase = [
   {
     title: '状态',
     dataIndex: 'banned',
-    width: 96,
+    width: 110,
     render: (_value: unknown, record: UserSummary) =>
       record.banned ? (
         <Tag size="small" color="red">
@@ -106,10 +135,21 @@ export function UsersPage() {
     [roleFilter, cursor],
   );
   const resource = useApiResource(load, queryKey);
-  // 只有与当前筛选/游标匹配的数据才能展示并继续分页；失败后保留的旧页不冒充新查询
   const page = resource.dataKey === queryKey ? resource.data : undefined;
   const users = page?.items ?? [];
   const nextBefore = page?.nextBefore;
+
+  const pageSummary = useMemo(() => {
+    let admins = 0;
+    let normal = 0;
+    let banned = 0;
+    for (const u of users) {
+      if (u.role === 'admin') admins += 1;
+      if (u.role === 'user') normal += 1;
+      if (u.banned) banned += 1;
+    }
+    return { total: users.length, admins, normal, banned };
+  }, [users]);
 
   const refresh = useCallback(() => {
     setNotice(null);
@@ -121,7 +161,6 @@ export function UsersPage() {
     setCursor(undefined);
   };
 
-  /** 结果不确定或已失败：关闭弹层、刷新列表，让管理员按真实状态核对 */
   const reconcile = (message: string) => {
     setCreateOpen(false);
     setResetTarget(null);
@@ -130,12 +169,6 @@ export function UsersPage() {
     resource.reload();
   };
 
-  /**
-   * 新账号按 ID 降序排在最新一页；当前筛选或页码会把它挡住时，
-   * 回到「全部」和第一页，避免创建成功却看不到。切到「全部」而不是新账号所在的组，
-   * 是为了连续创建两种用户组时都不再被当前筛选挡住。
-   * 筛选或页码变化会换掉查询标识，useApiResource 自行重读，这里不再重复 reload。
-   */
   const handleCreated = (created: UserSummary) => {
     setCreateOpen(false);
     const hiddenByFilter = roleFilter !== 'all' && roleFilter !== created.role;
@@ -154,7 +187,7 @@ export function UsersPage() {
       ...columnsBase,
       {
         title: '操作',
-        width: 240,
+        width: 220,
         render: (_value: unknown, record: UserSummary) => {
           if (record.role !== 'user') {
             return (
@@ -168,6 +201,7 @@ export function UsersPage() {
               <Button
                 theme="borderless"
                 size="small"
+                icon={<IconKey />}
                 onClick={() => setResetTarget(record)}
                 aria-label={`重置 ${record.username} 的密码`}
               >
@@ -178,6 +212,7 @@ export function UsersPage() {
                   theme="borderless"
                   size="small"
                   type="primary"
+                  icon={<IconUnlock />}
                   onClick={() => setBanTarget({ user: record, mode: 'unban' })}
                   aria-label={`解除 ${record.username} 的封禁`}
                 >
@@ -188,6 +223,7 @@ export function UsersPage() {
                   theme="borderless"
                   size="small"
                   type="danger"
+                  icon={<IconLock />}
                   onClick={() => setBanTarget({ user: record, mode: 'ban' })}
                   aria-label={`封禁 ${record.username}`}
                 >
@@ -213,7 +249,13 @@ export function UsersPage() {
     <div className={styles.page}>
       <PageHeader
         title="用户管理"
-        description="账号只分「超级管理」与「普通用户」两个固定组；用户名前的 #编号 可直接填入「操作审计」的用户 ID 筛选。封禁或重置密码只作用于普通用户；封禁会同时撤销该账号的浏览器会话与 API Key，解禁不会恢复旧凭据。"
+        icon={<IconUserGroup />}
+        badge={
+          <Tag size="small" type="ghost" color="blue">
+            两级角色
+          </Tag>
+        }
+        description="账号固定分为「超级管理」与「普通用户」两组；#编号可直接填入操作审计筛选。封禁或重置密码仅作用于普通用户，封禁将同步撤销浏览器会话与 API Key。"
         actions={
           <>
             <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={refresh}>
@@ -261,56 +303,82 @@ export function UsersPage() {
         </div>
       ) : null}
 
-      <div className={styles.toolbar}>
-        <div className={styles.filterField}>
-          <span className={styles.filterLabel}>用户组</span>
-          <RadioGroup
-            type="button"
-            value={roleFilter}
-            aria-label="按固定用户组筛选"
-            onChange={(event) => handleRoleChange(event.target.value as RoleFilter)}
-          >
-            <Radio value="all">全部</Radio>
-            <Radio value="admin">超级管理</Radio>
-            <Radio value="user">普通用户</Radio>
-          </RadioGroup>
-        </div>
-        <span className={styles.metaText}>按 ID 降序；每次 {PAGE_LIMIT} 条</span>
-      </div>
-
-      {firstLoadFailed ? null : firstLoading ? (
-        <div className={styles.skeletonBox}>
-          <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
-        </div>
-      ) : (
-        <Table
-          className={styles.table}
-          dataSource={users}
-          columns={columns}
-          rowKey="id"
-          loading={resource.phase === 'loading'}
-          pagination={false}
-          scroll={{ x: 940 }}
-          empty={<Empty title="没有账号" description={emptyText} />}
-        />
-      )}
-
       {firstLoadFailed ? null : (
-        <div className={styles.pager}>
-          <span className={styles.metaText}>
-            {nextBefore === undefined ? '已到末页' : '还有更早的账号'}
-          </span>
-          <div className={styles.actions}>
-            {nextBefore === undefined ? null : (
-              <Button onClick={() => setCursor(nextBefore)}>下一页</Button>
-            )}
-            {cursor === undefined ? null : (
-              <Button theme="borderless" onClick={() => setCursor(undefined)}>
-                回到最新
-              </Button>
+        <section className={styles.tableCard} aria-label="账号列表">
+          <div className={styles.tableCardHead}>
+            <div className={styles.toolbarGroup}>
+              <RadioGroup
+                type="button"
+                value={roleFilter}
+                aria-label="按固定用户组筛选"
+                onChange={(event) => handleRoleChange(event.target.value as RoleFilter)}
+              >
+                <Radio value="all">全部</Radio>
+                <Radio value="admin">超级管理</Radio>
+                <Radio value="user">普通用户</Radio>
+              </RadioGroup>
+              {page === undefined ? null : (
+                <div className={styles.summaryRow}>
+                  <span className={styles.summaryChip}>
+                    本页 <b>{pageSummary.total}</b> 个账号
+                  </span>
+                  {roleFilter === 'all' ? (
+                    <>
+                      <span className={styles.summaryChip}>
+                        超级管理 <b>{pageSummary.admins}</b>
+                      </span>
+                      <span className={styles.summaryChip}>
+                        普通用户 <b>{pageSummary.normal}</b>
+                      </span>
+                    </>
+                  ) : null}
+                  {pageSummary.banned > 0 ? (
+                    <span className={styles.summaryChip}>
+                      已封禁 <b>{pageSummary.banned}</b>
+                    </span>
+                  ) : null}
+                </div>
+              )}
+            </div>
+            <span className={styles.metaText}>按 ID 降序 · 每页 {PAGE_LIMIT} 条</span>
+          </div>
+
+          <div className={styles.tableCardBody}>
+            {firstLoading ? (
+              <div className={styles.skeletonBox} style={{ border: 0, borderRadius: 0 }}>
+                <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
+              </div>
+            ) : (
+              <Table
+                className={styles.table}
+                dataSource={users}
+                columns={columns}
+                rowKey="id"
+                loading={resource.phase === 'loading'}
+                pagination={false}
+                empty={<Empty title="没有账号" description={emptyText} />}
+              />
             )}
           </div>
-        </div>
+
+          <div className={styles.tableCardFooter}>
+            <span className={styles.metaText}>
+              {nextBefore === undefined ? '已到末页' : '还有更早的账号记录'}
+            </span>
+            <div className={styles.actions}>
+              {nextBefore === undefined ? null : (
+                <Button size="small" onClick={() => setCursor(nextBefore)}>
+                  下一页
+                </Button>
+              )}
+              {cursor === undefined ? null : (
+                <Button size="small" theme="borderless" onClick={() => setCursor(undefined)}>
+                  回到最新
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
       )}
 
       <CreateUserDialog

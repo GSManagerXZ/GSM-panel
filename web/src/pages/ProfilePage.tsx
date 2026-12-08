@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  Avatar,
   Banner,
   Button,
   Card,
-  Descriptions,
   Empty,
   Input,
   Skeleton,
@@ -11,7 +11,7 @@ import {
   Tag,
   Toast,
 } from '@douyinfe/semi-ui';
-import { IconCopy, IconPlus, IconRefresh } from '@douyinfe/semi-icons';
+import { IconCopy, IconIdCard, IconPlus, IconRefresh } from '@douyinfe/semi-icons';
 import { adminApi, PAGE_LIMIT, type APIKeySummary, type CreatedAPIKey } from '../api/admin';
 import { PageHeader } from '../components/PageHeader';
 import { RestApiPanel } from '../components/RestApiPanel';
@@ -26,6 +26,11 @@ import styles from './page.module.css';
 
 const KEY_NAME_MAX = 64;
 const MCP_HEADER_SAMPLE = 'Authorization: Bearer <API_KEY>';
+
+function initialOf(username: string): string {
+  const trimmed = username.trim();
+  return trimmed === '' ? 'U' : trimmed.slice(0, 1).toUpperCase();
+}
 
 /**
  * 个人中心：本人账号、活动记录、API Key 与 MCP 连接信息。
@@ -134,15 +139,15 @@ export function ProfilePage() {
       {
         title: '创建时间（UTC）',
         dataIndex: 'createdAt',
-        width: 180,
+        width: 210,
         render: (_value: unknown, record: APIKeySummary) => (
-          <span className={styles.mono}>{formatUtc(record.createdAt)}</span>
+          <span className={`${styles.mono} ${styles.nowrap}`}>{formatUtc(record.createdAt)}</span>
         ),
       },
       {
         title: '状态',
         dataIndex: 'revoked',
-        width: 96,
+        width: 110,
         render: (_value: unknown, record: APIKeySummary) =>
           record.revoked ? (
             <Tag size="small" color="grey">
@@ -215,19 +220,47 @@ export function ProfilePage() {
     <div className={styles.page}>
       <PageHeader
         title="个人中心"
-        description="查看本人账号、活动记录、API Key 与 MCP 连接信息。明文密钥只在签发成功时显示一次，不写入浏览器存储，也不放进 URL。"
+        icon={<IconIdCard />}
+        badge={
+          <Tag size="small" color={user.role === 'admin' ? 'blue' : 'grey'}>
+            {roleLabel(user.role)}
+          </Tag>
+        }
+        description="查看本人账号、API Key、MCP / REST 对接凭证与活动记录。明文密钥仅在签发瞬间显示一次，不落盘浏览器存储。"
       />
 
       <div className={styles.gridTwo}>
-        <Card className={styles.card} title="账号">
-          <Descriptions
-            align="left"
-            data={[
-              { key: '用户名', value: user.username },
-              { key: '角色', value: roleLabel(user.role) },
-              { key: '会话方式', value: '浏览器 Cookie 会话' },
-            ]}
-          />
+        <Card className={styles.card} title="账号身份">
+          <div className={styles.profileIdentity}>
+            <Avatar size="default" color={user.role === 'admin' ? 'blue' : 'grey'}>
+              {initialOf(user.username)}
+            </Avatar>
+            <div className={styles.profileMeta}>
+              <div className={styles.profileNameRow}>
+                <span className={styles.profileName}>{user.username}</span>
+                <Tag size="small" color={user.role === 'admin' ? 'blue' : 'grey'}>
+                  {roleLabel(user.role)}
+                </Tag>
+              </div>
+              <span className={styles.metaText}>浏览器 HttpOnly Cookie 持久会话</span>
+            </div>
+          </div>
+
+          <div className={styles.factGrid} style={{ marginBottom: 12 }}>
+            <div className={styles.factRow}>
+              <span className={styles.factKey}>用户名</span>
+              <span className={styles.factVal}>{user.username}</span>
+            </div>
+            <div className={styles.factRow}>
+              <span className={styles.factKey}>所属角色</span>
+              <span className={styles.factVal}>{roleLabel(user.role)}</span>
+            </div>
+            <div className={styles.factRow}>
+              <span className={styles.factKey}>会话方式</span>
+              <span className={styles.factVal}>浏览器 Cookie 会话</span>
+            </div>
+          </div>
+
           <p className={styles.note}>
             角色与账号状态由服务端校验；这里不提供改密、改角色或删除账号。退出登录会撤销当前浏览器会话。
           </p>
@@ -237,7 +270,7 @@ export function ProfilePage() {
           className={styles.card}
           title="MCP 连接"
           headerExtraContent={
-            <Tag size="small" color="grey">
+            <Tag size="small" type="ghost" color="grey">
               Streamable HTTP
             </Tag>
           }
@@ -245,40 +278,42 @@ export function ProfilePage() {
           <p className={styles.sectionHint}>
             当前访问：{window.location.protocol === 'https:' ? 'HTTPS' : 'HTTP'} · MCP 传输：Streamable HTTP
           </p>
-          <div className={styles.codeRow}>
-            <span className={styles.codeLabel}>地址</span>
-            <div className={styles.codeBox} ref={endpointRef}>
-              <code>{endpoint}</code>
+          <div className={styles.codeGroup}>
+            <div className={styles.codeRow}>
+              <span className={styles.codeLabel}>地址</span>
+              <div className={styles.codeBox} ref={endpointRef}>
+                <code>{endpoint}</code>
+              </div>
+              <Button
+                size="small"
+                icon={<IconCopy />}
+                aria-label="复制 MCP 地址"
+                onClick={() => copyWithFallback(endpoint, 'MCP 地址', endpointRef.current, setMcpNotice)}
+              >
+                复制
+              </Button>
             </div>
-            <Button
-              size="small"
-              icon={<IconCopy />}
-              aria-label="复制 MCP 地址"
-              onClick={() => copyWithFallback(endpoint, 'MCP 地址', endpointRef.current, setMcpNotice)}
-            >
-              复制
-            </Button>
-          </div>
-          <div className={styles.codeRow}>
-            <span className={styles.codeLabel}>请求头</span>
-            <div className={styles.codeBox} ref={headerRef}>
-              <code>{MCP_HEADER_SAMPLE}</code>
+            <div className={styles.codeRow}>
+              <span className={styles.codeLabel}>请求头</span>
+              <div className={styles.codeBox} ref={headerRef}>
+                <code>{MCP_HEADER_SAMPLE}</code>
+              </div>
+              <Button
+                size="small"
+                icon={<IconCopy />}
+                aria-label="复制 Authorization 请求头示例"
+                onClick={() =>
+                  copyWithFallback(MCP_HEADER_SAMPLE, '请求头示例', headerRef.current, setMcpNotice)
+                }
+              >
+                复制
+              </Button>
             </div>
-            <Button
-              size="small"
-              icon={<IconCopy />}
-              aria-label="复制 Authorization 请求头示例"
-              onClick={() =>
-                copyWithFallback(MCP_HEADER_SAMPLE, '请求头示例', headerRef.current, setMcpNotice)
-              }
-            >
-              复制
-            </Button>
           </div>
           <p className={styles.downloadStatus} role="status" aria-live="polite">
             {mcpNotice ?? '请求头里的 <API_KEY> 是占位符，请替换为签发的密钥；不要把密钥粘贴到 URL 或共享给他人。'}
           </p>
-          <p className={styles.note}>
+          <p className={styles.note} style={{ marginTop: 6 }}>
             面板 MCP 使用 Streamable HTTP，只读工具 get_panel_version；账号、审计和日志端点不注册为 MCP
             工具。MCP 与 REST 对接共用同一把 API Key，撤销后两边立即失效。
           </p>
@@ -293,6 +328,7 @@ export function ProfilePage() {
         headerExtraContent={
           <Button
             theme="borderless"
+            type="tertiary"
             size="small"
             icon={<IconRefresh />}
             loading={keysResource.phase === 'loading'}
@@ -398,23 +434,24 @@ export function ProfilePage() {
         {keysFirstLoadFailed ? null : keysFirstLoading ? (
           <Skeleton active placeholder={<Skeleton.Paragraph rows={4} />} loading />
         ) : (
-          <Table
-            className={styles.table}
-            dataSource={keys}
-            columns={keyColumns}
-            rowKey="id"
-            loading={keysResource.phase === 'loading'}
-            pagination={false}
-            scroll={{ x: 720 }}
-            empty={
-              <Empty
-                title="还没有 API Key"
-                description="签发后可用于 REST 与 MCP；列表只显示编号、名称、创建时间和撤销状态。"
-              />
-            }
-          />
+          <div className={styles.tableWrap}>
+            <Table
+              className={styles.table}
+              dataSource={keys}
+              columns={keyColumns}
+              rowKey="id"
+              loading={keysResource.phase === 'loading'}
+              pagination={false}
+              empty={
+                <Empty
+                  title="还没有 API Key"
+                  description="签发后可用于 REST 与 MCP；列表只显示编号、名称、创建时间和撤销状态。"
+                />
+              }
+            />
+          </div>
         )}
-        <p className={styles.note}>
+        <p className={styles.note} style={{ marginTop: 10 }}>
           撤销后该 Key 立即失效，不能恢复；浏览器会话不受影响。列表永远不返回明文或哈希。
         </p>
       </Card>
@@ -425,6 +462,7 @@ export function ProfilePage() {
         headerExtraContent={
           <Button
             theme="borderless"
+            type="tertiary"
             size="small"
             icon={<IconRefresh />}
             loading={auditResource.phase === 'loading'}
@@ -472,16 +510,18 @@ export function ProfilePage() {
         )}
 
         {auditFirstLoadFailed ? null : (
-          <div className={styles.pager}>
+          <div className={styles.pager} style={{ marginTop: 12 }}>
             <span className={styles.metaText}>
               {auditNextBefore === undefined ? '已到末页' : '还有更早的记录'}；每次 {PAGE_LIMIT} 条
             </span>
             <div className={styles.actions}>
               {auditNextBefore === undefined ? null : (
-                <Button onClick={() => setAuditCursor(auditNextBefore)}>下一页</Button>
+                <Button size="small" onClick={() => setAuditCursor(auditNextBefore)}>
+                  下一页
+                </Button>
               )}
               {auditCursor === undefined ? null : (
-                <Button theme="borderless" onClick={() => setAuditCursor(undefined)}>
+                <Button size="small" theme="borderless" onClick={() => setAuditCursor(undefined)}>
                   回到最新
                 </Button>
               )}

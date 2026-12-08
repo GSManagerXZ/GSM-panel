@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Button, Empty, Skeleton, Table, Tag } from '@douyinfe/semi-ui';
+import { IconEyeOpened } from '@douyinfe/semi-icons';
 import type { AuditSummary } from '../api/admin';
 import { auditActorLabel, outcomeMeta } from '../lib/audit';
 import { formatUtc } from '../lib/format';
@@ -11,19 +12,28 @@ interface AuditTableProps {
   /** 管理视图显示操作者；个人活动只有本人，不重复账号列 */
   showActor: boolean;
   emptyText: string;
+  /** 已在外部 .tableCard 内渲染时去掉多余外框 */
+  embedded?: boolean;
   onOpenDetail: (auditID: number) => void;
 }
 
 /** 审计摘要表：管理页与个人中心共用，只保留契约返回的字段，不展示请求正文或凭据 */
-export function AuditTable({ items, loading, showActor, emptyText, onOpenDetail }: AuditTableProps) {
+export function AuditTable({
+  items,
+  loading,
+  showActor,
+  emptyText,
+  embedded = false,
+  onOpenDetail,
+}: AuditTableProps) {
   const columns = useMemo(
     () => [
       {
         title: '时间（UTC）',
         dataIndex: 'occurredAt',
-        width: 170,
+        width: 195,
         render: (_value: unknown, record: AuditSummary) => (
-          <span className={styles.mono} title={record.occurredAt}>
+          <span className={`${styles.mono} ${styles.nowrap}`} title={record.occurredAt}>
             {formatUtc(record.occurredAt)}
           </span>
         ),
@@ -31,9 +41,9 @@ export function AuditTable({ items, loading, showActor, emptyText, onOpenDetail 
       {
         title: '编号',
         dataIndex: 'id',
-        width: 88,
+        width: 90,
         render: (_value: unknown, record: AuditSummary) => (
-          <span className={styles.mono}>{record.id}</span>
+          <span className={`${styles.userIdTag} ${styles.mono}`}>#{record.id}</span>
         ),
       },
       ...(showActor
@@ -42,7 +52,9 @@ export function AuditTable({ items, loading, showActor, emptyText, onOpenDetail 
               title: '操作者',
               dataIndex: 'username',
               width: 180,
-              render: (_value: unknown, record: AuditSummary) => auditActorLabel(record),
+              render: (_value: unknown, record: AuditSummary) => (
+                <span className={styles.nowrap}>{auditActorLabel(record)}</span>
+              ),
             },
           ]
         : []),
@@ -56,7 +68,7 @@ export function AuditTable({ items, loading, showActor, emptyText, onOpenDetail 
       {
         title: '结果',
         dataIndex: 'outcome',
-        width: 92,
+        width: 96,
         render: (_value: unknown, record: AuditSummary) => {
           const meta = outcomeMeta(record.outcome);
           return (
@@ -69,21 +81,21 @@ export function AuditTable({ items, loading, showActor, emptyText, onOpenDetail 
       {
         title: '来源 IP',
         dataIndex: 'requesterIp',
-        width: 150,
+        width: 155,
         render: (_value: unknown, record: AuditSummary) => (
-          // 面板内部任务记录没有客户端 IP，用破折号占位，不留空单元格
-          <span className={styles.mono}>
+          <span className={`${styles.mono} ${styles.nowrap}`}>
             {record.requesterIp.trim() === '' ? '—' : record.requesterIp}
           </span>
         ),
       },
       {
         title: '详情',
-        width: 84,
+        width: 92,
         render: (_value: unknown, record: AuditSummary) => (
           <Button
             theme="borderless"
             size="small"
+            icon={<IconEyeOpened />}
             onClick={() => onOpenDetail(record.id)}
             aria-label={`查看审计 ${record.id} 的详情`}
           >
@@ -95,22 +107,27 @@ export function AuditTable({ items, loading, showActor, emptyText, onOpenDetail 
     [onOpenDetail, showActor],
   );
 
-  return (
-    <div className={styles.skeletonBox}>
-      {loading && items.length === 0 ? (
+  const content =
+    loading && items.length === 0 ? (
+      <div className={styles.skeletonBox} style={embedded ? { border: 0, borderRadius: 0 } : undefined}>
         <Skeleton active placeholder={<Skeleton.Paragraph rows={7} />} loading />
-      ) : (
-        <Table
-          dataSource={items}
-          columns={columns}
-          rowKey="id"
-          loading={loading}
-          pagination={false}
-          size="middle"
-          scroll={{ x: showActor ? 880 : 760 }}
-          empty={<Empty title="没有记录" description={emptyText} />}
-        />
-      )}
-    </div>
-  );
+      </div>
+    ) : (
+      <Table
+        className={styles.table}
+        dataSource={items}
+        columns={columns}
+        rowKey="id"
+        loading={loading}
+        pagination={false}
+        size="middle"
+        empty={<Empty title="没有记录" description={emptyText} />}
+      />
+    );
+
+  if (embedded) {
+    return <div className={styles.tableCardBody}>{content}</div>;
+  }
+
+  return <div className={styles.tableWrap}>{content}</div>;
 }

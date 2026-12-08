@@ -22,7 +22,11 @@ import styles from './App.module.css';
  * 路由只映射到页面组件；管理页在路由解析和渲染处都按角色兜底，
  * 普通用户既看不到入口，也不会挂载管理页面或触发其请求。
  */
-function renderPanelPage(route: PanelRoute, role: string): ReactNode {
+function renderPanelPage(
+  route: PanelRoute,
+  role: string,
+  onNavigate: (next: PanelRoute) => void,
+): ReactNode {
   switch (route) {
     case 'dashboard':
       return <DashboardPage />;
@@ -40,7 +44,7 @@ function renderPanelPage(route: PanelRoute, role: string): ReactNode {
     case 'logs':
       return role === 'admin' ? <LogsPage /> : <DashboardPage />;
     case 'settings':
-      return role === 'admin' ? <SettingsPage /> : <DashboardPage />;
+      return role === 'admin' ? <SettingsPage onNavigate={onNavigate} /> : <DashboardPage />;
     case 'upgrade':
       return role === 'admin' ? <UpgradePage /> : <DashboardPage />;
     case 'me':
@@ -101,7 +105,7 @@ function SessionGate() {
   return (
     <StatusProvider>
       <AppShell route={route} role={user.role} onNavigate={handleNavigate}>
-        {renderPanelPage(route, user.role)}
+        {renderPanelPage(route, user.role, handleNavigate)}
       </AppShell>
     </StatusProvider>
   );

@@ -73,7 +73,6 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
 
   const user = sessionState.user;
   if (user === undefined) {
-    // 壳层只在已登录时挂载插槽；这里只是类型收窄
     return null;
   }
 
@@ -166,21 +165,33 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
       aria-label={`${title}插槽`}
       title={
         <div className={styles.title}>
-          <span>{title}</span>
-          <Typography.Text size="small" type="secondary" className={styles.mono}>
-            {REMOTE_ID}
-          </Typography.Text>
+          <span className={styles.titleText}>{title}</span>
+          <span className={`${styles.idChip} ${styles.mono}`}>{REMOTE_ID}</span>
         </div>
       }
-      headerExtraContent={stateTag}
+      headerExtraContent={
+        <div className={styles.headerExtra}>
+          {stateTag}
+          {load.kind === 'ready' ? (
+            <Button
+              theme="borderless"
+              type="tertiary"
+              size="small"
+              icon={<IconRefresh />}
+              aria-label={`重新加载${title}`}
+              onClick={handleRetry}
+            >
+              重载
+            </Button>
+          ) : null}
+        </div>
+      }
       footerLine
       footer={
         <div className={styles.footerBlock}>
           <div className={styles.footer}>
             <div className={styles.report}>
-              <Typography.Text size="small" type="secondary">
-                单例核对
-              </Typography.Text>
+              <span className={styles.reportLabel}>单例核对</span>
               {report === null ? (
                 <Typography.Text size="small" type="secondary">
                   等待 Remote 回报
@@ -188,26 +199,21 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
               ) : (
                 <>
                   <Tag size="small" color={report.sameReactInstance ? 'green' : 'red'}>
-                    React {report.reactVersion} · {report.sameReactInstance ? '共用同一实例' : '不是同一实例'}
+                    {`React ${report.reactVersion} · ${report.sameReactInstance ? '单例复用' : '实例隔离'}`}
                   </Tag>
                   <Tag size="small" color={report.sameSemiInstance ? 'green' : 'red'}>
-                    Semi {report.semiVersion} · {report.sameSemiInstance ? '共用同一实例' : '不是同一实例'}
+                    {`Semi ${report.semiVersion} · ${report.sameSemiInstance ? '单例复用' : '实例隔离'}`}
                   </Tag>
-                  <Tag size="small" color="grey">
-                    Remote 协议 {report.protocolVersion}
+                  <Tag size="small" type="ghost" color="grey">
+                    {`协议 ${report.protocolVersion}`}
                   </Tag>
                 </>
               )}
             </div>
-            {load.kind === 'ready' ? (
-              <Button theme="borderless" size="small" onClick={handleRetry}>
-                重新加载
-              </Button>
-            ) : null}
+            <span className={styles.reportNote}>
+              Remote 对比共享引用与本地 import；仅描述本次加载。
+            </span>
           </div>
-          <p className={styles.reportNote}>
-            核对方式：Remote 拿自己 import 到的 React 与 Semi，与宿主传入的共享引用逐函数比较；结果只描述本次加载。
-          </p>
         </div>
       }
     >

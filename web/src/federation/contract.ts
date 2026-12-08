@@ -60,7 +60,8 @@ export interface PanelComponents {
 
 export interface PanelTransport {
   https?: boolean;
-  warning?: boolean;
+  /** OpenAPI 3.1 返回明文传输说明文案（非空即告警），同时兼容历史布尔值 */
+  warning?: boolean | string;
 }
 
 /** 后端 /api/v1/status 的响应（真实版本与框架状态） */

@@ -59,7 +59,6 @@ export function RestApiPanel() {
   const baseURL = `${window.location.origin}${REST_BASE_PATH}`;
   const sample = `curl -sS -H "${REST_HEADER_SAMPLE}" ${baseURL}/version`;
 
-  // 默认只看需要 API Key 的对接接口；文档里暂时没有这类接口时退回全部
   const apiKeyCount = doc === undefined ? 0 : filterApiOperations(doc.operations, 'apiKey').length;
   const activeFilter: ApiAuthFilter = authFilter ?? (apiKeyCount > 0 ? 'apiKey' : 'all');
 
@@ -109,56 +108,58 @@ export function RestApiPanel() {
         REST 与 MCP 共用同一把 API Key，撤销后两边立即失效；这里不显示、不保存密钥明文。
       </p>
 
-      <div className={styles.codeRow}>
-        <span className={styles.codeLabel}>基地址</span>
-        <div className={styles.codeBox} ref={baseRef}>
-          <code translate="no">{baseURL}</code>
+      <div className={styles.codeGroup}>
+        <div className={styles.codeRow}>
+          <span className={styles.codeLabel}>基地址</span>
+          <div className={styles.codeBox} ref={baseRef}>
+            <code translate="no">{baseURL}</code>
+          </div>
+          <Button
+            size="small"
+            icon={<IconCopy />}
+            aria-label="复制 REST 基地址"
+            onClick={() => copy(baseURL, 'REST 基地址', baseRef.current)}
+          >
+            复制
+          </Button>
         </div>
-        <Button
-          size="small"
-          icon={<IconCopy />}
-          aria-label="复制 REST 基地址"
-          onClick={() => copy(baseURL, 'REST 基地址', baseRef.current)}
-        >
-          复制
-        </Button>
-      </div>
 
-      <div className={styles.codeRow}>
-        <span className={styles.codeLabel}>请求头</span>
-        <div className={styles.codeBox} ref={headerRef}>
-          <code translate="no">{REST_HEADER_SAMPLE}</code>
+        <div className={styles.codeRow}>
+          <span className={styles.codeLabel}>请求头</span>
+          <div className={styles.codeBox} ref={headerRef}>
+            <code translate="no">{REST_HEADER_SAMPLE}</code>
+          </div>
+          <Button
+            size="small"
+            icon={<IconCopy />}
+            aria-label="复制 REST Authorization 请求头示例"
+            onClick={() => copy(REST_HEADER_SAMPLE, '请求头示例', headerRef.current)}
+          >
+            复制
+          </Button>
         </div>
-        <Button
-          size="small"
-          icon={<IconCopy />}
-          aria-label="复制 REST Authorization 请求头示例"
-          onClick={() => copy(REST_HEADER_SAMPLE, '请求头示例', headerRef.current)}
-        >
-          复制
-        </Button>
-      </div>
 
-      <div className={styles.codeRow}>
-        <span className={styles.codeLabel}>示例</span>
-        <div className={styles.codeBox} ref={sampleRef}>
-          <code translate="no">{sample}</code>
+        <div className={styles.codeRow}>
+          <span className={styles.codeLabel}>示例</span>
+          <div className={styles.codeBox} ref={sampleRef}>
+            <code translate="no">{sample}</code>
+          </div>
+          <Button
+            size="small"
+            icon={<IconCopy />}
+            aria-label="复制带 Bearer 的版本查询示例"
+            onClick={() => copy(sample, '调用示例', sampleRef.current)}
+          >
+            复制
+          </Button>
         </div>
-        <Button
-          size="small"
-          icon={<IconCopy />}
-          aria-label="复制带 Bearer 的版本查询示例"
-          onClick={() => copy(sample, '调用示例', sampleRef.current)}
-        >
-          复制
-        </Button>
       </div>
 
       <p className={styles.downloadStatus} role="status" aria-live="polite">
         {notice ?? PLACEHOLDER_NOTE}
       </p>
 
-      <p className={styles.note}>
+      <p className={styles.note} style={{ marginTop: 6 }}>
         示例调用 GET /api/v1/version，只读且不改变面板状态。浏览器会话接口（用户管理、审计、日志等）需要登录后的会话
         Cookie，并按要求具备相应角色；API Key 不能替代浏览器会话。登录和写操作还要求 Origin 与面板地址同源，GET
         查询不校验 Origin。这些接口见下方「浏览器会话」分组。
@@ -176,6 +177,7 @@ export function RestApiPanel() {
             <Button
               size="small"
               theme="borderless"
+              type="tertiary"
               icon={<IconRefresh />}
               loading={resource.phase === 'loading'}
               onClick={resource.reload}
@@ -184,7 +186,7 @@ export function RestApiPanel() {
             </Button>
             <Button
               size="small"
-              theme="borderless"
+              theme="light"
               icon={<IconDownload />}
               onClick={downloadDocument}
             >
@@ -274,7 +276,9 @@ export function RestApiPanel() {
                       <span className={styles.mono} translate="no">
                         {group.name}
                       </span>
-                      <span className={styles.metaText}>{group.operations.length} 个接口</span>
+                      <Tag size="small" type="ghost" color="grey">
+                        {group.operations.length} 个接口
+                      </Tag>
                     </h3>
                     <Collapse
                       defaultActiveKey={filterApiOperations(group.operations, 'apiKey').map(

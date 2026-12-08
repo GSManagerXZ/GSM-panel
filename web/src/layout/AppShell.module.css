@@ -1,13 +1,20 @@
 .shell {
-  height: 100vh;
+  min-height: 100vh;
   background-color: var(--semi-color-bg-0);
+  background-color: color-mix(in srgb, var(--semi-color-fill-0) 42%, var(--semi-color-bg-0));
+  background-image: radial-gradient(
+    ellipse 70% 34% at 50% 0%,
+    color-mix(in srgb, var(--semi-color-primary-light-default) 52%, transparent),
+    transparent 74%
+  );
+  background-attachment: fixed;
 }
 
 .skipLink {
   position: fixed;
   top: -56px;
   left: 12px;
-  z-index: 20;
+  z-index: 60;
   padding: 8px 12px;
   border: 1px solid var(--semi-color-border);
   border-radius: var(--semi-border-radius-small);
@@ -23,38 +30,96 @@
 }
 
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   flex: none;
+  padding: 0 24px;
+  background-color: var(--semi-color-bg-1);
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent);
+  border-bottom: 1px solid var(--semi-color-border);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+}
+
+/* 与登录页卡片同源的顶部细渐变装饰线，不占布局 */
+.header::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    var(--semi-color-primary) 32%,
+    var(--semi-color-info) 68%,
+    transparent 96%
+  );
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.headerInner {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  min-height: 56px;
-  padding: 0 20px;
-  background-color: var(--semi-color-bg-1);
-  border-bottom: 1px solid var(--semi-color-border);
+  gap: 8px 16px;
+  max-width: 1200px;
+  min-height: 58px;
+  margin: 0 auto;
 }
 
-.brand {
-  display: flex;
+.brandButton {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   flex: none;
   min-width: 0;
+  padding: 4px 6px 4px 2px;
+  margin-left: -2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+  transition: background-color 140ms ease;
+}
+
+.brandButton:hover {
+  background-color: var(--semi-color-fill-0);
 }
 
 .brandMark {
   flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   object-fit: cover;
+  box-shadow: 0 2px 6px var(--semi-color-shadow);
 }
 
 .brandName {
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--semi-color-text-0);
+  white-space: nowrap;
+}
+
+.versionChip {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  white-space: nowrap;
 }
 
 .brandMeta {
@@ -69,6 +134,7 @@
 .topNav {
   flex: 1 1 auto;
   display: flex;
+  align-items: center;
   min-width: 0;
 }
 
@@ -76,36 +142,98 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   margin-left: auto;
+}
+
+.actionDivider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background-color: var(--semi-color-border);
+}
+
+.accountButton {
+  padding: 0 8px;
+  height: 32px;
+}
+
+.accountTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.accountAvatar {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .accountName {
   display: inline-block;
-  max-width: 160px;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: bottom;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--semi-color-text-0);
+}
+
+.accountChevron {
+  font-size: 12px;
+  color: var(--semi-color-text-3);
+}
+
+.accountCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 168px;
+  padding: 8px 12px;
+}
+
+.accountCardName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noticeWrap {
+  max-width: 1200px;
+  width: 100%;
+  margin: 12px auto 0;
+  padding: 0 24px;
+  box-sizing: border-box;
 }
 
 .content {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-y: auto;
-  padding: 28px 32px 48px;
-  background-color: var(--semi-color-bg-0);
+  padding: 28px 24px 56px;
+  background-color: transparent;
 }
 
 .inner {
-  max-width: 1160px;
+  max-width: 1200px;
   margin: 0 auto;
 }
 
 @media (max-width: 900px) {
   .header {
-    gap: 4px 8px;
-    padding: 8px 16px 4px;
+    padding: 0 12px;
+  }
+
+  .headerInner {
+    gap: 6px 8px;
+    padding: 8px 0 6px;
+    min-height: 0;
   }
 
   .brandMeta {
@@ -115,9 +243,18 @@
   .topNav {
     order: 3;
     flex-basis: 100%;
+    padding-top: 2px;
+  }
+
+  .actionDivider {
+    display: none;
+  }
+
+  .noticeWrap {
+    padding: 0 12px;
   }
 
   .content {
-    padding: 20px 16px 40px;
+    padding: 18px 12px 44px;
   }
 }
