@@ -1,0 +1,152 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+const activeNodeUpgrade = `status IN ('pending','uploading','preparing','applying','needsReview')`
+
+const nodeUpgradeSchema = `
+CREATE TABLE IF NOT EXISTS panel_node_upgrade_batches (
+ id TEXT PRIMARY KEY,
+ owner_id INTEGER NOT NULL REFERENCES users(id),
+ username TEXT NOT NULL,
+ inspection_id TEXT NOT NULL,
+ archive_sha256 TEXT NOT NULL,
+ archive_size INTEGER NOT NULL CHECK (archive_size > 0),
+ target_os TEXT NOT NULL,
+ target_arch TEXT NOT NULL,
+ signing_key_id TEXT NOT NULL,
+ created_at_ns INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS panel_node_upgrade_owner ON panel_node_upgrade_batches(owner_id, created_at_ns);
+CREATE TABLE IF NOT EXISTS panel_node_upgrade_targets (
+ batch_id TEXT NOT NULL REFERENCES panel_node_upgrade_batches(id),
+ node_id TEXT NOT NULL,
+ name TEXT NOT NULL,
+ status TEXT NOT NULL CHECK (` + activeNodeUpgrade + ` OR status IN ('updated','alreadyCurrent','failed','rolledBack','notSubmitted')),
+ message TEXT NOT NULL DEFAULT '',
+ upload_id TEXT NOT NULL DEFAULT '',
+ upload_key TEXT NOT NULL DEFAULT '',
+ prepare_task_id TEXT NOT NULL DEFAULT '',
+ prepare_key TEXT NOT NULL DEFAULT '',
+ apply_task_id TEXT NOT NULL DEFAULT '',
+ apply_key TEXT NOT NULL DEFAULT '',
+ deadline_ns INTEGER NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 0,
+ terminal_audited INTEGER NOT NULL DEFAULT 0 CHECK (terminal_audited IN (0, 1)),
+ PRIMARY KEY(batch_id,node_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS panel_node_upgrade_one_active ON panel_node_upgrade_targets(node_id) WHERE ` + activeNodeUpgrade + `;
+CREATE INDEX IF NOT EXISTS panel_node_upgrade_unlogged ON panel_node_upgrade_targets(batch_id,node_id) WHERE terminal_audited=0 AND NOT (` + activeNodeUpgrade + `);
+`
+
+var ErrNodeUpgradeConflict = errors.New("确认编号已被使用，或节点已有未结束的升级、已移除或处于维护中")
+
+type NodeUpgradeBatch struct {
+	ID, Username, InspectionID, ArchiveSHA256 string
+	TargetOS, TargetArch, SigningKeyID        string
+	OwnerID, Size                             int64
+	CreatedAt                                 time.Time
+}
+
+type NodeUpgradeTarget struct {
+	BatchID, NodeID, Name, Status, Message                                string
+	UploadID, UploadKey, PrepareTaskID, PrepareKey, ApplyTaskID, ApplyKey string
+	Deadline                                                              time.Time
+	Revision                                                              int64
+}
+
+type NodeUpgradeRow struct {
+	Batch  NodeUpgradeBatch
+	Target NodeUpgradeTarget
+}
+
+func (s *Store) HasActiveNodeUpgrade(nodeID string) (bool, error) {
+	var active bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM panel_node_upgrade_targets WHERE node_id=? AND `+activeNodeUpgrade+`)`, nodeID).Scan(&active)
+	return active, err
+}
+
+func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeIDs []string, deadline time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_batches (id,owner_id,username,inspection_id,archive_sha256,archive_size,target_os,target_arch,signing_key_id,created_at_ns)
+ SELECT ?,u.id,u.username,?,?,?,?,?,?,? FROM users u LEFT JOIN user_login_state st ON u.id=st.user_id
+ WHERE u.id=? AND u.role='admin' AND st.locked_password_hash IS NULL ON CONFLICT DO NOTHING`,
+		b.ID, b.InspectionID, b.ArchiveSHA256, b.Size, b.TargetOS, b.TargetArch, b.SigningKeyID, b.CreatedAt.UnixNano(), b.OwnerID)
+	if err := nodeChanged(result, err, ErrNodeUpgradeConflict); err != nil {
+		return err
+	}
+	for _, id := range nodeIDs {
+		result, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_targets (batch_id,node_id,name,status,deadline_ns)
+  SELECT ?,id,name,'pending',? FROM panel_nodes WHERE id=? AND maintenance=0 ON CONFLICT DO NOTHING`, b.ID, deadline.UnixNano(), id)
+		if err := nodeChanged(result, err, ErrNodeUpgradeConflict); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+const nodeUpgradeSelect = `SELECT b.id,b.owner_id,b.username,b.inspection_id,b.archive_sha256,b.archive_size,b.target_os,b.target_arch,b.signing_key_id,b.created_at_ns,
+ t.node_id,t.name,t.status,t.message,t.upload_id,t.upload_key,t.prepare_task_id,t.prepare_key,t.apply_task_id,t.apply_key,t.deadline_ns,t.revision
+ FROM panel_node_upgrade_batches b JOIN panel_node_upgrade_targets t ON b.id=t.batch_id WHERE `
+
+func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) ([]NodeUpgradeRow, error) {
+	rows, err := s.db.QueryContext(ctx, nodeUpgradeSelect+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NodeUpgradeRow{}
+	for rows.Next() {
+		var row NodeUpgradeRow
+		var created, deadline int64
+		b, t := &row.Batch, &row.Target
+		err := rows.Scan(&b.ID, &b.OwnerID, &b.Username, &b.InspectionID, &b.ArchiveSHA256, &b.Size, &b.TargetOS, &b.TargetArch, &b.SigningKeyID, &created,
+			&t.NodeID, &t.Name, &t.Status, &t.Message, &t.UploadID, &t.UploadKey, &t.PrepareTaskID, &t.PrepareKey, &t.ApplyTaskID, &t.ApplyKey, &deadline, &t.Revision)
+		if err != nil {
+			return nil, err
+		}
+		b.CreatedAt, t.Deadline = time.Unix(0, created).UTC(), time.Unix(0, deadline).UTC()
+		t.BatchID = b.ID
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) NodeUpgradeBatches(ctx context.Context, owner int64, id string) ([]NodeUpgradeRow, error) {
+	if id != "" {
+		return s.nodeUpgradeRows(ctx, `b.owner_id=? AND b.id=? ORDER BY t.node_id`, owner, id)
+	}
+	return s.nodeUpgradeRows(ctx, `b.owner_id=? ORDER BY b.created_at_ns DESC,b.id,t.node_id`, owner)
+}
+
+func (s *Store) ActiveNodeUpgrades(ctx context.Context) ([]NodeUpgradeRow, error) {
+	return s.nodeUpgradeRows(ctx, activeNodeUpgrade+` ORDER BY b.created_at_ns,t.node_id`)
+}
+
+func (s *Store) UnloggedNodeUpgrades(ctx context.Context) ([]NodeUpgradeRow, error) {
+	return s.nodeUpgradeRows(ctx, `t.terminal_audited=0 AND NOT (`+activeNodeUpgrade+`) ORDER BY b.created_at_ns,t.node_id LIMIT 100`)
+}
+
+func (s *Store) MarkNodeUpgradeLogged(ctx context.Context, t NodeUpgradeTarget) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET terminal_audited=1 WHERE batch_id=? AND node_id=? AND revision=?`, t.BatchID, t.NodeID, t.Revision)
+	return err
+}
+
+func (s *Store) SaveNodeUpgradeTarget(ctx context.Context, t NodeUpgradeTarget) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET status=?,message=?,upload_id=?,upload_key=?,prepare_task_id=?,prepare_key=?,apply_task_id=?,apply_key=?,deadline_ns=?,revision=revision+1
+ WHERE batch_id=? AND node_id=? AND revision=? AND `+activeNodeUpgrade,
+		t.Status, t.Message, t.UploadID, t.UploadKey, t.PrepareTaskID, t.PrepareKey, t.ApplyTaskID, t.ApplyKey, t.Deadline.UnixNano(), t.BatchID, t.NodeID, t.Revision)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}

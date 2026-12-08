@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Avatar, Banner, Button, Dropdown, Layout, Tag } from '@douyinfe/semi-ui';
-import { IconChevronDown, IconCode, IconExit, IconIdCard } from '@douyinfe/semi-icons';
+import { IconChevronDown, IconExit, IconIdCard } from '@douyinfe/semi-icons';
 import { useSession } from '../auth/SessionProvider';
 import { useStatus } from '../status/StatusProvider';
 import { ROUTE_TITLES, type PanelRoute } from '../routes';
@@ -37,21 +37,25 @@ function accountInitial(username: string): string {
 
 interface AppShellProps {
   route: PanelRoute;
+  /** 可选覆盖标题（如实例详情）；省略时按路由表默认标题 */
+  title?: string;
+  /** 页面切换过渡动画键；含实例详情 ID，切换不同页面时触发入场动画 */
+  transitionKey?: string;
   role: string;
   onNavigate: (route: PanelRoute) => void;
   children: ReactNode;
 }
 
-/** 已登录壳层：顶部吸顶导航 + 主题 + 账号，视觉与登录页顶栏一脉相承 */
-export function AppShell({ route, role, onNavigate, children }: AppShellProps) {
+/** 已登录壳层：顶部吸顶导航 + 主题 + 账号 + 页面切换过渡动画 */
+export function AppShell({ route, title, transitionKey, role, onNavigate, children }: AppShellProps) {
   const { state, logout } = useSession();
   const { status } = useStatus();
   const compact = useCompactLayout();
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = `${ROUTE_TITLES[route]} · GSManager 面板`;
-  }, [route]);
+    document.title = `${title ?? ROUTE_TITLES[route]} · GSManager 面板`;
+  }, [route, title]);
 
   const handleLogout = useCallback(async () => {
     setNotice(null);
@@ -63,7 +67,6 @@ export function AppShell({ route, role, onNavigate, children }: AppShellProps) {
 
   const user = state.user;
   if (user === undefined) {
-    // 壳层只在会话校验通过后挂载；这里只是类型收窄
     return null;
   }
 
@@ -115,17 +118,10 @@ export function AppShell({ route, role, onNavigate, children }: AppShellProps) {
                   <Dropdown.Divider />
                   <Dropdown.Item
                     icon={<IconIdCard />}
-                    active={route === 'me'}
+                    active={route === 'me' || route === 'api'}
                     onClick={() => onNavigate('me')}
                   >
                     个人中心
-                  </Dropdown.Item>
-                  <Dropdown.Item
-                    icon={<IconCode />}
-                    active={route === 'api'}
-                    onClick={() => onNavigate('api')}
-                  >
-                    API 接口
                   </Dropdown.Item>
                   <Dropdown.Divider />
                   <Dropdown.Item icon={<IconExit />} type="danger" onClick={handleLogout}>
@@ -173,7 +169,9 @@ export function AppShell({ route, role, onNavigate, children }: AppShellProps) {
 
       <Layout.Content className={styles.content}>
         <div className={styles.inner} id="panel-main" tabIndex={-1}>
-          {children}
+          <div key={transitionKey ?? route} className={styles.pageTransition}>
+            {children}
+          </div>
         </div>
       </Layout.Content>
     </Layout>

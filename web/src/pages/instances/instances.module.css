@@ -1,0 +1,997 @@
+/* 实例列表与创建向导：只用 Semi 设计变量，明暗两套自动跟随 */
+
+.wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.wizardHead {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.wizardTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  text-wrap: balance;
+}
+
+.wizardLede {
+  margin: 0;
+  max-width: 78ch;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+
+.wizardBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+  gap: 24px;
+}
+
+.wizardMain {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.stepCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.stepCardHead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stepTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  border-radius: var(--semi-border-radius-small);
+}
+
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.stepLede {
+  margin: 0;
+  max-width: 80ch;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+
+.wizardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding-top: 16px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.footerHint {
+  flex: 1 1 260px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.footerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summary {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.summaryTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.summaryList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.summaryRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.summaryRow dt {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.summaryRow dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.summaryValue {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.summaryMeta {
+  display: block;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.summaryEdit {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--semi-color-primary);
+  font-size: 12px;
+  line-height: 1.6;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.summaryEdit:disabled {
+  color: var(--semi-color-text-3);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.summaryEdit:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.summaryRequest {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.fieldHelp {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.fieldMeta {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.rowErrorList {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--semi-color-danger);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.fieldWarning {
+  margin: 0;
+  color: var(--semi-color-warning);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.errorSummary {
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-danger);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.errorSummaryHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--semi-color-danger);
+}
+
+.errorSummary ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.errorSummary:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.nodeOptions,
+.modeOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.nodeOptionBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  text-align: left;
+}
+
+.nodeOptionTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.nodeOptionName {
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nodeOptionMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.nodeExtra {
+  display: block;
+  margin-top: 4px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.modeOption {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+}
+
+.modeTitle {
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.modeDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+  text-align: left;
+  text-wrap: pretty;
+}
+
+.modeTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.optionsBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.optionsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.optionsLoading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+}
+
+.factList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.factRow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.factRow dt {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.factRow dd {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workDirRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workDirRow > :first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.inlineCheck {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.basePathBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.basePathHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.recap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.recapMeta {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.contentChoice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.configFields {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sectionTitle {
+  margin: 0;
+  padding: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.sectionHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
+.argsList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.argRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.argRow > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.portList,
+.mountList,
+.envList {
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.portHead,
+.portRow {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr 0.85fr 0.7fr 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.mountHead,
+.mountRow {
+  display: grid;
+  grid-template-columns: 1.3fr 1.3fr 60px 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.envRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.portHead,
+.mountHead {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  border-bottom: 1px solid var(--semi-color-border);
+}
+
+.portRow + .portRow,
+.mountRow + .mountRow,
+.envRow + .envRow {
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.limitsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.assignment {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.usersSkeleton {
+  padding: 4px 0;
+}
+
+.usersToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.expiryRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.deleteAfter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.confirmBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.confirmTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.confirmList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.confirmNote {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
+.operationBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.operationHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.operationText {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.operationSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.operationStep {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.operationTarget {
+  color: var(--semi-color-text-2);
+}
+
+.operationMessage {
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+}
+
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cellMeta {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.statusLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.warningText {
+  color: var(--semi-color-warning);
+}
+
+.emptyBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.dialogNote {
+  margin: 0 0 12px;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+
+.dialogFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dialogFooterNote {
+  flex: 1 1 220px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.skeletonBox {
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.dirMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.dirNode {
+  color: var(--semi-color-text-0);
+  font-weight: 600;
+}
+
+.dirPath {
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.dirToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.dirToolbarLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dirHint {
+  color: var(--semi-color-text-3);
+  font-size: 12px;
+}
+
+.dirCrumbs {
+  margin: 4px 0 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--semi-color-border);
+  overflow-wrap: anywhere;
+}
+
+.dirSkeleton {
+  padding: 8px 0;
+}
+
+.dirEmpty {
+  padding: 4px 0;
+}
+
+.dirList {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+  list-style: none;
+  overflow: hidden;
+}
+
+.dirRow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 0.9fr) minmax(0, 1.3fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.dirRow + .dirRow {
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.dirIcon {
+  color: var(--semi-color-text-2);
+}
+
+.dirName {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.dirName:hover {
+  color: var(--semi-color-primary);
+}
+
+.dirName:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.dirPathSmall {
+  overflow: hidden;
+  color: var(--semi-color-text-3);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dirMore {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+@media (max-width: 1080px) {
+  .wizardBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .summary {
+    position: static;
+  }
+}
+
+@media (max-width: 900px) {
+  .expiryRow,
+  .limitsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .portHead,
+  .mountHead {
+    display: none;
+  }
+
+  .portRow,
+  .mountRow,
+  .envRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .portRow > :last-child,
+  .mountRow > :last-child,
+  .envRow > :last-child {
+    justify-self: start;
+  }
+
+  .factRow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .dirRow {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+
+  .dirPathSmall {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .stepCard {
+    padding: 16px;
+  }
+
+  .wizardFooter {
+    align-items: stretch;
+  }
+
+  .footerActions {
+    justify-content: flex-end;
+  }
+
+  .dirRow {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+}

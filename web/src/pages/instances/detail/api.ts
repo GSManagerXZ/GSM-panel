@@ -1,0 +1,208 @@
+/**
+ * 详情页的写操作：编辑保存、分配、电源、删除预览/确认与操作轮询。
+ * 读详情与操作查询的路径常量沿用共享的 api/instances；这里只补详情页专用的调用，
+ * 不复制权限判断，也不把 202 受理当动作完成。
+ */
+import { requestJson } from '../../../api/http';
+import { instanceOperationPath, instancePath, INSTANCE_READ_TIMEOUT_MS, type InstanceConfig, type InstanceDetail } from '../../../api/instances';
+import { isTerminalPhase, operationPhase, type OperationPhase, type OperationView } from './power';
+
+export type { OperationView, OperationPhase };
+export { memberIdsAsNumbers, previewLists, requireInstanceVersion, toSafeInteger } from './power';
+
+/**
+ * 详情里后端可选返回的调度字段。它们不参与实例定义，但决定界面能不能派发新动作：
+ * deleting 表示已在删除流程里；expiryPending 表示到期但还没停机成功；
+ * operationId/operationStatus 是当前在办的操作，存在时不再叠发新操作。
+ */
+export interface InstanceViewExtras {
+  provider?: string;
+  expiryPending?: boolean;
+  deleting?: boolean;
+  operationId?: string;
+  operationStatus?: string;
+  /** 节点是否真的支持正常停止；旧 Runner 或离线时为 false，界面据此禁用停止/重启 */
+  gracefulStop?: boolean;
+  /** 节点是否支持对仍在停止中的代次立即强停 */
+  forceStop?: boolean;
+}
+
+export function instanceExtras(instance: InstanceDetail): InstanceViewExtras {
+  const record = instance as unknown as Record<string, unknown>;
+  const text = (value: unknown): string | undefined =>
+    typeof value === 'string' && value !== '' ? value : undefined;
+  return {
+    provider: text(record.provider),
+    expiryPending: record.expiryPending === true,
+    deleting: record.deleting === true,
+    operationId: text(record.operationId),
+    operationStatus: text(record.operationStatus),
+    gracefulStop: record.gracefulStop === true,
+    forceStop: record.forceStop === true,
+  };
+}
+
+/** 删除预览：notBefore 是服务端给出的最早确认时刻，paths 是逐项清理清单 */
+export interface DeletePreview {
+  token: string;
+  instanceId?: string;
+  name?: string;
+  nodeId?: string;
+  nodeName?: string;
+  thorough?: boolean;
+  /** RFC 3339（UTC）；缺失时前端仍按本地 3 秒等待 */
+  notBefore?: string;
+  expiresAt?: string;
+  memberIds?: number[];
+  paths?: Array<{ path: string; remove: boolean; reason?: string }>;
+}
+
+export interface UpdateInstancePayload {
+  /** 后端是 int64；按契约用安全整数，不传字符串 */
+  version: number;
+  name: string;
+  workDir: string;
+  createDirectory: boolean;
+  config: InstanceConfig;
+  restart: boolean;
+  /** PTY 正常停止输入；顶层字段，与创建一致 */
+  stopInput?: string;
+  /** 使用远端目录预览时随提交的视图与授权代次（编辑页暂不使用，保留透传） */
+  directoryView?: 'file' | 'host';
+  directoryGeneration?: string;
+}
+
+export interface AssignmentPayload {
+  /** 后端是 int64 */
+  version: number;
+  /** 后端是 []int64；元素为安全整数 */
+  memberIds: number[];
+  /** null 表示明确改为不限期 */
+  expiresAt: string | null;
+  autoDelete: boolean;
+  deleteAfterDays?: number;
+}
+
+/** int64 字段与删除清单的纯函数在 power.ts；这里只保留请求与轮询 */
+
+export interface AssignmentMember {
+  id: number;
+  username: string;
+  role?: string;
+}
+
+/** 保存回执的形状判定在 power.ts（readSaveReceipt），这里只做请求与轮询 */
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+export interface OperationWaitResult {
+  phase: OperationPhase;
+  operation?: OperationView;
+  /** 轮询期间读不到操作时的最后一次错误；不代表操作失败 */
+  readError?: string;
+  timedOut: boolean;
+}
+
+export interface WaitOperationOptions {
+  /** 页面卸载或换实例时取消；取消后不再继续请求 */
+  isCancelled: () => boolean;
+  intervalMs?: number;
+  timeoutMs?: number;
+}
+
+/**
+ * 按原操作编号查询到终态。只读查询，失败重试有限次；超时不宣告失败或完成。
+ * needsReview 立即停止轮询：结果要人去核查，不是自动结论。
+ */
+export async function waitOperation(
+  operationId: string,
+  options: WaitOperationOptions,
+): Promise<OperationWaitResult> {
+  const interval = options.intervalMs ?? 800;
+  const timeout = options.timeoutMs ?? 20_000;
+  const startedAt = Date.now();
+  let readError: string | undefined;
+  let lastOperation: OperationView | undefined;
+  let consecutiveErrors = 0;
+
+  for (;;) {
+    if (options.isCancelled()) {
+      return { phase: 'pending', operation: lastOperation, timedOut: true, readError };
+    }
+    try {
+      lastOperation = await requestJson<OperationView>(instanceOperationPath(operationId), {
+        timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+      });
+      consecutiveErrors = 0;
+      readError = undefined;
+      const phase = operationPhase(lastOperation.status);
+      if (isTerminalPhase(phase) || (phase === 'unknown' && Date.now() - startedAt >= timeout)) {
+        return { phase, operation: lastOperation, timedOut: false, readError };
+      }
+    } catch (error: unknown) {
+      consecutiveErrors += 1;
+      readError = error instanceof Error ? error.message : String(error);
+      if (consecutiveErrors >= 3) {
+        return {
+          phase: 'pending',
+          operation: lastOperation,
+          timedOut: true,
+          readError,
+        };
+      }
+    }
+    if (Date.now() - startedAt >= timeout) {
+      return { phase: 'pending', operation: lastOperation, timedOut: true, readError };
+    }
+    await sleep(interval);
+  }
+}
+
+/** 删除预览的清单拆分在 power.ts（previewLists），这里只做请求与轮询 */
+
+export const instanceDetailApi = {
+  update: (instanceId: string, payload: UpdateInstancePayload) =>
+    requestJson<InstanceDetail | OperationView>(instancePath(instanceId), {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  assignment: (instanceId: string, payload: AssignmentPayload) =>
+    requestJson<InstanceDetail>(`${instancePath(instanceId)}/assignment`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  power: (instanceId: string, action: string) =>
+    requestJson<OperationView>(`${instancePath(instanceId)}/power`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+      timeoutMs: 60_000,
+    }),
+
+  /** 只读查询当前/历史操作：目标、原因与原编号都在 steps 里 */
+  operation: (operationId: string) =>
+    requestJson<OperationView>(instanceOperationPath(operationId), {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+    }),
+
+  deletePreview: (instanceId: string, thorough: boolean) =>
+    requestJson<DeletePreview>(`${instancePath(instanceId)}/delete-preview`, {
+      method: 'POST',
+      body: JSON.stringify({ thorough }),
+      timeoutMs: 60_000,
+    }),
+
+  remove: (instanceId: string, token: string) =>
+    requestJson<OperationView>(`${instancePath(instanceId)}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+      timeoutMs: 60_000,
+    }),
+};

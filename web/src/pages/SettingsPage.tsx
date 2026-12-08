@@ -4,6 +4,8 @@ import {
   IconChevronRight,
   IconFile,
   IconHistory,
+  IconOrderedList,
+  IconServer,
   IconSetting,
   IconUserGroup,
   IconVersionStroked,
@@ -27,9 +29,21 @@ interface HubEntry {
 
 const HUB_ENTRIES: HubEntry[] = [
   {
+    route: 'nodes',
+    title: '节点管理',
+    desc: '维护接入节点、验证连接指纹、管理节点插件配置与运行状态。',
+    icon: <IconServer />,
+  },
+  {
+    route: 'tasks',
+    title: '任务中心',
+    desc: '查看面板异步任务的排队、执行进度与终态诊断记录。',
+    icon: <IconOrderedList />,
+  },
+  {
     route: 'upgrade',
     title: '系统升级',
-    desc: '上传官方发行包做只读预检，验证签名与 schema 后触发受管面板自升级。',
+    desc: '上传官方发行包做只读预检，分别确认面板自升级与节点 Agent 升级。',
     icon: <IconVersionStroked />,
   },
   {

@@ -30,6 +30,7 @@ type Target struct {
 
 type Result struct {
 	ArchiveSHA256          string `json:"archiveSha256"`
+	ArchiveSize            int64  `json:"-"`
 	TargetOS               string `json:"targetOS"`
 	TargetArch             string `json:"targetArch"`
 	ManifestVersion        uint32 `json:"manifestVersion"`
@@ -43,6 +44,8 @@ type Result struct {
 	NodeComponents         []Component `json:"nodeComponents"`
 	AuxiliaryComponents    []Component `json:"auxiliaryComponents"`
 }
+
+func (r Result) VerifiedSigningKeyID() string { return r.keyID }
 
 type Component struct {
 	ID           string       `json:"id"`
@@ -120,6 +123,9 @@ func analyzeWithKey(ctx context.Context, r io.ReaderAt, size int64, current Targ
 		}
 	}
 	result, err = c.result(hex.EncodeToString(h.Sum(nil)), targetOS, current)
+	if err == nil {
+		result.ArchiveSize = size
+	}
 	if err == nil && verifySignature(c.manifest, c.signature, key) {
 		result.SignatureStatus = "verified"
 		result.keyID = keyID(key)

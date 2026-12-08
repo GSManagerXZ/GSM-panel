@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,10 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/config"
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -142,7 +147,16 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	if err != nil {
 		logger.Warn("面板更新执行器不可用，仍支持离线包只读预检", "error", err)
 	}
-	app := &server.Server{Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	nodeService := nodes.New(data)
+	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access)
+	instanceService := instances.New(data, instancewire.New(nodeService.Access), history, logger)
+	app := &server.Server{Instances: instanceService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})
+	go func() { defer close(nodesDone); nodeService.Run(ctx) }()
+	go func() { defer close(nodeUpdatesDone); nodeUpdates.Run(ctx) }()
+	instanceDone := make(chan struct{})
+	go func() { defer close(instanceDone); instanceService.Run(ctx) }()
+	defer func() { stop(); <-instanceDone; <-nodeUpdatesDone; <-nodesDone }()
 	if updater != nil {
 		applicationDone := make(chan struct{})
 		go func() {
@@ -183,6 +197,7 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	defer func() { stop(); <-maintenance }()
 
 	httpServer := &http.Server{
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		Addr:              cfg.Listen,
 		Handler:           router,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),

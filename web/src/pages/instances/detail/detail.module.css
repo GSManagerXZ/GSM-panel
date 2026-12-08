@@ -1,0 +1,1051 @@
+/* 实例详情：只用 --semi-* 变量；终端画布是唯一固定深色区域（ANSI 输出需要稳定对比度） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* 实例功能侧栏：只作用于当前实例，不替代顶栏 */
+
+.rail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.backButton {
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--semi-color-text-1);
+}
+
+.railNav,
+.railActions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.railNav {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--semi-color-border);
+}
+
+.railActions {
+  padding-top: 6px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.railLabel {
+  margin: 0 0 4px;
+  padding: 0 12px;
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.railItem,
+.railAction {
+  justify-content: flex-start;
+  width: 100%;
+  gap: 8px;
+  color: var(--semi-color-text-1);
+}
+
+.railItemActive {
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  font-weight: 500;
+}
+
+.railChevron {
+  margin-left: auto;
+  color: var(--semi-color-text-3);
+}
+
+.railNote {
+  margin: 0;
+  padding: 4px 12px 2px;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* 身份行 + 电源 */
+
+.hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  font-size: 18px;
+}
+
+.identityText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.titleRow:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+  border-radius: var(--semi-border-radius-small);
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.metaLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.heroActions {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.powerGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.powerRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.powerHint {
+  margin: 0;
+  max-width: 340px;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+/* 分区标题 */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+}
+
+.sectionTitle:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+  border-radius: var(--semi-border-radius-small);
+}
+
+.sectionMeta {
+  min-width: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.subTitle {
+  margin: 0 0 8px;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.linkButton {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--semi-color-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.linkButton:hover {
+  text-decoration: underline;
+}
+
+/* 终端：固定深色画布，仅在本作用域内定义颜色 */
+
+.terminal {
+  --gsm-term-bg: #0b1410;
+  --gsm-term-bar: #11201a;
+  --gsm-term-text: #e6f2ea;
+  --gsm-term-muted: #9fb5aa;
+  --gsm-term-line: rgba(230, 242, 234, 0.12);
+
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--gsm-term-bg);
+}
+
+.terminalBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--gsm-term-line);
+  background-color: var(--gsm-term-bar);
+  color: var(--gsm-term-muted);
+  font-size: 12px;
+}
+
+.terminalPhase {
+  color: var(--gsm-term-text);
+  font-weight: 500;
+}
+
+.terminalPhase[data-phase='attached'] {
+  color: #7fe3b4;
+}
+
+.terminalPhase[data-phase='error'],
+.terminalPhase[data-phase='exited'] {
+  color: #ffb4a8;
+}
+
+.terminalFact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.terminalActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.terminalActions :global(.semi-button) {
+  color: var(--gsm-term-text);
+}
+
+.terminalBanner {
+  margin: 8px;
+}
+
+.terminalScreen {
+  position: relative;
+  height: 46vh;
+  padding: 8px 4px 4px 8px;
+}
+
+.terminalHost {
+  width: 100%;
+  height: 100%;
+}
+
+.terminalHost :global(.xterm) {
+  height: 100%;
+}
+
+.terminalHost :global(.xterm-viewport) {
+  background-color: transparent !important;
+}
+
+.terminalOverlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  background-color: rgba(11, 20, 16, 0.88);
+  color: var(--gsm-term-muted);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.terminalHint {
+  margin: 0;
+  padding: 8px 12px 0;
+  border-top: 1px solid var(--gsm-term-line);
+  color: var(--gsm-term-muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.terminalStatus {
+  min-height: 1.7em;
+  margin: 0;
+  padding: 2px 12px 10px;
+  color: var(--gsm-term-text);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* 普通进程没有终端时的状态块 */
+
+.statusPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.statusPanelTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 事实卡 */
+
+.factGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.factLabel {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.factValue {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.factSub {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.factUptime {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.factActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* 指标卡 */
+
+.metricGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.metricHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.metricLabel {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.metricValue {
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.metricPlot {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  height: 74px;
+}
+
+.metricAxis {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 46px;
+  color: var(--semi-color-text-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.metricSvg {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.metricLine {
+  fill: none;
+  stroke: var(--semi-color-primary);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.metricArea {
+  fill: var(--semi-color-primary-light-default);
+  opacity: 0.75;
+}
+
+.metric[data-tone='memory'] .metricLine {
+  stroke: var(--semi-color-info);
+}
+
+.metric[data-tone='memory'] .metricArea {
+  fill: var(--semi-color-info-light-default);
+}
+
+.metric[data-tone='network'] .metricLine {
+  stroke: var(--semi-color-success);
+}
+
+.metric[data-tone='network'] .metricArea {
+  fill: var(--semi-color-success-light-default);
+}
+
+.metricEmpty {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--semi-color-text-3);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.metricHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.resourcePlaceholder {
+  padding: 14px 16px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.metricPairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.metricPairs dt {
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+}
+
+.metricPairs dd {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 已保存配置 */
+
+.configGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.panel {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.dl > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.dl dt {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.dl dd {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+/* 通用文本 */
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.wrapAny {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.note {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.loadingBox {
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.pendingStack {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pendingLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-2);
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  box-shadow: var(--semi-shadow-elevated);
+}
+
+/* 弹窗内的字段 */
+
+.operationNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.operationText {
+  margin: 0;
+  min-width: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.stepList {
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  list-style: none;
+}
+
+.stepRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.stepRow:first-child {
+  border-top: none;
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+}
+
+.stepIndex {
+  color: var(--semi-color-text-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepText {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.stepMeta {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.dialogNote {
+  margin: 0 0 12px;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.dialogBanner {
+  margin: 0 0 12px;
+}
+
+.dialogFooter {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dialogFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin: 0 0 12px;
+}
+
+.dialogFacts dt {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+}
+
+.dialogFacts dd {
+  margin: 0 0 6px;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.dialogLists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 8px 0;
+}
+
+.pathList {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 180px;
+  overflow: auto;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.pathList li {
+  overflow-wrap: anywhere;
+}
+
+.confirmGate {
+  min-height: 1.7em;
+  margin: 10px 0 0;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.fieldHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.inlineChoices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.inlineTags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.memberBox {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-bg-1);
+}
+
+.memberList {
+  margin: 6px 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+  list-style: none;
+}
+
+.memberRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--semi-color-fill-0);
+}
+
+.memberName {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.memberName .mono {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+}
+
+.memberLoading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+/* 「下次运行才生效」标记 */
+
+.nextRunMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--semi-color-warning);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.nextRunBox {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-warning);
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+}
+
+.nextRunBox:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.nextRunTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.nextRunList {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.configFields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 响应式：侧栏改横向条，卡片降列 */
+
+@media (max-width: 1080px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rail {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 8px;
+  }
+
+  .railNav,
+  .railActions {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 0;
+    border: none;
+  }
+
+  .railLabel,
+  .railNote {
+    display: none;
+  }
+
+  .railItem,
+  .railAction,
+  .backButton {
+    width: auto;
+  }
+
+  .railChevron {
+    display: none;
+  }
+
+  .factGrid,
+  .metricGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .configGrid,
+  .dialogLists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .powerGroup {
+    align-items: flex-start;
+  }
+
+  .powerHint {
+    text-align: left;
+  }
+}
+
+@media (max-width: 640px) {
+  .factGrid,
+  .metricGrid,
+  .dialogFacts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .heroActions {
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

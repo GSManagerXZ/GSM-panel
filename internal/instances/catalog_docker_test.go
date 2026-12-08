@@ -1,0 +1,88 @@
+package instances
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+)
+
+func TestCatalogDockerUsesResolvedWorkDirForCreateEditAndDetail(t *testing.T) {
+	s, w, actor, in := catalogFixture(t)
+	const hostPath = "/root/Code/test/game"
+	const cmd = `/bin/sh -c 'cd /data && exec java -jar "my server.jar" nogui'`
+	w.c.Modes = []string{"docker"}
+	w.c.ByMode = map[string]instancewire.ModeCaps{"docker": {WorkingDir: true}}
+	w.c.Images = []string{"eclipse-temurin:25-jre"}
+	w.c.DirectoryBinding, w.c.DirectoryGeneration = true, "root-1"
+	in.Mode, in.WorkDir = "docker", "/game"
+	in.DirectoryView, in.DirectoryGeneration = "file", "old-root"
+	in.Config = map[string]any{"mode": "docker", "image": w.c.Images[0], "startCommand": cmd, "workingDir": "/data", "mounts": []any{
+		map[string]any{"useWorkDir": true, "target": "/data"},
+		map[string]any{"source": "/game", "target": "/other", "readOnly": true},
+	}}
+	if _, err := s.Create(t.Context(), actor, in); !errors.Is(err, ErrInvalid) {
+		t.Fatal("旧授权代次不能用于保存 Docker 挂载", err)
+	}
+	in.DirectoryGeneration = "root-1"
+	wantMounts := []any{map[string]any{"source": hostPath, "target": "/data"}, map[string]any{"source": "/game", "target": "/other", "readOnly": true}}
+	wantArgs := []any{"/bin/sh", "-c", `cd /data && exec java -jar "my server.jar" nogui`}
+	saves, resolves := int64(0), 0
+	w.call = func(action, _ string, input map[string]any) (map[string]any, error) {
+		switch action {
+		case "file.resolveDirectory":
+			resolves++
+			if input["view"] == "file" && input["path"] != in.WorkDir || input["view"] == "host" && input["path"] != hostPath {
+				t.Fatal("解析或复核使用了错误的路径空间", input)
+			}
+			return map[string]any{"nodeId": in.NodeID, "binding": map[string]any{"filePath": in.WorkDir, "hostPath": hostPath, "generation": "root-1", "proof": map[string]any{"identity": "inode", "birth": "1"}, "canRemove": true}}, nil
+		case "instance.save":
+			saves++
+			cfg := input["config"].(map[string]any)
+			if !reflect.DeepEqual(cfg["mounts"], wantMounts) || !reflect.DeepEqual(cfg["args"], wantArgs) || cfg["workingDir"] != "/data" || cfg["startCommand"] != nil || cfg["program"] != nil {
+				t.Fatal("下发 Docker 的参数或路径错误", cfg)
+			}
+			reply := catalogReply(w.saveID, saves, input)
+			var err error
+			w.snap, err = instancewire.DecodeSnapshot(instancewire.Docker, reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply, nil
+		default:
+			t.Fatalf("意外动作：%s", action)
+			return nil, nil
+		}
+	}
+	created, err := s.Create(t.Context(), actor, in)
+	if err != nil || created.Status != opCompleted {
+		t.Fatal(created, err)
+	}
+	view, err := s.Detail(t.Context(), actor, created.InstanceID)
+	if err != nil || view.WorkDir != hostPath || view.Config["startCommand"] != cmd || view.Config["args"] != nil || !reflect.DeepEqual(view.Config["mounts"], wantMounts) {
+		t.Fatal(view, err)
+	}
+	// 编辑可直接提交回显的宿主绝对路径，无须重新选择授权视图。
+	edit, err := s.Edit(t.Context(), actor, view.ID, EditInput{Version: view.Version, Name: view.Name, WorkDir: view.WorkDir, Config: view.Config})
+	if err != nil || edit.Status != opCompleted || saves != 2 || resolves != 4 {
+		t.Fatal(edit, err, saves, resolves)
+	}
+	// 编辑已有实例时也可以重新从授权视图选目录，不能把旧错误来源带回节点。
+	edit, err = s.Edit(t.Context(), actor, view.ID, EditInput{Version: view.Version + 1, Name: view.Name, WorkDir: in.WorkDir, DirectoryView: "file", DirectoryGeneration: "root-1", Config: in.Config})
+	if err != nil || edit.Status != opCompleted || saves != 3 || resolves != 6 {
+		t.Fatal(edit, err, saves, resolves)
+	}
+}
+
+func TestCatalogWorkDirMountRejectsAmbiguousSource(t *testing.T) {
+	mount := map[string]any{"useWorkDir": true, "source": "/other", "target": "/data"}
+	cfg := map[string]any{"mounts": []any{mount}}
+	if _, err := catalogWithDirectory("linux", "docker", "/game", "/host/game", cfg); !errors.Is(err, ErrInvalid) {
+		t.Fatal("不能同时使用工作目录和另一宿主源", err)
+	}
+	delete(mount, "useWorkDir")
+	if _, err := catalogWithDirectory("linux", "docker", "/game", "/host/game", cfg); !errors.Is(err, ErrInvalid) {
+		t.Fatal("不能误用无关的宿主挂载作为主目录", err)
+	}
+}

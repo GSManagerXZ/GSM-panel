@@ -1,0 +1,1390 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  Banner,
+  Button,
+  Checkbox,
+  Input,
+  Radio,
+  RadioGroup,
+  Skeleton,
+  Spin,
+  Steps,
+  Tag,
+  TextArea,
+  Toast,
+  Typography,
+} from '@douyinfe/semi-ui';
+import {
+  IconAlertCircle,
+  IconArrowLeft,
+  IconFolderOpen,
+  IconRefresh,
+} from '@douyinfe/semi-icons';
+import { ApiError } from '../../api/http';
+import { nodesApi, type NodeRecord } from '../../api/nodes';
+import {
+  instancesApi,
+  type InstanceMode,
+  type InstanceNodeOptions,
+  type InstanceOperationView,
+} from '../../api/instances';
+import { useApiResource } from '../../hooks/useApiResource';
+import { messageOf } from '../../lib/format';
+import { useAssignableUsers } from './useAssignableUsers';
+import { useInstanceOptions } from './useInstanceOptions';
+import { AssignmentStep } from './AssignmentStep';
+import { DirectoryPicker } from './DirectoryPicker';
+import { InstanceConfigFields } from './InstanceConfigFields';
+import {
+  assignmentText,
+  availableModes,
+  buildCreatePayload,
+  configDraftFromValue,
+  configValueFromDraft,
+  createRequestId,
+  draftWithDirectoryOptions,
+  draftWithMode,
+  draftWithNode,
+  draftWithPreviewWorkDir,
+  draftWithSuggestedWorkDir,
+  expiryPolicyText,
+  featuresForMode,
+  formatUtcTimestamp,
+  hasErrors,
+  instanceExpiryMeta,
+  instanceModeLabel,
+  instanceModeMeta,
+  isUncertainCreateStatus,
+  newWizardDraft,
+  nodeChoiceMeta,
+  operationOutcome,
+  operationStepStatusMeta,
+  validateWizardStep,
+  type FieldErrors,
+  type WizardDraft,
+} from './model';
+import styles from './instances.module.css';
+
+interface CreateInstanceWizardProps {
+  onCancel: () => void;
+  /** 已从操作终态取得可信实例 ID；列表随后刷新并提示 */
+  onCreated: (instanceId: string, name: string) => void;
+  /** 结果需核对：回到列表并显示警告，不自动重试 */
+  onNeedsReview: (message: string) => void;
+}
+
+const STEP_TITLES = ['目标节点', '运行方式', '工作目录', '实例内容与参数', '权限与确认'];
+const STEP_KEYS = ['node', 'mode', 'workdir', 'config', 'assignment'] as const;
+
+type SubmitState = 'idle' | 'submitting' | 'polling' | 'failed' | 'uncertain';
+
+interface SummaryRowProps {
+  label: string;
+  children: ReactNode;
+  step?: number;
+  disabled?: boolean;
+  onJump?: (step: number) => void;
+}
+
+function SummaryRow({ label, children, step, disabled, onJump }: SummaryRowProps) {
+  return (
+    <div className={styles.summaryRow}>
+      <dt>{label}</dt>
+      <dd>
+        <span className={styles.summaryValue}>{children}</span>
+        {step === undefined || onJump === undefined ? null : (
+          <button
+            type="button"
+            className={styles.summaryEdit}
+            disabled={disabled}
+            onClick={() => onJump(step)}
+          >
+            修改
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * 五步创建向导：前四步只维护草稿，最后一步提交。
+ * 创建是异步操作：POST 的 202 只代表受理，必须以操作终态和实例 ID 为准；
+ * 回执不明时保留草稿并给核对入口，不自动换请求编号重放。
+ */
+export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: CreateInstanceWizardProps) {
+  const [draft, setDraft] = useState<WizardDraft>(() => newWizardDraft());
+  const [step, setStep] = useState(1);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [errorSummary, setErrorSummary] = useState<string[] | null>(null);
+  const [dirOpen, setDirOpen] = useState(false);
+  const [submitState, setSubmitState] = useState<SubmitState>('idle');
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [operation, setOperation] = useState<InstanceOperationView | null>(null);
+  const [requestId, setRequestIdState] = useState('');
+  const requestIdRef = useRef('');
+  const pollGeneration = useRef(0);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const appliedNodeRef = useRef('');
+  const wasMounted = useRef(false);
+
+  const loadNodes = useCallback(() => nodesApi.list(), []);
+  const nodesResource = useApiResource(loadNodes, 'instance-wizard-nodes');
+  const nodes = nodesResource.data?.nodes ?? [];
+  const optionsResource = useInstanceOptions(draft.nodeId);
+  const optionsData = optionsResource.data;
+  const nodeOptions =
+    optionsData !== undefined &&
+    (optionsData.nodeId === undefined || optionsData.nodeId === '' || optionsData.nodeId === draft.nodeId)
+      ? optionsData
+      : undefined;
+  const selectedNode = nodes.find((node) => node.id === draft.nodeId);
+  const nodeName = selectedNode?.name ?? nodeOptions?.nodeName ?? draft.nodeId;
+  const usersResource = useAssignableUsers(step === 5);
+
+  const setRequestId = useCallback((value: string) => {
+    requestIdRef.current = value;
+    setRequestIdState(value);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      pollGeneration.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = '创建实例 · GSManager 面板';
+    return () => {
+      document.title = '实例列表 · GSManager 面板';
+    };
+  }, []);
+
+  useEffect(() => {
+    if (wasMounted.current) {
+      stepHeadingRef.current?.focus();
+    }
+    wasMounted.current = true;
+  }, [step]);
+
+  useEffect(() => {
+    if (errorSummary !== null && errorSummary.length > 0) {
+      errorRef.current?.focus();
+    }
+  }, [errorSummary]);
+
+  // 第一次拿到该节点的能力后，补上可复用的默认值；建议目录按当前 requestId 预填真实值，重读能力不覆盖用户已改的内容
+  useEffect(() => {
+    if (nodeOptions === undefined || draft.nodeId === '' || appliedNodeRef.current === draft.nodeId) {
+      return;
+    }
+    appliedNodeRef.current = draft.nodeId;
+    setDraft((previous) => {
+      if (previous.nodeId !== draft.nodeId) {
+        return previous;
+      }
+      let next = previous;
+      const modes = availableModes(nodeOptions);
+      if (next.mode === '' && modes.length === 1) {
+        next = draftWithMode(next, modes[0]);
+      }
+      next = draftWithDirectoryOptions(next, nodeOptions);
+      return next;
+    });
+  }, [nodeOptions, draft.nodeId]);
+
+  // requestId 与建议路径成对生成：重新读取能力后仍用建议目录时，一并换成同一请求的新路径
+  useEffect(() => {
+    if (submitState !== 'idle' || nodeOptions === undefined) {
+      return;
+    }
+    const id = (nodeOptions.requestId ?? '').trim();
+    if (id === '' || id === requestIdRef.current) {
+      return;
+    }
+    setRequestId(id);
+    setDraft((previous) => draftWithDirectoryOptions(previous, nodeOptions));
+  }, [nodeOptions, setRequestId, submitState]);
+
+  // 能力变化后清掉已不可用的方式，避免带着不可用方式进入下一步
+  useEffect(() => {
+    if (nodeOptions === undefined || draft.mode === '') {
+      return;
+    }
+    if (!availableModes(nodeOptions).includes(draft.mode)) {
+      setDraft((previous) => ({
+        ...previous,
+        mode: '',
+        config: { ...previous.config, stopInput: '' },
+      }));
+    }
+  }, [nodeOptions, draft.mode]);
+
+  const busy = submitState === 'submitting' || submitState === 'polling';
+  const ctx = { options: nodeOptions, nodeOs: nodeOptions?.os, now: new Date() };
+  const modeFeatures = featuresForMode(nodeOptions, draft.mode);
+  const modes = availableModes(nodeOptions);
+
+  const showErrors = (next: FieldErrors) => {
+    setErrors(next);
+    const messages = Array.from(new Set(Object.values(next).filter((item) => item !== '')));
+    setErrorSummary(messages.length === 0 ? null : messages);
+  };
+
+  const goToStep = (target: number) => {
+    if (busy || target < 1 || target > STEP_TITLES.length) {
+      return;
+    }
+    if (target < step) {
+      setStep(target);
+      setErrors({});
+      setErrorSummary(null);
+      return;
+    }
+    for (let cursor = step; cursor < target; cursor += 1) {
+      const stepErrors = validateWizardStep(cursor, draft, ctx);
+      if (hasErrors(stepErrors)) {
+        setStep(cursor);
+        showErrors(stepErrors);
+        return;
+      }
+    }
+    setStep(target);
+    setErrors({});
+    setErrorSummary(null);
+  };
+
+  const handleNodeChange = (nodeId: string) => {
+    if (busy) {
+      return;
+    }
+    appliedNodeRef.current = '';
+    setRequestId('');
+    setDraft((previous) => ({ ...draftWithNode(previous), nodeId }));
+    setErrors({});
+    setErrorSummary(null);
+  };
+
+  const handleNext = () => {
+    if (busy) {
+      return;
+    }
+    const stepErrors = validateWizardStep(step, draft, ctx);
+    if (hasErrors(stepErrors)) {
+      showErrors(stepErrors);
+      return;
+    }
+    setErrors({});
+    setErrorSummary(null);
+    setStep((previous) => Math.min(previous + 1, STEP_TITLES.length));
+  };
+
+  const handleBack = () => {
+    if (busy) {
+      return;
+    }
+    setStep((previous) => Math.max(previous - 1, 1));
+    setErrors({});
+    setErrorSummary(null);
+  };
+
+  const pollOperation = async (operationId: string, name: string) => {
+    const generation = ++pollGeneration.current;
+    const deadline = Date.now() + 120_000;
+    let consecutiveFailures = 0;
+    while (pollGeneration.current === generation) {
+      if (Date.now() > deadline) {
+        setSubmitState('uncertain');
+        setSubmitError(
+          `操作 ${operationId} 仍在进行；已停止自动等待。请到实例列表核对实际结果，本页不会重复创建。`,
+        );
+        return;
+      }
+      let next: InstanceOperationView;
+      try {
+        next = await instancesApi.operation(operationId);
+        consecutiveFailures = 0;
+      } catch (error: unknown) {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) {
+          setSubmitState('uncertain');
+          setSubmitError(
+            `操作 ${operationId} 的状态读取连续失败：${messageOf(error)}。请到实例列表核对，本页不会重复创建。`,
+          );
+          return;
+        }
+        await wait(1500);
+        continue;
+      }
+      if (pollGeneration.current !== generation) {
+        return;
+      }
+      setOperation(next);
+      const outcome = operationOutcome(next);
+      if (outcome.kind === 'success' && outcome.instanceId !== undefined) {
+        setSubmitState('idle');
+        onCreated(outcome.instanceId, name);
+        return;
+      }
+      if (outcome.kind === 'failed') {
+        setSubmitState('failed');
+        setSubmitError(outcome.message ?? '创建失败，操作没有给出原因。');
+        return;
+      }
+      if (outcome.kind === 'unknown') {
+        setSubmitState('uncertain');
+        setSubmitError(outcome.message ?? '操作终态无法确认，请按操作编号核对。');
+        return;
+      }
+      await wait(1500);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (busy) {
+      return;
+    }
+    for (let cursor = 1; cursor <= STEP_TITLES.length; cursor += 1) {
+      const stepErrors = validateWizardStep(cursor, draft, ctx);
+      if (hasErrors(stepErrors)) {
+        setStep(cursor);
+        showErrors(stepErrors);
+        return;
+      }
+    }
+    const id = requestIdRef.current.trim() === '' ? createRequestId() : requestIdRef.current;
+    setRequestId(id);
+    const build = buildCreatePayload(draft, id, ctx);
+    if (!build.ok) {
+      setStep(1);
+      showErrors(build.errors);
+      return;
+    }
+    setSubmitState('submitting');
+    setSubmitError(null);
+    setOperation(null);
+    try {
+      const accepted = await instancesApi.create(build.payload);
+      const operationId = (accepted.id ?? '').trim() === '' ? id : accepted.id;
+      setOperation(accepted.id === operationId ? accepted : { ...accepted, id: operationId });
+      setSubmitState('polling');
+      void pollOperation(operationId, build.payload.name);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && isUncertainCreateStatus(error.status)) {
+        setSubmitError(
+          `创建请求的回执未确认：${messageOf(error)}。正在按请求编号 ${id} 查询原操作，不会重复创建。`,
+        );
+        try {
+          const original = await instancesApi.operation(id);
+          setOperation(original);
+          setSubmitState('polling');
+          void pollOperation(original.id, build.payload.name);
+          return;
+        } catch (lookup: unknown) {
+          setSubmitState('uncertain');
+          setSubmitError(
+            `创建请求的回执未确认，按请求编号 ${id} 也未能读到原操作：${messageOf(lookup)}。请到实例列表核对实际结果；不要重复创建。`,
+          );
+          return;
+        }
+      }
+      setSubmitState('failed');
+      setSubmitError(
+        `创建请求未被执行：${messageOf(error)}。请核对配置或账号权限后再从新向导重新创建；本次没有自动重试。`,
+      );
+    }
+  };
+
+  const stopWaiting = () => {
+    pollGeneration.current += 1;
+    const suffix =
+      operation === null
+        ? `请求编号 ${requestIdRef.current}`
+        : `操作编号 ${operation.id}，请求编号 ${requestIdRef.current}`;
+    onNeedsReview(
+      `创建操作仍在等待节点终态（${suffix}）。请到实例列表核对实际结果；本页不会自动重试或重新创建。`,
+    );
+  };
+
+  const suggestedPath = nodeOptions?.suggestedPath.trim() ?? '';
+  const canCreateDirectory = nodeOptions?.directoryBinding === true;
+  const canPreview = nodeOptions?.directoryPreview === true && nodeOptions.directoryBinding === true && (nodeOptions.fileRoot ?? '').trim() !== '';
+  const previewInitial =
+    draft.workDirSource === 'preview' && draft.workDir.trim() !== ''
+      ? draft.workDir
+      : (nodeOptions?.fileRoot ?? '').trim();
+  const workDirSourceText =
+    draft.workDirSource === 'suggested'
+      ? '节点建议目录'
+      : draft.workDirSource === 'preview'
+        ? '文件视图预览'
+        : '手填宿主路径';
+
+  const renderNodeStep = () => (
+    <div className={styles.stepBody}>
+      <p className={styles.stepLede}>
+        选择已登记的节点。维护下线、失联或没有可用提供方的节点不能创建；节点能力来自当前读取结果，
+        不以操作系统名称或上次清单推断。
+      </p>
+
+      {nodesResource.error === undefined ? null : (
+        <Banner
+          type="danger"
+          fullMode={false}
+          bordered
+          icon={null}
+          title="读取节点名册失败"
+          description={`${nodesResource.error}；可重试读取，未读取成功前不能继续。`}
+        />
+      )}
+      {nodesResource.error === undefined ? null : (
+        <div>
+          <Button icon={<IconRefresh />} onClick={nodesResource.reload}>
+            重试读取节点
+          </Button>
+        </div>
+      )}
+
+      {nodesResource.data === undefined && nodesResource.error === undefined ? (
+        <div className={styles.skeletonBox} role="status" aria-live="polite" aria-busy="true">
+          <Skeleton active placeholder={<Skeleton.Paragraph rows={4} />} loading />
+        </div>
+      ) : nodes.length === 0 ? (
+        <Banner
+          type="info"
+          fullMode={false}
+          bordered
+          icon={null}
+          closeIcon={null}
+          title="还没有登记节点"
+          description="请先在顶栏「节点」登记节点并恢复在线，再回到实例列表创建。面板不会按操作系统名称猜能力。"
+        />
+      ) : (
+        <RadioGroup
+          type="card"
+          direction="vertical"
+          className={styles.nodeOptions}
+          value={draft.nodeId}
+          onChange={(event) => handleNodeChange(String(event.target.value))}
+          aria-label="目标节点"
+        >
+          {nodes.map((node) => (
+            <NodeOption key={node.id} node={node} />
+          ))}
+        </RadioGroup>
+      )}
+
+      {errors.nodeId === undefined ? null : <p className={styles.fieldError}>{errors.nodeId}</p>}
+
+      {draft.nodeId === '' ? null : (
+        <div className={styles.optionsBox}>
+          <div className={styles.optionsHead}>
+            <Typography.Text strong>节点能力</Typography.Text>
+            <Button
+              size="small"
+              icon={<IconRefresh />}
+              loading={optionsResource.phase === 'loading'}
+              onClick={optionsResource.reload}
+            >
+              重新读取
+            </Button>
+          </div>
+          {optionsResource.phase === 'loading' ? (
+            <div className={styles.optionsLoading} role="status" aria-live="polite" aria-busy="true">
+              <Spin size="small" /> <span>正在读取 ListCapabilities 与目录能力</span>
+            </div>
+          ) : optionsResource.phase === 'error' ? (
+            <Banner
+              type="danger"
+              fullMode={false}
+              bordered
+              icon={null}
+              title="读取节点能力失败"
+              description={`${optionsResource.error ?? '节点没有返回原因'}；未读取成功前不能继续。`}
+            />
+          ) : nodeOptions === undefined ? (
+            <Typography.Text type="tertiary">正在等待该节点的能力结果…</Typography.Text>
+          ) : (
+            <NodeOptionsFacts options={nodeOptions} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderModeStep = () => (
+    <div className={styles.stepBody}>
+      <p className={styles.stepLede}>
+        只列出该节点当前真实支持的方式。切换方式会清除不适用的选择，保留启动命令、名称与工作目录；
+        Docker 的镜像与挂载单独保留。能力中途变化时，最终由服务端在提交时重新核对。
+      </p>
+      {optionsResource.phase === 'loading' && nodeOptions === undefined ? (
+        <div className={styles.skeletonBox} role="status" aria-live="polite" aria-busy="true">
+          <Skeleton active placeholder={<Skeleton.Paragraph rows={3} />} loading />
+        </div>
+      ) : nodeOptions === undefined ? (
+        <Banner
+          type="warning"
+          fullMode={false}
+          bordered
+          icon={null}
+          description="还没有读到节点能力。请回到上一步重试；不会按操作系统名称猜支持的方式。"
+        />
+      ) : modes.length === 0 ? (
+        <Banner
+          type="warning"
+          fullMode={false}
+          bordered
+          icon={null}
+          title="该节点没有可用的实例提供方"
+          description={
+            (nodeOptions.reasons ?? []).join('；') ||
+            '节点当前没有返回可用的普通进程、PTY 或 Docker 方式；请检查节点插件状态后重试。'
+          }
+        />
+      ) : (
+        <RadioGroup
+          type="card"
+          direction="vertical"
+          className={styles.modeOptions}
+          value={draft.mode}
+          onChange={(event) => {
+            if (!busy) {
+              setDraft((previous) =>
+                draftWithMode(previous, String(event.target.value) as InstanceMode),
+              );
+              setErrors({});
+              setErrorSummary(null);
+            }
+          }}
+          aria-label="运行方式"
+        >
+          {modes.map((mode) => (
+            <Radio key={mode} value={mode} style={{ width: '100%' }}>
+              <ModeOption mode={mode} options={nodeOptions} />
+            </Radio>
+          ))}
+        </RadioGroup>
+      )}
+      {errors.mode === undefined ? null : <p className={styles.fieldError}>{errors.mode}</p>}
+      {nodeOptions !== undefined && (nodeOptions.reasons ?? []).length > 0 ? (
+        <Banner
+          type="info"
+          fullMode={false}
+          bordered
+          icon={null}
+          closeIcon={null}
+          title="节点说明"
+          description={nodeOptions.reasons.join('；')}
+        />
+      ) : null}
+    </div>
+  );
+
+  const renderWorkDirStep = () => (
+    <div className={styles.stepBody}>
+      <p className={styles.stepLede}>
+        面板预填目标节点上本实例独立的建议目录；这是节点级起点加唯一子目录，不用实例名保证唯一。
+        也可以改填已有绝对路径，或打开远端目录预览选择。不读取面板本机或浏览器本地目录。
+      </p>
+
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="instance-workdir">
+          工作目录
+        </label>
+        <div className={styles.workDirRow}>
+          <Input
+            id="instance-workdir"
+            value={draft.workDir}
+            disabled={busy}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={nodeOptions?.os !== undefined && /^win/i.test(nodeOptions.os) ? 'D:\\GSM\\instance-a1b2' : '/srv/gsm/instance-a1b2'}
+            onChange={(value) =>
+              setDraft((previous) => ({
+                ...previous,
+                workDir: value,
+                workDirSource: 'manual',
+                directoryGeneration: undefined,
+                createDirectory:
+                  previous.workDirSource === 'manual' ? previous.createDirectory : false,
+              }))
+            }
+          />
+          <Button
+            icon={<IconFolderOpen />}
+            disabled={busy || !canPreview}
+            onClick={() => setDirOpen(true)}
+            title={canPreview ? '打开远端目录预览' : '该节点不能预览目录'}
+          >
+            浏览远端目录
+          </Button>
+        </div>
+        <p className={styles.fieldHelp}>
+          {workDirSourceText}
+          {draft.workDirSource === 'preview'
+            ? '：选择的是文件视图路径与授权代次，提交时由后端核对宿主路径，不自行猜 Linux 宿主路径。'
+            : draft.workDirSource === 'suggested'
+              ? canCreateDirectory
+                ? '：这是节点按本次请求生成的新目录，只在提交时创建；预览或取消不会留下目录。'
+                : '：这是节点生成的建议目录，尚未创建，当前节点也不能创建目录；直接提交会被拦下，请改填节点上已有的宿主绝对路径，或恢复节点目录能力。'
+              : canCreateDirectory
+                ? '：手填路径按节点宿主路径提交；是否创建由下方勾选决定。'
+                : '：手填路径按节点宿主路径提交；当前节点不能创建目录，勾选创建会被拦下。'}
+        </p>
+        {errors.workDir === undefined ? null : <p className={styles.fieldError}>{errors.workDir}</p>}
+      </div>
+
+      <div className={styles.inlineCheck}>
+        <Checkbox
+          checked={draft.createDirectory}
+          disabled={busy || draft.workDirSource === 'preview' || (!canCreateDirectory && !draft.createDirectory)}
+          onChange={(event) =>
+            setDraft((previous) => ({
+              ...previous,
+              createDirectory: Boolean(event.target.checked),
+            }))
+          }
+        >
+          提交时创建该目录（现在不创建）
+        </Checkbox>
+        <p className={styles.fieldHelp}>
+          {draft.workDirSource === 'preview'
+            ? '已选择远端已有目录，不会清空，也不默认为独占；不再勾选创建。'
+            : canCreateDirectory
+              ? '新目录只在提交时创建；选择已有目录时可不勾选。'
+              : draft.createDirectory
+                ? '当前节点不能创建目录；可以取消勾选后按已有目录提交，或恢复节点目录能力。取消勾选不会创建或删除任何目录。'
+                : '该节点没有声明可创建目录的能力；请选择或手填已有的合法宿主目录。'}
+        </p>
+      </div>
+
+      <div className={styles.basePathBox}>
+        <div className={styles.basePathHead}>
+          <div>
+            <div className={styles.fieldLabel}>节点建议起点</div>
+            <span className={styles.mono}>{nodeOptions?.basePath.trim() === '' ? '未配置' : nodeOptions?.basePath}</span>
+          </div>
+        </div>
+        <p className={styles.fieldHelp}>
+          这是节点级持久设置，只在实例列表的「节点目录起点」中修改；向导的取消与后退不会改动它。
+          建议目录只影响后续创建，不改变已有实例：
+          <span className={styles.mono}>{suggestedPath === '' ? '未生成' : suggestedPath}</span>
+        </p>
+        {!canCreateDirectory ? (
+          <Banner
+            type="info"
+            fullMode={false}
+            bordered
+            icon={null}
+            closeIcon={null}
+            description="该节点没有声明创建目录的能力；上方预填的建议目录不会被创建，请改填节点上已有的宿主绝对路径，或先修复节点的文件插件后再创建新目录。"
+          />
+        ) : null}
+      </div>
+
+      <div className={styles.rowActions}>
+        <Button
+          disabled={busy || suggestedPath === ''}
+          onClick={() =>
+            setDraft((previous) =>
+              draftWithSuggestedWorkDir(previous, suggestedPath, canCreateDirectory),
+            )
+          }
+        >
+          使用建议目录
+        </Button>
+        <Button
+          disabled={busy || !canPreview}
+          onClick={() => setDirOpen(true)}
+          icon={<IconFolderOpen />}
+        >
+          预览并选择已有目录
+        </Button>
+      </div>
+
+      {!canPreview ? (
+        <Banner
+          type="info"
+          fullMode={false}
+          bordered
+          icon={null}
+          closeIcon={null}
+          description="该节点当前不能选择远端目录（目录预览、绑定能力缺失或文件视图根为空）；仍可手填已有的宿主绝对路径。"
+        />
+      ) : null}
+      {!canCreateDirectory ? (
+        <p className={styles.fieldHelp}>
+          不能创建目录时，显式选择已有目录不会清空它，也不默认为独占；提交只保存工作目录引用。
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const renderConfigStep = () => (
+    <div className={styles.stepBody}>
+      <p className={styles.stepLede}>
+        实例内容与运行方式独立；本轮只有「通用（手动配置）」，不提供游戏模板、下载或自动安装。
+        参数只提交给所选节点，不拼 Shell；容器镜像不会自动拉取。
+      </p>
+
+      <div className={styles.contentChoice} aria-label="实例内容">
+        <div>
+          <div className={styles.fieldLabel}>实例内容</div>
+          <Typography.Text strong>通用（手动配置）</Typography.Text>
+        </div>
+        <Tag size="small" color="grey">
+          本轮唯一
+        </Tag>
+      </div>
+
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="instance-name">
+          实例名称
+        </label>
+        <Input
+          id="instance-name"
+          value={draft.name}
+          disabled={busy}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="例如 帕鲁主世界"
+          onChange={(value) => setDraft((previous) => ({ ...previous, name: value }))}
+        />
+        <p className={styles.fieldHelp}>只在本面板显示，不用于生成目录；最多 64 个字符。</p>
+        {errors.name === undefined ? null : <p className={styles.fieldError}>{errors.name}</p>}
+      </div>
+
+      <div className={styles.recap}>
+        <span className={styles.fieldLabel}>工作目录</span>
+        <span className={styles.mono}>{draft.workDir === '' ? '未选择' : draft.workDir}</span>
+        <span className={styles.recapMeta}>
+          {workDirSourceText}
+          {draft.createDirectory ? ' · 提交时创建' : ''}
+        </span>
+        <Button size="small" theme="borderless" type="primary" disabled={busy} onClick={() => goToStep(3)}>
+          修改
+        </Button>
+      </div>
+
+      {draft.mode === 'docker' ? (
+        <Banner
+          type="warning"
+          fullMode={false}
+          bordered
+          icon={null}
+          closeIcon={null}
+          description="Docker 实例的宿主工作目录必须落实为明确的持久数据挂载；请在下方至少保留一个来源为工作目录的挂载。容器内工作目录是另一字段，不由挂载自动改变。"
+        />
+      ) : null}
+
+      {draft.mode === '' ? (
+        <Banner type="warning" fullMode={false} bordered icon={null} description="请先回到上一步选择运行方式。" />
+      ) : (
+        <>
+          <InstanceConfigFields
+            mode={draft.mode}
+            value={configValueFromDraft(draft.mode, draft.config)}
+            features={modeFeatures}
+            errors={errors}
+            disabled={busy}
+            workDir={draft.workDir}
+            workDirSource={draft.workDirSource}
+            imageOptions={nodeOptions?.images ?? []}
+            idPrefix="instance-create-config"
+            onChange={(next) =>
+              setDraft((previous) => ({
+                ...previous,
+                config: configDraftFromValue(previous.mode === '' ? next.mode : previous.mode, next, previous.config),
+              }))
+            }
+          />
+
+          {draft.mode === 'pty' ? (
+            <p className={styles.fieldHelp}>
+              PTY 实例不支持普通进程资源限额；这里不显示假限额字段，分配用户后只影响访问与终端权限。
+            </p>
+          ) : modeFeatures.limits ? null : (
+            <p className={styles.fieldHelp}>
+              该节点没有声明可提交的资源限额；本轮不显示 CPU、内存或任务数字段。
+            </p>
+          )}
+
+          {draft.mode === 'pty' && modeFeatures.stopInput ? (
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="instance-stop-input">
+                正常停止输入（可选）
+              </label>
+              <TextArea
+                id="instance-stop-input"
+                value={draft.config.stopInput}
+                disabled={busy}
+                rows={3}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={'例如 stop\n（换行需要显式输入）'}
+                onChange={(value) =>
+                  setDraft((previous) => ({
+                    ...previous,
+                    config: { ...previous.config, stopInput: value },
+                  }))
+                }
+              />
+              <p className={styles.fieldHelp}>
+                仅在该实例正常停止时原样写入 PTY；不会在创建或重启时发送。UTF-8 1–4096 字节，换行必须自己输入；
+                它不是启动参数，也不能替代确认进程已退出。当前 {new TextEncoder().encode(draft.config.stopInput).length} 字节。
+              </p>
+              {errors.stopInput === undefined ? null : (
+                <p className={styles.fieldError}>{errors.stopInput}</p>
+              )}
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+
+  const renderAssignmentStep = () => (
+    <div className={styles.stepBody}>
+      <p className={styles.stepLede}>
+        默认仅超级管理。可以多选普通用户，并共享一个可选到期时间；启用到期自动删除前必须先设到期。
+        提交前服务端会重新核对节点、能力、目录和分配。
+      </p>
+      <AssignmentStep
+        draft={draft}
+        onChange={setDraft}
+        errors={errors}
+        users={usersResource.items}
+        usersPhase={usersResource.phase}
+        usersError={usersResource.error}
+        hasMoreUsers={usersResource.nextBefore !== undefined}
+        onLoadMoreUsers={usersResource.loadMore}
+        onReloadUsers={usersResource.reload}
+        mode={draft.mode}
+        features={modeFeatures}
+      />
+
+      <ConfirmationSummary
+        draft={draft}
+        nodeName={nodeName}
+        nodeId={draft.nodeId}
+        users={usersResource.items}
+        requestId={requestId}
+      />
+
+      {errors.memberIds === undefined ? null : (
+        <p className={styles.fieldError}>{errors.memberIds}</p>
+      )}
+      {Object.entries(errors)
+        .filter(([key]) => key.startsWith('memberIds.'))
+        .map(([key, value]) => (
+          <p className={styles.fieldError} key={key}>
+            {value}
+          </p>
+        ))}
+    </div>
+  );
+
+  const renderOperation = () => {
+    if (submitState === 'submitting') {
+      return (
+        <div className={styles.operationBox} role="status" aria-live="polite" aria-busy="true">
+          <div className={styles.operationHead}>
+            <Spin size="small" />
+            <strong>正在提交创建请求</strong>
+          </div>
+          <p className={styles.operationText}>
+            正在等待面板后端受理并绑定本次请求编号 <span className={styles.mono}>{requestId}</span>。
+            受理回执不代表实例已创建。
+          </p>
+        </div>
+      );
+    }
+    if (submitState === 'polling') {
+      const outcome = operation === null ? null : operationOutcome(operation);
+      return (
+        <div className={styles.operationBox} role="status" aria-live="polite" aria-busy="true">
+          <div className={styles.operationHead}>
+            <Spin size="small" />
+            <strong>正在创建实例</strong>
+            {outcome === null ? null : <Tag size="small">{outcome.label}</Tag>}
+          </div>
+          <p className={styles.operationText}>
+            {operation === null ? '正在读取原操作…' : `操作编号 ${operation.id}。`}
+            只有取得可信实例 ID 才算创建成功；页面只读取原操作，不会重新创建。
+          </p>
+          {operation?.steps === undefined || operation.steps.length === 0 ? null : (
+            <ol className={styles.operationSteps} aria-label="操作步骤">
+              {operation.steps.map((item, index) => {
+                const meta = operationStepStatusMeta(item.status);
+                return (
+                  <li key={`${item.action}-${index}`} className={styles.operationStep}>
+                    <Tag size="small" color={meta.tone}>
+                      {meta.label}
+                    </Tag>
+                    <span className={styles.mono}>{item.action}</span>
+                    {item.target === undefined || item.target === '' ? null : (
+                      <span className={styles.operationTarget}>{item.target}</span>
+                    )}
+                    {item.message === undefined || item.message === '' ? null : (
+                      <span className={styles.operationMessage}>{item.message}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <Button size="small" onClick={stopWaiting}>
+            停止等待，返回列表核对
+          </Button>
+        </div>
+      );
+    }
+    if (submitState === 'failed' || submitState === 'uncertain') {
+      return (
+        <div role="alert">
+          <Banner
+            type={submitState === 'failed' ? 'danger' : 'warning'}
+            fullMode={false}
+            bordered
+            icon={null}
+            closeIcon={null}
+            title={submitState === 'failed' ? '创建没有完成' : '创建结果需要核对'}
+            description={submitError ?? '没有可显示的失败原因。'}
+          />
+        </div>
+      );
+    }
+    return null;
+  };
+
+  const finalOutcome = operation === null ? null : operationOutcome(operation);
+
+  return (
+    <div className={styles.wizard}>
+      <div className={styles.wizardHead}>
+        <Button
+          icon={<IconArrowLeft />}
+          theme="borderless"
+          disabled={busy}
+          onClick={onCancel}
+          aria-label="返回实例列表并放弃本次创建"
+        >
+          返回实例列表
+        </Button>
+        <div className={styles.wizardTitleBlock}>
+          <Typography.Title heading={3} component="h1" className={styles.title}>
+            创建实例
+          </Typography.Title>
+          <p className={styles.wizardLede}>
+            前四步只维护草稿；最后一步提交。成功创建后实例为已停止状态，不自动启动游戏。取消不产生实例，
+            也不会创建目录。
+          </p>
+        </div>
+      </div>
+
+      <Steps type="basic" size="small" current={step - 1} onChange={(index) => goToStep(index + 1)}>
+        {STEP_TITLES.map((title, index) => (
+          <Steps.Step key={STEP_KEYS[index]} title={title} />
+        ))}
+      </Steps>
+
+      <div className={styles.wizardBody}>
+        <div className={styles.wizardMain}>
+          {errorSummary === null ? null : (
+            <div
+              className={styles.errorSummary}
+              ref={errorRef}
+              tabIndex={-1}
+              role="alert"
+              aria-live="assertive"
+            >
+              <div className={styles.errorSummaryHead}>
+                <IconAlertCircle aria-hidden="true" />
+                <strong>请先修正以下内容</strong>
+              </div>
+              <ul>
+                {errorSummary.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <section className={styles.stepCard} aria-labelledby="wizard-step-title">
+            <div className={styles.stepCardHead}>
+              <h2 className={styles.stepTitle} id="wizard-step-title" tabIndex={-1} ref={stepHeadingRef}>
+                {STEP_TITLES[step - 1]}
+              </h2>
+            </div>
+            {step === 1
+              ? renderNodeStep()
+              : step === 2
+                ? renderModeStep()
+                : step === 3
+                  ? renderWorkDirStep()
+                  : step === 4
+                    ? renderConfigStep()
+                    : renderAssignmentStep()}
+          </section>
+
+          {renderOperation()}
+
+          {submitState === 'uncertain' || submitState === 'failed' ? (
+            <div className={styles.rowActions}>
+              <Button onClick={onCancel}>返回实例列表</Button>
+              {submitState === 'uncertain' && operation !== null ? (
+                <Button
+                  onClick={() => {
+                    setSubmitState('polling');
+                    setSubmitError(null);
+                    void pollOperation(operation.id, draft.name.trim());
+                  }}
+                >
+                  再查一次原操作
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className={styles.wizardFooter}>
+            <span className={styles.footerHint}>
+              {busy
+                ? '已提交创建；正在等待节点终态。离开本页不会撤销节点上的操作。'
+                : '取消不会产生实例或目录；离开后草稿不保存。'}
+            </span>
+            <div className={styles.footerActions}>
+              {step > 1 ? (
+                <Button disabled={busy} onClick={handleBack}>
+                  返回上一步
+                </Button>
+              ) : null}
+              {step < STEP_TITLES.length ? (
+                <Button theme="solid" type="primary" disabled={busy} onClick={handleNext}>
+                  下一步
+                </Button>
+              ) : (
+                <Button
+                  theme="solid"
+                  type="primary"
+                  loading={busy}
+                  disabled={busy || submitState === 'failed' || submitState === 'uncertain'}
+                  onClick={() => void handleSubmit()}
+                >
+                  创建实例
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <aside className={styles.summary} aria-label="创建草稿摘要">
+          <h2 className={styles.summaryTitle}>本次创建</h2>
+          <dl className={styles.summaryList}>
+            <SummaryRow label="节点" step={1} disabled={busy} onJump={goToStep}>
+              {draft.nodeId === '' ? '未选择' : nodeName}
+              {draft.nodeId === '' ? null : (
+                <span className={styles.summaryMeta}>{draft.nodeId}</span>
+              )}
+            </SummaryRow>
+            <SummaryRow label="方式" step={2} disabled={busy} onJump={goToStep}>
+              {draft.mode === '' ? '未选择' : instanceModeLabel(draft.mode)}
+            </SummaryRow>
+            <SummaryRow label="工作目录" step={3} disabled={busy} onJump={goToStep}>
+              <span className={styles.mono}>{draft.workDir === '' ? '未选择' : draft.workDir}</span>
+              <span className={styles.summaryMeta}>
+                {workDirSourceText}
+                {draft.createDirectory ? ' · 提交时创建' : ''}
+              </span>
+            </SummaryRow>
+            <SummaryRow label="名称" step={4} disabled={busy} onJump={goToStep}>
+              {draft.name.trim() === '' ? '未填写' : draft.name.trim()}
+            </SummaryRow>
+            <SummaryRow label="分配" step={5} disabled={busy} onJump={goToStep}>
+              {assignmentText(draft.memberIds)}
+            </SummaryRow>
+            <SummaryRow label="期限" step={5} disabled={busy} onJump={goToStep}>
+              {draft.expiresAt === undefined
+                ? '不限期'
+                : formatUtcTimestamp(draft.expiresAt.toISOString())}
+              <span className={styles.summaryMeta}>
+                {draft.expiresAt === undefined
+                  ? '不会自动停机或删除'
+                  : draft.autoDelete
+                    ? `到期后 ${draft.deleteAfterDays || '7'} 天彻底删除`
+                    : '到期只停机'}
+              </span>
+            </SummaryRow>
+          </dl>
+          {requestId === '' ? null : (
+            <p className={styles.summaryRequest}>
+              请求编号 <span className={styles.mono}>{requestId}</span>
+            </p>
+          )}
+          {finalOutcome?.kind === 'unknown' ? (
+            <p className={styles.summaryMeta}>{finalOutcome.label}</p>
+          ) : null}
+        </aside>
+      </div>
+
+      <DirectoryPicker
+        visible={dirOpen}
+        nodeId={draft.nodeId}
+        nodeName={nodeName}
+        os={nodeOptions?.os}
+        initialPath={previewInitial}
+        onCancel={() => setDirOpen(false)}
+        onSelect={(path, generation) => {
+          setDraft((previous) =>
+            draftWithPreviewWorkDir(previous, path, generation),
+          );
+          setDirOpen(false);
+          Toast.success({ content: '已选择远端目录；尚未提交，未创建任何目录', duration: 3 });
+        }}
+      />
+    </div>
+  );
+}
+
+function NodeOption({ node }: { node: NodeRecord }) {
+  const meta = nodeChoiceMeta(node);
+  const lastSeen =
+    node.lastSeenAt === undefined
+      ? '尚无观测记录'
+      : `上次观测 ${formatUtcTimestamp(node.lastSeenAt)}`;
+  return (
+    <Radio
+      value={node.id}
+      disabled={!meta.selectable}
+      style={{ width: '100%' }}
+      extra={<span className={styles.nodeExtra}>{meta.reason ?? lastSeen}</span>}
+    >
+      <span className={styles.nodeOptionBody}>
+        <span className={styles.nodeOptionTitle}>
+          <span className={styles.nodeOptionName}>{node.name}</span>
+          <Tag size="small" color={meta.tone}>
+            {meta.label}
+          </Tag>
+        </span>
+        <span className={styles.nodeOptionMeta}>
+          <span className={styles.mono}>{node.id}</span>
+          <span>
+            {node.os ?? '平台未读取'}
+            {node.arch === undefined ? '' : `/${node.arch}`}
+          </span>
+          <span>{node.agentVersion === undefined ? 'Agent 版本未读取' : `Agent ${node.agentVersion}`}</span>
+        </span>
+      </span>
+    </Radio>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className={styles.factRow}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function NodeOptionsFacts({ options }: { options: InstanceNodeOptions }) {
+  const modes = Array.isArray(options.modes) ? options.modes : [];
+  return (
+    <dl className={styles.factList}>
+      <Fact label="稳定节点 ID">
+        <span className={styles.mono}>{options.nodeId === undefined || options.nodeId === '' ? '后端未回显' : options.nodeId}</span>
+      </Fact>
+      <Fact label="平台">
+        {options.os === '' ? '未读取' : options.os}
+        <span className={styles.summaryMeta}>（只用于路径校验，不据此猜能力）</span>
+      </Fact>
+      <Fact label="建议起点">
+        <span className={styles.mono}>{options.basePath === '' ? '未配置' : options.basePath}</span>
+      </Fact>
+      <Fact label="建议目录">
+        <span className={styles.mono}>{options.suggestedPath === '' ? '未生成' : options.suggestedPath}</span>
+      </Fact>
+      <Fact label="可用方式">
+        {modes.length === 0 ? '无' : modes.map((mode) => instanceModeLabel(mode)).join('、')}
+      </Fact>
+      <Fact label="目录能力">
+        {options.directoryPreview ? '可预览远端目录' : '不能预览目录'}
+        {' · '}
+        {options.directoryBinding ? '可创建绑定目录' : '不能创建目录'}
+      </Fact>
+      {Array.isArray(options.images) && options.images.length > 0 ? (
+        <Fact label="本机镜像">{options.images.length} 个（只列已有镜像，不自动拉取）</Fact>
+      ) : null}
+    </dl>
+  );
+}
+
+function ModeOption({ mode, options }: { mode: InstanceMode; options: InstanceNodeOptions }) {
+  const meta = instanceModeMeta(mode);
+  const caps = options.byMode?.[mode] ?? {};
+  const tags: string[] = [];
+  if (mode === 'pty') {
+    tags.push('交互终端', '无资源与限额');
+  } else if (mode === 'native') {
+    tags.push(caps.resources === true ? '资源读数' : '无资源读数');
+    tags.push(caps.limits === true ? '启动限额' : '不提供限额');
+    tags.push('无网页终端');
+  } else {
+    tags.push(caps.terminal === true ? '容器主进程终端' : '容器主进程');
+    tags.push(caps.resources === true ? '资源读数' : '无资源读数');
+    tags.push(caps.limits === true ? '资源限额' : '不提供限额');
+    if (caps.udp === true) {
+      tags.push('UDP 端口');
+    }
+    if (caps.env === true) {
+      tags.push('环境变量');
+    }
+    if (caps.workingDir === true) {
+      tags.push('容器工作目录');
+    }
+  }
+  return (
+    <span className={styles.modeOption}>
+      <span className={styles.modeTitle}>{meta.label}</span>
+      <span className={styles.modeDesc}>{meta.description}</span>
+      <span className={styles.modeTags}>
+        {tags.map((text) => (
+          <Tag key={text} size="small" color="grey">
+            {text}
+          </Tag>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+function positiveNumber(value: string): number | undefined {
+  const text = value.trim();
+  if (!/^\d+$/.test(text)) {
+    return undefined;
+  }
+  const parsed = Number(text);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function configSummary(draft: WizardDraft): string {
+  const config = draft.config;
+  if (draft.mode === 'docker') {
+    const parts = [`镜像 ${config.image.trim() === '' ? '未填写' : config.image.trim()}`, `启动命令 ${config.startCommand.trim() === '' ? '镜像默认' : config.startCommand}`];
+    if (config.ports.length > 0) {
+      parts.push(`${config.ports.length} 个端口映射`);
+    }
+    if (config.mounts.length > 0) {
+      parts.push(`${config.mounts.length} 个挂载`);
+    }
+    if (config.env.length > 0) {
+      parts.push(`${config.env.length} 个环境变量`);
+    }
+    if (config.workingDir.trim() !== '') {
+      parts.push(`容器工作目录 ${config.workingDir.trim()}`);
+    }
+    return parts.join(' · ');
+  }
+  const parts = [`启动命令 ${config.startCommand.trim() === '' ? '未填写' : config.startCommand}`];
+  if (draft.mode === 'native') {
+    parts.push(config.recordLogs ? '记录进程日志' : '不记录进程日志');
+  }
+  return parts.join(' · ');
+}
+
+function limitsSummary(draft: WizardDraft): string {
+  if (draft.mode === 'pty') {
+    return 'PTY 不支持资源限额';
+  }
+  const parts: string[] = [];
+  if (draft.config.cpuMillicores.trim() !== '') {
+    parts.push(`CPU ${draft.config.cpuMillicores.trim()} 毫核`);
+  }
+  if (draft.config.memoryMiB.trim() !== '') {
+    parts.push(`内存 ${draft.config.memoryMiB.trim()} MiB`);
+  }
+  if (draft.config.taskLimit.trim() !== '') {
+    parts.push(`任务数 ${draft.config.taskLimit.trim()}`);
+  }
+  return parts.length === 0 ? '未设置' : parts.join(' · ');
+}
+
+function ConfirmationSummary({
+  draft,
+  nodeName,
+  nodeId,
+  users,
+  requestId,
+}: {
+  draft: WizardDraft;
+  nodeName: string;
+  nodeId: string;
+  users: { id: number; username: string }[];
+  requestId: string;
+}) {
+  const expiry = instanceExpiryMeta({
+    expiresAt: draft.expiresAt?.toISOString(),
+    autoDelete: draft.autoDelete,
+    deleteAfterDays: positiveNumber(draft.deleteAfterDays),
+  });
+  const memberNames =
+    draft.memberIds.length === 0
+      ? ['仅超级管理']
+      : draft.memberIds.map((id) => {
+          const user = users.find((item) => String(item.id) === id);
+          return user === undefined ? `#${id}` : `${user.username}（#${id}）`;
+        });
+  const workDirSource =
+    draft.workDirSource === 'suggested'
+      ? '节点建议目录'
+      : draft.workDirSource === 'preview'
+        ? '文件视图预览'
+        : '手填宿主路径';
+  return (
+    <section className={styles.confirmBox} aria-labelledby="confirm-title">
+      <h3 className={styles.confirmTitle} id="confirm-title">
+        确认提交内容
+      </h3>
+      <dl className={styles.confirmList}>
+        <Fact label="节点">
+          {nodeName}
+          <span className={styles.mono}>{nodeId}</span>
+        </Fact>
+        <Fact label="方式">{draft.mode === '' ? '未选择' : instanceModeLabel(draft.mode)}</Fact>
+        <Fact label="工作目录">
+          <span className={styles.mono}>{draft.workDir === '' ? '未选择' : draft.workDir}</span>
+          <span className={styles.summaryMeta}>
+            {workDirSource}
+            {draft.workDirSource === 'preview' ? ' · 实际宿主目录提交时由后端核实，完成后在详情显示' : ''}
+            {draft.createDirectory ? ' · 提交时创建' : ''}
+          </span>
+        </Fact>
+        <Fact label="实例名称">{draft.name.trim() === '' ? '未填写' : draft.name.trim()}</Fact>
+        <Fact label="运行参数">{configSummary(draft)}</Fact>
+        {draft.mode === 'docker' ? <Fact label="数据挂载">{draft.config.mounts.map((mount) => `${mount.useWorkDir ? '使用工作目录' : `宿主目录 ${mount.source}`} → 容器内 ${mount.target || '未填写'}${mount.readOnly ? '（只读）' : ''}`).join('；') || '未添加'}</Fact> : null}
+        <Fact label="资源限额">{limitsSummary(draft)}</Fact>
+        <Fact label="分配对象">{memberNames.join('、')}</Fact>
+        <Fact label="期限">
+          {expiry.at === undefined ? '不限期' : formatUtcTimestamp(expiry.at.toISOString())}
+          <span className={styles.summaryMeta}>{expiryPolicyText(expiry)}</span>
+        </Fact>
+        <Fact label="请求编号">
+          <span className={styles.mono}>{requestId === '' ? '提交时生成' : requestId}</span>
+        </Fact>
+      </dl>
+      <p className={styles.confirmNote}>
+        提交时服务端会重新核对节点、能力、目录与分配；只有操作终态给出可信实例 ID 才算创建成功。
+        创建成功后实例处于已停止状态，不会自动启动游戏。
+      </p>
+    </section>
+  );
+}

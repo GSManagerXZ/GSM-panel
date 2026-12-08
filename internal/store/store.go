@@ -52,7 +52,7 @@ type Store struct {
 
 func Open(path string) (*Store, error) {
 	// Windows 原样路径中的 ? 及文件名中的 URI 字符不能被当作连接参数。
-	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=secure_delete(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("打开 SQLite 数据库 %q 失败：%w", path, err)
@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS user_login_state (
 		return fmt.Errorf("开始 SQLite 迁移事务失败：%w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
+	if _, err := tx.Exec(schema + nodeSchema + nodeUpgradeSchema + instanceSchema); err != nil {
 		return fmt.Errorf("初始化 SQLite 表失败：%w", err)
 	}
 	var version int

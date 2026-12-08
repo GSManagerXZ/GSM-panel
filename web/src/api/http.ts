@@ -27,12 +27,26 @@ export class ApiError extends Error {
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/**
+ * 向后兼容的请求选项：原有 RequestInit 字段不变，额外允许按请求放宽等待上限。
+ * 只影响浏览器本地等待，不改变后端进入点；超时仍然按「结果不确定」返回 ApiError。
+ */
+export interface RequestOptions extends RequestInit {
+  timeoutMs?: number;
+}
+
 /** 已登录状态下收到 401 时广播：由会话提供者统一退回登录页 */
 export const SESSION_EXPIRED_EVENT = 'gsm:session-expired';
 
-function withTimeout(): { signal: AbortSignal; clear: () => void } {
+function effectiveTimeout(timeoutMs: number | undefined): number {
+  return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : REQUEST_TIMEOUT_MS;
+}
+
+function withTimeout(timeoutMs: number): { signal: AbortSignal; clear: () => void } {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   return { signal: controller.signal, clear: () => clearTimeout(timer) };
 }
 
@@ -52,18 +66,20 @@ async function readJson<T>(response: Response, path: string): Promise<T> {
   }
 }
 
-export async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { signal, clear } = withTimeout();
-  const headers = new Headers(init.headers);
+export async function requestJson<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const { timeoutMs, ...requestInit } = init;
+  const waitMs = effectiveTimeout(timeoutMs);
+  const { signal, clear } = withTimeout(waitMs);
+  const headers = new Headers(requestInit.headers);
   headers.set('Accept', 'application/json');
-  if (init.body !== undefined) {
+  if (requestInit.body !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
 
   let response: Response;
   try {
     response = await fetch(path, {
-      ...init,
+      ...requestInit,
       headers,
       signal,
       credentials: 'same-origin',
@@ -72,7 +88,7 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
     const aborted = error instanceof DOMException && error.name === 'AbortError';
     throw new ApiError(
       aborted
-        ? `请求 ${path} 超时（${REQUEST_TIMEOUT_MS / 1000} 秒未收到响应），请检查面板进程是否可用`
+        ? `请求 ${path} 超时（${waitMs / 1000} 秒未收到响应），请检查面板进程是否可用`
         : `无法连接面板后端（${path}），请确认服务已启动且当前地址可访问`,
       { status: 0, path, retryable: true },
     );

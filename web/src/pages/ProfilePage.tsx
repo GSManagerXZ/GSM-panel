@@ -242,11 +242,6 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
           </Tag>
         }
         description="查看本人账号身份、管理个人 API Key 与活动记录。明文密钥仅在签发瞬间显示一次，不落盘浏览器存储。"
-        actions={
-          <Button icon={<IconCode />} onClick={openApiDocs}>
-            查看 API 接口与文档
-          </Button>
-        }
       />
 
       <div className={styles.gridTwo}>

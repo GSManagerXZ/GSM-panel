@@ -20,6 +20,7 @@ import {
   type ApplyFailureOutcome,
   type ApplyReconciliation,
 } from '../../lib/systemUpgrade';
+import { nodeAgentIncluded } from '../../lib/systemUpgradeNode';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
 
@@ -61,6 +62,7 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
   const currentVersion = (result?.panel?.currentVersion ?? '').trim();
   const archiveSha256 = (result?.archiveSha256 ?? stored?.archiveSha256 ?? '').trim();
   const signature = result === undefined ? undefined : signatureMeta(result.signatureStatus ?? '');
+  const agentIncluded = result !== undefined && nodeAgentIncluded(result);
 
   const [record, setRecord] = useState<ApplyReconciliation | undefined>(() =>
     stored ?? readApplyReconciliationFor(inspectionId),
@@ -457,7 +459,9 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
             description={applyNote}
           />
           <p className={styles.note}>
-            预检结果仍可查看；页面不会执行升级，也不提供节点升级入口。是否信任发行方与执行器配置由本机安装入口负责。
+            {agentIncluded
+              ? '预检结果仍可查看；页面不会执行面板升级。节点 Agent 升级在下方独立确认，需重新判断节点资格；是否信任发行方与执行器配置由本机安装入口负责。'
+              : '预检结果仍可查看；页面不会执行面板升级。包内没有 Agent 本体，不提供节点升级；是否信任发行方与执行器配置由本机安装入口负责。'}
           </p>
         </>
       )}

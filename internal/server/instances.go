@@ -1,0 +1,223 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/gin-gonic/gin"
+)
+
+func (s *Server) instanceActor(c *gin.Context, adminOnly, requireOrigin bool) (instances.Actor, bool) {
+	c.Header("Cache-Control", "no-store")
+	if requireOrigin && !sameOrigin(c, s.HTTPS) {
+		return instances.Actor{}, false
+	}
+	auth := s.session
+	if adminOnly {
+		auth = s.admin
+	}
+	u, ok := auth(c)
+	if !ok {
+		return instances.Actor{}, false
+	}
+	if s.Instances == nil {
+		writeError(c, http.StatusServiceUnavailable, "实例服务不可用，请稍后重试")
+		return instances.Actor{}, false
+	}
+	token, _ := c.Cookie(sessionCookie)
+	sessionID, err := s.Store.InstanceSessionID(c.Request.Context(), token, u.ID)
+	if err != nil {
+		s.instanceError(c, err)
+		return instances.Actor{}, false
+	}
+	return instances.Actor{User: u, SessionID: sessionID, IP: c.ClientIP(), Recheck: func() error {
+		current, err := s.Store.Session(token)
+		if err != nil {
+			return err
+		}
+		if current.ID != u.ID || current.Role != u.Role {
+			return store.ErrSessionNotFound
+		}
+		return nil
+	}}, true
+}
+
+func (s *Server) instanceError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	message := "实例操作未取得可用结果；请先查询原操作或实例状态，不要重复提交"
+	switch {
+	case errors.Is(err, store.ErrSessionNotFound):
+		setSessionCookieValue(c, "", -1, s.HTTPS)
+		status, message = http.StatusUnauthorized, "会话无效或已过期，请重新登录"
+	case errors.Is(err, instances.ErrInvalid), errors.Is(err, nodes.ErrInvalid):
+		status, message = http.StatusBadRequest, err.Error()
+	case errors.Is(err, instances.ErrForbidden):
+		status, message = http.StatusForbidden, err.Error()
+	case errors.Is(err, instances.ErrNotFound), errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrPluginNotFound):
+		status, message = http.StatusNotFound, err.Error()
+	case errors.Is(err, instances.ErrConflict), errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, store.ErrNodeBusy), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale):
+		status, message = http.StatusConflict, err.Error()
+	case errors.Is(err, nodes.ErrUnverified):
+		status, message = http.StatusBadGateway, "节点结果无法核实；请先查询原操作或实例状态"
+	case errors.Is(err, nodes.ErrOffline):
+		status, message = http.StatusServiceUnavailable, "节点当前失联；恢复连接后先核对原操作或实例状态"
+	}
+	writeError(c, status, message)
+}
+
+func (s *Server) instanceResponse(c *gin.Context, status int, out any, err error) {
+	if err != nil {
+		s.instanceError(c, err)
+		return
+	}
+	c.JSON(status, out)
+}
+
+func (s *Server) ListInstances(c *gin.Context) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.List(c.Request.Context(), a)
+	if out == nil {
+		out = []instances.View{}
+	}
+	s.instanceResponse(c, http.StatusOK, gin.H{"instances": out}, err)
+}
+
+func (s *Server) GetInstance(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.Detail(c.Request.Context(), a, id)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) CreateInstance(c *gin.Context) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.CreateInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	ctx, cancel := nodeMutationContext(c)
+	defer cancel()
+	out, err := s.Instances.Create(ctx, a, in)
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) EditInstance(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.EditInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	ctx, cancel := nodeMutationContext(c)
+	defer cancel()
+	out, err := s.Instances.Edit(ctx, a, id, in)
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) SetInstanceAssignment(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.AssignmentInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	if in.MemberIDs == nil {
+		writeError(c, http.StatusBadRequest, "请提供成员列表；仅管理员可用时请发送空数组")
+		return
+	}
+	out, err := s.Instances.Assign(c.Request.Context(), a, id, in)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) ActOnInstancePower(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, false, true)
+	var in api.InstancePowerInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.Power(c.Request.Context(), a, id, string(in.Action))
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) PreviewInstanceDeletion(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in struct {
+		Thorough *bool `json:"thorough"`
+	}
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	if in.Thorough == nil {
+		writeError(c, http.StatusBadRequest, "请明确指定是否彻底删除，再预览删除范围")
+		return
+	}
+	out, err := s.Instances.PreviewDelete(c.Request.Context(), a, id, *in.Thorough)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) DeleteInstance(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in api.InstanceDeleteInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.Delete(c.Request.Context(), a, id, in.Token)
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) GetInstanceOperation(c *gin.Context, op string) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.Operation(c.Request.Context(), a, op)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) GetNodeInstanceOptions(c *gin.Context, nodeID api.NodePath) {
+	a, ok := s.instanceActor(c, true, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.Options(c.Request.Context(), a, nodeID)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) SetNodeInstanceOptions(c *gin.Context, nodeID api.NodePath) {
+	a, ok := s.instanceActor(c, true, true)
+	var in struct {
+		BasePath *string `json:"basePath"`
+	}
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	if in.BasePath == nil {
+		writeError(c, http.StatusBadRequest, "请提供目录建议起点 basePath")
+		return
+	}
+	out, err := s.Instances.SetBase(c.Request.Context(), a, nodeID, *in.BasePath)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) ListNodeInstanceDirectories(c *gin.Context, nodeID api.NodePath, params api.ListNodeInstanceDirectoriesParams) {
+	a, ok := s.instanceActor(c, true, false)
+	if !ok {
+		return
+	}
+	var path, cursor string
+	if params.Path != nil {
+		path = *params.Path
+	}
+	if params.Cursor != nil {
+		cursor = *params.Cursor
+	}
+	out, err := s.Instances.Directories(c.Request.Context(), a, nodeID, path, cursor)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}

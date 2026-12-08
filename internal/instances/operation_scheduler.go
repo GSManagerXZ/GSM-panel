@@ -1,0 +1,575 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func (s *Service) Run(ctx context.Context) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		wake := s.Changes()
+		s.reconcileLifecycle(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-wake:
+		}
+	}
+}
+
+func (s *Service) lifecycleDiagnostic(ctx context.Context, message string, err error) {
+	if ctx.Err() == nil && s.logger != nil {
+		s.logger.Error(message, "error", err)
+	}
+}
+
+func (s *Service) reconcileLifecycle(ctx context.Context) {
+	rows, err := s.all(ctx)
+	if err != nil {
+		s.lifecycleDiagnostic(ctx, "读取实例调度记录失败", err)
+		return
+	}
+	slots := make(chan struct{}, 8)
+	var work sync.WaitGroup
+	work.Go(func() { s.lifecycleDiagnosticIf(ctx, "恢复实例保存原记录失败", s.catalogRecover(ctx, "")) })
+	for _, row := range rows {
+		select {
+		case <-ctx.Done():
+			work.Wait()
+			return
+		case slots <- struct{}{}:
+		}
+		work.Go(func() { defer func() { <-slots }(); s.reconcileInstance(ctx, row.ID) })
+	}
+	work.Wait()
+}
+
+func (s *Service) reconcileInstance(ctx context.Context, id string) {
+	ops, err := s.operations(ctx, id, true)
+	if err != nil {
+		s.lifecycleDiagnostic(ctx, "读取实例原操作失败", err)
+		return
+	}
+	for _, op := range ops {
+		if isPower(op.Action) || op.Action == "expire" || op.Action == "delete" {
+			s.lifecycleDiagnosticIf(ctx, "核对实例原操作失败", s.advanceOperation(ctx, op.ID, id))
+		}
+	}
+	defer s.lock(id)()
+	s.lifecycleDiagnosticIf(ctx, "核对实例到期策略失败", s.scheduleExpiry(ctx, id))
+}
+
+func (s *Service) lifecycleDiagnosticIf(ctx context.Context, msg string, err error) {
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		s.lifecycleDiagnostic(ctx, msg, err)
+	}
+}
+
+func nextStep(op operationRecord) int {
+	for i, st := range op.Steps {
+		if st.Status != opCompleted && st.Status != stepPreserved {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
+	unlock := s.lock(id)
+	op, err := s.readOperation(ctx, opID)
+	if err != nil {
+		unlock()
+		return err
+	}
+	if !opLive(op.Status) || op.Frozen || op.CleanupRetryAt != nil && s.now().Before(*op.CleanupRetryAt) {
+		unlock()
+		return nil
+	}
+	i := nextStep(op)
+	if i < 0 {
+		defer unlock()
+		if op.Action == "delete" {
+			// 先有逐项完成的持久清单；最终状态和解除归属一并提交。
+			return s.finishDeletion(ctx, &op)
+		}
+		return s.recordOperationState(ctx, &op, opCompleted, "已核实原操作结果")
+	}
+	step := op.Steps[i]
+	if step.Status == opPending {
+		defer unlock()
+		return s.advancePending(ctx, &op, i)
+	}
+	if step.Action == forceAction {
+		defer unlock()
+		return s.reconcileForce(ctx, &op, i)
+	}
+	// 轮询原任务时不占实例锁，否则读回延迟会阻塞立即终止。
+	unlock()
+	call, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	if step.Action == deleteNative {
+		rows, e := s.wire.List(call, op.NodeID, op.Provider)
+		if e != nil {
+			return nil
+		}
+		for _, r := range rows {
+			if r.ID == op.RemoteID {
+				return nil
+			}
+		}
+		return s.applyPolled(ctx, op, i, instancewire.TaskResult{State: "succeeded", Result: map[string]any{"instanceId": op.RemoteID, "deleted": true}}, false)
+	}
+	plugin := stepPlugin(op, step)
+	result, err := s.wire.Task(call, op.NodeID, plugin, step.Action, step.RequestID, step.TaskID)
+	if err != nil {
+		result = instancewire.TaskResult{State: "unknown"}
+		if status.Code(err) == codes.NotFound {
+			result.TaskID = step.TaskID
+		}
+	}
+	if result.State == "unknown" && result.TaskID != "" && (stoppingAction(step.Action) || step.Action == startAction || step.Action == deleteDockerKeep || step.Action == deleteDockerOwned) {
+		out, e := s.wire.Call(call, op.NodeID, plugin, "instance.operation", operationID(), map[string]any{"taskId": result.TaskID})
+		if e == nil {
+			result.State, result.Result = "succeeded", out
+		}
+	}
+	observedExit := false
+	if (op.Provider == instancewire.Native || op.Provider == instancewire.Docker) && op.RunID != "" &&
+		(op.Action == "stop" || op.Action == "restart") && stoppingAction(step.Action) &&
+		(result.State == "unknown" || result.State == "succeeded" && !receivedStep(op, i, result.Result)) {
+		// Docker 有未决控制时 instance.get 不报告退出；不能绕过节点保护。
+		read, done := context.WithTimeout(ctx, 6*time.Second)
+		p, e := s.wire.Get(read, op.NodeID, op.Provider, op.RemoteID)
+		done()
+		observedExit = e == nil && p.ID == op.RemoteID && p.RunID == op.RunID && p.RunMode == op.RunMode && stoppedState(p.State)
+	}
+	return s.applyPolled(ctx, op, i, result, observedExit)
+}
+
+func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int) error {
+	r, err := s.load(ctx, op.InstanceID)
+	if err != nil {
+		return err
+	}
+	if r.NodeID != op.NodeID || r.Provider != op.Provider || r.RemoteID != op.RemoteID || r.RemoteID == "" {
+		return s.rejectPending(ctx, op, i, r, "原实例所有者或实例编号已变化")
+	}
+	if op.Automatic {
+		if !sameExpiry(*op, r) || !expiredAt(r, s.now()) || op.Action == "delete" && !deletionDue(r, s.now()) {
+			return s.rejectPending(ctx, op, i, r, "到期策略已变化，取消未派发步骤")
+		}
+	} else {
+		if err := s.actorCanDispatch(ctx, *op, r); err != nil {
+			return s.rejectPending(ctx, op, i, r, "原会话、账号或实例授权已变化，不再派发")
+		}
+		if r.Version != op.Version && op.Action != "forceStop" {
+			return s.rejectPending(ctx, op, i, r, "实例版本或分配已变化，不再派发")
+		}
+	}
+	step := op.Steps[i]
+	if op.Action == "delete" {
+		defer s.lock("dirs:" + r.NodeID)()
+		if !r.Deleting {
+			r.Deleting = true
+			if err = s.put(ctx, r); err != nil {
+				return err
+			}
+			s.changed()
+		}
+	}
+	call, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	if isDefinitionStep(step.Action) || stoppingAction(step.Action) || step.Action == startAction || step.Action == forceAction {
+		p, err := s.freshInstance(call, r)
+		if err != nil {
+			return s.awaitStep(ctx, op, i, "无法核实当前运行；节点失联、维护下线或运行方不可用，尚未派发")
+		}
+		if op.Action == "delete" && (p.Revision != op.RemoteRevision || !validSnapshotDirectoryData(p) || snapshotScope(p) != op.ScopeDigest) {
+			return s.rejectPending(ctx, op, i, r, "实例定义、工作目录或挂载范围已变化，不再派发原删除步骤")
+		}
+		if op.Action == "restart" && p.Revision != op.RemoteRevision {
+			return s.rejectPending(ctx, op, i, r, "已保存配置版本已变化，不再派发原重启步骤")
+		}
+		switch {
+		case step.Action == startAction:
+			if expiredAt(r, s.now()) || !stoppedState(p.State) || p.RunID != op.RunID || p.Revision != op.RemoteRevision || op.StopMode == "forced" {
+				return s.rejectPending(ctx, op, i, r, "已到期、原运行未确认正常退出，或当前代次/配置已变化，不再开启")
+			}
+		case step.Action == forceAction:
+			parent, e := s.readOperation(ctx, op.OriginalOperationID)
+			if e != nil || liveStop(parent) == nil || p.State != "stopping" || p.RunID != op.RunID || p.RunMode != op.RunMode {
+				return s.rejectPending(ctx, op, i, r, "原运行或原停止等待状态已变化，不会强停")
+			}
+		case stoppingAction(step.Action):
+			if op.Action == "expire" && op.RunID == "" {
+				bindPower(op, r, p)
+			}
+			if stoppedState(p.State) && p.RunID == op.RunID {
+				if op.Action == "expire" || op.Action == "delete" {
+					return s.confirmStep(ctx, op, i, "已核实原运行已停止，无需再次提交停止")
+				}
+				return s.rejectPending(ctx, op, i, r, "原运行在派发前已退出，未执行停止或重启")
+			}
+			if p.State != "running" || p.RunID == "" || p.RunID != op.RunID || p.RunMode != op.RunMode {
+				if op.Action == "expire" && op.Steps[i].TaskID == "" {
+					op.RunID = ""
+					return s.awaitStep(ctx, op, i, "到期，待停机：未确认活动运行的所有者、原停止或退出")
+				}
+				return s.rejectPending(ctx, op, i, r, "当前运行与原代次不符，或还不能确认可正常停止")
+			}
+		case isDefinitionStep(step.Action):
+			if !stoppedState(p.State) || p.RunID != op.RunID || p.Revision != op.RemoteRevision {
+				return s.rejectPending(ctx, op, i, r, "未核实原运行退出，或节点定义已被修改，不再删除")
+			}
+			if op.Thorough {
+				if err := s.verifyDeleteScope(call, r, *op, p); err != nil {
+					return s.scopeBlocked(ctx, op, i, r, err)
+				}
+			}
+		}
+	}
+	caps, err := s.wire.Capabilities(call, r.NodeID)
+	if err != nil {
+		return s.awaitStep(ctx, op, i, "节点或提供方当前不可用，尚未派发")
+	}
+	if op.Action == "delete" && op.Provider == instancewire.Docker && stoppingAction(step.Action) {
+		definition := dockerDeleteAction(op.Thorough)
+		if !caps.SupportsAction(op.Provider, definition, true) {
+			return s.rejectPending(ctx, op, i, r, dockerDeleteCapabilityMessage(definition)+"；未派发停机或删除")
+		}
+	}
+	plugin := stepPlugin(*op, step)
+	supported := caps.SupportsAction(plugin, step.Action, isTaskStep(step.Action))
+	switch {
+	case gracefulStopAction(op.Provider, step.Action):
+		supported = caps.ByMode[op.RunMode].GracefulStop
+	case step.Action == forceAction:
+		supported = caps.ByMode[op.RunMode].ForceStop
+	case step.Action == removeBound:
+		supported = caps.DirectoryBinding && caps.DirectoryGeneration == str(op.Bindings[i], "generation")
+	}
+	if !supported {
+		if op.Action == "expire" {
+			return s.awaitStep(ctx, op, i, "到期，待停机：当前运行方未提供正常停止，不会改用强制结束")
+		}
+		msg := fmt.Sprintf("节点未提供所需动作 %s / %s，未派发此步骤", plugin, step.Action)
+		switch step.Action {
+		case deleteDockerKeep, deleteDockerOwned:
+			msg = dockerDeleteCapabilityMessage(step.Action) + "；未派发删除"
+		case removeBound:
+			msg = "节点未提供条件目录清理能力或原文件授权代次已变化，未派发目录清理"
+		}
+		if canRecheckCleanup(*op, i) {
+			return s.awaitStep(ctx, op, i, msg)
+		}
+		return s.rejectPending(ctx, op, i, r, msg)
+	}
+	if step.Action == removeBound {
+		if err := s.verifyDirectory(call, r, *op, i, caps); err != nil {
+			return s.scopeBlocked(ctx, op, i, r, err)
+		}
+	}
+	if op.Action == "start" || op.Action == "restart" {
+		if expiredAt(r, s.now()) {
+			return s.rejectPending(ctx, op, i, r, "实例已到期，不再派发启动或重启")
+		}
+	}
+	if !op.Automatic {
+		if err := s.actorCanDispatch(ctx, *op, r); err != nil {
+			return s.rejectPending(ctx, op, i, r, "原会话或授权已失效，未派发")
+		}
+	}
+	return s.dispatchStep(call, op, i)
+}
+
+func (s *Service) scopeBlocked(ctx context.Context, op *operationRecord, i int, r Record, err error) error {
+	if errors.Is(err, ErrConflict) {
+		if canRecheckCleanup(*op, i) {
+			return s.awaitStep(ctx, op, i, err.Error())
+		}
+		return s.rejectPending(ctx, op, i, r, err.Error())
+	}
+	return s.awaitStep(ctx, op, i, "暂不能核实原目录或其他实例引用，未派发清理")
+}
+
+func isDefinitionStep(action string) bool {
+	return action == deleteNative || action == deleteDockerKeep || action == deleteDockerOwned
+}
+func isTaskStep(action string) bool {
+	return action != forceAction && action != deleteNative && action != removeBound
+}
+func stepPlugin(op operationRecord, st OperationStepView) string {
+	if st.Action == removeBound {
+		return instancewire.Files
+	}
+	return op.Provider
+}
+
+const maxPTYStopInput = 4096
+
+func ptyStopInput(input string) string {
+	if input == "" {
+		return ""
+	}
+	// 文本框换行是 LF，终端的 Enter 键发送 CR。已有行尾不再补一次。
+	input = strings.NewReplacer("\r\n", "\r", "\n", "\r").Replace(input)
+	if !strings.HasSuffix(input, "\r") {
+		input += "\r"
+	}
+	return input
+}
+
+func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) error {
+	step := &op.Steps[i]
+	plugin := stepPlugin(*op, *step)
+	input := map[string]any{"instanceId": op.RemoteID}
+	if stoppingAction(step.Action) || step.Action == forceAction {
+		input["runId"] = op.RunID
+	}
+	if step.Action == nativeStopAction && op.StopInput != "" {
+		text := ptyStopInput(op.StopInput)
+		if len(text) > maxPTYStopInput {
+			r, err := s.load(ctx, op.InstanceID)
+			if err != nil {
+				return err
+			}
+			return s.rejectPending(ctx, op, i, r, "停止命令加回车后超过 4096 字节，未派发；请缩短命令后重试")
+		}
+		input["stopInput"] = text
+	}
+	if step.Action == removeBound {
+		input = map[string]any{"nodeId": op.NodeID, "expected": op.Bindings[i], "confirm": true}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// 提交前先落盘，崩溃或超时只能依据这个编号查证。
+	step.Status, step.Message = opReview, "已写入原派发意图，尚未确认回执"
+	op.CleanupRetryAt = nil
+	op.Status, op.Message = opRunning, "正在核对原操作回执"
+	if err := s.writeOperation(ctx, op, false); err != nil {
+		return err
+	}
+	var err error
+	var out map[string]any
+	var taskID string
+	switch step.Action {
+	case forceAction, deleteNative:
+		out, err = s.wire.Call(ctx, op.NodeID, plugin, step.Action, step.RequestID, input)
+	default:
+		taskID, err = s.wire.Submit(ctx, op.NodeID, plugin, step.Action, step.RequestID, input)
+	}
+	persist, cancel := operationPersist(ctx)
+	defer cancel()
+	if err != nil {
+		if instancewire.NotDispatched(err) && step.Action != forceAction {
+			step.Status = opPending
+			return s.awaitStep(persist, op, i, "节点确认未受理，等待重新核对节点、授权与策略")
+		}
+		if instancewire.DefiniteRejection(err) {
+			step.Status = opPending
+			r, e := s.load(persist, op.InstanceID)
+			if e != nil {
+				return e
+			}
+			return s.rejectPending(persist, op, i, r, fmt.Sprintf("节点明确拒绝原动作（%s），未自动重试", status.Code(err)))
+		}
+		return s.setStepState(persist, op, i, opReview, "回执不明；仅按原编号核对，不会重新派发")
+	}
+	switch step.Action {
+	case forceAction:
+		if !truth(out, "accepted") {
+			return s.setStepState(persist, op, i, opReview, "立即终止回执不明；仅核对原停止任务，不会重发")
+		}
+		return s.setStepState(persist, op, i, opRunning, "原代次立即终止已受理，等待原停止任务证明退出")
+	case deleteNative:
+		if receivedStep(*op, i, out) {
+			return s.confirmStep(persist, op, i, "已核实删除原实例定义")
+		}
+		return s.setStepState(persist, op, i, opReview, "删除定义回执不符；只查询原实例是否仍存在，不会重发")
+	default:
+		if taskID == "" {
+			return s.setStepState(persist, op, i, opReview, "未获任务编号；只按原提交编号查询，不会重发")
+		}
+		step.TaskID = taskID
+		return s.setStepState(persist, op, i, opRunning, "已受理持久任务，等待核对原任务结果")
+	}
+}
+
+func canRecheckCleanup(op operationRecord, i int) bool {
+	step := op.Steps[i]
+	if op.Action != "delete" || op.Frozen || step.Status != opPending || step.TaskID != "" ||
+		(step.Action != purgeNative && step.Action != removeBound) {
+		return false
+	}
+	for _, st := range op.Steps[:i] {
+		if isDefinitionStep(st.Action) && st.Status == opCompleted {
+			return true
+		}
+	}
+	return false
+}
+
+const cleanupRetryInterval = 5 * time.Second
+
+func (s *Service) awaitStep(ctx context.Context, op *operationRecord, i int, msg string) error {
+	if canRecheckCleanup(*op, i) {
+		msg += "；清理步骤尚未派发，保留关联并按原清单复核，不更换目标或授权"
+		retryAt := s.now().UTC().Add(cleanupRetryInterval)
+		op.CleanupRetryAt = &retryAt
+		op.Steps[i].Message = msg
+		return s.recordOperationState(ctx, op, opReview, msg)
+	}
+	return s.setStepState(ctx, op, i, opPending, msg)
+}
+
+func (s *Service) setStepState(ctx context.Context, op *operationRecord, i int, state, msg string) error {
+	st := &op.Steps[i]
+	if st.Status == state && st.Message == msg && op.Status == state && op.Message == msg {
+		return nil
+	}
+	st.Status, st.Message = state, msg
+	return s.recordOperationState(ctx, op, state, msg)
+}
+
+func (s *Service) confirmStep(ctx context.Context, op *operationRecord, i int, msg string) error {
+	if op.Steps[i].Status == opCompleted {
+		return nil
+	}
+	op.Steps[i].Status, op.Steps[i].Message = opCompleted, msg
+	op.Status, op.Message = opRunning, msg
+	return s.writeOperation(ctx, op, false)
+}
+
+func deletionBegan(op operationRecord) bool {
+	for _, step := range op.Steps {
+		if (isDefinitionStep(step.Action) || step.Action == purgeNative || step.Action == removeBound) &&
+			(step.Status == opRunning || step.Status == opReview || step.Status == opCompleted) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) rejectPending(ctx context.Context, op *operationRecord, i int, r Record, msg string) error {
+	if op.Action == "delete" && deletionBegan(*op) {
+		op.Frozen = true
+		return s.setStepState(ctx, op, i, opReview, msg+"；已保留尚未清理的对象与原任务编号")
+	}
+	if op.Action == "delete" && r.Deleting {
+		r.Deleting = false
+		if err := s.put(ctx, r); err != nil {
+			return err
+		}
+		s.changed()
+	}
+	return s.setStepState(ctx, op, i, opFailed, msg)
+}
+
+func (s *Service) reconcileForce(ctx context.Context, op *operationRecord, i int) error {
+	parent, err := s.readOperation(ctx, op.OriginalOperationID)
+	if err != nil {
+		return s.setStepState(ctx, op, i, opReview, "无法核实原停止任务，立即终止不会重发")
+	}
+	if parent.RunID == op.RunID && parent.StopMode == "forced" {
+		return s.confirmStep(ctx, op, i, "原停止任务已证明同代次被立即终止")
+	}
+	if parent.StopMode == "exited" || !opLive(parent.Status) {
+		return s.setStepState(ctx, op, i, opFailed, "原停止任务未证实立即终止效果，不再发送强停")
+	}
+	return nil
+}
+
+func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int, result instancewire.TaskResult, observedExit bool) error {
+	defer s.lock(before.InstanceID)()
+	op, err := s.readOperation(ctx, before.ID)
+	if err != nil {
+		return err
+	}
+	if op.Frozen || !opLive(op.Status) || nextStep(op) != i || op.Steps[i] != before.Steps[i] {
+		return nil
+	}
+	st := &op.Steps[i]
+	if result.TaskID != "" && st.TaskID == "" {
+		st.TaskID = result.TaskID
+		if err := s.writeOperation(ctx, &op, false); err != nil {
+			return err
+		}
+	}
+	if observedExit {
+		r, err := s.load(ctx, op.InstanceID)
+		if err != nil {
+			return err
+		}
+		if r.NodeID == op.NodeID && r.Provider == op.Provider && r.RemoteID == op.RemoteID {
+			msg := "已核实节点报告原运行已退出；原停止任务回执未确认，未重发停止"
+			if op.Action == "restart" {
+				return s.setStepState(ctx, &op, i, opFailed, msg+"，已取消后续启动；可手动开启")
+			}
+			return s.setStepState(ctx, &op, i, opCompleted, msg)
+		}
+	}
+	switch result.State {
+	case "running":
+		return s.setStepState(ctx, &op, i, opRunning, "正在核对原持久任务，未视为完成")
+	case "succeeded":
+		if !receivedStep(op, i, result.Result) {
+			return s.setStepState(ctx, &op, i, opReview, "原任务回执与清单对象、原代次或退出结果不符，未继续操作")
+		}
+		if stoppingAction(st.Action) {
+			op.StopMode = str(result.Result, "stopMode")
+		}
+		return s.confirmStep(ctx, &op, i, "已核实原任务回执与目标")
+	case "failed":
+		msg := taskDiagnostic(result.Message) + "原持久任务明确失败，未继续下一步；请结合原任务编号核对节点"
+		keepRejected := st.Action == deleteDockerKeep && result.Message == dockerKeepRejected
+		if op.Action == "delete" && !keepRejected && (isDefinitionStep(st.Action) || deletionBegan(op)) {
+			op.Frozen = true
+			return s.setStepState(ctx, &op, i, opReview, msg+"；可能部分清理，关联与剩余清单保留")
+		}
+		r, e := s.load(ctx, op.InstanceID)
+		if e != nil {
+			return e
+		}
+		if keepRejected {
+			st.Status = opPending
+		}
+		return s.rejectPending(ctx, &op, i, r, msg)
+	default:
+		return s.setStepState(ctx, &op, i, opReview, taskDiagnostic(result.Message)+"未取得原任务确定回执；继续按原编号核对，不会重发")
+	}
+}
+
+const dockerKeepRejected = "此实例已有容器或未决容器归属，无法保证保留可写层；未删除实例、容器或数据"
+
+func taskDiagnostic(message string) string {
+	// 节点底层错误可含运行参数或宿主路径，只显示已识别的原因，不复制原正文。
+	switch {
+	case message == dockerKeepRejected:
+		return "存在原容器或未决容器归属，无法保留可写层；未删除任何对象。"
+	case strings.Contains(message, "未执行正常退出通知，也未发送立即终止"):
+		return "该运行无法收到正常退出通知，且未被立即终止。"
+	case strings.Contains(message, "未确认原运行退出"), strings.Contains(message, "Engine 未确认原代次退出"):
+		return "节点未证实原代次已退出。"
+	case strings.Contains(message, "已切换代次"), strings.Contains(message, "runId 与当前运行代次不符"):
+		return "原运行代次已变化。"
+	case strings.Contains(message, "挂载清单"), strings.Contains(message, "的数据归属无法核实"):
+		return "节点无法确认容器挂载数据的归属。"
+	case strings.Contains(message, "原目录路径、对象或文件授权已变化"):
+		return "原目录对象或文件授权已变化。"
+	case strings.Contains(message, "已确认删除") || strings.Contains(message, "容器尚待核对"):
+		return "节点报告清理不完整，部分对象可能已移除。"
+	}
+	return ""
+}

@@ -1,0 +1,991 @@
+/**
+ * 实例列表与创建向导的纯逻辑测试：node --test tests/instances.test.mjs。
+ * 覆盖状态词、到期策略、节点/方式能力、路径建议、目录分页、创建载荷与操作终态。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  assignmentText,
+  assignmentWithoutLimits,
+  availableModes,
+  buildCreatePayload,
+  buildInstanceConfig,
+  configDraftFromValue,
+  configValueFromDraft,
+  createRequestId,
+  createUniqueToken,
+  directoryEntries,
+  draftWithMode,
+  draftWithNode,
+  draftWithDirectoryOptions,
+  draftWithPreviewWorkDir,
+  draftWithSuggestedWorkDir,
+  expiryPolicyText,
+  featuresForMode,
+  featuresFromCapabilities,
+  formatUtcTimestamp,
+  hasResourceLimits,
+  instanceExpiryMeta,
+  instanceModeLabel,
+  instanceModeMeta,
+  instanceStateMeta,
+  instanceStateNote,
+  isAbsoluteNodePath,
+  isIpAddress,
+  isUncertainCreateStatus,
+  joinNodePath,
+  mergeDirectoryPage,
+  modeAvailability,
+  newWizardDraft,
+  nodeChoiceMeta,
+  operationErrorText,
+  operationOutcome,
+  operationStepStatusMeta,
+  parentDirectoryPath,
+  pathCrumbs,
+  shortInstanceId,
+  suggestInstanceWorkDir,
+  trimTrailingSeparators,
+  utf8Length,
+  validateBasePath,
+  validateConfigDraft,
+  validateEditConfig,
+  validateInstanceName,
+  validateWizardStep,
+  validateWorkDir,
+} from '../src/pages/instances/model.ts';
+import { resolveLocation, locationHash } from '../src/routes.ts';
+
+const options = {
+  nodeId: 'node-1',
+  nodeName: '机房 A',
+  basePath: '/srv/gsm',
+  suggestedPath: '/srv/gsm/instance-a1b2',
+  requestId: 'req-1',
+  modes: ['native', 'pty', 'docker'],
+  directoryPreview: true,
+  directoryBinding: true,
+  limits: ['native', 'docker'],
+  udp: true,
+  env: true,
+  workingDir: true,
+  gracefulStop: true,
+  forceStop: true,
+  stopOnStdinEof: false,
+  images: ['itzg/minecraft-server:latest'],
+  reasons: [],
+  os: 'linux',
+  fileRoot: '/',
+  byMode: {
+    native: { terminal: false, resources: true, limits: true, gracefulStop: true, forceStop: true },
+    pty: { terminal: true, resources: false, limits: false, gracefulStop: true, forceStop: true },
+    docker: {
+      terminal: true,
+      resources: true,
+      limits: true,
+      udp: true,
+      env: true,
+      workingDir: true,
+      gracefulStop: true,
+      forceStop: true,
+    },
+  },
+};
+
+function baseDraft(mode = 'native', patch = {}) {
+  const draft = newWizardDraft();
+  return {
+    ...draft,
+    nodeId: 'node-1',
+    mode,
+    name: '生存服',
+    workDir: '/srv/gsm/instance-a1b2',
+    workDirSource: 'suggested',
+    createDirectory: true,
+    config: { ...draft.config, startCommand: '/opt/game/server --port 25565' },
+    ...patch,
+  };
+}
+
+function dockerDraft(patch = {}) {
+  const draft = baseDraft('docker', {
+    config: {
+      ...newWizardDraft().config,
+      image: 'itzg/minecraft-server:latest',
+      startCommand: '-p 25565:25565',
+      ports: [{ hostIp: '', hostPort: '25565', containerPort: '25565', protocol: 'tcp' }],
+      mounts: [{ source: '/srv/gsm/instance-a1b2', target: '/data', readOnly: false }],
+      env: [{ key: 'EULA', value: 'TRUE' }],
+      workingDir: '/data',
+    },
+  });
+  return { ...draft, ...patch };
+}
+
+test('启动命令保留原文，文件视图引用工作目录而不混入宿主 source', () => {
+  const command = `"/opt/game server" 'first\nsecond' --name "hello world"`;
+  for (const mode of ['native', 'pty']) {
+    const draft = baseDraft(mode, { config: { ...baseDraft().config, startCommand: command, stopInput: 'stop\n' } });
+    const result = buildCreatePayload(draft, 'cmd', { options, nodeOs: 'linux' });
+    assert.equal(result.ok, true);
+    assert.equal(result.payload.config.startCommand, command);
+    assert.equal('program' in result.payload.config, false);
+    assert.equal('args' in result.payload.config, false);
+    if (mode === 'pty') assert.equal(result.payload.stopInput, 'stop\n');
+    const empty = { ...draft.config, startCommand: '  ' };
+    assert.ok(validateConfigDraft(mode, draft.name, empty, featuresForMode(options, mode), draft.workDir).startCommand);
+  }
+  const selected = draftWithPreviewWorkDir(dockerDraft(), '/game', 'generation-1');
+  selected.config = { ...selected.config, startCommand: '', mounts: [
+    { source: '', useWorkDir: true, target: '/data', readOnly: true },
+    { source: '/srv/shared', target: '/shared', readOnly: false },
+  ] };
+  const built = buildCreatePayload(selected, 'mount', { options, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.directoryView, 'file');
+  assert.equal(built.payload.directoryGeneration, 'generation-1');
+  assert.equal(built.payload.workDir, '/game');
+  assert.deepEqual(built.payload.config.mounts, [
+    { useWorkDir: true, target: '/data', readOnly: true },
+    { source: '/srv/shared', target: '/shared' },
+  ]);
+  assert.equal(built.payload.config.startCommand, '');
+  const saved = { mode: 'docker', image: 'local', startCommand: command, ports: [], mounts: [
+    { source: '/root/Code/test/game', target: '/data' }, { source: '/outside', target: '/shared' },
+  ] };
+  const editDraft = configDraftFromValue('docker', saved, newWizardDraft().config);
+  assert.deepEqual(configValueFromDraft('docker', editDraft), saved);
+  const editWithReference = configDraftFromValue('docker', { ...saved, mounts: [
+    { useWorkDir: true, target: '/data' }, saved.mounts[1],
+  ] }, editDraft);
+  assert.deepEqual(buildInstanceConfig('docker', editWithReference, featuresForMode(options, 'docker'), '/game').mounts,
+    [{ useWorkDir: true, target: '/data' }, { source: '/outside', target: '/shared' }]);
+  assert.equal(buildInstanceConfig('docker', editWithReference, featuresForMode(options, 'docker'), '/game').startCommand, command);
+  const moved = { ...selected, workDir: '/other' };
+  assert.equal(buildCreatePayload(moved, 'mount', { options, nodeOs: 'linux' }).payload.config.mounts[0].useWorkDir, true);
+  const externalOnly = { ...selected.config, mounts: [{ source: '/game', target: '/data', readOnly: false }] };
+  assert.ok(validateConfigDraft('docker', selected.name, externalOnly, featuresForMode(options, 'docker'), '/game', 'linux', 'preview').mounts);
+});
+
+test('编辑只校验启动命令与挂载，已有 UDP 不依赖详情能力表', () => {
+  const config = {
+    mode: 'docker', image: 'local', startCommand: '',
+    ports: [{ hostPort: 25565, containerPort: 25565, protocol: 'udp' }],
+    mounts: [{ source: '/srv/game', target: '/data' }],
+    limits: { memoryBytes: '1099512676352' }, workingDir: '/data',
+  };
+  const fallback = featuresFromCapabilities(undefined);
+  assert.equal(fallback.udp, false);
+  assert.deepEqual(validateEditConfig(config, '服', fallback, '/srv/game', 'manual'), {});
+  const actual = featuresForMode(options, 'docker');
+  assert.equal(actual.udp, true);
+  assert.equal(actual.workingDir, true);
+  assert.match(validateEditConfig({ ...config, mounts: [] }, '服', fallback, '/srv/game', 'manual').mounts, /工作目录/);
+  assert.match(validateEditConfig({ ...config, mounts: [{ useWorkDir: true, target: 'relative' }] }, '服', fallback, '/game', 'preview')['mounts.0.target'], /绝对/);
+  assert.ok(validateEditConfig({ mode: 'native', startCommand: '' }, '服', fallback, '/srv/game', 'manual').startCommand);
+});
+
+test('实例状态：未知不是已停止，已知状态有语义色', () => {
+  assert.equal(instanceStateMeta('running').label, '运行中');
+  assert.equal(instanceStateMeta('running').tone, 'green');
+  assert.equal(instanceStateMeta('stopped').label, '已停止');
+  assert.equal(instanceStateMeta('stopped').active, false);
+  assert.equal(instanceStateMeta('exited').label, '已退出');
+  assert.equal(instanceStateMeta('starting').tone, 'amber');
+  assert.equal(instanceStateMeta('weird').known, false);
+  assert.equal(instanceStateMeta('weird').label, 'weird');
+  assert.equal(instanceStateMeta('weird').tone, 'grey');
+  assert.equal(instanceStateMeta('').label, '未返回状态');
+  assert.match(instanceStateNote({ state: 'weird', observedAt: '2026-12-08T04:00:00Z' }), /不能当作已停止/);
+  assert.match(instanceStateNote({ state: 'unknown' }), /状态未知；不能当作已停止/);
+  assert.equal(
+    instanceStateNote({ state: 'running', observedAt: '2026-12-08T04:00:00Z' }),
+    '最后观测 2026-12-08 04:00:00Z',
+  );
+  assert.match(
+    instanceStateNote({ state: 'stopped', expiryPending: true, observedAt: '2026-12-08T04:00:00Z' }),
+    /已到期，待停机/,
+  );
+});
+
+test('到期策略：不限期、自动删除默认 7 天、到期状态与 UTC 展示', () => {
+  const none = instanceExpiryMeta({});
+  assert.equal(none.label, '不限期');
+  assert.equal(none.autoDelete, false);
+  assert.equal(expiryPolicyText(none), '不限期，不会自动停机或删除');
+
+  const future = instanceExpiryMeta(
+    { expiresAt: '2026-12-20T00:00:00Z', autoDelete: true },
+    new Date('2026-12-08T00:00:00Z'),
+  );
+  assert.equal(future.expired, false);
+  assert.equal(future.deleteAfterDays, 7);
+  assert.equal(future.label, '2026-12-20 00:00:00Z');
+  assert.match(expiryPolicyText(future), /到期后 7 天彻底删除/);
+
+  const expired = instanceExpiryMeta(
+    { expiresAt: '2026-12-01T00:00:00Z', autoDelete: true, deleteAfterDays: 5 },
+    new Date('2026-12-08T00:00:00Z'),
+  );
+  assert.equal(expired.expired, true);
+  assert.match(expiryPolicyText(expired), /^已到期；按策略将在到期后 5 天彻底删除/);
+
+  const keep = instanceExpiryMeta({ expiresAt: '2026-12-20T00:00:00Z', autoDelete: false });
+  assert.equal(keep.autoDelete, false);
+  assert.equal(keep.deleteAfterDays, undefined);
+  assert.match(expiryPolicyText(keep), /到期只停机/);
+
+  assert.equal(formatUtcTimestamp('2026-12-08T04:05:06.789Z'), '2026-12-08 04:05:06Z');
+  assert.equal(formatUtcTimestamp('not-a-date'), 'not-a-date');
+  assert.equal(assignmentText([]), '仅超级管理');
+  assert.equal(assignmentText([3, 4]), '已分配给 2 个普通用户');
+});
+
+test('实例方式与节点状态：维护/离线/未知都不可选且给出原因', () => {
+  assert.equal(instanceModeLabel('native'), '普通进程');
+  assert.equal(instanceModeLabel('pty'), '通用控制台（PTY）');
+  assert.equal(instanceModeLabel('docker'), 'Docker');
+  assert.equal(instanceModeMeta('other').known, false);
+  assert.equal(instanceModeMeta('other').label, 'other');
+
+  assert.equal(nodeChoiceMeta({ id: 'n', name: 'A', status: 'online' }).selectable, true);
+  const maintenance = nodeChoiceMeta({ id: 'n', name: 'A', status: 'maintenance' });
+  assert.equal(maintenance.selectable, false);
+  assert.match(maintenance.reason, /维护下线/);
+  const offline = nodeChoiceMeta({ id: 'n', name: 'A', status: 'offline' });
+  assert.equal(offline.selectable, false);
+  assert.match(offline.reason, /不在线/);
+  assert.equal(nodeChoiceMeta({ id: 'n', name: 'A', status: 'strange' }).selectable, false);
+});
+
+test('节点能力：只列真实支持的方式，PTY 不伪装限额，旧节点不显示缺失字段', () => {
+  assert.deepEqual(availableModes(options), ['native', 'pty', 'docker']);
+  assert.equal(modeAvailability(options, 'docker').available, true);
+  assert.equal(modeAvailability(undefined, 'native').available, false);
+  assert.match(modeAvailability(undefined, 'native').reason, /尚未读取/);
+
+  const nativeOnly = { ...options, modes: ['native'] };
+  assert.deepEqual(availableModes(nativeOnly), ['native']);
+  assert.match(modeAvailability(nativeOnly, 'docker').reason, /未提供/);
+
+  const withReason = { ...options, modes: [], reasons: ['Docker 提供方未启用'] };
+  assert.match(modeAvailability(withReason, 'docker').reason, /Docker 提供方未启用/);
+
+  const nativeFeatures = featuresForMode(options, 'native');
+  assert.equal(nativeFeatures.limits, true);
+  assert.equal(nativeFeatures.stopInput, false);
+  assert.equal(nativeFeatures.udp, false);
+
+  const ptyFeatures = featuresForMode(options, 'pty');
+  assert.equal(ptyFeatures.limits, false);
+  assert.equal(ptyFeatures.stopInput, true);
+  assert.equal(ptyFeatures.recordLogs, false);
+
+  const dockerFeatures = featuresForMode(options, 'docker');
+  assert.equal(dockerFeatures.limits, true);
+  assert.equal(dockerFeatures.udp, true);
+  assert.equal(dockerFeatures.env, true);
+  assert.equal(dockerFeatures.workingDir, true);
+
+  const oldDocker = {
+    ...options,
+    modes: ['docker'],
+    byMode: { docker: { terminal: true, resources: true, limits: false } },
+    limits: [],
+  };
+  const oldFeatures = featuresForMode(oldDocker, 'docker');
+  assert.equal(oldFeatures.limits, false);
+  assert.equal(oldFeatures.udp, false);
+  assert.equal(oldFeatures.env, false);
+  assert.equal(oldFeatures.workingDir, false);
+
+  assert.deepEqual(featuresFromCapabilities({ limits: true, ports: true, env: true }), {
+    limits: true,
+    udp: true,
+    env: true,
+    workingDir: false,
+    stopInput: false,
+    recordLogs: true,
+  });
+});
+
+test('路径：建议目录用唯一子名，绝对路径按节点 OS 校验，根目录拒绝', () => {
+  assert.equal(suggestInstanceWorkDir('/srv/gsm/', 'ABC-123'), '/srv/gsm/instance-abc123');
+  assert.equal(suggestInstanceWorkDir('D:\\GSM', 'abc123', 'windows'), 'D:\\GSM\\instance-abc123');
+  assert.equal(suggestInstanceWorkDir('', 'abc'), '');
+  assert.equal(joinNodePath('/srv/gsm/', 'data'), '/srv/gsm/data');
+  assert.equal(joinNodePath('C:\\GSM', 'data', 'windows'), 'C:\\GSM\\data');
+  assert.equal(trimTrailingSeparators('/srv/gsm///'), '/srv/gsm');
+  assert.equal(trimTrailingSeparators('/'), '/');
+  assert.equal(isAbsoluteNodePath('/srv/gsm', 'linux'), true);
+  assert.equal(isAbsoluteNodePath('/srv/gsm', 'windows'), false);
+  assert.equal(isAbsoluteNodePath('C:\\GSM', 'windows'), true);
+  assert.equal(isAbsoluteNodePath('relative/path', 'linux'), false);
+  assert.equal(validateWorkDir('', 'linux'), '请填写实例的工作目录');
+  assert.match(validateWorkDir('relative', 'linux'), /绝对路径/);
+  assert.match(validateWorkDir('/', 'linux'), /根目录/);
+  assert.match(validateWorkDir('C:\\', 'windows'), /根目录/);
+  assert.equal(validateWorkDir('C:\\GSM\\data', 'windows'), undefined);
+  assert.equal(validateBasePath('/srv/gsm'), undefined);
+  assert.match(validateBasePath('relative'), /绝对路径/);
+
+  assert.deepEqual(
+    pathCrumbs('/srv/gsm/data', 'linux').map((item) => item.path),
+    ['/', '/srv', '/srv/gsm', '/srv/gsm/data'],
+  );
+  assert.equal(parentDirectoryPath('/srv/gsm/data', 'linux'), '/srv/gsm');
+  assert.equal(parentDirectoryPath('/', 'linux'), undefined);
+  assert.deepEqual(
+    pathCrumbs('C:\\GSM\\data', 'windows').map((item) => item.path),
+    ['C:\\', 'C:\\GSM', 'C:\\GSM\\data'],
+  );
+
+  assert.equal(isIpAddress('192.0.2.10'), true);
+  assert.equal(isIpAddress('999.0.2.10'), false);
+  assert.equal(isIpAddress('::1'), true);
+  assert.equal(isIpAddress('2001:db8::1'), true);
+  assert.equal(isIpAddress('2001:db8::1::2'), false);
+  assert.equal(isIpAddress('not-an-ip'), false);
+
+  assert.equal(createUniqueToken().length > 0, true);
+  assert.match(
+    createRequestId(),
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+});
+
+test('目录预览：只留目录项；分页只在同路径同授权代次时合并', () => {
+  const entries = directoryEntries([
+    { name: 'data', path: '/srv/data' },
+    { name: ' ', path: '/bad' },
+    { name: 'ok', path: '/srv/ok' },
+  ]);
+  assert.deepEqual(entries.map((item) => item.name), ['data', 'ok']);
+
+  const first = { path: '/srv/gsm', generation: 'g1', entries: [{ name: 'a', path: '/srv/gsm/a' }], nextCursor: 'c1' };
+  const second = { path: '/srv/gsm', generation: 'g1', entries: [{ name: 'b', path: '/srv/gsm/b' }], nextCursor: '' };
+  const merged = mergeDirectoryPage(first, second, true);
+  assert.deepEqual(merged.entries.map((item) => item.name), ['a', 'b']);
+  assert.equal(merged.nextCursor, '');
+
+  const otherPath = { path: '/srv/other', generation: 'g1', entries: [{ name: 'c', path: '/srv/other/c' }] };
+  assert.deepEqual(mergeDirectoryPage(first, otherPath, true).entries.map((item) => item.name), ['c']);
+  const otherGeneration = { path: '/srv/gsm', generation: 'g2', entries: [{ name: 'd', path: '/srv/gsm/d' }] };
+  assert.deepEqual(mergeDirectoryPage(first, otherGeneration, true).entries.map((item) => item.name), ['d']);
+  assert.deepEqual(mergeDirectoryPage(first, second, false).entries.map((item) => item.name), ['b']);
+});
+
+test('实例名称与配置校验：参数不拼 Shell，Docker 路径/端口/挂载逐项核对', () => {
+  assert.equal(validateInstanceName(''), '请填写实例名称');
+  assert.match(validateInstanceName('名'.repeat(65)), /最多 64/);
+  assert.match(validateInstanceName('带\n换行'), /控制字符/);
+  assert.equal(validateInstanceName('正常名称'), undefined);
+
+  const nativeErrors = validateConfigDraft(
+    'native',
+    '服',
+    { ...newWizardDraft().config, startCommand: '' },
+    featuresForMode(options, 'native'),
+    '/srv/gsm/x',
+    'linux',
+    'suggested',
+  );
+  assert.equal(nativeErrors.startCommand, '请填写启动命令');
+
+  const ptyErrors = validateConfigDraft(
+    'pty',
+    '服',
+    { ...newWizardDraft().config, startCommand: '/bin/sh', cols: '0', rows: '99999' },
+    featuresForMode(options, 'pty'),
+    '/srv/gsm/x',
+    'linux',
+    'suggested',
+  );
+  assert.equal(ptyErrors.cols, undefined);
+  assert.equal(ptyErrors.rows, undefined);
+  assert.equal(
+    validateConfigDraft(
+      'pty',
+      '服',
+      { ...newWizardDraft().config, startCommand: '/bin/sh', cols: '', rows: '' },
+      featuresForMode(options, 'pty'),
+      '/srv/gsm/x',
+      'linux',
+      'suggested',
+    ).cols,
+    undefined,
+    'PTY 初始尺寸是可选项，留空不阻止提交',
+  );
+
+  const stopInput = validateConfigDraft(
+    'pty',
+    '服',
+    { ...newWizardDraft().config, startCommand: '/bin/sh', stopInput: 'x'.repeat(4097) },
+    featuresForMode(options, 'pty'),
+    '/srv/gsm/x',
+    'linux',
+    'suggested',
+  );
+  assert.match(stopInput.stopInput, /4096 字节/);
+  assert.equal(utf8Length('中文'), 6);
+
+  const docker = dockerDraft();
+  assert.deepEqual(
+    validateConfigDraft('docker', docker.name, docker.config, featuresForMode(options, 'docker'), docker.workDir, 'linux', 'suggested'),
+    {},
+  );
+
+  const badPorts = dockerDraft({
+    config: {
+      ...docker.config,
+      ports: [
+        { hostIp: '999.1.1.1', hostPort: '0', containerPort: '70000', protocol: 'udp' },
+        { hostIp: '', hostPort: '25565', containerPort: '25565', protocol: 'udp' },
+        { hostIp: '', hostPort: '25565', containerPort: '25565', protocol: 'udp' },
+      ],
+    },
+  });
+  const portErrors = validateConfigDraft(
+    'docker',
+    badPorts.name,
+    badPorts.config,
+    featuresForMode(options, 'docker'),
+    badPorts.workDir,
+    'linux',
+    'suggested',
+  );
+  assert.match(portErrors['ports.0.hostPort'], /1–65535/);
+  assert.match(portErrors['ports.0.containerPort'], /1–65535/);
+  assert.match(portErrors['ports.0.hostIp'], /IP 地址/);
+  assert.match(portErrors['ports.2.hostPort'], /重复/);
+
+  const badMount = dockerDraft({
+    config: { ...docker.config, mounts: [{ source: 'relative', target: 'relative', readOnly: false }] },
+  });
+  const mountErrors = validateConfigDraft(
+    'docker',
+    badMount.name,
+    badMount.config,
+    featuresForMode(options, 'docker'),
+    badMount.workDir,
+    'linux',
+    'suggested',
+  );
+  assert.match(mountErrors['mounts.0.source'], /绝对 Unix 路径/);
+  assert.match(mountErrors['mounts.0.target'], /绝对 Unix 路径/);
+  assert.match(mountErrors.mounts, /工作目录添加为持久数据挂载/);
+
+  const badEnv = dockerDraft({
+    config: { ...docker.config, env: [{ key: 'A=B', value: 'x' }, { key: 'A=B', value: 'y' }], workingDir: 'relative' },
+  });
+  const envErrors = validateConfigDraft(
+    'docker',
+    badEnv.name,
+    badEnv.config,
+    featuresForMode(options, 'docker'),
+    badEnv.workDir,
+    'linux',
+    'suggested',
+  );
+  assert.match(envErrors['env.0.key'], /等号/);
+  assert.match(envErrors.workingDir, /绝对 Unix 路径/);
+
+  const previewDraft = draftWithPreviewWorkDir(dockerDraft(), '/data', 'g1');
+  const previewErrors = validateConfigDraft(
+    'docker',
+    previewDraft.name,
+    { ...previewDraft.config, mounts: [] },
+    featuresForMode(options, 'docker'),
+    previewDraft.workDir,
+    'linux',
+    'preview',
+  );
+  assert.match(previewErrors.mounts, /工作目录添加为持久数据挂载/);
+});
+
+test('限额与配置形状：内存按 MiB 输入、字节字符串提交，PTY 不带限额', () => {
+  const draft = baseDraft('native', {
+    config: { ...baseDraft().config, cpuMillicores: '1500', memoryMiB: '512', taskLimit: '4' },
+  });
+  assert.equal(hasResourceLimits(draft.config), true);
+  const config = buildInstanceConfig('native', draft.config, featuresForMode(options, 'native'), draft.workDir);
+  assert.equal(config.mode, 'native');
+  assert.equal(config.cwd, '/srv/gsm/instance-a1b2');
+  assert.equal(config.recordLogs, true);
+  assert.equal(config.limits.cpuMillicores, 1500);
+  assert.equal(config.limits.memoryBytes, '536870912');
+  assert.equal(config.limits.taskLimit, 4);
+
+  const ptyConfig = buildInstanceConfig(
+    'pty',
+    { ...draft.config, cols: '100', rows: '40' },
+    featuresForMode(options, 'pty'),
+    draft.workDir,
+  );
+  assert.equal(ptyConfig.mode, 'pty');
+  assert.equal(ptyConfig.cols, undefined);
+  assert.equal(ptyConfig.rows, undefined);
+  assert.equal(ptyConfig.limits, undefined);
+  const oldPty = { mode: 'pty', startCommand: '/bin/sh', cols: 90, rows: 25 };
+  const oldDraft = configDraftFromValue('pty', oldPty, newWizardDraft().config);
+  const oldRoundTrip = configValueFromDraft('pty', oldDraft);
+  assert.equal(oldRoundTrip.cols, 90);
+  assert.equal(oldRoundTrip.rows, 25);
+
+  const docker = dockerDraft();
+  const dockerConfig = buildInstanceConfig(
+    'docker',
+    docker.config,
+    featuresForMode(options, 'docker'),
+    docker.workDir,
+  );
+  assert.equal(dockerConfig.mode, 'docker');
+  assert.deepEqual(dockerConfig.ports, [{ hostPort: 25565, containerPort: 25565 }]);
+  assert.deepEqual(dockerConfig.mounts, [
+    { source: '/srv/gsm/instance-a1b2', target: '/data' },
+  ]);
+  assert.deepEqual(dockerConfig.env, { EULA: 'TRUE' });
+  assert.equal(dockerConfig.workingDir, '/data');
+
+  const oldDockerConfig = buildInstanceConfig(
+    'docker',
+    docker.config,
+    featuresForMode({ ...options, modes: ['docker'], byMode: { docker: { limits: false } }, limits: [] }, 'docker'),
+    docker.workDir,
+  );
+  assert.equal(oldDockerConfig.env, undefined);
+  assert.equal(oldDockerConfig.workingDir, undefined);
+  assert.equal(oldDockerConfig.limits, undefined);
+
+  const asValue = configValueFromDraft('docker', docker.config);
+  const roundTrip = configDraftFromValue('docker', asValue, docker.config);
+  assert.equal(roundTrip.image, 'itzg/minecraft-server:latest');
+  assert.equal(roundTrip.ports[0].hostPort, '25565');
+  assert.equal(roundTrip.env[0].key, 'EULA');
+  assert.equal(roundTrip.stopInput, docker.config.stopInput);
+
+  const nativeValue = configValueFromDraft('native', draft.config);
+  const nativeRoundTrip = configDraftFromValue('native', nativeValue, draft.config);
+  assert.equal(nativeRoundTrip.memoryMiB, '512');
+  assert.equal(nativeRoundTrip.cpuMillicores, '1500');
+});
+
+test('创建载荷：成员 ID 必须是数字，PTY 停止输入在顶层，目录视图只在预览时提交', () => {
+  const draft = baseDraft('native', {
+    memberIds: ['12', '34'],
+    expiresAt: new Date('2026-12-20T00:00:00Z'),
+    autoDelete: true,
+    deleteAfterDays: '3',
+  });
+  const built = buildCreatePayload(draft, 'req-1', { options, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.requestId, 'req-1');
+  assert.equal(built.payload.mode, 'native');
+  assert.deepEqual(built.payload.assignment.memberIds, [12, 34]);
+  assert.equal(built.payload.assignment.expiresAt, '2026-12-20T00:00:00.000Z');
+  assert.equal(built.payload.assignment.autoDelete, true);
+  assert.equal(built.payload.assignment.deleteAfterDays, 3);
+  assert.equal(built.payload.directoryView, undefined);
+  assert.equal(built.payload.stopInput, undefined);
+
+  const pty = baseDraft('pty', {
+    config: { ...baseDraft().config, startCommand: '/bin/sh', cols: '120', rows: '30', stopInput: 'stop\n' },
+  });
+  const ptyBuilt = buildCreatePayload(pty, 'req-2', { options, nodeOs: 'linux' });
+  assert.equal(ptyBuilt.ok, true);
+  assert.equal(ptyBuilt.payload.stopInput, 'stop\n');
+  assert.equal(typeof ptyBuilt.payload.assignment.autoDelete, 'boolean');
+  assert.equal(ptyBuilt.payload.assignment.expiresAt, null);
+  assert.equal(ptyBuilt.payload.assignment.deleteAfterDays, 0);
+
+  const noStopInput = buildCreatePayload(pty, 'req-2b', {
+    options: {
+      ...options,
+      byMode: { ...options.byMode, pty: { ...options.byMode.pty, gracefulStop: false } },
+    },
+    nodeOs: 'linux',
+  });
+  assert.equal(noStopInput.ok, true);
+  assert.equal(noStopInput.payload.stopInput, undefined, '节点未声明正常停止能力时不提交停止输入');
+
+  const preview = draftWithPreviewWorkDir(baseDraft('native'), '/game/data', 'gen-9');
+  const previewBuilt = buildCreatePayload(preview, 'req-3', { options, nodeOs: 'linux' });
+  assert.equal(previewBuilt.ok, true);
+  assert.equal(previewBuilt.payload.directoryView, 'file');
+  assert.equal(previewBuilt.payload.directoryGeneration, 'gen-9');
+  assert.equal(previewBuilt.payload.workDir, '/game/data');
+  assert.equal(previewBuilt.payload.createDirectory, false);
+
+  const invalidMember = buildCreatePayload(baseDraft('native', { memberIds: ['abc'] }), 'req-4', {
+    options,
+    nodeOs: 'linux',
+  });
+  assert.equal(invalidMember.ok, false);
+  assert.match(invalidMember.errors['memberIds.0'], /用户 ID/);
+
+  const duplicateMember = buildCreatePayload(baseDraft('native', { memberIds: ['3', '3'] }), 'req-5', {
+    options,
+    nodeOs: 'linux',
+  });
+  assert.equal(duplicateMember.ok, false);
+  assert.match(duplicateMember.errors.memberIds, /不能重复/);
+
+  const noOptions = buildCreatePayload(baseDraft('native'), 'req-6', { nodeOs: 'linux' });
+  assert.equal(noOptions.ok, false);
+  assert.match(noOptions.errors.nodeId, /能力尚未读取/);
+});
+
+test('分步校验：节点/方式/目录/配置/期限逐项拦截，分配未设限额只提示', () => {
+  assert.deepEqual(validateWizardStep(1, baseDraft(), { options }), {});
+  assert.match(
+    validateWizardStep(1, { ...baseDraft(), nodeId: '' }, { options }).nodeId,
+    /选择一个节点/,
+  );
+  assert.match(
+    validateWizardStep(2, baseDraft('native'), { options: { ...options, modes: ['docker'] } }).mode,
+    /未提供/,
+  );
+  assert.deepEqual(validateWizardStep(2, baseDraft('native'), { options: { ...options, modes: ['native'] } }), {});
+  assert.match(
+    validateWizardStep(3, { ...baseDraft(), workDir: 'relative' }, { options, nodeOs: 'linux' }).workDir,
+    /绝对路径/,
+  );
+  assert.match(
+    validateWizardStep(
+      3,
+      { ...baseDraft(), workDirSource: 'preview', directoryGeneration: '' },
+      { options, nodeOs: 'linux' },
+    ).workDir,
+    /授权代次/,
+  );
+
+  const past = new Date('2020-01-01T00:00:00Z');
+  const future = new Date(Date.now() + 86_400_000);
+  assert.match(
+    validateWizardStep(
+      5,
+      baseDraft('native', { expiresAt: past, autoDelete: true, deleteAfterDays: '0' }),
+      { options, now: new Date() },
+    ).expiresAt,
+    /晚于当前时间/,
+  );
+  const autoDeleteErrors = validateWizardStep(
+    5,
+    baseDraft('native', { expiresAt: future, autoDelete: true, deleteAfterDays: '0' }),
+    { options, now: new Date() },
+  );
+  assert.match(autoDeleteErrors.deleteAfterDays, /整数天/);
+  assert.equal(
+    validateWizardStep(5, baseDraft('native', { expiresAt: future, autoDelete: true, deleteAfterDays: '7' }), {
+      options,
+      now: new Date(),
+    }).autoDelete,
+    undefined,
+  );
+
+  assert.equal(
+    assignmentWithoutLimits(baseDraft('native', { memberIds: ['3'] })),
+    true,
+  );
+  assert.equal(
+    assignmentWithoutLimits(
+      baseDraft('native', {
+        memberIds: ['3'],
+        config: { ...baseDraft().config, taskLimit: '2' },
+      }),
+    ),
+    false,
+  );
+  assert.equal(assignmentWithoutLimits(baseDraft('pty', { memberIds: ['3'] })), false);
+});
+
+test('切换方式/节点：清除不适用值，保留可复用名称与程序', () => {
+  const native = baseDraft('native', { config: { ...baseDraft().config, stopInput: 'x' } });
+  const pty = draftWithMode(native, 'pty');
+  assert.equal(pty.mode, 'pty');
+  assert.equal(pty.config.startCommand, '/opt/game/server --port 25565');
+  assert.equal(pty.name, '生存服');
+
+  const docker = draftWithMode(pty, 'docker');
+  assert.equal(docker.config.stopInput, '');
+
+  const reset = draftWithNode(native);
+  assert.equal(reset.nodeId, '');
+  assert.equal(reset.mode, '');
+  assert.equal(reset.workDir, '');
+  assert.equal(reset.name, '生存服');
+  assert.equal(reset.config.startCommand, '/opt/game/server --port 25565');
+
+  const suggested = draftWithSuggestedWorkDir(newWizardDraft(), '/srv/gsm/x', true);
+  assert.equal(suggested.createDirectory, true);
+  assert.equal(suggested.workDirSource, 'suggested');
+});
+
+test('建议目录预填：无目录能力也填真实值，手填/清空/预览不被刷新覆盖', () => {
+  const noBinding = { ...options, directoryBinding: false };
+  const filled = draftWithDirectoryOptions(newWizardDraft(), options);
+  assert.equal(filled.workDir, '/srv/gsm/instance-a1b2');
+  assert.equal(filled.workDirSource, 'suggested');
+  assert.equal(filled.createDirectory, true, '有能力时默认勾选提交时创建');
+
+  const filledNoBinding = draftWithDirectoryOptions(newWizardDraft(), noBinding);
+  assert.equal(filledNoBinding.workDir, '/srv/gsm/instance-a1b2', '没有绑定能力也必须预填真实建议值');
+  assert.equal(filledNoBinding.createDirectory, false, '没有能力时不默认勾选创建');
+
+  const manual = {
+    ...newWizardDraft(),
+    workDir: '/root/Code/test/existing',
+    workDirSource: 'manual',
+    createDirectory: true,
+  };
+  assert.deepEqual(draftWithDirectoryOptions(manual, options), manual);
+  const cleared = { ...newWizardDraft(), workDir: '', workDirSource: 'manual' };
+  assert.equal(draftWithDirectoryOptions(cleared, options).workDir, '');
+  const preview = draftWithPreviewWorkDir(newWizardDraft(), '/game/data', 'gen-1');
+  assert.deepEqual(draftWithDirectoryOptions(preview, options), preview);
+
+  const stale = {
+    ...newWizardDraft(),
+    workDir: '/srv/gsm/instance-old',
+    workDirSource: 'suggested',
+    createDirectory: false,
+  };
+  const paired = draftWithDirectoryOptions(stale, {
+    ...options,
+    requestId: 'req-2',
+    suggestedPath: '/srv/gsm/instance-new',
+  });
+  assert.equal(paired.workDir, '/srv/gsm/instance-new', '重新读取能力后改用同一请求生成的新建议路径');
+  assert.equal(paired.createDirectory, true);
+
+  const unchecked = {
+    ...newWizardDraft(),
+    workDir: '/srv/gsm/instance-a1b2',
+    workDirSource: 'suggested',
+    createDirectory: false,
+  };
+  assert.equal(
+    draftWithDirectoryOptions(unchecked, options).createDirectory,
+    false,
+    '同一路径重读保留用户取消的勾选',
+  );
+  assert.equal(
+    draftWithDirectoryOptions({ ...unchecked, createDirectory: true }, noBinding).createDirectory,
+    false,
+    '能力失效后不保留创建勾选',
+  );
+});
+
+test('无目录能力：建议目录与显式创建被拦下，手填已有路径可提交', () => {
+  const noBinding = { ...options, directoryBinding: false };
+  assert.match(
+    validateWizardStep(3, baseDraft(), { options: noBinding, nodeOs: 'linux' }).workDir,
+    /建议目录尚未创建/,
+  );
+  assert.equal(
+    buildCreatePayload(baseDraft(), 'req-suggested', { options: noBinding, nodeOs: 'linux' }).ok,
+    false,
+    '不能默默提交未创建的建议目录',
+  );
+
+  const manual = {
+    ...baseDraft(),
+    workDir: '/root/Code/test/existing',
+    workDirSource: 'manual',
+    createDirectory: false,
+  };
+  assert.deepEqual(validateWizardStep(3, manual, { options: noBinding, nodeOs: 'linux' }), {});
+  const allowed = buildCreatePayload(manual, 'req-manual', { options: noBinding, nodeOs: 'linux' });
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.payload.createDirectory, false);
+
+  const manualCreate = { ...manual, createDirectory: true };
+  assert.match(
+    validateWizardStep(3, manualCreate, { options: noBinding, nodeOs: 'linux' }).workDir,
+    /取消勾选/,
+  );
+  assert.equal(
+    buildCreatePayload(manualCreate, 'req-manual-create', { options: noBinding, nodeOs: 'linux' }).ok,
+    false,
+    '用户显式勾选的创建不能在能力失效后悄悄改成已有路径',
+  );
+
+  const preview = draftWithPreviewWorkDir(baseDraft('native'), '/game/data', 'gen-9');
+  assert.match(
+    validateWizardStep(3, preview, { options: noBinding, nodeOs: 'linux' }).workDir,
+    /目录预览/,
+  );
+  assert.deepEqual(validateWizardStep(3, baseDraft(), { options, nodeOs: 'linux' }), {});
+  assert.deepEqual(
+    validateWizardStep(3, baseDraft(), { nodeOs: 'linux' }),
+    {},
+    '能力尚未读取时不用目录能力误判步骤 3',
+  );
+});
+
+test('创建操作：202 受理不是成功，needsReview 停止并保留核查', () => {
+  assert.equal(operationOutcome({ id: 'op', status: 'pending' }).kind, 'pending');
+  assert.equal(operationOutcome({ id: 'op', status: 'running' }).kind, 'pending');
+  assert.deepEqual(operationOutcome({ id: 'op', status: 'completed', instanceId: 'i-1' }).kind, 'success');
+  const noId = operationOutcome({ id: 'op', status: 'completed' });
+  assert.equal(noId.kind, 'unknown');
+  assert.match(noId.message, /不要按同名认领/);
+  const review = operationOutcome({ id: 'op', status: 'needsReview', message: '节点结果未核实' });
+  assert.equal(review.kind, 'unknown');
+  assert.match(review.message, /不会自动重放/);
+  const failed = operationOutcome({
+    id: 'op',
+    status: 'failed',
+    steps: [{ action: 'instance.save', status: 'failed', message: '镜像不存在' }],
+  });
+  assert.equal(failed.kind, 'failed');
+  assert.match(failed.message, /镜像不存在/);
+  assert.equal(operationOutcome({ id: 'op', status: 'weird' }).kind, 'unknown');
+
+  assert.equal(operationErrorText({ id: 'op', status: 'failed', message: '面板拒绝' }), '面板拒绝');
+  assert.equal(operationErrorText({ id: 'op', status: 'failed' }), '操作失败，节点未给出原因');
+  assert.equal(operationStepStatusMeta('leftUnchanged').label, '未改动');
+  assert.equal(operationStepStatusMeta('needsReview').tone, 'amber');
+  assert.equal(operationStepStatusMeta('something').known, false);
+
+  assert.equal(isUncertainCreateStatus(0), true);
+  assert.equal(isUncertainCreateStatus(500), true);
+  assert.equal(isUncertainCreateStatus(502), true);
+  assert.equal(isUncertainCreateStatus(400), false);
+  assert.equal(isUncertainCreateStatus(409), false);
+  assert.equal(shortInstanceId('short'), 'short');
+  assert.match(shortInstanceId('0123456789abcdef'), /…/);
+});
+
+test('路由：实例列表两种角色可见，详情带实例 ID，管理页仍按角色拦截', () => {
+  assert.deepEqual(resolveLocation('#/instances', 'user'), { route: 'instances' });
+  assert.deepEqual(resolveLocation('#/instances', 'admin'), { route: 'instances' });
+  assert.deepEqual(resolveLocation('#/instances/i-1', 'user'), {
+    route: 'instances',
+    instanceId: 'i-1',
+  });
+  assert.deepEqual(resolveLocation('#/instances/a%2Fb', 'admin'), {
+    route: 'instances',
+    instanceId: 'a/b',
+  });
+  assert.equal(locationHash({ route: 'instances', instanceId: 'a/b' }), '#/instances/a%2Fb');
+  assert.equal(locationHash({ route: 'instances' }), '#/instances');
+  assert.deepEqual(resolveLocation('#/nodes', 'user'), { route: 'dashboard' });
+  assert.deepEqual(resolveLocation('#/users', 'user'), { route: 'dashboard' });
+  assert.deepEqual(resolveLocation('#/unknown', 'admin'), { route: 'dashboard' });
+  assert.deepEqual(resolveLocation('', 'admin'), { route: 'dashboard' });
+});
+
+test('真实契约：创建载荷字段、操作状态与目录/选项形状与 api/openapi.json 一致', () => {
+  const openapi = JSON.parse(
+    readFileSync(new URL('../../api/openapi.json', import.meta.url), 'utf8'),
+  );
+  const schemas = openapi.components.schemas;
+  const create = schemas.InstanceCreateInput;
+  assert.equal(create.additionalProperties, false);
+  for (const key of ['requestId', 'nodeId', 'name', 'mode', 'workDir', 'createDirectory', 'config', 'assignment']) {
+    assert.ok(create.required.includes(key), `创建输入必须包含 ${key}`);
+  }
+  assert.deepEqual(
+    [...schemas.InstanceInitialAssignment.required].sort(),
+    ['autoDelete', 'deleteAfterDays', 'expiresAt', 'memberIds'],
+  );
+  assert.equal(schemas.InstanceInitialAssignment.properties.memberIds.items.type, 'integer');
+  assert.deepEqual(schemas.InstanceInitialAssignment.properties.expiresAt.type, ['string', 'null']);
+
+  const built = buildCreatePayload(baseDraft('native'), 'req-contract', {
+    options,
+    nodeOs: 'linux',
+  });
+  assert.equal(built.ok, true);
+  assert.deepEqual(Object.keys(built.payload.assignment).sort(), [
+    'autoDelete',
+    'deleteAfterDays',
+    'expiresAt',
+    'memberIds',
+  ]);
+  assert.deepEqual(
+    Object.keys(built.payload).filter((key) => !(key in create.properties)),
+    [],
+    '创建载荷不能带 openapi 未声明的字段',
+  );
+
+  const config = schemas.InstanceConfig;
+  assert.equal(config.additionalProperties, false);
+  const nativeConfig = buildInstanceConfig(
+    'native',
+    { ...newWizardDraft().config, startCommand: '/opt/server a', cpuMillicores: '500' },
+    featuresForMode(options, 'native'),
+    '/srv/gsm/x',
+  );
+  assert.deepEqual(
+    Object.keys(nativeConfig).filter((key) => !(key in config.properties)),
+    [],
+  );
+  const dockerConfig = buildInstanceConfig(
+    'docker',
+    dockerDraft().config,
+    featuresForMode(options, 'docker'),
+    '/srv/gsm/x',
+  );
+  assert.deepEqual(
+    Object.keys(dockerConfig).filter((key) => !(key in config.properties)),
+    [],
+  );
+  assert.deepEqual(
+    Object.keys(dockerConfig.ports[0]).filter(
+      (key) => !(key in schemas.InstancePort.properties),
+    ),
+    [],
+  );
+  assert.deepEqual(
+    Object.keys(dockerConfig.mounts[0]).filter(
+      (key) => !(key in schemas.InstanceMount.properties),
+    ),
+    [],
+  );
+  assert.equal(schemas.InstanceLimits.properties.memoryBytes.type, 'string');
+
+  const optionsSchema = schemas.NodeInstanceOptions;
+  for (const key of [
+    'basePath',
+    'suggestedPath',
+    'requestId',
+    'modes',
+    'directoryPreview',
+    'directoryBinding',
+    'limits',
+    'udp',
+    'env',
+    'workingDir',
+    'gracefulStop',
+    'forceStop',
+    'stopOnStdinEof',
+    'images',
+    'reasons',
+    'os',
+    'fileRoot',
+    'byMode',
+  ]) {
+    assert.ok(optionsSchema.properties[key] !== undefined, `节点选项缺少 ${key}`);
+  }
+  assert.deepEqual(schemas.NodeInstanceDirectory.required.sort(), ['name', 'path']);
+  assert.deepEqual(schemas.InstanceOperation.properties.status.enum, [
+    'pending',
+    'running',
+    'needsReview',
+    'completed',
+    'failed',
+  ]);
+  assert.ok(schemas.InstanceOperationStep.properties.status.enum.includes('leftUnchanged'));
+  assert.ok(schemas.InstanceView.required.includes('provider'));
+  assert.ok(schemas.InstanceView.properties.expiryPending !== undefined);
+  assert.ok(schemas.InstanceView.properties.gracefulStop !== undefined);
+  assert.ok(schemas.InstanceView.properties.forceStop !== undefined);
+  assert.equal(openapi.paths['/api/v1/nodes/{nodeId}/instance-options'].get !== undefined, true);
+  assert.equal(openapi.paths['/api/v1/nodes/{nodeId}/instance-options'].put !== undefined, true);
+  assert.equal(openapi.paths['/api/v1/nodes/{nodeId}/instance-directories'].get !== undefined, true);
+  assert.equal(openapi.paths['/api/v1/instances'].post.responses['202'] !== undefined, true);
+  assert.equal(openapi.paths['/api/v1/instance-operations/{op}'].get !== undefined, true);
+});

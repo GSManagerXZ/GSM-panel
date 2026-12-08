@@ -1,0 +1,341 @@
+/**
+ * 实例列表、创建与目录预览的接口封装。
+ * 面板后端保存实例定义、授权与调度；运行事实来自节点。浏览器只提交用户选择，
+ * 不自行选择 Agent 动作，也不把受理回执当成创建成功。
+ */
+import { requestJson, type RequestOptions } from './http';
+
+export const INSTANCES_PATH = '/api/v1/instances';
+export const INSTANCE_OPERATIONS_PATH = '/api/v1/instance-operations';
+
+/** 面板保存的实例方式；未知值原样展示，不猜语义 */
+export type InstanceMode = 'native' | 'pty' | 'docker';
+
+/** 资源限额按 Agent 的 camelCase 形状提交；内存是十进制字节字符串 */
+export interface InstanceLimits {
+  cpuMillicores?: number;
+  memoryBytes?: string;
+  taskLimit?: number;
+}
+
+export interface InstancePort {
+  hostPort: number;
+  containerPort: number;
+  hostIp?: string;
+  protocol?: 'tcp' | 'udp';
+}
+
+export interface InstanceMount {
+  /** 手填宿主绝对路径，或显式引用实例工作目录 */
+  source?: string;
+  useWorkDir?: boolean;
+  /** 容器内的绝对路径 */
+  target: string;
+  readOnly?: boolean;
+}
+
+/** process.native 的配置；mode 为 native 或 pty */
+export interface NativeInstanceConfig {
+  mode: 'native' | 'pty';
+  startCommand: string;
+  cwd?: string;
+  recordLogs?: boolean;
+  limits?: InstanceLimits;
+  cols?: number;
+  rows?: number;
+  stopOnStdinEof?: boolean;
+}
+
+/** process.docker 的配置；宿主与容器路径是两套命名空间 */
+export interface DockerInstanceConfig {
+  mode: 'docker';
+  image: string;
+  startCommand?: string;
+  ports: InstancePort[];
+  mounts: InstanceMount[];
+  limits?: InstanceLimits;
+  env?: Record<string, string>;
+  workingDir?: string;
+}
+
+export type InstanceConfig = NativeInstanceConfig | DockerInstanceConfig;
+
+/** 该节点实例能力中与界面字段有关的部分；缺省或 false 时不显示对应字段 */
+export interface InstanceFeatures {
+  limits: boolean;
+  udp: boolean;
+  env: boolean;
+  workingDir: boolean;
+  /** PTY 正常停止输入；创建/编辑表单单独处理 */
+  stopInput?: boolean;
+  /** 普通进程记录日志开关 */
+  recordLogs?: boolean;
+}
+
+export interface InstanceSummary {
+  /** 面板实例 ID；前端只当不透明字符串 */
+  id: string;
+  nodeId: string;
+  nodeName?: string;
+  /** 提供方插件 ID，例如 process.native；列表不据此猜能力 */
+  provider?: string;
+  external?: boolean;
+  name: string;
+  mode: InstanceMode | string;
+  /** 运行事实字符串；未识别值原样展示 */
+  state: string;
+  runId?: string;
+  runMode?: string;
+  /** 面板配置版本；编辑时用于并发校验 */
+  version?: number;
+  revision?: number | string;
+  /** 最后观测时间；节点离线或实例失联时用它标识，不把未知当已停止 */
+  observedAt?: string;
+  expiresAt?: string;
+  autoDelete?: boolean;
+  deleteAfterDays?: number;
+  memberIds?: number[];
+  workDir?: string;
+  terminal?: boolean;
+  resources?: boolean;
+  deleting?: boolean;
+  /** 按当前已核实 runMode/代次与运行状态；未核实为 false */
+  gracefulStop?: boolean;
+  forceStop?: boolean;
+  /** 已到期但尚未确认停机；列表显示「到期，待停机」 */
+  expiryPending?: boolean;
+  /** 最近一次实例操作；详情页用于续查原操作 */
+  operationId?: string;
+  operationStatus?: string;
+}
+
+export interface InstanceRun {
+  runId: string;
+  mode?: InstanceMode | string;
+  startedAt?: string;
+  cols?: number;
+  rows?: number;
+}
+
+/** 管理员读取的实例详情；普通用户按后端裁剪 */
+export interface InstanceDetail extends InstanceSummary {
+  version: number;
+  workDir: string;
+  createDirectory?: boolean;
+  config?: InstanceConfig;
+  stopInput?: string | null;
+  memberIds?: number[];
+  run?: InstanceRun;
+  terminal?: boolean;
+  resources?: boolean;
+  capabilities?: InstanceCapabilities;
+}
+
+/** 详情里的能力表；缺省视为不展示对应管理字段 */
+export interface InstanceCapabilities {
+  terminal?: boolean;
+  resources?: boolean;
+  env?: boolean;
+  ports?: boolean;
+  workingDir?: boolean;
+  limits?: boolean;
+  stopInput?: boolean;
+}
+
+export interface InstanceList {
+  instances: InstanceSummary[];
+}
+
+/** 某方式的字段能力；来自节点的 instancewire.Caps.byMode */
+export interface InstanceModeCaps {
+  terminal?: boolean;
+  resources?: boolean;
+  limits?: boolean;
+  udp?: boolean;
+  env?: boolean;
+  workingDir?: boolean;
+  gracefulStop?: boolean;
+  forceStop?: boolean;
+  stopOnStdinEof?: boolean;
+}
+
+/**
+ * 节点实例选项：GET 与 PUT 返回同一形状（扁平 instancewire.Caps）。
+ * modes 是节点真实支持的方式；不按 OS 名称猜。
+ */
+export interface InstanceNodeOptions {
+  nodeId?: string;
+  nodeName?: string;
+  /** 建议目录的节点级起点 */
+  basePath: string;
+  /** 后端按起点与唯一子名生成的建议目录 */
+  suggestedPath: string;
+  /** 与本次目录建议绑定；创建请求沿用同一个值 */
+  requestId?: string;
+  modes: string[];
+  directoryPreview: boolean;
+  /** 是否支持创建绑定目录（无法创建时仍可手填已有宿主目录） */
+  directoryBinding: boolean;
+  limits: string[];
+  udp: boolean;
+  env: boolean;
+  workingDir: boolean;
+  gracefulStop: boolean;
+  forceStop: boolean;
+  stopOnStdinEof: boolean;
+  images: string[];
+  /** 节点给出的不可用/限制原因，原样展示 */
+  reasons: string[];
+  /** 节点操作系统，用于路径校验；不用于猜能力 */
+  os: string;
+  /** 文件视图根；目录预览从这里开始 */
+  fileRoot: string;
+  byMode: Partial<Record<InstanceMode, InstanceModeCaps>>;
+}
+
+/** 远端目录预览（只读，管理员）；只列目录 */
+export interface InstanceDirectoryEntry {
+  name: string;
+  path: string;
+}
+
+export interface InstanceDirectoryPage {
+  path: string;
+  /** 无父级时为空串 */
+  parent?: string;
+  entries: InstanceDirectoryEntry[];
+  /** 无续页时为空串 */
+  nextCursor?: string;
+  /** 目录视图的授权代次；选择后随创建请求回送 */
+  generation?: string;
+}
+
+export interface InstanceAssignment {
+  /** users.id，int64；前端按安全整数校验后提交 */
+  memberIds: number[];
+  /** RFC 3339 UTC；null 表示不限期（创建接口要求显式给出） */
+  expiresAt: string | null;
+  autoDelete: boolean;
+  /** 0 表示未启用自动删除或使用默认 7 天；创建接口要求显式给出 */
+  deleteAfterDays: number;
+}
+
+/** 创建请求：requestId 由向导一次生成，重试沿用同一个值 */
+export interface CreateInstancePayload {
+  requestId: string;
+  nodeId: string;
+  name: string;
+  mode: InstanceMode;
+  workDir: string;
+  createDirectory: boolean;
+  /** 目录来自文件视图时显式标注；手填宿主路径时省略 */
+  directoryView?: 'file' | 'host';
+  /** 预览返回的授权代次；与 file 视图一起提交 */
+  directoryGeneration?: string;
+  config: InstanceConfig;
+  assignment: InstanceAssignment;
+  /** 仅 PTY：正常停止时原样写入的 UTF-8 文本（1–4096 字节） */
+  stopInput?: string;
+}
+
+/** 操作步骤；status 含 pending/running/completed/failed/needsReview/leftUnchanged */
+export interface InstanceOperationStep {
+  action: string;
+  target?: string;
+  status: string;
+  message?: string;
+  requestId?: string;
+  taskId?: string;
+}
+
+/**
+ * 创建与其它异步操作的视图。
+ * POST 返回 202 受理；只以本视图的终态为准，不把 202 当成功。
+ */
+export interface InstanceOperationView {
+  id: string;
+  instanceId?: string;
+  action?: string;
+  /** pending | running | needsReview | completed | failed */
+  status: string;
+  message?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  steps?: InstanceOperationStep[];
+}
+
+/** 浏览器本地等待上限：能力读取与操作查询都可能跨节点 RPC */
+export const INSTANCE_READ_TIMEOUT_MS = 30_000;
+export const INSTANCE_CREATE_TIMEOUT_MS = 60_000;
+
+export function instancePath(instanceId: string): string {
+  return `${INSTANCES_PATH}/${encodeURIComponent(instanceId)}`;
+}
+
+export function instanceOperationPath(operationId: string): string {
+  return `${INSTANCE_OPERATIONS_PATH}/${encodeURIComponent(operationId)}`;
+}
+
+export function instanceOptionsPath(nodeId: string): string {
+  return `/api/v1/nodes/${encodeURIComponent(nodeId)}/instance-options`;
+}
+
+export function instanceDirectoriesPath(nodeId: string): string {
+  return `/api/v1/nodes/${encodeURIComponent(nodeId)}/instance-directories`;
+}
+
+function withQuery(path: string, params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') {
+      search.set(key, value);
+    }
+  }
+  const text = search.toString();
+  return text === '' ? path : `${path}?${text}`;
+}
+
+export const instancesApi = {
+  list: (options: RequestOptions = {}) =>
+    requestJson<InstanceList>(INSTANCES_PATH, {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+      ...options,
+    }),
+
+  get: (instanceId: string, options: RequestOptions = {}) =>
+    requestJson<InstanceDetail>(instancePath(instanceId), {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+      ...options,
+    }),
+
+  /** 202 只代表操作已受理；必须轮询 instanceOperation 直到可信终态 */
+  create: (payload: CreateInstancePayload) =>
+    requestJson<InstanceOperationView>(INSTANCES_PATH, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
+    }),
+
+  operation: (operationId: string) =>
+    requestJson<InstanceOperationView>(instanceOperationPath(operationId), {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+    }),
+
+  options: (nodeId: string) =>
+    requestJson<InstanceNodeOptions>(instanceOptionsPath(nodeId), {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+    }),
+
+  saveBasePath: (nodeId: string, basePath: string) =>
+    requestJson<InstanceNodeOptions>(instanceOptionsPath(nodeId), {
+      method: 'PUT',
+      body: JSON.stringify({ basePath }),
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+    }),
+
+  directories: (nodeId: string, path: string, cursor?: string) =>
+    requestJson<InstanceDirectoryPage>(
+      withQuery(instanceDirectoriesPath(nodeId), { path, cursor }),
+      { timeoutMs: INSTANCE_READ_TIMEOUT_MS },
+    ),
+};

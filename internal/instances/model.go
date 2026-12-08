@@ -1,0 +1,243 @@
+// Package instances 管理面板上的实例授权和调度；运行事实须向原节点核实。
+package instances
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+)
+
+var (
+	ErrNotFound  = errors.New("实例或操作不存在，或当前账号无权访问")
+	ErrForbidden = errors.New("当前账号无权执行此实例操作")
+	ErrConflict  = errors.New("实例状态已变化或操作尚未核实，请刷新核对")
+	ErrInvalid   = errors.New("实例参数无效")
+)
+
+type Actor struct {
+	User      store.User
+	Recheck   func() error `json:"-"`
+	IP        string       `json:"-"`
+	SessionID string       `json:"-"`
+}
+
+func (a Actor) check(admin bool) error {
+	if a.Recheck == nil || a.User.ID <= 0 {
+		return store.ErrSessionNotFound
+	}
+	if err := a.Recheck(); err != nil {
+		return err
+	}
+	if (a.User.Role != "admin" && a.User.Role != "user") || (admin && a.User.Role != "admin") {
+		return ErrForbidden
+	}
+	return nil
+}
+
+type AssignmentInput struct {
+	Version         int64      `json:"version"`
+	MemberIDs       []int64    `json:"memberIds"`
+	ExpiresAt       *time.Time `json:"expiresAt"`
+	AutoDelete      bool       `json:"autoDelete"`
+	DeleteAfterDays int        `json:"deleteAfterDays"`
+}
+type CreateInput struct {
+	RequestID           string          `json:"requestId"`
+	NodeID              string          `json:"nodeId"`
+	Name                string          `json:"name"`
+	Mode                string          `json:"mode"`
+	WorkDir             string          `json:"workDir"`
+	CreateDirectory     bool            `json:"createDirectory"`
+	DirectoryView       string          `json:"directoryView,omitempty"`
+	DirectoryGeneration string          `json:"directoryGeneration,omitempty"`
+	Config              map[string]any  `json:"config"`
+	Assignment          AssignmentInput `json:"assignment"`
+	StopInput           string          `json:"stopInput,omitempty"`
+}
+type EditInput struct {
+	Version             int64          `json:"version"`
+	Name                string         `json:"name"`
+	WorkDir             string         `json:"workDir"`
+	CreateDirectory     bool           `json:"createDirectory"`
+	DirectoryView       string         `json:"directoryView,omitempty"`
+	DirectoryGeneration string         `json:"directoryGeneration,omitempty"`
+	Config              map[string]any `json:"config"`
+	Restart             bool           `json:"restart"`
+	StopInput           string         `json:"stopInput,omitempty"`
+}
+
+type Directory struct {
+	Path    string
+	Owned   bool
+	Binding map[string]any
+}
+type Record struct {
+	ID, NodeID, NodeName, Provider, RemoteID, Name, Mode, WorkDir, StopInput, State, RunID, RunMode string
+	Version, Revision                                                                               int64
+	ObservedAt, ExpiresAt                                                                           *time.Time
+	MemberIDs                                                                                       []int64
+	AutoDelete                                                                                      bool
+	DeleteAfterDays                                                                                 int
+	Directories                                                                                     []Directory
+	Terminal, Resources, Deleting, External                                                         bool
+}
+
+type Gateway interface {
+	Capabilities(context.Context, string) (instancewire.Caps, error)
+	List(context.Context, string, string) ([]instancewire.Snapshot, error)
+	Get(context.Context, string, string, string) (instancewire.Snapshot, error)
+	Call(context.Context, string, string, string, string, map[string]any) (map[string]any, error)
+	Submit(context.Context, string, string, string, string, map[string]any) (string, error)
+	Task(context.Context, string, string, string, string, string) (instancewire.TaskResult, error)
+	Directories(context.Context, string, string, string) (any, error)
+}
+
+type keyLock struct {
+	mu   sync.Mutex
+	refs int
+}
+type Service struct {
+	db             *store.Store
+	wire           Gateway
+	history        *audit.Store
+	logger         *slog.Logger
+	now            func() time.Time
+	lockMu         sync.Mutex
+	locks          map[string]*keyLock
+	changesMu      sync.Mutex
+	signal         chan struct{}
+	deleteMu       sync.Mutex
+	deletePreviews map[string]deleteConfirmation
+}
+
+func New(db *store.Store, wire Gateway, history *audit.Store, logger *slog.Logger) *Service {
+	return &Service{db: db, wire: wire, history: history, logger: logger, now: time.Now}
+}
+func (s *Service) lock(key string) func() {
+	s.lockMu.Lock()
+	if s.locks == nil {
+		s.locks = make(map[string]*keyLock)
+	}
+	l := s.locks[key]
+	if l == nil {
+		l = &keyLock{}
+		s.locks[key] = l
+	}
+	l.refs++
+	s.lockMu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.lockMu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(s.locks, key)
+		}
+		s.lockMu.Unlock()
+	}
+}
+func (s *Service) Changes() <-chan struct{} {
+	s.changesMu.Lock()
+	defer s.changesMu.Unlock()
+	if s.signal == nil {
+		s.signal = make(chan struct{})
+	}
+	return s.signal
+}
+func (s *Service) changed() { s.NotifyAccessChange() }
+func (s *Service) NotifyAccessChange() {
+	if s == nil {
+		return
+	}
+	s.changesMu.Lock()
+	defer s.changesMu.Unlock()
+	if s.signal != nil {
+		close(s.signal)
+		s.signal = nil
+	}
+}
+
+func decodeRecord(b []byte, err error) (r Record, e error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	if err != nil {
+		return r, err
+	}
+	err = json.Unmarshal(b, &r)
+	return r, err
+}
+func (s *Service) load(ctx context.Context, id string) (Record, error) {
+	return decodeRecord(s.db.Instance(ctx, id))
+}
+func (s *Service) lookup(ctx context.Context, node, provider, remote string) (Record, error) {
+	return decodeRecord(s.db.LookupInstance(ctx, node, provider, remote))
+}
+func (s *Service) all(ctx context.Context) ([]Record, error) {
+	rows, err := s.db.Instances(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Record, 0, len(rows))
+	for _, b := range rows {
+		r, e := decodeRecord(b, nil)
+		if e != nil {
+			return nil, e
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+func (s *Service) put(ctx context.Context, r Record) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.db.SaveInstance(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, b)
+}
+func (s *Service) getBase(ctx context.Context, node string) (string, error) {
+	return s.db.InstanceBase(ctx, node)
+}
+func (s *Service) setBase(ctx context.Context, node, path string) error {
+	return s.db.SetInstanceBase(ctx, node, path)
+}
+func (s *Service) authorized(ctx context.Context, a Actor, id string, admin bool) (Record, error) {
+	if err := a.check(admin); err != nil {
+		return Record{}, err
+	}
+	r, err := s.load(ctx, id)
+	if err != nil {
+		return Record{}, err
+	}
+	if a.User.Role != "admin" && (r.RemoteID == "" || r.Deleting || !slices.Contains(r.MemberIDs, a.User.ID) || r.ExpiresAt != nil && !s.now().Before(*r.ExpiresAt)) {
+		return Record{}, ErrNotFound
+	}
+	return r, nil
+}
+func (s *Service) record(ctx context.Context, a Actor, code, label, target, outcome string) {
+	if s.history == nil {
+		return
+	}
+	transport := "rest"
+	if a.User.ID == 0 {
+		transport = "scheduler"
+		a.User.Username = "系统调度"
+	} else if code == "useInstanceTerminal" {
+		transport = "ws"
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	err := s.history.Record(ctx, audit.Entry{OccurredAt: s.now().UTC(), Transport: transport, UserID: a.User.ID, Username: a.User.Username, RequesterIP: a.IP, Operation: code, OperationLabel: label, TargetID: target, Outcome: outcome})
+	if err != nil && s.logger != nil {
+		s.logger.Error("保存实例操作审计失败", "operation", code, "error", err)
+	}
+}
