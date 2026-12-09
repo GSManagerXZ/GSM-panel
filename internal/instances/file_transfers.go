@@ -66,6 +66,7 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 		return FileTransferTicket{}, fileConflict("本次会话或实例授权即将到期，未签发直传票据")
 	}
 	receipt := newFileReceipt(a, r, uuid.NewString(), in.Direction)
+	receipt.FilePath = in.Path
 	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, *deadline)
 	if errors.Is(err, instancewire.ErrFileMixedContent) {
 		return FileTransferTicket{}, fileConflict(instancewire.ErrFileMixedContent.Error())
@@ -87,6 +88,7 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 		abandon()
 		return FileTransferTicket{}, fileConflict("无法保存原直传编号，未交付票据")
 	}
+	s.syncFileTransferTask(persist, receipt)
 	if in.Direction == "upload" {
 		s.fileAudit(persist, receipt, "issueUpload", "issued")
 	}
@@ -138,8 +140,10 @@ func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt) (fileR
 	switch node.GetState() {
 	case pb.TransferState_TRANSFER_STATE_READY:
 		view.Status = "ready"
+		s.syncFileTransferTask(ctx, r)
 	case pb.TransferState_TRANSFER_STATE_IN_PROGRESS:
 		view.Status = opRunning
+		s.syncFileTransferTask(ctx, r)
 	case pb.TransferState_TRANSFER_STATE_COMPLETE:
 		s.finishFileTransfer(ctx, &r, opCompleted, "节点已确认传输完成")
 	case pb.TransferState_TRANSFER_STATE_FAILED:
@@ -164,6 +168,7 @@ func (s *Service) finishFileTransfer(ctx context.Context, r *fileReceipt, outcom
 		s.lifecycleDiagnosticIf(persist, "保存直传状态失败", err)
 		return
 	}
+	s.syncFileTransferTask(persist, *r)
 	if r.Action == "upload" {
 		s.fileAudit(persist, *r, "finishUpload", outcome)
 	}
@@ -222,8 +227,14 @@ func (s *Service) renewFileTransfer(ctx context.Context, id string) {
 func (s *Service) runFileReceipts(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	repairPending := true
 	for ctx.Err() == nil {
 		wake := s.Changes()
+		if repairPending {
+			err := s.repairFileOperationTasks(ctx)
+			repairPending = err != nil
+			s.lifecycleDiagnosticIf(ctx, "恢复文件任务中心状态失败", err)
+		}
 		if rows, err := s.db.DueInstanceFileReceipts(ctx, s.now()); err == nil {
 			var group sync.WaitGroup
 			lanes := make(chan struct{}, 16)

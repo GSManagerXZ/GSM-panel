@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ToastNotice } from '../../../../components/ToastNotice';
+import { Button, Tooltip } from '@douyinfe/semi-ui';
 import {
-  parseResourceEvent,
-  RESOURCES_SUBPROTOCOL,
-  RESOURCE_KIND_LABELS,
-  resourceSocketUrl,
-  type ResourceSample,
-} from '../streams';
+  IconActivity,
+  IconArrowDown,
+  IconArrowUp,
+  IconBolt,
+  IconDisc,
+  IconDownload,
+  IconGlobe,
+  IconLayers,
+  IconPulse,
+  IconRefresh,
+  IconUpload,
+} from '@douyinfe/semi-icons';
+import { ToastNotice } from '../../../../components/ToastNotice';
+import { formatBytes } from '../../../../lib/format';
+import { InfoHint } from '../InfoHint';
+import { chartAreaPath, chartPath } from '../model';
 import {
   countText,
   isRunningState,
@@ -14,7 +24,13 @@ import {
   rateOf,
   seriesOf,
 } from '../power';
-import { formatBytes } from '../../../../lib/format';
+import {
+  parseResourceEvent,
+  RESOURCES_SUBPROTOCOL,
+  RESOURCE_KIND_LABELS,
+  resourceSocketUrl,
+  type ResourceSample,
+} from '../streams';
 import { MetricCard } from './MetricCard';
 import styles from '../detail.module.css';
 
@@ -43,13 +59,27 @@ function bytesText(value: number | null): string {
 }
 
 function rateText(value: number | null): string {
-  return value === null ? '等待第二个样本' : `${formatBytes(Math.round(value))}/s`;
+  return value === null ? '—' : `${formatBytes(Math.round(value))}/s`;
+}
+
+/** 计算同代次相邻有效样本的网络吞吐序列（B/s），用于紧凑迷你趋势图 */
+function networkThroughputSeries(samples: ResourceSample[]): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < samples.length; i += 1) {
+    const prev = samples[i - 1];
+    const curr = samples[i];
+    const rx = rateOf(prev, curr, (s) => s.rxBytes);
+    const tx = rateOf(prev, curr, (s) => s.txBytes);
+    if (rx !== null || tx !== null) {
+      out.push((rx ?? 0) + (tx ?? 0));
+    }
+  }
+  return out;
 }
 
 /**
- * 前台资源：只在「实例正在运行 + 标签页可见」时订阅，切后台、换代次、
- * 离开页面或撤权都会断开上游并清空当前视图样本（速率基线一起清掉）。
- * 每个指标按实际样本渲染：节点没报告的项不出现，不填 0、不换算成磁盘容量。
+ * 实时资源区：去标题、去常驻说明文字，用图标与图表直出核心指标，口径提示收进 ? 浮层。
+ * 只在「实例运行中 + 标签页可见」时订阅；切后台、换代次、离开页面或断线立即退订并清空样本。
  */
 export function ResourcePanel({ instanceId, mode, state, runId, capable }: ResourcePanelProps) {
   const running = isRunningState(state);
@@ -85,8 +115,7 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
     setFailure(null);
   }, [runId, running]);
 
-  // 离开订阅条件（切后台、实例停下、离开代次）就清空当前视图样本：
-  // 回来看到的是新订阅的新样本，不沿用断流前的旧值，也不跨断流算速率
+  // 离开订阅条件就清空当前视图样本与速率基线
   useEffect(() => {
     if (capable && running && visible && runId !== undefined && runId !== '') {
       return;
@@ -144,7 +173,6 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
         return;
       }
       if (event.runId !== undefined && event.runId !== runId) {
-        // 代次不一致的样本不进图：宁可缺一格，也不混数据
         return;
       }
       setSamples((previous) => [...previous, event.sample].slice(-MAX_SAMPLES));
@@ -154,7 +182,6 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
       if (cancelled) {
         return;
       }
-      // 断流后不保留旧样本：速率基线随样本一起清掉，避免跨断流求差
       setSamples([]);
       setPhase((current) => (current === 'error' ? current : 'closed'));
     };
@@ -169,32 +196,6 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
   const previous = samples.length < 2 ? undefined : samples[samples.length - 2];
   const docker = mode === 'docker';
 
-  const statusText = (() => {
-    if (!capable) {
-      return '该实例类型不提供前台资源读数。';
-    }
-    if (!running) {
-      return '实例未运行，没有资源样本；不会订阅后台采样。';
-    }
-    if (!visible) {
-      return '当前标签页不可见，已停止订阅上游资源（回到本页会重新订阅一次）。';
-    }
-    switch (phase) {
-      case 'connecting':
-        return '正在订阅资源…';
-      case 'waiting':
-        return '已订阅，等待节点首个样本。';
-      case 'streaming':
-        return `正在接收样本（保留最近 ${samples.length} 个）。`;
-      case 'closed':
-        return '节点已结束资源订阅；不会自动重连。刷新或重新进入实例可再订阅。';
-      case 'error':
-        return '资源订阅失败。';
-      default:
-        return '等待订阅。';
-    }
-  })();
-
   const cards: ReactNode[] = [];
   if (last !== undefined) {
     const cpuValues = seriesOf(samples, (sample) => sample.cpuPercent);
@@ -205,9 +206,10 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
       cards.push(
         <MetricCard
           key="cpu"
+          icon={<IconBolt />}
           label="CPU"
           valueText={percentText(last.cpuPercent)}
-          hint="100% = 1 个逻辑核；节点未报告的样本不参与趋势"
+          hint="100% = 1 个逻辑核；节点未报告的样本不参与趋势。仅在当前页面可见时保留内存样本，不落盘。"
           values={cpuValues}
           formatValue={(value) => `${value.toFixed(0)}%`}
           tone="cpu"
@@ -222,11 +224,14 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
       if (limit !== null) {
         parts.push(`限额 ${formatBytes(limit)}`);
       }
+      parts.push('仅保留当前视图内存样本，切后台或断线即清空。');
       cards.push(
         <MetricCard
           key="memory"
+          icon={<IconLayers />}
           label="内存"
           valueText={formatBytes(last.memoryBytes)}
+          subValue={limit === null ? undefined : ` / ${formatBytes(limit)}`}
           hint={parts.join(' · ')}
           values={memoryValues}
           formatValue={(value) => formatBytes(Math.round(value))}
@@ -245,8 +250,10 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
       cards.push(
         <MetricCard
           key="tasks"
+          icon={<IconActivity />}
           label="任务数"
           valueText={countText(last.taskCount)}
+          subValue={limit === null ? undefined : ` / ${limit}`}
           hint={parts.join(' · ')}
           values={taskValues}
           formatValue={(value) => String(Math.round(value))}
@@ -258,33 +265,75 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
     if (docker && (last.rxBytes !== null || last.txBytes !== null)) {
       const rxRate = previous === undefined ? null : rateOf(previous, last, (sample) => sample.rxBytes);
       const txRate = previous === undefined ? null : rateOf(previous, last, (sample) => sample.txBytes);
+      const netSeries = networkThroughputSeries(samples);
+      const netLine = chartPath(netSeries);
+      const netArea = chartAreaPath(netSeries);
       cards.push(
         <article className={styles.metric} data-tone="network" key="network">
           <div className={styles.metricHead}>
-            <span className={styles.metricLabel}>网络</span>
-            <span className={styles.metricValue}>
-              {last.rxBytes === null ? null : `下 ${rateText(rxRate)}`}
-              {last.rxBytes === null || last.txBytes === null ? null : ' · '}
-              {last.txBytes === null ? null : `上 ${rateText(txRate)}`}
+            <span className={styles.metricTitleGroup}>
+              <span className={styles.metricIcon} aria-hidden="true">
+                <IconGlobe />
+              </span>
+              <span className={styles.metricLabel}>网络</span>
+              <InfoHint
+                label="网络统计说明"
+                content="累计字节不是磁盘容量；速率只由同代次相邻有效样本求差，首样本或计数器回退时显示 —。仅保留当前视图有限样本。"
+              />
+            </span>
+            <span className={styles.ioRateGroup}>
+              {last.rxBytes === null ? null : (
+                <Tooltip content="下行速率（接收）" trigger="hover">
+                  <span className={styles.ioRateItem} aria-label={`下行速率 ${rateText(rxRate)}`}>
+                    <IconArrowDown className={styles.netDownIcon} size="small" aria-hidden="true" />
+                    <span>{rateText(rxRate)}</span>
+                  </span>
+                </Tooltip>
+              )}
+              {last.txBytes === null ? null : (
+                <Tooltip content="上行速率（发送）" trigger="hover">
+                  <span className={styles.ioRateItem} aria-label={`上行速率 ${rateText(txRate)}`}>
+                    <IconArrowUp className={styles.netUpIcon} size="small" aria-hidden="true" />
+                    <span>{rateText(txRate)}</span>
+                  </span>
+                </Tooltip>
+              )}
             </span>
           </div>
-          <dl className={styles.metricPairs}>
+
+          {netLine === '' ? null : (
+            <div className={styles.miniSparkWrap}>
+              <svg
+                className={styles.miniSparkSvg}
+                viewBox="0 0 100 32"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label="网络实时速率趋势"
+              >
+                <path d={netArea} className={styles.metricArea} />
+                <path d={netLine} className={styles.metricLine} vectorEffect="non-scaling-stroke" />
+              </svg>
+            </div>
+          )}
+
+          <div className={styles.ioTotalsRow}>
             {last.rxBytes === null ? null : (
-              <div>
-                <dt>累计接收</dt>
-                <dd>{bytesText(last.rxBytes)}</dd>
-              </div>
+              <Tooltip content="累计接收字节" trigger="hover">
+                <span className={styles.ioTotalChip} aria-label={`累计接收 ${bytesText(last.rxBytes)}`}>
+                  <IconArrowDown className={styles.netDownIcon} size="small" aria-hidden="true" />
+                  <span className={styles.mono}>{bytesText(last.rxBytes)}</span>
+                </span>
+              </Tooltip>
             )}
             {last.txBytes === null ? null : (
-              <div>
-                <dt>累计发送</dt>
-                <dd>{bytesText(last.txBytes)}</dd>
-              </div>
+              <Tooltip content="累计发送字节" trigger="hover">
+                <span className={styles.ioTotalChip} aria-label={`累计发送 ${bytesText(last.txBytes)}`}>
+                  <IconArrowUp className={styles.netUpIcon} size="small" aria-hidden="true" />
+                  <span className={styles.mono}>{bytesText(last.txBytes)}</span>
+                </span>
+              </Tooltip>
             )}
-          </dl>
-          <p className={styles.metricHint}>
-            累计字节不是磁盘容量；速率只由同代次相邻有效样本求差，首样本或计数器回退时显示等待。
-          </p>
+          </div>
         </article>,
       );
     }
@@ -293,71 +342,99 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
       cards.push(
         <article className={styles.metric} data-tone="memory" key="blockio">
           <div className={styles.metricHead}>
-            <span className={styles.metricLabel}>块 I/O</span>
-            <span className={styles.metricValue}>
-              {last.readBytes === null ? null : `读 ${bytesText(last.readBytes)}`}
-              {last.readBytes === null || last.writeBytes === null ? null : ' · '}
-              {last.writeBytes === null ? null : `写 ${bytesText(last.writeBytes)}`}
+            <span className={styles.metricTitleGroup}>
+              <span className={styles.metricIcon} aria-hidden="true">
+                <IconDisc />
+              </span>
+              <span className={styles.metricLabel}>块 I/O</span>
+              <InfoHint
+                label="块 I/O 说明"
+                content="容器主进程的累计读写字节，由节点按样本上报；不是磁盘容量或剩余空间。"
+              />
             </span>
           </div>
-          <p className={styles.metricHint}>
-            容器主进程的累计读写字节，由节点按样本上报；不是磁盘容量或剩余空间。
-          </p>
+          <div className={styles.ioBlockGrid}>
+            {last.readBytes === null ? null : (
+              <Tooltip content="累计读取字节" trigger="hover">
+                <div className={styles.ioBlockTile} aria-label={`累计读取 ${bytesText(last.readBytes)}`}>
+                  <IconDownload className={styles.ioReadIcon} aria-hidden="true" />
+                  <span className={`${styles.ioBlockValue} ${styles.mono}`}>
+                    {bytesText(last.readBytes)}
+                  </span>
+                </div>
+              </Tooltip>
+            )}
+            {last.writeBytes === null ? null : (
+              <Tooltip content="累计写入字节" trigger="hover">
+                <div className={styles.ioBlockTile} aria-label={`累计写入 ${bytesText(last.writeBytes)}`}>
+                  <IconUpload className={styles.ioWriteIcon} aria-hidden="true" />
+                  <span className={`${styles.ioBlockValue} ${styles.mono}`}>
+                    {bytesText(last.writeBytes)}
+                  </span>
+                </div>
+              </Tooltip>
+            )}
+          </div>
         </article>,
       );
     }
   }
 
-  const showEmptyWait = capable && running && visible && (phase === 'connecting' || phase === 'waiting') && samples.length === 0;
-  const showNoMetrics = last !== undefined && cards.length === 0;
+  const compactStatus = (() => {
+    if (!capable || !running) {
+      return null;
+    }
+    if (!visible) {
+      return '后台暂停采样';
+    }
+    if (phase === 'connecting' || phase === 'waiting') {
+      return '等待资源样本…';
+    }
+    if (phase === 'closed') {
+      return '资源流已断开';
+    }
+    if (phase === 'error') {
+      return '资源订阅失败';
+    }
+    if (last !== undefined && cards.length === 0) {
+      return '当前代次无可用资源读数';
+    }
+    return null;
+  })();
+
+  if (cards.length === 0 && compactStatus === null && failure === null) {
+    return null;
+  }
 
   return (
-    <section className={styles.section} id="instance-resources" aria-label="前台资源">
-      <div className={styles.sectionHead}>
-        <h2 className={styles.sectionTitle} id="instance-resources-title" tabIndex={-1}>
-          前台资源
-        </h2>
-        <span className={styles.sectionMeta} role="status" aria-live="polite">
-          {statusText}
-        </span>
-        {phase === 'closed' || phase === 'error' ? (
-          <button
-            type="button"
-            className={styles.linkButton}
-            onClick={() => {
-              setAttempt((value) => value + 1);
-            }}
-          >
-            重新订阅
-          </button>
-        ) : null}
-      </div>
-
+    <section className={styles.resourceZone} aria-label="实时资源监控">
       {failure === null ? null : (
-        <ToastNotice
-          type="danger"
-          description={failure}
-          onClose={() => setFailure(null)}
-        />
+        <ToastNotice type="danger" description={failure} onClose={() => setFailure(null)} />
       )}
 
-      {showEmptyWait ? (
-        <div className={styles.resourcePlaceholder} role="status" aria-live="polite">
-          已订阅，等待节点首个样本；在拿到样本前不显示任何数值，也不把缺失项当作 0。
+      {cards.length > 0 ? (
+        <div className={styles.metricGrid}>{cards}</div>
+      ) : compactStatus !== null ? (
+        <div className={styles.resourceStatusPill} role="status" aria-live="polite">
+          <IconPulse aria-hidden="true" />
+          <span>{compactStatus}</span>
+          <InfoHint
+            label="资源采样说明"
+            content="只保留当前视图有限内存样本，不落盘；切后台、离开实例、撤权或断线会立即取消上游订阅并清空样本与速率基线。"
+          />
+          {phase === 'closed' || phase === 'error' ? (
+            <Tooltip content="重新订阅资源" trigger="hover">
+              <Button
+                size="small"
+                theme="borderless"
+                icon={<IconRefresh />}
+                aria-label="重新订阅资源"
+                onClick={() => setAttempt((value) => value + 1)}
+              />
+            </Tooltip>
+          ) : null}
         </div>
       ) : null}
-
-      {showNoMetrics ? (
-        <div className={styles.resourcePlaceholder} role="status" aria-live="polite">
-          节点已回报样本，但这一代次没有可用的 CPU、内存、任务数或 I/O 读数；缺失项不显示，也不填 0。
-        </div>
-      ) : null}
-
-      {cards.length === 0 ? null : <div className={styles.metricGrid}>{cards}</div>}
-
-      <p className={styles.note}>
-        只保留当前视图的有限内存样本，不写数据库、浏览器存储或日志；切后台、离开实例、撤权或断线会立即取消上游订阅并清空样本与速率基线。
-      </p>
     </section>
   );
 }

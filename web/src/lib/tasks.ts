@@ -1,8 +1,103 @@
 /**
- * 任务列表的展示规则：状态词、进度值、创建者与缺失字段的文案。
+ * 异步任务的展示与通知分类规则：状态词、进度值、任务类型中文名、列表合并及 Notification 判定。
  * 只翻译契约里写明的状态；其余原样展示并保持中性色，不猜语义。
  */
-import type { TaskSummary } from '../api/tasks';
+import type { TaskScope, TaskStatus, TaskSummary } from '../api/tasks';
+
+export type TaskStreamEvent =
+  | { type: 'snapshot'; items: TaskSummary[]; nextBefore?: number }
+  | { type: 'task'; task: TaskSummary }
+  | { type: 'error'; code: string; message: string };
+
+export const TASKS_STREAM_SUBPROTOCOL = 'gsm-tasks-v1';
+
+/** 构造同源 WebSocket 地址；HTTP -> ws，HTTPS -> wss，保持同主机与端口 */
+export function tasksStreamUrl(scope: TaskScope, pageHref: string): string {
+  const url = new URL('/api/v1/tasks/stream', pageHref);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.searchParams.set('scope', scope);
+  return url.toString();
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readTaskSummary(raw: unknown): TaskSummary | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  if (
+    typeof raw.id !== 'number' ||
+    !Number.isSafeInteger(raw.id) ||
+    typeof raw.ownerId !== 'number' ||
+    typeof raw.type !== 'string' ||
+    typeof raw.title !== 'string' ||
+    typeof raw.status !== 'string' ||
+    typeof raw.progress !== 'number' ||
+    typeof raw.createdAt !== 'string' ||
+    typeof raw.updatedAt !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    ownerId: raw.ownerId,
+    username: typeof raw.username === 'string' ? raw.username : '',
+    type: raw.type,
+    title: raw.title,
+    status: raw.status as TaskStatus,
+    progress: raw.progress,
+    message: typeof raw.message === 'string' ? raw.message : '',
+    error: typeof raw.error === 'string' ? raw.error : '',
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : undefined,
+    finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : undefined,
+  };
+}
+
+/** 解析异步任务 WebSocket 服务端帧；非法帧返回 null 不影响连接 */
+export function parseTaskStreamEvent(raw: string): TaskStreamEvent | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || typeof parsed.type !== 'string') {
+    return null;
+  }
+  if (parsed.type === 'snapshot') {
+    if (!Array.isArray(parsed.items)) {
+      return null;
+    }
+    const items: TaskSummary[] = [];
+    for (const entry of parsed.items) {
+      const task = readTaskSummary(entry);
+      if (task !== null) {
+        items.push(task);
+      }
+    }
+    const nextBefore =
+      typeof parsed.nextBefore === 'number' && Number.isSafeInteger(parsed.nextBefore)
+        ? parsed.nextBefore
+        : undefined;
+    return { type: 'snapshot', items, nextBefore };
+  }
+  if (parsed.type === 'task') {
+    const task = readTaskSummary(parsed.task);
+    return task === null ? null : { type: 'task', task };
+  }
+  if (parsed.type === 'error') {
+    return {
+      type: 'error',
+      code: typeof parsed.code === 'string' ? parsed.code : '',
+      message: typeof parsed.message === 'string' ? parsed.message : '',
+    };
+  }
+  return null;
+}
 
 export type TaskTone = 'green' | 'red' | 'grey' | 'blue' | 'amber';
 
@@ -10,6 +105,42 @@ export interface TaskStatusMeta {
   label: string;
   tone: TaskTone;
 }
+
+export interface TaskNotificationSpec {
+  level: 'info' | 'success' | 'warning' | 'error';
+  title: string;
+  detail: string;
+  duration: number;
+}
+
+const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
+  'system-upgrade.inspection': '离线包预检',
+  'panel-upgrade.apply': '面板升级',
+  'node-upgrade.agent': '节点升级',
+  'node-plugin.install': '安装插件',
+  'node-plugin.upgrade': '更新插件',
+  'node-plugin.bundle-upgrade': '文件组件更新',
+  'node-plugin.enable': '启用插件',
+  'node-plugin.disable': '禁用插件',
+  'node-plugin.reload': '重载插件',
+  'node-plugin.force-stop': '强停插件',
+  'node-plugin.uninstall': '卸载插件',
+  'node-plugin.save-config': '插件配置',
+  'instance.create': '创建实例',
+  'instance.edit': '编辑实例',
+  'instance.start': '启动实例',
+  'instance.stop': '停止实例',
+  'instance.restart': '重启实例',
+  'instance.force-stop': '立即终止',
+  'instance.delete': '删除实例',
+  'instance.expire': '到期停机',
+  'instance-file.copy': '复制文件',
+  'instance-file.archive': '压缩文件',
+  'instance-file.extract': '解压文件',
+  'instance-file.delete': '删除目录',
+  'instance-file.upload': '上传文件',
+  'instance-file.download': '下载文件',
+};
 
 /** 排队中只是等待，不需要注意；已中断没有跑完，用琥珀色提示可能需要核对 */
 export function taskStatusMeta(status: string): TaskStatusMeta {
@@ -23,12 +154,16 @@ export function taskStatusMeta(status: string): TaskStatusMeta {
     case 'failed':
       return { label: '失败', tone: 'red' };
     case 'interrupted':
-      return { label: '已中断', tone: 'amber' };
+      return { label: '待核查', tone: 'amber' };
     default: {
       const trimmed = status.trim();
       return { label: trimmed === '' ? '未返回' : trimmed, tone: 'grey' };
     }
   }
+}
+
+export function isActiveTaskStatus(status: string): boolean {
+  return status === 'queued' || status === 'running';
 }
 
 /** 接口约定 progress 是 0-100；异常值按 0 处理，不替后台补完成度 */
@@ -62,12 +197,12 @@ export function taskOwnerLabel(task: TaskSummary): string {
 }
 
 /**
- * error 字段同时承载失败与中断摘要：失败用「失败原因」，面板重启后的
- * 不确定结果用「中断说明」并配警告色，其余情况按通用错误信息处理。
+ * error 字段同时承载失败与中断摘要：失败用「失败原因」，面板重启或结果未证实的
+ * 不确定状态用「核查说明」并配警告色，其余情况按通用错误信息处理。
  */
 export function taskErrorMeta(status: string): { title: string; warning: boolean } {
   if (status === 'interrupted') {
-    return { title: '中断说明', warning: true };
+    return { title: '核查说明', warning: true };
   }
   if (status === 'failed') {
     return { title: '失败原因', warning: false };
@@ -84,4 +219,134 @@ export function taskTitleText(task: TaskSummary): string {
 export function taskTypeText(task: TaskSummary): string {
   const type = task.type.trim();
   return type === '' ? '未返回类型' : type;
+}
+
+/** 界面可读中文分类；未登记类型原样回落 */
+export function taskTypeLabel(type: string): string {
+  const trimmed = type.trim();
+  if (trimmed === '') {
+    return '异步任务';
+  }
+  return TASK_TYPE_LABELS[trimmed] ?? trimmed;
+}
+
+/** 插入或更新单条任务，保持按编号降序且无重复 */
+export function upsertTaskList(items: TaskSummary[], incoming: TaskSummary): TaskSummary[] {
+  const index = items.findIndex((item) => item.id === incoming.id);
+  if (index >= 0) {
+    const next = items.slice();
+    next[index] = incoming;
+    return next;
+  }
+  const next = [...items, incoming];
+  next.sort((a, b) => b.id - a.id);
+  return next;
+}
+
+/** 将列表请求期间收到的实时更新覆盖到响应上。 */
+export function mergeConcurrentTaskUpdates(
+  items: TaskSummary[],
+  updates: ReadonlyMap<number, TaskSummary>,
+): TaskSummary[] {
+  let merged = items;
+  for (const task of updates.values()) {
+    merged = upsertTaskList(merged, task);
+  }
+  return merged;
+}
+
+/** 合并翻页加载的更早任务，保留已有实时更新记录 */
+export function mergeTaskPage(existing: TaskSummary[], older: TaskSummary[]): TaskSummary[] {
+  if (older.length === 0) {
+    return existing;
+  }
+  const byId = new Map<number, TaskSummary>();
+  for (const item of older) {
+    byId.set(item.id, item);
+  }
+  for (const item of existing) {
+    byId.set(item.id, item);
+  }
+  return [...byId.values()].sort((a, b) => b.id - a.id);
+}
+
+/**
+ * 判定某次任务状态变化是否需要触发全局 Semi Notification：
+ * - 新任务入队/运行：触发 info「已加入异步任务」；
+ * - 首次到达成功/失败/待核查（或从旧状态迁移至这些终态）：分别触发 success / error / warning；
+ * - queued -> running 或仅进度递增不重复弹窗，避免打扰。
+ */
+export function classifyTaskNotification(
+  previousStatus: TaskStatus | undefined,
+  task: TaskSummary,
+): TaskNotificationSpec | null {
+  const title = taskTitleText(task);
+  const message = task.message.trim();
+  const error = task.error.trim();
+
+  if (previousStatus === undefined) {
+    switch (task.status) {
+      case 'queued':
+      case 'running':
+        return {
+          level: 'info',
+          title: '已加入异步任务',
+          detail: message === '' ? title : `${title} · ${message}`,
+          duration: 3.5,
+        };
+      case 'succeeded':
+        return {
+          level: 'success',
+          title: '异步任务已完成',
+          detail: message === '' ? title : `${title} · ${message}`,
+          duration: 4,
+        };
+      case 'failed':
+        return {
+          level: 'error',
+          title: '异步任务失败',
+          detail: error === '' ? title : `${title}：${error}`,
+          duration: 6,
+        };
+      case 'interrupted':
+        return {
+          level: 'warning',
+          title: '异步任务待核查',
+          detail: error === '' ? title : `${title}：${error}`,
+          duration: 6,
+        };
+      default:
+        return null;
+    }
+  }
+
+  if (previousStatus === task.status) {
+    return null;
+  }
+
+  switch (task.status) {
+    case 'succeeded':
+      return {
+        level: 'success',
+        title: '异步任务已完成',
+        detail: message === '' ? title : `${title} · ${message}`,
+        duration: 4,
+      };
+    case 'failed':
+      return {
+        level: 'error',
+        title: '异步任务失败',
+        detail: error === '' ? title : `${title}：${error}`,
+        duration: 6,
+      };
+    case 'interrupted':
+      return {
+        level: 'warning',
+        title: '异步任务待核查',
+        detail: error === '' ? title : `${title}：${error}`,
+        duration: 6,
+      };
+    default:
+      return null;
+  }
 }

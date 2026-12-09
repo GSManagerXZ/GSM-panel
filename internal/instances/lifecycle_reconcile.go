@@ -197,6 +197,7 @@ func (s *Service) finishDeletion(ctx context.Context, op *operationRecord) error
 	if err = s.db.FinishInstanceDeletion(ctx, op.ID, r.ID, r.NodeID, r.Provider, r.RemoteID, b); err != nil {
 		return err
 	}
+	s.syncOperationTask(ctx, *op)
 	s.changed()
 	s.writeLifecycleAudit(ctx, op, "finishInstanceDeletion", deletionAuditLabel(op, "结束删除实例"), op.Status)
 	return nil

@@ -1,0 +1,295 @@
+/**
+ * 异步任务实时流、Notification 通知分类与实例终端尺寸持久化测试。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  classifyTaskNotification,
+  isActiveTaskStatus,
+  mergeConcurrentTaskUpdates,
+  mergeTaskPage,
+  parseTaskStreamEvent,
+  tasksStreamUrl,
+  taskTypeLabel,
+  upsertTaskList,
+} from '../src/lib/tasks.ts';
+import {
+  clampTerminalHeight,
+  clampTerminalWidth,
+  DEFAULT_TERMINAL_HEIGHT,
+  MAX_TERMINAL_HEIGHT,
+  MAX_TERMINAL_WIDTH,
+  MIN_TERMINAL_HEIGHT,
+  MIN_TERMINAL_WIDTH,
+  readSavedTerminalHeight,
+  readSavedTerminalWidth,
+  resolveDraggedTerminalWidth,
+  saveTerminalHeight,
+  saveTerminalWidth,
+  TERMINAL_HEIGHT_STORAGE_KEY,
+  TERMINAL_WIDTH_STORAGE_KEY,
+} from '../src/pages/instances/detail/terminal/terminalSize.ts';
+
+const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SRC_ROOT = path.join(WEB_ROOT, 'src');
+
+function sampleTask(overrides = {}) {
+  return {
+    id: 10,
+    ownerId: 1,
+    username: 'admin',
+    type: 'instance.start',
+    title: '启动实例：MC Java',
+    status: 'queued',
+    progress: 10,
+    message: '等待派发',
+    error: '',
+    createdAt: '2026-12-09T12:00:00Z',
+    updatedAt: '2026-12-09T12:00:01Z',
+    ...overrides,
+  };
+}
+
+test('异步任务实时流地址：HTTP 用 ws，HTTPS 用 wss，并保留 scope', () => {
+  assert.equal(
+    tasksStreamUrl('mine', 'http://127.0.0.1:8080/#/instances'),
+    'ws://127.0.0.1:8080/api/v1/tasks/stream?scope=mine',
+  );
+  assert.equal(
+    tasksStreamUrl('all', 'https://panel.example.com:8443/#/dashboard'),
+    'wss://panel.example.com:8443/api/v1/tasks/stream?scope=all',
+  );
+});
+
+test('异步任务实时帧解析：snapshot / task / error 与非法输入防御', () => {
+  const t = sampleTask();
+  const snap = parseTaskStreamEvent(JSON.stringify({ type: 'snapshot', items: [t], nextBefore: 9 }));
+  assert.equal(snap?.type, 'snapshot');
+  assert.equal(snap?.items.length, 1);
+  assert.equal(snap?.nextBefore, 9);
+
+  const single = parseTaskStreamEvent(JSON.stringify({ type: 'task', task: t }));
+  assert.equal(single?.type, 'task');
+  assert.equal(single?.task.id, 10);
+
+  const errFrame = parseTaskStreamEvent(
+    JSON.stringify({ type: 'error', code: 'sessionExpired', message: '会话过期' }),
+  );
+  assert.deepEqual(errFrame, { type: 'error', code: 'sessionExpired', message: '会话过期' });
+
+  assert.equal(parseTaskStreamEvent('not json'), null);
+  assert.equal(parseTaskStreamEvent(JSON.stringify({ type: 'task', task: { id: 'bad' } })), null);
+  assert.equal(parseTaskStreamEvent(JSON.stringify({ type: 'unknown' })), null);
+});
+
+test('异步任务列表更新与分页合并保持降序无重复', () => {
+  const t1 = sampleTask({ id: 1, status: 'succeeded', progress: 100 });
+  const t2 = sampleTask({ id: 2, status: 'running', progress: 40 });
+  const t3 = sampleTask({ id: 3, status: 'queued', progress: 10 });
+
+  let list = upsertTaskList([t1], t3);
+  list = upsertTaskList(list, t2);
+  assert.deepEqual(list.map((item) => item.id), [3, 2, 1]);
+
+  // 更新已有任务
+  const t2Done = sampleTask({ id: 2, status: 'succeeded', progress: 100 });
+  list = upsertTaskList(list, t2Done);
+  assert.equal(list.find((item) => item.id === 2)?.status, 'succeeded');
+
+  // 翻页合并旧数据时不覆盖最新实时状态
+  const merged = mergeTaskPage(list, [sampleTask({ id: 2, status: 'queued' }), sampleTask({ id: 0 })]);
+  assert.deepEqual(merged.map((item) => item.id), [3, 2, 1, 0]);
+  assert.equal(merged.find((item) => item.id === 2)?.status, 'succeeded');
+});
+
+test('列表请求延迟时保留期间收到的实时状态和新任务', async () => {
+  let finishRequest;
+  const response = new Promise((resolve) => { finishRequest = resolve; });
+  const updates = new Map();
+  const result = response.then((items) => mergeConcurrentTaskUpdates(items, updates));
+  const completed = sampleTask({ id: 29, status: 'succeeded', progress: 100 });
+  const failed = sampleTask({ id: 30, status: 'failed', error: '节点返回失败' });
+  updates.set(completed.id, completed);
+  updates.set(failed.id, failed);
+  finishRequest([sampleTask({ id: 29, status: 'running', progress: 50 }), sampleTask({ id: 28 })]);
+  assert.deepEqual((await result).map(({ id, status }) => [id, status]), [
+    [30, 'failed'], [29, 'succeeded'], [28, 'queued'],
+  ]);
+  assert.equal(mergeConcurrentTaskUpdates([completed], new Map())[0], completed);
+});
+
+test('Notification 全局通知判定：入队、成功、失败、待核查触发，进度刷新不重复打扰', () => {
+  const queued = sampleTask({ status: 'queued' });
+  const running = sampleTask({ status: 'running', progress: 50 });
+  const succeeded = sampleTask({ status: 'succeeded', progress: 100, message: '实例已启动' });
+  const failed = sampleTask({ status: 'failed', error: '端口占用' });
+  const interrupted = sampleTask({ status: 'interrupted', error: '回执未确认' });
+
+  // 新任务入队 -> info
+  const nJoin = classifyTaskNotification(undefined, queued);
+  assert.equal(nJoin?.level, 'info');
+  assert.equal(nJoin?.title, '已加入异步任务');
+
+  // queued -> running 不重复弹窗
+  assert.equal(classifyTaskNotification('queued', running), null);
+  // running -> running（仅进度推进）不弹窗
+  assert.equal(classifyTaskNotification('running', { ...running, progress: 80 }), null);
+
+  // 终态：成功 / 失败 / 待核查
+  assert.equal(classifyTaskNotification('running', succeeded)?.level, 'success');
+  assert.equal(classifyTaskNotification('running', failed)?.level, 'error');
+  assert.match(classifyTaskNotification('running', failed)?.detail ?? '', /端口占用/);
+  assert.equal(classifyTaskNotification('running', interrupted)?.level, 'warning');
+
+  // 秒级完成的任务首次即到达终态时直接弹出结果通知
+  assert.equal(classifyTaskNotification(undefined, succeeded)?.level, 'success');
+  assert.equal(classifyTaskNotification(undefined, failed)?.level, 'error');
+
+  assert.equal(isActiveTaskStatus('queued'), true);
+  assert.equal(isActiveTaskStatus('running'), true);
+  assert.equal(isActiveTaskStatus('succeeded'), false);
+  assert.equal(taskTypeLabel('instance.start'), '启动实例');
+  assert.equal(taskTypeLabel('instance-file.archive'), '压缩文件');
+});
+
+test('终端高度调整与浏览器存储持久化：默认更高、边界夹紧、损坏值安全回退', () => {
+  assert.ok(DEFAULT_TERMINAL_HEIGHT >= 500, '默认终端高度应比旧版更高');
+  assert.equal(clampTerminalHeight(100), MIN_TERMINAL_HEIGHT);
+  assert.equal(clampTerminalHeight(2000), MAX_TERMINAL_HEIGHT);
+  assert.equal(clampTerminalHeight(Number.NaN), DEFAULT_TERMINAL_HEIGHT);
+
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => {
+      mem.set(k, v);
+    },
+  };
+
+  assert.equal(readSavedTerminalHeight(storage), DEFAULT_TERMINAL_HEIGHT);
+  const saved = saveTerminalHeight(640, storage);
+  assert.equal(saved, 640);
+  assert.equal(mem.get(TERMINAL_HEIGHT_STORAGE_KEY), '640');
+  assert.equal(readSavedTerminalHeight(storage), 640);
+
+  // 损坏存储值回退默认
+  mem.set(TERMINAL_HEIGHT_STORAGE_KEY, 'not-a-number');
+  assert.equal(readSavedTerminalHeight(storage), DEFAULT_TERMINAL_HEIGHT);
+
+  // 存储抛错时不崩页面
+  const broken = {
+    getItem() {
+      throw new Error('blocked');
+    },
+    setItem() {
+      throw new Error('quota');
+    },
+  };
+  assert.equal(readSavedTerminalHeight(broken), DEFAULT_TERMINAL_HEIGHT);
+  assert.equal(saveTerminalHeight(700, broken), 700);
+});
+
+test('终端宽度调整与浏览器存储持久化：默认满宽、边界夹紧、贴边吸附与损坏值回退', () => {
+  assert.equal(clampTerminalWidth(200), MIN_TERMINAL_WIDTH);
+  assert.equal(clampTerminalWidth(9999), MAX_TERMINAL_WIDTH);
+  assert.equal(clampTerminalWidth(Number.NaN), null);
+  assert.equal(clampTerminalWidth(0), null);
+  // 窄容器下不超过容器上限
+  assert.equal(clampTerminalWidth(500, 360), 360);
+
+  // 拖到贴近容器右边界自动吸附回满宽（null）
+  assert.equal(resolveDraggedTerminalWidth(995, 1000), null);
+  assert.equal(resolveDraggedTerminalWidth(760, 1000), 760);
+  assert.equal(resolveDraggedTerminalWidth(200, 1000), MIN_TERMINAL_WIDTH);
+
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => {
+      mem.set(k, v);
+    },
+    removeItem: (k) => {
+      mem.delete(k);
+    },
+  };
+
+  assert.equal(readSavedTerminalWidth(storage), null);
+  assert.equal(saveTerminalWidth(820, storage), 820);
+  assert.equal(mem.get(TERMINAL_WIDTH_STORAGE_KEY), '820');
+  assert.equal(readSavedTerminalWidth(storage), 820);
+
+  // 恢复满宽时清理存储记录
+  assert.equal(saveTerminalWidth(null, storage), null);
+  assert.equal(mem.has(TERMINAL_WIDTH_STORAGE_KEY), false);
+  assert.equal(readSavedTerminalWidth(storage), null);
+
+  // 损坏存储值回退满宽
+  mem.set(TERMINAL_WIDTH_STORAGE_KEY, 'not-a-number');
+  assert.equal(readSavedTerminalWidth(storage), null);
+
+  // 存储抛错时不崩页面
+  const broken = {
+    getItem() {
+      throw new Error('blocked');
+    },
+    setItem() {
+      throw new Error('quota');
+    },
+    removeItem() {
+      throw new Error('blocked');
+    },
+  };
+  assert.equal(readSavedTerminalWidth(broken), null);
+  assert.equal(saveTerminalWidth(720, broken), 720);
+  assert.equal(saveTerminalWidth(null, broken), null);
+});
+
+test('界面结构核验：左上角异步任务抽屉、Notification 通知与实例页极简图标化', () => {
+  const appShell = fs.readFileSync(path.join(SRC_ROOT, 'layout', 'AppShell.tsx'), 'utf8');
+  const topNav = fs.readFileSync(path.join(SRC_ROOT, 'layout', 'TopNav.tsx'), 'utf8');
+  const drawer = fs.readFileSync(path.join(SRC_ROOT, 'tasks', 'AsyncTasksDrawer.tsx'), 'utf8');
+  const provider = fs.readFileSync(path.join(SRC_ROOT, 'tasks', 'AsyncTasksProvider.tsx'), 'utf8');
+  const detail = fs.readFileSync(
+    path.join(SRC_ROOT, 'pages', 'instances', 'detail', 'InstanceDetailPage.tsx'),
+    'utf8',
+  );
+  const terminal = fs.readFileSync(
+    path.join(SRC_ROOT, 'pages', 'instances', 'detail', 'terminal', 'TerminalPanel.tsx'),
+    'utf8',
+  );
+  const resources = fs.readFileSync(
+    path.join(SRC_ROOT, 'pages', 'instances', 'detail', 'resources', 'ResourcePanel.tsx'),
+    'utf8',
+  );
+
+  // 左上角异步任务入口 + 从设置下拉中移除旧任务中心
+  assert.match(appShell, /异步任务/);
+  assert.doesNotMatch(topNav, /任务中心/);
+
+  // 右侧抽屉使用 Semi SideSheet，全局通知使用 Semi Notification
+  assert.match(drawer, /<SideSheet[\s\S]*placement="right"/);
+  assert.match(provider, /Notification\[spec\.level\]/);
+
+  // 实例详情侧边栏已删除「前台资源」「已保存配置」目录，摘要卡位于终端上方，终端支持宽度与右下角调节
+  assert.doesNotMatch(detail, /railNav/);
+  assert.doesNotMatch(detail, /factStack/);
+  assert.doesNotMatch(detail, /id="instance-resources"/);
+  assert.doesNotMatch(detail, /id="instance-config"/);
+  assert.doesNotMatch(detail, />\s*已保存配置\s*</);
+  assert.doesNotMatch(detail, />\s*控制台\s*</);
+  const stripIndex = detail.indexOf('styles.factStrip');
+  const terminalIndex = detail.indexOf('<TerminalPanel');
+  assert.ok(stripIndex !== -1 && terminalIndex !== -1 && stripIndex < terminalIndex, '实例摘要卡应位于终端顶端');
+  assert.match(terminal, /terminalResizerX/);
+  assert.match(terminal, /terminalResizerCorner/);
+  assert.match(terminal, /saveTerminalWidth/);
+  assert.doesNotMatch(resources, /<h2[^>]*>前台资源<\/h2>/);
+  assert.match(resources, /IconArrowDown/);
+  assert.match(resources, /IconArrowUp/);
+  assert.match(resources, /IconDownload/);
+  assert.match(resources, /IconUpload/);
+});

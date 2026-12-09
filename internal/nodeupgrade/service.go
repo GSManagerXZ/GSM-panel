@@ -357,6 +357,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 				}
 			}
 			s.record(persist, actor.ID, actor.Username, "submitNodeUpgrade", label, b.ID, "accepted", 202)
+			s.syncBatchTasks(persist, actor.ID, b.ID)
 		}
 		return b, readErr
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 func (s *Server) nodeAdmin(c *gin.Context, write bool) (store.User, bool) {
@@ -215,9 +216,17 @@ func (s *Server) ActOnNodePlugin(c *gin.Context, id api.NodePath, pid api.Plugin
 		s.nodeError(c, err)
 	}
 	if op.Attempted {
-		actions := map[string][2]string{"install": {"installNodePlugin", "安装插件"}, "enable": {"enableNodePlugin", "启用插件"}, "disable": {"disableNodePlugin", "禁用插件"}, "reload": {"reloadNodePlugin", "重载插件"}, "forceStop": {"forceStopNodePlugin", "强停插件 Worker"}, "uninstall": {"uninstallNodePlugin", "卸载插件"}}
+		actions := map[string][3]string{
+			"install":   {"installNodePlugin", "安装插件", "node-plugin.install"},
+			"enable":    {"enableNodePlugin", "启用插件", "node-plugin.enable"},
+			"disable":   {"disableNodePlugin", "禁用插件", "node-plugin.disable"},
+			"reload":    {"reloadNodePlugin", "重载插件", "node-plugin.reload"},
+			"forceStop": {"forceStopNodePlugin", "强停插件 Worker", "node-plugin.force-stop"},
+			"uninstall": {"uninstallNodePlugin", "卸载插件", "node-plugin.uninstall"},
+		}
 		a := actions[in.Action]
 		s.nodePluginAudit(c, u, started, op, pid, a[0], a[1])
+		s.syncNodePluginTask(c.Request.Context(), u, op, pid, a[2], a[1], err)
 	}
 	if err == nil {
 		c.Data(200, "application/json; charset=utf-8", out)
@@ -240,9 +249,50 @@ func (s *Server) SaveNodePluginConfig(c *gin.Context, id api.NodePath, pid api.P
 		s.nodeError(c, err)
 	}
 	s.nodePluginAudit(c, u, started, op, pid, "saveNodePluginConfig", "保存插件配置")
+	s.syncNodePluginTask(c.Request.Context(), u, op, pid, "node-plugin.save-config", "保存插件配置", err)
 	if err == nil {
 		c.JSON(200, out)
 	}
+}
+func (s *Server) syncNodePluginTask(ctx context.Context, u store.User, op nodes.Operation, pid, taskType, label string, callErr error) {
+	if s.Store == nil || !op.Attempted || taskType == "" {
+		return
+	}
+	name := op.Plugin
+	if name == "" {
+		name = pid
+	}
+	title := label + "：" + op.Node.Name + " / " + name
+	status, progress, msg, errText := "succeeded", 100, "节点已确认"+label+"完成", ""
+	switch op.Result {
+	case "success":
+	case "failure":
+		status, progress, msg = "failed", 50, ""
+		if callErr != nil {
+			errText = callErr.Error()
+		} else {
+			errText = "节点未完成" + label + "，请核对插件状态"
+		}
+	default:
+		status, progress, msg = "interrupted", 50, ""
+		if callErr != nil {
+			errText = callErr.Error()
+		} else {
+			errText = label + "结果尚未核实，请刷新节点插件清单确认"
+		}
+	}
+	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, _ = s.Store.SyncExternalTask(syncCtx, store.ExternalTaskUpdate{
+		ExternalKey: "node-plugin:" + uuid.NewString(),
+		OwnerID:     u.ID,
+		TaskType:    taskType,
+		Title:       title,
+		Status:      status,
+		Progress:    progress,
+		Message:     msg,
+		Error:       errText,
+	})
 }
 func (s *Server) nodePluginAudit(c *gin.Context, u store.User, at time.Time, op nodes.Operation, pid, code, label string) {
 	if !op.Attempted {

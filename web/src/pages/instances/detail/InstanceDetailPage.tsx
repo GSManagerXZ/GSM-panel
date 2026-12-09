@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Skeleton, Tag, Toast, Tooltip, Typography } from '@douyinfe/semi-ui';
 import { ToastNotice } from '../../../components/ToastNotice';
 import {
+  IconActivity,
   IconAlertCircle,
   IconArrowLeft,
   IconChevronRight,
+  IconClock,
   IconCopy,
   IconDelete,
   IconEdit,
-  IconHistory,
   IconFolder,
-  IconPulse,
+  IconHistory,
   IconRefresh,
   IconServer,
   IconSetting,
@@ -21,7 +22,6 @@ import { instanceDetailApi, instanceExtras, requireInstanceVersion, waitOperatio
 import {
   describeEditOperation,
   isRunningState,
-  metaParts,
   operationDetailText,
   operationInFlight,
   powerActionLabel,
@@ -33,6 +33,7 @@ import {
   formatUptime,
   type PowerAction,
 } from './model';
+import { InfoHint } from './InfoHint';
 import { TerminalPanel } from './terminal/TerminalPanel';
 import { showTerminal } from './streams';
 import { ResourcePanel } from './resources/ResourcePanel';
@@ -82,11 +83,8 @@ interface PendingOperation {
   text: string;
 }
 
-const SECTION_KEYS = ['console', 'resources', 'config'] as const;
-type SectionKey = (typeof SECTION_KEYS)[number];
-
 /**
- * 实例详情：身份与电源、终端或状态、前台资源、已保存配置。
+ * 实例详情：参考翼龙面板的紧凑衔接布局，终端与状态事实卡一体呈现，图标优先、说明收进 ? 浮层。
  * 运行事实来自节点经面板的转发；本页只消费，不自行推断退出、运行代次或资源值。
  */
 export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDetailPageProps) {
@@ -105,8 +103,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionKey>('console');
-  const [copyStatus, setCopyStatus] = useState('');
   const [operationOpen, setOperationOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
@@ -151,8 +147,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setConfirmForce(false);
     setPendingOps([]);
     setDispatching(null);
-    setCopyStatus('');
-    setActiveSection('console');
   }, [instanceId]);
 
   useEffect(() => {
@@ -384,32 +378,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     }
   };
 
-  const sections = useMemo(() => {
-    const list: Array<{ key: SectionKey; label: string; icon: ReactNode }> = [
-      { key: 'console', label: '控制台', icon: <IconTerminal /> },
-    ];
-    if (showResources) {
-      list.push({ key: 'resources', label: '前台资源', icon: <IconPulse /> });
-    }
-    if (isAdmin) {
-      list.push({ key: 'config', label: '已保存配置', icon: <IconSetting /> });
-    }
-    return list;
-  }, [isAdmin, showResources]);
-
-  const focusSection = (key: SectionKey) => {
-    setActiveSection(key);
-    const heading = document.getElementById(`instance-${key}-title`);
-    heading?.focus({ preventScroll: true });
-    document.getElementById(`instance-${key}`)?.scrollIntoView({ block: 'start' });
-  };
-
   const handleCopyWorkDir = async () => {
     if (instance === undefined) {
       return;
     }
-    const outcome = await copyWithNotice(instance.workDir, '工作目录', workDirRef.current);
-    setCopyStatus(outcome);
+    await copyWithNotice(instance.workDir, '工作目录', workDirRef.current);
   };
 
   if (instance === undefined) {
@@ -497,25 +470,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             返回实例列表
           </Button>
 
-          <nav className={styles.railNav} aria-label="实例分区">
-            {sections.map((section) => (
-              <Button
-                key={section.key}
-                theme="borderless"
-                icon={section.icon}
-                className={
-                  activeSection === section.key
-                    ? `${styles.railItem} ${styles.railItemActive}`
-                    : styles.railItem
-                }
-                aria-current={activeSection === section.key ? 'true' : undefined}
-                onClick={() => focusSection(section.key)}
-              >
-                {section.label}
-              </Button>
-            ))}
-          </nav>
-
           <div className={styles.railActions}>
             <Button
               theme="borderless"
@@ -537,7 +491,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           </div>
           {isAdmin ? (
             <div className={styles.railActions}>
-              <p className={styles.railLabel}>实例管理</p>
               <Button
                 theme="borderless"
                 icon={<IconEdit />}
@@ -572,17 +525,13 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                 删除实例
               </Button>
             </div>
-          ) : (
-            <p className={styles.railNote}>
-              你以普通用户身份访问：可以使用文件管理、电源和适用的终端；没有编辑实例、分配或删除实例的权限。
-            </p>
-          )}
+          ) : null}
         </aside>
 
         <div className={styles.main}>
           <header className={styles.hero}>
             <div className={styles.identity}>
-              <span className={styles.avatar} aria-hidden="true">
+              <span className={styles.avatar} data-tone={stateMeta.tone} aria-hidden="true">
                 <IconServer />
               </span>
               <div className={styles.identityText}>
@@ -596,6 +545,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                       {stateMeta.label}
                     </Tag>
                   </span>
+                  <Tag size="small" type="ghost" color="grey">
+                    {modeMeta.label}
+                  </Tag>
                   {extras.deleting ? (
                     <Tag size="small" type="light" color="red">
                       删除中
@@ -603,7 +555,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   ) : null}
                   {extras.expiryPending ? (
                     <Tag size="small" type="light" color="amber">
-                      到期，待停机
+                      到期待停
                     </Tag>
                   ) : null}
                   {expiryMeta.expired && !extras.expiryPending ? (
@@ -612,12 +564,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                     </Tag>
                   ) : null}
                 </div>
-                <p className={styles.metaLine}>
-                  {metaParts(instance).map((part) => (
-                    <span key={part}>{part}</span>
-                  ))}
-                  {instance.runMode === undefined ? null : <span>运行方式 {instance.runMode}</span>}
-                </p>
               </div>
             </div>
             <div className={styles.heroActions}>
@@ -632,7 +578,25 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                 blockedReason={blockedReason}
                 onAction={handlePower}
               />
-              <Tooltip content="重新读取实例详情与运行状态" trigger="hover">
+              {isAdmin && extras.operationId !== undefined ? (
+                <Tooltip
+                  content={
+                    operationOngoing
+                      ? `有操作在办（#${extras.operationId}），点击查看步骤`
+                      : `查看最近操作步骤（#${extras.operationId}）`
+                  }
+                  trigger="hover"
+                >
+                  <Button
+                    theme={operationOngoing ? 'light' : 'borderless'}
+                    type={operationOngoing ? 'primary' : 'tertiary'}
+                    icon={<IconHistory />}
+                    aria-label="查看操作步骤"
+                    onClick={() => setOperationOpen(true)}
+                  />
+                </Tooltip>
+              ) : null}
+              <Tooltip content="刷新实例状态" trigger="hover">
                 <Button
                   icon={<IconRefresh />}
                   aria-label="刷新实例详情"
@@ -689,44 +653,107 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             />
           ) : null}
 
-          {extras.operationId === undefined || !isAdmin ? null : (
-            <div className={styles.operationNotice}>
-              <p className={styles.operationText}>
-                {operationOngoing
-                  ? `当前有操作在办（#${extras.operationId}${
-                      extras.operationStatus === undefined ? '' : `，${extras.operationStatus}`
-                    }）：只阻塞会与它冲突的动作；「立即终止」仍按实际状态与 forceStop 能力单独判断。`
-                  : `最近操作 #${extras.operationId} 已结束${
-                      extras.operationStatus === undefined ? '' : `（${extras.operationStatus}）`
-                    }；历史结果不屏蔽电源。`}
-              </p>
-              <Button
-                size="small"
-                theme="borderless"
-                icon={<IconHistory />}
-                onClick={() => setOperationOpen(true)}
-              >
-                查看操作步骤
-              </Button>
-            </div>
-          )}
+          <section className={styles.consoleDeck} aria-label="控制台与实例状态">
+            <div
+              className={styles.factStrip}
+              data-cols={isAdmin ? '4' : '3'}
+              aria-label="实例摘要"
+            >
+              <article className={styles.factTile}>
+                <span className={styles.factIconBox} data-tone="primary" aria-hidden="true">
+                  <IconServer />
+                </span>
+                <div className={styles.factBody}>
+                  <div className={styles.factTopRow}>
+                    <span className={styles.factValueText} title={instance.nodeName ?? instance.nodeId}>
+                      {instance.nodeName ?? instance.nodeId}
+                    </span>
+                    <Tag size="small" type="ghost" color="grey">
+                      {instance.runMode ?? modeMeta.label}
+                    </Tag>
+                  </div>
+                  <Tooltip content={`节点 ID：${instance.nodeId} · 实例 ID：${instance.id}`} trigger="hover">
+                    <span className={`${styles.factSubText} ${styles.mono}`}>{instance.nodeId}</span>
+                  </Tooltip>
+                </div>
+              </article>
 
-          <section id="instance-console" aria-labelledby="instance-console-title">
-            <div className={styles.sectionHead}>
-              <h2 className={styles.sectionTitle} id="instance-console-title" tabIndex={-1}>
-                控制台
-              </h2>
-              <span className={styles.sectionMeta}>
-                {terminalView
-                  ? '运行时连接当前代次；停止后保留本页已收到的输出，刷新不可恢复'
-                  : savedModeHasTerminal
-                    ? '程序未运行，没有可附着的终端；启动后这里显示实时终端'
-                    : '普通进程没有网页终端或命令输入'}
-              </span>
+              <article className={styles.factTile}>
+                <span className={styles.factIconBox} data-tone={stateMeta.tone} aria-hidden="true">
+                  <IconClock />
+                </span>
+                <div className={styles.factBody}>
+                  <div className={styles.factTopRow}>
+                    <span className={styles.statusInline}>
+                      <StatusDot tone={stateMeta.tone} pulse={running} />
+                      <span className={styles.factValueText}>{stateMeta.label}</span>
+                    </span>
+                    {running && uptime !== '' ? (
+                      <span className={`${styles.factUptimeChip} ${styles.mono}`}>{uptime}</span>
+                    ) : null}
+                  </div>
+                  <Tooltip content={stateNote === '' ? `实例 ID ${instance.id}` : stateNote} trigger="hover">
+                    <span className={styles.factSubText}>
+                      {instance.observedAt === undefined
+                        ? `实例 ${instance.id}`
+                        : formatUtcTimestamp(instance.observedAt)}
+                    </span>
+                  </Tooltip>
+                </div>
+              </article>
+
+              {isAdmin ? (
+                <article className={styles.factTile}>
+                  <span className={styles.factIconBox} data-tone="info" aria-hidden="true">
+                    <IconFolder />
+                  </span>
+                  <div className={styles.factBody}>
+                    <div className={styles.workDirRow}>
+                      <span
+                        ref={workDirRef}
+                        className={styles.workDirPath}
+                        title={(instance.workDir ?? '') === '' ? undefined : instance.workDir}
+                      >
+                        {(instance.workDir ?? '') === '' ? '—' : instance.workDir}
+                      </span>
+                      <Tooltip content="复制工作目录" trigger="hover">
+                        <Button
+                          theme="borderless"
+                          size="small"
+                          icon={<IconCopy />}
+                          aria-label="复制工作目录"
+                          disabled={(instance.workDir ?? '') === ''}
+                          onClick={() => void handleCopyWorkDir()}
+                        />
+                      </Tooltip>
+                    </div>
+                  </div>
+                </article>
+              ) : null}
+
+              <article className={styles.factTile}>
+                <span className={styles.factIconBox} data-tone={expiryMeta.expired ? 'amber' : 'neutral'} aria-hidden="true">
+                  <IconUserGroup />
+                </span>
+                <div className={styles.factBody}>
+                  <div className={styles.factTopRow}>
+                    <span className={styles.factValueText}>
+                      {isAdmin ? assignmentText(instance.memberIds) : '已授权访问'}
+                    </span>
+                    <InfoHint
+                      label="分配与到期策略说明"
+                      content={`${expiryMeta.at === undefined ? expiryMeta.label : `${expiryMeta.label}（UTC）`} · ${expiryPolicyText(expiryMeta)}`}
+                    />
+                  </div>
+                  <span className={styles.factSubText}>
+                    {expiryMeta.at === undefined ? expiryMeta.label : `${expiryMeta.label} UTC`}
+                  </span>
+                </div>
+              </article>
             </div>
 
-            {terminalView ? (
-              <>
+            <div className={styles.consolePrimary}>
+              {terminalView ? (
                 <TerminalPanel
                   key={`${instance.id}:${terminalIdentityRef.current.runId}`}
                   instanceId={instance.id}
@@ -737,121 +764,47 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   onAccessLost={reload}
                   onExited={reload}
                 />
-                <p className={styles.note}>
-                  打开终端到实际输入之间不创建进程；离开页面只退订。审计至多记录一次「使用实例终端」，不记录按键、命令或输出。
-                </p>
-              </>
-            ) : (
-              <div className={styles.statusPanel}>
-                <p className={styles.statusPanelTitle}>
-                  <IconTerminal aria-hidden="true" />{' '}
-                  {savedModeHasTerminal ? '当前没有可附着的终端' : '该实例类型没有网页终端'}
-                </p>
-                <p className={styles.note}>
-                  {savedModeHasTerminal
-                    ? '程序未运行，没有运行代次可供附着，因此不建立终端连接也不发输入；启动后这里会显示实时终端。'
-                    : '普通进程由宿主直接运行，不提供键盘输入或伪终端；这里不显示空终端。状态、电源与可用的资源读数在下方。'}
-                </p>
-                <dl className={styles.dl}>
-                  <div>
-                    <dt>当前状态</dt>
-                    <dd>
-                      <Tag size="small" color={stateMeta.tone}>
-                        {stateMeta.label}
-                      </Tag>
-                      {stateNote === '' ? null : <span className={styles.note}> {stateNote}</span>}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>运行代次</dt>
-                    <dd className={styles.mono}>{instance.runId ?? '没有正在运行的代次'}</dd>
-                  </div>
-                  <div>
-                    <dt>运行时长</dt>
-                    <dd>{running && uptime !== '' ? uptime : '未在运行或未返回启动时间'}</dd>
-                  </div>
-                </dl>
-              </div>
-            )}
-          </section>
-
-          <section aria-label="运行事实">
-            <div className={styles.factGrid}>
-              <article className={styles.fact}>
-                <p className={styles.factLabel}>节点与类型</p>
-                <p className={styles.factValue}>{instance.nodeName ?? instance.nodeId}</p>
-                <p className={styles.factSubSingle}>
-                  <span className={styles.factModeLabel}>
-                    {modeMeta.label}
-                    {modeMeta.known ? '' : '（未识别）'} ·
-                  </span>
-                  <span className={`${styles.mono} ${styles.nodeIdEllipsis}`} title={instance.nodeId}>
-                    {instance.nodeId}
-                  </span>
-                </p>
-              </article>
-
-              <article className={styles.fact}>
-                <p className={styles.factLabel}>运行状态</p>
-                <p className={styles.factValue}>
-                  <span className={styles.statusInline}>
-                    <StatusDot tone={stateMeta.tone} pulse={running} />
-                    <Tag size="small" type="light" color={stateMeta.tone}>
-                      {stateMeta.label}
-                    </Tag>
-                  </span>
-                  {running && uptime !== '' ? <span className={styles.factUptime}>已运行 {uptime}</span> : null}
-                </p>
-                <p className={styles.factSub}>
-                  {stateNote === '' ? `实例 ID ${instance.id}` : stateNote}
-                </p>
-              </article>
-
-              {isAdmin ? (
-                <article className={styles.fact}>
-                  <p className={styles.factLabel}>工作目录</p>
-                  <div className={styles.workDirRow}>
-                    <span
-                      ref={workDirRef}
-                      className={styles.workDirPath}
-                      title={(instance.workDir ?? '') === '' ? undefined : instance.workDir}
-                    >
-                      {(instance.workDir ?? '') === '' ? '未返回' : instance.workDir}
+              ) : (
+                <div className={styles.statusPanel}>
+                  <div className={styles.statusPanelHead}>
+                    <span className={styles.statusPanelIcon} aria-hidden="true">
+                      <IconTerminal />
                     </span>
-                    <Tooltip content="复制工作目录" trigger="hover">
-                      <Button
-                        theme="borderless"
-                        size="small"
-                        icon={<IconCopy />}
-                        aria-label="复制工作目录"
-                        disabled={(instance.workDir ?? '') === ''}
-                        onClick={() => void handleCopyWorkDir()}
-                      />
-                    </Tooltip>
+                    <span className={styles.statusPanelTitle}>
+                      {savedModeHasTerminal ? '终端未连接' : '无网页终端'}
+                    </span>
+                    <InfoHint
+                      label="终端状态说明"
+                      content={
+                        savedModeHasTerminal
+                          ? '程序未运行，没有可附着的运行代次；启动实例后这里会显示实时终端。'
+                          : '普通进程由宿主直接运行，不提供伪终端输入；可通过电源按钮控制启停并查看下方资源读数。'
+                      }
+                    />
                   </div>
-                  {copyStatus !== '' ? (
-                    <p className={styles.factSub} role="status">
-                      {copyStatus}
-                    </p>
-                  ) : instance.createDirectory === true ? (
-                    <p className={styles.factSub}>提交时会创建缺失的目录</p>
-                  ) : (
-                    <p className={styles.factSub}>节点宿主路径</p>
-                  )}
-                </article>
-              ) : null}
-
-              <article className={styles.fact}>
-                <p className={styles.factLabel}>{isAdmin ? '分配与到期' : '到期时间'}</p>
-                <p className={styles.factValue}>
-                  {isAdmin ? assignmentText(instance.memberIds) : '按分配关系访问本实例'}
-                </p>
-                <p className={styles.factSub}>
-                  {expiryMeta.at === undefined ? expiryMeta.label : `${expiryMeta.label}（UTC）`}
-                  {' · '}
-                  {expiryPolicyText(expiryMeta)}
-                </p>
-              </article>
+                  <dl className={styles.dl}>
+                    <div>
+                      <dt>状态</dt>
+                      <dd>
+                        <span className={styles.statusInline}>
+                          <StatusDot tone={stateMeta.tone} pulse={running} />
+                          <Tag size="small" type="light" color={stateMeta.tone}>
+                            {stateMeta.label}
+                          </Tag>
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>运行代次</dt>
+                      <dd className={styles.mono}>{instance.runId ?? '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>运行时长</dt>
+                      <dd>{running && uptime !== '' ? uptime : '—'}</dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
             </div>
           </section>
 
@@ -866,85 +819,95 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           ) : null}
 
           {isAdmin ? (
-            <section className={styles.section} id="instance-config" aria-labelledby="instance-config-title">
-              <div className={styles.sectionHead}>
-                <h2 className={styles.sectionTitle} id="instance-config-title" tabIndex={-1}>
-                  已保存配置
-                </h2>
-                <span className={styles.sectionMeta}>启动参数下次启动生效；停止命令用于下一次正常停机。当前运行代次的启动命令不由本页推断</span>
-              </div>
-
-              <div className={styles.configGrid}>
-                <article className={styles.panel}>
+            <section className={styles.configGrid} aria-label="运行信息与配置参数">
+              <article className={styles.panel}>
+                <div className={styles.panelHead}>
+                  <span className={styles.panelHeadIcon} aria-hidden="true">
+                    <IconActivity />
+                  </span>
                   <h3 className={styles.subTitle}>当前运行</h3>
-                  {hasRun ? (
-                    <dl className={styles.dl}>
-                      <div>
-                        <dt>运行代次</dt>
-                        <dd className={styles.mono}>{instance.runId}</dd>
+                </div>
+                {hasRun ? (
+                  <dl className={styles.dl}>
+                    <div>
+                      <dt>运行代次</dt>
+                      <dd className={styles.mono}>{instance.runId}</dd>
+                    </div>
+                    <div>
+                      <dt>运行方式</dt>
+                      <dd>{instance.runMode ?? '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>启动时间</dt>
+                      <dd className={styles.mono}>{formatUtcTimestamp(instance.run?.startedAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>终端尺寸</dt>
+                      <dd className={styles.mono}>
+                        {instance.run?.cols === undefined || instance.run?.rows === undefined
+                          ? '—'
+                          : `${instance.run.cols} × ${instance.run.rows}`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>实例编号</dt>
+                      <dd className={styles.mono}>{instance.id}</dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <dl className={styles.dl}>
+                    <div>
+                      <dt>运行代次</dt>
+                      <dd className={styles.mono}>—</dd>
+                    </div>
+                    <div>
+                      <dt>最近观测</dt>
+                      <dd className={styles.mono}>{formatUtcTimestamp(instance.observedAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>实例编号</dt>
+                      <dd className={styles.mono}>{instance.id}</dd>
+                    </div>
+                  </dl>
+                )}
+              </article>
+
+              <article className={styles.panel}>
+                <div className={styles.panelHead}>
+                  <span className={styles.panelHeadIcon} aria-hidden="true">
+                    <IconSetting />
+                  </span>
+                  <h3 className={styles.subTitle}>运行参数</h3>
+                  <InfoHint
+                    label="参数生效与口径说明"
+                    content="启动参数下次启动生效；停止命令用于下一次正常停机。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
+                  />
+                </div>
+                {instance.config === undefined ? (
+                  <Empty title="未返回配置字段" />
+                ) : (
+                  <dl className={styles.dl}>
+                    {configRows.map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd className={styles.wrapAny}>{value}</dd>
                       </div>
+                    ))}
+                    {instance.mode === 'pty' || instance.mode === 'docker' ? (
                       <div>
-                        <dt>运行方式</dt>
-                        <dd>{instance.runMode ?? '未返回'}</dd>
-                      </div>
-                      <div>
-                        <dt>启动时间</dt>
-                        <dd>{formatUtcTimestamp(instance.run?.startedAt)}</dd>
-                      </div>
-                      <div>
-                        <dt>终端尺寸</dt>
+                        <dt>停止命令</dt>
                         <dd>
-                          {instance.run?.cols === undefined || instance.run?.rows === undefined
-                            ? '未返回'
-                            : `${instance.run.cols} × ${instance.run.rows}`}
+                          {instance.stopInput === undefined || instance.stopInput === null || instance.stopInput === ''
+                            ? '未设置'
+                            : `已设置（${new TextEncoder().encode(instance.stopInput).length} B）`}
                         </dd>
                       </div>
-                      <div>
-                        <dt>最近观测</dt>
-                        <dd>{formatUtcTimestamp(instance.observedAt)}</dd>
-                      </div>
-                    </dl>
-                  ) : (
-                    <p className={styles.note}>当前没有正在运行的代次；下方是下次启动会使用的配置。</p>
-                  )}
-                </article>
-
-                <article className={styles.panel}>
-                  <h3 className={styles.subTitle}>已保存定义</h3>
-                  {instance.config === undefined ? (
-                    <Empty
-                      title="详情没有返回已保存配置"
-                      description="可能不是管理员，或后端尚未返回配置字段；本页不猜测参数。"
-                    />
-                  ) : (
-                    <dl className={styles.dl}>
-                      {configRows.map(([label, value]) => (
-                        <div key={label}>
-                          <dt>{label}</dt>
-                          <dd className={styles.wrapAny}>{value}</dd>
-                        </div>
-                      ))}
-                      {instance.mode === 'pty' || instance.mode === 'docker' ? (
-                        <div>
-                          <dt>停止命令</dt>
-                          <dd>
-                            {instance.stopInput === undefined || instance.stopInput === null || instance.stopInput === ''
-                              ? instance.mode === 'docker' ? '未设置（使用 Docker 原停止方式）' : '未设置（手动停止会强制结束；重启等操作仍按正常停止流程处理）'
-                              : `已设置 ${new TextEncoder().encode(instance.stopInput).length} 字节（内容不显示）`}
-                          </dd>
-                        </div>
-                      ) : null}
-                    </dl>
-                  )}
-                </article>
-              </div>
+                    ) : null}
+                  </dl>
+                )}
+              </article>
             </section>
           ) : null}
-
-          <p className={styles.note}>
-            实例定义与运行事实来自节点；授权、到期与调度由面板保存。界面只呈现后端与节点给出的值：
-            未知状态不会被当作已停止，缺失的资源项不填 0，受理回执不代表动作完成。
-          </p>
         </div>
       </div>
 

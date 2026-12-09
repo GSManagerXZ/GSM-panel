@@ -814,6 +814,24 @@ func (e ListTasksParamsScope) Valid() bool {
 	}
 }
 
+// Defines values for StreamTasksParamsScope.
+const (
+	StreamTasksParamsScopeAll  StreamTasksParamsScope = "all"
+	StreamTasksParamsScopeMine StreamTasksParamsScope = "mine"
+)
+
+// Valid indicates whether the value is a known member of the StreamTasksParamsScope enum.
+func (e StreamTasksParamsScope) Valid() bool {
+	switch e {
+	case StreamTasksParamsScopeAll:
+		return true
+	case StreamTasksParamsScopeMine:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListUsersParamsRole.
 const (
 	ListUsersParamsRoleAdmin ListUsersParamsRole = "admin"
@@ -2619,6 +2637,15 @@ type ListTasksParams struct {
 // ListTasksParamsScope defines parameters for ListTasks.
 type ListTasksParamsScope string
 
+// StreamTasksParams defines parameters for StreamTasks.
+type StreamTasksParams struct {
+	// Scope 查询范围，省略或 mine 仅看本人；仅超级管理可指定 all 查看全部用户。
+	Scope *StreamTasksParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
+}
+
+// StreamTasksParamsScope defines parameters for StreamTasks.
+type StreamTasksParamsScope string
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// Role 用户组过滤：admin 为超级管理，user 为普通用户；省略时查询两个用户组。
@@ -2870,6 +2897,9 @@ type ServerInterface interface {
 	// ListTasks 分页读取面板异步任务
 	// (GET /api/v1/tasks)
 	ListTasks(c *gin.Context, params ListTasksParams)
+	// StreamTasks 订阅面板异步任务实时状态
+	// (GET /api/v1/tasks/stream)
+	StreamTasks(c *gin.Context, params StreamTasksParams)
 	// ListUsers 超级管理按固定用户组与编号游标查看账号
 	// (GET /api/v1/users)
 	ListUsers(c *gin.Context, params ListUsersParams)
@@ -4418,6 +4448,33 @@ func (siw *ServerInterfaceWrapper) ListTasks(c *gin.Context) {
 	siw.Handler.ListTasks(c, params)
 }
 
+// StreamTasks operation middleware
+func (siw *ServerInterfaceWrapper) StreamTasks(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StreamTasksParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", c.Request.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scope: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.StreamTasks(c, params)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(c *gin.Context) {
 
@@ -4646,6 +4703,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/apply", wrapper.ApplyPanelUpgrade)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/applications/:inspectionID", wrapper.GetPanelUpgradeApplication)
 	router.GET(options.BaseURL+"/api/v1/tasks", wrapper.ListTasks)
+	router.GET(options.BaseURL+"/api/v1/tasks/stream", wrapper.StreamTasks)
 	router.GET(options.BaseURL+"/api/v1/audit", wrapper.ListAudit)
 	router.GET(options.BaseURL+"/api/v1/audit/:auditID", wrapper.GetAudit)
 	router.GET(options.BaseURL+"/api/v1/me/audit", wrapper.ListMyAudit)

@@ -151,6 +151,14 @@ func (s *Store) NodeUpgradeBatches(ctx context.Context, owner int64, id string) 
 	return s.nodeUpgradeRows(ctx, `b.owner_id=? ORDER BY b.created_at_ns DESC,b.id,t.node_id`, owner)
 }
 
+func (s *Store) NodeUpgradeTargetRow(ctx context.Context, batchID, nodeID string) (NodeUpgradeRow, bool, error) {
+	rows, err := s.nodeUpgradeRows(ctx, `b.id=? AND t.node_id=?`, batchID, nodeID)
+	if err != nil || len(rows) == 0 {
+		return NodeUpgradeRow{}, false, err
+	}
+	return rows[0], true, nil
+}
+
 func (s *Store) ActiveNodeUpgrades(ctx context.Context) ([]NodeUpgradeRow, error) {
 	return s.nodeUpgradeRows(ctx, activeNodeUpgrade+` ORDER BY b.created_at_ns,t.node_id`)
 }

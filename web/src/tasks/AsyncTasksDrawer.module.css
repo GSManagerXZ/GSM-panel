@@ -1,0 +1,233 @@
+.sheet :global(.semi-sidesheet-footer) {
+  padding: 10px 16px;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.headerTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.titleText {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--semi-color-text-0);
+}
+
+.liveChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 999px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-0);
+}
+
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.errorStrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--semi-color-danger) 30%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 45%, var(--semi-color-bg-1));
+  color: var(--semi-color-danger);
+  font-size: 12px;
+}
+
+.errorText {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.listBody {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 16px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.emptyWrap {
+  padding: 48px 16px;
+}
+
+.taskCard {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.taskCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 42%, var(--semi-color-border));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--semi-color-black) 5%, transparent);
+}
+
+.taskCard:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.taskCardActive {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 36%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 24%, var(--semi-color-bg-1));
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cardIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 15px;
+}
+
+.iconRunning {
+  color: var(--semi-color-primary);
+}
+
+.iconQueued {
+  color: var(--semi-color-text-2);
+}
+
+.iconSuccess {
+  color: var(--semi-color-success);
+}
+
+.iconDanger {
+  color: var(--semi-color-danger);
+}
+
+.iconWarning {
+  color: var(--semi-color-warning);
+}
+
+.cardTitleWrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cardTitle {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--semi-color-text-0);
+}
+
+.statusTag {
+  flex: none;
+}
+
+.progressRow {
+  padding-left: 23px;
+}
+
+.cardDetail {
+  margin: 0;
+  padding-left: 23px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.cardDetailDanger {
+  color: var(--semi-color-danger);
+}
+
+.cardDetailWarning {
+  color: var(--semi-color-warning);
+}
+
+.cardMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 23px;
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+}
+
+.typeTag {
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.ownerText {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeText {
+  margin-left: auto;
+  color: var(--semi-color-text-3);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.footerCount {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}

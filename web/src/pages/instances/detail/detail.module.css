@@ -9,9 +9,9 @@
 
 .shell {
   display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-columns: 176px minmax(0, 1fr);
   align-items: start;
-  gap: 18px;
+  gap: 16px;
   min-width: 0;
 }
 
@@ -57,7 +57,8 @@
 }
 
 .railActions {
-  padding-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--semi-color-border);
 }
 
 .railLabel {
@@ -134,12 +135,27 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   background-color: var(--semi-color-primary-light-default);
   color: var(--semi-color-primary);
-  font-size: 18px;
+  font-size: 17px;
+}
+
+.avatar[data-tone='green'] {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  color: var(--semi-color-success);
+}
+
+.avatar[data-tone='amber'] {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.avatar[data-tone='red'] {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 14%, transparent);
+  color: var(--semi-color-danger);
 }
 
 .identityText {
@@ -351,6 +367,8 @@ button.powerBtn:global(.semi-button):disabled {
 
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
   overflow: hidden;
   border: 1px solid var(--semi-color-border);
   border-radius: 12px;
@@ -364,6 +382,8 @@ button.powerBtn:global(.semi-button):disabled {
   position: fixed;
   inset: 0;
   z-index: 1050;
+  width: 100vw;
+  max-width: none;
   height: 100vh;
   border: none;
   border-radius: 0;
@@ -432,6 +452,16 @@ button.powerBtn:global(.semi-button):disabled {
   white-space: nowrap;
 }
 
+.terminalBadge {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background-color: rgba(148, 163, 184, 0.12);
+  color: var(--gsm-term-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 .terminalActions {
   display: flex;
   align-items: center;
@@ -451,10 +481,23 @@ button.powerBtn:global(.semi-button):disabled {
   margin: 8px 10px 0;
 }
 
+.terminalStage {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 0;
+}
+
+.terminalFullscreen .terminalStage {
+  flex: 1 1 auto;
+}
+
 .terminalScreen {
   position: relative;
-  height: 46vh;
-  min-height: 320px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 520px;
+  min-height: 280px;
   padding: 10px 6px 6px 10px;
 }
 
@@ -491,22 +534,313 @@ button.powerBtn:global(.semi-button):disabled {
   text-align: center;
 }
 
-.terminalHint {
-  margin: 0;
-  padding: 8px 12px 0;
-  border-top: 1px solid var(--gsm-term-line);
-  color: var(--gsm-term-muted);
-  font-size: 11.5px;
-  line-height: 1.65;
-}
-
 .terminalStatus {
-  min-height: 1.6em;
   margin: 0;
-  padding: 2px 12px 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--gsm-term-line);
+  background-color: var(--gsm-term-bar);
   color: var(--gsm-term-text);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.5;
+}
+
+.terminalResizerX {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  border-left: 1px solid var(--gsm-term-line);
+  background-color: var(--gsm-term-bar);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 140ms ease;
+}
+
+.terminalResizerX:hover,
+.terminalResizerXActive {
+  background-color: rgba(96, 165, 250, 0.18);
+}
+
+.terminalResizerX:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+.terminalResizerGripX {
+  width: 3px;
+  height: 38px;
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.42);
+  transition: background-color 140ms ease, height 140ms ease;
+}
+
+.terminalResizerX:hover .terminalResizerGripX,
+.terminalResizerXActive .terminalResizerGripX {
+  height: 56px;
+  background-color: #60a5fa;
+}
+
+.terminalFooterResize {
+  display: flex;
+  align-items: stretch;
+  border-top: 1px solid var(--gsm-term-line);
+  background-color: var(--gsm-term-bar);
+}
+
+.terminalResizer {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 140ms ease;
+}
+
+.terminalResizer:hover,
+.terminalResizerActive {
+  background-color: rgba(96, 165, 250, 0.18);
+}
+
+.terminalResizer:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+.terminalResizerGrip {
+  width: 38px;
+  height: 3px;
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.42);
+  transition: background-color 140ms ease, width 140ms ease;
+}
+
+.terminalResizer:hover .terminalResizerGrip,
+.terminalResizerActive .terminalResizerGrip {
+  width: 56px;
+  background-color: #60a5fa;
+}
+
+.terminalResizerHeight {
+  position: absolute;
+  right: 10px;
+  color: #93c5fd;
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+.terminalResizerCorner {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 12px;
+  border-left: 1px solid var(--gsm-term-line);
+  cursor: nwse-resize;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 140ms ease;
+}
+
+.terminalResizerCorner:hover,
+.terminalResizerCornerActive {
+  background-color: rgba(96, 165, 250, 0.24);
+}
+
+.terminalResizerCorner:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+.terminalResizerCornerDot {
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid rgba(148, 163, 184, 0.65);
+  border-bottom: 1.5px solid rgba(148, 163, 184, 0.65);
+  transition: border-color 140ms ease;
+}
+
+.terminalResizerCorner:hover .terminalResizerCornerDot,
+.terminalResizerCornerActive .terminalResizerCornerDot {
+  border-color: #60a5fa;
+}
+
+/* 问号悬停/点击说明触发器 */
+
+.infoBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--semi-color-text-3);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.infoBtn:hover,
+.infoBtn:focus-visible {
+  background-color: var(--semi-color-fill-1);
+  color: var(--semi-color-primary);
+  outline: none;
+}
+
+.infoBtnInverted {
+  color: var(--gsm-term-muted);
+}
+
+.infoBtnInverted:hover,
+.infoBtnInverted:focus-visible {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: var(--gsm-term-text);
+}
+
+.infoPopover {
+  max-width: 280px;
+  padding: 8px 10px;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.infoList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.infoList p {
+  margin: 0;
+}
+
+/* 控制台区：顶部紧凑图标状态条 + 下方可自由调节宽高的终端画布 */
+
+.consoleDeck {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.consolePrimary {
+  min-width: 0;
+}
+
+.factStrip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+.factStrip[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.factTile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
+}
+
+.factIconBox {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 16px;
+}
+
+.factIconBox[data-tone='primary'] {
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+}
+
+.factIconBox[data-tone='green'] {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  color: var(--semi-color-success);
+}
+
+.factIconBox[data-tone='amber'] {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.factIconBox[data-tone='red'] {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 14%, transparent);
+  color: var(--semi-color-danger);
+}
+
+.factIconBox[data-tone='info'] {
+  background-color: var(--semi-color-info-light-default);
+  color: var(--semi-color-info);
+}
+
+.factBody {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.factTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.factValueText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.factUptimeChip {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.factSubText {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
 /* 无终端状态面板 */
@@ -514,7 +848,7 @@ button.powerBtn:global(.semi-button):disabled {
 .statusPanel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   padding: 18px 20px;
   border: 1px solid var(--semi-color-border);
   border-radius: 12px;
@@ -522,10 +856,24 @@ button.powerBtn:global(.semi-button):disabled {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
 }
 
-.statusPanelTitle {
+.statusPanelHead {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+}
+
+.statusPanelIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+}
+
+.statusPanelTitle {
   margin: 0;
   color: var(--semi-color-text-0);
   font-size: 14px;
@@ -657,16 +1005,46 @@ button.powerBtn:global(.semi-button):disabled {
 
 .metricHead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
 
+.metricTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.metricIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  font-size: 13px;
+}
+
+.metric[data-tone='memory'] .metricIcon {
+  background-color: var(--semi-color-info-light-default);
+  color: var(--semi-color-info);
+}
+
+.metric[data-tone='network'] .metricIcon {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  color: var(--semi-color-success);
+}
+
 .metricLabel {
-  color: var(--semi-color-text-2);
-  font-size: 12px;
-  font-weight: 550;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -677,6 +1055,137 @@ button.powerBtn:global(.semi-button):disabled {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.metricSubValue {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.resourceZone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.resourceStatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 6px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 999px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.ioRateGroup {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--semi-color-text-0);
+}
+
+.ioRateItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.netDownIcon,
+.ioReadIcon {
+  color: var(--semi-color-success);
+}
+
+.netUpIcon,
+.ioWriteIcon {
+  color: var(--semi-color-primary);
+}
+
+.miniSparkWrap {
+  height: 32px;
+  width: 100%;
+}
+
+.miniSparkSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.ioTotalsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ioTotalChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 11.5px;
+}
+
+.ioBlockGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: auto;
+}
+
+.ioBlockTile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+}
+
+.ioBlockValue {
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.panelHead .subTitle {
+  margin: 0;
+}
+
+.panelHeadIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 13px;
 }
 
 .metricPlot {
@@ -1210,7 +1719,14 @@ button.powerBtn:global(.semi-button):disabled {
   gap: 10px;
 }
 
-/* 响应式：侧栏改横向条，卡片降列 */
+/* 响应式：中屏摘要条双列，小屏全单列并关闭窄屏宽度缩放手柄 */
+
+@media (max-width: 1180px) {
+  .factStrip,
+  .factStrip[data-cols='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
 @media (max-width: 1080px) {
   .shell {
@@ -1266,9 +1782,20 @@ button.powerBtn:global(.semi-button):disabled {
 
 @media (max-width: 640px) {
   .factGrid,
+  .factStrip,
+  .factStrip[data-cols='3'],
   .metricGrid,
   .dialogFacts {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .terminal:not(.terminalFullscreen) {
+    width: 100% !important;
+  }
+
+  .terminalResizerX,
+  .terminalResizerCorner {
+    display: none;
   }
 
   .hero {
@@ -1287,7 +1814,7 @@ button.powerBtn:global(.semi-button):disabled {
   }
 
   .terminalScreen {
-    height: 300px;
+    max-height: 72vh;
     min-height: 260px;
   }
 

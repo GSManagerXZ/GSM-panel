@@ -465,6 +465,23 @@
         }
       }
     },
+    "/api/v1/tasks/stream": {
+      "get": {
+        "operationId": "streamTasks", "summary": "订阅面板异步任务实时状态",
+        "description": "会话 Cookie 和同源 Origin 均必需。WebSocket 子协议为 gsm-tasks-v1；建立连接后先下发当前任务快照，随后实时推送新增与状态变化。默认只推送本人任务，超级管理可传 scope=all 订阅所有用户任务；普通用户传 all 会被拒绝。实时订阅不记录操作审计。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/TaskScope" }
+        ],
+        "responses": {
+          "101": { "description": "升级为异步任务 WebSocket；接收 snapshot（含 items、nextBefore）、task（含最新 TaskSummary）或 error 帧。" },
+          "400": { "$ref": "#/components/responses/Error", "description": "scope 或子协议无效" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "来源不合法或普通用户不能订阅所有账号的任务" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "operationId": "listAudit",

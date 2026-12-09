@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Tooltip } from '@douyinfe/semi-ui';
 import { ToastNotice } from '../../../../components/ToastNotice';
 import {
@@ -11,6 +11,7 @@ import {
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import { copyWithNotice } from '../../../../lib/clipboard';
+import { InfoHint } from '../InfoHint';
 import {
   allowTerminalKey,
   canSendInput,
@@ -28,6 +29,19 @@ import {
   type TerminalEvent,
 } from '../streams';
 import { isRunningState, isStoppingState } from '../model';
+import {
+  clampTerminalHeight,
+  DEFAULT_TERMINAL_HEIGHT,
+  MAX_TERMINAL_HEIGHT,
+  MAX_TERMINAL_WIDTH,
+  MIN_TERMINAL_HEIGHT,
+  MIN_TERMINAL_WIDTH,
+  readSavedTerminalHeight,
+  readSavedTerminalWidth,
+  resolveDraggedTerminalWidth,
+  saveTerminalHeight,
+  saveTerminalWidth,
+} from './terminalSize';
 import { loadTerminalModules } from './xterm';
 import styles from '../detail.module.css';
 
@@ -66,6 +80,7 @@ export function TerminalPanel({
   onAccessLost,
   onExited,
 }: TerminalPanelProps) {
+  const panelRef = useRef<HTMLElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -91,6 +106,20 @@ export function TerminalPanel({
   const [statusNotice, setStatusNotice] = useState('');
   const [lastSeqText, setLastSeqText] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [terminalHeight, setTerminalHeight] = useState<number>(() => readSavedTerminalHeight());
+  const [terminalWidth, setTerminalWidth] = useState<number | null>(() => readSavedTerminalWidth());
+  const [resizingAxis, setResizingAxis] = useState<'y' | 'x' | 'xy' | null>(null);
+  const dragRef = useRef<{
+    axis: 'y' | 'x' | 'xy';
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startWidth: number;
+    startHeight: number;
+    containerWidth: number;
+    latestWidth: number | null;
+    latestHeight: number;
+  } | null>(null);
 
   // 停止中也保持附着：需要看到关服过程；只有真正没有代次时才不连
   const running = isRunningState(state) || isStoppingState(state);
@@ -549,6 +578,162 @@ export function TerminalPanel({
     setStatusNotice(await copyWithNotice(text, '终端选中内容', hostRef.current));
   };
 
+  const measureContainerWidth = () => {
+    const parent = panelRef.current?.parentElement;
+    if (parent !== null && parent !== undefined && parent.clientWidth > 0) {
+      return parent.clientWidth;
+    }
+    const panelWidth = panelRef.current?.getBoundingClientRect().width ?? 0;
+    return panelWidth > 0 ? panelWidth : MAX_TERMINAL_WIDTH;
+  };
+
+  const startResizeDrag = (axis: 'y' | 'x' | 'xy') => (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (fullscreen || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const containerWidth = measureContainerWidth();
+    const currentWidth = panelRef.current?.getBoundingClientRect().width ?? terminalWidth ?? containerWidth;
+    dragRef.current = {
+      axis,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startWidth: Math.round(currentWidth),
+      startHeight: terminalHeight,
+      containerWidth,
+      latestWidth: terminalWidth,
+      latestHeight: terminalHeight,
+    };
+    setResizingAxis(axis);
+  };
+
+  const handleResizePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag === null || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    if (drag.axis === 'y' || drag.axis === 'xy') {
+      const maxViewport =
+        typeof window !== 'undefined' ? Math.max(MIN_TERMINAL_HEIGHT, Math.round(window.innerHeight * 0.85)) : MAX_TERMINAL_HEIGHT;
+      const nextHeight = clampTerminalHeight(
+        drag.startHeight + (event.clientY - drag.startY),
+        Math.min(MAX_TERMINAL_HEIGHT, maxViewport),
+      );
+      drag.latestHeight = nextHeight;
+      setTerminalHeight(nextHeight);
+    }
+    if (drag.axis === 'x' || drag.axis === 'xy') {
+      const nextWidth = resolveDraggedTerminalWidth(
+        drag.startWidth + (event.clientX - drag.startX),
+        drag.containerWidth,
+      );
+      drag.latestWidth = nextWidth;
+      setTerminalWidth(nextWidth);
+    }
+  };
+
+  const finishResizeDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag === null || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    dragRef.current = null;
+    setResizingAxis(null);
+    if (drag.axis === 'y' || drag.axis === 'xy') {
+      const savedHeight = saveTerminalHeight(drag.latestHeight);
+      setTerminalHeight(savedHeight);
+    }
+    if (drag.axis === 'x' || drag.axis === 'xy') {
+      const savedWidth = saveTerminalWidth(drag.latestWidth);
+      setTerminalWidth(savedWidth);
+    }
+    window.requestAnimationFrame(() => fitAndSend());
+  };
+
+  const handleResizeDoubleClick = (axis: 'y' | 'x' | 'xy') => () => {
+    if (fullscreen) {
+      return;
+    }
+    if (axis === 'y' || axis === 'xy') {
+      const savedHeight = saveTerminalHeight(DEFAULT_TERMINAL_HEIGHT);
+      setTerminalHeight(savedHeight);
+    }
+    if (axis === 'x' || axis === 'xy') {
+      const savedWidth = saveTerminalWidth(null);
+      setTerminalWidth(savedWidth);
+    }
+    window.requestAnimationFrame(() => fitAndSend());
+  };
+
+  const handleHeightKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (fullscreen) {
+      return;
+    }
+    let next: number | null = null;
+    if (event.key === 'ArrowDown') {
+      next = terminalHeight + 24;
+    } else if (event.key === 'ArrowUp') {
+      next = terminalHeight - 24;
+    } else if (event.key === 'Home') {
+      next = DEFAULT_TERMINAL_HEIGHT;
+    }
+    if (next === null) {
+      return;
+    }
+    event.preventDefault();
+    const saved = saveTerminalHeight(next);
+    setTerminalHeight(saved);
+    window.requestAnimationFrame(() => fitAndSend());
+  };
+
+  const handleWidthKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (fullscreen) {
+      return;
+    }
+    const containerWidth = measureContainerWidth();
+    const currentWidth = panelRef.current?.getBoundingClientRect().width ?? terminalWidth ?? containerWidth;
+    let next: number | null | undefined;
+    if (event.key === 'ArrowLeft') {
+      next = resolveDraggedTerminalWidth(currentWidth - 24, containerWidth);
+    } else if (event.key === 'ArrowRight') {
+      next = resolveDraggedTerminalWidth(currentWidth + 24, containerWidth);
+    } else if (event.key === 'Home') {
+      next = null;
+    }
+    if (next === undefined) {
+      return;
+    }
+    event.preventDefault();
+    const saved = saveTerminalWidth(next);
+    setTerminalWidth(saved);
+    window.requestAnimationFrame(() => fitAndSend());
+  };
+
+  const handleCornerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (fullscreen) {
+      return;
+    }
+    if (event.key === 'Home') {
+      event.preventDefault();
+      setTerminalHeight(saveTerminalHeight(DEFAULT_TERMINAL_HEIGHT));
+      setTerminalWidth(saveTerminalWidth(null));
+      window.requestAnimationFrame(() => fitAndSend());
+      return;
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      handleHeightKeyDown(event);
+      return;
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      handleWidthKeyDown(event);
+    }
+  };
+
   const phaseText = (() => {
     if (failure !== null) {
       return '终端连接失败';
@@ -585,7 +770,9 @@ export function TerminalPanel({
 
   return (
     <section
+      ref={panelRef}
       className={fullscreen ? `${styles.terminal} ${styles.terminalFullscreen}` : styles.terminal}
+      style={fullscreen || terminalWidth === null ? undefined : { width: `${terminalWidth}px` }}
       aria-label="实例终端"
     >
       <div className={styles.terminalBar}>
@@ -595,18 +782,34 @@ export function TerminalPanel({
             {phaseText}
           </span>
         </span>
-        <span className={styles.terminalFact}>
-          尺寸{' '}
-          <span className={styles.mono}>{size === null ? (running && capable ? '等待节点回执' : '节点未返回') : `${size.cols} × ${size.rows}`}</span>
-        </span>
-        <span className={styles.terminalFact}>
-          最后序号 <span className={styles.mono}>{lastSeqText ?? '—'}</span>
-        </span>
+        {size === null ? null : (
+          <Tooltip content="当前节点回执的终端列×行尺寸" trigger="hover">
+            <span className={`${styles.terminalBadge} ${styles.mono}`}>
+              {size.cols} × {size.rows}
+            </span>
+          </Tooltip>
+        )}
+        {lastSeqText === null ? null : (
+          <Tooltip content={`最后输出序号 #${lastSeqText}`} trigger="hover">
+            <span className={`${styles.terminalBadge} ${styles.mono}`}>#{lastSeqText}</span>
+          </Tooltip>
+        )}
         {outstanding === 0 ? null : (
-          <span className={styles.terminalFact}>待确认输入 {outstanding}</span>
+          <span className={styles.terminalFact}>待确认 {outstanding}</span>
         )}
         <div className={styles.terminalActions}>
-          <Tooltip content="回到输出最底部" trigger="hover">
+          <InfoHint
+            inverted
+            label="终端使用与审计说明"
+            content={
+              <div className={styles.infoList}>
+                <p>运行时键盘输入直接发送到实例：Ctrl+C 发送中断，复制请先拖选再按 Ctrl+Shift+C 或点复制按钮。</p>
+                <p>停止后保留本页已收到输出，刷新不可恢复；尺寸以节点回执为准。拖动底部、右侧或右下角边缘可自由调整终端高度与宽度（双击恢复默认），自动保存在浏览器中。</p>
+                <p>打开终端不创建进程，离开只退订；审计至多记录一次「使用实例终端」，不记录按键或输出。</p>
+              </div>
+            }
+          />
+          <Tooltip content="滚动到底部" trigger="hover">
             <Button
               theme="borderless"
               size="small"
@@ -615,7 +818,7 @@ export function TerminalPanel({
               onClick={() => termRef.current?.scrollToBottom()}
             />
           </Tooltip>
-          <Tooltip content="复制终端中选中的文本" trigger="hover">
+          <Tooltip content="复制选中文本" trigger="hover">
             <Button
               theme="borderless"
               size="small"
@@ -634,15 +837,16 @@ export function TerminalPanel({
               onClick={() => setFullscreen((previous) => !previous)}
             />
           </Tooltip>
-          <Button
-            theme="borderless"
-            size="small"
-            icon={<IconRefresh />}
-            disabled={!running || !capable || !runId || exitedRef.current || accessLost}
-            onClick={handleReconnect}
-          >
-            接回
-          </Button>
+          <Tooltip content="重新接回终端" trigger="hover">
+            <Button
+              theme="borderless"
+              size="small"
+              icon={<IconRefresh />}
+              aria-label="重新接回终端"
+              disabled={!running || !capable || !runId || exitedRef.current || accessLost}
+              onClick={handleReconnect}
+            />
+          </Tooltip>
         </div>
       </div>
 
@@ -663,28 +867,109 @@ export function TerminalPanel({
       {exitCode === null ? null : (
         <ToastNotice
           type="info"
-          description={`程序已退出（退出码 ${exitCode}）；`}
+          description={`程序已退出（退出码 ${exitCode}）`}
           onClose={() => setExitCode(null)}
         />
       )}
 
-      <div className={styles.terminalScreen}>
+      <div className={styles.terminalStage}>
         <div
-          className={styles.terminalHost}
-          ref={hostRef}
-          role="group"
-          aria-label={`${instanceName} 的终端输出`}
-        />
-        {overlay === null ? null : <p className={styles.terminalOverlay}>{overlay}</p>}
+          className={styles.terminalScreen}
+          style={fullscreen ? undefined : { height: `${terminalHeight}px` }}
+        >
+          <div
+            className={styles.terminalHost}
+            ref={hostRef}
+            role="group"
+            aria-label={`${instanceName} 的终端输出`}
+          />
+          {overlay === null ? null : <p className={styles.terminalOverlay}>{overlay}</p>}
+        </div>
+
+        {fullscreen ? null : (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整终端宽度（双击恢复满宽）"
+            aria-valuemin={MIN_TERMINAL_WIDTH}
+            aria-valuemax={MAX_TERMINAL_WIDTH}
+            aria-valuenow={terminalWidth ?? undefined}
+            tabIndex={0}
+            title={`拖动调整终端宽度（当前 ${terminalWidth === null ? '自适应满宽' : `${terminalWidth}px`}，双击恢复满宽）`}
+            className={
+              resizingAxis === 'x' || resizingAxis === 'xy'
+                ? `${styles.terminalResizerX} ${styles.terminalResizerXActive}`
+                : styles.terminalResizerX
+            }
+            onPointerDown={startResizeDrag('x')}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={finishResizeDrag}
+            onPointerCancel={finishResizeDrag}
+            onDoubleClick={handleResizeDoubleClick('x')}
+            onKeyDown={handleWidthKeyDown}
+          >
+            <span className={styles.terminalResizerGripX} aria-hidden="true" />
+          </div>
+        )}
       </div>
 
-      <p className={styles.terminalHint}>
-        运行时键盘输入直接发送到实例：Ctrl+C 会作为中断发送，复制请先拖选再按 Ctrl+Shift+C 或用工具栏按钮。
-        {fullscreen ? '按 Esc 或点击右上角按钮退出全屏。' : '停止后只保留本页已收到的输出，刷新页面无法恢复；尺寸以节点回执为准。'}
-      </p>
-      <p className={styles.terminalStatus} role="status" aria-live="polite">
-        {statusNotice}
-      </p>
+      {statusNotice === '' ? null : (
+        <p className={styles.terminalStatus} role="status" aria-live="polite">
+          {statusNotice}
+        </p>
+      )}
+
+      {fullscreen ? null : (
+        <div className={styles.terminalFooterResize}>
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="拖动调整终端高度（双击恢复默认）"
+            aria-valuemin={MIN_TERMINAL_HEIGHT}
+            aria-valuemax={MAX_TERMINAL_HEIGHT}
+            aria-valuenow={terminalHeight}
+            tabIndex={0}
+            title={`拖动调整终端高度（当前 ${terminalHeight}px，双击恢复默认）`}
+            className={
+              resizingAxis === 'y' || resizingAxis === 'xy'
+                ? `${styles.terminalResizer} ${styles.terminalResizerActive}`
+                : styles.terminalResizer
+            }
+            onPointerDown={startResizeDrag('y')}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={finishResizeDrag}
+            onPointerCancel={finishResizeDrag}
+            onDoubleClick={handleResizeDoubleClick('y')}
+            onKeyDown={handleHeightKeyDown}
+          >
+            <span className={styles.terminalResizerGrip} aria-hidden="true" />
+            {resizingAxis !== null ? (
+              <span className={`${styles.terminalResizerHeight} ${styles.mono}`}>
+                {terminalWidth === null ? '满宽' : `${terminalWidth}px`} × {terminalHeight}px
+              </span>
+            ) : null}
+          </div>
+          <div
+            role="separator"
+            aria-label="拖动右下角同时调整终端宽度与高度（双击恢复默认）"
+            tabIndex={0}
+            title="拖动右下角同时调整宽度与高度（双击恢复默认）"
+            className={
+              resizingAxis === 'xy'
+                ? `${styles.terminalResizerCorner} ${styles.terminalResizerCornerActive}`
+                : styles.terminalResizerCorner
+            }
+            onPointerDown={startResizeDrag('xy')}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={finishResizeDrag}
+            onPointerCancel={finishResizeDrag}
+            onDoubleClick={handleResizeDoubleClick('xy')}
+            onKeyDown={handleCornerKeyDown}
+          >
+            <span className={styles.terminalResizerCornerDot} aria-hidden="true" />
+          </div>
+        </div>
+      )}
     </section>
   );
 }

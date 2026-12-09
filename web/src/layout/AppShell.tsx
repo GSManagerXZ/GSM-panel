@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Button, Dropdown, Layout } from '@douyinfe/semi-ui';
-import { IconExit, IconIdCard, IconUser } from '@douyinfe/semi-icons';
+import { Button, Dropdown, Layout, Tooltip } from '@douyinfe/semi-ui';
+import { IconExit, IconIdCard, IconOrderedList, IconSpin, IconUser } from '@douyinfe/semi-icons';
 import { useSession } from '../auth/SessionProvider';
 import { showToastNotice } from '../lib/notify';
 import { ROUTE_TITLES, type PanelRoute } from '../routes';
 import { roleLabel } from '../status/labels';
+import { useAsyncTasks } from '../tasks/AsyncTasksProvider';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { TopNav } from './TopNav';
 import styles from './AppShell.module.css';
@@ -51,6 +52,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { state, logout } = useSession();
+  const { activeCount, drawerOpen, toggleDrawer } = useAsyncTasks();
   const compact = useCompactLayout();
   const pageTitle = title ?? ROUTE_TITLES[route];
 
@@ -81,16 +83,54 @@ export function AppShell({
       </a>
       <Layout.Header className={styles.header}>
         <div className={styles.headerInner}>
-          <button
-            type="button"
-            className={styles.brand}
-            aria-label="返回概览"
-            onClick={() => onNavigate('dashboard')}
-          >
-            <img className={styles.brandMark} src="/logo/logo2.png" alt="" width={24} height={24} />
-            <span className={styles.brandName}>GSManager</span>
-            <span className={styles.brandMeta}>4.0</span>
-          </button>
+          <div className={styles.brandGroup}>
+            <button
+              type="button"
+              className={styles.brand}
+              aria-label="返回概览"
+              onClick={() => onNavigate('dashboard')}
+            >
+              <img className={styles.brandMark} src="/logo/logo2.png" alt="" width={24} height={24} />
+              <span className={styles.brandName}>GSManager</span>
+              <span className={styles.brandMeta}>4.0</span>
+            </button>
+
+            <Tooltip
+              content={activeCount > 0 ? `异步任务（${activeCount} 个进行中）` : '打开异步任务侧边栏'}
+              trigger="hover"
+            >
+              <Button
+                theme="borderless"
+                type="tertiary"
+                size="small"
+                icon={
+                  activeCount > 0 ? (
+                    <IconSpin spin className={styles.tasksSpinIcon} aria-hidden="true" />
+                  ) : (
+                    <IconOrderedList aria-hidden="true" />
+                  )
+                }
+                className={
+                  drawerOpen
+                    ? `${styles.tasksTrigger} ${styles.tasksTriggerActive}`
+                    : activeCount > 0
+                      ? `${styles.tasksTrigger} ${styles.tasksTriggerRunning}`
+                      : styles.tasksTrigger
+                }
+                aria-label={activeCount > 0 ? `异步任���，${activeCount} 个进行中` : '异步任务'}
+                aria-haspopup="dialog"
+                aria-expanded={drawerOpen}
+                onClick={toggleDrawer}
+              >
+                {compact ? null : <span>异步任务</span>}
+                {activeCount > 0 ? (
+                  <span className={styles.tasksBadge} aria-hidden="true">
+                    {activeCount > 99 ? '99+' : activeCount}
+                  </span>
+                ) : null}
+              </Button>
+            </Tooltip>
+          </div>
 
           <div className={styles.topNav}>
             <TopNav route={route} role={role} onNavigate={onNavigate} />

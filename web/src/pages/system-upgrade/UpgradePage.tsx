@@ -8,7 +8,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
-import { Button, Progress, Steps, Typography } from '@douyinfe/semi-ui';
+import { Button, Progress, Steps } from '@douyinfe/semi-ui';
 import {
   IconAlertCircle,
   IconAlertTriangle,
@@ -30,6 +30,7 @@ import {
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
 import { ToastNotice } from '../../components/ToastNotice';
+import { useAsyncTasks } from '../../tasks/AsyncTasksProvider';
 import { useInspectionPolling } from '../../hooks/useInspectionPolling';
 import { formatBytes, messageOf } from '../../lib/format';
 import {
@@ -132,6 +133,7 @@ function initialActiveResult(): ActiveResult | null {
  * 3. 更新结果（面板回执或节点直传与更新状态）
  */
 export function UpgradePage() {
+  const { openDrawer: openAsyncTasks } = useAsyncTasks();
   const [selected, setSelected] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -664,7 +666,7 @@ export function UpgradePage() {
                       <p className={styles.inlineAlertText}>
                         {uploadFailure?.uncertain === true
                           ? uploadFailure.message
-                          : '请先到任务中心确认上次上传是否已入队，避免重复上传。'}
+                          : '请先在异步任务中确认上次上传是否已入队，避免重复上传。'}
                       </p>
                     </div>
                   </div>
@@ -672,7 +674,9 @@ export function UpgradePage() {
                     <Button type="primary" onClick={confirmPendingReviewed}>
                       已核对，继续上传
                     </Button>
-                    <Typography.Text link={{ href: '#/tasks' }}>前往任务中心</Typography.Text>
+                    <Button theme="borderless" onClick={openAsyncTasks}>
+                      查看异步任务
+                    </Button>
                   </div>
                 </div>
               ) : uploading && uploadProgress !== null ? (
@@ -847,7 +851,9 @@ export function UpgradePage() {
                             </Button>
                           ) : null}
                           {uploadFailure.uncertain ? (
-                            <Typography.Text link={{ href: '#/tasks' }}>前往任务中心</Typography.Text>
+                            <Button size="small" theme="borderless" onClick={openAsyncTasks}>
+                              查看异步任务
+                            </Button>
                           ) : null}
                         </div>
                       </div>

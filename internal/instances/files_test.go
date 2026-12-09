@@ -205,6 +205,38 @@ func TestInstanceFileUnknownCopyReconcilesOriginalTaskAndAudits(t *testing.T) {
 	}
 }
 
+func TestInstanceFileRepairUsesStoredOutcomeWithoutContactingNode(t *testing.T) {
+	s, _, a, _, record, _ := fileFixture(t)
+	ctx := t.Context()
+	for _, tc := range []struct {
+		outcome, want string
+		checkTask     bool
+	}{
+		{opCompleted, "succeeded", false},
+		{opFailed, "failed", false},
+		{opRunning, "running", true},
+	} {
+		r := newFileReceipt(a, record, uuid.NewString(), "archive")
+		r.Status, r.TrackTask, r.CheckTask, r.FilePath = opRunning, true, tc.checkTask, "versions"
+		task, err := s.db.SyncExternalTask(ctx, *fileOperationTaskUpdate(r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 重建旧版遗留的差异：回执已经写好，但卡片仍是 50%。
+		r.Status = tc.outcome
+		if added, err := s.addFileReceipt(ctx, r, s.now().Add(time.Hour), s.nextFileTaskCheck(r)); err != nil || !added {
+			t.Fatal(added, err)
+		}
+		if err := s.repairFileOperationTasks(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.db.GetTask(ctx, task.ID)
+		if err != nil || got.Status != tc.want || (tc.want == "succeeded" && got.Progress != 100) {
+			t.Fatal(got, err)
+		}
+	}
+}
+
 func TestInstanceFileTransferNeverRenewsRevokedSession(t *testing.T) {
 	s, w, a, token, r, binding := fileFixture(t)
 	ctx := t.Context()

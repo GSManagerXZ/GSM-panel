@@ -8,7 +8,6 @@ import {
   IconHistory,
   IconHome,
   IconListView,
-  IconOrderedList,
   IconServer,
   IconSetting,
   IconUserGroup,
@@ -37,7 +36,6 @@ const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
     title: '运维与资源',
     items: [
       { key: 'nodes', label: '节点管理', icon: <IconServer /> },
-      { key: 'tasks', label: '任务中心', icon: <IconOrderedList /> },
     ],
   },
   {
@@ -60,10 +58,6 @@ const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
 
 const USER_SETTINGS_SECTIONS: MenuSection[] = [
   {
-    title: '任务',
-    items: [{ key: 'tasks', label: '任务中心', icon: <IconOrderedList /> }],
-  },
-  {
     title: '框架验证',
     items: [
       { key: 'config', label: '配置验证', icon: <IconCheckList /> },
@@ -81,7 +75,8 @@ interface TopNavProps {
 /**
  * 顶栏主导航（无全局侧栏）：
  * 严格按「概览 / 实例 / 用户 / 设置 ▾」排序（普通用户隐藏「用户」）；
- * 节点管理、任务中心、面板设置、升级/安装插件、操作审计、面板日志及框架验证按角色分组收纳在「设置 ▾」中；
+ * 节点管理、面板设置、升级/安装插件、操作审计、面板日志及框架验证按角色分组收纳在「设置 ▾」中；
+ * 异步任务由顶栏左上角按钮打开右侧抽屉，不放在设置下拉内；
  * API 接口页（#/api）不放入顶栏，仅从个人中心对应卡片一键跳转进入。
  */
 export function TopNav({ route, role, onNavigate }: TopNavProps) {

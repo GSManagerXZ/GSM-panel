@@ -20,7 +20,7 @@ export type PanelRoute =
 
 export const ROUTE_TITLES: Record<PanelRoute, string> = {
   dashboard: '概览',
-  tasks: '任务中心',
+  tasks: '异步任务',
   instances: '实例列表',
   nodes: '节点管理',
   config: '配置验证',

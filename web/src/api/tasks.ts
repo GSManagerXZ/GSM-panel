@@ -1,7 +1,7 @@
 /**
- * 异步任务中心的只读接口。
- * 契约：GET /api/v1/tasks?scope=mine|all&before=<id>&limit=50，响应 { items, nextBefore? }。
- * 任务由面板内部功能提交和推进，浏览器端只查询；本轮没有公开的创建接口。
+ * 异步任务的只读列表与实时推送流接口。
+ * - 列表分页：GET /api/v1/tasks?scope=mine|all&before=<id>&limit=50
+ * - 实时流：GET /api/v1/tasks/stream?scope=mine|all（WebSocket 子协议 gsm-tasks-v1）
  */
 import { requestJson } from './http';
 
@@ -44,6 +44,13 @@ export interface TaskQuery {
 
 /** 与接口默认值一致；界面按此分页，不额外暴露 limit 输入 */
 export const TASK_PAGE_LIMIT = 50;
+
+export {
+  parseTaskStreamEvent,
+  TASKS_STREAM_SUBPROTOCOL,
+  tasksStreamUrl,
+  type TaskStreamEvent,
+} from '../lib/tasks';
 
 export const taskApi = {
   listTasks: (query: TaskQuery = {}) => {

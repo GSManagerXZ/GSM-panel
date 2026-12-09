@@ -1,23 +1,19 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Button,
   Empty,
   Progress,
   Radio,
   RadioGroup,
-  Skeleton,
   Table,
   Tag,
   Typography,
 } from '@douyinfe/semi-ui';
 import { IconRefresh } from '@douyinfe/semi-icons';
-import { TASK_PAGE_LIMIT, taskApi, type TaskScope, type TaskSummary } from '../api/tasks';
-import { useSession } from '../auth/SessionProvider';
+import type { TaskScope, TaskSummary } from '../api/tasks';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
-import { TaskDetailModal } from '../components/TaskDetailModal';
 import { ToastNotice } from '../components/ToastNotice';
-import { useApiResource } from '../hooks/useApiResource';
 import { formatUtc } from '../lib/format';
 import {
   taskErrorMeta,
@@ -25,41 +21,32 @@ import {
   taskProgressStroke,
   taskStatusMeta,
   taskTitleText,
+  taskTypeLabel,
   taskTypeText,
 } from '../lib/tasks';
+import { useAsyncTasks } from '../tasks/AsyncTasksProvider';
 import styles from './page.module.css';
 
 /**
- * 任务中心：面板异步任务的只读列表。
- * 普通账号只会按 scope=mine 查询；超级管理可在「我的任务」和「全部任务」之间切换，默认看自己。
+ * 异步任务完整视图（兼容直接访问 #/tasks）；与左上角右侧边栏抽屉共享同一实时数据源。
  */
 export function TasksPage() {
-  const { state: sessionState } = useSession();
-  const isAdmin = sessionState.user?.role === 'admin';
-  const [scope, setScope] = useState<TaskScope>('mine');
-  const [cursor, setCursor] = useState<number | undefined>(undefined);
-  const [detail, setDetail] = useState<TaskSummary | null>(null);
+  const {
+    tasks,
+    nextBefore,
+    scope,
+    canSwitchScope,
+    error,
+    refreshing,
+    loadingMore,
+    setScope,
+    refresh,
+    loadMore,
+    openDrawer,
+    openTaskDetail,
+  } = useAsyncTasks();
 
-  const effectiveScope: TaskScope = isAdmin ? scope : 'mine';
-  const queryKey = `${effectiveScope}|${cursor ?? ''}`;
-  const load = useCallback(
-    () => taskApi.listTasks({ scope: effectiveScope, before: cursor, limit: TASK_PAGE_LIMIT }),
-    [effectiveScope, cursor],
-  );
-  const resource = useApiResource(load, queryKey);
-  const page = resource.dataKey === queryKey ? resource.data : undefined;
-  const tasks = page?.items ?? [];
-  const nextBefore = page?.nextBefore;
-  const firstLoadFailed = resource.error !== undefined && page === undefined;
-  const firstLoading = !firstLoadFailed && page === undefined;
-
-  const handleScopeChange = (next: TaskScope) => {
-    setScope(next);
-    setCursor(undefined);
-    setDetail(null);
-  };
-
-  const showOwner = effectiveScope === 'all';
+  const showOwner = scope === 'all';
 
   const columns = useMemo(
     () => [
@@ -77,9 +64,7 @@ export function TasksPage() {
                 #{record.id}
               </span>
               {' · '}
-              <span className={styles.mono} title="任务类型">
-                {taskTypeText(record)}
-              </span>
+              <span title={taskTypeText(record)}>{taskTypeLabel(record.type)}</span>
             </span>
           </div>
         ),
@@ -137,44 +122,29 @@ export function TasksPage() {
         dataIndex: 'updatedAt',
         width: 190,
         render: (_value: unknown, record: TaskSummary) => (
-          <span className={styles.monoNowrap} title={record.updatedAt}>
-            {formatUtc(record.updatedAt)}
-          </span>
+          <span className={styles.mono}>{formatUtc(record.updatedAt)}</span>
         ),
       },
       {
         title: '说明',
         dataIndex: 'message',
-        width: 240,
         render: (_value: unknown, record: TaskSummary) => {
-          const error = record.error.trim();
-          const message = record.message.trim();
-          if (error === '' && message === '') {
-            return (
-              <Typography.Text type="secondary" size="small">
-                —
-              </Typography.Text>
-            );
-          }
-          const errorTone = taskErrorMeta(record.status).warning ? 'warning' : 'danger';
+          const err = record.error.trim();
+          const msg = record.message.trim();
+          const errMeta = taskErrorMeta(record.status);
           return (
             <div className={styles.stackTight}>
-              {error === '' ? null : (
+              {err === '' ? null : (
                 <Typography.Text
-                  type={errorTone}
-                  size="small"
+                  type={errMeta.warning ? 'warning' : 'danger'}
                   className={`${styles.cellWrap} ${styles.clampTwo}`}
                 >
-                  {error}
+                  {err}
                 </Typography.Text>
               )}
-              {message === '' ? null : (
-                <Typography.Text
-                  type="secondary"
-                  size="small"
-                  className={`${styles.cellWrap} ${styles.clampTwo}`}
-                >
-                  {message}
+              {msg === '' ? null : (
+                <Typography.Text type="secondary" className={`${styles.cellWrap} ${styles.clampTwo}`}>
+                  {msg}
                 </Typography.Text>
               )}
             </div>
@@ -190,123 +160,89 @@ export function TasksPage() {
             size="small"
             type="primary"
             aria-label={`查看任务 #${record.id} 的详情`}
-            onClick={() => setDetail(record)}
+            onClick={() => openTaskDetail(record)}
           >
             详情
           </Button>
         ),
       },
     ],
-    [showOwner],
+    [showOwner, openTaskDetail],
   );
-
-  const emptyText = showOwner
-    ? '所有账号都还没有创建任务。面板功能提交异步任务后会出现在这里。'
-    : '还没有你创建的任务。面板功能提交异步任务后会出现在这里。';
-
-  const description = isAdmin
-    ? '面板异步任务的记录，按编号降序，时间按 UTC 显示。默认只看你本人创建的任务，可切换到全部账号。'
-    : '面板异步任务的记录，按编号降序，时间按 UTC 显示。这里只列出你本人创建的任务。';
 
   return (
     <div className={styles.page}>
       <PageHeader
-        title="任务中心"
-        badge={page === undefined ? null : <span className={styles.countBadge}>本页 {tasks.length} 条</span>}
-        description={description}
+        title="异步任务"
+        badge={<span className={styles.countBadge}>已加载 {tasks.length} 条</span>}
+        description="实时跟踪面板提交的异步任务，也可随时从左上角打开右侧抽屉查看。"
         actions={
-          <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
-            刷新
-          </Button>
+          <div className={styles.actions}>
+            <Button theme="light" onClick={openDrawer}>
+              右侧边栏查看
+            </Button>
+            <Button icon={<IconRefresh />} loading={refreshing} onClick={() => void refresh()}>
+              刷新
+            </Button>
+          </div>
         }
       />
 
-      {resource.error === undefined ? null : (
-        <ToastNotice
-          type="danger"
-          title="读取任务列表失败"
-          description={`${resource.error}${page === undefined ? '' : '；当前显示的是这个查询上一次成功读取的结果，可刷新重试。'}`}
-        />
+      {error === null ? null : (
+        <ToastNotice type="danger" title="异步任务状态同步异常" description={error} />
       )}
 
-      {firstLoadFailed ? (
-        <div className={styles.actions}>
-          <Button icon={<IconRefresh />} onClick={resource.reload}>
-            重试当前读取
-          </Button>
-          {cursor === undefined ? null : (
-            <Button theme="borderless" onClick={() => setCursor(undefined)}>
-              回到最新
+      <section className={styles.tableCard} aria-label="异步任务列表">
+        <div className={styles.tableCardHeader}>
+          {canSwitchScope ? (
+            <RadioGroup
+              type="button"
+              buttonSize="small"
+              value={scope}
+              aria-label="任务查看范围"
+              onChange={(event) => setScope(event.target.value as TaskScope)}
+            >
+              <Radio value="mine">我的任务</Radio>
+              <Radio value="all">全部任务</Radio>
+            </RadioGroup>
+          ) : (
+            <span className={styles.metaText}>仅显示本人创建的任务</span>
+          )}
+          <span className={styles.metaText}>按编号降序 · 实时更新</span>
+        </div>
+        <div className={styles.tableCardBody}>
+          <Table
+            className={
+              tasks.length > 0
+                ? `${styles.table} ${showOwner ? styles.tableMin980 : styles.tableMin880}`
+                : styles.table
+            }
+            dataSource={tasks}
+            columns={columns}
+            rowKey="id"
+            loading={refreshing}
+            pagination={false}
+            empty={
+              <div className={styles.emptyBlock}>
+                <Empty
+                  title="没有异步任务"
+                  description="提交实例操作、文件任务或升级后会自动出现在这里。"
+                />
+              </div>
+            }
+          />
+        </div>
+        <div className={styles.tableCardFooter}>
+          <span className={styles.metaText}>
+            {nextBefore === undefined ? '已到末页' : '还有更早的任务'}
+          </span>
+          {nextBefore === undefined ? null : (
+            <Button size="small" loading={loadingMore} onClick={() => void loadMore()}>
+              加载更多
             </Button>
           )}
         </div>
-      ) : null}
-
-      {firstLoadFailed ? null : firstLoading ? (
-        <div className={styles.skeletonBox}>
-          <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
-        </div>
-      ) : (
-        <section className={styles.tableCard} aria-label="任务中心列表">
-          <div className={styles.tableCardHeader}>
-            {isAdmin ? (
-              <RadioGroup
-                type="button"
-                buttonSize="small"
-                value={scope}
-                aria-label="任务查看范围"
-                onChange={(event) => handleScopeChange(event.target.value as TaskScope)}
-              >
-                <Radio value="mine">我的任务</Radio>
-                <Radio value="all">全部任务</Radio>
-              </RadioGroup>
-            ) : (
-              <span className={styles.metaText}>仅显示本人创建的任务</span>
-            )}
-            <span className={styles.metaText}>按编号降序 · 每次 {TASK_PAGE_LIMIT} 条</span>
-          </div>
-          <div className={styles.tableCardBody}>
-            <Table
-              className={
-                tasks.length > 0
-                  ? `${styles.table} ${showOwner ? styles.tableMin980 : styles.tableMin880}`
-                  : styles.table
-              }
-              dataSource={tasks}
-              columns={columns}
-              rowKey="id"
-              loading={resource.phase === 'loading'}
-              pagination={false}
-              empty={
-                <div className={styles.emptyBlock}>
-                  <Empty title="没有任务" description={emptyText} />
-                </div>
-              }
-            />
-          </div>
-          {page === undefined ? null : (
-            <div className={styles.tableCardFooter}>
-              <span className={styles.metaText}>
-                {nextBefore === undefined ? '已到末页' : '还有更早的任务'}
-              </span>
-              <div className={styles.actions}>
-                {nextBefore === undefined ? null : (
-                  <Button size="small" onClick={() => setCursor(nextBefore)}>
-                    下一页
-                  </Button>
-                )}
-                {cursor === undefined ? null : (
-                  <Button size="small" theme="borderless" onClick={() => setCursor(undefined)}>
-                    回到最新
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      <TaskDetailModal task={detail} onClose={() => setDetail(null)} />
+      </section>
     </div>
   );
 }

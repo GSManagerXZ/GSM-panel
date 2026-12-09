@@ -1,11 +1,16 @@
-import styles from '../detail.module.css';
+import type { ReactNode } from 'react';
+import { InfoHint } from '../InfoHint';
 import { chartAreaPath, chartBounds, chartPath } from '../model';
+import styles from '../detail.module.css';
 
 interface MetricCardProps {
+  icon: ReactNode;
   label: string;
   /** 当前值文本；缺失时传「不可用」，不传 0 */
   valueText: string;
-  /** 口径与来源，例如「100% = 1 个逻辑核」「来自最近一份样本」 */
+  /** 可选附加限额，如 / 2 GiB */
+  subValue?: string;
+  /** 口径与来源，收进问号浮层按需查看 */
   hint: string;
   values: number[];
   formatValue: (value: number) => string;
@@ -13,10 +18,18 @@ interface MetricCardProps {
 }
 
 /**
- * 带水平参考线的面积折线图：SVG 只画趋势，数值与刻度用文本给出，
- * 这样读屏和窄屏都能拿到确切数字，不依赖图形。
+ * 图标优先的紧凑面积折线图卡：保留数值与刻度，口径说明收进 ? 悬停/点击浮层。
  */
-export function MetricCard({ label, valueText, hint, values, formatValue, tone }: MetricCardProps) {
+export function MetricCard({
+  icon,
+  label,
+  valueText,
+  subValue,
+  hint,
+  values,
+  formatValue,
+  tone,
+}: MetricCardProps) {
   const bounds = chartBounds(values);
   const line = chartPath(values);
   const area = chartAreaPath(values);
@@ -28,8 +41,17 @@ export function MetricCard({ label, valueText, hint, values, formatValue, tone }
   return (
     <article className={styles.metric} data-tone={tone}>
       <div className={styles.metricHead}>
-        <span className={styles.metricLabel}>{label}</span>
-        <span className={styles.metricValue}>{valueText}</span>
+        <span className={styles.metricTitleGroup}>
+          <span className={styles.metricIcon} aria-hidden="true">
+            {icon}
+          </span>
+          <span className={styles.metricLabel}>{label}</span>
+          <InfoHint label={`${label} 口径说明`} content={hint} />
+        </span>
+        <span className={styles.metricValue}>
+          {valueText}
+          {subValue ? <span className={styles.metricSubValue}>{subValue}</span> : null}
+        </span>
       </div>
       <div className={styles.metricPlot}>
         <div className={styles.metricAxis} aria-hidden="true">
@@ -39,7 +61,7 @@ export function MetricCard({ label, valueText, hint, values, formatValue, tone }
         </div>
         {line === '' ? (
           <p className={styles.metricEmpty}>
-            {values.length === 0 ? '等待样本' : '只有一个样本，等待更多数据再画趋势'}
+            {values.length === 0 ? '等待样本' : '采样中…'}
           </p>
         ) : (
           <svg
@@ -57,7 +79,6 @@ export function MetricCard({ label, valueText, hint, values, formatValue, tone }
           </svg>
         )}
       </div>
-      <p className={styles.metricHint}>{hint}</p>
     </article>
   );
 }

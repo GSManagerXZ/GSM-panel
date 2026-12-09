@@ -201,6 +201,7 @@ func (s *Service) save(ctx context.Context, t *store.NodeUpgradeTarget) error {
 		return ErrConflict
 	}
 	t.Revision++
+	s.syncTargetByKey(ctx, t.BatchID, t.NodeID)
 	return nil
 }
 func (s *Service) finish(ctx context.Context, t store.NodeUpgradeTarget, state, message string) error {

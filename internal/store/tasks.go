@@ -55,6 +55,7 @@ RETURNING id, (SELECT username FROM users WHERE id = panel_tasks.owner_id) AS us
 	if err != nil {
 		return Task{}, fmt.Errorf("保存面板任务失败：%w", err)
 	}
+	s.emitTask(task)
 	return task, nil
 }
 
@@ -63,8 +64,12 @@ func (s *Store) StartTask(ctx context.Context, id int64) error {
 		return fmt.Errorf("开始面板任务失败：任务编号必须为正整数")
 	}
 	now := time.Now().UTC().UnixNano()
-	return s.updateTask(ctx, id, `UPDATE panel_tasks SET status = 'running', started_at_ns = ?, updated_at_ns = ?, error = ''
+	err := s.updateTask(ctx, id, `UPDATE panel_tasks SET status = 'running', started_at_ns = ?, updated_at_ns = ?, error = ''
 WHERE id = ? AND status = 'queued'`, now, now, id)
+	if err == nil {
+		s.notifyTaskByID(ctx, id)
+	}
+	return err
 }
 
 func (s *Store) UpdateTaskProgress(ctx context.Context, id int64, progress int, message string) error {
@@ -75,8 +80,12 @@ func (s *Store) UpdateTaskProgress(ctx context.Context, id int64, progress int, 
 		return fmt.Errorf("更新面板任务进度失败：状态说明不能超过 512 个字符")
 	}
 	now := time.Now().UTC().UnixNano()
-	return s.updateTask(ctx, id, `UPDATE panel_tasks SET progress = ?, message = ?, updated_at_ns = ?
+	err := s.updateTask(ctx, id, `UPDATE panel_tasks SET progress = ?, message = ?, updated_at_ns = ?
 WHERE id = ? AND status = 'running' AND progress <= ?`, progress, message, now, id, progress)
+	if err == nil {
+		s.notifyTaskByID(ctx, id)
+	}
+	return err
 }
 
 func (s *Store) CompleteTask(ctx context.Context, id int64, message string) error {
@@ -84,8 +93,12 @@ func (s *Store) CompleteTask(ctx context.Context, id int64, message string) erro
 		return fmt.Errorf("完成面板任务失败：任务编号须为正整数，状态说明不能超过 512 个字符")
 	}
 	now := time.Now().UTC().UnixNano()
-	return s.updateTask(ctx, id, `UPDATE panel_tasks SET status = 'succeeded', progress = 100, message = COALESCE(NULLIF(?, ''), message), error = '', updated_at_ns = ?, finished_at_ns = ?
+	err := s.updateTask(ctx, id, `UPDATE panel_tasks SET status = 'succeeded', progress = 100, message = COALESCE(NULLIF(?, ''), message), error = '', updated_at_ns = ?, finished_at_ns = ?
 WHERE id = ? AND status = 'running'`, message, now, now, id)
+	if err == nil {
+		s.notifyTaskByID(ctx, id)
+	}
+	return err
 }
 
 func (s *Store) FailTask(ctx context.Context, id int64, message, failure string) error {
@@ -104,18 +117,276 @@ func (s *Store) InterruptTask(ctx context.Context, id int64, reason string) erro
 
 func (s *Store) endUnfinishedTask(ctx context.Context, id int64, status, message, failure string) error {
 	now := time.Now().UTC().UnixNano()
-	return s.updateTask(ctx, id, `UPDATE panel_tasks SET status = ?, message = COALESCE(NULLIF(?, ''), message), error = ?, updated_at_ns = ?, finished_at_ns = ?
+	err := s.updateTask(ctx, id, `UPDATE panel_tasks SET status = ?, message = COALESCE(NULLIF(?, ''), message), error = ?, updated_at_ns = ?, finished_at_ns = ?
 WHERE id = ? AND status IN ('queued', 'running')`, status, message, failure, now, now, id)
+	if err == nil {
+		s.notifyTaskByID(ctx, id)
+	}
+	return err
 }
 
 func (s *Store) InterruptUnfinishedTasks(ctx context.Context) error {
 	now := time.Now().UTC().UnixNano()
 	_, err := s.db.ExecContext(ctx, `UPDATE panel_tasks SET status = 'interrupted', error = '面板重启时任务尚未结束，执行结果不确定', updated_at_ns = ?, finished_at_ns = ?
-WHERE status IN ('queued', 'running')`, now, now)
+WHERE status IN ('queued', 'running')
+ AND NOT EXISTS (SELECT 1 FROM panel_task_links l WHERE l.task_id = panel_tasks.id)`, now, now)
 	if err != nil {
 		return fmt.Errorf("恢复未完成面板任务状态失败：%w", err)
 	}
 	return nil
+}
+
+// ExternalTaskUpdate 描述由面板各业务子系统（实例操作、文件任务、节点升级、面板升级等）同步到统一异步任务表的状态。
+type ExternalTaskUpdate struct {
+	ExternalKey string
+	OwnerID     int64
+	TaskType    string
+	Title       string
+	Status      string
+	Progress    int
+	Message     string
+	Error       string
+}
+
+// SubscribeTasks 订阅面板异步任务的实时变更通知；返回的取消函数可安全重复调用。
+func (s *Store) SubscribeTasks() (<-chan Task, func()) {
+	ch := make(chan Task, 64)
+	s.taskSubMu.Lock()
+	if s.taskSubs == nil {
+		s.taskSubs = make(map[chan Task]struct{})
+	}
+	s.taskSubs[ch] = struct{}{}
+	s.taskSubMu.Unlock()
+	return ch, func() {
+		s.taskSubMu.Lock()
+		if _, ok := s.taskSubs[ch]; ok {
+			delete(s.taskSubs, ch)
+			close(ch)
+		}
+		s.taskSubMu.Unlock()
+	}
+}
+
+func (s *Store) hasTaskSubscribers() bool {
+	s.taskSubMu.RLock()
+	n := len(s.taskSubs)
+	s.taskSubMu.RUnlock()
+	return n > 0
+}
+
+func (s *Store) emitTask(task Task) {
+	if task.ID < 1 {
+		return
+	}
+	s.taskSubMu.RLock()
+	for ch := range s.taskSubs {
+		select {
+		case ch <- task:
+		default:
+		}
+	}
+	s.taskSubMu.RUnlock()
+}
+
+func (s *Store) notifyTaskByID(ctx context.Context, id int64) {
+	if !s.hasTaskSubscribers() {
+		return
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if task, err := s.GetTask(readCtx, id); err == nil {
+		s.emitTask(task)
+	}
+}
+
+func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
+	if id < 1 {
+		return Task{}, ErrTaskNotFound
+	}
+	row := s.db.QueryRowContext(ctx, `SELECT t.id, t.owner_id, u.username, t.task_type, t.title, t.status, t.progress, t.message, t.error,
+ t.created_at_ns, t.updated_at_ns, t.started_at_ns, t.finished_at_ns
+FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, id)
+	task, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, ErrTaskNotFound
+	}
+	return task, err
+}
+
+// SyncExternalTask 将外部持久化异步操作幂等同步到 panel_tasks，并实时广播变更。
+func (s *Store) SyncExternalTask(ctx context.Context, update ExternalTaskUpdate) (Task, error) {
+	return s.syncExternalTask(ctx, update, nil)
+}
+
+func (s *Store) syncExternalTask(ctx context.Context, update ExternalTaskUpdate, saveSource func(*sql.Tx) error) (Task, error) {
+	key := strings.TrimSpace(update.ExternalKey)
+	if key == "" {
+		return Task{}, fmt.Errorf("同步异步任务失败：缺少外部任务键")
+	}
+	if !validTaskType(update.TaskType) {
+		return Task{}, fmt.Errorf("同步异步任务失败：任务类型无效 %q", update.TaskType)
+	}
+	status := update.Status
+	switch status {
+	case "queued", "running", "succeeded", "failed", "interrupted":
+	default:
+		return Task{}, fmt.Errorf("同步异步任务失败：任务状态无效 %q", status)
+	}
+	title := sanitizeTaskText(update.Title, 256)
+	if title == "" {
+		title = "异步任务"
+	}
+	message := sanitizeTaskText(update.Message, 512)
+	errText := sanitizeTaskText(update.Error, 1024)
+	progress := update.Progress
+	if progress < 0 {
+		progress = 0
+	}
+	if status == "succeeded" {
+		progress = 100
+		errText = ""
+	} else if (status == "queued" || status == "running") && progress > 99 {
+		progress = 99
+	} else if progress > 100 {
+		progress = 100
+	}
+	terminal := status == "succeeded" || status == "failed" || status == "interrupted"
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, fmt.Errorf("同步异步任务事务失败：%w", err)
+	}
+	defer tx.Rollback()
+
+	// 先写来源，避免读事务在并发写入时升级为写事务。
+	if saveSource != nil {
+		if err := saveSource(tx); err != nil {
+			return Task{}, err
+		}
+	}
+
+	now := time.Now().UTC().UnixNano()
+	var taskID int64
+	err = tx.QueryRowContext(ctx, `SELECT task_id FROM panel_task_links WHERE external_key = ?`, key).Scan(&taskID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		ownerID, ok, err := resolveTaskOwner(ctx, tx, update.OwnerID)
+		if err != nil {
+			return Task{}, err
+		}
+		if !ok {
+			return Task{}, tx.Commit()
+		}
+		var startedAt, finishedAt any
+		if status != "queued" {
+			startedAt = now
+		}
+		if terminal {
+			finishedAt = now
+		}
+		err = tx.QueryRowContext(ctx, `INSERT INTO panel_tasks(owner_id, task_type, title, status, progress, message, error, created_at_ns, updated_at_ns, started_at_ns, finished_at_ns)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			ownerID, update.TaskType, title, status, progress, message, errText, now, now, startedAt, finishedAt).Scan(&taskID)
+		if err != nil {
+			return Task{}, fmt.Errorf("写入外部异步任务失败：%w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_task_links(external_key, task_id) VALUES(?, ?)`, key, taskID); err != nil {
+			return Task{}, fmt.Errorf("关联外部异步任务失败：%w", err)
+		}
+	case err != nil:
+		return Task{}, fmt.Errorf("查询外部异步任务关联失败：%w", err)
+	default:
+		var curTitle, curStatus, curMsg, curErr string
+		var curProgress int
+		var curStarted, curFinished sql.NullInt64
+		err = tx.QueryRowContext(ctx, `SELECT title, status, progress, message, error, started_at_ns, finished_at_ns FROM panel_tasks WHERE id = ?`, taskID).
+			Scan(&curTitle, &curStatus, &curProgress, &curMsg, &curErr, &curStarted, &curFinished)
+		if err != nil {
+			return Task{}, fmt.Errorf("读取已有外部异步任务失败：%w", err)
+		}
+		if status != "succeeded" && progress < curProgress {
+			progress = curProgress
+		}
+		if message == "" {
+			message = curMsg
+		}
+		if curTitle == title && curStatus == status && curProgress == progress && curMsg == message && curErr == errText {
+			task, readErr := scanTask(tx.QueryRowContext(ctx, `SELECT t.id, t.owner_id, u.username, t.task_type, t.title, t.status, t.progress, t.message, t.error,
+ t.created_at_ns, t.updated_at_ns, t.started_at_ns, t.finished_at_ns
+FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, taskID))
+			if readErr != nil {
+				return Task{}, readErr
+			}
+			return task, tx.Commit()
+		}
+		var startedAt any
+		if curStarted.Valid {
+			startedAt = curStarted.Int64
+		} else if status != "queued" {
+			startedAt = now
+		}
+		var finishedAt any
+		if terminal {
+			if curFinished.Valid && curStatus == status {
+				finishedAt = curFinished.Int64
+			} else {
+				finishedAt = now
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_tasks SET title = ?, status = ?, progress = ?, message = ?, error = ?, updated_at_ns = ?, started_at_ns = ?, finished_at_ns = ? WHERE id = ?`,
+			title, status, progress, message, errText, now, startedAt, finishedAt, taskID); err != nil {
+			return Task{}, fmt.Errorf("更新外部异步任务失败：%w", err)
+		}
+	}
+
+	task, err := scanTask(tx.QueryRowContext(ctx, `SELECT t.id, t.owner_id, u.username, t.task_type, t.title, t.status, t.progress, t.message, t.error,
+ t.created_at_ns, t.updated_at_ns, t.started_at_ns, t.finished_at_ns
+FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, taskID))
+	if err != nil {
+		return Task{}, fmt.Errorf("读取同步后的异步任务失败：%w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("提交同步异步任务事务失败：%w", err)
+	}
+	s.emitTask(task)
+	return task, nil
+}
+
+func resolveTaskOwner(ctx context.Context, tx *sql.Tx, ownerID int64) (int64, bool, error) {
+	if ownerID >= 1 {
+		var exists int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id = ?`, ownerID).Scan(&exists)
+		if err == nil {
+			return exists, true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, false, err
+		}
+	}
+	var adminID int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1`).Scan(&adminID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return adminID, true, nil
+}
+
+func sanitizeTaskText(value string, maxRunes int) string {
+	value = strings.TrimSpace(strings.ReplaceAll(value, "\x00", ""))
+	if value == "" {
+		return ""
+	}
+	if !utf8.ValidString(value) {
+		value = strings.ToValidUTF8(value, "")
+	}
+	if utf8.RuneCountInString(value) <= maxRunes {
+		return value
+	}
+	runes := []rune(value)
+	return string(runes[:maxRunes])
 }
 
 func (s *Store) ListTasks(ctx context.Context, ownerID, before int64, limit int) ([]Task, error) {

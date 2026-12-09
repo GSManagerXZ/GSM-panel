@@ -82,7 +82,11 @@ func (s *Service) writeOperation(ctx context.Context, op *operationRecord, inser
 	if err != nil {
 		return err
 	}
-	return s.db.WriteInstanceOperation(ctx, op.ID, op.NodeID, op.InstanceID, op.Status, b, insert)
+	if err := s.db.WriteInstanceOperation(ctx, op.ID, op.NodeID, op.InstanceID, op.Status, b, insert); err != nil {
+		return err
+	}
+	s.syncOperationTask(ctx, *op)
+	return nil
 }
 
 func (s *Service) readOperation(ctx context.Context, id string) (op operationRecord, err error) {

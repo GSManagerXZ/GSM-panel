@@ -1,11 +1,41 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 )
+
+const (
+	tasksStreamProtocol = "gsm-tasks-v1"
+	tasksSnapshotLimit  = 50
+)
+
+type taskStreamFrame struct {
+	Type       string            `json:"type"`
+	Items      []api.TaskSummary `json:"items,omitempty"`
+	NextBefore *int64            `json:"nextBefore,omitempty"`
+	Task       *api.TaskSummary  `json:"task,omitempty"`
+	Code       string            `json:"code,omitempty"`
+	Message    string            `json:"message,omitempty"`
+}
+
+func toAPITaskSummary(task store.Task) api.TaskSummary {
+	item := api.TaskSummary{
+		Id: task.ID, OwnerId: task.OwnerID, Username: task.Username, Type: task.Type, Title: task.Title,
+		Status: api.TaskStatus(task.Status), Progress: task.Progress, Message: task.Message, Error: task.Error,
+		CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt,
+	}
+	item.StartedAt, item.FinishedAt = task.StartedAt, task.FinishedAt
+	return item
+}
 
 func (s *Server) ListTasks(c *gin.Context, params api.ListTasksParams) {
 	user, ok := s.session(c)
@@ -58,13 +88,138 @@ func (s *Server) ListTasks(c *gin.Context, params api.ListTasksParams) {
 		page.NextBefore = &nextBefore
 	}
 	for _, task := range tasks {
-		item := api.TaskSummary{
-			Id: task.ID, OwnerId: task.OwnerID, Username: task.Username, Type: task.Type, Title: task.Title,
-			Status: api.TaskStatus(task.Status), Progress: task.Progress, Message: task.Message, Error: task.Error,
-			CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt,
-		}
-		item.StartedAt, item.FinishedAt = task.StartedAt, task.FinishedAt
-		page.Items = append(page.Items, item)
+		page.Items = append(page.Items, toAPITaskSummary(task))
 	}
 	c.JSON(http.StatusOK, page)
+}
+
+func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
+	c.Header("Cache-Control", "no-store")
+	if !sameOrigin(c, s.HTTPS) {
+		return
+	}
+	if len(c.Request.Header.Values("Origin")) != 1 {
+		writeError(c, http.StatusForbidden, "实时流必须来自当前面板页面，请刷新后重试")
+		return
+	}
+	user, ok := s.session(c)
+	if !ok {
+		return
+	}
+	scope := api.StreamTasksParamsScopeMine
+	if params.Scope != nil {
+		scope = *params.Scope
+	}
+	if !scope.Valid() {
+		writeError(c, http.StatusBadRequest, "任务订阅范围无效，请使用 mine 或 all")
+		return
+	}
+	ownerID := user.ID
+	if scope == api.StreamTasksParamsScopeAll {
+		if user.Role != "admin" {
+			writeError(c, http.StatusForbidden, "普通用户只能订阅自己创建的任务")
+			return
+		}
+		ownerID = 0
+	}
+	if c.Request.ProtoMajor != 1 || !strings.EqualFold(c.GetHeader("Upgrade"), "websocket") {
+		writeError(c, http.StatusUpgradeRequired, "实时流需要 WebSocket 升级，请从面板页面重试")
+		return
+	}
+	if !instanceSocketProtocol(c.Request.Header, tasksStreamProtocol) {
+		writeError(c, http.StatusBadRequest, "实时流子协议不匹配，请刷新面板页面后重试")
+		return
+	}
+
+	token, _ := c.Cookie(sessionCookie)
+	updates, unsubscribe := s.Store.SubscribeTasks()
+	defer unsubscribe()
+
+	initial, err := s.Store.ListTasks(c.Request.Context(), ownerID, 0, tasksSnapshotLimit+1)
+	if err != nil {
+		if s.Logger != nil {
+			s.Logger.Error("读取异步任务实时快照失败", "error", err)
+		}
+		writeError(c, http.StatusInternalServerError, "读取异步任务快照失败，可稍后重试")
+		return
+	}
+
+	ws, err := websocket.Accept(instanceSocketWriter{c.Writer}, c.Request, &websocket.AcceptOptions{
+		Subprotocols: []string{tasksStreamProtocol},
+	})
+	if err != nil {
+		return
+	}
+	ws.SetReadLimit(4096)
+	ctx, cancel := context.WithCancelCause(c.Request.Context())
+	defer func() {
+		cancel(nil)
+		_ = ws.CloseNow()
+	}()
+
+	writeFrame := func(frame taskStreamFrame) error {
+		payload, marshalErr := json.Marshal(frame)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		return writeInstanceSocket(ctx, ws, payload)
+	}
+
+	snapshot := taskStreamFrame{
+		Type:  "snapshot",
+		Items: make([]api.TaskSummary, 0, min(len(initial), tasksSnapshotLimit)),
+	}
+	if len(initial) > tasksSnapshotLimit {
+		initial = initial[:tasksSnapshotLimit]
+		nextBefore := initial[tasksSnapshotLimit-1].ID
+		snapshot.NextBefore = &nextBefore
+	}
+	for _, task := range initial {
+		snapshot.Items = append(snapshot.Items, toAPITaskSummary(task))
+	}
+	if err := writeFrame(snapshot); err != nil {
+		return
+	}
+
+	go func() {
+		for ctx.Err() == nil {
+			if _, _, readErr := ws.Read(context.WithoutCancel(ctx)); readErr != nil {
+				cancel(errInstanceSocketGone)
+				return
+			}
+		}
+	}()
+	go pingInstanceSocket(ctx, cancel, ws)
+
+	sessionTicker := time.NewTicker(5 * time.Second)
+	defer sessionTicker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case task, open := <-updates:
+			if !open {
+				return
+			}
+			if ownerID != 0 && task.OwnerID != ownerID {
+				continue
+			}
+			summary := toAPITaskSummary(task)
+			if err := writeFrame(taskStreamFrame{Type: "task", Task: &summary}); err != nil {
+				return
+			}
+		case <-sessionTicker.C:
+			current, sessionErr := s.Store.Session(token)
+			if sessionErr != nil || current.ID != user.ID || (scope == api.StreamTasksParamsScopeAll && current.Role != "admin") {
+				_ = writeFrame(taskStreamFrame{
+					Type:    "error",
+					Code:    "sessionExpired",
+					Message: "实时流已关闭：会话已失效或权限已变化，请重新登录",
+				})
+				_ = ws.Close(websocket.StatusPolicyViolation, "sessionExpired")
+				return
+			}
+		}
+	}
 }

@@ -380,7 +380,7 @@ export function uploadInspection(
           reject(
             sentBytes > 0
               ? uncertainReceipt(
-                  '上传连接中断，面板可能已经收到部分或全部内容。请先到任务中心核对，再决定是否重新上传；页面不会自动重传。',
+                  '上传连接中断，面板可能已经收到部分或全部内容。请先在异步任务中核对，再决定是否重新上传；页面不会自动重传。',
                   0,
                 )
               : new InspectionUploadError(
@@ -397,7 +397,7 @@ export function uploadInspection(
           settle(() => {
             reject(
               uncertainReceipt(
-                '面板已接收上传，但返回的回执缺少预检编号或任务编号。请先到任务中心核对，不要直接重新上传；页面不会自动重传。',
+                '面板已接收上传，但返回的回执缺少预检编号或任务编号。请先在异步任务中核对，不要直接重新上传；页面不会自动重传。',
                 status,
               ),
             );
@@ -432,7 +432,7 @@ export function uploadInspection(
         reject(
           sentBytes > 0
             ? uncertainReceipt(
-                '上传连接中断，面板可能已经收到部分或全部内容。请先到任务中心核对，再决定是否重新上传；页面不会自动重传。',
+                '上传连接中断，面板可能已经收到部分或全部内容。请先在异步任务中核对，再决定是否重新上传；页面不会自动重传。',
                 0,
               )
             : new InspectionUploadError(

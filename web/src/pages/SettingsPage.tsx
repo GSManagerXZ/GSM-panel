@@ -17,6 +17,7 @@ import { SEMI_UI_VERSION } from '../federation/versions';
 import type { PanelRoute } from '../routes';
 import { useStatus } from '../status/StatusProvider';
 import { statusText } from '../status/labels';
+import { useAsyncTasks } from '../tasks/AsyncTasksProvider';
 import styles from './page.module.css';
 
 interface SettingsPageProps {
@@ -57,8 +58,8 @@ const OPS_ENTRIES: QuickEntry[] = [
   },
   {
     route: 'tasks',
-    title: '任务中心',
-    description: '查看本人或全站异步任务执行进度与状态说明。',
+    title: '异步任务',
+    description: '实时查看本人或全站异步任务执行进度与状态说明。',
     icon: <IconOrderedList />,
   },
   {
@@ -76,6 +77,7 @@ const OPS_ENTRIES: QuickEntry[] = [
  */
 export function SettingsPage({ onNavigate }: SettingsPageProps) {
   const { status } = useStatus();
+  const { openDrawer } = useAsyncTasks();
 
   const readyTone =
     status?.ready === true ? 'green' : status?.ready === false ? 'amber' : 'grey';
@@ -119,7 +121,13 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
               key={entry.route}
               type="button"
               className={styles.quickCard}
-              onClick={() => onNavigate(entry.route)}
+              onClick={() => {
+                if (entry.route === 'tasks') {
+                  openDrawer();
+                } else {
+                  onNavigate(entry.route);
+                }
+              }}
             >
               <span className={styles.quickIcon} aria-hidden="true">
                 {entry.icon}

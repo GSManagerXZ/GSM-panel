@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -47,7 +48,9 @@ type APIKey struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db        *sql.DB
+	taskSubMu sync.RWMutex
+	taskSubs  map[chan Task]struct{}
 }
 
 func Open(path string) (*Store, error) {
@@ -116,6 +119,10 @@ CREATE TABLE IF NOT EXISTS panel_tasks (
  finished_at_ns INTEGER
 );
 CREATE INDEX IF NOT EXISTS panel_tasks_owner_id ON panel_tasks(owner_id, id);
+CREATE TABLE IF NOT EXISTS panel_task_links (
+ external_key TEXT PRIMARY KEY,
+ task_id INTEGER NOT NULL UNIQUE REFERENCES panel_tasks(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS panel_upgrades (
  id TEXT PRIMARY KEY,
  owner_id INTEGER NOT NULL REFERENCES users(id),

@@ -41,7 +41,9 @@ type fileReceipt struct {
 	ActorName, ActorRole, Session, IP string
 	Instance, Name, Node, NodeName    string
 	Action, TaskID, TransferID        string
+	FilePath                          string `json:",omitempty"`
 	CheckTask                         bool
+	TrackTask                         bool `json:",omitempty"`
 	RequestDigest                     [32]byte
 	WorkDir, OS, Canonical            string
 	TransferUntil                     time.Time
@@ -59,7 +61,7 @@ func (s *Service) saveFileReceipt(ctx context.Context, r fileReceipt, renewAt *t
 	if err != nil {
 		return err
 	}
-	return s.db.UpdateInstanceFileReceipt(ctx, r.ID, renewAt, data)
+	return s.db.UpdateInstanceFileReceipt(ctx, r.ID, renewAt, data, fileOperationTaskUpdate(r))
 }
 
 func (s *Service) addFileReceipt(ctx context.Context, r fileReceipt, expires time.Time, renew *time.Time) (bool, error) {
@@ -182,7 +184,7 @@ func (s *Service) FileOperation(ctx context.Context, a Actor, id string, in File
 		return FileOperationView{}, err
 	}
 	receipt := newFileReceipt(a, r, in.RequestID, in.Action)
-	receipt.CheckTask, receipt.RequestDigest = task, digest
+	receipt.CheckTask, receipt.TrackTask, receipt.FilePath, receipt.RequestDigest = task, task, in.Path, digest
 	receipt.Message = "无法确认原文件操作的结果，请刷新列表核对，不要重复提交"
 	inserted, err := s.addFileReceipt(ctx, receipt, s.now().Add(30*24*time.Hour), s.nextFileTaskCheck(receipt))
 	if err != nil {
@@ -209,7 +211,7 @@ func (s *Service) FileOperation(ctx context.Context, a Actor, id string, in File
 	}
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
-	s.lifecycleDiagnosticIf(persist, "保存文件操作回执失败", s.saveFileReceipt(persist, receipt, s.nextFileTaskCheck(receipt)))
+	s.lifecycleDiagnosticIf(ctx, "保存文件操作回执及任务状态失败", s.saveFileReceipt(persist, receipt, s.nextFileTaskCheck(receipt)))
 	s.fileAudit(persist, receipt, receipt.Action, receipt.Status)
 	return receipt.FileOperationView, nil
 }
@@ -272,10 +274,33 @@ func (s *Service) observeFileTask(ctx context.Context, r fileReceipt) fileReceip
 				s.fileAudit(persist, r, r.Action, "结果："+r.Status)
 			}
 		} else {
-			s.lifecycleDiagnosticIf(persist, "保存文件任务状态失败", err)
+			s.lifecycleDiagnosticIf(ctx, "保存文件任务回执及任务状态失败", err)
 		}
 	}
 	return r
+}
+
+func (s *Service) repairFileOperationTasks(ctx context.Context) error {
+	rows, err := s.db.UnmirroredInstanceFileReceipts(ctx, s.now())
+	if err != nil {
+		return err
+	}
+	for _, data := range rows {
+		var r fileReceipt
+		if json.Unmarshal(data, &r) != nil || r.CheckTask || r.Status == opPending || r.Status == opRunning || fileOperationTaskUpdate(r) == nil {
+			continue
+		}
+		unlock := s.lock("file-receipt:" + r.ID)
+		fresh, err := s.readFileReceipt(ctx, r.ID)
+		if err == nil && !fresh.CheckTask {
+			err = s.saveFileReceipt(ctx, fresh, nil)
+		}
+		unlock()
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
 func knownFileReason(message string) string {

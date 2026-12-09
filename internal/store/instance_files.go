@@ -20,9 +20,25 @@ func (s *Store) InstanceFileReceipt(ctx context.Context, id string, now time.Tim
 	return
 }
 
-func (s *Store) UpdateInstanceFileReceipt(ctx context.Context, id string, renewAt *time.Time, data []byte) error {
-	r, err := s.db.ExecContext(ctx, `UPDATE panel_instance_file_receipts SET renew_at=?,data=? WHERE id=?`, fileRenewAt(renewAt), data, id)
-	return nodeChanged(r, err, sql.ErrNoRows)
+func (s *Store) UpdateInstanceFileReceipt(ctx context.Context, id string, renewAt *time.Time, data []byte, task *ExternalTaskUpdate) error {
+	const query = `UPDATE panel_instance_file_receipts SET renew_at=?,data=? WHERE id=?`
+	if task == nil {
+		r, err := s.db.ExecContext(ctx, query, fileRenewAt(renewAt), data, id)
+		return nodeChanged(r, err, sql.ErrNoRows)
+	}
+	_, err := s.syncExternalTask(ctx, *task, func(tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, query, fileRenewAt(renewAt), data, id)
+		return nodeChanged(r, err, sql.ErrNoRows)
+	})
+	return err
+}
+
+// 旧版可能已经完成回执，却没写入任务中心。只扫描仍有原回执且未结的卡片。
+func (s *Store) UnmirroredInstanceFileReceipts(ctx context.Context, now time.Time) ([][]byte, error) {
+	return blobs(s.db.QueryContext(ctx, `SELECT r.data FROM panel_instance_file_receipts r
+ JOIN panel_task_links l ON l.external_key='instance-file-op:'||r.id
+ JOIN panel_tasks t ON t.id=l.task_id
+ WHERE r.renew_at IS NULL AND r.expires_at>? AND t.status IN ('queued','running','interrupted')`, now.Unix()))
 }
 
 func (s *Store) DueInstanceFileReceipts(ctx context.Context, now time.Time) ([][]byte, error) {
