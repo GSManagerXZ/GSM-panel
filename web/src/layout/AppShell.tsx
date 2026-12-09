@@ -41,7 +41,7 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-/** 已登录壳层：磨砂吸顶顶栏 + 顶部细装饰线 + 切页淡入上移动效，只负责导航与外壳 */
+/** 已登录壳层：磨砂吸顶顶栏 + 切页淡入上移动效，只负责导航与外壳 */
 export function AppShell({
   route,
   transitionKey,
