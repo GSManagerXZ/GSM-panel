@@ -1,241 +1,165 @@
-import { Descriptions, Tag, Typography } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
-import { IconInfoCircle } from '@douyinfe/semi-icons';
-import type { AuxiliaryComponent, InspectionResult, NodeComponent } from '../../api/systemUpgrade';
+import { Tag } from '@douyinfe/semi-ui';
 import {
-  componentKindLabel,
-  componentKindTone,
-  dependencyText,
-  manifestVersionText,
-  panelCompatibilityMeta,
-  platformLabel,
-  schemaText,
-  signatureMeta,
-  textOr,
-  upgradeableMeta,
-} from '../../lib/systemUpgrade';
-import { nodeAgentIncluded, nodeFileComponentsIncluded } from '../../lib/systemUpgradeNode';
+  IconArchive,
+  IconComponent,
+  IconDesktop,
+  IconLayers,
+  IconServer,
+} from '@douyinfe/semi-icons';
+import type { InspectionResult } from '../../api/systemUpgrade';
+import { platformLabel, signatureMeta, textOr } from '../../lib/systemUpgrade';
+import {
+  sameUpgradeSelection,
+  type UpgradeComponentItem,
+  type UpgradeComponentKind,
+  type UpgradeTargetSelection,
+} from '../../lib/systemUpgradeFlow';
+import { shortId } from '../../lib/systemUpgradeNode';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
 
-type ListedComponent = NodeComponent | AuxiliaryComponent;
+interface InspectionPreviewProps {
+  result: InspectionResult;
+  items: UpgradeComponentItem[];
+  selected: UpgradeTargetSelection | null;
+  disabled?: boolean;
+  onSelect: (selection: UpgradeTargetSelection) => void;
+}
 
-function ComponentList({ components }: { components: ListedComponent[] }) {
-  return (
-    <ul className={styles.componentList}>
-      {components.map((component) => (
-        <li key={`${component.kind}:${component.id}`} className={styles.componentItem}>
-          <div className={styles.componentHead}>
-            <Tag size="small" color={componentKindTone(component.kind)}>
-              {componentKindLabel(component.kind)}
-            </Tag>
-            <span className={pageStyles.mono}>{textOr(component.id)}</span>
-            <span className={styles.componentVersion}>版本 {textOr(component.version)}</span>
-          </div>
-          <p className={styles.componentDeps}>依赖：{dependencyText(component.dependencies)}</p>
-        </li>
-      ))}
-    </ul>
-  );
+function componentIcon(kind: UpgradeComponentKind) {
+  switch (kind) {
+    case 'panel':
+      return <IconDesktop aria-hidden="true" />;
+    case 'agent':
+      return <IconServer aria-hidden="true" />;
+    case 'fileComponents':
+      return <IconLayers aria-hidden="true" />;
+    case 'plugin':
+      return <IconComponent aria-hidden="true" />;
+    default:
+      return <IconArchive aria-hidden="true" />;
+  }
 }
 
 /**
- * 分析成功后的结构化预览。
- * 只显示包内声明与当前面板的对照；节点只作展示并明确标注未验证，页面不提供执行升级的入口。
+ * 步骤二组件清单：展示压缩包基础信息与自动识别出的更新组件列表。
+ * 多个可更新组件时支持单选切换，面板与节点操作仍分别确认、互不捆绑。
  */
-export function InspectionPreview({ result }: { result: InspectionResult }) {
+export function InspectionPreview({
+  result,
+  items,
+  selected,
+  disabled = false,
+  onSelect,
+}: InspectionPreviewProps) {
   const signature = signatureMeta(result.signatureStatus ?? '');
-  const upgradeable = upgradeableMeta(result.upgradeable === true);
   const sha256 = (result.archiveSha256 ?? '').trim();
-  const panel = result.panel ?? undefined;
-  const panelCompatibility = panel === undefined ? undefined : panelCompatibilityMeta(panel.compatible === true);
-  const mismatches = panel?.mismatches ?? [];
-  const nodeComponents = result.nodeComponents ?? [];
-  const auxiliaryComponents = result.auxiliaryComponents ?? [];
-  const agentIncluded = nodeAgentIncluded(result);
-  const fileComponentsIncluded = nodeFileComponentsIncluded(result);
+  const selectableCount = items.filter((item) => item.selectable && item.selection !== undefined).length;
+  const actionableCount = items.filter((item) => item.actionable).length;
 
-  const packageFacts = [
-    { key: '目标系统', value: platformLabel(result.targetOS ?? '') },
-    {
-      key: '目标架构',
-      value: <span className={pageStyles.mono}>{textOr(result.targetArch)}</span>,
-    },
-    {
-      key: '清单版本',
-      value: <span className={pageStyles.mono}>{manifestVersionText(result.manifestVersion)}</span>,
-    },
-    {
-      key: '整包 SHA-256',
-      value: (
-        <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`} title={sha256 === '' ? undefined : sha256}>
-          {sha256 === '' ? '未返回' : sha256}
-        </span>
-      ),
-    },
-    {
-      key: '签名状态',
-      value: (
-        <div className={styles.factValue}>
+  return (
+    <>
+      <div className={styles.packageBar}>
+        <div className={styles.packageMeta}>
+          <span>
+            {platformLabel(result.targetOS ?? '')} /{' '}
+            <span className={pageStyles.mono}>{textOr(result.targetArch)}</span>
+          </span>
           <Tag size="small" color={signature.tone}>
             {signature.label}
           </Tag>
-          <span className={styles.factNote}>{signature.description}</span>
         </div>
-      ),
-    },
-  ];
+        {sha256 === '' ? null : (
+          <span className={`${styles.sectionHint} ${pageStyles.mono}`} title={sha256}>
+            SHA-256 {shortId(sha256, 16)}
+          </span>
+        )}
+      </div>
 
-  const panelFacts = [
-    {
-      key: '包内面板',
-      value: (
-        <span>
-          版本 <span className={pageStyles.mono}>{textOr(panel?.version)}</span>
-          {' · schema '}
-          <span className={pageStyles.mono}>{schemaText(panel?.panelSchema ?? Number.NaN)}</span>
-        </span>
-      ),
-    },
-    {
-      key: '当前面板',
-      value: (
-        <span>
-          版本 <span className={pageStyles.mono}>{textOr(panel?.currentVersion)}</span>
-          {' · schema '}
-          <span className={pageStyles.mono}>{schemaText(panel?.currentSchema ?? Number.NaN)}</span>
-          {' · '}
-          {platformLabel(panel?.currentOS ?? '')} / <span className={pageStyles.mono}>{textOr(panel?.currentArch)}</span>
-        </span>
-      ),
-    },
-    {
-      key: '不一致项',
-      value:
-        mismatches.length > 0 ? (
-          <ul className={styles.mismatchList}>
-            {mismatches.map((item, index) => (
-              <li key={`${index}:${item}`}>{textOr(item, '接口返回了空的不一致项')}</li>
-            ))}
+      <section className={styles.sectionBlock} aria-labelledby="upgrade-components-title">
+        <div className={styles.sectionHead}>
+          <h2 id="upgrade-components-title" className={styles.sectionTitle}>
+            更新组件
+          </h2>
+          {selectableCount > 1 ? (
+            <span className={styles.sectionHint}>请选择一个组件</span>
+          ) : actionableCount === 0 ? (
+            <Tag size="small" color="grey">
+              无可更新组件
+            </Tag>
+          ) : null}
+        </div>
+
+        {items.length === 0 ? (
+          <p className={styles.sectionHint}>包内未识别到可更新组件。</p>
+        ) : (
+          <ul className={styles.componentList} aria-label="识别到的更新组件">
+            {items.map((item) => {
+              const isSelected =
+                item.selection !== undefined && sameUpgradeSelection(selected, item.selection);
+              const canClick =
+                selectableCount > 1 && item.selectable && item.selection !== undefined && !disabled;
+              const cardClass = [
+                styles.componentCard,
+                canClick ? styles.componentCardSelectable : '',
+                isSelected ? styles.componentCardSelected : '',
+                !item.actionable ? styles.componentCardReadonly : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+
+              const content = (
+                <>
+                  <div className={styles.componentLeft}>
+                    <span className={styles.componentIcon}>{componentIcon(item.kind)}</span>
+                    <div className={styles.componentInfo}>
+                      <div className={styles.componentHead}>
+                        <span className={styles.componentName}>{item.title}</span>
+                        {item.code === undefined ? null : (
+                          <span className={`${styles.componentCode} ${pageStyles.mono}`}>
+                            {item.code}
+                          </span>
+                        )}
+                      </div>
+                      {item.dependenciesText === undefined ? null : (
+                        <p className={styles.componentReason}>依赖：{item.dependenciesText}</p>
+                      )}
+                      {item.reason === undefined ? null : (
+                        <p className={styles.componentReason}>{item.reason}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className={styles.componentRight}>
+                    <span className={`${styles.componentVersion} ${pageStyles.mono}`}>
+                      {item.versionText}
+                    </span>
+                    <Tag size="small" color={item.statusTone}>
+                      {item.statusLabel}
+                    </Tag>
+                  </div>
+                </>
+              );
+
+              return (
+                <li key={item.key}>
+                  {canClick && item.selection !== undefined ? (
+                    <button
+                      type="button"
+                      className={cardClass}
+                      aria-pressed={isSelected}
+                      onClick={() => onSelect(item.selection!)}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <div className={cardClass}>{content}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
-        ) : panel?.compatible === true ? (
-          <span className={styles.factNote}>接口未报告不一致项。</span>
-        ) : (
-          <span className={styles.factNote}>接口没有给出具体不一致项。</span>
-        ),
-    },
-  ];
-
-  return (
-    <section className={`${styles.panel} ${styles.resultPanel}`} aria-labelledby="upgrade-result-title">
-      <div className={styles.panelHead}>
-        <div className={styles.headText}>
-          <Typography.Title heading={5} component="h2" id="upgrade-result-title" className={styles.panelTitle}>
-            分析结果
-          </Typography.Title>
-          <p className={styles.panelMeta}>只读预览。面板与节点在下方分别确认，互不捆绑。</p>
-        </div>
-        <Tag color={upgradeable.tone}>{upgradeable.label}</Tag>
-      </div>
-
-      {result.upgradeable === true ? (
-        <ToastNotice
-          type="success"
-          title="校验通过，未执行操作"
-          description="面板已完成只读校验。面板升级与节点组件操作分别确认；独立插件包可选择一个插件和目标节点安装或升级，具体限制见下方。预览本身不会执行操作。"
-        />
-      ) : (
-        <ToastNotice
-          type="info"
-          title="分析完成，没有可升级项"
-          description="本次只做只读校验，未执行任何安装、替换或重启。包结构有效，但清单里没有面板、节点程序或插件候选项；包无效会显示为分析失败，不会生成这份预览。"
-        />
-      )}
-
-      <Descriptions align="left" data={packageFacts} />
-
-      <section className={styles.subSection} aria-labelledby="upgrade-panel-title">
-        <div className={styles.subHead}>
-          <Typography.Title heading={6} component="h3" id="upgrade-panel-title" className={styles.subTitle}>
-            面板程序
-          </Typography.Title>
-          {panelCompatibility === undefined ? (
-            <Tag size="small" color="grey">
-              包内没有
-            </Tag>
-          ) : (
-            <Tag size="small" color={panelCompatibility.tone}>
-              {panelCompatibility.label}
-            </Tag>
-          )}
-        </div>
-        {panel === undefined ? (
-          <p className={styles.emptyLine}>包内没有面板程序。</p>
-        ) : (
-          <>
-            <Descriptions align="left" data={panelFacts} />
-            <p className={styles.note}>
-              版本号相同不代表构建相同；相容性只按目标平台与 SQLite schema 判断，版本仅作对照。
-            </p>
-          </>
         )}
       </section>
-
-      <section className={styles.subSection} aria-labelledby="upgrade-node-title">
-        <div className={styles.subHead}>
-          <Typography.Title heading={6} component="h3" id="upgrade-node-title" className={styles.subTitle}>
-            节点程序与插件
-          </Typography.Title>
-          {agentIncluded ? (
-            <Tag size="small" color="blue">
-              含 Agent 本体
-            </Tag>
-          ) : (
-            <Tag size="small" color="grey">
-              无 Agent 本体
-            </Tag>
-          )}
-        </div>
-        {nodeComponents.length > 0 ? (
-          <>
-            <ToastNotice
-              type={agentIncluded ? 'info' : 'warning'}
-              title="节点组件操作方式见下方"
-              description={agentIncluded ? '包内含 Agent，可在下方选择节点；插件请使用独立插件包。节点默认不选。' : fileComponentsIncluded ? '文件插件和文件执行器可作为一项在下方选择节点；节点默认不选，实际资格以逐节点结果为准。' : '独立插件包可在下方选择一个插件和节点安装或升级；需要独立宿主环境的 Linux 文件组件组合首次安装及原生 Runner 请使用本机安装入口。'}
-            />
-            <ComponentList components={nodeComponents} />
-            <p className={styles.note}>
-              节点组件版本只作对照；实际安装或升级由节点按自己的包策略执行。每次确认只应用所选组件。
-            </p>
-          </>
-        ) : (
-          <p className={styles.emptyLine}>包内没有节点程序或插件。</p>
-        )}
-      </section>
-
-      <section className={styles.subSection} aria-labelledby="upgrade-aux-title">
-        <div className={styles.subHead}>
-          <Typography.Title heading={6} component="h3" id="upgrade-aux-title" className={styles.subTitle}>
-            辅助载荷
-          </Typography.Title>
-          <Tag size="small" color="grey">
-            非独立升级目标
-          </Tag>
-        </div>
-        <p className={styles.note}>调试客户端与 Linux 文件执行器属于节点本机辅助载荷，不是可独立升级的目标。</p>
-        {auxiliaryComponents.length > 0 ? (
-          <ComponentList components={auxiliaryComponents} />
-        ) : (
-          <p className={styles.emptyLine}>包内没有辅助载荷。</p>
-        )}
-      </section>
-
-      <div className={styles.boundary}>
-        <IconInfoCircle aria-hidden="true" />
-        <span>
-          预览不等于操作授权。摘要一致只代表与清单相符，不代表发行源可信；面板升级只交给本机执行器，节点操作由节点自己的执行器处理。网页不执行包内程序，也不直接替换文件或重启服务；面板与节点分别确认，互不捆绑。
-        </span>
-      </div>
-    </section>
+    </>
   );
 }

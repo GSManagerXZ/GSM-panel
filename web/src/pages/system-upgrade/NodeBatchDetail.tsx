@@ -1,23 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Button, Descriptions, Empty, Progress, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
-import { IconClose, IconRefresh, IconUpload } from '@douyinfe/semi-icons';
+import { Button, Empty, Progress, Skeleton, Tag } from '@douyinfe/semi-ui';
 import {
+  IconAlertCircle,
+  IconAlertTriangle,
+  IconArchive,
+  IconRefresh,
+  IconStop,
+  IconUpload,
+} from '@douyinfe/semi-icons';
+import {
+  NodeApplicationError,
   NodeUploadHttpError,
   NodeUploadTicketError,
+  createNodeApplication,
   createNodeUploadTicket,
   getNodeApplication,
+  listNodeApplications,
   markNodeUploaded,
   putArchiveToNode,
   type NodeApplicationBatch,
   type NodeUploadTicket,
 } from '../../api/systemUpgrade';
+import { StatusDot } from '../../components/StatusDot';
 import { useNodeApplicationPolling } from '../../hooks/useNodeApplicationPolling';
-import { formatBytes, formatUtc, messageOf } from '../../lib/format';
+import { formatBytes, messageOf } from '../../lib/format';
+import { textOr } from '../../lib/systemUpgrade';
+import type { UpgradeStepBarStatus } from '../../lib/systemUpgradeFlow';
 import { verifyFileSha256 } from '../../lib/systemUpgradeHash';
 import {
   FILE_COMPONENTS_ID,
   NODE_UPLOAD_TIMEOUT_MS,
+  clearNodeBatch,
+  clearNodeSubmission,
+  findBatchForSubmission,
   inspectTicketTransport,
   nodeBatchCountsText,
   nodeBatchSummary,
@@ -25,32 +40,37 @@ import {
   nodeTargetStatusMeta,
   sameNodeBatch,
   shortId,
+  storeNodeBatch,
   uploadAbortedIssue,
   uploadHttpIssue,
   uploadMixedContentIssue,
   uploadNetworkIssue,
   uploadTimeoutIssue,
+  type NodeSubmissionRecord,
   type NodeUploadIssue,
 } from '../../lib/systemUpgradeNode';
-import { textOr } from '../../lib/systemUpgrade';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
 
 type RunPhase = 'idle' | 'checking' | 'ticket' | 'uploading' | 'notifying' | 'stopping';
 
 interface NodeBatchDetailProps {
-  batchId: string;
+  batchId?: string;
   initialBatch?: NodeApplicationBatch;
   expectedComponentId?: string;
+  pendingSubmission?: NodeSubmissionRecord;
+  pendingReason?: string;
   autoStart: boolean;
   inspectionId?: string;
   inspectionFile: File | null;
   inspectionArchiveSha256?: string;
-  onClose: () => void;
-  onBatchChanged: () => void;
+  canBackToConfirm?: boolean;
+  onBatchResolved?: (batch: NodeApplicationBatch) => void;
+  onSubmissionCleared?: () => void;
+  onStatusChange?: (status: UpgradeStepBarStatus) => void;
+  onBackToConfirm?: () => void;
+  onFinish: () => void;
   onAutoStartHandled: () => void;
-  /** 直传进行中时由页面禁用切换批次，避免误中止浏览器传输 */
-  onRunActiveChange: (active: boolean) => void;
 }
 
 /** 同一文档内同一批次只允许一个直传循环，避免 StrictMode 或重挂载重复签票 */
@@ -65,37 +85,37 @@ function ticketIssue(error: unknown): NodeUploadIssue {
     if (error.status === 404) {
       return {
         title: '批次或节点不存在',
-        message: `${error.message}。本次没有开始直传；请刷新回执核对，不会自动重新签票。`,
+        message: error.message,
         uncertain: false,
         tone: 'danger',
       };
     }
     if (error.status === 409) {
       return {
-        title: '节点当前无法领取上传票据',
-        message: `${error.message}。节点可能已有票据、策略已变化或状态已推进；请刷新回执核对，页面不会自动重新签票或重传。`,
+        title: '节点暂不可领取上传票据',
+        message: error.message,
         uncertain: true,
         tone: 'warning',
       };
     }
     if (error.outcome === 'uncertain') {
       return {
-        title: '领取直传票据结果未知',
-        message: `${error.message}。票据可能已经签发；请先刷新回执核对，页面不会自动重新签票。`,
+        title: '领取直传票据结果未确认',
+        message: error.message,
         uncertain: true,
         tone: 'warning',
       };
     }
     return {
       title: '领取直传票据失败',
-      message: `${error.message}。本次没有开始直传；请刷新回执核对，页面不会自动重新签票。`,
+      message: error.message,
       uncertain: false,
       tone: 'danger',
     };
   }
   return {
     title: '领取直传票据失败',
-    message: `${messageOf(error)}。票据可能已经签发；请刷新回执核对，页面不会自动重新签票。`,
+    message: messageOf(error),
     uncertain: true,
     tone: 'warning',
   };
@@ -122,13 +142,13 @@ function withNodeIssue(
   node: { nodeId: string; name: string },
 ): NodeUploadIssue {
   const label = textOr(node.name, node.nodeId);
-  return { ...issue, message: `节点 ${label}（${node.nodeId}）：${issue.message}` };
+  return { ...issue, message: `${label}：${issue.message}` };
 }
 
 function uploadedIssue(error: unknown): NodeUploadIssue {
   return {
-    title: '通知面板核对传输结束失败',
-    message: `${messageOf(error)}。文件可能已到达节点，但面板还没有确认存档；请刷新回执核对。页面不会自动重传、重新签票或重发写请求。`,
+    title: '核对传输结果失败',
+    message: messageOf(error),
     uncertain: true,
     tone: 'warning',
   };
@@ -137,26 +157,224 @@ function uploadedIssue(error: unknown): NodeUploadIssue {
 function runPhaseText(phase: RunPhase, nodeLabel: string | undefined): string {
   switch (phase) {
     case 'checking':
-      return '正在核对批次与本地文件…';
+      return '正在核对批次…';
     case 'ticket':
-      return `正在为 ${nodeLabel ?? '节点'} 领取一次性直传票据…`;
+      return `正在为 ${nodeLabel ?? '节点'} 领取直传票据…`;
     case 'uploading':
-      return `正在直传 ${nodeLabel ?? '节点'}…`;
+      return `正在上传到 ${nodeLabel ?? '节点'}…`;
     case 'notifying':
-      return '正在让面板核对节点已收到的内容…';
+      return '正在核对节点存档…';
     case 'stopping':
-      return '正在停止直传并核对已收到的内容…';
+      return '正在停止上传…';
     default:
       return '';
   }
 }
 
 /**
- * 单个节点操作批次的持久回执与浏览器直传。
- * PUT 只使用票据地址一次；成功或失败都只通知一次 /uploaded，让服务端核对存档，
- * 不把浏览器通知当成成功证据，也不自动重传或重新签票。
+ * 步骤三节点更新结果与浏览器直传：
+ * - 正常模式：按批次编号轮询回执，自动复用步骤一原文件直传，刷新后支持本地 SHA-256 校验续传。
+ * - 对账模式：当确认请求丢回执时，按原确认编号核对或幂等重试，不产生重复批次。
  */
-export function NodeBatchDetail({
+export function NodeBatchDetail(props: NodeBatchDetailProps) {
+  if (props.batchId === undefined && props.pendingSubmission !== undefined) {
+    return (
+      <PendingSubmissionReconcile
+        submission={props.pendingSubmission}
+        reason={props.pendingReason}
+        canBackToConfirm={props.canBackToConfirm}
+        onBatchResolved={props.onBatchResolved}
+        onSubmissionCleared={props.onSubmissionCleared}
+        onStatusChange={props.onStatusChange}
+        onBackToConfirm={props.onBackToConfirm}
+        onFinish={props.onFinish}
+      />
+    );
+  }
+  return <ActiveNodeBatchView {...props} batchId={props.batchId ?? ''} />;
+}
+
+interface PendingSubmissionReconcileProps {
+  submission: NodeSubmissionRecord;
+  reason?: string;
+  canBackToConfirm?: boolean;
+  onBatchResolved?: (batch: NodeApplicationBatch) => void;
+  onSubmissionCleared?: () => void;
+  onStatusChange?: (status: UpgradeStepBarStatus) => void;
+  onBackToConfirm?: () => void;
+  onFinish: () => void;
+}
+
+function PendingSubmissionReconcile({
+  submission,
+  reason,
+  canBackToConfirm = false,
+  onBatchResolved,
+  onSubmissionCleared,
+  onStatusChange,
+  onBackToConfirm,
+  onFinish,
+}: PendingSubmissionReconcileProps) {
+  const [checking, setChecking] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(reason ?? null);
+  const busyRef = useRef(false);
+
+  useEffect(() => {
+    onStatusChange?.('warning');
+  }, [onStatusChange]);
+
+  const adoptBatch = useCallback(
+    (batch: NodeApplicationBatch) => {
+      storeNodeBatch({
+        componentId: batch.componentId,
+        inspectionId: batch.inspectionId,
+        batchId: batch.id,
+        archiveSha256: batch.archiveSha256,
+        size: batch.size,
+        startedAt: Date.now(),
+      });
+      clearNodeSubmission();
+      onBatchResolved?.(batch);
+    },
+    [onBatchResolved],
+  );
+
+  const checkServer = useCallback(async () => {
+    if (busyRef.current) {
+      return;
+    }
+    busyRef.current = true;
+    setChecking(true);
+    try {
+      const batches = await listNodeApplications();
+      const matched = findBatchForSubmission(batches, submission);
+      if (matched !== undefined) {
+        adoptBatch(matched);
+        return;
+      }
+      setErrorText('暂未查到该确认编号对应的批次，可继续核对或按原编号重试。');
+    } catch (error: unknown) {
+      setErrorText(messageOf(error));
+    } finally {
+      busyRef.current = false;
+      setChecking(false);
+    }
+  }, [adoptBatch, submission]);
+
+  useEffect(() => {
+    void checkServer();
+  }, [checkServer]);
+
+  const retrySameConfirmation = useCallback(async () => {
+    if (busyRef.current) {
+      return;
+    }
+    busyRef.current = true;
+    setRetrying(true);
+    setErrorText(null);
+    try {
+      const batch = await createNodeApplication(submission.inspectionId, {
+        componentId: submission.componentId,
+        confirmationId: submission.confirmationId,
+        archiveSha256: submission.archiveSha256,
+        nodeIds: submission.nodeIds,
+        ...(submission.installNodeIds === undefined || submission.installNodeIds.length === 0
+          ? {}
+          : { installNodeIds: submission.installNodeIds }),
+      });
+      if (findBatchForSubmission([batch], submission) === undefined) {
+        setErrorText('返回的批次信息与原确认不一致，请刷新核对。');
+        return;
+      }
+      adoptBatch(batch);
+    } catch (error: unknown) {
+      const outcome = error instanceof NodeApplicationError ? error.outcome : 'uncertain';
+      const text = messageOf(error);
+      if (outcome === 'rejected') {
+        clearNodeSubmission();
+        onSubmissionCleared?.();
+      } else {
+        setErrorText(text);
+      }
+    } finally {
+      busyRef.current = false;
+      setRetrying(false);
+    }
+  }, [adoptBatch, onSubmissionCleared, submission]);
+
+  const handleDiscard = useCallback(() => {
+    clearNodeSubmission();
+    if (canBackToConfirm && onBackToConfirm !== undefined) {
+      onBackToConfirm();
+    } else {
+      onSubmissionCleared?.();
+      onFinish();
+    }
+  }, [canBackToConfirm, onBackToConfirm, onFinish, onSubmissionCleared]);
+
+  return (
+    <>
+      <div className={styles.resultHeader}>
+        <div className={styles.resultTitleBlock}>
+          <h2 className={styles.resultTitle}>{nodeComponentLabel(submission.componentId)}</h2>
+          <Tag type="light" color="amber">
+            核对提交中
+          </Tag>
+        </div>
+        <Button size="small" icon={<IconRefresh />} loading={checking} onClick={checkServer}>
+          刷新核对
+        </Button>
+      </div>
+
+      <div className={styles.factRow}>
+        <span className={styles.factItem}>
+          <span>确认编号</span>
+          <span className={`${styles.factValue} ${pageStyles.mono}`} title={submission.confirmationId}>
+            {shortId(submission.confirmationId, 16)}
+          </span>
+        </span>
+        <span className={styles.factItem}>
+          <span>节点</span>
+          <span className={`${styles.factValue} ${pageStyles.mono}`}>{submission.nodeIds.length} 台</span>
+        </span>
+      </div>
+
+      <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="status">
+        <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+        <div className={styles.inlineAlertBody}>
+          <span className={styles.inlineAlertTitle}>确认回执未收到</span>
+          <p className={styles.inlineAlertText}>
+            {errorText ?? '正在按原确认编号核对批次状态，不会产生重复任务。'}
+          </p>
+        </div>
+      </div>
+
+      <div className={styles.stepFooter}>
+        <Button theme="borderless" disabled={checking || retrying} onClick={handleDiscard}>
+          {canBackToConfirm ? '返回确认' : '上传新压缩包'}
+        </Button>
+        <div className={styles.footerRight}>
+          <Button
+            type="primary"
+            theme="solid"
+            loading={retrying}
+            disabled={checking || retrying}
+            onClick={retrySameConfirmation}
+          >
+            按原编号重试
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+interface ActiveNodeBatchViewProps extends NodeBatchDetailProps {
+  batchId: string;
+}
+
+function ActiveNodeBatchView({
   batchId,
   initialBatch,
   expectedComponentId,
@@ -164,12 +382,13 @@ export function NodeBatchDetail({
   inspectionId,
   inspectionFile,
   inspectionArchiveSha256,
-  onClose,
-  onBatchChanged,
+  canBackToConfirm = false,
+  onStatusChange,
+  onBackToConfirm,
+  onFinish,
   onAutoStartHandled,
-  onRunActiveChange,
-}: NodeBatchDetailProps) {
-  const polling = useNodeApplicationPolling(batchId, true);
+}: ActiveNodeBatchViewProps) {
+  const polling = useNodeApplicationPolling(batchId, batchId !== '');
   const reloadPolling = polling.reload;
   const [batch, setBatch] = useState<NodeApplicationBatch | undefined>(initialBatch);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -180,7 +399,6 @@ export function NodeBatchDetail({
   const [runNodeId, setRunNodeId] = useState<string | undefined>(undefined);
   const [runPhase, setRunPhase] = useState<RunPhase>('idle');
   const [runIssue, setRunIssue] = useState<NodeUploadIssue | null>(null);
-  const [runNotice, setRunNotice] = useState<string | null>(null);
   const [plaintext, setPlaintext] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const hashAbortRef = useRef<AbortController | null>(null);
@@ -203,8 +421,14 @@ export function NodeBatchDetail({
   }, []);
 
   useEffect(() => {
-    if (polling.data !== undefined && !runActiveRef.current && polling.data.componentId === expectedComponentId) {
-      setBatch((current) => current === undefined || sameNodeBatch(current, polling.data!) ? polling.data : current);
+    if (
+      polling.data !== undefined &&
+      !runActiveRef.current &&
+      (expectedComponentId === undefined || polling.data.componentId === expectedComponentId)
+    ) {
+      setBatch((current) =>
+        current === undefined || sameNodeBatch(current, polling.data!) ? polling.data : current,
+      );
     }
   }, [polling.data, expectedComponentId]);
 
@@ -233,24 +457,52 @@ export function NodeBatchDetail({
   const manualFile = fileState === 'ready' ? selectedFile : null;
   const resolvedFile = manualFile ?? trustedFile;
 
-  const receiptMismatch = polling.data !== undefined && (polling.data.componentId !== expectedComponentId || (batch !== undefined && !sameNodeBatch(batch, polling.data)));
+  const receiptMismatch =
+    polling.data !== undefined &&
+    ((expectedComponentId !== undefined && polling.data.componentId !== expectedComponentId) ||
+      (batch !== undefined && !sameNodeBatch(batch, polling.data)));
   const targets = batch?.targets ?? [];
   const pendingUnsigned = targets.filter(
     (target) => target.status === 'pending' && (target.uploadId ?? '').trim() === '',
   );
-  const pendingTicketed = targets.filter(
-    (target) => target.status === 'pending' && (target.uploadId ?? '').trim() !== '',
-  );
-  const uploadingTargets = targets.filter((target) => target.status === 'uploading');
   const summary = batch === undefined ? undefined : nodeBatchSummary(targets);
   const countsText = batch === undefined ? '' : nodeBatchCountsText(targets);
   const waitingUpload = pendingUnsigned.length > 0;
 
+  const stepStatus: UpgradeStepBarStatus = (() => {
+    if (receiptMismatch || polling.failureKind === 'missing') {
+      return 'error';
+    }
+    if (polling.failureKind === 'auth' || polling.failureKind === 'forbidden') {
+      return 'warning';
+    }
+    if (runActive) {
+      return 'process';
+    }
+    if (summary === undefined) {
+      return polling.exhausted ? 'error' : 'process';
+    }
+    if (summary.good) {
+      return 'finish';
+    }
+    if (summary.active) {
+      return 'process';
+    }
+    if (summary.tone === 'red') {
+      return 'error';
+    }
+    if (summary.attention) {
+      return 'warning';
+    }
+    return 'process';
+  })();
+
+  useEffect(() => {
+    onStatusChange?.(stepStatus);
+  }, [onStatusChange, stepStatus]);
+
   const runNode = runNodeId === undefined ? undefined : targets.find((target) => target.nodeId === runNodeId);
-  const runNodeLabel =
-    runNode === undefined
-      ? runNodeId
-      : `${textOr(runNode.name, runNode.nodeId)}（${runNode.nodeId}）`;
+  const runNodeLabel = runNode === undefined ? runNodeId : textOr(runNode.name, runNode.nodeId);
   const phaseText = runPhaseText(runPhase, runNodeLabel);
 
   const cancelHash = useCallback(() => {
@@ -273,12 +525,11 @@ export function NodeBatchDetail({
       setSelectedFile(file);
       setFileError(null);
       setRunIssue(null);
-      setRunNotice(null);
 
       if (file.size !== batch.size) {
         setFileState('error');
         setFileError(
-          `文件大小 ${formatBytes(file.size)} 与批次记录的整包大小 ${formatBytes(batch.size)} 不一致，未计算摘要，也不会开始上传。请重新选择预检时使用的同一文件。`,
+          `文件大小 ${formatBytes(file.size)} 与批次记录 ${formatBytes(batch.size)} 不一致。`,
         );
         return;
       }
@@ -287,10 +538,9 @@ export function NodeBatchDetail({
       hashAbortRef.current = controller;
       setFileState('hashing');
       setHashProgress(0);
-      const activeBatch = batch;
-      void verifyFileSha256(
+      verifyFileSha256(
         file,
-        activeBatch.archiveSha256,
+        batch.archiveSha256,
         (progress) => {
           if (mountedRef.current && hashAbortRef.current === controller) {
             setHashProgress(progress.percent);
@@ -298,31 +548,29 @@ export function NodeBatchDetail({
         },
         controller.signal,
       )
-        .then((result) => {
-          if (!mountedRef.current || controller.signal.aborted) {
+        .then((outcome) => {
+          if (!mountedRef.current || hashAbortRef.current !== controller) {
             return;
           }
-          if (!result.matches) {
+          hashAbortRef.current = null;
+          if (outcome.matches) {
+            setFileState('ready');
+            setHashProgress(100);
+          } else {
             setFileState('error');
-            setFileError(
-              `本地文件 SHA-256 与批次记录不一致，未上传。期望 ${activeBatch.archiveSha256}，实际 ${result.digest}。请重新选择预检时使用的同一文件。`,
-            );
-            return;
+            setFileError('文件 SHA-256 与当前批次不一致，请选择原压缩包。');
           }
-          setFileState('ready');
-          setHashProgress(100);
         })
         .catch((error: unknown) => {
-          if (controller.signal.aborted || !mountedRef.current) {
+          if (!mountedRef.current || hashAbortRef.current !== controller) {
+            return;
+          }
+          hashAbortRef.current = null;
+          if (error instanceof Error && error.name === 'AbortError') {
             return;
           }
           setFileState('error');
-          setFileError(`${messageOf(error)} 文件没有被上传；请重新选择文件。`);
-        })
-        .finally(() => {
-          if (hashAbortRef.current === controller) {
-            hashAbortRef.current = null;
-          }
+          setFileError(messageOf(error));
         });
     },
     [batch],
@@ -333,64 +581,54 @@ export function NodeBatchDetail({
       return;
     }
     stopRequestedRef.current = true;
-    if (mountedRef.current) {
-      setRunPhase('stopping');
-    }
+    setRunPhase('stopping');
     uploadAbortRef.current?.abort();
   }, []);
 
   const startUploads = useCallback(async () => {
-    if (resolvedFile === null || receiptMismatch || runActiveRef.current || ACTIVE_RUNS.has(batchId)) {
+    if (
+      batch === undefined ||
+      resolvedFile === null ||
+      receiptMismatch ||
+      runActiveRef.current ||
+      ACTIVE_RUNS.has(batchId)
+    ) {
       return;
     }
+    if (resolvedFile.size !== batch.size) {
+      setRunIssue({
+        title: '文件大小不匹配',
+        message: '请重新选择与批次一致的压缩包。',
+        uncertain: false,
+        tone: 'danger',
+      });
+      return;
+    }
+
     ACTIVE_RUNS.add(batchId);
     runActiveRef.current = true;
     stopRequestedRef.current = false;
     const token = ++runTokenRef.current;
-    onRunActiveChange(true);
-    if (mountedRef.current) {
-      setRunActive(true);
-      setRunIssue(null);
-      setRunNotice(null);
-      setPlaintext(false);
-      setRunPhase('checking');
-      setRunNodeId(undefined);
-    }
+    setRunActive(true);
+    setRunPhase('checking');
+    setRunNodeId(undefined);
+    setRunIssue(null);
+    setPlaintext(false);
 
     let working: NodeApplicationBatch;
     try {
       working = await getNodeApplication(batchId);
-    } catch (error) {
+      if (
+        (expectedComponentId !== undefined && working.componentId !== expectedComponentId) ||
+        !sameNodeBatch(batch, working)
+      ) {
+        throw new Error('批次回执与当前记录不一致，已停止上传。');
+      }
+    } catch (error: unknown) {
       if (mountedRef.current) {
         setRunIssue({
-          title: '读取批次失败',
-          message: `${messageOf(error)}。本次没有开始直传；请刷新回执后重试。`,
-          uncertain: true,
-          tone: 'warning',
-        });
-      }
-      ACTIVE_RUNS.delete(batchId);
-      runActiveRef.current = false;
-      onRunActiveChange(false);
-      if (mountedRef.current) {
-        setRunActive(false);
-        setRunPhase('idle');
-        setRunNodeId(undefined);
-      }
-      return;
-    }
-    if (
-      batch === undefined ||
-      working.id !== batchId ||
-      working.componentId !== expectedComponentId ||
-      !sameNodeBatch(working, batch) ||
-      working.size !== resolvedFile.size
-    ) {
-      if (mountedRef.current) {
-        setRunIssue({
-          title: '批次或本地文件不一致',
-          message:
-            '刷新后的批次身份、节点操作、摘要或大小与当前记录不一致，未开始直传。请收起回执并核对批次及发行包；页面不会上传不匹配的文件。',
+          title: '核对批次失败',
+          message: messageOf(error),
           uncertain: false,
           tone: 'danger',
         });
@@ -400,7 +638,6 @@ export function NodeBatchDetail({
       }
       ACTIVE_RUNS.delete(batchId);
       runActiveRef.current = false;
-      onRunActiveChange(false);
       return;
     }
     if (mountedRef.current) {
@@ -508,10 +745,11 @@ export function NodeBatchDetail({
             setRunIssue(failure);
             setRunPhase('notifying');
           }
-          // 只通知一次：用于确认一次丢失的 PUT 回执；服务端会自行查封存
           try {
             const updated = await markNodeUploaded(batchId, next.nodeId);
-            if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份、组件或节点操作不一致');
+            if (!sameNodeBatch(working, updated)) {
+              throw new Error('节点回执批次不一致');
+            }
             working = updated;
             if (mountedRef.current) {
               setBatch(updated);
@@ -520,7 +758,7 @@ export function NodeBatchDetail({
             if (mountedRef.current && failure !== null) {
               setRunIssue({
                 ...failure,
-                message: `${failure.message} 另外，通知面板核对传输结束时也失败：${messageOf(notifyError)}`,
+                message: `${failure.message}（核对存档失败：${messageOf(notifyError)}）`,
               });
             }
           }
@@ -539,7 +777,9 @@ export function NodeBatchDetail({
         }
         try {
           const updated = await markNodeUploaded(batchId, next.nodeId);
-          if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份、组件或节点操作不一致');
+          if (!sameNodeBatch(working, updated)) {
+            throw new Error('节点回执批次不一致');
+          }
           working = updated;
           if (mountedRef.current) {
             setBatch(updated);
@@ -554,19 +794,6 @@ export function NodeBatchDetail({
           setRunPhase('checking');
         }
       }
-
-      if (token === runTokenRef.current) {
-        const remaining = working.targets.filter(
-          (target) => target.status === 'pending' && (target.uploadId ?? '').trim() === '',
-        );
-        if (mountedRef.current && remaining.length === 0 && attempted.size > 0) {
-          setRunNotice('已提交所有尚未领票的节点；最终结果以批次回执为准。');
-        } else if (mountedRef.current && remaining.length > 0 && attempted.size > 0) {
-          setRunNotice(
-            `本轮已处理 ${attempted.size} 台，仍有 ${remaining.length} 台等待上传；请刷新回执后继续。`,
-          );
-        }
-      }
     } finally {
       ACTIVE_RUNS.delete(batchId);
       runActiveRef.current = false;
@@ -574,14 +801,10 @@ export function NodeBatchDetail({
         setRunActive(false);
         setRunPhase('idle');
         setRunNodeId(undefined);
-      }
-      onRunActiveChange(false);
-      onBatchChanged();
-      if (mountedRef.current) {
         reloadPolling();
       }
     }
-  }, [batch, batchId, expectedComponentId, onBatchChanged, onRunActiveChange, receiptMismatch, reloadPolling, resolvedFile]);
+  }, [batch, batchId, expectedComponentId, receiptMismatch, reloadPolling, resolvedFile]);
 
   useEffect(() => {
     if (!autoStart || autoStartDoneRef.current) {
@@ -606,362 +829,260 @@ export function NodeBatchDetail({
     startUploads,
   ]);
 
-  const pollingBanner = (() => {
-    if (receiptMismatch) {
-      return <ToastNotice type="danger" title="批次身份或节点意图不一致" description="服务端回执与当前批次记录不一致，已停止使用该回执。请收起后在批次列表核对服务端记录；不会自动领票或上传。" />;
-    }
-    if (polling.failureKind === 'missing') {
-      return (
-        <ToastNotice
-          type="danger"
-          title="没有找到这个批次"
-          description="面板没有返回该批次编号，可能已被清理、已过期，或不属于当前账号。请刷新回执，或收起后查看批次列表；页面不会自动重建批次或重传。"
-        />
-      );
-    }
-    if (polling.failureKind === 'auth') {
-      return (
-        <ToastNotice
-          type="danger"
-          title="登录状态已失效"
-          description="请重新登录后按原批次编号核对；页面不会自动重传或重新签票。"
-        />
-      );
-    }
-    if (polling.failureKind === 'forbidden') {
-      return (
-        <ToastNotice
-          type="danger"
-          title="当前账号无法读取这个批次"
-          description="只有创建该批次的超级管理员可以查询。请使用原账号核对；页面不会自动重传或重新签票。"
-        />
-      );
-    }
-    if (polling.error === undefined) {
-      return null;
-    }
-    const pendingDisconnect = summary?.active === true;
-    return (
-      <ToastNotice
-        type={pendingDisconnect ? 'warning' : 'danger'}
-        title={
-          polling.exhausted
-            ? '已停止自动刷新回执'
-            : pendingDisconnect
-              ? '刷新批次回执失败'
-              : '读取批次回执失败'
-        }
-        description={
-          polling.exhausted
-            ? `${withoutPeriod(polling.error)}。已连续失败 ${polling.failures} 次，页面不再自动重试；请手动刷新，或到任务中心核对。`
-            : `${withoutPeriod(polling.error)}。页面会按间隔继续重试。${pendingDisconnect ? '批次可能仍在处理中。' : ''}`
-        }
-      />
-    );
-  })();
+  const handleFinish = useCallback(() => {
+    clearNodeBatch();
+    onFinish();
+  }, [onFinish]);
 
-  if (receiptMismatch) {
-    return <section className={styles.panel}>{pollingBanner}<Button onClick={onClose}>收起回执</Button></section>;
-  }
+  const handleBackToConfirm = useCallback(() => {
+    clearNodeBatch();
+    onBackToConfirm?.();
+  }, [onBackToConfirm]);
 
-  if (batch === undefined) {
-    return (
-      <section className={styles.panel} aria-labelledby="node-batch-loading-title" aria-busy={polling.phase === 'loading'}>
-        <div className={styles.panelHead}>
-          <div className={styles.headText}>
-            <Typography.Title
-              heading={5}
-              component="h2"
-              id="node-batch-loading-title"
-              className={styles.panelTitle}
-            >
-              节点操作批次
-            </Typography.Title>
-            <p className={styles.panelMeta}>
-              批次编号 <span className={pageStyles.mono}>{batchId}</span>
-            </p>
-          </div>
-          <Tag color="grey">{polling.failureKind === 'missing' ? '未找到' : '读取中'}</Tag>
-        </div>
-        {pollingBanner}
-        {polling.failureKind === 'missing' || polling.error !== undefined ? null : (
-          <Skeleton active placeholder={<Skeleton.Paragraph rows={4} />} loading />
-        )}
-        <div className={styles.actions}>
-          <Button icon={<IconRefresh />} onClick={reloadPolling} loading={polling.phase === 'loading'}>
-            刷新回执
-          </Button>
-          <Button theme="borderless" icon={<IconClose />} onClick={onClose}>
-            收起
-          </Button>
-        </div>
-      </section>
-    );
-  }
-
-  const facts = [
-    { key: '目标组件', value: <span className={pageStyles.wrapAny}>{nodeComponentLabel(batch.componentId)}</span> },
-    {
-      key: '批次编号',
-      value: <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{batch.id}</span>,
-    },
-    {
-      key: '预检编号',
-      value: <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{batch.inspectionId}</span>,
-    },
-    {
-      key: '创建时间（UTC）',
-      value: <span className={pageStyles.mono}>{formatUtc(batch.createdAt)}</span>,
-    },
-    {
-      key: '整包大小',
-      value: <span className={pageStyles.mono}>{formatBytes(batch.size)}</span>,
-    },
-    {
-      key: '整包 SHA-256',
-      value: (
-        <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`} title={batch.archiveSha256}>
-          {batch.archiveSha256}
-        </span>
-      ),
-    },
-    {
-      key: '节点数量',
-      value: <span className={pageStyles.mono}>{batch.targets.length} 台</span>,
-    },
-  ];
-
-  const fileSource = manualFile === null ? '预检所选文件' : '本地摘要已核对';
+  const title = batch === undefined ? '节点更新' : nodeComponentLabel(batch.componentId);
 
   return (
-    <section
-      className={styles.panel}
-      aria-labelledby="node-batch-title"
-      aria-busy={polling.phase === 'loading' || runActive}
-    >
-      <div className={styles.panelHead}>
-        <div className={styles.headText}>
-          <Typography.Title heading={5} component="h2" id="node-batch-title" className={styles.panelTitle}>
-            节点操作批次
-          </Typography.Title>
-          <p className={styles.panelMeta}>
-            批次编号 <span className={pageStyles.mono}>{shortId(batch.id, 18)}</span>
-            {' · 创建于 '}
-            <span className={pageStyles.mono}>{formatUtc(batch.createdAt)}</span>
-          </p>
+    <>
+      <div className={styles.resultHeader}>
+        <div className={styles.resultTitleBlock}>
+          <h2 className={styles.resultTitle}>{title}</h2>
+          <span className={styles.statusInline}>
+            <StatusDot
+              tone={summary?.tone ?? 'blue'}
+              pulse={runActive || summary?.active === true || batch === undefined}
+            />
+            <Tag type="light" color={summary?.tone ?? 'grey'}>
+              {polling.failureKind === 'missing'
+                ? '未找到'
+                : summary?.label ?? '读取中'}
+            </Tag>
+          </span>
         </div>
-        <Tag color={summary?.tone ?? 'grey'}>{summary?.label ?? '读取中'}</Tag>
+        <Button
+          size="small"
+          icon={<IconRefresh />}
+          loading={polling.phase === 'loading'}
+          onClick={reloadPolling}
+        >
+          刷新
+        </Button>
       </div>
 
       <span className={styles.srOnly} aria-live="polite">
-        {summary === undefined ? '' : `批次状态：${summary.label}；${countsText}`}
+        {summary === undefined ? '' : `节点更新状态：${summary.label}，${countsText}`}
       </span>
 
-      {pollingBanner}
+      {batch === undefined ? null : (
+        <div className={styles.factRow}>
+          <span className={styles.factItem}>
+            <span>批次</span>
+            <span className={`${styles.factValue} ${pageStyles.mono}`} title={batch.id}>
+              {shortId(batch.id, 16)}
+            </span>
+          </span>
+          <span className={styles.factItem}>
+            <span>进度</span>
+            <span className={styles.factValue}>{countsText}</span>
+          </span>
+          {batch.componentId === FILE_COMPONENTS_ID ? (
+            <span className={styles.factItem}>应用时将短暂重启节点管理服务</span>
+          ) : null}
+        </div>
+      )}
 
-      <Descriptions align="left" data={facts} />
-      {batch.componentId === FILE_COMPONENTS_ID ? (
-        <p className={styles.note}>组合实际应用时会短暂重启原 Agent 管理服务，连接和文件操作暂时中断；两项均无需更新时不重启。保留授权，不更换 Agent 本体，不停止游戏、Runner 或容器。结果以原批次回执为准。</p>
+      {receiptMismatch ? (
+        <div className={`${styles.inlineAlert} ${styles.inlineAlertDanger}`} role="alert">
+          <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+          <div className={styles.inlineAlertBody}>
+            <span className={styles.inlineAlertTitle}>批次回执不一致</span>
+            <p className={styles.inlineAlertText}>服务端回执与当前批次记录不符，已停止操作。</p>
+          </div>
+        </div>
+      ) : polling.failureKind === 'missing' ? (
+        <div className={`${styles.inlineAlert} ${styles.inlineAlertDanger}`} role="alert">
+          <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+          <div className={styles.inlineAlertBody}>
+            <span className={styles.inlineAlertTitle}>未找到该批次</span>
+            <p className={styles.inlineAlertText}>批次可能已过期或不属于当前账号。</p>
+          </div>
+        </div>
+      ) : polling.failureKind === 'auth' ? (
+        <div className={`${styles.inlineAlert} ${styles.inlineAlertDanger}`} role="alert">
+          <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+          <div className={styles.inlineAlertBody}>
+            <span className={styles.inlineAlertTitle}>登录状态已失效</span>
+            <p className={styles.inlineAlertText}>请重新登录后刷新查看结果。</p>
+          </div>
+        </div>
+      ) : polling.failureKind === 'forbidden' ? (
+        <div className={`${styles.inlineAlert} ${styles.inlineAlertDanger}`} role="alert">
+          <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+          <div className={styles.inlineAlertBody}>
+            <span className={styles.inlineAlertTitle}>无权读取该批次</span>
+            <p className={styles.inlineAlertText}>请使用发起更新的超级管理员账号核对。</p>
+          </div>
+        </div>
+      ) : polling.error !== undefined ? (
+        <div
+          className={`${styles.inlineAlert} ${summary?.active ? styles.inlineAlertWarning : styles.inlineAlertDanger}`}
+          role="status"
+        >
+          <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+          <div className={styles.inlineAlertBody}>
+            <span className={styles.inlineAlertTitle}>
+              {polling.exhausted ? '已停止自动刷新' : '刷新状态失败'}
+            </span>
+            <p className={styles.inlineAlertText}>{withoutPeriod(polling.error)}。</p>
+          </div>
+        </div>
       ) : null}
 
       {runActive ? (
-        <div className={styles.uploadBlock}>
+        <div className={styles.progressBlock}>
           <div className={styles.progressMeta}>
             <span aria-live="polite">{phaseText}</span>
-            {runNodeLabel === undefined ? null : (
-              <span className={pageStyles.mono}>{runNodeLabel}</span>
-            )}
+            <div className={styles.actions}>
+              {plaintext ? (
+                <Tag size="small" color="amber">
+                  HTTP 明文直传
+                </Tag>
+              ) : null}
+              <Button
+                size="small"
+                icon={<IconStop />}
+                disabled={runPhase === 'stopping'}
+                onClick={stopUploads}
+              >
+                停止
+              </Button>
+            </div>
           </div>
-          <Progress indeterminate aria-label="节点直传进行中" />
-          <p className={styles.note}>
-            浏览器直传不提供逐字节进度；请保持页面打开。离开页面会中止浏览器传输，已受理的节点任务不受影响。
-          </p>
-          {plaintext ? (
-            <ToastNotice
-              type="warning"
-              title="本次直传使用 HTTP 明文"
-              description="包内容会在网络中明文传输。请确认节点与浏览器之间的网络可信；页面不会降级或改走面板代理。"
-            />
-          ) : null}
-          <div className={styles.actions}>
-            <Button onClick={stopUploads} disabled={runPhase === 'stopping'}>
-              停止直传
-            </Button>
-          </div>
+          <Progress indeterminate aria-label="节点直传中" />
         </div>
-      ) : waitingUpload ? (
-        <div className={styles.uploadBlock}>
-          {pendingTicketed.length > 0 || uploadingTargets.length > 0 ? (
-            <ToastNotice
-              type="warning"
-              title="部分节点已经领票或正在直传"
-              description={`${pendingTicketed.length + uploadingTargets.length} 台节点已领票或处于直传中，只能刷新回执核对；页面不会自动重传、重新签票或重新派发写请求。`}
-            />
-          ) : null}
-
+      ) : waitingUpload && batch !== undefined && !receiptMismatch ? (
+        <div className={styles.fileResumeBox}>
           {resolvedFile === null ? (
             <>
-              <div className={styles.pickerRow}>
+              <div className={styles.actions}>
                 <input
                   ref={fileInputRef}
                   type="file"
                   name="node-archive"
                   hidden
                   tabIndex={-1}
-                  aria-label="选择与节点操作批次一致的发行包"
+                  aria-label="选择原压缩包继续直传"
                   onChange={handleFileChange}
                   disabled={fileState === 'hashing'}
                 />
                 <Button
+                  size="small"
                   icon={<IconUpload />}
                   disabled={fileState === 'hashing'}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  选择发行包继续
+                  选择原压缩包继续
                 </Button>
-                <span className={styles.pickerHint}>
-                  {selectedFile === null
-                    ? '尚未选择文件'
-                    : `${selectedFile.name} · ${formatBytes(selectedFile.size)}`}
+                <span className={styles.sectionHint}>
+                  还有 {pendingUnsigned.length} 台节点等待上传，请重新选择同一压缩包校验后继续
                 </span>
               </div>
               {fileState === 'hashing' ? (
                 <div className={styles.progressBlock}>
                   <div className={styles.progressMeta}>
-                    <span>正在本地计算 SHA-256…</span>
+                    <span>校验文件 SHA-256…</span>
                     <span className={pageStyles.mono}>{hashProgress}%</span>
                   </div>
                   <Progress
                     percent={hashProgress}
                     stroke="var(--semi-color-primary)"
                     showInfo={false}
-                    aria-label="本地文件摘要计算进度"
-                    aria-valuetext={`${hashProgress}%`}
+                    aria-label="文件校验进度"
                   />
                   <div className={styles.actions}>
-                    <Button onClick={cancelHash}>取消计算</Button>
+                    <Button size="small" onClick={cancelHash}>
+                      取消
+                    </Button>
                   </div>
                 </div>
               ) : null}
               {fileError === null ? null : (
-                <ToastNotice
-                  type="danger"
-                  title="文件校验未通过"
-                  description={fileError}
-                />
+                <p className={`${styles.targetMessage} ${styles.targetMessageDanger}`}>{fileError}</p>
               )}
-              <p className={styles.note}>
-                需要选择与批次记录的大小、整包 SHA-256 都一致的发行包。摘要只在本浏览器计算，普通 HTTP 页面也可用，文件不会上传到面板；刷新页面后必须重新选择。
-              </p>
             </>
           ) : (
-            <>
+            <div className={styles.actions}>
               <div className={styles.fileSummary}>
-                <IconUpload className={styles.fileIcon} aria-hidden="true" />
-                <div className={styles.fileText}>
-                  <span className={styles.fileName} title={resolvedFile.name}>
-                    {resolvedFile.name}
-                  </span>
-                  <span className={styles.fileMeta}>
-                    {formatBytes(resolvedFile.size)} · {fileSource}
-                  </span>
-                </div>
-                {manualFile === null ? null : (
-                  <Button
-                    theme="borderless"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={runActive}
-                  >
-                    重新选择
-                  </Button>
-                )}
+                <IconArchive aria-hidden="true" />
+                <span className={styles.fileName}>{resolvedFile.name}</span>
+                <span className={styles.fileMeta}>{formatBytes(resolvedFile.size)}</span>
               </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                name="node-archive"
-                hidden
-                tabIndex={-1}
-                aria-label="选择与节点操作批次一致的发行包"
-                onChange={handleFileChange}
-              />
-              <div className={styles.actions}>
-                <Button type="primary" icon={<IconUpload />} onClick={() => void startUploads()}>
-                  继续上传未领票节点
-                </Button>
-              </div>
-              <p className={styles.note}>
-                只为尚未领票的 {pendingUnsigned.length} 台节点领票并直传；已领票的节点不会重传或重新签票。
-              </p>
-            </>
+              <Button
+                size="small"
+                type="primary"
+                theme="solid"
+                icon={<IconUpload />}
+                onClick={startUploads}
+              >
+                继续上传（{pendingUnsigned.length} 台）
+              </Button>
+            </div>
           )}
         </div>
-      ) : pendingTicketed.length > 0 || uploadingTargets.length > 0 ? (
-        <ToastNotice
-          type="warning"
-          title="已领票的节点只能刷新核对"
-          description={`${pendingTicketed.length + uploadingTargets.length} 台节点已领票或正在直传，没有可继续领票的节点。请刷新回执核对；页面不会自动重传或重新签票。`}
-        />
       ) : null}
 
-      {runNotice === null || runIssue !== null ? null : (
-        <ToastNotice
-          type={summary?.good === true ? 'success' : 'info'}
-          title={summary?.good === true ? '批次内节点均已完成' : '本轮直传已结束'}
-          description={runNotice}
-        />
-      )}
-
       {runIssue === null ? null : (
-        <ToastNotice
-          type={runIssue.tone}
-          title={runIssue.title}
-          description={`${runIssue.message}${runIssue.uncertain ? ' 当前结果不确定，请按批次编号刷新核对。' : ''}`}
-        />
+        <div
+          className={`${styles.inlineAlert} ${
+            runIssue.tone === 'danger' ? styles.inlineAlertDanger : styles.inlineAlertWarning
+          }`}
+          role="alert"
+        >
+          {runIssue.tone === 'danger' ? (
+            <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+          ) : (
+            <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+          )}
+          <div className={styles.inlineAlertBody}>
+            <span className={styles.inlineAlertTitle}>{runIssue.title}</span>
+            <p className={styles.inlineAlertText}>{runIssue.message}</p>
+          </div>
+        </div>
       )}
 
-      <section className={styles.subSection} aria-labelledby="node-batch-targets-title">
-        <div className={styles.subHead}>
-          <Typography.Title
-            heading={6}
-            component="h3"
-            id="node-batch-targets-title"
-            className={styles.subTitle}
-          >
-            节点回执
-          </Typography.Title>
-          <span className={styles.metaText}>{countsText}</span>
-        </div>
-        {targets.length === 0 ? (
-          <Empty
-            title="批次没有节点回执"
-            description="面板返回的批次没有 targets 项。请刷新回执；这不能当作操作成功。"
-          />
-        ) : (
-          <ul className={styles.targetList} aria-label="节点操作回执">
-            {targets.map((target, index) => {
-              const meta = nodeTargetStatusMeta(target.status, target.operation);
-              const ids: Array<{ label: string; value: string }> = [];
-              if (target.uploadId !== undefined) {
-                ids.push({ label: '上传编号', value: target.uploadId });
-              }
-              if (target.prepareTaskId !== undefined) {
-                ids.push({ label: '准备任务', value: String(target.prepareTaskId) });
-              }
-              if (target.applyTaskId !== undefined) {
-                ids.push({ label: '应用任务', value: String(target.applyTaskId) });
-              }
-              const message = textOr(target.message, meta.description);
-              return (
-                <li key={`${target.nodeId}:${index}`} className={styles.targetItem}>
-                  <div className={styles.targetHead}>
+      {batch === undefined ? (
+        polling.failureKind === 'missing' || polling.error !== undefined ? null : (
+          <Skeleton active placeholder={<Skeleton.Paragraph rows={3} />} loading />
+        )
+      ) : targets.length === 0 ? (
+        <Empty title="暂无节点回执" />
+      ) : (
+        <ul className={styles.targetList} aria-label="节点更新结果">
+          {targets.map((target, index) => {
+            const meta = nodeTargetStatusMeta(target.status, target.operation);
+            const serverMessage = (target.message ?? '').trim();
+            const showMessage =
+              serverMessage !== '' ||
+              meta.tone === 'red' ||
+              meta.tone === 'amber';
+            return (
+              <li key={`${target.nodeId}:${index}`} className={styles.targetItem}>
+                <div className={styles.targetHead}>
+                  <div className={styles.targetNameGroup}>
                     <span className={styles.targetName}>{textOr(target.name, '未命名节点')}</span>
-                    <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{target.nodeId}</span>
-                    <Tag size="small" color="grey">{target.operation === 'install' ? '安装' : '升级'}</Tag>
+                    <span className={`${styles.componentCode} ${pageStyles.mono}`}>
+                      {target.nodeId}
+                    </span>
+                  </div>
+                  <div className={styles.actions}>
+                    <Tag size="small" color="grey">
+                      {target.operation === 'install' ? '安装' : '升级'}
+                    </Tag>
                     <Tag size="small" color={meta.tone}>
                       {meta.label}
                     </Tag>
                   </div>
+                </div>
+                {showMessage ? (
                   <p
                     className={[
                       styles.targetMessage,
@@ -970,42 +1091,28 @@ export function NodeBatchDetail({
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    {message}
+                    {serverMessage !== '' ? serverMessage : meta.description}
                   </p>
-                  {ids.length === 0 ? null : (
-                    <div className={styles.targetIds}>
-                      {ids.map((item) => (
-                        <span key={`${item.label}:${item.value}`}>
-                          {item.label}{' '}
-                          <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{item.value}</span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      <div className={styles.actions}>
-        <Button icon={<IconRefresh />} onClick={reloadPolling} loading={polling.phase === 'loading'}>
-          刷新回执
-        </Button>
-        <Button
-          theme="borderless"
-          icon={<IconClose />}
-          onClick={onClose}
-          disabled={runActive}
-          title={runActive ? '直传进行中，完成或停止后可收起回执' : undefined}
-        >
-          收起回执
-        </Button>
+      <div className={styles.stepFooter}>
+        <div className={styles.actions}>
+          {canBackToConfirm && onBackToConfirm !== undefined ? (
+            <Button disabled={runActive} onClick={handleBackToConfirm}>
+              更新包内其他组件
+            </Button>
+          ) : null}
+          <Button theme="borderless" disabled={runActive} onClick={handleFinish}>
+            上传新压缩包
+          </Button>
+        </div>
+        {runActive ? <span className={styles.footerHint}>直传进行中，请保持页面打开</span> : null}
       </div>
-      <p className={styles.note}>
-        关闭页面或收起回执不会取消已受理的节点任务；浏览器直传进行中离开页面会中止传输。回执只按批次编号读取，不会自动重传、重新签票或重发写请求。
-      </p>
-    </section>
+    </>
   );
 }

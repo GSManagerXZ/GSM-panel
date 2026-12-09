@@ -66,6 +66,14 @@ import {
   uploadNetworkIssue,
   uploadTimeoutIssue,
 } from '../src/lib/systemUpgradeNode.ts';
+import {
+  buildUpgradeComponents,
+  hasActionableComponent,
+  hasOtherActionableTarget,
+  resolveDefaultSelection,
+  resolveWizardStep,
+  sameUpgradeSelection,
+} from '../src/lib/systemUpgradeFlow.ts';
 
 const APPLY_KEY = 'gsm.system-upgrade.apply';
 
@@ -942,4 +950,153 @@ test('真实契约：节点升级接口、请求体与批次状态枚举与页�
   for (const status of statusEnum) {
     assert.ok(nodeTargetStatusMeta(status).label.length > 0, `${status} 必须有中文状态名`);
   }
+});
+
+/* 以下为三步升级向导流程与组件归类的纯逻辑测试 */
+
+test('三步向导：按当前阶段仅落入步骤一/二/三，结果态优先于预检态', () => {
+  assert.equal(resolveWizardStep({ hasResultView: false, inspectionSucceeded: false }), 0);
+  assert.equal(resolveWizardStep({ hasResultView: false, inspectionSucceeded: true }), 1);
+  assert.equal(resolveWizardStep({ hasResultView: true, inspectionSucceeded: false }), 2);
+  assert.equal(resolveWizardStep({ hasResultView: true, inspectionSucceeded: true }), 2);
+});
+
+test('三步向导：面板、Agent、混合包、插件包与文件组件组合的组件归类及默认选择', () => {
+  const base = {
+    archiveSha256: ARCHIVE_SHA,
+    targetOS: 'linux',
+    targetArch: 'x86_64',
+    manifestVersion: 2,
+    signatureStatus: 'verified',
+    upgradeable: true,
+    nodeComponents: [],
+    auxiliaryComponents: [],
+  };
+
+  // 1. 仅面板包（可更新）
+  const panelOnly = buildUpgradeComponents({
+    ...base,
+    applyAvailable: true,
+    panel: {
+      version: '0.2.0',
+      panelSchema: 4,
+      currentVersion: '0.1.9',
+      currentSchema: 4,
+      currentOS: 'linux',
+      currentArch: 'x86_64',
+      compatible: true,
+      mismatches: [],
+    },
+  });
+  assert.equal(panelOnly.length, 1);
+  assert.equal(panelOnly[0].versionText, '0.1.9 → 0.2.0');
+  assert.equal(panelOnly[0].actionable, true);
+  assert.deepEqual(resolveDefaultSelection(panelOnly), { kind: 'panel' });
+  assert.equal(hasOtherActionableTarget(panelOnly, { kind: 'panel' }), false);
+
+  // 2. 混合包（面板不可更新 + Agent 可更新）→ 默认落到 Agent
+  const mixedUnavailablePanel = buildUpgradeComponents({
+    ...base,
+    applyAvailable: false,
+    applyUnavailableReason: '平台不匹配',
+    panel: {
+      version: '0.2.0',
+      panelSchema: 4,
+      currentVersion: '0.1.9',
+      currentSchema: 4,
+      currentOS: 'windows',
+      currentArch: 'x86_64',
+      compatible: false,
+      mismatches: ['目标系统不一致'],
+    },
+    nodeComponents: [
+      { id: 'gsm-agent', kind: 'agent', version: '0.2.0', dependencies: [] },
+      { id: 'file.manager', kind: 'plugin', version: '0.2.0', dependencies: [] },
+    ],
+  });
+  assert.equal(mixedUnavailablePanel.length, 3);
+  assert.equal(mixedUnavailablePanel[0].actionable, false);
+  assert.match(mixedUnavailablePanel[0].reason, /平台不匹配.*目标系统不一致/);
+  assert.equal(mixedUnavailablePanel[1].actionable, true);
+  assert.equal(mixedUnavailablePanel[2].actionable, false);
+  assert.deepEqual(resolveDefaultSelection(mixedUnavailablePanel), {
+    kind: 'node',
+    componentId: 'gsm-agent',
+  });
+
+  // 3. 混合包（面板与 Agent 均可更新）→ 两者独立可选，允许回步骤二更新另一组件
+  const mixedBoth = buildUpgradeComponents({
+    ...base,
+    applyAvailable: true,
+    panel: {
+      version: '0.2.0',
+      panelSchema: 4,
+      currentVersion: '0.1.9',
+      currentSchema: 4,
+      currentOS: 'linux',
+      currentArch: 'x86_64',
+      compatible: true,
+      mismatches: [],
+    },
+    nodeComponents: [{ id: 'gsm-agent', kind: 'agent', version: '0.2.0', dependencies: [] }],
+  });
+  assert.deepEqual(resolveDefaultSelection(mixedBoth), { kind: 'panel' });
+  assert.equal(hasOtherActionableTarget(mixedBoth, { kind: 'panel' }), true);
+  assert.equal(hasOtherActionableTarget(mixedBoth, { kind: 'node', componentId: 'gsm-agent' }), true);
+
+  // 4. 独立单插件自动选中；多插件默认不预选
+  const singlePlugin = buildUpgradeComponents({
+    ...base,
+    applyAvailable: false,
+    nodeComponents: [{ id: 'plugin.one', kind: 'plugin', version: '1.0.0', dependencies: [] }],
+  });
+  assert.deepEqual(resolveDefaultSelection(singlePlugin), { kind: 'node', componentId: 'plugin.one' });
+
+  const multiPlugin = buildUpgradeComponents({
+    ...base,
+    applyAvailable: false,
+    nodeComponents: [
+      { id: 'plugin.one', kind: 'plugin', version: '1.0.0', dependencies: [] },
+      { id: 'plugin.two', kind: 'plugin', version: '2.0.0', dependencies: [] },
+    ],
+  });
+  assert.equal(resolveDefaultSelection(multiPlugin), null);
+  assert.equal(hasActionableComponent(multiPlugin), true);
+
+  // 5. Linux x86_64 v2 文件组件组合：合并为单一可更新项，不重复列出执行器
+  const fileCombo = buildUpgradeComponents({
+    ...base,
+    applyAvailable: false,
+    nodeComponents: [{ id: 'file.manager', kind: 'plugin', version: '0.3.0', dependencies: [] }],
+    auxiliaryComponents: [{ id: 'gsm-file-executor', kind: 'fileExecutor', version: '0.3.0', dependencies: [] }],
+  });
+  assert.equal(fileCombo.length, 1);
+  assert.equal(fileCombo[0].kind, 'fileComponents');
+  assert.deepEqual(resolveDefaultSelection(fileCombo), {
+    kind: 'node',
+    componentId: FILE_COMPONENTS_ID,
+  });
+
+  // 6. 无可更新项
+  const emptyPkg = buildUpgradeComponents({
+    ...base,
+    applyAvailable: false,
+    upgradeable: false,
+    auxiliaryComponents: [{ id: 'dev-client', kind: 'devClient', version: '0.1.0', dependencies: [] }],
+  });
+  assert.equal(hasActionableComponent(emptyPkg), false);
+  assert.equal(resolveDefaultSelection(emptyPkg), null);
+  assert.equal(sameUpgradeSelection({ kind: 'panel' }, { kind: 'panel' }), true);
+  assert.equal(sameUpgradeSelection({ kind: 'panel' }, { kind: 'node', componentId: 'a' }), false);
+});
+
+test('三步向导页面结构：固定展示三步且移除侧边说明与历史批次面板', () => {
+  const page = readFileSync(new URL('../src/pages/system-upgrade/UpgradePage.tsx', import.meta.url), 'utf8');
+  const steps = page.match(/<Steps\.Step\b/g) ?? [];
+  assert.equal(steps.length, 3);
+  assert.match(page, /title="上传压缩包"/);
+  assert.match(page, /title="确认更新组件"/);
+  assert.match(page, /title="更新结果"/);
+  assert.doesNotMatch(page, /<aside\b/);
+  assert.doesNotMatch(page, /本次工作范围/);
 });
