@@ -416,16 +416,13 @@ func TestPluginUpgradeRejectsNonmatchingReceipts(t *testing.T) {
 	}
 }
 
-func TestNodeUpgradeNodeFailuresAndProtection(t *testing.T) {
+func TestNodeUpgradeNodeFailuresAndSingleActiveUpgrade(t *testing.T) {
 	f := setup(t)
 	const batch = "confirmation-two"
 	if _, err := f.create(batch, "B", "A"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.create("confirmation-busy", "A"); !errors.Is(err, ErrConflict) {
-		t.Fatal(err)
-	}
-	if err := f.db.RemoveNode(f.ctx, "A"); !errors.Is(err, store.ErrNodeBusy) {
 		t.Fatal(err)
 	}
 	f.ticket(t, batch, "A")
@@ -443,9 +440,6 @@ func TestNodeUpgradeNodeFailuresAndProtection(t *testing.T) {
 	if active, err := f.db.HasActiveNodeUpgrade("A"); err != nil || !active {
 		t.Fatal(active, err)
 	}
-	if err := f.db.RemoveNode(f.ctx, "A"); !errors.Is(err, store.ErrNodeBusy) {
-		t.Fatal(err)
-	}
 	if _, err := f.create("confirmation-retry", "A"); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
@@ -459,6 +453,39 @@ func TestNodeUpgradeNodeFailuresAndProtection(t *testing.T) {
 	}
 	if err := f.db.RemoveNode(f.ctx, "A"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRemovedNodeStopsTrackingOriginalUpgrade(t *testing.T) {
+	f := setup(t)
+	const batch = "confirmation-remove-node"
+	if _, err := f.create(batch, "A", "B"); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "applying")
+	if err := f.db.RemoveNode(f.ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.target(t, batch, "A", "failed"); !strings.Contains(got.Message, "未核实远端结果") {
+		t.Fatal(got)
+	}
+	f.target(t, batch, "B", "pending")
+	node := store.Node{ID: "A", Name: "重新登记", Endpoint: "https://a.example.test", Token: "new-token"}
+	if err := f.db.AddNode(f.ctx, node, f.now); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "failed")
+	rows, err := f.db.NodeUpgradeBatches(f.ctx, f.actor.ID, batch)
+	if err != nil || len(rows) != 2 || rows[0].Target.ApplyTaskID != "apply-1" || rows[0].Target.ApplyKey == "" || f.nodes["A"].applies != 1 {
+		t.Fatalf("原回执未保留或升级被重新派发: %v", err)
+	}
+	if _, err := f.create("confirmation-new-registration", "A"); err != nil {
+		t.Fatal("旧批次不应占用重新登记的节点", err)
 	}
 }
 

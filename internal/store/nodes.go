@@ -21,7 +21,6 @@ CREATE TABLE IF NOT EXISTS panel_nodes (
 var (
 	ErrNodeNotFound    = errors.New("节点未登记")
 	ErrNodeMaintenance = errors.New("本面板已将节点维护下线；请先恢复连接")
-	ErrNodeBusy        = errors.New("节点仍有实例、未核实的实例操作或未对账的升级，请先处理原记录")
 	ErrNodeExists      = errors.New("该节点已经登记")
 )
 
@@ -92,13 +91,34 @@ func (s *Store) ObserveNode(ctx context.Context, id string, at time.Time) error 
 }
 
 func (s *Store) RemoveNode(ctx context.Context, id string) error {
-	r, err := s.db.ExecContext(ctx, `DELETE FROM panel_nodes WHERE id=? AND NOT EXISTS(SELECT 1 FROM panel_node_upgrade_targets WHERE node_id=panel_nodes.id AND status IN ('pending','uploading','preparing','applying','needsReview'))
- AND NOT EXISTS(SELECT 1 FROM panel_instances WHERE node_id=panel_nodes.id)
- AND NOT EXISTS(SELECT 1 FROM panel_instance_operations WHERE node_id=panel_nodes.id AND status NOT IN ('completed','failed'))`, id)
-	if err := nodeChanged(r, err, ErrNodeBusy); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer tx.Rollback()
+
+	// 仅解除本地管理。保留原操作及任务编号，不将停止跟踪当作远端已结束。
+	const detached = "节点已从本面板移除，停止跟踪；未核实远端结果"
+	if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
+ data=CASE WHEN json_valid(CAST(data AS TEXT)) THEN CAST(json_set(CAST(data AS TEXT), '$.status', 'failed', '$.message', ?, '$.updatedAt', ?) AS BLOB) ELSE data END
+ WHERE node_id=? AND status NOT IN ('completed','failed')`, detached, time.Now().UTC().Format(time.RFC3339Nano), id); err != nil {
+		return err
+	}
+	// 本次解除登记只记 removeNode，不以原升级发起人的身份记录远端结果。
+	if _, err := tx.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET
+ status=CASE WHEN apply_key='' THEN 'notSubmitted' ELSE 'failed' END,
+ message=CASE WHEN apply_key='' THEN '节点已从本面板移除，未提交应用' ELSE ? END,
+ revision=revision+1, terminal_audited=1 WHERE node_id=? AND `+activeNodeUpgrade, detached, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM panel_instances WHERE node_id=?`, id); err != nil {
+		return err
+	}
+	r, err := tx.ExecContext(ctx, `DELETE FROM panel_nodes WHERE id=?`, id)
+	if err := nodeChanged(r, err, ErrNodeNotFound); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func nodeChanged(r sql.Result, err, missing error) error {

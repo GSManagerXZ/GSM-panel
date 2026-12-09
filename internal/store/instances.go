@@ -24,15 +24,26 @@ CREATE TABLE IF NOT EXISTS panel_instance_file_receipts (
 );
 CREATE INDEX IF NOT EXISTS panel_instance_file_receipts_expiry ON panel_instance_file_receipts(expires_at);
 CREATE INDEX IF NOT EXISTS panel_instance_file_receipts_due ON panel_instance_file_receipts(renew_at) WHERE renew_at IS NOT NULL;
-CREATE TRIGGER IF NOT EXISTS panel_node_pending_instance BEFORE DELETE ON panel_nodes
-WHEN EXISTS(SELECT 1 FROM panel_instance_operations WHERE node_id=OLD.id AND status NOT IN ('completed','failed'))
-BEGIN SELECT RAISE(ABORT,'节点仍有未核实的实例操作'); END;
+DROP TRIGGER IF EXISTS panel_node_pending_instance;
 `
 
+const instanceIdentityUpsert = ` ON CONFLICT(id) DO UPDATE SET remote_id=excluded.remote_id,data=excluded.data WHERE node_id=excluded.node_id AND provider=excluded.provider AND (remote_id='' OR remote_id=excluded.remote_id)`
+
 func (s *Store) SaveInstance(ctx context.Context, id, node, provider, remote string, data []byte) error {
-	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET remote_id=excluded.remote_id,data=excluded.data WHERE node_id=excluded.node_id AND provider=excluded.provider AND (remote_id='' OR remote_id=excluded.remote_id)`, id, node, provider, remote, data)
+	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?)`+instanceIdentityUpsert, id, node, provider, remote, data)
 	return nodeChanged(r, err, errors.New("已记录的实例身份不匹配，拒绝更换目标"))
 }
+func (s *Store) UpdateInstance(ctx context.Context, id, node, provider, remote string, data []byte) error {
+	r, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=? WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, data, id, node, provider, remote)
+	return nodeChanged(r, err, sql.ErrNoRows)
+}
+
+func (s *Store) PublishInstance(ctx context.Context, operation, id, node, provider, remote string, data []byte) error {
+	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
+ SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, id, node, provider, remote, data, operation, node, id)
+	return nodeChanged(r, err, sql.ErrNoRows)
+}
+
 func (s *Store) Instance(ctx context.Context, id string) (b []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instances WHERE id=?`, id).Scan(&b)
 	return

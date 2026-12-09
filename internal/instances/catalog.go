@@ -359,7 +359,7 @@ func (s *Service) catalogCommitObservation(ctx context.Context, r Record, snap i
 		next.Directories = catalogMergeDirectories(c.OS, r.Directories, refs)
 		next.Version++
 	}
-	if err := s.put(ctx, next); err != nil {
+	if err := s.update(ctx, next); err != nil {
 		return Record{}, err
 	}
 	return next, nil
@@ -430,7 +430,7 @@ func (s *Service) Assign(ctx context.Context, actor Actor, id string, in Assignm
 	expiry := !catalogSameTime(r.ExpiresAt, next.ExpiresAt) || r.AutoDelete != next.AutoDelete || r.DeleteAfterDays != next.DeleteAfterDays
 	if members || expiry {
 		next.Version++
-		if err := s.put(ctx, next); err != nil {
+		if err := s.update(ctx, next); err != nil {
 			return View{}, err
 		}
 		s.changed()

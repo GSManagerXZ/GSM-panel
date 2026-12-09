@@ -185,7 +185,7 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 		defer s.lock("dirs:" + r.NodeID)()
 		if !r.Deleting {
 			r.Deleting = true
-			if err = s.put(ctx, r); err != nil {
+			if err = s.update(ctx, r); err != nil {
 				return err
 			}
 			s.changed()
@@ -472,7 +472,7 @@ func (s *Service) rejectPending(ctx context.Context, op *operationRecord, i int,
 	}
 	if op.Action == "delete" && r.Deleting {
 		r.Deleting = false
-		if err := s.put(ctx, r); err != nil {
+		if err := s.update(ctx, r); err != nil {
 			return err
 		}
 		s.changed()

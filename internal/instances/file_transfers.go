@@ -198,10 +198,12 @@ func (s *Service) renewFileTransfer(ctx context.Context, id string) {
 		return
 	}
 	if !s.fileTransferAuthorized(ctx, r) {
-		// 撤销失败不续租；Agent 在短租约到期后主动停止，不会等到完整会话期限。
-		_ = s.controlFileTransfer(ctx, r, "Revoke")
-		if checked, ok := s.observeFileTransfer(ctx, r); ok && transferFinished(checked.TransferState.Status) {
-			return
+		// 原实例登记已解除时不联系节点；即使节点重新登记，旧票也只等短租约到期。
+		if fresh, err := s.load(ctx, r.Instance); err == nil && fresh.NodeID == r.Node {
+			_ = s.controlFileTransfer(ctx, r, "Revoke")
+			if checked, ok := s.observeFileTransfer(ctx, r); ok && transferFinished(checked.TransferState.Status) {
+				return
+			}
 		}
 		s.finishFileTransfer(ctx, &r, opReview, "直传已停止续租；发布结果未确认，请核对文件")
 		return

@@ -460,8 +460,8 @@ export function NodesPage() {
         content={
           confirm === null ? null : confirm.kind === 'remove' ? (
             <p className={styles.dialogNote}>
-              只解除本面板的登记并清理保存的接入凭据，不操作远端节点，也不停止 Agent、插件或游戏。
-              如果还有未核对的任务或升级批次，后端会拒绝移除；请先按原编号查清结果。
+              移除后解除本面板的节点登记，清除接入凭据、本地实例登记与分配、到期策略和目录起点，
+              不再通过该登记调度或对账。不会联系远端执行停止、删除、取消或卸载；已发往远端的任务可能继续。
             </p>
           ) : (
             <p className={styles.dialogNote}>

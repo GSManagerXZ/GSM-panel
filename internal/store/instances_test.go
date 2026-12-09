@@ -1,8 +1,10 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -31,9 +33,6 @@ func TestInstanceNodeAndOperationIdentity(t *testing.T) {
 	if err := s.RemoveNode(ctx, "b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveNode(ctx, "a"); !errors.Is(err, ErrNodeBusy) {
-		t.Fatalf("实例仍存在却可移除节点: %v", err)
-	}
 	if err := s.WriteInstanceOperation(ctx, "o", "a", "i", "needsReview", []byte("receipt"), true); err != nil {
 		t.Fatal(err)
 	}
@@ -49,12 +48,6 @@ func TestInstanceNodeAndOperationIdentity(t *testing.T) {
 	if err := s.FinishInstanceDeletion(ctx, "o", "i", "a", "process.native", "uuid", []byte("confirmed")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RemoveNode(ctx, "a"); !errors.Is(err, ErrNodeBusy) {
-		t.Fatalf("未核查的回执仍应保护节点: %v", err)
-	}
-	if err := s.WriteInstanceOperation(ctx, "unpublished", "a", "not-yet-bound", "failed", []byte("resolved"), false); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.WriteInstanceOperation(ctx, "o", "a", "i", "running", []byte("outdated"), false); err == nil {
 		t.Fatal("终态回执不可退回运行态")
 	}
@@ -68,6 +61,78 @@ func TestInstanceNodeAndOperationIdentity(t *testing.T) {
 		t.Fatal("不能向已移除节点登记新操作")
 	}
 }
+func TestRemoveNodeClearsLocalManagementOnExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	const nodeID = "node-a"
+	node := Node{ID: nodeID, Name: "节点", Token: "old-token"}
+	if err := s.AddNode(ctx, node, time.Now()); err != nil {
+		_ = s.Close()
+		t.Fatal(err)
+	}
+	_, err = s.db.ExecContext(ctx, `CREATE TRIGGER panel_node_pending_instance BEFORE DELETE ON panel_nodes
+ WHEN EXISTS(SELECT 1 FROM panel_instance_operations WHERE node_id=OLD.id AND status NOT IN ('completed','failed'))
+ BEGIN SELECT RAISE(ABORT,'节点仍有未核实的实例操作'); END;`)
+	if closeErr := s.Close(); err != nil || closeErr != nil {
+		t.Fatal(err, closeErr)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var oldTrigger int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='panel_node_pending_instance'`).Scan(&oldTrigger); err != nil || oldTrigger != 0 {
+		t.Fatal("旧库仍保留拦截触发器", oldTrigger, err)
+	}
+	if err := s.SaveInstance(ctx, "local", nodeID, "process.native", "remote", []byte(`{"MemberIDs":[42]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetInstanceBase(ctx, nodeID, "/srv/game"); err != nil {
+		t.Fatal(err)
+	}
+	const receipt = `{"status":"needsReview","steps":[{"taskId":"remote-task"}]}`
+	if err := s.WriteInstanceOperation(ctx, "original", nodeID, "local", "needsReview", []byte(receipt), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveNode(ctx, nodeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Node(ctx, nodeID); !errors.Is(err, ErrNodeNotFound) {
+		t.Fatal("接入凭据仍存在", err)
+	}
+	if _, err := s.Instance(ctx, "local"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("实例管理关联仍存在", err)
+	}
+	if got, err := s.InstanceBase(ctx, nodeID); err != nil || got != "" {
+		t.Fatal("节点目录起点仍存在", got, err)
+	}
+	node.Token = "new-token"
+	if err := s.AddNode(ctx, node, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.InstanceOperations(ctx, "", true); err != nil || len(got) != 0 {
+		t.Fatal("重新登记后旧操作不应恢复调度", got, err)
+	}
+	if got, err := s.InstanceOperation(ctx, "original"); err != nil || !strings.Contains(string(got), `"status":"failed"`) || !strings.Contains(string(got), "未核实远端结果") || !strings.Contains(string(got), "remote-task") {
+		t.Fatal("本地跟踪状态和原任务编号不正确", string(got), err)
+	}
+	if err := s.WriteInstanceOperation(ctx, "original", nodeID, "local", "running", []byte(receipt), false); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("已收到旧回执不应恢复原操作", err)
+	}
+	data := []byte(`{"MemberIDs":[42]}`)
+	if err := s.UpdateInstance(ctx, "local", nodeID, "process.native", "remote", data); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("并发刷新不应恢复原实例管理关联", err)
+	}
+	if err := s.PublishInstance(ctx, "original", "local", nodeID, "process.native", "remote", data); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("已收到旧保存回执不应恢复原实例管理关联", err)
+	}
+}
+
 func TestInstanceQueuedDispatchRequiresSameSession(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
 	if err != nil {

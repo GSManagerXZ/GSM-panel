@@ -360,7 +360,11 @@ func (s *Service) catalogPublish(ctx context.Context, op *operationRecord) error
 			}
 		}
 	}
-	return s.put(ctx, r)
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.db.PublishInstance(ctx, op.ID, r.ID, r.NodeID, r.Provider, r.RemoteID, b)
 }
 
 func catalogPolicyNotice(op *operationRecord) string { return op.Steps[len(op.Steps)-1].Message }

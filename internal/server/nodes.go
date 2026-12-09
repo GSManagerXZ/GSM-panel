@@ -50,7 +50,7 @@ func (s *Server) nodeError(c *gin.Context, err error) {
 		writeError(c, 400, err.Error())
 	case errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrPluginNotFound):
 		writeError(c, 404, err.Error())
-	case errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, store.ErrNodeBusy), errors.Is(err, store.ErrNodeExists), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale):
+	case errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, store.ErrNodeExists), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale):
 		writeError(c, 409, err.Error())
 	case errors.Is(err, nodes.ErrUnverified):
 		writeError(c, 502, err.Error())
@@ -131,6 +131,7 @@ func (s *Server) RemoveNode(c *gin.Context, id api.NodePath) {
 		s.nodeError(c, err)
 		return
 	}
+	s.Instances.NotifyAccessChange()
 	c.Status(204)
 	s.recordOperation(c, u, started, "removeNode", "移除节点登记：「"+n.Name+"」", n.ID, "success")
 }

@@ -205,6 +205,16 @@ func (s *Service) put(ctx context.Context, r Record) error {
 	}
 	return s.db.SaveInstance(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, b)
 }
+func (s *Service) update(ctx context.Context, r Record) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if err = s.db.UpdateInstance(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, b); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
 func (s *Service) getBase(ctx context.Context, node string) (string, error) {
 	return s.db.InstanceBase(ctx, node)
 }

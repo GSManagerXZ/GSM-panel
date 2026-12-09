@@ -89,7 +89,7 @@
       "parameters":[{"$ref":"#/components/parameters/NodePath"}],
       "get": {"operationId":"getNode","summary":"读取节点连接状态","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"节点信息","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Node"}}}},"default":{"$ref":"#/components/responses/Error"}},"description":"返回最近连接状态与维护意图；离线不推断现有游戏已停止。"},
       "patch": {"operationId":"updateNode","summary":"修改已登记节点","description":"地址和凭据变化须核对原节点身份。省略令牌或指纹保留原值；空指纹清除固定指纹。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/NodeChange"}}}},"responses":{"200":{"description":"节点已更新","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Node"}}}},"default":{"$ref":"#/components/responses/Error"}}},
-      "delete": {"operationId":"removeNode","summary":"仅移除面板登记","description":"不修改 Agent；仍关联实例、未完成的实例操作或未对账的升级时拒绝移除。","security":[{"sessionCookie":[]}],"responses":{"204":{"description":"已解除登记"},"default":{"$ref":"#/components/responses/Error"}}}
+      "delete": {"operationId":"removeNode","summary":"仅移除面板登记","description":"仅超级管理可同源移除。清除本面板的登记、接入凭据及实例管理关系，不受节点状态、实例或未结任务阻拦。不向 Agent 发送停止、删除或取消请求；已经派发的任务可能继续。","security":[{"sessionCookie":[]}],"responses":{"204":{"description":"已解除登记"},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/nodes/{nodeId}/connection": {
       "parameters":[{"$ref":"#/components/parameters/NodePath"}],

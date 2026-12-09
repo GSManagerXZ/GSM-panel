@@ -72,4 +72,36 @@ func TestNodeRESTAuthorizationAndAudit(t *testing.T) {
 	if err != nil || detail.TargetID != n.ID {
 		t.Fatalf("审计详情缺少节点 ID: %+v %v", detail, err)
 	}
+
+	ctx := t.Context()
+	if err := f.app.Store.SaveInstance(ctx, "local", n.ID, "process.native", "remote", []byte(`{"id":"local"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.Store.WriteInstanceOperation(ctx, "original", n.ID, "local", "needsReview", []byte(`{"status":"needsReview","steps":[{"taskId":"original-task"}]}`), true); err != nil {
+		t.Fatal(err)
+	}
+	batch := store.NodeUpgradeBatch{ID: "original-batch", OwnerID: f.admin.ID, Size: 1, CreatedAt: now}
+	if err := f.app.Store.SetNodeMaintenance(ctx, n.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.Store.InsertNodeUpgrade(ctx, batch, []string{n.ID}, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.Store.SetNodeMaintenance(ctx, n.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	path := nodesPath + "/" + n.ID
+	send("DELETE", path, f.userSession, origin, "", 403)
+	send("DELETE", path, f.adminSession, "http://other.test", "", 403)
+	send("DELETE", path, f.adminSession, origin, "", 204)
+	send("GET", path, f.adminSession, "", "", 404)
+	send("DELETE", path, f.adminSession, origin, "", 404)
+	entries, err = f.app.Audit.List(ctx, 0, 0, 20)
+	if err != nil || len(entries) != 2 || entries[0].Operation != "removeNode" || entries[0].UserID != f.admin.ID || !strings.Contains(entries[0].OperationLabel, n.Name) || strings.Contains(entries[0].OperationLabel, n.Token) {
+		t.Fatalf("移除审计异常: %+v %v", entries, err)
+	}
+	detail, err = f.app.Audit.Get(ctx, entries[0].ID, f.admin.ID)
+	if err != nil || detail.TargetID != n.ID {
+		t.Fatalf("移除审计详情缺少节点 ID: %+v %v", detail, err)
+	}
 }

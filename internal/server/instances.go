@@ -59,7 +59,7 @@ func (s *Server) instanceError(c *gin.Context, err error) {
 		status, message = http.StatusForbidden, err.Error()
 	case errors.Is(err, instances.ErrNotFound), errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrPluginNotFound):
 		status, message = http.StatusNotFound, err.Error()
-	case errors.Is(err, instances.ErrConflict), errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, store.ErrNodeBusy), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale):
+	case errors.Is(err, instances.ErrConflict), errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale):
 		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, nodes.ErrUnverified):
 		status, message = http.StatusBadGateway, "节点结果无法核实；请先查询原操作或实例状态"
