@@ -2,8 +2,12 @@ import { useSyncExternalStore } from 'react';
 import { getRequestProgressSnapshot, subscribeRequestProgress } from '../lib/requestProgress';
 import styles from './TopLoadingBar.module.css';
 
-/** 全局顶部请求加载条：蓝到黄彩色渐变，由 http.ts 及页面直传请求统一驱动 */
-export function TopLoadingBar() {
+export interface TopLoadingBarProps {
+  /** 为 true 时隐藏顶部加载条并跳过进度订阅 */
+  hidden?: boolean;
+}
+
+function TopLoadingBarTrack() {
   const { visible, progress, completing } = useSyncExternalStore(
     subscribeRequestProgress,
     getRequestProgressSnapshot,
@@ -27,4 +31,12 @@ export function TopLoadingBar() {
       />
     </div>
   );
+}
+
+/** 全局顶部请求加载条：蓝到黄彩色渐变，由 http.ts 及页面直传请求统一驱动 */
+export function TopLoadingBar({ hidden = false }: TopLoadingBarProps) {
+  if (hidden) {
+    return null;
+  }
+  return <TopLoadingBarTrack />;
 }

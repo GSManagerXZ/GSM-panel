@@ -109,6 +109,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [copyStatus, setCopyStatus] = useState('');
   const [operationOpen, setOperationOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [filesFocusSignal, setFilesFocusSignal] = useState(0);
   const fileTriggerRef = useRef<HTMLElement | null>(null);
   const closeFiles = useCallback(() => {
     setFilesOpen(false);
@@ -516,7 +517,21 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           </nav>
 
           <div className={styles.railActions}>
-            <Button theme="borderless" icon={<IconFolder />} className={styles.railAction} aria-haspopup="dialog" disabled={extras.deleting} onClick={() => { fileTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setFilesOpen(true); }}>
+            <Button
+              theme="borderless"
+              icon={<IconFolder />}
+              className={styles.railAction}
+              aria-haspopup="dialog"
+              aria-expanded={filesOpen}
+              disabled={extras.deleting}
+              onClick={() => {
+                if (!filesOpen) {
+                  fileTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                  setFilesOpen(true);
+                }
+                setFilesFocusSignal((signal) => signal + 1);
+              }}
+            >
               文件管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
           </div>
@@ -933,7 +948,15 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         </div>
       </div>
 
-      {filesOpen ? <FilesDialog key={instance.id} instanceId={instance.id} instanceName={instance.name} onClose={closeFiles} /> : null}
+      {filesOpen ? (
+        <FilesDialog
+          key={instance.id}
+          instanceId={instance.id}
+          instanceName={instance.name}
+          focusSignal={filesFocusSignal}
+          onClose={closeFiles}
+        />
+      ) : null}
 
       <Modal
         title={`立即终止：${instance.name}`}

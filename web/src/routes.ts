@@ -76,6 +76,15 @@ export interface PanelLocation {
   instanceId?: string;
 }
 
+/** 是否处于实例详情页；该页自身已有骨架屏、操作状态与实时流指示，不展示顶部全局加载条 */
+export function isInstanceDetailLocation(location: PanelLocation): boolean {
+  return (
+    location.route === INSTANCE_ROUTE &&
+    location.instanceId !== undefined &&
+    location.instanceId !== ''
+  );
+}
+
 function decodeSegment(value: string): string {
   try {
     return decodeURIComponent(value);

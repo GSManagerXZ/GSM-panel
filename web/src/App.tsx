@@ -24,6 +24,7 @@ import {
   ROUTE_TITLES,
   canAccess,
   instanceHash,
+  isInstanceDetailLocation,
   locationHash,
   resolveLocation,
   type PanelLocation,
@@ -152,58 +153,61 @@ function SessionGate() {
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [role]);
 
+  const inInstanceDetail =
+    state.phase === 'authenticated' &&
+    state.user !== undefined &&
+    isInstanceDetailLocation(location);
+
+  let content: ReactNode = null;
   if (state.phase === 'loading') {
-    return (
+    content = (
       <div className={styles.loading} role="status" aria-live="polite" aria-busy="true">
         <Spin size="large" />
         <span className={styles.loadingText}>正在校验登录状态</span>
       </div>
     );
-  }
+  } else if (state.phase === 'anonymous') {
+    content = <LoginPage initialError={state.error} />;
+  } else if (state.user !== undefined) {
+    const user = state.user;
+    const title = isInstanceDetailLocation(location) ? '实例详情' : ROUTE_TITLES[location.route];
+    const transitionKey = `${location.route}:${location.instanceId ?? ''}`;
 
-  if (state.phase === 'anonymous') {
-    return <LoginPage initialError={state.error} />;
+    content = (
+      <StatusProvider>
+        <AppShell
+          route={location.route}
+          transitionKey={transitionKey}
+          title={title}
+          role={user.role}
+          onNavigate={handleNavigate}
+        >
+          {renderPanelPage(location, user.role, {
+            onOpenInstance: handleOpenInstance,
+            onInstanceDeleted: (name) => {
+              setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
+              navigate({ route: 'instances' });
+            },
+            onNavigate: handleNavigate,
+            instanceNotice,
+            onInstanceNoticeHandled: () => setInstanceNotice(null),
+          })}
+        </AppShell>
+      </StatusProvider>
+    );
   }
-
-  const user = state.user;
-  if (user === undefined) {
-    return null;
-  }
-
-  const title =
-    location.route === 'instances' && location.instanceId !== undefined
-      ? '实例详情'
-      : ROUTE_TITLES[location.route];
-  const transitionKey = `${location.route}:${location.instanceId ?? ''}`;
 
   return (
-    <StatusProvider>
-      <AppShell
-        route={location.route}
-        transitionKey={transitionKey}
-        title={title}
-        role={user.role}
-        onNavigate={handleNavigate}
-      >
-        {renderPanelPage(location, user.role, {
-          onOpenInstance: handleOpenInstance,
-          onInstanceDeleted: (name) => {
-            setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
-            navigate({ route: 'instances' });
-          },
-          onNavigate: handleNavigate,
-          instanceNotice,
-          onInstanceNoticeHandled: () => setInstanceNotice(null),
-        })}
-      </AppShell>
-    </StatusProvider>
+    <>
+      <TopLoadingBar hidden={inInstanceDetail} />
+      {content}
+    </>
   );
 }
 
 export function App() {
   return (
     <ThemeProvider>
-      <TopLoadingBar />
       <SessionProvider>
         <SessionGate />
       </SessionProvider>

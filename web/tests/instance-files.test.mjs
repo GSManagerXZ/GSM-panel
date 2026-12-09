@@ -1,6 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { archiveFormatForName, joinPath, languageForPath, listQuery, parentPath, preserveTextFormat, requestId, scopeChanged, textFormat, transferUrl, validName } from '../src/pages/instances/detail/files/model.ts';
+import {
+  archiveFormatForName,
+  buildTextPreview,
+  canAutoPreviewEntry,
+  canTryTextPreviewEntry,
+  clampWindowRect,
+  defaultWindowRect,
+  describeFileEntry,
+  filterAndSortEntries,
+  formatExactBytes,
+  formatFileSize,
+  joinPath,
+  languageForPath,
+  listQuery,
+  MAX_TEXT_PREVIEW_BYTES,
+  parentPath,
+  parseEntrySize,
+  preserveTextFormat,
+  requestId,
+  resizeWindowRect,
+  scopeChanged,
+  textFormat,
+  transferUrl,
+  validName,
+} from '../src/pages/instances/detail/files/model.ts';
 
 test('实例相对路径保持层级，名称不接受分隔符或上级', () => {
   assert.equal(joinPath('', '数据'), '数据');
@@ -55,4 +79,87 @@ test('节点票据仅接受明确的 HTTP(S)，HTTPS 页面不降级', () => {
   globalThis.location = { protocol: 'https:' };
   assert.throws(() => transferUrl('http://node.example/'));
   assert.equal(transferUrl('https://node.example/file'), 'https://node.example/file');
+});
+
+test('文件大小解析与人类可读格式化处理非法值和单位边界', () => {
+  assert.equal(parseEntrySize('0'), 0);
+  assert.equal(parseEntrySize('1536'), 1536);
+  assert.equal(parseEntrySize('-1'), null);
+  assert.equal(parseEntrySize('abc'), null);
+  assert.equal(formatFileSize('512'), '512 B');
+  assert.equal(formatFileSize('1536'), '1.5 KiB');
+  assert.equal(formatFileSize(String(120 * 1024)), '120 KiB');
+  assert.equal(formatFileSize(String(2 * 1024 * 1024)), '2.0 MiB');
+  assert.equal(formatFileSize(''), '—');
+  assert.equal(formatExactBytes('12718'), '12,718 B');
+});
+
+test('文件类型分类与自动文本预览策略遵守 256 KiB 边界', () => {
+  assert.equal(describeFileEntry({ name: 'world', kind: 'directory' }).category, 'directory');
+  assert.equal(describeFileEntry({ name: 'link', kind: 'other' }).category, 'other');
+  assert.equal(describeFileEntry({ name: 'server.properties', kind: 'file' }).category, 'config');
+  assert.equal(describeFileEntry({ name: 'Dockerfile', kind: 'file' }).category, 'code');
+  assert.equal(describeFileEntry({ name: 'latest.log', kind: 'file' }).category, 'log');
+  assert.equal(describeFileEntry({ name: 'backup.tar.gz', kind: 'file' }).badge, 'TGZ');
+  assert.equal(describeFileEntry({ name: 'icon.png', kind: 'file' }).likelyBinary, true);
+  assert.equal(describeFileEntry({ name: 'logo.svg', kind: 'file' }).autoTextPreview, true);
+
+  assert.equal(canAutoPreviewEntry({ name: 'config.yml', kind: 'file', size: '1024' }), true);
+  assert.equal(canAutoPreviewEntry({ name: 'config.yml', kind: 'file', size: String(MAX_TEXT_PREVIEW_BYTES + 1) }), false);
+  assert.equal(canAutoPreviewEntry({ name: 'server.jar', kind: 'file', size: '1024' }), false);
+  assert.equal(canTryTextPreviewEntry({ name: 'custom.xyz', kind: 'file', size: '2048' }), true);
+  assert.equal(canTryTextPreviewEntry({ name: 'custom.xyz', kind: 'file', size: String(MAX_TEXT_PREVIEW_BYTES + 1) }), false);
+});
+
+test('文本预览摘要规范化换行并按行与字符上限截断', () => {
+  const empty = buildTextPreview('');
+  assert.deepEqual(empty.lines, []);
+  assert.equal(empty.totalLines, 0);
+  assert.equal(empty.truncated, false);
+
+  const summary = buildTextPreview('\ufeffline1\r\nline2\r\nline3\r\nline4', 2, 100);
+  assert.deepEqual(summary.lines, ['line1', 'line2']);
+  assert.equal(summary.totalLines, 4);
+  assert.equal(summary.truncated, true);
+});
+
+test('筛选与排序保持目录在前、特殊条目在后并支持自然序与大小时间排序', () => {
+  const entries = [
+    { name: 'world10', kind: 'directory', size: '0', modifiedMs: 200 },
+    { name: 'world2', kind: 'directory', size: '0', modifiedMs: 100 },
+    { name: 'b.txt', kind: 'file', size: '200', modifiedMs: 300 },
+    { name: 'a.txt', kind: 'file', size: '50', modifiedMs: 500 },
+    { name: 'fifo', kind: 'other', size: '0' },
+  ];
+
+  const byName = filterAndSortEntries(entries, '', 'name', 'asc');
+  assert.deepEqual(byName.map((e) => e.name), ['world2', 'world10', 'a.txt', 'b.txt', 'fifo']);
+
+  const bySizeDesc = filterAndSortEntries(entries, '', 'size', 'desc');
+  assert.deepEqual(bySizeDesc.map((e) => e.name), ['world10', 'world2', 'b.txt', 'a.txt', 'fifo']);
+
+  const filtered = filterAndSortEntries(entries, 'TXT', 'modified', 'desc');
+  assert.deepEqual(filtered.map((e) => e.name), ['a.txt', 'b.txt']);
+});
+
+test('独立浮动窗口几何约束与八向缩放保持视口边界与对边锚定', () => {
+  const viewport = { width: 1280, height: 800 };
+  const initial = defaultWindowRect(viewport, { width: 1000, height: 640 });
+  assert.deepEqual(initial, { x: 140, y: 80, width: 1000, height: 640 });
+
+  const clamped = clampWindowRect({ x: -50, y: 900, width: 2000, height: 900 }, viewport, {
+    minWidth: 560,
+    minHeight: 380,
+    margin: 12,
+  });
+  assert.deepEqual(clamped, { x: 12, y: 12, width: 1256, height: 776 });
+
+  const start = { x: 200, y: 120, width: 800, height: 500 };
+  const resizedRight = resizeWindowRect(start, { width: 920, height: 560 }, 'bottomRight', viewport);
+  assert.deepEqual(resizedRight, { x: 200, y: 120, width: 920, height: 560 });
+
+  const resizedTopLeft = resizeWindowRect(start, { width: 900, height: 560 }, 'topLeft', viewport);
+  assert.deepEqual(resizedTopLeft, { x: 100, y: 60, width: 900, height: 560 });
+  assert.equal(resizedTopLeft.x + resizedTopLeft.width, start.x + start.width);
+  assert.equal(resizedTopLeft.y + resizedTopLeft.height, start.y + start.height);
 });

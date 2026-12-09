@@ -61,5 +61,5 @@ export default function MonacoEditor({ initialText, dark, language, readOnly, on
   }, [onFailure]);
   useEffect(() => { monaco.editor.setTheme(dark ? 'vs-dark' : 'vs'); }, [dark]);
   useEffect(() => { editor.current?.updateOptions({ readOnly }); }, [readOnly]);
-  return <div ref={host} style={{ height: '45vh', minHeight: 240 }} />;
+  return <div ref={host} style={{ width: '100%', height: '100%', minHeight: 240 }} />;
 }

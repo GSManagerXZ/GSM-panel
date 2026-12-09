@@ -1,30 +1,160 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, Dropdown, Input, Modal, Radio, RadioGroup, TextArea } from '@douyinfe/semi-ui';
-import { IconMore, IconRefresh } from '@douyinfe/semi-icons';
+import {
+  Component,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Breadcrumb,
+  Button,
+  Dropdown,
+  Empty,
+  Input,
+  Modal,
+  Radio,
+  RadioGroup,
+  Select,
+  Skeleton,
+  Spin,
+  Tag,
+  TextArea,
+  Tooltip,
+} from '@douyinfe/semi-ui';
+import {
+  IconArchive,
+  IconArrowUp,
+  IconAscend,
+  IconBox,
+  IconClose,
+  IconCode,
+  IconCopy,
+  IconDelete,
+  IconDescend,
+  IconDownload,
+  IconEdit,
+  IconEyeOpened,
+  IconFile,
+  IconFolder,
+  IconFolderOpen,
+  IconGridView,
+  IconHome,
+  IconListView,
+  IconMore,
+  IconRefresh,
+  IconSave,
+  IconScissors,
+  IconSearch,
+  IconSidebar,
+  IconUpload,
+} from '@douyinfe/semi-icons';
 import { ApiError } from '../../../../api/http';
 import { ToastNotice } from '../../../../components/ToastNotice';
 import { messageOf } from '../../../../lib/format';
 import { trackRequestProgress } from '../../../../lib/requestProgress';
 import { useTheme } from '../../../../theme/ThemeProvider';
 import { fileApi, type Transfer } from './api';
-import { archiveFormatForName, joinPath, languageForPath, parentPath, preserveTextFormat, requestId, scopeChanged, textFormat, transferUrl, validName, type FileEntry, type FileOperation, type Receipt } from './model';
+import { FilePreviewPane, type PreviewState } from './FilePreviewPane';
+import { FileVisual } from './FileVisual';
+import { FloatingWindow } from './FloatingWindow';
+import {
+  archiveFormatForName,
+  canAutoPreviewEntry,
+  describeFileEntry,
+  filterAndSortEntries,
+  formatFileSize,
+  joinPath,
+  languageForPath,
+  MAX_TEXT_PREVIEW_BYTES,
+  parentPath,
+  preserveTextFormat,
+  requestId,
+  scopeChanged,
+  textFormat,
+  transferUrl,
+  validName,
+  type FileEntry,
+  type FileOperation,
+  type Receipt,
+  type SortDirection,
+  type SortField,
+} from './model';
 import styles from './files.module.css';
 
 const MonacoEditor = lazy(() => import('./MonacoEditor'));
+
 type Clipboard = { path: string; name: string; action: 'copy' | 'move' };
-type Prompt = { action: 'create' | 'rename' | 'delete' | 'archive' | 'extract'; entry?: FileEntry; kind?: 'file' | 'directory' };
+type Prompt = {
+  action: 'create' | 'rename' | 'delete' | 'archive' | 'extract';
+  entry?: FileEntry;
+  kind?: 'file' | 'directory';
+};
 type Editor = { path: string; original: string; text: string; revision: string; stale?: boolean };
+type ViewMode = 'grid' | 'list';
+type ActiveWindow = 'browser' | 'editor';
 
 class EditorBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { failed: boolean }> {
   override state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  override componentDidCatch() { this.props.onFailure(); }
-  override render() { return this.state.failed ? null : this.props.children; }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch() {
+    this.props.onFailure();
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
-export function FilesDialog({ instanceId, instanceName, onClose }: { instanceId: string; instanceName: string; onClose: () => void }) {
+function formatShortTime(modifiedMs?: number): string {
+  if (modifiedMs === undefined) return '—';
+  const date = new Date(modifiedMs);
+  if (Number.isNaN(date.getTime())) return '—';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function transferStatusLabel(status?: Transfer['status']): string {
+  switch (status) {
+    case 'ready':
+      return '等待传输';
+    case 'running':
+      return '传输中';
+    case 'completed':
+      return '已完成';
+    case 'failed':
+      return '失败';
+    case 'expired':
+      return '已过期';
+    case 'needsReview':
+      return '待核查';
+    default:
+      return '查询中';
+  }
+}
+
+export function FilesDialog({
+  instanceId,
+  instanceName,
+  focusSignal = 0,
+  onClose,
+}: {
+  instanceId: string;
+  instanceName: string;
+  focusSignal?: number;
+  onClose: () => void;
+}) {
   const api = useMemo(() => fileApi(instanceId), [instanceId]);
   const { resolved } = useTheme();
+  const stageRef = useRef<HTMLDivElement>(null);
+
   const [path, setPath] = useState('');
   const pathRef = useRef('');
   const [entries, setEntries] = useState<FileEntry[]>([]);
@@ -37,57 +167,151 @@ export function FilesDialog({ instanceId, instanceName, onClose }: { instanceId:
   const [name, setName] = useState('');
   const [format, setFormat] = useState<'zip' | '7z' | 'tar' | 'tar.gz'>('zip');
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [fallback, setFallback] = useState(() => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)));
+  const [fallback, setFallback] = useState(
+    () =>
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)),
+  );
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [transfer, setTransfer] = useState<{ id: string; value?: Transfer } | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState<'editor' | 'window' | null>(null);
+
+  // 文件浏览器视图与交互状态
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [filterQuery, setFilterQuery] = useState('');
+  const [sortField, setSortField] = useState<SortField>('name');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 900,
+  );
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [dropActive, setDropActive] = useState(false);
+
+  // 独立浮动窗口状态（支持同时打开文件浏览窗与文本编辑窗、置顶与最小化挂起）
+  const [browserMinimized, setBrowserMinimized] = useState(false);
+  const [editorMinimized, setEditorMinimized] = useState(false);
+  const [activeWindow, setActiveWindow] = useState<ActiveWindow>('browser');
+
+  useEffect(() => {
+    if (focusSignal > 0) {
+      setBrowserMinimized(false);
+      setActiveWindow('browser');
+    }
+  }, [focusSignal]);
+
   const live = useRef(true);
   const loadGeneration = useRef(0);
+  const previewGeneration = useRef(0);
   const busyRef = useRef(false);
   const loadingRef = useRef(false);
   const scope = useRef<string | undefined>(undefined);
   const [scopeReset, setScopeReset] = useState(0);
   const upload = useRef<AbortController | null>(null);
-  const transferContext = useRef<{ id: string; direction: 'upload' | 'download'; directory: string; scopeVersion: string; completed: boolean } | null>(null);
+  const transferContext = useRef<{
+    id: string;
+    direction: 'upload' | 'download';
+    directory: string;
+    scopeVersion: string;
+    completed: boolean;
+  } | null>(null);
   const pendingCut = useRef<{ id: string; source: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState<'editor' | 'window' | null>(null);
+  const dragDepthRef = useRef(0);
+
   const dirty = editor !== null && editor.text !== editor.original;
   const fallbackEditor = useCallback(() => setFallback(true), []);
+
   const revoke = useCallback(() => {
     live.current = false;
     loadGeneration.current++;
+    previewGeneration.current++;
     upload.current?.abort();
     scope.current = undefined;
-    setEntries([]); setClipboard(null); setEditor(null); setPrompt(null); setReceipt(null); setTransfer(null);
+    setEntries([]);
+    setClipboard(null);
+    setEditor(null);
+    setPrompt(null);
+    setReceipt(null);
+    setTransfer(null);
+    setSelectedName(null);
+    setPreview(null);
     onClose();
   }, [onClose]);
-  const handleError = useCallback((reason: unknown, prefix: string, allowScopeReset = true) => {
-    if (!live.current) return;
-    if (reason instanceof ApiError && reason.status === 401) { revoke(); return; }
-    if (reason instanceof ApiError && [403, 404].includes(reason.status)) {
-      setError(`${prefix}：${messageOf(reason)}。正在复核访问权限。`);
-      void api.access().then((result) => { if (live.current && !result.available) revoke(); }).catch((accessError: unknown) => {
-        if (live.current && accessError instanceof ApiError && [401, 403, 404].includes(accessError.status)) revoke();
-        else if (live.current) setError(`${prefix}：${messageOf(reason)}。复核访问权限失败，请重试读取。`);
-      });
-      return;
-    }
-    if (allowScopeReset && scope.current && reason instanceof ApiError && scopeChanged(reason.status, reason.reason)) {
-      loadGeneration.current++; loadingRef.current = true; setLoading(true); scope.current = undefined; pendingCut.current = null; upload.current?.abort();
-      pathRef.current = '';
-      setEntries([]); setClipboard(null); setPrompt(null); setCursor(undefined); setPath('');
-      setEditor((current) => current ? { ...current, stale: true } : null);
-      setScopeReset((value) => value + 1);
-      setError('工作目录版本已变化。旧剪贴已清除，正在重新读取根目录；编辑稿已保留为只读，请手动复制后关闭，不能向新目录保存。');
-      return;
-    }
-    setError(`${prefix}：${messageOf(reason)}`);
-  }, [api, revoke]);
+
+  const handleError = useCallback(
+    (reason: unknown, prefix: string, allowScopeReset = true) => {
+      if (!live.current) return;
+      if (reason instanceof ApiError && reason.status === 401) {
+        revoke();
+        return;
+      }
+      if (reason instanceof ApiError && [403, 404].includes(reason.status)) {
+        setError(`${prefix}：${messageOf(reason)}。正在复核访问权限。`);
+        void api
+          .access()
+          .then((result) => {
+            if (live.current && !result.available) revoke();
+          })
+          .catch((accessError: unknown) => {
+            if (
+              live.current &&
+              accessError instanceof ApiError &&
+              [401, 403, 404].includes(accessError.status)
+            ) {
+              revoke();
+            } else if (live.current) {
+              setError(`${prefix}：${messageOf(reason)}。复核访问权限失败，请重试读取。`);
+            }
+          });
+        return;
+      }
+      if (
+        allowScopeReset &&
+        scope.current &&
+        reason instanceof ApiError &&
+        scopeChanged(reason.status, reason.reason)
+      ) {
+        loadGeneration.current++;
+        previewGeneration.current++;
+        loadingRef.current = true;
+        setLoading(true);
+        scope.current = undefined;
+        pendingCut.current = null;
+        upload.current?.abort();
+        pathRef.current = '';
+        setEntries([]);
+        setClipboard(null);
+        setPrompt(null);
+        setCursor(undefined);
+        setPath('');
+        setSelectedName(null);
+        setPreview(null);
+        setFilterQuery('');
+        setEditor((current) => (current ? { ...current, stale: true } : null));
+        setScopeReset((value) => value + 1);
+        setError(
+          '工作目录版本已变化。旧剪贴已清除，正在重新读取根目录；编辑稿已保留为只读，请手动复制后关闭，不能向新目录保存。',
+        );
+        return;
+      }
+      setError(`${prefix}：${messageOf(reason)}`);
+    },
+    [api, revoke],
+  );
+
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; loadGeneration.current++; upload.current?.abort(); scope.current = undefined; };
+    return () => {
+      live.current = false;
+      loadGeneration.current++;
+      previewGeneration.current++;
+      upload.current?.abort();
+      scope.current = undefined;
+    };
   }, []);
+
   useEffect(() => {
     let active = true;
     let checking = false;
@@ -98,147 +322,381 @@ export function FilesDialog({ instanceId, instanceName, onClose }: { instanceId:
       try {
         const result = await api.access();
         if (active && !result.available) revoke();
-      } catch (reason) { if (active) handleError(reason, '复核文件访问权限失败', false); }
-      finally { checking = false; }
+      } catch (reason) {
+        if (active) handleError(reason, '复核文件访问权限失败', false);
+      } finally {
+        checking = false;
+      }
       if (active && live.current) timer = window.setTimeout(check, 4000);
     };
-    const visibility = () => { if (timer !== undefined) clearTimeout(timer); if (document.visibilityState === 'visible') void check(); };
+    const visibility = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (document.visibilityState === 'visible') void check();
+    };
     void check();
     document.addEventListener('visibilitychange', visibility);
-    return () => { active = false; if (timer !== undefined) clearTimeout(timer); document.removeEventListener('visibilitychange', visibility); };
+    return () => {
+      active = false;
+      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+    };
   }, [api, handleError, revoke]);
-  const load = useCallback(async (directory: string, next = '') => {
-    const generation = ++loadGeneration.current;
-    loadingRef.current = true; setLoading(true);
-    try {
-      const expected = scope.current;
-      if (!expected && directory !== '') throw new Error('尚未读取工作目录版本，请返回根目录重试。');
-      const result = await api.list(directory, next, expected);
-      if (!live.current || generation !== loadGeneration.current) return;
-      if (!result.scopeVersion) throw new Error('目录响应缺少工作目录版本，不能执行文件操作。');
-      if (expected && expected !== result.scopeVersion) throw new ApiError('工作目录版本已变化', { status: 409, path: '', retryable: false, reason: '[FILE_SCOPE_CHANGED] 工作目录版本已变化' });
-      scope.current = result.scopeVersion;
-      setEntries((previous) => next ? [...previous, ...result.entries] : result.entries);
-      setCursor(result.nextCursor);
-    } catch (reason) { if (generation === loadGeneration.current) handleError(reason, '读取目录失败'); }
-    finally { if (live.current && generation === loadGeneration.current) { loadingRef.current = false; setLoading(false); } }
-  }, [api, handleError]);
-  useEffect(() => { setEntries([]); setCursor(undefined); void load(path); }, [path, load, scopeReset]);
+
+  const load = useCallback(
+    async (directory: string, next = '') => {
+      const generation = ++loadGeneration.current;
+      loadingRef.current = true;
+      setLoading(true);
+      try {
+        const expected = scope.current;
+        if (!expected && directory !== '') throw new Error('尚未读取工作目录版本，请返回根目录重试。');
+        const result = await api.list(directory, next, expected);
+        if (!live.current || generation !== loadGeneration.current) return;
+        if (!result.scopeVersion) throw new Error('目录响应缺少工作目录版本，不能执行文件操作。');
+        if (expected && expected !== result.scopeVersion) {
+          throw new ApiError('工作目录版本已变化', {
+            status: 409,
+            path: '',
+            retryable: false,
+            reason: '[FILE_SCOPE_CHANGED] 工作目录版本已变化',
+          });
+        }
+        scope.current = result.scopeVersion;
+        setEntries((previous) => (next ? [...previous, ...result.entries] : result.entries));
+        setCursor(result.nextCursor);
+      } catch (reason) {
+        if (generation === loadGeneration.current) handleError(reason, '读取目录失败');
+      } finally {
+        if (live.current && generation === loadGeneration.current) {
+          loadingRef.current = false;
+          setLoading(false);
+        }
+      }
+    },
+    [api, handleError],
+  );
+
+  useEffect(() => {
+    setEntries([]);
+    setCursor(undefined);
+    setSelectedName(null);
+    setPreview(null);
+    setFilterQuery('');
+    previewGeneration.current++;
+    void load(path);
+  }, [path, load, scopeReset]);
+
   const navigate = (next: string) => {
     if (busyRef.current || loadingRef.current || next === path) return;
-    loadGeneration.current++; loadingRef.current = true; pathRef.current = next;
-    setLoading(true); setEntries([]); setCursor(undefined); setPath(next);
+    loadGeneration.current++;
+    previewGeneration.current++;
+    loadingRef.current = true;
+    pathRef.current = next;
+    setLoading(true);
+    setEntries([]);
+    setCursor(undefined);
+    setSelectedName(null);
+    setPreview(null);
+    setFilterQuery('');
+    setPath(next);
   };
+
   useEffect(() => {
     if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
-  const closeWindow = () => { if (dirty) setConfirmDiscard('window'); else onClose(); };
-  const closeEditor = () => { if (dirty) setConfirmDiscard('editor'); else setEditor(null); };
 
-  const follow = useCallback(async (id: string, initial?: Receipt): Promise<Receipt | undefined> => {
-    let result = initial;
-    for (let count = 0; count < 30 && live.current; count++) {
-      if (result && ['completed', 'failed', 'needsReview'].includes(result.status)) {
-        if (result.status === 'completed' && pendingCut.current?.id === id) {
-          const source = pendingCut.current.source;
-          setClipboard((current) => current?.action === 'move' && current.path === source ? null : current);
-          pendingCut.current = null;
-        }
-        return result;
-      }
-      if (count) await new Promise((resolve) => setTimeout(resolve, 1500));
-      try {
-        const response = await api.operationStatus(id);
-        if (response.id !== id) throw new Error('操作查询回执编号不匹配或缺失，不能确认结果。');
-        result = response;
-        if (live.current) setReceipt(result);
-      }
-      catch (reason) { handleError(reason, `读取操作 ${id} 失败，结果未知，请按原编号核对`); return undefined; }
+  const closeWindow = () => {
+    if (dirty) setConfirmDiscard('window');
+    else onClose();
+  };
+
+  const closeEditor = () => {
+    if (dirty) setConfirmDiscard('editor');
+    else {
+      setEditor(null);
+      setEditorMinimized(false);
+      setActiveWindow('browser');
     }
-    return result;
-  }, [api, handleError]);
+  };
+
+  const follow = useCallback(
+    async (id: string, initial?: Receipt): Promise<Receipt | undefined> => {
+      let result = initial;
+      for (let count = 0; count < 30 && live.current; count++) {
+        if (result && ['completed', 'failed', 'needsReview'].includes(result.status)) {
+          if (result.status === 'completed' && pendingCut.current?.id === id) {
+            const source = pendingCut.current.source;
+            setClipboard((current) =>
+              current?.action === 'move' && current.path === source ? null : current,
+            );
+            pendingCut.current = null;
+          }
+          return result;
+        }
+        if (count) await new Promise((resolve) => setTimeout(resolve, 1500));
+        try {
+          const response = await api.operationStatus(id);
+          if (response.id !== id) throw new Error('操作查询回执编号不匹配或缺失，不能确认结果。');
+          result = response;
+          if (live.current) setReceipt(result);
+        } catch (reason) {
+          handleError(reason, `读取操作 ${id} 失败，结果未知，请按原编号核对`);
+          return undefined;
+        }
+      }
+      return result;
+    },
+    [api, handleError],
+  );
+
   const checkOperation = async (id: string) => {
     if (busyRef.current || loadingRef.current) return;
-    busyRef.current = true; setBusy(true);
+    busyRef.current = true;
+    setBusy(true);
     try {
       const result = await follow(id);
       if (!live.current) return;
-      if (result?.status === 'completed') { setNotice(`操作已完成（${id}）。`); void load(path); }
-      else if (result?.status === 'failed') setNotice(`操作失败：${result.message ?? '节点未返回原因'}（${id}）。`);
-      else setNotice(`操作尚未确认完成（${id}，${result?.status ?? '结果未知'}），不要重复提交。`);
-    } finally { busyRef.current = false; if (live.current) setBusy(false); }
+      if (result?.status === 'completed') {
+        setNotice(`操作已完成（${id}）。`);
+        void load(path);
+      } else if (result?.status === 'failed') {
+        setNotice(`操作失败：${result.message ?? '节点未返回原因'}（${id}）。`);
+      } else {
+        setNotice(`操作尚未确认完成（${id}，${result?.status ?? '结果未知'}），不要重复提交。`);
+      }
+    } finally {
+      busyRef.current = false;
+      if (live.current) setBusy(false);
+    }
   };
-  const run = async (body: Omit<FileOperation, 'requestId' | 'scopeVersion'>, afterSuccess?: () => Promise<void>): Promise<boolean> => {
+
+  const run = async (
+    body: Omit<FileOperation, 'requestId' | 'scopeVersion'>,
+    afterSuccess?: () => Promise<void>,
+  ): Promise<boolean> => {
     if (busyRef.current || loadingRef.current) return false;
-    if (!scope.current) { setError('尚未取得工作目录版本，请刷新根目录后重试。'); return false; }
+    if (!scope.current) {
+      setError('尚未取得工作目录版本，请刷新根目录后重试。');
+      return false;
+    }
     busyRef.current = true;
     const scopeVersion = scope.current;
     let id: string;
-    try { id = requestId(); } catch { busyRef.current = false; setError('无法生成安全操作编号，操作未提交。'); return false; }
-    if (body.action === 'move' && clipboard?.action === 'move' && body.path === clipboard.path) pendingCut.current = { id, source: body.path };
-    setBusy(true); setError(''); setNotice('正在提交操作…'); setReceipt(null);
+    try {
+      id = requestId();
+    } catch {
+      busyRef.current = false;
+      setError('无法生成安全操作编号，操作未提交。');
+      return false;
+    }
+    if (body.action === 'move' && clipboard?.action === 'move' && body.path === clipboard.path) {
+      pendingCut.current = { id, source: body.path };
+    }
+    setBusy(true);
+    setError('');
+    setNotice('正在提交操作…');
+    setReceipt(null);
     try {
       let result: Receipt | undefined;
-      try { result = await api.operation({ ...body, requestId: id, scopeVersion }); }
-      catch (reason) {
-        if (reason instanceof ApiError && reason.status > 0 && reason.status < 500) { handleError(reason, '提交操作失败'); return false; }
+      try {
+        result = await api.operation({ ...body, requestId: id, scopeVersion });
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status > 0 && reason.status < 500) {
+          handleError(reason, '提交操作失败');
+          return false;
+        }
         setNotice(`操作回执未知，正在按原编号 ${id} 查询；不会重新提交。`);
       }
       if (!live.current) return false;
-      if (result?.id && result.id !== id) { setError(`操作回执编号不匹配，请按原编号 ${id} 核对。`); result = undefined; }
-      if (result && !result.id) { setNotice(`操作回执缺少编号，正在按原编号 ${id} 核对。`); result = undefined; }
+      if (result?.id && result.id !== id) {
+        setError(`操作回执编号不匹配，请按原编号 ${id} 核对。`);
+        result = undefined;
+      }
+      if (result && !result.id) {
+        setNotice(`操作回执缺少编号，正在按原编号 ${id} 核对。`);
+        result = undefined;
+      }
       setReceipt(result ?? { id, status: 'pending' });
       result = await follow(id, result);
       if (!live.current) return false;
-      if (result?.status === 'completed') { setNotice(`操作已完成（${id}）。`); if (afterSuccess) await afterSuccess(); void load(path); return true; }
-      setNotice(result?.status === 'failed' ? `操作失败：${result.message ?? '节点未返回原因'}（${id}）` : `操作尚未确认完成（${id}，${result?.status ?? '结果未知'}）；请核对原操作，不要重复提交。`);
+      if (result?.status === 'completed') {
+        setNotice(`操作已完成（${id}）。`);
+        if (afterSuccess) await afterSuccess();
+        void load(path);
+        return true;
+      }
+      setNotice(
+        result?.status === 'failed'
+          ? `操作失败：${result.message ?? '节点未返回原因'}（${id}）`
+          : `操作尚未确认完成（${id}，${result?.status ?? '结果未知'}）；请核对原操作，不要重复提交。`,
+      );
       return false;
-    } finally { busyRef.current = false; if (live.current) setBusy(false); }
+    } finally {
+      busyRef.current = false;
+      if (live.current) setBusy(false);
+    }
   };
+
   const showPrompt = (value: Prompt) => {
     if (busyRef.current || loadingRef.current) return;
-    setError(''); setPrompt(value); setFormat('zip');
-    setName(value.action === 'rename' ? value.entry?.name ?? '' : value.action === 'archive' ? `${value.entry?.name ?? 'archive'}.zip` : '');
+    setError('');
+    setPrompt(value);
+    setFormat('zip');
+    setName(
+      value.action === 'rename'
+        ? value.entry?.name ?? ''
+        : value.action === 'archive'
+          ? `${value.entry?.name ?? 'archive'}.zip`
+          : '',
+    );
   };
+
   const submitPrompt = async () => {
     if (!prompt || busyRef.current || loadingRef.current) return;
     const source = prompt.entry ? joinPath(path, prompt.entry.name) : '';
-    if (prompt.action !== 'delete' && !validName(name)) { setError('名称必须是单个文件名，不能留空或包含路径分隔符。'); return; }
-    let body: Omit<FileOperation, 'requestId' | 'scopeVersion'>;
-    if (prompt.action === 'create') body = { action: 'create', path: joinPath(path, name), kind: prompt.kind };
-    else if (prompt.action === 'rename') body = { action: 'move', path: source, target: joinPath(path, name) };
-    else if (prompt.action === 'archive') body = { action: 'archive', path: source, target: joinPath(path, name), format };
-    else if (prompt.action === 'extract') {
-      const archiveFormat = archiveFormatForName(prompt.entry?.name ?? '');
-      if (!archiveFormat) { setError('无法识别压缩格式，请选择支持的压缩文件。'); return; }
-      body = { action: 'extract', path: source, target: joinPath(path, name), format: archiveFormat };
+    if (prompt.action !== 'delete' && !validName(name)) {
+      setError('名称必须是单个文件名，不能留空或包含路径分隔符。');
+      return;
     }
-    else {
+    let body: Omit<FileOperation, 'requestId' | 'scopeVersion'>;
+    if (prompt.action === 'create') {
+      body = { action: 'create', path: joinPath(path, name), kind: prompt.kind };
+    } else if (prompt.action === 'rename') {
+      body = { action: 'move', path: source, target: joinPath(path, name) };
+    } else if (prompt.action === 'archive') {
+      body = { action: 'archive', path: source, target: joinPath(path, name), format };
+    } else if (prompt.action === 'extract') {
+      const archiveFormat = archiveFormatForName(prompt.entry?.name ?? '');
+      if (!archiveFormat) {
+        setError('无法识别压缩格式，请选择支持的压缩文件。');
+        return;
+      }
+      body = { action: 'extract', path: source, target: joinPath(path, name), format: archiveFormat };
+    } else {
       const kind = prompt.entry?.kind;
-      if (kind !== 'file' && kind !== 'directory') { setError('删除对象类型未知，请刷新目录后重试。'); return; }
+      if (kind !== 'file' && kind !== 'directory') {
+        setError('删除对象类型未知，请刷新目录后重试。');
+        return;
+      }
       body = { action: 'delete', path: source, kind };
     }
     setPrompt(null);
-    await run(body);
+    const ok = await run(body);
+    if (ok && prompt.action === 'delete' && prompt.entry?.name === selectedName) {
+      setSelectedName(null);
+      setPreview(null);
+    }
   };
+
+  // 轻量只读文本预览（独立代次，不阻塞导航与其他操作）
+  const fetchTextPreview = useCallback(
+    async (entry: FileEntry) => {
+      if (entry.kind !== 'file') return;
+      const version = scope.current;
+      if (!version) return;
+      const filePath = joinPath(pathRef.current, entry.name);
+      const gen = ++previewGeneration.current;
+      setPreview({ path: filePath, status: 'loading' });
+      try {
+        const result = await api.text(filePath, version);
+        if (!live.current || gen !== previewGeneration.current || scope.current !== version) return;
+        setPreview({ path: filePath, status: 'ready', text: result.text, revision: result.revision });
+      } catch (reason) {
+        if (!live.current || gen !== previewGeneration.current) return;
+        if (
+          reason instanceof ApiError &&
+          (reason.status === 401 ||
+            reason.status === 403 ||
+            reason.status === 404 ||
+            scopeChanged(reason.status, reason.reason))
+        ) {
+          handleError(reason, '读取文本预览失败');
+          return;
+        }
+        setPreview({
+          path: filePath,
+          status: 'error',
+          message: `无法作为文本预览（${messageOf(reason)}）；二进制或超过 256 KiB 的文件可下载查看。`,
+        });
+      }
+    },
+    [api, handleError],
+  );
+
+  const selectedEntry = useMemo(
+    () => entries.find((item) => item.name === selectedName) ?? null,
+    [entries, selectedName],
+  );
+
+  useEffect(() => {
+    if (!previewOpen || !selectedEntry || selectedEntry.kind !== 'file') return;
+    const filePath = joinPath(path, selectedEntry.name);
+    if (preview && preview.path === filePath && preview.status !== 'idle') return;
+    if (canAutoPreviewEntry(selectedEntry)) {
+      void fetchTextPreview(selectedEntry);
+    } else {
+      previewGeneration.current++;
+      setPreview({ path: filePath, status: 'idle' });
+    }
+  }, [fetchTextPreview, path, preview, previewOpen, selectedEntry]);
+
   const openText = async (entry: FileEntry) => {
     if (busyRef.current || loadingRef.current) return;
-    busyRef.current = true; setBusy(true); setError('');
-    try { const filePath = joinPath(path, entry.name); const version = scope.current; if (!version) throw new Error('尚未取得工作目录版本，请刷新后重试。'); const result = await api.text(filePath, version); if (live.current && scope.current === version) setEditor({ path: filePath, original: result.text, text: result.text, revision: result.revision }); }
-    catch (reason) { handleError(reason, '读取文本失败；二进制或超过 256 KiB 的文件可下载'); }
-    finally { busyRef.current = false; if (live.current) setBusy(false); }
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const filePath = joinPath(path, entry.name);
+      const version = scope.current;
+      if (!version) throw new Error('尚未取得工作目录版本，请刷新后重试。');
+      const result = await api.text(filePath, version);
+      if (live.current && scope.current === version) {
+        setEditor({ path: filePath, original: result.text, text: result.text, revision: result.revision });
+        setEditorMinimized(false);
+        setActiveWindow('editor');
+        setPreview({ path: filePath, status: 'ready', text: result.text, revision: result.revision });
+      }
+    } catch (reason) {
+      handleError(reason, '读取文本失败；二进制或超过 256 KiB 的文件可下载');
+    } finally {
+      busyRef.current = false;
+      if (live.current) setBusy(false);
+    }
   };
+
   const save = async () => {
     if (!editor || editor.stale || textFormat(editor.original) === 'mixed') return;
-    if (new TextEncoder().encode(editor.text).length > 256 * 1024) { setError('文本超过 256 KiB，不能保存。'); return; }
-    await run({ action: 'writeText', path: editor.path, text: editor.text, revision: editor.revision }, async () => {
-      try { const version = scope.current; if (!version) throw new Error('工作目录版本已失效'); const result = await api.text(editor.path, version); if (live.current && scope.current === version) setEditor({ ...editor, original: result.text, text: result.text, revision: result.revision }); }
-      catch (reason) { if (live.current) setEditor((current) => current ? { ...current, stale: true } : null); handleError(reason, '保存已完成，但重新读取版本失败；请复制草稿并重新打开'); }
+    if (new TextEncoder().encode(editor.text).length > MAX_TEXT_PREVIEW_BYTES) {
+      setError('文本超过 256 KiB，不能保存。');
+      return;
+    }
+    const targetPath = editor.path;
+    await run({ action: 'writeText', path: targetPath, text: editor.text, revision: editor.revision }, async () => {
+      try {
+        const version = scope.current;
+        if (!version) throw new Error('工作目录版本已失效');
+        const result = await api.text(targetPath, version);
+        if (live.current && scope.current === version) {
+          setEditor({ path: targetPath, original: result.text, text: result.text, revision: result.revision });
+          setPreview((current) =>
+            current && current.path === targetPath
+              ? { path: targetPath, status: 'ready', text: result.text, revision: result.revision }
+              : current,
+          );
+        }
+      } catch (reason) {
+        if (live.current) setEditor((current) => (current ? { ...current, stale: true } : null));
+        handleError(reason, '保存已完成，但重新读取版本失败；请复制草稿并重新打开');
+      }
     });
   };
+
   const readTransfer = async (id: string) => {
     try {
       const value = await api.transferStatus(id);
@@ -247,104 +705,1150 @@ export function FilesDialog({ instanceId, instanceName, onClose }: { instanceId:
       setTransfer({ id, value });
       if (value.status === 'completed' && !current.completed) {
         current.completed = true;
-        if (current.direction === 'upload' && pathRef.current === current.directory && scope.current === current.scopeVersion) {
+        if (
+          current.direction === 'upload' &&
+          pathRef.current === current.directory &&
+          scope.current === current.scopeVersion
+        ) {
           void load(current.directory);
         }
       }
+    } catch (reason) {
+      handleError(reason, `读取传输 ${id} 状态失败，请按原编号核对`);
     }
-    catch (reason) { handleError(reason, `读取传输 ${id} 状态失败，请按原编号核对`); }
   };
+
   useEffect(() => {
     if (!transfer || !['ready', 'running'].includes(transfer.value?.status ?? 'ready')) return;
     const timer = window.setTimeout(() => void readTransfer(transfer.id), 2000);
     return () => clearTimeout(timer);
   }, [transfer]);
+
   const startTransfer = async (direction: 'upload' | 'download', filePath: string, file?: File) => {
     if (busyRef.current || loadingRef.current) return;
-    busyRef.current = true; setBusy(true); setError(''); setNotice('正在申请节点传输…');
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('正在申请节点传输…');
     try {
       const version = scope.current;
       if (!version) throw new Error('尚未取得工作目录版本，请刷新根目录后重试。');
       const ticket = await api.transfer(direction, filePath, version);
       if (!live.current || scope.current !== version) return;
       const url = transferUrl(ticket.url);
-      if (!ticket.id || !Number.isFinite(Date.parse(ticket.expiresAt)) || Date.parse(ticket.expiresAt) <= Date.now()) throw new Error('节点票据缺少编号或已过期，请重新申请。');
-      transferContext.current = { id: ticket.id, direction, directory: parentPath(filePath), scopeVersion: version, completed: false };
+      if (
+        !ticket.id ||
+        !Number.isFinite(Date.parse(ticket.expiresAt)) ||
+        Date.parse(ticket.expiresAt) <= Date.now()
+      ) {
+        throw new Error('节点票据缺少编号或已过期，请重新申请。');
+      }
+      transferContext.current = {
+        id: ticket.id,
+        direction,
+        directory: parentPath(filePath),
+        scopeVersion: version,
+        completed: false,
+      };
       setTransfer({ id: ticket.id });
       if (direction === 'download') {
-        const anchor = document.createElement('a'); anchor.href = url; anchor.referrerPolicy = 'no-referrer'; anchor.rel = 'noreferrer'; anchor.click();
-        setNotice(`已交给浏览器下载。节点传输 ${ticket.id} 的完成状态只表示节点已发送，不代表浏览器已保存到磁盘。`);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.referrerPolicy = 'no-referrer';
+        anchor.rel = 'noreferrer';
+        anchor.click();
+        setNotice(
+          `已交给浏览器下载。节点传输 ${ticket.id} 的完成状态只表示节点已发送，不代表浏览器已保存到磁盘。`,
+        );
       } else if (file) {
         setNotice(`正在向节点发送文件（${ticket.id}）；发送不等于节点已提交。`);
-        const controller = new AbortController(); upload.current = controller;
+        const controller = new AbortController();
+        upload.current = controller;
         const response = await trackRequestProgress(() =>
-          fetch(url, { method: 'PUT', body: file, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal }),
+          fetch(url, {
+            method: 'PUT',
+            body: file,
+            credentials: 'omit',
+            redirect: 'error',
+            referrerPolicy: 'no-referrer',
+            signal: controller.signal,
+          }),
         );
         upload.current = null;
-        if (!response.ok) throw new Error(`节点返回 HTTP ${response.status}；请先核对传输 ${ticket.id}，不要直接重传。`);
+        if (!response.ok) {
+          throw new Error(`节点返回 HTTP ${response.status}；请先核对传输 ${ticket.id}，不要直接重传。`);
+        }
         setNotice(`文件字节已发送，正在核对节点提交状态（${ticket.id}）。`);
       }
       await readTransfer(ticket.id);
-    } catch (reason) { handleError(reason, '传输未确认完成；请先核对原传输状态'); }
-    finally { busyRef.current = false; if (live.current) setBusy(false); }
+    } catch (reason) {
+      handleError(reason, '传输未确认完成；请先核对原传输状态');
+    } finally {
+      busyRef.current = false;
+      if (live.current) setBusy(false);
+    }
   };
-  const menu = (entry: FileEntry) => <Dropdown.Menu>
-    {entry.kind === 'file' ? <Dropdown.Item disabled={busy || loading} onClick={() => void openText(entry)}>预览 / 编辑</Dropdown.Item> : null}
-    {entry.kind === 'file' ? <Dropdown.Item disabled={busy || loading} onClick={() => void startTransfer('download', joinPath(path, entry.name))}>下载</Dropdown.Item> : null}
-    <Dropdown.Item disabled={busy || loading} onClick={() => { if (!busyRef.current && !loadingRef.current) setClipboard({ path: joinPath(path, entry.name), name: entry.name, action: 'copy' }); }}>复制</Dropdown.Item>
-    <Dropdown.Item disabled={busy || loading} onClick={() => { if (!busyRef.current && !loadingRef.current) setClipboard({ path: joinPath(path, entry.name), name: entry.name, action: 'move' }); }}>剪切</Dropdown.Item>
-    <Dropdown.Item disabled={busy || loading} onClick={() => showPrompt({ action: 'rename', entry })}>重命名</Dropdown.Item>
-    <Dropdown.Item disabled={busy || loading} onClick={() => showPrompt({ action: 'archive', entry })}>压缩</Dropdown.Item>
-    {entry.kind === 'file' && archiveFormatForName(entry.name) ? <Dropdown.Item disabled={busy || loading} onClick={() => showPrompt({ action: 'extract', entry })}>解压</Dropdown.Item> : null}
-    <Dropdown.Item disabled={busy || loading} type="danger" onClick={() => showPrompt({ action: 'delete', entry })}>删除</Dropdown.Item>
-  </Dropdown.Menu>;
+
+  const setCopyItem = (entry: FileEntry) => {
+    if (busyRef.current || loadingRef.current) return;
+    setClipboard({ path: joinPath(path, entry.name), name: entry.name, action: 'copy' });
+  };
+
+  const setCutItem = (entry: FileEntry) => {
+    if (busyRef.current || loadingRef.current) return;
+    setClipboard({ path: joinPath(path, entry.name), name: entry.name, action: 'move' });
+  };
+
   const paste = async () => {
     if (!clipboard) return;
     const saved = clipboard;
     const ok = await run({ action: saved.action, path: saved.path, target: joinPath(path, saved.name) });
-    if (ok && saved.action === 'move') setClipboard((current) => current === saved ? null : current);
+    if (ok && saved.action === 'move') setClipboard((current) => (current === saved ? null : current));
   };
+
+  const openEntry = (entry: FileEntry) => {
+    if (busyRef.current || loadingRef.current) return;
+    if (entry.kind === 'directory') {
+      navigate(joinPath(path, entry.name));
+    } else if (entry.kind === 'file') {
+      void openText(entry);
+    }
+  };
+
+  const handleItemKeyDown = (event: KeyboardEvent<HTMLElement>, entry: FileEntry) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      openEntry(entry);
+    } else if (event.key === ' ') {
+      event.preventDefault();
+      setSelectedName(entry.name);
+    }
+  };
+
+  const handleCanvasDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setDropActive(true);
+  };
+
+  const handleCanvasDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleCanvasDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDropActive(false);
+  };
+
+  const handleCanvasDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setDropActive(false);
+    if (busyRef.current || loadingRef.current) return;
+    const items = event.dataTransfer.items;
+    const firstEntry = items?.[0]?.webkitGetAsEntry?.();
+    if (firstEntry?.isDirectory) {
+      setError('拖拽上传暂不支持直接上传整个目录，请先压缩或逐个上传文件。');
+      return;
+    }
+    const dropped = event.dataTransfer.files;
+    const file = dropped?.[0];
+    if (!file) return;
+    if (dropped.length > 1) {
+      setNotice(`已开始上传首个文件「${file.name}」（单次仅支持上传一个文件）。`);
+    }
+    void startTransfer('upload', joinPath(path, file.name), file);
+  };
+
+  const menu = (entry: FileEntry) => (
+    <Dropdown.Menu>
+      {entry.kind === 'directory' ? (
+        <Dropdown.Item icon={<IconFolderOpen />} disabled={busy || loading} onClick={() => navigate(joinPath(path, entry.name))}>
+          打开目录
+        </Dropdown.Item>
+      ) : null}
+      {entry.kind === 'file' ? (
+        <Dropdown.Item icon={<IconEyeOpened />} disabled={busy || loading} onClick={() => void openText(entry)}>
+          预览 / 编辑
+        </Dropdown.Item>
+      ) : null}
+      {!previewOpen ? (
+        <Dropdown.Item
+          icon={<IconSidebar />}
+          onClick={() => {
+            setSelectedName(entry.name);
+            setPreviewOpen(true);
+          }}
+        >
+          查看属性与预览
+        </Dropdown.Item>
+      ) : null}
+      {entry.kind === 'file' ? (
+        <Dropdown.Item
+          icon={<IconDownload />}
+          disabled={busy || loading}
+          onClick={() => void startTransfer('download', joinPath(path, entry.name))}
+        >
+          下载
+        </Dropdown.Item>
+      ) : null}
+      <Dropdown.Divider />
+      <Dropdown.Item icon={<IconCopy />} disabled={busy || loading} onClick={() => setCopyItem(entry)}>
+        复制
+      </Dropdown.Item>
+      <Dropdown.Item icon={<IconScissors />} disabled={busy || loading} onClick={() => setCutItem(entry)}>
+        剪切
+      </Dropdown.Item>
+      <Dropdown.Item icon={<IconEdit />} disabled={busy || loading} onClick={() => showPrompt({ action: 'rename', entry })}>
+        重命名
+      </Dropdown.Item>
+      <Dropdown.Divider />
+      <Dropdown.Item icon={<IconArchive />} disabled={busy || loading} onClick={() => showPrompt({ action: 'archive', entry })}>
+        压缩
+      </Dropdown.Item>
+      {entry.kind === 'file' && archiveFormatForName(entry.name) ? (
+        <Dropdown.Item icon={<IconBox />} disabled={busy || loading} onClick={() => showPrompt({ action: 'extract', entry })}>
+          解压
+        </Dropdown.Item>
+      ) : null}
+      <Dropdown.Divider />
+      <Dropdown.Item
+        icon={<IconDelete />}
+        disabled={busy || loading}
+        type="danger"
+        onClick={() => showPrompt({ action: 'delete', entry })}
+      >
+        删除
+      </Dropdown.Item>
+    </Dropdown.Menu>
+  );
+
+  const visibleEntries = useMemo(
+    () => filterAndSortEntries(entries, filterQuery, sortField, sortDirection),
+    [entries, filterQuery, sortField, sortDirection],
+  );
+
+  const { directoryCount, fileCount } = useMemo(() => {
+    let dirs = 0;
+    let files = 0;
+    for (const item of entries) {
+      if (item.kind === 'directory') dirs++;
+      else if (item.kind === 'file') files++;
+    }
+    return { directoryCount: dirs, fileCount: files };
+  }, [entries]);
+
   const segments = path === '' ? [] : path.split('/');
-  return <>
-    <Modal title={`文件管理：${instanceName}`} visible width={960} style={{ maxWidth: 'calc(100vw - 24px)' }} bodyStyle={{ maxHeight: '72vh', overflowY: 'auto', overscrollBehavior: 'contain' }} footer={null} maskClosable={false} onCancel={closeWindow} motion={false}>
-      <div className={styles.body}>
-        <div className={styles.path} aria-label="当前目录">
-          <Button size="small" theme="borderless" disabled={busy || loading} onClick={() => navigate('')}>工作目录</Button>
-          {segments.map((part, index) => <Button key={index} size="small" theme="borderless" disabled={busy || loading} onClick={() => navigate(segments.slice(0, index + 1).join('/'))}>/ {part}</Button>)}
+  const toggleColumnSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDirection((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDirection('asc');
+    }
+  };
+
+  const editorFilename = editor ? editor.path.split('/').pop() ?? editor.path : '';
+  const editorDir = editor ? parentPath(editor.path) : '';
+  const editorBytes = useMemo(
+    () => (editor ? new TextEncoder().encode(editor.text).length : 0),
+    [editor],
+  );
+  const editorReadOnly =
+    editor !== null && (busy || !!editor.stale || textFormat(editor.original) === 'mixed');
+
+  const showStatusStrip =
+    Boolean(notice) ||
+    Boolean(receipt?.id && !['completed', 'failed'].includes(receipt.status)) ||
+    Boolean(transfer);
+
+  const hasMinimizedWindows = browserMinimized || (editor !== null && editorMinimized);
+
+  const floatingContent = (
+    <div ref={stageRef} className={styles.windowStage}>
+      <FloatingWindow
+        ariaLabel={`文件管理：${instanceName}`}
+        icon={<IconFolderOpen size="small" />}
+        title="文件管理"
+        subtitle={
+          <Tag size="small" type="light" color="blue">
+            {instanceName}
+          </Tag>
+        }
+        headerExtra={
+          clipboard ? (
+            <Tag size="small" type="light" color="amber">
+              {clipboard.action === 'copy' ? '已复制' : '已剪切'}：{clipboard.name}
+            </Tag>
+          ) : null
+        }
+        initialSize={{ width: 1080, height: 680 }}
+        minWidth={620}
+        minHeight={420}
+        active={activeWindow === 'browser'}
+        zIndex={activeWindow === 'browser' ? 902 : 901}
+        minimized={browserMinimized}
+        stageRef={stageRef}
+        onFocus={() => setActiveWindow('browser')}
+        onToggleMinimize={() => {
+          setBrowserMinimized(true);
+          if (editor && !editorMinimized) setActiveWindow('editor');
+        }}
+        onClose={closeWindow}
+      >
+        {/* 顶部导航与视图栏 */}
+        <div className={styles.navBar}>
+          <div className={styles.navButtons}>
+            <Tooltip content="返回上级目录" trigger="hover">
+              <Button
+                size="small"
+                theme="light"
+                type="tertiary"
+                icon={<IconArrowUp />}
+                aria-label="返回上级目录"
+                disabled={!path || busy || loading}
+                onClick={() => navigate(parentPath(path))}
+              />
+            </Tooltip>
+            <Tooltip content="刷新当前目录" trigger="hover">
+              <Button
+                size="small"
+                theme="light"
+                type="tertiary"
+                icon={<IconRefresh />}
+                aria-label="刷新当前目录"
+                loading={loading}
+                disabled={busy || loading}
+                onClick={() => {
+                  if (!busyRef.current && !loadingRef.current) void load(path);
+                }}
+              />
+            </Tooltip>
+          </div>
+
+          <div className={styles.addressBar} aria-label="当前目录路径">
+            <Breadcrumb compact maxItemCount={6} showTooltip={{ width: 140 }}>
+              <Breadcrumb.Item
+                icon={<IconHome size="small" />}
+                onClick={() => navigate('')}
+              >
+                工作目录
+              </Breadcrumb.Item>
+              {segments.map((part, index) => {
+                const target = segments.slice(0, index + 1).join('/');
+                return (
+                  <Breadcrumb.Item
+                    key={target}
+                    onClick={() => {
+                      if (index < segments.length - 1) navigate(target);
+                    }}
+                  >
+                    {part}
+                  </Breadcrumb.Item>
+                );
+              })}
+            </Breadcrumb>
+          </div>
+
+          <div className={styles.navControls}>
+            <Input
+              size="small"
+              className={styles.filterInput}
+              prefix={<IconSearch />}
+              showClear
+              value={filterQuery}
+              onChange={setFilterQuery}
+              placeholder="筛选当前目录…"
+              aria-label="筛选当前目录文件名"
+            />
+
+            <RadioGroup
+              type="button"
+              buttonSize="small"
+              value={viewMode}
+              onChange={(event) => setViewMode(event.target.value as ViewMode)}
+              aria-label="切换文件显示样式"
+            >
+              <Radio value="grid" aria-label="预览网格视图">
+                <Tooltip content="预览网格视图" trigger="hover">
+                  <span className={styles.viewOption}>
+                    <IconGridView size="small" />
+                  </span>
+                </Tooltip>
+              </Radio>
+              <Radio value="list" aria-label="详细列表视图">
+                <Tooltip content="详细列表视图" trigger="hover">
+                  <span className={styles.viewOption}>
+                    <IconListView size="small" />
+                  </span>
+                </Tooltip>
+              </Radio>
+            </RadioGroup>
+
+            <Tooltip content={previewOpen ? '隐藏预览面板' : '显示预览面板'} trigger="hover">
+              <Button
+                size="small"
+                theme={previewOpen ? 'light' : 'borderless'}
+                type={previewOpen ? 'primary' : 'tertiary'}
+                icon={<IconSidebar />}
+                aria-label={previewOpen ? '隐藏预览面板' : '显示预览面板'}
+                aria-pressed={previewOpen}
+                onClick={() => setPreviewOpen((open) => !open)}
+              />
+            </Tooltip>
+          </div>
         </div>
-        <div className={styles.toolbar}>
-          <Button disabled={!path || busy || loading} onClick={() => navigate(parentPath(path))}>返回上级</Button>
-          <Button icon={<IconRefresh />} loading={loading} disabled={busy || loading} onClick={() => { if (!busyRef.current && !loadingRef.current) void load(path); }}>刷新</Button>
-          <Button disabled={busy || loading} onClick={() => showPrompt({ action: 'create', kind: 'file' })}>新建文件</Button>
-          <Button disabled={busy || loading} onClick={() => showPrompt({ action: 'create', kind: 'directory' })}>新建目录</Button>
-          <Button disabled={busy || loading} onClick={() => fileInput.current?.click()}>上传文件</Button>
-          <input ref={fileInput} type="file" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void startTransfer('upload', joinPath(path, file.name), file); }} />
-          {clipboard ? <Button theme="solid" disabled={busy || loading} onClick={() => void paste()}>粘贴</Button> : null}
+
+        {/* 操作工具栏 */}
+        <div className={styles.actionBar}>
+          <div className={styles.actionGroup}>
+            <Button
+              size="small"
+              theme="solid"
+              type="primary"
+              icon={<IconUpload />}
+              disabled={busy || loading}
+              onClick={() => fileInput.current?.click()}
+            >
+              上传文件
+            </Button>
+            <Button
+              size="small"
+              theme="light"
+              icon={<IconFile />}
+              disabled={busy || loading}
+              onClick={() => showPrompt({ action: 'create', kind: 'file' })}
+            >
+              新建文件
+            </Button>
+            <Button
+              size="small"
+              theme="light"
+              icon={<IconFolder />}
+              disabled={busy || loading}
+              onClick={() => showPrompt({ action: 'create', kind: 'directory' })}
+            >
+              新建目录
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void startTransfer('upload', joinPath(path, file.name), file);
+              }}
+            />
+
+            {clipboard ? (
+              <div className={styles.clipboardPill} role="status">
+                <span className={styles.clipboardLabel}>
+                  已{clipboard.action === 'copy' ? '复制' : '剪切'}：
+                  <strong className={styles.mono}>{clipboard.path}</strong>
+                </span>
+                <Button
+                  size="small"
+                  theme="solid"
+                  type="primary"
+                  disabled={busy || loading}
+                  onClick={() => void paste()}
+                >
+                  粘贴到此处
+                </Button>
+                <Button size="small" theme="borderless" type="tertiary" onClick={() => setClipboard(null)}>
+                  取消
+                </Button>
+              </div>
+            ) : null}
+          </div>
+
+          <div className={styles.sortGroup}>
+            <Select
+              size="small"
+              className={styles.sortSelect}
+              value={sortField}
+              onChange={(value) => setSortField(value as SortField)}
+              aria-label="排序依据"
+              optionList={[
+                { label: '按名称', value: 'name' },
+                { label: '按大小', value: 'size' },
+                { label: '按修改时间', value: 'modified' },
+              ]}
+            />
+            <Tooltip content={sortDirection === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'} trigger="hover">
+              <Button
+                size="small"
+                theme="light"
+                type="tertiary"
+                icon={sortDirection === 'asc' ? <IconAscend /> : <IconDescend />}
+                aria-label={sortDirection === 'asc' ? '切换为降序' : '切换为升序'}
+                onClick={() => setSortDirection((dir) => (dir === 'asc' ? 'desc' : 'asc'))}
+              />
+            </Tooltip>
+          </div>
         </div>
-        {clipboard ? <div className={styles.clip}>已{clipboard.action === 'copy' ? '复制' : '剪切'}：{clipboard.path} <Button size="small" theme="borderless" onClick={() => setClipboard(null)}>取消</Button></div> : null}
+
+        {/* 通知、待核对操作与传输进度条 */}
         {error ? <ToastNotice type="danger" description={error} onClose={() => setError('')} /> : null}
-        {notice ? <p className={styles.message} role="status">{notice}</p> : null}
-        {receipt?.id && !['completed', 'failed'].includes(receipt.status) ? <Button size="small" disabled={busy || loading} onClick={() => void checkOperation(receipt.id!)}>按编号核对操作 {receipt.id}</Button> : null}
-        {transfer ? <p className={styles.message} role="status">传输 {transfer.id}：{transfer.value?.status ?? '查询中'}，已传 {transfer.value?.bytesTransferred ?? '—'}{transfer.value?.totalSize ? ` / ${transfer.value.totalSize}` : ''} 字节 {transfer.value?.message ?? ''} <Button size="small" onClick={() => void readTransfer(transfer.id)}>核对传输</Button></p> : null}
-        <div className={styles.list} aria-busy={loading}>
-          {entries.length === 0 ? <p className={styles.row}>{loading ? '正在读取目录…' : '此目录没有可显示的文件。'}</p> : entries.map((entry) => entry.kind === 'other' ? <div className={styles.row} key={entry.name}><span className={styles.name}>{entry.name}</span><span className={styles.meta}>其他类型，不支持操作</span></div> : <Dropdown key={entry.name} trigger="contextMenu" render={menu(entry)}><div className={styles.row}>
-            <Button className={styles.name} theme="borderless" disabled={busy || loading} onClick={() => entry.kind === 'directory' ? navigate(joinPath(path, entry.name)) : void openText(entry)}>{entry.kind === 'directory' ? '目录' : '文件'} · {entry.name}</Button>
-            <span className={styles.meta}>{entry.kind === 'file' ? `${entry.size} 字节` : ''}{entry.modifiedMs === undefined ? '' : ` · ${new Date(entry.modifiedMs).toLocaleString()}`}</span>
-            <Dropdown trigger="click" position="bottomRight" render={menu(entry)}><Button aria-label={`${entry.name} 的操作`} icon={<IconMore />} disabled={busy || loading} /></Dropdown>
-          </div></Dropdown>)}
+        {showStatusStrip ? (
+          <div className={styles.statusStrip} role="status" aria-live="polite">
+            {notice ? <span className={styles.statusNoticeText}>{notice}</span> : null}
+            {receipt?.id && !['completed', 'failed'].includes(receipt.status) ? (
+              <Button
+                size="small"
+                theme="light"
+                disabled={busy || loading}
+                onClick={() => void checkOperation(receipt.id!)}
+              >
+                按编号核对操作 {receipt.id.slice(0, 8)}
+              </Button>
+            ) : null}
+            {transfer ? (
+              <span className={styles.transferChip}>
+                <Tag
+                  size="small"
+                  type="light"
+                  color={
+                    transfer.value?.status === 'completed'
+                      ? 'green'
+                      : transfer.value?.status === 'failed' || transfer.value?.status === 'expired'
+                        ? 'red'
+                        : 'blue'
+                  }
+                >
+                  {transferStatusLabel(transfer.value?.status)}
+                </Tag>
+                <span className={styles.mono}>
+                  {transfer.value?.bytesTransferred
+                    ? formatFileSize(transfer.value.bytesTransferred)
+                    : '—'}
+                  {transfer.value?.totalSize ? ` / ${formatFileSize(transfer.value.totalSize)}` : ''}
+                </span>
+                {transfer.value?.message ? <span>{transfer.value.message}</span> : null}
+                <Button size="small" theme="borderless" onClick={() => void readTransfer(transfer.id)}>
+                  核对传输
+                </Button>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* 主体分栏：左侧文件预览画布 + 右侧详情预览面板 */}
+        <div className={styles.workspace}>
+          <div
+            className={`${styles.canvas} ${dropActive ? styles.canvasDropActive : ''}`}
+            aria-busy={loading}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setSelectedName(null);
+            }}
+            onDragEnter={handleCanvasDragEnter}
+            onDragOver={handleCanvasDragOver}
+            onDragLeave={handleCanvasDragLeave}
+            onDrop={handleCanvasDrop}
+          >
+            {dropActive ? (
+              <div className={styles.dropOverlay}>
+                <IconUpload size="extra-large" />
+                <span>松开以上传文件到「{path === '' ? '工作目录' : path}」</span>
+              </div>
+            ) : null}
+
+            {loading && entries.length === 0 ? (
+              viewMode === 'grid' ? (
+                <div className={styles.fileGrid}>
+                  {Array.from({ length: 8 }, (_, index) => (
+                    <div key={index} className={styles.skeletonCard}>
+                      <Skeleton active loading placeholder={<Skeleton.Image className={styles.skeletonThumb} />} />
+                      <Skeleton active loading placeholder={<Skeleton.Paragraph rows={2} />} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className={styles.skeletonList}>
+                  <Skeleton active loading placeholder={<Skeleton.Paragraph rows={8} />} />
+                </div>
+              )
+            ) : visibleEntries.length === 0 ? (
+              <div className={styles.emptyWrap}>
+                {entries.length === 0 ? (
+                  <Empty
+                    image={<IconFolderOpen size="extra-large" className={styles.emptyIcon} />}
+                    title="此目录为空"
+                    description="可直接拖入本地文件上传，或新建文件与目录。"
+                  >
+                    <div className={styles.emptyActions}>
+                      <Button
+                        size="small"
+                        theme="solid"
+                        type="primary"
+                        icon={<IconUpload />}
+                        disabled={busy || loading}
+                        onClick={() => fileInput.current?.click()}
+                      >
+                        上传文件
+                      </Button>
+                      <Button
+                        size="small"
+                        theme="light"
+                        icon={<IconFile />}
+                        disabled={busy || loading}
+                        onClick={() => showPrompt({ action: 'create', kind: 'file' })}
+                      >
+                        新建文件
+                      </Button>
+                      <Button
+                        size="small"
+                        theme="light"
+                        icon={<IconFolder />}
+                        disabled={busy || loading}
+                        onClick={() => showPrompt({ action: 'create', kind: 'directory' })}
+                      >
+                        新建目录
+                      </Button>
+                    </div>
+                  </Empty>
+                ) : (
+                  <Empty
+                    image={<IconSearch size="extra-large" className={styles.emptyIcon} />}
+                    title={`未找到匹配「${filterQuery}」的条目`}
+                    description={
+                      cursor
+                        ? '筛选仅作用于当前已加载条目；可清空筛选或点击下方「加载更多」。'
+                        : '可尝试更改关键字或清空筛选。'
+                    }
+                  >
+                    <Button size="small" theme="light" onClick={() => setFilterQuery('')}>
+                      清空筛选
+                    </Button>
+                  </Empty>
+                )}
+              </div>
+            ) : viewMode === 'grid' ? (
+              <div className={styles.fileGrid} role="listbox" aria-label="目录文件预览列表">
+                {visibleEntries.map((entry) => {
+                  const entryPath = joinPath(path, entry.name);
+                  const selected = selectedName === entry.name;
+                  const isCutSource = clipboard?.action === 'move' && clipboard.path === entryPath;
+                  const descriptor = describeFileEntry(entry);
+
+                  const cardBody = (
+                    <div
+                      role="option"
+                      aria-selected={selected}
+                      tabIndex={0}
+                      className={`${styles.fileCard} ${selected ? styles.fileCardSelected : ''} ${isCutSource ? styles.fileCardCut : ''} ${entry.kind === 'other' ? styles.fileCardMuted : ''}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedName(entry.name);
+                      }}
+                      onDoubleClick={() => openEntry(entry)}
+                      onKeyDown={(event) => handleItemKeyDown(event, entry)}
+                    >
+                      <div className={styles.fileCardStage}>
+                        <FileVisual entry={entry} variant="tile" />
+                        {isCutSource ? (
+                          <Tag size="small" type="light" color="amber" className={styles.cutBadge}>
+                            剪切中
+                          </Tag>
+                        ) : null}
+                        {entry.kind !== 'other' ? (
+                          <div
+                            className={styles.fileCardMore}
+                            onClick={(event) => event.stopPropagation()}
+                            onDoubleClick={(event) => event.stopPropagation()}
+                          >
+                            <Dropdown trigger="click" position="bottomRight" clickToHide render={menu(entry)}>
+                              <Button
+                                size="small"
+                                theme="borderless"
+                                type="tertiary"
+                                className={styles.cardMoreBtn}
+                                aria-label={`${entry.name} 的操作菜单`}
+                                icon={<IconMore />}
+                                disabled={busy || loading}
+                              />
+                            </Dropdown>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className={styles.fileCardFooter}>
+                        <div className={styles.fileCardName} title={entry.name}>
+                          {entry.name}
+                        </div>
+                        <div className={styles.fileCardMeta}>
+                          <span>
+                            {entry.kind === 'file'
+                              ? formatFileSize(entry.size)
+                              : entry.kind === 'directory'
+                                ? '文件夹'
+                                : '不支持'}
+                          </span>
+                          <span className={styles.fileCardType}>{descriptor.badge}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+
+                  return entry.kind === 'other' ? (
+                    <div key={entry.name}>{cardBody}</div>
+                  ) : (
+                    <Dropdown key={entry.name} trigger="contextMenu" clickToHide render={menu(entry)}>
+                      {cardBody}
+                    </Dropdown>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className={styles.listTable} role="listbox" aria-label="目录文件详细列表">
+                <div className={styles.listHead}>
+                  <button
+                    type="button"
+                    className={styles.listHeadBtn}
+                    onClick={() => toggleColumnSort('name')}
+                  >
+                    名称 {sortField === 'name' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                  <span className={styles.listHeadCol}>类型</span>
+                  <button
+                    type="button"
+                    className={`${styles.listHeadBtn} ${styles.listHeadRight}`}
+                    onClick={() => toggleColumnSort('size')}
+                  >
+                    大小 {sortField === 'size' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.listHeadBtn} ${styles.listHeadRight}`}
+                    onClick={() => toggleColumnSort('modified')}
+                  >
+                    修改时间 {sortField === 'modified' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
+                  </button>
+                  <span className={styles.listHeadAction}>操作</span>
+                </div>
+
+                {visibleEntries.map((entry) => {
+                  const entryPath = joinPath(path, entry.name);
+                  const selected = selectedName === entry.name;
+                  const isCutSource = clipboard?.action === 'move' && clipboard.path === entryPath;
+                  const descriptor = describeFileEntry(entry);
+
+                  const rowBody = (
+                    <div
+                      role="option"
+                      aria-selected={selected}
+                      tabIndex={0}
+                      className={`${styles.listRow} ${selected ? styles.listRowSelected : ''} ${isCutSource ? styles.fileCardCut : ''}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedName(entry.name);
+                      }}
+                      onDoubleClick={() => openEntry(entry)}
+                      onKeyDown={(event) => handleItemKeyDown(event, entry)}
+                    >
+                      <div className={styles.listNameCell}>
+                        <FileVisual entry={entry} variant="list" />
+                        <span className={styles.listFileName} title={entry.name}>
+                          {entry.name}
+                        </span>
+                        {isCutSource ? (
+                          <Tag size="small" type="light" color="amber">
+                            剪切中
+                          </Tag>
+                        ) : null}
+                      </div>
+                      <span className={styles.listTypeCell}>{descriptor.typeLabel}</span>
+                      <span className={`${styles.listSizeCell} ${styles.mono}`}>
+                        {entry.kind === 'file' ? formatFileSize(entry.size) : '—'}
+                      </span>
+                      <span className={`${styles.listTimeCell} ${styles.mono}`}>
+                        {formatShortTime(entry.modifiedMs)}
+                      </span>
+                      <div
+                        className={styles.listActionCell}
+                        onClick={(event) => event.stopPropagation()}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                      >
+                        {entry.kind === 'other' ? (
+                          <Tag size="small" type="light" color="grey">
+                            只读
+                          </Tag>
+                        ) : (
+                          <Dropdown trigger="click" position="bottomRight" clickToHide render={menu(entry)}>
+                            <Button
+                              size="small"
+                              theme="borderless"
+                              type="tertiary"
+                              aria-label={`${entry.name} 的操作菜单`}
+                              icon={<IconMore />}
+                              disabled={busy || loading}
+                            />
+                          </Dropdown>
+                        )}
+                      </div>
+                    </div>
+                  );
+
+                  return entry.kind === 'other' ? (
+                    <div key={entry.name}>{rowBody}</div>
+                  ) : (
+                    <Dropdown key={entry.name} trigger="contextMenu" clickToHide render={menu(entry)}>
+                      {rowBody}
+                    </Dropdown>
+                  );
+                })}
+              </div>
+            )}
+
+            {cursor ? (
+              <div className={styles.loadMoreBar}>
+                <Button size="small" theme="light" loading={loading} onClick={() => void load(path, cursor)}>
+                  加载更多条目
+                </Button>
+              </div>
+            ) : null}
+          </div>
+
+          {previewOpen ? (
+            <FilePreviewPane
+              currentPath={path}
+              directoryCount={directoryCount}
+              fileCount={fileCount}
+              hasMore={Boolean(cursor)}
+              entry={selectedEntry}
+              preview={preview}
+              busy={busy}
+              loading={loading}
+              onClosePane={() => setPreviewOpen(false)}
+              onOpenDirectory={(entry) => navigate(joinPath(path, entry.name))}
+              onRequestTextPreview={(entry) => void fetchTextPreview(entry)}
+              onOpenEditor={(entry) => void openText(entry)}
+              onDownload={(entry) => void startTransfer('download', joinPath(path, entry.name))}
+              onCopy={setCopyItem}
+              onCut={setCutItem}
+              onRename={(entry) => showPrompt({ action: 'rename', entry })}
+              onArchive={(entry) => showPrompt({ action: 'archive', entry })}
+              onExtract={(entry) => showPrompt({ action: 'extract', entry })}
+              onDelete={(entry) => showPrompt({ action: 'delete', entry })}
+            />
+          ) : null}
         </div>
-        {cursor ? <Button loading={loading} onClick={() => void load(path, cursor)}>加载更多</Button> : null}
-      </div>
-    </Modal>
-    <Modal title={prompt?.action === 'delete' ? '确认删除' : prompt?.action === 'create' ? `新建${prompt.kind === 'file' ? '文件' : '目录'}` : prompt?.action === 'rename' ? '重命名' : prompt?.action === 'archive' ? '压缩' : '解压文件'} visible={prompt !== null} zIndex={1100} maskClosable={false} onCancel={() => setPrompt(null)} onOk={() => void submitPrompt()} okText={prompt?.action === 'delete' ? '删除' : '确定'} okType={prompt?.action === 'delete' ? 'danger' : 'primary'}>
-      {prompt?.action === 'delete' ? <p>确定删除{prompt.entry?.kind === 'directory' ? '目录' : '文件'}「{prompt.entry?.name}」？{prompt.entry?.kind === 'directory' ? '目录及其中内容将被删除。' : ''}此操作不能撤销。</p> : <div className={styles.field}><label htmlFor="file-action-name">{prompt?.action === 'extract' ? '目标目录名（不覆盖同名文件）' : prompt?.action === 'archive' ? '压缩文件名称' : '名称'}</label><Input id="file-action-name" value={name} onChange={setName} autoComplete="off" />{prompt?.action === 'extract' ? <p className={styles.message}>目标目录已存在时可能合并内容；不会覆盖同名条目。</p> : null}{prompt?.action === 'archive' ? <RadioGroup value={format} onChange={(event) => { const next = event.target.value as 'zip' | '7z' | 'tar' | 'tar.gz'; setFormat(next); if (prompt.entry && name === `${prompt.entry.name}.${format}`) setName(`${prompt.entry.name}.${next}`); }}><Radio value="zip">ZIP</Radio><Radio value="7z">7Z</Radio><Radio value="tar">TAR</Radio><Radio value="tar.gz">TAR.GZ</Radio></RadioGroup> : null}</div>}
-      {error ? <p role="alert">{error}</p> : null}
-    </Modal>
-    {editor ? <Modal title={`编辑文本：${editor.path}`} visible width={900} zIndex={1100} style={{ maxWidth: 'calc(100vw - 24px)' }} maskClosable={false} onCancel={closeEditor} footer={<div className={styles.editorActions}><Button onClick={closeEditor}>关闭</Button><Button theme="solid" disabled={busy || loading || !dirty || editor.stale || textFormat(editor.original) === 'mixed'} loading={busy} onClick={() => void save()}>保存</Button></div>}>
-      {error ? <ToastNotice type="danger" description={error} onClose={() => setError('')} /> : null}
-      <p>{editor.stale ? '文件版本或工作目录已失效，编辑稿只读；请手动选择并复制文本，不能继续保存。' : textFormat(editor.original) === 'mixed' ? '文件包含混合换行或单独的 CR，为避免改写，仅可预览；可下载原文件。' : dirty ? '有未保存的修改；保存时检查文件版本，最多 256 KiB。' : '内容与读取版本一致；保存时检查文件版本，最多 256 KiB。'}</p>
-      <div className={styles.editor}>{fallback ? <TextArea aria-label="文件文本编辑器" value={editor.text} readonly={busy || editor.stale || textFormat(editor.original) === 'mixed'} onChange={(text) => setEditor((current) => current ? { ...current, text: preserveTextFormat(text, current.original) } : current)} rows={18} /> : <EditorBoundary onFailure={fallbackEditor}><Suspense fallback={<p>正在加载编辑器…</p>}><MonacoEditor key={`${editor.path}:${editor.revision}`} initialText={editor.text} language={languageForPath(editor.path)} dark={resolved === 'dark'} readOnly={busy || !!editor.stale || textFormat(editor.original) === 'mixed'} onFailure={fallbackEditor} onChange={(text) => setEditor((current) => current ? { ...current, text: preserveTextFormat(text, current.original) } : current)} /></Suspense></EditorBoundary>}</div>
-    </Modal> : null}
-    <Modal title="放弃未保存的修改" visible={confirmDiscard !== null} zIndex={1200} maskClosable={false} okText="放弃修改" okType="danger" onCancel={() => setConfirmDiscard(null)} onOk={() => { const target = confirmDiscard; setConfirmDiscard(null); if (target === 'window') onClose(); else setEditor(null); }}><p>文本尚未保存，关闭后修改将丢失。</p></Modal>
-  </>;
+
+        {/* 底部状态栏 */}
+        <footer className={styles.statusBar}>
+          <span className={styles.statusBarText}>
+            {filterQuery.trim()
+              ? `筛选显示 ${visibleEntries.length} / ${entries.length} 项`
+              : `共 ${entries.length} 项（${directoryCount} 个目录，${fileCount} 个文件）`}
+            {cursor ? ' · 还有未加载条目' : ''}
+          </span>
+          <span className={styles.statusBarRight}>
+            {selectedEntry
+              ? `已选：${selectedEntry.name}${selectedEntry.kind === 'file' ? ` · ${formatFileSize(selectedEntry.size)}` : ''}`
+              : '拖拽标题栏移动窗口 · 拖拽边缘缩放大小'}
+          </span>
+        </footer>
+      </FloatingWindow>
+
+      {/* 独立可拖拽嵌套文本编辑器窗口 */}
+      {editor ? (
+        <FloatingWindow
+          ariaLabel={`编辑文本：${editor.path}`}
+          icon={<IconCode size="small" />}
+          title={editorFilename}
+          subtitle={
+            editorDir ? <span className={styles.editorSubtitlePath}>/{editorDir}</span> : <span className={styles.editorSubtitlePath}>/工作目录</span>
+          }
+          headerExtra={
+            <>
+              {dirty ? (
+                <Tag size="small" type="solid" color="amber">
+                  未保存
+                </Tag>
+              ) : null}
+              {editor.stale ? (
+                <Tag size="small" type="light" color="red">
+                  版本失效（只读）
+                </Tag>
+              ) : textFormat(editor.original) === 'mixed' ? (
+                <Tag size="small" type="light" color="amber">
+                  混合换行（只读）
+                </Tag>
+              ) : null}
+            </>
+          }
+          initialSize={{ width: 880, height: 600, offsetX: 36, offsetY: 28 }}
+          minWidth={480}
+          minHeight={360}
+          active={activeWindow === 'editor'}
+          zIndex={activeWindow === 'editor' ? 902 : 901}
+          minimized={editorMinimized}
+          stageRef={stageRef}
+          onFocus={() => setActiveWindow('editor')}
+          onToggleMinimize={() => {
+            setEditorMinimized(true);
+            if (!browserMinimized) setActiveWindow('browser');
+          }}
+          onClose={closeEditor}
+        >
+          <div
+            className={styles.editorWindowBody}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                if (!editorReadOnly && dirty && !loading) void save();
+              }
+            }}
+          >
+            <div className={styles.editorTopBar}>
+              <div className={styles.editorMeta}>
+                <Tag size="small" type="light" color="blue">
+                  {languageForPath(editor.path).toUpperCase()}
+                </Tag>
+                <Tag size="small" type="light" color="grey">
+                  {textFormat(editor.original) === 'crlf'
+                    ? 'CRLF'
+                    : textFormat(editor.original) === 'mixed'
+                      ? '混合换行'
+                      : 'LF'}
+                </Tag>
+                <span className={`${styles.editorByteMeta} ${editorBytes > MAX_TEXT_PREVIEW_BYTES ? styles.editorByteOver : ''}`}>
+                  {formatFileSize(String(editorBytes))} / 256 KiB
+                </span>
+                <span className={styles.editorStatusHint}>
+                  {editor.stale
+                    ? '工作目录或文件版本已变化，请手动复制文本后关闭。'
+                    : textFormat(editor.original) === 'mixed'
+                      ? '含混合换行或单独 CR，仅可只读预览，可下载原文件。'
+                      : dirty
+                        ? '有未保存的修改（Ctrl+S 保存，保存时核对文件版本）'
+                        : '与读取版本一致'}
+                </span>
+              </div>
+
+              <div className={styles.editorActions}>
+                <Button size="small" onClick={closeEditor}>
+                  关闭
+                </Button>
+                <Button
+                  size="small"
+                  theme="solid"
+                  type="primary"
+                  icon={<IconSave />}
+                  disabled={busy || loading || !dirty || editor.stale || textFormat(editor.original) === 'mixed'}
+                  loading={busy}
+                  onClick={() => void save()}
+                >
+                  保存
+                </Button>
+              </div>
+            </div>
+
+            <div className={styles.editorStage}>
+              {fallback ? (
+                <TextArea
+                  aria-label="文件文本编辑器"
+                  className={styles.fallbackTextArea}
+                  value={editor.text}
+                  readonly={editorReadOnly}
+                  onChange={(text) =>
+                    setEditor((current) =>
+                      current ? { ...current, text: preserveTextFormat(text, current.original) } : current,
+                    )
+                  }
+                />
+              ) : (
+                <EditorBoundary onFailure={fallbackEditor}>
+                  <Suspense
+                    fallback={
+                      <div className={styles.editorLoading}>
+                        <Spin size="middle" />
+                        <span>正在加载本地 Monaco 编辑器…</span>
+                      </div>
+                    }
+                  >
+                    <MonacoEditor
+                      key={`${editor.path}:${editor.revision}`}
+                      initialText={editor.text}
+                      language={languageForPath(editor.path)}
+                      dark={resolved === 'dark'}
+                      readOnly={editorReadOnly}
+                      onFailure={fallbackEditor}
+                      onChange={(text) =>
+                        setEditor((current) =>
+                          current ? { ...current, text: preserveTextFormat(text, current.original) } : current,
+                        )
+                      }
+                    />
+                  </Suspense>
+                </EditorBoundary>
+              )}
+            </div>
+          </div>
+        </FloatingWindow>
+      ) : null}
+
+      {/* 最小化窗口停靠栏 */}
+      {hasMinimizedWindows ? (
+        <div className={styles.dockBar} role="region" aria-label="已最小化的文件窗口">
+          {browserMinimized ? (
+            <div className={styles.dockItem}>
+              <button
+                type="button"
+                className={styles.dockRestoreBtn}
+                onClick={() => {
+                  setBrowserMinimized(false);
+                  setActiveWindow('browser');
+                }}
+              >
+                <IconFolderOpen size="small" />
+                <span className={styles.dockTitle}>文件管理 · {instanceName}</span>
+                {path ? <span className={styles.dockSub}>/{path}</span> : null}
+              </button>
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                icon={<IconClose />}
+                aria-label="关闭文件管理窗口"
+                onClick={closeWindow}
+              />
+            </div>
+          ) : null}
+
+          {editor && editorMinimized ? (
+            <div className={styles.dockItem}>
+              <button
+                type="button"
+                className={styles.dockRestoreBtn}
+                onClick={() => {
+                  setEditorMinimized(false);
+                  setActiveWindow('editor');
+                }}
+              >
+                <IconCode size="small" />
+                <span className={styles.dockTitle}>{editorFilename}</span>
+                {dirty ? <span className={styles.dockDirtyDot} aria-label="有未保存修改" /> : null}
+              </button>
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                icon={<IconClose />}
+                aria-label="关闭文本编辑窗口"
+                onClick={closeEditor}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <>
+      {typeof document !== 'undefined' ? createPortal(floatingContent, document.body) : floatingContent}
+
+      <Modal
+        title={
+          prompt?.action === 'delete'
+            ? '确认删除'
+            : prompt?.action === 'create'
+              ? `新建${prompt.kind === 'file' ? '文件' : '目录'}`
+              : prompt?.action === 'rename'
+                ? '重命名'
+                : prompt?.action === 'archive'
+                  ? '压缩'
+                  : '解压文件'
+        }
+        visible={prompt !== null}
+        zIndex={1100}
+        maskClosable={false}
+        onCancel={() => setPrompt(null)}
+        onOk={() => void submitPrompt()}
+        okText={prompt?.action === 'delete' ? '删除' : '确定'}
+        okType={prompt?.action === 'delete' ? 'danger' : 'primary'}
+      >
+        {prompt?.action === 'delete' ? (
+          <p className={styles.modalText}>
+            确定删除{prompt.entry?.kind === 'directory' ? '目录' : '文件'}「{prompt.entry?.name}」？
+            {prompt.entry?.kind === 'directory' ? '目录及其中内容将被一并删除。' : ''}
+            此操作不能撤销。
+          </p>
+        ) : (
+          <div className={styles.field}>
+            <label htmlFor="file-action-name" className={styles.fieldLabel}>
+              {prompt?.action === 'extract'
+                ? '目标目录名（不覆盖同名文件）'
+                : prompt?.action === 'archive'
+                  ? '压缩文件名称'
+                  : '名称'}
+            </label>
+            <Input
+              id="file-action-name"
+              value={name}
+              onChange={setName}
+              onEnterPress={() => void submitPrompt()}
+              autoComplete="off"
+              autoFocus
+            />
+            {prompt?.action === 'extract' ? (
+              <p className={styles.modalHint}>目标目录已存在时可能合并内容；不会覆盖同名条目。</p>
+            ) : null}
+            {prompt?.action === 'archive' ? (
+              <RadioGroup
+                value={format}
+                onChange={(event) => {
+                  const next = event.target.value as 'zip' | '7z' | 'tar' | 'tar.gz';
+                  setFormat(next);
+                  if (prompt.entry && name === `${prompt.entry.name}.${format}`) {
+                    setName(`${prompt.entry.name}.${next}`);
+                  }
+                }}
+              >
+                <Radio value="zip">ZIP</Radio>
+                <Radio value="7z">7Z</Radio>
+                <Radio value="tar">TAR</Radio>
+                <Radio value="tar.gz">TAR.GZ</Radio>
+              </RadioGroup>
+            ) : null}
+          </div>
+        )}
+        {error ? (
+          <p className={styles.modalError} role="alert">
+            {error}
+          </p>
+        ) : null}
+      </Modal>
+
+      <Modal
+        title="放弃未保存的修改"
+        visible={confirmDiscard !== null}
+        zIndex={1200}
+        maskClosable={false}
+        okText="放弃修改"
+        okType="danger"
+        onCancel={() => setConfirmDiscard(null)}
+        onOk={() => {
+          const target = confirmDiscard;
+          setConfirmDiscard(null);
+          if (target === 'window') onClose();
+          else {
+            setEditor(null);
+            setEditorMinimized(false);
+            setActiveWindow('browser');
+          }
+        }}
+      >
+        <p className={styles.modalText}>文本尚未保存，关闭后修改将丢失。</p>
+      </Modal>
+    </>
+  );
 }

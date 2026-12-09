@@ -8,6 +8,7 @@ import {
   mapNoticeToneToToastMethod,
 } from '../src/lib/toastLevel.ts';
 import { createRequestProgressStore } from '../src/lib/requestProgress.ts';
+import { isInstanceDetailLocation, resolveLocation } from '../src/routes.ts';
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_ROOT = path.join(WEB_ROOT, 'src');
@@ -217,4 +218,23 @@ test('源码核验：全站已移除内嵌 Banner 提示框，所有请求入口
 
   assert.deepEqual(bannerHits, []);
   assert.deepEqual(untrackedNetworkHits, []);
+});
+
+test('实例详情页隐藏全局顶部加载条，其它页面保持启用', () => {
+  assert.equal(isInstanceDetailLocation({ route: 'instances', instanceId: 'inst-1' }), true);
+  assert.equal(isInstanceDetailLocation(resolveLocation('#/instances/inst-1', 'admin')), true);
+  assert.equal(isInstanceDetailLocation(resolveLocation('#/instances/inst-1', 'user')), true);
+
+  assert.equal(isInstanceDetailLocation({ route: 'instances' }), false);
+  assert.equal(isInstanceDetailLocation({ route: 'instances', instanceId: '' }), false);
+  assert.equal(isInstanceDetailLocation(resolveLocation('#/instances', 'admin')), false);
+  assert.equal(isInstanceDetailLocation(resolveLocation('#/instances/', 'admin')), false);
+  assert.equal(isInstanceDetailLocation(resolveLocation('#/dashboard', 'admin')), false);
+
+  const appSource = fs.readFileSync(path.join(SRC_ROOT, 'App.tsx'), 'utf8');
+  assert.match(appSource, /isInstanceDetailLocation\(location\)/);
+  assert.match(appSource, /<TopLoadingBar\s+hidden=\{inInstanceDetail\}\s*\/>/);
+
+  const barSource = fs.readFileSync(path.join(SRC_ROOT, 'components', 'TopLoadingBar.tsx'), 'utf8');
+  assert.match(barSource, /if\s*\(\s*hidden\s*\)\s*\{\s*return null;\s*\}/);
 });
