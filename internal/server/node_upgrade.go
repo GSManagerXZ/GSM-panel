@@ -18,7 +18,7 @@ func (s *Server) nodeUpgradeAdmin(c *gin.Context, write bool) (store.User, bool)
 		return u, false
 	}
 	if s.NodeUpgrade == nil || s.SystemUpgrade == nil {
-		writeError(c, 503, "节点升级服务不可用，请稍后重试")
+		writeError(c, 503, "节点包维护服务不可用，请稍后重试")
 		return u, false
 	}
 	return u, true
@@ -38,7 +38,7 @@ func (s *Server) nodeUpgradeError(c *gin.Context, err error) {
 	case errors.Is(err, nodeupgrade.ErrForbidden):
 		writeError(c, 403, err.Error())
 	default:
-		writeError(c, 503, "节点升级步骤未取得可靠回执；请查询原批次，不要重新上传或重复执行")
+		writeError(c, 503, "节点组件操作未取得可靠回执；请查询原批次，不要重新上传或重复执行")
 	}
 }
 func nodeInspection(i systemupgrade.Inspection) nodeupgrade.Inspection {

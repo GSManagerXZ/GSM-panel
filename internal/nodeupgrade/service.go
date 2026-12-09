@@ -16,10 +16,10 @@ import (
 )
 
 var (
-	ErrInvalid   = errors.New("节点升级确认参数无效")
-	ErrConflict  = errors.New("节点升级状态已变化，或目标当前不可用；请查询原批次")
-	ErrNotFound  = errors.New("未找到该节点升级批次或目标")
-	ErrForbidden = errors.New("仅有效的超级管理账号可操作自己的节点升级批次")
+	ErrInvalid   = errors.New("节点组件操作的确认参数无效")
+	ErrConflict  = errors.New("节点组件批次状态已变化，或目标当前不可用；请查询原批次")
+	ErrNotFound  = errors.New("未找到该节点组件批次或目标")
+	ErrForbidden = errors.New("仅有效的超级管理账号可操作自己确认的节点组件批次")
 )
 
 const (
@@ -27,7 +27,9 @@ const (
 	filePluginID     = "file.manager"
 	fileExecutorID   = "gsm-file-executor"
 	// “+”不是节点组件 ID 字符，旧面板不能把组合批次当作单组件提交。
-	FileBundleID = filePluginID + "+" + fileExecutorID
+	FileBundleID     = filePluginID + "+" + fileExecutorID
+	operationInstall = "install"
+	operationUpgrade = "upgrade"
 )
 
 type Access func(context.Context, string, func(store.Node, *agentclient.Client) error) error
@@ -47,6 +49,7 @@ type CreateRequest struct {
 	ArchiveSha256  string   `json:"archiveSha256"`
 	ComponentID    string   `json:"componentId,omitempty"`
 	NodeIDs        []string `json:"nodeIds"`
+	InstallNodeIDs []string `json:"installNodeIds,omitempty"`
 }
 
 type TargetOption struct {
@@ -57,6 +60,7 @@ type TargetOption struct {
 	OS           string `json:"os,omitempty"`
 	Arch         string `json:"arch,omitempty"`
 	AgentVersion string `json:"agentVersion,omitempty"`
+	Operation    string `json:"operation,omitempty"`
 }
 
 type TargetOptions struct {
@@ -84,6 +88,7 @@ type Target struct {
 	UploadID      string `json:"uploadId,omitempty"`
 	PrepareTaskID string `json:"prepareTaskId,omitempty"`
 	ApplyTaskID   string `json:"applyTaskId,omitempty"`
+	Operation     string `json:"operation,omitempty"`
 }
 
 type Ticket struct {
@@ -134,7 +139,7 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 		case n.Maintenance:
 			t.Reason = "节点已维护下线"
 		case busy:
-			t.Reason = "节点有未结束或待核查的原升级批次"
+			t.Reason = "节点有未结束或待核查的安装或升级批次"
 		default:
 			call, cancel := context.WithTimeout(ctx, rpcTimeout)
 			err := s.access(call, n.ID, func(current store.Node, c *agentclient.Client) error {
@@ -177,6 +182,7 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, compo
 	if err != nil || p == nil {
 		return "无法读取节点包维护策略"
 	}
+	operation := operationUpgrade
 	if componentID == agentComponentID {
 		if !p.GetSupportsAgentUpdate() {
 			return "节点缺少独立更新执行器，请从节点的本机安装入口补齐"
@@ -186,10 +192,20 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, compo
 		if componentID == FileBundleID {
 			pluginID = filePluginID
 		}
-		if !slices.ContainsFunc(inv.GetInstalled(), func(plugin *agentv1.InstalledPlugin) bool {
-			return plugin.GetMetadata().GetPluginId() == pluginID && !plugin.GetUninstallPending() && isDigest(plugin.GetPackageDigest())
-		}) {
-			return "该插件未安装、正在卸载，或无法核实当前构建；未提交更新"
+		installed := inv.GetInstalled()
+		index := slices.IndexFunc(installed, func(plugin *agentv1.InstalledPlugin) bool {
+			return plugin.GetMetadata().GetPluginId() == pluginID
+		})
+		if index == -1 {
+			switch {
+			case componentID == FileBundleID:
+				return "文件插件未安装；请从节点本机安装入口安装文件组件并配置授权"
+			case t.OS == "linux" && pluginID == "process.native":
+				return "首次配置 Linux 原生 Runner 需要节点本机安装入口，请先补齐运行环境"
+			}
+			operation = operationInstall
+		} else if plugin := installed[index]; plugin.GetUninstallPending() || !isDigest(plugin.GetPackageDigest()) {
+			return "该插件正在卸载或无法核实当前构建；未提交安装或升级"
 		}
 		if componentID == FileBundleID {
 			trusted := p.GetTrustedFileBundleSha256()
@@ -207,6 +223,7 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, compo
 	if !p.GetAcceptsUnsignedArchives() && (i.SignatureStatus != "verified" || i.SigningKeyID == "" || !slices.Contains(p.GetTrustedKeyIds(), i.SigningKeyID)) {
 		return "节点要求受信发行签名，当前预检无法确认符合节点策略"
 	}
+	t.Operation = operation
 	return ""
 }
 
@@ -264,6 +281,16 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 			return Batch{}, ErrInvalid
 		}
 	}
+	if len(req.InstallNodeIDs) != 0 && (componentID == agentComponentID || componentID == FileBundleID) {
+		return Batch{}, fmt.Errorf("%w：仅独立插件包支持网页安装", ErrInvalid)
+	}
+	installNodes := make(map[string]bool, len(req.InstallNodeIDs))
+	for _, id := range req.InstallNodeIDs {
+		if installNodes[id] || !slices.Contains(ids, id) {
+			return Batch{}, fmt.Errorf("%w：安装节点必须在所选节点内，且不能重复", ErrInvalid)
+		}
+		installNodes[id] = true
+	}
 	replay := func(ctx context.Context) (Batch, error) {
 		b, err := s.get(ctx, actor.ID, req.ConfirmationID)
 		if err != nil {
@@ -273,7 +300,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 			return Batch{}, ErrConflict
 		}
 		for j, t := range b.Targets {
-			if t.NodeID != ids[j] {
+			if t.NodeID != ids[j] || (t.Operation == operationInstall) != installNodes[t.NodeID] {
 				return Batch{}, ErrConflict
 			}
 		}
@@ -311,7 +338,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		if componentID != agentComponentID {
 			b.PluginID = componentID
 		}
-		err := s.db.InsertNodeUpgrade(ctx, b, ids, now.Add(unsubmittedWindow))
+		err := s.db.InsertNodeUpgrade(ctx, b, ids, installNodes, now.Add(unsubmittedWindow))
 		created = err == nil
 		return err
 	})
@@ -325,6 +352,9 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 				label = "确认节点文件组件组合更新批次：" + FileBundleID
 			} else if componentID != agentComponentID {
 				label = "确认节点插件更新批次：" + componentID
+				if len(installNodes) != 0 {
+					label = fmt.Sprintf("确认节点插件批次：%s（安装 %d 台，升级 %d 台）", componentID, len(installNodes), len(ids)-len(installNodes))
+				}
 			}
 			s.record(persist, actor.ID, actor.Username, "submitNodeUpgrade", label, b.ID, "accepted", 202)
 		}
@@ -343,7 +373,11 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 }
 
 func targetOf(t store.NodeUpgradeTarget) Target {
-	return Target{NodeID: t.NodeID, Name: t.Name, Status: t.Status, Message: t.Message, UploadID: t.UploadID, PrepareTaskID: t.PrepareTaskID, ApplyTaskID: t.ApplyTaskID}
+	out := Target{NodeID: t.NodeID, Name: t.Name, Status: t.Status, Message: t.Message, UploadID: t.UploadID, PrepareTaskID: t.PrepareTaskID, ApplyTaskID: t.ApplyTaskID}
+	if t.Install {
+		out.Operation = operationInstall
+	}
+	return out
 }
 func batchOf(b store.NodeUpgradeBatch) Batch {
 	return Batch{ID: b.ID, InspectionID: b.InspectionID, ComponentID: effectiveComponent(b.PluginID), ArchiveSha256: b.ArchiveSHA256, Size: b.Size, CreatedAt: b.CreatedAt, Targets: []Target{}}
@@ -428,6 +462,19 @@ func (s *Service) record(ctx context.Context, owner int64, username, op, label, 
 		return false
 	}
 	return true
+}
+
+func targetOperationLabel(b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) string {
+	switch {
+	case t.Install:
+		return "节点插件安装：" + t.Name + " / " + b.PluginID
+	case b.PluginID == FileBundleID:
+		return "节点文件组件组合更新：" + t.Name + " / " + FileBundleID
+	case b.PluginID != "":
+		return "节点插件更新：" + t.Name + " / " + b.PluginID
+	default:
+		return "节点升级：" + t.Name
+	}
 }
 
 func auditTarget(b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) string {

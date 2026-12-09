@@ -715,6 +715,42 @@ test('确认回执丢失时：只有预检、摘要、大小与节点集合唯�
   );
 });
 
+test('插件混合安装与升级：目标、回执和恢复关联保留安装意图', () => {
+  const options = parseNodeTargets({ ...targetsSample, componentId: 'plugin.one', targets: [
+    { nodeId: 'node-1', name: '一', eligible: true, operation: 'install' },
+    { nodeId: 'node-2', name: '二', eligible: true, operation: 'upgrade' },
+    { nodeId: 'node-3', name: '三', eligible: false },
+  ] });
+  assert.deepEqual(options.targets.map((target) => target.operation), ['install', 'upgrade', undefined]);
+  assert.equal(parseNodeTargets({ ...targetsSample, targets: [{ nodeId: 'n', name: 'n', eligible: true, operation: 'other' }] }), undefined);
+  const batch = parseNodeApplicationBatch({ ...batchSample, componentId: 'plugin.one', targets: [
+    { nodeId: 'node-1', name: '一', operation: 'install', status: 'updated' },
+    { nodeId: 'node-2', name: '二', status: 'updated' },
+  ] });
+  const submission = { inspectionId: batch.inspectionId, componentId: batch.componentId, confirmationId: batch.id, archiveSha256: batch.archiveSha256, size: batch.size, nodeIds: ['node-1', 'node-2'], installNodeIds: ['node-1'], createdAt: 1 };
+  assert.equal(findBatchForSubmission([batch], submission), batch);
+  assert.equal(findBatchForSubmission([batch], { ...submission, installNodeIds: [] }), undefined);
+  assert.equal(findBatchForSubmission([batch], { ...submission, installNodeIds: ['node-2'] }), undefined);
+  assert.equal(findBatchForSubmission([batch], { ...submission, installNodeIds: ['node-3'] }), undefined);
+  assert.equal(sameNodeBatch(batch, { ...batch, targets: batch.targets.map(({ operation, ...target }) => target) }), false);
+  assert.equal(nodeTargetStatusMeta('updated', 'install').label, '已安装');
+  assert.equal(nodeTargetStatusMeta('updated').label, '已更新');
+  assert.equal(nodeBatchCountsText(batch.targets), '已安装 1 · 已更新 1');
+  useWindowStorage();
+  storeNodeSubmission(submission);
+  assert.deepEqual(readNodeSubmission(), submission);
+  storeNodeSubmission({ ...submission, installNodeIds: ['node-3'] });
+  assert.equal(readNodeSubmission(), undefined);
+  storeNodeSubmission({ ...submission, installNodeIds: ['node-1', 'node-1'] });
+  assert.equal(readNodeSubmission(), undefined);
+  assert.equal(parseNodeApplicationBatch({ ...batch, targets: [{ nodeId: 'n', name: 'n', status: 'updated', operation: 'other' }] }), undefined);
+  assert.equal(parseNodeApplicationBatch({ ...batch, targets: [batch.targets[0], batch.targets[0]] }), undefined);
+  const page = readFileSync(new URL('../src/pages/system-upgrade/NodeUpgrade.tsx', import.meta.url), 'utf8');
+  assert.match(page, /installNodeIds: selectedTargets\.filter\(\(target\) => target\.operation === 'install'\)/);
+  assert.match(page, /installNodeIds: record\.installNodeIds/);
+  assert.match(page, /target\.operation === 'install' \? '安装' : '升级'/);
+});
+
 test('确认编号：32 位小写十六进制，可重复生成且不撞车', () => {
   const first = createConfirmationId();
   const second = createConfirmationId();
@@ -875,9 +911,12 @@ test('真实契约：节点升级接口、请求体与批次状态枚举与页�
     assert.ok(options.required.includes(field), `NodeUpgradeOptions 必须包含 ${field}`);
   }
   assert.ok(options.required.includes('componentId'));
+  assert.deepEqual(options.properties.targets.items.properties.operation.enum, ['install', 'upgrade']);
   const confirmation = document.components.schemas.NodeUpgradeConfirmation;
   assert.equal(confirmation.properties.componentId.type, 'string');
   assert.ok(!confirmation.required.includes('componentId'));
+  assert.equal(confirmation.properties.installNodeIds.type, 'array');
+  assert.ok(!confirmation.required.includes('installNodeIds'));
   for (const field of ['confirmationId', 'archiveSha256', 'nodeIds']) {
     assert.ok(confirmation.required.includes(field), `NodeUpgradeConfirmation 必须包含 ${field}`);
   }
@@ -886,6 +925,7 @@ test('真实契约：节点升级接口、请求体与批次状态枚举与页�
   for (const field of ['id', 'inspectionId', 'archiveSha256', 'size', 'createdAt', 'targets']) {
     assert.ok(batch.required.includes(field), `NodeUpgradeBatch 必须包含 ${field}`);
   }
+  assert.deepEqual(batch.properties.targets.items.properties.operation.enum, ['install', 'upgrade']);
   const statusEnum = batch.properties.targets.items.properties.status.enum;
   assert.deepEqual(statusEnum, [
     'pending',

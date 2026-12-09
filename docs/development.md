@@ -18,7 +18,7 @@
 
 参考范围来自 MCSManager 的[中文说明](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/README_ZH.md#功能特性)、[面板路由](https://github.com/MCSManager/MCSManager/tree/da1cb82382750bbceed0783e54269cdf994042a6/panel/src/app/routers)、[功能规格](https://github.com/MCSManager/MCSManager/tree/da1cb82382750bbceed0783e54269cdf994042a6/openspec/specs)和[前端模块](https://github.com/MCSManager/MCSManager/tree/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/widgets)。每轮开工从对应项补齐入口、角色、Agent 能力、失败/断线语义，不以出现菜单代替功能完成。
 
-**唯一 Web 升级入口**：面板和节点都从「设置 → 系统升级」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
+**唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
 ## 本轮：实例文件管理
 
@@ -42,6 +42,12 @@
 - 兼容接口：`GetPolicy` 在节点确实具备能力时通过新增的 `trusted_file_bundle_sha256` 返回认可的整包摘要；旧节点不返回。`Prepare` 返回两项可应用的当前构建，`Apply` 必须同时指定两项；回执按原摘要、原任务核对两项均已应用、两项均无需更新、确定未改动、两项均已恢复或结果待核查。面板以 `file.manager+gsm-file-executor` 作为一个批次标识，不作为节点组件 ID；回退旧面板前先收尾在途批次。
 - 同批 Windows x86_64 ZIP 只含 `file.manager`，识别为独立插件包，只允许选择匹配平台、已安装插件的 Windows 节点；原热更新路径不重启 Agent，不走 Linux 执行器或授权流程。
 - 验证两平台原包摘要、Windows/Linux 互斥选点、错包和旧节点拒绝、两节点只升所选、两项都成功/无需更新/明确回退/不明待核查、重读不重发；节点事务需覆盖执行器换盘前后及 Worker 切换前后中断、并发卸载或启用、仅回退所选组件。保留普通插件与 Agent 本体回归。按实际改动构建 Linux x86_64 节点维护套件及 Windows/Linux x86_64 面板；默认不部署、不运行实测。
+
+### 本轮修订：选点升级/安装插件
+
+- 将唯一网页入口改名为「设置 → 升级/安装插件」。超级管理上传独立插件包、选其中一个插件及指定节点（默认不选）；已安装节点显示「升级」，确实不存在的节点显示「安装」，正在卸载或构建不可核实的节点不选。保留 Agent、面板和已授权 Linux 文件组件组合的现有升级路径，不以远程首装替代 Linux 宿主环境配置。
+- 复用 Agent 已有 `PackageService.Prepare/Apply` 和持久任务：独立插件在节点缺失时已有安装路径，锁内复核预览的原构建或缺失状态，首装遵循插件清单的默认启用值；不改 Agent、插件或框架。纯插件不能替代面板的用户授权和选点确认，不另做 RPC，也不绕过高权限执行器或 Runner 的本机前置条件。沿用同源 Cookie 授权、节点直传、签名/平台/大小校验。现有目标查询补充 `operation`，确认增加 `installNodeIds`（缺省仍只升级），随批次持久化；签票和 Prepare 均核对安装/升级意图不变。断连继续查原任务，不自动重放。
+- 审计复用 `submitNodeUpgrade`、`issueNodeUpgradeTicket`、`finishNodeUpgrade`，记录发起人、批次/节点、所选插件与安装/升级及结果，不记录归档正文、原始 URL 或票据。验证混合选点、状态变化拒绝、旧批次仅升级、节点实际回执、审计及其他组件回归。按负责人要求仅交面板源码，不构建交付制品，不部署、不实测。
 
 ### 本轮修订：直接移除节点登记
 

@@ -72,7 +72,11 @@ func TestNodePluginUpgradeRoutesBindInspectedComponent(t *testing.T) {
 		if err := f.app.Store.SetNodeMaintenance(t.Context(), "node-fixture", false); err != nil {
 			t.Fatal(err)
 		}
-		body := `{"confirmationId":"route-confirmation-` + tc.id + `","archiveSha256":"` + digest + `","componentId":"` + tc.choice + `","nodeIds":["node-fixture"]}`
+		install, operation := "", ""
+		if tc.os == "windows" {
+			install, operation = `,"installNodeIds":["node-fixture"]`, "install"
+		}
+		body := `{"confirmationId":"route-confirmation-` + tc.id + `","archiveSha256":"` + digest + `","componentId":"` + tc.choice + `","nodeIds":["node-fixture"]` + install + `}`
 		req := systemUpgradeRequest(http.MethodPost, f.adminSession, "application/json", strings.NewReader(body))
 		req.URL.Path = base + "/node-applications"
 		got := systemUpgradeServe(f, req)
@@ -83,7 +87,7 @@ func TestNodePluginUpgradeRoutesBindInspectedComponent(t *testing.T) {
 			continue
 		}
 		var batch nodeupgrade.Batch
-		if got.Code != http.StatusAccepted || json.Unmarshal(got.Body.Bytes(), &batch) != nil || batch.ComponentID != tc.choice || len(batch.Targets) != 1 || batch.Targets[0].Status != "pending" {
+		if got.Code != http.StatusAccepted || json.Unmarshal(got.Body.Bytes(), &batch) != nil || batch.ComponentID != tc.choice || len(batch.Targets) != 1 || batch.Targets[0].Status != "pending" || batch.Targets[0].Operation != operation {
 			t.Fatalf("组件包确认：%d %s", got.Code, got.Body)
 		}
 		rows, err := f.app.Store.NodeUpgradeBatches(t.Context(), f.admin.ID, batch.ID)

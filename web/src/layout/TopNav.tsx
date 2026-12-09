@@ -44,7 +44,7 @@ const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
     title: '系统与审计',
     items: [
       { key: 'settings', label: '面板设置', icon: <IconSetting /> },
-      { key: 'upgrade', label: '系统升级', icon: <IconVersionStroked /> },
+      { key: 'upgrade', label: '升级/安装插件', icon: <IconVersionStroked /> },
       { key: 'audit', label: '操作审计', icon: <IconHistory /> },
       { key: 'logs', label: '面板日志', icon: <IconFile /> },
     ],
@@ -81,7 +81,7 @@ interface TopNavProps {
 /**
  * 顶栏主导航（无全局侧栏）：
  * 严格按「概览 / 实例 / 用户 / 设置 ▾」排序（普通用户隐藏「用户」）；
- * 节点管理、任务中心、面板设置、系统升级、操作审计、面板日志及框架验证按角色分组收纳在「设置 ▾」中；
+ * 节点管理、任务中心、面板设置、升级/安装插件、操作审计、面板日志及框架验证按角色分组收纳在「设置 ▾」中；
  * API 接口页（#/api）不放入顶栏，仅从个人中心对应卡片一键跳转进入。
  */
 export function TopNav({ route, role, onNavigate }: TopNavProps) {

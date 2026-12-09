@@ -144,8 +144,8 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
           bordered
           icon={null}
           closeIcon={null}
-          title="校验通过，未执行升级"
-          description="面板已完成只读校验。面板升级与节点组件升级分别确认；独立插件包可选择一个插件和目标节点，具体限制见下方。预览本身不会执行升级。"
+          title="校验通过，未执行操作"
+          description="面板已完成只读校验。面板升级与节点组件操作分别确认；独立插件包可选择一个插件和目标节点安装或升级，具体限制见下方。预览本身不会执行操作。"
         />
       ) : (
         <Banner
@@ -211,12 +211,12 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
               bordered
               icon={null}
               closeIcon={null}
-              title="节点组件升级方式见下方"
-              description={agentIncluded ? '包内含 Agent，可在下方选择节点；插件请使用独立插件包。节点默认不选。' : fileComponentsIncluded ? '文件插件和文件执行器可作为一项在下方选择节点；节点默认不选，实际资格以逐节点结果为准。' : '独立插件包可在下方选择一个插件和节点；其他含文件执行器的包请使用同批 Linux 本机安装入口。'}
+              title="节点组件操作方式见下方"
+              description={agentIncluded ? '包内含 Agent，可在下方选择节点；插件请使用独立插件包。节点默认不选。' : fileComponentsIncluded ? '文件插件和文件执行器可作为一项在下方选择节点；节点默认不选，实际资格以逐节点结果为准。' : '独立插件包可在下方选择一个插件和节点安装或升级；需要独立宿主环境的 Linux 文件组件组合首次安装及原生 Runner 请使用本机安装入口。'}
             />
             <ComponentList components={nodeComponents} />
             <p className={styles.note}>
-              节点组件版本只作对照；实际升级由节点按自己的包策略执行。每次确认只应用所选组件。
+              节点组件版本只作对照；实际安装或升级由节点按自己的包策略执行。每次确认只应用所选组件。
             </p>
           </>
         ) : (
@@ -244,7 +244,7 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
       <div className={styles.boundary}>
         <IconInfoCircle aria-hidden="true" />
         <span>
-          预览不等于升级授权。摘要一致只代表与清单相符，不代表发行源可信；面板升级只交给本机执行器，节点升级由节点自己的执行器处理。网页不执行包内程序，也不直接替换文件或重启服务；面板与节点分别确认，互不捆绑。
+          预览不等于操作授权。摘要一致只代表与清单相符，不代表发行源可信；面板升级只交给本机执行器，节点操作由节点自己的执行器处理。网页不执行包内程序，也不直接替换文件或重启服务；面板与节点分别确认，互不捆绑。
         </span>
       </div>
     </section>

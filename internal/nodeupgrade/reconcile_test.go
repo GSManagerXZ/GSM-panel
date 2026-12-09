@@ -33,6 +33,7 @@ type fakeNode struct {
 	now                                         func() time.Time
 	host, pluginID, os                          string
 	fileBundle                                  bool
+	pluginAbsent, uninstallPending, badDigest   bool
 	policy                                      *v1.PackagePolicy
 	upload                                      *v1.PackageUpload
 	prepare, apply                              *v1.TaskStatus
@@ -46,8 +47,12 @@ func (n *fakeNode) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOpti
 		os = "linux"
 	}
 	inv := &v1.PluginInventory{NodeTarget: &v1.PluginTarget{Os: os, Arch: "x86_64"}, AgentVersion: "4.0.0"}
-	if n.pluginID != "" {
-		inv.Installed = []*v1.InstalledPlugin{{Metadata: &v1.PluginMetadata{PluginId: n.pluginID}, PackageDigest: hash}}
+	if n.pluginID != "" && !n.pluginAbsent {
+		digest := hash
+		if n.badDigest {
+			digest = ""
+		}
+		inv.Installed = []*v1.InstalledPlugin{{Metadata: &v1.PluginMetadata{PluginId: n.pluginID}, PackageDigest: digest, UninstallPending: n.uninstallPending}}
 	}
 	return inv, nil
 }
@@ -76,7 +81,12 @@ func (n *fakeNode) Prepare(_ context.Context, r *v1.PreparePackageRequest, _ ...
 	if n.pluginID != "" {
 		componentID, kind = n.pluginID, "plugin"
 	}
-	components := []any{map[string]any{"id": componentID, "kind": kind, "selectable": true, "currentDigest": hash}, map[string]any{"id": "unrelated", "kind": "plugin", "selectable": true}}
+	selected := map[string]any{"id": componentID, "kind": kind, "selectable": true, "currentDigest": hash, "currentVersion": "1.0.0"}
+	if kind == "plugin" && n.pluginAbsent {
+		delete(selected, "currentDigest")
+		selected["currentVersion"] = nil
+	}
+	components := []any{selected, map[string]any{"id": "unrelated", "kind": "plugin", "selectable": true}}
 	if n.fileBundle {
 		components[1] = map[string]any{"id": fileExecutorID, "kind": "fileExecutor", "selectable": true, "currentDigest": hash}
 	}
@@ -309,7 +319,7 @@ func TestNodePluginUpgradePinsComponentAndReconcilesOriginal(t *testing.T) {
 	a, b := f.nodes["A"], f.nodes["B"]
 	a.pluginID, a.policy.SupportsAgentUpdate = plugin, false
 	options, err := f.s.Targets(f.ctx, i, nodes, false, plugin)
-	if err != nil || options.ComponentID != plugin || !options.Targets[0].Eligible || options.Targets[1].Eligible || !strings.Contains(options.Targets[1].Reason, "未安装") {
+	if err != nil || options.ComponentID != plugin || !options.Targets[0].Eligible || options.Targets[0].Operation != operationUpgrade || !options.Targets[1].Eligible || options.Targets[1].Operation != operationInstall {
 		t.Fatal(options, err)
 	}
 	b.pluginID = plugin
@@ -352,6 +362,151 @@ func TestNodePluginUpgradePinsComponentAndReconcilesOriginal(t *testing.T) {
 		return e.Operation == "finishNodeUpgrade" && strings.Contains(e.OperationLabel, plugin)
 	}) {
 		t.Fatal(entries, err)
+	}
+}
+
+func TestNodePluginBatchInstallsOnlyConfirmedMissingTargets(t *testing.T) {
+	f := setup(t)
+	const plugin, batch = "demo.echo", "confirmation-mixed-plugin"
+	i := inspection()
+	i.HasAgent, i.PluginIDs = false, []string{plugin, "unrelated"}
+	nodes, err := f.db.Nodes(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := f.nodes["A"], f.nodes["B"]
+	a.pluginID, b.pluginID, b.pluginAbsent = plugin, plugin, true
+	b.policy.SupportsAgentUpdate, b.loseApply = false, true
+	options, err := f.s.Targets(f.ctx, i, nodes, false, plugin)
+	if err != nil || len(options.Targets) != 2 || options.Targets[0].Operation != operationUpgrade || options.Targets[1].Operation != operationInstall {
+		t.Fatal(options, err)
+	}
+	if events, err := f.log.List(f.ctx, f.actor.ID, 0, 20); err != nil || len(events) != 0 {
+		t.Fatal("只读预检选点不应审计", events, err)
+	}
+	load := func(commit func(Inspection, []store.Node) error) error { return commit(i, nodes) }
+	req := CreateRequest{ConfirmationID: batch, ArchiveSha256: hash, ComponentID: plugin, NodeIDs: []string{"B", "A"}, InstallNodeIDs: []string{"B"}}
+	if _, err := f.s.Create(f.ctx, f.actor, "original", req, load); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	if got, err := f.s.Create(f.ctx, f.actor, "original", req, nil); err != nil || len(got.Targets) != 2 || got.Targets[0].Operation != "" || got.Targets[1].Operation != operationInstall {
+		t.Fatal(got, err)
+	}
+	req.InstallNodeIDs = []string{"A"}
+	if _, err := f.s.Create(f.ctx, f.actor, "original", req, nil); !errors.Is(err, ErrConflict) {
+		t.Fatal("同编号不能更换安装节点", err)
+	}
+	for _, invalid := range [][]string{{"B", "B"}, {"C"}} {
+		req.InstallNodeIDs = invalid
+		if _, err := f.s.Create(f.ctx, f.actor, "original", req, nil); !errors.Is(err, ErrInvalid) {
+			t.Fatal("安装子集必须互异且属于所选节点", err)
+		}
+	}
+	f.ticket(t, batch, "A")
+	f.ticket(t, batch, "B")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	if got := f.target(t, batch, "A", "updated"); got.Operation != "" || strings.Contains(got.Message, "已安装") {
+		t.Fatal(got)
+	}
+	if got := f.target(t, batch, "B", "updated"); got.Operation != operationInstall || !strings.Contains(got.Message, "已安装") || got.ApplyTaskID == "" {
+		t.Fatal(got)
+	}
+	if a.applies != 1 || b.applies != 1 {
+		t.Fatal("安装和升级只应各提交一次")
+	}
+	events, err := f.log.List(f.ctx, f.actor.ID, 0, 20)
+	index := slices.IndexFunc(events, func(e audit.Entry) bool {
+		return e.Operation == "finishNodeUpgrade" && strings.Contains(e.OperationLabel, "安装：节点 B / "+plugin)
+	})
+	if err != nil || len(events) != 5 || index == -1 {
+		t.Fatal(events, err)
+	}
+	detail, err := f.log.Get(f.ctx, events[index].ID, f.actor.ID)
+	if err != nil || detail.TargetID != batch+"/B" || detail.Outcome != "updated" {
+		t.Fatal(detail, err)
+	}
+}
+
+func TestNodePluginIntentCannotChangeBeforeApplication(t *testing.T) {
+	for _, install := range []bool{false, true} {
+		for _, beforeTicket := range []bool{false, true} {
+			name := "升级"
+			if install {
+				name = "安装"
+			}
+			stage := "节点准备前"
+			if beforeTicket {
+				stage = "签票前"
+			}
+			t.Run(name+"/"+stage, func(t *testing.T) {
+				f := setup(t)
+				const plugin, batch = "demo.echo", "confirmation-intent-changed"
+				n := f.nodes["A"]
+				n.pluginID, n.pluginAbsent = plugin, install
+				i := inspection()
+				i.HasAgent, i.PluginIDs = false, []string{plugin}
+				req := CreateRequest{ConfirmationID: batch, ArchiveSha256: hash, ComponentID: plugin, NodeIDs: []string{"A"}}
+				if install {
+					req.InstallNodeIDs = []string{"A"}
+				}
+				nodes, err := f.db.Nodes(f.ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.s.Create(f.ctx, f.actor, "original", req, func(commit func(Inspection, []store.Node) error) error { return commit(i, nodes) }); err != nil {
+					t.Fatal(err)
+				}
+				if beforeTicket {
+					n.pluginAbsent = !install
+					if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) || n.tickets != 0 {
+						t.Fatal("安装状态已变化，不应签票", err)
+					}
+					f.target(t, batch, "A", "notSubmitted")
+				} else {
+					f.ticket(t, batch, "A")
+					n.pluginAbsent = !install
+					f.s.reconcile(f.ctx)
+					f.s.reconcile(f.ctx)
+					f.target(t, batch, "A", "failed")
+				}
+				if n.applies != 0 {
+					t.Fatal("安装状态已变化，不应应用")
+				}
+			})
+		}
+	}
+}
+
+func TestPluginInstallTargetsRequireKnownState(t *testing.T) {
+	f := setup(t)
+	i := inspection()
+	i.HasAgent = false
+	nodes, err := f.db.Nodes(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, pluginID, reason     string
+		absent, pending, badDigest bool
+	}{
+		{"正在卸载", "demo.echo", "正在卸载", false, true, false},
+		{"构建不明", "demo.echo", "无法核实", false, false, true},
+		{"Linux 原生首装", "process.native", "本机安装入口", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := f.nodes["A"]
+			n.pluginID, n.pluginAbsent, n.uninstallPending, n.badDigest = tc.pluginID, tc.absent, tc.pending, tc.badDigest
+			i.PluginIDs = []string{tc.pluginID}
+			got, err := f.s.Targets(f.ctx, i, nodes[:1], false, tc.pluginID)
+			if err != nil || len(got.Targets) != 1 || got.Targets[0].Eligible || got.Targets[0].Operation != "" || !strings.Contains(got.Targets[0].Reason, tc.reason) {
+				t.Fatal(got, err)
+			}
+		})
 	}
 }
 
@@ -406,6 +561,23 @@ func TestPluginUpgradeRejectsNonmatchingReceipts(t *testing.T) {
 				t.Fatalf("接受性应为 %t", tc.valid)
 			}
 		})
+	}
+	target.Install = true
+	for _, tc := range []struct {
+		name    string
+		preview map[string]any
+		want    bool
+	}{
+		{"确认缺失", map[string]any{"id": plugin, "kind": "plugin", "selectable": true, "currentVersion": nil}, true},
+		{"已有构建", selected, false},
+		{"缺少状态", map[string]any{"id": plugin, "kind": "plugin", "selectable": true}, false},
+		{"不可应用", map[string]any{"id": plugin, "kind": "plugin", "selectable": false, "currentVersion": nil}, false},
+		{"摘要不明", map[string]any{"id": plugin, "kind": "plugin", "selectable": true, "currentVersion": nil, "currentDigest": ""}, false},
+	} {
+		r := &v1.TaskStatus{Output: object(map[string]any{"archiveSha256": hash, "uploadId": uploadID, "components": []any{tc.preview}})}
+		if validPreview(r, b, target) != tc.want {
+			t.Fatalf("%s 的接受性应为 %t", tc.name, tc.want)
+		}
 	}
 	for _, reported := range []any{true, "false", nil, false} {
 		r := &v1.TaskStatus{State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"archiveSha256": hash, "applied": []any{plugin}, "agentRestarted": reported})}

@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS panel_node_upgrade_targets (
  terminal_audited INTEGER NOT NULL DEFAULT 0 CHECK (terminal_audited IN (0, 1)),
  PRIMARY KEY(batch_id,node_id)
 );
+CREATE TABLE IF NOT EXISTS panel_node_plugin_installs (
+ batch_id TEXT NOT NULL,
+ node_id TEXT NOT NULL,
+ PRIMARY KEY(batch_id,node_id),
+ FOREIGN KEY(batch_id,node_id) REFERENCES panel_node_upgrade_targets(batch_id,node_id)
+);
 CREATE UNIQUE INDEX IF NOT EXISTS panel_node_upgrade_one_active ON panel_node_upgrade_targets(node_id) WHERE ` + activeNodeUpgrade + `;
 CREATE INDEX IF NOT EXISTS panel_node_upgrade_unlogged ON panel_node_upgrade_targets(batch_id,node_id) WHERE terminal_audited=0 AND NOT (` + activeNodeUpgrade + `);
 `
@@ -62,6 +68,7 @@ type NodeUpgradeTarget struct {
 	UploadID, UploadKey, PrepareTaskID, PrepareKey, ApplyTaskID, ApplyKey string
 	Deadline                                                              time.Time
 	Revision                                                              int64
+	Install                                                               bool
 }
 
 type NodeUpgradeRow struct {
@@ -75,7 +82,7 @@ func (s *Store) HasActiveNodeUpgrade(nodeID string) (bool, error) {
 	return active, err
 }
 
-func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeIDs []string, deadline time.Time) error {
+func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeIDs []string, installNodes map[string]bool, deadline time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -99,14 +106,20 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 		if err := nodeChanged(result, err, ErrNodeUpgradeConflict); err != nil {
 			return err
 		}
+		if installNodes[id] {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO panel_node_plugin_installs(batch_id,node_id) VALUES (?,?)`, b.ID, id); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
 }
 
 const nodeUpgradeSelect = `SELECT b.id,b.owner_id,b.username,b.inspection_id,b.archive_sha256,b.archive_size,b.target_os,b.target_arch,b.signing_key_id,b.created_at_ns,COALESCE(p.plugin_id,''),
- t.node_id,t.name,t.status,t.message,t.upload_id,t.upload_key,t.prepare_task_id,t.prepare_key,t.apply_task_id,t.apply_key,t.deadline_ns,t.revision
+ t.node_id,t.name,t.status,t.message,t.upload_id,t.upload_key,t.prepare_task_id,t.prepare_key,t.apply_task_id,t.apply_key,t.deadline_ns,t.revision,i.node_id IS NOT NULL
  FROM panel_node_upgrade_batches b JOIN panel_node_upgrade_targets t ON b.id=t.batch_id
- LEFT JOIN panel_node_upgrade_plugins p ON b.id=p.batch_id WHERE `
+ LEFT JOIN panel_node_upgrade_plugins p ON b.id=p.batch_id
+ LEFT JOIN panel_node_plugin_installs i ON t.batch_id=i.batch_id AND t.node_id=i.node_id WHERE `
 
 func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) ([]NodeUpgradeRow, error) {
 	rows, err := s.db.QueryContext(ctx, nodeUpgradeSelect+where, args...)
@@ -120,7 +133,7 @@ func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) 
 		var created, deadline int64
 		b, t := &row.Batch, &row.Target
 		err := rows.Scan(&b.ID, &b.OwnerID, &b.Username, &b.InspectionID, &b.ArchiveSHA256, &b.Size, &b.TargetOS, &b.TargetArch, &b.SigningKeyID, &created, &b.PluginID,
-			&t.NodeID, &t.Name, &t.Status, &t.Message, &t.UploadID, &t.UploadKey, &t.PrepareTaskID, &t.PrepareKey, &t.ApplyTaskID, &t.ApplyKey, &deadline, &t.Revision)
+			&t.NodeID, &t.Name, &t.Status, &t.Message, &t.UploadID, &t.UploadKey, &t.PrepareTaskID, &t.PrepareKey, &t.ApplyTaskID, &t.ApplyKey, &deadline, &t.Revision, &t.Install)
 		if err != nil {
 			return nil, err
 		}

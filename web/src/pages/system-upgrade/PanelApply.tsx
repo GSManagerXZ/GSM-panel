@@ -457,7 +457,7 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
             description={applyNote}
           />
           <p className={styles.note}>
-            预检结果仍可查看；页面不会执行面板升级。节点组件的升级方式见下方说明；是否信任发行方与执行器配置由本机安装入口负责。
+            预检结果仍可查看；页面不会执行面板升级。节点组件的操作方式见下方说明；是否信任发行方与执行器配置由本机安装入口负责。
           </p>
         </>
       )}

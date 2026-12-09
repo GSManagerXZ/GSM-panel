@@ -29,7 +29,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
   audit: '操作审计',
   logs: '面板日志',
   settings: '面板设置',
-  upgrade: '系统升级',
+  upgrade: '升级/安装插件',
   me: '个人中心',
   api: 'API 接口',
 };

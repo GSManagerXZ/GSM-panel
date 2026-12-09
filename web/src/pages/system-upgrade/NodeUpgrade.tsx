@@ -122,14 +122,14 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           setTargetResult(undefined);
           setTargetsPhase('error');
           setTargetsError(
-            '节点目标返回的整包摘要与当前预检不一致，已停止选择。请刷新预检后重试；不会提交节点升级。',
+            '节点目标返回的整包摘要与当前预检不一致，已停止选择。请刷新预检后重试；不会提交节点操作。',
           );
           return;
         }
         if (data.componentId !== componentId) {
           setTargetResult(undefined);
           setTargetsPhase('error');
-          setTargetsError('节点目标返回的组件与所选组件不一致，请刷新后重试；未提交升级。');
+          setTargetsError('节点目标返回的组件与所选组件不一致，请刷新后重试；未提交节点操作。');
           return;
         }
         setTargetResult({ inspectionId, data });
@@ -262,10 +262,11 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           confirmationId: record.confirmationId,
           archiveSha256: record.archiveSha256,
           nodeIds: record.nodeIds,
+          ...(record.installNodeIds === undefined || record.installNodeIds.length === 0 ? {} : { installNodeIds: record.installNodeIds }),
         });
         if (findBatchForSubmission([batch], record) === undefined) {
           throw new NodeApplicationError(
-            '面板返回的批次与本次确认的预检、整包摘要或节点集合不一致，未采用这份回执。请刷新批次列表核对，不要重复确认。',
+            '面板返回的批次与本次确认的预检、整包摘要、节点集合或节点操作不一致，未采用这份回执。请刷新批次列表核对，不要重复确认。',
             { status: 202, outcome: 'uncertain' },
           );
         }
@@ -349,6 +350,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       archiveSha256: targets.archiveSha256,
       size: targets.size,
       nodeIds,
+      installNodeIds: selectedTargets.filter((target) => target.operation === 'install').map((target) => target.nodeId),
       createdAt: Date.now(),
     };
     storeNodeSubmission(record);
@@ -441,10 +443,10 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             id="node-upgrade-title"
             className={styles.panelTitle}
           >
-            {agentIncluded ? '节点 Agent 升级' : fileComponentsIncluded ? '节点文件组件组合升级' : '节点插件升级'}
+            {agentIncluded ? '节点 Agent 升级' : fileComponentsIncluded ? '节点文件组件组合升级' : '节点插件升级/安装'}
           </Typography.Title>
           <p className={styles.panelMeta}>
-            {agentIncluded ? '只更新所选节点的 gsm-agent；插件请使用独立插件包。' : fileComponentsIncluded ? '将文件插件与文件执行器作为同一批次更新；请先选择目标节点。' : hasFileExecutor ? '本包不符合文件组件组合更新条件，请按下方说明使用本机入口。' : '先选择一个插件，再选择目标节点；不会连带更新其他组件。'}
+            {agentIncluded ? '只更新所选节点的 gsm-agent；插件请使用独立插件包。' : fileComponentsIncluded ? '将文件插件与文件执行器作为同一批次更新；首次安装需在 Linux 本机配置宿主环境。' : hasFileExecutor ? '本包不符合文件组件组合更新条件，请按下方说明使用本机入口。' : '先选择一个插件，再选择目标节点；节点不存在该插件时安装，已安装时升级。首次安装的启用状态按插件清单决定，节点会核对依赖；不会连带应用其他组件。'}
           </p>
         </div>
         {targetsEnabled ? targetsTag : null}
@@ -452,12 +454,12 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
 
       {hasFileExecutor && !fileComponentsIncluded ? (
         <Banner type="warning" fullMode={false} bordered icon={null} closeIcon={null}
-          title="文件执行器组合包请在 Linux 本机更新"
+          title="文件执行器组合包请在 Linux 本机安装或更新"
           description={(result?.nodeComponents ?? []).some((item) => item.kind === 'plugin' && item.id === 'file.manager') ? '请使用同批 Linux 本机安装入口：先更新 file.manager，已授权节点再选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。' : '请使用同批 Linux 本机安装入口更新包内组件；已授权节点可选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。'} />
       ) : null}
       {agentIncluded && hasPlugins ? <p className={styles.note}>混合包只提供 Agent 选点；如需更新插件，请使用独立插件包。</p> : null}
       {pluginChoices.length > 0 ? (
-        <RadioGroup direction="vertical" name="upgrade-component" aria-label="选择要更新的插件" value={componentId}
+        <RadioGroup direction="vertical" name="upgrade-component" aria-label="选择要升级或安装的插件" value={componentId}
           disabled={submitting} onChange={(event) => {
             setTargetResult(undefined);
             setSelectedIds([]);
@@ -526,8 +528,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
                   bordered
                   icon={null}
                   closeIcon={null}
-                  title="没有可升级的节点"
-                  description="所有节点都不满足本次升级条件；原因直接写在下面每台节点行内，不依赖悬停。"
+                  title="没有可选节点"
+                  description="所有节点都不满足本次操作条件；原因直接写在下面每台节点行内，不依赖悬停。"
                 />
               ) : null}
 
@@ -538,18 +540,18 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
                   disabled={eligibleTargets.length === 0}
                   onChange={(event) => toggleAll(event.target.checked === true)}
                 >
-                  全选可升级节点
+                  全选可操作节点
                 </Checkbox>
                 <span className={styles.metaText}>
                   已选 <span className={pageStyles.mono}>{selectedCount}</span> 台 · 默认不选
                 </span>
               </div>
 
-              <ul className={styles.nodeList} aria-label="可选升级节点">
+              <ul className={styles.nodeList} aria-label="节点操作选择">
                 {targets.targets.map((target) => {
                   const reason = (target.reason ?? '').trim();
                   const eligible = target.eligible;
-                  const meta = eligible ? '可选' : '不可选';
+                  const meta = eligible ? (target.operation === 'install' ? '安装' : '升级') : '不可选';
                   return (
                     <li key={target.nodeId} className={styles.nodeItem}>
                       <Checkbox
@@ -557,7 +559,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
                         checked={eligible && selectedIds.includes(target.nodeId)}
                         disabled={!eligible}
                         onChange={(event) => toggleNode(target.nodeId, event.target.checked === true)}
-                        aria-label={`选择节点 ${textOr(target.name, target.nodeId)}（${target.nodeId}）`}
+                        aria-label={`选择节点 ${textOr(target.name, target.nodeId)}（${target.nodeId}），${meta}`}
                         extra={
                           reason !== '' ? (
                             <span className={styles.nodeReason}>
@@ -625,7 +627,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
               }
               onClick={openConfirm}
             >
-              确认升级所选节点
+              确认所选节点操作
             </Button>
             <Button icon={<IconRefresh />} onClick={refreshTargets}>
               刷新节点列表
@@ -651,7 +653,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
               id="node-pending-title"
               className={styles.panelTitle}
             >
-              节点升级确认待核对
+              节点操作确认待核对
             </Typography.Title>
             <p className={styles.panelMeta}>
               确认请求没有收到批次回执；请按原确认编号核对批次列表。
@@ -707,7 +709,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             },
             {
               key: '目标节点',
-              value: <span className={pageStyles.mono}>{pendingSubmission.nodeIds.length} 台</span>,
+              value: <span className={pageStyles.mono}>{pendingSubmission.nodeIds.length} 台（安装 {(pendingSubmission.installNodeIds ?? []).length} 台，升级 {pendingSubmission.nodeIds.length - (pendingSubmission.installNodeIds ?? []).length} 台）</span>,
             },
             {
               key: '发起时间（UTC）',
@@ -759,7 +761,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             id="node-batches-title"
             className={styles.panelTitle}
           >
-            节点升级批次
+            节点操作批次
           </Typography.Title>
           <p className={styles.panelMeta}>
             关闭或刷新页面后可按批次编号找回本人批次；查看回执不会重传或重新签票。
@@ -786,11 +788,11 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
         <Skeleton active placeholder={<Skeleton.Paragraph rows={4} />} loading />
       ) : sortedBatches.length === 0 ? (
         <Empty
-          title="还没有节点升级批次"
+          title="还没有节点操作批次"
           description="选择节点并确认后，批次会出现在这里；关闭页面也可以回来核对。"
         />
       ) : (
-        <ul className={styles.batchList} aria-label="节点升级批次列表">
+        <ul className={styles.batchList} aria-label="节点操作批次列表">
           {sortedBatches.map((batch) => {
             const summary = nodeBatchSummary(batch.targets);
             const counts = nodeBatchCountsText(batch.targets);
@@ -874,7 +876,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       {confirmOpen && targets !== undefined ? (
         <Modal
           visible={confirmOpen}
-          title="确认升级所选节点的组件"
+          title="确认所选节点的组件操作"
           onCancel={closeConfirm}
           footer={null}
           maskClosable={false}
@@ -922,6 +924,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             <ul className={styles.confirmNodeList}>
               {selectedTargets.map((target) => (
                 <li key={target.nodeId}>
+                  <strong>{target.operation === 'install' ? '安装' : '升级'}</strong>：{' '}
                   <span>{textOr(target.name, '未命名节点')}</span>{' '}
                   <span className={pageStyles.mono}>{target.nodeId}</span>
                 </li>
@@ -936,7 +939,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             icon={null}
             closeIcon={null}
             title="浏览器会逐台直接上传到节点"
-            description={agentIncluded ? '面板不转发包内容。每台节点单独领票、上传并应用，一台失败不会撤销其他台。Agent 换版时节点可能短暂断开。' : fileComponentsIncluded ? '每台节点在同一批次更新 file.manager 和 gsm-file-executor，保留既有授权。真正应用时会短暂停止并重启原 Agent 管理服务，连接和文件操作短暂中断；两项均无需更新时不重启。不更换 Agent 本体，不停止游戏、Runner 或容器，不更新面板或其他组件。一台失败不会撤销其他台。' : '面板不转发包内容。每台节点单独领票、上传并应用所选插件，一台失败不会撤销其他台；不会更新其他插件或 Agent。'}
+            description={agentIncluded ? '面板不转发包内容。每台节点单独领票、上传并应用，一台失败不会撤销其他台。Agent 换版时节点可能短暂断开。' : fileComponentsIncluded ? '每台节点在同一批次更新 file.manager 和 gsm-file-executor，保留既有授权。真正应用时会短暂停止并重启原 Agent 管理服务，连接和文件操作短暂中断；两项均无需更新时不重启。不更换 Agent 本体，不停止游戏、Runner 或容器，不更新面板或其他组件。一台失败不会撤销其他台。' : '面板不转发包内容。每台节点单独领票、上传并按上方意图安装或升级所选插件；首次安装的启用状态按插件清单决定，由节点核对依赖。一台失败不会撤销其他台；不会更新其他插件或 Agent。'}
           />
 
           {canReuseFile ? (
@@ -955,7 +958,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             />
           )}
 
-          <p className={styles.note}>本次只更新所选组件，不会同时更新面板或其他节点组件。</p>
+          <p className={styles.note}>本次只应用所选组件，不会同时更新面板或其他节点组件。</p>
 
           <p className={styles.note}>
             关闭页面不会取消已受理的节点任务；浏览器直传进行中离开页面会中止传输，回来后只能刷新回执核对，不会自动重传或重新签票。

@@ -130,6 +130,7 @@ export interface NodeTarget {
   nodeId: string;
   name: string;
   eligible: boolean;
+  operation?: 'install' | 'upgrade';
   /** 不可选原因必须展示，不依赖悬停 */
   reason?: string;
   os?: string;
@@ -150,6 +151,7 @@ export interface NodeApplicationTarget {
   nodeId: string;
   name: string;
   status: string;
+  operation?: 'install' | 'upgrade';
   message?: string;
   uploadId?: string;
   prepareTaskId?: string | number;
@@ -171,6 +173,7 @@ export interface NodeApplicationRequest {
   confirmationId: string;
   archiveSha256: string;
   nodeIds: string[];
+  installNodeIds?: string[];
 }
 
 export interface NodeUploadTicket {
@@ -525,7 +528,7 @@ function toNodeApplicationError(error: ApiError): NodeApplicationError {
   const reason = error.reason.trim();
   const hint = reason === '' ? nodeApplicationSubmitHint(error.status) : reason;
   return new NodeApplicationError(
-    `确认节点升级失败：${error.path} 返回 ${error.status}${hint === '' ? '' : `（${hint}）`}`,
+    `确认节点操作失败：${error.path} 返回 ${error.status}${hint === '' ? '' : `（${hint}）`}`,
     { status: error.status, outcome: classifyNodeApplicationSubmitStatus(error.status) },
   );
 }
@@ -573,7 +576,7 @@ export async function createNodeApplication(
       throw toNodeApplicationError(error);
     }
     throw new NodeApplicationError(
-      `确认节点升级失败：${error instanceof Error ? error.message : String(error)}。请求可能已经到达面板，请按原确认编号刷新批次列表核对，不要重复确认。`,
+      `确认节点操作失败：${error instanceof Error ? error.message : String(error)}。请求可能已经到达面板，请按原确认编号刷新批次列表核对，不要重复确认。`,
       { status: 0, outcome: 'uncertain' },
     );
   }
@@ -584,7 +587,7 @@ export async function listNodeApplications(): Promise<NodeApplicationBatch[]> {
   const path = NODE_APPLICATIONS_PATH;
   const parsed = parseNodeApplicationList(await requestJson<unknown>(path));
   if (parsed === undefined) {
-    throw new Error(`读取节点升级批次失败：${path} 的响应缺少 batches 或批次字段不完整`);
+    throw new Error(`读取节点操作批次失败：${path} 的响应缺少 batches 或批次字段不完整`);
   }
   return parsed.batches;
 }
@@ -594,7 +597,7 @@ export async function getNodeApplication(batchID: string): Promise<NodeApplicati
   const path = nodeApplicationPath(batchID);
   const parsed = parseNodeApplicationBatch(await requestJson<unknown>(path));
   if (parsed === undefined) {
-    throw new Error(`读取节点升级批次失败：${path} 的响应缺少批次或节点字段`);
+    throw new Error(`读取节点操作批次失败：${path} 的响应缺少批次或节点字段`);
   }
   return parsed;
 }

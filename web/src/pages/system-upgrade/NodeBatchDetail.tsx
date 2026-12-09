@@ -151,7 +151,7 @@ function runPhaseText(phase: RunPhase, nodeLabel: string | undefined): string {
 }
 
 /**
- * 单个节点升级批次的持久回执与浏览器直传。
+ * 单个节点操作批次的持久回执与浏览器直传。
  * PUT 只使用票据地址一次；成功或失败都只通知一次 /uploaded，让服务端核对存档，
  * 不把浏览器通知当成成功证据，也不自动重传或重新签票。
  */
@@ -203,7 +203,7 @@ export function NodeBatchDetail({
 
   useEffect(() => {
     if (polling.data !== undefined && !runActiveRef.current && polling.data.componentId === expectedComponentId) {
-      setBatch(polling.data);
+      setBatch((current) => current === undefined || sameNodeBatch(current, polling.data!) ? polling.data : current);
     }
   }, [polling.data, expectedComponentId]);
 
@@ -232,6 +232,7 @@ export function NodeBatchDetail({
   const manualFile = fileState === 'ready' ? selectedFile : null;
   const resolvedFile = manualFile ?? trustedFile;
 
+  const receiptMismatch = polling.data !== undefined && (polling.data.componentId !== expectedComponentId || (batch !== undefined && !sameNodeBatch(batch, polling.data)));
   const targets = batch?.targets ?? [];
   const pendingUnsigned = targets.filter(
     (target) => target.status === 'pending' && (target.uploadId ?? '').trim() === '',
@@ -338,7 +339,7 @@ export function NodeBatchDetail({
   }, []);
 
   const startUploads = useCallback(async () => {
-    if (resolvedFile === null || (polling.data !== undefined && polling.data.componentId !== expectedComponentId) || runActiveRef.current || ACTIVE_RUNS.has(batchId)) {
+    if (resolvedFile === null || receiptMismatch || runActiveRef.current || ACTIVE_RUNS.has(batchId)) {
       return;
     }
     ACTIVE_RUNS.add(batchId);
@@ -381,15 +382,14 @@ export function NodeBatchDetail({
       batch === undefined ||
       working.id !== batchId ||
       working.componentId !== expectedComponentId ||
-      working.componentId !== batch.componentId ||
-      working.archiveSha256.toLowerCase() !== batch.archiveSha256.toLowerCase() ||
+      !sameNodeBatch(working, batch) ||
       working.size !== resolvedFile.size
     ) {
       if (mountedRef.current) {
         setRunIssue({
-          title: '批次摘要与本地文件不一致',
+          title: '批次或本地文件不一致',
           message:
-            '刷新后的批次摘要或大小与当前文件不一致，未开始直传。请重新选择与批次记录一致的发行包；页面不会上传不匹配的文件。',
+            '刷新后的批次身份、节点操作、摘要或大小与当前记录不一致，未开始直传。请收起回执并核对批次及发行包；页面不会上传不匹配的文件。',
           uncertain: false,
           tone: 'danger',
         });
@@ -510,7 +510,7 @@ export function NodeBatchDetail({
           // 只通知一次：用于确认一次丢失的 PUT 回执；服务端会自行查封存
           try {
             const updated = await markNodeUploaded(batchId, next.nodeId);
-            if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份或组件不一致');
+            if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份、组件或节点操作不一致');
             working = updated;
             if (mountedRef.current) {
               setBatch(updated);
@@ -538,7 +538,7 @@ export function NodeBatchDetail({
         }
         try {
           const updated = await markNodeUploaded(batchId, next.nodeId);
-          if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份或组件不一致');
+          if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份、组件或节点操作不一致');
           working = updated;
           if (mountedRef.current) {
             setBatch(updated);
@@ -580,7 +580,7 @@ export function NodeBatchDetail({
         reloadPolling();
       }
     }
-  }, [batch, batchId, expectedComponentId, onBatchChanged, onRunActiveChange, polling.data, reloadPolling, resolvedFile]);
+  }, [batch, batchId, expectedComponentId, onBatchChanged, onRunActiveChange, receiptMismatch, reloadPolling, resolvedFile]);
 
   useEffect(() => {
     if (!autoStart || autoStartDoneRef.current) {
@@ -606,8 +606,8 @@ export function NodeBatchDetail({
   ]);
 
   const pollingBanner = (() => {
-    if (polling.data !== undefined && polling.data.componentId !== expectedComponentId) {
-      return <Banner type="danger" fullMode={false} bordered icon={null} closeIcon={null} title="批次组件不一致" description="服务端回执的组件与本机记录不一致，已停止使用该回执。请收起后在批次列表核对服务端记录；不会自动领票或上传。" />;
+    if (receiptMismatch) {
+      return <Banner type="danger" fullMode={false} bordered icon={null} closeIcon={null} title="批次身份或节点意图不一致" description="服务端回执与当前批次记录不一致，已停止使用该回执。请收起后在批次列表核对服务端记录；不会自动领票或上传。" />;
     }
     if (polling.failureKind === 'missing') {
       return (
@@ -675,7 +675,7 @@ export function NodeBatchDetail({
     );
   })();
 
-  if (polling.data !== undefined && polling.data.componentId !== expectedComponentId) {
+  if (receiptMismatch) {
     return <section className={styles.panel}>{pollingBanner}<Button onClick={onClose}>收起回执</Button></section>;
   }
 
@@ -690,7 +690,7 @@ export function NodeBatchDetail({
               id="node-batch-loading-title"
               className={styles.panelTitle}
             >
-              节点升级批次
+              节点操作批次
             </Typography.Title>
             <p className={styles.panelMeta}>
               批次编号 <span className={pageStyles.mono}>{batchId}</span>
@@ -757,7 +757,7 @@ export function NodeBatchDetail({
       <div className={styles.panelHead}>
         <div className={styles.headText}>
           <Typography.Title heading={5} component="h2" id="node-batch-title" className={styles.panelTitle}>
-            节点升级批次
+            节点操作批次
           </Typography.Title>
           <p className={styles.panelMeta}>
             批次编号 <span className={pageStyles.mono}>{shortId(batch.id, 18)}</span>
@@ -831,7 +831,7 @@ export function NodeBatchDetail({
                   name="node-archive"
                   hidden
                   tabIndex={-1}
-                  aria-label="选择与节点升级批次一致的发行包"
+                  aria-label="选择与节点操作批次一致的发行包"
                   onChange={handleFileChange}
                   disabled={fileState === 'hashing'}
                 />
@@ -909,7 +909,7 @@ export function NodeBatchDetail({
                 name="node-archive"
                 hidden
                 tabIndex={-1}
-                aria-label="选择与节点升级批次一致的发行包"
+                aria-label="选择与节点操作批次一致的发行包"
                 onChange={handleFileChange}
               />
               <div className={styles.actions}>
@@ -942,7 +942,7 @@ export function NodeBatchDetail({
           bordered
           icon={null}
           closeIcon={null}
-          title={summary?.good === true ? '批次内节点均已更新或无需更新' : '本轮直传已结束'}
+          title={summary?.good === true ? '批次内节点均已完成' : '本轮直传已结束'}
           description={runNotice}
         />
       )}
@@ -974,12 +974,12 @@ export function NodeBatchDetail({
         {targets.length === 0 ? (
           <Empty
             title="批次没有节点回执"
-            description="面板返回的批次没有 targets 项。请刷新回执；这不能当作升级成功。"
+            description="面板返回的批次没有 targets 项。请刷新回执；这不能当作操作成功。"
           />
         ) : (
-          <ul className={styles.targetList} aria-label="节点升级回执">
+          <ul className={styles.targetList} aria-label="节点操作回执">
             {targets.map((target, index) => {
-              const meta = nodeTargetStatusMeta(target.status);
+              const meta = nodeTargetStatusMeta(target.status, target.operation);
               const ids: Array<{ label: string; value: string }> = [];
               if (target.uploadId !== undefined) {
                 ids.push({ label: '上传编号', value: target.uploadId });
@@ -996,6 +996,7 @@ export function NodeBatchDetail({
                   <div className={styles.targetHead}>
                     <span className={styles.targetName}>{textOr(target.name, '未命名节点')}</span>
                     <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{target.nodeId}</span>
+                    <Tag size="small" color="grey">{target.operation === 'install' ? '安装' : '升级'}</Tag>
                     <Tag size="small" color={meta.tone}>
                       {meta.label}
                     </Tag>

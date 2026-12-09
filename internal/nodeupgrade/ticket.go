@@ -121,7 +121,12 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		if b.SigningKeyID != "" {
 			i.SignatureStatus = "verified"
 		}
-		if reason := checkPolicy(call, c, i, effectiveComponent(b.PluginID), &TargetOption{}); reason != "" {
+		var selected TargetOption
+		reason := checkPolicy(call, c, i, effectiveComponent(b.PluginID), &selected)
+		if reason == "" && (selected.Operation == operationInstall) != t.Install {
+			reason = "插件安装状态与原确认不符，未提交；请刷新节点选择后重新确认"
+		}
+		if reason != "" {
 			if err := s.finish(call, t, "notSubmitted", reason); err != nil {
 				return err
 			}
@@ -139,20 +144,20 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		persist, done := context.WithTimeout(context.WithoutCancel(call), rpcTimeout)
 		defer done()
 		if err != nil {
-			label := "上传票据签发结果不明，未向浏览器交付，未提交升级"
+			label := "上传票据签发结果不明，未向浏览器交付，未提交安装或升级"
 			if definitiveRejection(err) {
-				label = "节点拒绝签发上传票据，未提交升级"
+				label = "节点拒绝签发上传票据，未提交安装或升级"
 			}
 			_ = s.finish(persist, t, "notSubmitted", label)
-			s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发节点升级上传票据："+t.Name, auditTarget(b, t), "failed", 409)
+			s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发上传票据 / "+targetOperationLabel(b, t), auditTarget(b, t), "failed", 409)
 			s.notify()
 			return fmt.Errorf("%w：%s", ErrConflict, label)
 		}
 		var ok bool
 		ticket, ok = ticketFrom(node.Endpoint, dst, s.now())
 		if !ok {
-			_ = s.finish(persist, t, "notSubmitted", "节点返回的上传票据已过期或不属于认证端点，未提交升级")
-			s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发节点升级上传票据："+t.Name, auditTarget(b, t), "invalid", 409)
+			_ = s.finish(persist, t, "notSubmitted", "节点返回的上传票据已过期或不属于认证端点，未提交安装或升级")
+			s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发上传票据 / "+targetOperationLabel(b, t), auditTarget(b, t), "invalid", 409)
 			s.notify()
 			return ErrConflict
 		}
@@ -160,7 +165,7 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		if err := s.save(persist, &t); err != nil {
 			return err
 		}
-		s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发节点升级上传票据："+t.Name, auditTarget(b, t), "issued", 200)
+		s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发上传票据 / "+targetOperationLabel(b, t), auditTarget(b, t), "issued", 200)
 		return nil
 	})
 	if err != nil {

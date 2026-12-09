@@ -90,7 +90,7 @@ export interface NodeTargetStatusMeta {
   description: string;
 }
 
-export function nodeTargetStatusMeta(status: string): NodeTargetStatusMeta {
+export function nodeTargetStatusMeta(status: string, operation?: 'install' | 'upgrade'): NodeTargetStatusMeta {
   switch (status) {
     case 'pending':
       return {
@@ -114,7 +114,7 @@ export function nodeTargetStatusMeta(status: string): NodeTargetStatusMeta {
         tone: 'blue',
         active: true,
         terminal: false,
-        description: '节点正在核对存档并准备升级。',
+        description: operation === 'install' ? '节点正在核对归档并准备安装。' : '节点正在核对归档并准备升级。',
       };
     case 'applying':
       return {
@@ -126,11 +126,11 @@ export function nodeTargetStatusMeta(status: string): NodeTargetStatusMeta {
       };
     case 'updated':
       return {
-        label: '已更新',
+        label: operation === 'install' ? '已安装' : '已更新',
         tone: 'green',
         active: false,
         terminal: true,
-        description: '节点已按回执完成所选组件更新。',
+        description: operation === 'install' ? '节点已按回执完成所选插件安装。' : '节点已按回执完成所选组件更新。',
       };
     case 'alreadyCurrent':
       return {
@@ -171,7 +171,7 @@ export function nodeTargetStatusMeta(status: string): NodeTargetStatusMeta {
         tone: 'grey',
         active: false,
         terminal: true,
-        description: '本次确认没有向该节点提交升级。',
+        description: operation === 'install' ? '本次确认没有向该节点提交安装。' : '本次确认没有向该节点提交升级。',
       };
     default: {
       const trimmed = status.trim();
@@ -274,11 +274,17 @@ export function nodeBatchSummary(targets: NodeApplicationTarget[]): NodeBatchSum
 
 export function nodeBatchCountsText(targets: NodeApplicationTarget[]): string {
   const counts: Record<string, number> = {};
+  let installed = 0;
   for (const target of targets) {
+    if (target.status.trim() === 'updated' && target.operation === 'install') {
+      installed += 1;
+      continue;
+    }
     const key = target.status.trim();
     counts[key] = (counts[key] ?? 0) + 1;
   }
   const parts: string[] = [];
+  if (installed > 0) parts.push(`已安装 ${installed}`);
   for (const status of KNOWN_TARGET_STATUSES) {
     const count = counts[status] ?? 0;
     if (count > 0) {
@@ -310,7 +316,7 @@ export function nodeBatchRetryDelay(attempt: number): number | undefined {
 export function nodeApplicationSubmitHint(status: number): string {
   switch (status) {
     case 400:
-      return '请求参数不符合节点升级契约，未创建批次';
+      return '请求参数不符合节点操作契约，未创建批次';
     case 401:
       return '登录状态已失效，请重新登录';
     case 403:
@@ -320,7 +326,7 @@ export function nodeApplicationSubmitHint(status: number): string {
     case 405:
       return '该入口不接受此方法';
     case 409:
-      return '已有节点升级批次在途，或当前包/目标不可用';
+      return '已有节点操作批次在途，或当前包/目标不可用';
     case 413:
       return '发行包超过节点或面板的限制';
     case 415:
@@ -393,6 +399,8 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
   if (nodeId === undefined || nodeId === '' || typeof name !== 'string' || typeof eligible !== 'boolean') {
     return undefined;
   }
+  const operation = record.operation;
+  if (operation !== undefined && operation !== 'install' && operation !== 'upgrade') return undefined;
   const reason = optionalTextField(record, 'reason');
   const os = optionalTextField(record, 'os');
   const arch = optionalTextField(record, 'arch');
@@ -401,6 +409,7 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
     nodeId,
     name: name.trim(),
     eligible,
+    ...(operation === undefined ? {} : { operation }),
     ...(reason === undefined ? {} : { reason }),
     ...(os === undefined ? {} : { os }),
     ...(arch === undefined ? {} : { arch }),
@@ -453,6 +462,8 @@ function parseNodeApplicationTarget(raw: unknown): NodeApplicationTarget | undef
   if (nodeId === undefined || nodeId === '' || typeof name !== 'string' || status === undefined || status === '') {
     return undefined;
   }
+  const operation = record.operation;
+  if (operation !== undefined && operation !== 'install' && operation !== 'upgrade') return undefined;
   const message = optionalTextField(record, 'message');
   const uploadId = optionalTextField(record, 'uploadId');
   const prepareTaskId = optionalTaskID(record, 'prepareTaskId');
@@ -461,6 +472,7 @@ function parseNodeApplicationTarget(raw: unknown): NodeApplicationTarget | undef
     nodeId,
     name: name.trim(),
     status,
+    ...(operation === undefined ? {} : { operation }),
     ...(message === undefined ? {} : { message }),
     ...(uploadId === undefined ? {} : { uploadId }),
     ...(prepareTaskId === undefined ? {} : { prepareTaskId }),
@@ -498,11 +510,13 @@ export function parseNodeApplicationBatch(raw: unknown): NodeApplicationBatch | 
     return undefined;
   }
   const parsedTargets: NodeApplicationTarget[] = [];
+  const seen = new Set<string>();
   for (const item of targets) {
     const target = parseNodeApplicationTarget(item);
-    if (target === undefined) {
+    if (target === undefined || seen.has(target.nodeId)) {
       return undefined;
     }
+    seen.add(target.nodeId);
     parsedTargets.push(target);
   }
   return {
@@ -560,6 +574,7 @@ export interface NodeSubmissionRecord {
   archiveSha256: string;
   size: number;
   nodeIds: string[];
+  installNodeIds?: string[];
   createdAt: number;
 }
 
@@ -618,6 +633,11 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
     if (nodeIds.length === 0) {
       return undefined;
     }
+    const rawInstallIds = record.installNodeIds;
+    if (rawInstallIds !== undefined && (!Array.isArray(rawInstallIds) || rawInstallIds.some((value) => typeof value !== 'string' || !nodeIds.includes(value) || value.trim() !== value) || new Set(rawInstallIds).size !== rawInstallIds.length)) {
+      return undefined;
+    }
+    const installNodeIds = rawInstallIds as string[] | undefined;
     return {
       componentId,
       inspectionId,
@@ -625,6 +645,7 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
       archiveSha256: archiveSha256.toLowerCase(),
       size,
       nodeIds,
+      ...(installNodeIds === undefined ? {} : { installNodeIds }),
       createdAt,
     };
   } catch {
@@ -727,7 +748,7 @@ export function clearNodeBatch(): void {
  * 确认请求丢回执后，用确认编号（即批次 ID）及组件、预检、摘要、大小和节点集合核对。
  */
 export function sameNodeBatch(left: NodeApplicationBatch, right: NodeApplicationBatch): boolean {
-  return left.id === right.id && left.componentId === right.componentId && left.inspectionId === right.inspectionId && left.size === right.size && left.archiveSha256.toLowerCase() === right.archiveSha256.toLowerCase();
+  return left.id === right.id && left.componentId === right.componentId && left.inspectionId === right.inspectionId && left.size === right.size && left.archiveSha256.toLowerCase() === right.archiveSha256.toLowerCase() && left.targets.length === right.targets.length && left.targets.every((target) => right.targets.some((other) => other.nodeId === target.nodeId && (other.operation ?? 'upgrade') === (target.operation ?? 'upgrade')));
 }
 
 export function findBatchForSubmission(
@@ -735,6 +756,8 @@ export function findBatchForSubmission(
   submission: NodeSubmissionRecord,
 ): NodeApplicationBatch | undefined {
   const wanted = new Set(submission.nodeIds);
+  const installs = new Set(submission.installNodeIds ?? []);
+  if ([...installs].some((id) => !wanted.has(id))) return undefined;
   const matches = batches.filter((batch) => {
     if (batch.id !== submission.confirmationId || (batch.componentId ?? AGENT_COMPONENT_ID) !== (submission.componentId ?? AGENT_COMPONENT_ID)) {
       return false;
@@ -748,7 +771,7 @@ export function findBatchForSubmission(
     if (batch.size !== submission.size || batch.targets.length !== wanted.size) {
       return false;
     }
-    return batch.targets.every((target) => wanted.has(target.nodeId));
+    return new Set(batch.targets.map((target) => target.nodeId)).size === wanted.size && batch.targets.every((target) => wanted.has(target.nodeId) && (target.operation === 'install') === installs.has(target.nodeId));
   });
   return matches.length === 1 ? matches[0] : undefined;
 }

@@ -550,7 +550,7 @@ export function UpgradePage() {
                 percent={progressPercent(inspection.progress)}
                 stroke="var(--semi-color-primary)"
                 showInfo={false}
-                aria-label="系统升级包分析进度"
+                aria-label="发行包分析进度"
                 aria-valuetext={`${progressPercent(inspection.progress)}%`}
               />
             </div>
@@ -622,8 +622,8 @@ export function UpgradePage() {
   return (
     <div className={pageStyles.page}>
       <PageHeader
-        title="系统升级"
-        description="上传发行包做只读分析，核对包内清单、整包摘要和可升级项。面板自升级与节点组件升级分别确认；独立插件包可选择插件和节点，具体条件见预检结果。"
+        title="升级/安装插件"
+        description="上传发行包做只读分析，核对包内清单与整包摘要。面板自升级与节点操作分别确认；独立插件包可选择插件和节点进行安装或升级。"
       />
 
       {inspectionId === undefined ? (
@@ -666,7 +666,7 @@ export function UpgradePage() {
                   面板自升级：只切换面板程序（Go 后端与内嵌前端一起更新），不更新 Agent、插件、节点或独立运行实例；需通过本机发行公钥验证。
                 </li>
                 <li>
-                  节点组件升级：Agent 包选择节点更新本体；独立插件包选择一个插件及节点；符合条件的 Linux 文件组件组合包可同时更新文件插件与执行器。其他含执行器的包需使用同批 Linux 本机安装入口。浏览器直接上传，面板不转发包内容。
+                  节点组件操作：Agent 包选择节点更新本体；独立插件包选择一个插件及节点，首次安装的启用状态按插件清单决定并由节点核对依赖；符合条件的 Linux 文件组件组合包可同时更新文件插件与执行器。需要独立宿主环境的 Linux 组合首次安装及原生 Runner 请使用本机安装入口。浏览器直接上传，面板不转发包内容。
                 </li>
                 <li>分析在面板后台继续：刷新页面可按预检编号恢复；确认结果按原编号读取，断线不自动重发。节点批次关闭或刷新后也可按批次编号找回。</li>
               </ul>

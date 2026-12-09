@@ -520,6 +520,24 @@ func (e NodePluginActionAction) Valid() bool {
 	}
 }
 
+// Defines values for NodeUpgradeBatchTargetsOperation.
+const (
+	NodeUpgradeBatchTargetsOperationInstall NodeUpgradeBatchTargetsOperation = "install"
+	NodeUpgradeBatchTargetsOperationUpgrade NodeUpgradeBatchTargetsOperation = "upgrade"
+)
+
+// Valid indicates whether the value is a known member of the NodeUpgradeBatchTargetsOperation enum.
+func (e NodeUpgradeBatchTargetsOperation) Valid() bool {
+	switch e {
+	case NodeUpgradeBatchTargetsOperationInstall:
+		return true
+	case NodeUpgradeBatchTargetsOperationUpgrade:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NodeUpgradeBatchTargetsStatus.
 const (
 	NodeUpgradeBatchTargetsStatusAlreadyCurrent NodeUpgradeBatchTargetsStatus = "alreadyCurrent"
@@ -556,6 +574,24 @@ func (e NodeUpgradeBatchTargetsStatus) Valid() bool {
 	case NodeUpgradeBatchTargetsStatusUpdated:
 		return true
 	case NodeUpgradeBatchTargetsStatusUploading:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodeUpgradeOptionsTargetsOperation.
+const (
+	NodeUpgradeOptionsTargetsOperationInstall NodeUpgradeOptionsTargetsOperation = "install"
+	NodeUpgradeOptionsTargetsOperationUpgrade NodeUpgradeOptionsTargetsOperation = "upgrade"
+)
+
+// Valid indicates whether the value is a known member of the NodeUpgradeOptionsTargetsOperation enum.
+func (e NodeUpgradeOptionsTargetsOperation) Valid() bool {
+	switch e {
+	case NodeUpgradeOptionsTargetsOperationInstall:
+		return true
+	case NodeUpgradeOptionsTargetsOperationUpgrade:
 		return true
 	default:
 		return false
@@ -1966,10 +2002,13 @@ type NodeUpgradeBatch struct {
 		// NodeId 登记时校验绑定的稳定节点编号。
 		NodeId string `json:"nodeId"`
 
+		// Operation 该目标已确认的操作；省略时为升级。
+		Operation *NodeUpgradeBatchTargetsOperation `json:"operation,omitempty"`
+
 		// PrepareTaskId Agent 持久记录的原包准备任务编号。
 		PrepareTaskId *string `json:"prepareTaskId,omitempty"`
 
-		// Status 节点连接或原升级任务的当前状态。
+		// Status 节点连接或原应用任务的当前状态；安装成功同样为 updated，结合 operation 区分。
 		Status NodeUpgradeBatchTargetsStatus `json:"status"`
 
 		// UploadId Agent 返回的原上传编号。
@@ -1977,7 +2016,10 @@ type NodeUpgradeBatch struct {
 	} `json:"targets"`
 }
 
-// NodeUpgradeBatchTargetsStatus 节点连接或原升级任务的当前状态。
+// NodeUpgradeBatchTargetsOperation 该目标已确认的操作；省略时为升级。
+type NodeUpgradeBatchTargetsOperation string
+
+// NodeUpgradeBatchTargetsStatus 节点连接或原应用任务的当前状态；安装成功同样为 updated，结合 operation 区分。
 type NodeUpgradeBatchTargetsStatus string
 
 // NodeUpgradeConfirmation defines model for NodeUpgradeConfirmation.
@@ -1988,8 +2030,11 @@ type NodeUpgradeConfirmation struct {
 	// ComponentId 明确选择的更新项；省略时为 gsm-agent。file.manager+gsm-file-executor 表示将 Linux 文件插件与执行器作为一个事务确认，应用时会短暂重启原 Agent 管理服务。
 	ComponentId *string `json:"componentId,omitempty"`
 
-	// ConfirmationId 客户端生成的原确认编号；重试必须保持原摘要及目标集合。
+	// ConfirmationId 客户端生成的原确认编号；核对原提交时必须保持原摘要、组件、目标集合及安装子集。
 	ConfirmationId string `json:"confirmationId"`
+
+	// InstallNodeIds 其中确认为首次安装的节点编号，仅用于独立插件包；省略时所有所选节点只升级。
+	InstallNodeIds *[]string `json:"installNodeIds,omitempty"`
 
 	// NodeIds 本次明确勾选的节点编号集合。
 	NodeIds []string `json:"nodeIds"`
@@ -2023,6 +2068,9 @@ type NodeUpgradeOptions struct {
 		// NodeId 登记时校验绑定的稳定节点编号。
 		NodeId string `json:"nodeId"`
 
+		// Operation 通过初筛的节点计划安装或升级；不合格时省略。
+		Operation *NodeUpgradeOptionsTargetsOperation `json:"operation,omitempty"`
+
 		// Os 节点实际报告的操作系统。
 		Os *string `json:"os,omitempty"`
 
@@ -2030,6 +2078,9 @@ type NodeUpgradeOptions struct {
 		Reason *string `json:"reason,omitempty"`
 	} `json:"targets"`
 }
+
+// NodeUpgradeOptionsTargetsOperation 通过初筛的节点计划安装或升级；不合格时省略。
+type NodeUpgradeOptionsTargetsOperation string
 
 // NodeUploadTicket defines model for NodeUploadTicket.
 type NodeUploadTicket struct {
@@ -2795,7 +2846,7 @@ type ServerInterface interface {
 	// ApplyPanelUpgrade 确认应用已预检的面板升级
 	// (POST /api/v1/system-upgrade/inspections/{inspectionID}/apply)
 	ApplyPanelUpgrade(c *gin.Context, inspectionID string)
-	// SubmitNodeUpgrade 确认选中的节点升级批次
+	// SubmitNodeUpgrade 确认选中的节点升级或插件安装批次
 	// (POST /api/v1/system-upgrade/inspections/{inspectionID}/node-applications)
 	SubmitNodeUpgrade(c *gin.Context, inspectionID NodeInspectionPath)
 	// ListNodeUpgradeTargets 查询本人的预检可用节点

@@ -340,7 +340,7 @@ export function NodesPage() {
         <PageHeader
           title="节点管理"
           badge={<span className={styles.countBadge}>{nodes.length} 个节点</span>}
-          description="超级管理在这里登记节点、维护本面板的下线与恢复，并管理节点内插件。地址、令牌和证书指纹来自节点安装器；下线只断开本面板连接，不停止 Agent、插件或游戏。插件只从节点本地候选安装，本页不上传包、不重启 Agent。节点包升级从「设置 → 系统升级」发起。"
+          description="超级管理在这里登记节点、维护本面板的下线与恢复，并管理节点内插件。地址、令牌和证书指纹来自节点安装器；下线只断开本面板连接，不停止 Agent、插件或游戏。插件只从节点本地候选安装，本页不上传包、不重启 Agent。节点包升级或插件安装从「设置 → 升级/安装插件」发起。"
           actions={
             <>
               <Button

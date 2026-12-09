@@ -38,8 +38,8 @@ const OPS_ENTRIES: QuickEntry[] = [
   },
   {
     route: 'upgrade',
-    title: '系统升级',
-    description: '上传发行包做只读预检，分别确认面板自升级与节点 Agent 升级。',
+    title: '升级/安装插件',
+    description: '上传发行包预检，分别确认面板升级、节点升级或插件安装。',
     icon: <IconVersionStroked />,
   },
   {

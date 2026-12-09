@@ -84,13 +84,7 @@ func (s *Service) reconcile(ctx context.Context) {
 		if t.Status == "failed" || t.Status == "notSubmitted" || t.Status == "rolledBack" {
 			code = 409
 		}
-		label := "结束节点升级：" + t.Name
-		if b.PluginID == FileBundleID {
-			label = "结束节点文件组件组合更新：" + t.Name + " / " + FileBundleID
-		} else if b.PluginID != "" {
-			label = "结束节点插件更新：" + t.Name + " / " + b.PluginID
-		}
-		if s.record(ctx, b.OwnerID, b.Username, "finishNodeUpgrade", label, auditTarget(b, t), t.Status, code) {
+		if s.record(ctx, b.OwnerID, b.Username, "finishNodeUpgrade", "结束"+targetOperationLabel(b, t), auditTarget(b, t), t.Status, code) {
 			if err := s.db.MarkNodeUpgradeLogged(ctx, t); err != nil && ctx.Err() == nil {
 				slog.Error("标记节点升级终态已审计失败")
 			}
@@ -103,7 +97,7 @@ func (s *Service) advance(ctx context.Context, r store.NodeUpgradeRow) error {
 	expired := !s.now().Before(t.Deadline)
 	if t.Status == "pending" || (t.Status == "uploading" && t.UploadID == "") {
 		if expired {
-			return s.finish(ctx, t, "notSubmitted", "未取得已封存上传，未提交升级")
+			return s.finish(ctx, t, "notSubmitted", "未取得已封存上传，未提交安装或升级")
 		}
 		return nil
 	}
@@ -262,7 +256,13 @@ func validPreview(r *agentv1.TaskStatus, b store.NodeUpgradeBatch, t store.NodeU
 		if id != componentID {
 			continue
 		}
-		if found || !readyComponent(item, id, kind) {
+		ready := readyComponent(item, id, kind)
+		if t.Install {
+			// 首装要求节点回报确实缺失；摘要空串或版本未知不能代替不存在。
+			_, absent := item["currentVersion"].GetKind().(*structpb.Value_NullValue)
+			ready = kind == "plugin" && itemKind == kind && item["selectable"].GetBoolValue() && absent && item["currentDigest"] == nil
+		}
+		if found || !ready {
 			return false
 		}
 		found = true
@@ -302,7 +302,7 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 			if b.PluginID == FileBundleID {
 				message = "节点未核实原归档或两项文件组件不可一起更新，未提交应用；请核对节点维护能力和现有文件授权"
 			} else if b.PluginID != "" {
-				message = "节点预览未核实原归档或所选已安装插件不可更新，未提交应用；请核对节点插件状态和包兼容性"
+				message = "节点未核实原归档、插件安装状态与确认不符，或包不兼容；未提交安装或升级，请重新预检"
 			}
 			return s.finish(ctx, t, "failed", message)
 		}
@@ -338,7 +338,7 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcTimeout)
 	defer cancel()
 	if definitiveRejection(err) {
-		return s.finish(persist, t, "failed", "节点明确拒绝提交组件更新任务")
+		return s.finish(persist, t, "failed", "节点明确拒绝提交组件应用任务")
 	}
 	if err == nil && taskMatches(reply, applyAction, t.ApplyKey, "") {
 		t.ApplyTaskID = reply.GetTaskId()
@@ -358,6 +358,9 @@ func (s *Service) afterApply(ctx context.Context, c *agentclient.Client, b store
 	haveID := t.ApplyTaskID != ""
 	t.ApplyTaskID = r.GetTaskId()
 	state, message := applyResult(r, b.ArchiveSHA256, b.PluginID)
+	if t.Install && state == "updated" {
+		message = "节点确认所选插件已安装，未重启 Agent"
+	}
 	if state != "" {
 		if t.Status == state && haveID {
 			return nil
