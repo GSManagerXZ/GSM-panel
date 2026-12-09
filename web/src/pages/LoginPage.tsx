@@ -68,30 +68,6 @@ function useTransport(): { label: string; color: 'green' | 'amber' | 'grey'; ins
   }, []);
 }
 
-/** 打字机：逐字显示；关闭动效时一次显示完整文本 */
-function useTypewriter(text: string, animate: boolean): string {
-  const [shown, setShown] = useState(animate ? '' : text);
-
-  useEffect(() => {
-    if (!animate) {
-      setShown(text);
-      return;
-    }
-    setShown('');
-    let index = 0;
-    const timer = window.setInterval(() => {
-      index += 1;
-      setShown(text.slice(0, index));
-      if (index >= text.length) {
-        window.clearInterval(timer);
-      }
-    }, 32);
-    return () => window.clearInterval(timer);
-  }, [text, animate]);
-
-  return shown;
-}
-
 function Dot({ tone }: { tone: DotTone }) {
   return <span className={`${styles.dot} ${DOT_CLASS[tone]}`} aria-hidden="true" />;
 }
@@ -108,7 +84,6 @@ export function LoginPage({ initialError }: LoginPageProps) {
     password: false,
   });
   const [submitting, setSubmitting] = useState(false);
-  const [reduceMotion] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
 
   const loadHealth = useCallback(() => {
     setHealth({ phase: 'loading' });
@@ -127,20 +102,6 @@ export function LoginPage({ initialError }: LoginPageProps) {
   }, []);
 
   const version = health.phase === 'ready' ? statusText(health.data.version) : '—';
-
-  const consoleText = useMemo(() => {
-    if (health.phase === 'loading') {
-      return '正在握手 · 读取面板健康信息';
-    }
-    if (health.phase === 'error') {
-      return `握手失败 · ${health.error}`;
-    }
-    const initialized = health.data.initialized === true ? '数据库已初始化' : health.data.initialized === false ? '数据库未初始化' : '数据库状态未返回';
-    const web = health.data.webReady === true ? '前端资源就绪' : health.data.webReady === false ? '前端资源缺失' : '前端资源状态未返回';
-    return `握手完成 · 面板 ${statusText(health.data.version)} · ${initialized} · ${web}`;
-  }, [health]);
-
-  const typed = useTypewriter(consoleText, !reduceMotion);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -186,20 +147,7 @@ export function LoginPage({ initialError }: LoginPageProps) {
           <b>{health.data.webReady === true ? '已就绪' : health.data.webReady === false ? '未就绪' : '未返回'}</b>
         </span>
       </>
-    ) : health.phase === 'error' ? (
-      <span className={styles.factFailed}>
-        <Dot tone="bad" />
-        健康信息读取失败：{health.error}
-        <Button theme="borderless" size="small" onClick={loadHealth}>
-          重试
-        </Button>
-      </span>
-    ) : (
-      <span className={styles.fact}>
-        <Dot tone="idle" />
-        正在读取面板健康信息
-      </span>
-    );
+    ) : null;
 
   return (
     <div className={styles.stage}>
@@ -284,21 +232,8 @@ export function LoginPage({ initialError }: LoginPageProps) {
             </Button>
           </form>
 
-          <div className={styles.statusStrip}>{facts}</div>
-
-          <p className={styles.hint}>首个管理员由安装程序通过安全交互创建，面板不提供默认密码，也不开放远程初始化。</p>
+          {facts === null ? null : <div className={styles.statusStrip}>{facts}</div>}
         </section>
-
-        <p className={styles.console}>
-          <span className={styles.prompt} aria-hidden="true">
-            ›
-          </span>
-          <span className={styles.srOnly}>{consoleText}</span>
-          <span className={styles.typed} aria-hidden="true">
-            {typed}
-            <span className={styles.caret} />
-          </span>
-        </p>
       </main>
 
       <footer className={styles.footer}>GSManager 4.0 · 面板身份验证 · Semi Design</footer>
