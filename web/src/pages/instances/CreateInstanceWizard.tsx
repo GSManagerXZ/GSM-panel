@@ -787,10 +787,10 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             </p>
           )}
 
-          {draft.mode === 'pty' && modeFeatures.stopInput ? (
+          {(draft.mode === 'pty' && modeFeatures.stopInput) || (draft.mode === 'docker' && (modeFeatures.stopInput || draft.config.stopInput !== '')) ? (
             <div className={styles.field}>
               <label className={styles.fieldLabel} htmlFor="instance-stop-input">
-                正常停止输入（可选）
+                停止命令（可选）
               </label>
               <TextArea
                 id="instance-stop-input"
@@ -799,7 +799,10 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                 rows={3}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder={'例如 stop\n（换行需要显式输入）'}
+                placeholder="例如 stop"
+                validateStatus={errors.stopInput === undefined ? 'default' : 'error'}
+                aria-describedby="instance-stop-help"
+                aria-invalid={errors.stopInput !== undefined}
                 onChange={(value) =>
                   setDraft((previous) => ({
                     ...previous,
@@ -807,14 +810,20 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                   }))
                 }
               />
-              <p className={styles.fieldHelp}>
-                仅在该实例正常停止时原样写入 PTY；不会在创建或重启时发送。UTF-8 1–4096 字节，换行必须自己输入；
-                它不是启动参数，也不能替代确认进程已退出。当前 {new TextEncoder().encode(draft.config.stopInput).length} 字节。
+              <p className={styles.fieldHelp} id="instance-stop-help">
+                {draft.mode === 'docker'
+                  ? '正常停机时发送到原容器主进程终端；超时不会自动强制停止。留空使用 Docker 原停止方式。'
+                  : '正常停机时发送到原 PTY；留空时手动停止会强制结束，重启等操作仍按正常停止流程处理。'}
+                保存原文，发送时换行转为回车并在末尾补回车；原文及转换后均最多 4096 字节，不含空字符。
+                当前原文 {new TextEncoder().encode(draft.config.stopInput).length} 字节。
+                {draft.mode === 'docker' && !modeFeatures.stopInput ? ' 当前节点不支持，请清空此草稿或更新节点插件。' : ''}
               </p>
               {errors.stopInput === undefined ? null : (
-                <p className={styles.fieldError}>{errors.stopInput}</p>
+                <p className={styles.fieldError} role="alert">{errors.stopInput}</p>
               )}
             </div>
+          ) : draft.mode === 'docker' ? (
+            <p className={styles.fieldHelp}>当前节点未声明支持停止命令；留空使用 Docker 原停止方式。更新节点插件后可设置。</p>
           ) : null}
         </>
       )}

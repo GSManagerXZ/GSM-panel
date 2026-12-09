@@ -91,6 +91,98 @@ func TestLifecyclePTYStopUsesCommandOnlyWhenConfigured(t *testing.T) {
 	}
 }
 
+type stopInputGateway struct {
+	*lifecycleWire
+	supported bool
+}
+
+func (w stopInputGateway) Capabilities(context.Context, string) (instancewire.Caps, error) {
+	return instancewire.Caps{ByMode: map[string]instancewire.ModeCaps{"docker": {GracefulStop: true, StopInput: w.supported}}}, nil
+}
+
+func TestLifecycleDockerStopInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, input string
+		supported, submit   bool
+	}{
+		{"旧插件未配置命令仍沿用原动作", "stop", "", false, true},
+		{"旧插件不降级为信号", "stop", "stop", false, false},
+		{"停止发送原容器命令", "stop", "stop", true, true},
+		{"重启等待原容器退出", "restart", "stop", true, true},
+		{"到期发送原容器命令", "expire", "stop", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, w, r, now := newLifecycle(t)
+			a, _ := lifecycleAdmin(t, s)
+			ctx := t.Context()
+			r.ID, r.Provider, r.Mode, r.StopInput = operationID(), instancewire.Docker, "docker", tc.input
+			if tc.action == "expire" {
+				r.ExpiresAt = now
+			}
+			if err := s.put(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			s.wire = stopInputGateway{w, tc.supported}
+			run := operationID()
+			w.snap.Mode, w.snap.State, w.snap.RunMode, w.snap.RunID = "docker", "running", "docker", run
+			var v OperationView
+			if tc.action == "expire" {
+				if err := s.scheduleExpiry(ctx, r.ID); err != nil {
+					t.Fatal(err)
+				}
+				ops, err := s.operations(ctx, r.ID, true)
+				if err != nil || len(ops) != 1 {
+					t.Fatal(ops, err)
+				}
+				v = ops[0].OperationView
+			} else {
+				var err error
+				v, err = s.Power(ctx, a, r.ID, tc.action)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			calls := 0
+			w.submit = func(action, key string, in map[string]any) (string, error) {
+				calls++
+				_, hasInput := in["stopInput"]
+				if !tc.submit || action != directStopAction || key != v.Steps[0].RequestID || str(in, "instanceId") != r.RemoteID || str(in, "runId") != run || str(in, "stopInput") != ptyStopInput(tc.input) || hasInput != (tc.input != "") {
+					t.Fatal(action, key, in)
+				}
+				return "original-stop", nil
+			}
+			advance := func() {
+				t.Helper()
+				if err := s.advanceOperation(ctx, v.ID, r.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			advance()
+			got, err := s.readOperation(ctx, v.ID)
+			if !tc.submit {
+				if err != nil || got.Status != opFailed || calls != 0 || !strings.Contains(got.Message, "未发送命令或停机信号") {
+					t.Fatal(got, err, calls)
+				}
+				return
+			}
+			if err != nil || got.Steps[0].TaskID != "original-stop" || calls != 1 {
+				t.Fatal(got, err, calls)
+			}
+			if tc.action == "restart" {
+				w.task = func(_, _, id string) (instancewire.TaskResult, error) {
+					return instancewire.TaskResult{State: "failed", TaskID: id, Message: "等待原 Docker 运行代次退出超时；不应原样展示的节点诊断"}, nil
+				}
+				advance()
+				advance()
+				got, err = s.readOperation(ctx, v.ID)
+				if err != nil || got.Status != opFailed || calls != 1 || got.Steps[1].Status != opPending || !strings.Contains(got.Message, "等待原容器退出超时") || strings.Contains(got.Message, "不应原样展示") {
+					t.Fatal(got, err, calls)
+				}
+			}
+		})
+	}
+}
+
 func TestLifecyclePTYStopRejectsOversizeAfterAddingEnter(t *testing.T) {
 	s, w, r, _ := newLifecycle(t)
 	a, _ := lifecycleAdmin(t, s)

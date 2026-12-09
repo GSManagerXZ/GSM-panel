@@ -66,7 +66,7 @@ export interface InstanceFeatures {
   udp: boolean;
   env: boolean;
   workingDir: boolean;
-  /** PTY 正常停止输入；创建/编辑表单单独处理 */
+  /** PTY 或 Docker 正常停止输入；创建/编辑表单单独处理 */
   stopInput?: boolean;
   /** 普通进程记录日志开关 */
   recordLogs?: boolean;
@@ -156,6 +156,7 @@ export interface InstanceModeCaps {
   workingDir?: boolean;
   gracefulStop?: boolean;
   forceStop?: boolean;
+  stopInput?: boolean;
   stopOnStdinEof?: boolean;
 }
 
@@ -234,7 +235,7 @@ export interface CreateInstancePayload {
   directoryGeneration?: string;
   config: InstanceConfig;
   assignment: InstanceAssignment;
-  /** 仅 PTY：正常停止时原样写入的 UTF-8 文本（1–4096 字节） */
+  /** PTY 或 Docker 的可选停止命令；原文和转换后的输入均不超过 4096 字节 */
   stopInput?: string;
 }
 

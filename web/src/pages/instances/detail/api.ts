@@ -65,7 +65,7 @@ export interface UpdateInstancePayload {
   createDirectory: boolean;
   config: InstanceConfig;
   restart: boolean;
-  /** PTY 正常停止输入；顶层字段，与创建一致 */
+  /** PTY 或 Docker 停止命令；空串表示清空 */
   stopInput?: string;
   /** 使用远端目录预览时随提交的视图与授权代次（编辑页暂不使用，保留透传） */
   directoryView?: 'file' | 'host';

@@ -21,6 +21,7 @@ import {
   draftWithDirectoryOptions,
   draftWithPreviewWorkDir,
   draftWithSuggestedWorkDir,
+  editStopInputValue,
   expiryPolicyText,
   featuresForMode,
   featuresFromCapabilities,
@@ -51,6 +52,8 @@ import {
   validateBasePath,
   validateConfigDraft,
   validateEditConfig,
+  validateEditStopInput,
+  validateStopInput,
   validateInstanceName,
   validateWizardStep,
   validateWorkDir,
@@ -89,6 +92,7 @@ const options = {
       workingDir: true,
       gracefulStop: true,
       forceStop: true,
+      stopInput: true,
     },
   },
 };
@@ -287,6 +291,7 @@ test('节点能力：只列真实支持的方式，PTY 不伪装限额，旧节�
   assert.equal(dockerFeatures.udp, true);
   assert.equal(dockerFeatures.env, true);
   assert.equal(dockerFeatures.workingDir, true);
+  assert.equal(dockerFeatures.stopInput, true);
 
   const oldDocker = {
     ...options,
@@ -299,6 +304,7 @@ test('节点能力：只列真实支持的方式，PTY 不伪装限额，旧节�
   assert.equal(oldFeatures.udp, false);
   assert.equal(oldFeatures.env, false);
   assert.equal(oldFeatures.workingDir, false);
+  assert.equal(oldFeatures.stopInput, false);
 
   assert.deepEqual(featuresFromCapabilities({ limits: true, ports: true, env: true }), {
     limits: true,
@@ -700,6 +706,44 @@ test('分步校验：节点/方式/目录/配置/期限逐项拦截，分配未�
   assert.equal(assignmentWithoutLimits(baseDraft('pty', { memberIds: ['3'] })), false);
 });
 
+test('停止命令：创建、编辑、旧节点和 UTF-8 转换边界', () => {
+  assert.equal(validateStopInput(''), undefined);
+  assert.equal(validateStopInput('stop\r\n'), undefined);
+  assert.equal(validateStopInput('x'.repeat(4095)), undefined);
+  assert.equal(validateStopInput('x'.repeat(4095) + '\r'), undefined);
+  assert.match(validateStopInput('x'.repeat(4096)), /4096 字节/);
+  assert.match(validateStopInput('x'.repeat(4095) + '\r\n'), /4096 字节/);
+  assert.match(validateStopInput('x\0'), /空字符/);
+  assert.equal(validateStopInput('中'.repeat(1365)), undefined);
+  assert.match(validateStopInput('中'.repeat(1366)), /4096 字节/);
+
+  const draft = dockerDraft();
+  draft.config.stopInput = 'stop\r\n';
+  const built = buildCreatePayload(draft, 'docker-stop', { options, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.stopInput, 'stop\r\n');
+  assert.equal(built.payload.config.stopInput, undefined);
+  const oldOptions = { ...options, byMode: { ...options.byMode, docker: { ...options.byMode.docker, stopInput: false } } };
+  assert.equal(featuresForMode(oldOptions, 'docker').stopInput, false);
+  assert.match(buildCreatePayload(draft, 'old', { options: oldOptions, nodeOs: 'linux' }).errors.stopInput, /不支持/);
+  draft.config.stopInput = '';
+  const oldBuilt = buildCreatePayload(draft, 'old', { options: oldOptions, nodeOs: 'linux' });
+  assert.equal(oldBuilt.ok, true);
+  assert.equal(oldBuilt.payload.stopInput, undefined);
+
+  assert.equal(validateEditStopInput('stop', 'stop', false), undefined);
+  assert.match(validateEditStopInput('x\0', 'x\0', false), /空字符/);
+  assert.match(validateEditStopInput('x'.repeat(4096), 'x'.repeat(4096), false), /4096 字节/);
+  assert.equal(validateEditStopInput('', 'stop', false), undefined);
+  assert.match(validateEditStopInput('quit', 'stop', false), /保留原命令、清空/);
+  assert.match(validateEditStopInput('stop', '', false), /不支持/);
+  assert.equal(validateEditStopInput('quit', 'stop', true), undefined);
+  assert.equal(editStopInputValue('docker', 'stop\r\n'), 'stop\r\n');
+  assert.equal(JSON.stringify({ stopInput: editStopInputValue('docker', '') }), '{"stopInput":""}');
+  assert.equal(editStopInputValue('pty', ''), '');
+  assert.equal(editStopInputValue('native', 'stop'), undefined);
+});
+
 test('切换方式/节点：清除不适用值，保留可复用名称与程序', () => {
   const native = baseDraft('native', { config: { ...baseDraft().config, stopInput: 'x' } });
   const pty = draftWithMode(native, 'pty');
@@ -707,8 +751,12 @@ test('切换方式/节点：清除不适用值，保留可复用名称与程序'
   assert.equal(pty.config.startCommand, '/opt/game/server --port 25565');
   assert.equal(pty.name, '生存服');
 
-  const docker = draftWithMode(pty, 'docker');
+  const docker = draftWithMode({ ...pty, config: { ...pty.config, stopInput: 'pty stop' } }, 'docker');
   assert.equal(docker.config.stopInput, '');
+  const dockerWithStop = { ...docker, config: { ...docker.config, stopInput: 'docker stop' } };
+  assert.equal(draftWithMode(dockerWithStop, 'docker').config.stopInput, 'docker stop');
+  assert.equal(draftWithMode(dockerWithStop, 'pty').config.stopInput, '');
+  assert.equal(draftWithNode(dockerWithStop).config.stopInput, '');
 
   const reset = draftWithNode(native);
   assert.equal(reset.nodeId, '');

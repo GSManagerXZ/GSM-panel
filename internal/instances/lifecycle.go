@@ -53,7 +53,8 @@ func addStep(op *operationRecord, action, target string) int {
 
 func bindPower(op *operationRecord, r Record, p instancewire.Snapshot) {
 	op.RunID, op.RunMode, op.RemoteRevision = p.RunID, p.RunMode, p.Revision
-	if p.RunMode == "pty" {
+	op.StopInput = ""
+	if p.RunMode == "pty" || p.RunMode == "docker" && r.Provider == instancewire.Docker {
 		op.StopInput = r.StopInput
 	}
 }

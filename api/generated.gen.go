@@ -1090,7 +1090,7 @@ type InstanceCreateInput struct {
 	// RequestId 客户端生成的请求编号，用于查询并去重原提交。
 	RequestId string `json:"requestId"`
 
-	// StopInput 可选的 PTY 正常停止命令；面板将换行转换为终端回车，末尾没有回车时自动补上。编码后的输入最多 4096 字节。
+	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；换行转换为终端回车，末尾自动补齐。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
 	StopInput *string `json:"stopInput,omitempty"`
 
 	// WorkDir 工作目录；默认按宿主绝对路径解释。
@@ -1177,7 +1177,7 @@ type InstanceEditInput struct {
 	// Restart 仅在确认保存成功后重启实例。
 	Restart bool `json:"restart"`
 
-	// StopInput 可选的 PTY 正常停止命令；面板将换行转换为终端回车，末尾没有回车时自动补上。编码后的输入最多 4096 字节。
+	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；换行转换为终端回车，末尾自动补齐。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
 	StopInput *string `json:"stopInput,omitempty"`
 
 	// Version 读取实例时取得的版本；冲突时不覆盖。
@@ -1378,6 +1378,9 @@ type InstanceModeCapabilities struct {
 	// Resources 能否读取本次运行的资源。
 	Resources *bool `json:"resources,omitempty"`
 
+	// StopInput Docker 持久停止动作是否声明支持向原容器终端发送停止命令。
+	StopInput *bool `json:"stopInput,omitempty"`
+
 	// StopOnStdinEof 是否支持以关闭标准输入通知退出。
 	StopOnStdinEof *bool `json:"stopOnStdinEof,omitempty"`
 
@@ -1561,7 +1564,7 @@ type InstanceView struct {
 	// State 原节点报告的实例状态，离线时不推断已停止。
 	State string `json:"state"`
 
-	// StopInput 仅超级管理：保存的 PTY 正常停止输入。
+	// StopInput 仅超级管理：保存的原生 PTY 或 Docker 停止命令。
 	StopInput *string `json:"stopInput,omitempty"`
 
 	// Terminal 当前运行可使用网页终端。

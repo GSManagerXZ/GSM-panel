@@ -27,6 +27,7 @@ type ModeCaps struct {
 	Env            bool `json:"env"`
 	WorkingDir     bool `json:"workingDir"`
 	GracefulStop   bool `json:"gracefulStop"`
+	StopInput      bool `json:"stopInput,omitempty"`
 	ForceStop      bool `json:"forceStop"`
 	StopOnStdinEof bool `json:"stopOnStdinEof"`
 }
@@ -254,12 +255,15 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 			if err == nil && valid {
 				c.Images = images
 				ports, _ := property(config, "ports")["items"].(map[string]any)
-				grace := c.SupportsAction(Docker, "instance.stop", true)
-				c.add("docker", ModeCaps{Terminal: slices.Contains(streams[Docker], terminalMethod),
+				stop := c.actions[Docker]["instance.stop"]
+				grace := stop.GetAsynchronous()
+				terminal := slices.Contains(streams[Docker], terminalMethod)
+				stopInput := grace && terminal && property(stop.GetInputSchema().AsMap(), "stopInput")["type"] == "string"
+				c.add("docker", ModeCaps{Terminal: terminal,
 					Resources: c.SupportsAction(Docker, resourceGet, false) && slices.Contains(streams[Docker], resourceMethod),
 					Limits:    property(config, "limits") != nil, UDP: advertisedEnum(property(ports, "protocol"), "udp"),
 					Env: property(config, "env") != nil, WorkingDir: property(config, "workingDir") != nil,
-					GracefulStop: grace, ForceStop: grace && c.SupportsAction(Docker, "instance.forceStop", false)})
+					GracefulStop: grace, StopInput: stopInput, ForceStop: grace && c.SupportsAction(Docker, "instance.forceStop", false)})
 			} else {
 				c.Reasons = append(c.Reasons, "无法核实 Docker Engine 和本机镜像；检查节点后重试")
 			}

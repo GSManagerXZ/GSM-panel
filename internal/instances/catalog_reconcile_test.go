@@ -19,7 +19,7 @@ func TestCatalogEditUnknownReconcilesOnlyExactDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.snap = instancewire.Snapshot{ID: w.saveID, Name: original.Name, State: "stopped", Mode: "pty", Revision: 4}
-	edit := EditInput{Version: 7, Name: "新名称", WorkDir: "/games/new", StopInput: "quit\n", Restart: true, Config: map[string]any{"mode": "pty", "program": "new-program", "args": []any{"--new"}}}
+	edit := EditInput{Version: 7, Name: "新名称", WorkDir: "/games/new", StopInput: new("quit\n"), Restart: true, Config: map[string]any{"mode": "pty", "program": "new-program", "args": []any{"--new"}}}
 	calls := 0
 	w.call = func(action, key string, input map[string]any) (map[string]any, error) {
 		calls++
@@ -71,7 +71,7 @@ func TestCatalogEditUnknownReconcilesOnlyExactDefinition(t *testing.T) {
 		})
 	}
 	result, err := s.catalogListObservation(t.Context(), a, newer, catalogObservation{snapshot: matching, version: newer.Version}, w.c)
-	if err != nil || result.Version != 11 || result.StopInput != edit.StopInput || result.WorkDir != edit.WorkDir || len(result.Directories) != 2 || !result.Directories[0].Owned || result.Directories[1].Owned || !result.ExpiresAt.Equal(expiry) || len(result.MemberIDs) != 1 || result.MemberIDs[0] != 77 {
+	if err != nil || result.Version != 11 || result.StopInput != *edit.StopInput || result.WorkDir != edit.WorkDir || len(result.Directories) != 2 || !result.Directories[0].Owned || result.Directories[1].Owned || !result.ExpiresAt.Equal(expiry) || len(result.MemberIDs) != 1 || result.MemberIDs[0] != 77 {
 		t.Fatal(result, err)
 	}
 	op, err := s.readOperation(t.Context(), started.ID)

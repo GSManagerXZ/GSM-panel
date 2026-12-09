@@ -13,11 +13,14 @@ import { IconAlertCircle } from '@douyinfe/semi-icons';
 import type { InstanceConfig, InstanceDetail } from '../../../../api/instances';
 import { messageOf } from '../../../../lib/format';
 import {
+  editStopInputValue,
   featuresFromCapabilities,
   featuresForMode,
   validateEditConfig,
   instanceModeMeta,
   utf8Length,
+  validateEditStopInput,
+  validateStopInput,
   validateInstanceName,
   validateWorkDir,
 } from '../../model';
@@ -53,7 +56,6 @@ const NEXT_RUN_FIELDS: Array<{ key: string; text: string }> = [
   { key: 'env', text: '环境变量键值（Docker）' },
   { key: 'workdir', text: '容器内工作目录与实例工作目录' },
   { key: 'limits', text: 'CPU / 内存 / 任务数启动限额' },
-  { key: 'stop', text: '正常停止时写入的输入（PTY）' },
 ];
 
 /**
@@ -83,6 +85,8 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
   );
   const running = isRunningState(instance.state);
   const pty = instance.mode === 'pty';
+  const docker = instance.mode === 'docker';
+  const dockerStopSupported = docker && options.data !== undefined && featuresForMode(options.data, 'docker').stopInput === true;
 
   // 每次打开都按当前实例重置草稿；关掉再开不会带上上一次未保存的修改
   useEffect(() => {
@@ -116,9 +120,10 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
     } else {
       Object.assign(next, validateEditConfig(config, name, features, workDir, directoryGeneration === undefined ? 'manual' : 'preview'));
     }
-    if (pty && stopInput !== '' && utf8Length(stopInput) > 4096) {
-      next.stopInput = '正常停止输入最多 4096 字节（按 UTF-8 计算）。';
-    }
+    const stopError = docker
+      ? validateEditStopInput(stopInput, instance.stopInput ?? '', dockerStopSupported)
+      : pty ? validateStopInput(stopInput) : undefined;
+    if (stopError !== undefined) next.stopInput = stopError;
     return next;
   };
 
@@ -138,7 +143,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
           ...(directoryGeneration === undefined ? {} : { directoryView: 'file' as const, directoryGeneration }),
           createDirectory,
           config,
-          stopInput: pty && stopInput !== '' ? stopInput : undefined,
+          stopInput: editStopInputValue(instance.mode, stopInput),
         },
         restart,
       );
@@ -199,7 +204,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
       {running ? (
         <ToastNotice
           type="warning"
-          description="实例正在运行：保存不会影响当前运行代次。只有「保存并重启」会在保存成功后正常停止原运行，再按新配置启动新代次。"
+          description="实例正在运行：启动参数在下次运行生效，停止命令保存后用于下一次正常停机。只有「保存并重启」会在保存成功后正常停止原运行，再按新配置启动新代次。"
         />
       ) : null}
 
@@ -264,7 +269,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
           <IconAlertCircle aria-hidden="true" /> 运行参数：以下字段都要等下次运行才生效
         </p>
         <ul className={styles.nextRunList}>
-          {NEXT_RUN_FIELDS.filter((item) => item.key !== 'stop' || pty).map((item) => (
+          {NEXT_RUN_FIELDS.map((item) => (
             <li key={item.key}>{item.text}</li>
           ))}
         </ul>
@@ -296,26 +301,38 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
         </p>
       )}
 
-      {pty ? (
+      {pty || docker ? (
         <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="edit-stopinput">
-            正常停止时写入的输入（1–4096 字节，按 UTF-8 计算；换行需显式输入）
-          </label>
+          <label className={styles.fieldLabel} htmlFor="edit-stopinput">停止命令（可选）</label>
           <TextArea
             id="edit-stopinput"
             value={stopInput}
             rows={2}
-            placeholder="例如 stop 后跟回车；留空表示按平台的默认方式停止"
+            disabled={submitting !== null}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="例如 stop"
             onChange={(value) => setStopInput(value)}
             validateStatus={errors.stopInput === undefined ? 'default' : 'error'}
+            aria-describedby="edit-stopinput-help"
+            aria-invalid={errors.stopInput !== undefined}
           />
-          <p className={styles.fieldHint}>
-            当前 {utf8Length(stopInput)} 字节。这里的内容只用于正常停止，不会显示在审计里。
+          <p className={styles.fieldHint} id="edit-stopinput-help">
+            {docker
+              ? '正常停机时发送到原容器主进程终端；超时不会自动强制停止。留空使用 Docker 原停止方式。'
+              : '正常停机时发送到原 PTY；留空时手动停止会强制结束，重启等操作仍按正常停止流程处理。'}
+            保存后在下一次正常停机生效。{docker ? '无需重建容器。' : ''}换行转为回车并在末尾补回车；原文及转换后均最多 4096 字节，不含空字符。
+            当前原文 {utf8Length(stopInput)} 字节，审计不显示命令。
           </p>
-          {errors.stopInput === undefined ? null : (
-            <p className={styles.fieldError} role="alert">
-              {errors.stopInput}
+          {docker && !dockerStopSupported ? (
+            <p className={styles.fieldHint}>
+              {options.phase === 'loading' ? '正在读取节点能力；' : options.phase === 'error' ? '读取节点能力失败；' : '当前节点未声明支持停止命令；'}
+              已保存的命令可原样保留或清空，不能新增或修改为其他非空命令；使用已有命令停机需要先更新节点插件。
+              {options.phase === 'error' ? <Button size="small" onClick={options.reload}>重试读取能力</Button> : null}
             </p>
+          ) : null}
+          {errors.stopInput === undefined ? null : (
+            <p className={styles.fieldError} role="alert">{errors.stopInput}</p>
           )}
         </div>
       ) : null}

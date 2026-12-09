@@ -324,6 +324,44 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 	}
 }
 
+func TestDockerStopInputRequiresDeclaredAsyncStopAndTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name, stopType        string
+		async, terminal, want bool
+	}{
+		{"旧插件", "", true, true, false},
+		{"错误参数类型", "boolean", true, true, false},
+		{"没有终端", "string", true, false, false},
+		{"同步停止", "string", false, true, false},
+		{"持久终端停止", "string", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stop := &pb.Action{Name: "instance.stop", Asynchronous: tc.async}
+			if tc.stopType != "" {
+				stop.InputSchema = fields(t, `{"properties":{"stopInput":{"type":"`+tc.stopType+`"}}}`)
+			}
+			plugin := &pb.Capability{PluginId: Docker, Actions: []*pb.Action{
+				{Name: "instance.list"}, {Name: "instance.get"},
+				{Name: "instance.save", InputSchema: fields(t, `{"properties":{"config":{"properties":{"mode":{"enum":["docker"]}}}}}`)},
+				{Name: "instance.start", Asynchronous: true}, {Name: "image.list"}, stop,
+			}}
+			if tc.terminal {
+				plugin.StreamingMethods = []string{terminalMethod}
+			}
+			client := &agentclient.Client{Node: nodeStub{caps: []*pb.Capability{plugin}}, Invoke: pluginStub(func(req *pb.InvokeRequest) (*pb.InvokeReply, error) {
+				if req.GetAction() != "image.list" {
+					t.Fatal(req)
+				}
+				return &pb.InvokeReply{RequestId: req.GetRequestId(), Output: fields(t, `{"images":[]}`)}, nil
+			})}
+			caps, err := local(client).Capabilities(t.Context(), "00000000000040008000000000000001")
+			if got, ok := caps.ByMode["docker"]; err != nil || !ok || got.StopInput != tc.want || got.GracefulStop != tc.async {
+				t.Fatal(caps, err)
+			}
+		})
+	}
+}
+
 func TestValidateConfigAndOldTCP(t *testing.T) {
 	c := Caps{Modes: []string{"native", "pty", "docker"}, ByMode: map[string]ModeCaps{"native": {Limits: true}, "docker": {Limits: true}, "pty": {Terminal: true}}}
 	for _, item := range []struct {

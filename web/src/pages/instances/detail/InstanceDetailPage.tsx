@@ -871,7 +871,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                 <h2 className={styles.sectionTitle} id="instance-config-title" tabIndex={-1}>
                   已保存配置
                 </h2>
-                <span className={styles.sectionMeta}>下次启动生效；当前运行代次的启动命令不由本页推断</span>
+                <span className={styles.sectionMeta}>启动参数下次启动生效；停止命令用于下一次正常停机。当前运行代次的启动命令不由本页推断</span>
               </div>
 
               <div className={styles.configGrid}>
@@ -924,12 +924,12 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                           <dd className={styles.wrapAny}>{value}</dd>
                         </div>
                       ))}
-                      {instance.mode === 'pty' ? (
+                      {instance.mode === 'pty' || instance.mode === 'docker' ? (
                         <div>
-                          <dt>正常停止输入</dt>
+                          <dt>停止命令</dt>
                           <dd>
                             {instance.stopInput === undefined || instance.stopInput === null || instance.stopInput === ''
-                              ? '未设置（使用平台默认停止方式）'
+                              ? instance.mode === 'docker' ? '未设置（使用 Docker 原停止方式）' : '未设置（手动停止会强制结束；重启等操作仍按正常停止流程处理）'
                               : `已设置 ${new TextEncoder().encode(instance.stopInput).length} 字节（内容不显示）`}
                           </dd>
                         </div>

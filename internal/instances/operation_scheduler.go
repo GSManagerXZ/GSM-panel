@@ -252,6 +252,13 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 			return s.rejectPending(ctx, op, i, r, dockerDeleteCapabilityMessage(definition)+"；未派发停机或删除")
 		}
 	}
+	if op.Provider == instancewire.Docker && step.Action == directStopAction && op.StopInput != "" && !caps.ByMode[op.RunMode].StopInput {
+		msg := "当前 Docker 插件未确认支持已配置的停止命令，未发送命令或停机信号；请更新插件，或清空命令后重试"
+		if op.Action == "expire" {
+			return s.awaitStep(ctx, op, i, "到期，待停机："+msg)
+		}
+		return s.rejectPending(ctx, op, i, r, msg)
+	}
 	plugin := stepPlugin(*op, step)
 	supported := caps.SupportsAction(plugin, step.Action, isTaskStep(step.Action))
 	switch {
@@ -340,7 +347,7 @@ func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) 
 	if stoppingAction(step.Action) || step.Action == forceAction {
 		input["runId"] = op.RunID
 	}
-	if step.Action == nativeStopAction && op.StopInput != "" {
+	if gracefulStopAction(op.Provider, step.Action) && op.StopInput != "" {
 		text := ptyStopInput(op.StopInput)
 		if len(text) > maxPTYStopInput {
 			r, err := s.load(ctx, op.InstanceID)
@@ -561,6 +568,14 @@ func taskDiagnostic(message string) string {
 	switch {
 	case message == dockerKeepRejected:
 		return "存在原容器或未决容器归属，无法保留可写层；未删除任何对象。"
+	case strings.Contains(message, "等待原 Docker 运行代次退出超时"):
+		return "等待原容器退出超时；未重发命令或自动强停，请核对游戏是否支持该命令。"
+	case strings.Contains(message, "未确认停止命令完整写入原 Docker 主终端"), strings.Contains(message, "向原 Docker 主终端派发停止命令超时"):
+		return "未确认停止命令完整写入原容器终端，未重发。"
+	case strings.Contains(message, "Docker 主终端当前不可写"), strings.Contains(message, "未打开原 Docker 主终端"):
+		return "原容器主终端不可写或连接失败，未发送停止命令；请检查容器状态。"
+	case strings.Contains(message, "无法在原容器核实原运行代次退出"):
+		return "未能核实原容器的运行代次已退出，未重发命令。"
 	case strings.Contains(message, "未执行正常退出通知，也未发送立即终止"):
 		return "该运行无法收到正常退出通知，且未被立即终止。"
 	case strings.Contains(message, "未确认原运行退出"), strings.Contains(message, "Engine 未确认原代次退出"):

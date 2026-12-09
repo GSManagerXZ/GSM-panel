@@ -337,7 +337,7 @@ export function featuresForMode(
     udp: mode === 'docker' && caps.udp === true,
     env: mode === 'docker' && caps.env === true,
     workingDir: mode === 'docker' && caps.workingDir === true,
-    stopInput: mode === 'pty' && caps.gracefulStop === true,
+    stopInput: (mode === 'pty' && caps.gracefulStop === true) || (mode === 'docker' && caps.stopInput === true),
     recordLogs: mode === 'native',
   };
 }
@@ -836,6 +836,30 @@ export function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/** 按停机时的回车转换校验，但保存原文。 */
+export function validateStopInput(value: string): string | undefined {
+  if (value === '') return undefined;
+  if (value.includes('\0')) return '停止命令不能包含空字符。';
+  const converted = value.replace(/\r\n|\n/g, '\r');
+  const input = converted.endsWith('\r') ? converted : `${converted}\r`;
+  if (utf8Length(value) > 4096 || utf8Length(input) > 4096) {
+    return '停止命令原文和换行转换并补回车后的 UTF-8 内容均不能超过 4096 字节。';
+  }
+  return undefined;
+}
+
+/** 旧 Docker 节点只允许保留原值或清空，不能设置新命令。 */
+export function validateEditStopInput(value: string, original: string, supported: boolean): string | undefined {
+  if (!supported && value !== '' && value !== original) {
+    return '当前节点不支持设置停止命令；请保留原命令、清空，或更新节点插件。';
+  }
+  return validateStopInput(value);
+}
+
+export function editStopInputValue(mode: string, value: string): string | undefined {
+  return mode === 'pty' || mode === 'docker' ? value : undefined;
+}
+
 /** 创建向导第 4 步：名称与运行参数；不通过时返回字段级错误 */
 export function validateConfigDraft(
   mode: InstanceMode | '',
@@ -854,6 +878,13 @@ export function validateConfigDraft(
   if (mode === '') {
     errors.mode = '请先选择运行方式';
     return errors;
+  }
+
+  if ((mode === 'pty' || mode === 'docker') && features.stopInput) {
+    const stopError = validateStopInput(config.stopInput);
+    if (stopError !== undefined) errors.stopInput = stopError;
+  } else if (mode === 'docker' && config.stopInput !== '') {
+    errors.stopInput = '当前节点不支持停止命令；请清空命令或更新节点插件。';
   }
 
   if (mode === 'docker') {
@@ -943,14 +974,6 @@ export function validateConfigDraft(
     errors.startCommand = '请填写启动命令';
   } else if (config.startCommand.includes('\0')) {
     errors.startCommand = '启动命令不能包含空字符';
-  }
-  if (mode === 'pty') {
-    if (features.stopInput) {
-      const bytes = utf8Length(config.stopInput);
-      if (config.stopInput !== '' && (bytes < 1 || bytes > 4096)) {
-        errors.stopInput = `停止输入必须是 1–4096 字节的 UTF-8 文本，当前 ${bytes} 字节`;
-      }
-    }
   }
   if (mode === 'native' && features.limits) {
     Object.assign(errors, validateLimits(config));
@@ -1242,7 +1265,7 @@ export function buildCreatePayload(
             ? (parsePositive(draft.deleteAfterDays) ?? DEFAULT_DELETE_DAYS)
             : 0,
       },
-      ...(draft.mode === 'pty' && features.stopInput && draft.config.stopInput !== ''
+      ...((draft.mode === 'pty' || draft.mode === 'docker') && features.stopInput && draft.config.stopInput !== ''
         ? { stopInput: draft.config.stopInput }
         : {}),
     },
@@ -1254,7 +1277,7 @@ export function draftWithMode(draft: WizardDraft, mode: InstanceMode): WizardDra
   return {
     ...draft,
     mode,
-    config: mode === 'pty' ? draft.config : { ...draft.config, stopInput: '' },
+    config: mode === draft.mode ? draft.config : { ...draft.config, stopInput: '' },
   };
 }
 

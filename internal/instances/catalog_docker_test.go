@@ -3,6 +3,7 @@ package instances
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
@@ -72,6 +73,70 @@ func TestCatalogDockerUsesResolvedWorkDirForCreateEditAndDetail(t *testing.T) {
 	edit, err = s.Edit(t.Context(), actor, view.ID, EditInput{Version: view.Version + 1, Name: view.Name, WorkDir: in.WorkDir, DirectoryView: "file", DirectoryGeneration: "root-1", Config: in.Config})
 	if err != nil || edit.Status != opCompleted || saves != 3 || resolves != 6 {
 		t.Fatal(edit, err, saves, resolves)
+	}
+}
+
+func TestCatalogDockerStopInputSaveAndCompatibility(t *testing.T) {
+	s, w, actor, in := catalogFixture(t)
+	ctx := t.Context()
+	w.c.Modes = []string{"docker"}
+	w.c.ByMode["docker"] = instancewire.ModeCaps{GracefulStop: true}
+	w.c.Images = []string{"game:latest"}
+	in.Mode, in.Config = "docker", map[string]any{"mode": "docker", "image": w.c.Images[0], "mounts": []any{
+		map[string]any{"source": in.WorkDir, "target": "/data"},
+	}}
+	const command = "保存\nstop"
+	in.StopInput = command
+	if _, err := s.Create(ctx, actor, in); !errors.Is(err, ErrInvalid) {
+		t.Fatal("旧节点不能新设命令", err)
+	}
+	w.c.ByMode["docker"] = instancewire.ModeCaps{GracefulStop: true, StopInput: true}
+	for _, bad := range []string{"stop\x00", strings.Repeat("界", 1366), strings.Repeat("x", 4096)} {
+		try := in
+		try.StopInput = bad
+		if _, err := s.Create(ctx, actor, try); !errors.Is(err, ErrInvalid) {
+			t.Fatal("应拒绝空字符、同侧或转换后超长", err)
+		}
+	}
+	var saves int64
+	w.call = func(action, _ string, input map[string]any) (map[string]any, error) {
+		if action != "instance.save" || input["stopInput"] != nil || input["config"].(map[string]any)["stopInput"] != nil {
+			t.Fatal("命令只由面板保存，不写入 Docker 启动定义", action, input)
+		}
+		saves++
+		reply := catalogReply(w.saveID, saves, input)
+		var err error
+		w.snap, err = instancewire.DecodeSnapshot(instancewire.Docker, reply)
+		return reply, err
+	}
+	created, err := s.Create(ctx, actor, in)
+	if err != nil || created.Status != opCompleted {
+		t.Fatal(created, err)
+	}
+	view, err := s.Detail(ctx, actor, created.InstanceID)
+	if err != nil || view.StopInput != command {
+		t.Fatal(view, err)
+	}
+	w.c.ByMode["docker"] = instancewire.ModeCaps{GracefulStop: true}
+	edit := EditInput{Version: view.Version, Name: view.Name, WorkDir: view.WorkDir, Config: view.Config, StopInput: new("other")}
+	if _, err := s.Edit(ctx, actor, view.ID, edit); !errors.Is(err, ErrInvalid) || saves != 1 {
+		t.Fatal("旧节点不能更改为另一非空命令", err, saves)
+	}
+	for _, input := range []*string{nil, new(command), new("")} {
+		edit.StopInput = input
+		out, err := s.Edit(ctx, actor, view.ID, edit)
+		if err != nil || out.Status != opCompleted {
+			t.Fatal(out, err)
+		}
+		want := command
+		if input != nil {
+			want = *input
+		}
+		view, err = s.Detail(ctx, actor, view.ID)
+		if err != nil || view.StopInput != want {
+			t.Fatal(view, err)
+		}
+		edit.Version = view.Version
 	}
 }
 

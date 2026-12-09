@@ -72,7 +72,7 @@ type EditInput struct {
 	DirectoryGeneration string         `json:"directoryGeneration,omitempty"`
 	Config              map[string]any `json:"config"`
 	Restart             bool           `json:"restart"`
-	StopInput           string         `json:"stopInput,omitempty"`
+	StopInput           *string        `json:"stopInput,omitempty"`
 }
 
 type Directory struct {

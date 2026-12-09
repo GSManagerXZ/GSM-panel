@@ -81,10 +81,17 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 	if catalogProvider(mode) != r.Provider {
 		return OperationView{}, catalogInvalid("编辑不能更改实例的运行提供方或节点")
 	}
+	stopInput := ""
+	if in.StopInput != nil {
+		stopInput = *in.StopInput
+	} else if mode == "docker" {
+		// 旧面板不认识 Docker 停止命令，不能在编辑其他设置时丢掉它。
+		stopInput = r.StopInput
+	}
 	op := s.newOperation(actor, r, "edit", false)
 	view, err := func() (OperationView, error) {
 		defer s.lock("dirs:" + r.NodeID)()
-		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, in.StopInput, in.CreateDirectory, in.Config})
+		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, stopInput, in.CreateDirectory, in.Config})
 	}()
 	if err != nil || !in.Restart || view.Status != opCompleted {
 		return view, err
@@ -126,8 +133,20 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		return OperationView{}, catalogInvalid("当前节点未确认能保存该运行模式的实例")
 	}
 	if in.stopInput != "" {
-		if in.mode != "pty" || !mode.GracefulStop || !utf8.ValidString(in.stopInput) || strings.ContainsRune(in.stopInput, 0) {
-			return OperationView{}, catalogInvalid("停止输入只适用于支持正常停止的原生 PTY，须为不含空字符的 UTF-8 文本")
+		switch in.mode {
+		case "pty":
+			if !mode.GracefulStop {
+				return OperationView{}, catalogInvalid("节点未确认原生 PTY 的正常停止能力；请更新节点后重试")
+			}
+		case "docker":
+			if !mode.StopInput && (op.Action != "edit" || r.StopInput != in.stopInput) {
+				return OperationView{}, catalogInvalid("当前 Docker 插件不支持设置停止命令；更新插件后重试，或清空命令后保存")
+			}
+		default:
+			return OperationView{}, catalogInvalid("停止命令只适用于原生 PTY 或支持该能力的 Docker 实例")
+		}
+		if !utf8.ValidString(in.stopInput) || strings.ContainsRune(in.stopInput, 0) {
+			return OperationView{}, catalogInvalid("停止命令须为不含空字符的 UTF-8 文本")
 		}
 		if len(in.stopInput) > maxPTYStopInput || len(ptyStopInput(in.stopInput)) > maxPTYStopInput {
 			return OperationView{}, catalogInvalid("停止输入及加回车后的命令均不得超过 4096 字节；请缩短命令后保存")
