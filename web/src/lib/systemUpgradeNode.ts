@@ -15,8 +15,43 @@ export type NodeUpgradeTone = 'green' | 'red' | 'grey' | 'blue' | 'amber' | 'vio
 
 export const NODE_APPLICATIONS_PATH = '/api/v1/system-upgrade/node-applications';
 
-export function nodeTargetsPath(inspectionID: string): string {
-  return `/api/v1/system-upgrade/inspections/${encodeURIComponent(inspectionID)}/node-targets`;
+export const AGENT_COMPONENT_ID = 'gsm-agent';
+export const FILE_COMPONENTS_ID = 'file.manager+gsm-file-executor';
+
+export function nodeFileComponentsIncluded(result: InspectionResult | undefined): boolean {
+  if (result === undefined || result.manifestVersion !== 2 || result.targetOS !== 'linux' || result.targetArch !== 'x86_64' || result.panel != null) {
+    return false;
+  }
+  const nodes = result.nodeComponents ?? [];
+  const auxiliary = result.auxiliaryComponents ?? [];
+  return nodes.length === 1 && nodes[0].kind === 'plugin' && nodes[0].id === 'file.manager' &&
+    auxiliary.length === 1 && auxiliary[0].kind === 'fileExecutor' && auxiliary[0].id === 'gsm-file-executor';
+}
+
+export function nodeComponentLabel(componentId: string): string {
+  return componentId === FILE_COMPONENTS_ID
+    ? '文件组件组合（file.manager + gsm-file-executor）'
+    : componentId;
+}
+
+export function nodeTargetsPath(inspectionID: string, componentId?: string): string {
+  const path = `/api/v1/system-upgrade/inspections/${encodeURIComponent(inspectionID)}/node-targets`;
+  return componentId === undefined || componentId === AGENT_COMPONENT_ID
+    ? path
+    : `${path}?${new URLSearchParams({ componentId })}`;
+}
+
+export function nodePluginChoices(result: InspectionResult | undefined): string[] {
+  if (result === undefined || nodeAgentIncluded(result) || (result.auxiliaryComponents ?? []).some((item) => item.kind === 'fileExecutor')) {
+    return [];
+  }
+  return (result.nodeComponents ?? []).filter((item) => item.kind === 'plugin' && item.id.trim() !== '' && item.id !== FILE_COMPONENTS_ID).map((item) => item.id);
+}
+
+function componentField(record: Record<string, unknown>): string | undefined {
+  if (record.componentId === undefined) return AGENT_COMPONENT_ID;
+  const value = textField(record, 'componentId');
+  return value === '' ? undefined : value;
 }
 
 export function nodeApplicationsPath(inspectionID: string): string {
@@ -87,7 +122,7 @@ export function nodeTargetStatusMeta(status: string): NodeTargetStatusMeta {
         tone: 'blue',
         active: true,
         terminal: false,
-        description: '节点正在应用 Agent 本体，可能短暂断开。',
+        description: '节点正在应用所选组件。',
       };
     case 'updated':
       return {
@@ -95,7 +130,7 @@ export function nodeTargetStatusMeta(status: string): NodeTargetStatusMeta {
         tone: 'green',
         active: false,
         terminal: true,
-        description: '节点已按回执完成 Agent 更新。',
+        description: '节点已按回执完成所选组件更新。',
       };
     case 'alreadyCurrent':
       return {
@@ -380,9 +415,11 @@ export function parseNodeTargets(raw: unknown): NodeTargetsResponse | undefined 
     return undefined;
   }
   const archiveSha256 = textField(record, 'archiveSha256');
+  const componentId = componentField(record);
   const size = record.size;
   const targets = record.targets;
   if (
+    componentId === undefined ||
     archiveSha256 === undefined ||
     !isSha256(archiveSha256) ||
     typeof size !== 'number' ||
@@ -402,7 +439,7 @@ export function parseNodeTargets(raw: unknown): NodeTargetsResponse | undefined 
     seen.add(target.nodeId);
     parsed.push(target);
   }
-  return { archiveSha256: archiveSha256.toLowerCase(), size, targets: parsed };
+  return { componentId, archiveSha256: archiveSha256.toLowerCase(), size, targets: parsed };
 }
 
 function parseNodeApplicationTarget(raw: unknown): NodeApplicationTarget | undefined {
@@ -438,6 +475,7 @@ export function parseNodeApplicationBatch(raw: unknown): NodeApplicationBatch | 
   }
   const id = textField(record, 'id');
   const inspectionId = textField(record, 'inspectionId');
+  const componentId = componentField(record);
   const archiveSha256 = textField(record, 'archiveSha256');
   const size = record.size;
   const createdAt = textField(record, 'createdAt');
@@ -447,6 +485,7 @@ export function parseNodeApplicationBatch(raw: unknown): NodeApplicationBatch | 
     id === '' ||
     inspectionId === undefined ||
     inspectionId === '' ||
+    componentId === undefined ||
     archiveSha256 === undefined ||
     !isSha256(archiveSha256) ||
     typeof size !== 'number' ||
@@ -469,6 +508,7 @@ export function parseNodeApplicationBatch(raw: unknown): NodeApplicationBatch | 
   return {
     id,
     inspectionId,
+    componentId,
     archiveSha256: archiveSha256.toLowerCase(),
     size,
     createdAt,
@@ -514,6 +554,7 @@ export function parseNodeUploadTicket(raw: unknown): NodeUploadTicket | undefine
 }
 
 export interface NodeSubmissionRecord {
+  componentId: string;
   inspectionId: string;
   confirmationId: string;
   archiveSha256: string;
@@ -523,6 +564,7 @@ export interface NodeSubmissionRecord {
 }
 
 export interface NodeBatchRecord {
+  componentId: string;
   inspectionId: string;
   batchId: string;
   archiveSha256: string;
@@ -540,6 +582,7 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
       return undefined;
     }
     const inspectionId = textField(record, 'inspectionId');
+    const componentId = componentField(record);
     const confirmationId = textField(record, 'confirmationId');
     const archiveSha256 = textField(record, 'archiveSha256');
     const size = record.size;
@@ -548,6 +591,7 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
     if (
       inspectionId === undefined ||
       inspectionId === '' ||
+      componentId === undefined ||
       confirmationId === undefined ||
       confirmationId === '' ||
       archiveSha256 === undefined ||
@@ -575,6 +619,7 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
       return undefined;
     }
     return {
+      componentId,
       inspectionId,
       confirmationId,
       archiveSha256: archiveSha256.toLowerCase(),
@@ -594,6 +639,7 @@ function parseNodeBatchRecord(raw: string): NodeBatchRecord | undefined {
       return undefined;
     }
     const inspectionId = textField(record, 'inspectionId');
+    const componentId = componentField(record);
     const batchId = textField(record, 'batchId');
     const archiveSha256 = textField(record, 'archiveSha256');
     const size = record.size;
@@ -601,6 +647,7 @@ function parseNodeBatchRecord(raw: string): NodeBatchRecord | undefined {
     if (
       inspectionId === undefined ||
       inspectionId === '' ||
+      componentId === undefined ||
       batchId === undefined ||
       batchId === '' ||
       archiveSha256 === undefined ||
@@ -614,6 +661,7 @@ function parseNodeBatchRecord(raw: string): NodeBatchRecord | undefined {
       return undefined;
     }
     return {
+      componentId,
       inspectionId,
       batchId,
       archiveSha256: archiveSha256.toLowerCase(),
@@ -676,15 +724,21 @@ export function clearNodeBatch(): void {
 }
 
 /**
- * 确认请求丢回执后，用批次列表找回它。批次契约不返回 confirmationId，
- * 因此只在预检号、摘要、大小和节点集合都一致且唯一匹配时才采用。
+ * 确认请求丢回执后，用确认编号（即批次 ID）及组件、预检、摘要、大小和节点集合核对。
  */
+export function sameNodeBatch(left: NodeApplicationBatch, right: NodeApplicationBatch): boolean {
+  return left.id === right.id && left.componentId === right.componentId && left.inspectionId === right.inspectionId && left.size === right.size && left.archiveSha256.toLowerCase() === right.archiveSha256.toLowerCase();
+}
+
 export function findBatchForSubmission(
   batches: NodeApplicationBatch[],
   submission: NodeSubmissionRecord,
 ): NodeApplicationBatch | undefined {
   const wanted = new Set(submission.nodeIds);
   const matches = batches.filter((batch) => {
+    if (batch.id !== submission.confirmationId || (batch.componentId ?? AGENT_COMPONENT_ID) !== (submission.componentId ?? AGENT_COMPONENT_ID)) {
+      return false;
+    }
     if (batch.inspectionId !== submission.inspectionId) {
       return false;
     }

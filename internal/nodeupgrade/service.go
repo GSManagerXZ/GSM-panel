@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
+	agentv1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -21,6 +22,14 @@ var (
 	ErrForbidden = errors.New("仅有效的超级管理账号可操作自己的节点升级批次")
 )
 
+const (
+	agentComponentID = "gsm-agent"
+	filePluginID     = "file.manager"
+	fileExecutorID   = "gsm-file-executor"
+	// “+”不是节点组件 ID 字符，旧面板不能把组合批次当作单组件提交。
+	FileBundleID = filePluginID + "+" + fileExecutorID
+)
+
 type Access func(context.Context, string, func(store.Node, *agentclient.Client) error) error
 
 type Inspection struct {
@@ -28,12 +37,15 @@ type Inspection struct {
 	Size                          int64
 	TargetOS, TargetArch          string
 	SignatureStatus, SigningKeyID string
-	HasAgent                      bool
+	HasAgent, HasFileExecutor     bool
+	HasFileBundle                 bool
+	PluginIDs                     []string
 }
 
 type CreateRequest struct {
 	ConfirmationID string   `json:"confirmationId"`
 	ArchiveSha256  string   `json:"archiveSha256"`
+	ComponentID    string   `json:"componentId,omitempty"`
 	NodeIDs        []string `json:"nodeIds"`
 }
 
@@ -48,6 +60,7 @@ type TargetOption struct {
 }
 
 type TargetOptions struct {
+	ComponentID   string         `json:"componentId"`
 	ArchiveSha256 string         `json:"archiveSha256"`
 	Size          int64          `json:"size"`
 	Targets       []TargetOption `json:"targets"`
@@ -56,6 +69,7 @@ type TargetOptions struct {
 type Batch struct {
 	ID            string    `json:"id"`
 	InspectionID  string    `json:"inspectionId"`
+	ComponentID   string    `json:"componentId"`
 	ArchiveSha256 string    `json:"archiveSha256"`
 	Size          int64     `json:"size"`
 	CreatedAt     time.Time `json:"createdAt"`
@@ -101,11 +115,12 @@ func (s *Service) admin(id int64) error {
 	return nil
 }
 
-func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []store.Node, securePanel bool) (TargetOptions, error) {
-	if !validInspection(inspection) {
-		return TargetOptions{}, ErrInvalid
+func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []store.Node, securePanel bool, componentID string) (TargetOptions, error) {
+	componentID = effectiveComponent(componentID)
+	if err := validateInspection(inspection, componentID); err != nil {
+		return TargetOptions{}, err
 	}
-	out := TargetOptions{ArchiveSha256: inspection.ArchiveSha256, Size: inspection.Size, Targets: []TargetOption{}}
+	out := TargetOptions{ComponentID: componentID, ArchiveSha256: inspection.ArchiveSha256, Size: inspection.Size, Targets: []TargetOption{}}
 	for _, n := range nodes {
 		if err := ctx.Err(); err != nil {
 			return TargetOptions{}, err
@@ -128,7 +143,7 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 					t.Reason = mixedContentReason
 					return nil
 				}
-				if reason := checkPolicy(call, c, inspection, &t); reason != "" {
+				if reason := checkPolicy(call, c, inspection, componentID, &t); reason != "" {
 					t.Reason = reason
 					return nil
 				}
@@ -146,7 +161,7 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 	return out, nil
 }
 
-func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, t *TargetOption) string {
+func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, componentID string, t *TargetOption) string {
 	if c.Plugins == nil || c.Packages == nil || c.Tasks == nil {
 		return "节点未提供包维护或任务查询接口"
 	}
@@ -162,8 +177,29 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, t *Ta
 	if err != nil || p == nil {
 		return "无法读取节点包维护策略"
 	}
-	if !p.GetSupportsAgentUpdate() {
-		return "节点缺少独立更新执行器，请从节点的本机安装入口补齐"
+	if componentID == agentComponentID {
+		if !p.GetSupportsAgentUpdate() {
+			return "节点缺少独立更新执行器，请从节点的本机安装入口补齐"
+		}
+	} else {
+		pluginID := componentID
+		if componentID == FileBundleID {
+			pluginID = filePluginID
+		}
+		if !slices.ContainsFunc(inv.GetInstalled(), func(plugin *agentv1.InstalledPlugin) bool {
+			return plugin.GetMetadata().GetPluginId() == pluginID && !plugin.GetUninstallPending() && isDigest(plugin.GetPackageDigest())
+		}) {
+			return "该插件未安装、正在卸载，或无法核实当前构建；未提交更新"
+		}
+		if componentID == FileBundleID {
+			trusted := p.GetTrustedFileBundleSha256()
+			if len(trusted) == 0 {
+				return "节点未就绪或不支持文件组件组合更新；请从节点本机安装入口检查更新能力与现有文件授权"
+			}
+			if !slices.Contains(trusted, i.ArchiveSha256) {
+				return "节点未认可此文件组件包的整包摘要；未提交更新"
+			}
+		}
 	}
 	if p.GetMaxArchiveBytes() < uint64(i.Size) {
 		return "发行包超过节点允许的大小"
@@ -174,8 +210,43 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, t *Ta
 	return ""
 }
 
-func validInspection(i Inspection) bool {
-	return i.HasAgent && i.Size > 0 && isDigest(i.ArchiveSha256) && i.TargetOS != "" && i.TargetArch != ""
+func effectiveComponent(id string) string {
+	if id == "" {
+		return agentComponentID
+	}
+	return id
+}
+
+func validateInspection(i Inspection, componentID string) error {
+	if i.Size <= 0 || !isDigest(i.ArchiveSha256) || i.TargetOS == "" || i.TargetArch == "" {
+		return ErrInvalid
+	}
+	if componentID == agentComponentID {
+		if !i.HasAgent {
+			return fmt.Errorf("%w：包内没有 Agent 本体", ErrInvalid)
+		}
+		return nil
+	}
+	if componentID == FileBundleID {
+		if !i.HasFileBundle || i.TargetOS != "linux" || i.TargetArch != "x86_64" {
+			return fmt.Errorf("%w：组合更新要求仅包含文件插件及其执行器的 Linux x86_64 v2 包", ErrInvalid)
+		}
+		return nil
+	}
+	if !slices.Contains(i.PluginIDs, componentID) {
+		return fmt.Errorf("%w：预检归档不包含所选插件", ErrInvalid)
+	}
+	if i.HasFileExecutor {
+		if i.HasFileBundle {
+			return fmt.Errorf("%w：此包不能单独更新插件，请选择文件组件组合更新", ErrInvalid)
+		}
+		return fmt.Errorf("%w：发行包包含 Linux 文件执行器，请用节点本机安装入口更新插件和执行器", ErrInvalid)
+	}
+	// 旧面板只认识 Agent 批次；独立插件包在回退时也没有可供它应用的 Agent 载荷。
+	if i.HasAgent {
+		return fmt.Errorf("%w：含 Agent 本体的混合包只支持独立更新 Agent，请改用独立插件包", ErrInvalid)
+	}
+	return nil
 }
 
 func (s *Service) Create(ctx context.Context, actor store.User, inspectionID string, req CreateRequest, load func(commit func(Inspection, []store.Node) error) error) (Batch, error) {
@@ -185,6 +256,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 	if len(req.ConfirmationID) < 16 || !keySegment(req.ConfirmationID) || inspectionID == "" || !isDigest(req.ArchiveSha256) || len(req.NodeIDs) == 0 {
 		return Batch{}, ErrInvalid
 	}
+	componentID := effectiveComponent(req.ComponentID)
 	ids := slices.Clone(req.NodeIDs)
 	slices.Sort(ids)
 	for j, id := range ids {
@@ -197,7 +269,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		if err != nil {
 			return Batch{}, err
 		}
-		if b.InspectionID != inspectionID || b.ArchiveSha256 != req.ArchiveSha256 || len(b.Targets) != len(ids) {
+		if b.InspectionID != inspectionID || b.ArchiveSha256 != req.ArchiveSha256 || b.ComponentID != componentID || len(b.Targets) != len(ids) {
 			return Batch{}, ErrConflict
 		}
 		for j, t := range b.Targets {
@@ -215,7 +287,10 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 	}
 	created := false
 	err := load(func(i Inspection, nodes []store.Node) error {
-		if !validInspection(i) || i.ArchiveSha256 != req.ArchiveSha256 {
+		if err := validateInspection(i, componentID); err != nil {
+			return err
+		}
+		if i.ArchiveSha256 != req.ArchiveSha256 {
 			return ErrInvalid
 		}
 		roster := make(map[string]bool, len(nodes))
@@ -232,7 +307,11 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		if i.SignatureStatus == "verified" {
 			signingKeyID = i.SigningKeyID
 		}
-		err := s.db.InsertNodeUpgrade(ctx, store.NodeUpgradeBatch{ID: req.ConfirmationID, OwnerID: actor.ID, InspectionID: inspectionID, ArchiveSHA256: i.ArchiveSha256, Size: i.Size, TargetOS: i.TargetOS, TargetArch: i.TargetArch, SigningKeyID: signingKeyID, CreatedAt: now}, ids, now.Add(unsubmittedWindow))
+		b := store.NodeUpgradeBatch{ID: req.ConfirmationID, OwnerID: actor.ID, InspectionID: inspectionID, ArchiveSHA256: i.ArchiveSha256, Size: i.Size, TargetOS: i.TargetOS, TargetArch: i.TargetArch, SigningKeyID: signingKeyID, CreatedAt: now}
+		if componentID != agentComponentID {
+			b.PluginID = componentID
+		}
+		err := s.db.InsertNodeUpgrade(ctx, b, ids, now.Add(unsubmittedWindow))
 		created = err == nil
 		return err
 	})
@@ -241,7 +320,13 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		defer cancel()
 		b, readErr := replay(persist)
 		if readErr == nil {
-			s.record(persist, actor.ID, actor.Username, "submitNodeUpgrade", "确认节点升级批次", b.ID, "accepted", 202)
+			label := "确认节点升级批次"
+			if componentID == FileBundleID {
+				label = "确认节点文件组件组合更新批次：" + FileBundleID
+			} else if componentID != agentComponentID {
+				label = "确认节点插件更新批次：" + componentID
+			}
+			s.record(persist, actor.ID, actor.Username, "submitNodeUpgrade", label, b.ID, "accepted", 202)
 		}
 		return b, readErr
 	}
@@ -261,7 +346,7 @@ func targetOf(t store.NodeUpgradeTarget) Target {
 	return Target{NodeID: t.NodeID, Name: t.Name, Status: t.Status, Message: t.Message, UploadID: t.UploadID, PrepareTaskID: t.PrepareTaskID, ApplyTaskID: t.ApplyTaskID}
 }
 func batchOf(b store.NodeUpgradeBatch) Batch {
-	return Batch{ID: b.ID, InspectionID: b.InspectionID, ArchiveSha256: b.ArchiveSHA256, Size: b.Size, CreatedAt: b.CreatedAt, Targets: []Target{}}
+	return Batch{ID: b.ID, InspectionID: b.InspectionID, ComponentID: effectiveComponent(b.PluginID), ArchiveSha256: b.ArchiveSHA256, Size: b.Size, CreatedAt: b.CreatedAt, Targets: []Target{}}
 }
 func (s *Service) List(ctx context.Context, actor store.User) ([]Batch, error) {
 	if err := s.admin(actor.ID); err != nil {

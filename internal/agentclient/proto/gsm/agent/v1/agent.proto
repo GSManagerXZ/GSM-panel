@@ -362,6 +362,8 @@ message PackagePolicy {
   // 旧节点返回的发行信任提示；新节点不再要求发行签名。
   repeated string trusted_key_ids = 3 [deprecated = true];
   bool accepts_unsigned_archives = 4;
+  // 本机安装器已授信且当前节点可维护的 Linux 文件组件组合包的整包 SHA-256。
+  repeated string trusted_file_bundle_sha256 = 5;
 }
 message BeginPackageUploadRequest {
   string request_id = 1;

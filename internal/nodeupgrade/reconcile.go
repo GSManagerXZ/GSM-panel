@@ -14,6 +14,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 const (
@@ -83,7 +84,13 @@ func (s *Service) reconcile(ctx context.Context) {
 		if t.Status == "failed" || t.Status == "notSubmitted" || t.Status == "rolledBack" {
 			code = 409
 		}
-		if s.record(ctx, b.OwnerID, b.Username, "finishNodeUpgrade", "结束节点升级："+t.Name, auditTarget(b, t), t.Status, code) {
+		label := "结束节点升级：" + t.Name
+		if b.PluginID == FileBundleID {
+			label = "结束节点文件组件组合更新：" + t.Name + " / " + FileBundleID
+		} else if b.PluginID != "" {
+			label = "结束节点插件更新：" + t.Name + " / " + b.PluginID
+		}
+		if s.record(ctx, b.OwnerID, b.Username, "finishNodeUpgrade", label, auditTarget(b, t), t.Status, code) {
 			if err := s.db.MarkNodeUpgradeLogged(ctx, t); err != nil && ctx.Err() == nil {
 				slog.Error("标记节点升级终态已审计失败")
 			}
@@ -232,18 +239,40 @@ func validPreview(r *agentv1.TaskStatus, b store.NodeUpgradeBatch, t store.NodeU
 	if fields["uploadId"].GetStringValue() != t.UploadID || fields["archiveSha256"].GetStringValue() != b.ArchiveSHA256 {
 		return false
 	}
+	rows := fields["components"].GetListValue().GetValues()
+	if b.PluginID == FileBundleID {
+		if len(rows) != 2 {
+			return false
+		}
+		first, second := rows[0].GetStructValue().GetFields(), rows[1].GetStructValue().GetFields()
+		return (readyComponent(first, filePluginID, "plugin") && readyComponent(second, fileExecutorID, "fileExecutor")) ||
+			(readyComponent(second, filePluginID, "plugin") && readyComponent(first, fileExecutorID, "fileExecutor"))
+	}
+	componentID, kind := effectiveComponent(b.PluginID), "agent"
+	if b.PluginID != "" {
+		kind = "plugin"
+	}
 	found := false
-	for _, v := range fields["components"].GetListValue().GetValues() {
+	for _, v := range rows {
 		item := v.GetStructValue().GetFields()
-		if item["id"].GetStringValue() != "gsm-agent" {
+		id, itemKind := item["id"].GetStringValue(), item["kind"].GetStringValue()
+		if b.PluginID != "" && (id == agentComponentID || itemKind == "fileExecutor") {
+			return false
+		}
+		if id != componentID {
 			continue
 		}
-		if found || item["kind"].GetStringValue() != "agent" || !item["selectable"].GetBoolValue() || !isDigest(item["currentDigest"].GetStringValue()) {
+		if found || !readyComponent(item, id, kind) {
 			return false
 		}
 		found = true
 	}
 	return found
+}
+
+func readyComponent(item map[string]*structpb.Value, id, kind string) bool {
+	return item["id"].GetStringValue() == id && item["kind"].GetStringValue() == kind &&
+		item["selectable"].GetBoolValue() && isDigest(item["currentDigest"].GetStringValue())
 }
 
 func (s *Service) canDispatch(ctx context.Context, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) (bool, error) {
@@ -269,7 +298,13 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 		return s.finish(ctx, t, "failed", "节点未完成发行包准备，未提交应用")
 	case agentv1.TaskState_TASK_STATE_SUCCEEDED:
 		if !validPreview(r, b, t) {
-			return s.finish(ctx, t, "failed", "节点预览未核实原归档或可选 Agent 构建，未提交应用")
+			message := "节点预览未核实原归档或可选 Agent 构建，未提交应用"
+			if b.PluginID == FileBundleID {
+				message = "节点未核实原归档或两项文件组件不可一起更新，未提交应用；请核对节点维护能力和现有文件授权"
+			} else if b.PluginID != "" {
+				message = "节点预览未核实原归档或所选已安装插件不可更新，未提交应用；请核对节点插件状态和包兼容性"
+			}
+			return s.finish(ctx, t, "failed", message)
 		}
 	default:
 		if expired {
@@ -295,11 +330,15 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 	if err := s.save(ctx, &t); err != nil {
 		return err
 	}
-	reply, err := c.Packages.Apply(ctx, &agentv1.ApplyPackageRequest{RequestId: t.ApplyKey, PreparationTaskId: t.PrepareTaskID, ArchiveSha256: b.ArchiveSHA256, ComponentIds: []string{"gsm-agent"}})
+	ids := []string{effectiveComponent(b.PluginID)}
+	if b.PluginID == FileBundleID {
+		ids = []string{filePluginID, fileExecutorID}
+	}
+	reply, err := c.Packages.Apply(ctx, &agentv1.ApplyPackageRequest{RequestId: t.ApplyKey, PreparationTaskId: t.PrepareTaskID, ArchiveSha256: b.ArchiveSHA256, ComponentIds: ids})
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcTimeout)
 	defer cancel()
 	if definitiveRejection(err) {
-		return s.finish(persist, t, "failed", "节点明确拒绝提交 Agent 应用任务")
+		return s.finish(persist, t, "failed", "节点明确拒绝提交组件更新任务")
 	}
 	if err == nil && taskMatches(reply, applyAction, t.ApplyKey, "") {
 		t.ApplyTaskID = reply.GetTaskId()
@@ -318,7 +357,7 @@ func (s *Service) afterApply(ctx context.Context, c *agentclient.Client, b store
 	}
 	haveID := t.ApplyTaskID != ""
 	t.ApplyTaskID = r.GetTaskId()
-	state, message := applyResult(r, b.ArchiveSHA256)
+	state, message := applyResult(r, b.ArchiveSHA256, b.PluginID)
 	if state != "" {
 		if t.Status == state && haveID {
 			return nil
@@ -334,12 +373,15 @@ func (s *Service) afterApply(ctx context.Context, c *agentclient.Client, b store
 	return nil
 }
 
-func applyResult(r *agentv1.TaskStatus, digest string) (string, string) {
+func applyResult(r *agentv1.TaskStatus, digest, pluginID string) (string, string) {
 	fields := r.GetOutput().GetFields()
 	applied := fields["applied"].GetListValue()
 	ids := applied.GetValues()
 	match := fields["archiveSha256"].GetStringValue() == digest
 	review := "节点应用回执未核实；将继续查询原任务，不会重新提交"
+	if pluginID == FileBundleID {
+		return fileBundleResult(r.GetState(), fields, match, applied, review)
+	}
 	switch r.GetState() {
 	case agentv1.TaskState_TASK_STATE_OUTCOME_UNKNOWN:
 		return "needsReview", review
@@ -357,12 +399,53 @@ func applyResult(r *agentv1.TaskStatus, digest string) (string, string) {
 		}
 		return "failed", "节点报告原应用任务失败"
 	case agentv1.TaskState_TASK_STATE_SUCCEEDED:
+		if pluginID != "" {
+			restarted, reported := fields["agentRestarted"].GetKind().(*structpb.Value_BoolValue)
+			if match && len(ids) == 1 && ids[0].GetStringValue() == pluginID &&
+				!fields["rolledBack"].GetBoolValue() && !fields["alreadyCurrent"].GetBoolValue() && reported && !restarted.BoolValue {
+				return "updated", "节点确认所选插件已应用，未重启 Agent"
+			}
+			return "needsReview", review
+		}
 		if match && applied != nil && !fields["rolledBack"].GetBoolValue() {
 			if fields["alreadyCurrent"].GetBoolValue() && len(ids) == 0 && !fields["agentRestarted"].GetBoolValue() {
 				return "alreadyCurrent", "节点确认已是相同构建"
 			}
 			if !fields["alreadyCurrent"].GetBoolValue() && len(ids) == 1 && ids[0].GetStringValue() == "gsm-agent" && fields["agentRestarted"].GetBoolValue() {
 				return "updated", "节点确认 Agent 已更新"
+			}
+		}
+		return "needsReview", review
+	}
+	return "", ""
+}
+
+func fileBundleResult(state agentv1.TaskState, fields map[string]*structpb.Value, match bool, applied *structpb.ListValue, review string) (string, string) {
+	ids := applied.GetValues()
+	restarted, reported := fields["agentRestarted"].GetKind().(*structpb.Value_BoolValue)
+	complete := match && applied != nil && reported
+	already, rollback, unchanged := fields["alreadyCurrent"].GetBoolValue(), fields["rolledBack"].GetBoolValue(), fields["noChange"].GetBoolValue()
+	switch state {
+	case agentv1.TaskState_TASK_STATE_OUTCOME_UNKNOWN:
+		return "needsReview", review
+	case agentv1.TaskState_TASK_STATE_FAILED, agentv1.TaskState_TASK_STATE_CANCELLED:
+		if complete && len(ids) == 0 && !already && rollback != unchanged {
+			if rollback {
+				return "rolledBack", "节点确认原文件插件及执行器均已恢复"
+			}
+			return "failed", "节点确认两项文件组件均未变更"
+		}
+		return "needsReview", review
+	case agentv1.TaskState_TASK_STATE_SUCCEEDED:
+		if complete && !rollback && !unchanged {
+			if already && len(ids) == 0 && !restarted.BoolValue {
+				return "alreadyCurrent", "节点确认文件插件及执行器均已是目标构建"
+			}
+			if !already && len(ids) == 2 && restarted.BoolValue {
+				a, b := ids[0].GetStringValue(), ids[1].GetStringValue()
+				if (a == filePluginID && b == fileExecutorID) || (a == fileExecutorID && b == filePluginID) {
+					return "updated", "节点确认文件插件及执行器均已更新，原 Agent 管理服务已恢复"
+				}
 			}
 		}
 		return "needsReview", review

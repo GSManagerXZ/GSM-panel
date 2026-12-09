@@ -138,6 +138,7 @@ export interface NodeTarget {
 }
 
 export interface NodeTargetsResponse {
+  componentId: string;
   archiveSha256: string;
   /** 服务端记录的压缩包大小（字节） */
   size: number;
@@ -156,6 +157,7 @@ export interface NodeApplicationTarget {
 }
 
 export interface NodeApplicationBatch {
+  componentId: string;
   id: string;
   inspectionId: string;
   archiveSha256: string;
@@ -165,6 +167,7 @@ export interface NodeApplicationBatch {
 }
 
 export interface NodeApplicationRequest {
+  componentId?: string;
   confirmationId: string;
   archiveSha256: string;
   nodeIds: string[];
@@ -527,9 +530,9 @@ function toNodeApplicationError(error: ApiError): NodeApplicationError {
   );
 }
 
-/** 读取当前预检下可选的节点；只在预检成功且包内含 gsm-agent 时调用 */
-export async function getNodeTargets(inspectionID: string): Promise<NodeTargetsResponse> {
-  const path = nodeTargetsPath(inspectionID);
+/** 读取当前预检中所选组件的可选节点 */
+export async function getNodeTargets(inspectionID: string, componentId?: string): Promise<NodeTargetsResponse> {
+  const path = nodeTargetsPath(inspectionID, componentId);
   const parsed = parseNodeTargets(
     await requestJson<unknown>(path, { timeoutMs: NODE_TARGETS_TIMEOUT_MS }),
   );
@@ -570,7 +573,7 @@ export async function createNodeApplication(
       throw toNodeApplicationError(error);
     }
     throw new NodeApplicationError(
-      `确认节点升级失败：${error instanceof Error ? error.message : String(error)}。请求可能已经到达面板，请刷新批次列表或按原确认编号重试，不要重复确认。`,
+      `确认节点升级失败：${error instanceof Error ? error.message : String(error)}。请求可能已经到达面板，请按原确认编号刷新批次列表核对，不要重复确认。`,
       { status: 0, outcome: 'uncertain' },
     );
   }

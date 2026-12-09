@@ -13,7 +13,7 @@ import {
   textOr,
   upgradeableMeta,
 } from '../../lib/systemUpgrade';
-import { nodeAgentIncluded } from '../../lib/systemUpgradeNode';
+import { nodeAgentIncluded, nodeFileComponentsIncluded } from '../../lib/systemUpgradeNode';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
 
@@ -52,6 +52,7 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
   const nodeComponents = result.nodeComponents ?? [];
   const auxiliaryComponents = result.auxiliaryComponents ?? [];
   const agentIncluded = nodeAgentIncluded(result);
+  const fileComponentsIncluded = nodeFileComponentsIncluded(result);
 
   const packageFacts = [
     { key: '目标系统', value: platformLabel(result.targetOS ?? '') },
@@ -144,7 +145,7 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
           icon={null}
           closeIcon={null}
           title="校验通过，未执行升级"
-          description="面板已完成只读校验，包内至少声明了一个面板、节点程序或插件候选项。面板升级在「面板自升级」独立确认；包内含 gsm-agent 时，节点升级在「节点 Agent 升级」独立确认。预览本身不会执行升级，节点是否可选由后端逐台判断。"
+          description="面板已完成只读校验。面板升级与节点组件升级分别确认；独立插件包可选择一个插件和目标节点，具体限制见下方。预览本身不会执行升级。"
         />
       ) : (
         <Banner
@@ -210,16 +211,12 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
               bordered
               icon={null}
               closeIcon={null}
-              title={agentIncluded ? '可在下方选择节点' : '本次不提供节点升级'}
-              description={
-                agentIncluded
-                  ? '包内包含 gsm-agent。分析成功后可在下方「节点 Agent 升级」选择节点；是否可选由后端按节点身份、在线状态、OS/架构及节点包策略逐台判断，页面不会自动选中。'
-                  : '包内没有 gsm-agent，节点升级入口不会开放；只含插件或辅助载荷不会产生 Agent 升级动作。'
-              }
+              title="节点组件升级方式见下方"
+              description={agentIncluded ? '包内含 Agent，可在下方选择节点；插件请使用独立插件包。节点默认不选。' : fileComponentsIncluded ? '文件插件和文件执行器可作为一项在下方选择节点；节点默认不选，实际资格以逐节点结果为准。' : '独立插件包可在下方选择一个插件和节点；其他含文件执行器的包请使用同批 Linux 本机安装入口。'}
             />
             <ComponentList components={nodeComponents} />
             <p className={styles.note}>
-              节点组件版本只作对照；实际升级由节点按自己的包策略与执行器执行。本次节点升级只更新 Agent 本体，不更新插件。
+              节点组件版本只作对照；实际升级由节点按自己的包策略执行。每次确认只应用所选组件。
             </p>
           </>
         ) : (

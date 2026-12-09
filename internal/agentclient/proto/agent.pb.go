@@ -3807,6 +3807,8 @@ type PackagePolicy struct {
 	// Deprecated: Marked as deprecated in gsm/agent/v1/agent.proto.
 	TrustedKeyIds           []string `protobuf:"bytes,3,rep,name=trusted_key_ids,json=trustedKeyIds,proto3" json:"trusted_key_ids,omitempty"`
 	AcceptsUnsignedArchives bool     `protobuf:"varint,4,opt,name=accepts_unsigned_archives,json=acceptsUnsignedArchives,proto3" json:"accepts_unsigned_archives,omitempty"`
+	// 本机安装器已授信且当前节点可维护的 Linux 文件组件组合包的整包 SHA-256。
+	TrustedFileBundleSha256 []string `protobuf:"bytes,5,rep,name=trusted_file_bundle_sha256,json=trustedFileBundleSha256,proto3" json:"trusted_file_bundle_sha256,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -3868,6 +3870,13 @@ func (x *PackagePolicy) GetAcceptsUnsignedArchives() bool {
 		return x.AcceptsUnsignedArchives
 	}
 	return false
+}
+
+func (x *PackagePolicy) GetTrustedFileBundleSha256() []string {
+	if x != nil {
+		return x.TrustedFileBundleSha256
+	}
+	return nil
 }
 
 type BeginPackageUploadRequest struct {
@@ -4435,12 +4444,13 @@ const file_gsm_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"total_size\x18\x04 \x01(\x04H\x00R\ttotalSize\x88\x01\x01\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05errorB\r\n" +
-	"\v_total_size\"\xd7\x01\n" +
+	"\v_total_size\"\x94\x02\n" +
 	"\rPackagePolicy\x12*\n" +
 	"\x11max_archive_bytes\x18\x01 \x01(\x04R\x0fmaxArchiveBytes\x122\n" +
 	"\x15supports_agent_update\x18\x02 \x01(\bR\x13supportsAgentUpdate\x12*\n" +
 	"\x0ftrusted_key_ids\x18\x03 \x03(\tB\x02\x18\x01R\rtrustedKeyIds\x12:\n" +
-	"\x19accepts_unsigned_archives\x18\x04 \x01(\bR\x17acceptsUnsignedArchives\"\x8d\x01\n" +
+	"\x19accepts_unsigned_archives\x18\x04 \x01(\bR\x17acceptsUnsignedArchives\x12;\n" +
+	"\x1atrusted_file_bundle_sha256\x18\x05 \x03(\tR\x17trustedFileBundleSha256\"\x8d\x01\n" +
 	"\x19BeginPackageUploadRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +

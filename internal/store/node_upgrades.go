@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS panel_node_upgrade_batches (
  created_at_ns INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS panel_node_upgrade_owner ON panel_node_upgrade_batches(owner_id, created_at_ns);
+CREATE TABLE IF NOT EXISTS panel_node_upgrade_plugins (
+ batch_id TEXT PRIMARY KEY REFERENCES panel_node_upgrade_batches(id),
+ plugin_id TEXT NOT NULL CHECK (plugin_id NOT IN ('', 'gsm-agent'))
+);
 CREATE TABLE IF NOT EXISTS panel_node_upgrade_targets (
  batch_id TEXT NOT NULL REFERENCES panel_node_upgrade_batches(id),
  node_id TEXT NOT NULL,
@@ -48,6 +52,7 @@ var ErrNodeUpgradeConflict = errors.New("确认编号已被使用，或节点已
 type NodeUpgradeBatch struct {
 	ID, Username, InspectionID, ArchiveSHA256 string
 	TargetOS, TargetArch, SigningKeyID        string
+	PluginID                                  string
 	OwnerID, Size                             int64
 	CreatedAt                                 time.Time
 }
@@ -83,6 +88,11 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 	if err := nodeChanged(result, err, ErrNodeUpgradeConflict); err != nil {
 		return err
 	}
+	if b.PluginID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_plugins(batch_id,plugin_id) VALUES (?,?)`, b.ID, b.PluginID); err != nil {
+			return err
+		}
+	}
 	for _, id := range nodeIDs {
 		result, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_targets (batch_id,node_id,name,status,deadline_ns)
   SELECT ?,id,name,'pending',? FROM panel_nodes WHERE id=? AND maintenance=0 ON CONFLICT DO NOTHING`, b.ID, deadline.UnixNano(), id)
@@ -93,9 +103,10 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 	return tx.Commit()
 }
 
-const nodeUpgradeSelect = `SELECT b.id,b.owner_id,b.username,b.inspection_id,b.archive_sha256,b.archive_size,b.target_os,b.target_arch,b.signing_key_id,b.created_at_ns,
+const nodeUpgradeSelect = `SELECT b.id,b.owner_id,b.username,b.inspection_id,b.archive_sha256,b.archive_size,b.target_os,b.target_arch,b.signing_key_id,b.created_at_ns,COALESCE(p.plugin_id,''),
  t.node_id,t.name,t.status,t.message,t.upload_id,t.upload_key,t.prepare_task_id,t.prepare_key,t.apply_task_id,t.apply_key,t.deadline_ns,t.revision
- FROM panel_node_upgrade_batches b JOIN panel_node_upgrade_targets t ON b.id=t.batch_id WHERE `
+ FROM panel_node_upgrade_batches b JOIN panel_node_upgrade_targets t ON b.id=t.batch_id
+ LEFT JOIN panel_node_upgrade_plugins p ON b.id=p.batch_id WHERE `
 
 func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) ([]NodeUpgradeRow, error) {
 	rows, err := s.db.QueryContext(ctx, nodeUpgradeSelect+where, args...)
@@ -108,7 +119,7 @@ func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) 
 		var row NodeUpgradeRow
 		var created, deadline int64
 		b, t := &row.Batch, &row.Target
-		err := rows.Scan(&b.ID, &b.OwnerID, &b.Username, &b.InspectionID, &b.ArchiveSHA256, &b.Size, &b.TargetOS, &b.TargetArch, &b.SigningKeyID, &created,
+		err := rows.Scan(&b.ID, &b.OwnerID, &b.Username, &b.InspectionID, &b.ArchiveSHA256, &b.Size, &b.TargetOS, &b.TargetArch, &b.SigningKeyID, &created, &b.PluginID,
 			&t.NodeID, &t.Name, &t.Status, &t.Message, &t.UploadID, &t.UploadKey, &t.PrepareTaskID, &t.PrepareKey, &t.ApplyTaskID, &t.ApplyKey, &deadline, &t.Revision)
 		if err != nil {
 			return nil, err

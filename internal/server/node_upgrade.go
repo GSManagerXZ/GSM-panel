@@ -47,12 +47,19 @@ func nodeInspection(i systemupgrade.Inspection) nodeupgrade.Inspection {
 	for _, n := range r.NodeComponents {
 		if n.Kind == "agent" && n.ID == "gsm-agent" {
 			out.HasAgent = true
-			break
+		} else if n.Kind == "plugin" {
+			out.PluginIDs = append(out.PluginIDs, n.ID)
 		}
 	}
+	for _, n := range r.AuxiliaryComponents {
+		out.HasFileExecutor = out.HasFileExecutor || n.Kind == "fileExecutor"
+	}
+	out.HasFileBundle = r.ManifestVersion == 2 && r.Panel == nil &&
+		len(r.NodeComponents) == 1 && r.NodeComponents[0].Kind == "plugin" && r.NodeComponents[0].ID == "file.manager" &&
+		len(r.AuxiliaryComponents) == 1 && r.AuxiliaryComponents[0].Kind == "fileExecutor" && r.AuxiliaryComponents[0].ID == "gsm-file-executor"
 	return out
 }
-func (s *Server) ListNodeUpgradeTargets(c *gin.Context, id api.NodeInspectionPath) {
+func (s *Server) ListNodeUpgradeTargets(c *gin.Context, id api.NodeInspectionPath, params api.ListNodeUpgradeTargetsParams) {
 	u, ok := s.nodeUpgradeAdmin(c, false)
 	if !ok {
 		return
@@ -69,7 +76,11 @@ func (s *Server) ListNodeUpgradeTargets(c *gin.Context, id api.NodeInspectionPat
 		s.nodeUpgradeError(c, err)
 		return
 	}
-	out, err := s.NodeUpgrade.Targets(ctx, inspection, ns, s.HTTPS)
+	componentID := ""
+	if params.ComponentId != nil {
+		componentID = *params.ComponentId
+	}
+	out, err := s.NodeUpgrade.Targets(ctx, inspection, ns, s.HTTPS, componentID)
 	if err != nil {
 		s.nodeUpgradeError(c, err)
 		return

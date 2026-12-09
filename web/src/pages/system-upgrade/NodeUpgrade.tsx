@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banner, Button, Checkbox, Descriptions, Empty, Modal, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Banner, Button, Checkbox, Descriptions, Empty, Modal, Radio, RadioGroup, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconRefresh, IconSend } from '@douyinfe/semi-icons';
 import {
   NodeApplicationError,
@@ -13,11 +13,16 @@ import {
 import { useApiResource } from '../../hooks/useApiResource';
 import { formatBytes, formatUtc, messageOf } from '../../lib/format';
 import {
+  AGENT_COMPONENT_ID,
+  FILE_COMPONENTS_ID,
   clearNodeBatch,
   clearNodeSubmission,
   createConfirmationId,
   findBatchForSubmission,
   nodeAgentIncluded,
+  nodeComponentLabel,
+  nodeFileComponentsIncluded,
+  nodePluginChoices,
   nodeBatchCountsText,
   nodeBatchSummary,
   readNodeBatch,
@@ -57,15 +62,22 @@ function clockText(time: number): string {
 }
 
 /**
- * 节点 Agent 升级：选点、独立确认、逐台直传与按批次核对回执。
- * 只有成功预检且包内含 gsm-agent 时才读取节点目标；默认不选任何节点。
+ * 节点组件升级：选组件、选点、独立确认、逐台直传与按批次核对回执。
+ * 只读取已选组件的节点目标；默认不选任何节点。
  * 面板自升级仍由 PanelApply 独立确认，两者互不捆绑。
  */
 export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgradeProps) {
   const agentIncluded = nodeAgentIncluded(result);
-  const targetsEnabled = inspectionId !== undefined && agentIncluded;
+  const fileComponentsIncluded = nodeFileComponentsIncluded(result);
+  const pluginChoices = nodePluginChoices(result);
+  const hasPlugins = (result?.nodeComponents ?? []).some((item) => item.kind === 'plugin');
+  const hasFileExecutor = (result?.auxiliaryComponents ?? []).some((item) => item.kind === 'fileExecutor');
+  const [choice, setChoice] = useState<{ inspectionId?: string; componentId: string }>({ componentId: '' });
+  const componentId = agentIncluded ? AGENT_COMPONENT_ID : fileComponentsIncluded ? FILE_COMPONENTS_ID : choice.inspectionId === inspectionId && pluginChoices.includes(choice.componentId) ? choice.componentId : pluginChoices.length === 1 ? pluginChoices[0] : '';
+  const targetsEnabled = inspectionId !== undefined && componentId !== '';
 
-  const [targets, setTargets] = useState<NodeTargetsResponse | undefined>(undefined);
+  const [targetResult, setTargetResult] = useState<{ inspectionId: string; data: NodeTargetsResponse } | undefined>(undefined);
+  const targets = targetResult !== undefined && targetResult.inspectionId === inspectionId && targetResult.data.componentId === componentId ? targetResult.data : undefined;
   const [targetsPhase, setTargetsPhase] = useState<TargetsPhase>('idle');
   const [targetsError, setTargetsError] = useState<string | undefined>(undefined);
   const [targetsReloadToken, setTargetsReloadToken] = useState(0);
@@ -76,6 +88,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
   const [pendingSubmission, setPendingSubmission] = useState<NodeSubmissionRecord | undefined>(
     readNodeSubmission,
   );
+  const [activeRecord, setActiveRecord] = useState(readNodeBatch);
   const [activeBatchId, setActiveBatchId] = useState<string | undefined>(() => readNodeBatch()?.batchId);
   const [activeInitialBatch, setActiveInitialBatch] = useState<NodeApplicationBatch | undefined>(undefined);
   const [autoStartBatchId, setAutoStartBatchId] = useState<string | undefined>(undefined);
@@ -89,7 +102,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
 
   useEffect(() => {
     if (!targetsEnabled || inspectionId === undefined) {
-      setTargets(undefined);
+      setTargetResult(undefined);
       setTargetsPhase('idle');
       setTargetsError(undefined);
       return;
@@ -97,7 +110,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
     let cancelled = false;
     setTargetsPhase('loading');
     setTargetsError(undefined);
-    getNodeTargets(inspectionId)
+    getNodeTargets(inspectionId, componentId)
       .then((data) => {
         if (cancelled) {
           return;
@@ -106,32 +119,39 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           result !== undefined &&
           data.archiveSha256.toLowerCase() !== result.archiveSha256.toLowerCase()
         ) {
-          setTargets(undefined);
+          setTargetResult(undefined);
           setTargetsPhase('error');
           setTargetsError(
             '节点目标返回的整包摘要与当前预检不一致，已停止选择。请刷新预检后重试；不会提交节点升级。',
           );
           return;
         }
-        setTargets(data);
+        if (data.componentId !== componentId) {
+          setTargetResult(undefined);
+          setTargetsPhase('error');
+          setTargetsError('节点目标返回的组件与所选组件不一致，请刷新后重试；未提交升级。');
+          return;
+        }
+        setTargetResult({ inspectionId, data });
         setTargetsPhase('ready');
       })
       .catch((error: unknown) => {
         if (cancelled) {
           return;
         }
-        setTargets(undefined);
+        setTargetResult(undefined);
         setTargetsPhase('error');
         setTargetsError(messageOf(error));
       });
     return () => {
       cancelled = true;
     };
-  }, [targetsEnabled, inspectionId, targetsReloadToken, result?.archiveSha256]);
+  }, [targetsEnabled, inspectionId, componentId, targetsReloadToken, result?.archiveSha256]);
 
   useEffect(() => {
     setSelectedIds([]);
-  }, [inspectionId, targets]);
+    setConfirmOpen(false);
+  }, [inspectionId, componentId, targets]);
 
   useEffect(() => {
     setSubmitError(null);
@@ -145,7 +165,9 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
     if (match === undefined) {
       return;
     }
+    setActiveRecord({ componentId: match.componentId, inspectionId: match.inspectionId, batchId: match.id, archiveSha256: match.archiveSha256, size: match.size, startedAt: Date.now() });
     storeNodeBatch({
+      componentId: match.componentId,
       inspectionId: match.inspectionId,
       batchId: match.id,
       archiveSha256: match.archiveSha256,
@@ -165,10 +187,10 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       return;
     }
     const found = batches.find((batch) => batch.id === activeBatchId);
-    if (found !== undefined) {
+    if (found !== undefined && found.componentId === activeRecord?.componentId) {
       setActiveInitialBatch(found);
     }
-  }, [batches, activeBatchId]);
+  }, [batches, activeBatchId, activeRecord]);
 
   const eligibleTargets = useMemo(
     () => (targets?.targets ?? []).filter((target) => target.eligible),
@@ -218,6 +240,10 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
   );
 
   const refreshTargets = useCallback(() => {
+    setTargetResult(undefined);
+    setSelectedIds([]);
+    setConfirmOpen(false);
+    setTargetsPhase('loading');
     setSubmitError(null);
     setTargetsReloadToken((value) => value + 1);
   }, []);
@@ -232,6 +258,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       setSubmitError(null);
       try {
         const batch = await createNodeApplication(record.inspectionId, {
+          componentId: record.componentId,
           confirmationId: record.confirmationId,
           archiveSha256: record.archiveSha256,
           nodeIds: record.nodeIds,
@@ -242,7 +269,9 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             { status: 202, outcome: 'uncertain' },
           );
         }
+        setActiveRecord({ componentId: batch.componentId, inspectionId: batch.inspectionId, batchId: batch.id, archiveSha256: batch.archiveSha256, size: batch.size, startedAt: Date.now() });
         storeNodeBatch({
+          componentId: batch.componentId,
           inspectionId: batch.inspectionId,
           batchId: batch.id,
           archiveSha256: batch.archiveSha256,
@@ -296,6 +325,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
     if (
       inspectionId === undefined ||
       targets === undefined ||
+      targets.componentId !== componentId ||
+      targetsPhase !== 'ready' ||
       submitting ||
       submittingRef.current
     ) {
@@ -313,6 +344,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
     }
     const record: NodeSubmissionRecord = {
       inspectionId,
+      componentId,
       confirmationId: createConfirmationId(),
       archiveSha256: targets.archiveSha256,
       size: targets.size,
@@ -322,15 +354,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
     storeNodeSubmission(record);
     setPendingSubmission(record);
     void runSubmit(record);
-  }, [inspectionId, result, runSubmit, selectedTargets, submitting, targets]);
-
-  const retrySubmission = useCallback(() => {
-    const record = pendingSubmission ?? readNodeSubmission();
-    if (record === undefined || submitting || submittingRef.current) {
-      return;
-    }
-    void runSubmit(record);
-  }, [pendingSubmission, runSubmit, submitting]);
+  }, [inspectionId, componentId, result, runSubmit, selectedTargets, submitting, targets, targetsPhase]);
 
   const clearPending = useCallback(() => {
     clearNodeSubmission();
@@ -343,7 +367,9 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       if (batchRunning && batch.id !== activeBatchId) {
         return;
       }
+      setActiveRecord({ componentId: batch.componentId, inspectionId: batch.inspectionId, batchId: batch.id, archiveSha256: batch.archiveSha256, size: batch.size, startedAt: Date.now() });
       storeNodeBatch({
+        componentId: batch.componentId,
         inspectionId: batch.inspectionId,
         batchId: batch.id,
         archiveSha256: batch.archiveSha256,
@@ -360,6 +386,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
 
   const closeBatch = useCallback(() => {
     clearNodeBatch();
+    setActiveRecord(undefined);
     setActiveBatchId(undefined);
     setActiveInitialBatch(undefined);
     setAutoStartBatchId(undefined);
@@ -375,7 +402,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
 
   const showHistory = sortedBatches.length > 0 || list.error !== undefined;
   const shouldRender =
-    targetsEnabled ||
+    targetsEnabled || hasPlugins || hasFileExecutor ||
     activeBatchId !== undefined ||
     pendingSubmission !== undefined ||
     showHistory;
@@ -400,11 +427,11 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
     );
   })();
 
-  const selectionPanel = targetsEnabled ? (
+  const selectionPanel = inspectionId !== undefined && (agentIncluded || hasPlugins || hasFileExecutor) ? (
     <section
       className={styles.panel}
       aria-labelledby="node-upgrade-title"
-      aria-busy={targetsPhase === 'loading' || targetsPhase === 'idle' || submitting}
+      aria-busy={targetsEnabled && (targetsPhase === 'loading' || targetsPhase === 'idle' || submitting)}
     >
       <div className={styles.panelHead}>
         <div className={styles.headText}>
@@ -414,16 +441,35 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             id="node-upgrade-title"
             className={styles.panelTitle}
           >
-            节点 Agent 升级
+            {agentIncluded ? '节点 Agent 升级' : fileComponentsIncluded ? '节点文件组件组合升级' : '节点插件升级'}
           </Typography.Title>
           <p className={styles.panelMeta}>
-            只更新所选节点的 gsm-agent 本体；面板自升级与节点升级分别确认，互不捆绑。
+            {agentIncluded ? '只更新所选节点的 gsm-agent；插件请使用独立插件包。' : fileComponentsIncluded ? '将文件插件与文件执行器作为同一批次更新；请先选择目标节点。' : hasFileExecutor ? '本包不符合文件组件组合更新条件，请按下方说明使用本机入口。' : '先选择一个插件，再选择目标节点；不会连带更新其他组件。'}
           </p>
         </div>
-        {targetsTag}
+        {targetsEnabled ? targetsTag : null}
       </div>
 
-      {targetsPhase === 'loading' || targetsPhase === 'idle' ? (
+      {hasFileExecutor && !fileComponentsIncluded ? (
+        <Banner type="warning" fullMode={false} bordered icon={null} closeIcon={null}
+          title="文件执行器组合包请在 Linux 本机更新"
+          description={(result?.nodeComponents ?? []).some((item) => item.kind === 'plugin' && item.id === 'file.manager') ? '请使用同批 Linux 本机安装入口：先更新 file.manager，已授权节点再选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。' : '请使用同批 Linux 本机安装入口更新包内组件；已授权节点可选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。'} />
+      ) : null}
+      {agentIncluded && hasPlugins ? <p className={styles.note}>混合包只提供 Agent 选点；如需更新插件，请使用独立插件包。</p> : null}
+      {pluginChoices.length > 0 ? (
+        <RadioGroup direction="vertical" name="upgrade-component" aria-label="选择要更新的插件" value={componentId}
+          disabled={submitting} onChange={(event) => {
+            setTargetResult(undefined);
+            setSelectedIds([]);
+            setConfirmOpen(false);
+            setTargetsPhase('loading');
+            setChoice({ inspectionId, componentId: String(event.target.value) });
+          }}>
+          {pluginChoices.map((id) => <Radio key={id} value={id}><span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{id}</span></Radio>)}
+        </RadioGroup>
+      ) : null}
+
+      {!targetsEnabled ? (pluginChoices.length > 1 ? <p className={styles.note}>请选择一个插件以读取可选节点。</p> : null) : targetsPhase === 'loading' || targetsPhase === 'idle' || (targets === undefined && targetsPhase === 'ready') ? (
         <Skeleton active placeholder={<Skeleton.Paragraph rows={5} />} loading />
       ) : targetsPhase === 'error' ? (
         <>
@@ -446,7 +492,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
         <>
           <div className={styles.nodeFacts}>
             <span>
-              目标组件 <span className={pageStyles.mono}>gsm-agent</span>
+              目标组件 <span className={pageStyles.wrapAny}>{nodeComponentLabel(componentId)}</span>
             </span>
             <span>
               整包大小 <span className={pageStyles.mono}>{formatBytes(targets.size)}</span>
@@ -608,7 +654,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
               节点升级确认待核对
             </Typography.Title>
             <p className={styles.panelMeta}>
-              确认请求没有收到批次回执；先查批次列表，找不到再按原确认编号重试。
+              确认请求没有收到批次回执；请按原确认编号核对批次列表。
             </p>
           </div>
           <Tag color="amber">等待核对</Tag>
@@ -631,6 +677,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
         <Descriptions
           align="left"
           data={[
+            { key: '目标组件', value: <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{nodeComponentLabel(pendingSubmission.componentId)}</span> },
             {
               key: '预检编号',
               value: (
@@ -691,22 +738,13 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           <Button icon={<IconRefresh />} onClick={reloadList} loading={list.phase === 'loading'}>
             刷新批次列表
           </Button>
-          <Button
-            type="primary"
-            onClick={retrySubmission}
-            loading={submitting}
-            disabled={submitting || batchRunning}
-            title={batchRunning ? '已有节点直传在运行，完成或停止后再核对确认' : undefined}
-          >
-            按原确认编号重试
-          </Button>
           <Button theme="borderless" onClick={clearPending} disabled={submitting}>
             清除本地待核对记录
           </Button>
         </div>
 
         <p className={styles.note}>
-          重试使用同一确认编号与相同参数；后端若已创建批次会返回原批次。页面不会自动重试或重发；清除本地记录也只影响本机提示。
+          页面不会重发不确定的确认请求；清除本地记录只影响本机提示，请先核对批次回执。
         </p>
       </section>
     );
@@ -756,7 +794,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           {sortedBatches.map((batch) => {
             const summary = nodeBatchSummary(batch.targets);
             const counts = nodeBatchCountsText(batch.targets);
-            const active = batch.id === activeBatchId;
+            const active = batch.id === activeBatchId && batch.componentId === activeRecord?.componentId;
             return (
               <li
                 key={batch.id}
@@ -787,6 +825,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
                   </Button>
                 </div>
                 <div className={styles.batchMeta}>
+                  <span>组件 <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{nodeComponentLabel(batch.componentId)}</span></span>
                   <span>
                     预检{' '}
                     <span className={pageStyles.mono}>{shortId(batch.inspectionId, 12)}</span>
@@ -815,9 +854,10 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       {selectionPanel}
       {activeBatchId === undefined ? null : (
         <NodeBatchDetail
-          key={activeBatchId}
+          key={`${activeBatchId}:${activeRecord?.componentId ?? ''}`}
           batchId={activeBatchId}
           initialBatch={activeInitialBatch}
+          expectedComponentId={activeRecord?.componentId}
           autoStart={autoStartBatchId === activeBatchId}
           inspectionId={inspectionId}
           inspectionFile={inspectionFile}
@@ -834,7 +874,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       {confirmOpen && targets !== undefined ? (
         <Modal
           visible={confirmOpen}
-          title="确认升级所选节点的 Agent"
+          title="确认升级所选节点的组件"
           onCancel={closeConfirm}
           footer={null}
           maskClosable={false}
@@ -849,7 +889,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             data={[
               {
                 key: '目标组件',
-                value: <span className={pageStyles.mono}>gsm-agent</span>,
+                value: <span className={pageStyles.wrapAny}>{nodeComponentLabel(componentId)}</span>,
               },
               {
                 key: '预检编号',
@@ -896,7 +936,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             icon={null}
             closeIcon={null}
             title="浏览器会逐台直接上传到节点"
-            description="面板不转发包内容。每台节点单独领票、上传并应用，一台失败不会撤销其他台。节点可能短暂断开；不会重启游戏，也不提供单独的重启 Agent 按钮，换版期间的短暂断连是原升级事务的结果。"
+            description={agentIncluded ? '面板不转发包内容。每台节点单独领票、上传并应用，一台失败不会撤销其他台。Agent 换版时节点可能短暂断开。' : fileComponentsIncluded ? '每台节点在同一批次更新 file.manager 和 gsm-file-executor，保留既有授权。真正应用时会短暂停止并重启原 Agent 管理服务，连接和文件操作短暂中断；两项均无需更新时不重启。不更换 Agent 本体，不停止游戏、Runner 或容器，不更新面板或其他组件。一台失败不会撤销其他台。' : '面板不转发包内容。每台节点单独领票、上传并应用所选插件，一台失败不会撤销其他台；不会更新其他插件或 Agent。'}
           />
 
           {canReuseFile ? (
@@ -915,15 +955,7 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             />
           )}
 
-          {result?.panel === undefined ? (
-            <p className={styles.note}>
-              本包不含面板程序；节点升级不会更新面板。插件不随本次节点升级更新。
-            </p>
-          ) : (
-            <p className={styles.note}>
-              混合包：面板与节点分别确认，互不捆绑。这里的确认只更新节点 Agent，不会同时更新面板或插件。
-            </p>
-          )}
+          <p className={styles.note}>本次只更新所选组件，不会同时更新面板或其他节点组件。</p>
 
           <p className={styles.note}>
             关闭页面不会取消已受理的节点任务；浏览器直传进行中离开页面会中止传输，回来后只能刷新回执核对，不会自动重传或重新签票。

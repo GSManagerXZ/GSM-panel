@@ -117,11 +117,11 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		if securePanel && endpointScheme(node.Endpoint) == "http" {
 			return fmt.Errorf("%w：%s", ErrConflict, mixedContentReason)
 		}
-		i := Inspection{Size: b.Size, TargetOS: b.TargetOS, TargetArch: b.TargetArch, SigningKeyID: b.SigningKeyID}
+		i := Inspection{ArchiveSha256: b.ArchiveSHA256, Size: b.Size, TargetOS: b.TargetOS, TargetArch: b.TargetArch, SigningKeyID: b.SigningKeyID}
 		if b.SigningKeyID != "" {
 			i.SignatureStatus = "verified"
 		}
-		if reason := checkPolicy(call, c, i, &TargetOption{}); reason != "" {
+		if reason := checkPolicy(call, c, i, effectiveComponent(b.PluginID), &TargetOption{}); reason != "" {
 			if err := s.finish(call, t, "notSubmitted", reason); err != nil {
 				return err
 			}

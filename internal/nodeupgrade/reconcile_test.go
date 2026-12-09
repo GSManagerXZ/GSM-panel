@@ -31,7 +31,8 @@ type fakeNode struct {
 	v1.PackageServiceClient
 	v1.TaskServiceClient
 	now                                         func() time.Time
-	host                                        string
+	host, pluginID, os                          string
+	fileBundle                                  bool
 	policy                                      *v1.PackagePolicy
 	upload                                      *v1.PackageUpload
 	prepare, apply                              *v1.TaskStatus
@@ -40,7 +41,15 @@ type fakeNode struct {
 }
 
 func (n *fakeNode) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOption) (*v1.PluginInventory, error) {
-	return &v1.PluginInventory{NodeTarget: &v1.PluginTarget{Os: "linux", Arch: "x86_64"}, AgentVersion: "4.0.0"}, nil
+	os := n.os
+	if os == "" {
+		os = "linux"
+	}
+	inv := &v1.PluginInventory{NodeTarget: &v1.PluginTarget{Os: os, Arch: "x86_64"}, AgentVersion: "4.0.0"}
+	if n.pluginID != "" {
+		inv.Installed = []*v1.InstalledPlugin{{Metadata: &v1.PluginMetadata{PluginId: n.pluginID}, PackageDigest: hash}}
+	}
+	return inv, nil
 }
 func (n *fakeNode) GetPolicy(context.Context, *emptypb.Empty, ...grpc.CallOption) (*v1.PackagePolicy, error) {
 	return n.policy, nil
@@ -63,7 +72,15 @@ func (n *fakeNode) Prepare(_ context.Context, r *v1.PreparePackageRequest, _ ...
 	if r.GetUploadId() != uploadID || r.GetRequestId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "无效测试请求")
 	}
-	n.prepare = &v1.TaskStatus{TaskId: "prepare-1", PluginId: taskOwner, Action: prepareAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"uploadId": uploadID, "archiveSha256": hash, "components": []any{map[string]any{"id": "gsm-agent", "kind": "agent", "selectable": true, "currentDigest": hash}, map[string]any{"id": "unrelated", "kind": "plugin", "selectable": true}}})}
+	componentID, kind := agentComponentID, "agent"
+	if n.pluginID != "" {
+		componentID, kind = n.pluginID, "plugin"
+	}
+	components := []any{map[string]any{"id": componentID, "kind": kind, "selectable": true, "currentDigest": hash}, map[string]any{"id": "unrelated", "kind": "plugin", "selectable": true}}
+	if n.fileBundle {
+		components[1] = map[string]any{"id": fileExecutorID, "kind": "fileExecutor", "selectable": true, "currentDigest": hash}
+	}
+	n.prepare = &v1.TaskStatus{TaskId: "prepare-1", PluginId: taskOwner, Action: prepareAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"uploadId": uploadID, "archiveSha256": hash, "components": components})}
 	if n.losePrepare {
 		return nil, status.Error(codes.Unavailable, secret)
 	}
@@ -71,10 +88,18 @@ func (n *fakeNode) Prepare(_ context.Context, r *v1.PreparePackageRequest, _ ...
 }
 func (n *fakeNode) Apply(_ context.Context, r *v1.ApplyPackageRequest, _ ...grpc.CallOption) (*v1.TaskStatus, error) {
 	n.applies++
-	if n.prepare == nil || r.GetPreparationTaskId() != n.prepare.GetTaskId() || r.GetArchiveSha256() != hash || !slices.Equal(r.GetComponentIds(), []string{"gsm-agent"}) {
+	componentID := agentComponentID
+	if n.pluginID != "" {
+		componentID = n.pluginID
+	}
+	ids, applied := []string{componentID}, []any{componentID}
+	if n.fileBundle {
+		ids, applied = []string{filePluginID, fileExecutorID}, []any{fileExecutorID, filePluginID}
+	}
+	if n.prepare == nil || r.GetPreparationTaskId() != n.prepare.GetTaskId() || r.GetArchiveSha256() != hash || !slices.Equal(r.GetComponentIds(), ids) {
 		return nil, status.Error(codes.InvalidArgument, "无效测试请求")
 	}
-	n.apply = &v1.TaskStatus{TaskId: "apply-1", PluginId: taskOwner, Action: applyAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"archiveSha256": hash, "applied": []any{"gsm-agent"}, "agentRestarted": true})}
+	n.apply = &v1.TaskStatus{TaskId: "apply-1", PluginId: taskOwner, Action: applyAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"archiveSha256": hash, "applied": applied, "agentRestarted": n.pluginID == "" || n.fileBundle})}
 	if n.loseApply {
 		return nil, status.Error(codes.Unavailable, secret)
 	}
@@ -272,6 +297,125 @@ func TestNodeUpgradeOnlySelectedAndLostReplies(t *testing.T) {
 	}
 }
 
+func TestNodePluginUpgradePinsComponentAndReconcilesOriginal(t *testing.T) {
+	f := setup(t)
+	const plugin, batch = "demo.echo", "confirmation-plugin"
+	i := inspection()
+	i.HasAgent, i.PluginIDs = false, []string{plugin, "unrelated"}
+	nodes, err := f.db.Nodes(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := f.nodes["A"], f.nodes["B"]
+	a.pluginID, a.policy.SupportsAgentUpdate = plugin, false
+	options, err := f.s.Targets(f.ctx, i, nodes, false, plugin)
+	if err != nil || options.ComponentID != plugin || !options.Targets[0].Eligible || options.Targets[1].Eligible || !strings.Contains(options.Targets[1].Reason, "未安装") {
+		t.Fatal(options, err)
+	}
+	b.pluginID = plugin
+	load := func(commit func(Inspection, []store.Node) error) error { return commit(i, nodes) }
+	req := CreateRequest{ConfirmationID: batch, ArchiveSha256: hash, ComponentID: plugin, NodeIDs: []string{"A"}}
+	if accepted, err := f.s.Create(f.ctx, f.actor, "original", req, load); err != nil || accepted.ComponentID != plugin {
+		t.Fatal(accepted, err)
+	}
+	if _, err := f.s.Create(f.ctx, f.actor, "original", req, nil); err != nil {
+		t.Fatal(err)
+	}
+	req.ComponentID = "unrelated"
+	if _, err := f.s.Create(f.ctx, f.actor, "original", req, load); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "B", false); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	a.loseApply = true
+	f.ticket(t, batch, "A")
+	f.s.reconcile(f.ctx)
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "applying")
+	original := a.apply.Output
+	a.apply.Output = object(map[string]any{"archiveSha256": hash, "applied": []any{"unrelated"}, "agentRestarted": false})
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "needsReview")
+	a.apply.Output = original
+	f.s.reconcile(f.ctx)
+	if got := f.target(t, batch, "A", "updated"); got.ApplyTaskID == "" || !strings.Contains(got.Message, "未重启 Agent") {
+		t.Fatal(got)
+	}
+	if a.tickets != 1 || a.prepares != 1 || a.applies != 1 || b.tickets+b.prepares+b.applies != 0 {
+		t.Fatal("未选择节点被写入或出现重放")
+	}
+	entries, err := f.log.List(f.ctx, f.actor.ID, 0, 20)
+	if err != nil || len(entries) != 3 || !slices.ContainsFunc(entries, func(e audit.Entry) bool {
+		return e.Operation == "finishNodeUpgrade" && strings.Contains(e.OperationLabel, plugin)
+	}) {
+		t.Fatal(entries, err)
+	}
+}
+
+func TestNodePluginUpgradeRejectsLocalOrUnselectedComponents(t *testing.T) {
+	f := setup(t)
+	const plugin = "file.manager"
+	i := inspection()
+	i.PluginIDs, i.HasFileExecutor, i.HasAgent = []string{plugin}, true, false
+	for _, tc := range []struct {
+		name, id, problem string
+		inspection        Inspection
+	}{
+		{"本机执行器", plugin, "本机安装入口", i},
+		{"未声明插件", "unknown.plugin", "不包含所选插件", i},
+		{"Agent 混合包", plugin, "独立插件包", Inspection{ArchiveSha256: hash, Size: 42, TargetOS: "linux", TargetArch: "x86_64", HasAgent: true, PluginIDs: []string{plugin}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := f.s.Targets(f.ctx, tc.inspection, nil, false, tc.id); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.problem) {
+				t.Fatal(err)
+			}
+			req := CreateRequest{ConfirmationID: "confirmation-rejected", ArchiveSha256: hash, ComponentID: tc.id, NodeIDs: []string{"A"}}
+			if _, err := f.s.Create(f.ctx, f.actor, "original", req, func(commit func(Inspection, []store.Node) error) error {
+				return commit(tc.inspection, nil)
+			}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.problem) {
+				t.Fatal(err)
+			}
+		})
+	}
+	if batch, err := f.s.List(f.ctx, f.actor); err != nil || len(batch) != 0 {
+		t.Fatal(batch, err)
+	}
+}
+
+func TestPluginUpgradeRejectsNonmatchingReceipts(t *testing.T) {
+	const plugin = "demo.echo"
+	b := store.NodeUpgradeBatch{ArchiveSHA256: hash, PluginID: plugin}
+	target := store.NodeUpgradeTarget{UploadID: uploadID}
+	selected := map[string]any{"id": plugin, "kind": "plugin", "selectable": true, "currentDigest": hash}
+	for _, tc := range []struct {
+		name       string
+		components []any
+		valid      bool
+	}{
+		{"正确插件", []any{selected}, true},
+		{"缺少当前构建摘要", []any{map[string]any{"id": plugin, "kind": "plugin", "selectable": true}}, false},
+		{"节点预检仍包含执行器", []any{selected, map[string]any{"kind": "fileExecutor"}}, false},
+		{"节点预检仍包含 Agent", []any{selected, map[string]any{"id": agentComponentID, "kind": "agent"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &v1.TaskStatus{Output: object(map[string]any{"archiveSha256": hash, "uploadId": uploadID, "components": tc.components})}
+			if validPreview(r, b, target) != tc.valid {
+				t.Fatalf("接受性应为 %t", tc.valid)
+			}
+		})
+	}
+	for _, reported := range []any{true, "false", nil, false} {
+		r := &v1.TaskStatus{State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"archiveSha256": hash, "applied": []any{plugin}, "agentRestarted": reported})}
+		state, _ := applyResult(r, hash, plugin)
+		if (reported == false && state != "updated") || (reported != false && state != "needsReview") {
+			t.Fatalf("agentRestarted=%v 不应产生状态 %s", reported, state)
+		}
+	}
+}
+
 func TestNodeUpgradeNodeFailuresAndProtection(t *testing.T) {
 	f := setup(t)
 	const batch = "confirmation-two"
@@ -323,13 +467,13 @@ func TestNodeUpgradePolicyMaintenanceAndUnsubmitted(t *testing.T) {
 	a, b := f.nodes["A"], f.nodes["B"]
 	b.policy.SupportsAgentUpdate = false
 	nodes, _ := f.db.Nodes(f.ctx)
-	result, err := f.s.Targets(f.ctx, inspection(), nodes, false)
+	result, err := f.s.Targets(f.ctx, inspection(), nodes, false, "")
 	if err != nil || !result.Targets[0].Eligible || result.Targets[1].Eligible || !strings.Contains(result.Targets[1].Reason, "独立更新执行器") {
 		t.Fatal(result, err)
 	}
 	wrong := inspection()
 	wrong.TargetArch = "aarch64"
-	if options, err := f.s.Targets(f.ctx, wrong, nodes, false); err != nil || options.Targets[0].Eligible {
+	if options, err := f.s.Targets(f.ctx, wrong, nodes, false, ""); err != nil || options.Targets[0].Eligible {
 		t.Fatal(options, err)
 	}
 	b.policy.SupportsAgentUpdate = true
@@ -337,16 +481,16 @@ func TestNodeUpgradePolicyMaintenanceAndUnsubmitted(t *testing.T) {
 	b.policy.TrustedKeyIds = []string{"key-b"}
 	exact := inspection()
 	exact.SignatureStatus, exact.SigningKeyID = "verified", "key-a"
-	if options, err := f.s.Targets(f.ctx, exact, nodes, false); err != nil || options.Targets[1].Eligible {
+	if options, err := f.s.Targets(f.ctx, exact, nodes, false, ""); err != nil || options.Targets[1].Eligible {
 		t.Fatal(options, err)
 	}
 	exact.SigningKeyID = "key-b"
-	if options, err := f.s.Targets(f.ctx, exact, nodes, false); err != nil || !options.Targets[1].Eligible {
+	if options, err := f.s.Targets(f.ctx, exact, nodes, false, ""); err != nil || !options.Targets[1].Eligible {
 		t.Fatal(options, err)
 	}
 	noAgent := inspection()
 	noAgent.HasAgent = false
-	if _, err := f.s.Targets(f.ctx, noAgent, nodes, false); !errors.Is(err, ErrInvalid) {
+	if _, err := f.s.Targets(f.ctx, noAgent, nodes, false, ""); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
 	const batch = "confirmation-three"
@@ -433,7 +577,7 @@ func TestNodeUpgradeMixedTransportDoesNotSign(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, secure := range []bool{true, false} {
-		options, err := f.s.Targets(f.ctx, inspection(), []store.Node{n}, secure)
+		options, err := f.s.Targets(f.ctx, inspection(), []store.Node{n}, secure, "")
 		if err != nil || options.Targets[0].Eligible == secure || secure && options.Targets[0].Reason != mixedContentReason {
 			t.Fatal(options, err)
 		}
@@ -509,5 +653,119 @@ func TestNodeUpgradeConcurrentTicketAndMismatchedTask(t *testing.T) {
 	f.target(t, batch, "A", "failed")
 	if a.applies != 0 {
 		t.Fatal("错误归属任务触发应用")
+	}
+}
+
+func TestFileReleaseTargetsAndOriginalBatch(t *testing.T) {
+	f := setup(t)
+	a, b := f.nodes["A"], f.nodes["B"]
+	a.pluginID, a.fileBundle = filePluginID, true
+	b.pluginID, b.os, b.policy.SupportsAgentUpdate = filePluginID, "windows", false
+	nodes, err := f.db.Nodes(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux := inspection()
+	linux.HasAgent, linux.HasFileExecutor, linux.HasFileBundle, linux.PluginIDs = false, true, true, []string{filePluginID}
+	options, err := f.s.Targets(f.ctx, linux, nodes, false, FileBundleID)
+	if err != nil || options.Targets[0].Eligible || !strings.Contains(options.Targets[0].Reason, "本机安装入口") {
+		t.Fatal(options, err)
+	}
+	a.policy.TrustedFileBundleSha256 = []string{strings.Repeat("b", 64)}
+	options, err = f.s.Targets(f.ctx, linux, nodes, false, FileBundleID)
+	if err != nil || options.Targets[0].Eligible || !strings.Contains(options.Targets[0].Reason, "整包摘要") {
+		t.Fatal(options, err)
+	}
+	a.policy.TrustedFileBundleSha256 = []string{hash}
+	options, err = f.s.Targets(f.ctx, linux, nodes, false, FileBundleID)
+	if err != nil || !options.Targets[0].Eligible || options.Targets[1].Eligible || !strings.Contains(options.Targets[1].Reason, "不匹配") {
+		t.Fatal(options, err)
+	}
+	windows := inspection()
+	windows.HasAgent, windows.TargetOS, windows.PluginIDs = false, "windows", []string{filePluginID}
+	options, err = f.s.Targets(f.ctx, windows, nodes, false, filePluginID)
+	if err != nil || options.Targets[0].Eligible || !options.Targets[1].Eligible {
+		t.Fatal(options, err)
+	}
+	if _, err := f.s.Targets(f.ctx, windows, nodes, false, FileBundleID); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Windows 不可确认 Linux 组合：%v", err)
+	}
+	if entries, err := f.log.List(f.ctx, f.actor.ID, 0, 20); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	const batch = "confirmation-file-release"
+	req := CreateRequest{ConfirmationID: batch, ArchiveSha256: hash, ComponentID: FileBundleID, NodeIDs: []string{"A"}}
+	load := func(commit func(Inspection, []store.Node) error) error { return commit(linux, nodes) }
+	if got, err := f.s.Create(f.ctx, f.actor, "original", req, load); err != nil || got.ComponentID != FileBundleID {
+		t.Fatal(got, err)
+	}
+	a.loseApply = true
+	f.ticket(t, batch, "A")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	if a.apply == nil {
+		t.Fatal("没有按两项精确组件提交应用")
+	}
+	a.offline = true
+	f.now = f.now.Add(applyReviewWindow + time.Second)
+	f.restart()
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "needsReview")
+	a.offline = false
+	original := a.apply.Output
+	a.apply.Output = object(map[string]any{"archiveSha256": hash, "applied": []any{filePluginID}, "agentRestarted": true})
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "needsReview")
+	a.apply.Output = original
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "updated")
+	if a.tickets != 1 || a.prepares != 1 || a.applies != 1 || b.tickets+b.prepares+b.applies != 0 {
+		t.Fatal("原请求被重放或未选节点被写入")
+	}
+	if entries, err := f.log.List(f.ctx, f.actor.ID, 0, 20); err != nil || len(entries) != 3 || !slices.ContainsFunc(entries, func(e audit.Entry) bool {
+		return e.Operation == "finishNodeUpgrade" && strings.Contains(e.OperationLabel, FileBundleID)
+	}) {
+		t.Fatal(entries, err)
+	}
+	const windowsBatch = "confirmation-windows-file-release"
+	req.ConfirmationID, req.ComponentID, req.NodeIDs = windowsBatch, filePluginID, []string{"B"}
+	if got, err := f.s.Create(f.ctx, f.actor, "windows", req, func(commit func(Inspection, []store.Node) error) error {
+		return commit(windows, nodes)
+	}); err != nil || got.ComponentID != filePluginID {
+		t.Fatal(got, err)
+	}
+	f.ticket(t, windowsBatch, "B")
+	for range 3 {
+		f.s.reconcile(f.ctx)
+	}
+	if got := f.target(t, windowsBatch, "B", "updated"); !strings.Contains(got.Message, "未重启 Agent") || a.applies != 1 || b.applies != 1 {
+		t.Fatal(got, a.applies, b.applies)
+	}
+}
+
+func TestFileBundleReceiptRequiresBothComponentsAndVerifiedRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state v1.TaskState
+		out   map[string]any
+		want  string
+	}{
+		{"两项相同", v1.TaskState_TASK_STATE_SUCCEEDED, map[string]any{"alreadyCurrent": true, "applied": []any{}, "agentRestarted": false}, "alreadyCurrent"},
+		{"重复组件", v1.TaskState_TASK_STATE_SUCCEEDED, map[string]any{"applied": []any{filePluginID, filePluginID}, "agentRestarted": true}, "needsReview"},
+		{"缺少重启事实", v1.TaskState_TASK_STATE_SUCCEEDED, map[string]any{"applied": []any{filePluginID, fileExecutorID}}, "needsReview"},
+		{"两项恢复", v1.TaskState_TASK_STATE_FAILED, map[string]any{"rolledBack": true, "applied": []any{}, "agentRestarted": true}, "rolledBack"},
+		{"执行前拒绝", v1.TaskState_TASK_STATE_FAILED, map[string]any{"noChange": true, "applied": []any{}, "agentRestarted": false}, "failed"},
+		{"失败未核实", v1.TaskState_TASK_STATE_FAILED, map[string]any{"applied": []any{}, "agentRestarted": false}, "needsReview"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.out["archiveSha256"] = hash
+			r := &v1.TaskStatus{State: tc.state, Output: object(tc.out)}
+			if got, _ := applyResult(r, hash, FileBundleID); got != tc.want {
+				t.Fatalf("状态 %q，预期 %q", got, tc.want)
+			}
+			if got, _ := applyResult(r, strings.Repeat("f", 64), FileBundleID); got != "needsReview" {
+				t.Fatalf("摘要不符却得到 %s", got)
+			}
+		})
 	}
 }

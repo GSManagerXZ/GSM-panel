@@ -1937,6 +1937,9 @@ type NodeUpgradeBatch struct {
 	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
 	ArchiveSha256 string `json:"archiveSha256"`
 
+	// ComponentId 该批次锁定的更新项；Agent 本体为 gsm-agent，Linux 文件组件组合为 file.manager+gsm-file-executor。
+	ComponentId string `json:"componentId"`
+
 	// CreatedAt 批次确认并持久化的 UTC 时间。
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -1951,7 +1954,7 @@ type NodeUpgradeBatch struct {
 
 	// Targets 逐节点的资格初筛或原批次状态。
 	Targets []struct {
-		// ApplyTaskId Agent 持久记录的原 Agent 应用任务编号。
+		// ApplyTaskId Agent 持久记录的原组件应用任务编号。
 		ApplyTaskId *string `json:"applyTaskId,omitempty"`
 
 		// Message 节点报告或面板归纳的处理结果说明，不用于推断成功。
@@ -1982,6 +1985,9 @@ type NodeUpgradeConfirmation struct {
 	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
 	ArchiveSha256 string `json:"archiveSha256"`
 
+	// ComponentId 明确选择的更新项；省略时为 gsm-agent。file.manager+gsm-file-executor 表示将 Linux 文件插件与执行器作为一个事务确认，应用时会短暂重启原 Agent 管理服务。
+	ComponentId *string `json:"componentId,omitempty"`
+
 	// ConfirmationId 客户端生成的原确认编号；重试必须保持原摘要及目标集合。
 	ConfirmationId string `json:"confirmationId"`
 
@@ -1993,6 +1999,9 @@ type NodeUpgradeConfirmation struct {
 type NodeUpgradeOptions struct {
 	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
 	ArchiveSha256 string `json:"archiveSha256"`
+
+	// ComponentId 本次初筛对应的预检组件 ID。
+	ComponentId string `json:"componentId"`
 
 	// Size 经面板预检记录的归档压缩字节数。
 	Size int64 `json:"size"`
@@ -2535,6 +2544,12 @@ type SubmitSystemUpgradeInspectionMultipartBody struct {
 	Archive openapi_types.File `json:"archive"`
 }
 
+// ListNodeUpgradeTargetsParams defines parameters for ListNodeUpgradeTargets.
+type ListNodeUpgradeTargetsParams struct {
+	// ComponentId 预检中的组件 ID；省略时为 gsm-agent。Linux 文件组件专用包用 file.manager+gsm-file-executor 作为一个更新项，不单独选择执行器。
+	ComponentId *string `form:"componentId,omitempty" json:"componentId,omitempty"`
+}
+
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
 	// Scope 查询范围，省略或 mine 仅看本人；仅超级管理可指定 all 查看全部用户。
@@ -2785,7 +2800,7 @@ type ServerInterface interface {
 	SubmitNodeUpgrade(c *gin.Context, inspectionID NodeInspectionPath)
 	// ListNodeUpgradeTargets 查询本人的预检可用节点
 	// (GET /api/v1/system-upgrade/inspections/{inspectionID}/node-targets)
-	ListNodeUpgradeTargets(c *gin.Context, inspectionID NodeInspectionPath)
+	ListNodeUpgradeTargets(c *gin.Context, inspectionID NodeInspectionPath, params ListNodeUpgradeTargetsParams)
 	// ListNodeUpgrades 列出本人确认的节点升级批次
 	// (GET /api/v1/system-upgrade/node-applications)
 	ListNodeUpgrades(c *gin.Context)
@@ -4179,6 +4194,17 @@ func (siw *ServerInterfaceWrapper) ListNodeUpgradeTargets(c *gin.Context) {
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListNodeUpgradeTargetsParams
+
+	// ------------- Optional query parameter "componentId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "componentId", c.Request.URL.Query(), &params.ComponentId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter componentId: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -4186,7 +4212,7 @@ func (siw *ServerInterfaceWrapper) ListNodeUpgradeTargets(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.ListNodeUpgradeTargets(c, inspectionID)
+	siw.Handler.ListNodeUpgradeTargets(c, inspectionID, params)
 }
 
 // ListNodeUpgrades operation middleware

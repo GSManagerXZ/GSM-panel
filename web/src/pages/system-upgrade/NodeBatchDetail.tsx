@@ -15,11 +15,14 @@ import { useNodeApplicationPolling } from '../../hooks/useNodeApplicationPolling
 import { formatBytes, formatUtc, messageOf } from '../../lib/format';
 import { verifyFileSha256 } from '../../lib/systemUpgradeHash';
 import {
+  FILE_COMPONENTS_ID,
   NODE_UPLOAD_TIMEOUT_MS,
   inspectTicketTransport,
   nodeBatchCountsText,
   nodeBatchSummary,
+  nodeComponentLabel,
   nodeTargetStatusMeta,
+  sameNodeBatch,
   shortId,
   uploadAbortedIssue,
   uploadHttpIssue,
@@ -37,6 +40,7 @@ type RunPhase = 'idle' | 'checking' | 'ticket' | 'uploading' | 'notifying' | 'st
 interface NodeBatchDetailProps {
   batchId: string;
   initialBatch?: NodeApplicationBatch;
+  expectedComponentId?: string;
   autoStart: boolean;
   inspectionId?: string;
   inspectionFile: File | null;
@@ -154,6 +158,7 @@ function runPhaseText(phase: RunPhase, nodeLabel: string | undefined): string {
 export function NodeBatchDetail({
   batchId,
   initialBatch,
+  expectedComponentId,
   autoStart,
   inspectionId,
   inspectionFile,
@@ -197,10 +202,10 @@ export function NodeBatchDetail({
   }, []);
 
   useEffect(() => {
-    if (polling.data !== undefined && !runActiveRef.current) {
+    if (polling.data !== undefined && !runActiveRef.current && polling.data.componentId === expectedComponentId) {
       setBatch(polling.data);
     }
-  }, [polling.data]);
+  }, [polling.data, expectedComponentId]);
 
   useEffect(() => {
     if (batch !== undefined && nodeBatchSummary(batch.targets).good) {
@@ -333,7 +338,7 @@ export function NodeBatchDetail({
   }, []);
 
   const startUploads = useCallback(async () => {
-    if (resolvedFile === null || runActiveRef.current || ACTIVE_RUNS.has(batchId)) {
+    if (resolvedFile === null || (polling.data !== undefined && polling.data.componentId !== expectedComponentId) || runActiveRef.current || ACTIVE_RUNS.has(batchId)) {
       return;
     }
     ACTIVE_RUNS.add(batchId);
@@ -375,6 +380,8 @@ export function NodeBatchDetail({
     if (
       batch === undefined ||
       working.id !== batchId ||
+      working.componentId !== expectedComponentId ||
+      working.componentId !== batch.componentId ||
       working.archiveSha256.toLowerCase() !== batch.archiveSha256.toLowerCase() ||
       working.size !== resolvedFile.size
     ) {
@@ -503,6 +510,7 @@ export function NodeBatchDetail({
           // 只通知一次：用于确认一次丢失的 PUT 回执；服务端会自行查封存
           try {
             const updated = await markNodeUploaded(batchId, next.nodeId);
+            if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份或组件不一致');
             working = updated;
             if (mountedRef.current) {
               setBatch(updated);
@@ -530,6 +538,7 @@ export function NodeBatchDetail({
         }
         try {
           const updated = await markNodeUploaded(batchId, next.nodeId);
+          if (!sameNodeBatch(working, updated)) throw new Error('节点回执的批次身份或组件不一致');
           working = updated;
           if (mountedRef.current) {
             setBatch(updated);
@@ -571,7 +580,7 @@ export function NodeBatchDetail({
         reloadPolling();
       }
     }
-  }, [batch, batchId, onBatchChanged, onRunActiveChange, reloadPolling, resolvedFile]);
+  }, [batch, batchId, expectedComponentId, onBatchChanged, onRunActiveChange, polling.data, reloadPolling, resolvedFile]);
 
   useEffect(() => {
     if (!autoStart || autoStartDoneRef.current) {
@@ -597,6 +606,9 @@ export function NodeBatchDetail({
   ]);
 
   const pollingBanner = (() => {
+    if (polling.data !== undefined && polling.data.componentId !== expectedComponentId) {
+      return <Banner type="danger" fullMode={false} bordered icon={null} closeIcon={null} title="批次组件不一致" description="服务端回执的组件与本机记录不一致，已停止使用该回执。请收起后在批次列表核对服务端记录；不会自动领票或上传。" />;
+    }
     if (polling.failureKind === 'missing') {
       return (
         <Banner
@@ -663,6 +675,10 @@ export function NodeBatchDetail({
     );
   })();
 
+  if (polling.data !== undefined && polling.data.componentId !== expectedComponentId) {
+    return <section className={styles.panel}>{pollingBanner}<Button onClick={onClose}>收起回执</Button></section>;
+  }
+
   if (batch === undefined) {
     return (
       <section className={styles.panel} aria-labelledby="node-batch-loading-title" aria-busy={polling.phase === 'loading'}>
@@ -699,6 +715,7 @@ export function NodeBatchDetail({
   }
 
   const facts = [
+    { key: '目标组件', value: <span className={pageStyles.wrapAny}>{nodeComponentLabel(batch.componentId)}</span> },
     {
       key: '批次编号',
       value: <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{batch.id}</span>,
@@ -758,6 +775,9 @@ export function NodeBatchDetail({
       {pollingBanner}
 
       <Descriptions align="left" data={facts} />
+      {batch.componentId === FILE_COMPONENTS_ID ? (
+        <p className={styles.note}>组合实际应用时会短暂重启原 Agent 管理服务，连接和文件操作暂时中断；两项均无需更新时不重启。保留授权，不更换 Agent 本体，不停止游戏、Runner 或容器。结果以原批次回执为准。</p>
+      ) : null}
 
       {runActive ? (
         <div className={styles.uploadBlock}>
