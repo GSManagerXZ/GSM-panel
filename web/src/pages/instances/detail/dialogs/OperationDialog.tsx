@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Banner, Button, Modal, Spin, Tag } from '@douyinfe/semi-ui';
+import { Button, Modal, Spin, Tag } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../../../components/ToastNotice';
 import { IconRefresh } from '@douyinfe/semi-icons';
 import { messageOf } from '../../../../lib/format';
 import { instanceDetailApi } from '../api';
@@ -85,12 +86,8 @@ export function OperationDialog({ visible, operationId, onClose }: OperationDial
       </p>
 
       {failure === null ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.dialogBanner}
           description={failure}
         />
       )}

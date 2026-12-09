@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Banner, Button, Progress, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Progress, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import { IconArchive, IconClose, IconRefresh, IconUpload } from '@douyinfe/semi-icons';
 import {
   InspectionUploadError,
@@ -396,12 +397,8 @@ export function UpgradePage() {
       ) : null}
 
       {uploadFailure === null ? null : (
-        <Banner
+        <ToastNotice
           type={uploadFailure.uncertain || uploadFailure.busy ? 'warning' : 'danger'}
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title={uploadFailure.title}
           description={uploadFailure.message}
         />
@@ -451,12 +448,8 @@ export function UpgradePage() {
         </div>
         <Tag color="amber">等待核对</Tag>
       </div>
-      <Banner
+      <ToastNotice
         type="warning"
-        fullMode={false}
-        bordered
-        icon={null}
-        closeIcon={null}
         title="没有收到面板回执"
         description={
           uploadFailure?.uncertain === true
@@ -517,12 +510,8 @@ export function UpgradePage() {
       {inspection === undefined ? (
         polling.phase === 'error' ? (
           <div className={styles.stack}>
-            <Banner
+            <ToastNotice
               type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="读取分析状态失败"
               description={polling.error ?? '面板没有返回具体原因。'}
             />
@@ -559,12 +548,8 @@ export function UpgradePage() {
           <p className={styles.statusLine}>{statusMessage}</p>
 
           {showInspectionError ? (
-            <Banner
+            <ToastNotice
               type={inspection.status === 'failed' ? 'danger' : 'warning'}
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title={
                 inspection.status === 'failed'
                   ? '失败原因'
@@ -583,12 +568,8 @@ export function UpgradePage() {
           ) : null}
 
           {polling.error === undefined ? null : (
-            <Banner
+            <ToastNotice
               type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="刷新分析状态失败"
               description={`${polling.error} 当前显示的是上一次读取结果；页面会每 5 秒自动重试，也可以手动刷新。`}
             />
@@ -637,12 +618,8 @@ export function UpgradePage() {
               />
             )}
             {staleNotice === null || pendingUpload ? null : (
-              <Banner
+              <ToastNotice
                 type="warning"
-                fullMode={false}
-                bordered
-                icon={null}
-                closeIcon={null}
                 title="上一次的预检无法恢复"
                 description={staleNotice}
               />
@@ -688,12 +665,8 @@ export function UpgradePage() {
       ) : (
         <div className={styles.inspection}>
           {adoptedNotice === null ? null : (
-            <Banner
+            <ToastNotice
               type="info"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="已恢复已有预检"
               description={adoptedNotice}
             />
@@ -701,12 +674,8 @@ export function UpgradePage() {
           {statusPanel}
           {inspection?.status === 'succeeded' ? (
             inspectionResult === undefined ? (
-              <Banner
+              <ToastNotice
                 type="warning"
-                fullMode={false}
-                bordered
-                icon={null}
-                closeIcon={null}
                 title="分析已完成，但没有返回结构化结果"
                 description="接口状态为成功，但响应里没有 result 字段。可刷新重试；若仍为空，请到任务中心核对。"
               />

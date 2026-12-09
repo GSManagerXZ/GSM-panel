@@ -5,6 +5,7 @@
  * 这里没有替换文件、执行包内程序、重启服务或代理直传的调用。
  */
 import { ApiError, SESSION_EXPIRED_EVENT, extractErrorReason, requestJson } from './http';
+import { beginRequestProgress, trackRequestProgress } from '../lib/requestProgress';
 import {
   APPLICATIONS_PATH,
   INSPECTION_PATH,
@@ -345,6 +346,7 @@ export function uploadInspection(
 ): Promise<InspectionReceipt> {
   return new Promise<InspectionReceipt>((resolve, reject) => {
     const request = new XMLHttpRequest();
+    const progressHandle = beginRequestProgress();
     let sentBytes = 0;
     let settled = false;
 
@@ -353,6 +355,7 @@ export function uploadInspection(
         return;
       }
       settled = true;
+      progressHandle.finish();
       callback();
     };
 
@@ -363,6 +366,9 @@ export function uploadInspection(
     request.upload.addEventListener('progress', (event) => {
       const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
       sentBytes = Math.max(sentBytes, event.loaded);
+      if (total > 0) {
+        progressHandle.setProgress(event.loaded / total);
+      }
       onProgress({ loaded: event.loaded, total });
     });
 
@@ -665,18 +671,20 @@ export async function putArchiveToNode(
   file: File,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(ticketURL, {
-    method: 'PUT',
-    body: file,
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    signal,
+  await trackRequestProgress(async () => {
+    const response = await fetch(ticketURL, {
+      method: 'PUT',
+      body: file,
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal,
+    });
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new NodeUploadHttpError(response.status, extractErrorReason(body));
+    }
   });
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new NodeUploadHttpError(response.status, extractErrorReason(body));
-  }
 }
 
 export const systemUpgradeApi = {

@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
-  Banner,
   Button,
   Card,
   Collapse,
@@ -22,6 +21,7 @@ import {
   type ApiAuthFilter,
 } from '../lib/openapi';
 import { ApiOperationBody, ApiOperationHeader } from './ApiOperation';
+import { ToastNotice } from './ToastNotice';
 import styles from '../pages/page.module.css';
 
 const AUTH_FILTERS: { value: ApiAuthFilter; label: string }[] = [
@@ -116,11 +116,8 @@ export function RestApiPanel() {
         )}
 
         {resource.error === undefined ? null : (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
             title="读取接口文档失败"
             description={`${resource.error}${
               doc === undefined ? '' : '；当前显示上一次成功读取的文档，可刷新重试。'

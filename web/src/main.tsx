@@ -6,8 +6,12 @@ import './styles/global.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Toast } from '@douyinfe/semi-ui';
 import { App } from './App';
 import { applyStoredTheme } from './theme/ThemeProvider';
+
+// 统一 Toast 层级与顶距：高于普通与嵌套 Modal（1000~1200），低于顶部 6px 请求加载条（2100）
+Toast.config({ top: 18, zIndex: 2050 });
 
 // 首帧渲染前先落主题，避免亮暗闪变
 applyStoredTheme();

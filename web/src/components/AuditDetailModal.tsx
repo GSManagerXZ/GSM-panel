@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
-import { Banner, Button, Descriptions, Modal, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Descriptions, Modal, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconRefresh } from '@douyinfe/semi-icons';
 import { adminApi, type AuditDetail } from '../api/admin';
 import { useApiResource } from '../hooks/useApiResource';
 import { auditActorLabel, outcomeMeta, transportLabel } from '../lib/audit';
 import { formatUtc } from '../lib/format';
 import { StatusDot } from './StatusDot';
+import { ToastNotice } from './ToastNotice';
 import styles from '../pages/page.module.css';
 
 interface AuditDetailBodyProps {
@@ -28,14 +29,12 @@ function AuditDetailBody({ auditID, variant }: AuditDetailBodyProps) {
   if (resource.error !== undefined || detail === undefined) {
     return (
       <div className={styles.stack}>
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           title={`读取审计 #${auditID} 失败`}
           description={resource.error ?? '接口没有返回详情内容。'}
         />
+        <Typography.Text type="secondary">未能加载审计详情，请重试。</Typography.Text>
         <div className={styles.actions}>
           <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
             重试

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Banner, Button, Dropdown, Layout } from '@douyinfe/semi-ui';
+import { Button, Dropdown, Layout } from '@douyinfe/semi-ui';
 import { IconExit, IconIdCard, IconUser } from '@douyinfe/semi-icons';
 import { useSession } from '../auth/SessionProvider';
+import { showToastNotice } from '../lib/notify';
 import { ROUTE_TITLES, type PanelRoute } from '../routes';
 import { roleLabel } from '../status/labels';
 import { ThemeMenu } from '../components/ThemeMenu';
@@ -51,7 +52,6 @@ export function AppShell({
 }: AppShellProps) {
   const { state, logout } = useSession();
   const compact = useCompactLayout();
-  const [notice, setNotice] = useState<string | null>(null);
   const pageTitle = title ?? ROUTE_TITLES[route];
 
   useEffect(() => {
@@ -59,10 +59,9 @@ export function AppShell({
   }, [pageTitle]);
 
   const handleLogout = useCallback(async () => {
-    setNotice(null);
     const failure = await logout();
     if (failure !== null) {
-      setNotice(failure);
+      showToastNotice({ type: 'warning', description: failure });
     }
   }, [logout]);
 
@@ -137,19 +136,6 @@ export function AppShell({
           </div>
         </div>
       </Layout.Header>
-
-      {notice === null ? null : (
-        <div className={styles.bannerWrap}>
-          <Banner
-            type="warning"
-            fullMode={false}
-            bordered
-            icon={null}
-            description={notice}
-            onClose={() => setNotice(null)}
-          />
-        </div>
-      )}
 
       <Layout.Content className={styles.content}>
         <div className={styles.inner} id="panel-main" tabIndex={-1}>

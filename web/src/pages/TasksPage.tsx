@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
-  Banner,
   Button,
   Empty,
   Progress,
@@ -17,6 +16,7 @@ import { useSession } from '../auth/SessionProvider';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
 import { TaskDetailModal } from '../components/TaskDetailModal';
+import { ToastNotice } from '../components/ToastNotice';
 import { useApiResource } from '../hooks/useApiResource';
 import { formatUtc } from '../lib/format';
 import {
@@ -222,11 +222,8 @@ export function TasksPage() {
       />
 
       {resource.error === undefined ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           title="读取任务列表失败"
           description={`${resource.error}${page === undefined ? '' : '；当前显示的是这个查询上一次成功读取的结果，可刷新重试。'}`}
         />

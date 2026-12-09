@@ -1,0 +1,34 @@
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--semi-color-text-0);
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 22px;
+  word-break: break-word;
+}
+
+.description {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+  word-break: break-word;
+}
+
+.description ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.description li {
+  line-height: 22px;
+}

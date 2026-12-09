@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Banner, Modal, Tag, Toast, Typography } from '@douyinfe/semi-ui';
+import { Modal, Tag, Toast, Typography } from '@douyinfe/semi-ui';
 import { adminApi, type UserSummary } from '../../api/admin';
+import { ToastNotice } from '../../components/ToastNotice';
 import { messageOf } from '../../lib/format';
 import styles from '../page.module.css';
 
@@ -80,21 +81,13 @@ export function BanUserDialog({ target, mode, onClose, onDone, onUncertain }: Ba
             </Tag>
           </div>
           {mode === 'ban' ? (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               description="封禁后该账号不能用密码登录，现有浏览器会话与 API Key 会同时撤销，持有 Cookie 或 Key 的请求也会被拒绝。账号与历史记录保留，直到显式解禁；不影响 Agent 或游戏进程。"
             />
           ) : (
-            <Banner
+            <ToastNotice
               type="info"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               description="解禁后可用当前密码重新登录并签发新的 API Key。封禁期间撤销的旧会话与旧 Key 不会恢复；账号状态在服务端事务中更新。"
             />
           )}

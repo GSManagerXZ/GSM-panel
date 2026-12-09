@@ -1,4 +1,5 @@
-import { Banner, Descriptions, Tag, Typography } from '@douyinfe/semi-ui';
+import { Descriptions, Tag, Typography } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import { IconInfoCircle } from '@douyinfe/semi-icons';
 import type { AuxiliaryComponent, InspectionResult, NodeComponent } from '../../api/systemUpgrade';
 import {
@@ -138,22 +139,14 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
       </div>
 
       {result.upgradeable === true ? (
-        <Banner
+        <ToastNotice
           type="success"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="校验通过，未执行操作"
           description="面板已完成只读校验。面板升级与节点组件操作分别确认；独立插件包可选择一个插件和目标节点安装或升级，具体限制见下方。预览本身不会执行操作。"
         />
       ) : (
-        <Banner
+        <ToastNotice
           type="info"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="分析完成，没有可升级项"
           description="本次只做只读校验，未执行任何安装、替换或重启。包结构有效，但清单里没有面板、节点程序或插件候选项；包无效会显示为分析失败，不会生成这份预览。"
         />
@@ -205,12 +198,8 @@ export function InspectionPreview({ result }: { result: InspectionResult }) {
         </div>
         {nodeComponents.length > 0 ? (
           <>
-            <Banner
+            <ToastNotice
               type={agentIncluded ? 'info' : 'warning'}
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="节点组件操作方式见下方"
               description={agentIncluded ? '包内含 Agent，可在下方选择节点；插件请使用独立插件包。节点默认不选。' : fileComponentsIncluded ? '文件插件和文件执行器可作为一项在下方选择节点；节点默认不选，实际资格以逐节点结果为准。' : '独立插件包可在下方选择一个插件和节点安装或升级；需要独立宿主环境的 Linux 文件组件组合首次安装及原生 Runner 请使用本机安装入口。'}
             />

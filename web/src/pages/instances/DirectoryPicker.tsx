@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Banner,
   Breadcrumb,
   Button,
   Empty,
@@ -9,6 +8,7 @@ import {
   Spin,
   Typography,
 } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import { IconChevronLeft, IconFolder, IconRefresh } from '@douyinfe/semi-icons';
 import { instancesApi, type InstanceDirectoryPage } from '../../api/instances';
 import { messageOf } from '../../lib/format';
@@ -199,16 +199,11 @@ export function DirectoryPicker({
       </div>
 
       {state.error === undefined ? null : (
-        <div role="alert">
-          <Banner
-            type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            title="读取远端目录失败"
-            description={state.error}
-          />
-        </div>
+        <ToastNotice
+          type="danger"
+          title="读取远端目录失败"
+          description={state.error}
+        />
       )}
 
       {state.phase === 'loading' && data === undefined ? (

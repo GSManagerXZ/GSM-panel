@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
-import { Banner, Button, Empty, Skeleton, Table, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Empty, Skeleton, Table, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconDownload, IconRefresh } from '@douyinfe/semi-icons';
 import { adminApi, type PanelLogEntry } from '../api/admin';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
+import { ToastNotice } from '../components/ToastNotice';
 import { useApiResource } from '../hooks/useApiResource';
 import { formatBytes, utcToday } from '../lib/format';
 import styles from './page.module.css';
@@ -91,11 +92,8 @@ export function LogsPage() {
       />
 
       {resource.error === undefined ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           title="读取日志列表失败"
           description={`${resource.error}${resource.data === undefined ? '' : '；当前显示上一次成功读取的结果。'}`}
         />

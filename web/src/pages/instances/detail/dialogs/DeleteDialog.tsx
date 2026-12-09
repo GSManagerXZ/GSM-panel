@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banner, Button, Checkbox, Modal, Spin } from '@douyinfe/semi-ui';
+import { Button, Checkbox, Modal, Spin } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../../../components/ToastNotice';
 import type { InstanceDetail } from '../../../../api/instances';
 import { formatUtc, messageOf } from '../../../../lib/format';
 import { instanceDetailApi, previewLists, waitOperation, type DeletePreview } from '../api';
@@ -233,12 +234,8 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
       </p>
 
       {failure === null ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.dialogBanner}
           description={failure}
         />
       )}

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Banner, Button, Input, Modal, Tag, Toast } from '@douyinfe/semi-ui';
+import { Button, Input, Modal, Tag, Toast } from '@douyinfe/semi-ui';
 import { IconCopy, IconKey, IconShield, IconUser } from '@douyinfe/semi-icons';
 import { ApiError } from '../../api/http';
 import { adminApi, type Role, type UserSummary } from '../../api/admin';
+import { ToastNotice } from '../../components/ToastNotice';
 import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
 import { roleLabel } from '../../status/labels';
@@ -341,15 +342,7 @@ export function CreateUserDialog({
         </div>
 
         {failure === null ? null : (
-          <Banner
-            type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
-            className={styles.dialogBanner}
-            description={failure}
-          />
+          <ToastNotice type="danger" description={failure} onClose={() => setFailure(null)} />
         )}
 
         <div className={styles.dialogActions}>

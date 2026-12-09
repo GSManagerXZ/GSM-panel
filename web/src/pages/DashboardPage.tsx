@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, version as reactVersion } from 'react';
-import { Banner, Button, Card, Empty, Skeleton, Tag, Timeline, Typography } from '@douyinfe/semi-ui';
+import { Button, Card, Empty, Skeleton, Tag, Timeline, Typography } from '@douyinfe/semi-ui';
 import { IconCopy, IconRefresh } from '@douyinfe/semi-icons';
 import { useSession } from '../auth/SessionProvider';
 import { useStatus } from '../status/StatusProvider';
@@ -9,6 +9,7 @@ import { SEMI_UI_VERSION } from '../federation/versions';
 import { PageHeader } from '../components/PageHeader';
 import { SlotPanel } from '../components/SlotPanel';
 import { StatusDot } from '../components/StatusDot';
+import { ToastNotice } from '../components/ToastNotice';
 import { copyWithNotice } from '../lib/clipboard';
 import styles from './page.module.css';
 
@@ -207,12 +208,8 @@ export function DashboardPage() {
 
       {error === undefined ? null : (
         <div className={styles.stack}>
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title={status === undefined ? '读取框架状态失败' : '刷新框架状态失败'}
             description={`${error}${status === undefined ? '。' : `；当前展示的是 ${updatedAt === undefined ? '上一次' : formatTime(updatedAt)} 读取的结果。`}`}
           />
@@ -290,12 +287,8 @@ export function DashboardPage() {
       </section>
 
       {status?.transport?.warning === true ? (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           description="后端报告当前为明文传输：登录凭据与接口数据在传输中未加密。非回环部署建议改用 HTTPS 或置于反向代理之后。"
         />
       ) : null}

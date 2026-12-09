@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Banner, Button, Typography } from '@douyinfe/semi-ui';
+import { Button, Typography } from '@douyinfe/semi-ui';
 import { IconRefresh } from '@douyinfe/semi-icons';
+import { ToastNotice } from '../components/ToastNotice';
 import styles from './ErrorBoundary.module.css';
 
 interface SlotErrorBoundaryProps {
@@ -45,12 +46,8 @@ export class SlotErrorBoundary extends Component<SlotErrorBoundaryProps, SlotErr
 
     return (
       <div className={styles.fallback}>
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title={`Remote 在「${this.props.slotLabel}」插槽渲染时抛错`}
           description={`${error.name}：${error.message || '没有错误信息'}`}
         />

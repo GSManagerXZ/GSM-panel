@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banner, Button, Tooltip } from '@douyinfe/semi-ui';
+import { Button, Tooltip } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../../../components/ToastNotice';
 import {
   IconChevronDown,
   IconCopy,
@@ -579,7 +580,7 @@ export function TerminalPanel({
       : null;
 
   if (accessLost) {
-    return <Banner type="warning" fullMode={false} bordered description="终端访问已失效，已清除本页输出。请刷新实例详情核对权限。" />;
+    return <ToastNotice type="warning" description="终端访问已失效，已清除本页输出。请刷新实例详情核对权限。" />;
   }
 
   return (
@@ -646,35 +647,23 @@ export function TerminalPanel({
       </div>
 
       {gap === null ? null : (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.terminalBanner}
           description={`历史输出有缺口：节点只保留从 #${gap} 起的输出。缺口前的内容没有补发，也不会伪造。`}
           onClose={() => setGap(null)}
         />
       )}
       {failure === null ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.terminalBanner}
           description={failure}
           onClose={() => setFailure(null)}
         />
       )}
       {exitCode === null ? null : (
-        <Banner
+        <ToastNotice
           type="info"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.terminalBanner}
-          description={`程序已退出（退出码 ${exitCode}）；不会自动重连，也不会把关闭终端当成实例已停止。`}
+          description={`程序已退出（退出码 ${exitCode}）；`}
           onClose={() => setExitCode(null)}
         />
       )}

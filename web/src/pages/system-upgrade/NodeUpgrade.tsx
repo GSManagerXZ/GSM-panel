@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banner, Button, Checkbox, Descriptions, Empty, Modal, Radio, RadioGroup, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Checkbox, Descriptions, Empty, Modal, Radio, RadioGroup, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import { IconRefresh, IconSend } from '@douyinfe/semi-icons';
 import {
   NodeApplicationError,
@@ -453,9 +454,11 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       </div>
 
       {hasFileExecutor && !fileComponentsIncluded ? (
-        <Banner type="warning" fullMode={false} bordered icon={null} closeIcon={null}
+        <ToastNotice
+          type="warning"
           title="文件执行器组合包请在 Linux 本机安装或更新"
-          description={(result?.nodeComponents ?? []).some((item) => item.kind === 'plugin' && item.id === 'file.manager') ? '请使用同批 Linux 本机安装入口：先更新 file.manager，已授权节点再选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。' : '请使用同批 Linux 本机安装入口更新包内组件；已授权节点可选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。'} />
+          description={(result?.nodeComponents ?? []).some((item) => item.kind === 'plugin' && item.id === 'file.manager') ? '请使用同批 Linux 本机安装入口：先更新 file.manager，已授权节点再选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。' : '请使用同批 Linux 本机安装入口更新包内组件；已授权节点可选「更新运行环境 → 文件管理授权 → 更新现有文件执行器（保留授权）」。此包不开放插件批次。'}
+        />
       ) : null}
       {agentIncluded && hasPlugins ? <p className={styles.note}>混合包只提供 Agent 选点；如需更新插件，请使用独立插件包。</p> : null}
       {pluginChoices.length > 0 ? (
@@ -475,12 +478,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
         <Skeleton active placeholder={<Skeleton.Paragraph rows={5} />} loading />
       ) : targetsPhase === 'error' ? (
         <>
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="读取可选节点失败"
             description={targetsError ?? '面板没有返回具体原因。'}
           />
@@ -522,12 +521,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           ) : (
             <>
               {eligibleTargets.length === 0 ? (
-                <Banner
+                <ToastNotice
                   type="info"
-                  fullMode={false}
-                  bordered
-                  icon={null}
-                  closeIcon={null}
                   title="没有可选节点"
                   description="所有节点都不满足本次操作条件；原因直接写在下面每台节点行内，不依赖悬停。"
                 />
@@ -599,12 +594,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           )}
 
           {submitError?.outcome === 'rejected' ? (
-            <Banner
+            <ToastNotice
               type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="确认未受理"
               description={submitError.text}
             />
@@ -662,12 +653,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           <Tag color="amber">等待核对</Tag>
         </div>
 
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="没有收到批次回执"
           description={
             submitError?.outcome === 'uncertain'
@@ -725,12 +712,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
         ) : null}
 
         {list.error === undefined ? null : (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="刷新批次列表失败"
             description={`${list.error} 当前不能确认批次是否已创建；请稍后重试，或按原确认编号核对。`}
           />
@@ -773,12 +756,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
       </div>
 
       {list.error === undefined ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="刷新批次列表失败"
           description={`${list.error}${batches === undefined ? '' : ' 当前显示的是上一次读取结果。'}`}
         />
@@ -932,12 +911,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
             </ul>
           </div>
 
-          <Banner
+          <ToastNotice
             type="warning"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="浏览器会逐台直接上传到节点"
             description={agentIncluded ? '面板不转发包内容。每台节点单独领票、上传并应用，一台失败不会撤销其他台。Agent 换版时节点可能短暂断开。' : fileComponentsIncluded ? '每台节点在同一批次更新 file.manager 和 gsm-file-executor，保留既有授权。真正应用时会短暂停止并重启原 Agent 管理服务，连接和文件操作短暂中断；两项均无需更新时不重启。不更换 Agent 本体，不停止游戏、Runner 或容器，不更新面板或其他组件。一台失败不会撤销其他台。' : '面板不转发包内容。每台节点单独领票、上传并按上方意图安装或升级所选插件；首次安装的启用状态按插件清单决定，由节点核对依赖。一台失败不会撤销其他台；不会更新其他插件或 Agent。'}
           />
@@ -947,12 +922,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
               首轮直传会继续使用预检时选择的原文件，不会重复计算摘要。
             </p>
           ) : (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="确认后需要重新选择发行包"
               description="当前页面没有预检时使用的原文件，或文件大小与批次记录不一致。创建批次后需要选择同一文件并在本地计算 SHA-256，匹配后才会开始直传；批次回执可随时回来查看。"
             />
@@ -965,12 +936,8 @@ export function NodeUpgrade({ inspectionId, result, inspectionFile }: NodeUpgrad
           </p>
 
           {submitError?.outcome === 'rejected' ? (
-            <Banner
+            <ToastNotice
               type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="确认未受理"
               description={submitError.text}
             />

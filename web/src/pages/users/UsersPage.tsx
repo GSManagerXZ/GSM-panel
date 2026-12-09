@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
-  Banner,
   Button,
   Empty,
   Radio,
@@ -14,6 +13,7 @@ import { IconPlus, IconRefresh } from '@douyinfe/semi-icons';
 import { PAGE_LIMIT, adminApi, type UserSummary } from '../../api/admin';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
+import { ToastNotice } from '../../components/ToastNotice';
 import { useApiResource } from '../../hooks/useApiResource';
 import { formatUtc } from '../../lib/format';
 import { roleLabel } from '../../status/labels';
@@ -238,22 +238,16 @@ export function UsersPage() {
       />
 
       {notice === null ? null : (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
           description={notice}
           onClose={() => setNotice(null)}
         />
       )}
 
       {resource.error === undefined ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           title="读取账号列表失败"
           description={`${resource.error}${page === undefined ? '' : '；当前显示该筛选与页码上一次成功读取的结果，可刷新重试。'}`}
         />

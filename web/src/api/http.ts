@@ -1,4 +1,5 @@
 import type { HealthResponse, PanelStatus, SessionUser } from '../federation/contract';
+import { beginRequestProgress } from '../lib/requestProgress';
 
 export interface ApiErrorDetail {
   status: number;
@@ -67,6 +68,15 @@ async function readJson<T>(response: Response, path: string): Promise<T> {
 }
 
 export async function requestJson<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const progress = beginRequestProgress();
+  try {
+    return await executeRequestJson<T>(path, init);
+  } finally {
+    progress.finish();
+  }
+}
+
+async function executeRequestJson<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const { timeoutMs, ...requestInit } = init;
   const waitMs = effectiveTimeout(timeoutMs);
   const { signal, clear } = withTimeout(waitMs);

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Banner,
   Button,
   Dropdown,
   Empty,
@@ -10,6 +9,7 @@ import {
   Toast,
   Typography,
 } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import {
   IconDelete,
   IconEdit,
@@ -362,22 +362,16 @@ export function NodesPage() {
       </div>
 
       {notice === null ? null : (
-        <Banner
+        <ToastNotice
           type={notice.tone}
-          fullMode={false}
-          bordered
-          icon={null}
           description={notice.text}
           onClose={() => setNotice(null)}
         />
       )}
 
       {resource.error === undefined ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           title="读取节点名册失败"
           description={`${resource.error}${
             resource.data === undefined ? '' : '；当前显示上次成功读取的名册，可刷新重试。'

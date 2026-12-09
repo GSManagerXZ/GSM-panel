@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Banner,
   Button,
   Checkbox,
   DatePicker,
@@ -10,6 +9,7 @@ import {
   Spin,
   Tag,
 } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../../../components/ToastNotice';
 import { IconRefresh } from '@douyinfe/semi-icons';
 import type { InstanceDetail } from '../../../../api/instances';
 import { adminApi, type UserSummary } from '../../../../api/admin';
@@ -220,12 +220,8 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
       </p>
 
       {failure === null ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.dialogBanner}
           description={failure}
         />
       )}

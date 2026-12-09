@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Banner, Button, Empty, Modal, Skeleton, Tag, Toast, Tooltip, Typography } from '@douyinfe/semi-ui';
+import { Button, Empty, Modal, Skeleton, Tag, Toast, Tooltip, Typography } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../../components/ToastNotice';
 import {
   IconAlertCircle,
   IconArrowLeft,
@@ -423,11 +424,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             <Skeleton active placeholder={<Skeleton.Paragraph rows={10} />} loading />
           </div>
         ) : (
-          <Banner
+          <ToastNotice
             type={denied ? 'warning' : 'danger'}
-            fullMode={false}
-            bordered
-            icon={null}
             title={denied ? '没有访问权限或实例不存在' : '读取实例详情失败'}
             description={
               denied
@@ -634,55 +632,40 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           </header>
 
           {notice === null ? null : (
-            <Banner
+            <ToastNotice
               type={notice.tone}
-              fullMode={false}
-              bordered
-              icon={null}
               description={notice.text}
               onClose={() => setNotice(null)}
             />
           )}
 
           {detail.error === undefined ? null : (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
               title="刷新详情失败"
               description={`${detail.error}。当前显示上一次成功读取的结果；可重试，不会自动重放已发出的操作。`}
             />
           )}
 
           {extras.deleting ? (
-            <Banner
+            <ToastNotice
               type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
               title="该实例正在删除流程中"
               description="面板不会派发新的电源、编辑或分配操作。删除是否彻底完成以删除清单与操作结果为准，不从列表消失推断成功。"
             />
           ) : null}
 
           {extras.expiryPending ? (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
               title="已到期，等待停机"
               description="到期意图已保存。节点恢复在线或面板重新启动后会先核对最新策略与原运行代次，再补停；界面不声称断网时也能准点物理停机。"
             />
           ) : null}
 
           {expiryMeta.expired ? (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
               description={`${expiryMeta.label} 已到期：${
                 isAdmin
                   ? `普通用户的操作已被阻止，${expiryPolicyText(expiryMeta)}。续期不会自动开机。`

@@ -1,8 +1,10 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Banner, Button, Dropdown, Input, Modal, Radio, RadioGroup, TextArea } from '@douyinfe/semi-ui';
+import { Button, Dropdown, Input, Modal, Radio, RadioGroup, TextArea } from '@douyinfe/semi-ui';
 import { IconMore, IconRefresh } from '@douyinfe/semi-icons';
 import { ApiError } from '../../../../api/http';
+import { ToastNotice } from '../../../../components/ToastNotice';
 import { messageOf } from '../../../../lib/format';
+import { trackRequestProgress } from '../../../../lib/requestProgress';
 import { useTheme } from '../../../../theme/ThemeProvider';
 import { fileApi, type Transfer } from './api';
 import { archiveFormatForName, joinPath, languageForPath, parentPath, preserveTextFormat, requestId, scopeChanged, textFormat, transferUrl, validName, type FileEntry, type FileOperation, type Receipt } from './model';
@@ -275,7 +277,9 @@ export function FilesDialog({ instanceId, instanceName, onClose }: { instanceId:
       } else if (file) {
         setNotice(`正在向节点发送文件（${ticket.id}）；发送不等于节点已提交。`);
         const controller = new AbortController(); upload.current = controller;
-        const response = await fetch(url, { method: 'PUT', body: file, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal });
+        const response = await trackRequestProgress(() =>
+          fetch(url, { method: 'PUT', body: file, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal }),
+        );
         upload.current = null;
         if (!response.ok) throw new Error(`节点返回 HTTP ${response.status}；请先核对传输 ${ticket.id}，不要直接重传。`);
         setNotice(`文件字节已发送，正在核对节点提交状态（${ticket.id}）。`);
@@ -318,7 +322,7 @@ export function FilesDialog({ instanceId, instanceName, onClose }: { instanceId:
           {clipboard ? <Button theme="solid" disabled={busy || loading} onClick={() => void paste()}>粘贴</Button> : null}
         </div>
         {clipboard ? <div className={styles.clip}>已{clipboard.action === 'copy' ? '复制' : '剪切'}：{clipboard.path} <Button size="small" theme="borderless" onClick={() => setClipboard(null)}>取消</Button></div> : null}
-        {error ? <Banner type="danger" fullMode={false} icon={null} description={error} /> : null}
+        {error ? <ToastNotice type="danger" description={error} onClose={() => setError('')} /> : null}
         {notice ? <p className={styles.message} role="status">{notice}</p> : null}
         {receipt?.id && !['completed', 'failed'].includes(receipt.status) ? <Button size="small" disabled={busy || loading} onClick={() => void checkOperation(receipt.id!)}>按编号核对操作 {receipt.id}</Button> : null}
         {transfer ? <p className={styles.message} role="status">传输 {transfer.id}：{transfer.value?.status ?? '查询中'}，已传 {transfer.value?.bytesTransferred ?? '—'}{transfer.value?.totalSize ? ` / ${transfer.value.totalSize}` : ''} 字节 {transfer.value?.message ?? ''} <Button size="small" onClick={() => void readTransfer(transfer.id)}>核对传输</Button></p> : null}
@@ -337,7 +341,7 @@ export function FilesDialog({ instanceId, instanceName, onClose }: { instanceId:
       {error ? <p role="alert">{error}</p> : null}
     </Modal>
     {editor ? <Modal title={`编辑文本：${editor.path}`} visible width={900} zIndex={1100} style={{ maxWidth: 'calc(100vw - 24px)' }} maskClosable={false} onCancel={closeEditor} footer={<div className={styles.editorActions}><Button onClick={closeEditor}>关闭</Button><Button theme="solid" disabled={busy || loading || !dirty || editor.stale || textFormat(editor.original) === 'mixed'} loading={busy} onClick={() => void save()}>保存</Button></div>}>
-      {error ? <Banner type="danger" fullMode={false} icon={null} description={error} /> : null}
+      {error ? <ToastNotice type="danger" description={error} onClose={() => setError('')} /> : null}
       <p>{editor.stale ? '文件版本或工作目录已失效，编辑稿只读；请手动选择并复制文本，不能继续保存。' : textFormat(editor.original) === 'mixed' ? '文件包含混合换行或单独的 CR，为避免改写，仅可预览；可下载原文件。' : dirty ? '有未保存的修改；保存时检查文件版本，最多 256 KiB。' : '内容与读取版本一致；保存时检查文件版本，最多 256 KiB。'}</p>
       <div className={styles.editor}>{fallback ? <TextArea aria-label="文件文本编辑器" value={editor.text} readonly={busy || editor.stale || textFormat(editor.original) === 'mixed'} onChange={(text) => setEditor((current) => current ? { ...current, text: preserveTextFormat(text, current.original) } : current)} rows={18} /> : <EditorBoundary onFailure={fallbackEditor}><Suspense fallback={<p>正在加载编辑器…</p>}><MonacoEditor key={`${editor.path}:${editor.revision}`} initialText={editor.text} language={languageForPath(editor.path)} dark={resolved === 'dark'} readOnly={busy || !!editor.stale || textFormat(editor.original) === 'mixed'} onFailure={fallbackEditor} onChange={(text) => setEditor((current) => current ? { ...current, text: preserveTextFormat(text, current.original) } : current)} /></Suspense></EditorBoundary>}</div>
     </Modal> : null}

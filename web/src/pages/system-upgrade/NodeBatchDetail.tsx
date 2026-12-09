@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Banner, Button, Descriptions, Empty, Progress, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Descriptions, Empty, Progress, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import { IconClose, IconRefresh, IconUpload } from '@douyinfe/semi-icons';
 import {
   NodeUploadHttpError,
@@ -607,16 +608,12 @@ export function NodeBatchDetail({
 
   const pollingBanner = (() => {
     if (receiptMismatch) {
-      return <Banner type="danger" fullMode={false} bordered icon={null} closeIcon={null} title="批次身份或节点意图不一致" description="服务端回执与当前批次记录不一致，已停止使用该回执。请收起后在批次列表核对服务端记录；不会自动领票或上传。" />;
+      return <ToastNotice type="danger" title="批次身份或节点意图不一致" description="服务端回执与当前批次记录不一致，已停止使用该回执。请收起后在批次列表核对服务端记录；不会自动领票或上传。" />;
     }
     if (polling.failureKind === 'missing') {
       return (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="没有找到这个批次"
           description="面板没有返回该批次编号，可能已被清理、已过期，或不属于当前账号。请刷新回执，或收起后查看批次列表；页面不会自动重建批次或重传。"
         />
@@ -624,12 +621,8 @@ export function NodeBatchDetail({
     }
     if (polling.failureKind === 'auth') {
       return (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="登录状态已失效"
           description="请重新登录后按原批次编号核对；页面不会自动重传或重新签票。"
         />
@@ -637,12 +630,8 @@ export function NodeBatchDetail({
     }
     if (polling.failureKind === 'forbidden') {
       return (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="当前账号无法读取这个批次"
           description="只有创建该批次的超级管理员可以查询。请使用原账号核对；页面不会自动重传或重新签票。"
         />
@@ -653,12 +642,8 @@ export function NodeBatchDetail({
     }
     const pendingDisconnect = summary?.active === true;
     return (
-      <Banner
+      <ToastNotice
         type={pendingDisconnect ? 'warning' : 'danger'}
-        fullMode={false}
-        bordered
-        icon={null}
-        closeIcon={null}
         title={
           polling.exhausted
             ? '已停止自动刷新回执'
@@ -792,12 +777,8 @@ export function NodeBatchDetail({
             浏览器直传不提供逐字节进度；请保持页面打开。离开页面会中止浏览器传输，已受理的节点任务不受影响。
           </p>
           {plaintext ? (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="本次直传使用 HTTP 明文"
               description="包内容会在网络中明文传输。请确认节点与浏览器之间的网络可信；页面不会降级或改走面板代理。"
             />
@@ -811,12 +792,8 @@ export function NodeBatchDetail({
       ) : waitingUpload ? (
         <div className={styles.uploadBlock}>
           {pendingTicketed.length > 0 || uploadingTargets.length > 0 ? (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="部分节点已经领票或正在直传"
               description={`${pendingTicketed.length + uploadingTargets.length} 台节点已领票或处于直传中，只能刷新回执核对；页面不会自动重传、重新签票或重新派发写请求。`}
             />
@@ -867,12 +844,8 @@ export function NodeBatchDetail({
                 </div>
               ) : null}
               {fileError === null ? null : (
-                <Banner
+                <ToastNotice
                   type="danger"
-                  fullMode={false}
-                  bordered
-                  icon={null}
-                  closeIcon={null}
                   title="文件校验未通过"
                   description={fileError}
                 />
@@ -924,36 +897,24 @@ export function NodeBatchDetail({
           )}
         </div>
       ) : pendingTicketed.length > 0 || uploadingTargets.length > 0 ? (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="已领票的节点只能刷新核对"
           description={`${pendingTicketed.length + uploadingTargets.length} 台节点已领票或正在直传，没有可继续领票的节点。请刷新回执核对；页面不会自动重传或重新签票。`}
         />
       ) : null}
 
       {runNotice === null || runIssue !== null ? null : (
-        <Banner
+        <ToastNotice
           type={summary?.good === true ? 'success' : 'info'}
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title={summary?.good === true ? '批次内节点均已完成' : '本轮直传已结束'}
           description={runNotice}
         />
       )}
 
       {runIssue === null ? null : (
-        <Banner
+        <ToastNotice
           type={runIssue.tone}
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title={runIssue.title}
           description={`${runIssue.message}${runIssue.uncertain ? ' 当前结果不确定，请按批次编号刷新核对。' : ''}`}
         />

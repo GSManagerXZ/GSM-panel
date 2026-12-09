@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Banner,
   Button,
   Input,
   Modal,
   Select,
   Skeleton,
 } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import { instancesApi } from '../../api/instances';
 import { nodesApi } from '../../api/nodes';
 import { useApiResource } from '../../hooks/useApiResource';
@@ -125,11 +125,8 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
 
       {nodesResource.error === undefined ? null : (
         <>
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
             title="读取节点失败"
             description={`${nodesResource.error}；可重试后继续。`}
           />
@@ -177,11 +174,8 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
         </div>
       ) : optionsResource.phase === 'error' ? (
         <>
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
             title="读取该节点的实例选项失败"
             description={`${optionsResource.error ?? '节点没有返回原因'}；可以重试。`}
           />
@@ -229,14 +223,10 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
       )}
 
       {failure === null ? null : (
-        <div role="alert">
-          <Banner type="danger" fullMode={false} bordered icon={null} description={failure} />
-        </div>
+        <ToastNotice type="danger" description={failure} onClose={() => setFailure(null)} />
       )}
       {success === null ? null : (
-        <div role="status" aria-live="polite">
-          <Banner type="success" fullMode={false} bordered icon={null} description={success} />
-        </div>
+        <ToastNotice type="success" description={success} onClose={() => setSuccess(null)} />
       )}
     </Modal>
   );

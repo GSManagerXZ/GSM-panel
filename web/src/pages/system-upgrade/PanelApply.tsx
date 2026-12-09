@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { Banner, Button, Descriptions, Modal, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Descriptions, Modal, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import { IconRefresh, IconVersionStroked } from '@douyinfe/semi-icons';
 import {
   PanelApplyError,
@@ -199,24 +200,16 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
     switch (application.status) {
       case 'pending':
         return (
-          <Banner
+          <ToastNotice
             type="warning"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="面板会短暂断开"
             description="独立执行器正在切换并重启面板，本页可能暂时无法访问。恢复连接不代表升级成功，只有这里的回执状态能证明结果；不要重复确认。"
           />
         );
       case 'succeeded':
         return (
-          <Banner
+          <ToastNotice
             type="success"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="新版面板已启动并通过就绪检查"
             description={
               resumed
@@ -227,48 +220,32 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
         );
       case 'failed':
         return (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="本次升级没有应用"
             description="原构建保持不变。请使用同批统一安装入口查看状态与日志，不要在这里重复确认。"
           />
         );
       case 'rolled_back':
         return (
-          <Banner
+          <ToastNotice
             type="warning"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="升级失败，原面板已恢复"
             description="执行器已按原事务恢复原构建并重新启动。请使用同批统一安装入口查看日志确认原因，不要重复确认。"
           />
         );
       case 'recovery_required':
         return (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="升级结果尚未安全确认"
             description="这个状态也可能只是等待回执超时。请先到本机安装入口处理并核对；处理完成后可点「刷新状态」按同一编号重新查询，页面不会自动重发确认，也不要根据页面能否打开判断结果。"
           />
         );
       default:
         return (
-          <Banner
+          <ToastNotice
             type="info"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="接口返回了未识别的升级状态"
             description="状态按原值显示，页面不推测结果。请使用同批统一安装入口核对。"
           />
@@ -279,12 +256,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
   const readFailureBanner = (() => {
     if (missing) {
       return (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="没有找到这个编号的确认记录"
           description={
             accepted === undefined
@@ -296,12 +269,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
     }
     if (polling.failureKind === 'auth') {
       return (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="登录状态已失效"
           description="请重新登录后按原预检编号核对升级结果；页面不会自动重发确认。"
         />
@@ -309,12 +278,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
     }
     if (polling.failureKind === 'forbidden') {
       return (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="当前账号无法读取这条升级记录"
           description="只有确认该升级的超级管理员可以查询。请使用原账号核对；页面不会自动重发确认。"
         />
@@ -326,12 +291,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
     // 等待回执期间连不上面板是执行器重启的预期现象，用警告色；其余读取失败仍按错误显示
     const pendingDisconnect = application?.status === 'pending';
     return (
-      <Banner
+      <ToastNotice
         type={pendingDisconnect ? 'warning' : 'danger'}
-        fullMode={false}
-        bordered
-        icon={null}
-        closeIcon={null}
         title={
           polling.exhausted
             ? pendingDisconnect
@@ -353,12 +314,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
   const trackingBody = (
     <>
       {submitFailure?.outcome === 'uncertain' ? (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="确认结果未知"
           description={`${withoutPeriod(submitFailure.text)}。页面不会自动重发确认，正在按原编号读取回执。`}
         />
@@ -447,12 +404,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
         <p className={styles.note}>{applyNote}</p>
       ) : (
         <>
-          <Banner
+          <ToastNotice
             type="info"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="这个包不能应用面板升级"
             description={applyNote}
           />
@@ -463,12 +416,8 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
       )}
 
       {submitFailure?.outcome === 'rejected' ? (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title="确认未受理"
           description={submitFailure.text}
         />
@@ -557,22 +506,14 @@ export function PanelApply({ inspectionId, result, stored, onDiscard }: PanelApp
           <p className={styles.note}>
             确认只切换面板：Go 后端与内嵌前端一起更新到目标版本；不更新 Agent、插件、节点或独立运行实例。
           </p>
-          <Banner
+          <ToastNotice
             type="warning"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
             title="面板会短暂断开并重启"
             description="期间本页可能无法访问或出现连接错误。恢复连接不代表升级成功，需要回到本页按原编号查看回执；确认后页面不会自动重发。失败时执行器按原事务恢复原构建并重新启动。"
           />
           {submitFailure?.outcome === 'rejected' ? (
-            <Banner
+            <ToastNotice
               type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
               title="确认未受理"
               description={submitFailure.text}
             />

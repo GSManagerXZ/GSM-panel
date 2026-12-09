@@ -7,7 +7,6 @@ import {
   type MouseEvent,
 } from 'react';
 import {
-  Banner,
   Button,
   Empty,
   Modal,
@@ -17,6 +16,7 @@ import {
   Tooltip,
   Typography,
 } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import {
   IconFolderOpen,
   IconPlay,
@@ -555,31 +555,21 @@ export function InstancesPage({
       </div>
 
       {notice === null ? null : (
-        <div role="status" aria-live="polite">
-          <Banner
-            type={notice.tone}
-            fullMode={false}
-            bordered
-            icon={null}
-            description={notice.text}
-            onClose={() => setNotice(null)}
-          />
-        </div>
+        <ToastNotice
+          type={notice.tone}
+          description={notice.text}
+          onClose={() => setNotice(null)}
+        />
       )}
 
       {resource.error === undefined ? null : (
-        <div role="alert">
-          <Banner
-            type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            title="读取实例列表失败"
-            description={`${resource.error}${
-              resource.data === undefined ? '' : '；当前显示上次成功读取的列表，可刷新重试。'
-            }`}
-          />
-        </div>
+        <ToastNotice
+          type="danger"
+          title="读取实例列表失败"
+          description={`${resource.error}${
+            resource.data === undefined ? '' : '；当前显示上次成功读取的列表，可刷新重试。'
+          }`}
+        />
       )}
 
       {resource.data === undefined && resource.error !== undefined ? (

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banner, Button, Modal, Skeleton, TextArea } from '@douyinfe/semi-ui';
+import { Button, Modal, Skeleton, TextArea } from '@douyinfe/semi-ui';
 import { ApiError } from '../../api/http';
 import { nodesApi, type InstalledPlugin, type PluginConfigField, type NodePluginConfig } from '../../api/nodes';
+import { ToastNotice } from '../../components/ToastNotice';
 import { messageOf } from '../../lib/format';
 import {
   composeConfigText,
@@ -297,13 +298,8 @@ export function PluginConfigDialog({
 
       {phase === 'error' ? (
         <>
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
-            className={styles.dialogBanner}
             title="读取插件配置失败"
             description={loadError ?? '节点没有返回配置内容。'}
           />
@@ -332,13 +328,8 @@ export function PluginConfigDialog({
           </div>
 
           {loadError === null ? null : (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
-              className={styles.dialogBanner}
               title="重新读取节点配置失败"
               description={`${loadError}；编辑器仍显示上次读取的内容，保存会继续使用该 revision。`}
             />
@@ -432,77 +423,40 @@ export function PluginConfigDialog({
           )}
 
           {generalError === null ? null : (
-            <Banner
-              type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
-              className={`${styles.dialogBanner} ${local.configStatus}`}
-              description={generalError}
-            />
+            <ToastNotice type="danger" description={generalError} onClose={() => setGeneralError(null)} />
           )}
 
           {saveNotice === null ? null : (
-            <div className={local.configStatus} role="status" aria-live="polite">
-              <Banner
-                type={saveNotice.tone}
-                fullMode={false}
-                bordered
-                icon={null}
-                closeIcon={null}
-                title={saveNotice.title}
-                description={
-                  <>
-                    <span>{saveNotice.description}</span>
-                    {saveNotice.reloadable ? (
-                      <div style={{ marginTop: 8 }}>
-                        <Button size="small" loading={reloading} onClick={() => void load()}>
-                          读取节点当前配置（丢弃本次输入）
-                        </Button>
-                      </div>
-                    ) : null}
-                  </>
-                }
-              />
-            </div>
+            <ToastNotice
+              type={saveNotice.tone}
+              title={saveNotice.title}
+              description={saveNotice.description}
+            />
           )}
 
-          {closePrompt ? (
-            <div className={local.configStatus}>
-              <Banner
-                type="warning"
-                fullMode={false}
-                bordered
-                icon={null}
-                closeIcon={null}
-                title="关闭前确认"
-                description={
-                  <>
-                    <span>当前编辑内容与读取到的配置不同；关闭弹层会丢失这些内容，也不会自动保存或重发。</span>
-                    <div className={styles.actions} style={{ marginTop: 8 }}>
-                      <Button size="small" onClick={() => setClosePrompt(false)}>
-                        继续编辑
-                      </Button>
-                      <Button
-                        size="small"
-                        theme="solid"
-                        type="danger"
-                        onClick={() => {
-                          setClosePrompt(false);
-                          onClose();
-                        }}
-                      >
-                        放弃修改并关闭
-                      </Button>
-                    </div>
-                  </>
-                }
-              />
-            </div>
-          ) : null}
+          <Modal
+            visible={closePrompt}
+            title="关闭前确认"
+            zIndex={1150}
+            maskClosable={false}
+            onCancel={() => setClosePrompt(false)}
+            onOk={() => {
+              setClosePrompt(false);
+              onClose();
+            }}
+            cancelText="继续编辑"
+            okText="放弃修改并关闭"
+            okType="danger"
+          >
+            <p>当前编辑内容与读取到的配置不同；关闭弹层会丢失这些内容，也不会自动保存或重发。</p>
+          </Modal>
 
           <div className={local.configActions}>
+            {saveNotice?.reloadable ? (
+              <Button loading={reloading} onClick={() => void load()}>
+                读取节点当前配置（丢弃本次输入）
+              </Button>
+            ) : null}
             <Button disabled={saving} onClick={close}>
               关闭
             </Button>

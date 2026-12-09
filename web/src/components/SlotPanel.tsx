@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Banner, Button, Card, Spin, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Card, Spin, Tag, Typography } from '@douyinfe/semi-ui';
 import { IconRefresh } from '@douyinfe/semi-icons';
 import { useSession } from '../auth/SessionProvider';
 import { useStatus } from '../status/StatusProvider';
@@ -13,6 +13,7 @@ import {
 import { REMOTE_ID, type RemoteReport, type SlotName } from '../federation/contract';
 import { SlotErrorBoundary } from '../federation/ErrorBoundary';
 import { StatusDot } from './StatusDot';
+import { ToastNotice } from './ToastNotice';
 import styles from './SlotPanel.module.css';
 
 interface SlotPanelProps {
@@ -118,12 +119,8 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
   } else if (load.kind === 'failed') {
     body = (
       <div className={styles.failed}>
-        <Banner
+        <ToastNotice
           type={incompatible ? 'warning' : 'danger'}
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
           title={incompatible ? 'Remote 与宿主插槽协议不兼容，已拒绝挂载' : 'Remote 加载失败'}
           description={messageOf(load.error)}
         />

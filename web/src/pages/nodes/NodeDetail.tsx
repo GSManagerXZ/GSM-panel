@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banner, Button, Card, Descriptions, Empty, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Card, Descriptions, Empty, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import {
   IconArrowLeft,
   IconDelete,
@@ -255,22 +256,16 @@ export function NodeDetail({
       </div>
 
       {notice === null ? null : (
-        <Banner
+        <ToastNotice
           type={notice.tone}
-          fullMode={false}
-          bordered
-          icon={null}
           description={notice.text}
           onClose={() => setNotice(null)}
         />
       )}
 
       {nodeResource.error === undefined ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           title="刷新节点信息失败"
           description={`${nodeResource.error}${
             nodeResource.data === undefined ? '；当前显示名册中的最近一次结果，可刷新重试。' : ''
@@ -279,44 +274,32 @@ export function NodeDetail({
       )}
 
       {node.status === 'maintenance' ? (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
           title="本面板已将此节点下线"
           description="维护意图已持久保存：暂停探测、自动重连、签票和新操作，面板重启后仍保持下线。恢复连接后会重新拨号、验身份并刷新清单；下线不停止 Agent、插件或游戏，也不取消已受理任务。"
         />
       ) : null}
 
       {node.status === 'offline' ? (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           title="当前无法连接节点"
           description={`${offlineDetail === '' ? '节点没有给出原因。' : `${offlineDetail}。`}面板会按退避自动重连，可用「刷新」查看最新状态；未确认的写请求不会自动重发。`}
         />
       ) : null}
 
       {status.known ? null : (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
           title={`未识别的节点状态：${status.label}`}
           description="页面按后端原值显示，不推测在线与否；插件操作只在状态为 online 时开放。"
         />
       )}
 
       {transport.plaintext ? (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
           title="明文 h2c 接入"
           description="该节点显式使用 http://：令牌与操作内容在网络中不加密。面板不会自动降级协议；如非节点明确启用明文，请从安装器核对接入地址。"
         />
@@ -381,11 +364,8 @@ export function NodeDetail({
         }
       >
         {inventoryResource.error === undefined ? null : (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
             title="读取插件清单失败"
             description={`${inventoryResource.error}${
               inventory === undefined ? '；节点不可达时读取不到清单，恢复连接后重试。' : '；当前显示上次成功读取的清单。'

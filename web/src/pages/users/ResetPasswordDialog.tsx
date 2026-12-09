@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Banner, Button, Input, Modal, Tag, Toast, Typography } from '@douyinfe/semi-ui';
+import { Button, Input, Modal, Tag, Toast, Typography } from '@douyinfe/semi-ui';
 import { IconCopy, IconKey } from '@douyinfe/semi-icons';
 import { ApiError } from '../../api/http';
 import { adminApi, type UserSummary } from '../../api/admin';
+import { ToastNotice } from '../../components/ToastNotice';
 import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
 import { evaluatePasswordStrength, generateStrongPassword, type StrengthTone } from './passwordUtils';
@@ -262,15 +263,7 @@ export function ResetPasswordDialog({
           </div>
 
           {failure === null ? null : (
-            <Banner
-              type="danger"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
-              className={styles.dialogBanner}
-              description={failure}
-            />
+            <ToastNotice type="danger" description={failure} onClose={() => setFailure(null)} />
           )}
 
           <div className={styles.dialogActions}>

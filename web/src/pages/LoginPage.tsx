@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Banner, Button, Input, Tag, Toast } from '@douyinfe/semi-ui';
+import { Button, Input, Tag, Toast } from '@douyinfe/semi-ui';
 import { IconLock, IconShield, IconUser } from '@douyinfe/semi-icons';
 import { ApiError, api } from '../api/http';
 import type { HealthResponse } from '../federation/contract';
@@ -7,6 +7,7 @@ import { useSession } from '../auth/SessionProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { statusText } from '../status/labels';
 import { ThemeMenu } from '../components/ThemeMenu';
+import { ToastNotice } from '../components/ToastNotice';
 import { LoginDotRippleCanvas } from './LoginDotRippleCanvas';
 import styles from './LoginPage.module.css';
 
@@ -231,25 +232,12 @@ export function LoginPage({ initialError }: LoginPageProps) {
           </div>
 
           {initialError === undefined ? null : (
-            <Banner
-              type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
-              className={styles.banner}
-              description={initialError}
-            />
+            <ToastNotice type="warning" description={initialError} />
           )}
 
           {transport.insecure ? (
-            <Banner
+            <ToastNotice
               type="warning"
-              fullMode={false}
-              bordered
-              icon={null}
-              closeIcon={null}
-              className={styles.banner}
               description="当前通过非回环明文 HTTP 访问：登录凭据与接口数据在传输中未加密。公网使用建议改为 HTTPS 或置于反向代理之后。"
             />
           ) : null}

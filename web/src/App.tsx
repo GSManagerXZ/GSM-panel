@@ -3,6 +3,7 @@ import { Spin } from '@douyinfe/semi-ui';
 import { SessionProvider, useSession } from './auth/SessionProvider';
 import { StatusProvider } from './status/StatusProvider';
 import { ThemeProvider } from './theme/ThemeProvider';
+import { TopLoadingBar } from './components/TopLoadingBar';
 import { AppShell } from './layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -202,6 +203,7 @@ function SessionGate() {
 export function App() {
   return (
     <ThemeProvider>
+      <TopLoadingBar />
       <SessionProvider>
         <SessionGate />
       </SessionProvider>

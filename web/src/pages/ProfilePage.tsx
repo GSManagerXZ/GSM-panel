@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  Banner,
   Button,
   Card,
   Empty,
@@ -14,6 +13,7 @@ import { IconArrowRight, IconCode, IconCopy, IconPlus, IconRefresh } from '@douy
 import { adminApi, PAGE_LIMIT, type APIKeySummary, type CreatedAPIKey } from '../api/admin';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
+import { ToastNotice } from '../components/ToastNotice';
 import { AuditTable } from '../components/AuditTable';
 import { AuditDetailModal } from '../components/AuditDetailModal';
 import { useSession } from '../auth/SessionProvider';
@@ -356,13 +356,10 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
         </div>
 
         {issueFailure === null ? null : (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            className={styles.dialogBanner}
             description={issueFailure}
+            onClose={() => setIssueFailure(null)}
           />
         )}
 
@@ -408,23 +405,16 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
         )}
 
         {revokeFailure === null ? null : (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            className={styles.dialogBanner}
             description={revokeFailure}
+            onClose={() => setRevokeFailure(null)}
           />
         )}
 
         {keysResource.error === undefined ? null : (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
-            className={styles.dialogBanner}
             title="读取 Key 列表失败"
             description={`${keysResource.error}${keysResource.data === undefined ? '' : '；当前显示上一次成功读取的结果。'}`}
           />
@@ -477,14 +467,10 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
         }
       >
         {auditResource.error === undefined ? null : (
-          <Banner
+          <ToastNotice
             type="danger"
-            fullMode={false}
-            bordered
-            icon={null}
             title="读取本人活动失败"
             description={`${auditResource.error}${auditPage === undefined ? '' : '；当前显示该页码上一次成功读取的结果，可刷新重试。'}`}
-            className={styles.dialogBanner}
           />
         )}
 

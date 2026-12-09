@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Banner } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../../../components/ToastNotice';
 import {
   parseResourceEvent,
   RESOURCES_SUBPROTOCOL,
@@ -334,11 +334,8 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
       </div>
 
       {failure === null ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           description={failure}
           onClose={() => setFailure(null)}
         />

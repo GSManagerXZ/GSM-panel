@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Banner, Button, Empty, Tag } from '@douyinfe/semi-ui';
+import { Button, Empty, Tag } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../components/ToastNotice';
 import {
   IconConfigStroked,
   IconDelete,
@@ -254,13 +255,8 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
   return (
     <>
       {offlineHint === null ? null : (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          closeIcon={null}
-          className={styles.dialogBanner}
           description={offlineHint}
         />
       )}
@@ -277,23 +273,17 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
       </div>
 
       {inventory.catalogProblems.length === 0 ? null : (
-        <div className={local.subSection}>
-          <Banner
-            type="warning"
-            fullMode={false}
-            bordered
-            icon={null}
-            closeIcon={null}
-            title="插件目录有问题"
-            description={
-              <ul className={styles.bullets}>
-                {inventory.catalogProblems.map((problem, index) => (
-                  <li key={`${problem.code}-${index}`}>{problemSummary(problem)}</li>
-                ))}
-              </ul>
-            }
-          />
-        </div>
+        <ToastNotice
+          type="warning"
+          title="插件目录有问题"
+          description={
+            <ul className={styles.bullets}>
+              {inventory.catalogProblems.map((problem, index) => (
+                <li key={`${problem.code}-${index}`}>{problemSummary(problem)}</li>
+              ))}
+            </ul>
+          }
+        />
       )}
 
       <div className={local.subSection}>
@@ -418,12 +408,8 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
                   </div>
 
                   {installed.problem === undefined ? null : (
-                    <Banner
+                    <ToastNotice
                       type="danger"
-                      fullMode={false}
-                      bordered
-                      icon={null}
-                      closeIcon={null}
                       title="该插件有故障"
                       description={problemSummary(installed.problem)}
                     />
@@ -550,12 +536,8 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
                   )}
 
                   {candidate.problem === undefined ? null : (
-                    <Banner
+                    <ToastNotice
                       type="warning"
-                      fullMode={false}
-                      bordered
-                      icon={null}
-                      closeIcon={null}
                       title="候选有问题"
                       description={problemSummary(candidate.problem)}
                     />

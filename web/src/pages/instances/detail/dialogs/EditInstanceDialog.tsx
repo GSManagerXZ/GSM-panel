@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Banner,
   Button,
   Checkbox,
   Input,
@@ -9,6 +8,7 @@ import {
   Tag,
   Tooltip,
 } from '@douyinfe/semi-ui';
+import { ToastNotice } from '../../../../components/ToastNotice';
 import { IconAlertCircle } from '@douyinfe/semi-icons';
 import type { InstanceConfig, InstanceDetail } from '../../../../api/instances';
 import { messageOf } from '../../../../lib/format';
@@ -197,23 +197,15 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
       </div>
 
       {running ? (
-        <Banner
+        <ToastNotice
           type="warning"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.dialogBanner}
           description="实例正在运行：保存不会影响当前运行代次。只有「保存并重启」会在保存成功后正常停止原运行，再按新配置启动新代次。"
         />
       ) : null}
 
       {failure === null ? null : (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
-          className={styles.dialogBanner}
           description={failure}
         />
       )}
@@ -279,11 +271,8 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
       </div>
 
       {config === undefined ? (
-        <Banner
+        <ToastNotice
           type="danger"
-          fullMode={false}
-          bordered
-          icon={null}
           description="没有读到已保存的运行参数（普通用户不返回配置字段）。因此本窗口不能提交编辑。"
         />
       ) : (
