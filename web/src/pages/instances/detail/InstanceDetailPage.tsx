@@ -8,6 +8,7 @@ import {
   IconDelete,
   IconEdit,
   IconHistory,
+  IconFolder,
   IconPulse,
   IconRefresh,
   IconServer,
@@ -39,6 +40,7 @@ import { EditInstanceDialog, type EditDraft } from './dialogs/EditInstanceDialog
 import { AssignDialog } from './dialogs/AssignDialog';
 import { DeleteDialog } from './dialogs/DeleteDialog';
 import { OperationDialog } from './dialogs/OperationDialog';
+import { FilesDialog } from './files/FilesDialog';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { useSession } from '../../../auth/SessionProvider';
 import { StatusDot } from '../../../components/StatusDot';
@@ -105,6 +107,12 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [activeSection, setActiveSection] = useState<SectionKey>('console');
   const [copyStatus, setCopyStatus] = useState('');
   const [operationOpen, setOperationOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const fileTriggerRef = useRef<HTMLElement | null>(null);
+  const closeFiles = useCallback(() => {
+    setFilesOpen(false);
+    window.requestAnimationFrame(() => fileTriggerRef.current?.focus());
+  }, []);
   const [now, setNow] = useState(() => Date.now());
   const headingRef = useRef<HTMLDivElement>(null);
   const workDirRef = useRef<HTMLElement>(null);
@@ -137,6 +145,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setAssigning(false);
     setDeleting(false);
     setOperationOpen(false);
+    setFilesOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
     setDispatching(null);
@@ -508,6 +517,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             ))}
           </nav>
 
+          <div className={styles.railActions}>
+            <Button theme="borderless" icon={<IconFolder />} className={styles.railAction} aria-haspopup="dialog" disabled={extras.deleting} onClick={() => { fileTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setFilesOpen(true); }}>
+              文件管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+            </Button>
+          </div>
           {isAdmin ? (
             <div className={styles.railActions}>
               <p className={styles.railLabel}>实例管理</p>
@@ -547,7 +561,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             </div>
           ) : (
             <p className={styles.railNote}>
-              你以普通用户身份访问：可以查看状态与可见资源、使用电源和适用的终端；没有编辑、分配、目录浏览或删除权限。
+              你以普通用户身份访问：可以使用文件管理、电源和适用的终端；没有编辑实例、分配或删除实例的权限。
             </p>
           )}
         </aside>
@@ -935,6 +949,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           </p>
         </div>
       </div>
+
+      {filesOpen ? <FilesDialog key={instance.id} instanceId={instance.id} instanceName={instance.name} onClose={closeFiles} /> : null}
 
       <Modal
         title={`立即终止：${instance.name}`}

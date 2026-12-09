@@ -121,6 +121,189 @@ func (e InstanceEditInputDirectoryView) Valid() bool {
 	}
 }
 
+// Defines values for InstanceFileEntryKind.
+const (
+	InstanceFileEntryKindDirectory InstanceFileEntryKind = "directory"
+	InstanceFileEntryKindFile      InstanceFileEntryKind = "file"
+	InstanceFileEntryKindOther     InstanceFileEntryKind = "other"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileEntryKind enum.
+func (e InstanceFileEntryKind) Valid() bool {
+	switch e {
+	case InstanceFileEntryKindDirectory:
+		return true
+	case InstanceFileEntryKindFile:
+		return true
+	case InstanceFileEntryKindOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileOperationStatus.
+const (
+	InstanceFileOperationStatusCompleted   InstanceFileOperationStatus = "completed"
+	InstanceFileOperationStatusFailed      InstanceFileOperationStatus = "failed"
+	InstanceFileOperationStatusNeedsReview InstanceFileOperationStatus = "needsReview"
+	InstanceFileOperationStatusPending     InstanceFileOperationStatus = "pending"
+	InstanceFileOperationStatusRunning     InstanceFileOperationStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileOperationStatus enum.
+func (e InstanceFileOperationStatus) Valid() bool {
+	switch e {
+	case InstanceFileOperationStatusCompleted:
+		return true
+	case InstanceFileOperationStatusFailed:
+		return true
+	case InstanceFileOperationStatusNeedsReview:
+		return true
+	case InstanceFileOperationStatusPending:
+		return true
+	case InstanceFileOperationStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileOperationInputAction.
+const (
+	Archive   InstanceFileOperationInputAction = "archive"
+	Copy      InstanceFileOperationInputAction = "copy"
+	Create    InstanceFileOperationInputAction = "create"
+	Delete    InstanceFileOperationInputAction = "delete"
+	Extract   InstanceFileOperationInputAction = "extract"
+	Move      InstanceFileOperationInputAction = "move"
+	WriteText InstanceFileOperationInputAction = "writeText"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileOperationInputAction enum.
+func (e InstanceFileOperationInputAction) Valid() bool {
+	switch e {
+	case Archive:
+		return true
+	case Copy:
+		return true
+	case Create:
+		return true
+	case Delete:
+		return true
+	case Extract:
+		return true
+	case Move:
+		return true
+	case WriteText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileOperationInputFormat.
+const (
+	Gz     InstanceFileOperationInputFormat = "gz"
+	N7z    InstanceFileOperationInputFormat = "7z"
+	Rar    InstanceFileOperationInputFormat = "rar"
+	Tar    InstanceFileOperationInputFormat = "tar"
+	TarBz2 InstanceFileOperationInputFormat = "tar.bz2"
+	TarGz  InstanceFileOperationInputFormat = "tar.gz"
+	TarXz  InstanceFileOperationInputFormat = "tar.xz"
+	Zip    InstanceFileOperationInputFormat = "zip"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileOperationInputFormat enum.
+func (e InstanceFileOperationInputFormat) Valid() bool {
+	switch e {
+	case Gz:
+		return true
+	case N7z:
+		return true
+	case Rar:
+		return true
+	case Tar:
+		return true
+	case TarBz2:
+		return true
+	case TarGz:
+		return true
+	case TarXz:
+		return true
+	case Zip:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileOperationInputKind.
+const (
+	InstanceFileOperationInputKindDirectory InstanceFileOperationInputKind = "directory"
+	InstanceFileOperationInputKindFile      InstanceFileOperationInputKind = "file"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileOperationInputKind enum.
+func (e InstanceFileOperationInputKind) Valid() bool {
+	switch e {
+	case InstanceFileOperationInputKindDirectory:
+		return true
+	case InstanceFileOperationInputKindFile:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileTransferStatus.
+const (
+	InstanceFileTransferStatusCompleted   InstanceFileTransferStatus = "completed"
+	InstanceFileTransferStatusExpired     InstanceFileTransferStatus = "expired"
+	InstanceFileTransferStatusFailed      InstanceFileTransferStatus = "failed"
+	InstanceFileTransferStatusNeedsReview InstanceFileTransferStatus = "needsReview"
+	InstanceFileTransferStatusReady       InstanceFileTransferStatus = "ready"
+	InstanceFileTransferStatusRunning     InstanceFileTransferStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileTransferStatus enum.
+func (e InstanceFileTransferStatus) Valid() bool {
+	switch e {
+	case InstanceFileTransferStatusCompleted:
+		return true
+	case InstanceFileTransferStatusExpired:
+		return true
+	case InstanceFileTransferStatusFailed:
+		return true
+	case InstanceFileTransferStatusNeedsReview:
+		return true
+	case InstanceFileTransferStatusReady:
+		return true
+	case InstanceFileTransferStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileTransferInputDirection.
+const (
+	Download InstanceFileTransferInputDirection = "download"
+	Upload   InstanceFileTransferInputDirection = "upload"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileTransferInputDirection enum.
+func (e InstanceFileTransferInputDirection) Valid() bool {
+	switch e {
+	case Download:
+		return true
+	case Upload:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceMode.
 const (
 	Docker InstanceMode = "docker"
@@ -970,6 +1153,147 @@ type InstanceEditInput struct {
 
 // InstanceEditInputDirectoryView workDir 使用宿主路径还是节点文件视图路径。
 type InstanceEditInputDirectoryView string
+
+// InstanceFileEntry defines model for InstanceFileEntry.
+type InstanceFileEntry struct {
+	// Kind 普通文件、目录或本窗口不可操作的其他条目。
+	Kind InstanceFileEntryKind `json:"kind"`
+
+	// ModifiedMs Unix 毫秒。
+	ModifiedMs *int64 `json:"modifiedMs,omitempty"`
+
+	// Name 条目的单级名称。
+	Name string `json:"name"`
+
+	// Revision 不透明条目版本；保存文本以正文读取的版本为准。
+	Revision *string `json:"revision,omitempty"`
+
+	// Size 十进制字节数。
+	Size string `json:"size"`
+}
+
+// InstanceFileEntryKind 普通文件、目录或本窗口不可操作的其他条目。
+type InstanceFileEntryKind string
+
+// InstanceFileOperation defines model for InstanceFileOperation.
+type InstanceFileOperation struct {
+	// Id 对应提交请求的原操作编号。
+	Id string `json:"id"`
+
+	// Message 结果摘要及建议的后续动作。
+	Message *string `json:"message,omitempty"`
+
+	// Status 待执行、运行中、完成、失败或待核查。
+	Status InstanceFileOperationStatus `json:"status"`
+}
+
+// InstanceFileOperationStatus 待执行、运行中、完成、失败或待核查。
+type InstanceFileOperationStatus string
+
+// InstanceFileOperationInput defines model for InstanceFileOperationInput.
+type InstanceFileOperationInput struct {
+	// Action 本次文件管理操作。
+	Action InstanceFileOperationInputAction `json:"action"`
+
+	// Format 创建支持前四种，其余仅可解压。
+	Format *InstanceFileOperationInputFormat `json:"format,omitempty"`
+
+	// Kind 新建和删除时必填，用于确认条目是文件还是目录。
+	Kind *InstanceFileOperationInputKind `json:"kind,omitempty"`
+
+	// Path 实例内的非空相对路径。
+	Path string `json:"path"`
+
+	// RequestId 客户端生成的 UUID v4，供核查原操作。
+	RequestId string `json:"requestId"`
+
+	// Revision 保存时回送此前读取的文件版本。
+	Revision *string `json:"revision,omitempty"`
+
+	// ScopeVersion 首次从根目录读取的版本。
+	ScopeVersion string `json:"scopeVersion"`
+
+	// Target 移动、复制或归档的实例内相对目标。
+	Target *string `json:"target,omitempty"`
+
+	// Text 保存时提供完整 UTF-8 文本，最多 256 KiB。
+	Text *string `json:"text,omitempty"`
+}
+
+// InstanceFileOperationInputAction 本次文件管理操作。
+type InstanceFileOperationInputAction string
+
+// InstanceFileOperationInputFormat 创建支持前四种，其余仅可解压。
+type InstanceFileOperationInputFormat string
+
+// InstanceFileOperationInputKind 新建和删除时必填，用于确认条目是文件还是目录。
+type InstanceFileOperationInputKind string
+
+// InstanceFilePage defines model for InstanceFilePage.
+type InstanceFilePage struct {
+	// Entries 本页条目，不包含宿主路径。
+	Entries []InstanceFileEntry `json:"entries"`
+
+	// NextCursor 有下一页时返回的游标。
+	NextCursor *string `json:"nextCursor,omitempty"`
+
+	// ScopeVersion 文件窗口绑定的不透明目录版本。
+	ScopeVersion string `json:"scopeVersion"`
+}
+
+// InstanceFileText defines model for InstanceFileText.
+type InstanceFileText struct {
+	// Revision 保存时必须回送，不覆盖并发修改。
+	Revision string `json:"revision"`
+
+	// Text 文件 UTF-8 原文。
+	Text string `json:"text"`
+}
+
+// InstanceFileTicket defines model for InstanceFileTicket.
+type InstanceFileTicket struct {
+	// ExpiresAt 未使用票据最迟可兑换的时刻，撤权可能提前失效。
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Id 用于查询原传输状态的面板编号。
+	Id string `json:"id"`
+
+	// Url 短时凭据，只向已验证节点发起本次正文传输，不跟随跳转。
+	Url string `json:"url"`
+}
+
+// InstanceFileTransfer defines model for InstanceFileTransfer.
+type InstanceFileTransfer struct {
+	// BytesTransferred 已传输字节数，使用十进制字符串保留精度。
+	BytesTransferred string `json:"bytesTransferred"`
+
+	// Message 传输结果和核对建议。
+	Message *string `json:"message,omitempty"`
+
+	// Status 节点确认的原传输状态。
+	Status InstanceFileTransferStatus `json:"status"`
+
+	// TotalSize 已知总字节数，无可靠值时省略。
+	TotalSize *string `json:"totalSize,omitempty"`
+}
+
+// InstanceFileTransferStatus 节点确认的原传输状态。
+type InstanceFileTransferStatus string
+
+// InstanceFileTransferInput defines model for InstanceFileTransferInput.
+type InstanceFileTransferInput struct {
+	// Direction 获取文件或新建上传文件。
+	Direction InstanceFileTransferInputDirection `json:"direction"`
+
+	// Path 实例内的非空相对路径。
+	Path string `json:"path"`
+
+	// ScopeVersion 文件窗口根目录版本。
+	ScopeVersion string `json:"scopeVersion"`
+}
+
+// InstanceFileTransferInputDirection 获取文件或新建上传文件。
+type InstanceFileTransferInputDirection string
 
 // InstanceInitialAssignment defines model for InstanceInitialAssignment.
 type InstanceInitialAssignment struct {
@@ -2046,6 +2370,9 @@ type Before = int64
 // From defines model for From.
 type From = time.Time
 
+// InstanceFileReceiptPath defines model for InstanceFileReceiptPath.
+type InstanceFileReceiptPath = string
+
 // InstancePath defines model for InstancePath.
 type InstancePath = string
 
@@ -2128,6 +2455,27 @@ type ExportAuditParams struct {
 
 	// To 不包含该时刻的 RFC 3339 时间上界，按 UTC 比较。
 	To *To `form:"to,omitempty" json:"to,omitempty"`
+}
+
+// ListInstanceFilesParams defines parameters for ListInstanceFiles.
+type ListInstanceFilesParams struct {
+	// Path 实例内 / 分隔的相对路径，根为空。
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+
+	// Cursor 上一页续页游标。
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// ScopeVersion 根版本；首次根目录读取可省略，其余必须提供。
+	ScopeVersion *string `form:"scopeVersion,omitempty" json:"scopeVersion,omitempty"`
+}
+
+// ReadInstanceFileTextParams defines parameters for ReadInstanceFileText.
+type ReadInstanceFileTextParams struct {
+	// Path 实例内的相对文件路径。
+	Path string `form:"path" json:"path"`
+
+	// ScopeVersion 文件窗口首次读取根目录时取得的不透明版本。
+	ScopeVersion string `form:"scopeVersion" json:"scopeVersion"`
 }
 
 // GetInstanceResourcesParams defines parameters for GetInstanceResources.
@@ -2235,6 +2583,12 @@ type DeleteInstanceJSONRequestBody = InstanceDeleteInput
 // PreviewInstanceDeletionJSONRequestBody defines body for PreviewInstanceDeletion for application/json ContentType.
 type PreviewInstanceDeletionJSONRequestBody = InstanceDeletePreviewInput
 
+// SubmitInstanceFileOperationJSONRequestBody defines body for SubmitInstanceFileOperation for application/json ContentType.
+type SubmitInstanceFileOperationJSONRequestBody = InstanceFileOperationInput
+
+// IssueInstanceFileTransferJSONRequestBody defines body for IssueInstanceFileTransfer for application/json ContentType.
+type IssueInstanceFileTransferJSONRequestBody = InstanceFileTransferInput
+
 // ActOnInstancePowerJSONRequestBody defines body for ActOnInstancePower for application/json ContentType.
 type ActOnInstancePowerJSONRequestBody = InstancePowerInput
 
@@ -2318,6 +2672,27 @@ type ServerInterface interface {
 	// PreviewInstanceDeletion 预览实例删除对象
 	// (POST /api/v1/instances/{id}/delete-preview)
 	PreviewInstanceDeletion(c *gin.Context, id InstancePath)
+	// ListInstanceFiles 列出实例工作目录下的文件
+	// (GET /api/v1/instances/{id}/files)
+	ListInstanceFiles(c *gin.Context, id InstancePath, params ListInstanceFilesParams)
+	// CheckInstanceFileAccess 复核实例文件窗口的会话与归属
+	// (GET /api/v1/instances/{id}/files/access)
+	CheckInstanceFileAccess(c *gin.Context, id InstancePath)
+	// SubmitInstanceFileOperation 提交实例文件操作
+	// (POST /api/v1/instances/{id}/files/operations)
+	SubmitInstanceFileOperation(c *gin.Context, id InstancePath)
+	// GetInstanceFileOperation 核对本人原文件操作
+	// (GET /api/v1/instances/{id}/files/operations/{op})
+	GetInstanceFileOperation(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
+	// ReadInstanceFileText 读取实例 UTF-8 文本和当前版本
+	// (GET /api/v1/instances/{id}/files/text)
+	ReadInstanceFileText(c *gin.Context, id InstancePath, params ReadInstanceFileTextParams)
+	// IssueInstanceFileTransfer 签发节点文件直传票据
+	// (POST /api/v1/instances/{id}/files/transfers)
+	IssueInstanceFileTransfer(c *gin.Context, id InstancePath)
+	// GetInstanceFileTransfer 核对本人原直传状态
+	// (GET /api/v1/instances/{id}/files/transfers/{op})
+	GetInstanceFileTransfer(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
 	// ActOnInstancePower 提交实例电源操作
 	// (POST /api/v1/instances/{id}/power)
 	ActOnInstancePower(c *gin.Context, id InstancePath)
@@ -2808,6 +3183,245 @@ func (siw *ServerInterfaceWrapper) PreviewInstanceDeletion(c *gin.Context) {
 	}
 
 	siw.Handler.PreviewInstanceDeletion(c, id)
+}
+
+// ListInstanceFiles operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceFiles(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInstanceFilesParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", c.Request.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter path: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", c.Request.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter cursor: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "scopeVersion" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scopeVersion", c.Request.URL.Query(), &params.ScopeVersion, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scopeVersion: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceFiles(c, id, params)
+}
+
+// CheckInstanceFileAccess operation middleware
+func (siw *ServerInterfaceWrapper) CheckInstanceFileAccess(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CheckInstanceFileAccess(c, id)
+}
+
+// SubmitInstanceFileOperation operation middleware
+func (siw *ServerInterfaceWrapper) SubmitInstanceFileOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SubmitInstanceFileOperation(c, id)
+}
+
+// GetInstanceFileOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceFileOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceFileOperation(c, id, op)
+}
+
+// ReadInstanceFileText operation middleware
+func (siw *ServerInterfaceWrapper) ReadInstanceFileText(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReadInstanceFileTextParams
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "path", c.Request.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter path: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "scopeVersion" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "scopeVersion", c.Request.URL.Query(), &params.ScopeVersion, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scopeVersion: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReadInstanceFileText(c, id, params)
+}
+
+// IssueInstanceFileTransfer operation middleware
+func (siw *ServerInterfaceWrapper) IssueInstanceFileTransfer(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.IssueInstanceFileTransfer(c, id)
+}
+
+// GetInstanceFileTransfer operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceFileTransfer(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceFileTransfer(c, id, op)
 }
 
 // ActOnInstancePower operation middleware
@@ -3903,6 +4517,13 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/instances/:id/power", wrapper.ActOnInstancePower)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete-preview", wrapper.PreviewInstanceDeletion)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete", wrapper.DeleteInstance)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/files/access", wrapper.CheckInstanceFileAccess)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/files", wrapper.ListInstanceFiles)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/files/text", wrapper.ReadInstanceFileText)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/files/operations", wrapper.SubmitInstanceFileOperation)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/files/operations/:op", wrapper.GetInstanceFileOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/files/transfers", wrapper.IssueInstanceFileTransfer)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op", wrapper.GetInstanceFileTransfer)
 	router.GET(options.BaseURL+"/api/v1/instance-operations/:op", wrapper.GetInstanceOperation)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.GetNodeInstanceOptions)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.SetNodeInstanceOptions)

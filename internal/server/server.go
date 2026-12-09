@@ -310,13 +310,17 @@ func optionalWarning(value string) *string {
 }
 
 func bindJSON(c *gin.Context, target any) bool {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+	return bindJSONLimit(c, target, 16<<10, "请求正文超过 16 KiB，上限内可重试")
+}
+
+func bindJSONLimit(c *gin.Context, target any, limit int64, limitMessage string) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeError(c, http.StatusRequestEntityTooLarge, "请求正文超过 16 KiB，上限内可重试")
+			writeError(c, http.StatusRequestEntityTooLarge, limitMessage)
 		} else {
 			writeError(c, http.StatusBadRequest, "JSON 请求格式无效或包含未声明字段，请修正后重试")
 		}
@@ -329,7 +333,7 @@ func bindJSON(c *gin.Context, target any) bool {
 	} else if !errors.Is(err, io.EOF) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeError(c, http.StatusRequestEntityTooLarge, "请求正文超过 16 KiB，上限内可重试")
+			writeError(c, http.StatusRequestEntityTooLarge, limitMessage)
 		} else {
 			writeError(c, http.StatusBadRequest, "请求正文必须包含一个 JSON 对象，请修正后重试")
 		}

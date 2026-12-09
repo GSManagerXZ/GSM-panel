@@ -1,0 +1,339 @@
+package instances
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type FileOperationInput struct {
+	RequestID    string  `json:"requestId"`
+	ScopeVersion string  `json:"scopeVersion"`
+	Action       string  `json:"action"`
+	Path         string  `json:"path"`
+	Target       string  `json:"target,omitempty"`
+	Kind         string  `json:"kind,omitempty"`
+	Text         *string `json:"text,omitempty"`
+	Revision     string  `json:"revision,omitempty"`
+	Format       string  `json:"format,omitempty"`
+}
+
+type FileOperationView struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
+}
+
+type fileReceipt struct {
+	FileOperationView
+	ActorID                           int64
+	ActorName, ActorRole, Session, IP string
+	Instance, Name, Node, NodeName    string
+	Action, TaskID, TransferID        string
+	CheckTask                         bool
+	RequestDigest                     [32]byte
+	WorkDir, OS, Canonical            string
+	TransferUntil                     time.Time
+	TransferState                     *FileTransferView
+}
+
+func newFileReceipt(a Actor, r Record, id, action string) fileReceipt {
+	return fileReceipt{FileOperationView: FileOperationView{ID: id, Status: opReview},
+		ActorID: a.User.ID, ActorName: a.User.Username, ActorRole: a.User.Role, Session: a.SessionID, IP: a.IP,
+		Instance: r.ID, Name: r.Name, Node: r.NodeID, NodeName: r.NodeName, Action: action, WorkDir: r.WorkDir}
+}
+
+func (s *Service) saveFileReceipt(ctx context.Context, r fileReceipt, renewAt *time.Time) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.db.UpdateInstanceFileReceipt(ctx, r.ID, renewAt, data)
+}
+
+func (s *Service) addFileReceipt(ctx context.Context, r fileReceipt, expires time.Time, renew *time.Time) (bool, error) {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return false, err
+	}
+	return s.db.AddInstanceFileReceipt(ctx, r.ID, expires, renew, data)
+}
+
+func fileUUID(id string) bool {
+	v, err := uuid.Parse(id)
+	return err == nil && v.Version() == 4 && v.String() == id
+}
+
+func (s *Service) readFileReceipt(ctx context.Context, id string) (r fileReceipt, err error) {
+	if !fileUUID(id) {
+		return r, ErrNotFound
+	}
+	b, err := s.db.InstanceFileReceipt(ctx, id, s.now())
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &r)
+	}
+	return r, err
+}
+
+func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outcome string) {
+	ops := map[string][2]string{
+		"create": {"createInstanceFile", "新建实例文件或目录"}, "writeText": {"writeInstanceFile", "保存实例文本"},
+		"move": {"moveInstanceFile", "移动或重命名实例文件"}, "copy": {"copyInstanceFile", "复制实例文件"},
+		"delete": {"deleteInstanceFile", "删除实例文件"}, "archive": {"archiveInstanceFiles", "压缩实例文件"},
+		"extract": {"extractInstanceFiles", "解压实例文件"}, "issueUpload": {"issueInstanceFileUpload", "签发实例文件上传"},
+		"finishUpload": {"finishInstanceFileUpload", "核对实例文件上传"},
+	}
+	if op, ok := ops[operation]; ok {
+		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP}, op[0], op[1]+"："+r.NodeName+" / "+r.Name, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
+	}
+}
+
+func (in FileOperationInput) params() (map[string]any, bool, error) {
+	invalid := func(msg string) (map[string]any, bool, error) { return nil, false, catalogInvalid(msg) }
+	if !fileUUID(in.RequestID) || !filePath(in.Path, false) {
+		return invalid("请提供 UUID v4 操作编号和实例内文件相对路径")
+	}
+	params := map[string]any{"operation": in.Action, "path": in.Path}
+	var task bool
+	switch in.Action {
+	case "create":
+		if in.Kind != "file" && in.Kind != "directory" {
+			return invalid("请选择新建文件或目录")
+		}
+		params["kind"] = in.Kind
+	case "writeText":
+		if in.Text == nil || len(*in.Text) > maxText || strings.ContainsRune(*in.Text, 0) || in.Revision == "" || len(in.Revision) > 256 || strings.ContainsRune(in.Revision, 0) {
+			return invalid("保存须带原文件版本，UTF-8 文本不得包含空字节或超过 256 KiB")
+		}
+		params["text"], params["revision"] = *in.Text, in.Revision
+	case "copy", "move", "archive", "extract":
+		if !filePath(in.Target, false) || in.Path == in.Target || strings.HasPrefix(in.Target, in.Path+"/") {
+			return invalid("目标须在实例内，且不能是原路径或其子路径")
+		}
+		params["target"] = in.Target
+		task = in.Action != "move"
+		if in.Action == "archive" || in.Action == "extract" {
+			switch in.Format {
+			case "zip", "7z", "tar", "tar.gz":
+			case "tar.xz", "tar.bz2", "gz", "rar":
+				if in.Action == "archive" {
+					return invalid("所选格式仅支持解压")
+				}
+			default:
+				return invalid("请选择节点支持的归档格式")
+			}
+			params["format"] = in.Format
+		}
+	case "delete":
+		if in.Kind != "file" && in.Kind != "directory" {
+			return invalid("删除须明确原条目是文件或目录")
+		}
+		params["kind"] = in.Kind
+		task = in.Kind == "directory"
+	default:
+		return invalid("未知文件操作")
+	}
+	return params, task, nil
+}
+
+func (s *Service) FileOperation(ctx context.Context, a Actor, id string, in FileOperationInput) (FileOperationView, error) {
+	params, task, err := in.params()
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	// 只持久化请求摘要，保存文本从不进入回执或审计。
+	payload, err := json.Marshal(in)
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	digest := sha256.Sum256(payload)
+	defer s.lock(id)()
+	defer s.lock("file-receipt:" + in.RequestID)()
+	if err := s.CheckAccess(ctx, a, id); err != nil {
+		return FileOperationView{}, err
+	}
+	if previous, err := s.readFileReceipt(ctx, in.RequestID); err == nil {
+		if previous.Instance != id || previous.ActorID != a.User.ID || previous.TransferID != "" || previous.RequestDigest != digest {
+			return FileOperationView{}, fileConflict("操作编号已使用；未提交新的文件操作")
+		}
+		return previous.FileOperationView, nil
+	} else if !errors.Is(err, ErrNotFound) {
+		return FileOperationView{}, err
+	}
+	r, bound, err := s.fileRoot(ctx, a, id)
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	if err := bound.check(id, in.ScopeVersion); err != nil {
+		return FileOperationView{}, err
+	}
+	receipt := newFileReceipt(a, r, in.RequestID, in.Action)
+	receipt.CheckTask, receipt.RequestDigest = task, digest
+	receipt.Message = "无法确认原文件操作的结果，请刷新列表核对，不要重复提交"
+	inserted, err := s.addFileReceipt(ctx, receipt, s.now().Add(30*24*time.Hour), s.nextFileTaskCheck(receipt))
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	if !inserted {
+		return FileOperationView{}, fileConflict("操作编号已使用；未提交新的文件操作")
+	}
+	if err := s.CheckAccess(ctx, a, id); err != nil {
+		return FileOperationView{}, err
+	}
+	params["scope"] = bound.binding
+	out, callErr := s.wire.Call(ctx, r.NodeID, instancewire.Files, fileAction, in.RequestID, params)
+	switch {
+	case callErr != nil:
+		if instancewire.DefiniteRejection(callErr) {
+			receipt.Status, receipt.Message, receipt.CheckTask = opFailed, fileReason(callErr), false
+		}
+	case catalogString(out, "taskId") != "" && task:
+		receipt.TaskID = catalogString(out, "taskId")
+		receipt.Status, receipt.Message = opPending, "节点已受理文件任务"
+	case in.Action == "writeText" && catalogString(out, "revision") != "", !task && in.Action != "writeText" && out != nil && len(out) == 0:
+		receipt.Status, receipt.Message, receipt.CheckTask = opCompleted, "节点已确认文件操作完成", false
+	}
+	persist, cancel := operationPersist(ctx)
+	defer cancel()
+	s.lifecycleDiagnosticIf(persist, "保存文件操作回执失败", s.saveFileReceipt(persist, receipt, s.nextFileTaskCheck(receipt)))
+	s.fileAudit(persist, receipt, receipt.Action, receipt.Status)
+	return receipt.FileOperationView, nil
+}
+
+func (s *Service) FileOperationStatus(ctx context.Context, a Actor, id, operation string) (FileOperationView, error) {
+	defer s.lock("file-receipt:" + operation)()
+	if err := s.CheckAccess(ctx, a, id); err != nil {
+		return FileOperationView{}, err
+	}
+	r, err := s.readFileReceipt(ctx, operation)
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	if r.Instance != id || r.ActorID != a.User.ID || r.TransferID != "" {
+		return FileOperationView{}, ErrNotFound
+	}
+	if r.CheckTask {
+		r = s.observeFileTask(ctx, r)
+	}
+	return r.FileOperationView, s.CheckAccess(ctx, a, id)
+}
+
+func (s *Service) nextFileTaskCheck(r fileReceipt) *time.Time {
+	if !r.CheckTask {
+		return nil
+	}
+	interval := 5 * time.Second
+	if r.Status == opReview {
+		interval = time.Minute
+	}
+	return new(s.now().Add(interval))
+}
+
+// 只核对原任务，浏览器关闭、会话撤销也不影响终态审计。
+func (s *Service) observeFileTask(ctx context.Context, r fileReceipt) fileReceipt {
+	t, err := s.wire.Task(ctx, r.Node, instancewire.Files, fileTask, r.ID, r.TaskID)
+	switch {
+	case errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrIdentity):
+		r.Status, r.Message, r.CheckTask = opReview, "原节点已移除或身份不符，无法核实原文件任务", false
+	case err != nil:
+		r.Status, r.Message = opReview, "未能核实节点的原任务；可再次查询，不要重新提交"
+	case t.State == "running":
+		r.TaskID, r.Status, r.Message = t.TaskID, opRunning, "节点正在处理原文件任务"
+	case t.State == "succeeded":
+		r.Status, r.Message, r.CheckTask = opCompleted, "节点已确认文件任务完成", false
+	case t.State == "failed":
+		r.Status, r.Message, r.CheckTask = opFailed, "节点文件任务未完成；刷新目录核对目标和剩余数据", false
+		if reason := knownFileReason(t.Message); reason != "" {
+			r.Message = reason
+		}
+	default:
+		r.Status, r.Message = opReview, "节点无法确认文件任务结果；请核对源和目标，不要重复提交"
+		r.CheckTask = !t.TerminalUnknown
+	}
+	if ctx.Err() == nil {
+		persist, cancel := operationPersist(ctx)
+		defer cancel()
+		if err := s.saveFileReceipt(persist, r, s.nextFileTaskCheck(r)); err == nil {
+			if !r.CheckTask {
+				s.fileAudit(persist, r, r.Action, "结果："+r.Status)
+			}
+		} else {
+			s.lifecycleDiagnosticIf(persist, "保存文件任务状态失败", err)
+		}
+	}
+	return r
+}
+
+func knownFileReason(message string) string {
+	switch {
+	case strings.HasPrefix(message, "目标已存在"):
+		return "目标已存在，未覆盖；请另选名称或目录"
+	case strings.HasPrefix(message, "文件版本冲突"):
+		return "文件版本已经变化，未覆盖；请重新读取后对照保存"
+	case strings.HasPrefix(message, "系统或文件执行器拒绝访问"):
+		return "系统拒绝该文件操作；请检查权限、链接或挂载"
+	case strings.HasPrefix(message, "文件操作超出资源预算"):
+		return "操作超出资源上限或磁盘空间不足，请核对可用空间"
+	case message == "文件不是有效 UTF-8 文本":
+		return "此文件不是 UTF-8 文本，请使用下载"
+	}
+	return ""
+}
+
+// 不把节点系统路径、原始连接错误或来自文件的正文返回给网页。
+func fileReason(err error) string {
+	switch status.Code(err) {
+	case codes.InvalidArgument:
+		if reason := knownFileReason(status.Convert(err).Message()); reason != "" {
+			return reason
+		}
+		return "节点拒绝文件参数或目录、文件状态已变化；请刷新后核对路径及版本"
+	case codes.AlreadyExists:
+		return "目标已存在，未覆盖；请另选名称或目录"
+	case codes.NotFound:
+		return "文件或目录不存在，请刷新"
+	case codes.PermissionDenied:
+		return "节点不允许访问此文件；请检查权限、链接或挂载"
+	case codes.FailedPrecondition:
+		return "文件或目录状态已变化；请刷新核对后再操作"
+	case codes.ResourceExhausted:
+		return "节点文件处理达到大小或并发上限；大文件请下载或上传"
+	default:
+		return "节点文件操作未确认，请检查插件状态与原操作结果，不要重复提交"
+	}
+}
+
+func FileHTTPError(err error) (int, string) {
+	switch status.Code(err) {
+	case codes.InvalidArgument:
+		return 400, fileReason(err)
+	case codes.AlreadyExists, codes.FailedPrecondition:
+		return 409, fileReason(err)
+	case codes.PermissionDenied:
+		return 403, fileReason(err)
+	case codes.Unauthenticated:
+		// 这是节点拒绝管理端凭证，不是浏览器登出。
+		return 503, "节点拒绝面板认证；请管理员检查节点连接"
+	case codes.NotFound:
+		return 404, fileReason(err)
+	case codes.ResourceExhausted:
+		return 429, fileReason(err)
+	case codes.Unavailable, codes.Unimplemented, codes.DeadlineExceeded:
+		return 503, "节点文件能力不可用或未在限时内响应，请核对连接、插件和原操作"
+	}
+	return 0, ""
+}

@@ -179,10 +179,11 @@ func taskAction(plugin, action string) string {
 }
 
 type TaskResult struct {
-	TaskID  string
-	State   string
-	Result  map[string]any
-	Message string
+	TaskID          string
+	State           string
+	Result          map[string]any
+	Message         string
+	TerminalUnknown bool
 }
 
 func (s *Service) Task(ctx context.Context, node, plugin, action, requestID, taskID string) (TaskResult, error) {
@@ -222,6 +223,8 @@ func (s *Service) Task(ctx context.Context, node, plugin, action, requestID, tas
 		out.State = "succeeded"
 	case pb.TaskState_TASK_STATE_FAILED, pb.TaskState_TASK_STATE_CANCELLED:
 		out.State = "failed"
+	case pb.TaskState_TASK_STATE_OUTCOME_UNKNOWN:
+		out.TerminalUnknown = true
 	}
 	if out.State == "unknown" && out.Message == "" {
 		out.Message = "Agent 尚无确定任务结果，请核查原任务"

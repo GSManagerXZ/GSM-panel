@@ -29,6 +29,7 @@ type Client struct {
 	Invoke    agentv1.PluginServiceClient
 	Terminal  agentv1.TerminalServiceClient
 	Resources agentv1.ResourceServiceClient
+	Transfers agentv1.FileTransferServiceClient
 	conn      *grpc.ClientConn
 }
 
@@ -83,7 +84,7 @@ func Dial(endpoint, token, fingerprint string) (*Client, error) {
 		Node: agentv1.NewNodeServiceClient(conn), Plugins: agentv1.NewPluginManagementServiceClient(conn),
 		Packages: agentv1.NewPackageServiceClient(conn), Tasks: agentv1.NewTaskServiceClient(conn),
 		Invoke: agentv1.NewPluginServiceClient(conn), Terminal: agentv1.NewTerminalServiceClient(conn),
-		Resources: agentv1.NewResourceServiceClient(conn), conn: conn,
+		Resources: agentv1.NewResourceServiceClient(conn), Transfers: agentv1.NewFileTransferServiceClient(conn), conn: conn,
 	}, nil
 }
 

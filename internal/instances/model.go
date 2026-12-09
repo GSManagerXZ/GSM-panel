@@ -88,6 +88,7 @@ type Record struct {
 	AutoDelete                                                                                      bool
 	DeleteAfterDays                                                                                 int
 	Directories                                                                                     []Directory
+	FileWorkProof                                                                                   map[string]any `json:",omitempty"`
 	Terminal, Resources, Deleting, External                                                         bool
 }
 
@@ -210,6 +211,10 @@ func (s *Service) getBase(ctx context.Context, node string) (string, error) {
 func (s *Service) setBase(ctx context.Context, node, path string) error {
 	return s.db.SetInstanceBase(ctx, node, path)
 }
+func ordinaryInstanceAccess(r Record, uid int64, now time.Time) bool {
+	return r.RemoteID != "" && !r.Deleting && slices.Contains(r.MemberIDs, uid) && (r.ExpiresAt == nil || now.Before(*r.ExpiresAt))
+}
+
 func (s *Service) authorized(ctx context.Context, a Actor, id string, admin bool) (Record, error) {
 	if err := a.check(admin); err != nil {
 		return Record{}, err
@@ -218,7 +223,7 @@ func (s *Service) authorized(ctx context.Context, a Actor, id string, admin bool
 	if err != nil {
 		return Record{}, err
 	}
-	if a.User.Role != "admin" && (r.RemoteID == "" || r.Deleting || !slices.Contains(r.MemberIDs, a.User.ID) || r.ExpiresAt != nil && !s.now().Before(*r.ExpiresAt)) {
+	if a.User.Role != "admin" && !ordinaryInstanceAccess(r, a.User.ID, s.now()) {
 		return Record{}, ErrNotFound
 	}
 	return r, nil

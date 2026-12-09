@@ -3,7 +3,7 @@
   "info": {
     "title": "GSManager Panel API",
     "version": "0.1.8",
-    "description": "GSManager 面板 REST 接口。仅标记为 API Key 的操作使用与 MCP 共用的 Authorization: Bearer <API_KEY>；会话接口不能用 API Key 代替。浏览器登录和写操作要求 Origin 与面板地址同源。所有 JSON 请求体上限为 16 KiB。"
+    "description": "GSManager 面板 REST 接口。仅标记为 API Key 的操作使用与 MCP 共用的 Authorization: Bearer <API_KEY>；会话接口不能用 API Key 代替。浏览器登录和写操作要求 Origin 与面板地址同源。JSON 请求体上限通常为 16 KiB；实例文件操作的 UTF-8 文本可达 256 KiB，包含 JSON 转义后的请求上限为 1600 KiB。"
   },
   "servers": [{ "url": "/" }],
   "paths": {
@@ -31,6 +31,34 @@
     "/api/v1/instances/{id}/delete": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
       "post": {"operationId":"deleteInstance","summary":"确认删除实例","description":"仅超级管理可同源操作，超过最早确认时间且预览版本和范围仍一致才受理。逐项核对前不代表数据已删除。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceDeleteInput"}}}},"responses":{"202":{"$ref":"#/components/responses/InstanceOperationAccepted"},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/instances/{id}/files/access": {
+      "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
+      "get":{"operationId":"checkInstanceFileAccess","summary":"复核实例文件窗口的会话与归属","description":"只核对会话、实例归属和维护状态，不读取文件。","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"当前会话仍允许访问实例","content":{"application/json":{"schema":{"type":"object","required":["available"],"properties":{"available":{"type":"boolean"}}}}}},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/instances/{id}/files": {
+      "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
+      "get":{"operationId":"listInstanceFiles","summary":"列出实例工作目录下的文件","description":"仅超级管理或有效受配用户可读；每页以已核实的实例工作目录为根。","parameters":[{"name":"path","in":"query","schema":{"type":"string"},"description":"实例内 / 分隔的相对路径，根为空。"},{"name":"cursor","in":"query","schema":{"type":"string"},"description":"上一页续页游标。"},{"name":"scopeVersion","in":"query","schema":{"type":"string"},"description":"根版本；首次根目录读取可省略，其余必须提供。"}],"security":[{"sessionCookie":[]}],"responses":{"200":{"description":"当前目录页，不返回宿主路径","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFilePage"}}}},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/instances/{id}/files/text": {
+      "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
+      "get":{"operationId":"readInstanceFileText","summary":"读取实例 UTF-8 文本和当前版本","description":"小文件文本以 JSON 返回，不支持其他编码；大文件和二进制请选择直接下载。","parameters":[{"name":"path","in":"query","required":true,"description":"实例内的相对文件路径。","schema":{"type":"string"}},{"name":"scopeVersion","in":"query","required":true,"description":"文件窗口首次读取根目录时取得的不透明版本。","schema":{"type":"string"}}],"security":[{"sessionCookie":[]}],"responses":{"200":{"description":"最多 256 KiB 的 UTF-8 文本","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileText"}}}},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/instances/{id}/files/operations": {
+      "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
+      "post":{"operationId":"submitInstanceFileOperation","summary":"提交实例文件操作","description":"超级管理及有效受配用户可同源操作，不覆盖已有目标。若响应断开，查原 requestId，不重发写请求。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileOperationInput"}}}},"responses":{"200":{"$ref":"#/components/responses/InstanceFileOperation"},"202":{"$ref":"#/components/responses/InstanceFileOperation"},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/instances/{id}/files/operations/{op}": {
+      "parameters":[{"$ref":"#/components/parameters/InstancePath"},{"$ref":"#/components/parameters/InstanceFileReceiptPath"}],
+      "get":{"operationId":"getInstanceFileOperation","summary":"核对本人原文件操作","description":"再次核对用户和实例归属，不补发任务。","security":[{"sessionCookie":[]}],"responses":{"200":{"$ref":"#/components/responses/InstanceFileOperation"},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/instances/{id}/files/transfers": {
+      "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
+      "post":{"operationId":"issueInstanceFileTransfer","summary":"签发节点文件直传票据","description":"同源申请、单次节点 GET 或 PUT；不经面板、不允许覆盖上传。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileTransferInput"}}}},"responses":{"201":{"description":"短期票据，不可缓存或重新使用","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileTicket"}}}},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/instances/{id}/files/transfers/{op}": {
+      "parameters":[{"$ref":"#/components/parameters/InstancePath"},{"$ref":"#/components/parameters/InstanceFileReceiptPath"}],
+      "get":{"operationId":"getInstanceFileTransfer","summary":"核对本人原直传状态","description":"按原编号读取状态，不重新签发票据；节点已发送不表示浏览器已写盘。","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"节点确认的原直传进度与结果，不重复返回票据 URL","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileTransfer"}}}},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/instance-operations/{op}": {
       "parameters":[{"name":"op","in":"path","required":true,"schema":{"type":"string"},"description":"变更成功受理时返回的原操作编号。"}],
@@ -541,6 +569,7 @@
   "components": {
     "parameters": {
       "InstancePath": {"name":"id","in":"path","required":true,"schema":{"type":"string"},"description":"面板分配的实例编号，不是 Agent 实例编号。"},
+      "InstanceFileReceiptPath":{"name":"op","in":"path","required":true,"schema":{"type":"string"},"description":"由面板确认的原操作或传输 UUID，不是节点内部编号。"},
       "InstanceRunQuery": {"name":"runId","in":"query","required":true,"schema":{"type":"string","minLength":1},"description":"详情返回的当前运行代次；服务端重新核对，不接受过期代次。"},
       "NodePath": {"name":"nodeId","in":"path","required":true,"schema":{"type":"string"},"description":"登记时校验绑定的稳定节点 ID。"},
       "PluginPath": {"name":"pluginId","in":"path","required":true,"schema":{"type":"string"},"description":"目标插件在节点清单中的编号。"},
@@ -561,6 +590,7 @@
     },
     "responses": {
       "InstanceOperationAccepted":{"description":"原操作回执；已受理不等于已完成，请查询原操作编号。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceOperation"}}}},
+      "InstanceFileOperation":{"description":"文件操作回执；以 status 区分受理、完成或待核查。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileOperation"}}}},
       "InstanceDetail":{"description":"实例详情；敏感配置和策略只对超级管理可见。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceView"}}}},
       "NodeInstanceOptions":{"description":"核实的可用模式和目录建议。","content":{"application/json":{"schema":{"$ref":"#/components/schemas/NodeInstanceOptions"}}}},
       "Error": {
@@ -581,6 +611,14 @@
     },
     "schemas": {
       "InstanceMode": {"type":"string","enum":["native","pty","docker"],"description":"普通原生、原生 PTY 或 Docker；能力以目标节点探测为准。"},
+      "InstanceFilePage":{"type":"object","required":["entries","scopeVersion"],"properties":{"entries":{"type":"array","description":"本页条目，不包含宿主路径。","items":{"$ref":"#/components/schemas/InstanceFileEntry"}},"nextCursor":{"type":"string","description":"有下一页时返回的游标。"},"scopeVersion":{"type":"string","description":"文件窗口绑定的不透明目录版本。"}}},
+      "InstanceFileEntry":{"type":"object","required":["name","kind","size"],"properties":{"name":{"type":"string","description":"条目的单级名称。"},"kind":{"type":"string","enum":["file","directory","other"],"description":"普通文件、目录或本窗口不可操作的其他条目。"},"size":{"type":"string","pattern":"^[0-9]+$","description":"十进制字节数。"},"modifiedMs":{"type":"integer","format":"int64","description":"Unix 毫秒。"},"revision":{"type":"string","description":"不透明条目版本；保存文本以正文读取的版本为准。"}}},
+      "InstanceFileText":{"type":"object","required":["text","revision"],"properties":{"text":{"type":"string","description":"文件 UTF-8 原文。"},"revision":{"type":"string","description":"保存时必须回送，不覆盖并发修改。"}}},
+      "InstanceFileOperationInput":{"type":"object","additionalProperties":false,"required":["requestId","scopeVersion","action","path"],"properties":{"requestId":{"type":"string","description":"客户端生成的 UUID v4，供核查原操作。"},"scopeVersion":{"type":"string","description":"首次从根目录读取的版本。"},"action":{"type":"string","enum":["create","writeText","move","copy","delete","archive","extract"],"description":"本次文件管理操作。"},"path":{"type":"string","description":"实例内的非空相对路径。"},"target":{"type":"string","description":"移动、复制或归档的实例内相对目标。"},"kind":{"type":"string","enum":["file","directory"],"description":"新建和删除时必填，用于确认条目是文件还是目录。"},"text":{"type":"string","description":"保存时提供完整 UTF-8 文本，最多 256 KiB。"},"revision":{"type":"string","description":"保存时回送此前读取的文件版本。"},"format":{"type":"string","enum":["zip","7z","tar","tar.gz","tar.xz","tar.bz2","gz","rar"],"description":"创建支持前四种，其余仅可解压。"}}},
+      "InstanceFileOperation":{"type":"object","required":["id","status"],"properties":{"id":{"type":"string","description":"对应提交请求的原操作编号。"},"status":{"type":"string","enum":["pending","running","completed","failed","needsReview"],"description":"待执行、运行中、完成、失败或待核查。"},"message":{"type":"string","description":"结果摘要及建议的后续动作。"}}},
+      "InstanceFileTransferInput":{"type":"object","additionalProperties":false,"required":["direction","path","scopeVersion"],"properties":{"direction":{"type":"string","enum":["download","upload"],"description":"获取文件或新建上传文件。"},"path":{"type":"string","description":"实例内的非空相对路径。"},"scopeVersion":{"type":"string","description":"文件窗口根目录版本。"}}},
+      "InstanceFileTicket":{"type":"object","required":["id","url","expiresAt"],"properties":{"id":{"type":"string","description":"用于查询原传输状态的面板编号。"},"url":{"type":"string","description":"短时凭据，只向已验证节点发起本次正文传输，不跟随跳转。"},"expiresAt":{"type":"string","format":"date-time","description":"未使用票据最迟可兑换的时刻，撤权可能提前失效。"}}},
+      "InstanceFileTransfer":{"type":"object","required":["status","bytesTransferred"],"properties":{"status":{"type":"string","enum":["ready","running","completed","failed","expired","needsReview"],"description":"节点确认的原传输状态。"},"bytesTransferred":{"type":"string","pattern":"^[0-9]+$","description":"已传输字节数，使用十进制字符串保留精度。"},"totalSize":{"type":"string","pattern":"^[0-9]+$","description":"已知总字节数，无可靠值时省略。"},"message":{"type":"string","description":"传输结果和核对建议。"}}},
       "InstanceConfig": {"type":"object","additionalProperties":false,"description":"已选类型的运行配置。面板拆分启动命令但不调用 Shell，宿主工作目录由面板核对，镜像不自动拉取。","properties":{
         "mode":{"$ref":"#/components/schemas/InstanceMode"},"startCommand":{"type":"string","description":"启动命令。空白分隔，单引号或双引号可包含空格，不自动调用 Shell。原生首项为程序；Docker 保留镜像 ENTRYPOINT，文本拆为 Cmd，留空使用镜像默认值。"},"program":{"type":"string","deprecated":true,"writeOnly":true,"description":"仅兼容旧客户端提交的原生程序，不与 startCommand 同时提交。"},"args":{"type":"array","items":{"type":"string"},"deprecated":true,"writeOnly":true,"description":"仅兼容旧客户端提交的参数数组，不与 startCommand 同时提交。"},"cwd":{"type":"string","description":"节点实际使用的原生工作目录；提交时由面板按 workDir 核对填入。"},"recordLogs":{"type":"boolean","description":"启用节点上的运行日志记录。"},"cols":{"type":"integer","description":"PTY 初始列数。"},"rows":{"type":"integer","description":"PTY 初始行数。"},"stopOnStdinEof":{"type":"boolean","description":"支持的 Windows 普通进程通过关闭原标准输入通知退出。"},"image":{"type":"string","description":"Docker 节点本地已有的镜像。"},"ports":{"type":"array","items":{"$ref":"#/components/schemas/InstancePort"},"description":"Docker 端口映射。"},"mounts":{"type":"array","items":{"$ref":"#/components/schemas/InstanceMount"},"description":"Docker 持久数据挂载；外部共享目录不随实例删除。"},"limits":{"$ref":"#/components/schemas/InstanceLimits"},"env":{"type":"object","additionalProperties":{"type":"string"},"description":"Docker 环境键值，值不写日志或审计。"},"workingDir":{"type":"string","description":"Docker 容器内部工作目录，与宿主目录不同。"}
       }},

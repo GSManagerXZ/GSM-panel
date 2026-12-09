@@ -236,7 +236,7 @@ func TestSnapshotsAndDirectories(t *testing.T) {
 		t.Fatal(p)
 	}
 	for path, want := range map[string]string{`C:\`: "", `C:/games`: `C:/`, `\\node\share\games`: `\\node\share\`, `\\node\share\`: "", `/games/a/`: `/games`, `/games`: `/`, `/`: ""} {
-		if got := directoryParent(path); got != want {
+		if got := DirectoryParent(path); got != want {
 			t.Fatalf("%q：%q，预期 %q", path, got, want)
 		}
 	}

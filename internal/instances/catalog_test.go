@@ -227,6 +227,8 @@ func TestCatalogDetailRedactsAndUsesActualRunMode(t *testing.T) {
 
 func TestCatalogAuditAndAssignment(t *testing.T) {
 	s, w, actor, in := catalogFixture(t)
+	now := time.Now().UTC()
+	s.now = func() time.Time { return now }
 	events, err := audit.Open(filepath.Join(t.TempDir(), "audit.sqlite"), 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)

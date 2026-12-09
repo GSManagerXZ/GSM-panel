@@ -187,6 +187,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		return OperationView{}, err
 	}
 	r.Name, r.Mode, r.WorkDir, r.StopInput = in.name, in.mode, d.Path, in.stopInput
+	r.FileWorkProof, _ = d.Binding["proof"].(map[string]any)
 	r.Directories = catalogMergeDirectories(c.OS, r.Directories, refs)
 	if op.Action == "edit" {
 		r.Version++
@@ -218,6 +219,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		}
 		// 只从本次新建回执取得归属，即使后续保存不能进行也保留原证据。
 		r.WorkDir = bound.Path
+		r.FileWorkProof, _ = bound.Binding["proof"].(map[string]any)
 		r.Directories = catalogMergeDirectories(c.OS, opOldDirectories(r.Directories, d.Path, c.OS), []Directory{bound})
 		d = bound
 		cfg, err = catalogWithDirectory(c.OS, in.mode, in.work, bound.Path, commandConfig)

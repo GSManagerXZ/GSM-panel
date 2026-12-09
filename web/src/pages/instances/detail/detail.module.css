@@ -1245,10 +1245,6 @@ button.powerBtn:global(.semi-button):disabled {
     width: auto;
   }
 
-  .railChevron {
-    display: none;
-  }
-
   .factGrid,
   .metricGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -104,7 +104,7 @@ func (s *Service) List(ctx context.Context, actor Actor) ([]View, error) {
 		if err := actor.check(false); err != nil {
 			return nil, err
 		}
-		if !admin && (r.RemoteID == "" || r.Deleting || !slices.Contains(r.MemberIDs, actor.User.ID) || r.ExpiresAt != nil && !s.now().Before(*r.ExpiresAt)) {
+		if !admin && !ordinaryInstanceAccess(r, actor.User.ID, s.now()) {
 			continue
 		}
 		if r.RemoteID == "" {
@@ -352,6 +352,9 @@ func (s *Service) catalogCommitObservation(ctx context.Context, r Record, snap i
 			next.WorkDir = work
 		} else if !slices.ContainsFunc(refs, func(d Directory) bool { return catalogPathKey(c.OS, d.Path) == catalogPathKey(c.OS, r.WorkDir) }) {
 			next.WorkDir = ""
+		}
+		if next.WorkDir != r.WorkDir {
+			next.FileWorkProof = nil
 		}
 		next.Directories = catalogMergeDirectories(c.OS, r.Directories, refs)
 		next.Version++

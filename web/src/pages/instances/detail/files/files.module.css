@@ -1,0 +1,13 @@
+.body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.toolbar, .path, .row, .editorActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.path { color: var(--semi-color-text-2); overflow-wrap: anywhere; }
+.list { min-height: 220px; max-height: 42vh; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--semi-color-border); border-radius: var(--semi-border-radius-medium); }
+.row { padding: 7px 10px; border-bottom: 1px solid var(--semi-color-border); }
+.row:last-child { border-bottom: 0; }
+.name { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.meta { color: var(--semi-color-text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.message { margin: 0; color: var(--semi-color-text-1); overflow-wrap: anywhere; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.clip { padding: 8px 10px; border-radius: var(--semi-border-radius-small); background: var(--semi-color-fill-0); overflow-wrap: anywhere; }
+.editor { border: 1px solid var(--semi-color-border); min-width: 0; }
+@media (max-width: 640px) { .list { max-height: 46vh; } .meta { flex-basis: 100%; } }

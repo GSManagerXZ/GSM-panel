@@ -1,0 +1,271 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type filesTestGateway struct {
+	*catalogTestWire
+	task        func(node, plugin, action, request, task string) (instancewire.TaskResult, error)
+	transfer    func(string, string, map[string]any, bool, bool, time.Time, time.Time) (instancewire.FileTicket, error)
+	transferGet func(string, string) (*pb.TransferStatus, error)
+}
+
+func (g filesTestGateway) Task(_ context.Context, node, plugin, action, request, task string) (instancewire.TaskResult, error) {
+	return g.task(node, plugin, action, request, task)
+}
+func (g filesTestGateway) CreateFileTransfer(_ context.Context, node, p string, b map[string]any, up, secure bool, now, until time.Time) (instancewire.FileTicket, error) {
+	return g.transfer(node, p, b, up, secure, now, until)
+}
+func (g filesTestGateway) FileTransferStatus(_ context.Context, node, id string) (*pb.TransferStatus, error) {
+	return g.transferGet(node, id)
+}
+
+func fileFixture(t *testing.T) (*Service, *filesTestGateway, Actor, string, Record, map[string]any) {
+	t.Helper()
+	s, w, _, in := catalogFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	s.now = func() time.Time { return now }
+	w.c.DirectoryBinding, w.c.DirectoryGeneration = true, "authorized"
+	u, err := s.db.CreateUser("普通用户", "fixture-password-1", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, token, err := s.db.Login(u.Username, "fixture-password-1", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := s.db.InstanceSessionID(t.Context(), token, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Actor{User: user, SessionID: session, Recheck: func() error { _, err := s.db.Session(token); return err }}
+	r := Record{ID: uuid.NewString(), NodeID: in.NodeID, NodeName: "节点甲", Provider: instancewire.Native, RemoteID: w.saveID, Name: "实例甲", WorkDir: in.WorkDir, MemberIDs: []int64{u.ID}, ExpiresAt: new(now.Add(15 * time.Minute))}
+	binding := map[string]any{"hostPath": in.WorkDir, "filePath": "/instance", "generation": "authorized", "proof": map[string]any{"identity": "node-root-inode", "birth": "root-birth"}, "canRemove": true}
+	r.Directories = []Directory{{Path: r.WorkDir, Binding: binding}}
+	if err := s.put(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	w.snap = instancewire.Snapshot{ID: r.RemoteID, Mode: "native", Config: map[string]any{"cwd": r.WorkDir}}
+	gw := &filesTestGateway{catalogTestWire: w}
+	s.wire = gw
+	return s, gw, a, token, r, binding
+}
+
+func TestInstanceFileDeletionRequiresMatchingKindAndTextIsLimited(t *testing.T) {
+	in := FileOperationInput{RequestID: uuid.NewString(), Action: "delete", Path: "data"}
+	if _, _, err := in.params(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("删除应确认条目种类", err)
+	}
+	in.Kind = "file"
+	if p, task, err := in.params(); err != nil || task || p["kind"] != "file" {
+		t.Fatal(p, task, err)
+	}
+	in.Kind = "directory"
+	if p, task, err := in.params(); err != nil || !task || p["kind"] != "directory" {
+		t.Fatal(p, task, err)
+	}
+	in = FileOperationInput{RequestID: uuid.NewString(), Action: "writeText", Path: "a.ini", Revision: "rev", Text: new(strings.Repeat("x", maxText))}
+	if _, _, err := in.params(); err != nil {
+		t.Fatal(err)
+	}
+	*in.Text += "x"
+	if _, _, err := in.params(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("超限文本必须拒绝", err)
+	}
+}
+
+func TestInstanceFileAuthorizationAndMetadata(t *testing.T) {
+	s, w, a, _, r, bind := fileFixture(t)
+	scopedCalls := 0
+	w.call = func(action, _ string, params map[string]any) (map[string]any, error) {
+		switch action {
+		case "file.instanceCapabilities":
+			return map[string]any{"version": float64(1), "nodeId": r.NodeID, "generation": "authorized", "os": "linux"}, nil
+		case "file.resolveDirectory":
+			if params["path"] != r.WorkDir || params["view"] != "host" {
+				t.Fatal(params)
+			}
+			return map[string]any{"nodeId": r.NodeID, "binding": bind}, nil
+		case fileAction:
+			scopedCalls++
+			if !reflect.DeepEqual(params["scope"], bind) {
+				t.Fatal(params)
+			}
+			if params["operation"] == "readText" {
+				return map[string]any{"text": "原文", "revision": "v1"}, nil
+			}
+			return map[string]any{"entries": []any{map[string]any{"name": "settings.ini", "kind": "file", "size": "18446744073709551615", "modifiedAt": "2026-12-09T00:00:00Z", "path": "/secret/settings.ini"}}}, nil
+		}
+		t.Fatal(action)
+		return nil, nil
+	}
+	ctx := t.Context()
+	for _, p := range []string{"../other", "a/../other", "/etc", `C:\file`, `a\b`, "a//b", "a/", "a:stream", "nul\x00"} {
+		if _, err := s.ListFiles(ctx, a, r.ID, p, "", ""); !errors.Is(err, ErrInvalid) {
+			t.Errorf("越界路径应拒绝：%q %v", p, err)
+		}
+	}
+	page, err := s.ListFiles(ctx, a, r.ID, "", "", "")
+	if err != nil || page.ScopeVersion == "" || len(page.Entries) != 1 || page.Entries[0].Size != "18446744073709551615" || page.Entries[0].ModifiedMS == nil {
+		t.Fatal(page, err)
+	}
+	if _, err := s.ReadFileText(ctx, a, r.ID, "settings.ini", "stale"); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	text, err := s.ReadFileText(ctx, a, r.ID, "settings.ini", page.ScopeVersion)
+	if err != nil || text.Text != "原文" || text.Revision != "v1" {
+		t.Fatal(text, err)
+	}
+	other := Record{ID: uuid.NewString(), NodeID: r.NodeID, Provider: r.Provider, RemoteID: uuid.NewString(), WorkDir: r.WorkDir + "/shared"}
+	if err := s.put(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListFiles(ctx, a, r.ID, "", "", ""); !errors.Is(err, ErrConflict) {
+		t.Fatal("不得允许访问未被分配实例的重叠目录", err)
+	}
+	r.MemberIDs = nil
+	if err := s.put(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListFiles(ctx, a, r.ID, "", "", ""); !errors.Is(err, ErrNotFound) || scopedCalls != 2 {
+		t.Fatal("撤权后不得向 Agent 读取", scopedCalls, err)
+	}
+}
+
+func TestInstanceFileUnknownCopyReconcilesOriginalTaskAndAudits(t *testing.T) {
+	s, w, a, _, r, binding := fileFixture(t)
+	history, err := audit.Open(filepath.Join(t.TempDir(), "audit.sqlite"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { history.Close() })
+	s.history = history
+	id := uuid.NewString()
+	var dispatched int
+	w.call = func(action, key string, _ map[string]any) (map[string]any, error) {
+		switch action {
+		case "file.instanceCapabilities":
+			return map[string]any{"version": float64(1), "nodeId": r.NodeID, "generation": "authorized", "os": "linux"}, nil
+		case "file.resolveDirectory":
+			return map[string]any{"nodeId": r.NodeID, "binding": binding}, nil
+		case fileAction:
+			dispatched++
+			if key != id {
+				t.Fatal(key)
+			}
+			return nil, status.Error(codes.Unavailable, "节点回执丢失，包含不应透出的私有路径")
+		}
+		t.Fatal(action)
+		return nil, nil
+	}
+	w.task = func(node, plugin, action, key, task string) (instancewire.TaskResult, error) {
+		if node != r.NodeID || plugin != instancewire.Files || action != fileTask || key != id || task != "" {
+			t.Fatal(node, plugin, action, key, task)
+		}
+		return instancewire.TaskResult{State: "succeeded", TaskID: "node-id"}, nil
+	}
+	ctx := t.Context()
+	in := FileOperationInput{RequestID: id, ScopeVersion: (fileScope{binding: binding}).version(r.ID), Action: "copy", Path: "a.cfg", Target: "backups/a.cfg"}
+	if v, err := s.FileOperation(ctx, a, r.ID, in); err != nil || v.Status != opReview || v.ID != id || strings.Contains(v.Message, "私有路径") {
+		t.Fatal(v, err)
+	}
+	if v, err := s.FileOperation(ctx, a, r.ID, in); err != nil || v.Status != opReview || dispatched != 1 {
+		t.Fatal(v, err, dispatched)
+	}
+	in.Target = "another.cfg"
+	if _, err := s.FileOperation(ctx, a, r.ID, in); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	if _, err := s.FileOperationStatus(ctx, a, uuid.NewString(), id); !errors.Is(err, ErrNotFound) {
+		t.Fatal("其他实例不可读原文件任务", err)
+	}
+	for range 2 {
+		if v, err := s.FileOperationStatus(ctx, a, r.ID, id); err != nil || v.Status != opCompleted || dispatched != 1 {
+			t.Fatal(v, err, dispatched)
+		}
+	}
+	rows, err := history.List(ctx, 0, 0, 10)
+	if err != nil || len(rows) != 2 || rows[0].Operation != "copyInstanceFile" || rows[0].Outcome != "结果：completed" || !strings.Contains(rows[0].OperationLabel, r.Name) {
+		t.Fatal(rows, err)
+	}
+}
+
+func TestInstanceFileTransferNeverRenewsRevokedSession(t *testing.T) {
+	s, w, a, token, r, binding := fileFixture(t)
+	ctx := t.Context()
+	var renewed, revoked int
+	w.call = func(action, _ string, _ map[string]any) (map[string]any, error) {
+		switch action {
+		case "file.instanceCapabilities":
+			return map[string]any{"version": float64(1), "nodeId": r.NodeID, "generation": "authorized", "os": "linux"}, nil
+		case "file.resolveDirectory":
+			return map[string]any{"nodeId": r.NodeID, "binding": binding}, nil
+		case "file.instanceTransferRenew":
+			renewed++
+		case "file.instanceTransferRevoke":
+			revoked++
+		default:
+			t.Fatal(action)
+		}
+		return map[string]any{}, nil
+	}
+	w.transfer = func(node, p string, scope map[string]any, upload, secure bool, now, until time.Time) (instancewire.FileTicket, error) {
+		if node != r.NodeID || p != "x.dat" || !upload || secure || !reflect.DeepEqual(scope, binding) || !until.Equal(*r.ExpiresAt) {
+			t.Fatal(node, p, upload, secure, scope, until, r.ExpiresAt)
+		}
+		return instancewire.FileTicket{ID: "direct-id", URL: "http://node.test/token", ExpiresAt: now.Add(time.Minute)}, nil
+	}
+	w.transferGet = func(node, id string) (*pb.TransferStatus, error) {
+		if node != r.NodeID || id != "direct-id" {
+			t.Fatal(node, id)
+		}
+		if revoked > 0 {
+			return &pb.TransferStatus{TransferId: id, State: pb.TransferState_TRANSFER_STATE_FAILED, Error: "实例传输已撤销"}, nil
+		}
+		return &pb.TransferStatus{TransferId: id, State: pb.TransferState_TRANSFER_STATE_IN_PROGRESS, BytesTransferred: 44}, nil
+	}
+	view, err := s.IssueFileTransfer(ctx, a, r.ID, FileTransferInput{Path: "x.dat", Direction: "upload", ScopeVersion: (fileScope{binding: binding}).version(r.ID)}, false)
+	if err != nil || view.ID == "direct-id" || !fileUUID(view.ID) {
+		t.Fatal(view, err)
+	}
+	data, err := s.db.InstanceFileReceipt(ctx, view.ID, s.now())
+	if err != nil || strings.Contains(string(data), view.URL) || strings.Contains(string(data), token) {
+		t.Fatal("回执必须不含原始票据或登录令牌", err)
+	}
+	if st, err := s.TransferStatus(ctx, a, r.ID, view.ID); err != nil || st.Status != opRunning || st.BytesTransferred != "44" {
+		t.Fatal(st, err)
+	}
+	s.renewFileTransfer(ctx, view.ID)
+	if renewed != 1 || revoked != 0 {
+		t.Fatal(renewed, revoked)
+	}
+	if err := s.db.RevokeSession(token); err != nil {
+		t.Fatal(err)
+	}
+	s.renewFileTransfer(ctx, view.ID)
+	if renewed != 1 || revoked != 1 {
+		t.Fatal(renewed, revoked)
+	}
+	got, err := s.readFileReceipt(ctx, view.ID)
+	if err != nil || got.TransferState == nil || !strings.Contains(got.TransferState.Message, "已撤销") {
+		t.Fatal("撤销后须报告真实原因", got.TransferState, err)
+	}
+	if _, err := s.TransferStatus(ctx, a, r.ID, view.ID); !errors.Is(err, store.ErrSessionNotFound) {
+		t.Fatal(err)
+	}
+}

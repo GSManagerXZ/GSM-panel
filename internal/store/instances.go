@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS panel_instance_operations (
 CREATE INDEX IF NOT EXISTS panel_instance_ops_instance ON panel_instance_operations(instance_id,status);
 CREATE INDEX IF NOT EXISTS panel_instance_ops_node ON panel_instance_operations(node_id,status);
 CREATE TABLE IF NOT EXISTS panel_instance_bases (node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,path TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS panel_instance_file_receipts (
+ id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, renew_at INTEGER, data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS panel_instance_file_receipts_expiry ON panel_instance_file_receipts(expires_at);
+CREATE INDEX IF NOT EXISTS panel_instance_file_receipts_due ON panel_instance_file_receipts(renew_at) WHERE renew_at IS NOT NULL;
 CREATE TRIGGER IF NOT EXISTS panel_node_pending_instance BEFORE DELETE ON panel_nodes
 WHEN EXISTS(SELECT 1 FROM panel_instance_operations WHERE node_id=OLD.id AND status NOT IN ('completed','failed'))
 BEGIN SELECT RAISE(ABORT,'节点仍有未核实的实例操作'); END;

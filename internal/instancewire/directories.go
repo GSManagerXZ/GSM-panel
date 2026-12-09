@@ -56,7 +56,7 @@ func (s *Service) Directories(ctx context.Context, node, path, cursor string) (a
 }
 
 func decodeDirectory(path string, out map[string]any) (DirectoryPage, error) {
-	page := DirectoryPage{Path: path, Parent: directoryParent(path), Entries: []DirectoryEntry{}, Generation: wireString(out, "generation")}
+	page := DirectoryPage{Path: path, Parent: DirectoryParent(path), Entries: []DirectoryEntry{}, Generation: wireString(out, "generation")}
 	rows, ok := out["entries"].([]any)
 	if !ok || page.Generation == "" {
 		return DirectoryPage{}, errors.New("Agent 目录列表缺少条目或文件授权代次")
@@ -85,7 +85,8 @@ func decodeDirectory(path string, out map[string]any) (DirectoryPage, error) {
 	return page, nil
 }
 
-func directoryParent(p string) string {
+// DirectoryParent 返回节点路径的父目录；卷或共享根没有父目录。
+func DirectoryParent(p string) string {
 	// 用节点路径的分隔符和卷边界；面板自身可能在另一种系统上。
 	if strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") {
 		start := strings.TrimRight(p, "/")

@@ -14,6 +14,9 @@ import (
 )
 
 func (s *Service) Run(ctx context.Context) {
+	var files sync.WaitGroup
+	files.Go(func() { s.runFileReceipts(ctx) })
+	defer files.Wait()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {

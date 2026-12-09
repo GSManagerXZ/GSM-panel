@@ -1,0 +1,82 @@
+package instancewire
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
+	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc"
+)
+
+type fileTransferStub struct {
+	pb.FileTransferServiceClient
+	create func(*pb.CreateTransferRequest) (*pb.TransferAccess, error)
+}
+
+func (f fileTransferStub) CreateTransfer(_ context.Context, req *pb.CreateTransferRequest, _ ...grpc.CallOption) (*pb.TransferAccess, error) {
+	return f.create(req)
+}
+
+func TestInstanceFileTransferWireScopeAndMixedContent(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	end := now.Add(30 * time.Second)
+	id := strings.Repeat("a", 32)
+	calls := 0
+	c := &agentclient.Client{Transfers: fileTransferStub{create: func(req *pb.CreateTransferRequest) (*pb.TransferAccess, error) {
+		calls++
+		if req.GetDirection() != pb.TransferDirection_TRANSFER_DIRECTION_UPLOAD || req.GetOverwrite() {
+			t.Fatal("实例上传不得静默覆盖")
+		}
+		encoded, found := strings.CutPrefix(req.GetPath(), "./gsm-instance-v1:")
+		data, err := base64.RawURLEncoding.DecodeString(encoded)
+		var envelope struct {
+			Scope     map[string]any `json:"scope"`
+			Path      string         `json:"path"`
+			ExpiresAt int64          `json:"expiresAt"`
+		}
+		if !found || err != nil || json.Unmarshal(data, &envelope) != nil || envelope.Scope["generation"] != "g1" || envelope.Path != "地图/world.dat" || envelope.ExpiresAt != end.Unix() {
+			t.Fatalf("节点收到的直传作用域不完整：%+v", envelope)
+		}
+		return &pb.TransferAccess{TransferId: id, HttpsUrl: "http://node.local/gsm/file-transfer/" + id + "/" + strings.Repeat("b", 32), ExpiresAtUnixSeconds: end.Unix()}, nil
+	}}}
+	s := New(func(_ context.Context, _ string, run func(store.Node, *agentclient.Client) error) error {
+		return run(store.Node{Endpoint: "http://node.local"}, c)
+	})
+	scope := map[string]any{"generation": "g1"}
+	if _, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end); !errors.Is(err, ErrFileMixedContent) || calls != 0 {
+		t.Fatal("不能从 HTTPS 面板降级到 HTTP 节点签票", err, calls)
+	}
+	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, false, now, end); err != nil || got.ID != id || calls != 1 {
+		t.Fatal(got, err, calls)
+	}
+}
+
+func TestInstanceFileTicketRequiresVerifiedAuthorityAndOpaquePath(t *testing.T) {
+	id, secret := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	p := "/gsm/file-transfer/" + id + "/" + secret
+	for _, tc := range []struct {
+		base, ticket string
+		ok           bool
+	}{
+		{"https://node.local", "https://node.local:443" + p, true},
+		{"http://[::1]:4941", "http://[::1]:4941" + p, true},
+		{"https://node.local", "http://node.local" + p, false},
+		{"https://node.local", "https://other.local" + p, false},
+		{"https://node.local", "https://node.local:8080" + p, false},
+		{"https://node.local", "https://node.local" + p + "?x", false},
+		{"https://node.local", "https://node.local" + p + "/", false},
+		{"https://node.local", "https://node.local@other.local" + p, false},
+		{"https://node.local", "https://node.local" + strings.Replace(p, id, secret, 1), false},
+	} {
+		if got := validFileTicketURL(tc.base, tc.ticket, id); got != tc.ok {
+			t.Errorf("%s 到 %s 检查 = %v，应为 %v", tc.base, tc.ticket, got, tc.ok)
+		}
+	}
+}
