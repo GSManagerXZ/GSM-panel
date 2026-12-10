@@ -1451,6 +1451,45 @@ type InstanceLimits struct {
 	TaskLimit *int `json:"taskLimit,omitempty"`
 }
 
+// InstanceListPage defines model for InstanceListPage.
+type InstanceListPage struct {
+	// Instances 当前页返回的可访问实例列表，按实例名称与编号稳定排序。
+	Instances []InstanceView `json:"instances"`
+
+	// Page 本次请求的页码（从 1 开始）。
+	Page int `json:"page"`
+
+	// PageSize 本次请求的每页实例上限，默认 20。
+	PageSize int `json:"pageSize"`
+
+	// Query 本次生效的去首尾空白搜索关键词；未筛选时省略。
+	Query *string `json:"query,omitempty"`
+
+	// Summary 当前搜索条件下全部可访问实例的状态汇总。
+	Summary InstanceListSummary `json:"summary"`
+
+	// Total 当前搜索条件下符合要求的实例总数。
+	Total int `json:"total"`
+
+	// TotalPages 按当前 total 与 pageSize 计算的总页数；无匹配项时为 0。
+	TotalPages int `json:"totalPages"`
+}
+
+// InstanceListSummary defines model for InstanceListSummary.
+type InstanceListSummary struct {
+	// Other 当前搜索条件下处于启动中、停止中、未知、异常、已到期或删除中的实例数；未知不计入已停止。
+	Other int `json:"other"`
+
+	// Running 当前搜索条件下经节点核实处于运行中的实例数。
+	Running int `json:"running"`
+
+	// Stopped 当前搜索条件下处于已停止或已退出的实例数。
+	Stopped int `json:"stopped"`
+
+	// Total 当前搜索条件下可访问的实例总数。
+	Total int `json:"total"`
+}
+
 // InstanceMode 普通原生、原生 PTY 或 Docker；能力以目标节点探测为准。
 type InstanceMode string
 
@@ -2661,6 +2700,18 @@ type ExportAuditParams struct {
 	To *To `form:"to,omitempty" json:"to,omitempty"`
 }
 
+// ListInstancesParams defines parameters for ListInstances.
+type ListInstancesParams struct {
+	// Page 页码，从 1 开始；省略时返回第 1 页。
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize 每页最多返回的实例数，范围 1 到 100；省略时默认返回 20 条。
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+
+	// Query 按实例名称、实例编号、节点名称或节点编号进行不区分大小写的关键词搜索（支持空格分隔多词同时匹配）；省略或为空时不筛选。
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+}
+
 // ListInstanceFilesParams defines parameters for ListInstanceFiles.
 type ListInstanceFilesParams struct {
 	// Path 实例内 / 分隔的相对路径，根为空。
@@ -2876,9 +2927,9 @@ type ServerInterface interface {
 	// GetInstancePowerBatch 核对实例电源批次及逐项结果
 	// (GET /api/v1/instance-power-batches/{id})
 	GetInstancePowerBatch(c *gin.Context, id string)
-	// ListInstances 列出可访问的实例
+	// ListInstances 分页列出并搜索可访问的实例
 	// (GET /api/v1/instances)
-	ListInstances(c *gin.Context)
+	ListInstances(c *gin.Context, params ListInstancesParams)
 	// CreateInstance 创建已停止的实例
 	// (POST /api/v1/instances)
 	CreateInstance(c *gin.Context)
@@ -3293,6 +3344,36 @@ func (siw *ServerInterfaceWrapper) GetInstancePowerBatch(c *gin.Context) {
 // ListInstances operation middleware
 func (siw *ServerInterfaceWrapper) ListInstances(c *gin.Context) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInstancesParams
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", c.Request.URL.Query(), &params.Page, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter page: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "pageSize", c.Request.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pageSize: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", c.Request.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter query: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -3300,7 +3381,7 @@ func (siw *ServerInterfaceWrapper) ListInstances(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.ListInstances(c)
+	siw.Handler.ListInstances(c, params)
 }
 
 // CreateInstance operation middleware

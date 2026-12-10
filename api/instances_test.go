@@ -18,6 +18,21 @@ func TestInstanceOpenAPIContract(t *testing.T) {
 	if config.Properties["startCommand"] == nil || !config.Properties["program"].Value.WriteOnly || !config.Properties["args"].Value.WriteOnly || !mount.Properties["useWorkDir"].Value.WriteOnly {
 		t.Fatal("实例契约未区分启动命令、旧参数和工作目录挂载引用")
 	}
+	listOp := spec.Paths.Find("/api/v1/instances").Get
+	for _, name := range []string{"page", "pageSize", "query"} {
+		if listOp.Parameters.GetByInAndName("query", name) == nil {
+			t.Errorf("GET /api/v1/instances 缺少查询参数 %s", name)
+		}
+	}
+	if pageSize := listOp.Parameters.GetByInAndName("query", "pageSize"); pageSize == nil || pageSize.Schema.Value.Default != float64(20) {
+		t.Errorf("GET /api/v1/instances pageSize 默认值须为 20")
+	}
+	listSchema := spec.Components.Schemas["InstanceListPage"].Value
+	for _, prop := range []string{"instances", "page", "pageSize", "total", "totalPages", "summary"} {
+		if listSchema == nil || listSchema.Properties[prop] == nil {
+			t.Errorf("InstanceListPage 缺少字段 %s", prop)
+		}
+	}
 	for _, route := range []struct{ path, method, status string }{
 		{"/instances", "GET", "200"}, {"/instances", "POST", "202"},
 		{"/instances/{id}", "GET", "200"}, {"/instances/{id}", "PUT", "202"},

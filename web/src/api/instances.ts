@@ -7,6 +7,21 @@ import { requestJson, type RequestOptions } from './http';
 
 export const INSTANCES_PATH = '/api/v1/instances';
 export const INSTANCE_OPERATIONS_PATH = '/api/v1/instance-operations';
+export const DEFAULT_INSTANCE_PAGE_SIZE = 20;
+export const INSTANCE_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
+
+export interface InstanceListQuery {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+}
+
+export interface InstanceListSummary {
+  total: number;
+  running: number;
+  stopped: number;
+  other: number;
+}
 
 /** 面板保存的实例方式；未知值原样展示，不猜语义 */
 export type InstanceMode = 'native' | 'pty' | 'docker';
@@ -144,6 +159,12 @@ export interface InstanceCapabilities {
 
 export interface InstanceList {
   instances: InstanceSummary[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  query?: string;
+  summary: InstanceListSummary;
 }
 
 /** 某方式的字段能力；来自节点的 instancewire.Caps.byMode */
@@ -296,9 +317,18 @@ function withQuery(path: string, params: Record<string, string | undefined>): st
   return text === '' ? path : `${path}?${text}`;
 }
 
+export function instanceListPath(params: InstanceListQuery = {}): string {
+  const query = params.query?.trim();
+  return withQuery(INSTANCES_PATH, {
+    page: params.page !== undefined ? String(params.page) : undefined,
+    pageSize: params.pageSize !== undefined ? String(params.pageSize) : undefined,
+    query: query !== undefined && query !== '' ? query : undefined,
+  });
+}
+
 export const instancesApi = {
-  list: (options: RequestOptions = {}) =>
-    requestJson<InstanceList>(INSTANCES_PATH, {
+  list: (params: InstanceListQuery = {}, options: RequestOptions = {}) =>
+    requestJson<InstanceList>(instanceListPath(params), {
       timeoutMs: INSTANCE_READ_TIMEOUT_MS,
       ...options,
     }),

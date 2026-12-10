@@ -154,3 +154,137 @@ func TestInstanceRESTAssignmentAndVisibility(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceRESTListPaginationAndSearch(t *testing.T) {
+	f := newDownloadFixture(t)
+	f.app.Instances = instances.New(f.app.Store, offlineInstanceGateway{}, f.app.Audit, f.app.Logger)
+	ctx := t.Context()
+	n1 := store.Node{ID: "node-east", Name: "华东节点", Endpoint: "http://east.test", Token: "secret-1"}
+	n2 := store.Node{ID: "node-west", Name: "华西节点", Endpoint: "http://west.test", Token: "secret-2"}
+	for _, n := range []store.Node{n1, n2} {
+		if err := f.app.Store.AddNode(ctx, n, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i <= 23; i++ {
+		node := n1
+		if i > 18 {
+			node = n2
+		}
+		name := fmt.Sprintf("游戏服-%02d", i)
+		if i == 7 {
+			name = "Palworld 主服"
+		}
+		rec := instances.Record{
+			ID:       fmt.Sprintf("inst-%02d", i),
+			NodeID:   node.ID,
+			NodeName: node.Name,
+			Provider: "process.native",
+			RemoteID: fmt.Sprintf("remote-%02d", i),
+			Name:     name,
+			Mode:     "native",
+			WorkDir:  "/hidden/admin-only-path",
+			Version:  1,
+		}
+		if i <= 3 {
+			rec.MemberIDs = []int64{f.user.ID}
+		}
+		b, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.app.Store.SaveInstance(ctx, rec.ID, rec.NodeID, rec.Provider, rec.RemoteID, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	type listResp struct {
+		Instances  []map[string]any `json:"instances"`
+		Page       int              `json:"page"`
+		PageSize   int              `json:"pageSize"`
+		Total      int              `json:"total"`
+		TotalPages int              `json:"totalPages"`
+		Query      string           `json:"query"`
+		Summary    struct {
+			Total   int `json:"total"`
+			Running int `json:"running"`
+			Stopped int `json:"stopped"`
+			Other   int `json:"other"`
+		} `json:"summary"`
+	}
+
+	// 默认第 1 页每页 20 条
+	w := f.get(t, "/api/v1/instances", f.adminSession, 200)
+	var first listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Page != 1 || first.PageSize != 20 || first.Total != 23 || first.TotalPages != 2 || len(first.Instances) != 20 || first.Summary.Total != 23 || first.Summary.Other != 23 {
+		t.Fatalf("默认分页响应异常：%+v", first)
+	}
+
+	// 第 2 页返回剩余 3 条
+	w = f.get(t, "/api/v1/instances?page=2&pageSize=20", f.adminSession, 200)
+	var second listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &second); err != nil {
+		t.Fatal(err)
+	}
+	if second.Page != 2 || second.PageSize != 20 || second.Total != 23 || second.TotalPages != 2 || len(second.Instances) != 3 {
+		t.Fatalf("第 2 页响应异常：%+v", second)
+	}
+
+	// 按关键词与节点名搜索
+	w = f.get(t, "/api/v1/instances?query=palworld", f.adminSession, 200)
+	var searched listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &searched); err != nil {
+		t.Fatal(err)
+	}
+	if searched.Total != 1 || searched.TotalPages != 1 || searched.Query != "palworld" || len(searched.Instances) != 1 || searched.Instances[0]["id"] != "inst-07" {
+		t.Fatalf("关键词搜索响应异常：%+v", searched)
+	}
+
+	// 按节点搜索并自定义页大小
+	w = f.get(t, "/api/v1/instances?query=%E5%8D%8E%E8%A5%BF&page=2&pageSize=2", f.adminSession, 200)
+	var nodePaged listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &nodePaged); err != nil {
+		t.Fatal(err)
+	}
+	if nodePaged.Total != 5 || nodePaged.TotalPages != 3 || len(nodePaged.Instances) != 2 {
+		t.Fatalf("节点搜索分页响应异常：%+v", nodePaged)
+	}
+
+	// 普通用户只看到受配实例，且不能搜索隐藏路径
+	w = f.get(t, "/api/v1/instances?page=1&pageSize=2", f.userSession, 200)
+	var userResp listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &userResp); err != nil {
+		t.Fatal(err)
+	}
+	if userResp.Total != 3 || userResp.TotalPages != 2 || len(userResp.Instances) != 2 {
+		t.Fatalf("普通用户分页响应异常：%+v", userResp)
+	}
+	w = f.get(t, "/api/v1/instances?query=admin-only-path", f.userSession, 200)
+	var userLeak listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &userLeak); err != nil {
+		t.Fatal(err)
+	}
+	if userLeak.Total != 0 || len(userLeak.Instances) != 0 {
+		t.Fatalf("普通用户搜索不得匹配管理路径：%+v", userLeak)
+	}
+
+	// 无效分页与过长关键词返回 400
+	for _, bad := range []string{
+		"/api/v1/instances?page=0",
+		"/api/v1/instances?page=-2",
+		"/api/v1/instances?page=abc",
+		"/api/v1/instances?pageSize=0",
+		"/api/v1/instances?pageSize=101",
+		"/api/v1/instances?query=" + strings.Repeat("a", 201),
+	} {
+		f.get(t, bad, f.adminSession, 400)
+	}
+
+	entries, err := f.app.Audit.List(ctx, 0, 0, 10)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("实例列表查询、分页与搜索不应产生业务审计：%+v %v", entries, err)
+	}
+}

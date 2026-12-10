@@ -5,11 +5,46 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/google/uuid"
 )
+
+const (
+	DefaultListPage     = 1
+	DefaultListPageSize = 20
+	MaxListPageSize     = 100
+	MaxListQueryRunes   = 200
+)
+
+// ListQuery 描述实例列表的后端分页与关键词搜索参数。
+type ListQuery struct {
+	Page     int
+	PageSize int
+	Query    string
+}
+
+// ListSummary 汇总当前搜索条件下全部可访问实例的真实核实状态。
+type ListSummary struct {
+	Total   int `json:"total"`
+	Running int `json:"running"`
+	Stopped int `json:"stopped"`
+	Other   int `json:"other"`
+}
+
+// ListPage 是后端分页与搜索后的实例列表响应。
+type ListPage struct {
+	Instances  []View      `json:"instances"`
+	Page       int         `json:"page"`
+	PageSize   int         `json:"pageSize"`
+	Total      int         `json:"total"`
+	TotalPages int         `json:"totalPages"`
+	Query      string      `json:"query,omitempty"`
+	Summary    ListSummary `json:"summary"`
+}
 
 // View 不直接序列化持久记录；普通用户只看到身份、时效和可用的运行能力。
 type View struct {
@@ -82,27 +117,122 @@ func (s *Service) catalogObserve(r Record, snap instancewire.Snapshot, c instanc
 	return r
 }
 
-func (s *Service) List(ctx context.Context, actor Actor) ([]View, error) {
+func normalizeListQuery(q ListQuery) (page, pageSize int, trimmed string, tokens []string, err error) {
+	page = q.Page
+	if page == 0 {
+		page = DefaultListPage
+	}
+	if page < 1 {
+		return 0, 0, "", nil, catalogInvalid("页码必须为大于等于 1 的整数")
+	}
+	pageSize = q.PageSize
+	if pageSize == 0 {
+		pageSize = DefaultListPageSize
+	}
+	if pageSize < 1 || pageSize > MaxListPageSize {
+		return 0, 0, "", nil, catalogInvalid("每页数量须为 1 到 100 的整数")
+	}
+	if len(q.Query) > MaxListQueryRunes*4+256 {
+		return 0, 0, "", nil, catalogInvalid("搜索关键词长度不能超过 200 个字符")
+	}
+	trimmed = strings.TrimSpace(q.Query)
+	if utf8.RuneCountInString(trimmed) > MaxListQueryRunes {
+		return 0, 0, "", nil, catalogInvalid("搜索关键词长度不能超过 200 个字符")
+	}
+	if trimmed != "" {
+		tokens = strings.Fields(strings.ToLower(trimmed))
+	}
+	return page, pageSize, trimmed, tokens, nil
+}
+
+// matchesInstanceQuery 仅匹配对两种角色都可见的身份与节点字段，避免普通用户探测受限配置。
+func matchesInstanceQuery(v View, tokens []string) bool {
+	if len(tokens) == 0 {
+		return true
+	}
+	fields := [4]string{
+		strings.ToLower(v.Name),
+		strings.ToLower(v.ID),
+		strings.ToLower(v.NodeName),
+		strings.ToLower(v.NodeID),
+	}
+	for _, token := range tokens {
+		matched := false
+		for _, field := range fields {
+			if strings.Contains(field, token) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+func compareInstanceView(a, b View) int {
+	an, bn := strings.TrimSpace(a.Name), strings.TrimSpace(b.Name)
+	if (an == "") != (bn == "") {
+		if an == "" {
+			return 1
+		}
+		return -1
+	}
+	if c := strings.Compare(strings.ToLower(an), strings.ToLower(bn)); c != 0 {
+		return c
+	}
+	if c := strings.Compare(an, bn); c != 0 {
+		return c
+	}
+	return strings.Compare(a.ID, b.ID)
+}
+
+func summarizeInstanceViews(views []View) ListSummary {
+	summary := ListSummary{Total: len(views)}
+	for _, v := range views {
+		if v.Deleting {
+			summary.Other++
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(v.State)) {
+		case "running":
+			summary.Running++
+		case "stopped", "exited":
+			summary.Stopped++
+		default:
+			summary.Other++
+		}
+	}
+	return summary
+}
+
+func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage, error) {
 	if err := actor.check(false); err != nil {
-		return nil, err
+		return ListPage{}, err
+	}
+	page, pageSize, trimmedQuery, tokens, err := normalizeListQuery(q)
+	if err != nil {
+		return ListPage{}, err
 	}
 	admin := actor.User.Role == "admin"
 	observed := map[string]catalogObservation{}
 	caps := map[string]instancewire.Caps{}
+	failedCaps := map[string]bool{}
 	if admin {
 		if err := s.catalogDiscover(ctx, actor, observed, caps); err != nil {
-			return nil, err
+			return ListPage{}, err
 		}
 	}
 	records, err := s.all(ctx)
 	if err != nil {
-		return nil, err
+		return ListPage{}, err
 	}
 	views := make([]View, 0, len(records))
 	seen := map[string]bool{}
 	for _, r := range records {
 		if err := actor.check(false); err != nil {
-			return nil, err
+			return ListPage{}, err
 		}
 		if !admin && !ordinaryInstanceAccess(r, actor.User.ID, s.now()) {
 			continue
@@ -117,18 +247,18 @@ func (s *Service) List(ctx context.Context, actor Actor) ([]View, error) {
 					continue
 				}
 				if err != nil {
-					return nil, err
+					return ListPage{}, err
 				}
 			} else {
 				r = catalogUnverified(r)
 			}
 		} else {
-			r, _, err = s.catalogRead(ctx, actor, r, caps)
+			r, _, err = s.catalogRead(ctx, actor, r, caps, failedCaps)
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return ListPage{}, err
 			}
 		}
 		seen[r.ID] = true
@@ -137,7 +267,7 @@ func (s *Service) List(ctx context.Context, actor Actor) ([]View, error) {
 	if admin {
 		ops, err := s.operations(ctx, "", true)
 		if err != nil {
-			return nil, err
+			return ListPage{}, err
 		}
 		for _, op := range ops {
 			if seen[op.InstanceID] {
@@ -153,9 +283,36 @@ func (s *Service) List(ctx context.Context, actor Actor) ([]View, error) {
 		}
 	}
 	if err := actor.check(false); err != nil {
-		return nil, err
+		return ListPage{}, err
 	}
-	return views, nil
+	matched := make([]View, 0, len(views))
+	for _, v := range views {
+		if matchesInstanceQuery(v, tokens) {
+			matched = append(matched, v)
+		}
+	}
+	slices.SortFunc(matched, compareInstanceView)
+	summary := summarizeInstanceViews(matched)
+	total := len(matched)
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	pageItems := []View{}
+	if total > 0 && page <= totalPages {
+		start := (page - 1) * pageSize
+		end := min(start+pageSize, total)
+		pageItems = append(pageItems, matched[start:end]...)
+	}
+	return ListPage{
+		Instances:  pageItems,
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      total,
+		TotalPages: totalPages,
+		Query:      trimmedQuery,
+		Summary:    summary,
+	}, nil
 }
 
 type catalogObservation struct {
@@ -177,6 +334,9 @@ func (s *Service) catalogListObservation(ctx context.Context, actor Actor, r Rec
 }
 
 func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map[string]catalogObservation, caps map[string]instancewire.Caps) error {
+	if s.wire == nil {
+		return nil
+	}
 	nodes, err := s.db.Nodes(ctx)
 	if err != nil {
 		return err
@@ -268,7 +428,7 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		return View{}, err
 	}
 	caps := map[string]instancewire.Caps{}
-	r, config, err := s.catalogRead(ctx, actor, r, caps)
+	r, config, err := s.catalogRead(ctx, actor, r, caps, nil)
 	if err != nil {
 		return View{}, err
 	}
@@ -298,17 +458,26 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 	return view, actor.check(false)
 }
 
-func (s *Service) catalogRead(ctx context.Context, actor Actor, r Record, caps map[string]instancewire.Caps) (Record, map[string]any, error) {
+func (s *Service) catalogRead(ctx context.Context, actor Actor, r Record, caps map[string]instancewire.Caps, failedCaps map[string]bool) (Record, map[string]any, error) {
 	defer s.lock(r.ID)()
 	current, err := s.authorized(ctx, actor, r.ID, false)
 	if err != nil {
 		return Record{}, nil, err
 	}
 	r = current
+	if s.wire == nil {
+		return catalogUnverified(r), nil, nil
+	}
+	if failedCaps != nil && failedCaps[r.NodeID] {
+		return catalogUnverified(r), nil, nil
+	}
 	c, ok := caps[r.NodeID]
 	if !ok {
 		c, err = s.wire.Capabilities(ctx, r.NodeID)
 		if err != nil {
+			if failedCaps != nil {
+				failedCaps[r.NodeID] = true
+			}
 			return catalogUnverified(r), nil, nil
 		}
 		caps[r.NodeID] = c

@@ -10,12 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type catalogTestWire struct {
@@ -95,18 +99,18 @@ func TestCatalogCreateUsesPersistedKeyAndNeverReplaysUnknown(t *testing.T) {
 	if err != nil || repeated.ID != created.ID || repeated.Status != opReview || calls != 1 {
 		t.Fatal(repeated, err, calls)
 	}
-	rows, err := restarted.List(t.Context(), actor)
+	listPage, err := restarted.List(t.Context(), actor, ListQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
-	for _, r := range rows {
+	for _, r := range listPage.Instances {
 		if r.ID == created.InstanceID && r.OperationID == created.ID && r.OperationStatus == opReview {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("重开实例列表无法定位原操作", rows)
+		t.Fatal("重开实例列表无法定位原操作", listPage)
 	}
 }
 
@@ -297,4 +301,242 @@ func TestCatalogBoundPathsAndDockerDataMount(t *testing.T) {
 	if !reflect.DeepEqual(cfg["mounts"], []any{map[string]any{"source": "/selected", "target": "/data"}}) {
 		t.Fatal("改写了调用者参数")
 	}
+}
+
+type listCapsNode struct{ pb.NodeServiceClient }
+
+func (listCapsNode) ListCapabilities(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.CapabilityList, error) {
+	return &pb.CapabilityList{Plugins: []*pb.Capability{{PluginId: instancewire.Native, Actions: []*pb.Action{
+		{Name: "instance.list", Asynchronous: false},
+	}}}}, nil
+}
+
+type listTestWire struct {
+	Gateway
+	caps      map[string]instancewire.Caps
+	snapshots map[string][]instancewire.Snapshot
+	byRemote  map[string]instancewire.Snapshot
+	capCalls  map[string]int
+}
+
+func (w *listTestWire) Capabilities(_ context.Context, node string) (instancewire.Caps, error) {
+	if w.capCalls != nil {
+		w.capCalls[node]++
+	}
+	c, ok := w.caps[node]
+	if !ok {
+		return instancewire.Caps{}, errors.New("节点离线")
+	}
+	return c, nil
+}
+func (w *listTestWire) List(_ context.Context, node, provider string) ([]instancewire.Snapshot, error) {
+	return w.snapshots[node+":"+provider], nil
+}
+func (w *listTestWire) Get(_ context.Context, _, _, remote string) (instancewire.Snapshot, error) {
+	s, ok := w.byRemote[remote]
+	if !ok {
+		return instancewire.Snapshot{}, errors.New("未找到远端实例")
+	}
+	return s, nil
+}
+
+func TestCatalogListPaginationSearchSortingAndSummary(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	nodeSH := store.Node{ID: "node-sh-01", Name: "上海机房"}
+	nodeBJ := store.Node{ID: "node-bj-02", Name: "北京机房"}
+	nodeOff := store.Node{ID: "node-off-03", Name: "离线节点"}
+	for _, n := range []store.Node{nodeSH, nodeBJ, nodeOff} {
+		if err := db.AddNode(t.Context(), n, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	nativeCaps, err := instancewire.New(func(_ context.Context, id string, fn func(store.Node, *agentclient.Client) error) error {
+		return fn(store.Node{ID: id}, &agentclient.Client{Node: listCapsNode{}})
+	}).Capabilities(t.Context(), nodeSH.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativeCaps.OS = "linux"
+	nativeCaps.Modes = []string{"native"}
+	nativeCaps.ByMode = map[string]instancewire.ModeCaps{
+		"native": {Resources: true, GracefulStop: true, ForceStop: true},
+	}
+	wire := &listTestWire{
+		caps: map[string]instancewire.Caps{
+			nodeSH.ID: nativeCaps,
+			nodeBJ.ID: nativeCaps,
+		},
+		snapshots: map[string][]instancewire.Snapshot{},
+		byRemote:  map[string]instancewire.Snapshot{},
+		capCalls:  map[string]int{},
+	}
+	s := New(db, wire, nil, nil)
+	s.now = func() time.Time { return now }
+
+	admin := Actor{User: store.User{ID: 1, Role: "admin", Username: "admin"}, Recheck: func() error { return nil }}
+	user := Actor{User: store.User{ID: 2, Role: "user", Username: "player"}, Recheck: func() error { return nil }}
+
+	// 准备 25 个实例：覆盖两节点、不同状态（running/stopped/exited/stopping/unknown/deleting）与普通用户分配边界。
+	for i := 1; i <= 25; i++ {
+		node := nodeSH
+		if i > 15 {
+			node = nodeBJ
+		}
+		if i == 24 || i == 25 {
+			node = nodeOff
+		}
+		remoteID := uuid.NewString()
+		name := "Alpha-" + strings.Repeat("0", 2-len(strconvItoa(i))) + strconvItoa(i)
+		if i == 3 {
+			name = "Minecraft Survival 03"
+		}
+		state := "stopped"
+		switch {
+		case i <= 8:
+			state = "running"
+		case i == 9:
+			state = "exited"
+		case i == 10:
+			state = "stopping"
+		}
+		rec := Record{
+			ID:        "inst-" + strings.Repeat("0", 2-len(strconvItoa(i))) + strconvItoa(i),
+			NodeID:    node.ID,
+			NodeName:  node.Name,
+			Provider:  instancewire.Native,
+			RemoteID:  remoteID,
+			Name:      name,
+			Mode:      "native",
+			WorkDir:   "/srv/secret-dir-" + strconvItoa(i),
+			StopInput: "secret-stop-token",
+			Version:   1,
+			Revision:  1,
+			Deleting:  i == 23,
+		}
+		if i <= 4 || i == 24 || i == 25 {
+			rec.MemberIDs = []int64{user.User.ID}
+		}
+		if err := s.put(t.Context(), rec); err != nil {
+			t.Fatal(err)
+		}
+		if node.ID != nodeOff.ID {
+			snap := instancewire.Snapshot{ID: remoteID, Name: name, Mode: "native", Revision: 1, State: state}
+			if state == "running" || state == "stopping" {
+				snap.RunID = "run-" + strconvItoa(i)
+				snap.RunMode = "native"
+			}
+			wire.snapshots[node.ID+":"+instancewire.Native] = append(wire.snapshots[node.ID+":"+instancewire.Native], snap)
+			wire.byRemote[remoteID] = snap
+		}
+	}
+
+	// 1. 默认分页：每页 20 条，第 1 页，稳定按名称排序，汇总包含所有 25 个实例（未知和删除中归入 other）。
+	p1, err := s.List(t.Context(), admin, ListQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1.Page != 1 || p1.PageSize != 20 || p1.Total != 25 || p1.TotalPages != 2 || len(p1.Instances) != 20 {
+		t.Fatalf("默认分页结果异常：page=%d pageSize=%d total=%d totalPages=%d len=%d", p1.Page, p1.PageSize, p1.Total, p1.TotalPages, len(p1.Instances))
+	}
+	// running: 1..8 (8个), stopped/exited: 9 + 11..22 (13个), other: 10(stopping) + 23(deleting) + 24,25(offline unknown) = 4个
+	if p1.Summary != (ListSummary{Total: 25, Running: 8, Stopped: 13, Other: 4}) {
+		t.Fatalf("全量汇总不准确：%+v", p1.Summary)
+	}
+	for i := 1; i < len(p1.Instances); i++ {
+		if compareInstanceView(p1.Instances[i-1], p1.Instances[i]) > 0 {
+			t.Fatalf("第 1 页未按名称与编号稳定排序：%s > %s", p1.Instances[i-1].Name, p1.Instances[i].Name)
+		}
+	}
+
+	// 2. 第 2 页返回剩余 5 条，且与第 1 页不重叠；超过总页数与超大页码返回空数组且不溢出。
+	p2, err := s.List(t.Context(), admin, ListQuery{Page: 2, PageSize: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.Page != 2 || len(p2.Instances) != 5 || p2.Total != 25 || p2.TotalPages != 2 {
+		t.Fatalf("第 2 页结果异常：%+v", p2)
+	}
+	seen := map[string]bool{}
+	for _, v := range append(p1.Instances, p2.Instances...) {
+		seen[v.ID] = true
+	}
+	if len(seen) != 25 {
+		t.Fatalf("两页合并应恰好覆盖全部 25 个实例，实际 %d", len(seen))
+	}
+	p3, err := s.List(t.Context(), admin, ListQuery{Page: 3, PageSize: 20})
+	if err != nil || p3.Instances == nil || len(p3.Instances) != 0 || p3.Total != 25 || p3.TotalPages != 2 {
+		t.Fatalf("超页码应返回空数组并保留总数：%+v %v", p3, err)
+	}
+	pHuge, err := s.List(t.Context(), admin, ListQuery{Page: 1 << 50, PageSize: 20})
+	if err != nil || len(pHuge.Instances) != 0 {
+		t.Fatalf("极大页码不得溢出：%+v %v", pHuge, err)
+	}
+
+	// 3. 关键词搜索：大小写不敏感、多词跨实例名+节点名、按实例 ID 和节点 ID。
+	byName, err := s.List(t.Context(), admin, ListQuery{Query: "  minecraft  上海  "})
+	if err != nil || byName.Total != 1 || byName.TotalPages != 1 || byName.Query != "minecraft  上海" || len(byName.Instances) != 1 || byName.Instances[0].ID != "inst-03" {
+		t.Fatalf("多词跨字段搜索失败：%+v %v", byName, err)
+	}
+	byNode, err := s.List(t.Context(), admin, ListQuery{Query: "node-bj-02", PageSize: 5, Page: 2})
+	if err != nil || byNode.Total != 8 || byNode.TotalPages != 2 || len(byNode.Instances) != 3 {
+		t.Fatalf("按节点 ID 搜索并分页失败：%+v %v", byNode, err)
+	}
+	byID, err := s.List(t.Context(), admin, ListQuery{Query: "INST-24"})
+	if err != nil || byID.Total != 1 || byID.Instances[0].ID != "inst-24" || byID.Summary.Other != 1 || byID.Summary.Stopped != 0 {
+		t.Fatalf("按实例 ID 搜索离线实例失败：%+v %v", byID, err)
+	}
+
+	// 4. 普通用户隔离与不泄露隐藏字段，且离线节点同次请求只探测一次 Capabilities。
+	wire.capCalls = map[string]int{}
+	userPage, err := s.List(t.Context(), user, ListQuery{PageSize: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if userPage.Total != 6 || userPage.TotalPages != 2 || len(userPage.Instances) != 4 || userPage.Summary != (ListSummary{Total: 6, Running: 4, Stopped: 0, Other: 2}) {
+		t.Fatalf("普通用户分页与汇总错误：%+v", userPage)
+	}
+	if wire.capCalls[nodeOff.ID] != 1 {
+		t.Fatalf("离线节点同次请求应只探测一次 Capabilities，实际 %d 次", wire.capCalls[nodeOff.ID])
+	}
+	// 普通用户不能通过搜索探测管理员专属字段（workDir / stopInput）。
+	leaked, err := s.List(t.Context(), user, ListQuery{Query: "secret-dir"})
+	if err != nil || leaked.Total != 0 || len(leaked.Instances) != 0 {
+		t.Fatalf("普通用户搜索命中了隐藏的 workDir：%+v %v", leaked, err)
+	}
+	leakedStop, err := s.List(t.Context(), user, ListQuery{Query: "secret-stop-token"})
+	if err != nil || leakedStop.Total != 0 || len(leakedStop.Instances) != 0 {
+		t.Fatalf("普通用户搜索命中了隐藏的 stopInput：%+v %v", leakedStop, err)
+	}
+
+	// 5. 非法分页与过长关键词报错。
+	for _, bad := range []ListQuery{
+		{Page: -1},
+		{PageSize: -1},
+		{PageSize: 101},
+		{Query: strings.Repeat("测", 201)},
+	} {
+		if _, err := s.List(t.Context(), admin, bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("非法查询 %+v 应返回 ErrInvalid，实际 %v", bad, err)
+		}
+	}
+}
+
+func strconvItoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var digits [20]byte
+	i := len(digits)
+	for n > 0 {
+		i--
+		digits[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(digits[i:])
 }

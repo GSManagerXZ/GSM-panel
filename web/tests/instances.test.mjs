@@ -30,6 +30,7 @@ import {
   instanceExpiryMeta,
   instanceModeLabel,
   instanceModeMeta,
+  instancePageRangeText,
   instanceStateMeta,
   instanceStateNote,
   isAbsoluteNodePath,
@@ -40,11 +41,13 @@ import {
   modeAvailability,
   newWizardDraft,
   nodeChoiceMeta,
+  normalizeInstanceListPage,
   operationErrorText,
   operationOutcome,
   operationStepStatusMeta,
   parentDirectoryPath,
   pathCrumbs,
+  resolveOutOfRangePage,
   shortInstanceId,
   suggestInstanceWorkDir,
   trimTrailingSeparators,
@@ -1036,4 +1039,59 @@ test('真实契约：创建载荷字段、操作状态与目录/选项形状与 
   assert.equal(openapi.paths['/api/v1/nodes/{nodeId}/instance-directories'].get !== undefined, true);
   assert.equal(openapi.paths['/api/v1/instances'].post.responses['202'] !== undefined, true);
   assert.equal(openapi.paths['/api/v1/instance-operations/{op}'].get !== undefined, true);
+
+  const listGet = openapi.paths['/api/v1/instances'].get;
+  const queryParams = Object.fromEntries((listGet.parameters ?? []).map((p) => [p.name, p]));
+  assert.equal(queryParams.page?.in, 'query');
+  assert.equal(queryParams.pageSize?.in, 'query');
+  assert.equal(queryParams.pageSize?.schema?.default, 20);
+  assert.equal(queryParams.query?.in, 'query');
+  assert.deepEqual(
+    [...schemas.InstanceListPage.required].sort(),
+    ['instances', 'page', 'pageSize', 'summary', 'total', 'totalPages'],
+  );
+  assert.deepEqual(
+    [...schemas.InstanceListSummary.required].sort(),
+    ['other', 'running', 'stopped', 'total'],
+  );
+});
+
+test('后端分页与搜索归整：区间文案、状态汇总兜底与末页删除回退', () => {
+  const normalized = normalizeInstanceListPage(
+    {
+      instances: [{ id: 'a', nodeId: 'n1', name: '服一', mode: 'native', state: 'running' }],
+      page: 2,
+      pageSize: 20,
+      total: 21,
+      totalPages: 2,
+      query: '  服一  ',
+      summary: { total: 21, running: 10, stopped: 8, other: 3 },
+    },
+    1,
+    20,
+  );
+  assert.equal(normalized.page, 2);
+  assert.equal(normalized.pageSize, 20);
+  assert.equal(normalized.total, 21);
+  assert.equal(normalized.totalPages, 2);
+  assert.equal(normalized.query, '服一');
+  assert.deepEqual(normalized.summary, { total: 21, running: 10, stopped: 8, other: 3 });
+
+  // 缺省 summary 时不将未知实例猜成已停止
+  const fallback = normalizeInstanceListPage(
+    { instances: [{ id: 'a', nodeId: 'n1', name: '服一', mode: 'native', state: 'unknown' }] },
+    1,
+    20,
+  );
+  assert.deepEqual(fallback.summary, { total: 1, running: 0, stopped: 0, other: 1 });
+  assert.equal(fallback.totalPages, 1);
+
+  assert.equal(instancePageRangeText(1, 20, 20, 42), '第 1–20 项，共 42 项');
+  assert.equal(instancePageRangeText(2, 20, 5, 25), '第 21–25 项，共 25 项');
+  assert.equal(instancePageRangeText(1, 20, 0, 0), '共 0 项');
+
+  assert.equal(resolveOutOfRangePage(1, 0, 0), undefined);
+  assert.equal(resolveOutOfRangePage(2, 0, 0), 1);
+  assert.equal(resolveOutOfRangePage(3, 2, 0), 2);
+  assert.equal(resolveOutOfRangePage(2, 2, 5), undefined);
 });

@@ -74,16 +74,34 @@ func (s *Server) instanceResponse(c *gin.Context, status int, out any, err error
 	c.JSON(status, out)
 }
 
-func (s *Server) ListInstances(c *gin.Context) {
+func (s *Server) ListInstances(c *gin.Context, params api.ListInstancesParams) {
 	a, ok := s.instanceActor(c, false, false)
 	if !ok {
 		return
 	}
-	out, err := s.Instances.List(c.Request.Context(), a)
-	if out == nil {
-		out = []instances.View{}
+	q := instances.ListQuery{
+		Page:     instances.DefaultListPage,
+		PageSize: instances.DefaultListPageSize,
 	}
-	s.instanceResponse(c, http.StatusOK, gin.H{"instances": out}, err)
+	if params.Page != nil {
+		if *params.Page < 1 {
+			writeError(c, http.StatusBadRequest, "页码必须为大于等于 1 的整数")
+			return
+		}
+		q.Page = *params.Page
+	}
+	if params.PageSize != nil {
+		if *params.PageSize < 1 || *params.PageSize > instances.MaxListPageSize {
+			writeError(c, http.StatusBadRequest, "每页数量须为 1 到 100 的整数")
+			return
+		}
+		q.PageSize = *params.PageSize
+	}
+	if params.Query != nil {
+		q.Query = *params.Query
+	}
+	out, err := s.Instances.List(c.Request.Context(), a, q)
+	s.instanceResponse(c, http.StatusOK, out, err)
 }
 
 func (s *Server) GetInstance(c *gin.Context, id string) {

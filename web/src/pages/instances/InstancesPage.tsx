@@ -3,31 +3,45 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
 import {
   Button,
   Empty,
+  Input,
   Modal,
+  Pagination,
   Skeleton,
   Table,
   Tag,
   Tooltip,
   Typography,
 } from '@douyinfe/semi-ui';
-import { InlineNotice } from '../../components/InlineNotice';
-import { ToastNotice } from '../../components/ToastNotice';
 import {
+  IconBox,
+  IconDesktop,
   IconFolderOpen,
+  IconLayers,
   IconPlay,
   IconPlus,
   IconRefresh,
+  IconSearch,
+  IconServer,
   IconStop,
+  IconTerminal,
 } from '@douyinfe/semi-icons';
-import { instancesApi, type InstanceSummary } from '../../api/instances';
+import {
+  DEFAULT_INSTANCE_PAGE_SIZE,
+  INSTANCE_PAGE_SIZE_OPTIONS,
+  instancesApi,
+  type InstanceSummary,
+} from '../../api/instances';
+import { InlineNotice } from '../../components/InlineNotice';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
+import { ToastNotice } from '../../components/ToastNotice';
 import { useApiResource } from '../../hooks/useApiResource';
 import { messageOf } from '../../lib/format';
 import { BatchPower } from './BatchPower';
@@ -50,9 +64,13 @@ import {
   expiryPolicyText,
   instanceExpiryMeta,
   instanceModeMeta,
+  instancePageRangeText,
   instanceStateMeta,
   instanceStateNote,
+  normalizeInstanceListPage,
+  resolveOutOfRangePage,
   shortInstanceId,
+  type Tone,
 } from './model';
 import pageStyles from '../page.module.css';
 import styles from './instances.module.css';
@@ -69,13 +87,7 @@ interface PendingRowOp {
   action: PowerAction;
 }
 
-/** 客户端分页：列表接口一次返回全部可访问实例，避免大列表一次挂载过多行 */
-const LIST_PAGINATION = {
-  pageSize: 20,
-  showSizeChanger: true,
-  pageSizeOpts: [20, 50, 100],
-  showTotal: true,
-};
+const PAGE_SIZE_OPTS: number[] = [...INSTANCE_PAGE_SIZE_OPTIONS];
 
 interface InstancesPageProps {
   role: string;
@@ -108,6 +120,47 @@ function powerButtonClass(action: PowerAction): string {
   }
 }
 
+function modeIcon(mode: string | undefined, size: 'small' | 'default' = 'small') {
+  switch ((mode ?? '').trim()) {
+    case 'docker':
+      return <IconBox size={size} />;
+    case 'pty':
+      return <IconTerminal size={size} />;
+    case 'native':
+      return <IconDesktop size={size} />;
+    default:
+      return <IconServer size={size} />;
+  }
+}
+
+function modeTagColor(mode: string | undefined): ComponentProps<typeof Tag>['color'] {
+  switch ((mode ?? '').trim()) {
+    case 'docker':
+      return 'cyan';
+    case 'pty':
+      return 'blue';
+    case 'native':
+      return 'indigo';
+    default:
+      return 'grey';
+  }
+}
+
+function avatarToneClass(tone: Tone): string {
+  switch (tone) {
+    case 'green':
+      return styles.avatarGreen;
+    case 'amber':
+      return styles.avatarAmber;
+    case 'red':
+      return styles.avatarRed;
+    case 'blue':
+      return styles.avatarBlue;
+    default:
+      return styles.avatarGrey;
+  }
+}
+
 function shouldIgnoreRowClick(event: MouseEvent): boolean {
   const selection = window.getSelection?.()?.toString() ?? '';
   if (selection.trim() !== '') {
@@ -117,13 +170,17 @@ function shouldIgnoreRowClick(event: MouseEvent): boolean {
   if (target === null) {
     return false;
   }
-  return target.closest('button, a, input, select, textarea, label, [role="button"], .semi-button, .semi-checkbox') !== null;
+  return (
+    target.closest(
+      'button, a, input, select, textarea, label, [role="button"], .semi-button, .semi-checkbox',
+    ) !== null
+  );
 }
 
 /**
  * 实例列表。两种角色都从顶栏进入；超级管理可创建，普通用户只看到有效分配。
- * 行高紧凑，整行点击（及键盘 Enter/Space）直接进入详情；右侧提供语义电源图标按钮。
- * 列表不订阅资源流，状态是最近一次读取的运行事实；未知不等于已停止。
+ * 分页与搜索均由后端执行（默认每页 20 项）；整行点击（及键盘 Enter/Space）直接进入详情。
+ * 列表不订阅资源流，状态是最近一次节点读取的运行事实；未知不等于已停止。
  */
 export function InstancesPage({
   role,
@@ -139,23 +196,35 @@ export function InstancesPage({
   const [forceTarget, setForceTarget] = useState<InstanceSummary | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(DEFAULT_INSTANCE_PAGE_SIZE);
+  const [searchDraft, setSearchDraft] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
 
   const headingRef = useRef<HTMLDivElement>(null);
   const wasWizard = useRef(false);
   const unmountedRef = useRef(false);
+  const reloadRef = useRef<() => void>(() => {});
 
-  const load = useCallback(() => instancesApi.list(), []);
-  const resource = useApiResource(load, 'instances');
+  const queryKey = `${page}|${pageSize}|${appliedQuery}`;
+  const load = useCallback(
+    () => instancesApi.list({ page, pageSize, query: appliedQuery }),
+    [page, pageSize, appliedQuery],
+  );
+  const resource = useApiResource(load, queryKey);
   const reloadResource = resource.reload;
+  reloadRef.current = reloadResource;
+
   const reload = useCallback(() => {
     setSelectedIds([]);
     reloadResource();
   }, [reloadResource]);
-  const instances = resource.data?.instances ?? [];
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(instances.length / pageSize)));
-  const pageInstances = instances.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const selected = pageInstances.filter((instance) => selectedIds.includes(instance.id));
+
+  const isCurrentData = resource.data !== undefined && resource.dataKey === queryKey;
+  const pageData = normalizeInstanceListPage(resource.data, page, pageSize);
+  const pageInstances = pageData.instances;
+  const selected = isCurrentData
+    ? pageInstances.filter((instance) => selectedIds.includes(instance.id))
+    : [];
   const isAdmin = role === 'admin';
 
   useEffect(() => {
@@ -185,105 +254,150 @@ export function InstancesPage({
     onExternalNoticeHandled?.();
   }, [externalNotice, onExternalNoticeHandled]);
 
-  const runRowPower = useCallback(
-    async (record: InstanceSummary, action: PowerAction) => {
-      setNotice(null);
-      setDispatchingById((previous) => ({ ...previous, [record.id]: action }));
+  useEffect(() => {
+    if (resource.phase !== 'ready' || !isCurrentData) {
+      return;
+    }
+    const redirectPage = resolveOutOfRangePage(page, pageData.totalPages, pageInstances.length);
+    if (redirectPage !== undefined && redirectPage !== page) {
+      setSelectedIds([]);
+      setPage(redirectPage);
+    }
+  }, [resource.phase, isCurrentData, page, pageData.totalPages, pageInstances.length]);
 
-      let operation: Awaited<ReturnType<typeof instanceDetailApi.power>>;
-      try {
-        operation = await instanceDetailApi.power(record.id, action);
-      } catch (error: unknown) {
-        if (unmountedRef.current) {
-          return;
-        }
-        setDispatchingById((previous) => {
-          const next = { ...previous };
-          delete next[record.id];
-          return next;
-        });
-        setNotice({
-          tone: 'danger',
-          text: `「${record.name}」${powerActionLabel(action)}未能提交：${messageOf(error)}。没有自动重试。`,
-        });
-        reload();
+  const submitSearch = useCallback(() => {
+    const trimmed = searchDraft.trim();
+    setSelectedIds([]);
+    if (trimmed === appliedQuery) {
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        reloadResource();
+      }
+      return;
+    }
+    setAppliedQuery(trimmed);
+    setPage(1);
+  }, [searchDraft, appliedQuery, page, reloadResource]);
+
+  const clearSearch = useCallback(() => {
+    setSearchDraft('');
+    setSelectedIds([]);
+    if (appliedQuery !== '') {
+      setAppliedQuery('');
+      setPage(1);
+    }
+  }, [appliedQuery]);
+
+  const handlePaginationChange = useCallback(
+    (nextPage: number, nextSize: number) => {
+      setSelectedIds([]);
+      if (nextSize !== pageSize) {
+        setPageSize(nextSize);
+        setPage(1);
         return;
       }
+      setPage(Math.max(1, nextPage));
+    },
+    [pageSize],
+  );
 
+  const runRowPower = useCallback(async (record: InstanceSummary, action: PowerAction) => {
+    setNotice(null);
+    setDispatchingById((previous) => ({ ...previous, [record.id]: action }));
+
+    let operation: Awaited<ReturnType<typeof instanceDetailApi.power>>;
+    try {
+      operation = await instanceDetailApi.power(record.id, action);
+    } catch (error: unknown) {
       if (unmountedRef.current) {
         return;
       }
-
       setDispatchingById((previous) => {
         const next = { ...previous };
         delete next[record.id];
         return next;
       });
-      setPendingById((previous) => ({
-        ...previous,
-        [record.id]: [
-          ...(previous[record.id] ?? []).filter((item) => item.operationId !== operation.id),
-          { operationId: operation.id, action },
-        ],
-      }));
+      setNotice({
+        tone: 'danger',
+        text: `「${record.name}」${powerActionLabel(action)}未能提交：${messageOf(error)}。没有自动重试。`,
+      });
+      reloadRef.current();
+      return;
+    }
 
-      const refreshTimer = window.setInterval(() => {
-        if (!unmountedRef.current) {
-          reload();
-        }
-      }, 1_500);
+    if (unmountedRef.current) {
+      return;
+    }
 
-      try {
-        const result = await waitOperation(operation.id, {
-          isCancelled: () => unmountedRef.current,
-          timeoutMs: 30_000,
-        });
-        if (unmountedRef.current) {
-          return;
-        }
-        const detailText = operationDetailText(result.operation);
-        if (result.phase === 'completed') {
-          setNotice({
-            tone: 'success',
-            text: powerSuccessText(action, record.name),
-          });
-        } else if (result.phase === 'failed') {
-          setNotice({
-            tone: 'danger',
-            text: `「${record.name}」${powerResultText(action, 'failed')}：${detailText === '' ? '节点未给出原因' : detailText}`,
-          });
-        } else if (result.phase === 'needsReview') {
-          setNotice({
-            tone: 'warning',
-            text: `「${record.name}」${powerResultText(action, 'needsReview')}：${detailText === '' ? '请按操作编号核对实际状态' : detailText}`,
-          });
-        } else {
-          setNotice({
-            tone: 'warning',
-            text: `「${record.name}」${powerResultText(action, result.phase)}${result.readError === undefined ? '' : `（读取操作失败：${result.readError}）`}。已刷新列表，请以实际状态为准；没有自动重试。`,
-          });
-        }
-      } finally {
-        window.clearInterval(refreshTimer);
-        if (!unmountedRef.current) {
-          setPendingById((previous) => {
-            const remaining = (previous[record.id] ?? []).filter(
-              (item) => item.operationId !== operation.id,
-            );
-            const next = { ...previous };
-            if (remaining.length === 0) {
-              delete next[record.id];
-            } else {
-              next[record.id] = remaining;
-            }
-            return next;
-          });
-          reload();
-        }
+    setDispatchingById((previous) => {
+      const next = { ...previous };
+      delete next[record.id];
+      return next;
+    });
+    setPendingById((previous) => ({
+      ...previous,
+      [record.id]: [
+        ...(previous[record.id] ?? []).filter((item) => item.operationId !== operation.id),
+        { operationId: operation.id, action },
+      ],
+    }));
+
+    const refreshTimer = window.setInterval(() => {
+      if (!unmountedRef.current) {
+        reloadRef.current();
       }
-    },
-    [reload],
-  );
+    }, 1_500);
+
+    try {
+      const result = await waitOperation(operation.id, {
+        isCancelled: () => unmountedRef.current,
+        timeoutMs: 30_000,
+      });
+      if (unmountedRef.current) {
+        return;
+      }
+      const detailText = operationDetailText(result.operation);
+      if (result.phase === 'completed') {
+        setNotice({
+          tone: 'success',
+          text: powerSuccessText(action, record.name),
+        });
+      } else if (result.phase === 'failed') {
+        setNotice({
+          tone: 'danger',
+          text: `「${record.name}」${powerResultText(action, 'failed')}：${detailText === '' ? '节点未给出原因' : detailText}`,
+        });
+      } else if (result.phase === 'needsReview') {
+        setNotice({
+          tone: 'warning',
+          text: `「${record.name}」${powerResultText(action, 'needsReview')}：${detailText === '' ? '请按操作编号核对实际状态' : detailText}`,
+        });
+      } else {
+        setNotice({
+          tone: 'warning',
+          text: `「${record.name}」${powerResultText(action, result.phase)}${result.readError === undefined ? '' : `（读取操作失败：${result.readError}）`}。已刷新列表，请以实际状态为准；没有自动重试。`,
+        });
+      }
+    } finally {
+      window.clearInterval(refreshTimer);
+      if (!unmountedRef.current) {
+        setPendingById((previous) => {
+          const remaining = (previous[record.id] ?? []).filter(
+            (item) => item.operationId !== operation.id,
+          );
+          const next = { ...previous };
+          if (remaining.length === 0) {
+            delete next[record.id];
+          } else {
+            next[record.id] = remaining;
+          }
+          return next;
+        });
+        reloadRef.current();
+      }
+    }
+  }, []);
 
   const handleRowPowerClick = (record: InstanceSummary, action: PowerAction) => {
     if (dispatchingById[record.id] !== undefined) {
@@ -326,68 +440,61 @@ export function InstancesPage({
   }
 
   const firstLoading = resource.data === undefined && resource.error === undefined;
+  const firstLoadFailed = resource.data === undefined && resource.error !== undefined;
+  const hasSearch = appliedQuery !== '';
+  const rangeText = instancePageRangeText(
+    pageData.page,
+    pageData.pageSize,
+    pageInstances.length,
+    pageData.total,
+  );
 
   const columns = [
     {
       title: '实例',
       dataIndex: 'name',
-      width: 260,
-      render: (_value: unknown, record: InstanceSummary) => (
-        <div className={styles.compactCell}>
-          <div className={styles.instanceNameRow}>
-            <Typography.Text
-              strong
-              className={styles.instanceNameLink}
-              ellipsis={{ showTooltip: true }}
-              style={{ maxWidth: 200 }}
-            >
-              {record.name}
-            </Typography.Text>
-            {record.external === true ? (
-              <Tag size="small" type="ghost" color="grey">
-                外部
-              </Tag>
-            ) : null}
-          </div>
-          <span className={`${styles.mono} ${styles.compactMeta}`} title={record.id}>
-            {shortInstanceId(record.id)}
-          </span>
-        </div>
-      ),
-    },
-    {
-      title: '节点',
-      dataIndex: 'nodeName',
-      width: 190,
-      render: (_value: unknown, record: InstanceSummary) => (
-        <div className={styles.compactCell}>
-          <Typography.Text ellipsis={{ showTooltip: true }} style={{ maxWidth: 168 }}>
-            {record.nodeName === undefined || record.nodeName === '' ? '节点名称未返回' : record.nodeName}
-          </Typography.Text>
-          <span className={`${styles.mono} ${styles.compactMetaSingle}`} title={record.nodeId}>
-            {record.nodeId}
-          </span>
-        </div>
-      ),
-    },
-    {
-      title: '类型',
-      dataIndex: 'mode',
-      width: 136,
+      width: 280,
       render: (_value: unknown, record: InstanceSummary) => {
-        const mode = instanceModeMeta(record.mode);
+        const stateMeta = instanceStateMeta(record.state);
+        const opActive = record.operationId !== undefined && operationInFlight(record.operationStatus);
+        const opReview = (record.operationStatus ?? '').trim().toLowerCase() === 'needsreview';
         return (
-          <div className={styles.compactCell}>
-            <Tag size="small" type="light" color={mode.tone}>
-              {mode.label}
-            </Tag>
-            {record.runMode !== undefined &&
-            record.runMode !== '' &&
-            record.runMode !== record.mode ? (
-              <span className={styles.compactMeta}>
-                运行 {instanceModeMeta(record.runMode).label}
+          <div className={styles.instanceCell}>
+            <span
+              className={`${styles.instanceAvatar} ${avatarToneClass(stateMeta.tone)}`}
+              aria-hidden="true"
+            >
+              {modeIcon(record.mode, 'default')}
+            </span>
+            <div className={styles.compactCell}>
+              <div className={styles.instanceNameRow}>
+                <Typography.Text
+                  strong
+                  className={styles.instanceNameLink}
+                  ellipsis={{ showTooltip: true }}
+                  style={{ maxWidth: 196 }}
+                >
+                  {record.name}
+                </Typography.Text>
+                {record.external === true ? (
+                  <Tag size="small" type="ghost" color="grey">
+                    外部
+                  </Tag>
+                ) : null}
+                {opActive ? (
+                  <Tag size="small" type="light" color="blue">
+                    操作中
+                  </Tag>
+                ) : opReview ? (
+                  <Tag size="small" type="light" color="amber">
+                    待核查
+                  </Tag>
+                ) : null}
+              </div>
+              <span className={`${styles.mono} ${styles.compactMeta}`} title={record.id}>
+                {shortInstanceId(record.id)}
               </span>
-            ) : null}
+            </div>
           </div>
         );
       },
@@ -395,7 +502,7 @@ export function InstancesPage({
     {
       title: '状态',
       dataIndex: 'state',
-      width: 230,
+      width: 210,
       render: (_value: unknown, record: InstanceSummary) => {
         const meta = instanceStateMeta(record.state);
         const note = instanceStateNote(record);
@@ -411,6 +518,11 @@ export function InstancesPage({
                   删除中
                 </Tag>
               ) : null}
+              {record.expiryPending === true ? (
+                <Tag size="small" type="light" color="amber">
+                  待停机
+                </Tag>
+              ) : null}
             </span>
             {note === '' ? null : (
               <span className={styles.compactMetaSingle} title={note}>
@@ -422,8 +534,53 @@ export function InstancesPage({
       },
     },
     {
-      title: isAdmin ? '到期与分配' : '到期策略',
-      width: 220,
+      title: '所属节点',
+      dataIndex: 'nodeName',
+      width: 184,
+      render: (_value: unknown, record: InstanceSummary) => (
+        <div className={styles.compactCell}>
+          <span className={styles.nodeNameLine}>
+            <IconServer size="small" className={styles.nodeInlineIcon} aria-hidden="true" />
+            <Typography.Text ellipsis={{ showTooltip: true }} style={{ maxWidth: 146 }}>
+              {record.nodeName === undefined || record.nodeName === '' ? '节点名称未返回' : record.nodeName}
+            </Typography.Text>
+          </span>
+          <span className={`${styles.mono} ${styles.compactMeta}`} title={record.nodeId}>
+            {shortInstanceId(record.nodeId)}
+          </span>
+        </div>
+      ),
+    },
+    {
+      title: '运行方式',
+      dataIndex: 'mode',
+      width: 152,
+      render: (_value: unknown, record: InstanceSummary) => {
+        const mode = instanceModeMeta(record.mode);
+        return (
+          <div className={styles.compactCell}>
+            <Tag
+              size="small"
+              type="light"
+              color={modeTagColor(record.mode)}
+              prefixIcon={modeIcon(record.mode, 'small')}
+            >
+              {mode.label}
+            </Tag>
+            {record.runMode !== undefined &&
+            record.runMode !== '' &&
+            record.runMode !== record.mode ? (
+              <span className={styles.compactMeta}>
+                当前运行 {instanceModeMeta(record.runMode).label}
+              </span>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      title: isAdmin ? '到期与归属' : '到期策略',
+      width: 216,
       render: (_value: unknown, record: InstanceSummary) => {
         const expiry = instanceExpiryMeta(record);
         const subText = isAdmin
@@ -446,9 +603,9 @@ export function InstancesPage({
       },
     },
     {
-      title: '电源',
+      title: '快捷电源',
       align: 'right' as const,
-      width: 112,
+      width: 118,
       render: (_value: unknown, record: InstanceSummary) => {
         const hasRun = record.runId !== undefined && record.runId.trim() !== '';
         const rowDispatching = dispatchingById[record.id];
@@ -525,16 +682,69 @@ export function InstancesPage({
     },
   ];
 
+  const searchControls = (
+    <div className={styles.searchCluster} role="search" aria-label="搜索实例">
+      <Input
+        className={styles.searchInput}
+        prefix={<IconSearch />}
+        placeholder="搜索实例名称、实例 ID 或所属节点"
+        aria-label="搜索实例关键词"
+        value={searchDraft}
+        showClear
+        maxLength={200}
+        onChange={setSearchDraft}
+        onEnterPress={submitSearch}
+        onClear={clearSearch}
+      />
+      <Button
+        theme="light"
+        type="primary"
+        loading={resource.phase === 'loading' && !firstLoading}
+        onClick={submitSearch}
+      >
+        搜索
+      </Button>
+      {hasSearch ? (
+        <Tag
+          key={appliedQuery}
+          size="large"
+          type="light"
+          color="blue"
+          closable
+          className={styles.activeSearchTag}
+          onClose={clearSearch}
+        >
+          搜索：{appliedQuery}
+        </Tag>
+      ) : null}
+    </div>
+  );
+
+  const toolbarMeta =
+    resource.data === undefined ? null : (
+      <span className={styles.pageMetaBadge}>
+        {pageData.total > 0
+          ? `第 ${pageData.page} / ${Math.max(1, pageData.totalPages)} 页`
+          : '0 页'}
+      </span>
+    );
+
   return (
     <div className={pageStyles.page}>
       <div ref={headingRef} tabIndex={-1}>
         <PageHeader
           title="实例列表"
-          badge={<span className={pageStyles.countBadge}>{instances.length} 个实例</span>}
+          badge={
+            resource.data === undefined ? null : (
+              <span className={pageStyles.countBadge}>
+                {hasSearch ? `匹配 ${pageData.total} 个实例` : `共 ${pageData.total} 个实例`}
+              </span>
+            )
+          }
           description={
             isAdmin
-              ? '实例定义与运行事实来自节点；面板保存分配、期限与调度。点击任意实例行即可进入控制台与详情，右侧电源按钮受后端能力与在办操作约束。'
-              : '这里只显示分配给你且仍在有效期内的实例；点击任意实例行可进入控制台，到期、撤销或封禁后不能继续访问。'
+              ? '点击任意实例进入控制台与管理详情；状态为最近一次节点核实结果，未知不代表已停止。'
+              : '仅展示已分配且有效的实例；点击任意实例进入控制台，状态为最近一次节点核实结果。'
           }
           actions={
             <>
@@ -549,9 +759,11 @@ export function InstancesPage({
                 刷新
               </Button>
               {isAdmin ? (
-                <Button icon={<IconFolderOpen />} onClick={() => setBasePathOpen(true)}>
-                  节点目录起点
-                </Button>
+                <Tooltip content="配置各节点创建实例时的默认目录起点" trigger="hover">
+                  <Button icon={<IconFolderOpen />} onClick={() => setBasePathOpen(true)}>
+                    目录起点
+                  </Button>
+                </Tooltip>
               ) : null}
               {isAdmin ? (
                 <Button icon={<IconPlus />} theme="solid" type="primary" onClick={startCreate}>
@@ -577,12 +789,12 @@ export function InstancesPage({
           type="danger"
           title="读取实例列表失败"
           description={`${resource.error}${
-            resource.data === undefined ? '' : '；当前显示上次成功读取的列表，可刷新重试。'
+            resource.data === undefined ? '' : '；当前显示上一次成功读取的结果，可刷新重试。'
           }`}
         />
       )}
 
-      {resource.data === undefined && resource.error !== undefined ? (
+      {firstLoadFailed ? (
         <div className={styles.rowActions}>
           <Button icon={<IconRefresh />} onClick={reload}>
             重试读取实例列表
@@ -590,23 +802,75 @@ export function InstancesPage({
         </div>
       ) : null}
 
+      {resource.data !== undefined ? (
+        <section className={styles.statsGrid} aria-label="实例状态概览">
+          <div className={styles.statCard}>
+            <div className={styles.statLabelRow}>
+              <span className={styles.statLabel}>{hasSearch ? '匹配实例' : '全部实例'}</span>
+              <IconLayers size="small" className={styles.statIcon} aria-hidden="true" />
+            </div>
+            <div className={styles.statValue}>{pageData.summary.total}</div>
+            <div className={styles.statSub}>
+              {pageData.totalPages > 0
+                ? `共 ${pageData.totalPages} 页 · 每页 ${pageData.pageSize} 项`
+                : '当前范围内暂无实例'}
+            </div>
+          </div>
+
+          <div className={styles.statCard}>
+            <div className={styles.statLabelRow}>
+              <span className={styles.statLabel}>运行中</span>
+              <StatusDot tone="green" pulse={pageData.summary.running > 0} />
+            </div>
+            <div
+              className={`${styles.statValue} ${pageData.summary.running > 0 ? styles.statValueRunning : ''}`}
+            >
+              {pageData.summary.running}
+            </div>
+            <div className={styles.statSub}>节点已核实处于运行状态</div>
+          </div>
+
+          <div className={styles.statCard}>
+            <div className={styles.statLabelRow}>
+              <span className={styles.statLabel}>已停止</span>
+              <StatusDot tone="grey" />
+            </div>
+            <div className={styles.statValue}>{pageData.summary.stopped}</div>
+            <div className={styles.statSub}>已停止或已退出</div>
+          </div>
+
+          <div className={styles.statCard}>
+            <div className={styles.statLabelRow}>
+              <span className={styles.statLabel}>需关注 / 其它</span>
+              <StatusDot tone={pageData.summary.other > 0 ? 'amber' : 'grey'} />
+            </div>
+            <div
+              className={`${styles.statValue} ${pageData.summary.other > 0 ? styles.statValueAttention : ''}`}
+            >
+              {pageData.summary.other}
+            </div>
+            <div className={styles.statSub}>启动/停止中、未知、异常或删除中</div>
+          </div>
+        </section>
+      ) : null}
+
       {firstLoading ? (
         <div className={pageStyles.skeletonBox} role="status" aria-live="polite" aria-busy="true">
           <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
         </div>
-      ) : (
+      ) : firstLoadFailed ? null : (
         <section className={pageStyles.tableCard} aria-label="实例数据表">
-          <div className={pageStyles.tableCardHeader}>
-            <span className={pageStyles.metaText}>
-              列表不订阅资源流；状态、最后观测与到期为最近一次读取的结果。点击整行进入详情；未知状态不会被当成已停止。
-            </span>
-            <span className={pageStyles.countBadge}>共 {instances.length} 项</span>
-          </div>
-          <BatchPower selected={selected} onClear={() => setSelectedIds([])} onRefresh={reload} />
+          <BatchPower
+            selected={selected}
+            onClear={() => setSelectedIds([])}
+            onRefresh={reload}
+            toolbarLeft={searchControls}
+            toolbarMeta={toolbarMeta}
+          />
           <div className={`${pageStyles.tableCardBody} ${styles.instanceTableWrap}`}>
             <Table
               className={
-                instances.length > 0
+                pageInstances.length > 0
                   ? `${pageStyles.table} ${pageStyles.tableMin980}`
                   : pageStyles.table
               }
@@ -615,20 +879,21 @@ export function InstancesPage({
               rowKey="id"
               rowSelection={{
                 selectedRowKeys: selected.map((item) => item.id),
-                disabled: resource.phase === 'loading',
-                getCheckboxProps: (record: InstanceSummary) => ({ 'aria-label': `选择实例 ${record.name}`, disabled: resource.phase === 'loading' }),
-                onChange: (keys) => setSelectedIds((keys ?? []).map(String).filter((id) => pageInstances.some((item) => item.id === id))),
+                disabled: resource.phase === 'loading' || !isCurrentData,
+                getCheckboxProps: (record: InstanceSummary) => ({
+                  'aria-label': `选择实例 ${record.name}`,
+                  disabled: resource.phase === 'loading' || !isCurrentData,
+                }),
+                onChange: (keys) =>
+                  setSelectedIds(
+                    (keys ?? [])
+                      .map(String)
+                      .filter((id) => pageInstances.some((item) => item.id === id)),
+                  ),
               }}
               size="small"
               loading={resource.phase === 'loading'}
-              pagination={instances.length > 20 ? {
-                ...LIST_PAGINATION, currentPage, pageSize, total: instances.length,
-                onChange: (nextPage: number, nextSize: number) => {
-                  setSelectedIds([]);
-                  setPage(nextPage);
-                  setPageSize(nextSize);
-                },
-              } : false}
+              pagination={false}
               onRow={(record) => {
                 if (record === undefined) {
                   return {};
@@ -656,23 +921,59 @@ export function InstancesPage({
               }}
               empty={
                 <div className={styles.emptyBox}>
-                  <Empty
-                    title={isAdmin ? '还没有创建实例' : '还没有分配给你的实例'}
-                    description={
-                      isAdmin
-                        ? '用右上角「创建实例」选择节点与运行方式；前四步只维护草稿，最后一步提交。'
-                        : '请联系超级管理分配实例；分配后刷新本页即可看到。'
-                    }
-                  />
-                  {isAdmin ? (
-                    <Button icon={<IconPlus />} theme="solid" type="primary" onClick={startCreate}>
-                      创建实例
-                    </Button>
-                  ) : null}
+                  {hasSearch ? (
+                    <>
+                      <Empty
+                        title="未找到匹配的实例"
+                        description={`没有找到与「${appliedQuery}」匹配的实例；可检查名称、实例 ID 或节点名称后重试。`}
+                      />
+                      <Button theme="light" type="primary" onClick={clearSearch}>
+                        清除搜索条件
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Empty
+                        title={isAdmin ? '还没有创建实例' : '还没有分配给你的实例'}
+                        description={
+                          isAdmin
+                            ? '用右上角「创建实例」选择节点与运行方式；前四步只维护草稿，最后一步提交。'
+                            : '请联系超级管理分配实例；分配后刷新本页即可看到。'
+                        }
+                      />
+                      {isAdmin ? (
+                        <Button icon={<IconPlus />} theme="solid" type="primary" onClick={startCreate}>
+                          创建实例
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
                 </div>
               }
             />
           </div>
+          {pageData.total > 0 ? (
+            <div className={styles.paginationFooter}>
+              <div className={styles.paginationMeta}>
+                <span>{rangeText}</span>
+                <span className={styles.paginationDivider} aria-hidden="true">
+                  ·
+                </span>
+                <span>共 {pageData.totalPages} 页</span>
+              </div>
+              <Pagination
+                total={pageData.total}
+                currentPage={page}
+                pageSize={pageSize}
+                pageSizeOpts={PAGE_SIZE_OPTS}
+                showSizeChanger
+                showQuickJumper={pageData.totalPages > 1}
+                showTotal
+                disabled={resource.phase === 'loading'}
+                onChange={handlePaginationChange}
+              />
+            </div>
+          ) : null}
         </section>
       )}
 

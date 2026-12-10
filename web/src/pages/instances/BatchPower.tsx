@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal, Tag } from '@douyinfe/semi-ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, Input, Modal, Popover, Tag, Tooltip } from '@douyinfe/semi-ui';
+import {
+  IconBolt,
+  IconHistory,
+  IconPlay,
+  IconRefresh,
+  IconStop,
+} from '@douyinfe/semi-icons';
 import { ApiError, requestJson } from '../../api/http';
 import type { InstanceSummary } from '../../api/instances';
 import { messageOf } from '../../lib/format';
-import { createRequestId, operationStepStatusMeta } from './model';
+import { createRequestId, operationStepStatusMeta, shortInstanceId } from './model';
 import { powerActionLabel, powerButtons, type PowerAction } from './detail/power';
 import { batchInFlight, recoveredBatch, submitPowerBatch, validBatch, validBatchId, validBatchTargets, type BatchRequest, type PowerBatch } from './batchPowerModel';
 import styles from './instances.module.css';
@@ -15,21 +22,43 @@ interface Entry {
   rejected?: boolean;
 }
 
-const actions: PowerAction[] = ['start', 'stop', 'restart', 'forceStop'];
+const actions: PowerAction[] = ['start', 'restart', 'stop', 'forceStop'];
 const isRejected = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
 const getBatch = (id: string) => requestJson<unknown>(`/api/v1/instance-power-batches/${encodeURIComponent(id)}`);
 const postBatch = (request: BatchRequest) => requestJson<unknown>('/api/v1/instances/power', {
   method: 'POST', body: JSON.stringify(request),
 });
 
-export function BatchPower({ selected, onClear, onRefresh }: {
+function batchActionIcon(action: PowerAction) {
+  switch (action) {
+    case 'start':
+      return <IconPlay />;
+    case 'restart':
+      return <IconRefresh />;
+    case 'stop':
+      return <IconStop />;
+    case 'forceStop':
+      return <IconBolt />;
+  }
+}
+
+export function BatchPower({
+  selected,
+  onClear,
+  onRefresh,
+  toolbarLeft,
+  toolbarMeta,
+}: {
   selected: InstanceSummary[];
   onClear: () => void;
   onRefresh: () => void;
+  toolbarLeft?: ReactNode;
+  toolbarMeta?: ReactNode;
 }) {
   const [confirm, setConfirm] = useState<{ action: PowerAction; targets: InstanceSummary[] } | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [lookupOpen, setLookupOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [reading, setReading] = useState(false);
   const [lookupId, setLookupId] = useState('');
@@ -129,6 +158,7 @@ export function BatchPower({ selected, onClear, onRefresh }: {
       if (!mounted.current) return;
       readGeneration.current += 1;
       setEntries((previous) => [...previous.filter((entry) => entry.request.requestId !== id), result]);
+      setLookupOpen(false);
       setOpenId(id);
     } catch (error: unknown) {
       if (mounted.current) {
@@ -152,30 +182,174 @@ export function BatchPower({ selected, onClear, onRefresh }: {
     (entry.request.action === action || action === 'start') &&
     entry.request.instanceIds.some((id) => selected.some((record) => record.id === id)));
 
+  const lookupPopoverContent = (
+    <div className={styles.batchLookupPopover}>
+      <div className={styles.batchLookupTitle}>按批次编号核对结果</div>
+      <p className={styles.batchLookupDesc}>
+        输入批量电源操作的 UUID，只读核对逐项执行状态，不会重新派发。
+      </p>
+      <div className={styles.batchLookupForm}>
+        <Input
+          id="batch-lookup"
+          aria-label="批次编号"
+          placeholder="输入批次 UUID"
+          value={lookupId}
+          showClear
+          onChange={(value) => {
+            setLookupId(value);
+            if (lookupError !== '') {
+              setLookupError('');
+            }
+          }}
+          onEnterPress={() => void lookup()}
+        />
+        <Button theme="solid" type="primary" loading={lookingUp} onClick={() => void lookup()}>
+          查询
+        </Button>
+      </div>
+      {lookupError === '' ? null : (
+        <p className={styles.batchLookupError} role="status">
+          {lookupError}
+        </p>
+      )}
+      {entries.length === 0 ? null : (
+        <div className={styles.batchLookupRecent}>
+          <span className={styles.batchLookupSub}>本页批次记录</span>
+          <div className={styles.batchLookupList}>
+            {entries.map((entry) => {
+              const statusMeta = entry.rejected
+                ? { label: '未提交', tone: 'red' as const }
+                : entry.batch === undefined
+                  ? { label: '待核查', tone: 'amber' as const }
+                  : operationStepStatusMeta(entry.batch.status);
+              return (
+                <button
+                  key={entry.request.requestId}
+                  type="button"
+                  className={styles.batchLookupItem}
+                  onClick={() => {
+                    setLookupOpen(false);
+                    setOpenId(entry.request.requestId);
+                  }}
+                >
+                  <span className={styles.batchLookupItemMain}>
+                    <span>{powerActionLabel(entry.request.action)}</span>
+                    <span className={styles.mono}>{shortInstanceId(entry.request.requestId)}</span>
+                  </span>
+                  <Tag size="small" type="light" color={statusMeta.tone}>
+                    {statusMeta.label}
+                  </Tag>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
-      <div className={styles.batchToolbar} role="group" aria-label="批量电源操作">
-        <span>已选 {selected.length} 项（仅当前页，最多 50 项；翻页或刷新清空）</span>
-        {actions.map((action) => (
-          <Button key={action} size="small" type={action === 'forceStop' || action === 'stop' ? 'danger' : action === 'restart' ? 'warning' : 'primary'}
-            disabled={!validBatchTargets(selected.map((item) => item.id)) || submitting || activeOverlap(action) || (action === 'forceStop' && !forceAvailable)}
-            onClick={() => setConfirm({ action, targets: [...selected] })}>批量{powerActionLabel(action)}</Button>
-        ))}
-        <Button size="small" disabled={selected.length === 0} onClick={onClear}>取消选择</Button>
+      <div className={styles.workspaceToolbar}>
+        <div className={styles.toolbarLeft}>{toolbarLeft}</div>
+        <div className={styles.toolbarRight}>
+          {toolbarMeta}
+          <Popover
+            trigger="click"
+            position="bottomRight"
+            visible={lookupOpen}
+            onVisibleChange={setLookupOpen}
+            content={lookupPopoverContent}
+          >
+            <Button
+              theme="light"
+              type="tertiary"
+              icon={<IconHistory />}
+              aria-label="查询批量电源批次"
+            >
+              批次查询
+              {entries.length > 0 ? <span className={styles.toolbarCountPill}>{entries.length}</span> : null}
+            </Button>
+          </Popover>
+        </div>
       </div>
-      <p className={styles.batchHint}>立即终止仅适用于全部所选实例均处于可强停的原停止代次。其他动作由后端逐项核实可用性。</p>
-      <div className={styles.batchToolbar}>
-        <label htmlFor="batch-lookup">查询已有批次</label>
-        <Input id="batch-lookup" aria-label="批次编号" placeholder="输入批次 UUID" value={lookupId} onChange={setLookupId}
-          onEnterPress={() => void lookup()} style={{ maxWidth: 340 }} />
-        <Button loading={lookingUp} onClick={() => void lookup()}>查询</Button>
-        {lookupError === '' ? null : <span className={styles.fieldError} role="status">{lookupError}</span>}
-      </div>
-      {entries.length === 0 ? null : <div className={styles.batchToolbar} aria-label="本页批次记录">
-        {entries.map((entry) => <Button key={entry.request.requestId} size="small" theme="borderless" onClick={() => setOpenId(entry.request.requestId)}>
-          {powerActionLabel(entry.request.action)} · {entry.request.requestId} · {entry.rejected ? '未提交' : entry.batch === undefined ? '待核查' : operationStepStatusMeta(entry.batch.status).label}
-        </Button>)}
-      </div>}
+
+      {selected.length > 0 ? (
+        <div className={styles.selectionBar} role="region" aria-label="批量电源操作">
+          <div className={styles.selectionInfo}>
+            <span className={styles.selectionBadge}>已选 {selected.length} 项</span>
+            <span className={styles.selectionNote}>仅当前页（上限 50 项，翻页或刷新后清空）</span>
+            <Button size="small" theme="borderless" onClick={onClear}>
+              取消选择
+            </Button>
+          </div>
+          <div className={styles.selectionActions}>
+            {actions.map((action) => {
+              const disabled =
+                !validBatchTargets(selected.map((item) => item.id)) ||
+                submitting ||
+                activeOverlap(action) ||
+                (action === 'forceStop' && !forceAvailable);
+              const tip =
+                action === 'forceStop'
+                  ? '立即终止仅适用于全部所选实例均处于可强停的原停止代次'
+                  : `对所选 ${selected.length} 个实例提交批量${powerActionLabel(action)}（由后端逐项核实可用性）`;
+              return (
+                <Tooltip key={action} content={tip} trigger="hover">
+                  <Button
+                    size="small"
+                    icon={batchActionIcon(action)}
+                    theme={action === 'forceStop' ? 'solid' : 'light'}
+                    type={
+                      action === 'forceStop' || action === 'stop'
+                        ? 'danger'
+                        : action === 'restart'
+                          ? 'warning'
+                          : 'primary'
+                    }
+                    disabled={disabled}
+                    onClick={() => setConfirm({ action, targets: [...selected] })}
+                  >
+                    批量{powerActionLabel(action)}
+                  </Button>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {entries.length > 0 ? (
+        <div className={styles.batchHistoryBar} aria-label="本页批次记录">
+          <span className={styles.batchHistoryLabel}>最近批次</span>
+          <div className={styles.batchHistoryPills}>
+            {entries.map((entry) => {
+              const statusMeta = entry.rejected
+                ? { label: '未提交', tone: 'red' as const }
+                : entry.batch === undefined
+                  ? { label: '待核查', tone: 'amber' as const }
+                  : operationStepStatusMeta(entry.batch.status);
+              return (
+                <Button
+                  key={entry.request.requestId}
+                  size="small"
+                  theme="light"
+                  type="tertiary"
+                  className={styles.batchHistoryBtn}
+                  onClick={() => setOpenId(entry.request.requestId)}
+                >
+                  <span>{powerActionLabel(entry.request.action)}</span>
+                  <span className={styles.mono}>{shortInstanceId(entry.request.requestId)}</span>
+                  <Tag size="small" type="light" color={statusMeta.tone}>
+                    {statusMeta.label}
+                  </Tag>
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
       <Modal title={confirm === null ? '确认批量电源操作' : `确认批量${powerActionLabel(confirm.action)}`} visible={confirm !== null} maskClosable={false}
         closable={!submitting} closeOnEsc={!submitting} confirmLoading={submitting} cancelButtonProps={{ disabled: submitting }}
         onCancel={() => { if (!submitting) setConfirm(null); }} onOk={() => void submit()} okText="确认提交" cancelText="取消"

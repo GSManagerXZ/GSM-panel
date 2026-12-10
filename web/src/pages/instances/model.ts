@@ -10,6 +10,8 @@ import type {
   InstanceDirectoryEntry,
   InstanceFeatures,
   InstanceLimits,
+  InstanceList,
+  InstanceListSummary,
   InstanceMode,
   InstanceModeCaps,
   InstanceNodeOptions,
@@ -1489,4 +1491,85 @@ export function shortInstanceId(id: string): string {
 
 export function instanceSortKey(instance: InstanceSummary): string {
   return (instance.name || instance.id).toLowerCase();
+}
+
+export interface NormalizedInstancePage {
+  instances: InstanceSummary[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  query: string;
+  summary: InstanceListSummary;
+}
+
+/** 归整后端分页与状态汇总；缺省时仅以实际返回条数兜底，不猜测运行状态 */
+export function normalizeInstanceListPage(
+  data: Partial<InstanceList> | undefined,
+  fallbackPage: number,
+  fallbackPageSize: number,
+): NormalizedInstancePage {
+  const instances = Array.isArray(data?.instances) ? data.instances : [];
+  const pageSize =
+    typeof data?.pageSize === 'number' && Number.isInteger(data.pageSize) && data.pageSize > 0
+      ? data.pageSize
+      : Math.max(1, fallbackPageSize);
+  const page =
+    typeof data?.page === 'number' && Number.isInteger(data.page) && data.page > 0
+      ? data.page
+      : Math.max(1, fallbackPage);
+  const total =
+    typeof data?.total === 'number' && Number.isInteger(data.total) && data.total >= 0
+      ? data.total
+      : instances.length;
+  const totalPages =
+    typeof data?.totalPages === 'number' && Number.isInteger(data.totalPages) && data.totalPages >= 0
+      ? data.totalPages
+      : total === 0
+        ? 0
+        : Math.ceil(total / pageSize);
+  const rawSummary = data?.summary;
+  const summary: InstanceListSummary =
+    rawSummary !== undefined &&
+    typeof rawSummary.total === 'number' &&
+    typeof rawSummary.running === 'number' &&
+    typeof rawSummary.stopped === 'number' &&
+    typeof rawSummary.other === 'number'
+      ? rawSummary
+      : { total, running: 0, stopped: 0, other: total };
+  const query = typeof data?.query === 'string' ? data.query.trim() : '';
+  return { instances, page, pageSize, total, totalPages, query, summary };
+}
+
+/** 分页脚注文案：仅根据后端返回的页码、页大小、当前页条数与总数计算区间 */
+export function instancePageRangeText(
+  page: number,
+  pageSize: number,
+  count: number,
+  total: number,
+): string {
+  if (total <= 0 || count <= 0) {
+    return `共 ${Math.max(0, total)} 项`;
+  }
+  const start = (Math.max(1, page) - 1) * Math.max(1, pageSize) + 1;
+  const end = Math.min(total, start + count - 1);
+  return `第 ${start}–${end} 项，共 ${total} 项`;
+}
+
+/** 当末页条目被删除导致当前页超出总页数时，计算应回退的有效页码 */
+export function resolveOutOfRangePage(
+  page: number,
+  totalPages: number,
+  count: number,
+): number | undefined {
+  if (page <= 1) {
+    return undefined;
+  }
+  if (totalPages === 0) {
+    return 1;
+  }
+  if (count === 0 && page > totalPages) {
+    return totalPages;
+  }
+  return undefined;
 }

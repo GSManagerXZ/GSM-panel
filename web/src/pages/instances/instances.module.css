@@ -1,17 +1,325 @@
 /* 实例列表与创建向导：严格使用 Semi 语义变量，零硬编码色值 */
 
-/* 紧凑列表行 + 整行点击 + 原型风语义电源图标按钮 */
+/* 概览状态条（四项紧凑指标，严格使用后端核实数据） */
 
-.instanceTableWrap :global(.semi-table-tbody > .semi-table-row > .semi-table-row-cell) {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  vertical-align: middle;
+.statsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.instanceTableWrap :global(.semi-table-pagination-outer) {
+.statCard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 13px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 10px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.statCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 28%, var(--semi-color-border));
+}
+
+.statLabelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.statLabel {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.statIcon {
+  color: var(--semi-color-text-2);
+}
+
+.statValue {
+  color: var(--semi-color-text-0);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.statValueRunning {
+  color: var(--semi-color-success);
+}
+
+.statValueAttention {
+  color: var(--semi-color-warning);
+}
+
+.statSub {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 实例工作区工具栏（搜索 + 页数标牌 + 批次查询） */
+
+.workspaceToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
   padding: 12px 16px;
-  margin: 0;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.toolbarLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.searchCluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+
+.searchInput {
+  flex: 1 1 240px;
+  max-width: 380px;
+  min-width: 180px;
+}
+
+.activeSearchTag {
+  max-width: 240px;
+}
+
+.pageMetaBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 7px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.toolbarCountPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background-color: var(--semi-color-primary);
+  color: var(--semi-color-white);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 勾选后浮现的上下文批量电���栏 */
+
+.selectionBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--semi-color-primary) 24%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 58%, var(--semi-color-bg-1));
+}
+
+.selectionInfo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.selectionBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background-color: var(--semi-color-primary);
+  color: var(--semi-color-white);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.selectionNote {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.selectionActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 本页最近批次轻量条 & 批次查询浮层 */
+
+.batchHistoryBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-fill-0);
+}
+
+.batchHistoryLabel {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.batchHistoryPills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.batchHistoryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.batchLookupPopover {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 14px 16px;
+}
+
+.batchLookupTitle {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.batchLookupDesc {
+  margin: 4px 0 10px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.batchLookupForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batchLookupError {
+  margin: 8px 0 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.batchLookupRecent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--semi-color-border);
+}
+
+.batchLookupSub {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.batchLookupList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.batchLookupItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 7px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.batchLookupItem:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 40%, var(--semi-color-border));
+  background-color: var(--semi-color-fill-1);
+}
+
+.batchLookupItemMain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 清晰列表行 + 整行点击 + 语义电源图标按钮 */
+
+.instanceTableWrap :global(.semi-table-tbody > .semi-table-row > .semi-table-row-cell) {
+  padding-top: 11px;
+  padding-bottom: 11px;
+  vertical-align: middle;
 }
 
 .clickableRow {
@@ -28,11 +336,59 @@
   outline-offset: -2px;
 }
 
+.instanceCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.instanceAvatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.avatarGreen {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-success) 30%, transparent);
+  color: var(--semi-color-success);
+}
+
+.avatarAmber {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 32%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.avatarRed {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 13%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-danger) 30%, transparent);
+  color: var(--semi-color-danger);
+}
+
+.avatarBlue {
+  background-color: var(--semi-color-primary-light-default);
+  border-color: color-mix(in srgb, var(--semi-color-primary) 26%, transparent);
+  color: var(--semi-color-primary);
+}
+
+.avatarGrey {
+  background-color: var(--semi-color-fill-0);
+  border-color: var(--semi-color-border);
+  color: var(--semi-color-text-2);
+}
+
 .compactCell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   line-height: 1.35;
 }
@@ -42,6 +398,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .instanceNameLink {
@@ -51,6 +408,19 @@
 
 .clickableRow:hover .instanceNameLink {
   color: var(--semi-color-primary);
+}
+
+.nodeNameLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--semi-color-text-0);
+}
+
+.nodeInlineIcon {
+  flex: none;
+  color: var(--semi-color-text-2);
 }
 
 .compactPrimary {
@@ -67,13 +437,39 @@
 }
 
 .compactMetaSingle {
-  max-width: 220px;
+  max-width: 210px;
   color: var(--semi-color-text-2);
   font-size: 11.5px;
   line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 后端分页页脚 */
+
+.paginationFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.paginationMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paginationDivider {
+  color: var(--semi-color-text-3);
 }
 
 .powerIconGroup {
@@ -84,11 +480,11 @@
 }
 
 button.powerIconBtn:global(.semi-button) {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid transparent;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
@@ -152,20 +548,8 @@ button.powerIconBtn:global(.semi-button):disabled {
   opacity: 0.72;
 }
 
-.batchToolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 10px 16px;
-  color: var(--semi-color-text-1);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
 .batchHint {
   margin: 0;
-  padding: 0 16px 8px;
   color: var(--semi-color-text-2);
   font-size: 12px;
   line-height: 1.6;
@@ -1191,6 +1575,10 @@ button.powerIconBtn:global(.semi-button):disabled {
 }
 
 @media (max-width: 1080px) {
+  .statsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .wizardBody {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1242,6 +1630,30 @@ button.powerIconBtn:global(.semi-button):disabled {
 }
 
 @media (max-width: 640px) {
+  .statsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .statCard {
+    padding: 11px 12px;
+  }
+
+  .statValue {
+    font-size: 19px;
+  }
+
+  .workspaceToolbar,
+  .selectionBar,
+  .batchHistoryBar,
+  .paginationFooter {
+    padding: 10px 12px;
+  }
+
+  .searchInput {
+    max-width: none;
+  }
+
   .stepCard {
     padding: 16px;
   }
