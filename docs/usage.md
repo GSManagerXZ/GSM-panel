@@ -405,7 +405,21 @@ GSM_PANEL_LISTEN=127.0.0.1:2080 ./gsm-panel-linux-amd64
 curl -H 'Authorization: Bearer <API_KEY>' http://127.0.0.1:2080/api/v1/version
 ```
 
-MCP 使用 Streamable HTTP 端点 `/mcp`，请求头也是 `Authorization: Bearer <API_KEY>`，现有只读工具为 `get_panel_version`。不要把真实 Key 写入 URL、命令历史或日志。非回环场景建议使用 HTTPS。
+### MCP 使用方法
+
+1. 在个人中心签发 API Key，MCP 客户端选择 Streamable HTTP，地址为 `https://<面板地址>/mcp`（也支持面板显式配置的 HTTP），请求头为 `Authorization: Bearer <API_KEY>`。只将有写权限的 Key 交给可信客户端；**已有 Key 升级后也按所属账号取得新增工具权限**，无需重新签发。离开可信环境建议 HTTPS，不把真实 Key 写入 URL、命令历史或日志。
+2. 用 `tools/list` 查看工具。兼容工具 `get_panel_version` 不变；其余工具名是 [OpenAPI](../api/openapi.json) 的 `operationId`。例如 `getInstance` 参数为 `{"pathParams":{"id":"<面板实例编号>"}}`；`listTasks` 可传 `{"query":{"scope":"mine","limit":10}}`；电源工具 `actOnInstancePower` 用 `pathParams.id` 和 `body.action`。只有 `/mcp` 将 Bearer Key 映射为原账号；直接访问旧 REST 地址时，其 Cookie 与同源要求不变。
+3. 看 `structuredContent.httpStatus` 与 `body`（JSON）或 `text`（日志、审计导出）。MCP 外层 HTTP 200 仅表示收到工具回执，内部 202 仅表示受理；插件还须看 `applied` / `outcome`，升级与实例写操作按原编号查询。工具不重放写请求；回执不明不要重复提交。输出超过 4 MiB 标记 `truncated`，用分页、缩小筛选范围或从原入口完整下载。
+4. MCP 与面板共用超级管理和普通用户权限、实例归属、删除原预览及等待时间、升级原摘要和选点条件。撤销 Key 或封禁账号会阻止后续调用，已派发的任务仍需核对原回执。文件和升级包字节按短期票据直达原节点，不由 MCP 代理；只使用核实的地址，不跟随重定向或记录票据。实例直传用原节点短租约，MCP Key 还受本次传输最长一小时及更早的实例到期约束，撤权停止续租。
+
+**保留原入口的 9 个 REST 操作**：登录、退出、Key 的列表/签发/撤销、终端 WebSocket、资源 WebSocket、任务 WebSocket、面板归档的 multipart 预检上传。对上传后的升级结果、选点、确认、签票和回执可使用 MCP。节点不支持的功能不会因面板工具存在而变为可用。
+
+### MCP Linux 实测与功能边界（2026-12-10）
+
+- **最终制品**：[Linux x86_64 独立二进制](../dist/mcp-tools-20261210/gsm-panel-linux-amd64)，`release-info` 为 `0.1.8` / schema `1` / Panel upgrade protocol `1`。SHA-256：`c307629ada0900ef26353e9fa1caa9690c74707a79d86c93be7c076de8dfce83`。它不是离线安装包。独立运行遵循[独立运行说明](#独立运行)，更新或回退先停机、备份数据并核对在途任务，使用对应构建启动原数据目录。不用独立二进制直接覆盖受管安装。
+- **实测通过**：Ubuntu 24.04 `192.168.10.66` 使用同一 SHA-256 的最终制品，在 HTTP `127.0.0.1:29471` 与原生 HTTPS `127.0.0.1:29472` 上分别完成 173 和 171 项检查；两个入口均逐个成功调用全部 57 个工具（56 个 REST 能力和 1 个兼容版本工具）。使用独立数据库、测试证书、回环 TLS 隔离 Agent 与独立文件执行器；用实际账号、原生进程和临时文件核对了权限、启停、仅删定义、文本读写、直传下载及回执。也实测插件开关与按原版本保存相同配置、独立插件包预检/选点/签票/上传/对账，和签名面板包的升级确认、持久请求及 `pending` 回执。核对了普通用户越权拒绝、撤销或封禁 Key、同账号不同 Key 不可消费原删除确认、审计归属、只读不新增审计、路径及未注册操作拒绝。
+- **验收边界**：面板自升级实测到持久交接，没有触发系统服务替换、重启或回退。未测 Windows 运行、公网部署、第三方 MCP 客户端、Docker 容器启停，也未改变保留在原入口的实时流和 multipart 上传方式。最终 Go 全量测试及 `go vet` 通过；未改 Agent 源码或公共协议。结束后临时目录、测试账号、密钥和三处监听均已清理；正式 Agent 同 PID 持续运行，正式面板仍未运行。
+- **历史基线（仅版本工具）**：早期 `0.1.8` 二进制 SHA-256 为 `e545bb3ae005cbe90b284e9353e2920dd854dea5857096e3cf0789666272375c`，HTTP 与 HTTPS 各 44 项检查通过。当时修复了 Bearer scheme 大小写，核对了初始化、通知、空资源与提示列表、无效/撤销 Key、坏 JSON、1 MiB 请求限制、只读审计以及无状态 GET/DELETE 返回 405；未知 MCP 方法返回 400 属 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) 的拒绝路径。该结果不代替本次业务实测。
 
 维护接口时在同一契约登记路由、鉴权、接口及参数说明。若改了接口类型或路由，在面板仓运行 `go generate ./api` 更新 Go 绑定，然后按正常入口构建；说明修改会随下次 Go 编译自动进入文档，无需手工同步列表。契约测试会检查路由一致性及说明是否缺失。
 

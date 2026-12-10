@@ -112,7 +112,7 @@ func (s *Service) catalogReconcileEdit(ctx context.Context, r Record, snap insta
 }
 
 func catalogOperationActor(op operationRecord) Actor {
-	return Actor{User: store.User{ID: op.ActorID, Username: op.ActorName, Role: op.ActorRole}, IP: op.ActorIP}
+	return Actor{User: store.User{ID: op.ActorID, Username: op.ActorName, Role: op.ActorRole}, IP: op.ActorIP, SessionID: op.SessionID}
 }
 
 func catalogEditLocalState(current, target Record) (Record, bool) {

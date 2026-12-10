@@ -45,7 +45,7 @@ func (s *Service) StreamExpiry(ctx context.Context, a Actor, id string) (*time.T
 		if err != nil {
 			return nil, err
 		}
-		if deadline == nil || until.Before(*deadline) {
+		if !until.IsZero() && (deadline == nil || until.Before(*deadline)) {
 			deadline = &until
 		}
 	}

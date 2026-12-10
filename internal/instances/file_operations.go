@@ -100,7 +100,7 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 		"finishUpload": {"finishInstanceFileUpload", "核对实例文件上传"},
 	}
 	if op, ok := ops[operation]; ok {
-		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP}, op[0], op[1]+"："+r.NodeName+" / "+r.Name, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
+		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP, SessionID: r.Session}, op[0], op[1]+"："+r.NodeName+" / "+r.Name, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
 	}
 }
 

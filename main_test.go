@@ -1,16 +1,25 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
@@ -31,33 +40,62 @@ func TestManagedStartConsumesReadyMarker(t *testing.T) {
 	}
 }
 
-func TestMCPUsesOpenAPIToolNameAndAPIKeyGate(t *testing.T) {
+func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
+	gin.SetMode(gin.TestMode)
 	data, err := store.Open(filepath.Join(t.TempDir(), "panel.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer data.Close()
+	auditStore, err := audit.Open(filepath.Join(t.TempDir(), "audit.sqlite"), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer auditStore.Close()
 	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
 		t.Fatal(err)
 	}
-	user, session, err := data.Login("admin", "correct horse battery staple", time.Hour)
+	admin, session, err := data.Login("admin", "correct horse battery staple", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := data.CreateAPIKey(user.ID, session, "mcp")
+	adminKey, err := data.CreateAPIKey(admin.ID, session, "mcp-admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := &server.Server{Store: data, Version: "0.1.0", WebReady: true}
-	mcpServer, tools, err := newMCPServer(app)
+	_, err = data.CreateUser("ordinary", "correct horse battery staple", "user")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools) != 1 || tools[0] != "get_panel_version" {
+	ordinaryUser, ordinarySession, err := data.Login("ordinary", "correct horse battery staple", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinaryKey, err := data.CreateAPIKey(ordinaryUser.ID, ordinarySession, "mcp-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &server.Server{
+		Store: data, Audit: auditStore, Version: "0.1.0", WebReady: true,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	static := fstest.MapFS{
+		"index.html":            {Data: []byte("host")},
+		"remote/remoteEntry.js": {Data: []byte("remote")},
+	}
+	router, err := newPanelRouter(app, static, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpServer, tools, err := newMCPServer(app, router)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) < 40 || tools[0] != "get_panel_version" || !slices.Contains(tools, "listUsers") || !slices.Contains(tools, "actOnInstancePower") {
 		t.Fatalf("MCP 注册工具=%v", tools)
 	}
 	handler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpServer }, &mcp.StreamableHTTPOptions{
-		Stateless: true,
+		Stateless: true, JSONResponse: true,
 	})
 	protected := apiKeyHandler(app, handler)
 
@@ -67,12 +105,61 @@ func TestMCPUsesOpenAPIToolNameAndAPIKeyGate(t *testing.T) {
 		t.Fatalf("未认证 MCP 状态=%d", unauthorized.Code)
 	}
 
-	authorized := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/mcp", nil)
-	request.Header.Set("Authorization", "Bearer "+key.Key)
-	protected.ServeHTTP(authorized, request)
-	if authorized.Code == http.StatusUnauthorized {
-		t.Fatalf("有效 API Key 未通过 MCP 鉴权：%s", authorized.Body.String())
+	call := func(key string, id int, tool string, arguments map[string]any) (int, map[string]any) {
+		t.Helper()
+		payload := map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "tools/call",
+			"params": map[string]any{
+				"name":      tool,
+				"arguments": arguments,
+			},
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
+		request.Header.Set("Authorization", "Bearer "+key)
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		request.Header.Set("MCP-Protocol-Version", "2025-06-18")
+		recorder := httptest.NewRecorder()
+		protected.ServeHTTP(recorder, request)
+		var response map[string]any
+		if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+			t.Fatalf("MCP 响应 JSON 无效：%v，正文=%s", err, recorder.Body.String())
+		}
+		return recorder.Code, response
+	}
+	status, adminResponse := call(adminKey.Key, 1, "listUsers", map[string]any{})
+	if status != http.StatusOK {
+		t.Fatalf("管理员 MCP 调用状态=%d，响应=%v", status, adminResponse)
+	}
+	adminText, _ := json.Marshal(adminResponse)
+	if !strings.Contains(string(adminText), `"httpStatus":200`) || !strings.Contains(string(adminText), `"username":"admin"`) {
+		t.Fatalf("MCP 没有以 API Key 用户身份返回账号列表：%s", adminText)
+	}
+	status, userResponse := call(ordinaryKey.Key, 2, "listUsers", map[string]any{})
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(userResponse), "httpStatus:403") {
+		t.Fatalf("普通用户未沿用 REST 角色授权：status=%d response=%v", status, userResponse)
+	}
+	status, versionResponse := call(ordinaryKey.Key, 3, "getPanelVersion", map[string]any{})
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(versionResponse), "httpStatus:200") {
+		t.Fatalf("普通用户无法经 MCP 调用只读 REST：status=%d response=%v", status, versionResponse)
+	}
+	entries, err := auditStore.List(context.Background(), admin.ID, 0, 10)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("MCP 只读调用不应产生业务审计：entries=%+v err=%v", entries, err)
+	}
+	status, created := call(adminKey.Key, 4, "createUser", map[string]any{
+		"body": map[string]any{"username": "created-by-mcp", "password": "correct horse battery staple", "role": "user"},
+	})
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(created), "httpStatus:201") {
+		t.Fatalf("MCP 未透传已授权 REST 写操作：status=%d response=%v", status, created)
+	}
+	entries, err = auditStore.List(context.Background(), admin.ID, 0, 10)
+	if err != nil || len(entries) != 1 || entries[0].Operation != "createUser" || entries[0].Transport != "mcp" {
+		t.Fatalf("MCP 写操作审计归属不正确：entries=%+v err=%v", entries, err)
 	}
 
 	spec, err := api.GetSpec()
@@ -82,6 +169,32 @@ func TestMCPUsesOpenAPIToolNameAndAPIKeyGate(t *testing.T) {
 	operation := spec.Paths.Find("/api/v1/version").Get
 	if got := operation.Extensions["x-mcp-tool"]; got != "get_panel_version" {
 		t.Fatalf("OpenAPI MCP 工具名=%v", got)
+	}
+	registered := mcpOperations(spec)
+	for path, item := range spec.Paths.Map() {
+		for method, routeOperation := range item.Operations() {
+			if routeOperation == nil || routeOperation.OperationID == "" {
+				continue
+			}
+			want := mcpOperationAllowed(path, routeOperation)
+			_, got := registered[routeOperation.OperationID]
+			if want != got || (want && !slices.Contains(tools, routeOperation.OperationID)) {
+				t.Errorf("OpenAPI MCP operation 映射不一致：%s %s (%s)，allowed=%t registered=%t", method, path, routeOperation.OperationID, want, got)
+			}
+		}
+	}
+	if len(tools) != len(registered)+1 {
+		t.Fatalf("MCP 运行状态工具表未包含全部 REST 操作：tools=%d operations=%d", len(tools), len(registered))
+	}
+	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
+		t.Fatal(err)
+	}
+	revoked := httptest.NewRecorder()
+	revokedRequest := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+	revokedRequest.Header.Set("Authorization", "Bearer "+ordinaryKey.Key)
+	protected.ServeHTTP(revoked, revokedRequest)
+	if revoked.Code != http.StatusUnauthorized {
+		t.Fatalf("撤销 API Key 后 MCP 仍可访问：状态=%d 正文=%s", revoked.Code, revoked.Body.String())
 	}
 }
 

@@ -28,22 +28,19 @@ func (s *Server) instanceActor(c *gin.Context, adminOnly, requireOrigin bool) (i
 		writeError(c, http.StatusServiceUnavailable, "实例服务不可用，请稍后重试")
 		return instances.Actor{}, false
 	}
-	token, _ := c.Cookie(sessionCookie)
-	sessionID, err := s.Store.InstanceSessionID(c.Request.Context(), token, u.ID)
+	var sessionID string
+	var err error
+	if _, ok := mcpPrincipal(c.Request.Context()); ok {
+		sessionID, err = s.Store.InstanceAPIKeyID(c.Request.Context(), bearerKey(c.GetHeader("Authorization")), u.ID)
+	} else {
+		token, _ := c.Cookie(sessionCookie)
+		sessionID, err = s.Store.InstanceSessionID(c.Request.Context(), token, u.ID)
+	}
 	if err != nil {
 		s.instanceError(c, err)
 		return instances.Actor{}, false
 	}
-	return instances.Actor{User: u, SessionID: sessionID, IP: c.ClientIP(), Recheck: func() error {
-		current, err := s.Store.Session(token)
-		if err != nil {
-			return err
-		}
-		if current.ID != u.ID || current.Role != u.Role {
-			return store.ErrSessionNotFound
-		}
-		return nil
-	}}, true
+	return instances.Actor{User: u, SessionID: sessionID, IP: c.ClientIP(), Recheck: s.recheckActor(c, u)}, true
 }
 
 func (s *Server) instanceError(c *gin.Context, err error) {

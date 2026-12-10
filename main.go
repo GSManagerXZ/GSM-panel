@@ -266,6 +266,10 @@ func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.En
 		if strings.HasPrefix(c.Request.URL.Path, "/api/") || c.Request.URL.Path == "/mcp" {
 			c.Header("Cache-Control", "no-store")
 		}
+		if expected, ok := c.Request.Context().Value(mcpRouteKey{}).(string); ok && expected != c.FullPath() {
+			c.AbortWithStatusJSON(http.StatusBadRequest, api.ErrorResponse{Error: "路径参数不匹配所选 MCP 操作，请修正后重试"})
+			return
+		}
 		c.Next()
 		if c.Writer.Status() >= http.StatusInternalServerError {
 			app.Logger.Error("面板请求未完成", "route", c.FullPath(), "status", c.Writer.Status())
@@ -274,7 +278,7 @@ func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.En
 	api.RegisterHandlersWithOptions(router, app, api.GinServerOptions{ErrorHandler: func(c *gin.Context, _ error, status int) {
 		c.AbortWithStatusJSON(status, api.ErrorResponse{Error: "请求参数格式不正确，请修正后重试"})
 	}})
-	mcpServer, tools, err := newMCPServer(app)
+	mcpServer, tools, err := newMCPServer(app, router)
 	if err != nil {
 		return nil, err
 	}
@@ -285,9 +289,14 @@ func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.En
 		MaxRequestBodyBytes:          1 << 20,
 		PropagateRequestCancellation: true,
 	})
-	router.POST("/mcp", gin.WrapH(apiKeyHandler(app, mcpHandler)))
-	router.GET("/mcp", gin.WrapH(apiKeyHandler(app, mcpHandler)))
-	router.DELETE("/mcp", gin.WrapH(apiKeyHandler(app, mcpHandler)))
+	protectedMCP := apiKeyHandler(app, mcpHandler)
+	serveMCP := func(c *gin.Context) {
+		ctx := context.WithValue(c.Request.Context(), mcpIPKey{}, c.ClientIP())
+		protectedMCP.ServeHTTP(c.Writer, c.Request.WithContext(ctx))
+	}
+	router.POST("/mcp", serveMCP)
+	router.GET("/mcp", serveMCP)
+	router.DELETE("/mcp", serveMCP)
 	router.NoRoute(func(c *gin.Context) {
 		serveWeb(c, static)
 	})
@@ -364,34 +373,6 @@ func promptLine(reader *bufio.Reader, prompt string) (string, error) {
 	fmt.Print(prompt)
 	line, err := reader.ReadString('\n')
 	return strings.TrimSpace(line), err
-}
-
-func newMCPServer(app *server.Server) (*mcp.Server, []string, error) {
-	spec, err := api.GetSpec()
-	if err != nil {
-		return nil, nil, fmt.Errorf("读取嵌入的 OpenAPI 契约失败：%w", err)
-	}
-	pathItem := spec.Paths.Find("/api/v1/version")
-	if pathItem == nil || pathItem.Get == nil {
-		return nil, nil, fmt.Errorf("OpenAPI 契约缺少 MCP 版本查询操作")
-	}
-	operation := pathItem.Get
-	toolName, ok := operation.Extensions["x-mcp-tool"].(string)
-	if !ok || toolName == "" {
-		return nil, nil, fmt.Errorf("OpenAPI 版本查询操作缺少有效的 x-mcp-tool")
-	}
-
-	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "gsm-panel", Title: "GSManager 面板", Version: app.Version}, nil)
-	mcp.AddTool[struct{}, api.VersionResponse](mcpServer, &mcp.Tool{
-		Name:        toolName,
-		Title:       operation.Summary,
-		Description: operation.Description,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
-	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, api.VersionResponse, error) {
-		return nil, api.VersionResponse{Version: app.Version}, nil
-	})
-
-	return mcpServer, []string{toolName}, nil
 }
 
 func apiKeyHandler(app *server.Server, next http.Handler) http.Handler {
@@ -471,5 +452,3 @@ func scheme(https bool) string {
 	}
 	return "http"
 }
-
-func boolPtr(value bool) *bool { return &value }

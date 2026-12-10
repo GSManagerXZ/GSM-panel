@@ -205,7 +205,7 @@ func deletionAuditLabel(op *operationRecord, label string) string {
 }
 
 func (s *Service) writeLifecycleAudit(ctx context.Context, op *operationRecord, code, label, outcome string) {
-	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP}, code, label+"："+op.NodeName+" / "+op.Name, op.NodeID+"/"+op.InstanceID+"/"+op.ID, outcome)
+	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID}, code, label+"："+op.NodeName+" / "+op.Name, op.NodeID+"/"+op.InstanceID+"/"+op.ID, outcome)
 }
 
 func (s *Service) enqueueOperation(ctx context.Context, op *operationRecord) error {

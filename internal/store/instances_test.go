@@ -158,10 +158,30 @@ func TestInstanceQueuedDispatchRequiresSameSession(t *testing.T) {
 	if err := s.CheckInstanceSession(ctx, id, u.ID+1); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatal("不可借用其他会话", err)
 	}
+	key, err := s.CreateAPIKey(u.ID, token, "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyID, err := s.InstanceAPIKeyID(ctx, key.Key, u.ID)
+	if err != nil || keyID != "key:"+key.ID {
+		t.Fatalf("未取得非凭据密钥引用：%v", err)
+	}
 	if err := s.RevokeSession(token); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CheckInstanceSession(ctx, id, u.ID); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatal("注销后不应再派发", err)
+	}
+	if until, err := s.InstanceSessionUntil(ctx, keyID, u.ID); err != nil || !until.IsZero() {
+		t.Fatalf("API Key 不应受浏览器登出影响：%v %v", until, err)
+	}
+	if err := s.CheckInstanceSession(ctx, keyID, u.ID+1); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatal("不可借用其他账号的 API Key", err)
+	}
+	if _, err := s.RevokeAPIKey(u.ID, key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CheckInstanceSession(ctx, keyID, u.ID); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatal("撤销 API Key 后不应再派发", err)
 	}
 }

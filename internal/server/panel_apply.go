@@ -93,10 +93,8 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 		s.failPanelApply(c, err)
 		return
 	}
-	cookie, _ := c.Cookie(sessionCookie)
-	confirmed, err := s.Store.Session(cookie)
-	if err != nil || confirmed.ID != actor.ID || confirmed.Role != "admin" {
-		writeError(c, http.StatusUnauthorized, "交接前会话已失效，未应用升级；请重新登录后核对原编号")
+	if err := s.recheckActor(c, actor)(); err != nil {
+		writeError(c, http.StatusUnauthorized, "交接前凭据已失效，未应用升级；请用有效凭据核对原编号")
 		return
 	}
 	published, err := s.PanelUpdater.Publish(inspectionID)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -65,6 +66,41 @@ func TestSessionRoutesUseSameCookieAuthorization(t *testing.T) {
 	}
 	if payload.Transport.Warning == nil || *payload.Transport.Warning == "" {
 		t.Fatal("HTTP 明文风险提示缺失")
+	}
+}
+
+func TestAuthenticateAPIKeyHeaderSchemeIsCaseInsensitive(t *testing.T) {
+	data, err := store.Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	user, session, err := data.Login("admin", "correct horse battery staple", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := data.CreateAPIKey(user.ID, session, "auth-scheme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, header := range []string{
+		"Bearer " + key.Key,
+		"bearer " + key.Key,
+		"BEARER " + key.Key,
+		"  BeArEr   " + key.Key + "  ",
+	} {
+		got, err := AuthenticateAPIKeyHeader(header, data)
+		if err != nil || got.ID != user.ID {
+			t.Errorf("有效 Bearer 方案未识别，第 %d 种形式：user=%+v err=%v", i, got, err)
+		}
+	}
+	for i, header := range []string{"", "Bearer", "Bearer ", "Basic " + key.Key} {
+		if _, err := AuthenticateAPIKeyHeader(header, data); err != store.ErrKeyNotFound {
+			t.Errorf("无效 Authorization 方案未拒绝，第 %d 种形式：err=%v", i, err)
+		}
 	}
 }
 

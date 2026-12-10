@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -116,11 +117,40 @@ func (s *Store) InstanceSessionID(ctx context.Context, token string, userID int6
 	}
 	return
 }
+
+const instanceKeyPrefix = "key:"
+
+func IsInstanceAPIKeyID(id string) bool { return strings.HasPrefix(id, instanceKeyPrefix) }
+
+// InstanceAPIKeyID 只返回不可用于登录的密钥行号，区分浏览器会话和 MCP 调用。
+func (s *Store) InstanceAPIKeyID(ctx context.Context, key string, userID int64) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT k.id FROM api_keys k LEFT JOIN user_login_state st ON st.user_id=k.user_id
+WHERE k.key_hash=? AND k.user_id=? AND k.revoked=0 AND st.locked_password_hash IS NULL`, tokenHash(key), userID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrSessionNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return instanceKeyPrefix + id, nil
+}
+
 func (s *Store) CheckInstanceSession(ctx context.Context, id string, userID int64) error {
 	_, err := s.InstanceSessionUntil(ctx, id, userID)
 	return err
 }
 func (s *Store) InstanceSessionUntil(ctx context.Context, id string, userID int64) (time.Time, error) {
+	if keyID, ok := strings.CutPrefix(id, instanceKeyPrefix); ok {
+		var active int
+		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM api_keys k LEFT JOIN user_login_state st ON st.user_id=k.user_id
+WHERE k.id=? AND k.user_id=? AND k.revoked=0 AND st.locked_password_hash IS NULL`, keyID, userID).Scan(&active)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = ErrSessionNotFound
+		}
+		// API Key 无固定截止时间；调用者仍需周期复查撤销和封禁。
+		return time.Time{}, err
+	}
 	var seconds int64
 	err := s.db.QueryRowContext(ctx, `SELECT s.expires_at FROM sessions s LEFT JOIN user_login_state st ON st.user_id=s.user_id WHERE s.id=? AND s.user_id=? AND s.revoked=0 AND s.expires_at>unixepoch() AND st.locked_password_hash IS NULL`, id, userID).Scan(&seconds)
 	if errors.Is(err, sql.ErrNoRows) {

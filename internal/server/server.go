@@ -242,6 +242,9 @@ func (s *Server) RevokeAPIKey(c *gin.Context, keyID string) {
 }
 
 func (s *Server) session(c *gin.Context) (store.User, bool) {
+	if user, ok := mcpPrincipal(c.Request.Context()); ok {
+		return user, true
+	}
 	token, err := c.Cookie(sessionCookie)
 	if err != nil || token == "" {
 		writeError(c, http.StatusUnauthorized, "需要有效的浏览器会话")
@@ -260,13 +263,20 @@ func (s *Server) session(c *gin.Context) (store.User, bool) {
 	return user, true
 }
 
+func bearerKey(value string) string {
+	scheme, key, ok := strings.Cut(strings.TrimSpace(value), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(key)
+}
+
 func AuthenticateAPIKeyHeader(value string, data *store.Store) (store.User, error) {
-	value = strings.TrimSpace(value)
-	prefix := "Bearer "
-	if !strings.HasPrefix(value, prefix) || strings.TrimSpace(strings.TrimPrefix(value, prefix)) == "" {
+	key := bearerKey(value)
+	if key == "" {
 		return store.User{}, store.ErrKeyNotFound
 	}
-	return data.APIKey(strings.TrimSpace(strings.TrimPrefix(value, prefix)))
+	return data.APIKey(key)
 }
 
 func (s *Server) apiKey(c *gin.Context) (store.User, bool) {
@@ -347,6 +357,9 @@ func writeError(c *gin.Context, status int, message string) {
 }
 
 func sameOrigin(c *gin.Context, https bool) bool {
+	if _, ok := mcpPrincipal(c.Request.Context()); ok {
+		return true
+	}
 	origin := strings.TrimSpace(c.GetHeader("Origin"))
 	if origin == "" {
 		writeError(c, http.StatusForbidden, "写请求缺少来源校验信息，浏览器请求未执行；请从面板页面重试")

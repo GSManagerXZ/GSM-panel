@@ -238,7 +238,29 @@ func TestInstanceFileRepairUsesStoredOutcomeWithoutContactingNode(t *testing.T) 
 }
 
 func TestInstanceFileTransferNeverRenewsRevokedSession(t *testing.T) {
+	t.Run("browser", func(t *testing.T) { testRevokedTransferCredential(t, false) })
+	t.Run("mcp", func(t *testing.T) { testRevokedTransferCredential(t, true) })
+}
+
+func testRevokedTransferCredential(t *testing.T, mcp bool) {
 	s, w, a, token, r, binding := fileFixture(t)
+	var key store.APIKey
+	if mcp {
+		var err error
+		key, err = s.db.CreateAPIKey(a.User.ID, token, "mcp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.SessionID, err = s.db.InstanceAPIKeyID(t.Context(), key.Key, a.User.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Recheck = func() error { return s.db.CheckInstanceSession(t.Context(), a.SessionID, a.User.ID) }
+		r.ExpiresAt = nil
+		if err := s.put(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ctx := t.Context()
 	var renewed, revoked int
 	w.call = func(action, _ string, _ map[string]any) (map[string]any, error) {
@@ -257,8 +279,12 @@ func TestInstanceFileTransferNeverRenewsRevokedSession(t *testing.T) {
 		return map[string]any{}, nil
 	}
 	w.transfer = func(node, p string, scope map[string]any, upload, secure bool, now, until time.Time) (instancewire.FileTicket, error) {
-		if node != r.NodeID || p != "x.dat" || !upload || secure || !reflect.DeepEqual(scope, binding) || !until.Equal(*r.ExpiresAt) {
-			t.Fatal(node, p, upload, secure, scope, until, r.ExpiresAt)
+		expected := now.Add(fileAPIKeyTransferLimit)
+		if r.ExpiresAt != nil {
+			expected = *r.ExpiresAt
+		}
+		if node != r.NodeID || p != "x.dat" || !upload || secure || !reflect.DeepEqual(scope, binding) || !until.Equal(expected) {
+			t.Fatal(node, p, upload, secure, scope, until, expected)
 		}
 		return instancewire.FileTicket{ID: "direct-id", URL: "http://node.test/token", ExpiresAt: now.Add(time.Minute)}, nil
 	}
@@ -286,7 +312,11 @@ func TestInstanceFileTransferNeverRenewsRevokedSession(t *testing.T) {
 	if renewed != 1 || revoked != 0 {
 		t.Fatal(renewed, revoked)
 	}
-	if err := s.db.RevokeSession(token); err != nil {
+	if mcp {
+		if _, err := s.db.RevokeAPIKey(a.User.ID, key.ID); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := s.db.RevokeSession(token); err != nil {
 		t.Fatal(err)
 	}
 	s.renewFileTransfer(ctx, view.ID)

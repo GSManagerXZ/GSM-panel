@@ -24,10 +24,14 @@ func (s *Server) recordOperation(c *gin.Context, actor store.User, started time.
 		status = 0
 	}
 	route := strings.NewReplacer(":keyID", "{keyID}", ":userID", "{userID}", ":date", "{date}").Replace(c.FullPath())
+	transport := "rest"
+	if _, ok := mcpPrincipal(c.Request.Context()); ok {
+		transport = "mcp"
+	}
 	entry := audit.Entry{
 		OccurredAt: started.UTC(), UserID: actor.ID, Username: actor.Username, RequesterIP: c.ClientIP(),
 		Operation: code, OperationLabel: label, TargetID: targetID, Outcome: outcome,
-		Transport: "rest", Method: c.Request.Method, Route: route, Status: status, DurationMS: time.Since(started).Milliseconds(),
+		Transport: transport, Method: c.Request.Method, Route: route, Status: status, DurationMS: time.Since(started).Milliseconds(),
 	}
 	// 即使客户端断开，也要尽力保留已经执行的操作。
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Second)

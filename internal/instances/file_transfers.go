@@ -10,12 +10,14 @@ import (
 
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 const fileRenewInterval = 5 * time.Second
+const fileAPIKeyTransferLimit = time.Hour
 
 type FileTransferInput struct {
 	Direction    string `json:"direction"`
@@ -62,6 +64,13 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 		return FileTransferTicket{}, err
 	}
 	now := s.now()
+	if store.IsInstanceAPIKeyID(a.SessionID) {
+		// Key 不随浏览器会话到期；仍为本次传输设定绝对期限，并继续复查短租约。
+		limit := now.Add(fileAPIKeyTransferLimit)
+		if deadline == nil || deadline.After(limit) {
+			deadline = &limit
+		}
+	}
 	if deadline == nil || deadline.Unix() <= now.Unix() {
 		return FileTransferTicket{}, fileConflict("本次会话或实例授权即将到期，未签发直传票据")
 	}
@@ -189,7 +198,7 @@ func (s *Service) fileTransferAuthorized(ctx context.Context, r fileReceipt) boo
 	if err != nil || fresh.WorkDir != r.WorkDir || fresh.NodeID != r.Node || fresh.Deleting {
 		return false
 	}
-	if deadline, err := s.StreamExpiry(ctx, a, r.Instance); err != nil || deadline == nil || deadline.Before(r.TransferUntil) {
+	if deadline, err := s.StreamExpiry(ctx, a, r.Instance); err != nil || (deadline == nil && !store.IsInstanceAPIKeyID(r.Session)) || (deadline != nil && deadline.Before(r.TransferUntil)) {
 		// 缩短期限时撤销旧票，不让旧票活到缩短后的截止时刻。
 		return false
 	}

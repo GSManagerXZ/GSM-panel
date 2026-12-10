@@ -30,17 +30,7 @@ func (s *Server) nodeAdmin(c *gin.Context, write bool) (store.User, bool) {
 }
 
 func (s *Server) nodeAuthorization(c *gin.Context, actor store.User) func() error {
-	token, _ := c.Cookie(sessionCookie)
-	return func() error {
-		u, err := s.Store.Session(token)
-		if err != nil {
-			return err
-		}
-		if actor.ID != u.ID || u.Role != "admin" {
-			return store.ErrSessionNotFound
-		}
-		return nil
-	}
+	return s.recheckActor(c, actor)
 }
 
 func (s *Server) nodeError(c *gin.Context, err error) {

@@ -248,6 +248,8 @@ func (s *Service) record(ctx context.Context, a Actor, code, label, target, outc
 		a.User.Username = "系统调度"
 	} else if code == "useInstanceTerminal" {
 		transport = "ws"
+	} else if store.IsInstanceAPIKeyID(a.SessionID) {
+		transport = "mcp"
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
