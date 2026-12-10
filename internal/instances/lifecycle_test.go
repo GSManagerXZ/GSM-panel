@@ -8,11 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
+	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 type lifecycleWire struct {
@@ -312,17 +315,50 @@ func TestLifecycleReconcileLostTaskWithoutReplayOrNewGeneration(t *testing.T) {
 }
 
 func TestLifecycleForceDoesNotWaitForTaskPoll(t *testing.T) {
+	t.Run("原生单实例", func(t *testing.T) { checkForceDuringPoll(t, false, false) })
+	t.Run("Docker镜像锁忙单实例", func(t *testing.T) { checkForceDuringPoll(t, true, false) })
+	t.Run("Docker镜像锁忙批量", func(t *testing.T) { checkForceDuringPoll(t, true, true) })
+}
+
+func checkForceDuringPoll(t *testing.T, docker, batch bool) {
 	s, w, r, _ := newLifecycle(t)
 	ctx := t.Context()
 	a, _ := lifecycleAdmin(t, s)
-	w.snap.State, w.snap.RunID, w.snap.RunMode = "running", operationID(), "pty"
+	if docker {
+		r.ID, r.Provider, r.Mode = operationID(), instancewire.Docker, "docker"
+		if err := s.put(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		schema, err := structpb.NewStruct(map[string]any{"properties": map[string]any{"config": map[string]any{"properties": map[string]any{"mode": map[string]any{"enum": []any{"docker"}}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		node := dockerDeleteCapsNode{actions: []*pb.Action{
+			{Name: "instance.get"}, {Name: "instance.list"}, {Name: "instance.save", InputSchema: schema}, {Name: "image.list"},
+			{Name: startAction, Asynchronous: true}, {Name: directStopAction, Asynchronous: true}, {Name: forceAction},
+		}}
+		images := cleanupCapsInvoke(func(req *pb.InvokeRequest) (*pb.InvokeReply, error) {
+			if req.GetAction() != "image.list" {
+				return nil, errors.New("错误探测动作")
+			}
+			if w.snap.State == "stopping" {
+				return nil, status.Error(codes.Unavailable, "容器插件正在核对另一项操作，请稍后查询")
+			}
+			out, err := structpb.NewStruct(map[string]any{"images": []any{}})
+			return &pb.InvokeReply{RequestId: req.GetRequestId(), Output: out}, err
+		})
+		s.wire = cleanupGateway{lifecycleWire: w, caps: instancewire.New(func(_ context.Context, _ string, fn func(store.Node, *agentclient.Client) error) error {
+			return fn(store.Node{ID: r.NodeID}, &agentclient.Client{Node: node, Invoke: images})
+		})}
+	}
+	w.snap.State, w.snap.RunID, w.snap.RunMode, w.snap.Mode = "running", operationID(), r.Mode, r.Mode
 	oldRun := w.snap.RunID
 	v, err := s.Power(ctx, a, r.ID, "restart")
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.submit = func(action, key string, in map[string]any) (string, error) {
-		if action != nativeStopAction || str(in, "runId") != oldRun {
+		if action != stopAction(r.Provider) || str(in, "runId") != oldRun {
 			t.Fatal(action, in)
 		}
 		return "original-stop", nil
@@ -331,6 +367,14 @@ func TestLifecycleForceDoesNotWaitForTaskPoll(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.snap.State = "stopping"
+	if view, err := s.Detail(ctx, a, r.ID); err != nil || !view.ForceStop || view.State != "stopping" || view.RunID != oldRun {
+		t.Fatal("停止中的原代次应提供立即终止", view, err)
+	}
+	w.snap.RunID = operationID()
+	if _, err := s.Power(ctx, a, r.ID, "forceStop"); !errors.Is(err, ErrConflict) {
+		t.Fatal("不得强停另一代次", err)
+	}
+	w.snap.RunID = oldRun
 	entered, release := make(chan struct{}), make(chan struct{})
 	w.task = func(action, key, id string) (instancewire.TaskResult, error) {
 		if id != "original-stop" {
@@ -354,7 +398,30 @@ func TestLifecycleForceDoesNotWaitForTaskPoll(t *testing.T) {
 		err  error
 	}
 	forced := make(chan response, 1)
-	go func() { f, e := s.Power(ctx, a, r.ID, "forceStop"); forced <- response{f, e} }()
+	go func() {
+		if !batch {
+			f, e := s.Power(ctx, a, r.ID, "forceStop")
+			forced <- response{f, e}
+			return
+		}
+		if _, err := s.BatchPower(ctx, a, PowerBatchInput{RequestID: operationID(), InstanceIDs: []string{r.ID}, Action: "forceStop"}); err != nil {
+			forced <- response{err: err}
+			return
+		}
+		ops, err := s.operations(ctx, r.ID, true)
+		for _, op := range ops {
+			if op.Action != "forceStop" {
+				continue
+			}
+			if err = s.advanceOperation(ctx, op.ID, r.ID); err != nil {
+				break
+			}
+			f, e := s.Operation(ctx, a, op.ID)
+			forced <- response{f, e}
+			return
+		}
+		forced <- response{err: errors.Join(err, errors.New("未找到可派发的批次强停操作"))}
+	}()
 	var fv OperationView
 	select {
 	case f := <-forced:
@@ -530,5 +597,5 @@ func TestLifecycleDockerKeepExplicitRejectionPreservesAndUnlocks(t *testing.T) {
 }
 
 func stopReply(r Record, run, mode string) map[string]any {
-	return map[string]any{"instanceId": r.RemoteID, "name": r.Name, "config": map[string]any{"mode": "pty"}, "revision": float64(r.Revision), "state": "exited", "run": map[string]any{"state": "exited", "mode": "pty", "runId": run}, "stopMode": mode}
+	return map[string]any{"instanceId": r.RemoteID, "name": r.Name, "config": map[string]any{"mode": r.Mode}, "revision": float64(r.Revision), "state": "exited", "run": map[string]any{"state": "exited", "mode": r.Mode, "runId": run}, "stopMode": mode}
 }

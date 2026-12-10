@@ -286,7 +286,7 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 					return nil, status.Error(codes.NotFound, "实例不存在")
 				case "image.list":
 					if legacy {
-						return nil, status.Error(codes.Unavailable, "Engine 未就绪")
+						return nil, status.Error(codes.Unavailable, "容器插件正在核对另一项操作，请稍后查询")
 					}
 					out = `{"images":[{"id":"sha256:1","tags":["game:latest","game:latest"]},{"id":"sha256:2","tags":[]}]}`
 				case "file.directoryCapabilities":
@@ -309,7 +309,7 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 			t.Fatal(c)
 		}
 		if legacy {
-			if !slices.Equal(c.Modes, []string{"native", "pty"}) || len(c.Limits) != 0 || c.GracefulStop || c.ForceStop || c.DirectoryBinding || c.DirectoryPreview {
+			if !slices.Equal(c.Modes, []string{"native", "pty"}) || len(c.Limits) != 0 || c.GracefulStop || c.ForceStop || c.DirectoryBinding || c.DirectoryPreview || !c.CanForceStopRun("docker") || c.CanForceStopRun("pty") {
 				t.Fatal(c)
 			}
 			continue
@@ -321,6 +321,23 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 		if err != nil || strings.Contains(string(raw), "generation") || strings.Contains(string(raw), "instance.save") {
 			t.Fatal(string(raw), err)
 		}
+	}
+}
+
+func TestDockerForceStopRequiresCompatibleActions(t *testing.T) {
+	for name, actions := range map[string][]*pb.Action{
+		"缺少强停":     {{Name: "instance.get"}, {Name: "instance.stop", Asynchronous: true}},
+		"停止不是持久任务": {{Name: "instance.get"}, {Name: "instance.stop"}, {Name: "instance.forceStop"}},
+		"强停不是短控制":  {{Name: "instance.get"}, {Name: "instance.stop", Asynchronous: true}, {Name: "instance.forceStop", Asynchronous: true}},
+		"缺少状态查询":   {{Name: "instance.stop", Asynchronous: true}, {Name: "instance.forceStop"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &agentclient.Client{Node: nodeStub{caps: []*pb.Capability{{PluginId: Docker, Actions: actions}}}}
+			caps, err := local(c).Capabilities(t.Context(), "node")
+			if err != nil || caps.CanForceStopRun("docker") {
+				t.Fatal(caps, err)
+			}
+		})
 	}
 }
 

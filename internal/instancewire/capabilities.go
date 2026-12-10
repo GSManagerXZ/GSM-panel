@@ -116,6 +116,15 @@ func (c Caps) SupportsAction(plugin, action string, asynchronous bool) bool {
 	return a != nil && a.GetAsynchronous() == asynchronous
 }
 
+// CanForceStopRun 用于已经核实运行模式的实例；Docker 停机持锁时镜像列表可能读不到。
+func (c Caps) CanForceStopRun(mode string) bool {
+	if mode == "docker" {
+		return c.SupportsAction(Docker, "instance.get", false) && c.SupportsAction(Docker, "instance.stop", true) &&
+			c.SupportsAction(Docker, "instance.forceStop", false)
+	}
+	return c.ByMode[mode].ForceStop
+}
+
 func (c *Caps) add(mode string, m ModeCaps) {
 	c.Modes = append(c.Modes, mode)
 	c.ByMode[mode] = m
@@ -263,7 +272,7 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 					Resources: c.SupportsAction(Docker, resourceGet, false) && slices.Contains(streams[Docker], resourceMethod),
 					Limits:    property(config, "limits") != nil, UDP: advertisedEnum(property(ports, "protocol"), "udp"),
 					Env: property(config, "env") != nil, WorkingDir: property(config, "workingDir") != nil,
-					GracefulStop: grace, StopInput: stopInput, ForceStop: grace && c.SupportsAction(Docker, "instance.forceStop", false)})
+					GracefulStop: grace, StopInput: stopInput, ForceStop: c.CanForceStopRun("docker")})
 			} else {
 				c.Reasons = append(c.Reasons, "无法核实 Docker Engine 和本机镜像；检查节点后重试")
 			}

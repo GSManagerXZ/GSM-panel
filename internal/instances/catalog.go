@@ -54,8 +54,8 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		v.Mode = "unknown"
 	}
 	if v.RunID != "" && (v.State == "running" || v.State == "stopping") {
-		mode := c.ByMode[v.RunMode]
-		v.GracefulStop, v.ForceStop = mode.GracefulStop, mode.ForceStop
+		v.GracefulStop = c.ByMode[v.RunMode].GracefulStop
+		v.ForceStop = c.CanForceStopRun(v.RunMode)
 	}
 	v.ExpiryPending = r.ExpiresAt != nil && !s.now().Before(*r.ExpiresAt) && v.State != "stopped" && v.State != "exited"
 	if admin {

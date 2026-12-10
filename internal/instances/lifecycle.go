@@ -184,7 +184,7 @@ func (s *Service) planForcePower(ctx context.Context, a Actor, r Record) (operat
 	if err != nil {
 		return operationRecord{}, err
 	}
-	if !caps.ByMode[p.RunMode].ForceStop {
+	if !caps.CanForceStopRun(p.RunMode) {
 		return operationRecord{}, fmt.Errorf("%w：当前运行方不支持立即终止原运行", ErrConflict)
 	}
 	op := s.newOperation(a, r, "forceStop", false)

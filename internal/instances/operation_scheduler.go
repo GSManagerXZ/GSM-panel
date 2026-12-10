@@ -276,7 +276,7 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 	case gracefulStopAction(op.Provider, step.Action):
 		supported = caps.ByMode[op.RunMode].GracefulStop
 	case step.Action == forceAction:
-		supported = caps.ByMode[op.RunMode].ForceStop
+		supported = caps.CanForceStopRun(op.RunMode)
 	case step.Action == removeBound:
 		supported = caps.DirectoryBinding && caps.DirectoryGeneration == str(op.Bindings[i], "generation")
 	}
