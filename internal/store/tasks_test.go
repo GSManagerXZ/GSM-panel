@@ -90,6 +90,145 @@ func TestTaskLifecycleAndOwnerFilteredPagination(t *testing.T) {
 	}
 }
 
+func TestTaskHistoryRetainsLatest100PerOwner(t *testing.T) {
+	data, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	user, err := data.CreateUser("worker", "correct horse battery staple", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	create := func(owner int64) Task {
+		t.Helper()
+		task, err := data.CreateTask(ctx, owner, "test.task", "测试任务")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	other := create(user.ID)
+	local := create(1)
+	if err := data.StartTask(ctx, local.ID); err != nil {
+		t.Fatal(err)
+	}
+	file := ExternalTaskUpdate{ExternalKey: "instance-file-op:old", OwnerID: 1, TaskType: "instance-file.archive", Title: "压缩文件", Status: "running"}
+	receipt, err := data.SyncExternalTask(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if added, err := data.AddInstanceFileReceipt(ctx, "old", now.Add(time.Hour), &now, []byte("running")); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	history := create(1)
+	if err := data.FailTask(ctx, history.ID, "", "测试失败"); err != nil {
+		t.Fatal(err)
+	}
+	var first Task
+	for i := 0; i < 99; i++ {
+		task := create(1)
+		if i == 0 {
+			first = task
+		}
+	}
+	events, stop := data.SubscribeTasks()
+	defer stop()
+	latest, err := data.SyncExternalTask(ctx, ExternalTaskUpdate{ExternalKey: "new-op", OwnerID: 1, TaskType: "test.task", Title: "最新任务", Status: "succeeded"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-events:
+		if event.ID != latest.ID || event.RetainedFromID != first.ID {
+			t.Fatal("保留边界或任务编号不正确", event)
+		}
+	default:
+		t.Fatal("未收到任务保留边界")
+	}
+	mine, err := data.ListTasks(ctx, 1, 0, 101)
+	if err != nil || len(mine) != 100 || mine[0].ID != latest.ID || mine[99].ID != first.ID {
+		t.Fatalf("仅保留按创建顺序的最近 100 条：数量 %d，错误 %v", len(mine), err)
+	}
+	all, err := data.ListTasks(ctx, 0, first.ID, 101)
+	if err != nil || len(all) != 1 || all[0].ID != other.ID {
+		t.Fatal("游标不应绕过单账号的保留边界，也不应淘汰其他账号的任务", all, err)
+	}
+	if _, err := data.GetTask(ctx, history.ID); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatal("超限的已终结记录应从数据库清理", err)
+	}
+	if err := data.UpdateTaskProgress(ctx, local.ID, 80, "旧任务继续执行"); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.CompleteTask(ctx, local.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	file.Status = "succeeded"
+	if err := data.UpdateInstanceFileReceipt(ctx, "old", nil, []byte("completed"), &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range []Task{local, receipt} {
+		if _, err := data.GetTask(ctx, task.ID); !errors.Is(err, ErrTaskNotFound) {
+			t.Fatal("超限的在途任务应在终结后清理", task.ID, err)
+		}
+	}
+	if err := data.UpdateInstanceFileReceipt(ctx, "old", nil, []byte("reconciled"), &file); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := data.InstanceFileReceipt(ctx, "old", now); err != nil || string(b) != "reconciled" {
+		t.Fatal("不可因卡片清理而丢失原业务回执更新", string(b), err)
+	}
+	if task, err := data.SyncExternalTask(ctx, file); err != nil || task.ID != 0 {
+		t.Fatal("重复同步不得重建已经清理的卡片", task, err)
+	}
+	select {
+	case event := <-events:
+		t.Fatal("已淘汰的任务不再推送", event)
+	default:
+	}
+}
+
+func TestTaskHistoryPrunedOnStartup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	data, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = data.Close() })
+	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	_, err = data.db.ExecContext(ctx, `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 101)
+ INSERT INTO panel_tasks(owner_id, task_type, title, status, created_at_ns, updated_at_ns)
+ SELECT 1, 'test.task', '存量任务', 'queued', n, n FROM seq`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.InterruptUnfinishedTasks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.GetTask(ctx, 1); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatal("启动后应清理已过期的历史", err)
+	}
+	tasks, err := data.ListTasks(ctx, 1, 0, 101)
+	if err != nil || len(tasks) != 100 || tasks[0].ID != 101 || tasks[99].ID != 2 || tasks[99].Status != "interrupted" {
+		t.Fatalf("恢复后保留最新且已中断的 100 条：数量 %d，错误 %v", len(tasks), err)
+	}
+}
+
 func TestFileReceiptAndExternalTaskRollBackTogether(t *testing.T) {
 	data, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
 	if err != nil {

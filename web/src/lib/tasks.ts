@@ -6,7 +6,7 @@ import type { TaskScope, TaskStatus, TaskSummary } from '../api/tasks';
 
 export type TaskStreamEvent =
   | { type: 'snapshot'; items: TaskSummary[]; nextBefore?: number }
-  | { type: 'task'; task: TaskSummary }
+  | { type: 'task'; task: TaskSummary; retainedFromId?: number }
   | { type: 'error'; code: string; message: string };
 
 export const TASKS_STREAM_SUBPROTOCOL = 'gsm-tasks-v1';
@@ -87,7 +87,13 @@ export function parseTaskStreamEvent(raw: string): TaskStreamEvent | null {
   }
   if (parsed.type === 'task') {
     const task = readTaskSummary(parsed.task);
-    return task === null ? null : { type: 'task', task };
+    if (task === null) {
+      return null;
+    }
+    const retainedFromId = parsed.retainedFromId;
+    return typeof retainedFromId === 'number' && Number.isSafeInteger(retainedFromId) && retainedFromId > 0
+      ? { type: 'task', task, retainedFromId }
+      : { type: 'task', task };
   }
   if (parsed.type === 'error') {
     return {
@@ -228,6 +234,44 @@ export function taskTypeLabel(type: string): string {
     return '异步任务';
   }
   return TASK_TYPE_LABELS[trimmed] ?? trimmed;
+}
+
+export function advanceTaskRetention(
+  boundaries: Map<number, number>,
+  ownerId: number,
+  retainedFromId: number | undefined,
+): void {
+  if (
+    Number.isSafeInteger(ownerId) && ownerId > 0 &&
+    retainedFromId !== undefined && Number.isSafeInteger(retainedFromId) && retainedFromId > 0
+  ) {
+    boundaries.set(ownerId, Math.max(boundaries.get(ownerId) ?? 0, retainedFromId));
+  }
+}
+
+export function isRetainedTask(task: TaskSummary, boundaries: ReadonlyMap<number, number>): boolean {
+  const boundary = boundaries.get(task.ownerId);
+  return boundary === undefined || task.id >= boundary;
+}
+
+export function filterRetainedTasks(
+  items: TaskSummary[],
+  boundaries: ReadonlyMap<number, number>,
+): TaskSummary[] {
+  return items.filter((task) => isRetainedTask(task, boundaries));
+}
+
+export function retainedTaskDetail(
+  id: number | null,
+  fallback: TaskSummary | null,
+  items: TaskSummary[],
+  boundaries: ReadonlyMap<number, number>,
+): TaskSummary | null {
+  if (id === null) {
+    return null;
+  }
+  const task = items.find((item) => item.id === id) ?? fallback;
+  return task !== null && task.id === id && isRetainedTask(task, boundaries) ? task : null;
 }
 
 /** 插入或更新单条任务，保持按编号降序且无重复 */

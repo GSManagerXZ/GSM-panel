@@ -19,12 +19,13 @@ const (
 )
 
 type taskStreamFrame struct {
-	Type       string            `json:"type"`
-	Items      []api.TaskSummary `json:"items,omitempty"`
-	NextBefore *int64            `json:"nextBefore,omitempty"`
-	Task       *api.TaskSummary  `json:"task,omitempty"`
-	Code       string            `json:"code,omitempty"`
-	Message    string            `json:"message,omitempty"`
+	Type           string            `json:"type"`
+	Items          []api.TaskSummary `json:"items,omitempty"`
+	NextBefore     *int64            `json:"nextBefore,omitempty"`
+	Task           *api.TaskSummary  `json:"task,omitempty"`
+	RetainedFromID int64             `json:"retainedFromId,omitempty"`
+	Code           string            `json:"code,omitempty"`
+	Message        string            `json:"message,omitempty"`
 }
 
 func toAPITaskSummary(task store.Task) api.TaskSummary {
@@ -206,7 +207,7 @@ func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 				continue
 			}
 			summary := toAPITaskSummary(task)
-			if err := writeFrame(taskStreamFrame{Type: "task", Task: &summary}); err != nil {
+			if err := writeFrame(taskStreamFrame{Type: "task", Task: &summary, RetainedFromID: task.RetainedFromID}); err != nil {
 				return
 			}
 		case <-sessionTicker.C:

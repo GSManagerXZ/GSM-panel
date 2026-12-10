@@ -23,10 +23,14 @@ import { useSession } from '../auth/SessionProvider';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { messageOf } from '../lib/format';
 import {
+  advanceTaskRetention,
   classifyTaskNotification,
+  filterRetainedTasks,
   isActiveTaskStatus,
+  isRetainedTask,
   mergeConcurrentTaskUpdates,
   mergeTaskPage,
+  retainedTaskDetail,
   upsertTaskList,
 } from '../lib/tasks';
 import { AsyncTasksDrawer } from './AsyncTasksDrawer';
@@ -88,6 +92,8 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
   const [selectedTaskFallback, setSelectedTaskFallback] = useState<TaskSummary | null>(null);
 
+  const retentionRef = useRef<Map<number, number>>(new Map());
+  const retentionUserRef = useRef<string | undefined>(undefined);
   const knownStatusRef = useRef<Map<number, TaskStatus>>(new Map());
   const initializedRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
@@ -99,8 +105,10 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
   const toggleDrawer = useCallback(() => setDrawerOpen((prev) => !prev), []);
 
   const openTaskDetail = useCallback((task: TaskSummary) => {
-    setSelectedTaskId(task.id);
-    setSelectedTaskFallback(task);
+    if (isRetainedTask(task, retentionRef.current)) {
+      setSelectedTaskId(task.id);
+      setSelectedTaskFallback(task);
+    }
   }, []);
 
   const closeTaskDetail = useCallback(() => {
@@ -139,8 +147,7 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
                 event.stopPropagation();
                 Notification.close(noticeId);
                 setDrawerOpen(true);
-                setSelectedTaskId(task.id);
-                setSelectedTaskFallback(task);
+                openTaskDetail(task);
               }}
             >
               查看异步任务
@@ -153,15 +160,20 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
         },
       });
     },
-    [],
+    [openTaskDetail],
   );
 
   const applyIncomingTask = useCallback(
-    (incoming: TaskSummary) => {
+    (incoming: TaskSummary, retainedFromId?: number) => {
+      advanceTaskRetention(retentionRef.current, incoming.ownerId, retainedFromId);
+      setTasks((current) => filterRetainedTasks(current, retentionRef.current));
+      if (!isRetainedTask(incoming, retentionRef.current)) {
+        return;
+      }
       refreshUpdatesRef.current?.set(incoming.id, incoming);
       const prev = knownStatusRef.current.get(incoming.id);
       knownStatusRef.current.set(incoming.id, incoming.status);
-      setTasks((current) => upsertTaskList(current, incoming));
+      setTasks((current) => filterRetainedTasks(upsertTaskList(current, incoming), retentionRef.current));
       if (initializedRef.current) {
         emitNotification(incoming, prev);
       }
@@ -171,6 +183,7 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
 
   const applySnapshot = useCallback(
     (items: TaskSummary[], cursor: number | undefined) => {
+      items = filterRetainedTasks(items, retentionRef.current);
       if (!initializedRef.current) {
         const nextMap = new Map<number, TaskStatus>();
         for (const item of items) {
@@ -260,12 +273,13 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
       if (loadMoreRequestRef.current !== request) {
         return;
       }
-      for (const item of page.items) {
+      const retainedItems = filterRetainedTasks(page.items, retentionRef.current);
+      for (const item of retainedItems) {
         if (!knownStatusRef.current.has(item.id)) {
           knownStatusRef.current.set(item.id, item.status);
         }
       }
-      setTasks((prev) => mergeTaskPage(prev, page.items));
+      setTasks((prev) => filterRetainedTasks(mergeTaskPage(prev, retainedItems), retentionRef.current));
       setNextBefore(page.nextBefore);
       setError(null);
     } catch (err: unknown) {
@@ -283,6 +297,8 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
   // 登录态与范围变更时建立实时 WebSocket 订阅，并在断线后指数退避重连
   useEffect(() => {
     if (!authenticated) {
+      retentionRef.current = new Map();
+      retentionUserRef.current = undefined;
       setTasks([]);
       setNextBefore(undefined);
       setDrawerOpen(false);
@@ -293,6 +309,10 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (retentionUserRef.current !== user?.username) {
+      retentionRef.current = new Map();
+      retentionUserRef.current = user?.username;
+    }
     let disposed = false;
     let socket: WebSocket | null = null;
     let reconnectTimer = 0;
@@ -342,7 +362,7 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
           setLoadingMore(false);
           applySnapshot(frame.items, frame.nextBefore);
         } else if (frame.type === 'task') {
-          applyIncomingTask(frame.task);
+          applyIncomingTask(frame.task, frame.retainedFromId);
         } else if (frame.type === 'error') {
           setStreamState('error');
           setError(frame.message === '' ? '实时任务连接已中断' : frame.message);
@@ -393,19 +413,17 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
         socket.close();
       }
     };
-  }, [authenticated, effectiveScope, applyIncomingTask, applySnapshot]);
+  }, [authenticated, user?.username, effectiveScope, applyIncomingTask, applySnapshot]);
 
   const activeCount = useMemo(
     () => tasks.reduce((count, item) => count + (isActiveTaskStatus(item.status) ? 1 : 0), 0),
     [tasks],
   );
 
-  const selectedTask = useMemo(() => {
-    if (selectedTaskId === null) {
-      return null;
-    }
-    return tasks.find((item) => item.id === selectedTaskId) ?? selectedTaskFallback;
-  }, [selectedTaskId, selectedTaskFallback, tasks]);
+  const selectedTask = useMemo(
+    () => retainedTaskDetail(selectedTaskId, selectedTaskFallback, tasks, retentionRef.current),
+    [selectedTaskId, selectedTaskFallback, tasks],
+  );
 
   const value = useMemo<AsyncTasksContextValue>(
     () => ({

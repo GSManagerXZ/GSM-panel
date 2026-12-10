@@ -69,6 +69,16 @@ func TestTaskListDefaultsToCreatorAndRestrictsAllScope(t *testing.T) {
 
 func TestTaskStreamPushesRealtimeUpdatesWithRoleIsolation(t *testing.T) {
 	f := newDownloadFixture(t)
+	var retainedFromID int64
+	for i := range 100 {
+		task, err := f.app.Store.CreateTask(t.Context(), f.user.ID, "test.task", "测试任务")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			retainedFromID = task.ID
+		}
+	}
 	srv := httptest.NewServer(f.router)
 	defer srv.Close()
 
@@ -144,8 +154,15 @@ func TestTaskStreamPushesRealtimeUpdatesWithRoleIsolation(t *testing.T) {
 	if err := json.Unmarshal(raw, &frame); err != nil || frame.Type != "task" || frame.Task == nil {
 		t.Fatalf("实时推送帧格式错误：raw=%s err=%v", raw, err)
 	}
-	if frame.Task.Id != userTask.ID || frame.Task.OwnerId != f.user.ID || frame.Task.Status != "running" {
-		t.Fatalf("收到了错误用户的任务或状态：%+v", frame.Task)
+	if frame.Task.Id != userTask.ID || frame.Task.OwnerId != f.user.ID || frame.Task.Status != "running" || frame.RetainedFromID != retainedFromID {
+		t.Fatalf("收到了错误的任务、状态或保留边界：%s", raw)
+	}
+	var page api.TaskPage
+	if err := json.Unmarshal(f.get(t, "/api/v1/tasks?limit=100", f.userSession, 200).Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 100 || page.Items[99].Id != retainedFromID || page.NextBefore != nil {
+		t.Fatalf("REST 与实时流的保留边界不一致：数量 %d，游标 %v", len(page.Items), page.NextBefore)
 	}
 
 	// 完成状态也应立即推送

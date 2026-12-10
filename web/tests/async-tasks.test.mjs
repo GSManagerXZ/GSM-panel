@@ -8,11 +8,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  advanceTaskRetention,
   classifyTaskNotification,
+  filterRetainedTasks,
   isActiveTaskStatus,
+  isRetainedTask,
   mergeConcurrentTaskUpdates,
   mergeTaskPage,
   parseTaskStreamEvent,
+  retainedTaskDetail,
   tasksStreamUrl,
   taskTypeLabel,
   upsertTaskList,
@@ -120,6 +124,55 @@ test('列表请求延迟时保留期间收到的实时状态和新任务', async
     [30, 'failed'], [29, 'succeeded'], [28, 'queued'],
   ]);
   assert.equal(mergeConcurrentTaskUpdates([completed], new Map())[0], completed);
+});
+
+test('保留边界只接受正安全整数，旧服务和非法可选字段仍处理任务', () => {
+  const task = sampleTask();
+  const parsedTask = { ...task, startedAt: undefined, finishedAt: undefined };
+  assert.deepEqual(parseTaskStreamEvent(JSON.stringify({ type: 'task', task, retainedFromId: 9 })), {
+    type: 'task', task: parsedTask, retainedFromId: 9,
+  });
+  for (const retainedFromId of [undefined, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '9']) {
+    assert.deepEqual(parseTaskStreamEvent(JSON.stringify({ type: 'task', task, retainedFromId })), {
+      type: 'task', task: parsedTask,
+    });
+  }
+});
+
+test('各账号边界单调推进，过滤迟到事件、刷新、快照和翻页响应及详情回退', () => {
+  const boundaries = new Map();
+  const aOld = sampleTask({ id: 10, ownerId: 1 });
+  const aEdge = sampleTask({ id: 20, ownerId: 1 });
+  const aNew = sampleTask({ id: 30, ownerId: 1, status: 'succeeded' });
+  const bOld = sampleTask({ id: 11, ownerId: 2 });
+  let current = [aNew, aEdge, bOld, aOld];
+  const updates = new Map([[aOld.id, aOld], [aNew.id, aNew]]);
+
+  advanceTaskRetention(boundaries, 1, 20);
+  current = filterRetainedTasks(current, boundaries);
+  assert.deepEqual(current.map(({ id }) => id), [30, 20, 11]);
+  assert.equal(isRetainedTask(aOld, boundaries), false);
+  assert.equal(isRetainedTask(aEdge, boundaries), true);
+  assert.equal(isRetainedTask(bOld, boundaries), true);
+  assert.equal(retainedTaskDetail(aOld.id, aOld, current, boundaries), null);
+  assert.equal(retainedTaskDetail(bOld.id, bOld, current, boundaries), bOld);
+  assert.equal(retainedTaskDetail(aEdge.id, aEdge, [], boundaries), aEdge);
+
+  advanceTaskRetention(boundaries, 1, 12);
+  advanceTaskRetention(boundaries, 1, undefined);
+  advanceTaskRetention(boundaries, 2, 11);
+  assert.equal(boundaries.get(1), 20);
+  assert.equal(boundaries.get(2), 11);
+  const staleResponse = [sampleTask({ id: 30, ownerId: 1, status: 'running' }), bOld, aOld];
+  const refreshed = filterRetainedTasks(mergeConcurrentTaskUpdates(staleResponse, updates), boundaries);
+  assert.deepEqual(refreshed.map(({ id }) => id), [30, 11]);
+  assert.equal(refreshed[0].status, 'succeeded');
+  const paged = filterRetainedTasks(mergeTaskPage(current, staleResponse), boundaries);
+  assert.deepEqual(paged.map(({ id }) => id), [30, 20, 11]);
+  assert.deepEqual(filterRetainedTasks(staleResponse, boundaries).map(({ id }) => id), [30, 11]);
+  advanceTaskRetention(boundaries, 2, 12);
+  assert.equal(retainedTaskDetail(bOld.id, bOld, [], boundaries), null);
+  assert.equal(isRetainedTask(aEdge, boundaries), true);
 });
 
 test('Notification 全局通知判定：入队、成功、失败、待核查触发，进度刷新不重复打扰', () => {

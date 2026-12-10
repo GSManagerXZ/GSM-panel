@@ -451,7 +451,7 @@
     "/api/v1/tasks": {
       "get": {
         "operationId": "listTasks", "summary": "分页读取面板异步任务",
-        "description": "两种角色默认只能读取本人创建的任务。超级管理可显式传 scope=all 查看所有用户任务；普通用户传 all 会被拒绝。仅使用浏览器会话，不支持 API Key。任务状态查询不记录操作审计。",
+        "description": "两种角色默认只能读取本人创建的任务。每个账号最多保留按编号最新的 100 个任务。超级管理可显式传 scope=all 合并查看各账号保留的任务；普通用户传 all 会被拒绝。仅使用浏览器会话，不支持 API Key。任务状态查询不记录操作审计。",
         "security": [{ "sessionCookie": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/TaskScope" }, { "$ref": "#/components/parameters/Before" }, { "$ref": "#/components/parameters/Limit" }
@@ -474,7 +474,7 @@
           { "$ref": "#/components/parameters/TaskScope" }
         ],
         "responses": {
-          "101": { "description": "升级为异步任务 WebSocket；接收 snapshot（含 items、nextBefore）、task（含最新 TaskSummary）或 error 帧。" },
+          "101": { "description": "升级为异步任务 WebSocket；接收 snapshot（含 items、nextBefore）、task（含最新 TaskSummary 及可选的 retainedFromId）或 error 帧。retainedFromId 是该任务所属账号当前保留的最小任务编号；编号更小的同账号任务不再显示。" },
           "400": { "$ref": "#/components/responses/Error", "description": "scope 或子协议无效" },
           "401": { "$ref": "#/components/responses/SessionRequired" },
           "403": { "$ref": "#/components/responses/Error", "description": "来源不合法或普通用户不能订阅所有账号的任务" },

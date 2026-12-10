@@ -123,6 +123,11 @@ CREATE TABLE IF NOT EXISTS panel_task_links (
  external_key TEXT PRIMARY KEY,
  task_id INTEGER NOT NULL UNIQUE REFERENCES panel_tasks(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS panel_task_retired_links (
+ external_key TEXT PRIMARY KEY,
+ owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS panel_task_retired_links_owner ON panel_task_retired_links(owner_id);
 CREATE TABLE IF NOT EXISTS panel_upgrades (
  id TEXT PRIMARY KEY,
  owner_id INTEGER NOT NULL REFERENCES users(id),
