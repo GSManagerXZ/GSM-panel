@@ -16,6 +16,7 @@ import {
   Tooltip,
   Typography,
 } from '@douyinfe/semi-ui';
+import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
 import {
   IconFolderOpen,
@@ -572,7 +573,7 @@ export function InstancesPage({
       )}
 
       {resource.error === undefined ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取实例列表失败"
           description={`${resource.error}${

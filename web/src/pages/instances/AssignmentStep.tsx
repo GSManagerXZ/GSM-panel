@@ -7,7 +7,7 @@ import {
   Skeleton,
   Typography,
 } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import type { UserSummary } from '../../api/admin';
 import type { InstanceFeatures, InstanceMode } from '../../api/instances';
 import {
@@ -116,7 +116,7 @@ export function AssignmentStep({
       ) : null}
 
       {usersPhase === 'error' ? (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取普通用户失败"
           description={`${usersError ?? '面板没有返回原因'}；可以重试，或先提交「仅超级管理」再在详情里分配。`}
@@ -235,17 +235,17 @@ export function AssignmentStep({
       </div>
 
       {draft.memberIds.length === 0 ? null : hasResourceLimits(draft.config) ? null : mode === 'pty' ? (
-        <ToastNotice
+        <InlineNotice
           type="info"
           description="PTY 实例不支持普通进程资源限额；分配用户只影响访问、电源与终端权限，不显示假限额字段。"
         />
       ) : features.limits ? (
-        <ToastNotice
+        <InlineNotice
           type={warning ? 'warning' : 'info'}
           description="这些普通用户没有任何资源限额；分配后他们只能使用电源和适用的终端，实例仍可能占满节点资源。可以返回上一步补充限额，也可以按当前配置继续提交。"
         />
       ) : (
-        <ToastNotice
+        <InlineNotice
           type="info"
           description="该节点/方式没有声明可提交的资源限额；分配用户后仍只有访问与电源权限，不能在本轮设置限额。"
         />

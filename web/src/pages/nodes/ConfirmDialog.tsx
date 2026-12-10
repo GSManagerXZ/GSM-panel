@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Modal } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import local from './nodes.module.css';
 
 interface ConfirmDialogProps {
@@ -60,7 +60,7 @@ export function ConfirmDialog({
       }
     >
       {failure === null ? null : (
-        <ToastNotice type="danger" description={failure} />
+        <InlineNotice type="danger" description={failure} />
       )}
       {content}
     </Modal>

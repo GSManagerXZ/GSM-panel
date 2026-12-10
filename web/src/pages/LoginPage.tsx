@@ -7,7 +7,7 @@ import { useSession } from '../auth/SessionProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { statusText } from '../status/labels';
 import { ThemeMenu } from '../components/ThemeMenu';
-import { ToastNotice } from '../components/ToastNotice';
+import { InlineNotice } from '../components/InlineNotice';
 import { LoginDotRippleCanvas } from './LoginDotRippleCanvas';
 import styles from './LoginPage.module.css';
 
@@ -180,11 +180,11 @@ export function LoginPage({ initialError }: LoginPageProps) {
           </div>
 
           {initialError === undefined ? null : (
-            <ToastNotice type="warning" description={initialError} />
+            <InlineNotice type="warning" description={initialError} />
           )}
 
           {transport.insecure ? (
-            <ToastNotice
+            <InlineNotice
               type="warning"
               description="当前通过非回环明文 HTTP 访问：登录凭据与接口数据在传输中未加密。公网使用建议改为 HTTPS 或置于反向代理之后。"
             />

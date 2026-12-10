@@ -6,7 +6,7 @@ import { useApiResource } from '../hooks/useApiResource';
 import { auditActorLabel, outcomeMeta, transportLabel } from '../lib/audit';
 import { formatUtc } from '../lib/format';
 import { StatusDot } from './StatusDot';
-import { ToastNotice } from './ToastNotice';
+import { InlineNotice } from './InlineNotice';
 import styles from '../pages/page.module.css';
 
 interface AuditDetailBodyProps {
@@ -29,7 +29,7 @@ function AuditDetailBody({ auditID, variant }: AuditDetailBodyProps) {
   if (resource.error !== undefined || detail === undefined) {
     return (
       <div className={styles.stack}>
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title={`读取审计 #${auditID} 失败`}
           description={resource.error ?? '接口没有返回详情内容。'}

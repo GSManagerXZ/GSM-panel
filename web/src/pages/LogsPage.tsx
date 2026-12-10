@@ -4,7 +4,7 @@ import { IconDownload, IconRefresh } from '@douyinfe/semi-icons';
 import { adminApi, type PanelLogEntry } from '../api/admin';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
-import { ToastNotice } from '../components/ToastNotice';
+import { InlineNotice } from '../components/InlineNotice';
 import { useApiResource } from '../hooks/useApiResource';
 import { formatBytes, utcToday } from '../lib/format';
 import styles from './page.module.css';
@@ -92,7 +92,7 @@ export function LogsPage() {
       />
 
       {resource.error === undefined ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取日志列表失败"
           description={`${resource.error}${resource.data === undefined ? '' : '；当前显示上一次成功读取的结果。'}`}

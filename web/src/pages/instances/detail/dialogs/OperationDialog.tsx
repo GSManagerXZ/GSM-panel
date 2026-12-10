@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Modal, Spin, Tag } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../../../components/ToastNotice';
+import { InlineNotice } from '../../../../components/InlineNotice';
 import { IconRefresh } from '@douyinfe/semi-icons';
 import { messageOf } from '../../../../lib/format';
 import { instanceDetailApi } from '../api';
@@ -86,7 +86,7 @@ export function OperationDialog({ visible, operationId, onClose }: OperationDial
       </p>
 
       {failure === null ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           description={failure}
         />

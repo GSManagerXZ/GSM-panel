@@ -9,6 +9,7 @@ import {
   Toast,
   Typography,
 } from '@douyinfe/semi-ui';
+import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
 import {
   IconDelete,
@@ -370,7 +371,7 @@ export function NodesPage() {
       )}
 
       {resource.error === undefined ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取节点名册失败"
           description={`${resource.error}${

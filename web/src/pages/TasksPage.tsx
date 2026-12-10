@@ -13,7 +13,7 @@ import { IconRefresh } from '@douyinfe/semi-icons';
 import type { TaskScope, TaskSummary } from '../api/tasks';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
-import { ToastNotice } from '../components/ToastNotice';
+import { InlineNotice } from '../components/InlineNotice';
 import { formatUtc } from '../lib/format';
 import {
   taskErrorMeta,
@@ -189,7 +189,7 @@ export function TasksPage() {
       />
 
       {error === null ? null : (
-        <ToastNotice type="danger" title="异步任务状态同步异常" description={error} />
+        <InlineNotice type="danger" title="异步任务状态同步异常" description={error} />
       )}
 
       <section className={styles.tableCard} aria-label="异步任务列表">

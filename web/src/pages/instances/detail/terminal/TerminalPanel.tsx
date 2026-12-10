@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Tooltip } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../../../components/ToastNotice';
+import { InlineNotice } from '../../../../components/InlineNotice';
 import {
   IconChevronDown,
   IconCopy,
@@ -765,7 +765,7 @@ export function TerminalPanel({
       : null;
 
   if (accessLost) {
-    return <ToastNotice type="warning" description="终端访问已失效，已清除本页输出。请刷新实例详情核对权限。" />;
+    return <InlineNotice type="warning" description="终端访问已失效，已清除本页输出。请刷新实例详情核对权限。" />;
   }
 
   return (
@@ -851,21 +851,21 @@ export function TerminalPanel({
       </div>
 
       {gap === null ? null : (
-        <ToastNotice
+        <InlineNotice
           type="warning"
           description={`历史输出有缺口：节点只保留从 #${gap} 起的输出。缺口前的内容没有补发，也不会伪造。`}
           onClose={() => setGap(null)}
         />
       )}
       {failure === null ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           description={failure}
           onClose={() => setFailure(null)}
         />
       )}
       {exitCode === null ? null : (
-        <ToastNotice
+        <InlineNotice
           type="info"
           description={`程序已退出（退出码 ${exitCode}）`}
           onClose={() => setExitCode(null)}

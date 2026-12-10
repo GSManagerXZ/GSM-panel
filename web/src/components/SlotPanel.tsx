@@ -13,7 +13,7 @@ import {
 import { REMOTE_ID, type RemoteReport, type SlotName } from '../federation/contract';
 import { SlotErrorBoundary } from '../federation/ErrorBoundary';
 import { StatusDot } from './StatusDot';
-import { ToastNotice } from './ToastNotice';
+import { InlineNotice } from './InlineNotice';
 import styles from './SlotPanel.module.css';
 
 interface SlotPanelProps {
@@ -119,7 +119,7 @@ export function SlotPanel({ slot, title }: SlotPanelProps) {
   } else if (load.kind === 'failed') {
     body = (
       <div className={styles.failed}>
-        <ToastNotice
+        <InlineNotice
           type={incompatible ? 'warning' : 'danger'}
           title={incompatible ? 'Remote 与宿主插槽协议不兼容，已拒绝挂载' : 'Remote 加载失败'}
           description={messageOf(load.error)}

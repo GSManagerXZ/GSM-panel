@@ -8,7 +8,7 @@ import {
   Spin,
   Typography,
 } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import { IconChevronLeft, IconFolder, IconRefresh } from '@douyinfe/semi-icons';
 import { instancesApi, type InstanceDirectoryPage } from '../../api/instances';
 import { messageOf } from '../../lib/format';
@@ -199,7 +199,7 @@ export function DirectoryPicker({
       </div>
 
       {state.error === undefined ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取远端目录失败"
           description={state.error}

@@ -14,7 +14,7 @@ import {
   Toast,
   Typography,
 } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import {
   IconAlertCircle,
   IconArrowLeft,
@@ -437,7 +437,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       </p>
 
       {nodesResource.error === undefined ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取节点名册失败"
           description={`${nodesResource.error}；可重试读取，未读取成功前不能继续。`}
@@ -456,7 +456,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           <Skeleton active placeholder={<Skeleton.Paragraph rows={4} />} loading />
         </div>
       ) : nodes.length === 0 ? (
-        <ToastNotice
+        <InlineNotice
           type="info"
           title="还没有登记节点"
           description="请先在顶栏「节点」登记节点并恢复在线，再回到实例列表创建。面板不会按操作系统名称猜能力。"
@@ -496,7 +496,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
               <Spin size="small" /> <span>正在读取 ListCapabilities 与目录能力</span>
             </div>
           ) : optionsResource.phase === 'error' ? (
-            <ToastNotice
+            <InlineNotice
               type="danger"
               title="读取节点能力失败"
               description={`${optionsResource.error ?? '节点没有返回原因'}；未读取成功前不能继续。`}
@@ -522,12 +522,12 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           <Skeleton active placeholder={<Skeleton.Paragraph rows={3} />} loading />
         </div>
       ) : nodeOptions === undefined ? (
-        <ToastNotice
+        <InlineNotice
           type="warning"
           description="还没有读到节点能力。请回到上一步重试；不会按操作系统名称猜支持的方式。"
         />
       ) : modes.length === 0 ? (
-        <ToastNotice
+        <InlineNotice
           type="warning"
           title="该节点没有可用的实例提供方"
           description={
@@ -561,7 +561,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       )}
       {errors.mode === undefined ? null : <p className={styles.fieldError}>{errors.mode}</p>}
       {nodeOptions !== undefined && (nodeOptions.reasons ?? []).length > 0 ? (
-        <ToastNotice
+        <InlineNotice
           type="info"
           title="节点说明"
           description={nodeOptions.reasons.join('；')}
@@ -661,7 +661,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           <span className={styles.mono}>{suggestedPath === '' ? '未生成' : suggestedPath}</span>
         </p>
         {!canCreateDirectory ? (
-          <ToastNotice
+          <InlineNotice
             type="info"
             description="该节点没有声明创建目录的能力；上方预填的建议目录不会被创建，请改填节点上已有的宿主绝对路径，或先修复节点的文件插件后再创建新目录。"
           />
@@ -689,7 +689,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       </div>
 
       {!canPreview ? (
-        <ToastNotice
+        <InlineNotice
           type="info"
           description="该节点当前不能选择远端目录（目录预览、绑定能力缺失或文件视图根为空）；仍可手填已有的宿主绝对路径。"
         />
@@ -749,14 +749,14 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       </div>
 
       {draft.mode === 'docker' ? (
-        <ToastNotice
+        <InlineNotice
           type="warning"
           description="Docker 实例的宿主工作目录必须落实为明确的持久数据挂载；请在下方至少保留一个来源为工作目录的挂载。容器内工作目录是另一字段，不由挂载自动改变。"
         />
       ) : null}
 
       {draft.mode === '' ? (
-        <ToastNotice type="warning" description="请先回到上一步选择运行方式。" />
+        <InlineNotice type="warning" description="请先回到上一步选择运行方式。" />
       ) : (
         <>
           <InstanceConfigFields
@@ -928,7 +928,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     }
     if (submitState === 'failed' || submitState === 'uncertain') {
       return (
-        <ToastNotice
+        <InlineNotice
           type={submitState === 'failed' ? 'danger' : 'warning'}
           title={submitState === 'failed' ? '创建没有完成' : '创建结果需要核对'}
           description={submitError ?? '没有可显示的失败原因。'}

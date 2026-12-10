@@ -11,7 +11,7 @@ import {
 } from '@douyinfe/semi-icons';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
-import { ToastNotice } from '../components/ToastNotice';
+import { InlineNotice } from '../components/InlineNotice';
 import { HOST_PROTOCOL_VERSION } from '../federation/contract';
 import { SEMI_UI_VERSION } from '../federation/versions';
 import type { PanelRoute } from '../routes';
@@ -104,7 +104,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
         description="汇总面板运维快捷入口与当前运行环境只读事实。监听地址、TLS 证书、数据目录与可信反向代理配置由安装程序或环境变量维护，不在此处提供在线修改。"
       />
 
-      <ToastNotice
+      <InlineNotice
         type="info"
         title="本页严格只读"
         description="为避免把宿主部署参数伪装成 Web 表单，本面板不提供可写的系统设置项；如需调整监听端口、HTTPS 或数据目录，请通过对应部署/安装入口修改后重启面板。"

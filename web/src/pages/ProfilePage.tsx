@@ -13,6 +13,7 @@ import { IconArrowRight, IconCode, IconCopy, IconPlus, IconRefresh } from '@douy
 import { adminApi, PAGE_LIMIT, type APIKeySummary, type CreatedAPIKey } from '../api/admin';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
+import { InlineNotice } from '../components/InlineNotice';
 import { ToastNotice } from '../components/ToastNotice';
 import { AuditTable } from '../components/AuditTable';
 import { AuditDetailModal } from '../components/AuditDetailModal';
@@ -413,7 +414,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
         )}
 
         {keysResource.error === undefined ? null : (
-          <ToastNotice
+          <InlineNotice
             type="danger"
             title="读取 Key 列表失败"
             description={`${keysResource.error}${keysResource.data === undefined ? '' : '；当前显示上一次成功读取的结果。'}`}
@@ -467,7 +468,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
         }
       >
         {auditResource.error === undefined ? null : (
-          <ToastNotice
+          <InlineNotice
             type="danger"
             title="读取本人活动失败"
             description={`${auditResource.error}${auditPage === undefined ? '' : '；当前显示该页码上一次成功读取的结果，可刷新重试。'}`}

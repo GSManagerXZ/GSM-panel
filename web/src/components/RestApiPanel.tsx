@@ -21,7 +21,7 @@ import {
   type ApiAuthFilter,
 } from '../lib/openapi';
 import { ApiOperationBody, ApiOperationHeader } from './ApiOperation';
-import { ToastNotice } from './ToastNotice';
+import { InlineNotice } from './InlineNotice';
 import styles from '../pages/page.module.css';
 
 const AUTH_FILTERS: { value: ApiAuthFilter; label: string }[] = [
@@ -116,7 +116,7 @@ export function RestApiPanel() {
         )}
 
         {resource.error === undefined ? null : (
-          <ToastNotice
+          <InlineNotice
             type="danger"
             title="读取接口文档失败"
             description={`${resource.error}${

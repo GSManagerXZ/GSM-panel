@@ -29,7 +29,7 @@ import {
 } from '../../api/systemUpgrade';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import { useAsyncTasks } from '../../tasks/AsyncTasksProvider';
 import { useInspectionPolling } from '../../hooks/useInspectionPolling';
 import { formatBytes, messageOf } from '../../lib/format';
@@ -620,7 +620,7 @@ export function UpgradePage() {
       <PageHeader title="升级/安装插件" />
 
       {staleNotice === null ? null : (
-        <ToastNotice
+        <InlineNotice
           type="warning"
           title="预检已失效"
           description={staleNotice}

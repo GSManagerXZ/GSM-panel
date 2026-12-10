@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Modal, Skeleton, TextArea } from '@douyinfe/semi-ui';
 import { ApiError } from '../../api/http';
 import { nodesApi, type InstalledPlugin, type PluginConfigField, type NodePluginConfig } from '../../api/nodes';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import { messageOf } from '../../lib/format';
 import {
   composeConfigText,
@@ -298,7 +298,7 @@ export function PluginConfigDialog({
 
       {phase === 'error' ? (
         <>
-          <ToastNotice
+          <InlineNotice
             type="danger"
             title="读取插件配置失败"
             description={loadError ?? '节点没有返回配置内容。'}
@@ -328,7 +328,7 @@ export function PluginConfigDialog({
           </div>
 
           {loadError === null ? null : (
-            <ToastNotice
+            <InlineNotice
               type="warning"
               title="重新读取节点配置失败"
               description={`${loadError}；编辑器仍显示上次读取的内容，保存会继续使用该 revision。`}
@@ -423,11 +423,11 @@ export function PluginConfigDialog({
           )}
 
           {generalError === null ? null : (
-            <ToastNotice type="danger" description={generalError} onClose={() => setGeneralError(null)} />
+            <InlineNotice type="danger" description={generalError} onClose={() => setGeneralError(null)} />
           )}
 
           {saveNotice === null ? null : (
-            <ToastNotice
+            <InlineNotice
               type={saveNotice.tone}
               title={saveNotice.title}
               description={saveNotice.description}

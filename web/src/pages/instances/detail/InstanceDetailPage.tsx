@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Skeleton, Tag, Toast, Tooltip, Typography } from '@douyinfe/semi-ui';
+import { InlineNotice } from '../../../components/InlineNotice';
 import { ToastNotice } from '../../../components/ToastNotice';
 import {
   IconActivity,
@@ -392,7 +393,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             <Skeleton active placeholder={<Skeleton.Paragraph rows={10} />} loading />
           </div>
         ) : (
-          <ToastNotice
+          <InlineNotice
             type={denied ? 'warning' : 'danger'}
             title={denied ? '没有访问权限或实例不存在' : '读取实例详情失败'}
             description={
@@ -614,7 +615,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           )}
 
           {detail.error === undefined ? null : (
-            <ToastNotice
+            <InlineNotice
               type="warning"
               title="刷新详情失败"
               description={`${detail.error}。当前显示上一次成功读取的结果；可重试，不会自动重放已发出的操作。`}
@@ -622,7 +623,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           )}
 
           {extras.deleting ? (
-            <ToastNotice
+            <InlineNotice
               type="danger"
               title="该实例正在删除流程中"
               description="面板不会派发新的电源、编辑或分配操作。删除是否彻底完成以删除清单与操作结果为准，不从列表消失推断成功。"
@@ -630,7 +631,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           ) : null}
 
           {extras.expiryPending ? (
-            <ToastNotice
+            <InlineNotice
               type="warning"
               title="已到期，等待停机"
               description="到期意图已保存。节点恢复在线或面板重新启动后会先核对最新策略与原运行代次，再补停；界面不声称断网时也能准点物理停机。"
@@ -638,7 +639,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           ) : null}
 
           {expiryMeta.expired ? (
-            <ToastNotice
+            <InlineNotice
               type="warning"
               description={`${expiryMeta.label} 已到期：${
                 isAdmin

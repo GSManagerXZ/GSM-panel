@@ -1,0 +1,28 @@
+.notice {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 22px;
+  word-break: break-word;
+}
+
+.description {
+  font-size: 14px;
+  line-height: 22px;
+  word-break: break-word;
+}
+
+.description ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.description li {
+  line-height: 22px;
+}

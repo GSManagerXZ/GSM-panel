@@ -13,6 +13,7 @@ import { IconPlus, IconRefresh } from '@douyinfe/semi-icons';
 import { PAGE_LIMIT, adminApi, type UserSummary } from '../../api/admin';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
+import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
 import { useApiResource } from '../../hooks/useApiResource';
 import { formatUtc } from '../../lib/format';
@@ -246,7 +247,7 @@ export function UsersPage() {
       )}
 
       {resource.error === undefined ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取账号列表失败"
           description={`${resource.error}${page === undefined ? '' : '；当前显示该筛选与页码上一次成功读取的结果，可刷新重试。'}`}

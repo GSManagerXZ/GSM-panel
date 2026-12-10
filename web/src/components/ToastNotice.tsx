@@ -23,8 +23,9 @@ export interface ToastNoticeProps {
 }
 
 /**
- * 声明式 Toast 提示组件：替代页面内嵌 Banner 提示框，不占用页面布局空间，
- * 挂载或内容变化时以对应等级的 Semi Toast 展示。
+ * 声明式 Toast 提示组件：只用于一次性的操作结果反馈（保存成功、提交失败等），
+ * 挂载或内容变化时以对应等级的 Semi Toast 展示，随后自动消失。
+ * 说明、限制条件、加载失败与持续状态属于页面内容，请用 InlineNotice 在页面中常驻展示。
  */
 export function ToastNotice({
   type = 'info',

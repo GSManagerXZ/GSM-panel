@@ -3,7 +3,7 @@ import { Button, Input, Modal, Tag, Toast, Typography } from '@douyinfe/semi-ui'
 import { IconCopy, IconKey } from '@douyinfe/semi-icons';
 import { ApiError } from '../../api/http';
 import { adminApi, type UserSummary } from '../../api/admin';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
 import { evaluatePasswordStrength, generateStrongPassword, type StrengthTone } from './passwordUtils';
@@ -263,7 +263,7 @@ export function ResetPasswordDialog({
           </div>
 
           {failure === null ? null : (
-            <ToastNotice type="danger" description={failure} onClose={() => setFailure(null)} />
+            <InlineNotice type="danger" description={failure} onClose={() => setFailure(null)} />
           )}
 
           <div className={styles.dialogActions}>

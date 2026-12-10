@@ -13,7 +13,7 @@ import {
   IconRefresh,
   IconUpload,
 } from '@douyinfe/semi-icons';
-import { ToastNotice } from '../../../../components/ToastNotice';
+import { InlineNotice } from '../../../../components/InlineNotice';
 import { formatBytes } from '../../../../lib/format';
 import { InfoHint } from '../InfoHint';
 import { chartAreaPath, chartPath } from '../model';
@@ -409,7 +409,7 @@ export function ResourcePanel({ instanceId, mode, state, runId, capable }: Resou
   return (
     <section className={styles.resourceZone} aria-label="实时资源监控">
       {failure === null ? null : (
-        <ToastNotice type="danger" description={failure} onClose={() => setFailure(null)} />
+        <InlineNotice type="danger" description={failure} onClose={() => setFailure(null)} />
       )}
 
       {cards.length > 0 ? (

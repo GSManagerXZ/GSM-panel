@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Form, Modal } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import { ApiError } from '../../api/http';
 import { nodesApi, type NodeRecord } from '../../api/nodes';
 import { messageOf } from '../../lib/format';
@@ -144,14 +144,14 @@ export function NodeFormDialog({
         </p>
 
         {locked ? (
-          <ToastNotice
+          <InlineNotice
             type="info"
             description="该节点在本面板处于维护下线：只能修改名称。要更换地址、令牌或证书指纹，请先显式恢复连接；恢复即使原凭据已失效，也会先取消维护并显示离线，之后即可在这里补齐接入参数。"
           />
         ) : null}
 
         {plaintext ? (
-          <ToastNotice
+          <InlineNotice
             type="warning"
             description="该地址使用明文 h2c：令牌与操作内容在网络中不加密。只有节点显式启用明文时才这样接入，面板不会自动降级或改用另一协议。"
           />
@@ -231,7 +231,7 @@ export function NodeFormDialog({
         ) : null}
 
         {failure === null ? null : (
-          <ToastNotice
+          <InlineNotice
             type="danger"
             description={failure}
           />

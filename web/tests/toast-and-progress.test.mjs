@@ -198,7 +198,7 @@ test('全局请求加载条：track 在 Promise 抛错时仍释放计数', async
   store.reset();
 });
 
-test('源码核验：全站已移除内嵌 Banner 提示框，所有请求入口接入全局加载条', () => {
+test('源码核验：Banner 只经 InlineNotice 封装使用，所有请求入口接入全局加载条', () => {
   const files = walkTsxFiles(SRC_ROOT);
   const bannerHits = [];
   const untrackedNetworkHits = [];
@@ -206,7 +206,7 @@ test('源码核验：全站已移除内嵌 Banner 提示框，所有请求入口
   for (const file of files) {
     const rel = path.relative(SRC_ROOT, file).replace(/\\/g, '/');
     const content = fs.readFileSync(file, 'utf8');
-    if (/<Banner\b/.test(content) || /\bimport\s*\{[^}]*\bBanner\b[^}]*\}\s*from\s*['"]@douyinfe\/semi-ui['"]/.test(content)) {
+    if (rel !== 'components/InlineNotice.tsx' && (/<Banner\b/.test(content) || /\bimport\s*\{[^}]*\bBanner\b[^}]*\}\s*from\s*['"]@douyinfe\/semi-ui['"]/.test(content))) {
       bannerHits.push(rel);
     }
     if (/\bfetch\s*\(|new\s+XMLHttpRequest\s*\(/.test(content)) {
@@ -218,6 +218,33 @@ test('源码核验：全站已移除内嵌 Banner 提示框，所有请求入口
 
   assert.deepEqual(bannerHits, []);
   assert.deepEqual(untrackedNetworkHits, []);
+});
+
+test('源码核验：说明与持续状态使用 InlineNotice，声明式 ToastNotice 只留给一次性操作结果', () => {
+  // 允许用声明式 Toast 反馈操作结果的文件；其余文件出现 <ToastNotice 即视为把说明做成了 Toast
+  const toastAllowed = new Set([
+    'pages/instances/InstancesPage.tsx',
+    'pages/instances/NodeBasePathDialog.tsx',
+    'pages/instances/detail/InstanceDetailPage.tsx',
+    'pages/instances/detail/files/FilesDialog.tsx',
+    'pages/nodes/NodeDetail.tsx',
+    'pages/nodes/NodesPage.tsx',
+    'pages/ProfilePage.tsx',
+    'pages/users/UsersPage.tsx',
+  ]);
+  const offenders = [];
+  for (const file of walkTsxFiles(SRC_ROOT)) {
+    const rel = path.relative(SRC_ROOT, file).split(path.sep).join('/');
+    if (rel === 'components/ToastNotice.tsx') continue;
+    const content = fs.readFileSync(file, 'utf8');
+    if (/<ToastNotice/.test(content) && !toastAllowed.has(rel)) {
+      offenders.push(rel);
+    }
+  }
+  assert.deepEqual(offenders, []);
+
+  const settings = fs.readFileSync(path.join(SRC_ROOT, 'pages', 'SettingsPage.tsx'), 'utf8');
+  assert.match(settings, /<InlineNotice[^>]*title="本页严格只读"/s);
 });
 
 test('实例详情页隐藏全局顶部加载条，其它页面保持启用', () => {

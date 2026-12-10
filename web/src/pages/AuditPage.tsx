@@ -10,7 +10,7 @@ import { PAGE_LIMIT, adminApi } from '../api/admin';
 import { AuditDetailModal } from '../components/AuditDetailModal';
 import { AuditTable } from '../components/AuditTable';
 import { PageHeader } from '../components/PageHeader';
-import { ToastNotice } from '../components/ToastNotice';
+import { InlineNotice } from '../components/InlineNotice';
 import { useApiResource } from '../hooks/useApiResource';
 import { dateFromPicker, formatUtc, isoFromDate } from '../lib/format';
 import styles from './page.module.css';
@@ -117,7 +117,7 @@ export function AuditPage() {
       />
 
       {resource.error === undefined ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           title="读取审计列表失败"
           description={`${resource.error}${page === undefined ? '' : '；当前显示该筛选与页码上一次成功读取的结果，可刷新重试。'}`}

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button, Empty, Tag } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../components/ToastNotice';
+import { InlineNotice } from '../../components/InlineNotice';
 import {
   IconConfigStroked,
   IconDelete,
@@ -255,7 +255,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
   return (
     <>
       {offlineHint === null ? null : (
-        <ToastNotice
+        <InlineNotice
           type="warning"
           description={offlineHint}
         />
@@ -273,7 +273,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
       </div>
 
       {inventory.catalogProblems.length === 0 ? null : (
-        <ToastNotice
+        <InlineNotice
           type="warning"
           title="插件目录有问题"
           description={
@@ -408,7 +408,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
                   </div>
 
                   {installed.problem === undefined ? null : (
-                    <ToastNotice
+                    <InlineNotice
                       type="danger"
                       title="该插件有故障"
                       description={problemSummary(installed.problem)}
@@ -536,7 +536,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
                   )}
 
                   {candidate.problem === undefined ? null : (
-                    <ToastNotice
+                    <InlineNotice
                       type="warning"
                       title="候选有问题"
                       description={problemSummary(candidate.problem)}

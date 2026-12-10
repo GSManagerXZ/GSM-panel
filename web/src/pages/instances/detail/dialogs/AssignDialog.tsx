@@ -9,7 +9,7 @@ import {
   Spin,
   Tag,
 } from '@douyinfe/semi-ui';
-import { ToastNotice } from '../../../../components/ToastNotice';
+import { InlineNotice } from '../../../../components/InlineNotice';
 import { IconRefresh } from '@douyinfe/semi-icons';
 import type { InstanceDetail } from '../../../../api/instances';
 import { adminApi, type UserSummary } from '../../../../api/admin';
@@ -220,7 +220,7 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
       </p>
 
       {failure === null ? null : (
-        <ToastNotice
+        <InlineNotice
           type="danger"
           description={failure}
         />
