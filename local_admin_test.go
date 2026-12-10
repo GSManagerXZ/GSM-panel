@@ -1,0 +1,115 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/config"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+)
+
+func TestResetLocalAdminPassword(t *testing.T) {
+	cfg := config.Config{DataDir: t.TempDir(), AuditRetentionDays: 7}
+	db, err := store.Open(cfg.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const oldPassword = "test-original-password"
+	const newPassword = "测试用密码-test-replacement"
+	first, err := db.CreateUser("first-admin", oldPassword, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := db.CreateUser("second-admin", oldPassword, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinary, err := db.CreateUser("ordinary-fixture", oldPassword, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, firstSession, err := db.Login(first.Username, oldPassword, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, secondSession, err := db.Login(second.Username, oldPassword, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := db.CreateAPIKey(second.ID, secondSession, "test-cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	history, err := audit.Open(filepath.Join(cfg.DataDir, "audit.sqlite"), 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Close()
+	var output, diagnostics bytes.Buffer
+	err = resetAdminPassword(cfg, strings.NewReader(fmt.Sprintf("%d\n\n", ordinary.ID)), &output, &diagnostics, func() ([]byte, error) {
+		t.Fatal("取消前不应询问密码")
+		return nil, nil
+	})
+	if err != nil || !strings.Contains(output.String(), "已取消") || strings.Contains(output.String(), ordinary.Username) {
+		t.Fatalf("只列管理员且允许取消：%v，%s", err, output.String())
+	}
+	if entries, err := history.List(t.Context(), 0, 0, 10); err != nil || len(entries) != 0 {
+		t.Fatalf("取消和读取名单不应记审计：%v", err)
+	}
+	if err := db.ResetAdminPassword(ordinary.ID, newPassword); !errors.Is(err, store.ErrUserNotFound) {
+		t.Fatalf("本机密码恢复操作应拒绝普通用户：%v", err)
+	}
+
+	output.Reset()
+	passwords := []string{newPassword, "different-password", newPassword, newPassword}
+	err = resetAdminPassword(cfg, strings.NewReader(fmt.Sprintf("%d\n", second.ID)), &output, &diagnostics, func() ([]byte, error) {
+		if len(passwords) == 0 {
+			t.Fatal("意外增加了密码提示")
+		}
+		password := passwords[0]
+		passwords = passwords[1:]
+		return []byte(password), nil
+	})
+	if err != nil || len(passwords) != 0 || diagnostics.Len() != 0 ||
+		!strings.Contains(output.String(), "不一致") || !strings.Contains(output.String(), "已重置") ||
+		strings.Contains(output.String(), newPassword) {
+		t.Fatalf("确认或密码重置未按预期完成：%v", err)
+	}
+	if _, _, err := db.Login(second.Username, oldPassword, time.Hour); !errors.Is(err, store.ErrInvalidCredentials) {
+		t.Fatalf("原密码仍有效：%v", err)
+	}
+	if _, _, err := db.Login(second.Username, newPassword, time.Hour); err != nil {
+		t.Fatalf("新密码登录失败：%v", err)
+	}
+	if _, err := db.Session(secondSession); !errors.Is(err, store.ErrSessionNotFound) {
+		t.Fatalf("所选账号原会话仍可用：%v", err)
+	}
+	if _, err := db.Session(firstSession); err != nil {
+		t.Fatalf("另一个管理员的会话受影响：%v", err)
+	}
+	if _, _, err := db.Login(first.Username, oldPassword, time.Hour); err != nil {
+		t.Fatalf("另一个管理员的密码受影响：%v", err)
+	}
+	if _, err := db.APIKey(key.Key); err != nil {
+		t.Fatalf("所选账号的 API Key 受影响：%v", err)
+	}
+	entries, err := history.List(t.Context(), 0, 0, 10)
+	if err != nil || len(entries) != 1 || entries[0].Operation != "resetLocalAdminPassword" ||
+		entries[0].Username != "本机安装器" || entries[0].Outcome != "success" ||
+		!strings.Contains(entries[0].OperationLabel, second.Username) ||
+		strings.Contains(fmt.Sprint(entries), newPassword) {
+		t.Fatalf("密码重置审计记录错误：%v", err)
+	}
+	entry, err := history.Get(t.Context(), entries[0].ID, 0)
+	if err != nil || entry.TargetID != fmt.Sprint(second.ID) {
+		t.Fatalf("密码重置审计目标错误：%v", err)
+	}
+}

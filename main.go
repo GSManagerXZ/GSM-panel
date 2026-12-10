@@ -53,7 +53,7 @@ func main() {
 func run() error {
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed] | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
+		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed] | reset-admin-password | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
 		return nil
 	}
 	if len(args) == 1 && args[0] == "release-info" {
@@ -71,7 +71,8 @@ func run() error {
 	checking := len(args) == 3 && args[0] == "probe"
 	validateNetwork := len(args) == 1 && args[0] == "check-network"
 	registerNode := len(args) == 1 && args[0] == "register-local-node"
-	if len(args) > 0 && !(init && len(args) == 1 || ifNeeded || checking || validateNetwork || registerNode) {
+	resetAdmin := len(args) == 1 && args[0] == "reset-admin-password"
+	if len(args) > 0 && !(init && len(args) == 1 || ifNeeded || checking || validateNetwork || registerNode || resetAdmin) {
 		return fmt.Errorf("参数不受支持，请使用 --help")
 	}
 	cfg, err := config.Load()
@@ -80,6 +81,15 @@ func run() error {
 	}
 	if init {
 		return initAdmin(cfg, ifNeeded)
+	}
+	if resetAdmin {
+		fd := int(os.Stdin.Fd())
+		if !term.IsTerminal(fd) {
+			return errors.New("重置管理员密码需要交互终端，请从本机安装管理入口重试")
+		}
+		return resetAdminPassword(cfg, os.Stdin, os.Stdout, os.Stderr, func() ([]byte, error) {
+			return term.ReadPassword(fd)
+		})
 	}
 	if checking {
 		return probe(cfg, args[1], args[2])

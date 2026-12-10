@@ -109,6 +109,35 @@ func (s *Store) ResetUserPassword(id int64, password string) error {
 	})
 }
 
+// ResetAdminPassword 供本机管理入口使用，写密码与撤销会话在同一事务中完成。
+func (s *Store) ResetAdminPassword(id int64, password string) error {
+	if err := ValidatePassword(password); err != nil {
+		return err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return fmt.Errorf("生成密码摘要失败：%w", err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var found int64
+	err = tx.QueryRow(`UPDATE users SET password_hash = ? WHERE id = ? AND role = 'admin' RETURNING id`, hash, id).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) BanUser(id int64) error {
 	return s.changeUser(id, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO user_login_state(user_id, locked_password_hash, generation)
