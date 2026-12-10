@@ -114,6 +114,27 @@ func checked(n store.Node, in Input) (store.Node, error) {
 }
 
 func (s *Service) Add(ctx context.Context, in Input, authorize func() error) (View, error) {
+	return s.add(ctx, in, "", authorize)
+}
+
+// AddLocal 由本机安装入口调用。重复登记同一节点时保留管理员的设置。
+func (s *Service) AddLocal(ctx context.Context, id string, in Input) (store.Node, bool, error) {
+	if !nodeKey(id) {
+		return store.Node{}, false, ErrInvalid
+	}
+	if n, err := s.db.Node(ctx, id); !errors.Is(err, store.ErrNodeNotFound) {
+		return n, false, err
+	}
+	in.Name = "本机节点"
+	v, err := s.add(ctx, in, id, func() error { return nil })
+	if errors.Is(err, store.ErrNodeExists) {
+		n, err := s.db.Node(ctx, id)
+		return n, false, err
+	}
+	return v.Node, err == nil, err
+}
+
+func (s *Service) add(ctx context.Context, in Input, expectedID string, authorize func() error) (View, error) {
 	n, err := checked(store.Node{}, in)
 	if err != nil {
 		return View{}, err
@@ -128,7 +149,7 @@ func (s *Service) Add(ctx context.Context, in Input, authorize func() error) (Vi
 			_ = c.Close()
 		}
 	}()
-	info, err := readIdentity(ctx, c, "")
+	info, err := readIdentity(ctx, c, expectedID)
 	if err != nil {
 		return View{}, err
 	}
@@ -142,6 +163,9 @@ func (s *Service) Add(ctx context.Context, in Input, authorize func() error) (Vi
 		return View{}, err
 	}
 	n.LastSeenAt = &now
+	if expectedID != "" {
+		return View{Node: n}, nil
+	}
 	state := s.state(n.ID)
 	state.close()
 	state.client, state.info = c, info

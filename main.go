@@ -70,7 +70,8 @@ func run() error {
 	ifNeeded := init && len(args) == 2 && args[1] == "--if-needed"
 	checking := len(args) == 3 && args[0] == "probe"
 	validateNetwork := len(args) == 1 && args[0] == "check-network"
-	if len(args) > 0 && !(init && len(args) == 1 || ifNeeded || checking || validateNetwork) {
+	registerNode := len(args) == 1 && args[0] == "register-local-node"
+	if len(args) > 0 && !(init && len(args) == 1 || ifNeeded || checking || validateNetwork || registerNode) {
 		return fmt.Errorf("参数不受支持，请使用 --help")
 	}
 	cfg, err := config.Load()
@@ -82,6 +83,9 @@ func run() error {
 	}
 	if checking {
 		return probe(cfg, args[1], args[2])
+	}
+	if registerNode {
+		return registerLocalNode(cfg, os.Stdin, os.Stdout, os.Stderr)
 	}
 	if validateNetwork {
 		if cfg.NativeHTTPS() {
