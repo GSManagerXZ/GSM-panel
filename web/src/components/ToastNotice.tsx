@@ -14,6 +14,8 @@ export interface ToastNoticeProps {
   description?: ReactNode;
   /** 可选自定义停留时长（秒）；默认按等级设置 */
   duration?: number;
+  /** Toast 主题；light 为按等级着色的多色样式 */
+  theme?: 'normal' | 'light';
   /** 手动关闭或超时消失时触发，便于同步清理页面本地提示状态 */
   onClose?: () => void;
   /** 显式区分文案相同但语境不同的提示 */
@@ -29,6 +31,7 @@ export function ToastNotice({
   title,
   description,
   duration,
+  theme,
   onClose,
   noticeKey,
 }: ToastNoticeProps) {
@@ -55,12 +58,13 @@ export function ToastNotice({
       title: titleRef.current,
       description: descriptionRef.current,
       duration,
+      theme,
       onClose: () => onCloseRef.current?.(),
     });
     return () => {
       releaseManagedToast(fingerprint, token);
     };
-  }, [duration, fingerprint, hasContent, type]);
+  }, [duration, fingerprint, hasContent, theme, type]);
 
   return null;
 }

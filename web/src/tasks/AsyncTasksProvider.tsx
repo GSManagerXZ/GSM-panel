@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Notification } from '@douyinfe/semi-ui';
+import { Toast } from '@douyinfe/semi-ui';
 import {
   parseTaskStreamEvent,
   TASK_PAGE_LIMIT,
@@ -22,6 +22,7 @@ import {
 import { useSession } from '../auth/SessionProvider';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { messageOf } from '../lib/format';
+import { showToastNotice } from '../lib/notify';
 import {
   advanceTaskRetention,
   classifyTaskNotification,
@@ -34,6 +35,7 @@ import {
   upsertTaskList,
 } from '../lib/tasks';
 import { AsyncTasksDrawer } from './AsyncTasksDrawer';
+import toastStyles from '../components/ToastNotice.module.css';
 
 export type TaskStreamState = 'connecting' | 'live' | 'reconnecting' | 'error';
 
@@ -59,19 +61,10 @@ export interface AsyncTasksContextValue {
 
 const AsyncTasksContext = createContext<AsyncTasksContextValue | null>(null);
 
-let notificationConfigured = false;
-function ensureNotificationConfig(): void {
-  if (notificationConfigured) {
-    return;
-  }
-  notificationConfigured = true;
-  Notification.config({ top: 64, right: 20, zIndex: 2060 });
-}
-
 /**
  * 全局异步任务状态中心：
  * - 登录态下自动建立 /api/v1/tasks/stream 实时连接，按需重连与分页加载；
- * - 新任务入队/运行、完成、失败、待核查时自动弹出 Semi Notification 全局通知；
+ * - 新任务入队/运行、完成、失败、待核查时自动弹出 Semi Toast 全局提示（同一任务同一结果只提示一次）；
  * - 托管右侧 SideSheet 抽屉与任务详情弹窗，不打断当前页面操作。
  */
 export function AsyncTasksProvider({ children }: { children: ReactNode }) {
@@ -95,6 +88,8 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
   const retentionRef = useRef<Map<number, number>>(new Map());
   const retentionUserRef = useRef<string | undefined>(undefined);
   const knownStatusRef = useRef<Map<number, TaskStatus>>(new Map());
+  /** 已提示过的「任务编号:等级」，重连对账或重复推送时不再重复弹出 */
+  const notifiedRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
   const reconnectAttemptRef = useRef(0);
   const refreshUpdatesRef = useRef<Map<number, TaskSummary> | null>(null);
@@ -122,42 +117,35 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
       if (spec === null) {
         return;
       }
-      ensureNotificationConfig();
-      const noticeId = Notification[spec.level]({
-        title: spec.title,
-        position: 'topRight',
+      const key = `${task.id}:${spec.level}`;
+      if (notifiedRef.current.has(key)) {
+        return;
+      }
+      notifiedRef.current.add(key);
+      const toastId = `async-task-${key}`;
+      showToastNotice({
+        id: toastId,
+        type: spec.level,
+        theme: 'light',
         duration: spec.duration,
-        theme: 'normal',
-        content: (
-          <div>
-            <div>{spec.detail}</div>
+        title: spec.title,
+        description: (
+          <>
+            <span>{spec.detail}</span>
             <button
               type="button"
-              style={{
-                marginTop: 6,
-                padding: 0,
-                border: 'none',
-                background: 'none',
-                color: 'var(--semi-color-primary)',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              className={toastStyles.action}
               onClick={(event) => {
                 event.stopPropagation();
-                Notification.close(noticeId);
+                Toast.close(toastId);
                 setDrawerOpen(true);
                 openTaskDetail(task);
               }}
             >
               查看异步任务
             </button>
-          </div>
+          </>
         ),
-        onClick: () => {
-          Notification.close(noticeId);
-          setDrawerOpen(true);
-        },
       });
     },
     [openTaskDetail],
@@ -306,6 +294,7 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
       setSelectedTaskFallback(null);
       initializedRef.current = false;
       knownStatusRef.current = new Map();
+      notifiedRef.current = new Set();
       return;
     }
 

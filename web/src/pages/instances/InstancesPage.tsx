@@ -41,6 +41,7 @@ import {
   powerActionLabel,
   powerButtons,
   powerResultText,
+  powerSuccessText,
   type PowerAction,
 } from './detail/power';
 import {
@@ -224,10 +225,6 @@ export function InstancesPage({
           { operationId: operation.id, action },
         ],
       }));
-      setNotice({
-        tone: 'info',
-        text: `已受理「${record.name}」的${powerActionLabel(action)}（操作 ${operation.id}），等待节点结果。`,
-      });
 
       const refreshTimer = window.setInterval(() => {
         if (!unmountedRef.current) {
@@ -247,7 +244,7 @@ export function InstancesPage({
         if (result.phase === 'completed') {
           setNotice({
             tone: 'success',
-            text: `${powerResultText(action, 'completed')}（${record.name}）`,
+            text: powerSuccessText(action, record.name),
           });
         } else if (result.phase === 'failed') {
           setNotice({
@@ -568,6 +565,7 @@ export function InstancesPage({
       {notice === null ? null : (
         <ToastNotice
           type={notice.tone}
+          theme="light"
           description={notice.text}
           onClose={() => setNotice(null)}
         />

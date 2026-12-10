@@ -14,6 +14,10 @@ export interface ToastNoticeOptions {
   title?: ReactNode;
   description?: ReactNode;
   duration?: number;
+  /** 固定 Toast 编号：同编号仍在屏幕上时原位更新，不重复叠加 */
+  id?: string;
+  /** Semi Toast 主题：normal 白底；light 为按等级着色的浅色填充（异步任务反馈使用） */
+  theme?: 'normal' | 'light';
   onClose?: () => void;
 }
 
@@ -94,7 +98,8 @@ export function showToastNotice(options: ToastNoticeOptions): string | null {
   const toastId = Toast[method]({
     content: renderToastContent(options.title, options.description),
     duration,
-    theme: 'normal',
+    id: options.id,
+    theme: options.theme ?? 'normal',
     stack: true,
     showClose: true,
     textMaxWidth: 480,

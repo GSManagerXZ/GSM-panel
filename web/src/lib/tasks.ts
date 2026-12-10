@@ -1,5 +1,5 @@
 /**
- * 异步任务的展示与通知分类规则：状态词、进度值、任务类型中文名、列表合并及 Notification 判定。
+ * 异步任务的展示与通知分类规则：状态词、进度值、任务类型中文名、列表合并及 Toast 通知判定。
  * 只翻译契约里写明的状态；其余原样展示并保持中性色，不猜语义。
  */
 import type { TaskScope, TaskStatus, TaskSummary } from '../api/tasks';
@@ -118,6 +118,17 @@ export interface TaskNotificationSpec {
   detail: string;
   duration: number;
 }
+
+/**
+ * 单台实例的开启/停止/重启/立即终止：执行很快，实例页已在终态给出唯一一条结果提示，
+ * 全局通知不再重复弹出「已加入」与「已完成」。失败与待核查仍照常提醒。
+ */
+const QUIET_SUCCESS_TASK_TYPES: ReadonlySet<string> = new Set([
+  'instance.start',
+  'instance.stop',
+  'instance.restart',
+  'instance.force-stop',
+]);
 
 const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'system-upgrade.inspection': '离线包预检',
@@ -319,7 +330,7 @@ export function mergeTaskPage(existing: TaskSummary[], older: TaskSummary[]): Ta
 }
 
 /**
- * 判定某次任务状态变化是否需要触发全局 Semi Notification：
+ * 判定某次任务状态变化是否需要触发全局 Semi Toast：
  * - 新任务入队/运行：触发 info「已加入异步任务」；
  * - 首次到达成功/失败/待核查（或从旧状态迁移至这些终态）：分别触发 success / error / warning；
  * - queued -> running 或仅进度递增不重复弹窗，避免打扰。
@@ -331,6 +342,13 @@ export function classifyTaskNotification(
   const title = taskTitleText(task);
   const message = task.message.trim();
   const error = task.error.trim();
+
+  if (
+    QUIET_SUCCESS_TASK_TYPES.has(task.type.trim()) &&
+    (task.status === 'queued' || task.status === 'running' || task.status === 'succeeded')
+  ) {
+    return null;
+  }
 
   if (previousStatus === undefined) {
     switch (task.status) {

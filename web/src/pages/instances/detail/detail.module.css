@@ -1386,29 +1386,6 @@ button.powerBtn:global(.semi-button):disabled {
   background-color: var(--semi-color-bg-1);
 }
 
-.pendingStack {
-  position: sticky;
-  bottom: 12px;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.pendingLine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--semi-color-border);
-  border-radius: 10px;
-  background-color: var(--semi-color-bg-2);
-  color: var(--semi-color-text-0);
-  font-size: 12.5px;
-  box-shadow: var(--semi-shadow-elevated);
-}
-
 /* 弹层与子面板 */
 
 .operationNotice {

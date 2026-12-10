@@ -78,6 +78,17 @@ export interface OperationView {
 }
 
 /** 电源动作完成后的口径：只有终态可信时才说「已停止/已启动」 */
+/** 单条成功提示：启动成功 / 停止成功，每次操作只给这一条 */
+export function powerSuccessText(action: PowerAction, instanceName: string): string {
+  const done = {
+    start: '启动成功',
+    stop: '停止成功',
+    restart: '重启成功',
+    forceStop: '已立即终止',
+  } as const;
+  return `「${instanceName}」${done[action]}`;
+}
+
 export function powerResultText(action: PowerAction, phase: OperationPhase): string {
   const done = {
     start: '已启动新的运行代次',

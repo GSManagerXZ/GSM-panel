@@ -3,7 +3,6 @@ import { Button, Empty, Modal, Skeleton, Tag, Toast, Tooltip, Typography } from 
 import { ToastNotice } from '../../../components/ToastNotice';
 import {
   IconActivity,
-  IconAlertCircle,
   IconArrowLeft,
   IconChevronRight,
   IconClock,
@@ -26,6 +25,7 @@ import {
   operationInFlight,
   powerActionLabel,
   powerResultText,
+  powerSuccessText,
   readSaveReceipt,
   resourceCapable,
   savedConfigRows,
@@ -80,7 +80,6 @@ interface Notice {
 interface PendingOperation {
   operationId: string;
   action: PowerAction;
-  text: string;
 }
 
 /**
@@ -235,11 +234,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       }
       // 到这里才是「已受理」；HTTP 之前不写受理文案
       setDispatching(null);
-      const pending: PendingOperation = {
-        operationId: operation.id,
-        action,
-        text: `已受理：${powerActionLabel(action)}（操作 ${operation.id}），等待节点结果；不影响其他仍可用的动作。`,
-      };
+      const pending: PendingOperation = { operationId: operation.id, action };
       setPendingOps((previous) => [...previous.filter((item) => item.operationId !== operation.id), pending]);
       // 轮询期间持续刷新真实详情：停止中、forceStop 能立即用上新状态，不靠前端假设
       const refreshTimer = window.setInterval(() => {
@@ -257,7 +252,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         }
         const detailText = operationDetailText(result.operation);
         if (result.phase === 'completed') {
-          showNotice('success', `${powerResultText(action, 'completed')}（${instanceName}）`);
+          showNotice('success', powerSuccessText(action, instanceName));
         } else if (result.phase === 'failed') {
           showNotice(
             'danger',
@@ -337,7 +332,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       {
         operationId: operation.id,
         action: 'restart',
-        text: `已受理：${restartOperation ? '保存并重启' : restart ? '保存配置（重启未派发）' : '保存配置'}（操作 ${operation.id}），等待节点结果。`,
       },
     ]);
     const refreshTimer = window.setInterval(() => {
@@ -613,6 +607,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           {notice === null ? null : (
             <ToastNotice
               type={notice.tone}
+              theme="light"
               description={notice.text}
               onClose={() => setNotice(null)}
             />
@@ -990,16 +985,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           onClose={() => setOperationOpen(false)}
         />
       ) : null}
-
-      {pendingOps.length === 0 ? null : (
-        <div className={styles.pendingStack} role="status" aria-live="polite">
-          {pendingOps.map((operation) => (
-            <p key={operation.operationId} className={styles.pendingLine}>
-              <IconAlertCircle aria-hidden="true" /> {operation.text}
-            </p>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
