@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Service) syncOperationTask(ctx context.Context, op operationRecord) {
-	if s.db == nil || op.ID == "" {
+	if s.db == nil || op.ID == "" || op.PowerBatchID != "" {
 		return
 	}
 	taskType, actionLabel := instanceOperationMeta(op)

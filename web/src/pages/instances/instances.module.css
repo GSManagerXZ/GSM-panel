@@ -152,6 +152,42 @@ button.powerIconBtn:global(.semi-button):disabled {
   opacity: 0.72;
 }
 
+.batchToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.batchHint {
+  margin: 0;
+  padding: 0 16px 8px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.batchList {
+  max-height: 45vh;
+  overflow: auto;
+  padding-left: 24px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.batchResult p {
+  overflow-wrap: anywhere;
+}
+
+.batchResult .batchHint {
+  padding: 0;
+}
+
 /* 五步创建向导 */
 
 .wizard {

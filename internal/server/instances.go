@@ -143,6 +143,25 @@ func (s *Server) ActOnInstancePower(c *gin.Context, id string) {
 	s.instanceResponse(c, http.StatusAccepted, out, err)
 }
 
+func (s *Server) ActOnInstancePowerBatch(c *gin.Context) {
+	a, ok := s.instanceActor(c, false, true)
+	var in instances.PowerBatchInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.BatchPower(c.Request.Context(), a, in)
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) GetInstancePowerBatch(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.InstancePowerBatch(c.Request.Context(), a, id)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
 func (s *Server) PreviewInstanceDeletion(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, true, true)
 	var in struct {

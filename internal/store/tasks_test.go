@@ -289,6 +289,55 @@ func TestFileReceiptAndExternalTaskRollBackTogether(t *testing.T) {
 	}
 }
 
+func TestSyncExternalTaskWaitsForConcurrentInstanceWrite(t *testing.T) {
+	data, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	update := ExternalTaskUpdate{ExternalKey: "instance-power-batch:original", OwnerID: 1, TaskType: "instance.start.batch", Title: "批量启动实例", Status: "queued"}
+	original, err := data.SyncExternalTask(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 保持另一连接的实例回执写事务，覆盖已有批次卡片的进度更新。
+	writer, err := data.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES('op','node','instance','running','{}')`); err != nil {
+		t.Fatal(err)
+	}
+	update.Status, update.Progress = "running", 50
+	result := make(chan error, 1)
+	go func() {
+		_, err := data.SyncExternalTask(ctx, update)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		t.Fatalf("原写事务提交前，任务同步应等待写锁，而不是提前返回：%v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("取得写锁后应更新原任务：%v", err)
+	}
+	tasks, err := data.ListTasks(ctx, update.OwnerID, 0, 10)
+	if err != nil || len(tasks) != 1 || tasks[0].ID != original.ID || tasks[0].Status != update.Status || tasks[0].Progress != update.Progress {
+		t.Fatalf("应只有原任务且进度已更新：%+v，%v", tasks, err)
+	}
+}
+
 func TestUnfinishedTasksAreMarkedUnknownOnPanelStartup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.sqlite")
 	data, err := Open(path)

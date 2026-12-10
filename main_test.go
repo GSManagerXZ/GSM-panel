@@ -20,6 +20,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
@@ -79,6 +80,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		Store: data, Audit: auditStore, Version: "0.1.0", WebReady: true,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+	app.Instances = instances.New(data, nil, auditStore, app.Logger)
 	static := fstest.MapFS{
 		"index.html":            {Data: []byte("host")},
 		"remote/remoteEntry.js": {Data: []byte("remote")},
@@ -146,6 +148,17 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	status, versionResponse := call(ordinaryKey.Key, 3, "getPanelVersion", map[string]any{})
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(versionResponse), "httpStatus:200") {
 		t.Fatalf("普通用户无法经 MCP 调用只读 REST：status=%d response=%v", status, versionResponse)
+	}
+	const batchID = "c2f77e11-637d-47a0-92e3-ace09839236a"
+	status, batch := call(ordinaryKey.Key, 5, "actOnInstancePowerBatch", map[string]any{
+		"body": map[string]any{"requestId": batchID, "action": "stop", "instanceIds": []string{"d2f77e11-637d-47a0-92e3-ace09839236a"}},
+	})
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(batch), "httpStatus:404") {
+		t.Fatalf("MCP 批量操作须复用实例归属检查：status=%d response=%v", status, batch)
+	}
+	status, batch = call(adminKey.Key, 6, "getInstancePowerBatch", map[string]any{"pathParams": map[string]any{"id": batchID}})
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(batch), "httpStatus:404") {
+		t.Fatalf("MCP 须按原编号查询批次：status=%d response=%v", status, batch)
 	}
 	entries, err := auditStore.List(context.Background(), admin.ID, 0, 10)
 	if err != nil || len(entries) != 0 {

@@ -55,7 +55,8 @@ type Store struct {
 
 func Open(path string) (*Store, error) {
 	// Windows 原样路径中的 ? 及文件名中的 URI 字符不能被当作连接参数。
-	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=secure_delete(ON)"
+	// 显式事务都有写入意图；先等待写锁，避免读后升级遇到 SQLITE_BUSY 而绕过 busy_timeout。
+	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=secure_delete(ON)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("打开 SQLite 数据库 %q 失败：%w", path, err)

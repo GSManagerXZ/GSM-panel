@@ -29,6 +29,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
 import { useApiResource } from '../../hooks/useApiResource';
 import { messageOf } from '../../lib/format';
+import { BatchPower } from './BatchPower';
 import { CreateInstanceWizard } from './CreateInstanceWizard';
 import { NodeBasePathDialog } from './NodeBasePathDialog';
 import { instanceDetailApi, waitOperation } from './detail/api';
@@ -114,7 +115,7 @@ function shouldIgnoreRowClick(event: MouseEvent): boolean {
   if (target === null) {
     return false;
   }
-  return target.closest('button, a, input, select, textarea, [role="button"], .semi-button') !== null;
+  return target.closest('button, a, input, select, textarea, label, [role="button"], .semi-button, .semi-checkbox') !== null;
 }
 
 /**
@@ -134,6 +135,9 @@ export function InstancesPage({
   const [dispatchingById, setDispatchingById] = useState<Record<string, PowerAction>>({});
   const [pendingById, setPendingById] = useState<Record<string, PendingRowOp[]>>({});
   const [forceTarget, setForceTarget] = useState<InstanceSummary | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const headingRef = useRef<HTMLDivElement>(null);
   const wasWizard = useRef(false);
@@ -141,8 +145,15 @@ export function InstancesPage({
 
   const load = useCallback(() => instancesApi.list(), []);
   const resource = useApiResource(load, 'instances');
-  const reload = resource.reload;
+  const reloadResource = resource.reload;
+  const reload = useCallback(() => {
+    setSelectedIds([]);
+    reloadResource();
+  }, [reloadResource]);
   const instances = resource.data?.instances ?? [];
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(instances.length / pageSize)));
+  const pageInstances = instances.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const selected = pageInstances.filter((instance) => selectedIds.includes(instance.id));
   const isAdmin = role === 'admin';
 
   useEffect(() => {
@@ -592,6 +603,7 @@ export function InstancesPage({
             </span>
             <span className={pageStyles.countBadge}>共 {instances.length} 项</span>
           </div>
+          <BatchPower selected={selected} onClear={() => setSelectedIds([])} onRefresh={reload} />
           <div className={`${pageStyles.tableCardBody} ${styles.instanceTableWrap}`}>
             <Table
               className={
@@ -599,12 +611,25 @@ export function InstancesPage({
                   ? `${pageStyles.table} ${pageStyles.tableMin980}`
                   : pageStyles.table
               }
-              dataSource={instances}
+              dataSource={pageInstances}
               columns={columns}
               rowKey="id"
+              rowSelection={{
+                selectedRowKeys: selected.map((item) => item.id),
+                disabled: resource.phase === 'loading',
+                getCheckboxProps: (record: InstanceSummary) => ({ 'aria-label': `选择实例 ${record.name}`, disabled: resource.phase === 'loading' }),
+                onChange: (keys) => setSelectedIds((keys ?? []).map(String).filter((id) => pageInstances.some((item) => item.id === id))),
+              }}
               size="small"
               loading={resource.phase === 'loading'}
-              pagination={instances.length > 20 ? LIST_PAGINATION : false}
+              pagination={instances.length > 20 ? {
+                ...LIST_PAGINATION, currentPage, pageSize, total: instances.length,
+                onChange: (nextPage: number, nextSize: number) => {
+                  setSelectedIds([]);
+                  setPage(nextPage);
+                  setPageSize(nextSize);
+                },
+              } : false}
               onRow={(record) => {
                 if (record === undefined) {
                   return {};

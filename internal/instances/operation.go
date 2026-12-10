@@ -48,6 +48,7 @@ type operationRecord struct {
 	ActorIP                                        string
 	Version, RemoteRevision                        int64
 	PayloadDigest                                  string
+	PowerBatchID                                   string `json:",omitempty"`
 	ScopeDigest                                    [32]byte
 	CatalogRecord                                  *Record
 	Automatic, Thorough                            bool
@@ -205,7 +206,11 @@ func deletionAuditLabel(op *operationRecord, label string) string {
 }
 
 func (s *Service) writeLifecycleAudit(ctx context.Context, op *operationRecord, code, label, outcome string) {
-	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID}, code, label+"："+op.NodeName+" / "+op.Name, op.NodeID+"/"+op.InstanceID+"/"+op.ID, outcome)
+	target := op.NodeID + "/" + op.InstanceID + "/" + op.ID
+	if op.PowerBatchID != "" {
+		target += "/" + op.PowerBatchID
+	}
+	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID}, code, label+"："+op.NodeName+" / "+op.Name, target, outcome)
 }
 
 func (s *Service) enqueueOperation(ctx context.Context, op *operationRecord) error {

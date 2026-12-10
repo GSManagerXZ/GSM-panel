@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS panel_instance_operations (
 );
 CREATE INDEX IF NOT EXISTS panel_instance_ops_instance ON panel_instance_operations(instance_id,status);
 CREATE INDEX IF NOT EXISTS panel_instance_ops_node ON panel_instance_operations(node_id,status);
+CREATE TABLE IF NOT EXISTS panel_instance_power_batches (
+ id TEXT PRIMARY KEY, settled INTEGER NOT NULL, data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS panel_instance_power_batches_active ON panel_instance_power_batches(id) WHERE settled=0;
 CREATE TABLE IF NOT EXISTS panel_instance_bases (node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,path TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS panel_instance_file_receipts (
  id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, renew_at INTEGER, data BLOB NOT NULL

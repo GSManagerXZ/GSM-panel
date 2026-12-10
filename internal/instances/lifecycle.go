@@ -80,35 +80,44 @@ func (s *Service) restartSaved(ctx context.Context, a Actor, r Record) (Operatio
 }
 
 func (s *Service) queuePower(ctx context.Context, a Actor, r Record, action string, saved bool) (OperationView, error) {
-	if r.Deleting {
-		return OperationView{}, fmt.Errorf("%w：正在确认删除，不能再改变电源", ErrConflict)
-	}
-	if err := s.ensureInstanceIdle(ctx, r.ID); err != nil {
+	op, err := s.planPower(ctx, a, r, action, saved)
+	if err != nil {
 		return OperationView{}, err
 	}
+	return s.acceptOperation(ctx, a, r, op)
+}
+
+// 调用方持有实例锁；准备操作只读取节点，不派发。
+func (s *Service) planPower(ctx context.Context, a Actor, r Record, action string, saved bool) (operationRecord, error) {
+	if r.Deleting {
+		return operationRecord{}, fmt.Errorf("%w：正在确认删除，不能再改变电源", ErrConflict)
+	}
+	if err := s.ensureInstanceIdle(ctx, r.ID); err != nil {
+		return operationRecord{}, err
+	}
 	if (action == "start" || action == "restart") && expiredAt(r, s.now()) {
-		return OperationView{}, fmt.Errorf("%w：实例已到期，禁止开启或重启", ErrConflict)
+		return operationRecord{}, fmt.Errorf("%w：实例已到期，禁止开启或重启", ErrConflict)
 	}
 	call, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	p, err := s.freshInstance(call, r)
 	if err != nil {
-		return OperationView{}, err
+		return operationRecord{}, err
 	}
 	if saved && p.Revision != r.Revision {
-		return OperationView{}, fmt.Errorf("%w：保存的配置版本已变化", ErrConflict)
+		return operationRecord{}, fmt.Errorf("%w：保存的配置版本已变化", ErrConflict)
 	}
 	op := s.newOperation(a, r, action, false)
 	op.Name = p.Name
 	bindPower(&op, r, p)
 	if action == "start" || (saved && stoppedState(p.State)) {
 		if !stoppedState(p.State) {
-			return OperationView{}, fmt.Errorf("%w：未确认实例已停止", ErrConflict)
+			return operationRecord{}, fmt.Errorf("%w：未确认实例已停止", ErrConflict)
 		}
 		addStep(&op, startAction, "")
 	} else {
 		if p.State != "running" || p.RunID == "" {
-			return OperationView{}, fmt.Errorf("%w：无法确认可停止的原运行代次", ErrConflict)
+			return operationRecord{}, fmt.Errorf("%w：无法确认可停止的原运行代次", ErrConflict)
 		}
 		step := stopAction(r.Provider)
 		if action == "stop" && r.Provider == instancewire.Native && op.RunMode == "pty" && op.StopInput == "" {
@@ -119,7 +128,7 @@ func (s *Service) queuePower(ctx context.Context, a Actor, r Record, action stri
 			addStep(&op, startAction, "")
 		}
 	}
-	return s.acceptOperation(ctx, a, r, op)
+	return op, nil
 }
 
 func (s *Service) acceptOperation(ctx context.Context, a Actor, r Record, op operationRecord) (OperationView, error) {
@@ -145,44 +154,52 @@ func liveStop(op operationRecord) *OperationStepView {
 	return nil
 }
 
-func (s *Service) forcePower(ctx context.Context, a Actor, r Record) (OperationView, error) {
+func (s *Service) planForcePower(ctx context.Context, a Actor, r Record) (operationRecord, error) {
 	ops, err := s.operations(ctx, r.ID, true)
 	if err != nil {
-		return OperationView{}, err
+		return operationRecord{}, err
 	}
 	var original *operationRecord
 	for i, op := range ops {
 		if op.Action == "forceStop" {
-			return OperationView{}, fmt.Errorf("%w：已为原运行提交立即终止，请核对原操作", ErrConflict)
+			return operationRecord{}, fmt.Errorf("%w：已为原运行提交立即终止，请核对原操作", ErrConflict)
 		}
 		if liveStop(op) != nil {
 			original = &ops[i]
 		}
 	}
 	if original == nil {
-		return OperationView{}, fmt.Errorf("%w：没有可核对的原停止任务，不会立即终止", ErrConflict)
+		return operationRecord{}, fmt.Errorf("%w：没有可核对的原停止任务，不会立即终止", ErrConflict)
 	}
 	call, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	p, err := s.freshInstance(call, r)
 	if err != nil {
-		return OperationView{}, err
+		return operationRecord{}, err
 	}
 	if p.State != "stopping" || p.RunID != original.RunID || p.RunMode != original.RunMode {
-		return OperationView{}, fmt.Errorf("%w：原运行已变化或不在等待正常停止", ErrConflict)
+		return operationRecord{}, fmt.Errorf("%w：原运行已变化或不在等待正常停止", ErrConflict)
 	}
 	caps, err := s.wire.Capabilities(call, r.NodeID)
 	if err != nil {
-		return OperationView{}, err
+		return operationRecord{}, err
 	}
 	if !caps.ByMode[p.RunMode].ForceStop {
-		return OperationView{}, fmt.Errorf("%w：当前运行方不支持立即终止原运行", ErrConflict)
+		return operationRecord{}, fmt.Errorf("%w：当前运行方不支持立即终止原运行", ErrConflict)
 	}
 	op := s.newOperation(a, r, "forceStop", false)
 	op.Name = p.Name
 	bindPower(&op, r, p)
 	op.OriginalOperationID = original.ID
 	addStep(&op, forceAction, "")
+	return op, nil
+}
+
+func (s *Service) forcePower(ctx context.Context, a Actor, r Record) (OperationView, error) {
+	op, err := s.planForcePower(ctx, a, r)
+	if err != nil {
+		return OperationView{}, err
+	}
 	if err := a.check(false); err != nil {
 		return OperationView{}, err
 	}

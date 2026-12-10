@@ -22,6 +22,7 @@ func (s *Service) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		wake := s.Changes()
 		s.reconcileLifecycle(ctx)
+		s.lifecycleDiagnosticIf(ctx, "读取需跟踪的实例电源批次失败", s.syncPowerBatchTasks(ctx))
 		select {
 		case <-ctx.Done():
 			return
@@ -64,13 +65,23 @@ func (s *Service) reconcileInstance(ctx context.Context, id string) {
 		s.lifecycleDiagnostic(ctx, "读取实例原操作失败", err)
 		return
 	}
+	// 批次中的立即终止优先于轮询原停止任务，仍只作用于原运行代次。
 	for _, op := range ops {
-		if isPower(op.Action) || op.Action == "expire" || op.Action == "delete" {
+		if queuedBatchForce(op) {
+			s.lifecycleDiagnosticIf(ctx, "派发批次中的立即终止失败", s.advanceOperation(ctx, op.ID, id))
+		}
+	}
+	for _, op := range ops {
+		if !queuedBatchForce(op) && (isPower(op.Action) || op.Action == "expire" || op.Action == "delete") {
 			s.lifecycleDiagnosticIf(ctx, "核对实例原操作失败", s.advanceOperation(ctx, op.ID, id))
 		}
 	}
 	defer s.lock(id)()
 	s.lifecycleDiagnosticIf(ctx, "核对实例到期策略失败", s.scheduleExpiry(ctx, id))
+}
+
+func queuedBatchForce(op operationRecord) bool {
+	return op.PowerBatchID != "" && op.Action == "forceStop" && op.Status == opPending
 }
 
 func (s *Service) lifecycleDiagnosticIf(ctx context.Context, msg string, err error) {

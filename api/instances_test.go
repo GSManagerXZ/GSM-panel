@@ -22,6 +22,7 @@ func TestInstanceOpenAPIContract(t *testing.T) {
 		{"/instances", "GET", "200"}, {"/instances", "POST", "202"},
 		{"/instances/{id}", "GET", "200"}, {"/instances/{id}", "PUT", "202"},
 		{"/instances/{id}/assignment", "PUT", "200"}, {"/instances/{id}/power", "POST", "202"},
+		{"/instances/power", "POST", "202"}, {"/instance-power-batches/{id}", "GET", "200"},
 		{"/instances/{id}/delete-preview", "POST", "200"}, {"/instances/{id}/delete", "POST", "202"},
 		{"/instance-operations/{op}", "GET", "200"},
 		{"/nodes/{nodeId}/instance-options", "GET", "200"}, {"/nodes/{nodeId}/instance-options", "PUT", "200"},

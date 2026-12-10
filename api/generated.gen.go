@@ -400,6 +400,81 @@ func (e InstancePortProtocol) Valid() bool {
 	}
 }
 
+// Defines values for InstancePowerBatchAction.
+const (
+	InstancePowerBatchActionForceStop InstancePowerBatchAction = "forceStop"
+	InstancePowerBatchActionRestart   InstancePowerBatchAction = "restart"
+	InstancePowerBatchActionStart     InstancePowerBatchAction = "start"
+	InstancePowerBatchActionStop      InstancePowerBatchAction = "stop"
+)
+
+// Valid indicates whether the value is a known member of the InstancePowerBatchAction enum.
+func (e InstancePowerBatchAction) Valid() bool {
+	switch e {
+	case InstancePowerBatchActionForceStop:
+		return true
+	case InstancePowerBatchActionRestart:
+		return true
+	case InstancePowerBatchActionStart:
+		return true
+	case InstancePowerBatchActionStop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePowerBatchInputAction.
+const (
+	InstancePowerBatchInputActionForceStop InstancePowerBatchInputAction = "forceStop"
+	InstancePowerBatchInputActionRestart   InstancePowerBatchInputAction = "restart"
+	InstancePowerBatchInputActionStart     InstancePowerBatchInputAction = "start"
+	InstancePowerBatchInputActionStop      InstancePowerBatchInputAction = "stop"
+)
+
+// Valid indicates whether the value is a known member of the InstancePowerBatchInputAction enum.
+func (e InstancePowerBatchInputAction) Valid() bool {
+	switch e {
+	case InstancePowerBatchInputActionForceStop:
+		return true
+	case InstancePowerBatchInputActionRestart:
+		return true
+	case InstancePowerBatchInputActionStart:
+		return true
+	case InstancePowerBatchInputActionStop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstancePowerBatchStatus.
+const (
+	InstancePowerBatchStatusCompleted   InstancePowerBatchStatus = "completed"
+	InstancePowerBatchStatusFailed      InstancePowerBatchStatus = "failed"
+	InstancePowerBatchStatusNeedsReview InstancePowerBatchStatus = "needsReview"
+	InstancePowerBatchStatusPending     InstancePowerBatchStatus = "pending"
+	InstancePowerBatchStatusRunning     InstancePowerBatchStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the InstancePowerBatchStatus enum.
+func (e InstancePowerBatchStatus) Valid() bool {
+	switch e {
+	case InstancePowerBatchStatusCompleted:
+		return true
+	case InstancePowerBatchStatusFailed:
+		return true
+	case InstancePowerBatchStatusNeedsReview:
+		return true
+	case InstancePowerBatchStatusPending:
+		return true
+	case InstancePowerBatchStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstancePowerInputAction.
 const (
 	InstancePowerInputActionForceStop InstancePowerInputAction = "forceStop"
@@ -1498,6 +1573,54 @@ type InstancePort struct {
 
 // InstancePortProtocol 传输协议；省略表示 TCP。
 type InstancePortProtocol string
+
+// InstancePowerBatch defines model for InstancePowerBatch.
+type InstancePowerBatch struct {
+	// Action 本批选定的电源动作。
+	Action InstancePowerBatchAction `json:"action"`
+
+	// Id 原批次请求 UUID。
+	Id string `json:"id"`
+
+	// Items 本批全部目标的逐项回执。
+	Items []struct {
+		// InstanceId 本批目标的面板实例编号。
+		InstanceId string `json:"instanceId"`
+
+		// Message 面板核对的逐实例结果，不包含节点任务或请求正文。
+		Message string `json:"message"`
+
+		// Name 受理时核实的实例名称。
+		Name string `json:"name"`
+
+		// Status 待执行、执行中、完成、失败或待核查。批次 failed 也可能包含成功项，待核查不表示可安全重试。
+		Status InstancePowerBatchStatus `json:"status"`
+	} `json:"items"`
+
+	// Status 待执行、执行中、完成、失败或待核查。批次 failed 也可能包含成功项，待核查不表示可安全重试。
+	Status InstancePowerBatchStatus `json:"status"`
+}
+
+// InstancePowerBatchAction 本批选定的电源动作。
+type InstancePowerBatchAction string
+
+// InstancePowerBatchInput defines model for InstancePowerBatchInput.
+type InstancePowerBatchInput struct {
+	// Action 对整批应用的电源动作。
+	Action InstancePowerBatchInputAction `json:"action"`
+
+	// InstanceIds 面板实例 UUID，不接受节点侧实例编号。
+	InstanceIds []string `json:"instanceIds"`
+
+	// RequestId 客户端生成的原批次 UUID。
+	RequestId string `json:"requestId"`
+}
+
+// InstancePowerBatchInputAction 对整批应用的电源动作。
+type InstancePowerBatchInputAction string
+
+// InstancePowerBatchStatus 待执行、执行中、完成、失败或待核查。批次 failed 也可能包含成功项，待核查不表示可安全重试。
+type InstancePowerBatchStatus string
 
 // InstancePowerInput defines model for InstancePowerInput.
 type InstancePowerInput struct {
@@ -2667,6 +2790,9 @@ type LoginJSONRequestBody = LoginRequest
 // CreateInstanceJSONRequestBody defines body for CreateInstance for application/json ContentType.
 type CreateInstanceJSONRequestBody = InstanceCreateInput
 
+// ActOnInstancePowerBatchJSONRequestBody defines body for ActOnInstancePowerBatch for application/json ContentType.
+type ActOnInstancePowerBatchJSONRequestBody = InstancePowerBatchInput
+
 // EditInstanceJSONRequestBody defines body for EditInstance for application/json ContentType.
 type EditInstanceJSONRequestBody = InstanceEditInput
 
@@ -2747,12 +2873,18 @@ type ServerInterface interface {
 	// GetInstanceOperation 核对原实例操作
 	// (GET /api/v1/instance-operations/{op})
 	GetInstanceOperation(c *gin.Context, op string)
+	// GetInstancePowerBatch 核对实例电源批次及逐项结果
+	// (GET /api/v1/instance-power-batches/{id})
+	GetInstancePowerBatch(c *gin.Context, id string)
 	// ListInstances 列出可访问的实例
 	// (GET /api/v1/instances)
 	ListInstances(c *gin.Context)
 	// CreateInstance 创建已停止的实例
 	// (POST /api/v1/instances)
 	CreateInstance(c *gin.Context)
+	// ActOnInstancePowerBatch 提交一批实例电源操作
+	// (POST /api/v1/instances/power)
+	ActOnInstancePowerBatch(c *gin.Context)
 	// GetInstance 读取实例详情
 	// (GET /api/v1/instances/{id})
 	GetInstance(c *gin.Context, id InstancePath)
@@ -3133,6 +3265,31 @@ func (siw *ServerInterfaceWrapper) GetInstanceOperation(c *gin.Context) {
 	siw.Handler.GetInstanceOperation(c, op)
 }
 
+// GetInstancePowerBatch operation middleware
+func (siw *ServerInterfaceWrapper) GetInstancePowerBatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstancePowerBatch(c, id)
+}
+
 // ListInstances operation middleware
 func (siw *ServerInterfaceWrapper) ListInstances(c *gin.Context) {
 
@@ -3157,6 +3314,19 @@ func (siw *ServerInterfaceWrapper) CreateInstance(c *gin.Context) {
 	}
 
 	siw.Handler.CreateInstance(c)
+}
+
+// ActOnInstancePowerBatch operation middleware
+func (siw *ServerInterfaceWrapper) ActOnInstancePowerBatch(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ActOnInstancePowerBatch(c)
 }
 
 // GetInstance operation middleware
@@ -4651,6 +4821,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/instances/:id", wrapper.GetInstance)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id", wrapper.EditInstance)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/assignment", wrapper.SetInstanceAssignment)
+	router.POST(options.BaseURL+"/api/v1/instances/power", wrapper.ActOnInstancePowerBatch)
+	router.GET(options.BaseURL+"/api/v1/instance-power-batches/:id", wrapper.GetInstancePowerBatch)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/power", wrapper.ActOnInstancePower)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete-preview", wrapper.PreviewInstanceDeletion)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete", wrapper.DeleteInstance)

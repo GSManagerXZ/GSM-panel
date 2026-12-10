@@ -320,7 +320,7 @@ func (s *Store) syncExternalTask(ctx context.Context, update ExternalTaskUpdate,
 	}
 	defer tx.Rollback()
 
-	// 先写来源，避免读事务在并发写入时升级为写事务。
+	// 来源写入与任务卡更新同事务提交，已过保留期的任务也不能丢失来源回执。
 	if saveSource != nil {
 		if err := saveSource(tx); err != nil {
 			return Task{}, err
