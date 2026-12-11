@@ -5,6 +5,7 @@ import { ToastNotice } from '../../../components/ToastNotice';
 import {
   IconActivity,
   IconArrowLeft,
+  IconBolt,
   IconChevronRight,
   IconClock,
   IconCopy,
@@ -44,6 +45,7 @@ import { AssignDialog } from './dialogs/AssignDialog';
 import { DeleteDialog } from './dialogs/DeleteDialog';
 import { OperationDialog } from './dialogs/OperationDialog';
 import { FilesDialog } from './files/FilesDialog';
+import { EventsDialog } from './dialogs/EventsDialog';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { useSession } from '../../../auth/SessionProvider';
 import { StatusDot } from '../../../components/StatusDot';
@@ -105,6 +107,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [deleting, setDeleting] = useState(false);
   const [operationOpen, setOperationOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [eventsOpen, setEventsOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
   const fileTriggerRef = useRef<HTMLElement | null>(null);
   const closeFiles = useCallback(() => {
@@ -144,6 +147,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setDeleting(false);
     setOperationOpen(false);
     setFilesOpen(false);
+    setEventsOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
     setDispatching(null);
@@ -482,6 +486,17 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               }}
             >
               文件管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+            </Button>
+            <Button
+              theme="borderless"
+              icon={<IconBolt />}
+              className={styles.railAction}
+              aria-haspopup="dialog"
+              aria-expanded={eventsOpen}
+              disabled={extras.deleting}
+              onClick={() => setEventsOpen(true)}
+            >
+              事件管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
           </div>
           {isAdmin ? (
@@ -916,6 +931,15 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           onClose={closeFiles}
         />
       ) : null}
+
+      <EventsDialog
+        visible={eventsOpen}
+        instanceId={instance.id}
+        instanceName={instance.name}
+        expired={expiryMeta.expired}
+        onClose={() => setEventsOpen(false)}
+        onSaved={reload}
+      />
 
       <Modal
         title={`立即终止：${instance.name}`}

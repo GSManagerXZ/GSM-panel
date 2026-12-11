@@ -7,6 +7,65 @@ import { requestJson } from '../../../api/http';
 import { instanceOperationPath, instancePath, INSTANCE_READ_TIMEOUT_MS, type InstanceConfig, type InstanceDetail } from '../../../api/instances';
 import { isTerminalPhase, operationPhase, type OperationPhase, type OperationView } from './power';
 
+/** 事件管理（崩溃重启 / 随 Agent 自启动）契约；字段与后端 InstanceEventsView 严格对齐 */
+export type CrashCondition = 'on_failure' | 'always';
+
+export interface CrashRestartPolicy {
+  enabled: boolean;
+  condition: CrashCondition;
+  /** 1..=300，默认 3 */
+  delaySeconds: number;
+  /** 0..=20，默认 3（0 表示不限） */
+  maxRetries: number;
+  /** 10..=3600，默认 60 */
+  stableWindowSeconds: number;
+}
+
+export interface AutoStartPolicy {
+  enabled: boolean;
+  /** 0..=300，默认 0 */
+  delaySeconds: number;
+}
+
+export interface InstanceEventPolicy {
+  crashRestart: CrashRestartPolicy;
+  autoStart: AutoStartPolicy;
+}
+
+export interface InstanceEventRecord {
+  kind: 'crash_restart' | 'auto_start' | string;
+  atMs: number;
+  outcome: 'restarted' | 'started' | 'circuit_open' | 'failed' | 'skipped' | string;
+  attempt: number | null;
+  exitCode: number | null;
+  signal: string | null;
+  message: string;
+}
+
+export interface InstanceEventRuntimeState {
+  crashRetries: number;
+  circuitOpen: boolean;
+  circuitReason: string | null;
+  pendingRestartAtMs: number | null;
+  lastEvent: InstanceEventRecord | null;
+}
+
+export interface InstanceEventsView {
+  instanceId: string;
+  version: number;
+  supported: boolean;
+  unsupportedReason?: string;
+  events: InstanceEventPolicy;
+  eventState: InstanceEventRuntimeState;
+}
+
+/** PUT 请求体只允许这 3 个顶层字段（后端 bindJSON 严格校验未知字段） */
+export interface InstanceEventsInput {
+  version: number;
+  events: InstanceEventPolicy;
+  resetCircuit: boolean;
+}
+
 export type { OperationView, OperationPhase };
 export { memberIdsAsNumbers, previewLists, requireInstanceVersion, toSafeInteger } from './power';
 
@@ -203,6 +262,20 @@ export const instanceDetailApi = {
     requestJson<OperationView>(`${instancePath(instanceId)}/delete`, {
       method: 'POST',
       body: JSON.stringify({ token }),
+      timeoutMs: 60_000,
+    }),
+
+  /** 读取事件策略与运行状态；supported=false 时 events 是零值，调用方不得当有效策略渲染 */
+  getEvents: (instanceId: string) =>
+    requestJson<InstanceEventsView>(`${instancePath(instanceId)}/events`, {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+    }),
+
+  /** 保存事件策略；返回递增版本后的最新视图，调用方据此更新表单版本并刷新详情 */
+  saveEvents: (instanceId: string, input: InstanceEventsInput) =>
+    requestJson<InstanceEventsView>(`${instancePath(instanceId)}/events`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
       timeoutMs: 60_000,
     }),
 };

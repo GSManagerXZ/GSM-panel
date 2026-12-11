@@ -257,7 +257,7 @@ func TestSnapshotsAndDirectories(t *testing.T) {
 
 func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 	save := func(schema string) []*pb.Action {
-		return []*pb.Action{{Name: "instance.list"}, {Name: "instance.get"}, {Name: "instance.save", InputSchema: fields(t, schema)}, {Name: "instance.start", Asynchronous: true}, {Name: resourceGet}, {Name: "instance.forceStop"}}
+		return []*pb.Action{{Name: "instance.list"}, {Name: "instance.get"}, {Name: "instance.save", InputSchema: fields(t, schema)}, {Name: "instance.start", Asynchronous: true}, {Name: resourceGet}, {Name: "instance.forceStop"}, {Name: "instance.events.get"}, {Name: "instance.events.save"}}
 	}
 	native := append(save(`{"properties":{"config":{"properties":{"mode":{"enum":["native","pty"]},"limits":{},"stopOnStdinEof":{}}}}}`), &pb.Action{Name: "instance.controlCapabilities"}, &pb.Action{Name: "instance.stopGracefully", Asynchronous: true})
 	docker := append(save(`{"properties":{"config":{"properties":{"mode":{"enum":["docker"]},"limits":{},"env":{},"workingDir":{},"ports":{"items":{"properties":{"protocol":{"enum":["tcp","udp"]}}}}}}}}`), &pb.Action{Name: "image.list"}, &pb.Action{Name: "instance.stop", Asynchronous: true})
@@ -272,9 +272,9 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 					out = `{"instances":[]}`
 				case "instance.controlCapabilities":
 					if legacy {
-						out = `{"gracefulStop":false,"forceStop":false,"stopOnStdinEof":false}`
+						out = `{"gracefulStop":false,"forceStop":false,"stopOnStdinEof":false,"eventPolicy":false}`
 					} else {
-						out = `{"gracefulStop":true,"forceStop":true,"stopOnStdinEof":false}`
+						out = `{"gracefulStop":true,"forceStop":true,"stopOnStdinEof":false,"eventPolicy":true}`
 					}
 				case resourceGet:
 					if req.GetPluginId() != Native || !validID(req.GetInput().GetFields()["runId"].GetStringValue()) {
@@ -307,6 +307,12 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 		}
 		if !c.ByMode["pty"].Terminal || c.ByMode["pty"].Limits || c.ByMode["pty"].Resources || c.ByMode["native"].Terminal {
 			t.Fatal(c)
+		}
+		if c.ByMode["docker"].Events != !legacy {
+			t.Fatal("docker 事件能力应只看动作声明：", c)
+		}
+		if c.ByMode["native"].Events != !legacy || c.ByMode["pty"].Events != !legacy {
+			t.Fatal("原生事件能力须 eventPolicy 与动作声明同时成立：", c)
 		}
 		if legacy {
 			if !slices.Equal(c.Modes, []string{"native", "pty"}) || len(c.Limits) != 0 || c.GracefulStop || c.ForceStop || c.DirectoryBinding || c.DirectoryPreview || !c.CanForceStopRun("docker") || c.CanForceStopRun("pty") {

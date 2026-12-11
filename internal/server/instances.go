@@ -151,6 +151,25 @@ func (s *Server) SetInstanceAssignment(c *gin.Context, id string) {
 	s.instanceResponse(c, http.StatusOK, out, err)
 }
 
+func (s *Server) GetInstanceEvents(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.GetEvents(c.Request.Context(), a, id)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) SaveInstanceEvents(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, false, true)
+	var in instances.EventsInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.SaveEvents(c.Request.Context(), a, id, in)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
 func (s *Server) ActOnInstancePower(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, false, true)
 	var in api.InstancePowerInput
