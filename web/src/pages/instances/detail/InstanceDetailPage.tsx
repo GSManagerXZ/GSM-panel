@@ -71,6 +71,7 @@ import {
   instanceModeMeta,
   instanceStateMeta,
   instanceStateNote,
+  instanceStatusOf,
 } from '../model';
 import styles from './detail.module.css';
 
@@ -149,6 +150,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     [loaded, presetOverride],
   );
   const headingRef = useRef<HTMLDivElement>(null);
+  const offlineRef = useRef<HTMLDivElement>(null);
   const workDirRef = useRef<HTMLElement>(null);
   const cancelledRef = useRef(false);
   const previousIdRef = useRef(instanceId);
@@ -205,6 +207,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   }, []);
 
   const stateMeta = instanceStateMeta(instance?.state);
+  /** 面板维护状态：离线优先于创建/删除；离线时本页只留一条核实提示 */
+  const statusMeta = instanceStatusOf(instance);
+  const offline = statusMeta.offline;
   const modeMeta = instanceModeMeta(instance?.mode);
   const expiryMeta = useMemo(
     () =>
@@ -259,6 +264,51 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       document.removeEventListener('visibilitychange', refreshVisible);
     };
   }, [terminalView, instance?.state, detail.phase, detail.updatedAt, detail.error, denied, reload]);
+
+  // 节点离线时本页只留一条核实提示：收掉已开的弹窗、在办操作与本页旧终端视图，
+  // 让未完成的异步回调失效；节点恢复后按新读取的详情重新渲染，不复活旧弹窗或旧终端。
+  useEffect(() => {
+    if (!offline) {
+      return;
+    }
+    generationRef.current += 1;
+    setNotice(null);
+    setEditing(false);
+    setAssigning(false);
+    setDeleting(false);
+    setOperationOpen(false);
+    setFilesOpen(false);
+    setEventsOpen(false);
+    setSchedulesOpen(false);
+    setConfirmForce(false);
+    setPendingOps([]);
+    setDispatching(null);
+    setActiveView('console');
+    retainedTerminalRef.current.visible = false;
+  }, [offline]);
+
+  useEffect(() => {
+    if (offline) {
+      offlineRef.current?.focus();
+    }
+  }, [offline]);
+
+  // 已打开的详情要能发现节点离线与恢复：仅当页面可见、没有读取在途或在办操作时，
+  // 每 30 秒按普通读取核对一次；不与操作轮询叠发，也不重置页内状态（批量选择、弹窗）。
+  const statusWatchPaused =
+    denied || detail.phase === 'loading' || dispatching !== null || pendingOps.length > 0;
+  const hasInstance = instance !== undefined;
+  useEffect(() => {
+    if (!hasInstance || statusWatchPaused) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        reload();
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [hasInstance, statusWatchPaused, reload]);
 
   const runPower = useCallback(
     async (action: PowerAction, instanceName: string) => {
@@ -504,6 +554,19 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     );
   }
 
+  if (offline) {
+    // 节点离线：内容区严格只显示这一句，不挂载实例操作、弹窗、终端、资源或游戏配置
+    return (
+      <div className={styles.page}>
+        <div ref={offlineRef} className={styles.offlineBoard} tabIndex={-1}>
+          <Typography.Title heading={4} component="h1" className={styles.offlineText}>
+            节点离线，请联系管理员核实
+          </Typography.Title>
+        </div>
+      </div>
+    );
+  }
+
   const running = isRunningState(instance.state);
   const hasRun = instance.runId !== undefined && instance.runId !== '';
   // 只有在办操作才屏蔽冲突动作；completed/failed/needsReview 是历史结果，不挡电源
@@ -679,6 +742,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                       {stateMeta.label}
                     </Tag>
                   </span>
+                  {statusMeta.kind === 'normal' ? null : (
+                    <Tag size="small" type="light" color={statusMeta.tone}>
+                      {statusMeta.label}
+                    </Tag>
+                  )}
                   <Tag size="small" type="ghost" color="grey">
                     {modeMeta.label}
                   </Tag>
@@ -688,11 +756,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                         {presetText}
                       </Tag>
                     </Tooltip>
-                  ) : null}
-                  {extras.deleting ? (
-                    <Tag size="small" type="light" color="red">
-                      删除中
-                    </Tag>
                   ) : null}
                   {extras.expiryPending ? (
                     <Tag size="small" type="light" color="amber">

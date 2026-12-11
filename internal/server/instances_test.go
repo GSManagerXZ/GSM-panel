@@ -120,8 +120,8 @@ func TestInstanceRESTAssignmentAndVisibility(t *testing.T) {
 	assign(1, "[]", 409)
 	w := f.get(t, path, f.userSession, 200)
 	var ordinary map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &ordinary); err != nil || ordinary["id"] != r.ID || ordinary["state"] != "unknown" {
-		t.Fatalf("离线受配用户必须可读未知状态：%s %v", w.Body, err)
+	if err := json.Unmarshal(w.Body.Bytes(), &ordinary); err != nil || ordinary["id"] != r.ID || ordinary["status"] != "nodeOffline" || ordinary["state"] != "unknown" {
+		t.Fatalf("离线受配用户必须可读节点离线与未知运行状态：%s %v", w.Body, err)
 	}
 	if ordinary["gracefulStop"] != false || ordinary["forceStop"] != false {
 		t.Fatalf("离线时停止能力必须显式返回 false：%s", w.Body)
@@ -221,6 +221,12 @@ func TestInstanceRESTListPaginationAndSearch(t *testing.T) {
 	}
 	if first.Page != 1 || first.PageSize != 20 || first.Total != 23 || first.TotalPages != 2 || len(first.Instances) != 20 || first.Summary.Total != 23 || first.Summary.Other != 23 {
 		t.Fatalf("默认分页响应异常：%+v", first)
+	}
+
+	for _, instance := range first.Instances {
+		if instance["status"] != "nodeOffline" || instance["state"] != "unknown" {
+			t.Fatalf("列表没有报告节点离线与未知运行状态：%+v", instance)
+		}
 	}
 
 	// 第 2 页返回剩余 3 条

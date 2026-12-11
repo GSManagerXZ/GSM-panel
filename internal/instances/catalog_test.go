@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
-	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -105,12 +106,22 @@ func TestCatalogCreateUsesPersistedKeyAndNeverReplaysUnknown(t *testing.T) {
 	}
 	found := false
 	for _, r := range listPage.Instances {
-		if r.ID == created.InstanceID && r.OperationID == created.ID && r.OperationStatus == opReview {
+		if r.ID == created.InstanceID && r.Status == StatusCreating && r.OperationID == created.ID && r.OperationStatus == opReview {
 			found = true
 		}
 	}
 	if !found {
 		t.Fatal("重开实例列表无法定位原操作", listPage)
+	}
+	for _, tc := range []struct {
+		err  error
+		want Status
+	}{{nil, StatusCreating}, {nodes.ErrOffline, StatusNodeOffline}, {nil, StatusCreating}} {
+		w.failCaps = tc.err
+		v, err := restarted.Detail(t.Context(), actor, created.InstanceID)
+		if err != nil || v.Status != tc.want || v.OperationID != created.ID || v.OperationStatus != opReview {
+			t.Fatalf("待核查创建应保留原操作并反映节点状态 %s：%+v %v", tc.want, v, err)
+		}
 	}
 }
 
@@ -317,6 +328,8 @@ type listTestWire struct {
 	snapshots map[string][]instancewire.Snapshot
 	byRemote  map[string]instancewire.Snapshot
 	capCalls  map[string]int
+	listErr   map[string]error
+	getErr    map[string]error
 }
 
 func (w *listTestWire) Capabilities(_ context.Context, node string) (instancewire.Caps, error) {
@@ -325,14 +338,17 @@ func (w *listTestWire) Capabilities(_ context.Context, node string) (instancewir
 	}
 	c, ok := w.caps[node]
 	if !ok {
-		return instancewire.Caps{}, errors.New("节点离线")
+		return instancewire.Caps{}, nodes.ErrOffline
 	}
 	return c, nil
 }
 func (w *listTestWire) List(_ context.Context, node, provider string) ([]instancewire.Snapshot, error) {
-	return w.snapshots[node+":"+provider], nil
+	return w.snapshots[node+":"+provider], w.listErr[node]
 }
-func (w *listTestWire) Get(_ context.Context, _, _, remote string) (instancewire.Snapshot, error) {
+func (w *listTestWire) Get(_ context.Context, node, _, remote string) (instancewire.Snapshot, error) {
+	if err := w.getErr[node]; err != nil {
+		return instancewire.Snapshot{}, err
+	}
 	s, ok := w.byRemote[remote]
 	if !ok {
 		return instancewire.Snapshot{}, errors.New("未找到远端实例")
@@ -512,6 +528,49 @@ func TestCatalogListPaginationSearchSortingAndSummary(t *testing.T) {
 	leakedStop, err := s.List(t.Context(), user, ListQuery{Query: "secret-stop-token"})
 	if err != nil || leakedStop.Total != 0 || len(leakedStop.Instances) != 0 {
 		t.Fatalf("普通用户搜索命中了隐藏的 stopInput：%+v %v", leakedStop, err)
+	}
+
+	// 在线插件失败与节点失联分别处理；恢复时回到原生命周期状态。
+	for _, tc := range []struct {
+		name     string
+		rpcErr   error
+		maintain bool
+		normal   Status
+		deleting Status
+		state    string
+	}{
+		{"在线", nil, false, StatusNormal, StatusDeleting, "running"},
+		{"插件不可用", status.Error(codes.Unavailable, "plugin is not ready"), false, StatusNormal, StatusDeleting, "unknown"},
+		{"身份连接失败", nodes.ErrOffline, false, StatusNodeOffline, StatusNodeOffline, "unknown"},
+		{"维护下线", store.ErrNodeMaintenance, true, StatusNodeOffline, StatusNodeOffline, "unknown"},
+		{"重新连上", nil, false, StatusNormal, StatusDeleting, "running"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire.getErr = map[string]error{nodeSH.ID: tc.rpcErr}
+			wire.listErr = map[string]error{nodeSH.ID: tc.rpcErr, nodeBJ.ID: tc.rpcErr}
+			for _, node := range []store.Node{nodeSH, nodeBJ} {
+				if err := db.SetNodeMaintenance(t.Context(), node.ID, tc.maintain); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, actor := range []Actor{admin, user} {
+				listed, err := s.List(t.Context(), actor, ListQuery{Query: "inst-01"})
+				if err != nil || len(listed.Instances) != 1 || listed.Instances[0].Status != tc.normal || listed.Instances[0].State != tc.state {
+					t.Fatalf("实例列表状态与预期不符：%+v %v", listed, err)
+				}
+				v, err := s.Detail(t.Context(), actor, "inst-01")
+				if err != nil || v.Status != tc.normal || v.State != tc.state || v.ObservedAt == nil {
+					t.Fatalf("实例详情状态或最后观测时间不符：%+v %v", v, err)
+				}
+				if v.Status == StatusNodeOffline && (v.RunID != "" || v.Terminal || v.Resources || v.GracefulStop || v.ForceStop) {
+					t.Fatalf("离线实例不得发布旧代次及控制能力：%+v", v)
+				}
+			}
+			listed, err := s.List(t.Context(), admin, ListQuery{Query: "inst-23"})
+			if err != nil || len(listed.Instances) != 1 || listed.Instances[0].Status != tc.deleting || !listed.Instances[0].Deleting {
+				t.Fatalf("删除状态或标记丢失：%+v %v", listed, err)
+			}
+		})
 	}
 
 	// 5. 非法分页与过长关键词报错。

@@ -33,6 +33,9 @@ import {
   instancePageRangeText,
   instanceStateMeta,
   instanceStateNote,
+  instanceStatusMeta,
+  instanceStatusNote,
+  instanceStatusOf,
   isAbsoluteNodePath,
   isIpAddress,
   isUncertainCreateStatus,
@@ -42,6 +45,7 @@ import {
   newWizardDraft,
   nodeChoiceMeta,
   normalizeInstanceListPage,
+  offlineSelectedCount,
   operationErrorText,
   operationOutcome,
   operationStepStatusMeta,
@@ -213,6 +217,55 @@ test('实例状态：未知不是已停止，已知状态有语义色', () => {
   assert.match(
     instanceStateNote({ state: 'stopped', expiryPending: true, observedAt: '2026-12-08T04:00:00Z' }),
     /已到期，待停机/,
+  );
+});
+
+test('面板维护状态：四个中文值、离线优先，且不从运行 state 推断', () => {
+  assert.deepEqual(
+    ['normal', 'creating', 'deleting', 'nodeOffline'].map((status) => instanceStatusMeta(status).label),
+    ['正常', '创建中', '删除中', '节点离线'],
+  );
+  // 状态位展示规则：离线与创建中不显示运行状态，正常与删除中仍可读运行事实
+  assert.deepEqual(
+    ['normal', 'creating', 'deleting', 'nodeOffline'].map((status) => instanceStatusMeta(status).showState),
+    [true, false, true, false],
+  );
+  // 离线优先：即使带着删除标记、state 还写着 running，也只认离线
+  const offline = instanceStatusOf({ status: 'nodeOffline', deleting: true, state: 'running' });
+  assert.equal(offline.kind, 'nodeOffline');
+  assert.equal(offline.offline, true);
+  // 旧响应缺 status 时才按 deleting 回退；其余字段不参与推断
+  assert.equal(instanceStatusOf({ deleting: true, state: 'running' }).kind, 'deleting');
+  assert.equal(instanceStatusOf({ state: 'running' }).kind, 'normal');
+  assert.equal(instanceStatusOf(undefined).label, '正常');
+  // 未识别字符串原样灰色展示，不猜成离线
+  const unknown = instanceStatusMeta('paused');
+  assert.equal(unknown.label, 'paused');
+  assert.equal(unknown.tone, 'grey');
+  assert.equal(unknown.known, false);
+  assert.equal(unknown.offline, false);
+});
+
+test('列表状态说明：离线不写成已停止，正常沿用运行状态口径', () => {
+  const offline = instanceStatusNote({ status: 'nodeOffline', state: 'unknown' });
+  assert.match(offline, /节点离线/);
+  assert.match(offline, /不能派发操作/);
+  assert.doesNotMatch(offline, /已停止/);
+  assert.match(
+    instanceStatusNote({ status: 'nodeOffline', state: 'unknown', expiryPending: true }),
+    /已到期，待停机/,
+  );
+  assert.match(instanceStatusNote({ status: 'creating', state: 'unknown' }), /创建操作进行中/);
+  assert.match(instanceStatusNote({ status: 'deleting', state: 'running' }), /删除操作进行中/);
+  assert.match(instanceStatusNote({ status: 'normal', state: 'unknown' }), /状态未知；不能当作已停止/);
+  assert.match(instanceStatusNote({ state: 'unknown', deleting: true }), /删除操作进行中/);
+});
+
+test('所选里只统计节点离线的实例：旧 deleting 字段不算离线', () => {
+  assert.equal(offlineSelectedCount([]), 0);
+  assert.equal(
+    offlineSelectedCount([{ status: 'nodeOffline' }, { status: 'normal' }, { deleting: true }, {}]),
+    1,
   );
 });
 

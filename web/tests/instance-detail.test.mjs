@@ -29,6 +29,7 @@ import {
 } from '../src/pages/instances/detail/streams.ts';
 import {
   applyPowerBlocks,
+  blockPowerForOffline,
   canConfirmDelete,
   chartAreaPath,
   chartBounds,
@@ -370,6 +371,27 @@ test('停止轮询期间仍可独立立即终止：只阻塞同名动作', () =>
   // 外来的在办操作不会连坐强停：只阻塞 start/stop/restart
   const foreign = applyPowerBlocks(stopping, ['start', 'stop', 'restart']);
   assert.equal(foreign[0].disabled, false);
+});
+
+test('节点离线：电源组保留原位但一律不可派发，原因只落在连接事实上', () => {
+  const running = powerButtons({
+    state: 'running',
+    hasRun: true,
+    busy: false,
+    gracefulStop: true,
+    forceStop: true,
+  });
+  const blocked = blockPowerForOffline(running);
+  assert.equal(blocked.length, running.length);
+  for (const button of blocked) {
+    assert.equal(button.disabled, true);
+    assert.match(button.hint, /节点离线/);
+    assert.doesNotMatch(button.hint, /缺少当前运行代次|旧 Runner|已有在办操作/);
+  }
+  // 覆盖已有的阻塞说明：离线是更强的、唯一的理由
+  const withPending = blockPowerForOffline(applyPowerBlocks(running, ['start', 'stop']));
+  assert.match(withPending[0].hint, /节点离线/);
+  assert.equal(withPending[0].disabled, true);
 });
 
 test('删除倒计时：本地 3 秒与服务端 notBefore 取晚，非法时间不提前放行', () => {

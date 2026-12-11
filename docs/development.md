@@ -100,6 +100,12 @@
 
 **MCSM 参考源码（均固定 `da1cb82382750bbceed0783e54269cdf994042a6`）：** [游戏类型及 23 条文件目录](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/hooks/useInstance.ts)、[可视化字段元数据（本轮移植其中 8 组）](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/config/instanceConfigMap.ts)、[配置文件发现及冲突提示](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/widgets/instance/ServerConfigOverview.vue)、[结构化编辑与原文回退](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/widgets/instance/ServerConfigFile.vue)。若直接转录字段说明或配置结构数据，按 Apache-2.0 记录具体文件、commit、署名及修改说明；不复用参考实现代码。
 
+### 6. 实例管理状态
+
+- 实例列表与详情在现有 REST 视图中提供独立的 `status`：`normal`（正常，默认）、`creating`（创建中）、`deleting`（删除中）、`nodeOffline`（节点离线）。`state` 仍表示节点进程的运行事实，不把离线视为已停止。以节点身份连接和维护开关判定离线，优先于创建或删除；恢复后按仍存在的持久创建回执或删除标记恢复显示。节点在线但实例或插件查询失败时，仍按原规则显示运行状态未知，不误标节点离线。
+- 节点离线的详情只保留「节点离线，请联系管理员核实」提示，不渲染实例操作、终端、资源或其他实例信息。列表继续保留可访问的实例。权限与既有操作对账不变。
+- 这是面板对已有节点连接和实例记录的只读投影；节点插件无法决定面板维护状态或授权。复用现有 REST 和已核实的节点连接，不新增 Agent 插件、框架、gRPC、数据库字段或审计操作。不用进程 `unknown` 推断离线，也不另外维护状态表。验证四个状态、离线及恢复、插件错误不等于节点离线、普通用户隔离和前端离线分支；按面板正常离线路径构建，不做运行实测。
+
 ## 既有实例管理第一轮（待实测）
 
 目标：超级管理能从顶栏 **「实例列表」** 在指定节点创建、配置、分配和删除实例；普通用户能操作分给自己的实例。实例定义及运行事实来自 Agent，授权、到期与调度由 Panel 负责。这轮重启的是**游戏实例**，不提供重启 Agent 的操作。规划基线为 Panel `2271e03`、Agent `567da31`；本次面板对接复用 Agent `5825457` 已有插件、Runner 和执行器，不新建插件、不修改内核或公共 Protobuf。节点执行可以由纯插件完成；面板侧会话授权、到期时钟、持久操作与浏览器入口不能由节点插件替代。替代方案是由节点托管策略，但会引入第二套用户授权及离线调度，本轮不采用。取舍是面板离线时不能准点物理停机，恢复后须核对原任务。以下保留开发契约及负责人待验收用例，交付状态见[使用说明](usage.md)。

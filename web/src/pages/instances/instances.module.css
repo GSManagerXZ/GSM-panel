@@ -190,6 +190,15 @@
   line-height: 1.45;
 }
 
+/* 所选里有节点离线的实例：与说明同字号，只用 warning 语义色强调 */
+
+.selectionWarning {
+  color: var(--semi-color-warning);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
 .selectionActions {
   display: flex;
   align-items: center;

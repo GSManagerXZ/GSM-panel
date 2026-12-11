@@ -235,6 +235,18 @@ export function applyPowerBlocks(buttons: PowerButton[], blocked: PowerAction[])
   );
 }
 
+/**
+ * 节点离线：电源组保留原位但全部不可派发，原因统一写成节点连接事实，
+ * 不借用「缺少运行代次」「旧 Runner」等能力位说法——离线时后端本就不提供控制能力。
+ */
+export function blockPowerForOffline(buttons: PowerButton[]): PowerButton[] {
+  return buttons.map((button) => ({
+    ...button,
+    disabled: true,
+    hint: '节点离线，不能派发电源操作；请先联系管理员核实节点连接。',
+  }));
+}
+
 /** 运行时长：只有拿到启动时间才给；不足一分钟也如实显示 */
 export function formatUptime(startedAt: string | undefined, now: number): string {
   if (startedAt === undefined || startedAt.trim() === '') {

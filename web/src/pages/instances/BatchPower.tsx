@@ -10,7 +10,7 @@ import {
 import { ApiError, requestJson } from '../../api/http';
 import type { InstanceSummary } from '../../api/instances';
 import { messageOf } from '../../lib/format';
-import { createRequestId, operationStepStatusMeta, shortInstanceId } from './model';
+import { createRequestId, instanceStatusOf, offlineSelectedCount, operationStepStatusMeta, shortInstanceId } from './model';
 import { powerActionLabel, powerButtons, type PowerAction } from './detail/power';
 import { batchInFlight, recoveredBatch, submitPowerBatch, validBatch, validBatchId, validBatchTargets, type BatchRequest, type PowerBatch } from './batchPowerModel';
 import styles from './instances.module.css';
@@ -173,14 +173,18 @@ export function BatchPower({
     }
   };
 
-  const forceAvailable = selected.every((record) => powerButtons({
+  // 节点离线的实例不参与批量派发（列表已不可勾选）；若选择是在数据刷新后失效的，
+  // 只把离线项从目标里剔除并在选择条写明数量与原因，不静默提交，也不拖住在线的其它目标。
+  const offlineCount = offlineSelectedCount(selected);
+  const dispatchable = selected.filter((record) => !instanceStatusOf(record).offline);
+  const forceAvailable = dispatchable.every((record) => powerButtons({
     state: record.state, hasRun: (record.runId ?? '').trim() !== '', busy: record.deleting === true,
     gracefulStop: record.gracefulStop === true, forceStop: record.forceStop === true,
   }).some((button) => button.action === 'forceStop' && !button.disabled));
   const activeOverlap = (action: PowerAction) => entries.some((entry) =>
     !entry.rejected && (entry.batch === undefined || batchInFlight(entry.batch.status) || entry.batch.status === 'needsReview') &&
     (entry.request.action === action || action === 'start') &&
-    entry.request.instanceIds.some((id) => selected.some((record) => record.id === id)));
+    entry.request.instanceIds.some((id) => dispatchable.some((record) => record.id === id)));
 
   const lookupPopoverContent = (
     <div className={styles.batchLookupPopover}>
@@ -279,6 +283,13 @@ export function BatchPower({
           <div className={styles.selectionInfo}>
             <span className={styles.selectionBadge}>已选 {selected.length} 项</span>
             <span className={styles.selectionNote}>仅当前页（上限 50 项，翻页或刷新后清空）</span>
+            {offlineCount > 0 ? (
+              <span className={styles.selectionWarning}>
+                {dispatchable.length === 0
+                  ? `所选 ${offlineCount} 项均节点离线，没有可派发的目标`
+                  : `其中 ${offlineCount} 项节点离线，不会派发（其余 ${dispatchable.length} 项仍按所选提交）`}
+              </span>
+            ) : null}
             <Button size="small" theme="borderless" onClick={onClear}>
               取消选择
             </Button>
@@ -286,14 +297,14 @@ export function BatchPower({
           <div className={styles.selectionActions}>
             {actions.map((action) => {
               const disabled =
-                !validBatchTargets(selected.map((item) => item.id)) ||
+                !validBatchTargets(dispatchable.map((item) => item.id)) ||
                 submitting ||
                 activeOverlap(action) ||
                 (action === 'forceStop' && !forceAvailable);
               const tip =
                 action === 'forceStop'
-                  ? '立即终止仅适用于全部所选实例均处于可强停的原停止代次'
-                  : `对所选 ${selected.length} 个实例提交批量${powerActionLabel(action)}（由后端逐项核实可用性）`;
+                  ? '立即终止仅适用于全部可派发的所选实例均处于可强停的原停止代次'
+                  : `对所选 ${dispatchable.length} 个实例提交批量${powerActionLabel(action)}（由后端逐项核实可用性）`;
               return (
                 <Tooltip key={action} content={tip} trigger="hover">
                   <Button
@@ -308,7 +319,7 @@ export function BatchPower({
                           : 'primary'
                     }
                     disabled={disabled}
-                    onClick={() => setConfirm({ action, targets: [...selected] })}
+                    onClick={() => setConfirm({ action, targets: [...dispatchable] })}
                   >
                     批量{powerActionLabel(action)}
                   </Button>

@@ -16,6 +16,7 @@ import type {
   InstanceModeCaps,
   InstanceNodeOptions,
   InstanceOperationView,
+  InstanceStatus,
   InstanceSummary,
 } from '../../api/instances';
 
@@ -70,6 +71,70 @@ export function instanceStateMeta(state: string | undefined): InstanceStateMeta 
     known: false,
     active: false,
   };
+}
+
+export type InstanceStatusKind = InstanceStatus;
+
+export interface InstanceStatusMeta extends ToneMeta {
+  /** 行为分支用的四种状态之一；未识别值按正常处理，但不冒充已知值 */
+  kind: InstanceStatusKind;
+  known: boolean;
+  /** 节点离线：不展示运行状态，也不派发任何实例操作 */
+  offline: boolean;
+  /** 是否在状态位展示运行状态；离线与创建中没有可核实的运行事实 */
+  showState: boolean;
+}
+
+const INSTANCE_STATUS_META: Record<InstanceStatus, InstanceStatusMeta> = {
+  normal: { label: '正常', tone: 'green', kind: 'normal', known: true, offline: false, showState: true },
+  creating: { label: '创建中', tone: 'blue', kind: 'creating', known: true, offline: false, showState: false },
+  deleting: { label: '删除中', tone: 'red', kind: 'deleting', known: true, offline: false, showState: true },
+  nodeOffline: {
+    label: '节点离线',
+    tone: 'red',
+    kind: 'nodeOffline',
+    known: true,
+    offline: true,
+    showState: false,
+  },
+};
+
+/**
+ * 面板维护状态的展示口径：四个中文值直接来自 `status`，不按 `state` 反推离线。
+ * 缺失字段按契约默认的正常处理；未识别字符串原样灰色展示，行为上仍按正常派发。
+ */
+export function instanceStatusMeta(status: string | undefined): InstanceStatusMeta {
+  const value = (status ?? '').trim();
+  if (value === 'normal' || value === 'creating' || value === 'deleting' || value === 'nodeOffline') {
+    return { ...INSTANCE_STATUS_META[value] };
+  }
+  if (value === '') {
+    return { ...INSTANCE_STATUS_META.normal };
+  }
+  return {
+    label: value,
+    tone: 'grey',
+    kind: 'normal',
+    known: false,
+    offline: false,
+    showState: true,
+  };
+}
+
+/**
+ * 实例上的维护状态：新 API 必有 `status`；旧响应缺该字段时只按 `deleting` 回退为删除中，
+ * 其余字段（尤其 `state`）不参与推断。离线始终优先，不因删除标记改写。
+ */
+export function instanceStatusOf(
+  instance: { status?: string; deleting?: boolean } | undefined,
+): InstanceStatusMeta {
+  const status = (instance?.status ?? '').trim();
+  if (status === '') {
+    return instance?.deleting === true
+      ? { ...INSTANCE_STATUS_META.deleting }
+      : { ...INSTANCE_STATUS_META.normal };
+  }
+  return instanceStatusMeta(status);
 }
 
 export interface InstanceModeMeta extends ToneMeta {
@@ -217,6 +282,39 @@ export function instanceStateNote(
   }
   if (observed !== '') {
     parts.push(observed);
+  }
+  return parts.join('。');
+}
+
+/**
+ * 列表第二行说明：正常沿用运行状态口径；离线、创建中、删除中改说面板维护状态，
+ * 避免把离线读成已停止，也不重复「删除中」标签。
+ */
+export function instanceStatusNote(
+  instance: {
+    status?: string;
+    deleting?: boolean;
+    state?: string;
+    observedAt?: string;
+    expiryPending?: boolean;
+  },
+): string {
+  const meta = instanceStatusOf(instance);
+  if (!meta.known || meta.kind === 'normal') {
+    return instanceStateNote(instance);
+  }
+  const head =
+    meta.kind === 'nodeOffline'
+      ? '节点离线；运行状态暂不可核实，不能派发操作'
+      : meta.kind === 'creating'
+        ? '创建操作进行中；完成后按节点实际状态展示'
+        : '删除操作进行中；不以从列表消失判断完成';
+  const parts = [head];
+  if (instance.expiryPending === true) {
+    parts.push('已到期，待停机');
+  }
+  if (instance.observedAt !== undefined) {
+    parts.push(`最后观测 ${formatUtcTimestamp(instance.observedAt)}`);
   }
   return parts.join('。');
 }
@@ -1528,6 +1626,16 @@ export function shortInstanceId(id: string): string {
 
 export function instanceSortKey(instance: InstanceSummary): string {
   return (instance.name || instance.id).toLowerCase();
+}
+
+/**
+ * 所选实例里节点离线的数量。批量电源不为离线实例派发，也不静默剔除：
+ * 调用方据此只对可派发目标提交，并把被排除的数量与原因写在选择条上。
+ */
+export function offlineSelectedCount(
+  instances: Array<{ status?: string; deleting?: boolean }>,
+): number {
+  return instances.filter((instance) => instanceStatusOf(instance).offline).length;
 }
 
 export interface NormalizedInstancePage {

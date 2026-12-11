@@ -853,6 +853,30 @@ func (e InstanceViewOperationStatus) Valid() bool {
 	}
 }
 
+// Defines values for InstanceViewStatus.
+const (
+	Creating    InstanceViewStatus = "creating"
+	Deleting    InstanceViewStatus = "deleting"
+	NodeOffline InstanceViewStatus = "nodeOffline"
+	Normal      InstanceViewStatus = "normal"
+)
+
+// Valid indicates whether the value is a known member of the InstanceViewStatus enum.
+func (e InstanceViewStatus) Valid() bool {
+	switch e {
+	case Creating:
+		return true
+	case Deleting:
+		return true
+	case NodeOffline:
+		return true
+	case Normal:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPStatusStatus.
 const (
 	MCPStatusStatusReady       MCPStatusStatus = "ready"
@@ -2222,7 +2246,7 @@ type InstanceListPage struct {
 
 // InstanceListSummary defines model for InstanceListSummary.
 type InstanceListSummary struct {
-	// Other 当前搜索条件下处于启动中、停止中、未知、异常、已到期或删除中的实例数；未知不计入已停止。
+	// Other 当前搜索条件下处于启动中、停止中、未知、异常、创建中、删除中或节点离线的实例数；未知不计入已停止。
 	Other int `json:"other"`
 
 	// Running 当前搜索条件下经节点核实处于运行中的实例数。
@@ -2756,8 +2780,11 @@ type InstanceView struct {
 	// RunMode 实际本次运行方式，不等同于已保存的草稿。
 	RunMode *string `json:"runMode,omitempty"`
 
-	// State 原节点报告的实例状态，离线时不推断已停止。
+	// State 原节点报告的实例运行状态；离线时为 unknown，不推断已停止。
 	State string `json:"state"`
+
+	// Status 面板管理状态：正常、创建中、删除中、节点离线。列表和详情核实节点连接，离线优先；不刷新节点的写入回执仅反映本地生命周期。
+	Status InstanceViewStatus `json:"status"`
 
 	// StopInput 仅超级管理：保存的原生 PTY 或 Docker 停止命令。
 	StopInput *string `json:"stopInput,omitempty"`
@@ -2774,6 +2801,9 @@ type InstanceView struct {
 
 // InstanceViewOperationStatus 当前待核对的操作状态。
 type InstanceViewOperationStatus string
+
+// InstanceViewStatus 面板管理状态：正常、创建中、删除中、节点离线。列表和详情核实节点连接，离线优先；不刷新节点的写入回执仅反映本地生命周期。
+type InstanceViewStatus string
 
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {

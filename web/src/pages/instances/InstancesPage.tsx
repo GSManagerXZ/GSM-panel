@@ -50,6 +50,7 @@ import { NodeBasePathDialog } from './NodeBasePathDialog';
 import { instanceDetailApi, waitOperation } from './detail/api';
 import {
   applyPowerBlocks,
+  blockPowerForOffline,
   isRunningState,
   operationDetailText,
   operationInFlight,
@@ -66,7 +67,8 @@ import {
   instanceModeMeta,
   instancePageRangeText,
   instanceStateMeta,
-  instanceStateNote,
+  instanceStatusNote,
+  instanceStatusOf,
   normalizeInstanceListPage,
   resolveOutOfRangePage,
   shortInstanceId,
@@ -456,7 +458,12 @@ export function InstancesPage({
       width: 280,
       render: (_value: unknown, record: InstanceSummary) => {
         const stateMeta = instanceStateMeta(record.state);
-        const opActive = record.operationId !== undefined && operationInFlight(record.operationStatus);
+        const statusMeta = instanceStatusOf(record);
+        // 创建中/删除中已由状态标签表达，不再叠加「操作中」；待核查是独立语义，照旧保留
+        const opActive =
+          statusMeta.kind === 'normal' &&
+          record.operationId !== undefined &&
+          operationInFlight(record.operationStatus);
         const opReview = (record.operationStatus ?? '').trim().toLowerCase() === 'needsreview';
         return (
           <div className={styles.instanceCell}>
@@ -501,22 +508,29 @@ export function InstancesPage({
     },
     {
       title: '状态',
-      dataIndex: 'state',
-      width: 210,
+      dataIndex: 'status',
+      width: 224,
       render: (_value: unknown, record: InstanceSummary) => {
-        const meta = instanceStateMeta(record.state);
-        const note = instanceStateNote(record);
+        const statusMeta = instanceStatusOf(record);
+        const stateMeta = instanceStateMeta(record.state);
+        const note = instanceStatusNote(record);
         return (
           <div className={styles.compactCell}>
             <span className={styles.statusLine}>
-              <StatusDot tone={meta.tone} pulse={isRunningState(record.state)} />
-              <Tag size="small" type="light" color={meta.tone}>
-                {meta.label}
+              <Tag
+                size="small"
+                type={statusMeta.kind === 'normal' ? 'ghost' : 'light'}
+                color={statusMeta.tone}
+              >
+                {statusMeta.label}
               </Tag>
-              {record.deleting === true ? (
-                <Tag size="small" type="light" color="red">
-                  删除中
-                </Tag>
+              {statusMeta.showState ? (
+                <>
+                  <StatusDot tone={stateMeta.tone} pulse={isRunningState(record.state)} />
+                  <Tag size="small" type="light" color={stateMeta.tone}>
+                    {stateMeta.label}
+                  </Tag>
+                </>
               ) : null}
               {record.expiryPending === true ? (
                 <Tag size="small" type="light" color="amber">
@@ -628,16 +642,18 @@ export function InstancesPage({
           blocked.add('restart');
         }
 
-        const buttons = applyPowerBlocks(
-          powerButtons({
-            state: record.state,
-            hasRun,
-            busy: record.deleting === true || rowDispatching !== undefined,
-            gracefulStop: record.gracefulStop === true,
-            forceStop: record.forceStop === true,
-          }),
-          [...blocked],
-        );
+        const baseButtons = powerButtons({
+          state: record.state,
+          hasRun,
+          busy: record.deleting === true || rowDispatching !== undefined,
+          gracefulStop: record.gracefulStop === true,
+          forceStop: record.forceStop === true,
+        });
+        const statusMeta = instanceStatusOf(record);
+        // 离线实例保留按钮位置但一律不可派发；原因写在节点连接事实上，不借用能力位
+        const buttons = statusMeta.offline
+          ? blockPowerForOffline(baseButtons)
+          : applyPowerBlocks(baseButtons, [...blocked]);
 
         return (
           <div
@@ -647,8 +663,9 @@ export function InstancesPage({
             onClick={(event) => event.stopPropagation()}
           >
             {buttons.map((button) => {
-              const tip =
-                record.deleting === true
+              const tip = statusMeta.offline
+                ? '节点离线，不能派发电源操作；打开详情或联系管理员核实节点连接。'
+                : record.deleting === true
                   ? '实例正在删除流程中，不能派发电源操作。'
                   : `${button.label}：${button.hint}`;
               return (
@@ -849,7 +866,7 @@ export function InstancesPage({
             >
               {pageData.summary.other}
             </div>
-            <div className={styles.statSub}>启动/停止中、未知、异常或删除中</div>
+            <div className={styles.statSub}>启动/停止中、创建/删除中、节点离线、未知或异常</div>
           </div>
         </section>
       ) : null}
@@ -880,10 +897,17 @@ export function InstancesPage({
               rowSelection={{
                 selectedRowKeys: selected.map((item) => item.id),
                 disabled: resource.phase === 'loading' || !isCurrentData,
-                getCheckboxProps: (record: InstanceSummary) => ({
-                  'aria-label': `选择实例 ${record.name}`,
-                  disabled: resource.phase === 'loading' || !isCurrentData,
-                }),
+                getCheckboxProps: (record: InstanceSummary) => {
+                  const statusMeta = instanceStatusOf(record);
+                  return {
+                    // 已知节点离线的行不进批量电源：在勾选入口就不可选，并把原因写进可访问名称
+                    'aria-label': statusMeta.offline
+                      ? `实例 ${record.name} 节点离线，不能选择用于批量电源`
+                      : `选择实例 ${record.name}`,
+                    disabled:
+                      resource.phase === 'loading' || !isCurrentData || statusMeta.offline,
+                  };
+                },
                 onChange: (keys) =>
                   setSelectedIds(
                     (keys ?? [])

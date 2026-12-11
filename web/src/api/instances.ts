@@ -27,6 +27,12 @@ export interface InstanceListSummary {
 /** 面板保存的实例方式；未知值原样展示，不猜语义 */
 export type InstanceMode = 'native' | 'pty' | 'docker';
 
+/**
+ * 面板维护状态：由节点连接事实与持久创建/删除回执投影得出，GET 列表与详情必有。
+ * 节点离线优先于创建/删除；`state` 仍是节点进程的运行事实，离线时不改写成已停止。
+ */
+export type InstanceStatus = 'normal' | 'creating' | 'deleting' | 'nodeOffline';
+
 /** 资源限额按 Agent 的 camelCase 形状提交；内存是十进制字节字符串 */
 export interface InstanceLimits {
   cpuMillicores?: number;
@@ -136,6 +142,11 @@ export interface InstanceSummary {
   external?: boolean;
   name: string;
   mode: InstanceMode | string;
+  /**
+   * 面板维护状态，按契约必有四项之一。读取端仍容忍旧载荷：缺失即按正常，缺 `status`
+   * 而 `deleting` 为真时按删除中兼容；不从运行 `state` 推断离线。
+   */
+  status: InstanceStatus;
   /** 运行事实字符串；未识别值原样展示 */
   state: string;
   runId?: string;

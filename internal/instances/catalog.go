@@ -11,7 +11,9 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -20,6 +22,15 @@ const (
 	DefaultListPageSize = 20
 	MaxListPageSize     = 100
 	MaxListQueryRunes   = 200
+)
+
+type Status string
+
+const (
+	StatusNormal      Status = "normal"
+	StatusCreating    Status = "creating"
+	StatusDeleting    Status = "deleting"
+	StatusNodeOffline Status = "nodeOffline"
 )
 
 // ListQuery 描述实例列表的后端分页与关键词搜索参数。
@@ -60,6 +71,7 @@ type View struct {
 	Provider        string                   `json:"provider"`
 	Name            string                   `json:"name"`
 	Mode            string                   `json:"mode"`
+	Status          Status                   `json:"status"`
 	State           string                   `json:"state"`
 	RunID           string                   `json:"runId,omitempty"`
 	RunMode         string                   `json:"runMode,omitempty"`
@@ -91,9 +103,12 @@ type View struct {
 
 func (s *Service) catalogView(r Record, admin bool, config map[string]any, c instancewire.Caps) View {
 	v := View{ID: r.ID, NodeID: r.NodeID, NodeName: r.NodeName, Provider: r.Provider, Name: r.Name, Mode: r.Mode,
-		State: r.State, RunID: r.RunID, RunMode: r.RunMode, Terminal: r.Terminal, Resources: r.Resources,
+		Status: StatusNormal, State: r.State, RunID: r.RunID, RunMode: r.RunMode, Terminal: r.Terminal, Resources: r.Resources,
 		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin},
 		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
+	if r.Deleting {
+		v.Status = StatusDeleting
+	}
 	if v.State == "" {
 		v.State = "unknown"
 	}
@@ -110,6 +125,21 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		v.WorkDir, v.StopInput, v.MemberIDs, v.AutoDelete, v.DeleteAfterDays, v.Config, v.External, v.Revision = r.WorkDir, r.StopInput, &members, &r.AutoDelete, r.DeleteAfterDays, portConfigView(r, config), r.External, r.Revision
 	}
 	return v
+}
+
+func nodeUnavailable(err error) bool {
+	return errors.Is(err, nodes.ErrOffline) || errors.Is(err, nodes.ErrIdentity) ||
+		errors.Is(err, store.ErrNodeMaintenance) || errors.Is(err, store.ErrNodeNotFound)
+}
+
+func (v *View) markNodeOffline(err error) {
+	if !nodeUnavailable(err) {
+		return
+	}
+	v.Status = StatusNodeOffline
+	v.State, v.RunID, v.RunMode = "unknown", "", ""
+	v.Terminal, v.Resources, v.GracefulStop, v.ForceStop = false, false, false, false
+	v.Capabilities = InstanceCapabilitiesView{}
 }
 
 func catalogUnverified(r Record) Record {
@@ -203,7 +233,7 @@ func compareInstanceView(a, b View) int {
 func summarizeInstanceViews(views []View) ListSummary {
 	summary := ListSummary{Total: len(views)}
 	for _, v := range views {
-		if v.Deleting {
+		if v.Status != StatusNormal {
 			summary.Other++
 			continue
 		}
@@ -230,9 +260,9 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 	admin := actor.User.Role == "admin"
 	observed := map[string]catalogObservation{}
 	caps := map[string]instancewire.Caps{}
-	failedCaps := map[string]bool{}
+	nodeErrors := map[string]error{}
 	if admin {
-		if err := s.catalogDiscover(ctx, actor, observed, caps); err != nil {
+		if err := s.catalogDiscover(ctx, actor, observed, caps, nodeErrors); err != nil {
 			return ListPage{}, err
 		}
 	}
@@ -265,7 +295,7 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 				r = catalogUnverified(r)
 			}
 		} else {
-			r, _, err = s.catalogRead(ctx, actor, r, caps, failedCaps)
+			r, _, err = s.catalogRead(ctx, actor, r, caps, nodeErrors)
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
@@ -299,6 +329,7 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 	}
 	matched := make([]View, 0, len(views))
 	for _, v := range views {
+		v.markNodeOffline(nodeErrors[v.NodeID])
 		if matchesInstanceQuery(v, tokens) {
 			matched = append(matched, v)
 		}
@@ -357,7 +388,7 @@ func (s *Service) catalogListObservation(ctx context.Context, actor Actor, r Rec
 	return s.catalogCommitObservation(ctx, r, o.snapshot, c, true)
 }
 
-func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map[string]catalogObservation, caps map[string]instancewire.Caps) error {
+func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map[string]catalogObservation, caps map[string]instancewire.Caps, nodeErrors map[string]error) error {
 	if s.wire == nil {
 		return nil
 	}
@@ -370,10 +401,12 @@ func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map
 			return err
 		}
 		if node.Maintenance {
+			nodeErrors[node.ID] = store.ErrNodeMaintenance
 			continue
 		}
 		c, err := s.wire.Capabilities(ctx, node.ID)
 		if err != nil {
+			nodeErrors[node.ID] = err
 			continue
 		}
 		caps[node.ID] = c
@@ -392,6 +425,9 @@ func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map
 				defer s.lock("dirs:" + node.ID)()
 				snapshots, err := s.wire.List(ctx, node.ID, provider)
 				if err != nil {
+					if nodeUnavailable(err) {
+						nodeErrors[node.ID] = err
+					}
 					return nil
 				}
 				if err := actor.check(true); err != nil {
@@ -422,6 +458,9 @@ func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map
 			if err != nil {
 				return err
 			}
+			if nodeErrors[node.ID] != nil {
+				break
+			}
 		}
 	}
 	return nil
@@ -433,6 +472,7 @@ func (s *Service) catalogPending(op operationRecord) View {
 		r.Mode, r.GamePresetID = op.CatalogRecord.Mode, op.CatalogRecord.GamePresetID
 	}
 	v := s.catalogView(r, true, nil, instancewire.Caps{})
+	v.Status = StatusCreating
 	v.OperationID, v.OperationStatus = op.ID, op.Status
 	return v
 }
@@ -448,18 +488,25 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 			}
 			for _, op := range ops {
 				if op.Action == "create" {
-					return s.catalogPending(op), actor.check(true)
+					view := s.catalogPending(op)
+					if s.wire != nil {
+						_, nodeErr := s.wire.Capabilities(ctx, op.NodeID)
+						view.markNodeOffline(nodeErr)
+					}
+					return view, actor.check(true)
 				}
 			}
 		}
 		return View{}, err
 	}
 	caps := map[string]instancewire.Caps{}
-	r, config, err := s.catalogRead(ctx, actor, r, caps, nil)
+	nodeErrors := map[string]error{}
+	r, config, err := s.catalogRead(ctx, actor, r, caps, nodeErrors)
 	if err != nil {
 		return View{}, err
 	}
 	view := s.catalogView(r, admin, config, caps[r.NodeID])
+	view.markNodeOffline(nodeErrors[r.NodeID])
 	if err := s.setGamePresetSummary(ctx, &view); err != nil {
 		return View{}, err
 	}
@@ -492,26 +539,21 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 	return view, err
 }
 
-func (s *Service) catalogRead(ctx context.Context, actor Actor, r Record, caps map[string]instancewire.Caps, failedCaps map[string]bool) (Record, map[string]any, error) {
+func (s *Service) catalogRead(ctx context.Context, actor Actor, r Record, caps map[string]instancewire.Caps, nodeErrors map[string]error) (Record, map[string]any, error) {
 	defer s.lock(r.ID)()
 	current, err := s.authorized(ctx, actor, r.ID, false)
 	if err != nil {
 		return Record{}, nil, err
 	}
 	r = current
-	if s.wire == nil {
-		return catalogUnverified(r), nil, nil
-	}
-	if failedCaps != nil && failedCaps[r.NodeID] {
+	if s.wire == nil || nodeErrors[r.NodeID] != nil {
 		return catalogUnverified(r), nil, nil
 	}
 	c, ok := caps[r.NodeID]
 	if !ok {
 		c, err = s.wire.Capabilities(ctx, r.NodeID)
 		if err != nil {
-			if failedCaps != nil {
-				failedCaps[r.NodeID] = true
-			}
+			nodeErrors[r.NodeID] = err
 			return catalogUnverified(r), nil, nil
 		}
 		caps[r.NodeID] = c
@@ -520,6 +562,9 @@ func (s *Service) catalogRead(ctx context.Context, actor Actor, r Record, caps m
 		return Record{}, nil, err
 	}
 	snap, err := s.wire.Get(ctx, r.NodeID, r.Provider, r.RemoteID)
+	if nodeUnavailable(err) {
+		nodeErrors[r.NodeID] = err
+	}
 	if err != nil || snap.ID != r.RemoteID || r.Provider != catalogProvider(snap.Mode) {
 		return catalogUnverified(r), nil, nil
 	}
