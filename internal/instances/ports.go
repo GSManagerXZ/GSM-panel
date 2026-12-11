@@ -243,10 +243,10 @@ func (s *Service) setPortConnections(ctx context.Context, r Record, v *View, adm
 	return nil
 }
 
-func (s *Service) reserveCatalogPorts(ctx context.Context, op *operationRecord, r *Record, config map[string]any, changes []ports.Change, validate func(map[string]any) (map[string]any, error)) (map[string]any, error) {
+func (s *Service) reserveCatalogPorts(ctx context.Context, op *operationRecord, r *Record, newPreset string, config map[string]any, changes []ports.Change, validate func(map[string]any) (map[string]any, error)) (map[string]any, error) {
 	var agent map[string]any
 	op.UpdatedAt = s.now().UTC()
-	err := s.db.ReserveCatalogOperation(ctx, portTarget(*r), op.ID, op.Version, func(snapshot store.PortSnapshot) ([]byte, []ports.Assignment, error) {
+	err := s.db.ReserveCatalogOperation(ctx, portTarget(*r), op.ID, op.Version, newPreset, func(snapshot store.PortSnapshot) ([]byte, []ports.Assignment, error) {
 		old := savedPorts(*r)
 		plan, err := ports.Build(config, snapshot.Pool, snapshot.Blocked(portTarget(*r)), old, changes)
 		if err != nil {

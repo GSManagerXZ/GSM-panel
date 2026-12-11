@@ -21,10 +21,10 @@ import (
 )
 
 type catalogSaveInput struct {
-	name, mode, work, directoryView, generation, stopInput string
-	createDirectory                                        bool
-	config                                                 map[string]any
-	portChanges                                            []ports.Change
+	name, mode, work, directoryView, generation, stopInput, gamePresetID string
+	createDirectory                                                      bool
+	config                                                               map[string]any
+	portChanges                                                          []ports.Change
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (OperationView, error) {
@@ -44,6 +44,9 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (Oper
 	if view, err := s.catalogCreateReplay(ctx, actor, in.RequestID, fingerprint); !errors.Is(err, ErrNotFound) {
 		return view, err
 	}
+	if err := s.checkPresetBinding(ctx, in.GamePresetID); err != nil {
+		return OperationView{}, err
+	}
 	n, err := s.db.Node(ctx, in.NodeID)
 	if err != nil {
 		return OperationView{}, err
@@ -57,7 +60,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (Oper
 	}
 	op := s.newOperation(actor, r, "create", false)
 	op.ID, op.PayloadDigest = in.RequestID, fingerprint
-	view, err := s.catalogSave(ctx, actor, r, &op, catalogSaveInput{r.Name, in.Mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, in.StopInput, in.CreateDirectory, in.Config, nil})
+	view, err := s.catalogSave(ctx, actor, r, &op, catalogSaveInput{r.Name, in.Mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, in.StopInput, in.GamePresetID, in.CreateDirectory, in.Config, nil})
 	if errors.Is(err, store.ErrCatalogOperationExists) {
 		return s.catalogCreateReplay(ctx, actor, in.RequestID, fingerprint)
 	}
@@ -84,6 +87,13 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 	if r.Deleting || r.RemoteID == "" || r.Version != in.Version {
 		return OperationView{}, ErrConflict
 	}
+	presetID := r.GamePresetID
+	if in.GamePresetID != nil && *in.GamePresetID != presetID {
+		presetID = *in.GamePresetID
+		if err := s.checkPresetBinding(ctx, presetID); err != nil {
+			return OperationView{}, err
+		}
+	}
 	if err := s.ensureInstanceIdle(ctx, id); err != nil {
 		return OperationView{}, err
 	}
@@ -104,7 +114,7 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 	op := s.newOperation(actor, r, "edit", false)
 	view, err := func() (OperationView, error) {
 		defer s.lock("dirs:" + r.NodeID)()
-		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, stopInput, in.CreateDirectory, in.Config, in.PortChanges})
+		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, stopInput, presetID, in.CreateDirectory, in.Config, in.PortChanges})
 	}()
 	if err != nil || !in.Restart || view.Status != opCompleted {
 		return view, err
@@ -120,6 +130,7 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 		return view, nil
 	}
 	restart.Message = "配置已保存。" + restart.Message
+	restart.GamePresetID = updated.GamePresetID
 	return restart, nil
 }
 
@@ -211,7 +222,12 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	if err := actor.check(true); err != nil {
 		return OperationView{}, err
 	}
-	r.Name, r.Mode, r.WorkDir, r.StopInput = in.name, in.mode, d.Path, in.stopInput
+	newBinding := ""
+	if in.gamePresetID != r.GamePresetID {
+		newBinding = in.gamePresetID
+	}
+	r.Name, r.Mode, r.WorkDir, r.StopInput, r.GamePresetID = in.name, in.mode, d.Path, in.stopInput, in.gamePresetID
+	op.GamePresetID = r.GamePresetID
 	r.FileWorkProof, _ = d.Binding["proof"].(map[string]any)
 	r.Directories = catalogMergeDirectories(c.OS, r.Directories, refs)
 	if op.Action == "edit" {
@@ -224,7 +240,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	op.Steps = append(op.Steps, OperationStepView{Action: "instance.save", Target: r.Name, Status: opPending, RequestID: op.ID})
 	op.PortsTracked = true
 	var commandConfig map[string]any
-	cfg, err := s.reserveCatalogPorts(ctx, op, &r, in.config, in.portChanges, func(resolved map[string]any) (map[string]any, error) {
+	cfg, err := s.reserveCatalogPorts(ctx, op, &r, newBinding, in.config, in.portChanges, func(resolved map[string]any) (map[string]any, error) {
 		commandConfig, err = catalogCommandForAgent(in.mode, resolved)
 		if err != nil {
 			return nil, err

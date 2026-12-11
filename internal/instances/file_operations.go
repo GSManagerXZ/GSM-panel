@@ -153,22 +153,25 @@ func (in FileOperationInput) params() (map[string]any, bool, error) {
 }
 
 func (s *Service) FileOperation(ctx context.Context, a Actor, id string, in FileOperationInput) (FileOperationView, error) {
-	params, task, err := in.params()
-	if err != nil {
+	if _, _, err := in.params(); err != nil {
 		return FileOperationView{}, err
 	}
+	return s.fileOperation(ctx, a, id, in.RequestID, in.ScopeVersion, in, nil, func(Record, fileScope) (FileOperationInput, error) { return in, nil })
+}
+
+func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, scopeVersion string, request any, guard *store.GameConfigGuard, prepare func(Record, fileScope) (FileOperationInput, error)) (FileOperationView, error) {
 	// 只持久化请求摘要，保存文本从不进入回执或审计。
-	payload, err := json.Marshal(in)
+	payload, err := json.Marshal(request)
 	if err != nil {
 		return FileOperationView{}, err
 	}
 	digest := sha256.Sum256(payload)
 	defer s.lock(id)()
-	defer s.lock("file-receipt:" + in.RequestID)()
+	defer s.lock("file-receipt:" + requestID)()
 	if err := s.CheckAccess(ctx, a, id); err != nil {
 		return FileOperationView{}, err
 	}
-	if previous, err := s.readFileReceipt(ctx, in.RequestID); err == nil {
+	if previous, err := s.readFileReceipt(ctx, requestID); err == nil {
 		if previous.Instance != id || previous.ActorID != a.User.ID || previous.TransferID != "" || previous.RequestDigest != digest {
 			return FileOperationView{}, fileConflict("操作编号已使用；未提交新的文件操作")
 		}
@@ -180,13 +183,32 @@ func (s *Service) FileOperation(ctx context.Context, a Actor, id string, in File
 	if err != nil {
 		return FileOperationView{}, err
 	}
-	if err := bound.check(id, in.ScopeVersion); err != nil {
+	if err := bound.check(id, scopeVersion); err != nil {
+		return FileOperationView{}, err
+	}
+	in, err := prepare(r, bound)
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	params, task, err := in.params()
+	if err != nil {
 		return FileOperationView{}, err
 	}
 	receipt := newFileReceipt(a, r, in.RequestID, in.Action)
 	receipt.CheckTask, receipt.TrackTask, receipt.FilePath, receipt.RequestDigest = task, task, in.Path, digest
 	receipt.Message = "无法确认原文件操作的结果，请刷新列表核对，不要重复提交"
-	inserted, err := s.addFileReceipt(ctx, receipt, s.now().Add(30*24*time.Hour), s.nextFileTaskCheck(receipt))
+	expires := s.now().Add(30 * 24 * time.Hour)
+	var inserted bool
+	if guard == nil {
+		inserted, err = s.addFileReceipt(ctx, receipt, expires, s.nextFileTaskCheck(receipt))
+	} else {
+		data, marshalErr := json.Marshal(receipt)
+		if marshalErr != nil {
+			return FileOperationView{}, marshalErr
+		}
+		guard.InstanceID, guard.InstanceVersion = id, r.Version
+		inserted, err = s.db.AddGameConfigReceipt(ctx, requestID, expires, data, *guard)
+	}
 	if err != nil {
 		return FileOperationView{}, err
 	}

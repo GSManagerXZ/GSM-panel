@@ -299,11 +299,16 @@ func (s *Service) ReadFileText(ctx context.Context, a Actor, id, p, version stri
 	if err := bound.check(id, version); err != nil {
 		return FileText{}, err
 	}
-	out, err := s.wire.Call(ctx, r.NodeID, instancewire.Files, fileAction, uuid.NewString(), map[string]any{"scope": bound.binding, "operation": "readText", "path": p})
+	file, err := s.readBoundText(ctx, r, bound, p)
 	if err != nil {
 		return FileText{}, err
 	}
-	if err := s.CheckAccess(ctx, a, id); err != nil {
+	return file, s.CheckAccess(ctx, a, id)
+}
+
+func (s *Service) readBoundText(ctx context.Context, r Record, bound fileScope, p string) (FileText, error) {
+	out, err := s.wire.Call(ctx, r.NodeID, instancewire.Files, fileAction, uuid.NewString(), map[string]any{"scope": bound.binding, "operation": "readText", "path": p})
+	if err != nil {
 		return FileText{}, err
 	}
 	text, ok := out["text"].(string)

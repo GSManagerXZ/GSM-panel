@@ -4,6 +4,7 @@
  * 不自行选择 Agent 动作，也不把受理回执当成创建成功。
  */
 import { requestJson, type RequestOptions } from './http';
+import type { GamePresetSummary } from './gamePresets';
 
 export const INSTANCES_PATH = '/api/v1/instances';
 export const INSTANCE_OPERATIONS_PATH = '/api/v1/instance-operations';
@@ -160,6 +161,10 @@ export interface InstanceSummary {
   /** 最近一次实例操作；详情页用于续查原操作 */
   operationId?: string;
   operationStatus?: string;
+  /** Panel 元数据里的游戏预设；缺省表示通用（未选择预设） */
+  gamePresetId?: string;
+  /** 预设摘要；归档或被删定义的实例仍可能返回，界面不据此猜可编辑性 */
+  gamePreset?: GamePresetSummary;
 }
 
 export interface InstanceRun {
@@ -304,6 +309,8 @@ export interface CreateInstancePayload {
   assignment: InstanceAssignment;
   /** PTY 或 Docker 的可选停止命令；原文和转换后的输入均不超过 4096 字节 */
   stopInput?: string;
+  /** 可选游戏预设；只是 Panel 元数据，不进入节点 config、不改变运行方式 */
+  gamePresetId?: string;
 }
 
 /** 操作步骤；status 含 pending/running/completed/failed/needsReview/leftUnchanged */

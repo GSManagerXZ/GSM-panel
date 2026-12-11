@@ -747,6 +747,8 @@ export interface WizardDraft {
   directoryGeneration?: string;
   createDirectory: boolean;
   config: ConfigDraft;
+  /** 可选游戏预设 ID；空串表示通用，仅作为 Panel 元数据提交 */
+  gamePresetId: string;
   memberIds: string[];
   expiresAt?: Date;
   autoDelete: boolean;
@@ -762,6 +764,7 @@ export function newWizardDraft(): WizardDraft {
     workDirSource: 'suggested',
     createDirectory: false,
     config: emptyConfigDraft(),
+    gamePresetId: '',
     memberIds: [],
     autoDelete: false,
     deleteAfterDays: String(DEFAULT_DELETE_DAYS),
@@ -1297,8 +1300,15 @@ export function buildCreatePayload(
       ...((draft.mode === 'pty' || draft.mode === 'docker') && features.stopInput && draft.config.stopInput !== ''
         ? { stopInput: draft.config.stopInput }
         : {}),
+      // 预设只是 Panel 元数据；不进入节点 config，未选择时省略字段
+      ...(draft.gamePresetId.trim() === '' ? {} : { gamePresetId: draft.gamePresetId.trim() }),
     },
   };
+}
+
+/** 选择/清除游戏预设：不影响运行方式、启动命令或工作目录 */
+export function draftWithGamePreset(draft: WizardDraft, gamePresetId: string): WizardDraft {
+  return { ...draft, gamePresetId: gamePresetId.trim() };
 }
 
 /** 切换运行方式：清掉不适用且容易误提交的值，保留可复用字段 */

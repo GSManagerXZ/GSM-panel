@@ -20,6 +20,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -81,6 +82,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	app.Instances = instances.New(data, nil, auditStore, app.Logger)
+	app.GamePresets = gamepresets.New(data)
 	static := fstest.MapFS{
 		"index.html":            {Data: []byte("host")},
 		"remote/remoteEntry.js": {Data: []byte("remote")},
@@ -265,6 +267,66 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	status, pool := call(adminKey.Key, 11, "getNodePortPool", portArgs)
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(pool), "httpStatus:200") {
 		t.Fatalf("超级管理无法经 MCP 读取节点端口池：%d %+v", status, pool)
+	}
+	for _, tool := range []string{"listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "archiveLocalGamePreset"} {
+		if !slices.Contains(tools, tool) {
+			t.Fatal("MCP 游戏预设工具缺失", tool)
+		}
+	}
+	for _, tool := range []string{"getInstanceGameConfigs", "saveInstanceGameConfig", "setInstanceGamePreset"} {
+		if slices.Contains(tools, tool) {
+			t.Fatal("本轮未给配置文件新增 MCP 权限", tool)
+		}
+	}
+	presetCall := func(key, tool string, args map[string]any, want int) map[string]any {
+		t.Helper()
+		code, out := call(key, 25, tool, args)
+		result, _ := out["result"].(map[string]any)
+		structured, _ := result["structuredContent"].(map[string]any)
+		if code != http.StatusOK || structured["httpStatus"] != float64(want) {
+			t.Fatalf("%s: HTTP %d，MCP 回执 %v", tool, code, out)
+		}
+		body, _ := structured["body"].(map[string]any)
+		return body
+	}
+	presetCall(ordinaryKey.Key, "listGamePresets", map[string]any{}, 200)
+	presetBody := map[string]any{"requestId": batchID, "typeName": "测试游戏", "displayName": "局部测试", "version": "1", "files": []map[string]any{{"id": "settings", "path": "settings.json", "parser": "json", "description": "不进入审计的正文样本"}}}
+	presetArgs := map[string]any{"body": presetBody}
+	presetCall(ordinaryKey.Key, "createLocalGamePreset", presetArgs, 403)
+	preset := presetCall(adminKey.Key, "createLocalGamePreset", presetArgs, 201)
+	presetID, _ := preset["id"].(string)
+	if !strings.HasPrefix(presetID, "local:") || presetCall(adminKey.Key, "createLocalGamePreset", presetArgs, 201)["id"] != presetID {
+		t.Fatal("本地预设未按原请求幂等")
+	}
+	pathParams := map[string]any{"id": presetID}
+	read := map[string]any{"pathParams": pathParams}
+	presetCall(ordinaryKey.Key, "getGamePreset", read, 200)
+	delete(presetBody, "requestId")
+	presetBody["expectedVersion"] = 1
+	presetBody["version"] = "2"
+	edit := map[string]any{"pathParams": pathParams, "body": presetBody}
+	presetCall(ordinaryKey.Key, "updateLocalGamePreset", edit, 403)
+	presetCall(adminKey.Key, "updateLocalGamePreset", edit, 200)
+	if got := presetCall(adminKey.Key, "updateLocalGamePreset", edit, 409); got["currentVersion"] != float64(2) {
+		t.Fatal(got)
+	}
+	archive := map[string]any{"pathParams": pathParams, "body": map[string]any{"expectedVersion": 2}}
+	presetCall(ordinaryKey.Key, "archiveLocalGamePreset", archive, 403)
+	if got := presetCall(adminKey.Key, "archiveLocalGamePreset", archive, 200); got["archived"] != true {
+		t.Fatal(got)
+	}
+	if got := presetCall(ordinaryKey.Key, "getGamePreset", read, 200); got["archived"] != true {
+		t.Fatal(got)
+	}
+	entries, err = auditStore.List(t.Context(), admin.ID, 0, 10)
+	if err != nil || len(entries) != 4 {
+		t.Fatal(entries, err)
+	}
+	for i, action := range []string{"archiveLocalGamePreset", "updateLocalGamePreset", "createLocalGamePreset"} {
+		entry, err := auditStore.Get(t.Context(), entries[i].ID, admin.ID)
+		if err != nil || entry.Operation != action || entry.Transport != "mcp" || entry.TargetID != presetID || strings.Contains(fmt.Sprint(entry), "不进入审计的正文样本") {
+			t.Fatal(entry, err)
+		}
 	}
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)

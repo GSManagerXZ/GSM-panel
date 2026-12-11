@@ -24,6 +24,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/config"
+	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
@@ -164,7 +165,8 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	nodeService := nodes.New(data)
 	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access)
 	instanceService := instances.New(data, instancewire.New(nodeService.Access), history, logger)
-	app := &server.Server{Instances: instanceService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	presetService := gamepresets.New(data)
+	app := &server.Server{Instances: instanceService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
 	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(nodesDone); nodeService.Run(ctx) }()
 	go func() { defer close(nodeUpdatesDone); nodeUpdates.Run(ctx) }()

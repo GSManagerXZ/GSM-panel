@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -47,7 +48,17 @@ func (s *Server) instanceActor(c *gin.Context, adminOnly, requireOrigin bool) (i
 func (s *Server) instanceError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
 	message := "实例操作未取得可用结果；请先查询原操作或实例状态，不要重复提交"
+	var conflict *gamepresets.VersionConflict
 	switch {
+	case errors.As(err, &conflict):
+		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": conflict.Error(), "currentVersion": conflict.CurrentVersion})
+		return
+	case errors.Is(err, gamepresets.ErrInvalid):
+		status, message = http.StatusBadRequest, err.Error()
+	case errors.Is(err, gamepresets.ErrNotFound):
+		status, message = http.StatusNotFound, err.Error()
+	case errors.Is(err, gamepresets.ErrArchived), errors.Is(err, gamepresets.ErrConflict), errors.Is(err, store.ErrGamePresetConflict):
+		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, store.ErrSessionNotFound):
 		setSessionCookieValue(c, "", -1, s.HTTPS)
 		status, message = http.StatusUnauthorized, "会话无效或已过期，请重新登录"

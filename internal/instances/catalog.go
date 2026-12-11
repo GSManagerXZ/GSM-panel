@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/google/uuid"
@@ -78,6 +79,8 @@ type View struct {
 	AutoDelete      *bool                    `json:"autoDelete,omitempty"`
 	DeleteAfterDays int                      `json:"deleteAfterDays,omitempty"`
 	Config          map[string]any           `json:"config,omitempty"`
+	GamePresetID    string                   `json:"gamePresetId,omitempty"`
+	GamePreset      *gamepresets.Summary     `json:"gamePreset,omitempty"`
 	Connections     []ports.Connection       `json:"connections,omitempty"`
 	PortAssignments []ports.Assignment       `json:"portAssignments,omitempty"`
 	External        bool                     `json:"external,omitempty"`
@@ -90,7 +93,7 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 	v := View{ID: r.ID, NodeID: r.NodeID, NodeName: r.NodeName, Provider: r.Provider, Name: r.Name, Mode: r.Mode,
 		State: r.State, RunID: r.RunID, RunMode: r.RunMode, Terminal: r.Terminal, Resources: r.Resources,
 		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin},
-		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting}
+		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
 	if v.State == "" {
 		v.State = "unknown"
 	}
@@ -313,6 +316,18 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 		end := min(start+pageSize, total)
 		pageItems = append(pageItems, matched[start:end]...)
 	}
+	summaries := map[string]*gamepresets.Summary{}
+	for i := range pageItems {
+		p := &pageItems[i]
+		if summary, ok := summaries[p.GamePresetID]; ok {
+			p.GamePreset = summary
+			continue
+		}
+		if err := s.setGamePresetSummary(ctx, p); err != nil {
+			return ListPage{}, err
+		}
+		summaries[p.GamePresetID] = p.GamePreset
+	}
 	return ListPage{
 		Instances:  pageItems,
 		Page:       page,
@@ -415,7 +430,7 @@ func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map
 func (s *Service) catalogPending(op operationRecord) View {
 	r := Record{ID: op.InstanceID, NodeID: op.NodeID, NodeName: op.NodeName, Provider: op.Provider, Name: op.Name}
 	if op.CatalogRecord != nil {
-		r.Mode = op.CatalogRecord.Mode
+		r.Mode, r.GamePresetID = op.CatalogRecord.Mode, op.CatalogRecord.GamePresetID
 	}
 	v := s.catalogView(r, true, nil, instancewire.Caps{})
 	v.OperationID, v.OperationStatus = op.ID, op.Status
@@ -445,6 +460,9 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		return View{}, err
 	}
 	view := s.catalogView(r, admin, config, caps[r.NodeID])
+	if err := s.setGamePresetSummary(ctx, &view); err != nil {
+		return View{}, err
+	}
 	if err := s.setPortConnections(ctx, r, &view, admin); err != nil {
 		return View{}, err
 	}

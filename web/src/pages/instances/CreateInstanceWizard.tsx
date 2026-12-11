@@ -23,6 +23,7 @@ import {
 } from '@douyinfe/semi-icons';
 import { ApiError } from '../../api/http';
 import { nodesApi, type NodeRecord } from '../../api/nodes';
+import { gamePresetsApi } from '../../api/gamePresets';
 import {
   instancesApi,
   type InstanceMode,
@@ -36,6 +37,8 @@ import { useInstanceOptions } from './useInstanceOptions';
 import { AssignmentStep } from './AssignmentStep';
 import { DirectoryPicker } from './DirectoryPicker';
 import { InstanceConfigFields } from './InstanceConfigFields';
+import { PresetPicker } from './gameConfigs/PresetPicker';
+import { presetLabel } from './gameConfigs/model';
 import { PortPreview } from './PortPreview';
 import { StatusDot } from '../../components/StatusDot';
 import {
@@ -46,6 +49,7 @@ import {
   configValueFromDraft,
   createRequestId,
   draftWithDirectoryOptions,
+  draftWithGamePreset,
   draftWithMode,
   draftWithNode,
   draftWithPreviewWorkDir,
@@ -151,6 +155,11 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   const selectedNode = nodes.find((node) => node.id === draft.nodeId);
   const nodeName = selectedNode?.name ?? nodeOptions?.nodeName ?? draft.nodeId;
   const usersResource = useAssignableUsers(step === 5);
+  // 预设是可选内容元数据：与节点、运行方式独立，读取失败仍可用「通用」继续创建
+  const loadPresets = useCallback(() => gamePresetsApi.list(), []);
+  const presetsResource = useApiResource(loadPresets, 'game-presets');
+  const presets = presetsResource.data?.presets ?? [];
+  const selectedPreset = presets.find((preset) => preset.id === draft.gamePresetId);
 
   const setRequestId = useCallback((value: string) => {
     requestIdRef.current = value;
@@ -709,19 +718,23 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     return (
     <div className={styles.stepBody}>
       <p className={styles.stepLede}>
-        实例内容与运行方式独立；本轮只有「通用（手动配置）」，不提供游戏模板、下载或自动安装。
+        实例内容与运行方式独立：游戏预设只记录到面板，并决定实例详情「游戏配置」里列出哪些配置文件；
+        不下载或自动安装游戏，也不改变启动命令、Docker 参数或启动状态。
         参数只提交给所选节点，不拼 Shell；容器镜像不会自动拉取。
       </p>
 
-      <div className={styles.contentChoice} aria-label="实例内容">
-        <div>
-          <div className={styles.fieldLabel}>实例内容</div>
-          <Typography.Text strong>通用（手动配置）</Typography.Text>
-        </div>
-        <Tag size="small" color="grey">
-          本轮唯一
-        </Tag>
-      </div>
+      <PresetPicker
+        idPrefix="instance-create"
+        value={draft.gamePresetId}
+        onChange={(gamePresetId) =>
+          setDraft((previous) => draftWithGamePreset(previous, gamePresetId))
+        }
+        presets={presets}
+        phase={presetsResource.phase}
+        error={presetsResource.error}
+        onReload={presetsResource.reload}
+        disabled={busy}
+      />
 
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="instance-name">
@@ -868,6 +881,13 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         nodeId={draft.nodeId}
         users={usersResource.items}
         requestId={requestId}
+        presetName={
+          draft.gamePresetId === ''
+            ? '通用（未选择游戏预设）'
+            : selectedPreset === undefined
+              ? draft.gamePresetId
+              : presetLabel(selectedPreset)
+        }
       />
 
       {errors.memberIds === undefined ? null : (
@@ -1097,6 +1117,18 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             <SummaryRow label="名称" step={4} disabled={busy} onJump={goToStep}>
               {draft.name.trim() === '' ? '未填写' : draft.name.trim()}
             </SummaryRow>
+            <SummaryRow label="预设" step={4} disabled={busy} onJump={goToStep}>
+              {draft.gamePresetId === ''
+                ? '通用（未选择游戏预设）'
+                : selectedPreset === undefined
+                  ? draft.gamePresetId
+                  : presetLabel(selectedPreset)}
+              {selectedPreset === undefined ? null : (
+                <span className={styles.summaryMeta}>
+                  {(selectedPreset.files ?? []).length} 个配置文件
+                </span>
+              )}
+            </SummaryRow>
             <SummaryRow label="分配" step={5} disabled={busy} onJump={goToStep}>
               {assignmentText(draft.memberIds)}
             </SummaryRow>
@@ -1314,12 +1346,14 @@ function ConfirmationSummary({
   nodeId,
   users,
   requestId,
+  presetName,
 }: {
   draft: WizardDraft;
   nodeName: string;
   nodeId: string;
   users: { id: number; username: string }[];
   requestId: string;
+  presetName: string;
 }) {
   const expiry = instanceExpiryMeta({
     expiresAt: draft.expiresAt?.toISOString(),
@@ -1359,6 +1393,7 @@ function ConfirmationSummary({
           </span>
         </Fact>
         <Fact label="实例名称">{draft.name.trim() === '' ? '未填写' : draft.name.trim()}</Fact>
+        <Fact label="游戏预设">{presetName}</Fact>
         <Fact label="运行参数">{configSummary(draft)}</Fact>
         {draft.mode === 'docker' ? <Fact label="数据挂载">{draft.config.mounts.map((mount) => `${mount.useWorkDir ? '使用工作目录' : `宿主目录 ${mount.source}`} → 容器内 ${mount.target || '未填写'}${mount.readOnly ? '（只读）' : ''}`).join('；') || '未添加'}</Fact> : null}
         <Fact label="资源限额">{limitsSummary(draft)}</Fact>

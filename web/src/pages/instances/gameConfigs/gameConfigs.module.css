@@ -1,0 +1,721 @@
+/*
+ * 游戏预设选择器与实例「游戏配置」大表单的样式。
+ * 严格使用 --semi-* 语义设计变量，明暗主题由宿主 body[theme-mode] 自动跟随；
+ * 与实例详情页（detail.module.css）保持同一卡片圆角、边线和留白语言。
+ */
+
+/* ---------- 预设选择器（供 PresetPicker 使用） ---------- */
+
+.presetField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabelText {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.presetOption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.presetOptionTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.presetOptionName {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.presetOptionMeta {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.presetFiles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.presetFilesHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.presetFileList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.presetFileRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.presetFilePath {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+}
+
+.presetFileMeta {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.presetHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.presetWarn {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 页内游戏配置大表单卡片 ---------- */
+
+.pageCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
+}
+
+.pageHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--semi-color-border);
+}
+
+.pageHeadIdentity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
+.pageTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pageTitleIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+}
+
+.pageTitle {
+  margin: 0 !important;
+  font-size: 16px !important;
+  font-weight: 650 !important;
+  line-height: 1.4 !important;
+}
+
+.pageSub {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.pageHeadActions {
+  flex: none;
+}
+
+.sectionPad {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+
+.retryRow {
+  display: flex;
+  align-items: center;
+}
+
+/* ---------- 配置文件标签栏 ---------- */
+
+.fileTabsBar {
+  padding: 12px 20px 0;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-0);
+}
+
+.fileTabsBar :global(.semi-tabs-bar-card) {
+  border-bottom: none;
+}
+
+.fileTabLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 280px;
+}
+
+.fileTabMuted {
+  opacity: 0.72;
+}
+
+.fileTabPath {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 当前文件摘要与编辑模式切换 ---------- */
+
+.fileSummaryBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.fileSummaryInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.fileSummaryTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fileSummaryPath {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+}
+
+.fileSummaryDesc {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.fileSummaryTools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- 主表单区 ---------- */
+
+.formBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 18px 20px 24px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.noticeStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.noticeStack:empty {
+  display: none;
+}
+
+.structuredForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.formToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.formToolbarLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.formSearchInput {
+  width: 100%;
+  max-width: 360px;
+}
+
+.formToolbarRight {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.groupBatchButtons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.formSections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* ---------- 响应双列大表单网格 ---------- */
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  min-width: 0;
+}
+
+.formItem {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.formItem:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 32%, var(--semi-color-border));
+}
+
+.formItemWide {
+  grid-column: 1 / -1;
+}
+
+.formItemSwitch {
+  justify-content: space-between;
+}
+
+.formItemChanged {
+  border-color: color-mix(in srgb, var(--semi-color-warning) 58%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-warning-light-default) 32%, var(--semi-color-bg-1));
+}
+
+.formItemError {
+  border-color: var(--semi-color-danger);
+}
+
+.formItemHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.formItemTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* 主要显示：字段说明 */
+.formItemPrimary {
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.formItemSubRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 次要显示：字段名称 / 路径 */
+.formItemKey {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+}
+
+.formItemBadges {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.formItemControl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.controlStack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.switchControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 32px;
+}
+
+.formItemExtra {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 嵌套分组（Semi Collapse + 子分组） ---------- */
+
+.sectionCollapse {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: transparent;
+}
+
+.sectionCollapse :global(.semi-collapse-item) {
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  overflow: hidden;
+}
+
+.sectionCollapse :global(.semi-collapse-header) {
+  padding: 12px 16px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.sectionCollapse :global(.semi-collapse-content) {
+  padding: 16px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.sectionTitleBlock {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.sectionPrimary {
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sectionKey {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+}
+
+.sectionMeta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sectionHelp {
+  margin: 0 0 12px !important;
+  line-height: 1.55;
+}
+
+.sectionContent {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.subGroup {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  overflow: hidden;
+}
+
+.subGroupToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 14px;
+  border: 0;
+  background-color: var(--semi-color-fill-0);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.subGroupToggle:hover {
+  background-color: var(--semi-color-fill-1);
+}
+
+.subGroupArrow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--semi-color-text-2);
+}
+
+.subGroupTitleBlock {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.subGroupPrimary {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.subGroupBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-0);
+}
+
+/* ---------- 原始文本与空态 ---------- */
+
+.emptyBlock {
+  padding: 36px 16px;
+}
+
+.emptyDoc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rawStage {
+  min-height: 480px;
+  height: 60vh;
+  max-height: 760px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.rawFallback {
+  width: 100%;
+  min-height: 460px;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+/* ---------- 吸底保存操作栏 ---------- */
+
+.stickyActionBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--semi-color-border);
+  border-radius: 0 0 12px 12px;
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 94%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 -4px 16px color-mix(in srgb, var(--semi-color-black) 6%, transparent);
+}
+
+.actionBarStatus {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.actionBarButtons {
+  flex: none;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ---------- 响应式 ---------- */
+
+@media (max-width: 960px) {
+  .formGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .pageHead,
+  .fileSummaryBar,
+  .formBody,
+  .stickyActionBar {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .fileTabsBar {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .formSearchInput {
+    max-width: none;
+  }
+
+  .rawStage {
+    min-height: 360px;
+    height: 52vh;
+  }
+}

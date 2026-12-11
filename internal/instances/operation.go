@@ -22,14 +22,15 @@ const (
 )
 
 type OperationView struct {
-	ID         string              `json:"id"`
-	InstanceID string              `json:"instanceId"`
-	Action     string              `json:"action"`
-	Status     string              `json:"status"`
-	Message    string              `json:"message"`
-	CreatedAt  time.Time           `json:"createdAt"`
-	UpdatedAt  time.Time           `json:"updatedAt"`
-	Steps      []OperationStepView `json:"steps"`
+	ID           string              `json:"id"`
+	InstanceID   string              `json:"instanceId"`
+	GamePresetID string              `json:"gamePresetId,omitempty"`
+	Action       string              `json:"action"`
+	Status       string              `json:"status"`
+	Message      string              `json:"message"`
+	CreatedAt    time.Time           `json:"createdAt"`
+	UpdatedAt    time.Time           `json:"updatedAt"`
+	Steps        []OperationStepView `json:"steps"`
 }
 
 type OperationStepView struct {

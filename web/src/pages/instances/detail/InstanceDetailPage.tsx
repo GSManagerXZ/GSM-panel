@@ -9,6 +9,7 @@ import {
   IconCalendarClock,
   IconChevronRight,
   IconClock,
+  IconCode,
   IconCopy,
   IconDelete,
   IconEdit,
@@ -49,6 +50,13 @@ import { OperationDialog } from './dialogs/OperationDialog';
 import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
 import { SchedulesDialog } from './schedules/SchedulesDialog';
+import { GameConfigDialog } from '../gameConfigs/GameConfigDialog';
+import {
+  presetBindingText,
+  presetLabel,
+  withPresetOverride,
+  type PresetOverride,
+} from '../gameConfigs/model';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { useSession } from '../../../auth/SessionProvider';
 import { StatusDot } from '../../../components/StatusDot';
@@ -99,7 +107,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const load = useCallback(() => instancesApi.get(instanceId), [instanceId]);
   const detail = useApiResource(load, instanceId);
   const denied = detail.error !== undefined && /返回 (401|403|404)/.test(detail.error);
-  const instance = denied || detail.dataKey !== instanceId ? undefined : detail.data;
+  const loaded = denied || detail.dataKey !== instanceId ? undefined : detail.data;
 
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dispatching, setDispatching] = useState<PowerAction | null>(null);
@@ -110,6 +118,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [deleting, setDeleting] = useState(false);
   const [operationOpen, setOperationOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [activeView, setActiveView] = useState<'console' | 'configs'>('console');
   const [eventsOpen, setEventsOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
@@ -118,7 +127,27 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setFilesOpen(false);
     window.requestAnimationFrame(() => fileTriggerRef.current?.focus());
   }, []);
+  const configLeaveGuardRef = useRef<((proceed: () => void) => void) | null>(null);
+  const guardLeaveConfigs = useCallback(
+    (proceed: () => void) => {
+      if (activeView === 'configs' && configLeaveGuardRef.current !== null) {
+        configLeaveGuardRef.current(proceed);
+        return;
+      }
+      proceed();
+    },
+    [activeView],
+  );
   const [now, setNow] = useState(() => Date.now());
+  /**
+   * 只改预设的 PUT 回执只覆盖元数据：不主动 GET 详情（那会间接请求 Agent），
+   * 也不整份替换当前详情，保留运行状态等实时字段。
+   */
+  const [presetOverride, setPresetOverride] = useState<PresetOverride | null>(null);
+  const instance = useMemo(
+    () => withPresetOverride(loaded, presetOverride),
+    [loaded, presetOverride],
+  );
   const headingRef = useRef<HTMLDivElement>(null);
   const workDirRef = useRef<HTMLElement>(null);
   const cancelledRef = useRef(false);
@@ -151,12 +180,22 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setDeleting(false);
     setOperationOpen(false);
     setFilesOpen(false);
+    setActiveView('console');
     setEventsOpen(false);
     setSchedulesOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
     setDispatching(null);
+    setPresetOverride(null);
   }, [instanceId]);
+
+  const hasPresetBound =
+    (instance?.gamePresetId ?? '') !== '' || instance?.gamePreset !== undefined;
+  useEffect(() => {
+    if (instance !== undefined && !hasPresetBound && activeView === 'configs') {
+      setActiveView('console');
+    }
+  }, [activeView, hasPresetBound, instance]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -319,6 +358,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       ...(draft.portChanges === undefined || draft.portChanges.length === 0
         ? {}
         : { portChanges: draft.portChanges }),
+      // 只有改动过预设时才带该字段；只改预设时后端按元数据保存，不派发节点保存
+      ...(draft.gamePresetId === undefined ? {} : { gamePresetId: draft.gamePresetId }),
       };
     const saved = await instanceDetailApi.update(instanceId, payload);
     if (generationRef.current !== generation) {
@@ -383,6 +424,42 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         reload();
       }
     }
+  };
+
+  const handleSaveGamePreset = async (gamePresetId: string) => {
+    if (instance === undefined) {
+      return;
+    }
+    const generation = generationRef.current;
+    // 只改预设：独立接口直接返回实例详情，不派发节点 instance.save，也不重启
+    const updated = await instanceDetailApi.setGamePreset(instanceId, {
+      version: requireInstanceVersion(instance.version),
+      gamePresetId,
+    });
+    if (generationRef.current !== generation) {
+      return;
+    }
+    if (updated === undefined || updated === null || (updated.id ?? '') !== instance.id) {
+      throw new Error('游戏预设保存回执不是当前实例，不能确认已保存；请刷新后核对版本与预设。');
+    }
+    const applied =
+      updated.gamePreset !== undefined
+        ? presetLabel(updated.gamePreset)
+        : gamePresetId === ''
+          ? '通用（未选择游戏预设）'
+          : gamePresetId;
+    // 不主动重新 GET：PUT 回执只带元数据，整份替换会丢掉节点运行状态并间接请求 Agent。
+    // 只合并 gamePresetId/gamePreset/version；之后到达的同版本或更新 GET 结果自动以 GET 为准。
+    setPresetOverride({
+      instanceId: instance.id,
+      version: updated.version,
+      gamePresetId: updated.gamePresetId ?? '',
+      gamePreset: updated.gamePreset,
+    });
+    showNotice(
+      'success',
+      `已保存游戏预设「${applied}」：只更新面板元数据，没有调用节点保存、没有重启实例。`,
+    );
   };
 
   const handleCopyWorkDir = async () => {
@@ -463,6 +540,10 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     expiryPending: extras.expiryPending === true,
   });
   const configRows = savedConfigRows(instance.config);
+  // 只有绑定了预设的实例才有「游戏配置」入口；未选择预设时仍用「文件管理」手动处理
+  const presetBound = hasPresetBound;
+  const presetText = presetBindingText(instance);
+  const showingConfigs = activeView === 'configs' && presetBound;
 
   return (
     <div className={styles.page}>
@@ -472,10 +553,34 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             theme="borderless"
             icon={<IconArrowLeft />}
             className={styles.backButton}
-            onClick={onBack}
+            onClick={() => guardLeaveConfigs(onBack)}
           >
             返回实例列表
           </Button>
+
+          <nav className={styles.railNav} aria-label="实例视图">
+            <Button
+              theme="borderless"
+              icon={<IconTerminal />}
+              className={`${styles.railItem} ${!showingConfigs ? styles.railItemActive : ''}`}
+              aria-current={!showingConfigs ? 'page' : undefined}
+              onClick={() => guardLeaveConfigs(() => setActiveView('console'))}
+            >
+              控制台
+            </Button>
+            {presetBound ? (
+              <Button
+                theme="borderless"
+                icon={<IconCode />}
+                className={`${styles.railItem} ${showingConfigs ? styles.railItemActive : ''}`}
+                aria-current={showingConfigs ? 'page' : undefined}
+                disabled={extras.deleting}
+                onClick={() => setActiveView('configs')}
+              >
+                游戏配置
+              </Button>
+            ) : null}
+          </nav>
 
           <div className={styles.railActions}>
             <Button
@@ -577,6 +682,13 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   <Tag size="small" type="ghost" color="grey">
                     {modeMeta.label}
                   </Tag>
+                  {presetBound ? (
+                    <Tooltip content={`游戏预设：${presetText}`} trigger="hover">
+                      <Tag size="small" type="ghost" color="blue">
+                        {presetText}
+                      </Tag>
+                    </Tooltip>
+                  ) : null}
                   {extras.deleting ? (
                     <Tag size="small" type="light" color="red">
                       删除中
@@ -683,6 +795,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             />
           ) : null}
 
+          <div className={`${styles.consoleView} ${showingConfigs ? styles.viewHidden : ''}`}>
           <section className={styles.consoleDeck} aria-label="控制台与实例状态">
             <div
               className={styles.factStrip}
@@ -934,10 +1047,27 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                         </dd>
                       </div>
                     ) : null}
+                    <div>
+                      <dt>游戏预设</dt>
+                      <dd className={styles.wrapAny}>{presetText}</dd>
+                    </div>
                   </dl>
                 )}
               </article>
             </section>
+          ) : null}
+          </div>
+
+          {showingConfigs ? (
+            <GameConfigDialog
+              key={`game-config-${instance.id}`}
+              instanceId={instance.id}
+              instanceName={instance.name}
+              presetSummary={instance.gamePreset}
+              instancePresetId={instance.gamePresetId ?? instance.gamePreset?.id}
+              leaveGuardRef={configLeaveGuardRef}
+              onClose={() => setActiveView('console')}
+            />
           ) : null}
         </div>
       </div>
@@ -998,6 +1128,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           instance={instance as InstanceDetail}
           onClose={() => setEditing(false)}
           onSave={handleSaveEdit}
+          onSavePreset={handleSaveGamePreset}
         />
       ) : null}
 

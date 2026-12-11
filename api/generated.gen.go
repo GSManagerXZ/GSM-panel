@@ -67,6 +67,63 @@ func (e FederationStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for GameConfigNodeType.
+const (
+	Array   GameConfigNodeType = "array"
+	Boolean GameConfigNodeType = "boolean"
+	Null    GameConfigNodeType = "null"
+	Number  GameConfigNodeType = "number"
+	Object  GameConfigNodeType = "object"
+	Text    GameConfigNodeType = "text"
+)
+
+// Valid indicates whether the value is a known member of the GameConfigNodeType enum.
+func (e GameConfigNodeType) Valid() bool {
+	switch e {
+	case Array:
+		return true
+	case Boolean:
+		return true
+	case Null:
+		return true
+	case Number:
+		return true
+	case Object:
+		return true
+	case Text:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GamePresetFileParser.
+const (
+	Json       GamePresetFileParser = "json"
+	LineKv     GamePresetFileParser = "line-kv"
+	Properties GamePresetFileParser = "properties"
+	Toml       GamePresetFileParser = "toml"
+	Yaml       GamePresetFileParser = "yaml"
+)
+
+// Valid indicates whether the value is a known member of the GamePresetFileParser enum.
+func (e GamePresetFileParser) Valid() bool {
+	switch e {
+	case Json:
+		return true
+	case LineKv:
+		return true
+	case Properties:
+		return true
+	case Toml:
+		return true
+	case Yaml:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthResponseStatus.
 const (
 	HealthResponseStatusReady    HealthResponseStatus = "ready"
@@ -1369,6 +1426,244 @@ type FederationStatus struct {
 // FederationStatusStatus 验证 Remote 资源就绪或不可用。
 type FederationStatusStatus string
 
+// GameConfigChange defines model for GameConfigChange.
+type GameConfigChange struct {
+	// Id 读取时给出的 editId。
+	Id string `json:"id"`
+
+	// Value 保持原有标量类型；数字用文本传输。
+	Value any `json:"value"`
+}
+
+// GameConfigFile defines model for GameConfigFile.
+type GameConfigFile struct {
+	// Description 文件用途。
+	Description *string `json:"description,omitempty"`
+
+	// Document 按源顺序的结构化解析结果；不支持时为 null。
+	Document *[]GameConfigNode `json:"document"`
+
+	// FileId 文件定义 ID。
+	FileId string `json:"fileId"`
+
+	// Message 当前状态说明。
+	Message *string `json:"message,omitempty"`
+
+	// Parser 解析器 ID。
+	Parser string `json:"parser"`
+
+	// Path 实例内相对路径。
+	Path string `json:"path"`
+
+	// Revision 文件版本。
+	Revision *string `json:"revision,omitempty"`
+
+	// ScopeVersion 工作目录作用域版本。
+	ScopeVersion *string `json:"scopeVersion,omitempty"`
+
+	// Status 文件状态。
+	Status string `json:"status"`
+
+	// Text 文件原文。
+	Text *string `json:"text,omitempty"`
+}
+
+// GameConfigNode defines model for GameConfigNode.
+type GameConfigNode struct {
+	// Children 按源顺序的子节点。
+	Children *[]GameConfigNode `json:"children,omitempty"`
+
+	// EditId 存在时表示当前版本的标量可以安全修改。
+	EditId *string `json:"editId,omitempty"`
+
+	// Path 字段展示与说明匹配路径，不用作写入定位。
+	Path string `json:"path"`
+
+	// Type 现有值的类型。
+	Type GameConfigNodeType `json:"type"`
+
+	// Value 标量值；数字使用原始数值文本保留精度。
+	Value any `json:"value"`
+}
+
+// GameConfigNodeType 现有值的类型。
+type GameConfigNodeType string
+
+// GameConfigSave defines model for GameConfigSave.
+type GameConfigSave struct {
+	// Changes 结构化方式只提交改动值，与 text 互斥。
+	Changes *[]GameConfigChange `json:"changes,omitempty"`
+
+	// PresetId 读取时的预设 ID。
+	PresetId string `json:"presetId"`
+
+	// PresetRevision 读取时的预设版本。
+	PresetRevision int64 `json:"presetRevision"`
+
+	// RequestId 文件操作 UUID v4。
+	RequestId string `json:"requestId"`
+
+	// Revision 文件原版本。
+	Revision string `json:"revision"`
+
+	// ScopeVersion 文件作用域版本。
+	ScopeVersion string `json:"scopeVersion"`
+
+	// Text 原文方式的 UTF-8 文本，与 changes 互斥。
+	Text *string `json:"text,omitempty"`
+}
+
+// GameConfigsView defines model for GameConfigsView.
+type GameConfigsView struct {
+	// Files 预设文件状态。
+	Files  []GameConfigFile `json:"files"`
+	Preset GamePreset       `json:"preset"`
+}
+
+// GamePreset defines model for GamePreset.
+type GamePreset struct {
+	// Archived 是否已归档。
+	Archived *bool `json:"archived,omitempty"`
+
+	// DisplayName 显示名称。
+	DisplayName string `json:"displayName"`
+
+	// Files 预设关联的文件定义。
+	Files []GamePresetFile `json:"files"`
+
+	// Id 带命名空间的预设 ID。
+	Id string `json:"id"`
+
+	// Revision 并发更新版本。
+	Revision int64 `json:"revision"`
+
+	// Source builtin 或 local。
+	Source string `json:"source"`
+
+	// TypeName 游戏或核心类型名。
+	TypeName string `json:"typeName"`
+
+	// Version 定义版本标记。
+	Version string `json:"version"`
+}
+
+// GamePresetConflict defines model for GamePresetConflict.
+type GamePresetConflict struct {
+	// CurrentVersion 当前持久预设的版本。
+	CurrentVersion int64 `json:"currentVersion"`
+
+	// Error 版本冲突说明。
+	Error string `json:"error"`
+}
+
+// GamePresetCreate defines model for GamePresetCreate.
+type GamePresetCreate struct {
+	// DisplayName 显示名称。
+	DisplayName string `json:"displayName"`
+
+	// Files 声明式配置文件定义。
+	Files []GamePresetFile `json:"files"`
+
+	// RequestId 创建请求 UUID。
+	RequestId string `json:"requestId"`
+
+	// TypeName 游戏或核心类型名。
+	TypeName string `json:"typeName"`
+
+	// Version 定义版本标记。
+	Version string `json:"version"`
+}
+
+// GamePresetField defines model for GamePresetField.
+type GamePresetField struct {
+	// Help 字段帮助。
+	Help *string `json:"help,omitempty"`
+
+	// Label 字段名称。
+	Label string `json:"label"`
+
+	// Maximum 数值上界。
+	Maximum *int64 `json:"maximum,omitempty"`
+
+	// Minimum 数值下界。
+	Minimum *int64 `json:"minimum,omitempty"`
+
+	// Options 可选枚举值。
+	Options *[]string `json:"options,omitempty"`
+
+	// Path 字段路径。
+	Path string `json:"path"`
+
+	// Type 声明式字段类型。
+	Type string `json:"type"`
+}
+
+// GamePresetFile defines model for GamePresetFile.
+type GamePresetFile struct {
+	// Description 文件用途。
+	Description *string `json:"description,omitempty"`
+
+	// Fields 可选字段描述。
+	Fields *[]GamePresetField `json:"fields,omitempty"`
+
+	// Group 文件分组。
+	Group *string `json:"group,omitempty"`
+
+	// Id 配置文件定义 ID。
+	Id string `json:"id"`
+
+	// Parser 解析器 ID。
+	Parser GamePresetFileParser `json:"parser"`
+
+	// Path 实例内相对路径。
+	Path string `json:"path"`
+}
+
+// GamePresetFileParser 解析器 ID。
+type GamePresetFileParser string
+
+// GamePresetSummary defines model for GamePresetSummary.
+type GamePresetSummary struct {
+	// Archived 是否已归档。
+	Archived *bool `json:"archived,omitempty"`
+
+	// DisplayName 显示名称。
+	DisplayName string `json:"displayName"`
+
+	// Id 预设稳定标识。
+	Id string `json:"id"`
+
+	// Revision 定义并发校验版本。
+	Revision int64 `json:"revision"`
+
+	// Source builtin 或 local。
+	Source string `json:"source"`
+
+	// TypeName 游戏类型名称。
+	TypeName string `json:"typeName"`
+
+	// Version 定义版本标记。
+	Version string `json:"version"`
+}
+
+// GamePresetUpdate defines model for GamePresetUpdate.
+type GamePresetUpdate struct {
+	// DisplayName 显示名称。
+	DisplayName string `json:"displayName"`
+
+	// ExpectedVersion 已读取的预设版本。
+	ExpectedVersion int64 `json:"expectedVersion"`
+
+	// Files 声明式配置文件定义。
+	Files []GamePresetFile `json:"files"`
+
+	// TypeName 游戏或核心类型名。
+	TypeName string `json:"typeName"`
+
+	// Version 定义版本标记。
+	Version string `json:"version"`
+}
+
 // HealthResponse defines model for HealthResponse.
 type HealthResponse struct {
 	// Initialized 是否已初始化首个管理员。
@@ -1499,6 +1794,9 @@ type InstanceCreateInput struct {
 	// DirectoryView workDir 使用宿主路径还是节点文件视图路径。
 	DirectoryView *InstanceCreateInputDirectoryView `json:"directoryView,omitempty"`
 
+	// GamePresetId 可选游戏预设 ID，只写面板；新增默认通用，编辑省略保留，空字符串清除。只改预设请调用 setInstanceGamePreset。
+	GamePresetId *string `json:"gamePresetId,omitempty"`
+
 	// Mode 普通原生、原生 PTY 或 Docker；能力以目标节点探测为准。
 	Mode InstanceMode `json:"mode"`
 
@@ -1591,6 +1889,9 @@ type InstanceEditInput struct {
 
 	// DirectoryView workDir 使用宿主路径还是节点文件视图路径。
 	DirectoryView *InstanceEditInputDirectoryView `json:"directoryView,omitempty"`
+
+	// GamePresetId 可选游戏预设 ID，只写面板；新增默认通用，编辑省略保留，空字符串清除。只改预设请调用 setInstanceGamePreset。
+	GamePresetId *string `json:"gamePresetId,omitempty"`
 
 	// Name 实例显示名称。
 	Name string `json:"name"`
@@ -2002,6 +2303,9 @@ type InstanceOperation struct {
 	// CreatedAt 创建操作时间。
 	CreatedAt time.Time `json:"createdAt"`
 
+	// GamePresetId 创建或编辑携带的面板预设 ID。
+	GamePresetId *string `json:"gamePresetId,omitempty"`
+
 	// Id 持久操作编号；用它核对而不是重新提交。
 	Id string `json:"id"`
 
@@ -2397,6 +2701,12 @@ type InstanceView struct {
 
 	// ForceStop 当前已核实的运行代次支持立即终止；未核实时为 false。即使为 true，也只允许终止正在等待退出的原运行。
 	ForceStop bool `json:"forceStop"`
+
+	// GamePreset 已绑定游戏预设摘要，包含仍被引用的归档预设。
+	GamePreset *GamePresetSummary `json:"gamePreset,omitempty"`
+
+	// GamePresetId 本实例绑定的面板游戏预设；通用时省略。
+	GamePresetId *string `json:"gamePresetId,omitempty"`
 
 	// GracefulStop 当前已核实的运行代次支持正常停止；未核实时为 false，实际提交还须核对状态及权限。
 	GracefulStop bool `json:"gracefulStop"`
@@ -3550,6 +3860,21 @@ type ExportAuditParams struct {
 	To *To `form:"to,omitempty" json:"to,omitempty"`
 }
 
+// ListGamePresetsParams defines parameters for ListGamePresets.
+type ListGamePresetsParams struct {
+	// IncludeArchived 管理员可包含已归档预设。
+	IncludeArchived *bool `form:"includeArchived,omitempty" json:"includeArchived,omitempty"`
+}
+
+// ArchiveLocalGamePresetJSONBody defines body for ArchiveLocalGamePreset for application/json ContentType.
+type ArchiveLocalGamePresetJSONBody struct {
+	// Archived 省略或 true 归档；false 恢复。
+	Archived *bool `json:"archived,omitempty"`
+
+	// ExpectedVersion 已读取的预设版本。
+	ExpectedVersion int64 `json:"expectedVersion"`
+}
+
 // ListInstancesParams defines parameters for ListInstances.
 type ListInstancesParams struct {
 	// Page 页码，从 1 开始；省略时返回第 1 页。
@@ -3581,6 +3906,15 @@ type ReadInstanceFileTextParams struct {
 
 	// ScopeVersion 文件窗口首次读取根目录时取得的不透明版本。
 	ScopeVersion string `form:"scopeVersion" json:"scopeVersion"`
+}
+
+// SetInstanceGamePresetJSONBody defines body for SetInstanceGamePreset for application/json ContentType.
+type SetInstanceGamePresetJSONBody struct {
+	// GamePresetId 游戏预设 ID；空字符串表示通用。
+	GamePresetId string `json:"gamePresetId"`
+
+	// Version 实例版本。
+	Version int64 `json:"version"`
 }
 
 // GetInstanceResourcesParams defines parameters for GetInstanceResources.
@@ -3700,6 +4034,15 @@ type ListUsersParamsRole string
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
+// CreateLocalGamePresetJSONRequestBody defines body for CreateLocalGamePreset for application/json ContentType.
+type CreateLocalGamePresetJSONRequestBody = GamePresetCreate
+
+// UpdateLocalGamePresetJSONRequestBody defines body for UpdateLocalGamePreset for application/json ContentType.
+type UpdateLocalGamePresetJSONRequestBody = GamePresetUpdate
+
+// ArchiveLocalGamePresetJSONRequestBody defines body for ArchiveLocalGamePreset for application/json ContentType.
+type ArchiveLocalGamePresetJSONRequestBody ArchiveLocalGamePresetJSONBody
+
 // CreateInstanceJSONRequestBody defines body for CreateInstance for application/json ContentType.
 type CreateInstanceJSONRequestBody = InstanceCreateInput
 
@@ -3726,6 +4069,12 @@ type SubmitInstanceFileOperationJSONRequestBody = InstanceFileOperationInput
 
 // IssueInstanceFileTransferJSONRequestBody defines body for IssueInstanceFileTransfer for application/json ContentType.
 type IssueInstanceFileTransferJSONRequestBody = InstanceFileTransferInput
+
+// SaveInstanceGameConfigJSONRequestBody defines body for SaveInstanceGameConfig for application/json ContentType.
+type SaveInstanceGameConfigJSONRequestBody = GameConfigSave
+
+// SetInstanceGamePresetJSONRequestBody defines body for SetInstanceGamePreset for application/json ContentType.
+type SetInstanceGamePresetJSONRequestBody SetInstanceGamePresetJSONBody
 
 // ActOnInstancePowerJSONRequestBody defines body for ActOnInstancePower for application/json ContentType.
 type ActOnInstancePowerJSONRequestBody = InstancePowerInput
@@ -3798,6 +4147,21 @@ type ServerInterface interface {
 	// GetSession 读取当前浏览器会话
 	// (GET /api/v1/auth/session)
 	GetSession(c *gin.Context)
+	// ListGamePresets 列出游戏预设
+	// (GET /api/v1/game-presets)
+	ListGamePresets(c *gin.Context, params ListGamePresetsParams)
+	// CreateLocalGamePreset 创建本地游戏预设
+	// (POST /api/v1/game-presets/local)
+	CreateLocalGamePreset(c *gin.Context)
+	// UpdateLocalGamePreset 按版本更新本地游戏预设
+	// (PUT /api/v1/game-presets/local/{id})
+	UpdateLocalGamePreset(c *gin.Context, id string)
+	// ArchiveLocalGamePreset 归档本地游戏预设
+	// (POST /api/v1/game-presets/local/{id}/archive)
+	ArchiveLocalGamePreset(c *gin.Context, id string)
+	// GetGamePreset 读取游戏预设
+	// (GET /api/v1/game-presets/{id})
+	GetGamePreset(c *gin.Context, id string)
 	// GetHealth 读取公开健康状态
 	// (GET /api/v1/health)
 	GetHealth(c *gin.Context)
@@ -3858,6 +4222,15 @@ type ServerInterface interface {
 	// GetInstanceFileTransfer 核对本人原直传状态
 	// (GET /api/v1/instances/{id}/files/transfers/{op})
 	GetInstanceFileTransfer(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
+	// GetInstanceGameConfigs 读取实例游戏配置列表
+	// (GET /api/v1/instances/{id}/game-configs)
+	GetInstanceGameConfigs(c *gin.Context, id InstancePath)
+	// SaveInstanceGameConfig 保存实例游戏配置
+	// (POST /api/v1/instances/{id}/game-configs/{fileId})
+	SaveInstanceGameConfig(c *gin.Context, id InstancePath, fileId string)
+	// SetInstanceGamePreset 仅更新实例游戏预设
+	// (PUT /api/v1/instances/{id}/game-preset)
+	SetInstanceGamePreset(c *gin.Context, id InstancePath)
 	// ActOnInstancePower 提交实例电源操作
 	// (POST /api/v1/instances/{id}/power)
 	ActOnInstancePower(c *gin.Context, id InstancePath)
@@ -4192,6 +4565,121 @@ func (siw *ServerInterfaceWrapper) GetSession(c *gin.Context) {
 	}
 
 	siw.Handler.GetSession(c)
+}
+
+// ListGamePresets operation middleware
+func (siw *ServerInterfaceWrapper) ListGamePresets(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGamePresetsParams
+
+	// ------------- Optional query parameter "includeArchived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "includeArchived", c.Request.URL.Query(), &params.IncludeArchived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter includeArchived: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListGamePresets(c, params)
+}
+
+// CreateLocalGamePreset operation middleware
+func (siw *ServerInterfaceWrapper) CreateLocalGamePreset(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateLocalGamePreset(c)
+}
+
+// UpdateLocalGamePreset operation middleware
+func (siw *ServerInterfaceWrapper) UpdateLocalGamePreset(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateLocalGamePreset(c, id)
+}
+
+// ArchiveLocalGamePreset operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveLocalGamePreset(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ArchiveLocalGamePreset(c, id)
+}
+
+// GetGamePreset operation middleware
+func (siw *ServerInterfaceWrapper) GetGamePreset(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetGamePreset(c, id)
 }
 
 // GetHealth operation middleware
@@ -4738,6 +5226,90 @@ func (siw *ServerInterfaceWrapper) GetInstanceFileTransfer(c *gin.Context) {
 	}
 
 	siw.Handler.GetInstanceFileTransfer(c, id, op)
+}
+
+// GetInstanceGameConfigs operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceGameConfigs(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceGameConfigs(c, id)
+}
+
+// SaveInstanceGameConfig operation middleware
+func (siw *ServerInterfaceWrapper) SaveInstanceGameConfig(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "fileId" -------------
+	var fileId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "fileId", c.Param("fileId"), &fileId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter fileId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SaveInstanceGameConfig(c, id, fileId)
+}
+
+// SetInstanceGamePreset operation middleware
+func (siw *ServerInterfaceWrapper) SetInstanceGamePreset(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetInstanceGamePreset(c, id)
 }
 
 // ActOnInstancePower operation middleware
@@ -6176,6 +6748,14 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 		ErrorHandler:       errorHandler,
 	}
 
+	router.GET(options.BaseURL+"/api/v1/game-presets", wrapper.ListGamePresets)
+	router.GET(options.BaseURL+"/api/v1/game-presets/:id", wrapper.GetGamePreset)
+	router.POST(options.BaseURL+"/api/v1/game-presets/local", wrapper.CreateLocalGamePreset)
+	router.PUT(options.BaseURL+"/api/v1/game-presets/local/:id", wrapper.UpdateLocalGamePreset)
+	router.POST(options.BaseURL+"/api/v1/game-presets/local/:id/archive", wrapper.ArchiveLocalGamePreset)
+	router.PUT(options.BaseURL+"/api/v1/instances/:id/game-preset", wrapper.SetInstanceGamePreset)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/game-configs", wrapper.GetInstanceGameConfigs)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/game-configs/:fileId", wrapper.SaveInstanceGameConfig)
 	router.GET(options.BaseURL+"/api/v1/instances", wrapper.ListInstances)
 	router.POST(options.BaseURL+"/api/v1/instances", wrapper.CreateInstance)
 	router.GET(options.BaseURL+"/api/v1/instances/:id", wrapper.GetInstance)

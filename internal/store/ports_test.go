@@ -81,7 +81,7 @@ func TestNodePortConcurrentReserveAndShrink(t *testing.T) {
 	}()
 	prepare := func(db *Store, id, proto string, locked func()) error {
 		target := PortTarget{Node: "port-test", ID: id, Name: id}
-		return db.ReserveCatalogOperation(ctx, target, "op-"+id, 0, func(snapshot PortSnapshot) ([]byte, []ports.Assignment, error) {
+		return db.ReserveCatalogOperation(ctx, target, "op-"+id, 0, "", func(snapshot PortSnapshot) ([]byte, []ports.Assignment, error) {
 			if locked != nil {
 				locked()
 			}
@@ -137,7 +137,7 @@ func TestNodePortHoldAddedProtocolUntilEditResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	reserve := func(id string, version int64, a1 []ports.Assignment) error {
-		return a.ReserveCatalogOperation(ctx, target, id, version, func(PortSnapshot) ([]byte, []ports.Assignment, error) { return []byte(`{}`), a1, nil })
+		return a.ReserveCatalogOperation(ctx, target, id, version, "", func(PortSnapshot) ([]byte, []ports.Assignment, error) { return []byte(`{}`), a1, nil })
 	}
 	one := []ports.Assignment{{Port: 80, Protocols: []string{"tcp"}}}
 	if err := reserve("create", 0, one); err != nil {
@@ -207,7 +207,7 @@ func TestNodePortLedgerPreservesLegacyDuplicatesAndDetachedClaims(t *testing.T) 
 		t.Fatal(page)
 	}
 	managed := []ports.Assignment{{Port: 65534, Protocols: []string{"tcp"}}}
-	if err := a.ReserveCatalogOperation(ctx, target, "managed", 1, func(PortSnapshot) ([]byte, []ports.Assignment, error) { return []byte(`{}`), managed, nil }); err != nil {
+	if err := a.ReserveCatalogOperation(ctx, target, "managed", 1, "", func(PortSnapshot) ([]byte, []ports.Assignment, error) { return []byte(`{}`), managed, nil }); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.PublishCatalogPorts(ctx, "managed", target, []byte(`{"Version":1}`), managed, map[int]ports.Mask{65534: ports.TCP, 65535: ports.TCP}); err != nil {
@@ -235,7 +235,7 @@ func TestNodePortLedgerPreservesLegacyDuplicatesAndDetachedClaims(t *testing.T) 
 	if item := s.Page(65535, 1, true).Items[0]; item.Status != ports.NeedsReview || item.InstanceID != "" || !reflect.DeepEqual(item.Protocols, []string{"tcp", "udp"}) {
 		t.Fatal(item)
 	}
-	if err := a.ReserveCatalogOperation(ctx, target, "edit", 1, func(PortSnapshot) ([]byte, []ports.Assignment, error) {
+	if err := a.ReserveCatalogOperation(ctx, target, "edit", 1, "", func(PortSnapshot) ([]byte, []ports.Assignment, error) {
 		return []byte(`{}`), []ports.Assignment{{Port: 123, Protocols: []string{"tcp"}}}, nil
 	}); err != nil {
 		t.Fatal(err)

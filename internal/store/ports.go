@@ -200,7 +200,7 @@ func writeDockerPorts(ctx context.Context, tx *sql.Tx, t PortTarget, bindings ma
 
 // ReserveCatalogOperation 在同一个 BEGIN IMMEDIATE 事务里读取当前池、写入原操作和新预留。
 // 构造器只做内存运算，不允许 RPC 或另开数据库连接。
-func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op string, version int64, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
+func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op string, version int64, newPreset string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -227,6 +227,9 @@ func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op st
 		if !current {
 			return ports.Conflict("实例版本或在途操作已变化；请刷新后重试")
 		}
+	}
+	if err := checkActiveGamePreset(ctx, tx, newPreset); err != nil {
+		return err
 	}
 	data, desired, err := prepare(snapshot)
 	if err != nil {

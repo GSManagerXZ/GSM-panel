@@ -15,6 +15,27 @@ func (s *Store) AddInstanceFileReceipt(ctx context.Context, id string, expires t
 	return n == 1, err
 }
 
+type GameConfigGuard struct {
+	InstanceID, PresetID            string
+	InstanceVersion, PresetRevision int64
+}
+
+// 持久受理点与预设修改串行；数据库不等待节点读取或写入。
+func (s *Store) AddGameConfigReceipt(ctx context.Context, id string, expires time.Time, data []byte, g GameConfigGuard) (bool, error) {
+	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instance_file_receipts(id,expires_at,data)
+ SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND json_extract(CAST(data AS TEXT),'$.Version')=? AND json_extract(CAST(data AS TEXT),'$.gamePresetId')=?)
+ AND (? NOT LIKE 'local:%' OR EXISTS(SELECT 1 FROM panel_game_presets WHERE id=? AND revision=?))
+ ON CONFLICT(id) DO NOTHING`, id, expires.Unix(), data, g.InstanceID, g.InstanceVersion, g.PresetID, g.PresetID, g.PresetID, g.PresetRevision)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	if err == nil && n == 0 {
+		return false, ErrGamePresetConflict
+	}
+	return n == 1, err
+}
+
 func (s *Store) InstanceFileReceipt(ctx context.Context, id string, now time.Time) (b []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instance_file_receipts WHERE id=? AND expires_at>?`, id, now.Unix()).Scan(&b)
 	return

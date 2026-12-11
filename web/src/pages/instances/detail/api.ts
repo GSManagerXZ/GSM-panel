@@ -153,6 +153,8 @@ export interface UpdateInstancePayload {
   directoryGeneration?: string;
   /** 显式释放、换号与用途修改；只有管理员编辑会带 */
   portChanges?: PortChange[];
+  /** 游戏预设：未变化时省略；空串表示清除绑定（只改 Panel 元数据，不写节点配置） */
+  gamePresetId?: string;
 }
 
 export interface AssignmentPayload {
@@ -257,6 +259,17 @@ export const instanceDetailApi = {
 
   assignment: (instanceId: string, payload: AssignmentPayload) =>
     requestJson<InstanceDetail>(`${instancePath(instanceId)}/assignment`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  /**
+   * 只改游戏预设：更新面板元数据并直接返回实例详情。
+   * 不经过节点 instance.save、不改节点 revision、不重启，也不走操作轮询。
+   */
+  setGamePreset: (instanceId: string, payload: { version: number; gamePresetId: string }) =>
+    requestJson<InstanceDetail>(`${instancePath(instanceId)}/game-preset`, {
       method: 'PUT',
       body: JSON.stringify(payload),
       timeoutMs: 60_000,

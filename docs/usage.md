@@ -2,6 +2,30 @@
 
 ## 当前交付状态
 
+### 游戏预设与配置文件可视化
+
+1. 超级管理在「实例列表 → 创建实例 → 实例内容与运行参数」或「实例详情 → 编辑实例」选择可选的「游戏预设」。可搜索游戏名、核心类型和配置文件名，例如 `Paper` 或 `server.properties`。一个选项包含该类型的全部关联文件；默认「通用」，不会根据启动命令、镜像或系统猜测。只改预设时仅更新面板，不调用节点保存或重启；预设与普通原生、PTY、Docker 无关。
+2. 打开已绑定实例的「游戏配置」。超级管理与有效受配用户沿用原实例文件权限；这里只处理工作目录中已存在的文件，不会自动创建文件、补默认键或接受 EULA。现有兼容的文件组件即可使用；Linux 继续使用既有文件授权。缺失、不可读、格式不支持、解析失败和路径冲突分别提示。同一预设下命中的重复路径不允许从预设写回；例如 Minecraft Java 有三条 `config.yml` 映射，请到「文件管理」核对实际文件。
+3. 支持 Properties、YAML、TOML、JSON 和 Terraria 行式键值。结构化模式只写选中的字段值，保留其余字节，包括注释、顺序和未知字段；对象和数组可浏览并编辑有控件的现有成员，不增删键或调整数组长度。没有结构化控件、语法歧义或解析失败时，若仍可读到正文，可手动切换至「原始文本」。原文模式保存整份草稿，不提供结构保真保证。每份文件须为 UTF-8 且不超过 256 KiB；单次列表最多带回 2 MiB 原文，其余可用原文件管理器打开。
+4. 保存被版本冲突拒绝时，先重新读取预设和文件。回执不明时用「按编号核对回执」查询原请求，再读取文件核对，不直接重发写入；保存不会自动重启游戏，游戏何时加载变化由自身决定。
+
+**本地预设。** 使用账号 API Key 调用 `listGamePresets`、`getGamePreset`、`createLocalGamePreset`、`updateLocalGamePreset`、`archiveLocalGamePreset`（同样有 REST 路由，见 [OpenAPI 契约](../api/openapi.json)）。仅超级管理可维护定义；普通用户可查询。创建提交 UUID `requestId`、`typeName`、`displayName`、`version` 和 `files`；文件定义至少含 `id`、实例内相对 `path` 和 `parser`（`properties`、`yaml`、`toml`、`json`、`line-kv`）。服务端分配 `local:` 标识，选择器显示「（本地）」。更新、归档使用读取结果里的 `revision` 作为 `expectedVersion`；冲突时读取新版本再处理。归档不破坏既有绑定，恢复时传 `archived:false`；归档后不再用于新绑定。定义只接收字段说明等声明数据，不运行代码或向 MCP 开放游戏文件正文。
+
+内置目录按 MCSManager 固定版本覆盖 23 条文件定义和 87 条类别关联，形成 21 个有文件映射的游戏/核心选项。选定的 8 组使用移植的 1,544 条字段说明，其余 15 个文件定义使用通用结构。来源、修改声明及 Apache-2.0 许可证见 [MCSManager 许可证](../web/public/licenses/MCSManager-LICENSE.txt)，正式面板随网页资源提供 `/licenses/MCSManager-LICENSE.txt`。
+
+**安装、升级和回退。** 面板 `0.1.8`，构建 `game-presets-20261211`，SQLite schema `1`；只更新面板，不更新 Agent、Runner 或插件。把同平台离线包和同批入口放在一起，Windows 双击 `gsm-setup.exe`，Linux 执行 `bash gsm-setup.sh`（systemd、glibc ≥ 2.39），从「从离线包安装 / 更新」只选 `gsm-panel`。未签名的包走本机入口，不用于需要可信签名的网页自升级。更新前核对在途请求并备份面板数据库和游戏配置；新版启动时建立新增表，旧实例默认通用。回退用同一菜单选原兼容离线包；旧面板不会呈现预设，且编辑实例时可能丢弃旧版不识别的绑定字段。回退期间尽量避免编辑已绑定的实例；二进制回退不恢复已写入的游戏文件，需按实际情况恢复文件备份。
+
+**已构建交付，未实测。** Windows 和 Linux 均通过 Go 全量测试、`go vet`、OpenAPI 重生成一致性、两套 TypeScript 检查、217 项前端逻辑测试及 Host/Remote 正式构建。自动化覆盖五种格式的单字段保真、预设和文件并发版本检查、普通用户撤权、MCP 权限/幂等/审计及按原编号核对回执。两套 v3 归档通过正式解析器校验平台、单一面板组件及全部载荷摘要，并核对了载荷内嵌的完整许可证；两平台面板通过 `release-info`，安装器核对架构，Linux 另核对脚本语法、内嵌程序摘要及 glibc 要求。未执行正式安装、回退、真实浏览器键盘/窄屏/HTTP 与 HTTPS 保存或真实节点验证。Vite 仍有既有依赖和体积提示；Linux `npm ci` 报告现用锁文件有 5 项审计告警（1 中、4 高），本轮未变更依赖或验证可达性。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [面板离线 ZIP](../dist/game-presets-20261211/releases/release-44e0f4d9c10f6827bf701e9afaa8b27f130d158f7dacc71e2de037a22e77de98/gsmanager-windows-x86_64.zip) | `00fd4f5bf7c3bbaebdc4c4999c4bbed0ae91ef0f0d5cf02dcf07f1367bdc42a1` |
+| Windows x86_64 | [同目录安装入口 EXE](../dist/game-presets-20261211/releases/release-44e0f4d9c10f6827bf701e9afaa8b27f130d158f7dacc71e2de037a22e77de98/gsm-setup.exe) | `bea09478791ec31ae4445c4d177a19adb2621853888dd551978a2dcdbf5fe2ca` |
+| Linux x86_64 | [面板离线 TAR.GZ](../dist/game-presets-20261211/linux-x86_64/releases/release-789d82ec234b33ee01b1fa5e6ed0dea45b79bd7b48a66acb82507ef4e077535c/gsmanager-linux-x86_64.tar.gz) | `0bab099a1d2bba5a6a72315c740ee51b84680dad726b501060dd89637527b3e4` |
+| Linux x86_64 | [同目录安装入口 SH](../dist/game-presets-20261211/linux-x86_64/releases/release-789d82ec234b33ee01b1fa5e6ed0dea45b79bd7b48a66acb82507ef4e077535c/gsm-setup.sh) | `0f65edea124cb772acc22a3431ec33a044497550f51342ce96c8657496d516d6` |
+
+随包说明使用封包前的本文，验证结果及最终摘要在封包后补录。
+
 ### 节点端口池与实例连接地址
 
 - 超级管理打开「节点 → 管理 → 端口池与实例连接地址」，分别填写 TCP、UDP 数字范围（1–65535，同组不能重叠）及可选的对外显示主机。主机只填 IP 或域名，不带协议、路径或端口。端口清单按数字分页，显示待分配、分配中、已分配、待核查；TCP 和 UDP 可以使用不同范围。一个数字只归同一节点上的一个实例，即使两个实例使用不同协议也不能共用。节点端口池不是操作系统端口扫描，也不配置防火墙、路由器或公网映射；设置范围前请核对旧原生实例和未纳管程序。

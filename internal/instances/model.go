@@ -54,6 +54,7 @@ type AssignmentInput struct {
 }
 type CreateInput struct {
 	RequestID           string          `json:"requestId"`
+	GamePresetID        string          `json:"gamePresetId,omitempty"`
 	NodeID              string          `json:"nodeId"`
 	Name                string          `json:"name"`
 	Mode                string          `json:"mode"`
@@ -67,6 +68,7 @@ type CreateInput struct {
 }
 type EditInput struct {
 	Version             int64          `json:"version"`
+	GamePresetID        *string        `json:"gamePresetId,omitempty"`
 	Name                string         `json:"name"`
 	WorkDir             string         `json:"workDir"`
 	CreateDirectory     bool           `json:"createDirectory"`
@@ -85,6 +87,7 @@ type Directory struct {
 }
 type Record struct {
 	ID, NodeID, NodeName, Provider, RemoteID, Name, Mode, WorkDir, StopInput, State, RunID, RunMode string
+	GamePresetID                                                                                    string `json:"gamePresetId,omitempty"`
 	Version, Revision                                                                               int64
 	ObservedAt, ExpiresAt                                                                           *time.Time
 	MemberIDs                                                                                       []int64

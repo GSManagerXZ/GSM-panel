@@ -51,9 +51,7 @@
 
 .railNav {
   padding-top: 6px;
-  padding-bottom: 6px;
   border-top: 1px solid var(--semi-color-border);
-  border-bottom: 1px solid var(--semi-color-border);
 }
 
 .railActions {
@@ -104,6 +102,17 @@
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+
+.consoleView {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.viewHidden {
+  display: none;
 }
 
 /* 顶部紧凑身份栏 + 原型风语义电源组 */
