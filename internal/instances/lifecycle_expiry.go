@@ -60,6 +60,7 @@ func (s *Service) scheduleExpiry(ctx context.Context, id string) error {
 		}
 	}
 	if !stopAttempted {
+		s.disableExpiredEvents(ctx, r)
 		op := s.newOperation(Actor{}, r, "expire", true)
 		op.Message = "到期，待停机：先核实节点和原代次"
 		addStep(&op, stopAction(r.Provider), "")
@@ -92,4 +93,29 @@ func (s *Service) scheduleExpiry(ctx context.Context, id string) error {
 		return err
 	}
 	return s.enqueueOperation(ctx, &op)
+}
+
+// 到期停机前尽力关闭节点上的崩溃重启和自启动，避免停机后被重拉起；
+// 失败只留诊断，绝不阻塞到期停机本身。
+func (s *Service) disableExpiredEvents(ctx context.Context, r Record) {
+	call, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	caps, err := s.wire.Capabilities(call, r.NodeID)
+	if err != nil {
+		s.lifecycleDiagnostic(ctx, "到期停机前核实实例事件能力失败", err)
+		return
+	}
+	if !caps.ByMode[r.Mode].Events {
+		return
+	}
+	payload, err := eventsPayload(EventPolicy{CrashRestart: CrashRestartPolicy{
+		Condition: "on_failure", DelaySeconds: 3, MaxRetries: 3, StableWindowSeconds: 60}})
+	if err != nil {
+		s.lifecycleDiagnostic(ctx, "到期停机前编码实例事件策略失败", err)
+		return
+	}
+	if _, err = s.wire.Call(call, r.NodeID, r.Provider, "instance.events.save", operationID(),
+		map[string]any{"instanceId": r.RemoteID, "events": payload, "resetCircuit": false}); err != nil {
+		s.lifecycleDiagnostic(ctx, "到期停机前关闭实例事件策略失败", err)
+	}
 }

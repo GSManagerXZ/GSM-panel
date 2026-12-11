@@ -121,6 +121,69 @@ func (e InstanceEditInputDirectoryView) Valid() bool {
 	}
 }
 
+// Defines values for InstanceEventRecordKind.
+const (
+	AutoStart    InstanceEventRecordKind = "auto_start"
+	CrashRestart InstanceEventRecordKind = "crash_restart"
+)
+
+// Valid indicates whether the value is a known member of the InstanceEventRecordKind enum.
+func (e InstanceEventRecordKind) Valid() bool {
+	switch e {
+	case AutoStart:
+		return true
+	case CrashRestart:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceEventRecordOutcome.
+const (
+	InstanceEventRecordOutcomeCircuitOpen InstanceEventRecordOutcome = "circuit_open"
+	InstanceEventRecordOutcomeFailed      InstanceEventRecordOutcome = "failed"
+	InstanceEventRecordOutcomeRestarted   InstanceEventRecordOutcome = "restarted"
+	InstanceEventRecordOutcomeSkipped     InstanceEventRecordOutcome = "skipped"
+	InstanceEventRecordOutcomeStarted     InstanceEventRecordOutcome = "started"
+)
+
+// Valid indicates whether the value is a known member of the InstanceEventRecordOutcome enum.
+func (e InstanceEventRecordOutcome) Valid() bool {
+	switch e {
+	case InstanceEventRecordOutcomeCircuitOpen:
+		return true
+	case InstanceEventRecordOutcomeFailed:
+		return true
+	case InstanceEventRecordOutcomeRestarted:
+		return true
+	case InstanceEventRecordOutcomeSkipped:
+		return true
+	case InstanceEventRecordOutcomeStarted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceEventsCrashRestartPolicyCondition.
+const (
+	Always    InstanceEventsCrashRestartPolicyCondition = "always"
+	OnFailure InstanceEventsCrashRestartPolicyCondition = "on_failure"
+)
+
+// Valid indicates whether the value is a known member of the InstanceEventsCrashRestartPolicyCondition enum.
+func (e InstanceEventsCrashRestartPolicyCondition) Valid() bool {
+	switch e {
+	case Always:
+		return true
+	case OnFailure:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceFileEntryKind.
 const (
 	InstanceFileEntryKindDirectory InstanceFileEntryKind = "directory"
@@ -1282,6 +1345,119 @@ type InstanceEditInput struct {
 
 // InstanceEditInputDirectoryView workDir 使用宿主路径还是节点文件视图路径。
 type InstanceEditInputDirectoryView string
+
+// InstanceEventRecord defines model for InstanceEventRecord.
+type InstanceEventRecord struct {
+	// AtMs 事件发生时刻的 Unix 毫秒时间戳。
+	AtMs int64 `json:"atMs"`
+
+	// Attempt 本次重启的尝试序号；无则为 null。
+	Attempt *int `json:"attempt"`
+
+	// ExitCode 触发事件的退出码；无则为 null。
+	ExitCode *int64 `json:"exitCode"`
+
+	// Kind 事件类型。
+	Kind InstanceEventRecordKind `json:"kind"`
+
+	// Message 事件说明。
+	Message string `json:"message"`
+
+	// Outcome 事件执行结果。
+	Outcome InstanceEventRecordOutcome `json:"outcome"`
+
+	// Signal 触发事件的信号名；无则为 null。
+	Signal *string `json:"signal"`
+}
+
+// InstanceEventRecordKind 事件类型。
+type InstanceEventRecordKind string
+
+// InstanceEventRecordOutcome 事件执行结果。
+type InstanceEventRecordOutcome string
+
+// InstanceEventsAutoStartPolicy defines model for InstanceEventsAutoStartPolicy.
+type InstanceEventsAutoStartPolicy struct {
+	// DelaySeconds Agent 就绪后延迟启动秒数。
+	DelaySeconds int `json:"delaySeconds"`
+
+	// Enabled 是否随 Agent 自启动。
+	Enabled bool `json:"enabled"`
+}
+
+// InstanceEventsCrashRestartPolicy defines model for InstanceEventsCrashRestartPolicy.
+type InstanceEventsCrashRestartPolicy struct {
+	// Condition on_failure 仅在非零退出或被信号杀死时重启；always 只要运行退出即重启。
+	Condition InstanceEventsCrashRestartPolicyCondition `json:"condition"`
+
+	// DelaySeconds 重启前等待秒数。
+	DelaySeconds int `json:"delaySeconds"`
+
+	// Enabled 是否启用崩溃自动重启。
+	Enabled bool `json:"enabled"`
+
+	// MaxRetries 稳定窗口内最大重启次数；0 表示不限制次数但仍受熔断保护。
+	MaxRetries int `json:"maxRetries"`
+
+	// StableWindowSeconds 稳定窗口秒数；窗口内持续运行则重置重试计数。
+	StableWindowSeconds int `json:"stableWindowSeconds"`
+}
+
+// InstanceEventsCrashRestartPolicyCondition on_failure 仅在非零退出或被信号杀死时重启；always 只要运行退出即重启。
+type InstanceEventsCrashRestartPolicyCondition string
+
+// InstanceEventsInput defines model for InstanceEventsInput.
+type InstanceEventsInput struct {
+	Events InstanceEventsPolicy `json:"events"`
+
+	// ResetCircuit 保存时是否同时复位熔断。
+	ResetCircuit bool `json:"resetCircuit"`
+
+	// Version 实例读取时的策略版本。
+	Version int64 `json:"version"`
+}
+
+// InstanceEventsPolicy defines model for InstanceEventsPolicy.
+type InstanceEventsPolicy struct {
+	AutoStart    InstanceEventsAutoStartPolicy    `json:"autoStart"`
+	CrashRestart InstanceEventsCrashRestartPolicy `json:"crashRestart"`
+}
+
+// InstanceEventsState defines model for InstanceEventsState.
+type InstanceEventsState struct {
+	// CircuitOpen 熔断是否打开；打开后不再自动重启。
+	CircuitOpen bool `json:"circuitOpen"`
+
+	// CircuitReason 熔断原因；未熔断为 null。
+	CircuitReason *string `json:"circuitReason"`
+
+	// CrashRetries 当前稳定窗口内已重启次数。
+	CrashRetries int `json:"crashRetries"`
+
+	// LastEvent 最近一次事件记录；无则为 null。
+	LastEvent *InstanceEventRecord `json:"lastEvent"`
+
+	// PendingRestartAtMs 计划重启时刻的 Unix 毫秒时间戳；无则为 null。
+	PendingRestartAtMs *int64 `json:"pendingRestartAtMs"`
+}
+
+// InstanceEventsView defines model for InstanceEventsView.
+type InstanceEventsView struct {
+	EventState InstanceEventsState  `json:"eventState"`
+	Events     InstanceEventsPolicy `json:"events"`
+
+	// InstanceId 面板实例编号。
+	InstanceId string `json:"instanceId"`
+
+	// Supported 当前节点运行方式是否支持事件管理。
+	Supported bool `json:"supported"`
+
+	// UnsupportedReason 不支持时的原因；支持时可省略。
+	UnsupportedReason *string `json:"unsupportedReason,omitempty"`
+
+	// Version 面板策略版本。
+	Version int64 `json:"version"`
+}
 
 // InstanceFileEntry defines model for InstanceFileEntry.
 type InstanceFileEntry struct {
@@ -2856,6 +3032,9 @@ type DeleteInstanceJSONRequestBody = InstanceDeleteInput
 // PreviewInstanceDeletionJSONRequestBody defines body for PreviewInstanceDeletion for application/json ContentType.
 type PreviewInstanceDeletionJSONRequestBody = InstanceDeletePreviewInput
 
+// SaveInstanceEventsJSONRequestBody defines body for SaveInstanceEvents for application/json ContentType.
+type SaveInstanceEventsJSONRequestBody = InstanceEventsInput
+
 // SubmitInstanceFileOperationJSONRequestBody defines body for SubmitInstanceFileOperation for application/json ContentType.
 type SubmitInstanceFileOperationJSONRequestBody = InstanceFileOperationInput
 
@@ -2951,6 +3130,12 @@ type ServerInterface interface {
 	// PreviewInstanceDeletion 预览实例删除对象
 	// (POST /api/v1/instances/{id}/delete-preview)
 	PreviewInstanceDeletion(c *gin.Context, id InstancePath)
+	// GetInstanceEvents 读取实例事件策略与运行状态
+	// (GET /api/v1/instances/{id}/events)
+	GetInstanceEvents(c *gin.Context, id InstancePath)
+	// SaveInstanceEvents 保存实例事件策略
+	// (PUT /api/v1/instances/{id}/events)
+	SaveInstanceEvents(c *gin.Context, id InstancePath)
 	// ListInstanceFiles 列出实例工作目录下的文件
 	// (GET /api/v1/instances/{id}/files)
 	ListInstanceFiles(c *gin.Context, id InstancePath, params ListInstanceFilesParams)
@@ -3533,6 +3718,56 @@ func (siw *ServerInterfaceWrapper) PreviewInstanceDeletion(c *gin.Context) {
 	}
 
 	siw.Handler.PreviewInstanceDeletion(c, id)
+}
+
+// GetInstanceEvents operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceEvents(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceEvents(c, id)
+}
+
+// SaveInstanceEvents operation middleware
+func (siw *ServerInterfaceWrapper) SaveInstanceEvents(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SaveInstanceEvents(c, id)
 }
 
 // ListInstanceFiles operation middleware
@@ -4905,6 +5140,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/instances/power", wrapper.ActOnInstancePowerBatch)
 	router.GET(options.BaseURL+"/api/v1/instance-power-batches/:id", wrapper.GetInstancePowerBatch)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/power", wrapper.ActOnInstancePower)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/events", wrapper.GetInstanceEvents)
+	router.PUT(options.BaseURL+"/api/v1/instances/:id/events", wrapper.SaveInstanceEvents)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete-preview", wrapper.PreviewInstanceDeletion)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete", wrapper.DeleteInstance)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/access", wrapper.CheckInstanceFileAccess)
