@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 )
 
 // FinishInstanceDeletion 逐项核对结果确认后，在同一事务释放实例归属并结束原操作。
@@ -20,6 +21,9 @@ func (s *Store) FinishInstanceDeletion(ctx context.Context, operation, instance,
 	res, err = tx.ExecContext(ctx, `DELETE FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, instance, node, provider, remote)
 	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
 		return fmt.Errorf("释放已核实的实例归属失败：%w", err)
+	}
+	if err := detachInstanceSchedules(ctx, tx, false, instance, time.Now()); err != nil {
+		return fmt.Errorf("停止跟踪已删除实例的定时任务失败：%w", err)
 	}
 	return tx.Commit()
 }

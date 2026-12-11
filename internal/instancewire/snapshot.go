@@ -13,7 +13,7 @@ type Snapshot struct {
 	ID, Name, State, RunID, RunMode, Mode string
 	Revision                              int64
 	Config                                map[string]any
-	Terminal                              bool
+	Terminal, RunManagedStdin             bool
 }
 
 func wireString(data map[string]any, field string) string {
@@ -55,6 +55,7 @@ func DecodeSnapshot(provider string, out map[string]any) (Snapshot, error) {
 			return Snapshot{}, fmt.Errorf("%s 实例状态与原运行代次的退出状态不符", provider)
 		}
 		terminal, _ := run["terminalCapable"].(bool)
+		s.RunManagedStdin, _ = run["managedStdin"].(bool)
 		s.Terminal = s.State == "running" && runState == "running" && (s.RunMode == "docker" || s.RunMode == "pty" && terminal)
 	}
 	if (s.State == "running" || s.State == "stopping") && s.RunID == "" {

@@ -316,6 +316,7 @@ test('节点能力：只列真实支持的方式，PTY 不伪装限额，旧节�
     workingDir: false,
     stopInput: false,
     recordLogs: true,
+    managedStdin: false,
   });
 });
 
@@ -578,6 +579,79 @@ test('限额与配置形状：内存按 MiB 输入、字节字符串提交，PTY
   const nativeRoundTrip = configDraftFromValue('native', nativeValue, draft.config);
   assert.equal(nativeRoundTrip.memoryMiB, '512');
   assert.equal(nativeRoundTrip.cpuMillicores, '1500');
+});
+
+test('受管 stdin：只有普通原生进程且节点声明能力时显示与提交，PTY/Docker 与旧节点不提交', () => {
+  const withStdin = {
+    ...options,
+    byMode: { ...options.byMode, native: { ...options.byMode.native, managedStdin: true } },
+  };
+
+  // 能力表：只对 native 方式生效；PTY/Docker 与未声明的节点都是 false
+  assert.equal(featuresForMode(withStdin, 'native').managedStdin, true);
+  assert.equal(featuresForMode(withStdin, 'pty').managedStdin, false);
+  assert.equal(featuresForMode(withStdin, 'docker').managedStdin, false);
+  assert.equal(featuresForMode(options, 'native').managedStdin, false);
+  assert.equal(featuresFromCapabilities({ managedStdin: true }).managedStdin, true);
+  assert.equal(featuresFromCapabilities({}).managedStdin, false);
+  assert.equal(featuresFromCapabilities(undefined).managedStdin, false);
+
+  // 草稿默认关闭；PTY 的表单值不带该字段
+  assert.equal(newWizardDraft().config.managedStdin, false);
+  const draft = baseDraft('native', { config: { ...baseDraft().config, managedStdin: true } });
+  assert.equal(configValueFromDraft('native', draft.config).managedStdin, true);
+  assert.equal('managedStdin' in configValueFromDraft('pty', draft.config), false);
+  assert.equal(
+    configDraftFromValue('native', { mode: 'native', startCommand: '/game', managedStdin: true }, newWizardDraft().config)
+      .managedStdin,
+    true,
+  );
+  assert.equal(
+    configDraftFromValue('pty', { mode: 'pty', startCommand: '/game', managedStdin: true }, newWizardDraft().config)
+      .managedStdin,
+    false,
+  );
+
+  // 提交：节点声明能力时显式提交 true/false；旧节点、PTY 都不出现该字段
+  const built = buildCreatePayload(draft, 'stdin-1', { options: withStdin, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.config.managedStdin, true);
+  assert.equal(
+    buildInstanceConfig('native', draft.config, featuresForMode(withStdin, 'native'), draft.workDir).managedStdin,
+    true,
+  );
+
+  // 节点声明能力但未勾选：显式提交 false，表示明确不启用 / 清除
+  const uncheckedConfig = { ...baseDraft().config, managedStdin: false };
+  const unchecked = buildCreatePayload(
+    baseDraft('native', { config: uncheckedConfig }),
+    'stdin-2',
+    { options: withStdin, nodeOs: 'linux' },
+  );
+  assert.equal(unchecked.payload.config.managedStdin, false);
+  assert.equal(
+    buildInstanceConfig('native', uncheckedConfig, featuresForMode(withStdin, 'native'), '/srv/gsm/instance-a1b2')
+      .managedStdin,
+    false,
+  );
+
+  const oldNode = buildCreatePayload(draft, 'stdin-3', { options, nodeOs: 'linux' });
+  assert.equal('managedStdin' in oldNode.payload.config, false);
+
+  const pty = baseDraft('pty', { config: { ...baseDraft().config, startCommand: '/bin/sh', managedStdin: true } });
+  const ptyBuilt = buildCreatePayload(pty, 'stdin-4', { options: withStdin, nodeOs: 'linux' });
+  assert.equal('managedStdin' in ptyBuilt.payload.config, false);
+  assert.equal(
+    'managedStdin' in buildInstanceConfig('pty', pty.config, featuresForMode(withStdin, 'pty'), pty.workDir),
+    false,
+  );
+
+  // 编辑：已有配置经表单往返保留勾选；旧节点不声明能力时开关不显示
+  const saved = { mode: 'native', startCommand: '/game', managedStdin: true };
+  const editDraft = configDraftFromValue('native', saved, newWizardDraft().config);
+  assert.equal(editDraft.managedStdin, true);
+  assert.equal(configValueFromDraft('native', editDraft).managedStdin, true);
+  assert.equal(featuresForMode(options, 'native').managedStdin, false);
 });
 
 test('创建载荷：成员 ID 必须是数字，PTY 停止输入在顶层，目录视图只在预览时提交', () => {

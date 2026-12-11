@@ -341,6 +341,8 @@ export function featuresForMode(
     workingDir: mode === 'docker' && caps.workingDir === true,
     stopInput: (mode === 'pty' && caps.gracefulStop === true) || (mode === 'docker' && caps.stopInput === true),
     recordLogs: mode === 'native',
+    // 受管 stdin 只对普通原生进程有意义；节点明确声明能力才算可用
+    managedStdin: mode === 'native' && caps.managedStdin === true,
   };
 }
 
@@ -353,6 +355,7 @@ export function featuresFromCapabilities(caps?: InstanceCapabilities): InstanceF
     workingDir: caps?.workingDir === true,
     stopInput: caps?.stopInput === true,
     recordLogs: true,
+    managedStdin: caps?.managedStdin === true,
   };
 }
 
@@ -579,6 +582,8 @@ export interface EnvDraft {
 export interface ConfigDraft {
   startCommand: string;
   recordLogs: boolean;
+  /** 普通原生进程的受管 stdin（定时任务发送命令用）；PTY 与 Docker 不适用 */
+  managedStdin: boolean;
   cols: string;
   rows: string;
   image: string;
@@ -596,6 +601,7 @@ export function emptyConfigDraft(): ConfigDraft {
   return {
     startCommand: '',
     recordLogs: true,
+    managedStdin: false,
     cols: '',
     rows: '',
     image: '',
@@ -660,6 +666,8 @@ export function configValueFromDraft(mode: InstanceMode, config: ConfigDraft): I
     mode: mode === 'pty' ? 'pty' : 'native',
     startCommand: config.startCommand,
     ...(mode === 'native' ? { recordLogs: config.recordLogs } : {}),
+    // 受管 stdin 只属于普通原生进程；PTY 与 Docker 的表单值不带该字段
+    ...(mode === 'native' && config.managedStdin ? { managedStdin: true } : {}),
     ...(buildLimits(config) === undefined ? {} : { limits: buildLimits(config) }),
     ...(mode === 'pty'
       ? {
@@ -707,6 +715,7 @@ export function configDraftFromValue(
       ...previous,
       startCommand: value.startCommand,
       recordLogs: value.recordLogs !== false,
+      managedStdin: mode === 'native' && value.managedStdin === true,
       cols: value.cols === undefined ? previous.cols : String(value.cols),
       rows: value.rows === undefined ? previous.rows : String(value.rows),
       cpuMillicores:
@@ -1092,6 +1101,10 @@ export function buildInstanceConfig(
     startCommand: config.startCommand,
     ...(workDir.trim() === '' ? {} : { cwd: workDir.trim() }),
     ...(mode === 'native' ? { recordLogs: config.recordLogs } : {}),
+    // 节点声明能力时显式提交 true/false：取消勾选即明确清除；PTY、Docker 与旧节点不出现该字段
+    ...(mode === 'native' && features.managedStdin === true
+      ? { managedStdin: config.managedStdin === true }
+      : {}),
     ...(limits === undefined ? {} : { limits }),
   };
 }

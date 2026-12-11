@@ -111,6 +111,9 @@ func (s *Store) RemoveNode(ctx context.Context, id string) error {
  revision=revision+1, terminal_audited=1 WHERE node_id=? AND `+activeNodeUpgrade, detached, id); err != nil {
 		return err
 	}
+	if err := detachInstanceSchedules(ctx, tx, true, id, time.Now()); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM panel_instances WHERE node_id=?`, id); err != nil {
 		return err
 	}

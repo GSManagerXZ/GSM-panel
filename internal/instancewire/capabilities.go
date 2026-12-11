@@ -29,6 +29,9 @@ type ModeCaps struct {
 	GracefulStop   bool `json:"gracefulStop"`
 	StopInput      bool `json:"stopInput,omitempty"`
 	ForceStop      bool `json:"forceStop"`
+	Kill           bool `json:"kill"`
+	ManagedStdin   bool `json:"managedStdin"`
+	SendCommand    bool `json:"sendCommand"`
 	StopOnStdinEof bool `json:"stopOnStdinEof"`
 	Events         bool `json:"events"`
 }
@@ -231,6 +234,8 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 			grace := flag(probeControl, "gracefulStop") && c.SupportsAction(Native, "instance.stopGracefully", true)
 			events := flag(probeControl, "eventPolicy") && c.SupportsAction(Native, "instance.events.get", false) && c.SupportsAction(Native, "instance.events.save", false)
 			force := flag(probeControl, "forceStop") && grace && c.SupportsAction(Native, "instance.forceStop", false)
+			kill := flag(probeControl, "kill") && c.SupportsAction(Native, "instance.kill", true)
+			managedStdin := flag(probeControl, "managedStdin") && property(config, "managedStdin") != nil && c.SupportsAction(Native, "instance.sendCommand", true)
 			if !grace {
 				c.Reasons = append(c.Reasons, "当前原生 Runner 未确认正常停止能力；不会改用旧强制停止")
 			}
@@ -247,11 +252,12 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 			if advertisedEnum(property(config, "mode"), "native") {
 				c.add("native", ModeCaps{Limits: confirmedResource && property(config, "limits") != nil,
 					Resources:    confirmedResource && slices.Contains(streams[Native], resourceMethod),
-					GracefulStop: grace, ForceStop: force, StopOnStdinEof: grace && flag(probeControl, "stopOnStdinEof") && property(config, "stopOnStdinEof") != nil,
-					Events:       events})
+					GracefulStop: grace, ForceStop: force, Kill: kill, ManagedStdin: managedStdin, SendCommand: managedStdin,
+					StopOnStdinEof: grace && flag(probeControl, "stopOnStdinEof") && property(config, "stopOnStdinEof") != nil,
+					Events:         events})
 			}
 			if advertisedEnum(property(config, "mode"), "pty") && slices.Contains(streams[Native], terminalMethod) {
-				c.add("pty", ModeCaps{Terminal: true, GracefulStop: grace, ForceStop: force, Events: events})
+				c.add("pty", ModeCaps{Terminal: true, GracefulStop: grace, ForceStop: force, Kill: kill, SendCommand: true, Events: events})
 			}
 		} else {
 			c.Reasons = append(c.Reasons, "无法读取原生实例，暂不提供原生创建")
@@ -271,11 +277,12 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 				grace := stop.GetAsynchronous()
 				terminal := slices.Contains(streams[Docker], terminalMethod)
 				stopInput := grace && terminal && property(stop.GetInputSchema().AsMap(), "stopInput")["type"] == "string"
-				c.add("docker", ModeCaps{Terminal: terminal,
+				c.add("docker", ModeCaps{Terminal: terminal, SendCommand: terminal,
 					Resources: c.SupportsAction(Docker, resourceGet, false) && slices.Contains(streams[Docker], resourceMethod),
 					Limits:    property(config, "limits") != nil, UDP: advertisedEnum(property(ports, "protocol"), "udp"),
 					Env: property(config, "env") != nil, WorkingDir: property(config, "workingDir") != nil,
 					GracefulStop: grace, StopInput: stopInput, ForceStop: c.CanForceStopRun("docker"),
+					Kill:   c.SupportsAction(Docker, "instance.kill", true),
 					Events: c.SupportsAction(Docker, "instance.events.get", false) && c.SupportsAction(Docker, "instance.events.save", false)})
 			} else {
 				c.Reasons = append(c.Reasons, "无法核实 Docker Engine 和本机镜像；检查节点后重试")

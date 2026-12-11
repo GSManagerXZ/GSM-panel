@@ -6,6 +6,14 @@
 import { requestJson } from '../../../api/http';
 import { instanceOperationPath, instancePath, INSTANCE_READ_TIMEOUT_MS, type InstanceConfig, type InstanceDetail } from '../../../api/instances';
 import { isTerminalPhase, operationPhase, type OperationPhase, type OperationView } from './power';
+import type {
+  CreateSchedulePayload,
+  Schedule,
+  ScheduleList,
+  ScheduleRuns,
+  UpdateSchedulePayload,
+} from './schedules/model';
+import { buildDeleteSchedulePayload } from './schedules/model';
 
 /** 事件管理（崩溃重启 / 随 Agent 自启动）契约；字段与后端 InstanceEventsView 严格对齐 */
 export type CrashCondition = 'on_failure' | 'always';
@@ -68,6 +76,20 @@ export interface InstanceEventsInput {
 
 export type { OperationView, OperationPhase };
 export { memberIdsAsNumbers, previewLists, requireInstanceVersion, toSafeInteger } from './power';
+export type { CreateSchedulePayload, Schedule, ScheduleList, ScheduleRuns, UpdateSchedulePayload };
+
+/** 定时任务路径：都挂在实例下，权限由后端按实例归属与账号状态判定 */
+export function instanceSchedulesPath(instanceId: string): string {
+  return `${instancePath(instanceId)}/schedules`;
+}
+
+export function instanceSchedulePath(instanceId: string, scheduleId: string): string {
+  return `${instanceSchedulesPath(instanceId)}/${encodeURIComponent(scheduleId)}`;
+}
+
+export function instanceScheduleRunsPath(instanceId: string, scheduleId: string): string {
+  return `${instanceSchedulePath(instanceId, scheduleId)}/runs`;
+}
 
 /**
  * 详情里后端可选返回的调度字段。它们不参与实例定义，但决定界面能不能派发新动作：
@@ -277,5 +299,40 @@ export const instanceDetailApi = {
       method: 'PUT',
       body: JSON.stringify(input),
       timeoutMs: 60_000,
+    }),
+
+  /** 定时任务列表：一次拿到配额、动作能力与任务；能力缺失时调用方不得冒充可执行 */
+  listSchedules: (instanceId: string) =>
+    requestJson<ScheduleList>(instanceSchedulesPath(instanceId), {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+    }),
+
+  /** 新建沿用同一个 requestId 幂等；返回带版本的完整任务 */
+  createSchedule: (instanceId: string, payload: CreateSchedulePayload) =>
+    requestJson<Schedule>(instanceSchedulesPath(instanceId), {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  /** 编辑提交完整规则与读到的版本；409 表示任务已被改过，调用方保留输入并提示刷新 */
+  updateSchedule: (instanceId: string, scheduleId: string, payload: UpdateSchedulePayload) =>
+    requestJson<Schedule>(instanceSchedulePath(instanceId, scheduleId), {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  /** 删除带版本校验，成功后返回 204（无正文） */
+  removeSchedule: (instanceId: string, scheduleId: string, version: number) =>
+    requestJson<void>(instanceSchedulePath(instanceId, scheduleId), {
+      method: 'DELETE',
+      body: JSON.stringify(buildDeleteSchedulePayload(version)),
+      timeoutMs: 60_000,
+    }),
+
+  scheduleRuns: (instanceId: string, scheduleId: string) =>
+    requestJson<ScheduleRuns>(instanceScheduleRunsPath(instanceId, scheduleId), {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
     }),
 };

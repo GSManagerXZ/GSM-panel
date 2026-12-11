@@ -573,6 +573,23 @@ export function InstanceConfigFields({
         </div>
       ) : null}
 
+      {/* 受管 stdin 只对普通原生进程有意义：PTY 与 Docker 走终端输入，不显示该开关 */}
+      {mode === 'native' && features.managedStdin === true ? (
+        <div className={styles.inlineCheck}>
+          <Checkbox
+            checked={native.managedStdin === true}
+            disabled={disabled}
+            onChange={(event) => patchNative({ managedStdin: event.target.checked === true })}
+          >
+            启用受管 stdin（供定时任务发送命令）
+          </Checkbox>
+          <p className={styles.fieldHelp}>
+            仅普通进程生效，且只在下一次启动时接入受管 stdin；当前运行的代次不受影响，定时任务的「发送命令」
+            也要等新代次启动后才能写入。节点未声明该能力时不显示本项，已保存的值原样保留。
+          </p>
+        </div>
+      ) : null}
+
       {mode === 'native' && features.limits
         ? renderLimits(native, patchNative, features, disabled, prefix, errors)
         : null}

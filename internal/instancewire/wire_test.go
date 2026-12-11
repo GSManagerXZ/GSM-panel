@@ -6,7 +6,9 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
@@ -124,6 +126,48 @@ func TestTaskSubmissionAndRecovery(t *testing.T) {
 	}
 	if _, err := s.Call(ctx, "n", Docker, "instance.start", "original", nil); err == nil || DefiniteRejection(err) {
 		t.Fatal(err)
+	}
+}
+
+func TestSlowReceiptDoesNotHoldSameNodeLock(t *testing.T) {
+	var nodeLock sync.Mutex
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var workers sync.WaitGroup
+	defer func() { close(release); workers.Wait() }()
+	client := &agentclient.Client{
+		Tasks: tasksStub{get: func(*pb.GetTaskRequest) (*pb.TaskStatus, error) {
+			close(entered)
+			<-release
+			return &pb.TaskStatus{TaskId: "original", PluginId: Native, Action: "instance.kill", RequestId: "slow"}, nil
+		}},
+		Invoke: pluginStub(func(req *pb.InvokeRequest) (*pb.InvokeReply, error) {
+			return &pb.InvokeReply{RequestId: req.RequestId, Output: &structpb.Struct{}}, nil
+		}),
+	}
+	wire := New(func(_ context.Context, node string, run func(store.Node, *agentclient.Client) error) error {
+		nodeLock.Lock()
+		defer nodeLock.Unlock()
+		return run(store.Node{ID: node}, client)
+	})
+	workers.Go(func() { _, _ = wire.Task(t.Context(), "同节点", Native, "instance.kill", "slow", "original") })
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("原任务查询未开始")
+	}
+	other := make(chan error, 1)
+	workers.Go(func() {
+		_, err := wire.Call(t.Context(), "同节点", Native, "instance.get", "other-instance", map[string]any{"instanceId": instanceID})
+		other <- err
+	})
+	select {
+	case err := <-other:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("同节点另一实例被原任务查询阻塞")
 	}
 }
 

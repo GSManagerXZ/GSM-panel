@@ -42,22 +42,23 @@ type OperationStepView struct {
 
 type operationRecord struct {
 	OperationView
-	NodeID, NodeName, Provider, RemoteID, Name     string
-	ActorID                                        int64
-	ActorName, ActorRole, SessionID                string
-	ActorIP                                        string
-	Version, RemoteRevision                        int64
-	PayloadDigest                                  string
-	PowerBatchID                                   string `json:",omitempty"`
-	ScopeDigest                                    [32]byte
-	CatalogRecord                                  *Record
-	Automatic, Thorough                            bool
-	ExpiresAt                                      *time.Time
-	RunID, RunMode, StopInput, OriginalOperationID string
-	StopMode                                       string
-	Bindings                                       map[int]map[string]any
-	DeletionReviewAudit                            map[int]uint8 `json:",omitempty"`
-	CleanupRetryAt                                 *time.Time    `json:",omitempty"`
+	NodeID, NodeName, Provider, RemoteID, Name                    string
+	ActorID                                                       int64
+	ActorName, ActorRole, SessionID                               string
+	ActorIP                                                       string
+	Version, RemoteRevision                                       int64
+	PayloadDigest                                                 string
+	PowerBatchID                                                  string `json:",omitempty"`
+	ScopeDigest                                                   [32]byte
+	CatalogRecord                                                 *Record
+	Automatic, Thorough                                           bool
+	ExpiresAt                                                     *time.Time
+	RunID, RunMode, StopInput, OriginalOperationID, ScheduleRunID string
+	ResultRunID, ResultRunMode                                    string
+	StopMode                                                      string
+	Bindings                                                      map[int]map[string]any
+	DeletionReviewAudit                                           map[int]uint8 `json:",omitempty"`
+	CleanupRetryAt                                                *time.Time    `json:",omitempty"`
 	// 不能证明已派发的步骤可安全继续时，持久保留原清单与关联。
 	Frozen bool
 }
@@ -86,8 +87,20 @@ func (s *Service) writeOperation(ctx context.Context, op *operationRecord, inser
 	if err := s.db.WriteInstanceOperation(ctx, op.ID, op.NodeID, op.InstanceID, op.Status, b, insert); err != nil {
 		return err
 	}
-	s.syncOperationTask(ctx, *op)
+	if op.ScheduleRunID == "" {
+		s.syncOperationTask(ctx, *op)
+	}
 	return nil
+}
+
+func (s *Service) writeScheduledOperationIntent(ctx context.Context, op *operationRecord) error {
+	op.UpdatedAt = s.now().UTC()
+	data, err := json.Marshal(op)
+	if err != nil {
+		return err
+	}
+	return s.db.WriteScheduledInstanceOperationIntent(ctx, op.ScheduleRunID,
+		store.InstancePowerBatchOperation{ID: op.ID, NodeID: op.NodeID, InstanceID: op.InstanceID, Data: data}, op.UpdatedAt)
 }
 
 func (s *Service) readOperation(ctx context.Context, id string) (op operationRecord, err error) {
@@ -210,7 +223,7 @@ func (s *Service) writeLifecycleAudit(ctx context.Context, op *operationRecord, 
 	if op.PowerBatchID != "" {
 		target += "/" + op.PowerBatchID
 	}
-	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID}, code, label+"："+op.NodeName+" / "+op.Name, target, outcome)
+	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID, Scheduled: op.ScheduleRunID != ""}, code, label+"："+op.NodeName+" / "+op.Name, target, outcome)
 }
 
 func (s *Service) enqueueOperation(ctx context.Context, op *operationRecord) error {
@@ -250,6 +263,9 @@ func (s *Service) recordOperationState(ctx context.Context, op *operationRecord,
 }
 
 func (s *Service) actorCanDispatch(ctx context.Context, op operationRecord, r Record) error {
+	if op.ScheduleRunID != "" {
+		return s.scheduledOperationAllowed(ctx, op, r)
+	}
 	if op.Automatic {
 		return nil
 	}

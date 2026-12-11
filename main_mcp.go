@@ -178,6 +178,7 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 	case "getHealth", "getSession", "getStatus", "getOpenAPIDocument", "getPanelVersion",
 		"listUsers", "createUser", "resetUserPassword", "banUser", "unbanUser",
 		"listInstances", "getInstance", "createInstance", "editInstance", "setInstanceAssignment",
+		"listInstanceSchedules", "createInstanceSchedule", "getInstanceSchedule", "updateInstanceSchedule", "deleteInstanceSchedule", "listInstanceScheduleRuns",
 		"actOnInstancePower", "actOnInstancePowerBatch", "getInstancePowerBatch",
 		"previewInstanceDeletion", "deleteInstance", "getInstanceOperation",
 		"getNodeInstanceOptions", "setNodeInstanceOptions", "listNodeInstanceDirectories",

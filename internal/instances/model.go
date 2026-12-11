@@ -28,6 +28,7 @@ type Actor struct {
 	Recheck   func() error `json:"-"`
 	IP        string       `json:"-"`
 	SessionID string       `json:"-"`
+	Scheduled bool         `json:"-"`
 }
 
 func (a Actor) check(admin bool) error {
@@ -107,17 +108,22 @@ type keyLock struct {
 	refs int
 }
 type Service struct {
-	db             *store.Store
-	wire           Gateway
-	history        *audit.Store
-	logger         *slog.Logger
-	now            func() time.Time
-	lockMu         sync.Mutex
-	locks          map[string]*keyLock
-	changesMu      sync.Mutex
-	signal         chan struct{}
-	deleteMu       sync.Mutex
-	deletePreviews map[string]deleteConfirmation
+	db                *store.Store
+	wire              Gateway
+	history           *audit.Store
+	logger            *slog.Logger
+	now               func() time.Time
+	lockMu            sync.Mutex
+	locks             map[string]*keyLock
+	changesMu         sync.Mutex
+	signal            chan struct{}
+	deleteMu          sync.Mutex
+	deletePreviews    map[string]deleteConfirmation
+	scheduleStartedAt time.Time
+	scheduleMu        sync.Mutex
+	scheduleWorkers   map[string]struct{}
+	scheduleStopping  bool
+	scheduleWG        sync.WaitGroup
 }
 
 func New(db *store.Store, wire Gateway, history *audit.Store, logger *slog.Logger) *Service {
@@ -215,6 +221,13 @@ func (s *Service) update(ctx context.Context, r Record) error {
 	}
 	return err
 }
+func (s *Service) updateAssignment(ctx context.Context, r Record) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return s.db.UpdateInstanceAndInvalidateSchedules(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, b, r.MemberIDs, s.now().UTC())
+}
 func (s *Service) getBase(ctx context.Context, node string) (string, error) {
 	return s.db.InstanceBase(ctx, node)
 }
@@ -243,7 +256,9 @@ func (s *Service) record(ctx context.Context, a Actor, code, label, target, outc
 		return
 	}
 	transport := "rest"
-	if a.User.ID == 0 {
+	if a.Scheduled {
+		transport = "scheduler"
+	} else if a.User.ID == 0 {
 		transport = "scheduler"
 		a.User.Username = "系统调度"
 	} else if code == "useInstanceTerminal" {

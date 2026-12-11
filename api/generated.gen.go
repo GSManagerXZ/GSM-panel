@@ -562,6 +562,213 @@ func (e InstancePowerInputAction) Valid() bool {
 	}
 }
 
+// Defines values for InstanceScheduleStatus.
+const (
+	Active    InstanceScheduleStatus = "active"
+	Exhausted InstanceScheduleStatus = "exhausted"
+	Paused    InstanceScheduleStatus = "paused"
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleStatus enum.
+func (e InstanceScheduleStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Exhausted:
+		return true
+	case Paused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceScheduleActionType.
+const (
+	InstanceScheduleActionTypeCommand InstanceScheduleActionType = "command"
+	InstanceScheduleActionTypeDelay   InstanceScheduleActionType = "delay"
+	InstanceScheduleActionTypeKill    InstanceScheduleActionType = "kill"
+	InstanceScheduleActionTypeRestart InstanceScheduleActionType = "restart"
+	InstanceScheduleActionTypeStart   InstanceScheduleActionType = "start"
+	InstanceScheduleActionTypeStop    InstanceScheduleActionType = "stop"
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleActionType enum.
+func (e InstanceScheduleActionType) Valid() bool {
+	switch e {
+	case InstanceScheduleActionTypeCommand:
+		return true
+	case InstanceScheduleActionTypeDelay:
+		return true
+	case InstanceScheduleActionTypeKill:
+		return true
+	case InstanceScheduleActionTypeRestart:
+		return true
+	case InstanceScheduleActionTypeStart:
+		return true
+	case InstanceScheduleActionTypeStop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceScheduleListMaxActive.
+const (
+	N8 InstanceScheduleListMaxActive = 8
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleListMaxActive enum.
+func (e InstanceScheduleListMaxActive) Valid() bool {
+	switch e {
+	case N8:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceScheduleListMaxSteps.
+const (
+	N10 InstanceScheduleListMaxSteps = 10
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleListMaxSteps enum.
+func (e InstanceScheduleListMaxSteps) Valid() bool {
+	switch e {
+	case N10:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceScheduleRuleType.
+const (
+	Annual   InstanceScheduleRuleType = "annual"
+	Cron     InstanceScheduleRuleType = "cron"
+	Interval InstanceScheduleRuleType = "interval"
+	Once     InstanceScheduleRuleType = "once"
+	Weekly   InstanceScheduleRuleType = "weekly"
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleRuleType enum.
+func (e InstanceScheduleRuleType) Valid() bool {
+	switch e {
+	case Annual:
+		return true
+	case Cron:
+		return true
+	case Interval:
+		return true
+	case Once:
+		return true
+	case Weekly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceScheduleRunStatus.
+const (
+	InstanceScheduleRunStatusCancelled   InstanceScheduleRunStatus = "cancelled"
+	InstanceScheduleRunStatusCompleted   InstanceScheduleRunStatus = "completed"
+	InstanceScheduleRunStatusFailed      InstanceScheduleRunStatus = "failed"
+	InstanceScheduleRunStatusNeedsReview InstanceScheduleRunStatus = "needsReview"
+	InstanceScheduleRunStatusPending     InstanceScheduleRunStatus = "pending"
+	InstanceScheduleRunStatusRunning     InstanceScheduleRunStatus = "running"
+	InstanceScheduleRunStatusSkipped     InstanceScheduleRunStatus = "skipped"
+	InstanceScheduleRunStatusWaiting     InstanceScheduleRunStatus = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleRunStatus enum.
+func (e InstanceScheduleRunStatus) Valid() bool {
+	switch e {
+	case InstanceScheduleRunStatusCancelled:
+		return true
+	case InstanceScheduleRunStatusCompleted:
+		return true
+	case InstanceScheduleRunStatusFailed:
+		return true
+	case InstanceScheduleRunStatusNeedsReview:
+		return true
+	case InstanceScheduleRunStatusPending:
+		return true
+	case InstanceScheduleRunStatusRunning:
+		return true
+	case InstanceScheduleRunStatusSkipped:
+		return true
+	case InstanceScheduleRunStatusWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceScheduleStepStatus.
+const (
+	InstanceScheduleStepStatusCancelled   InstanceScheduleStepStatus = "cancelled"
+	InstanceScheduleStepStatusCompleted   InstanceScheduleStepStatus = "completed"
+	InstanceScheduleStepStatusFailed      InstanceScheduleStepStatus = "failed"
+	InstanceScheduleStepStatusNeedsReview InstanceScheduleStepStatus = "needsReview"
+	InstanceScheduleStepStatusPending     InstanceScheduleStepStatus = "pending"
+	InstanceScheduleStepStatusRunning     InstanceScheduleStepStatus = "running"
+	InstanceScheduleStepStatusSkipped     InstanceScheduleStepStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleStepStatus enum.
+func (e InstanceScheduleStepStatus) Valid() bool {
+	switch e {
+	case InstanceScheduleStepStatusCancelled:
+		return true
+	case InstanceScheduleStepStatusCompleted:
+		return true
+	case InstanceScheduleStepStatusFailed:
+		return true
+	case InstanceScheduleStepStatusNeedsReview:
+		return true
+	case InstanceScheduleStepStatusPending:
+		return true
+	case InstanceScheduleStepStatusRunning:
+		return true
+	case InstanceScheduleStepStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceScheduleStepType.
+const (
+	InstanceScheduleStepTypeCommand InstanceScheduleStepType = "command"
+	InstanceScheduleStepTypeDelay   InstanceScheduleStepType = "delay"
+	InstanceScheduleStepTypeKill    InstanceScheduleStepType = "kill"
+	InstanceScheduleStepTypeRestart InstanceScheduleStepType = "restart"
+	InstanceScheduleStepTypeStart   InstanceScheduleStepType = "start"
+	InstanceScheduleStepTypeStop    InstanceScheduleStepType = "stop"
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleStepType enum.
+func (e InstanceScheduleStepType) Valid() bool {
+	switch e {
+	case InstanceScheduleStepTypeCommand:
+		return true
+	case InstanceScheduleStepTypeDelay:
+		return true
+	case InstanceScheduleStepTypeKill:
+		return true
+	case InstanceScheduleStepTypeRestart:
+		return true
+	case InstanceScheduleStepTypeStart:
+		return true
+	case InstanceScheduleStepTypeStop:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceViewOperationStatus.
 const (
 	InstanceViewOperationStatusCompleted   InstanceViewOperationStatus = "completed"
@@ -1174,6 +1381,12 @@ type InstanceAssignmentInput struct {
 	Version int64 `json:"version"`
 }
 
+// InstanceCapabilities defines model for InstanceCapabilities.
+type InstanceCapabilities struct {
+	// ManagedStdin 普通原生受管 stdin 能力；仅节点明确确认时为 true。
+	ManagedStdin bool `json:"managedStdin"`
+}
+
 // InstanceConfig 已选类型的运行配置。面板拆分启动命令但不调用 Shell，宿主工作目录由面板核对，镜像不自动拉取。
 type InstanceConfig struct {
 	// Args 仅兼容旧客户端提交的参数数组，不与 startCommand 同时提交。
@@ -1194,6 +1407,9 @@ type InstanceConfig struct {
 
 	// Limits 配置下一次运行的资源限额，按节点能力提供。
 	Limits *InstanceLimits `json:"limits,omitempty"`
+
+	// ManagedStdin 普通原生受管标准输入；仅下次启动生效，旧 Runner 不支持。
+	ManagedStdin *bool `json:"managedStdin,omitempty"`
 
 	// Mode 普通原生、原生 PTY 或 Docker；能力以目标节点探测为准。
 	Mode *InstanceMode `json:"mode,omitempty"`
@@ -1686,11 +1902,20 @@ type InstanceModeCapabilities struct {
 	// GracefulStop 是否支持正常停止。
 	GracefulStop *bool `json:"gracefulStop,omitempty"`
 
+	// Kill 当前运行方式是否声明直接终止能力。
+	Kill *bool `json:"kill,omitempty"`
+
 	// Limits 是否支持资源限额。
 	Limits *bool `json:"limits,omitempty"`
 
+	// ManagedStdin 普通原生 Runner 是否声明受管 stdin 配置能力。
+	ManagedStdin *bool `json:"managedStdin,omitempty"`
+
 	// Resources 能否读取本次运行的资源。
 	Resources *bool `json:"resources,omitempty"`
+
+	// SendCommand 当前运行方式能否通过终端或受管 stdin 发送命令。
+	SendCommand *bool `json:"sendCommand,omitempty"`
 
 	// StopInput Docker 持久停止动作是否声明支持向原容器终端发送停止命令。
 	StopInput *bool `json:"stopInput,omitempty"`
@@ -1852,10 +2077,253 @@ type InstancePowerInput struct {
 // InstancePowerInputAction 开启、正常停止、重启或立即终止。
 type InstancePowerInputAction string
 
+// InstanceSchedule defines model for InstanceSchedule.
+type InstanceSchedule struct {
+	// Actions 当前版本依序执行的动作。
+	Actions []InstanceScheduleAction `json:"actions"`
+
+	// CreatedAt 首次保存的 UTC 时间。
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id 定时任务编号，编辑时保持不变。
+	Id openapi_types.UUID `json:"id"`
+
+	// InstanceId 所属面板实例编号。
+	InstanceId openapi_types.UUID `json:"instanceId"`
+
+	// LastRun 最近一条执行或跳过记录；尚无记录时为空。
+	LastRun *InstanceScheduleRun `json:"lastRun"`
+
+	// Name 任务名称。
+	Name string `json:"name"`
+
+	// NextRunAt 下一触发点的 UTC 时间；没有下一时点时为空。
+	NextRunAt *time.Time `json:"nextRunAt"`
+
+	// PauseReason 无法继续排程的原因；未暂停时为空。
+	PauseReason string `json:"pauseReason"`
+
+	// RemainingRuns 剩余实际执行次数；空值表示不限。
+	RemainingRuns *int                 `json:"remainingRuns"`
+	Rule          InstanceScheduleRule `json:"rule"`
+
+	// Status 排程中、授权暂停或已结束。
+	Status InstanceScheduleStatus `json:"status"`
+
+	// UpdatedAt 规则或排程状态最后更新时间。
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Version 编辑和删除必须提交的规则版本。
+	Version int64 `json:"version"`
+}
+
+// InstanceScheduleStatus 排程中、授权暂停或已结束。
+type InstanceScheduleStatus string
+
+// InstanceScheduleAction defines model for InstanceScheduleAction.
+type InstanceScheduleAction struct {
+	// DelayMs 延迟毫秒，非负整数且须在可表示范围内。
+	DelayMs *int64 `json:"delayMs,omitempty"`
+
+	// Text 发送给当前代次的 1–4095 字节 UTF-8 单行输入，不含 NUL、CR 或 LF。原生受管 stdin 追加 LF；PTY 和 Docker 追加 CR，单独的 ^c 转为 Ctrl+C。
+	Text *string `json:"text,omitempty"`
+
+	// Type 按数组顺序执行的动作。
+	Type InstanceScheduleActionType `json:"type"`
+}
+
+// InstanceScheduleActionType 按数组顺序执行的动作。
+type InstanceScheduleActionType string
+
+// InstanceScheduleActionCapability defines model for InstanceScheduleActionCapability.
+type InstanceScheduleActionCapability struct {
+	// Reason 不支持或未能核实时的具体原因。
+	Reason *string `json:"reason,omitempty"`
+
+	// Supported 该动作是否经当前节点能力核实可用。
+	Supported bool `json:"supported"`
+}
+
+// InstanceScheduleCapabilities defines model for InstanceScheduleCapabilities.
+type InstanceScheduleCapabilities struct {
+	// Actions 六种动作的当前能力；历史计划仍可查看和删除。
+	Actions map[string]InstanceScheduleActionCapability `json:"actions"`
+}
+
+// InstanceScheduleCreateInput defines model for InstanceScheduleCreateInput.
+type InstanceScheduleCreateInput struct {
+	// Actions 按顺序执行的 1–10 个动作。
+	Actions []InstanceScheduleAction `json:"actions"`
+
+	// Name 本实例未结束计划中的唯一名称。
+	Name string `json:"name"`
+
+	// RemainingRuns 剩余实际启动次数；null 表示不限。离线或实例忙时跳过不扣次。
+	RemainingRuns *int `json:"remainingRuns"`
+
+	// RequestId 创建请求 UUID；重复提交同账号、同实例、同摘要返回原计划。
+	RequestId openapi_types.UUID   `json:"requestId"`
+	Rule      InstanceScheduleRule `json:"rule"`
+}
+
+// InstanceScheduleDeleteInput defines model for InstanceScheduleDeleteInput.
+type InstanceScheduleDeleteInput struct {
+	// Version 读取时取得的任务版本。
+	Version int64 `json:"version"`
+}
+
+// InstanceScheduleList defines model for InstanceScheduleList.
+type InstanceScheduleList struct {
+	Capabilities InstanceScheduleCapabilities `json:"capabilities"`
+
+	// InstanceId 当前面板实例编号。
+	InstanceId openapi_types.UUID `json:"instanceId"`
+
+	// MaxActive 同一实例未结束的计划数上限。
+	MaxActive InstanceScheduleListMaxActive `json:"maxActive"`
+
+	// MaxSteps 单个计划允许的最大动作数。
+	MaxSteps InstanceScheduleListMaxSteps `json:"maxSteps"`
+
+	// Schedules 当前实例可查看的任务。
+	Schedules []InstanceSchedule `json:"schedules"`
+}
+
+// InstanceScheduleListMaxActive 同一实例未结束的计划数上限。
+type InstanceScheduleListMaxActive int
+
+// InstanceScheduleListMaxSteps 单个计划允许的最大动作数。
+type InstanceScheduleListMaxSteps int
+
+// InstanceScheduleRule defines model for InstanceScheduleRule.
+type InstanceScheduleRule struct {
+	// Date 单次触发所选的年月日，保留年份。
+	Date *openapi_types.Date `json:"date,omitempty"`
+
+	// Day 每年触发日。
+	Day *int `json:"day,omitempty"`
+
+	// Expression 五或六字段 Cron；五字段秒为 0，六字段秒不允许通配。支持范围、列表、步长、JAN–DEC、SUN–SAT，不支持 L/W/# 或描述符。日历和 Cron 的夏令时跳过不存在时刻，重复时刻只认较早的一次。
+	Expression *string `json:"expression,omitempty"`
+
+	// IntervalSeconds 固定间隔秒数，首次在保存生效后等待一个完整间隔。
+	IntervalSeconds *int64 `json:"intervalSeconds,omitempty"`
+
+	// Month 每年触发月份；2 月 29 日只在闰年发生。
+	Month *int `json:"month,omitempty"`
+
+	// Time 本地时刻，精确到秒。
+	Time *string `json:"time,omitempty"`
+
+	// TimeZone 日历及 Cron 必填明确的 IANA 时区，固定间隔可省略。
+	TimeZone *string `json:"timeZone,omitempty"`
+
+	// Type 固定间隔、每周、指定日期单次、每年或 Cron。
+	Type InstanceScheduleRuleType `json:"type"`
+
+	// Weekdays 每周触发星期；周日为 0，周一至周六为 1 至 6。
+	Weekdays *[]int `json:"weekdays,omitempty"`
+}
+
+// InstanceScheduleRuleType 固定间隔、每周、指定日期单次、每年或 Cron。
+type InstanceScheduleRuleType string
+
+// InstanceScheduleRun defines model for InstanceScheduleRun.
+type InstanceScheduleRun struct {
+	// FinishedAt 结束推进或记录跳过的时间；仍在推进时为空。
+	FinishedAt *time.Time `json:"finishedAt"`
+
+	// Id 本轮执行编号。
+	Id openapi_types.UUID `json:"id"`
+
+	// Message 本轮状态、跳过原因或核对结论。
+	Message string `json:"message"`
+
+	// ScheduleId 所属定时任务编号。
+	ScheduleId openapi_types.UUID `json:"scheduleId"`
+
+	// ScheduledAt 原 UTC 触发点。
+	ScheduledAt time.Time `json:"scheduledAt"`
+
+	// StartedAt 实际开始时间；跳过时为空。
+	StartedAt *time.Time `json:"startedAt"`
+
+	// Status 本轮执行的推进状态或核对结果。
+	Status InstanceScheduleRunStatus `json:"status"`
+
+	// Steps 按计划顺序给出的逐步结果。
+	Steps []InstanceScheduleStep `json:"steps"`
+}
+
+// InstanceScheduleRunStatus 本轮执行的推进状态或核对结果。
+type InstanceScheduleRunStatus string
+
+// InstanceScheduleRuns defines model for InstanceScheduleRuns.
+type InstanceScheduleRuns struct {
+	// Runs 按原触发点从新到旧排列的执行记录。
+	Runs []InstanceScheduleRun `json:"runs"`
+
+	// ScheduleId 查询的任务编号。
+	ScheduleId openapi_types.UUID `json:"scheduleId"`
+}
+
+// InstanceScheduleStep defines model for InstanceScheduleStep.
+type InstanceScheduleStep struct {
+	// FinishedAt 该步骤结束推进的时间；待核查步骤仍可能没有确定回执。
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+
+	// Index 动作序号，从 0 开始。
+	Index int `json:"index"`
+
+	// Message 已核实结果或待核查原因；不含命令正文。
+	Message string `json:"message"`
+
+	// OperationId 面板生命周期子操作编号。
+	OperationId *string `json:"operationId,omitempty"`
+
+	// RequestId 节点原请求编号。
+	RequestId *string `json:"requestId,omitempty"`
+
+	// StartedAt 该步骤开始时间。
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+
+	// Status 该步骤的推进状态或核对结果。
+	Status InstanceScheduleStepStatus `json:"status"`
+
+	// TaskId 节点持久任务编号。
+	TaskId *string `json:"taskId,omitempty"`
+
+	// Type 本次执行所用的动作类型。
+	Type InstanceScheduleStepType `json:"type"`
+}
+
+// InstanceScheduleStepStatus 该步骤的推进状态或核对结果。
+type InstanceScheduleStepStatus string
+
+// InstanceScheduleStepType 本次执行所用的动作类型。
+type InstanceScheduleStepType string
+
+// InstanceScheduleUpdateInput defines model for InstanceScheduleUpdateInput.
+type InstanceScheduleUpdateInput struct {
+	// Actions 按顺序执行的 1–10 个动作。
+	Actions []InstanceScheduleAction `json:"actions"`
+
+	// Name 本实例未结束计划中的唯一名称。
+	Name string `json:"name"`
+
+	// RemainingRuns 剩余实际启动次数；null 表示不限。
+	RemainingRuns *int                 `json:"remainingRuns"`
+	Rule          InstanceScheduleRule `json:"rule"`
+
+	// Version 当前任务版本；冲突时不会覆盖新规则。
+	Version int64 `json:"version"`
+}
+
 // InstanceView defines model for InstanceView.
 type InstanceView struct {
 	// AutoDelete 仅超级管理：是否启用到期彻底删除。
-	AutoDelete *bool `json:"autoDelete,omitempty"`
+	AutoDelete   *bool                `json:"autoDelete,omitempty"`
+	Capabilities InstanceCapabilities `json:"capabilities"`
 
 	// Config 仅超级管理：已保存的配置。
 	Config *InstanceConfig `json:"config,omitempty"`
@@ -3071,6 +3539,15 @@ type IssueInstanceFileTransferJSONRequestBody = InstanceFileTransferInput
 // ActOnInstancePowerJSONRequestBody defines body for ActOnInstancePower for application/json ContentType.
 type ActOnInstancePowerJSONRequestBody = InstancePowerInput
 
+// CreateInstanceScheduleJSONRequestBody defines body for CreateInstanceSchedule for application/json ContentType.
+type CreateInstanceScheduleJSONRequestBody = InstanceScheduleCreateInput
+
+// DeleteInstanceScheduleJSONRequestBody defines body for DeleteInstanceSchedule for application/json ContentType.
+type DeleteInstanceScheduleJSONRequestBody = InstanceScheduleDeleteInput
+
+// UpdateInstanceScheduleJSONRequestBody defines body for UpdateInstanceSchedule for application/json ContentType.
+type UpdateInstanceScheduleJSONRequestBody = InstanceScheduleUpdateInput
+
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyRequest
 
@@ -3190,6 +3667,24 @@ type ServerInterface interface {
 	// GetInstanceResources 订阅当前运行的前台资源
 	// (GET /api/v1/instances/{id}/resources)
 	GetInstanceResources(c *gin.Context, id InstancePath, params GetInstanceResourcesParams)
+	// ListInstanceSchedules 列出实例定时任务及动作能力
+	// (GET /api/v1/instances/{id}/schedules)
+	ListInstanceSchedules(c *gin.Context, id InstancePath)
+	// CreateInstanceSchedule 创建实例定时任务
+	// (POST /api/v1/instances/{id}/schedules)
+	CreateInstanceSchedule(c *gin.Context, id InstancePath)
+	// DeleteInstanceSchedule 确认删除实例定时任务
+	// (DELETE /api/v1/instances/{id}/schedules/{scheduleId})
+	DeleteInstanceSchedule(c *gin.Context, id InstancePath, scheduleId openapi_types.UUID)
+	// GetInstanceSchedule 读取实例定时任务
+	// (GET /api/v1/instances/{id}/schedules/{scheduleId})
+	GetInstanceSchedule(c *gin.Context, id InstancePath, scheduleId openapi_types.UUID)
+	// UpdateInstanceSchedule 按版本完整更新实例定时任务
+	// (PUT /api/v1/instances/{id}/schedules/{scheduleId})
+	UpdateInstanceSchedule(c *gin.Context, id InstancePath, scheduleId openapi_types.UUID)
+	// ListInstanceScheduleRuns 读取定时任务执行记录
+	// (GET /api/v1/instances/{id}/schedules/{scheduleId}/runs)
+	ListInstanceScheduleRuns(c *gin.Context, id InstancePath, scheduleId openapi_types.UUID)
 	// GetInstanceTerminal 接回当前运行的网页终端
 	// (GET /api/v1/instances/{id}/terminal)
 	GetInstanceTerminal(c *gin.Context, id InstancePath, params GetInstanceTerminalParams)
@@ -4095,6 +4590,192 @@ func (siw *ServerInterfaceWrapper) GetInstanceResources(c *gin.Context) {
 	}
 
 	siw.Handler.GetInstanceResources(c, id, params)
+}
+
+// ListInstanceSchedules operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceSchedules(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceSchedules(c, id)
+}
+
+// CreateInstanceSchedule operation middleware
+func (siw *ServerInterfaceWrapper) CreateInstanceSchedule(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateInstanceSchedule(c, id)
+}
+
+// DeleteInstanceSchedule operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInstanceSchedule(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "scheduleId" -------------
+	var scheduleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "scheduleId", c.Param("scheduleId"), &scheduleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scheduleId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteInstanceSchedule(c, id, scheduleId)
+}
+
+// GetInstanceSchedule operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceSchedule(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "scheduleId" -------------
+	var scheduleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "scheduleId", c.Param("scheduleId"), &scheduleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scheduleId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceSchedule(c, id, scheduleId)
+}
+
+// UpdateInstanceSchedule operation middleware
+func (siw *ServerInterfaceWrapper) UpdateInstanceSchedule(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "scheduleId" -------------
+	var scheduleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "scheduleId", c.Param("scheduleId"), &scheduleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scheduleId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateInstanceSchedule(c, id, scheduleId)
+}
+
+// ListInstanceScheduleRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceScheduleRuns(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "scheduleId" -------------
+	var scheduleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "scheduleId", c.Param("scheduleId"), &scheduleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scheduleId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceScheduleRuns(c, id, scheduleId)
 }
 
 // GetInstanceTerminal operation middleware
@@ -5177,6 +5858,12 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/instances/:id/power", wrapper.ActOnInstancePower)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/events", wrapper.GetInstanceEvents)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/events", wrapper.SaveInstanceEvents)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/schedules", wrapper.ListInstanceSchedules)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/schedules", wrapper.CreateInstanceSchedule)
+	router.DELETE(options.BaseURL+"/api/v1/instances/:id/schedules/:scheduleId", wrapper.DeleteInstanceSchedule)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/schedules/:scheduleId", wrapper.GetInstanceSchedule)
+	router.PUT(options.BaseURL+"/api/v1/instances/:id/schedules/:scheduleId", wrapper.UpdateInstanceSchedule)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/schedules/:scheduleId/runs", wrapper.ListInstanceScheduleRuns)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete-preview", wrapper.PreviewInstanceDeletion)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete", wrapper.DeleteInstance)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/access", wrapper.CheckInstanceFileAccess)

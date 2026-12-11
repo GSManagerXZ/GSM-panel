@@ -199,6 +199,59 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if len(tools) != len(registered)+1 {
 		t.Fatalf("MCP 运行状态工具表未包含全部 REST 操作：tools=%d operations=%d", len(tools), len(registered))
 	}
+	for _, tool := range []string{"listInstanceSchedules", "createInstanceSchedule", "getInstanceSchedule", "updateInstanceSchedule", "deleteInstanceSchedule", "listInstanceScheduleRuns"} {
+		if !slices.Contains(tools, tool) {
+			t.Fatalf("定时任务工具缺失：%s", tool)
+		}
+	}
+	instance := instances.Record{ID: "d2f77e11-637d-47a0-92e3-ace09839236a", NodeID: "schedule-node", Provider: "process.native", RemoteID: "remote", Name: "调度实例", Mode: "native", Version: 1, MemberIDs: []int64{ordinaryUser.ID}}
+	if err := data.AddNode(t.Context(), store.Node{ID: instance.NodeID, Name: "调度节点"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.SaveInstance(t.Context(), instance.ID, instance.NodeID, instance.Provider, instance.RemoteID, encoded); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/instances/" + instance.ID + "/schedules"
+	args := map[string]any{"pathParams": map[string]any{"id": instance.ID}}
+	for _, scheme := range []string{"http", "https"} {
+		app.HTTPS = scheme == "https"
+		origin := scheme + "://example.com"
+		request := httptest.NewRequest(http.MethodGet, origin+path, nil)
+		request.AddCookie(&http.Cookie{Name: "gsm_session", Value: ordinarySession})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"schedules":[]`) {
+			t.Fatalf("%s 已分配用户读定时任务：%d %s", scheme, response.Code, response.Body)
+		}
+		request = httptest.NewRequest(http.MethodPost, origin+path, strings.NewReader(`{}`))
+		request.AddCookie(&http.Cookie{Name: "gsm_session", Value: ordinarySession})
+		request.Header.Set("Origin", "https://different.test")
+		response = httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("%s 跨源创建未拒绝：%d", scheme, response.Code)
+		}
+		status, listed := call(ordinaryKey.Key, 7, "listInstanceSchedules", args)
+		if status != http.StatusOK || !strings.Contains(fmt.Sprint(listed), "httpStatus:200") {
+			t.Fatalf("%s MCP 读取失败：%d %+v", scheme, status, listed)
+		}
+	}
+	args["body"] = map[string]any{"requestId": batchID, "name": "定时等待", "remainingRuns": nil,
+		"rule": map[string]any{"type": "interval", "intervalSeconds": 3}, "actions": []map[string]any{{"type": "delay", "delayMs": 0}}}
+	for _, id := range []int{8, 9} {
+		status, created := call(ordinaryKey.Key, id, "createInstanceSchedule", args)
+		if status != http.StatusOK || !strings.Contains(fmt.Sprint(created), "httpStatus:201") || !strings.Contains(fmt.Sprint(created), "delayMs:0") {
+			t.Fatalf("MCP 新建及幂等结果：%d %+v", status, created)
+		}
+	}
+	entries, err = auditStore.List(t.Context(), ordinaryUser.ID, 0, 10)
+	if err != nil || len(entries) != 1 || entries[0].Operation != "createInstanceSchedule" || entries[0].Transport != "mcp" {
+		t.Fatalf("使用同一请求号只能留下单次业务审计：%+v %v", entries, err)
+	}
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}

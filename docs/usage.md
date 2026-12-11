@@ -123,6 +123,34 @@ Linux x86_64，要求 systemd 和 glibc 2.39 或更新。联合包清单 v3，�
 - 「分配实例」可选多个普通用户、一个共享截止时刻和可选自动删除延迟。撤销一名用户只关闭其访问。到期后立即拒绝普通用户；面板调度器正常停机，无需浏览器在线。若面板已停或节点失联，不能保证准点物理停机，恢复后按最新策略核对。续期不自动开机。
 - 手动删除默认**保留数据**。检查节点、实例、成员及路径清单，等待至少 3 秒后手动确认；勾选「彻底删除」才会追加按原身份清理独占数据。Docker 若无法保证保留已有可写层，会拒绝仅删定义。如果提示节点未提供 `instance.deleteKeepData` 或 `instance.deleteOwned`，在「节点」的插件页核对该 Linux 节点当前加载的 `process.docker`；更新到发布对应能力的插件后关闭弹窗并重新预览。不要为了绕过能力报错而勾选「彻底删除」。到期自动删除默认关闭；勾选后按截止时刻加设定天数（默认 7 天）执行彻底删除。共享挂载、镜像及既有外部目录不删。原任务未知、目录换根或被替换时，请按原操作查看未清对象；并非列表消失就已删完。
 
+#### 实例定时任务（2026-12-11）
+
+1. 从「实例列表 → 实例详情 → 定时任务」打开列表。超级管理和仍有权访问该实例的普通用户均可新建、编辑、刷新和确认删除。打开「执行记录」可查看每步结果和原任务编号。
+2. 新建时填写名称、触发条件和剩余次数。每实例最多 8 个未结束的计划，计划名称在本实例内唯一，每个计划按顺序执行 1–10 步。重复规则可留空表示不限。间隔最短 3 秒，从保存生效后等一个完整间隔。每周可选多天，指定日期可选仅一次或每年。日历规则使用表单显示的 IANA 时区。夏令时跳过不存在的时刻，重复时刻取较早的一次。
+3. 动作支持延迟、发送命令、正常停止、开启、重启和终止。「终止」可能丢失未保存进度。「停止 → 延迟 → 终止」只在本轮正常停止仍等待原代次退出时强停。已停止时设置「重启」可直接开启。延迟期间可人工操作，运行代次变化后会结束剩余步骤。
+4. PTY 和 Docker 将命令送入当前运行的主终端，单独输入 `^c` 等同 Ctrl+C。普通原生实例需由超级管理在「编辑实例」启用「受管 stdin」，下次启动才生效。节点确认已接受输入或完整写入后，可到游戏查看实际执行结果。部分写入、回执不明时保留原编号，面板不会重发本次输入。
+5. 面板后台负责触发，关闭浏览器后计划照常运行。离线、维护、面板停机错过的时点及实例忙导致的跳过会留下记录，次数保留。实际开始一轮后扣一次。授权失效后，由仍有权的用户核对规则并重新保存。编辑或删除后，已派发的步骤仍按原编号核对。每计划保留最近 100 条已结束的记录以及在途、待核查记录。
+
+REST 使用浏览器会话及同源校验。支持 `/api/v1/instances/{id}/schedules` 列表和新建，`/{scheduleId}` 读取、更新和删除，`/{scheduleId}/runs` 查询执行记录。新建按 `requestId` 幂等，更新和删除提交当前 `version`。MCP 使用对应的六个 `operationId` 和所属账号的 API Key。Cron 通过接口保存，支持五或六字段的范围、列表、步长和星期/月别名。五字段在第 0 秒触发，六字段拒绝通配秒，表达式不支持 `L/W/#` 或描述符。界面可查看现有 Cron 规则或换为表单规则。详见 [OpenAPI 契约](../api/openapi.json)。
+
+**面板 `0.1.8`，构建标识 `instance-schedules-20261211`，SQLite schema `1`。** 独立安装按下文首次初始化。已有独立面板先核对在途操作、停旧进程并备份数据，再用新程序启动原数据目录。回退独立程序使用相同流程，回退后旧面板无法执行本轮计划。受管面板使用相应离线包或签名升级包，按原管理入口更新。[独立运行](#独立运行) · [统一离线安装和管理](#统一离线安装和管理)
+
+| 平台 | 面板独立程序 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Windows EXE](../dist/instance-schedules-20261211/gsm-panel-windows-amd64.exe) | `a645c66deb66878b4e0add97e26e4dc357c8a311e00b9640d05bc71f5a63bad8` |
+| Linux x86_64 | [Linux 可执行文件](../dist/instance-schedules-20261211/gsm-panel-linux-amd64) | `7948a5b96dc0fa8676697179d15604ae3fe726960970c861de745caaed666bf1` |
+
+**节点插件**要求 Agent `0.8.0` 或兼容版本。Windows 和 Linux 都含 `process.native 0.3.2`，Linux 另含 `process.docker 0.2.3`。Linux 按 glibc 2.28 目标交叉构建。归档是无发行签名的插件包，已有 Agent 可从配套入口的「4. 从离线包安装 / 更新组件」选所需插件。每行的归档和入口放在同一目录，Windows 双击入口，Linux 执行 `bash gsm-setup.sh`。节点已有适用的发行信任策略时，也可从「设置 → 升级/安装插件」预检并按页面能力操作。
+
+| 平台 | 离线插件包及 SHA-256 | 同目录安装入口及 SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [ZIP](../../GSM-agent/dist/instance-schedule-agent-20261211/windows-x86_64/gsm-agent-windows-x86_64.zip) `e929943e88aa9935ff1e9ec141fc02a6c02c632ffbbf8e7c584340540ac82f17` | [EXE](../../GSM-agent/dist/instance-schedule-agent-20261211/windows-x86_64/gsm-setup.exe) `666495869d11816f36595d66f5b891738b0811584fa95febcd8a0c4dd3c2e667` |
+| Linux x86_64 | [TAR.GZ](../../GSM-agent/dist/instance-schedule-agent-20261211/linux-x86_64/gsm-agent-linux-x86_64.tar.gz) `2cb5191d5558be56e59534de05186612c28740e1bdb2ed51534622d0bb7fd3b2` | [安装脚本](../../GSM-agent/dist/instance-schedule-agent-20261211/linux-x86_64/gsm-setup.sh) `9cd68027fbbfbbc24dbfd7baaccf0d610b5fa5db456865670634fa9e0fa6c231` |
+
+如果面板仍报告旧原生 Runner，先结束该节点的活动原生实例和 PTY 会话，再通过安装入口「2 → 2」退出空闲 Runner，随后用「2 → 1」启动 Agent。原生实例重新开启后核对受管 stdin 能力。回退前核对在途任务和依赖新版能力的计划，使用配套旧包和入口恢复相应插件。旧 Runner 无法提供本轮新增的原生命令输入和直接终止。[节点更新说明](../../GSM-agent/docs/usage.md#update)
+
+**已构建交付，运行待验收。** Go 全量测试和 `go vet`、前端类型检查和 178 项测试通过，Host/Remote 已构建。Windows 面板通过 `release-info`，两平台二进制已核对架构。Windows 原生插件 52 项测试通过，4 项既有测试忽略。Linux 原生和 Docker 插件完成静态检查、测试程序交叉编译链接和离线包校验。Windows/Linux 浏览器、最终制品安装与升级、Linux 插件测试执行及游戏节点实测仍待验证。
+
 #### 实例事件管理（2026-12-11）
 
 在「实例列表 → 实例详情 → 事件管理」配置崩溃重启和随 Agent 自启动，查看最近动作与熔断状态。面板通过节点能力识别旧插件或旧 Runner。对应提交为 [Panel `db9f220`](https://github.com/GSManagerXZ/GSM-panel/commit/db9f22055b84479b195bee68498718fc8a00165b) 和 [Agent `eab3960`](https://github.com/GSManagerXZ/GSM-agent/commit/eab3960321c7a8189ba62467c928367443a17973)。
@@ -592,6 +620,34 @@ P1 安装器只自动切换相同 SQLite schema 的制品；跨 schema 包会在
 ## 验收边界
 
 统一安装、浏览器和真实服务仍需负责人按最终制品实测。实例与节点管理现在已有面板源码，但不在上述旧面板包中；实例终端、资源流的局部测试不替代 P1 的实际运行验收。
+
+## 实例定时任务第三方许可
+
+Cron 使用 `github.com/robfig/cron/v3` v3.0.1，随交付保留以下许可声明。 [原许可](https://github.com/robfig/cron/blob/v3.0.1/LICENSE)
+
+```text
+Copyright (C) 2012 Rob Figueiredo
+All Rights Reserved.
+
+MIT LICENSE
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ## 实例实时流第三方许可
 

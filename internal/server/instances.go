@@ -9,6 +9,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 func (s *Server) instanceActor(c *gin.Context, adminOnly, requireOrigin bool) (instances.Actor, bool) {
@@ -54,9 +55,12 @@ func (s *Server) instanceError(c *gin.Context, err error) {
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, instances.ErrForbidden):
 		status, message = http.StatusForbidden, err.Error()
-	case errors.Is(err, instances.ErrNotFound), errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrPluginNotFound):
+	case errors.Is(err, instances.ErrNotFound), errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrPluginNotFound), errors.Is(err, store.ErrInstanceScheduleNotFound):
 		status, message = http.StatusNotFound, err.Error()
-	case errors.Is(err, instances.ErrConflict), errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale):
+	case errors.Is(err, store.ErrInstanceScheduleAuthorization):
+		status, message = http.StatusForbidden, err.Error()
+	case errors.Is(err, instances.ErrConflict), errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale),
+		errors.Is(err, store.ErrInstanceScheduleConflict), errors.Is(err, store.ErrInstanceScheduleRequest), errors.Is(err, store.ErrInstanceScheduleName), errors.Is(err, store.ErrInstanceScheduleLimit):
 		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, nodes.ErrUnverified):
 		status, message = http.StatusBadGateway, "节点结果无法核实；请先查询原操作或实例状态"
@@ -167,6 +171,66 @@ func (s *Server) SaveInstanceEvents(c *gin.Context, id string) {
 		return
 	}
 	out, err := s.Instances.SaveEvents(c.Request.Context(), a, id, in)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) ListInstanceSchedules(c *gin.Context, id api.InstancePath) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.ListSchedules(c.Request.Context(), a, string(id))
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) CreateInstanceSchedule(c *gin.Context, id api.InstancePath) {
+	a, ok := s.instanceActor(c, false, true)
+	var in instances.CreateScheduleInput
+	if !ok || !bindJSONLimit(c, &in, 256<<10, "定时任务 JSON 正文超过 256 KiB，请减少动作参数后重试") {
+		return
+	}
+	out, err := s.Instances.CreateSchedule(c.Request.Context(), a, string(id), in)
+	s.instanceResponse(c, http.StatusCreated, out, err)
+}
+
+func (s *Server) GetInstanceSchedule(c *gin.Context, id api.InstancePath, scheduleID openapi_types.UUID) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.GetSchedule(c.Request.Context(), a, string(id), scheduleID.String())
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) UpdateInstanceSchedule(c *gin.Context, id api.InstancePath, scheduleID openapi_types.UUID) {
+	a, ok := s.instanceActor(c, false, true)
+	var in instances.UpdateScheduleInput
+	if !ok || !bindJSONLimit(c, &in, 256<<10, "定时任务 JSON 正文超过 256 KiB，请减少动作参数后重试") {
+		return
+	}
+	out, err := s.Instances.UpdateSchedule(c.Request.Context(), a, string(id), scheduleID.String(), in)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) DeleteInstanceSchedule(c *gin.Context, id api.InstancePath, scheduleID openapi_types.UUID) {
+	a, ok := s.instanceActor(c, false, true)
+	var in instances.DeleteScheduleInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	if err := s.Instances.DeleteSchedule(c.Request.Context(), a, string(id), scheduleID.String(), in); err != nil {
+		s.instanceError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) ListInstanceScheduleRuns(c *gin.Context, id api.InstancePath, scheduleID openapi_types.UUID) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.ScheduleRuns(c.Request.Context(), a, string(id), scheduleID.String())
 	s.instanceResponse(c, http.StatusOK, out, err)
 }
 

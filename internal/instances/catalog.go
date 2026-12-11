@@ -47,41 +47,47 @@ type ListPage struct {
 }
 
 // View 不直接序列化持久记录；普通用户只看到身份、时效和可用的运行能力。
+type InstanceCapabilitiesView struct {
+	ManagedStdin bool `json:"managedStdin"`
+}
+
 type View struct {
-	ID              string         `json:"id"`
-	NodeID          string         `json:"nodeId"`
-	NodeName        string         `json:"nodeName"`
-	Provider        string         `json:"provider"`
-	Name            string         `json:"name"`
-	Mode            string         `json:"mode"`
-	State           string         `json:"state"`
-	RunID           string         `json:"runId,omitempty"`
-	RunMode         string         `json:"runMode,omitempty"`
-	Terminal        bool           `json:"terminal"`
-	Resources       bool           `json:"resources"`
-	GracefulStop    bool           `json:"gracefulStop"`
-	ForceStop       bool           `json:"forceStop"`
-	Version         int64          `json:"version"`
-	Revision        int64          `json:"revision,omitempty"`
-	ObservedAt      *time.Time     `json:"observedAt,omitempty"`
-	ExpiresAt       *time.Time     `json:"expiresAt,omitempty"`
-	ExpiryPending   bool           `json:"expiryPending,omitempty"`
-	WorkDir         string         `json:"workDir,omitempty"`
-	StopInput       string         `json:"stopInput,omitempty"`
-	MemberIDs       *[]int64       `json:"memberIds,omitempty"`
-	AutoDelete      *bool          `json:"autoDelete,omitempty"`
-	DeleteAfterDays int            `json:"deleteAfterDays,omitempty"`
-	Config          map[string]any `json:"config,omitempty"`
-	External        bool           `json:"external,omitempty"`
-	Deleting        bool           `json:"deleting,omitempty"`
-	OperationID     string         `json:"operationId,omitempty"`
-	OperationStatus string         `json:"operationStatus,omitempty"`
+	ID              string                   `json:"id"`
+	NodeID          string                   `json:"nodeId"`
+	NodeName        string                   `json:"nodeName"`
+	Provider        string                   `json:"provider"`
+	Name            string                   `json:"name"`
+	Mode            string                   `json:"mode"`
+	State           string                   `json:"state"`
+	RunID           string                   `json:"runId,omitempty"`
+	RunMode         string                   `json:"runMode,omitempty"`
+	Terminal        bool                     `json:"terminal"`
+	Resources       bool                     `json:"resources"`
+	GracefulStop    bool                     `json:"gracefulStop"`
+	ForceStop       bool                     `json:"forceStop"`
+	Capabilities    InstanceCapabilitiesView `json:"capabilities"`
+	Version         int64                    `json:"version"`
+	Revision        int64                    `json:"revision,omitempty"`
+	ObservedAt      *time.Time               `json:"observedAt,omitempty"`
+	ExpiresAt       *time.Time               `json:"expiresAt,omitempty"`
+	ExpiryPending   bool                     `json:"expiryPending,omitempty"`
+	WorkDir         string                   `json:"workDir,omitempty"`
+	StopInput       string                   `json:"stopInput,omitempty"`
+	MemberIDs       *[]int64                 `json:"memberIds,omitempty"`
+	AutoDelete      *bool                    `json:"autoDelete,omitempty"`
+	DeleteAfterDays int                      `json:"deleteAfterDays,omitempty"`
+	Config          map[string]any           `json:"config,omitempty"`
+	External        bool                     `json:"external,omitempty"`
+	Deleting        bool                     `json:"deleting,omitempty"`
+	OperationID     string                   `json:"operationId,omitempty"`
+	OperationStatus string                   `json:"operationStatus,omitempty"`
 }
 
 func (s *Service) catalogView(r Record, admin bool, config map[string]any, c instancewire.Caps) View {
 	v := View{ID: r.ID, NodeID: r.NodeID, NodeName: r.NodeName, Provider: r.Provider, Name: r.Name, Mode: r.Mode,
 		State: r.State, RunID: r.RunID, RunMode: r.RunMode, Terminal: r.Terminal, Resources: r.Resources,
-		Version: r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting}
+		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin},
+		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting}
 	if v.State == "" {
 		v.State = "unknown"
 	}
@@ -599,7 +605,13 @@ func (s *Service) Assign(ctx context.Context, actor Actor, id string, in Assignm
 	expiry := !catalogSameTime(r.ExpiresAt, next.ExpiresAt) || r.AutoDelete != next.AutoDelete || r.DeleteAfterDays != next.DeleteAfterDays
 	if members || expiry {
 		next.Version++
-		if err := s.update(ctx, next); err != nil {
+		var err error
+		if members {
+			err = s.updateAssignment(ctx, next)
+		} else {
+			err = s.update(ctx, next)
+		}
+		if err != nil {
 			return View{}, err
 		}
 		s.changed()

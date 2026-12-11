@@ -6,6 +6,7 @@ import {
   IconActivity,
   IconArrowLeft,
   IconBolt,
+  IconCalendarClock,
   IconChevronRight,
   IconClock,
   IconCopy,
@@ -46,6 +47,7 @@ import { DeleteDialog } from './dialogs/DeleteDialog';
 import { OperationDialog } from './dialogs/OperationDialog';
 import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
+import { SchedulesDialog } from './schedules/SchedulesDialog';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { useSession } from '../../../auth/SessionProvider';
 import { StatusDot } from '../../../components/StatusDot';
@@ -108,6 +110,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [operationOpen, setOperationOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
   const fileTriggerRef = useRef<HTMLElement | null>(null);
   const closeFiles = useCallback(() => {
@@ -148,6 +151,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setOperationOpen(false);
     setFilesOpen(false);
     setEventsOpen(false);
+    setSchedulesOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
     setDispatching(null);
@@ -497,6 +501,17 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               onClick={() => setEventsOpen(true)}
             >
               事件管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+            </Button>
+            <Button
+              theme="borderless"
+              icon={<IconCalendarClock />}
+              className={styles.railAction}
+              aria-haspopup="dialog"
+              aria-expanded={schedulesOpen}
+              disabled={extras.deleting}
+              onClick={() => setSchedulesOpen(true)}
+            >
+              定时任务 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
           </div>
           {isAdmin ? (
@@ -939,6 +954,16 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         expired={expiryMeta.expired}
         onClose={() => setEventsOpen(false)}
         onSaved={reload}
+      />
+
+      <SchedulesDialog
+        visible={schedulesOpen}
+        instanceId={instance.id}
+        instanceName={instance.name}
+        expired={expiryMeta.expired}
+        deleting={extras.deleting === true}
+        onClose={() => setSchedulesOpen(false)}
+        onChanged={reload}
       />
 
       <Modal

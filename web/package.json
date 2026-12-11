@@ -17,7 +17,8 @@
     "test:openapi": "node --test tests/openapi.test.mjs",
     "test:upgrade": "node --test tests/system-upgrade.test.mjs",
     "test:instances": "node --test tests/instances.test.mjs",
-    "test:detail": "node --test tests/instance-detail.test.mjs"
+    "test:detail": "node --test tests/instance-detail.test.mjs",
+    "test:schedules": "node --test tests/instance-schedules.test.mjs"
   },
   "dependencies": {
     "@douyinfe/semi-icons": "2.105.2",

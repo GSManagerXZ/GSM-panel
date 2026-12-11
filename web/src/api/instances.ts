@@ -59,6 +59,8 @@ export interface NativeInstanceConfig {
   cols?: number;
   rows?: number;
   stopOnStdinEof?: boolean;
+  /** 普通进程的受管 stdin（定时任务发送命令用），下次启动生效；旧节点不返回该字段时原样保留 */
+  managedStdin?: boolean;
 }
 
 /** process.docker 的配置；宿主与容器路径是两套命名空间 */
@@ -85,6 +87,8 @@ export interface InstanceFeatures {
   stopInput?: boolean;
   /** 普通进程记录日志开关 */
   recordLogs?: boolean;
+  /** 普通进程受管 stdin；只有后端明确报出 true 时才显示开关，PTY/Docker 不显示 */
+  managedStdin?: boolean;
 }
 
 export interface InstanceSummary {
@@ -155,6 +159,8 @@ export interface InstanceCapabilities {
   workingDir?: boolean;
   limits?: boolean;
   stopInput?: boolean;
+  /** 普通进程受管 stdin：只在 native 普通进程且后端明确给出时显示开关 */
+  managedStdin?: boolean;
 }
 
 export interface InstanceList {
@@ -179,6 +185,8 @@ export interface InstanceModeCaps {
   forceStop?: boolean;
   stopInput?: boolean;
   stopOnStdinEof?: boolean;
+  /** 普通进程受管 stdin（native 模式） */
+  managedStdin?: boolean;
 }
 
 /**

@@ -110,7 +110,7 @@ func (s *Service) planPower(ctx context.Context, a Actor, r Record, action strin
 	op := s.newOperation(a, r, action, false)
 	op.Name = p.Name
 	bindPower(&op, r, p)
-	if action == "start" || (saved && stoppedState(p.State)) {
+	if action == "start" || (saved || a.Scheduled && action == "restart") && stoppedState(p.State) {
 		if !stoppedState(p.State) {
 			return operationRecord{}, fmt.Errorf("%w：未确认实例已停止", ErrConflict)
 		}
@@ -120,7 +120,7 @@ func (s *Service) planPower(ctx context.Context, a Actor, r Record, action strin
 			return operationRecord{}, fmt.Errorf("%w：无法确认可停止的原运行代次", ErrConflict)
 		}
 		step := stopAction(r.Provider)
-		if action == "stop" && r.Provider == instancewire.Native && op.RunMode == "pty" && op.StopInput == "" {
+		if !a.Scheduled && action == "stop" && r.Provider == instancewire.Native && op.RunMode == "pty" && op.StopInput == "" {
 			step = directStopAction
 		}
 		addStep(&op, step, "")

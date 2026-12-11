@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 func (s *Service) Run(ctx context.Context) {
+	s.scheduleStartedAt = s.now().UTC()
 	var files sync.WaitGroup
 	files.Go(func() { s.runFileReceipts(ctx) })
+	files.Go(func() { s.runSchedules(ctx) })
 	defer files.Wait()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -159,7 +162,7 @@ func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
 		}
 	}
 	observedExit := false
-	if (op.Provider == instancewire.Native || op.Provider == instancewire.Docker) && op.RunID != "" &&
+	if op.ScheduleRunID == "" && (op.Provider == instancewire.Native || op.Provider == instancewire.Docker) && op.RunID != "" &&
 		(op.Action == "stop" || op.Action == "restart") && stoppingAction(step.Action) &&
 		(result.State == "unknown" || result.State == "succeeded" && !receivedStep(op, i, result.Result)) {
 		// Docker 有未决控制时 instance.get 不报告退出；不能绕过节点保护。
@@ -178,6 +181,9 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 	}
 	if r.NodeID != op.NodeID || r.Provider != op.Provider || r.RemoteID != op.RemoteID || r.RemoteID == "" {
 		return s.rejectPending(ctx, op, i, r, "原实例所有者或实例编号已变化")
+	}
+	if op.ScheduleRunID != "" && op.CreatedAt.Before(s.scheduleStartedAt) {
+		return s.rejectPending(ctx, op, i, r, "面板重启前该电源步骤尚未派发，恢复后不补发")
 	}
 	if op.Automatic {
 		if !sameExpiry(*op, r) || !expiredAt(r, s.now()) || op.Action == "delete" && !deletionDue(r, s.now()) {
@@ -379,8 +385,26 @@ func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) 
 	step.Status, step.Message = opReview, "已写入原派发意图，尚未确认回执"
 	op.CleanupRetryAt = nil
 	op.Status, op.Message = opRunning, "正在核对原操作回执"
-	if err := s.writeOperation(ctx, op, false); err != nil {
-		return err
+	var intentErr error
+	if op.ScheduleRunID != "" {
+		intentErr = s.writeScheduledOperationIntent(ctx, op)
+	} else {
+		intentErr = s.writeOperation(ctx, op, false)
+	}
+	if intentErr != nil {
+		switch {
+		case errors.Is(intentErr, store.ErrInstanceScheduleBusy), errors.Is(intentErr, store.ErrInstanceScheduleAuthorization), errors.Is(intentErr, store.ErrInstanceScheduleConflict), errors.Is(intentErr, store.ErrNodeMaintenance):
+			message := "定时任务或原运行状态已变化，本步骤未派发"
+			if errors.Is(intentErr, store.ErrInstanceScheduleBusy) {
+				message = "实例仍有未结束操作，本定时任务步骤未派发"
+			} else if errors.Is(intentErr, store.ErrInstanceScheduleAuthorization) {
+				message = "定时任务授权已失效，本步骤未派发；请核对计划"
+			}
+			step.Status, step.Message = opFailed, message
+			return s.recordOperationState(ctx, op, opFailed, message)
+		default:
+			return intentErr
+		}
 	}
 	var err error
 	var out map[string]any
@@ -445,6 +469,9 @@ func canRecheckCleanup(op operationRecord, i int) bool {
 const cleanupRetryInterval = 5 * time.Second
 
 func (s *Service) awaitStep(ctx context.Context, op *operationRecord, i int, msg string) error {
+	if op.ScheduleRunID != "" {
+		return s.setStepState(ctx, op, i, opFailed, msg+"；本轮已结束，节点恢复后不补发")
+	}
 	if canRecheckCleanup(*op, i) {
 		msg += "；清理步骤尚未派发，保留关联并按原清单复核，不更换目标或授权"
 		retryAt := s.now().UTC().Add(cleanupRetryInterval)
@@ -550,6 +577,10 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		}
 		if stoppingAction(st.Action) {
 			op.StopMode = str(result.Result, "stopMode")
+		}
+		if st.Action == startAction && op.ScheduleRunID != "" {
+			snapshot, _ := instancewire.DecodeSnapshot(op.Provider, result.Result)
+			op.ResultRunID, op.ResultRunMode = snapshot.RunID, snapshot.RunMode
 		}
 		return s.confirmStep(ctx, &op, i, "已核实原任务回执与目标")
 	case "failed":

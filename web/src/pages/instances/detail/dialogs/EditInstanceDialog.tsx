@@ -56,6 +56,7 @@ const NEXT_RUN_FIELDS: Array<{ key: string; text: string }> = [
   { key: 'env', text: '环境变量键值（Docker）' },
   { key: 'workdir', text: '容器内工作目录与实例工作目录' },
   { key: 'limits', text: 'CPU / 内存 / 任务数启动限额' },
+  { key: 'stdin', text: '受管 stdin 开关（普通进程；定时任务发送命令用）' },
 ];
 
 /**

@@ -29,6 +29,29 @@ CREATE TABLE IF NOT EXISTS panel_instance_file_receipts (
 );
 CREATE INDEX IF NOT EXISTS panel_instance_file_receipts_expiry ON panel_instance_file_receipts(expires_at);
 CREATE INDEX IF NOT EXISTS panel_instance_file_receipts_due ON panel_instance_file_receipts(renew_at) WHERE renew_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS panel_instance_schedules (
+ id TEXT PRIMARY KEY, instance_id TEXT NOT NULL, node_id TEXT NOT NULL, owner_id INTEGER NOT NULL,
+ owner_role TEXT NOT NULL CHECK(owner_role IN ('admin','user')), owner_generation INTEGER NOT NULL,
+ version INTEGER NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, request_id TEXT NOT NULL, request_owner_id INTEGER NOT NULL, payload_digest TEXT NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('active','paused','completed','deleted','detached')),
+ next_sec INTEGER, next_nano INTEGER, remaining_count INTEGER CHECK(remaining_count>=0),
+ created_sec INTEGER NOT NULL, created_nano INTEGER NOT NULL, updated_sec INTEGER NOT NULL, updated_nano INTEGER NOT NULL,
+ last_sec INTEGER, last_nano INTEGER, data BLOB NOT NULL,
+ UNIQUE(instance_id,request_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS panel_instance_schedule_active_name ON panel_instance_schedules(instance_id,name_key) WHERE status IN ('active','paused');
+CREATE INDEX IF NOT EXISTS panel_instance_schedule_due ON panel_instance_schedules(next_sec,next_nano,id) WHERE status='active' AND next_sec IS NOT NULL;
+CREATE INDEX IF NOT EXISTS panel_instance_schedule_node ON panel_instance_schedules(node_id);
+CREATE TABLE IF NOT EXISTS panel_instance_schedule_runs (
+ id TEXT PRIMARY KEY, schedule_id TEXT NOT NULL, instance_id TEXT NOT NULL, node_id TEXT NOT NULL,
+ schedule_version INTEGER NOT NULL, trigger_sec INTEGER NOT NULL, trigger_nano INTEGER NOT NULL,
+ status TEXT NOT NULL, revision INTEGER NOT NULL, updated_sec INTEGER NOT NULL, updated_nano INTEGER NOT NULL,
+ operation_id TEXT NOT NULL DEFAULT '', data BLOB NOT NULL,
+ UNIQUE(schedule_id,trigger_sec,trigger_nano)
+);
+CREATE INDEX IF NOT EXISTS panel_instance_schedule_live_runs ON panel_instance_schedule_runs(instance_id,id)
+ WHERE status NOT IN ('completed','failed','skipped','cancelled');
+CREATE INDEX IF NOT EXISTS panel_instance_schedule_run_node ON panel_instance_schedule_runs(node_id);
 DROP TRIGGER IF EXISTS panel_node_pending_instance;
 `
 

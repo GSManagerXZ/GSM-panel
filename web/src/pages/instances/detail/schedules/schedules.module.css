@@ -1,0 +1,511 @@
+/* 定时任务弹窗：只使用 --semi-color-* 语义变量，随浅色/深色主题切换；不覆写 Semi 变量 */
+
+/* 弹窗底部操作区：距弹窗底部留白 ≥ 18px */
+.dialogFooter {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 18px;
+}
+
+.loadingBox {
+  padding: 8px 0;
+}
+
+.topBanner {
+  margin-bottom: 12px;
+}
+
+/* 顶部配额行：左侧事实说明，右侧刷新与新建 */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.metaText {
+  margin: 0;
+  min-width: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.toolbarActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 列表顶部口径说明：离线跳过与次数扣减 */
+.listHint {
+  margin: 0 0 12px;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+/* 页内警示框：与事件管理弹窗同一口径 */
+.warnBox {
+  background: color-mix(in srgb, var(--semi-color-warning-light-default) 45%, var(--semi-color-bg-1));
+  color: var(--semi-color-text-0);
+  border: 1px solid color-mix(in srgb, var(--semi-color-warning) 38%, var(--semi-color-border));
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+  word-break: break-word;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.emptyBox {
+  padding: 18px 12px 8px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 12px;
+  background: var(--semi-color-fill-0);
+}
+
+/* 单个任务卡：标题行 + 事实网格 + 动作序列 */
+.card {
+  min-width: 0;
+  padding: 12px 16px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background: var(--semi-color-bg-1);
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.cardTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cardActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cardNote {
+  margin: 6px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--semi-color-fill-0);
+}
+
+.metaItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.metaLabel {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.metaValue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+/* 动作序列：有序列表自带顺序语义 */
+.actionBlock {
+  margin-top: 10px;
+}
+
+.actionBlockTitle {
+  margin: 0 0 4px;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.actionList {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+
+.actionItem {
+  overflow-wrap: anywhere;
+}
+
+.actionUnsupported {
+  margin-left: 6px;
+  color: var(--semi-color-warning);
+  font-size: 11.5px;
+}
+
+/* 表单 */
+.formSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+
+.formSectionHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 2px;
+}
+
+.formSectionTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.formSectionHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.fieldHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.inlineRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inlineLabel {
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+}
+
+.timeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.timeUnit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+}
+
+.weekdayRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.zoneRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rulePreview {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+/* 动作编辑器 */
+.actionsEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.actionRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background: var(--semi-color-fill-0);
+}
+
+.actionIndex {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 4px;
+  border-radius: 6px;
+  background: var(--semi-color-bg-1);
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.actionBody {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.actionTypeSelect {
+  width: 160px;
+  flex: none;
+}
+
+.actionParam {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.actionRowButtons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.actionHint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.actionErrorRow {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.addRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 执行记录 */
+.runsList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.runCard {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background: var(--semi-color-bg-1);
+}
+
+.runHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.runMeta {
+  margin: 4px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.runMessage {
+  margin: 4px 0 0;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stepList {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stepRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--semi-color-fill-0);
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--semi-color-text-0);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.stepMeta {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* 窄屏：弹窗内全部单列，动作行改为纵向堆叠 */
+@media (max-width: 720px) {
+  .metaGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .actionRow {
+    flex-wrap: wrap;
+  }
+
+  .actionBody {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actionTypeSelect {
+    width: 100%;
+  }
+
+  .actionRowButtons {
+    margin-left: auto;
+  }
+
+  .cardActions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .timeRow {
+    gap: 4px 8px;
+  }
+}

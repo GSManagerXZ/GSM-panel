@@ -69,15 +69,20 @@ func DefiniteRejection(err error) bool {
 }
 
 func (s *Service) onNode(ctx context.Context, node string, run func(store.Node, *agentclient.Client) error) error {
-	entered := false
+	var verified store.Node
+	var client *agentclient.Client
 	err := s.access(ctx, node, func(n store.Node, c *agentclient.Client) error {
-		entered = true
-		return run(n, c)
+		verified, client = n, c
+		return nil
 	})
-	if !entered && err != nil {
+	if err != nil {
 		return undispatched{err}
 	}
-	return err
+	if client == nil {
+		return undispatched{errors.New("未取得已核实的节点连接")}
+	}
+	// 节点移除和维护会关闭此连接；单个实例的 RPC 不占其他实例的节点锁。
+	return run(verified, client)
 }
 
 func invoke(ctx context.Context, c *agentclient.Client, req *pb.InvokeRequest) (*pb.InvokeReply, error) {
