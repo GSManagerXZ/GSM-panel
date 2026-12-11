@@ -127,7 +127,24 @@ Linux x86_64，要求 systemd 和 glibc 2.39 或更新。联合包清单 v3，�
 
 在「实例列表 → 实例详情 → 事件管理」配置崩溃重启和随 Agent 自启动，查看最近动作与熔断状态。面板通过节点能力识别旧插件或旧 Runner。对应提交为 [Panel `db9f220`](https://github.com/GSManagerXZ/GSM-panel/commit/db9f22055b84479b195bee68498718fc8a00165b) 和 [Agent `eab3960`](https://github.com/GSManagerXZ/GSM-agent/commit/eab3960321c7a8189ba62467c928367443a17973)。
 
-**Agent 已构建交付，未实测。** Windows 与 Linux 均含 Agent `0.8.0` 和 `process.native` `0.3.0`，其中原生 Worker 和 Runner 共用插件二进制。Linux 另含 `process.docker` `0.2.1`，套件需要 glibc 2.39 或更新版本。
+##### Linux x86_64 事件策略保存修正版
+
+节点加载 `process.docker 0.2.1` 或 `process.native 0.3.0` 后，面板保存事件策略仍可能返回 500。插件收到 Protobuf `Struct` 转换出的浮点表示，例如 `3.0`，旧版会拒绝将它读成整数，策略因此未写入。若之前收到保存失败，先重新打开「事件管理」读回当前配置。
+
+修正版独立插件包含 `process.docker 0.2.2` 和 `process.native 0.3.1`，要求 Agent `>=0.8.0`、IPC 1。配套本机入口要求 glibc `>=2.39`。Docker 实例如 MC Java 只需选择 `process.docker`。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| [Linux x86_64 插件包](../../GSM-agent/target/delivery/instance-events-save-linux-20261211/gsm-agent-linux-x86_64.tar.gz) | `82f45c4a04e01bc901e49c8bc81b37abdc0bb4c039654c3f2444c3e32ae3cc74` |
+| [同批安装脚本](../../GSM-agent/target/delivery/instance-events-save-linux-20261211/gsm-setup.sh) | `ac184567cfad1c58f54f8d659507bb0380db435bd4d4f533bd9a9836681b826f` |
+
+节点允许未签名的独立插件包时，从「设置 → 升级/安装插件」上传并选择插件和节点。本机更新时把两件文件放在同一目录，运行 `bash gsm-setup.sh`，从菜单 **4. 从离线包安装 / 更新组件** 选所需插件。更新成功后重新打开事件管理，保存一次，再打开核对策略。需要回退时，先核对在途操作，再用配套的旧包和安装入口恢复目标插件。回退到旧版会再次出现该保存兼容问题。
+
+**已构建交付，网页和在役节点更新待验收。** Linux 两插件定向测试共 106 项通过。最终载荷在隔离环境验证了 Struct 数值经 Worker IPC 后的策略保存、读回、非法值拒绝，以及旧 Worker 回读新版保存的整数状态。面板正式解析器已核对归档摘要和插件分类。
+
+##### 首次发布的框架与插件制品
+
+初版 Windows 与 Linux 均含 Agent `0.8.0` 和 `process.native` `0.3.0`，其中原生 Worker 和 Runner 共用插件二进制。初版 Linux 另含 `process.docker` `0.2.1`，套件需要 glibc 2.39 或更新版本。
 
 | 平台 | 内容 | 离线包及 SHA-256 | 同目录安装入口及 SHA-256 |
 | --- | --- | --- | --- |
