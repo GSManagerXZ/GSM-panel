@@ -32,6 +32,93 @@
     0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
 }
 
+/* 本人服务端在途批次：步骤一、二共用一张卡片，始终在向导卡片之上 */
+
+.batchCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 20px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
+}
+
+.batchTitleGroup {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.batchList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.batchItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 11px 14px;
+}
+
+.batchItem + .batchItem {
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.batchMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.batchHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.batchName {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.batchMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.batchHint {
+  margin: 2px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 /* 步骤一：固定上传压缩包 */
 
 .dropzone {
@@ -253,6 +340,13 @@
   flex-wrap: wrap;
 }
 
+.sectionHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+
 .sectionTitle {
   margin: 0;
   color: var(--semi-color-text-0);
@@ -314,6 +408,30 @@
 
 .componentCardReadonly {
   opacity: 0.78;
+}
+
+/* 可多选的独立插件：className 落在 Semi Checkbox 外壳上，视觉复用组件卡片 */
+.componentChoice {
+  cursor: pointer;
+}
+
+.componentChoice:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 50%, var(--semi-color-border));
+  background-color: var(--semi-color-bg-1);
+}
+
+.componentChoice:focus-within {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 1px;
+}
+
+.componentCardBody {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  width: 100%;
+  min-width: 0;
 }
 
 .componentLeft {
@@ -680,6 +798,15 @@
     padding: 12px 14px;
   }
 
+  .batchCard {
+    padding: 14px 16px;
+  }
+
+  .batchItem {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .stepCard {
     padding: 16px;
   }
@@ -690,6 +817,14 @@
   }
 
   .componentCard {
+    flex-direction: column;
+  }
+
+  .componentChoice {
+    flex-direction: row;
+  }
+
+  .componentCardBody {
     flex-direction: column;
   }
 

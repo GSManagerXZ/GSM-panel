@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
@@ -80,7 +81,15 @@ func (s *Server) ListNodeUpgradeTargets(c *gin.Context, id api.NodeInspectionPat
 	if params.ComponentId != nil {
 		componentID = *params.ComponentId
 	}
-	out, err := s.NodeUpgrade.Targets(ctx, inspection, ns, s.HTTPS, componentID)
+	var componentIDs []string
+	if params.ComponentIds != nil {
+		if params.ComponentId != nil {
+			s.nodeUpgradeError(c, nodeupgrade.ErrInvalid)
+			return
+		}
+		componentIDs = strings.Split(*params.ComponentIds, ",")
+	}
+	out, err := s.NodeUpgrade.Targets(ctx, inspection, ns, s.HTTPS, componentID, componentIDs...)
 	if err != nil {
 		s.nodeUpgradeError(c, err)
 		return

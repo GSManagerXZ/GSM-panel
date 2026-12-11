@@ -1,4 +1,4 @@
-import { Tag } from '@douyinfe/semi-ui';
+import { Checkbox, Tag } from '@douyinfe/semi-ui';
 import {
   IconArchive,
   IconComponent,
@@ -9,7 +9,10 @@ import {
 import type { InspectionResult } from '../../api/systemUpgrade';
 import { platformLabel, signatureMeta, textOr } from '../../lib/systemUpgrade';
 import {
-  sameUpgradeSelection,
+  isNodeComponentSelected,
+  selectablePluginIds,
+  toggleAllNodeComponents,
+  toggleNodeComponent,
   type UpgradeComponentItem,
   type UpgradeComponentKind,
   type UpgradeTargetSelection,
@@ -43,7 +46,7 @@ function componentIcon(kind: UpgradeComponentKind) {
 
 /**
  * 步骤二组件清单：展示压缩包基础信息与自动识别出的更新组件列表。
- * 多个可更新组件时支持单选切换，面板与节点操作仍分别确认、互不捆绑。
+ * 独立插件可多选并按包内插件全选；面板、Agent 与文件组件组合仍单选，两类互斥。
  */
 export function InspectionPreview({
   result,
@@ -56,6 +59,39 @@ export function InspectionPreview({
   const sha256 = (result.archiveSha256 ?? '').trim();
   const selectableCount = items.filter((item) => item.selectable && item.selection !== undefined).length;
   const actionableCount = items.filter((item) => item.actionable).length;
+  const pluginIds = selectablePluginIds(items);
+  const selectedPluginCount = pluginIds.filter((id) => isNodeComponentSelected(selected, id)).length;
+  const allPluginsSelected = pluginIds.length > 0 && selectedPluginCount === pluginIds.length;
+  const somePluginsSelected = selectedPluginCount > 0 && !allPluginsSelected;
+  const panelSelected = selected?.kind === 'panel';
+
+  const renderBody = (item: UpgradeComponentItem) => (
+    <>
+      <div className={styles.componentLeft}>
+        <span className={styles.componentIcon}>{componentIcon(item.kind)}</span>
+        <div className={styles.componentInfo}>
+          <div className={styles.componentHead}>
+            <span className={styles.componentName}>{item.title}</span>
+            {item.code === undefined ? null : (
+              <span className={`${styles.componentCode} ${pageStyles.mono}`}>{item.code}</span>
+            )}
+          </div>
+          {item.dependenciesText === undefined ? null : (
+            <p className={styles.componentReason}>依赖：{item.dependenciesText}</p>
+          )}
+          {item.reason === undefined ? null : (
+            <p className={styles.componentReason}>{item.reason}</p>
+          )}
+        </div>
+      </div>
+      <div className={styles.componentRight}>
+        <span className={`${styles.componentVersion} ${pageStyles.mono}`}>{item.versionText}</span>
+        <Tag size="small" color={item.statusTone}>
+          {item.statusLabel}
+        </Tag>
+      </div>
+    </>
+  );
 
   return (
     <>
@@ -81,7 +117,22 @@ export function InspectionPreview({
           <h2 id="upgrade-components-title" className={styles.sectionTitle}>
             更新组件
           </h2>
-          {selectableCount > 1 ? (
+          {pluginIds.length > 1 ? (
+            <div className={styles.sectionHeadActions}>
+              <span className={styles.sectionHint}>
+                已选 <span className={pageStyles.mono}>{selectedPluginCount}</span> /{' '}
+                <span className={pageStyles.mono}>{pluginIds.length}</span> 个插件
+              </span>
+              <Checkbox
+                checked={allPluginsSelected}
+                indeterminate={somePluginsSelected}
+                disabled={disabled}
+                onChange={(event) => onSelect(toggleAllNodeComponents(items, event.target.checked === true))}
+              >
+                全选插件
+              </Checkbox>
+            </div>
+          ) : selectableCount > 1 ? (
             <span className={styles.sectionHint}>请选择一个组件</span>
           ) : actionableCount === 0 ? (
             <Tag size="small" color="grey">
@@ -95,64 +146,63 @@ export function InspectionPreview({
         ) : (
           <ul className={styles.componentList} aria-label="识别到的更新组件">
             {items.map((item) => {
+              const itemSelection = item.selection;
+              const componentId =
+                itemSelection?.kind === 'node' ? itemSelection.componentIds[0] : undefined;
+              const isMultiPlugin =
+                item.kind === 'plugin' &&
+                item.selectable &&
+                item.actionable &&
+                componentId !== undefined;
               const isSelected =
-                item.selection !== undefined && sameUpgradeSelection(selected, item.selection);
+                itemSelection?.kind === 'panel'
+                  ? panelSelected
+                  : componentId !== undefined && isNodeComponentSelected(selected, componentId);
               const canClick =
-                selectableCount > 1 && item.selectable && item.selection !== undefined && !disabled;
+                selectableCount > 1 && item.selectable && itemSelection !== undefined && !disabled;
               const cardClass = [
                 styles.componentCard,
-                canClick ? styles.componentCardSelectable : '',
+                isMultiPlugin ? styles.componentChoice : '',
+                canClick && !isMultiPlugin ? styles.componentCardSelectable : '',
                 isSelected ? styles.componentCardSelected : '',
                 !item.actionable ? styles.componentCardReadonly : '',
               ]
                 .filter(Boolean)
                 .join(' ');
 
-              const content = (
-                <>
-                  <div className={styles.componentLeft}>
-                    <span className={styles.componentIcon}>{componentIcon(item.kind)}</span>
-                    <div className={styles.componentInfo}>
-                      <div className={styles.componentHead}>
-                        <span className={styles.componentName}>{item.title}</span>
-                        {item.code === undefined ? null : (
-                          <span className={`${styles.componentCode} ${pageStyles.mono}`}>
-                            {item.code}
-                          </span>
-                        )}
-                      </div>
-                      {item.dependenciesText === undefined ? null : (
-                        <p className={styles.componentReason}>依赖：{item.dependenciesText}</p>
-                      )}
-                      {item.reason === undefined ? null : (
-                        <p className={styles.componentReason}>{item.reason}</p>
-                      )}
-                    </div>
-                  </div>
-                  <div className={styles.componentRight}>
-                    <span className={`${styles.componentVersion} ${pageStyles.mono}`}>
-                      {item.versionText}
-                    </span>
-                    <Tag size="small" color={item.statusTone}>
-                      {item.statusLabel}
-                    </Tag>
-                  </div>
-                </>
-              );
+              if (isMultiPlugin && componentId !== undefined) {
+                return (
+                  <li key={item.key}>
+                    <Checkbox
+                      className={cardClass}
+                      checked={isSelected}
+                      disabled={disabled}
+                      onChange={(event) =>
+                        onSelect(
+                          toggleNodeComponent(selected, componentId, event.target.checked === true),
+                        )
+                      }
+                      aria-label={`选择插件 ${item.title}`}
+                    >
+                      <span className={styles.componentCardBody}>{renderBody(item)}</span>
+                    </Checkbox>
+                  </li>
+                );
+              }
 
               return (
                 <li key={item.key}>
-                  {canClick && item.selection !== undefined ? (
+                  {canClick && itemSelection !== undefined && !isMultiPlugin ? (
                     <button
                       type="button"
                       className={cardClass}
                       aria-pressed={isSelected}
-                      onClick={() => onSelect(item.selection!)}
+                      onClick={() => onSelect(itemSelection)}
                     >
-                      {content}
+                      {renderBody(item)}
                     </button>
                   ) : (
-                    <div className={cardClass}>{content}</div>
+                    <div className={cardClass}>{renderBody(item)}</div>
                   )}
                 </li>
               );

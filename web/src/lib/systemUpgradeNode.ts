@@ -34,11 +34,50 @@ export function nodeComponentLabel(componentId: string): string {
     : componentId;
 }
 
-export function nodeTargetsPath(inspectionID: string, componentId?: string): string {
+/** 组件集合的稳定顺序：去空、去重、排序；请求、回执与本地记录都按它比较 */
+export function normalizeComponentIds(componentIds: readonly string[]): string[] {
+  const unique: string[] = [];
+  for (const value of componentIds) {
+    const id = value.trim();
+    if (id !== '' && !unique.includes(id)) {
+      unique.push(id);
+    }
+  }
+  return unique.sort();
+}
+
+export function sameComponentSet(left: readonly string[], right: readonly string[]): boolean {
+  const a = normalizeComponentIds(left);
+  const b = normalizeComponentIds(right);
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** 批次标题用已核实的组件集合；文件组件组合整体是一个组件，不拆开执行器 */
+export function nodeSelectionLabel(componentIds: readonly string[]): string {
+  const ids = normalizeComponentIds(componentIds);
+  if (ids.length === 0) {
+    return '未选择组件';
+  }
+  if (ids.length === 1) {
+    return nodeComponentLabel(ids[0]);
+  }
+  return ids.map((id) => nodeComponentLabel(id)).join('、');
+}
+
+/**
+ * 单选仍用原 componentId 查询参数；多选用 componentIds 逗号拼接。
+ * Agent 本体包沿用原省略参数的写法。
+ */
+export function nodeTargetsPath(inspectionID: string, componentIds?: readonly string[]): string {
   const path = `/api/v1/system-upgrade/inspections/${encodeURIComponent(inspectionID)}/node-targets`;
-  return componentId === undefined || componentId === AGENT_COMPONENT_ID
-    ? path
-    : `${path}?${new URLSearchParams({ componentId })}`;
+  const ids = normalizeComponentIds(componentIds ?? []);
+  if (ids.length === 0 || (ids.length === 1 && ids[0] === AGENT_COMPONENT_ID)) {
+    return path;
+  }
+  if (ids.length === 1) {
+    return `${path}?${new URLSearchParams({ componentId: ids[0] })}`;
+  }
+  return `${path}?${new URLSearchParams({ componentIds: ids.join(',') })}`;
 }
 
 export function nodePluginChoices(result: InspectionResult | undefined): string[] {
@@ -52,6 +91,52 @@ function componentField(record: Record<string, unknown>): string | undefined {
   if (record.componentId === undefined) return AGENT_COMPONENT_ID;
   const value = textField(record, 'componentId');
   return value === '' ? undefined : value;
+}
+
+/** 组件 ID 列表：undefined=字段缺失，null=格式不合法（缺字段或重复项都按不合法处理） */
+function parseOptionalComponentIds(value: unknown): string[] | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      return null;
+    }
+    const id = item.trim();
+    if (id === '' || ids.includes(id)) {
+      return null;
+    }
+    ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * 归一化响应里的组件集合：优先 componentIds 数组；只有单选时回退原 componentId。
+ * 同时给出两个字段时必须互相一致（排序后加号拼接），否则不采用该回执。
+ */
+function resolveComponentIds(record: Record<string, unknown>): string[] | null {
+  const explicit = parseOptionalComponentIds(record.componentIds);
+  if (explicit === null) {
+    return null;
+  }
+  if (explicit !== undefined) {
+    if (explicit.length === 0) {
+      return null;
+    }
+    const sorted = normalizeComponentIds(explicit);
+    const joined = textField(record, 'componentId');
+    if (joined !== undefined && joined !== '' && joined !== sorted.join('+')) {
+      return null;
+    }
+    return sorted;
+  }
+  const componentId = componentField(record);
+  return componentId === undefined ? null : [componentId];
 }
 
 export function nodeApplicationsPath(inspectionID: string): string {
@@ -90,7 +175,10 @@ export interface NodeTargetStatusMeta {
   description: string;
 }
 
-export function nodeTargetStatusMeta(status: string, operation?: 'install' | 'upgrade'): NodeTargetStatusMeta {
+export function nodeTargetStatusMeta(
+  status: string,
+  operation?: 'install' | 'upgrade' | 'mixed',
+): NodeTargetStatusMeta {
   switch (status) {
     case 'pending':
       return {
@@ -192,6 +280,34 @@ export function isTerminalNodeApplicationStatus(status: string): boolean {
 
 export function isActiveNodeApplicationTargetStatus(status: string): boolean {
   return nodeTargetStatusMeta(status).active;
+}
+
+export interface NodeOperationMeta {
+  label: string;
+  tone: NodeUpgradeTone;
+  description: string;
+}
+
+/** 逐节点的安装/升级意图；混合表示该节点只缺失部分组件，首装清单见 installComponentIds */
+export function nodeOperationMeta(operation: string | undefined): NodeOperationMeta {
+  switch (operation) {
+    case 'install':
+      return { label: '安装', tone: 'violet', description: '节点上还没有这些组件，本次首次安装。' };
+    case 'upgrade':
+      return { label: '升级', tone: 'blue', description: '节点已有这些组件，本次更新到包内版本。' };
+    case 'mixed':
+      return {
+        label: '安装 + 升级',
+        tone: 'violet',
+        description: '节点只缺失部分组件，本次同时安装与更新。',
+      };
+    default:
+      return {
+        label: '未返回',
+        tone: 'grey',
+        description: '后端没有给出安装或升级意图，页面不推测。',
+      };
+  }
 }
 
 export function isNodeBatchTerminal(batch: NodeApplicationBatch): boolean {
@@ -400,7 +516,18 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
     return undefined;
   }
   const operation = record.operation;
-  if (operation !== undefined && operation !== 'install' && operation !== 'upgrade') return undefined;
+  if (
+    operation !== undefined &&
+    operation !== 'install' &&
+    operation !== 'upgrade' &&
+    operation !== 'mixed'
+  ) {
+    return undefined;
+  }
+  const installComponentIds = parseOptionalComponentIds(record.installComponentIds);
+  if (installComponentIds === null) {
+    return undefined;
+  }
   const reason = optionalTextField(record, 'reason');
   const os = optionalTextField(record, 'os');
   const arch = optionalTextField(record, 'arch');
@@ -410,6 +537,9 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
     name: name.trim(),
     eligible,
     ...(operation === undefined ? {} : { operation }),
+    ...(installComponentIds === undefined
+      ? {}
+      : { installComponentIds: normalizeComponentIds(installComponentIds) }),
     ...(reason === undefined ? {} : { reason }),
     ...(os === undefined ? {} : { os }),
     ...(arch === undefined ? {} : { arch }),
@@ -424,11 +554,11 @@ export function parseNodeTargets(raw: unknown): NodeTargetsResponse | undefined 
     return undefined;
   }
   const archiveSha256 = textField(record, 'archiveSha256');
-  const componentId = componentField(record);
+  const componentIds = resolveComponentIds(record);
   const size = record.size;
   const targets = record.targets;
   if (
-    componentId === undefined ||
+    componentIds === null ||
     archiveSha256 === undefined ||
     !isSha256(archiveSha256) ||
     typeof size !== 'number' ||
@@ -448,7 +578,13 @@ export function parseNodeTargets(raw: unknown): NodeTargetsResponse | undefined 
     seen.add(target.nodeId);
     parsed.push(target);
   }
-  return { componentId, archiveSha256: archiveSha256.toLowerCase(), size, targets: parsed };
+  return {
+    componentId: componentIds.join('+'),
+    componentIds,
+    archiveSha256: archiveSha256.toLowerCase(),
+    size,
+    targets: parsed,
+  };
 }
 
 function parseNodeApplicationTarget(raw: unknown): NodeApplicationTarget | undefined {
@@ -463,7 +599,18 @@ function parseNodeApplicationTarget(raw: unknown): NodeApplicationTarget | undef
     return undefined;
   }
   const operation = record.operation;
-  if (operation !== undefined && operation !== 'install' && operation !== 'upgrade') return undefined;
+  if (
+    operation !== undefined &&
+    operation !== 'install' &&
+    operation !== 'upgrade' &&
+    operation !== 'mixed'
+  ) {
+    return undefined;
+  }
+  const installComponentIds = parseOptionalComponentIds(record.installComponentIds);
+  if (installComponentIds === null) {
+    return undefined;
+  }
   const message = optionalTextField(record, 'message');
   const uploadId = optionalTextField(record, 'uploadId');
   const prepareTaskId = optionalTaskID(record, 'prepareTaskId');
@@ -473,6 +620,9 @@ function parseNodeApplicationTarget(raw: unknown): NodeApplicationTarget | undef
     name: name.trim(),
     status,
     ...(operation === undefined ? {} : { operation }),
+    ...(installComponentIds === undefined
+      ? {}
+      : { installComponentIds: normalizeComponentIds(installComponentIds) }),
     ...(message === undefined ? {} : { message }),
     ...(uploadId === undefined ? {} : { uploadId }),
     ...(prepareTaskId === undefined ? {} : { prepareTaskId }),
@@ -487,7 +637,7 @@ export function parseNodeApplicationBatch(raw: unknown): NodeApplicationBatch | 
   }
   const id = textField(record, 'id');
   const inspectionId = textField(record, 'inspectionId');
-  const componentId = componentField(record);
+  const componentIds = resolveComponentIds(record);
   const archiveSha256 = textField(record, 'archiveSha256');
   const size = record.size;
   const createdAt = textField(record, 'createdAt');
@@ -497,7 +647,7 @@ export function parseNodeApplicationBatch(raw: unknown): NodeApplicationBatch | 
     id === '' ||
     inspectionId === undefined ||
     inspectionId === '' ||
-    componentId === undefined ||
+    componentIds === null ||
     archiveSha256 === undefined ||
     !isSha256(archiveSha256) ||
     typeof size !== 'number' ||
@@ -522,7 +672,8 @@ export function parseNodeApplicationBatch(raw: unknown): NodeApplicationBatch | 
   return {
     id,
     inspectionId,
-    componentId,
+    componentId: componentIds.join('+'),
+    componentIds,
     archiveSha256: archiveSha256.toLowerCase(),
     size,
     createdAt,
@@ -568,18 +719,19 @@ export function parseNodeUploadTicket(raw: unknown): NodeUploadTicket | undefine
 }
 
 export interface NodeSubmissionRecord {
-  componentId: string;
   inspectionId: string;
+  componentIds: string[];
   confirmationId: string;
   archiveSha256: string;
   size: number;
   nodeIds: string[];
-  installNodeIds?: string[];
+  /** 每台节点本次首次安装的组件；没有条目的节点表示只升级 */
+  installComponentsByNode?: Record<string, string[]>;
   createdAt: number;
 }
 
 export interface NodeBatchRecord {
-  componentId: string;
+  componentIds: string[];
   inspectionId: string;
   batchId: string;
   archiveSha256: string;
@@ -590,6 +742,51 @@ export interface NodeBatchRecord {
 export const NODE_SUBMISSION_KEY = 'gsm.system-upgrade.node-submission';
 export const NODE_BATCH_KEY = 'gsm.system-upgrade.node-batch';
 
+/** 本地记录里的组件集合：新记录用 componentIds，旧记录只有 componentId 时按单选迁移 */
+function storedComponentIds(record: Record<string, unknown>): string[] | undefined {
+  const explicit = parseOptionalComponentIds(record.componentIds);
+  if (explicit === undefined) {
+    const legacy = textField(record, 'componentId');
+    return legacy === undefined || legacy === '' ? undefined : [legacy];
+  }
+  if (explicit === null || explicit.length === 0) {
+    return undefined;
+  }
+  return normalizeComponentIds(explicit);
+}
+
+/** 首装意图：键必须是本次节点，值必须是本次组件；格式不对返回 null */
+function parseInstallComponentsByNode(
+  record: Record<string, unknown>,
+  nodeIds: readonly string[],
+  componentIds: readonly string[],
+): Record<string, string[]> | null | undefined {
+  const raw = record.installComponentsByNode;
+  if (raw === undefined) {
+    return undefined;
+  }
+  const map = asRecord(raw);
+  if (map === undefined) {
+    return null;
+  }
+  const parsed: Record<string, string[]> = {};
+  for (const [nodeId, value] of Object.entries(map)) {
+    if (!nodeIds.includes(nodeId)) {
+      return null;
+    }
+    const list = parseOptionalComponentIds(value);
+    if (list === undefined || list === null || list.length === 0) {
+      return null;
+    }
+    const normalized = normalizeComponentIds(list);
+    if (normalized.some((id) => !componentIds.includes(id))) {
+      return null;
+    }
+    parsed[nodeId] = normalized;
+  }
+  return Object.keys(parsed).length === 0 ? undefined : parsed;
+}
+
 function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
   try {
     const record = asRecord(JSON.parse(raw));
@@ -597,7 +794,7 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
       return undefined;
     }
     const inspectionId = textField(record, 'inspectionId');
-    const componentId = componentField(record);
+    const componentIds = storedComponentIds(record);
     const confirmationId = textField(record, 'confirmationId');
     const archiveSha256 = textField(record, 'archiveSha256');
     const size = record.size;
@@ -606,7 +803,7 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
     if (
       inspectionId === undefined ||
       inspectionId === '' ||
-      componentId === undefined ||
+      componentIds === undefined ||
       confirmationId === undefined ||
       confirmationId === '' ||
       archiveSha256 === undefined ||
@@ -633,19 +830,40 @@ function parseNodeSubmission(raw: string): NodeSubmissionRecord | undefined {
     if (nodeIds.length === 0) {
       return undefined;
     }
-    const rawInstallIds = record.installNodeIds;
-    if (rawInstallIds !== undefined && (!Array.isArray(rawInstallIds) || rawInstallIds.some((value) => typeof value !== 'string' || !nodeIds.includes(value) || value.trim() !== value) || new Set(rawInstallIds).size !== rawInstallIds.length)) {
+    let installs = parseInstallComponentsByNode(record, nodeIds, componentIds);
+    if (installs === null) {
       return undefined;
     }
-    const installNodeIds = rawInstallIds as string[] | undefined;
+    if (installs === undefined) {
+      const rawInstallIds = record.installNodeIds;
+      if (rawInstallIds !== undefined) {
+        if (
+          !Array.isArray(rawInstallIds) ||
+          rawInstallIds.some(
+            (value) => typeof value !== 'string' || !nodeIds.includes(value) || value.trim() !== value,
+          ) ||
+          new Set(rawInstallIds).size !== rawInstallIds.length ||
+          componentIds.length !== 1
+        ) {
+          return undefined;
+        }
+        if (rawInstallIds.length > 0) {
+          const migrated: Record<string, string[]> = {};
+          for (const nodeId of rawInstallIds) {
+            migrated[nodeId] = [...componentIds];
+          }
+          installs = migrated;
+        }
+      }
+    }
     return {
-      componentId,
       inspectionId,
+      componentIds,
       confirmationId,
       archiveSha256: archiveSha256.toLowerCase(),
       size,
       nodeIds,
-      ...(installNodeIds === undefined ? {} : { installNodeIds }),
+      ...(installs === undefined ? {} : { installComponentsByNode: installs }),
       createdAt,
     };
   } catch {
@@ -660,7 +878,7 @@ function parseNodeBatchRecord(raw: string): NodeBatchRecord | undefined {
       return undefined;
     }
     const inspectionId = textField(record, 'inspectionId');
-    const componentId = componentField(record);
+    const componentIds = storedComponentIds(record);
     const batchId = textField(record, 'batchId');
     const archiveSha256 = textField(record, 'archiveSha256');
     const size = record.size;
@@ -668,7 +886,7 @@ function parseNodeBatchRecord(raw: string): NodeBatchRecord | undefined {
     if (
       inspectionId === undefined ||
       inspectionId === '' ||
-      componentId === undefined ||
+      componentIds === undefined ||
       batchId === undefined ||
       batchId === '' ||
       archiveSha256 === undefined ||
@@ -682,7 +900,7 @@ function parseNodeBatchRecord(raw: string): NodeBatchRecord | undefined {
       return undefined;
     }
     return {
-      componentId,
+      componentIds,
       inspectionId,
       batchId,
       archiveSha256: archiveSha256.toLowerCase(),
@@ -744,22 +962,169 @@ export function clearNodeBatch(): void {
   }
 }
 
-/**
- * 确认请求丢回执后，用确认编号（即批次 ID）及组件、预检、摘要、大小和节点集合核对。
- */
-export function sameNodeBatch(left: NodeApplicationBatch, right: NodeApplicationBatch): boolean {
-  return left.id === right.id && left.componentId === right.componentId && left.inspectionId === right.inspectionId && left.size === right.size && left.archiveSha256.toLowerCase() === right.archiveSha256.toLowerCase() && left.targets.length === right.targets.length && left.targets.every((target) => right.targets.some((other) => other.nodeId === target.nodeId && (other.operation ?? 'upgrade') === (target.operation ?? 'upgrade')));
+/** 单个组件用原 componentId/installNodeIds；多选只提交 componentIds 与逐节点首装组件 */
+export interface NodeApplicationPayload {
+  confirmationId: string;
+  archiveSha256: string;
+  nodeIds: string[];
+  componentId?: string;
+  componentIds?: string[];
+  installNodeIds?: string[];
+  installComponentsByNode?: Record<string, string[]>;
 }
 
+/** 节点实际会执行的意图：全部缺失=安装，全都有=升级，其余=混合 */
+export function expectedTargetOperation(
+  componentIds: readonly string[],
+  installComponents: readonly string[],
+): 'install' | 'upgrade' | 'mixed' {
+  const ids = normalizeComponentIds(componentIds);
+  const installs = normalizeComponentIds(installComponents).filter((id) => ids.includes(id));
+  if (installs.length === 0) {
+    return 'upgrade';
+  }
+  return installs.length === ids.length ? 'install' : 'mixed';
+}
+
+/** 从初筛结果推导每台节点本次首装组件；意图与清单矛盾时返回 undefined，页面不猜 */
+export function installComponentsByNode(
+  componentIds: readonly string[],
+  targets: readonly {
+    nodeId: string;
+    operation?: string;
+    installComponentIds?: string[];
+  }[],
+): Record<string, string[]> | undefined {
+  const ids = normalizeComponentIds(componentIds);
+  if (ids.length === 0) {
+    return undefined;
+  }
+  const installs: Record<string, string[]> = {};
+  for (const target of targets) {
+    if (target.operation === 'install') {
+      installs[target.nodeId] = [...ids];
+      continue;
+    }
+    if (target.operation === 'mixed') {
+      const list = normalizeComponentIds(target.installComponentIds ?? []).filter((id) =>
+        ids.includes(id),
+      );
+      if (list.length === 0 || list.length === ids.length) {
+        return undefined;
+      }
+      installs[target.nodeId] = list;
+      continue;
+    }
+    if (target.operation !== undefined && target.operation !== 'upgrade') {
+      return undefined;
+    }
+  }
+  return installs;
+}
+
+export function nodeApplicationPayload(record: NodeSubmissionRecord): NodeApplicationPayload {
+  const componentIds = normalizeComponentIds(record.componentIds);
+  const nodeIds: string[] = [];
+  for (const value of record.nodeIds) {
+    const nodeId = value.trim();
+    if (nodeId !== '' && !nodeIds.includes(nodeId)) {
+      nodeIds.push(nodeId);
+    }
+  }
+  const payload: NodeApplicationPayload = {
+    confirmationId: record.confirmationId,
+    archiveSha256: record.archiveSha256.trim().toLowerCase(),
+    nodeIds,
+  };
+  const installs: Record<string, string[]> = {};
+  for (const nodeId of nodeIds) {
+    const list = normalizeComponentIds(record.installComponentsByNode?.[nodeId] ?? []).filter((id) =>
+      componentIds.includes(id),
+    );
+    if (list.length > 0) {
+      installs[nodeId] = list;
+    }
+  }
+  if (componentIds.length === 1) {
+    payload.componentId = componentIds[0];
+    const installNodeIds = nodeIds.filter((nodeId) => installs[nodeId] !== undefined);
+    if (installNodeIds.length > 0) {
+      payload.installNodeIds = installNodeIds;
+    }
+  } else if (componentIds.length > 1) {
+    payload.componentIds = componentIds;
+    if (Object.keys(installs).length > 0) {
+      payload.installComponentsByNode = installs;
+    }
+  }
+  return payload;
+}
+
+function sameTargetIntent(left: NodeApplicationTarget, right: NodeApplicationTarget): boolean {
+  if ((left.operation ?? 'upgrade') !== (right.operation ?? 'upgrade')) {
+    return false;
+  }
+  if (left.installComponentIds !== undefined && right.installComponentIds !== undefined) {
+    return sameComponentSet(left.installComponentIds, right.installComponentIds);
+  }
+  return true;
+}
+
+/** 已解析回执一定有 componentIds；兼容只带 componentId 的旧对象时退回单选集合 */
+function batchComponentIds(batch: NodeApplicationBatch): string[] {
+  if (Array.isArray(batch.componentIds) && batch.componentIds.length > 0) {
+    return batch.componentIds;
+  }
+  const single = (batch.componentId ?? '').trim();
+  return single === '' ? [] : [single];
+}
+
+/**
+ * 轮询或核对得到的批次必须与原批次记录一致：编号、预检、摘要、大小、
+ * 完整组件集合及逐节点安装/升级意图都不能变。
+ */
+export function sameNodeBatch(left: NodeApplicationBatch, right: NodeApplicationBatch): boolean {
+  if (left.id !== right.id || left.inspectionId !== right.inspectionId || left.size !== right.size) {
+    return false;
+  }
+  if (!sameComponentSet(batchComponentIds(left), batchComponentIds(right))) {
+    return false;
+  }
+  if (left.archiveSha256.toLowerCase() !== right.archiveSha256.toLowerCase()) {
+    return false;
+  }
+  return (
+    left.targets.length === right.targets.length &&
+    left.targets.every((target) =>
+      right.targets.some((other) => other.nodeId === target.nodeId && sameTargetIntent(target, other)),
+    )
+  );
+}
+
+/**
+ * 确认请求丢回执后，用确认编号（即批次 ID）及组件集合、预检、摘要、大小、
+ * 节点集合和逐节点首装组件核对；任何一项不一致都不采用该批次。
+ */
 export function findBatchForSubmission(
   batches: NodeApplicationBatch[],
   submission: NodeSubmissionRecord,
 ): NodeApplicationBatch | undefined {
+  const componentIds = normalizeComponentIds(submission.componentIds);
+  if (componentIds.length === 0) {
+    return undefined;
+  }
   const wanted = new Set(submission.nodeIds);
-  const installs = new Set(submission.installNodeIds ?? []);
-  if ([...installs].some((id) => !wanted.has(id))) return undefined;
+  const installs = submission.installComponentsByNode ?? {};
+  for (const [nodeId, list] of Object.entries(installs)) {
+    if (!wanted.has(nodeId) || normalizeComponentIds(list).some((id) => !componentIds.includes(id))) {
+      return undefined;
+    }
+  }
   const matches = batches.filter((batch) => {
-    if (batch.id !== submission.confirmationId || (batch.componentId ?? AGENT_COMPONENT_ID) !== (submission.componentId ?? AGENT_COMPONENT_ID)) {
+    if (batch.id !== submission.confirmationId) {
+      return false;
+    }
+    if (!sameComponentSet(batchComponentIds(batch), componentIds)) {
       return false;
     }
     if (batch.inspectionId !== submission.inspectionId) {
@@ -771,9 +1136,42 @@ export function findBatchForSubmission(
     if (batch.size !== submission.size || batch.targets.length !== wanted.size) {
       return false;
     }
-    return new Set(batch.targets.map((target) => target.nodeId)).size === wanted.size && batch.targets.every((target) => wanted.has(target.nodeId) && (target.operation === 'install') === installs.has(target.nodeId));
+    if (new Set(batch.targets.map((target) => target.nodeId)).size !== wanted.size) {
+      return false;
+    }
+    return batch.targets.every((target) => {
+      if (!wanted.has(target.nodeId)) {
+        return false;
+      }
+      const installList = normalizeComponentIds(installs[target.nodeId] ?? []);
+      if (expectedTargetOperation(componentIds, installList) !== (target.operation ?? 'upgrade')) {
+        return false;
+      }
+      if (target.installComponentIds !== undefined) {
+        return sameComponentSet(target.installComponentIds, installList);
+      }
+      return true;
+    });
   });
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** 尚未领票的节点：刷新或换浏览器后需要重新选择原压缩包才能继续 */
+export function pendingUploadNodes(batch: NodeApplicationBatch): NodeApplicationTarget[] {
+  return batch.targets.filter(
+    (target) => target.status === 'pending' && (target.uploadId ?? '').trim() === '',
+  );
+}
+
+/** 服务端保存的在途批次，最新的在前；不依赖浏览器缓存 */
+export function inFlightNodeBatches(batches: readonly NodeApplicationBatch[]): NodeApplicationBatch[] {
+  return batches
+    .filter((batch) => !isNodeBatchTerminal(batch))
+    .sort((left, right) => {
+      const a = Date.parse(left.createdAt);
+      const b = Date.parse(right.createdAt);
+      return (Number.isNaN(b) ? 0 : b) - (Number.isNaN(a) ? 0 : a);
+    });
 }
 
 export function createConfirmationId(): string {

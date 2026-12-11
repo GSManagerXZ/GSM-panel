@@ -661,6 +661,7 @@ func (e NodePluginActionAction) Valid() bool {
 // Defines values for NodeUpgradeBatchTargetsOperation.
 const (
 	NodeUpgradeBatchTargetsOperationInstall NodeUpgradeBatchTargetsOperation = "install"
+	NodeUpgradeBatchTargetsOperationMixed   NodeUpgradeBatchTargetsOperation = "mixed"
 	NodeUpgradeBatchTargetsOperationUpgrade NodeUpgradeBatchTargetsOperation = "upgrade"
 )
 
@@ -668,6 +669,8 @@ const (
 func (e NodeUpgradeBatchTargetsOperation) Valid() bool {
 	switch e {
 	case NodeUpgradeBatchTargetsOperationInstall:
+		return true
+	case NodeUpgradeBatchTargetsOperationMixed:
 		return true
 	case NodeUpgradeBatchTargetsOperationUpgrade:
 		return true
@@ -721,6 +724,7 @@ func (e NodeUpgradeBatchTargetsStatus) Valid() bool {
 // Defines values for NodeUpgradeOptionsTargetsOperation.
 const (
 	NodeUpgradeOptionsTargetsOperationInstall NodeUpgradeOptionsTargetsOperation = "install"
+	NodeUpgradeOptionsTargetsOperationMixed   NodeUpgradeOptionsTargetsOperation = "mixed"
 	NodeUpgradeOptionsTargetsOperationUpgrade NodeUpgradeOptionsTargetsOperation = "upgrade"
 )
 
@@ -728,6 +732,8 @@ const (
 func (e NodeUpgradeOptionsTargetsOperation) Valid() bool {
 	switch e {
 	case NodeUpgradeOptionsTargetsOperationInstall:
+		return true
+	case NodeUpgradeOptionsTargetsOperationMixed:
 		return true
 	case NodeUpgradeOptionsTargetsOperationUpgrade:
 		return true
@@ -2332,8 +2338,11 @@ type NodeUpgradeBatch struct {
 	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
 	ArchiveSha256 string `json:"archiveSha256"`
 
-	// ComponentId 该批次锁定的更新项；Agent 本体为 gsm-agent，Linux 文件组件组合为 file.manager+gsm-file-executor。
+	// ComponentId 该批次锁定的更新项；Agent 本体为 gsm-agent，Linux 文件组件组合为 file.manager+gsm-file-executor，多插件为排序后以 + 连接的组合标识。
 	ComponentId string `json:"componentId"`
+
+	// ComponentIds 仅多插件批次返回排序后的组件 ID。
+	ComponentIds *[]string `json:"componentIds,omitempty"`
 
 	// CreatedAt 批次确认并持久化的 UTC 时间。
 	CreatedAt time.Time `json:"createdAt"`
@@ -2351,6 +2360,9 @@ type NodeUpgradeBatch struct {
 	Targets []struct {
 		// ApplyTaskId Agent 持久记录的原组件应用任务编号。
 		ApplyTaskId *string `json:"applyTaskId,omitempty"`
+
+		// InstallComponentIds 多插件批次中确认首装的插件子集。
+		InstallComponentIds *[]string `json:"installComponentIds,omitempty"`
 
 		// Message 节点报告或面板归纳的处理结果说明，不用于推断成功。
 		Message *string `json:"message,omitempty"`
@@ -2389,8 +2401,14 @@ type NodeUpgradeConfirmation struct {
 	// ComponentId 明确选择的更新项；省略时为 gsm-agent。file.manager+gsm-file-executor 表示将 Linux 文件插件与执行器作为一个事务确认，应用时会短暂重启原 Agent 管理服务。
 	ComponentId *string `json:"componentId,omitempty"`
 
+	// ComponentIds 批量确认的独立插件。与 componentId 和 installNodeIds 互斥。
+	ComponentIds *[]string `json:"componentIds,omitempty"`
+
 	// ConfirmationId 客户端生成的原确认编号；核对原提交时必须保持原摘要、组件、目标集合及安装子集。
 	ConfirmationId string `json:"confirmationId"`
+
+	// InstallComponentsByNode 每个所选节点明确确认首装的插件子集。其余所选插件按升级处理。
+	InstallComponentsByNode *map[string][]string `json:"installComponentsByNode,omitempty"`
 
 	// InstallNodeIds 其中确认为首次安装的节点编号，仅用于独立插件包；省略时所有所选节点只升级。
 	InstallNodeIds *[]string `json:"installNodeIds,omitempty"`
@@ -2404,8 +2422,11 @@ type NodeUpgradeOptions struct {
 	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
 	ArchiveSha256 string `json:"archiveSha256"`
 
-	// ComponentId 本次初筛对应的预检组件 ID。
+	// ComponentId 单个组件 ID 或排序后以 + 连接的组合标识。
 	ComponentId string `json:"componentId"`
+
+	// ComponentIds 仅多插件初筛返回排序后的组件 ID。
+	ComponentIds *[]string `json:"componentIds,omitempty"`
 
 	// Size 经面板预检记录的归档压缩字节数。
 	Size int64 `json:"size"`
@@ -2421,13 +2442,16 @@ type NodeUpgradeOptions struct {
 		// Eligible 是否通过面板初筛；仍须由节点最终预检。
 		Eligible bool `json:"eligible"`
 
+		// InstallComponentIds 多插件批次中计划首装的插件子集。
+		InstallComponentIds *[]string `json:"installComponentIds,omitempty"`
+
 		// Name 在面板核实的节点或插件显示名称。
 		Name string `json:"name"`
 
 		// NodeId 登记时校验绑定的稳定节点编号。
 		NodeId string `json:"nodeId"`
 
-		// Operation 通过初筛的节点计划安装或升级；不合格时省略。
+		// Operation 节点的安装、升级或混合意图；不合格时省略。
 		Operation *NodeUpgradeOptionsTargetsOperation `json:"operation,omitempty"`
 
 		// Os 节点实际报告的操作系统。
@@ -2438,7 +2462,7 @@ type NodeUpgradeOptions struct {
 	} `json:"targets"`
 }
 
-// NodeUpgradeOptionsTargetsOperation 通过初筛的节点计划安装或升级；不合格时省略。
+// NodeUpgradeOptionsTargetsOperation 节点的安装、升级或混合意图；不合格时省略。
 type NodeUpgradeOptionsTargetsOperation string
 
 // NodeUploadTicket defines model for NodeUploadTicket.
@@ -2970,6 +2994,9 @@ type SubmitSystemUpgradeInspectionMultipartBody struct {
 type ListNodeUpgradeTargetsParams struct {
 	// ComponentId 预检中的组件 ID；省略时为 gsm-agent。Linux 文件组件专用包用 file.manager+gsm-file-executor 作为一个更新项，不单独选择执行器。
 	ComponentId *string `form:"componentId,omitempty" json:"componentId,omitempty"`
+
+	// ComponentIds 以逗号分隔的 2 至 64 个独立插件 ID。与 componentId 互斥。
+	ComponentIds *string `form:"componentIds,omitempty" json:"componentIds,omitempty"`
 }
 
 // ListTasksParams defines parameters for ListTasks.
@@ -4772,6 +4799,14 @@ func (siw *ServerInterfaceWrapper) ListNodeUpgradeTargets(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "componentId", c.Request.URL.Query(), &params.ComponentId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter componentId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "componentIds" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "componentIds", c.Request.URL.Query(), &params.ComponentIds, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter componentIds: %w", err), http.StatusBadRequest)
 		return
 	}
 

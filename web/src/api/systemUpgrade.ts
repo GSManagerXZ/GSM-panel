@@ -2,6 +2,7 @@
  * 系统升级的只读预检接口，以及预检之后的面板自升级、节点 Agent 升级接口。
  * 上传由面板后台分析；确认只提交一次，之后一律按原预检编号或批次编号读取持久回执。
  * 节点直传由浏览器把原 File 直接 PUT 到节点票据地址，面板不转发包字节。
+ * 独立插件支持多选：目标查询用 componentIds 逗号拼接，确认只提交组件数组与逐节点首装组件。
  * 这里没有替换文件、执行包内程序、重启服务或代理直传的调用。
  */
 import { ApiError, SESSION_EXPIRED_EVENT, extractErrorReason, requestJson } from './http';
@@ -18,6 +19,7 @@ import {
   NODE_APPLICATIONS_PATH,
   classifyNodeApplicationSubmitStatus,
   nodeApplicationPath,
+  nodeApplicationPayload,
   nodeApplicationSubmitHint,
   nodeApplicationsPath,
   nodeTargetsPath,
@@ -27,6 +29,7 @@ import {
   parseNodeApplicationList,
   parseNodeTargets,
   parseNodeUploadTicket,
+  type NodeSubmissionRecord,
 } from '../lib/systemUpgradeNode';
 
 export {
@@ -126,12 +129,17 @@ export interface UploadProgress {
   total: number;
 }
 
+/** 逐节点的操作意图；多选时 mixed 表示只缺失部分所选组件 */
+export type NodeTargetOperation = 'install' | 'upgrade' | 'mixed';
+
 /** 只读节点目标：是否可选由后端按节点身份、在线状态与包策略判断 */
 export interface NodeTarget {
   nodeId: string;
   name: string;
   eligible: boolean;
-  operation?: 'install' | 'upgrade';
+  operation?: NodeTargetOperation;
+  /** 本次首次安装的组件；单选且只升级时可省略 */
+  installComponentIds?: string[];
   /** 不可选原因必须展示，不依赖悬停 */
   reason?: string;
   os?: string;
@@ -140,7 +148,9 @@ export interface NodeTarget {
 }
 
 export interface NodeTargetsResponse {
+  /** 多选时为排序后加号拼接的组件集合 */
   componentId: string;
+  componentIds: string[];
   archiveSha256: string;
   /** 服务端记录的压缩包大小（字节） */
   size: number;
@@ -152,7 +162,9 @@ export interface NodeApplicationTarget {
   nodeId: string;
   name: string;
   status: string;
-  operation?: 'install' | 'upgrade';
+  operation?: NodeTargetOperation;
+  /** 该节点本次首次安装的组件；没有首装时省略 */
+  installComponentIds?: string[];
   message?: string;
   uploadId?: string;
   prepareTaskId?: string | number;
@@ -160,21 +172,15 @@ export interface NodeApplicationTarget {
 }
 
 export interface NodeApplicationBatch {
+  /** 多选时为排序后加号拼接的组件集合 */
   componentId: string;
+  componentIds: string[];
   id: string;
   inspectionId: string;
   archiveSha256: string;
   size: number;
   createdAt: string;
   targets: NodeApplicationTarget[];
-}
-
-export interface NodeApplicationRequest {
-  componentId?: string;
-  confirmationId: string;
-  archiveSha256: string;
-  nodeIds: string[];
-  installNodeIds?: string[];
 }
 
 export interface NodeUploadTicket {
@@ -539,9 +545,12 @@ function toNodeApplicationError(error: ApiError): NodeApplicationError {
   );
 }
 
-/** 读取当前预检中所选组件的可选节点 */
-export async function getNodeTargets(inspectionID: string, componentId?: string): Promise<NodeTargetsResponse> {
-  const path = nodeTargetsPath(inspectionID, componentId);
+/** 读取当前预检中所选组件（可多选）的可选节点 */
+export async function getNodeTargets(
+  inspectionID: string,
+  componentIds: readonly string[],
+): Promise<NodeTargetsResponse> {
+  const path = nodeTargetsPath(inspectionID, componentIds);
   const parsed = parseNodeTargets(
     await requestJson<unknown>(path, { timeoutMs: NODE_TARGETS_TIMEOUT_MS }),
   );
@@ -552,19 +561,21 @@ export async function getNodeTargets(inspectionID: string, componentId?: string)
 }
 
 /**
- * 创建节点升级批次。同一 confirmationId + 相同参数重试时后端返回原批次，
+ * 创建节点升级/安装批次。同一 confirmationId + 相同参数重试时后端返回原批次，
  * 因此这里不自动重试；调用方按 outcome 决定是否保留本地确认记录。
+ * 请求体由 nodeApplicationPayload 生成：单选沿用 componentId/installNodeIds，
+ * 多选只提交 componentIds 与逐节点首装组件。
  */
 export async function createNodeApplication(
   inspectionID: string,
-  input: NodeApplicationRequest,
+  submission: NodeSubmissionRecord,
 ): Promise<NodeApplicationBatch> {
   const path = nodeApplicationsPath(inspectionID);
   try {
     const parsed = parseNodeApplicationBatch(
       await requestJson<unknown>(path, {
         method: 'POST',
-        body: JSON.stringify({ ...input, archiveSha256: input.archiveSha256.toLowerCase() }),
+        body: JSON.stringify(nodeApplicationPayload(submission)),
       }),
     );
     if (parsed === undefined) {

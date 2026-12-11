@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -242,32 +244,35 @@ func validPreview(r *agentv1.TaskStatus, b store.NodeUpgradeBatch, t store.NodeU
 		return (readyComponent(first, filePluginID, "plugin") && readyComponent(second, fileExecutorID, "fileExecutor")) ||
 			(readyComponent(second, filePluginID, "plugin") && readyComponent(first, fileExecutorID, "fileExecutor"))
 	}
-	componentID, kind := effectiveComponent(b.PluginID), "agent"
+	selected, kind := multiplePlugins(b.PluginID), "agent"
+	if len(selected) == 0 {
+		selected = []string{effectiveComponent(b.PluginID)}
+	}
 	if b.PluginID != "" {
 		kind = "plugin"
 	}
-	found := false
+	found := make(map[string]bool, len(selected))
 	for _, v := range rows {
 		item := v.GetStructValue().GetFields()
 		id, itemKind := item["id"].GetStringValue(), item["kind"].GetStringValue()
 		if b.PluginID != "" && (id == agentComponentID || itemKind == "fileExecutor") {
 			return false
 		}
-		if id != componentID {
+		if !slices.Contains(selected, id) {
 			continue
 		}
 		ready := readyComponent(item, id, kind)
-		if t.Install {
-			// 首装要求节点回报确实缺失；摘要空串或版本未知不能代替不存在。
+		if t.Install || slices.Contains(t.InstallComponentIDs, id) {
+			// 首装要求节点回报确实缺失，空摘要不能代替不存在。
 			_, absent := item["currentVersion"].GetKind().(*structpb.Value_NullValue)
 			ready = kind == "plugin" && itemKind == kind && item["selectable"].GetBoolValue() && absent && item["currentDigest"] == nil
 		}
-		if found || !ready {
+		if found[id] || !ready {
 			return false
 		}
-		found = true
+		found[id] = true
 	}
-	return found
+	return len(found) == len(selected)
 }
 
 func readyComponent(item map[string]*structpb.Value, id, kind string) bool {
@@ -330,9 +335,11 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 	if err := s.save(ctx, &t); err != nil {
 		return err
 	}
-	ids := []string{effectiveComponent(b.PluginID)}
+	ids := multiplePlugins(b.PluginID)
 	if b.PluginID == FileBundleID {
 		ids = []string{filePluginID, fileExecutorID}
+	} else if len(ids) == 0 {
+		ids = []string{effectiveComponent(b.PluginID)}
 	}
 	reply, err := c.Packages.Apply(ctx, &agentv1.ApplyPackageRequest{RequestId: t.ApplyKey, PreparationTaskId: t.PrepareTaskID, ArchiveSha256: b.ArchiveSHA256, ComponentIds: ids})
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcTimeout)
@@ -358,8 +365,12 @@ func (s *Service) afterApply(ctx context.Context, c *agentclient.Client, b store
 	haveID := t.ApplyTaskID != ""
 	t.ApplyTaskID = r.GetTaskId()
 	state, message := applyResult(r, b.ArchiveSHA256, b.PluginID)
-	if t.Install && state == "updated" {
-		message = "节点确认所选插件已安装，未重启 Agent"
+	if state == "updated" {
+		if multi := multiplePlugins(b.PluginID); len(multi) != 0 {
+			message = fmt.Sprintf("节点确认已安装 %d 个插件、升级 %d 个插件", len(t.InstallComponentIDs), len(multi)-len(t.InstallComponentIDs))
+		} else if t.Install {
+			message = "节点确认所选插件已安装，未重启 Agent"
+		}
 	}
 	if state != "" {
 		if t.Status == state && haveID {
@@ -403,8 +414,17 @@ func applyResult(r *agentv1.TaskStatus, digest, pluginID string) (string, string
 		return "failed", "节点报告原应用任务失败"
 	case agentv1.TaskState_TASK_STATE_SUCCEEDED:
 		if pluginID != "" {
+			selected := multiplePlugins(pluginID)
+			if len(selected) == 0 {
+				selected = []string{pluginID}
+			}
+			actual := make([]string, len(ids))
+			for j, id := range ids {
+				actual[j] = id.GetStringValue()
+			}
+			slices.Sort(actual)
 			restarted, reported := fields["agentRestarted"].GetKind().(*structpb.Value_BoolValue)
-			if match && len(ids) == 1 && ids[0].GetStringValue() == pluginID &&
+			if match && slices.Equal(actual, selected) &&
 				!fields["rolledBack"].GetBoolValue() && !fields["alreadyCurrent"].GetBoolValue() && reported && !restarted.BoolValue {
 				return "updated", "节点确认所选插件已应用，未重启 Agent"
 			}

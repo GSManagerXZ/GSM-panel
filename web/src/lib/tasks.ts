@@ -251,6 +251,37 @@ export function taskTypeLabel(type: string): string {
   return TASK_TYPE_LABELS[trimmed] ?? trimmed;
 }
 
+/**
+ * 节点升级与插件批次的任务卡：等待浏览器把原压缩包直传到节点，或等待原应用任务回执。
+ * 这些任务的续传与核对入口在「设置 → 升级/安装插件」页，任务中心只提供导航。
+ */
+const NODE_UPGRADE_TASK_TYPES: ReadonlySet<string> = new Set([
+  'node-upgrade.agent',
+  'node-plugin.install',
+  'node-plugin.upgrade',
+  'node-plugin.bundle-upgrade',
+]);
+
+export function isNodeUpgradeTaskType(type: string): boolean {
+  return NODE_UPGRADE_TASK_TYPES.has(type.trim());
+}
+
+/**
+ * 任务详情是否提供「前往升级页续传」：
+ * 只对本人创建、仍在排队/运行或待核查的节点任务显示；「全部任务」里其他管理员的卡不诱导续传，
+ * 已完成或失败的节点卡也不再提示续传（对应节点工作已结束，其他节点在升级页的在途列表里处理）。
+ */
+export function canResumeNodeUpgradeTask(task: TaskSummary, username: string): boolean {
+  const self = username.trim();
+  if (self === '' || task.username.trim() !== self) {
+    return false;
+  }
+  if (!isNodeUpgradeTaskType(task.type)) {
+    return false;
+  }
+  return task.status === 'queued' || task.status === 'running' || task.status === 'interrupted';
+}
+
 export function advanceTaskRetention(
   boundaries: Map<number, number>,
   ownerId: number,

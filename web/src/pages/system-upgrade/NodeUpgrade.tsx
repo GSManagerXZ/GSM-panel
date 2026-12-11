@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Empty, Skeleton, Tag } from '@douyinfe/semi-ui';
-import { IconAlertCircle, IconRefresh, IconSend } from '@douyinfe/semi-icons';
+import { IconAlertCircle, IconAlertTriangle, IconRefresh, IconSend } from '@douyinfe/semi-icons';
 import {
   NodeApplicationError,
   createNodeApplication,
@@ -16,6 +16,10 @@ import {
   clearNodeSubmission,
   createConfirmationId,
   findBatchForSubmission,
+  installComponentsByNode,
+  nodeOperationMeta,
+  normalizeComponentIds,
+  sameComponentSet,
   storeNodeBatch,
   storeNodeSubmission,
   type NodeSubmissionRecord,
@@ -26,9 +30,12 @@ import styles from './upgrade.module.css';
 interface NodeUpgradeProps {
   inspectionId: string;
   result: InspectionResult;
-  componentId: string;
+  /** 已选组件；独立插件可多选，节点须同时满足所有所选组件 */
+  componentIds: string[];
   onBatchCreated: (batch: NodeApplicationBatch) => void;
   onSubmissionUncertain: (record: NodeSubmissionRecord, reason: string) => void;
+  /** 提交中时告知页面锁住其他批次切换 */
+  onBusyChange?: (busy: boolean) => void;
   onReset: () => void;
 }
 
@@ -36,25 +43,28 @@ type TargetsPhase = 'idle' | 'loading' | 'ready' | 'error';
 
 /**
  * 步骤二节点目标选择与确认提交：
- * 只读取所选组件的可选节点，默认不选任何节点；
+ * 只读取所选组件共同适用的可选节点，默认不选任何节点；
  * 提交前先写本地确认记录，受理后直接进入步骤三开始直传并展示结果。
  */
 export function NodeUpgrade({
   inspectionId,
   result,
-  componentId,
+  componentIds,
   onBatchCreated,
   onSubmissionUncertain,
+  onBusyChange,
   onReset,
 }: NodeUpgradeProps) {
-  const targetsEnabled = componentId !== '';
+  const selectedComponentIds = useMemo(() => normalizeComponentIds(componentIds), [componentIds]);
+  const selectionKey = selectedComponentIds.join('+');
+  const targetsEnabled = selectionKey !== '';
   const [targetResult, setTargetResult] = useState<
-    { inspectionId: string; data: NodeTargetsResponse } | undefined
+    { inspectionId: string; selectionKey: string; data: NodeTargetsResponse } | undefined
   >(undefined);
   const targets =
     targetResult !== undefined &&
     targetResult.inspectionId === inspectionId &&
-    targetResult.data.componentId === componentId
+    targetResult.selectionKey === selectionKey
       ? targetResult.data
       : undefined;
   const [targetsPhase, setTargetsPhase] = useState<TargetsPhase>('idle');
@@ -63,6 +73,7 @@ export function NodeUpgrade({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [rejectedText, setRejectedText] = useState<string | null>(null);
+  const [blockedText, setBlockedText] = useState<string | null>(null);
   const submittingRef = useRef(false);
 
   useEffect(() => {
@@ -75,7 +86,7 @@ export function NodeUpgrade({
     let cancelled = false;
     setTargetsPhase('loading');
     setTargetsError(undefined);
-    getNodeTargets(inspectionId, componentId)
+    getNodeTargets(inspectionId, selectedComponentIds)
       .then((data) => {
         if (cancelled) {
           return;
@@ -86,13 +97,13 @@ export function NodeUpgrade({
           setTargetsError('节点目标摘要与当前预检不一致，请刷新重试。');
           return;
         }
-        if (data.componentId !== componentId) {
+        if (!sameComponentSet(data.componentIds, selectedComponentIds)) {
           setTargetResult(undefined);
           setTargetsPhase('error');
           setTargetsError('节点目标组件与所选组件不一致，请刷新重试。');
           return;
         }
-        setTargetResult({ inspectionId, data });
+        setTargetResult({ inspectionId, selectionKey, data });
         setTargetsPhase('ready');
       })
       .catch((error: unknown) => {
@@ -106,12 +117,18 @@ export function NodeUpgrade({
     return () => {
       cancelled = true;
     };
-  }, [targetsEnabled, inspectionId, componentId, targetsReloadToken, result.archiveSha256]);
+  }, [targetsEnabled, inspectionId, selectedComponentIds, selectionKey, targetsReloadToken, result.archiveSha256]);
 
   useEffect(() => {
     setSelectedIds([]);
     setRejectedText(null);
-  }, [inspectionId, componentId, targets]);
+    setBlockedText(null);
+  }, [inspectionId, selectionKey, targets]);
+
+  useEffect(() => {
+    onBusyChange?.(submitting);
+    return () => onBusyChange?.(false);
+  }, [onBusyChange, submitting]);
 
   const eligibleTargets = useMemo(
     () => (targets?.targets ?? []).filter((target) => target.eligible),
@@ -148,6 +165,7 @@ export function NodeUpgrade({
     setTargetResult(undefined);
     setSelectedIds([]);
     setRejectedText(null);
+    setBlockedText(null);
     setTargetsPhase('loading');
     setTargetsReloadToken((value) => value + 1);
   }, []);
@@ -161,15 +179,7 @@ export function NodeUpgrade({
       setSubmitting(true);
       setRejectedText(null);
       try {
-        const batch = await createNodeApplication(record.inspectionId, {
-          componentId: record.componentId,
-          confirmationId: record.confirmationId,
-          archiveSha256: record.archiveSha256,
-          nodeIds: record.nodeIds,
-          ...(record.installNodeIds === undefined || record.installNodeIds.length === 0
-            ? {}
-            : { installNodeIds: record.installNodeIds }),
-        });
+        const batch = await createNodeApplication(record.inspectionId, record);
         if (findBatchForSubmission([batch], record) === undefined) {
           throw new NodeApplicationError(
             '返回批次与本次确认内容不一致，请按原编号核对。',
@@ -177,7 +187,7 @@ export function NodeUpgrade({
           );
         }
         storeNodeBatch({
-          componentId: batch.componentId,
+          componentIds: batch.componentIds,
           inspectionId: batch.inspectionId,
           batchId: batch.id,
           archiveSha256: batch.archiveSha256,
@@ -207,7 +217,6 @@ export function NodeUpgrade({
   const confirmSubmit = useCallback(() => {
     if (
       targets === undefined ||
-      targets.componentId !== componentId ||
       targetsPhase !== 'ready' ||
       submitting ||
       submittingRef.current
@@ -217,27 +226,38 @@ export function NodeUpgrade({
     if (targets.archiveSha256.toLowerCase() !== result.archiveSha256.toLowerCase()) {
       return;
     }
+    if (!sameComponentSet(targets.componentIds, selectedComponentIds)) {
+      return;
+    }
     const nodeIds = selectedTargets.map((target) => target.nodeId);
     if (nodeIds.length === 0) {
       return;
     }
+    const installs = installComponentsByNode(selectedComponentIds, selectedTargets);
+    if (installs === undefined) {
+      setBlockedText(
+        '部分节点的安装意图与首装组件清单不一致，无法安全确认。请刷新节点列表核对节点实际状态后重试。',
+      );
+      return;
+    }
+    setBlockedText(null);
     const record: NodeSubmissionRecord = {
-      componentId,
       inspectionId,
+      componentIds: selectedComponentIds,
       confirmationId: createConfirmationId(),
       archiveSha256: targets.archiveSha256,
       size: targets.size,
       nodeIds,
-      installNodeIds: selectedTargets.filter((target) => target.operation === 'install').map((target) => target.nodeId),
+      ...(Object.keys(installs).length === 0 ? {} : { installComponentsByNode: installs }),
       createdAt: Date.now(),
     };
     storeNodeSubmission(record);
     void runSubmit(record);
   }, [
-    componentId,
     inspectionId,
     result.archiveSha256,
     runSubmit,
+    selectedComponentIds,
     selectedTargets,
     submitting,
     targets,
@@ -245,15 +265,17 @@ export function NodeUpgrade({
   ]);
 
   const footerHint =
-    componentId === FILE_COMPONENTS_ID
-      ? '应用时将短暂重启节点管理服务，不停止游戏实例'
-      : '浏览器将直接上传压缩包至所选节点';
+    selectedComponentIds.length > 1
+      ? '浏览器每台节点只直传一次压缩包，节点一次准备并应用所选插件'
+      : selectedComponentIds[0] === FILE_COMPONENTS_ID
+        ? '应用时将短暂重启节点管理服务，不停止游戏实例'
+        : '浏览器将直接上传压缩包至所选节点';
 
   return (
     <>
       {!targetsEnabled ? (
         <div className={styles.nodeSection}>
-          <span className={styles.sectionHint}>点击上方插件以选择目标节点</span>
+          <span className={styles.sectionHint}>勾选上方插件后读取适用所有所选组件的节点</span>
         </div>
       ) : (
         <section
@@ -317,7 +339,13 @@ export function NodeUpgrade({
               {targets.targets.map((target) => {
                 const reason = (target.reason ?? '').trim();
                 const eligible = target.eligible;
-                const actionLabel = eligible ? (target.operation === 'install' ? '安装' : '升级') : '不可选';
+                const operationMeta = nodeOperationMeta(target.operation);
+                const actionLabel = eligible ? operationMeta.label : '不可选';
+                const installList = normalizeComponentIds(target.installComponentIds ?? []);
+                const installText =
+                  target.operation === 'mixed' && installList.length > 0
+                    ? `首装：${installList.join('、')}`
+                    : '';
                 return (
                   <li key={target.nodeId} className={styles.nodeItem}>
                     <Checkbox
@@ -331,13 +359,15 @@ export function NodeUpgrade({
                           <span className={styles.nodeReason}>{reason}</span>
                         ) : !eligible ? (
                           <span className={styles.nodeReason}>当前不可选</span>
+                        ) : installText !== '' ? (
+                          <span className={`${styles.nodeReason} ${pageStyles.mono}`}>{installText}</span>
                         ) : undefined
                       }
                     >
                       <div className={styles.nodeChoiceContent}>
                         <div className={styles.nodeChoiceHead}>
                           <span className={styles.nodeName}>{textOr(target.name, '未命名节点')}</span>
-                          <Tag size="small" color={eligible ? 'green' : 'grey'}>
+                          <Tag size="small" color={eligible ? operationMeta.tone : 'grey'}>
                             {actionLabel}
                           </Tag>
                         </div>
@@ -359,6 +389,16 @@ export function NodeUpgrade({
                 );
               })}
             </ul>
+          )}
+
+          {blockedText === null ? null : (
+            <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="alert">
+              <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+              <div className={styles.inlineAlertBody}>
+                <span className={styles.inlineAlertTitle}>无法确认首装意图</span>
+                <p className={styles.inlineAlertText}>{blockedText}</p>
+              </div>
+            </div>
           )}
 
           {rejectedText === null ? null : (

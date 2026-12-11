@@ -20,11 +20,13 @@ import {
   type TaskSummary,
 } from '../api/tasks';
 import { useSession } from '../auth/SessionProvider';
+import type { PanelRoute } from '../routes';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { messageOf } from '../lib/format';
 import { showToastNotice } from '../lib/notify';
 import {
   advanceTaskRetention,
+  canResumeNodeUpgradeTask,
   classifyTaskNotification,
   filterRetainedTasks,
   isActiveTaskStatus,
@@ -67,7 +69,14 @@ const AsyncTasksContext = createContext<AsyncTasksContextValue | null>(null);
  * - 新任务入队/运行、完成、失败、待核查时自动弹出 Semi Toast 全局提示（同一任务同一结果只提示一次）；
  * - 托管右侧 SideSheet 抽屉与任务详情弹窗，不打断当前页面操作。
  */
-export function AsyncTasksProvider({ children }: { children: ReactNode }) {
+export function AsyncTasksProvider({
+  children,
+  onNavigate,
+}: {
+  children: ReactNode;
+  /** 任务详情可导航到「升级/安装插件」页继续原批次 */
+  onNavigate?: (route: PanelRoute) => void;
+}) {
   const { state: sessionState } = useSession();
   const user = sessionState.user;
   const isAdmin = user?.role === 'admin';
@@ -414,6 +423,19 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
     [selectedTaskId, selectedTaskFallback, tasks],
   );
 
+  const resumeUpgrade =
+    isAdmin &&
+    onNavigate !== undefined &&
+    selectedTask !== null &&
+    user !== undefined &&
+    canResumeNodeUpgradeTask(selectedTask, user.username)
+      ? () => {
+          closeTaskDetail();
+          setDrawerOpen(false);
+          onNavigate('upgrade');
+        }
+      : undefined;
+
   const value = useMemo<AsyncTasksContextValue>(
     () => ({
       tasks,
@@ -459,7 +481,7 @@ export function AsyncTasksProvider({ children }: { children: ReactNode }) {
     <AsyncTasksContext.Provider value={value}>
       {children}
       <AsyncTasksDrawer />
-      <TaskDetailModal task={selectedTask} onClose={closeTaskDetail} />
+      <TaskDetailModal task={selectedTask} onClose={closeTaskDetail} onResumeUpgrade={resumeUpgrade} />
     </AsyncTasksContext.Provider>
   );
 }

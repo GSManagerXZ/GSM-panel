@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -123,8 +124,9 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		}
 		var selected TargetOption
 		reason := checkPolicy(call, c, i, effectiveComponent(b.PluginID), &selected)
-		if reason == "" && (selected.Operation == operationInstall) != t.Install {
-			reason = "插件安装状态与原确认不符，未提交；请刷新节点选择后重新确认"
+		if reason == "" && (!slices.Equal(selected.InstallComponentIDs, t.InstallComponentIDs) ||
+			(len(multiplePlugins(b.PluginID)) == 0 && (selected.Operation == operationInstall) != t.Install)) {
+			reason = "插件安装状态与原确认不符，未提交。请刷新节点选择后重新确认"
 		}
 		if reason != "" {
 			if err := s.finish(call, t, "notSubmitted", reason); err != nil {

@@ -84,7 +84,7 @@ func TestNodeRESTAuthorizationAndAudit(t *testing.T) {
 	if err := f.app.Store.SetNodeMaintenance(ctx, n.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.app.Store.InsertNodeUpgrade(ctx, batch, []string{n.ID}, nil, now.Add(time.Minute)); err != nil {
+	if err := f.app.Store.InsertNodeUpgrade(ctx, batch, []string{n.ID}, nil, nil, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.app.Store.SetNodeMaintenance(ctx, n.ID, true); err != nil {

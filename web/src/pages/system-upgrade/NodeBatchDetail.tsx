@@ -36,8 +36,12 @@ import {
   inspectTicketTransport,
   nodeBatchCountsText,
   nodeBatchSummary,
-  nodeComponentLabel,
+  nodeOperationMeta,
+  nodeSelectionLabel,
   nodeTargetStatusMeta,
+  normalizeComponentIds,
+  pendingUploadNodes,
+  sameComponentSet,
   sameNodeBatch,
   shortId,
   storeNodeBatch,
@@ -57,7 +61,7 @@ type RunPhase = 'idle' | 'checking' | 'ticket' | 'uploading' | 'notifying' | 'st
 interface NodeBatchDetailProps {
   batchId?: string;
   initialBatch?: NodeApplicationBatch;
-  expectedComponentId?: string;
+  expectedComponentIds?: string[];
   pendingSubmission?: NodeSubmissionRecord;
   pendingReason?: string;
   autoStart: boolean;
@@ -67,6 +71,8 @@ interface NodeBatchDetailProps {
   canBackToConfirm?: boolean;
   onBatchResolved?: (batch: NodeApplicationBatch) => void;
   onSubmissionCleared?: () => void;
+  /** 直传或本地校验进行中时告知页面锁住其他批次切换 */
+  onBusyChange?: (busy: boolean) => void;
   onStatusChange?: (status: UpgradeStepBarStatus) => void;
   onBackToConfirm?: () => void;
   onFinish: () => void;
@@ -227,7 +233,7 @@ function PendingSubmissionReconcile({
   const adoptBatch = useCallback(
     (batch: NodeApplicationBatch) => {
       storeNodeBatch({
-        componentId: batch.componentId,
+        componentIds: batch.componentIds,
         inspectionId: batch.inspectionId,
         batchId: batch.id,
         archiveSha256: batch.archiveSha256,
@@ -274,15 +280,7 @@ function PendingSubmissionReconcile({
     setRetrying(true);
     setErrorText(null);
     try {
-      const batch = await createNodeApplication(submission.inspectionId, {
-        componentId: submission.componentId,
-        confirmationId: submission.confirmationId,
-        archiveSha256: submission.archiveSha256,
-        nodeIds: submission.nodeIds,
-        ...(submission.installNodeIds === undefined || submission.installNodeIds.length === 0
-          ? {}
-          : { installNodeIds: submission.installNodeIds }),
-      });
+      const batch = await createNodeApplication(submission.inspectionId, submission);
       if (findBatchForSubmission([batch], submission) === undefined) {
         setErrorText('返回的批次信息与原确认不一致，请刷新核对。');
         return;
@@ -317,7 +315,7 @@ function PendingSubmissionReconcile({
     <>
       <div className={styles.resultHeader}>
         <div className={styles.resultTitleBlock}>
-          <h2 className={styles.resultTitle}>{nodeComponentLabel(submission.componentId)}</h2>
+          <h2 className={styles.resultTitle}>{nodeSelectionLabel(submission.componentIds)}</h2>
           <Tag type="light" color="amber">
             核对提交中
           </Tag>
@@ -333,6 +331,10 @@ function PendingSubmissionReconcile({
           <span className={`${styles.factValue} ${pageStyles.mono}`} title={submission.confirmationId}>
             {shortId(submission.confirmationId, 16)}
           </span>
+        </span>
+        <span className={styles.factItem}>
+          <span>组件</span>
+          <span className={styles.factValue}>{submission.componentIds.length} 个</span>
         </span>
         <span className={styles.factItem}>
           <span>节点</span>
@@ -377,12 +379,13 @@ interface ActiveNodeBatchViewProps extends NodeBatchDetailProps {
 function ActiveNodeBatchView({
   batchId,
   initialBatch,
-  expectedComponentId,
+  expectedComponentIds,
   autoStart,
   inspectionId,
   inspectionFile,
   inspectionArchiveSha256,
   canBackToConfirm = false,
+  onBusyChange,
   onStatusChange,
   onBackToConfirm,
   onFinish,
@@ -408,6 +411,7 @@ function ActiveNodeBatchView({
   const stopRequestedRef = useRef(false);
   const mountedRef = useRef(true);
   const autoStartDoneRef = useRef(false);
+  const candidateTriedRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -421,16 +425,23 @@ function ActiveNodeBatchView({
   }, []);
 
   useEffect(() => {
+    const busy = runActive || fileState === 'hashing';
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [fileState, onBusyChange, runActive]);
+
+  useEffect(() => {
     if (
       polling.data !== undefined &&
       !runActiveRef.current &&
-      (expectedComponentId === undefined || polling.data.componentId === expectedComponentId)
+      (expectedComponentIds === undefined ||
+        sameComponentSet(polling.data.componentIds, expectedComponentIds))
     ) {
       setBatch((current) =>
         current === undefined || sameNodeBatch(current, polling.data!) ? polling.data : current,
       );
     }
-  }, [polling.data, expectedComponentId]);
+  }, [polling.data, expectedComponentIds]);
 
   useEffect(() => {
     if (batch !== undefined && nodeBatchSummary(batch.targets).good) {
@@ -454,16 +465,36 @@ function ActiveNodeBatchView({
     return inspectionFile;
   }, [batch, inspectionFile, inspectionId, inspectionArchiveSha256]);
 
+  /**
+   * 页面里还留着另一个预检的同一压缩包时，可以复用，但必须先按批次摘要做本地校验；
+   * 同一预检的原文件已在 trustedFile 里直接复用。
+   */
+  const candidateFile = useMemo(() => {
+    if (batch === undefined || inspectionFile === null || batch.inspectionId === inspectionId) {
+      return null;
+    }
+    if (inspectionFile.size !== batch.size) {
+      return null;
+    }
+    const knownSha = (inspectionArchiveSha256 ?? '').trim().toLowerCase();
+    if (knownSha !== '' && knownSha !== batch.archiveSha256.toLowerCase()) {
+      return null;
+    }
+    return inspectionFile;
+  }, [batch, inspectionFile, inspectionId, inspectionArchiveSha256]);
+
   const manualFile = fileState === 'ready' ? selectedFile : null;
   const resolvedFile = manualFile ?? trustedFile;
 
   const receiptMismatch =
     polling.data !== undefined &&
-    ((expectedComponentId !== undefined && polling.data.componentId !== expectedComponentId) ||
+    ((expectedComponentIds !== undefined &&
+      !sameComponentSet(polling.data.componentIds, expectedComponentIds)) ||
       (batch !== undefined && !sameNodeBatch(batch, polling.data)));
   const targets = batch?.targets ?? [];
-  const pendingUnsigned = targets.filter(
-    (target) => target.status === 'pending' && (target.uploadId ?? '').trim() === '',
+  const pendingUnsigned = batch === undefined ? [] : pendingUploadNodes(batch);
+  const pendingTicketed = targets.filter(
+    (target) => target.status === 'pending' && (target.uploadId ?? '').trim() !== '',
   );
   const summary = batch === undefined ? undefined : nodeBatchSummary(targets);
   const countsText = batch === undefined ? '' : nodeBatchCountsText(targets);
@@ -514,11 +545,9 @@ function ActiveNodeBatchView({
     setSelectedFile(null);
   }, []);
 
-  const handleFileChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0] ?? null;
-      event.target.value = '';
-      if (file === null || batch === undefined) {
+  const verifyFile = useCallback(
+    (file: File) => {
+      if (batch === undefined) {
         return;
       }
       hashAbortRef.current?.abort();
@@ -576,6 +605,31 @@ function ActiveNodeBatchView({
     [batch],
   );
 
+  const handleFileChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0] ?? null;
+      event.target.value = '';
+      if (file === null) {
+        return;
+      }
+      candidateTriedRef.current = undefined;
+      verifyFile(file);
+    },
+    [verifyFile],
+  );
+
+  useEffect(() => {
+    if (batch === undefined || candidateFile === null || !waitingUpload) {
+      return;
+    }
+    const key = `${batch.id}:${batch.archiveSha256}`;
+    if (candidateTriedRef.current === key) {
+      return;
+    }
+    candidateTriedRef.current = key;
+    verifyFile(candidateFile);
+  }, [batch, candidateFile, verifyFile, waitingUpload]);
+
   const stopUploads = useCallback(() => {
     if (!runActiveRef.current) {
       return;
@@ -619,7 +673,8 @@ function ActiveNodeBatchView({
     try {
       working = await getNodeApplication(batchId);
       if (
-        (expectedComponentId !== undefined && working.componentId !== expectedComponentId) ||
+        (expectedComponentIds !== undefined &&
+          !sameComponentSet(working.componentIds, expectedComponentIds)) ||
         !sameNodeBatch(batch, working)
       ) {
         throw new Error('批次回执与当前记录不一致，已停止上传。');
@@ -804,7 +859,7 @@ function ActiveNodeBatchView({
         reloadPolling();
       }
     }
-  }, [batch, batchId, expectedComponentId, receiptMismatch, reloadPolling, resolvedFile]);
+  }, [batch, batchId, expectedComponentIds, receiptMismatch, reloadPolling, resolvedFile]);
 
   useEffect(() => {
     if (!autoStart || autoStartDoneRef.current) {
@@ -839,7 +894,7 @@ function ActiveNodeBatchView({
     onBackToConfirm?.();
   }, [onBackToConfirm]);
 
-  const title = batch === undefined ? '节点更新' : nodeComponentLabel(batch.componentId);
+  const title = batch === undefined ? '节点更新' : nodeSelectionLabel(batch.componentIds);
 
   return (
     <>
@@ -884,6 +939,12 @@ function ActiveNodeBatchView({
             <span>进度</span>
             <span className={styles.factValue}>{countsText}</span>
           </span>
+          {batch.componentIds.length > 1 ? (
+            <span className={styles.factItem}>
+              <span>组件</span>
+              <span className={styles.factValue}>{batch.componentIds.join('、')}</span>
+            </span>
+          ) : null}
           {batch.componentId === FILE_COMPONENTS_ID ? (
             <span className={styles.factItem}>应用时将短暂重启节点管理服务</span>
           ) : null}
@@ -936,6 +997,12 @@ function ActiveNodeBatchView({
           </div>
         </div>
       ) : null}
+
+      {pendingTicketed.length === 0 || runActive ? null : (
+        <p className={styles.sectionHint}>
+          {pendingTicketed.length} 台节点已领取上传票据，页面只核对原任务，不会重新上传或重新签票。
+        </p>
+      )}
 
       {runActive ? (
         <div className={styles.progressBlock}>
@@ -1059,9 +1126,16 @@ function ActiveNodeBatchView({
         <ul className={styles.targetList} aria-label="节点更新结果">
           {targets.map((target, index) => {
             const meta = nodeTargetStatusMeta(target.status, target.operation);
+            const operationMeta = nodeOperationMeta(target.operation);
+            const installList = normalizeComponentIds(target.installComponentIds ?? []);
+            const installText =
+              target.operation === 'mixed' && installList.length > 0
+                ? `首装：${installList.join('、')}`
+                : '';
             const serverMessage = (target.message ?? '').trim();
             const showMessage =
               serverMessage !== '' ||
+              installText !== '' ||
               meta.tone === 'red' ||
               meta.tone === 'amber';
             return (
@@ -1074,8 +1148,8 @@ function ActiveNodeBatchView({
                     </span>
                   </div>
                   <div className={styles.actions}>
-                    <Tag size="small" color="grey">
-                      {target.operation === 'install' ? '安装' : '升级'}
+                    <Tag size="small" color={operationMeta.tone}>
+                      {operationMeta.label}
                     </Tag>
                     <Tag size="small" color={meta.tone}>
                       {meta.label}
@@ -1091,7 +1165,11 @@ function ActiveNodeBatchView({
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    {serverMessage !== '' ? serverMessage : meta.description}
+                    {serverMessage !== ''
+                      ? serverMessage
+                      : installText !== ''
+                        ? installText
+                        : meta.description}
                   </p>
                 ) : null}
               </li>

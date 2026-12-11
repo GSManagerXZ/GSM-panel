@@ -32,6 +32,8 @@ type fakeNode struct {
 	v1.TaskServiceClient
 	now                                         func() time.Time
 	host, pluginID, os                          string
+	secondPluginID                              string
+	secondPluginInstalled                       bool
 	fileBundle                                  bool
 	pluginAbsent, uninstallPending, badDigest   bool
 	policy                                      *v1.PackagePolicy
@@ -53,6 +55,9 @@ func (n *fakeNode) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOpti
 			digest = ""
 		}
 		inv.Installed = []*v1.InstalledPlugin{{Metadata: &v1.PluginMetadata{PluginId: n.pluginID}, PackageDigest: digest, UninstallPending: n.uninstallPending}}
+	}
+	if n.secondPluginInstalled {
+		inv.Installed = append(inv.Installed, &v1.InstalledPlugin{Metadata: &v1.PluginMetadata{PluginId: n.secondPluginID}, PackageDigest: hash})
 	}
 	return inv, nil
 }
@@ -90,6 +95,13 @@ func (n *fakeNode) Prepare(_ context.Context, r *v1.PreparePackageRequest, _ ...
 	if n.fileBundle {
 		components[1] = map[string]any{"id": fileExecutorID, "kind": "fileExecutor", "selectable": true, "currentDigest": hash}
 	}
+	if n.secondPluginID != "" {
+		second := map[string]any{"id": n.secondPluginID, "kind": "plugin", "selectable": true, "currentVersion": nil}
+		if n.secondPluginInstalled {
+			second["currentVersion"], second["currentDigest"] = "1.0.0", hash
+		}
+		components = append(components, second)
+	}
 	n.prepare = &v1.TaskStatus{TaskId: "prepare-1", PluginId: taskOwner, Action: prepareAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"uploadId": uploadID, "archiveSha256": hash, "components": components})}
 	if n.losePrepare {
 		return nil, status.Error(codes.Unavailable, secret)
@@ -105,6 +117,11 @@ func (n *fakeNode) Apply(_ context.Context, r *v1.ApplyPackageRequest, _ ...grpc
 	ids, applied := []string{componentID}, []any{componentID}
 	if n.fileBundle {
 		ids, applied = []string{filePluginID, fileExecutorID}, []any{fileExecutorID, filePluginID}
+	}
+	if n.secondPluginID != "" {
+		ids = append(ids, n.secondPluginID)
+		slices.Sort(ids)
+		applied = append(applied, n.secondPluginID)
 	}
 	if n.prepare == nil || r.GetPreparationTaskId() != n.prepare.GetTaskId() || r.GetArchiveSha256() != hash || !slices.Equal(r.GetComponentIds(), ids) {
 		return nil, status.Error(codes.InvalidArgument, "无效测试请求")

@@ -69,6 +69,7 @@ import {
 } from '../../lib/systemUpgradeNode';
 import { InspectionPreview } from './InspectionPreview';
 import { NodeBatchDetail } from './NodeBatchDetail';
+import { NodeBatchList } from './NodeBatchList';
 import { NodeUpgrade } from './NodeUpgrade';
 import { PanelApply } from './PanelApply';
 import pageStyles from '../page.module.css';
@@ -94,7 +95,7 @@ type ActiveResult =
       kind: 'node';
       batchId?: string;
       initialBatch?: NodeApplicationBatch;
-      expectedComponentId?: string;
+      expectedComponentIds?: string[];
       pendingSubmission?: NodeSubmissionRecord;
       pendingReason?: string;
     };
@@ -113,7 +114,7 @@ function initialActiveResult(): ActiveResult | null {
     return {
       kind: 'node',
       batchId: batch.batchId,
-      expectedComponentId: batch.componentId,
+      expectedComponentIds: batch.componentIds,
     };
   }
   const submission = readNodeSubmission();
@@ -154,6 +155,11 @@ export function UpgradePage() {
   const [cachedInspection, setCachedInspection] = useState<Inspection | undefined>(undefined);
   const [autoStartBatchId, setAutoStartBatchId] = useState<string | undefined>(undefined);
   const [resultStepStatus, setResultStepStatus] = useState<UpgradeStepBarStatus>('process');
+  /** 节点侧直传、本地校验或确认提交进行中时锁住批次切换 */
+  const [actionBusy, setActionBusy] = useState(false);
+  /** 确认、返回或重置后刷新服务端在途批次列表 */
+  const [batchListToken, setBatchListToken] = useState(0);
+  const bumpBatchList = useCallback(() => setBatchListToken((value) => value + 1), []);
 
   const mountedRef = useRef(true);
   const uploadingRef = useRef(false);
@@ -219,7 +225,8 @@ export function UpgradePage() {
     setAutoStartBatchId(undefined);
     setResultStepStatus('process');
     setPendingUpload(readUploadPending());
-  }, []);
+    bumpBatchList();
+  }, [bumpBatchList]);
 
   const resetToPicker = useCallback(() => {
     clearStoredInspectionId();
@@ -557,9 +564,10 @@ export function UpgradePage() {
       kind: 'node',
       batchId: batch.id,
       initialBatch: batch,
-      expectedComponentId: batch.componentId,
+      expectedComponentIds: batch.componentIds,
     });
-  }, []);
+    bumpBatchList();
+  }, [bumpBatchList]);
 
   const handleNodeSubmissionUncertain = useCallback(
     (record: NodeSubmissionRecord, reason: string) => {
@@ -579,8 +587,25 @@ export function UpgradePage() {
       kind: 'node',
       batchId: batch.id,
       initialBatch: batch,
-      expectedComponentId: batch.componentId,
+      expectedComponentIds: batch.componentIds,
     });
+    bumpBatchList();
+  }, [bumpBatchList]);
+
+  /** 从服务端在途批次进入：不自动直传，未领票节点需重新选择原压缩包校验 */
+  const handleOpenNodeBatch = useCallback((batch: NodeApplicationBatch) => {
+    setResultStepStatus('process');
+    setAutoStartBatchId(undefined);
+    setActiveResult({
+      kind: 'node',
+      batchId: batch.id,
+      initialBatch: batch,
+      expectedComponentIds: batch.componentIds,
+    });
+  }, []);
+
+  const handleActionBusy = useCallback((busy: boolean) => {
+    setActionBusy(busy);
   }, []);
 
   const handleClearNodeSubmission = useCallback(() => {
@@ -592,15 +617,16 @@ export function UpgradePage() {
     setActiveResult(null);
     setAutoStartBatchId(undefined);
     setResultStepStatus('process');
-  }, []);
+    bumpBatchList();
+  }, [bumpBatchList]);
 
   const activeResultSelection: UpgradeTargetSelection | null =
     activeResult === null
       ? null
       : activeResult.kind === 'panel'
         ? { kind: 'panel' }
-        : activeResult.expectedComponentId !== undefined
-          ? { kind: 'node', componentId: activeResult.expectedComponentId }
+        : activeResult.expectedComponentIds !== undefined
+          ? { kind: 'node', componentIds: activeResult.expectedComponentIds }
           : null;
 
   const canBackToConfirm =
@@ -617,7 +643,10 @@ export function UpgradePage() {
 
   return (
     <div className={pageStyles.page}>
-      <PageHeader title="升级/安装插件" />
+      <PageHeader
+        title="升级/安装插件"
+        description="上传发行包预检后分别确认面板或节点组件；本页也列出服务端保存的本人节点在途批次，可回到原批次继续或核对。"
+      />
 
       {staleNotice === null ? null : (
         <InlineNotice
@@ -642,6 +671,12 @@ export function UpgradePage() {
             <Steps.Step title="更新结果" />
           </Steps>
         </div>
+
+        <NodeBatchList
+          onOpen={handleOpenNodeBatch}
+          refreshToken={batchListToken}
+          busy={uploading || pendingUpload || actionBusy}
+        />
 
         <section className={styles.stepCard} aria-live="polite">
           {currentStep === 0 ? (
@@ -884,9 +919,10 @@ export function UpgradePage() {
                 <NodeUpgrade
                   inspectionId={inspection.inspectionId}
                   result={inspectionResult}
-                  componentId={selectedTarget?.kind === 'node' ? selectedTarget.componentId : ''}
+                  componentIds={selectedTarget?.kind === 'node' ? selectedTarget.componentIds : []}
                   onBatchCreated={handleNodeBatchCreated}
                   onSubmissionUncertain={handleNodeSubmissionUncertain}
+                  onBusyChange={handleActionBusy}
                   onReset={resetToPicker}
                 />
               ) : (
@@ -911,10 +947,10 @@ export function UpgradePage() {
             />
           ) : activeResult?.kind === 'node' ? (
             <NodeBatchDetail
-              key={`${activeResult.batchId ?? 'pending'}:${activeResult.expectedComponentId ?? ''}`}
+              key={`${activeResult.batchId ?? 'pending'}:${(activeResult.expectedComponentIds ?? []).join('+')}`}
               batchId={activeResult.batchId}
               initialBatch={activeResult.initialBatch}
-              expectedComponentId={activeResult.expectedComponentId}
+              expectedComponentIds={activeResult.expectedComponentIds}
               pendingSubmission={activeResult.pendingSubmission}
               pendingReason={activeResult.pendingReason}
               autoStart={
@@ -926,6 +962,7 @@ export function UpgradePage() {
               canBackToConfirm={canBackToConfirm}
               onBatchResolved={handlePendingBatchResolved}
               onSubmissionCleared={handleClearNodeSubmission}
+              onBusyChange={handleActionBusy}
               onStatusChange={setResultStepStatus}
               onBackToConfirm={canBackToConfirm ? handleBackToConfirm : undefined}
               onFinish={resetAll}

@@ -176,7 +176,7 @@ function SessionGate() {
 
     content = (
       <StatusProvider>
-        <AsyncTasksProvider>
+        <AsyncTasksProvider onNavigate={handleNavigate}>
           <AppShell
             route={location.route}
             transitionKey={transitionKey}

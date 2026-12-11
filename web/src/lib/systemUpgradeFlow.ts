@@ -12,9 +12,13 @@ export type UpgradeWizardStep = 0 | 1 | 2;
 
 export type UpgradeStepBarStatus = 'process' | 'finish' | 'error' | 'warning';
 
-export type UpgradeTargetSelection =
-  | { kind: 'panel' }
-  | { kind: 'node'; componentId: string };
+/** 节点侧更新项：独立插件可多选，Agent、文件组件组合仍只有一项 */
+export interface NodeComponentSelection {
+  kind: 'node';
+  componentIds: string[];
+}
+
+export type UpgradeTargetSelection = { kind: 'panel' } | NodeComponentSelection;
 
 export type UpgradeComponentKind =
   | 'panel'
@@ -142,9 +146,66 @@ export function sameUpgradeSelection(
     return false;
   }
   if (left.kind === 'node' && right.kind === 'node') {
-    return left.componentId === right.componentId;
+    return sameComponentIds(left.componentIds, right.componentIds);
   }
   return true;
+}
+
+/** 组件集合比较；本模块不引入运行时依赖，便于 Node 直接运行测试 */
+function sameComponentIds(left: readonly string[], right: readonly string[]): boolean {
+  const normalize = (values: readonly string[]) =>
+    [...new Set(values.map((value) => value.trim()).filter((value) => value !== ''))].sort();
+  const a = normalize(left);
+  const b = normalize(right);
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** 包内可多选的独立插件；Agent、文件组件组合与其他类别仍按原单选处理 */
+export function selectablePluginIds(items: UpgradeComponentItem[]): string[] {
+  const ids: string[] = [];
+  for (const item of items) {
+    if (item.kind !== 'plugin' || !item.selectable || !item.actionable) {
+      continue;
+    }
+    if (item.selection?.kind !== 'node') {
+      continue;
+    }
+    for (const id of item.selection.componentIds) {
+      if (!ids.includes(id)) {
+        ids.push(id);
+      }
+    }
+  }
+  return ids;
+}
+
+/** 勾选/取消一个独立插件；与面板、Agent、文件组件组合互斥，取消到空表示什么都不选 */
+export function toggleNodeComponent(
+  current: UpgradeTargetSelection | null,
+  componentId: string,
+  checked: boolean,
+): UpgradeTargetSelection {
+  const existing = current?.kind === 'node' ? current.componentIds : [];
+  const next = checked
+    ? [...existing.filter((id) => id !== componentId), componentId]
+    : existing.filter((id) => id !== componentId);
+  return { kind: 'node', componentIds: next };
+}
+
+/** 全选/清空包内独立插件 */
+export function toggleAllNodeComponents(
+  items: UpgradeComponentItem[],
+  checked: boolean,
+): UpgradeTargetSelection {
+  return { kind: 'node', componentIds: checked ? selectablePluginIds(items) : [] };
+}
+
+/** 选中项是否包含某节点侧组件；单选卡片与多选插件共用同一判断 */
+export function isNodeComponentSelected(
+  selection: UpgradeTargetSelection | null,
+  componentId: string,
+): boolean {
+  return selection?.kind === 'node' && selection.componentIds.includes(componentId);
 }
 
 function panelReasonText(result: InspectionResult): string {
@@ -160,6 +221,10 @@ function panelReasonText(result: InspectionResult): string {
     }
   }
   return parts.length > 0 ? parts.join('；') : '当前包不满足面板升级条件';
+}
+
+function nodeSelection(componentId: string): NodeComponentSelection {
+  return { kind: 'node', componentIds: [componentId] };
 }
 
 /**
@@ -212,7 +277,7 @@ export function buildUpgradeComponents(result: InspectionResult): UpgradeCompone
       actionable: true,
       statusLabel: '可更新节点',
       statusTone: 'blue',
-      selection: { kind: 'node', componentId: AGENT_ID },
+      selection: nodeSelection(AGENT_ID),
     });
 
     for (const component of nodeComponents) {
@@ -254,7 +319,7 @@ export function buildUpgradeComponents(result: InspectionResult): UpgradeCompone
       actionable: true,
       statusLabel: '可更新节点',
       statusTone: 'blue',
-      selection: { kind: 'node', componentId: FILE_COMBO_ID },
+      selection: nodeSelection(FILE_COMBO_ID),
     });
   } else if (pluginChoices.length > 0) {
     const allowed = new Set(pluginChoices);
@@ -273,7 +338,7 @@ export function buildUpgradeComponents(result: InspectionResult): UpgradeCompone
         statusLabel: '可安装 / 更新',
         statusTone: 'violet',
         dependenciesText: formatDependencies(component.dependencies),
-        selection: { kind: 'node', componentId: component.id },
+        selection: nodeSelection(component.id),
       });
     }
   } else if (nodeComponents.length > 0) {
@@ -355,5 +420,16 @@ export function hasOtherActionableTarget(
   if (current === null) {
     return true;
   }
-  return actionable.some((item) => !sameUpgradeSelection(item.selection ?? null, current));
+  if (current.kind === 'panel') {
+    return actionable.some((item) => item.selection?.kind === 'node');
+  }
+  return actionable.some((item) => {
+    if (item.selection?.kind === 'panel') {
+      return true;
+    }
+    return (
+      item.selection?.kind === 'node' &&
+      item.selection.componentIds.some((componentId) => !current.componentIds.includes(componentId))
+    );
+  });
 }

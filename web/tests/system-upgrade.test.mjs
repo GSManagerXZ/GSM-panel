@@ -33,15 +33,24 @@ import {
   clearNodeBatch,
   clearNodeSubmission,
   createConfirmationId,
+  expectedTargetOperation,
   findBatchForSubmission,
+  inFlightNodeBatches,
   inspectTicketTransport,
+  installComponentsByNode,
   isActiveNodeApplicationTargetStatus,
   isNodeBatchTerminal,
   isTerminalNodeApplicationStatus,
   nodeAgentIncluded,
+  nodeApplicationPayload,
   nodeComponentLabel,
   nodeFileComponentsIncluded,
+  nodeOperationMeta,
   nodePluginChoices,
+  nodeSelectionLabel,
+  normalizeComponentIds,
+  pendingUploadNodes,
+  sameComponentSet,
   sameNodeBatch,
   nodeApplicationPath,
   nodeApplicationSubmitHint,
@@ -70,10 +79,15 @@ import {
   buildUpgradeComponents,
   hasActionableComponent,
   hasOtherActionableTarget,
+  isNodeComponentSelected,
   resolveDefaultSelection,
   resolveWizardStep,
   sameUpgradeSelection,
+  selectablePluginIds,
+  toggleAllNodeComponents,
+  toggleNodeComponent,
 } from '../src/lib/systemUpgradeFlow.ts';
+import { canResumeNodeUpgradeTask, isNodeUpgradeTaskType, taskTypeLabel } from '../src/lib/tasks.ts';
 
 const APPLY_KEY = 'gsm.system-upgrade.apply';
 
@@ -472,7 +486,7 @@ test('节点资格只由包内 gsm-agent 决定，不用面板签名或平台推
   assert.equal(nodeAgentIncluded(undefined), false);
 });
 
-test('插件候选与批次身份：独立包单选，混合包与文件执行器包不开放插件', () => {
+test('插件候选与批次身份：独立包可选单插件或多插件，混合包与文件执行器包不开放插件', () => {
   const one = { kind: 'plugin', id: 'plugin.one' };
   const two = { kind: 'plugin', id: 'plugin.two' };
   assert.deepEqual(nodePluginChoices({ nodeComponents: [one, two] }), ['plugin.one', 'plugin.two']);
@@ -482,8 +496,19 @@ test('插件候选与批次身份：独立包单选，混合包与文件执行�
   const plugin = parseNodeApplicationBatch({ ...batchSample, componentId: 'plugin.one' });
   assert.equal(sameNodeBatch(agent, plugin), false);
   assert.equal(sameNodeBatch(plugin, { ...plugin }), true);
-  assert.equal(nodeTargetsPath('a/b', 'plugin.one'), '/api/v1/system-upgrade/inspections/a%2Fb/node-targets?componentId=plugin.one');
-  assert.equal(nodeTargetsPath('a', 'plugin/x'), '/api/v1/system-upgrade/inspections/a/node-targets?componentId=plugin%2Fx');
+  assert.equal(nodeTargetsPath('a/b', ['plugin.one']), '/api/v1/system-upgrade/inspections/a%2Fb/node-targets?componentId=plugin.one');
+  assert.equal(nodeTargetsPath('a', ['plugin/x']), '/api/v1/system-upgrade/inspections/a/node-targets?componentId=plugin%2Fx');
+  assert.equal(
+    nodeTargetsPath('a', ['plugin.two', 'plugin.one']),
+    '/api/v1/system-upgrade/inspections/a/node-targets?componentIds=plugin.one%2Cplugin.two',
+    '多选按排序后逗号拼接，避免同组合产生不同地址',
+  );
+  assert.equal(
+    nodeTargetsPath('a', ['plugin.one']),
+    '/api/v1/system-upgrade/inspections/a/node-targets?componentId=plugin.one',
+    '单选保持原 componentId 参数',
+  );
+  assert.equal(nodeTargetsPath('a', ['gsm-agent']), '/api/v1/system-upgrade/inspections/a/node-targets');
 });
 
 test('文件组件组合只识别 Linux x86_64 v2 双组件；Windows 包仍为独立插件', () => {
@@ -519,20 +544,36 @@ test('发行包选择器允许 Windows ZIP，上传保留原始文件', () => {
 });
 
 test('组合目标和回执保留组件身份、节点原因与原批次核对', () => {
-  assert.equal(nodeTargetsPath('i', FILE_COMPONENTS_ID), '/api/v1/system-upgrade/inspections/i/node-targets?componentId=file.manager%2Bgsm-file-executor');
+  assert.equal(nodeTargetsPath('i', [FILE_COMPONENTS_ID]), '/api/v1/system-upgrade/inspections/i/node-targets?componentId=file.manager%2Bgsm-file-executor');
   const options = parseNodeTargets({ ...targetsSample, componentId: FILE_COMPONENTS_ID });
   assert.equal(options.componentId, FILE_COMPONENTS_ID);
+  assert.deepEqual(options.componentIds, [FILE_COMPONENTS_ID]);
   assert.equal(options.targets[1].eligible, false);
   assert.equal(options.targets[1].reason, '维护下线，暂停新操作');
   const batch = parseNodeApplicationBatch({ ...batchSample, componentId: FILE_COMPONENTS_ID });
-  const submission = { componentId: FILE_COMPONENTS_ID, inspectionId: batch.inspectionId, confirmationId: batch.id, archiveSha256: batch.archiveSha256, size: batch.size, nodeIds: ['node-1', 'node-2'], createdAt: 1 };
+  const submission = {
+    componentIds: [FILE_COMPONENTS_ID],
+    inspectionId: batch.inspectionId,
+    confirmationId: batch.id,
+    archiveSha256: batch.archiveSha256,
+    size: batch.size,
+    nodeIds: ['node-1', 'node-2'],
+    createdAt: 1,
+  };
   assert.equal(findBatchForSubmission([batch], submission), batch);
-  assert.equal(findBatchForSubmission([{ ...batch, componentId: 'file.manager' }], submission), undefined);
+  assert.equal(findBatchForSubmission([{ ...batch, componentId: 'file.manager', componentIds: ['file.manager'] }], submission), undefined);
   useWindowStorage();
   storeNodeSubmission(submission);
   assert.deepEqual(readNodeSubmission(), submission);
-  storeNodeBatch({ componentId: FILE_COMPONENTS_ID, inspectionId: batch.inspectionId, batchId: batch.id, archiveSha256: batch.archiveSha256, size: batch.size, startedAt: 1 });
-  assert.equal(readNodeBatch().componentId, FILE_COMPONENTS_ID);
+  storeNodeBatch({
+    componentIds: [FILE_COMPONENTS_ID],
+    inspectionId: batch.inspectionId,
+    batchId: batch.id,
+    archiveSha256: batch.archiveSha256,
+    size: batch.size,
+    startedAt: 1,
+  });
+  assert.deepEqual(readNodeBatch().componentIds, [FILE_COMPONENTS_ID]);
   for (const status of ['updated', 'alreadyCurrent', 'rolledBack', 'needsReview']) {
     const receipt = parseNodeApplicationBatch({ ...batch, targets: [{ nodeId: 'n', name: '节点', status }] });
     assert.equal(receipt.targets[0].status, status);
@@ -561,10 +602,52 @@ test('节点升级路径：预检/批次/票据/通知都按编号编码，且�
   );
 });
 
-test('节点目标解析：完整摘要、大小、资格与不可选原因', () => {
+test('节点目标解析：完整摘要、大小、资格、不可选原因与多组件集合', () => {
   const parsed = parseNodeTargets(targetsSample);
-  assert.deepEqual(parsed, { ...targetsSample, componentId: 'gsm-agent' });
+  assert.deepEqual(parsed, {
+    ...targetsSample,
+    componentId: 'gsm-agent',
+    componentIds: ['gsm-agent'],
+  });
   assert.equal(parseNodeTargets({ ...targetsSample, componentId: 'plugin.one' }).componentId, 'plugin.one');
+
+  const multi = parseNodeTargets({
+    ...targetsSample,
+    componentId: 'plugin.one+plugin.two',
+    componentIds: ['plugin.two', 'plugin.one'],
+    targets: [
+      {
+        nodeId: 'node-1',
+        name: '节点一',
+        eligible: true,
+        operation: 'mixed',
+        installComponentIds: ['plugin.two'],
+      },
+      { nodeId: 'node-2', name: '节点二', eligible: true, operation: 'install' },
+    ],
+  });
+  assert.deepEqual(multi.componentIds, ['plugin.one', 'plugin.two'], '组件集合按排序归一');
+  assert.equal(multi.componentId, 'plugin.one+plugin.two');
+  assert.equal(multi.targets[0].operation, 'mixed');
+  assert.deepEqual(multi.targets[0].installComponentIds, ['plugin.two']);
+  assert.equal(multi.targets[1].operation, 'install');
+  assert.equal(multi.targets[1].installComponentIds, undefined);
+
+  assert.equal(
+    parseNodeTargets({ ...targetsSample, componentId: 'plugin.one', componentIds: ['plugin.two'] }),
+    undefined,
+    'componentId 与 componentIds 必须一致',
+  );
+  assert.equal(parseNodeTargets({ ...targetsSample, componentIds: [] }), undefined);
+  assert.equal(parseNodeTargets({ ...targetsSample, componentIds: ['a', 'a'] }), undefined);
+  assert.equal(
+    parseNodeTargets({
+      ...targetsSample,
+      targets: [{ nodeId: 'n', name: 'n', eligible: true, installComponentIds: 'a' }],
+    }),
+    undefined,
+  );
+
   assert.equal(parseNodeTargets({ ...targetsSample, componentId: '' }), undefined);
   assert.equal(parseNodeTargets({ ...targetsSample, archiveSha256: 'abc' }), undefined);
   assert.equal(parseNodeTargets({ ...targetsSample, size: 0 }), undefined);
@@ -607,7 +690,9 @@ test('节点批次解析：状态原样保留、任务编号可作参考、缺�
   assert.equal(unknownStatus.targets[0].status, 'new_status');
 
   const list = parseNodeApplicationList({ batches: [batchSample] });
-  assert.deepEqual(list, { batches: [{ ...batchSample, componentId: 'gsm-agent' }] });
+  assert.deepEqual(list, {
+    batches: [{ ...batchSample, componentId: 'gsm-agent', componentIds: ['gsm-agent'] }],
+  });
   assert.equal(parseNodeApplicationBatch({ ...batchSample, componentId: 'plugin.one' }).componentId, 'plugin.one');
   assert.equal(parseNodeApplicationBatch({ ...batchSample, componentId: null }), undefined);
   assert.equal(parseNodeApplicationList({}), undefined);
@@ -633,10 +718,11 @@ test('节点票据解析：地址、上传编号、有效期缺一不可；地�
   assert.equal(parseNodeUploadTicket(null), undefined);
 });
 
-test('确认记录与批次记录：刷新后可读，损坏或禁用存储时不猜测', () => {
+test('确认记录与批次记录：刷新后可读，旧单选记录可迁移，损坏或禁用存储时不猜测', () => {
   const storage = useWindowStorage();
   const submission = {
     inspectionId: 'inspection-1',
+    componentIds: ['gsm-agent'],
     confirmationId: 'c'.repeat(32),
     archiveSha256: ARCHIVE_SHA,
     size: 1024,
@@ -644,12 +730,13 @@ test('确认记录与批次记录：刷新后可读，损坏或禁用存储时�
     createdAt: 1_700_000_000_000,
   };
   storeNodeSubmission(submission);
-  assert.deepEqual(readNodeSubmission(), { ...submission, componentId: 'gsm-agent' });
+  assert.deepEqual(readNodeSubmission(), submission);
   assert.ok(storage.getItem(NODE_SUBMISSION_KEY) !== null);
   clearNodeSubmission();
   assert.equal(readNodeSubmission(), undefined);
 
   const batchRecord = {
+    componentIds: ['gsm-agent'],
     inspectionId: 'inspection-1',
     batchId: 'batch-1',
     archiveSha256: ARCHIVE_SHA,
@@ -657,14 +744,51 @@ test('确认记录与批次记录：刷新后可读，损坏或禁用存储时�
     startedAt: 1_700_000_000_000,
   };
   storeNodeBatch(batchRecord);
-  assert.deepEqual(readNodeBatch(), { ...batchRecord, componentId: 'gsm-agent' });
-  storeNodeBatch({ ...batchRecord, componentId: 'plugin.one' });
-  assert.equal(readNodeBatch().componentId, 'plugin.one');
-  storeNodeSubmission({ ...submission, componentId: 'plugin.one' });
-  assert.equal(readNodeSubmission().componentId, 'plugin.one');
+  assert.deepEqual(readNodeBatch(), batchRecord);
+  storeNodeBatch({ ...batchRecord, componentIds: ['plugin.one'] });
+  assert.deepEqual(readNodeBatch().componentIds, ['plugin.one']);
+  storeNodeSubmission({ ...submission, componentIds: ['plugin.one'] });
+  assert.deepEqual(readNodeSubmission().componentIds, ['plugin.one']);
   assert.ok(storage.getItem(NODE_BATCH_KEY) !== null);
   clearNodeBatch();
   assert.equal(readNodeBatch(), undefined);
+
+  // 旧版本本地记录只有 componentId/installNodeIds：读时迁移成新结构，不丢原批次
+  storage.setItem(
+    NODE_SUBMISSION_KEY,
+    JSON.stringify({
+      componentId: 'plugin.one',
+      inspectionId: 'inspection-1',
+      confirmationId: 'c'.repeat(32),
+      archiveSha256: ARCHIVE_SHA,
+      size: 1024,
+      nodeIds: ['node-1', 'node-2'],
+      installNodeIds: ['node-2'],
+      createdAt: 1,
+    }),
+  );
+  assert.deepEqual(readNodeSubmission(), {
+    inspectionId: 'inspection-1',
+    componentIds: ['plugin.one'],
+    confirmationId: 'c'.repeat(32),
+    archiveSha256: ARCHIVE_SHA,
+    size: 1024,
+    nodeIds: ['node-1', 'node-2'],
+    installComponentsByNode: { 'node-2': ['plugin.one'] },
+    createdAt: 1,
+  });
+  storage.setItem(
+    NODE_BATCH_KEY,
+    JSON.stringify({
+      componentId: 'plugin.one',
+      inspectionId: 'inspection-1',
+      batchId: 'batch-1',
+      archiveSha256: ARCHIVE_SHA,
+      size: 1024,
+      startedAt: 1,
+    }),
+  );
+  assert.deepEqual(readNodeBatch().componentIds, ['plugin.one']);
 
   storage.setItem(NODE_SUBMISSION_KEY, '{oops');
   assert.equal(readNodeSubmission(), undefined);
@@ -673,6 +797,33 @@ test('确认记录与批次记录：刷新后可读，损坏或禁用存储时�
     JSON.stringify({ ...submission, nodeIds: [] }),
   );
   assert.equal(readNodeSubmission(), undefined);
+  storage.setItem(
+    NODE_SUBMISSION_KEY,
+    JSON.stringify({
+      ...submission,
+      componentIds: ['plugin.one', 'plugin.two'],
+      installComponentsByNode: { 'node-3': ['plugin.one'] },
+    }),
+  );
+  assert.equal(readNodeSubmission(), undefined, '首装节点必须在本次节点集合内');
+  storage.setItem(
+    NODE_SUBMISSION_KEY,
+    JSON.stringify({
+      ...submission,
+      componentIds: ['plugin.one', 'plugin.two'],
+      installComponentsByNode: { 'node-1': ['plugin.three'] },
+    }),
+  );
+  assert.equal(readNodeSubmission(), undefined, '首装组件必须在本次组件集合内');
+  storage.setItem(
+    NODE_SUBMISSION_KEY,
+    JSON.stringify({
+      ...submission,
+      componentIds: ['plugin.one', 'plugin.two'],
+      installComponentsByNode: { 'node-1': [] },
+    }),
+  );
+  assert.equal(readNodeSubmission(), undefined, '空首装清单不是有效意图');
 
   globalThis.window = {
     sessionStorage: {
@@ -695,68 +846,217 @@ test('确认记录与批次记录：刷新后可读，损坏或禁用存储时�
   clearNodeBatch();
 });
 
-test('确认回执丢失时：只有预检、摘要、大小与节点集合唯一匹配才采用批次', () => {
+test('确认回执丢失时：只有预检、摘要、大小、组件集合与节点集合唯一匹配才采用批次', () => {
   const submission = {
     inspectionId: 'inspection-1',
+    componentIds: ['gsm-agent'],
     confirmationId: 'batch-1',
     archiveSha256: ARCHIVE_SHA,
     size: 1024,
     nodeIds: ['node-1', 'node-2'],
     createdAt: 1,
   };
-  const other = { ...batchSample, id: 'batch-2' };
-  assert.equal(findBatchForSubmission([batchSample], submission)?.id, 'batch-1');
-  assert.equal(findBatchForSubmission([batchSample, other], submission)?.id, 'batch-1');
+  const agentBatch = parseNodeApplicationBatch(batchSample);
+  const other = parseNodeApplicationBatch({ ...batchSample, id: 'batch-2' });
+  assert.equal(findBatchForSubmission([agentBatch], submission)?.id, 'batch-1');
+  assert.equal(findBatchForSubmission([agentBatch, other], submission)?.id, 'batch-1');
   assert.equal(findBatchForSubmission([other], submission), undefined, '不能认领不同确认编号的历史批次');
-  assert.equal(findBatchForSubmission([{ ...batchSample, componentId: 'plugin.one' }], submission), undefined);
-  assert.equal(findBatchForSubmission([batchSample], { ...submission, componentId: 'plugin.one' }), undefined);
+  assert.equal(
+    findBatchForSubmission([parseNodeApplicationBatch({ ...batchSample, componentId: 'plugin.one' })], submission),
+    undefined,
+  );
+  assert.equal(
+    findBatchForSubmission([agentBatch], { ...submission, componentIds: ['plugin.one'] }),
+    undefined,
+  );
   assert.equal(
     findBatchForSubmission(
-      [{ ...batchSample, targets: batchSample.targets.slice(0, 1) }],
+      [parseNodeApplicationBatch({ ...batchSample, targets: batchSample.targets.slice(0, 1) })],
       submission,
     ),
     undefined,
   );
   assert.equal(
-    findBatchForSubmission([{ ...batchSample, archiveSha256: OTHER_SHA }], submission),
+    findBatchForSubmission(
+      [parseNodeApplicationBatch({ ...batchSample, archiveSha256: OTHER_SHA })],
+      submission,
+    ),
     undefined,
   );
 });
 
-test('插件混合安装与升级：目标、回执和恢复关联保留安装意图', () => {
-  const options = parseNodeTargets({ ...targetsSample, componentId: 'plugin.one', targets: [
-    { nodeId: 'node-1', name: '一', eligible: true, operation: 'install' },
-    { nodeId: 'node-2', name: '二', eligible: true, operation: 'upgrade' },
-    { nodeId: 'node-3', name: '三', eligible: false },
-  ] });
+test('插件安装与升级：单选用 installNodeIds，多选用逐节点首装组件并完整绑定对账', () => {
+  // 单选：目标给出 install/upgrade，提交沿用旧字段
+  const options = parseNodeTargets({
+    ...targetsSample,
+    componentId: 'plugin.one',
+    targets: [
+      { nodeId: 'node-1', name: '一', eligible: true, operation: 'install' },
+      { nodeId: 'node-2', name: '二', eligible: true, operation: 'upgrade' },
+      { nodeId: 'node-3', name: '三', eligible: false },
+    ],
+  });
   assert.deepEqual(options.targets.map((target) => target.operation), ['install', 'upgrade', undefined]);
-  assert.equal(parseNodeTargets({ ...targetsSample, targets: [{ nodeId: 'n', name: 'n', eligible: true, operation: 'other' }] }), undefined);
-  const batch = parseNodeApplicationBatch({ ...batchSample, componentId: 'plugin.one', targets: [
-    { nodeId: 'node-1', name: '一', operation: 'install', status: 'updated' },
-    { nodeId: 'node-2', name: '二', status: 'updated' },
-  ] });
-  const submission = { inspectionId: batch.inspectionId, componentId: batch.componentId, confirmationId: batch.id, archiveSha256: batch.archiveSha256, size: batch.size, nodeIds: ['node-1', 'node-2'], installNodeIds: ['node-1'], createdAt: 1 };
-  assert.equal(findBatchForSubmission([batch], submission), batch);
-  assert.equal(findBatchForSubmission([batch], { ...submission, installNodeIds: [] }), undefined);
-  assert.equal(findBatchForSubmission([batch], { ...submission, installNodeIds: ['node-2'] }), undefined);
-  assert.equal(findBatchForSubmission([batch], { ...submission, installNodeIds: ['node-3'] }), undefined);
-  assert.equal(sameNodeBatch(batch, { ...batch, targets: batch.targets.map(({ operation, ...target }) => target) }), false);
+  assert.equal(
+    parseNodeTargets({
+      ...targetsSample,
+      targets: [{ nodeId: 'n', name: 'n', eligible: true, operation: 'other' }],
+    }),
+    undefined,
+  );
+  const singlePayload = nodeApplicationPayload({
+    inspectionId: 'inspection-1',
+    componentIds: ['plugin.one'],
+    confirmationId: 'batch-1',
+    archiveSha256: ARCHIVE_SHA,
+    size: 1024,
+    nodeIds: ['node-1', 'node-2'],
+    installComponentsByNode: { 'node-1': ['plugin.one'] },
+    createdAt: 1,
+  });
+  assert.deepEqual(singlePayload, {
+    confirmationId: 'batch-1',
+    archiveSha256: ARCHIVE_SHA,
+    nodeIds: ['node-1', 'node-2'],
+    componentId: 'plugin.one',
+    installNodeIds: ['node-1'],
+  });
+
+  // 多选：mixed 目标必须带首装子集；缺清单或清单与意图矛盾时页面不猜
+  const multiTargets = parseNodeTargets({
+    ...targetsSample,
+    componentId: 'plugin.one+plugin.two',
+    componentIds: ['plugin.two', 'plugin.one'],
+    targets: [
+      {
+        nodeId: 'node-1',
+        name: '一',
+        eligible: true,
+        operation: 'mixed',
+        installComponentIds: ['plugin.two'],
+      },
+      { nodeId: 'node-2', name: '二', eligible: true, operation: 'upgrade' },
+      { nodeId: 'node-3', name: '三', eligible: true, operation: 'install' },
+    ],
+  });
+  const installs = installComponentsByNode(['plugin.two', 'plugin.one'], multiTargets.targets);
+  assert.deepEqual(installs, {
+    'node-1': ['plugin.two'],
+    'node-3': ['plugin.one', 'plugin.two'],
+  });
+  const multiSubmission = {
+    inspectionId: 'inspection-1',
+    componentIds: ['plugin.one', 'plugin.two'],
+    confirmationId: 'batch-1',
+    archiveSha256: ARCHIVE_SHA,
+    size: 1024,
+    nodeIds: ['node-1', 'node-2', 'node-3'],
+    installComponentsByNode: installs,
+    createdAt: 1,
+  };
+  const multiPayload = nodeApplicationPayload(multiSubmission);
+  assert.deepEqual(multiPayload.componentIds, ['plugin.one', 'plugin.two'], '提交时组件排序');
+  assert.equal(multiPayload.componentId, undefined, '多选不发送单选字段');
+  assert.equal(multiPayload.installNodeIds, undefined);
+  assert.deepEqual(multiPayload.installComponentsByNode, installs);
+  assert.equal(installComponentsByNode(['plugin.one', 'plugin.two'], [{ nodeId: 'n', operation: 'mixed' }]), undefined);
+  assert.equal(
+    installComponentsByNode(['plugin.one', 'plugin.two'], [
+      { nodeId: 'n', operation: 'mixed', installComponentIds: ['plugin.one', 'plugin.two'] },
+    ]),
+    undefined,
+    '全选组件的混合意图应按安装处理，不做猜测',
+  );
+  assert.equal(
+    installComponentsByNode(['plugin.one'], [{ nodeId: 'n', operation: 'mixed', installComponentIds: ['plugin.one'] }]),
+    undefined,
+  );
+
+  // 对账：批次回执的组件集合、逐目标意图与首装子集必须与提交一致
+  const multiBatch = parseNodeApplicationBatch({
+    ...batchSample,
+    componentId: 'plugin.one+plugin.two',
+    componentIds: ['plugin.one', 'plugin.two'],
+    targets: [
+      {
+        nodeId: 'node-1',
+        name: '一',
+        status: 'pending',
+        operation: 'mixed',
+        installComponentIds: ['plugin.two'],
+      },
+      { nodeId: 'node-2', name: '二', status: 'pending', operation: 'upgrade' },
+      { nodeId: 'node-3', name: '三', status: 'pending', operation: 'install' },
+    ],
+  });
+  assert.equal(findBatchForSubmission([multiBatch], multiSubmission), multiBatch);
+  assert.equal(
+    findBatchForSubmission([multiBatch], { ...multiSubmission, installComponentsByNode: {} }),
+    undefined,
+    '首装意图变化不能采用原批次',
+  );
+  assert.equal(
+    findBatchForSubmission([multiBatch], {
+      ...multiSubmission,
+      installComponentsByNode: { ...installs, 'node-1': ['plugin.one'] },
+    }),
+    undefined,
+  );
+  assert.equal(
+    findBatchForSubmission([multiBatch], { ...multiSubmission, componentIds: ['plugin.one'] }),
+    undefined,
+    '缺少或多出组件都不能采用原批次',
+  );
+  assert.equal(
+    findBatchForSubmission(
+      [
+        {
+          ...multiBatch,
+          targets: [
+            ...multiBatch.targets,
+            { nodeId: 'node-4', name: '四', status: 'pending', operation: 'upgrade' },
+          ],
+        },
+      ],
+      multiSubmission,
+    ),
+    undefined,
+  );
+  assert.equal(
+    sameNodeBatch(multiBatch, {
+      ...multiBatch,
+      targets: [
+        { ...multiBatch.targets[0], installComponentIds: ['plugin.one'] },
+        multiBatch.targets[1],
+        multiBatch.targets[2],
+      ],
+    }),
+    false,
+    '首装子集变化要视为不同回执',
+  );
+  assert.equal(expectedTargetOperation(['plugin.one', 'plugin.two'], []), 'upgrade');
+  assert.equal(expectedTargetOperation(['plugin.one', 'plugin.two'], ['plugin.one']), 'mixed');
+  assert.equal(expectedTargetOperation(['plugin.one', 'plugin.two'], ['plugin.one', 'plugin.two']), 'install');
+
+  // 显示：逐目标操作词与首装说明
+  assert.equal(nodeOperationMeta('install').label, '安装');
+  assert.equal(nodeOperationMeta('upgrade').label, '升级');
+  assert.equal(nodeOperationMeta('mixed').label, '安装 + 升级');
+  assert.equal(nodeOperationMeta(undefined).label, '未返回');
   assert.equal(nodeTargetStatusMeta('updated', 'install').label, '已安装');
-  assert.equal(nodeTargetStatusMeta('updated').label, '已更新');
-  assert.equal(nodeBatchCountsText(batch.targets), '已安装 1 · 已更新 1');
+  assert.equal(nodeTargetStatusMeta('updated', 'mixed').label, '已更新');
+
+  // 本地记录保存多组件与首装意图，读回一致
   useWindowStorage();
-  storeNodeSubmission(submission);
-  assert.deepEqual(readNodeSubmission(), submission);
-  storeNodeSubmission({ ...submission, installNodeIds: ['node-3'] });
-  assert.equal(readNodeSubmission(), undefined);
-  storeNodeSubmission({ ...submission, installNodeIds: ['node-1', 'node-1'] });
-  assert.equal(readNodeSubmission(), undefined);
-  assert.equal(parseNodeApplicationBatch({ ...batch, targets: [{ nodeId: 'n', name: 'n', status: 'updated', operation: 'other' }] }), undefined);
-  assert.equal(parseNodeApplicationBatch({ ...batch, targets: [batch.targets[0], batch.targets[0]] }), undefined);
+  storeNodeSubmission(multiSubmission);
+  assert.deepEqual(readNodeSubmission(), multiSubmission);
+  storeNodeSubmission({ ...multiSubmission, installComponentsByNode: { 'node-9': ['plugin.one'] } });
+  assert.equal(readNodeSubmission(), undefined, '首装节点必须属于本次提交');
+
   const page = readFileSync(new URL('../src/pages/system-upgrade/NodeUpgrade.tsx', import.meta.url), 'utf8');
-  assert.match(page, /installNodeIds: selectedTargets\.filter\(\(target\) => target\.operation === 'install'\)/);
-  assert.match(page, /installNodeIds: record\.installNodeIds/);
-  assert.match(page, /target\.operation === 'install' \? '安装' : '升级'/);
+  assert.match(page, /installComponentsByNode\(selectedComponentIds, selectedTargets\)/);
+  assert.match(page, /nodeOperationMeta\(target\.operation\)/);
+  assert.doesNotMatch(page, /installNodeIds: selectedTargets\.filter/);
 });
 
 test('确认编号：32 位小写十六进制，可重复生成且不撞车', () => {
@@ -919,21 +1219,43 @@ test('真实契约：节点升级接口、请求体与批次状态枚举与页�
     assert.ok(options.required.includes(field), `NodeUpgradeOptions 必须包含 ${field}`);
   }
   assert.ok(options.required.includes('componentId'));
-  assert.deepEqual(options.properties.targets.items.properties.operation.enum, ['install', 'upgrade']);
+  assert.deepEqual(options.properties.targets.items.properties.operation.enum, [
+    'install',
+    'upgrade',
+    'mixed',
+  ]);
+  assert.equal(options.properties.componentIds.type, 'array', '多选初筛返回 componentIds 数组');
+  assert.ok(!options.required.includes('componentIds'));
+  assert.equal(options.properties.targets.items.properties.installComponentIds.type, 'array');
+
   const confirmation = document.components.schemas.NodeUpgradeConfirmation;
   assert.equal(confirmation.properties.componentId.type, 'string');
   assert.ok(!confirmation.required.includes('componentId'));
   assert.equal(confirmation.properties.installNodeIds.type, 'array');
   assert.ok(!confirmation.required.includes('installNodeIds'));
+  assert.equal(confirmation.properties.componentIds.type, 'array');
+  assert.equal(confirmation.properties.componentIds.minItems, 2, '多选只用于两个以上组件');
+  assert.equal(confirmation.properties.installComponentsByNode.type, 'object');
+  assert.equal(
+    confirmation.properties.installComponentsByNode.additionalProperties.type,
+    'array',
+  );
   for (const field of ['confirmationId', 'archiveSha256', 'nodeIds']) {
     assert.ok(confirmation.required.includes(field), `NodeUpgradeConfirmation 必须包含 ${field}`);
   }
+
   const batch = document.components.schemas.NodeUpgradeBatch;
   assert.ok(batch.required.includes('componentId'));
   for (const field of ['id', 'inspectionId', 'archiveSha256', 'size', 'createdAt', 'targets']) {
     assert.ok(batch.required.includes(field), `NodeUpgradeBatch 必须包含 ${field}`);
   }
-  assert.deepEqual(batch.properties.targets.items.properties.operation.enum, ['install', 'upgrade']);
+  assert.deepEqual(batch.properties.targets.items.properties.operation.enum, [
+    'install',
+    'upgrade',
+    'mixed',
+  ]);
+  assert.equal(batch.properties.componentIds.type, 'array');
+  assert.equal(batch.properties.targets.items.properties.installComponentIds.type, 'array');
   const statusEnum = batch.properties.targets.items.properties.status.enum;
   assert.deepEqual(statusEnum, [
     'pending',
@@ -1021,7 +1343,7 @@ test('三步向导：面板、Agent、混合包、插件包与文件组件组合
   assert.equal(mixedUnavailablePanel[2].actionable, false);
   assert.deepEqual(resolveDefaultSelection(mixedUnavailablePanel), {
     kind: 'node',
-    componentId: 'gsm-agent',
+    componentIds: ['gsm-agent'],
   });
 
   // 3. 混合包（面板与 Agent 均可更新）→ 两者独立可选，允许回步骤二更新另一组件
@@ -1042,7 +1364,10 @@ test('三步向导：面板、Agent、混合包、插件包与文件组件组合
   });
   assert.deepEqual(resolveDefaultSelection(mixedBoth), { kind: 'panel' });
   assert.equal(hasOtherActionableTarget(mixedBoth, { kind: 'panel' }), true);
-  assert.equal(hasOtherActionableTarget(mixedBoth, { kind: 'node', componentId: 'gsm-agent' }), true);
+  assert.equal(
+    hasOtherActionableTarget(mixedBoth, { kind: 'node', componentIds: ['gsm-agent'] }),
+    true,
+  );
 
   // 4. 独立单插件自动选中；多插件默认不预选
   const singlePlugin = buildUpgradeComponents({
@@ -1050,7 +1375,10 @@ test('三步向导：面板、Agent、混合包、插件包与文件组件组合
     applyAvailable: false,
     nodeComponents: [{ id: 'plugin.one', kind: 'plugin', version: '1.0.0', dependencies: [] }],
   });
-  assert.deepEqual(resolveDefaultSelection(singlePlugin), { kind: 'node', componentId: 'plugin.one' });
+  assert.deepEqual(resolveDefaultSelection(singlePlugin), {
+    kind: 'node',
+    componentIds: ['plugin.one'],
+  });
 
   const multiPlugin = buildUpgradeComponents({
     ...base,
@@ -1074,7 +1402,7 @@ test('三步向导：面板、Agent、混合包、插件包与文件组件组合
   assert.equal(fileCombo[0].kind, 'fileComponents');
   assert.deepEqual(resolveDefaultSelection(fileCombo), {
     kind: 'node',
-    componentId: FILE_COMPONENTS_ID,
+    componentIds: [FILE_COMPONENTS_ID],
   });
 
   // 6. 无可更新项
@@ -1087,7 +1415,7 @@ test('三步向导：面板、Agent、混合包、插件包与文件组件组合
   assert.equal(hasActionableComponent(emptyPkg), false);
   assert.equal(resolveDefaultSelection(emptyPkg), null);
   assert.equal(sameUpgradeSelection({ kind: 'panel' }, { kind: 'panel' }), true);
-  assert.equal(sameUpgradeSelection({ kind: 'panel' }, { kind: 'node', componentId: 'a' }), false);
+  assert.equal(sameUpgradeSelection({ kind: 'panel' }, { kind: 'node', componentIds: ['a'] }), false);
 });
 
 test('三步向导页面结构：固定展示三步且移除侧边说明与历史批次面板', () => {
@@ -1099,4 +1427,173 @@ test('三步向导页面结构：固定展示三步且移除侧边说明与历�
   assert.match(page, /title="更新结果"/);
   assert.doesNotMatch(page, /<aside\b/);
   assert.doesNotMatch(page, /本次工作范围/);
+});
+
+test('插件多选与全选：与面板互斥，取消到空表示什么都不选', () => {
+  const base = {
+    archiveSha256: ARCHIVE_SHA,
+    targetOS: 'linux',
+    targetArch: 'x86_64',
+    manifestVersion: 2,
+    signatureStatus: 'verified',
+    upgradeable: true,
+    applyAvailable: false,
+    nodeComponents: [
+      { id: 'plugin.one', kind: 'plugin', version: '1.0.0', dependencies: [] },
+      { id: 'plugin.two', kind: 'plugin', version: '2.0.0', dependencies: [] },
+    ],
+    auxiliaryComponents: [],
+  };
+  const items = buildUpgradeComponents(base);
+  assert.deepEqual(selectablePluginIds(items), ['plugin.one', 'plugin.two']);
+
+  const first = toggleNodeComponent(null, 'plugin.two', true);
+  assert.deepEqual(first, { kind: 'node', componentIds: ['plugin.two'] });
+  const both = toggleNodeComponent(first, 'plugin.one', true);
+  assert.deepEqual(both, { kind: 'node', componentIds: ['plugin.two', 'plugin.one'] });
+  assert.equal(isNodeComponentSelected(both, 'plugin.one'), true);
+  assert.equal(isNodeComponentSelected(both, 'panel'), false);
+  const onlyFirst = toggleNodeComponent(both, 'plugin.two', false);
+  assert.deepEqual(onlyFirst, { kind: 'node', componentIds: ['plugin.one'] });
+  const empty = toggleNodeComponent(onlyFirst, 'plugin.one', false);
+  assert.deepEqual(empty, { kind: 'node', componentIds: [] });
+  assert.equal(isNodeComponentSelected(empty, 'plugin.one'), false);
+
+  assert.deepEqual(toggleAllNodeComponents(items, true), {
+    kind: 'node',
+    componentIds: ['plugin.one', 'plugin.two'],
+  });
+  assert.deepEqual(toggleAllNodeComponents(items, false), { kind: 'node', componentIds: [] });
+
+  // 与面板互斥：勾插件后不再选中面板；同集合不同顺序视为同一选择
+  assert.equal(sameUpgradeSelection(both, { kind: 'node', componentIds: ['plugin.one', 'plugin.two'] }), true);
+  assert.equal(sameUpgradeSelection(both, { kind: 'panel' }), false);
+  assert.equal(hasOtherActionableTarget(items, both), false, '全选后没有其他可更新项');
+
+  // Agent 与文件组件组合不进入多选集
+  const agentItems = buildUpgradeComponents({
+    ...base,
+    nodeComponents: [{ id: 'gsm-agent', kind: 'agent', version: '0.1.0', dependencies: [] }],
+  });
+  assert.deepEqual(selectablePluginIds(agentItems), []);
+  const comboItems = buildUpgradeComponents({
+    ...base,
+    targetOS: 'linux',
+    nodeComponents: [{ id: 'file.manager', kind: 'plugin', version: '1.0.0', dependencies: [] }],
+    auxiliaryComponents: [{ id: 'gsm-file-executor', kind: 'fileExecutor', version: '1.0.0', dependencies: [] }],
+  });
+  assert.deepEqual(selectablePluginIds(comboItems), []);
+});
+
+test('在途批次：只列本人服务端未终结批次，未领票节点单独计数', () => {
+  const active = {
+    ...batchSample,
+    id: 'batch-active',
+    createdAt: '2026-12-08T01:00:00Z',
+  };
+  const finished = {
+    ...batchSample,
+    id: 'batch-finished',
+    createdAt: '2026-12-08T02:00:00Z',
+    targets: batchSample.targets.map((target) => ({ ...target, status: 'updated' })),
+  };
+  const review = {
+    ...batchSample,
+    id: 'batch-review',
+    createdAt: '2026-12-08T03:00:00Z',
+    targets: [{ nodeId: 'node-1', name: '节点一', status: 'needsReview' }],
+  };
+  const ticketed = {
+    ...batchSample,
+    id: 'batch-ticketed',
+    createdAt: '2026-12-08T00:00:00Z',
+    targets: [
+      { nodeId: 'node-1', name: '节点一', status: 'pending', uploadId: 'upload-1' },
+      { nodeId: 'node-2', name: '节点二', status: 'uploading' },
+    ],
+  };
+  const inFlight = inFlightNodeBatches([active, finished, review, ticketed]);
+  assert.deepEqual(
+    inFlight.map((batch) => batch.id),
+    ['batch-review', 'batch-active', 'batch-ticketed'],
+    '最新的在前，已完成批次与结果页分开',
+  );
+  assert.deepEqual(
+    pendingUploadNodes(active).map((target) => target.nodeId),
+    ['node-1'],
+  );
+  assert.deepEqual(pendingUploadNodes(ticketed), [], '已领票或已开始上传的节点不再重传');
+});
+
+test('任务中心只导航：仅本人未结束的节点任务提供升级页入口', () => {
+  for (const type of [
+    'node-upgrade.agent',
+    'node-plugin.install',
+    'node-plugin.upgrade',
+    'node-plugin.bundle-upgrade',
+  ]) {
+    assert.equal(isNodeUpgradeTaskType(type), true, `${type} 应可导航到升级页`);
+  }
+  for (const type of ['system-upgrade.inspection', 'instance.start', 'node-plugin.enable', '']) {
+    assert.equal(isNodeUpgradeTaskType(type), false, `${type} 不应导航到升级页`);
+  }
+
+  const task = (status, username = 'admin') => ({
+    id: 1,
+    ownerId: 1,
+    username,
+    type: 'node-plugin.upgrade',
+    title: '节点插件更新',
+    status,
+    progress: 5,
+    message: '等待向节点上传更新包',
+    error: '',
+    createdAt: '2026-12-11T03:09:21Z',
+    updatedAt: '2026-12-11T03:09:21Z',
+  });
+  assert.equal(canResumeNodeUpgradeTask(task('queued'), 'admin'), true);
+  assert.equal(canResumeNodeUpgradeTask(task('running'), 'admin'), true);
+  assert.equal(canResumeNodeUpgradeTask(task('interrupted'), 'admin'), true);
+  assert.equal(canResumeNodeUpgradeTask(task('succeeded'), 'admin'), false);
+  assert.equal(canResumeNodeUpgradeTask(task('failed'), 'admin'), false);
+  assert.equal(
+    canResumeNodeUpgradeTask(task('running', 'other-admin'), 'admin'),
+    false,
+    '「全部任务」里其他管理员的卡不诱导续传',
+  );
+  assert.equal(canResumeNodeUpgradeTask(task('running', ''), 'admin'), false);
+  assert.equal(
+    canResumeNodeUpgradeTask({ ...task('running'), type: 'instance.start' }, 'admin'),
+    false,
+  );
+
+  const modal = readFileSync(new URL('../src/components/TaskDetailModal.tsx', import.meta.url), 'utf8');
+  assert.match(modal, /onResumeUpgrade/);
+  assert.match(modal, /前往升级页续传/);
+  const provider = readFileSync(new URL('../src/tasks/AsyncTasksProvider.tsx', import.meta.url), 'utf8');
+  assert.match(provider, /canResumeNodeUpgradeTask\(selectedTask, user\.username\)/);
+  assert.match(provider, /onNavigate\('upgrade'\)/);
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /<AsyncTasksProvider onNavigate=\{handleNavigate\}>/);
+});
+
+test('升级页结构：在途批次列表全页共享，直传时锁住批次切换，可复用同摘要文件', () => {
+  const page = readFileSync(new URL('../src/pages/system-upgrade/UpgradePage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /<NodeBatchList/);
+  assert.doesNotMatch(page, /currentStep === 2 \? null/, '结果视图也要保留在途批次入口');
+  assert.match(page, /busy=\{uploading \|\| pendingUpload \|\| actionBusy\}/);
+  assert.match(page, /onBusyChange=\{handleActionBusy\}/);
+
+  const list = readFileSync(new URL('../src/pages/system-upgrade/NodeBatchList.tsx', import.meta.url), 'utf8');
+  assert.match(list, /listNodeApplications\(\)/);
+  assert.match(list, /inFlightNodeBatches\(all\)/);
+  assert.match(list, /继续上传（/);
+  assert.match(list, /核对回执/);
+  assert.doesNotMatch(list, /sessionStorage/, '在途批次只从服务端读取');
+
+  const detail = readFileSync(new URL('../src/pages/system-upgrade/NodeBatchDetail.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /pendingUploadNodes\(batch\)/);
+  assert.match(detail, /verifyFileSha256\(/, '复用页面保留的压缩包也要校验原摘要');
+  assert.match(detail, /candidateFile/);
+  assert.match(detail, /pageStyles\.mono/);
 });

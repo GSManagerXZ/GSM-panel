@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
@@ -45,26 +46,30 @@ type Inspection struct {
 }
 
 type CreateRequest struct {
-	ConfirmationID string   `json:"confirmationId"`
-	ArchiveSha256  string   `json:"archiveSha256"`
-	ComponentID    string   `json:"componentId,omitempty"`
-	NodeIDs        []string `json:"nodeIds"`
-	InstallNodeIDs []string `json:"installNodeIds,omitempty"`
+	ConfirmationID          string              `json:"confirmationId"`
+	ArchiveSha256           string              `json:"archiveSha256"`
+	ComponentID             string              `json:"componentId,omitempty"`
+	ComponentIDs            []string            `json:"componentIds,omitempty"`
+	NodeIDs                 []string            `json:"nodeIds"`
+	InstallNodeIDs          []string            `json:"installNodeIds,omitempty"`
+	InstallComponentsByNode map[string][]string `json:"installComponentsByNode,omitempty"`
 }
 
 type TargetOption struct {
-	NodeID       string `json:"nodeId"`
-	Name         string `json:"name"`
-	Eligible     bool   `json:"eligible"`
-	Reason       string `json:"reason,omitempty"`
-	OS           string `json:"os,omitempty"`
-	Arch         string `json:"arch,omitempty"`
-	AgentVersion string `json:"agentVersion,omitempty"`
-	Operation    string `json:"operation,omitempty"`
+	NodeID              string   `json:"nodeId"`
+	Name                string   `json:"name"`
+	Eligible            bool     `json:"eligible"`
+	Reason              string   `json:"reason,omitempty"`
+	OS                  string   `json:"os,omitempty"`
+	Arch                string   `json:"arch,omitempty"`
+	AgentVersion        string   `json:"agentVersion,omitempty"`
+	Operation           string   `json:"operation,omitempty"`
+	InstallComponentIDs []string `json:"installComponentIds,omitempty"`
 }
 
 type TargetOptions struct {
 	ComponentID   string         `json:"componentId"`
+	ComponentIDs  []string       `json:"componentIds,omitempty"`
 	ArchiveSha256 string         `json:"archiveSha256"`
 	Size          int64          `json:"size"`
 	Targets       []TargetOption `json:"targets"`
@@ -74,6 +79,7 @@ type Batch struct {
 	ID            string    `json:"id"`
 	InspectionID  string    `json:"inspectionId"`
 	ComponentID   string    `json:"componentId"`
+	ComponentIDs  []string  `json:"componentIds,omitempty"`
 	ArchiveSha256 string    `json:"archiveSha256"`
 	Size          int64     `json:"size"`
 	CreatedAt     time.Time `json:"createdAt"`
@@ -81,14 +87,15 @@ type Batch struct {
 }
 
 type Target struct {
-	NodeID        string `json:"nodeId"`
-	Name          string `json:"name"`
-	Status        string `json:"status"`
-	Message       string `json:"message,omitempty"`
-	UploadID      string `json:"uploadId,omitempty"`
-	PrepareTaskID string `json:"prepareTaskId,omitempty"`
-	ApplyTaskID   string `json:"applyTaskId,omitempty"`
-	Operation     string `json:"operation,omitempty"`
+	NodeID              string   `json:"nodeId"`
+	Name                string   `json:"name"`
+	Status              string   `json:"status"`
+	Message             string   `json:"message,omitempty"`
+	UploadID            string   `json:"uploadId,omitempty"`
+	PrepareTaskID       string   `json:"prepareTaskId,omitempty"`
+	ApplyTaskID         string   `json:"applyTaskId,omitempty"`
+	Operation           string   `json:"operation,omitempty"`
+	InstallComponentIDs []string `json:"installComponentIds,omitempty"`
 }
 
 type Ticket struct {
@@ -120,12 +127,15 @@ func (s *Service) admin(id int64) error {
 	return nil
 }
 
-func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []store.Node, securePanel bool, componentID string) (TargetOptions, error) {
-	componentID = effectiveComponent(componentID)
+func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []store.Node, securePanel bool, componentID string, componentIDs ...string) (TargetOptions, error) {
+	componentID, err := selectedComponent(componentID, componentIDs)
+	if err != nil {
+		return TargetOptions{}, err
+	}
 	if err := validateInspection(inspection, componentID); err != nil {
 		return TargetOptions{}, err
 	}
-	out := TargetOptions{ComponentID: componentID, ArchiveSha256: inspection.ArchiveSha256, Size: inspection.Size, Targets: []TargetOption{}}
+	out := TargetOptions{ComponentID: componentID, ComponentIDs: multiplePlugins(componentID), ArchiveSha256: inspection.ArchiveSha256, Size: inspection.Size, Targets: []TargetOption{}}
 	for _, n := range nodes {
 		if err := ctx.Err(); err != nil {
 			return TargetOptions{}, err
@@ -183,30 +193,36 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, compo
 		return "无法读取节点包维护策略"
 	}
 	operation := operationUpgrade
+	var installIDs []string
 	if componentID == agentComponentID {
 		if !p.GetSupportsAgentUpdate() {
 			return "节点缺少独立更新执行器，请从节点的本机安装入口补齐"
 		}
 	} else {
-		pluginID := componentID
+		ids := multiplePlugins(componentID)
 		if componentID == FileBundleID {
-			pluginID = filePluginID
+			ids = []string{filePluginID}
+		} else if len(ids) == 0 {
+			ids = []string{componentID}
 		}
 		installed := inv.GetInstalled()
-		index := slices.IndexFunc(installed, func(plugin *agentv1.InstalledPlugin) bool {
-			return plugin.GetMetadata().GetPluginId() == pluginID
-		})
-		if index == -1 {
-			switch {
-			case componentID == FileBundleID:
-				return "文件插件未安装；请从节点本机安装入口安装文件组件并配置授权"
-			case t.OS == "linux" && pluginID == "process.native":
-				return "首次配置 Linux 原生 Runner 需要节点本机安装入口，请先补齐运行环境"
+		for _, pluginID := range ids {
+			index := slices.IndexFunc(installed, func(plugin *agentv1.InstalledPlugin) bool {
+				return plugin.GetMetadata().GetPluginId() == pluginID
+			})
+			if index == -1 {
+				switch {
+				case componentID == FileBundleID:
+					return "文件插件未安装；请从节点本机安装入口安装文件组件并配置授权"
+				case t.OS == "linux" && pluginID == "process.native":
+					return "首次配置 Linux 原生 Runner 需要节点本机安装入口，请先补齐运行环境"
+				}
+				installIDs = append(installIDs, pluginID)
+			} else if plugin := installed[index]; plugin.GetUninstallPending() || !isDigest(plugin.GetPackageDigest()) {
+				return pluginID + " 正在卸载或无法核实当前构建，未提交安装或升级"
 			}
-			operation = operationInstall
-		} else if plugin := installed[index]; plugin.GetUninstallPending() || !isDigest(plugin.GetPackageDigest()) {
-			return "该插件正在卸载或无法核实当前构建；未提交安装或升级"
 		}
+		operation = pluginOperation(len(ids), len(installIDs))
 		if componentID == FileBundleID {
 			trusted := p.GetTrustedFileBundleSha256()
 			if len(trusted) == 0 {
@@ -224,7 +240,48 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, compo
 		return "节点要求受信发行签名，当前预检无法确认符合节点策略"
 	}
 	t.Operation = operation
+	if len(multiplePlugins(componentID)) != 0 {
+		t.InstallComponentIDs = installIDs
+	}
 	return ""
+}
+
+func pluginOperation(total, installs int) string {
+	switch {
+	case installs == 0:
+		return operationUpgrade
+	case installs == total:
+		return operationInstall
+	default:
+		return "mixed"
+	}
+}
+
+func multiplePlugins(componentID string) []string {
+	if componentID == FileBundleID || !strings.Contains(componentID, "+") {
+		return nil
+	}
+	return strings.Split(componentID, "+")
+}
+
+func selectedComponent(single string, multi []string) (string, error) {
+	if multi == nil {
+		if len(multiplePlugins(single)) != 0 {
+			return "", ErrInvalid
+		}
+		return effectiveComponent(single), nil
+	}
+	if single != "" || len(multi) < 2 || len(multi) > 64 {
+		return "", fmt.Errorf("%w：批量确认须选择 2 至 64 个独立插件", ErrInvalid)
+	}
+	ids := slices.Clone(multi)
+	slices.Sort(ids)
+	for n, id := range ids {
+		if id == "" || id == agentComponentID || id == fileExecutorID || id == "gsm-panel" || strings.ContainsAny(id, "+,") || (n > 0 && ids[n-1] == id) {
+			return "", fmt.Errorf("%w：批量确认仅支持不同的独立插件", ErrInvalid)
+		}
+	}
+	return strings.Join(ids, "+"), nil
 }
 
 func effectiveComponent(id string) string {
@@ -250,8 +307,14 @@ func validateInspection(i Inspection, componentID string) error {
 		}
 		return nil
 	}
-	if !slices.Contains(i.PluginIDs, componentID) {
-		return fmt.Errorf("%w：预检归档不包含所选插件", ErrInvalid)
+	ids := multiplePlugins(componentID)
+	if len(ids) == 0 {
+		ids = []string{componentID}
+	}
+	for _, id := range ids {
+		if !slices.Contains(i.PluginIDs, id) {
+			return fmt.Errorf("%w：预检归档不包含所选插件", ErrInvalid)
+		}
 	}
 	if i.HasFileExecutor {
 		if i.HasFileBundle {
@@ -273,7 +336,11 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 	if len(req.ConfirmationID) < 16 || !keySegment(req.ConfirmationID) || inspectionID == "" || !isDigest(req.ArchiveSha256) || len(req.NodeIDs) == 0 {
 		return Batch{}, ErrInvalid
 	}
-	componentID := effectiveComponent(req.ComponentID)
+	componentID, err := selectedComponent(req.ComponentID, req.ComponentIDs)
+	if err != nil {
+		return Batch{}, err
+	}
+	multi := multiplePlugins(componentID)
 	ids := slices.Clone(req.NodeIDs)
 	slices.Sort(ids)
 	for j, id := range ids {
@@ -281,8 +348,8 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 			return Batch{}, ErrInvalid
 		}
 	}
-	if len(req.InstallNodeIDs) != 0 && (componentID == agentComponentID || componentID == FileBundleID) {
-		return Batch{}, fmt.Errorf("%w：仅独立插件包支持网页安装", ErrInvalid)
+	if len(req.InstallNodeIDs) != 0 && (componentID == agentComponentID || componentID == FileBundleID || len(multi) != 0) {
+		return Batch{}, fmt.Errorf("%w：installNodeIds 仅用于单插件安装", ErrInvalid)
 	}
 	installNodes := make(map[string]bool, len(req.InstallNodeIDs))
 	for _, id := range req.InstallNodeIDs {
@@ -290,6 +357,20 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 			return Batch{}, fmt.Errorf("%w：安装节点必须在所选节点内，且不能重复", ErrInvalid)
 		}
 		installNodes[id] = true
+	}
+	installComponents := make(map[string][]string, len(req.InstallComponentsByNode))
+	for id, installs := range req.InstallComponentsByNode {
+		if len(multi) == 0 || !slices.Contains(ids, id) {
+			return Batch{}, fmt.Errorf("%w：批量安装意图必须对应本次选中的节点", ErrInvalid)
+		}
+		components := slices.Clone(installs)
+		slices.Sort(components)
+		for j, plugin := range components {
+			if !slices.Contains(multi, plugin) || (j > 0 && components[j-1] == plugin) {
+				return Batch{}, fmt.Errorf("%w：安装插件必须在所选插件内，且不能重复", ErrInvalid)
+			}
+		}
+		installComponents[id] = components
 	}
 	replay := func(ctx context.Context) (Batch, error) {
 		b, err := s.get(ctx, actor.ID, req.ConfirmationID)
@@ -300,7 +381,8 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 			return Batch{}, ErrConflict
 		}
 		for j, t := range b.Targets {
-			if t.NodeID != ids[j] || (t.Operation == operationInstall) != installNodes[t.NodeID] {
+			if t.NodeID != ids[j] || !slices.Equal(t.InstallComponentIDs, installComponents[t.NodeID]) ||
+				(len(multi) == 0 && (t.Operation == operationInstall) != installNodes[t.NodeID]) {
 				return Batch{}, ErrConflict
 			}
 		}
@@ -313,7 +395,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		return Batch{}, ErrNotFound
 	}
 	created := false
-	err := load(func(i Inspection, nodes []store.Node) error {
+	err = load(func(i Inspection, nodes []store.Node) error {
 		if err := validateInspection(i, componentID); err != nil {
 			return err
 		}
@@ -338,7 +420,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		if componentID != agentComponentID {
 			b.PluginID = componentID
 		}
-		err := s.db.InsertNodeUpgrade(ctx, b, ids, installNodes, now.Add(unsubmittedWindow))
+		err := s.db.InsertNodeUpgrade(ctx, b, ids, installNodes, installComponents, now.Add(unsubmittedWindow))
 		created = err == nil
 		return err
 	})
@@ -350,6 +432,8 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 			label := "确认节点升级批次"
 			if componentID == FileBundleID {
 				label = "确认节点文件组件组合更新批次：" + FileBundleID
+			} else if len(multi) != 0 {
+				label = "确认节点插件批量安装或升级：" + strings.Join(multi, "、")
 			} else if componentID != agentComponentID {
 				label = "确认节点插件更新批次：" + componentID
 				if len(installNodes) != 0 {
@@ -373,15 +457,18 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 	return Batch{}, ErrNotFound
 }
 
-func targetOf(t store.NodeUpgradeTarget) Target {
+func targetOf(t store.NodeUpgradeTarget, b *Batch) Target {
 	out := Target{NodeID: t.NodeID, Name: t.Name, Status: t.Status, Message: t.Message, UploadID: t.UploadID, PrepareTaskID: t.PrepareTaskID, ApplyTaskID: t.ApplyTaskID}
-	if t.Install {
+	if len(b.ComponentIDs) != 0 {
+		out.Operation = pluginOperation(len(b.ComponentIDs), len(t.InstallComponentIDs))
+		out.InstallComponentIDs = t.InstallComponentIDs
+	} else if t.Install {
 		out.Operation = operationInstall
 	}
 	return out
 }
 func batchOf(b store.NodeUpgradeBatch) Batch {
-	return Batch{ID: b.ID, InspectionID: b.InspectionID, ComponentID: effectiveComponent(b.PluginID), ArchiveSha256: b.ArchiveSHA256, Size: b.Size, CreatedAt: b.CreatedAt, Targets: []Target{}}
+	return Batch{ID: b.ID, InspectionID: b.InspectionID, ComponentID: effectiveComponent(b.PluginID), ComponentIDs: multiplePlugins(b.PluginID), ArchiveSha256: b.ArchiveSHA256, Size: b.Size, CreatedAt: b.CreatedAt, Targets: []Target{}}
 }
 func (s *Service) List(ctx context.Context, actor store.User) ([]Batch, error) {
 	if err := s.admin(actor.ID); err != nil {
@@ -397,7 +484,7 @@ func (s *Service) List(ctx context.Context, actor store.User) ([]Batch, error) {
 			batches = append(batches, batchOf(r.Batch))
 		}
 		b := &batches[len(batches)-1]
-		b.Targets = append(b.Targets, targetOf(r.Target))
+		b.Targets = append(b.Targets, targetOf(r.Target, b))
 	}
 	return batches, nil
 }
@@ -420,7 +507,7 @@ func (s *Service) get(ctx context.Context, owner int64, batchID string) (Batch, 
 	}
 	b := batchOf(rows[0].Batch)
 	for _, r := range rows {
-		b.Targets = append(b.Targets, targetOf(r.Target))
+		b.Targets = append(b.Targets, targetOf(r.Target, &b))
 	}
 	return b, nil
 }
@@ -467,6 +554,12 @@ func (s *Service) record(ctx context.Context, owner int64, username, op, label, 
 
 func targetOperationLabel(b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) string {
 	switch {
+	case len(multiplePlugins(b.PluginID)) != 0:
+		label := "节点插件批量更新：" + t.Name + " / " + b.PluginID
+		if len(t.InstallComponentIDs) != 0 {
+			label += "（安装 " + strings.Join(t.InstallComponentIDs, "、") + "）"
+		}
+		return label
 	case t.Install:
 		return "节点插件安装：" + t.Name + " / " + b.PluginID
 	case b.PluginID == FileBundleID:
