@@ -18,6 +18,7 @@
     "test:upgrade": "node --test tests/system-upgrade.test.mjs",
     "test:instances": "node --test tests/instances.test.mjs",
     "test:detail": "node --test tests/instance-detail.test.mjs",
+    "test:ports": "node --test tests/port-pool.test.mjs",
     "test:schedules": "node --test tests/instance-schedules.test.mjs"
   },
   "dependencies": {

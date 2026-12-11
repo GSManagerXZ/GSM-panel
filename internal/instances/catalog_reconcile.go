@@ -116,8 +116,8 @@ func catalogOperationActor(op operationRecord) Actor {
 }
 
 func catalogEditLocalState(current, target Record) (Record, bool) {
-	// 同 revision 可能只来自先前节点查询，不能据此丢掉这次编辑的本地停止输入或目录证据。
-	same := current.Name == target.Name && current.Mode == target.Mode && current.WorkDir == target.WorkDir && current.StopInput == target.StopInput && reflect.DeepEqual(current.FileWorkProof, target.FileWorkProof)
+	// 同 revision 可能只来自先前节点查询，不能据此丢掉本地停止输入、目录证据或端口模板。
+	same := current.Name == target.Name && current.Mode == target.Mode && current.WorkDir == target.WorkDir && current.StopInput == target.StopInput && reflect.DeepEqual(current.FileWorkProof, target.FileWorkProof) && reflect.DeepEqual(current.Ports, target.Ports)
 	dirs := append([]Directory{}, current.Directories...)
 	for _, d := range target.Directories {
 		if !slices.ContainsFunc(dirs, func(old Directory) bool { return reflect.DeepEqual(old, d) }) {

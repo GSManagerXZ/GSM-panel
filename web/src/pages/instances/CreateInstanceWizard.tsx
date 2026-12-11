@@ -36,6 +36,7 @@ import { useInstanceOptions } from './useInstanceOptions';
 import { AssignmentStep } from './AssignmentStep';
 import { DirectoryPicker } from './DirectoryPicker';
 import { InstanceConfigFields } from './InstanceConfigFields';
+import { PortPreview } from './PortPreview';
 import { StatusDot } from '../../components/StatusDot';
 import {
   assignmentText,
@@ -702,7 +703,10 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     </div>
   );
 
-  const renderConfigStep = () => (
+  const renderConfigStep = () => {
+    const configValue =
+      draft.mode === '' ? undefined : configValueFromDraft(draft.mode, draft.config);
+    return (
     <div className={styles.stepBody}>
       <p className={styles.stepLede}>
         实例内容与运行方式独立；本轮只有「通用（手动配置）」，不提供游戏模板、下载或自动安装。
@@ -755,13 +759,13 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         />
       ) : null}
 
-      {draft.mode === '' ? (
+      {draft.mode === '' || configValue === undefined ? (
         <InlineNotice type="warning" description="请先回到上一步选择运行方式。" />
       ) : (
         <>
           <InstanceConfigFields
             mode={draft.mode}
-            value={configValueFromDraft(draft.mode, draft.config)}
+            value={configValue}
             features={modeFeatures}
             errors={errors}
             disabled={busy}
@@ -825,10 +829,18 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           ) : draft.mode === 'docker' ? (
             <p className={styles.fieldHelp}>当前节点未声明支持停止命令；留空使用 Docker 原停止方式。更新节点插件后可设置。</p>
           ) : null}
+
+          <PortPreview
+            nodeId={draft.nodeId}
+            config={configValue}
+            disabled={busy}
+            idPrefix="instance-create"
+          />
         </>
       )}
     </div>
-  );
+    );
+  };
 
   const renderAssignmentStep = () => (
     <div className={styles.stepBody}>

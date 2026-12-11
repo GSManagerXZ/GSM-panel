@@ -40,7 +40,13 @@ export function savedConfigRows(config: InstanceConfig | undefined): Array<[stri
         : config.ports
             .map((port) => {
               const host = port.hostIp === undefined || port.hostIp === '' ? '' : `${port.hostIp}:`;
-              return `${host}${port.hostPort} → ${port.containerPort}/${port.protocol ?? 'tcp'}`;
+              const hostPort =
+                port.autoHostPort === true
+                  ? port.hostPort === undefined
+                    ? '自动分配'
+                    : `自动分配 ${port.hostPort}`
+                  : (port.hostPort ?? '—');
+              return `${host}${hostPort} → ${port.containerPort}/${port.protocol ?? 'tcp'}`;
             })
             .join('；');
     const mounts =

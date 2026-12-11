@@ -4,7 +4,7 @@
  * 不复制权限判断，也不把 202 受理当动作完成。
  */
 import { requestJson } from '../../../api/http';
-import { instanceOperationPath, instancePath, INSTANCE_READ_TIMEOUT_MS, type InstanceConfig, type InstanceDetail } from '../../../api/instances';
+import { instanceOperationPath, instancePath, INSTANCE_READ_TIMEOUT_MS, type InstanceConfig, type InstanceDetail, type PortChange } from '../../../api/instances';
 import { isTerminalPhase, operationPhase, type OperationPhase, type OperationView } from './power';
 import type {
   CreateSchedulePayload,
@@ -151,6 +151,8 @@ export interface UpdateInstancePayload {
   /** 使用远端目录预览时随提交的视图与授权代次（编辑页暂不使用，保留透传） */
   directoryView?: 'file' | 'host';
   directoryGeneration?: string;
+  /** 显式释放、换号与用途修改；只有管理员编辑会带 */
+  portChanges?: PortChange[];
 }
 
 export interface AssignmentPayload {

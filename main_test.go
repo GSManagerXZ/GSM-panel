@@ -252,6 +252,20 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Operation != "createInstanceSchedule" || entries[0].Transport != "mcp" {
 		t.Fatalf("使用同一请求号只能留下单次业务审计：%+v %v", entries, err)
 	}
+	portArgs := map[string]any{"pathParams": map[string]any{"nodeId": instance.NodeID}}
+	for _, tool := range []string{"getNodePortPool", "setNodePortPool", "listNodePorts", "previewNodePorts"} {
+		if !slices.Contains(tools, tool) {
+			t.Fatalf("节点端口工具缺失：%s", tool)
+		}
+		status, denied := call(ordinaryKey.Key, 10, tool, portArgs)
+		if status != http.StatusOK || !strings.Contains(fmt.Sprint(denied), "httpStatus:403") {
+			t.Fatalf("MCP 节点端口工具未限制超级管理：%s %d %+v", tool, status, denied)
+		}
+	}
+	status, pool := call(adminKey.Key, 11, "getNodePortPool", portArgs)
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(pool), "httpStatus:200") {
+		t.Fatalf("超级管理无法经 MCP 读取节点端口池：%d %+v", status, pool)
+	}
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -1239,6 +1239,166 @@ button.powerIconBtn:global(.semi-button):disabled {
   border-top: 1px solid var(--semi-color-border);
 }
 
+/* 启动命令端口变量说明：常驻而不折叠，避免把关键约定藏起来 */
+
+.commandVars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: -8px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.commandVarsTitle {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.commandVarsList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.commandVarsExample {
+  margin: 2px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.varCode {
+  padding: 0 4px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 5px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+/* 自动分配宿主端口：复选框与变量说明占满整行，不挤压五个输入列 */
+
+.portRowFoot {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.portAutoHint {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.portAutoNote {
+  color: var(--semi-color-warning);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 端口分配预览：只读模拟结果，与可编辑字段区分开 */
+
+.portPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.portPreviewHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.portPreviewTitle {
+  margin: 0 0 4px;
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.portPreviewList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portPreviewRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.portPreviewPort {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.portPreviewVars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+}
+
+.portPreviewPurpose {
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.portPreviewWarnings {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.7;
+}
+
+.portPreviewEmpty,
+.portPreviewNote {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+
 .limitsGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

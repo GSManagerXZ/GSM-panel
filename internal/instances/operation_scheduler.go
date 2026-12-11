@@ -584,7 +584,7 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		}
 		return s.confirmStep(ctx, &op, i, "已核实原任务回执与目标")
 	case "failed":
-		msg := taskDiagnostic(result.Message) + "原持久任务明确失败，未继续下一步；请结合原任务编号核对节点"
+		msg := operationTaskDiagnostic(op.Provider, st.Action, result.Message) + "原持久任务明确失败，未继续下一步；请结合原任务编号核对节点"
 		keepRejected := st.Action == deleteDockerKeep && result.Message == dockerKeepRejected
 		if op.Action == "delete" && !keepRejected && (isDefinitionStep(st.Action) || deletionBegan(op)) {
 			op.Frozen = true
@@ -599,8 +599,26 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		}
 		return s.rejectPending(ctx, &op, i, r, msg)
 	default:
-		return s.setStepState(ctx, &op, i, opReview, taskDiagnostic(result.Message)+"未取得原任务确定回执；继续按原编号核对，不会重发")
+		return s.setStepState(ctx, &op, i, opReview, operationTaskDiagnostic(op.Provider, st.Action, result.Message)+"未取得原任务确定回执；继续按原编号核对，不会重发")
 	}
+}
+
+func operationTaskDiagnostic(provider, action, message string) string {
+	if provider == instancewire.Docker && action == startAction {
+		// 保留 Engine 真正报告的绑定原因，但不复制可能含参数、路径或凭据的原始错误正文。
+		m := strings.ToLower(message)
+		switch {
+		case strings.Contains(m, "port is already allocated"):
+			return "Docker Engine 报告宿主端口被占用（port is already allocated）。"
+		case strings.Contains(m, "address already in use") && (strings.Contains(m, "bind") || strings.Contains(m, "listen")):
+			return "Docker Engine 报告宿主端口无法绑定（address already in use）。"
+		case strings.Contains(m, "failed to bind host port") && strings.Contains(m, "permission denied"):
+			return "Docker Engine 拒绝绑定宿主端口（permission denied）。"
+		case strings.Contains(m, "failed to bind host port"):
+			return "Docker Engine 报告宿主端口绑定失败（failed to bind host port）。"
+		}
+	}
+	return taskDiagnostic(message)
 }
 
 const dockerKeepRejected = "此实例已有容器或未决容器归属，无法保证保留可写层；未删除实例、容器或数据"

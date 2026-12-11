@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
 )
@@ -51,6 +52,10 @@ type operationRecord struct {
 	PowerBatchID                                                  string `json:",omitempty"`
 	ScopeDigest                                                   [32]byte
 	CatalogRecord                                                 *Record
+	PortsTracked                                                  bool               `json:",omitempty"`
+	PortSaveDigest                                                string             `json:",omitempty"`
+	PortBindings                                                  map[int]ports.Mask `json:",omitempty"`
+	PortAdded, PortUpdated, PortReleased                          []int              `json:",omitempty"`
 	Automatic, Thorough                                           bool
 	ExpiresAt                                                     *time.Time
 	RunID, RunMode, StopInput, OriginalOperationID, ScheduleRunID string

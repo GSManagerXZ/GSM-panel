@@ -22,6 +22,14 @@ func (s *Store) FinishInstanceDeletion(ctx context.Context, operation, instance,
 	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
 		return fmt.Errorf("释放已核实的实例归属失败：%w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM panel_port_claims WHERE node_id=? AND (instance_id=? OR (remote_id=? AND provider=?))`, node, instance, remote, provider); err != nil {
+		return fmt.Errorf("释放已核实实例的端口失败：%w", err)
+	}
+	if provider == "process.docker" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM panel_docker_port_bindings WHERE node_id=? AND remote_id=?`, node, remote); err != nil {
+			return fmt.Errorf("清理已核实 Docker 端口记录失败：%w", err)
+		}
+	}
 	if err := detachInstanceSchedules(ctx, tx, false, instance, time.Now()); err != nil {
 		return fmt.Errorf("停止跟踪已删除实例的定时任务失败：%w", err)
 	}

@@ -565,6 +565,8 @@ export interface PortDraft {
   hostPort: string;
   containerPort: string;
   protocol: 'tcp' | 'udp';
+  /** 由面板从节点端口池自动分配宿主端口；为 true 时提交不带 hostPort */
+  autoHostPort?: boolean;
 }
 
 export interface MountDraft {
@@ -647,10 +649,13 @@ export function configValueFromDraft(mode: InstanceMode, config: ConfigDraft): I
       image: config.image,
       startCommand: config.startCommand,
       ports: config.ports.map((port) => ({
-        hostPort: Number(port.hostPort) || 0,
+        ...(port.autoHostPort === true
+          ? {}
+          : { hostPort: Number(port.hostPort) || 0 }),
         containerPort: Number(port.containerPort) || 0,
         ...(port.hostIp.trim() === '' ? {} : { hostIp: port.hostIp.trim() }),
         ...(port.protocol === 'udp' ? { protocol: 'udp' as const } : {}),
+        ...(port.autoHostPort === true ? { autoHostPort: true } : {}),
       })),
       mounts: config.mounts.map((mount) => ({
         ...(mount.useWorkDir ? { useWorkDir: true } : { source: mount.source }),
@@ -691,9 +696,10 @@ export function configDraftFromValue(
       startCommand: value.startCommand ?? '',
       ports: value.ports.map((port) => ({
         hostIp: port.hostIp ?? '',
-        hostPort: String(port.hostPort),
+        hostPort: port.hostPort === undefined ? '' : String(port.hostPort),
         containerPort: String(port.containerPort),
         protocol: port.protocol === 'udp' ? 'udp' : 'tcp',
+        autoHostPort: port.autoHostPort === true,
       })),
       mounts: value.mounts.map((mount) => ({
         source: mount.source ?? '',
@@ -912,11 +918,13 @@ export function validateConfigDraft(
       if (port.protocol === 'udp' && !features.udp) {
         errors[`ports.${index}.protocol`] = '该节点不支持 UDP 端口映射';
       }
-      if (parsePort(port.hostPort) === undefined) {
+      if (port.autoHostPort !== true && parsePort(port.hostPort) === undefined) {
         errors[`ports.${index}.hostPort`] = '宿主端口必须是 1–65535 的整数';
       }
       if (parsePort(port.containerPort) === undefined) {
-        errors[`ports.${index}.containerPort`] = '容器端口必须是 1–65535 的整数';
+        errors[`ports.${index}.containerPort`] = port.autoHostPort === true
+          ? '自动分配需要填写容器端口（1–65535），变量编号取自它'
+          : '容器端口必须是 1–65535 的整数';
       }
       if (port.hostIp.trim() !== '' && !isIpAddress(port.hostIp)) {
         errors[`ports.${index}.hostIp`] = '主机地址必须是 IP 地址，留空表示不绑定指定地址';
@@ -924,9 +932,14 @@ export function validateConfigDraft(
     });
     const seenPorts = new Set<string>();
     config.ports.forEach((port, index) => {
-      const key = `${port.hostIp.trim()}|${port.hostPort.trim()}|${port.protocol}`;
+      const auto = port.autoHostPort === true;
+      const key = auto
+        ? `auto|${port.containerPort.trim()}|${port.protocol}`
+        : `${port.hostIp.trim()}|${port.hostPort.trim()}|${port.protocol}`;
       if (seenPorts.has(key)) {
-        errors[`ports.${index}.hostPort`] = '同一主机地址、端口和协议重复映射';
+        errors[`ports.${index}.${auto ? 'containerPort' : 'hostPort'}`] = auto
+          ? '同一容器端口的同协议映射只能启用一次自动分配；额外映射请手动填写宿主端口'
+          : '同一主机地址、端口和协议重复映射';
       }
       seenPorts.add(key);
     });
@@ -1077,10 +1090,11 @@ export function buildInstanceConfig(
       image: config.image.trim(),
       startCommand: config.startCommand,
       ports: config.ports.map((port) => ({
-        hostPort: Number(port.hostPort.trim()),
+        ...(port.autoHostPort === true ? {} : { hostPort: Number(port.hostPort.trim()) }),
         containerPort: Number(port.containerPort.trim()),
         ...(port.hostIp.trim() === '' ? {} : { hostIp: port.hostIp.trim() }),
         ...(port.protocol === 'udp' ? { protocol: 'udp' as const } : {}),
+        ...(port.autoHostPort === true ? { autoHostPort: true } : {}),
       })),
       mounts: config.mounts.map((mount) => ({
         ...(mount.useWorkDir ? { useWorkDir: true } : { source: mount.source.trim() }),

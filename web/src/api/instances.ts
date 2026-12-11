@@ -34,10 +34,44 @@ export interface InstanceLimits {
 }
 
 export interface InstancePort {
-  hostPort: number;
+  /** 手动宿主端口；autoHostPort=true 时省略，由面板按端口池分配 */
+  hostPort?: number;
   containerPort: number;
   hostIp?: string;
   protocol?: 'tcp' | 'udp';
+  /** 由面板从节点端口池自动分配宿主端口；提交时必须省略 hostPort */
+  autoHostPort?: boolean;
+}
+
+/** 面板台账里该实例的一个端口归属；变量形如 {gsm_port25565_tcp}（含花括号） */
+export interface InstancePortAssignment {
+  port: number;
+  protocols: string[];
+  variables?: string[];
+  purpose?: string;
+  /** 同一变量编号的 TCP/UDP 没能共用同号端口 */
+  split?: boolean;
+}
+
+/** 实例连接地址；host 由面板保存的对外显示地址或节点接入地址解析得出 */
+export interface InstanceConnection {
+  port: number;
+  protocols: string[];
+  host?: string;
+  /** 后端判定应使用浏览器当前访问面板的主机名（节点地址是回环地址） */
+  panelHost?: boolean;
+  purpose?: string;
+  split?: boolean;
+}
+
+/** 编辑时显式释放或更换某个已归属端口；不能同时释放和换号 */
+export interface PortChange {
+  port: number;
+  release?: boolean;
+  /** 空串表示清空用途；不传表示不修改 */
+  purpose?: string;
+  /** 换到的新端口，必须仍在节点端口池内 */
+  replacementPort?: number;
 }
 
 export interface InstanceMount {
@@ -148,6 +182,10 @@ export interface InstanceDetail extends InstanceSummary {
   terminal?: boolean;
   resources?: boolean;
   capabilities?: InstanceCapabilities;
+  /** 已保存的端口归属生成的连接地址；普通用户也能读到，停机或节点离线时仍可能返回 */
+  connections?: InstanceConnection[];
+  /** 管理员可见的端口归属清单（含变量与用途），用于编辑时保留、释放或换号 */
+  portAssignments?: InstancePortAssignment[];
 }
 
 /** 详情里的能力表；缺省视为不展示对应管理字段 */

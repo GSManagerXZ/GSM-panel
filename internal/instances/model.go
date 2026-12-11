@@ -13,6 +13,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
@@ -74,6 +75,7 @@ type EditInput struct {
 	Config              map[string]any `json:"config"`
 	Restart             bool           `json:"restart"`
 	StopInput           *string        `json:"stopInput,omitempty"`
+	PortChanges         []ports.Change `json:"portChanges,omitempty"`
 }
 
 type Directory struct {
@@ -90,6 +92,7 @@ type Record struct {
 	DeleteAfterDays                                                                                 int
 	Directories                                                                                     []Directory
 	FileWorkProof                                                                                   map[string]any `json:",omitempty"`
+	Ports                                                                                           *ports.Saved   `json:",omitempty"`
 	Terminal, Resources, Deleting, External                                                         bool
 }
 

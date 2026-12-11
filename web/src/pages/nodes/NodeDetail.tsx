@@ -18,6 +18,7 @@ import { ROUTE_TITLES } from '../../routes';
 import { ConfirmDialog } from './ConfirmDialog';
 import { NodeFormDialog } from './NodeFormDialog';
 import { PluginSection } from './PluginSection';
+import { PortPoolSection } from './PortPoolSection';
 import { StatusDot } from '../../components/StatusDot';
 import {
   apiVersionText,
@@ -347,6 +348,14 @@ export function NodeDetail({
             <span className={styles.mono}>{fingerprintText(node.fingerprint)}</span>
           </div>
         </div>
+      </Card>
+
+      <Card className={styles.card} title="端口池与实例连接地址">
+        <PortPoolSection
+          nodeId={node.id}
+          nodeName={node.name}
+          onNotice={(tone, text) => setNotice({ tone, text })}
+        />
       </Card>
 
       <Card

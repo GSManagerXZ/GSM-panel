@@ -182,12 +182,18 @@ func countAtLeast(data map[string]any, key string, min float64) bool {
 }
 
 func (s *Service) finishDeletion(ctx context.Context, op *operationRecord) error {
+	// 与节点清单观察串行，避免迟到的旧快照重新登记刚释放的 Docker 端口。
+	defer s.lock("dirs:" + op.NodeID)()
 	r, err := s.load(ctx, op.InstanceID)
 	if err != nil {
 		return err
 	}
 	if !r.Deleting || r.NodeID != op.NodeID || r.Provider != op.Provider || r.RemoteID != op.RemoteID || len(op.Steps) == 0 || nextStep(*op) != -1 {
 		return fmt.Errorf("%w：删除清单或原关联无法核实，不释放实例记录", ErrConflict)
+	}
+	numbers, err := s.db.NodePortNumbers(ctx, portTarget(r))
+	if err != nil {
+		return err
 	}
 	op.Status, op.Message, op.UpdatedAt = opCompleted, "已逐项核实清理范围并解除面板分配", s.now().UTC()
 	b, err := json.Marshal(op)
@@ -200,5 +206,6 @@ func (s *Service) finishDeletion(ctx context.Context, op *operationRecord) error
 	s.syncOperationTask(ctx, *op)
 	s.changed()
 	s.writeLifecycleAudit(ctx, op, "finishInstanceDeletion", deletionAuditLabel(op, "结束删除实例"), op.Status)
+	s.portAudit(ctx, catalogOperationActor(*op), op, "releaseInstancePorts", "删除后释放实例端口", op.Status, numbers)
 	return nil
 }

@@ -10,7 +10,7 @@ import {
 } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { IconAlertCircle } from '@douyinfe/semi-icons';
-import type { InstanceConfig, InstanceDetail } from '../../../../api/instances';
+import type { InstanceConfig, InstanceDetail, InstancePortAssignment, PortChange } from '../../../../api/instances';
 import { messageOf } from '../../../../lib/format';
 import {
   editStopInputValue,
@@ -24,6 +24,15 @@ import {
   validateInstanceName,
   validateWorkDir,
 } from '../../model';
+import {
+  buildPortChanges,
+  draftsFromAssignments,
+  submissionConfig,
+  validateDockerPorts,
+  type AssignmentDrafts,
+} from '../../portModel';
+import { PortAssignmentEditor } from './PortAssignmentEditor';
+import { PortPreview } from '../../PortPreview';
 import { isRunningState } from '../power';
 import { InstanceConfigFields } from '../../InstanceConfigFields';
 import { DirectoryPicker } from '../../DirectoryPicker';
@@ -38,6 +47,8 @@ export interface EditDraft {
   createDirectory: boolean;
   config: InstanceConfig;
   stopInput?: string;
+  /** 显式释放、换号与用途修改；为空表示保留全部现有归属 */
+  portChanges?: PortChange[];
 }
 
 interface EditInstanceDialogProps {
@@ -59,6 +70,8 @@ const NEXT_RUN_FIELDS: Array<{ key: string; text: string }> = [
   { key: 'stdin', text: '受管 stdin 开关（普通进程；定时任务发送命令用）' },
 ];
 
+const EMPTY_ASSIGNMENTS: InstancePortAssignment[] = [];
+
 /**
  * 编辑实例：复用创建参数表单，只提交「该实例的完整定义」。
  * 运行中保存不影响当前代次；「保存并重启」先确认保存成功再停原运行，
@@ -74,6 +87,10 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
   const [config, setConfig] = useState<InstanceConfig | undefined>(instance.config);
   const [stopInput, setStopInput] = useState(instance.stopInput ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [portErrors, setPortErrors] = useState<Record<string, string>>({});
+  const [portDrafts, setPortDrafts] = useState<AssignmentDrafts>(() =>
+    draftsFromAssignments(instance.portAssignments ?? []),
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<'save' | 'restart' | null>(null);
 
@@ -102,11 +119,29 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
     setConfig(instance.config);
     setStopInput(instance.stopInput ?? '');
     setErrors({});
+    setPortErrors({});
+    setPortDrafts(draftsFromAssignments(instance.portAssignments ?? []));
     setFailure(null);
     // 只在打开、实例身份或版本变化时重置；父页面轮询刷新（同一版本）不能冲掉正在编辑的内容
   }, [visible, instance.id, instance.version]);
 
-  const validate = (): Record<string, string> => {
+  const assignments = instance.portAssignments ?? EMPTY_ASSIGNMENTS;
+
+  // 端口处置的实时结果：既用于行内错误，也让预览只带有效改动
+  const liveChanges = useMemo(
+    () =>
+      config === undefined
+        ? undefined
+        : buildPortChanges(assignments, portDrafts, config),
+    [assignments, portDrafts, config],
+  );
+  const livePortErrors = liveChanges !== undefined && !liveChanges.ok ? liveChanges.errors : {};
+  const previewChanges =
+    liveChanges !== undefined && liveChanges.ok && liveChanges.changes.length > 0
+      ? liveChanges.changes
+      : undefined;
+
+  const validate = (): { errors: Record<string, string>; changes: PortChange[] } => {
     const next: Record<string, string> = {};
     const nameError = validateInstanceName(name);
     if (nameError !== undefined) {
@@ -116,23 +151,33 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
     if (workDirError !== undefined) {
       next.workDir = workDirError;
     }
+    let changes: PortChange[] = [];
     if (config === undefined) {
       next.config = '没有读到已保存的运行参数，无法提交编辑；请刷新实例后重试。';
     } else {
       Object.assign(next, validateEditConfig(config, name, features, workDir, directoryGeneration === undefined ? 'manual' : 'preview'));
+      Object.assign(next, validateDockerPorts(config));
+      const built = buildPortChanges(assignments, portDrafts, config);
+      if (built.ok) {
+        changes = built.changes;
+        setPortErrors({});
+      } else {
+        Object.assign(next, built.errors);
+        setPortErrors(built.errors);
+      }
     }
     const stopError = docker
       ? validateEditStopInput(stopInput, instance.stopInput ?? '', dockerStopSupported)
       : pty ? validateStopInput(stopInput) : undefined;
     if (stopError !== undefined) next.stopInput = stopError;
-    return next;
+    return { errors: next, changes };
   };
 
   const submit = async (restart: boolean) => {
-    const nextErrors = validate();
-    setErrors(nextErrors);
+    const result = validate();
+    setErrors(result.errors);
     setFailure(null);
-    if (Object.keys(nextErrors).length > 0 || config === undefined) {
+    if (Object.keys(result.errors).length > 0 || config === undefined) {
       return;
     }
     setSubmitting(restart ? 'restart' : 'save');
@@ -143,8 +188,9 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
           workDir: directoryGeneration === undefined ? workDir.trim() : workDir,
           ...(directoryGeneration === undefined ? {} : { directoryView: 'file' as const, directoryGeneration }),
           createDirectory,
-          config,
+          config: submissionConfig(config),
           stopInput: editStopInputValue(instance.mode, stopInput),
+          ...(result.changes.length === 0 ? {} : { portChanges: result.changes }),
         },
         restart,
       );
@@ -300,6 +346,52 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave }: EditI
         <p className={styles.fieldError} role="alert">
           {errors.config}
         </p>
+      )}
+
+      {config === undefined ? null : (
+        <section className={styles.portSection} aria-labelledby="edit-port-title">
+          <h3 className={styles.subTitle} id="edit-port-title">
+            端口归属
+          </h3>
+          <PortAssignmentEditor
+            assignments={assignments}
+            config={config}
+            drafts={portDrafts}
+            errors={{ ...portErrors, ...livePortErrors }}
+            disabled={submitting !== null}
+            onChange={(port, patch) => {
+              setPortDrafts((previous) => ({
+                ...previous,
+                [port]: {
+                  ...(previous[port] ?? { purpose: '', released: false }),
+                  ...patch,
+                },
+              }));
+              setPortErrors((previous) => {
+                if (!(`port.${port}` in previous)) {
+                  return previous;
+                }
+                const next = { ...previous };
+                delete next[`port.${port}`];
+                return next;
+              });
+            }}
+          />
+          {liveChanges !== undefined && !liveChanges.ok ? (
+            <p className={styles.fieldHint}>
+              端口处置仍有错误，预览不会包含这些改动；请先按上方提示修正。
+            </p>
+          ) : null}
+          <PortPreview
+            nodeId={instance.nodeId}
+            config={config}
+            instanceId={instance.id}
+            version={instance.version}
+            portChanges={previewChanges}
+            disabled={submitting !== null}
+            idPrefix="edit-port"
+          />
+        </section>
       )}
 
       {pty || docker ? (

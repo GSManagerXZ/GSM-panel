@@ -865,6 +865,30 @@ func (e NodePluginActionAction) Valid() bool {
 	}
 }
 
+// Defines values for NodePortRowStatus.
+const (
+	NodePortRowStatusAssigned    NodePortRowStatus = "assigned"
+	NodePortRowStatusAvailable   NodePortRowStatus = "available"
+	NodePortRowStatusNeedsReview NodePortRowStatus = "needsReview"
+	NodePortRowStatusReserved    NodePortRowStatus = "reserved"
+)
+
+// Valid indicates whether the value is a known member of the NodePortRowStatus enum.
+func (e NodePortRowStatus) Valid() bool {
+	switch e {
+	case NodePortRowStatusAssigned:
+		return true
+	case NodePortRowStatusAvailable:
+		return true
+	case NodePortRowStatusNeedsReview:
+		return true
+	case NodePortRowStatusReserved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NodeUpgradeBatchTargetsOperation.
 const (
 	NodeUpgradeBatchTargetsOperationInstall NodeUpgradeBatchTargetsOperation = "install"
@@ -1430,7 +1454,7 @@ type InstanceConfig struct {
 	// Rows PTY 初始行数。
 	Rows *int `json:"rows,omitempty"`
 
-	// StartCommand 启动命令。空白分隔，单引号或双引号可包含空格，不自动调用 Shell。原生首项为程序；Docker 保留镜像 ENTRYPOINT，文本拆为 Cmd，留空使用镜像默认值。
+	// StartCommand 启动命令。空白分隔，单引号或双引号可包含空格，不自动调用 Shell。原生首项为程序；Docker 保留镜像 ENTRYPOINT，文本拆为 Cmd，留空使用镜像默认值。可使用 {gsm_portN} 申请同号 TCP+UDP，或使用 {gsm_portN_tcp}、{gsm_portN_udp} 申请单协议端口；N 是 1–65535 无前导零的编号。变量只替换成端口数字。
 	StartCommand *string `json:"startCommand,omitempty"`
 
 	// StopOnStdinEof 支持的 Windows 普通进程通过关闭原标准输入通知退出。
@@ -1438,6 +1462,25 @@ type InstanceConfig struct {
 
 	// WorkingDir Docker 容器内部工作目录，与宿主目录不同。
 	WorkingDir *string `json:"workingDir,omitempty"`
+}
+
+// InstanceConnection defines model for InstanceConnection.
+type InstanceConnection struct {
+	// Host 游戏连接主机，不含管理端口或协议；显示 IPv6 地址时由客户端加方括号。
+	Host *string `json:"host,omitempty"`
+
+	// PanelHost 为 true 时使用浏览器当前访问面板的主机名。
+	PanelHost *bool `json:"panelHost,omitempty"`
+
+	// Port 用户连接游戏时使用的端口。
+	Port      int           `json:"port"`
+	Protocols PortProtocols `json:"protocols"`
+
+	// Purpose 端口用途说明。
+	Purpose *string `json:"purpose,omitempty"`
+
+	// Split 配对协议是否使用不同的端口数字。
+	Split *bool `json:"split,omitempty"`
 }
 
 // InstanceCreateInput defines model for InstanceCreateInput.
@@ -1551,6 +1594,9 @@ type InstanceEditInput struct {
 
 	// Name 实例显示名称。
 	Name string `json:"name"`
+
+	// PortChanges 显式更换、释放分配或修改用途；省略时保留既有分配。
+	PortChanges *[]PortAssignmentChange `json:"portChanges,omitempty"`
 
 	// Restart 仅在确认保存成功后重启实例。
 	Restart bool `json:"restart"`
@@ -2004,14 +2050,17 @@ type InstanceOperationStepStatus string
 
 // InstancePort defines model for InstancePort.
 type InstancePort struct {
+	// AutoHostPort 明确从对应协议池分配宿主端口。相同容器端口的 TCP/UDP 映射优先使用相同宿主数字。
+	AutoHostPort *bool `json:"autoHostPort,omitempty"`
+
 	// ContainerPort 容器端口。
 	ContainerPort int `json:"containerPort"`
 
 	// HostIp 可选的宿主监听地址。
 	HostIp *string `json:"hostIp,omitempty"`
 
-	// HostPort 宿主监听端口。
-	HostPort int `json:"hostPort"`
+	// HostPort 手动分配时必填。开启自动分配时请求不提交；读取已保存的配置时可返回实际获配的端口。
+	HostPort *int `json:"hostPort,omitempty"`
 
 	// Protocol 传输协议；省略表示 TCP。
 	Protocol *InstancePortProtocol `json:"protocol,omitempty"`
@@ -2328,6 +2377,9 @@ type InstanceView struct {
 	// Config 仅超级管理：已保存的配置。
 	Config *InstanceConfig `json:"config,omitempty"`
 
+	// Connections 本实例游戏连接地址；有效受配用户也可读取。为显示用途，不表示已探测到服务可连接。
+	Connections *[]InstanceConnection `json:"connections,omitempty"`
+
 	// DeleteAfterDays 仅超级管理：自动删除的延迟天数。
 	DeleteAfterDays *int `json:"deleteAfterDays,omitempty"`
 
@@ -2375,6 +2427,9 @@ type InstanceView struct {
 
 	// OperationStatus 当前待核对的操作状态。
 	OperationStatus *InstanceViewOperationStatus `json:"operationStatus,omitempty"`
+
+	// PortAssignments 仅超级管理：本实例的端口分配及变量。
+	PortAssignments *[]PortAssignment `json:"portAssignments,omitempty"`
 
 	// Provider 当前实例的节点提供方。
 	Provider string `json:"provider"`
@@ -2786,6 +2841,99 @@ type NodePlugins struct {
 	SupportsReload bool `json:"supportsReload"`
 }
 
+// NodePortPage defines model for NodePortPage.
+type NodePortPage struct {
+	// Items 当前页的端口台账。
+	Items []NodePortRow `json:"items"`
+
+	// Page 当前页码。
+	Page int `json:"page"`
+
+	// PageSize 本次每页端口数。
+	PageSize int `json:"pageSize"`
+
+	// Total 端口台账总条数。
+	Total int `json:"total"`
+}
+
+// NodePortPool defines model for NodePortPool.
+type NodePortPool struct {
+	// DisplayHost 用于显示游戏连接地址的主机名或 IP，不含协议、路径或管理端口；空字符串恢复自动选择。
+	DisplayHost string `json:"displayHost"`
+
+	// Tcp 不重叠的 TCP 端口段；空数组表示不配置 TCP。
+	Tcp []NodePortRange `json:"tcp"`
+
+	// Udp 不重叠的 UDP 端口段；空数组表示不配置 UDP。
+	Udp []NodePortRange `json:"udp"`
+
+	// Version 保存时传入读取的版本，不能省略。
+	Version int64 `json:"version"`
+}
+
+// NodePortPreview defines model for NodePortPreview.
+type NodePortPreview struct {
+	// Assignments 按当前台账推算的候选分配；不构成预留。
+	Assignments []PortAssignment `json:"assignments"`
+
+	// Warnings 协议拆分等提示。
+	Warnings []string `json:"warnings"`
+}
+
+// NodePortPreviewInput defines model for NodePortPreviewInput.
+type NodePortPreviewInput struct {
+	// Config 已选类型的运行配置。面板拆分启动命令但不调用 Shell，宿主工作目录由面板核对，镜像不自动拉取。
+	Config InstanceConfig `json:"config"`
+
+	// InstanceId 编辑预览所用的面板实例编号；新建时省略。
+	InstanceId *string `json:"instanceId,omitempty"`
+
+	// PortChanges 仅编辑时提交的显式端口变更。
+	PortChanges *[]PortAssignmentChange `json:"portChanges,omitempty"`
+
+	// Version 编辑预览时提供当前实例版本。
+	Version *int64 `json:"version,omitempty"`
+}
+
+// NodePortRange defines model for NodePortRange.
+type NodePortRange struct {
+	// End 闭区间结束端口。
+	End int `json:"end"`
+
+	// Start 闭区间起始端口，不大于结束端口。
+	Start int `json:"start"`
+}
+
+// NodePortRow defines model for NodePortRow.
+type NodePortRow struct {
+	// InstanceId 已知归属实例的面板编号。
+	InstanceId *string `json:"instanceId,omitempty"`
+
+	// InstanceName 已知归属实例的名称。
+	InstanceName *string `json:"instanceName,omitempty"`
+
+	// OperationId 已知原操作的面板编号。
+	OperationId *string `json:"operationId,omitempty"`
+
+	// PoolProtocols 该数字所属的端口池协议组。
+	PoolProtocols PortProtocols `json:"poolProtocols"`
+
+	// Port 节点宿主端口。
+	Port int `json:"port"`
+
+	// Protocols 该数字实际分配的协议。
+	Protocols PortProtocols `json:"protocols"`
+
+	// Purpose 端口用途说明。
+	Purpose *string `json:"purpose,omitempty"`
+
+	// Status 待分配、分配中、已分配或待核查。
+	Status NodePortRowStatus `json:"status"`
+}
+
+// NodePortRowStatus 待分配、分配中、已分配或待核查。
+type NodePortRowStatus string
+
 // NodeRegistration defines model for NodeRegistration.
 type NodeRegistration struct {
 	// Endpoint Agent 发布的 HTTP(S) 地址，不带管理令牌或路径。
@@ -2986,6 +3134,40 @@ type PasswordRequest struct {
 	// Password 目标普通用户的新密码，区分大小写。
 	Password *string `json:"password,omitempty"`
 }
+
+// PortAssignment defines model for PortAssignment.
+type PortAssignment struct {
+	// Port 实例占用的宿主端口。
+	Port      int           `json:"port"`
+	Protocols PortProtocols `json:"protocols"`
+
+	// Purpose 端口用途说明。
+	Purpose *string `json:"purpose,omitempty"`
+
+	// Split 配对协议是否使用不同的端口数字。
+	Split *bool `json:"split,omitempty"`
+
+	// Variables 可引用该分配的启动命令变量。
+	Variables *[]string `json:"variables,omitempty"`
+}
+
+// PortAssignmentChange defines model for PortAssignmentChange.
+type PortAssignmentChange struct {
+	// Port 要修改的现有分配端口。
+	Port int `json:"port"`
+
+	// Purpose 省略时保留原用途；空字符串清除用途。
+	Purpose *string `json:"purpose,omitempty"`
+
+	// Release 明确释放不再使用的分配。
+	Release *bool `json:"release,omitempty"`
+
+	// ReplacementPort 明确更换到当前节点的空闲端口。
+	ReplacementPort *int `json:"replacementPort,omitempty"`
+}
+
+// PortProtocols defines model for PortProtocols.
+type PortProtocols = []string
 
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
@@ -3452,6 +3634,15 @@ type SaveNodePluginConfigJSONBody struct {
 // SaveNodePluginConfig200JSONResponseBodyOutcome defines model for SaveNodePluginConfig200JSONResponseBody.Outcome.
 type SaveNodePluginConfig200JSONResponseBodyOutcome string
 
+// ListNodePortsParams defines parameters for ListNodePorts.
+type ListNodePortsParams struct {
+	// Page 页码，从 1 开始。
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// PageSize 每页端口数量。
+	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
+}
+
 // SubmitSystemUpgradeInspectionMultipartBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartBody struct {
 	// Archive 单个 Windows ZIP 或 Linux TAR.GZ 文件，最多 1 GiB。
@@ -3568,6 +3759,12 @@ type ActOnNodePluginJSONRequestBody = NodePluginAction
 
 // SaveNodePluginConfigJSONRequestBody defines body for SaveNodePluginConfig for application/json ContentType.
 type SaveNodePluginConfigJSONRequestBody SaveNodePluginConfigJSONBody
+
+// SetNodePortPoolJSONRequestBody defines body for SetNodePortPool for application/json ContentType.
+type SetNodePortPoolJSONRequestBody = NodePortPool
+
+// PreviewNodePortsJSONRequestBody defines body for PreviewNodePorts for application/json ContentType.
+type PreviewNodePortsJSONRequestBody = NodePortPreviewInput
 
 // SubmitSystemUpgradeInspectionMultipartRequestBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspectionMultipartBody
@@ -3748,6 +3945,18 @@ type ServerInterface interface {
 	// SaveNodePluginConfig 按版本保存已有插件配置
 	// (PUT /api/v1/nodes/{nodeId}/plugins/{pluginId}/config)
 	SaveNodePluginConfig(c *gin.Context, nodeId NodePath, pluginId PluginPath)
+	// GetNodePortPool 读取节点端口池配置
+	// (GET /api/v1/nodes/{nodeId}/port-pool)
+	GetNodePortPool(c *gin.Context, nodeId NodePath)
+	// SetNodePortPool 按版本保存节点端口池和显示地址
+	// (PUT /api/v1/nodes/{nodeId}/port-pool)
+	SetNodePortPool(c *gin.Context, nodeId NodePath)
+	// PreviewNodePorts 预览实例端口分配
+	// (POST /api/v1/nodes/{nodeId}/port-preview)
+	PreviewNodePorts(c *gin.Context, nodeId NodePath)
+	// ListNodePorts 分页读取节点端口台账
+	// (GET /api/v1/nodes/{nodeId}/ports)
+	ListNodePorts(c *gin.Context, nodeId NodePath, params ListNodePortsParams)
 	// GetOpenAPIDocument 读取当前版本的 API 文档
 	// (GET /api/v1/openapi.json)
 	GetOpenAPIDocument(c *gin.Context)
@@ -5318,6 +5527,125 @@ func (siw *ServerInterfaceWrapper) SaveNodePluginConfig(c *gin.Context) {
 	siw.Handler.SaveNodePluginConfig(c, nodeId, pluginId)
 }
 
+// GetNodePortPool operation middleware
+func (siw *ServerInterfaceWrapper) GetNodePortPool(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodePortPool(c, nodeId)
+}
+
+// SetNodePortPool operation middleware
+func (siw *ServerInterfaceWrapper) SetNodePortPool(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetNodePortPool(c, nodeId)
+}
+
+// PreviewNodePorts operation middleware
+func (siw *ServerInterfaceWrapper) PreviewNodePorts(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PreviewNodePorts(c, nodeId)
+}
+
+// ListNodePorts operation middleware
+func (siw *ServerInterfaceWrapper) ListNodePorts(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListNodePortsParams
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", c.Request.URL.Query(), &params.Page, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter page: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "pageSize" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "pageSize", c.Request.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter pageSize: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListNodePorts(c, nodeId, params)
+}
+
 // GetOpenAPIDocument operation middleware
 func (siw *ServerInterfaceWrapper) GetOpenAPIDocument(c *gin.Context) {
 
@@ -5885,6 +6213,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.GetNode)
 	router.PATCH(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.UpdateNode)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/connection", wrapper.SetNodeConnection)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/port-pool", wrapper.GetNodePortPool)
+	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/port-pool", wrapper.SetNodePortPool)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/ports", wrapper.ListNodePorts)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/port-preview", wrapper.PreviewNodePorts)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/plugins", wrapper.ListNodePlugins)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/plugins/:pluginId/actions", wrapper.ActOnNodePlugin)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/plugins/:pluginId/config", wrapper.GetNodePluginConfig)

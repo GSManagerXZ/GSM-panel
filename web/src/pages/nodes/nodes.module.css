@@ -466,8 +466,194 @@
   padding-bottom: 4px;
 }
 
+/* 节点端口池与端口台账 */
+
+.poolSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.poolLoading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.poolField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.poolFieldLabel {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.poolFieldHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.poolVersion {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.rangeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.poolGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.poolGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.poolGroupTitle {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.poolGroupMeta {
+  flex: 1 1 auto;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.poolEmpty {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.rangeList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rangeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 6px;
+}
+
+.rangeDash {
+  color: var(--semi-color-text-2);
+}
+
+.poolErrorList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.poolError {
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.poolActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.poolDirty {
+  margin-right: auto;
+  color: var(--semi-color-warning);
+  font-size: 12px;
+}
+
+.poolClean {
+  margin-right: auto;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.protocolTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.poolMuted {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.poolPurpose {
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.poolOperation {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+}
+
+.ledgerLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.ledgerLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ledgerLegendItem .poolMuted {
+  font-size: 11.5px;
+}
+
 @media (max-width: 900px) {
   .idList {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rangeGrid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -480,5 +666,15 @@
   .pluginCard,
   .capRow {
     padding: 12px;
+  }
+
+  .poolActions {
+    justify-content: flex-start;
+  }
+
+  .poolDirty,
+  .poolClean {
+    flex: 1 1 100%;
+    margin-right: 0;
   }
 }

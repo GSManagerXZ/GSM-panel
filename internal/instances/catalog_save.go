@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -22,6 +24,7 @@ type catalogSaveInput struct {
 	name, mode, work, directoryView, generation, stopInput string
 	createDirectory                                        bool
 	config                                                 map[string]any
+	portChanges                                            []ports.Change
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (OperationView, error) {
@@ -38,13 +41,8 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (Oper
 	sum := sha256.Sum256(digest)
 	fingerprint := hex.EncodeToString(sum[:])
 	defer s.lock("create:" + in.RequestID)()
-	if op, err := s.readOperation(ctx, in.RequestID); err == nil {
-		if op.Action != "create" || op.ActorID != actor.User.ID || op.PayloadDigest != fingerprint {
-			return OperationView{}, ErrConflict
-		}
-		return op.OperationView, actor.check(true)
-	} else if !errors.Is(err, ErrNotFound) {
-		return OperationView{}, err
+	if view, err := s.catalogCreateReplay(ctx, actor, in.RequestID, fingerprint); !errors.Is(err, ErrNotFound) {
+		return view, err
 	}
 	n, err := s.db.Node(ctx, in.NodeID)
 	if err != nil {
@@ -59,7 +57,22 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (Oper
 	}
 	op := s.newOperation(actor, r, "create", false)
 	op.ID, op.PayloadDigest = in.RequestID, fingerprint
-	return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{r.Name, in.Mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, in.StopInput, in.CreateDirectory, in.Config})
+	view, err := s.catalogSave(ctx, actor, r, &op, catalogSaveInput{r.Name, in.Mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, in.StopInput, in.CreateDirectory, in.Config, nil})
+	if errors.Is(err, store.ErrCatalogOperationExists) {
+		return s.catalogCreateReplay(ctx, actor, in.RequestID, fingerprint)
+	}
+	return view, err
+}
+
+func (s *Service) catalogCreateReplay(ctx context.Context, actor Actor, id, digest string) (OperationView, error) {
+	op, err := s.readOperation(ctx, id)
+	if err != nil {
+		return OperationView{}, err
+	}
+	if op.Action != "create" || op.ActorID != actor.User.ID || op.PayloadDigest != digest {
+		return OperationView{}, ErrConflict
+	}
+	return op.OperationView, actor.check(true)
 }
 
 func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput) (OperationView, error) {
@@ -91,7 +104,7 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 	op := s.newOperation(actor, r, "edit", false)
 	view, err := func() (OperationView, error) {
 		defer s.lock("dirs:" + r.NodeID)()
-		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, stopInput, in.CreateDirectory, in.Config})
+		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, stopInput, in.CreateDirectory, in.Config, in.PortChanges})
 	}()
 	if err != nil || !in.Restart || view.Status != opCompleted {
 		return view, err
@@ -119,10 +132,6 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	}
 	if r.Provider == "" || catalogString(in.config, "mode") != in.mode {
 		return OperationView{}, catalogInvalid("运行模式与配置模式不一致")
-	}
-	commandConfig, err := catalogCommandForAgent(in.mode, in.config)
-	if err != nil {
-		return OperationView{}, err
 	}
 	c, err := s.wire.Capabilities(ctx, r.NodeID)
 	if err != nil {
@@ -191,14 +200,11 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		}
 		d.Path = catalogJoin(c.OS, existing.Path, child)
 	}
-	cfg, err := catalogWithDirectory(c.OS, in.mode, in.work, d.Path, commandConfig)
+	withDirectory, err := catalogWithDirectory(c.OS, in.mode, in.work, d.Path, in.config)
 	if err != nil {
 		return OperationView{}, err
 	}
-	if err := instancewire.ValidateConfig(in.mode, cfg, c); err != nil {
-		return OperationView{}, fmt.Errorf("%w：%s", ErrInvalid, err)
-	}
-	_, refs := catalogReferences(c.OS, cfg, &d)
+	_, refs := catalogReferences(c.OS, withDirectory, &d)
 	if err := s.catalogDirectoryGuards(ctx, r, c.OS, refs); err != nil {
 		return OperationView{}, err
 	}
@@ -216,7 +222,23 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		op.Steps = append(op.Steps, OperationStepView{Action: "file.createBoundDirectory", Target: d.Path, Status: opPending, RequestID: operationID()})
 	}
 	op.Steps = append(op.Steps, OperationStepView{Action: "instance.save", Target: r.Name, Status: opPending, RequestID: op.ID})
-	if err := s.writeOperation(ctx, op, true); err != nil {
+	op.PortsTracked = true
+	var commandConfig map[string]any
+	cfg, err := s.reserveCatalogPorts(ctx, op, &r, in.config, in.portChanges, func(resolved map[string]any) (map[string]any, error) {
+		commandConfig, err = catalogCommandForAgent(in.mode, resolved)
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := catalogWithDirectory(c.OS, in.mode, in.work, d.Path, commandConfig)
+		if err != nil {
+			return nil, err
+		}
+		if err := instancewire.ValidateConfig(in.mode, cfg, c); err != nil {
+			return nil, fmt.Errorf("%w：%s", ErrInvalid, err)
+		}
+		return cfg, nil
+	})
+	if err != nil {
 		return OperationView{}, err
 	}
 	if in.createDirectory {
@@ -275,12 +297,19 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 			return s.catalogEnd(ctx, actor, op, index, opFailed, "创建前分配对象或期限核对失败；未保存实例，已存在目录保留")
 		}
 	}
-	if op.Action == "edit" {
-		op.PayloadDigest, err = catalogConfigDigest(in.mode, cfg)
+	if op.Action == "edit" || r.Ports != nil {
+		digest, err := catalogConfigDigest(in.mode, cfg)
 		if err != nil {
 			return s.catalogEnd(ctx, actor, op, index, opFailed, "无法生成完整配置摘要；未派发实例保存，目录保留")
 		}
+		if op.Action == "edit" {
+			op.PayloadDigest = digest
+		}
+		if r.Ports != nil {
+			r.Ports.Digest, op.PortSaveDigest = digest, digest
+		}
 	}
+	op.PortBindings = ports.DockerBindings(cfg)
 	step := &op.Steps[index]
 	step.Status = opRunning
 	op.Status = opRunning
@@ -299,8 +328,12 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		return s.catalogDispatchError(ctx, actor, op, index, err, "节点拒绝保存实例；已存在目录保留", "实例保存回执未知；请核查原操作，不要重复提交，目录保留")
 	}
 	snap, err := instancewire.DecodeSnapshot(r.Provider, out)
-	if err == nil && op.Action == "edit" {
-		if digest, e := catalogConfigDigest(snap.Mode, snap.Config); e != nil || digest != op.PayloadDigest {
+	if err == nil && (op.Action == "edit" || op.PortSaveDigest != "") {
+		expected := op.PortSaveDigest
+		if op.Action == "edit" {
+			expected = op.PayloadDigest
+		}
+		if digest, e := catalogConfigDigest(snap.Mode, snap.Config); e != nil || digest != expected {
 			return s.catalogEnd(ctx, actor, op, index, opReview, "实例保存回执的完整配置未能核实；请核查原请求，不要重发")
 		}
 	}
@@ -382,6 +415,9 @@ func (s *Service) catalogPublish(ctx context.Context, op *operationRecord) error
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err
+	}
+	if op.PortsTracked {
+		return s.db.PublishCatalogPorts(ctx, op.ID, portTarget(r), b, savedPorts(r).Assignments, op.PortBindings)
 	}
 	return s.db.PublishInstance(ctx, op.ID, r.ID, r.NodeID, r.Provider, r.RemoteID, b)
 }
@@ -482,7 +518,24 @@ func (s *Service) catalogEnd(ctx context.Context, a Actor, op *operationRecord, 
 		step.Status, step.Message = status, message
 	}
 	op.Status, op.Message = status, message
-	if err := s.writeOperation(ctx, op, false); err != nil {
+	if op.PortsTracked {
+		op.UpdatedAt = s.now().UTC()
+		data, err := json.Marshal(op)
+		if err != nil {
+			return OperationView{}, err
+		}
+		if err := s.db.EndCatalogPorts(ctx, op.ID, op.NodeID, op.InstanceID, status, data); err != nil {
+			return OperationView{}, err
+		}
+		s.syncOperationTask(ctx, *op)
+		s.portAudit(ctx, a, op, "allocateInstancePorts", "分配实例端口", status, op.PortAdded)
+		if op.Action == "edit" {
+			numbers := slices.Concat(op.PortAdded, op.PortUpdated, op.PortReleased)
+			slices.Sort(numbers)
+			s.portAudit(ctx, a, op, "updateInstancePortAssignments", "修改实例端口分配", status, numbers)
+		}
+		s.portAudit(ctx, a, op, "releaseInstancePorts", "释放实例端口", status, op.PortReleased)
+	} else if err := s.writeOperation(ctx, op, false); err != nil {
 		return OperationView{}, err
 	}
 	code, label := "createInstance", "创建实例"

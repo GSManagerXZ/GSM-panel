@@ -22,6 +22,7 @@ import {
   type FieldErrors,
   type WorkDirSource,
 } from './model';
+import { autoPortHint } from './portModel';
 import styles from './instances.module.css';
 
 export interface InstanceConfigFieldsProps {
@@ -150,19 +151,43 @@ export function InstanceConfigFields({
   const prefix = idPrefix;
 
   const renderCommand = (command: string, update: (next: string) => void, optional: boolean) => (
-    <Field
-      id={`${prefix}-command`}
-      label="启动命令"
-      help={optional
-        ? "留空使用镜像默认命令；填写时保留镜像 ENTRYPOINT。单双引号可将含空格的路径或参数分组；默认不经过 Shell，需要时显式使用 /bin/sh -c '…'。"
-        : "填写程序及参数；单双引号可将含空格的路径或参数分组。默认不经过 Shell；如需使用 Shell，请显式指定对应系统的 Shell，例如 Linux 的 /bin/sh -c '…'。"}
-      error={errors.startCommand}
-    >
-      <TextArea id={`${prefix}-command`} value={command} disabled={disabled} autoComplete="off" rows={1} autosize={{ minRows: 1, maxRows: 5 }}
-        spellCheck={false} aria-invalid={errors.startCommand !== undefined}
-        validateStatus={errors.startCommand === undefined ? 'default' : 'error'}
-        onChange={update} />
-    </Field>
+    <>
+      <Field
+        id={`${prefix}-command`}
+        label="启动命令"
+        help={optional
+          ? "留空使用镜像默认命令；填写时保留镜像 ENTRYPOINT。单双引号可将含空格的路径或参数分组；默认不经过 Shell，需要时显式使用 /bin/sh -c '…'。"
+          : "填写程序及参数；单双引号可将含空格的路径或参数分组。默认不经过 Shell；如需使用 Shell，请显式指定对应系统的 Shell，例如 Linux 的 /bin/sh -c '…'。"}
+        error={errors.startCommand}
+      >
+        <TextArea id={`${prefix}-command`} value={command} disabled={disabled} autoComplete="off" rows={1} autosize={{ minRows: 1, maxRows: 5 }}
+          spellCheck={false} aria-invalid={errors.startCommand !== undefined}
+          validateStatus={errors.startCommand === undefined ? 'default' : 'error'}
+          onChange={update} />
+      </Field>
+      <div className={styles.commandVars} aria-label="启动命令端口变量说明">
+        <p className={styles.commandVarsTitle}>端口变量（可选，不写则不分配端口）</p>
+        <ul className={styles.commandVarsList}>
+          <li>
+            <code className={styles.varCode}>{'{gsm_portN}'}</code> 申请一个同时用于 TCP 与 UDP 的同号端口。
+          </li>
+          <li>
+            <code className={styles.varCode}>{'{gsm_portN_tcp}'}</code> 或{' '}
+            <code className={styles.varCode}>{'{gsm_portN_udp}'}</code> 只申请对应协议；同一编号优先共用同号，不能共用时拆成两个。
+          </li>
+          <li>
+            N 是 1–65535 的变量编号（无前导零），不是端口范围；变量只替换成十进制端口号，不解释其他花括号、通配或 Shell 语法。
+            双协议变量要求严格同号，端口池没有共同空闲端口时会请求失败，可改用专用变量。
+            端口池由超级管理在「节点 → 端口池」中按协议配置；没有对应范围时申请会失败。
+          </li>
+        </ul>
+        <p className={styles.commandVarsExample}>
+          示例：<code className={styles.varCode}>{'--port {gsm_port25565}'}</code>
+          {' · '}
+          <code className={styles.varCode}>{'--tcp {gsm_port25565_tcp} --udp {gsm_port25565_udp}'}</code>
+        </p>
+      </div>
+    </>
   );
 
   if (mode === 'docker') {
@@ -212,6 +237,8 @@ export function InstanceConfigFields({
           <legend className={styles.sectionTitle}>端口映射</legend>
           <p className={styles.sectionHint}>
             宿主端口与容器端口都是 1–65535。主机地址留空表示不绑定指定地址；协议按节点能力显示。
+            宿主端口默认按填写值提交；勾选「自动分配宿主端口」后才从节点对应协议组申请，提交时省略宿主端口。
+            容器端口相同的一条 TCP 与一条 UDP 视为一个双协议请求，优先共用一个宿主号码。
           </p>
           {docker.ports.length === 0 ? (
             <Typography.Text type="tertiary" size="small">
@@ -226,91 +253,147 @@ export function InstanceConfigFields({
                 <span>协议</span>
                 <span>操作</span>
               </div>
-              {docker.ports.map((port, index) => (
-                <div className={styles.portRow} key={`port-${index}`}>
-                  <Input
-                    value={port.hostIp ?? ''}
-                    disabled={disabled}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="留空不绑定"
-                    aria-label={`端口映射 ${index + 1} 的主机地址`}
-                    onChange={(next) => {
-                      const ports = [...docker.ports];
-                      ports[index] = { ...port, hostIp: next.trim() === '' ? undefined : next };
-                      patch({ ports });
-                    }}
-                  />
-                  <InputNumber
-                    value={numberOrUndefined(String(port.hostPort))}
-                    disabled={disabled}
-                    min={1}
-                    max={65535}
-                    innerButtons
-                    placeholder="宿主端口"
-                    aria-label={`端口映射 ${index + 1} 的宿主端口`}
-                    style={{ width: '100%' }}
-                    onChange={(next) => {
-                      const ports = [...docker.ports];
-                      ports[index] = {
-                        ...port,
-                        hostPort: typeof next === 'number' ? next : Number(next) || 0,
-                      };
-                      patch({ ports });
-                    }}
-                  />
-                  <InputNumber
-                    value={numberOrUndefined(String(port.containerPort))}
-                    disabled={disabled}
-                    min={1}
-                    max={65535}
-                    innerButtons
-                    placeholder="容器端口"
-                    aria-label={`端口映射 ${index + 1} 的容器端口`}
-                    style={{ width: '100%' }}
-                    onChange={(next) => {
-                      const ports = [...docker.ports];
-                      ports[index] = {
-                        ...port,
-                        containerPort: typeof next === 'number' ? next : Number(next) || 0,
-                      };
-                      patch({ ports });
-                    }}
-                  />
-                  {features.udp ? (
-                    <Select
-                      value={port.protocol ?? 'tcp'}
+              {docker.ports.map((port, index) => {
+                const auto = port.autoHostPort === true;
+                const hint = autoPortHint(docker.ports, index);
+                return (
+                  <div className={styles.portRow} key={`port-${index}`}>
+                    <Input
+                      value={port.hostIp ?? ''}
                       disabled={disabled}
-                      aria-label={`端口映射 ${index + 1} 的协议`}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="留空不绑定"
+                      aria-label={`端口映射 ${index + 1} 的主机地址`}
+                      onChange={(next) => {
+                        const ports = [...docker.ports];
+                        ports[index] = { ...port, hostIp: next.trim() === '' ? undefined : next };
+                        patch({ ports });
+                      }}
+                    />
+                    <InputNumber
+                      value={numberOrUndefined(port.hostPort === undefined ? '' : String(port.hostPort))}
+                      disabled={disabled || auto}
+                      min={1}
+                      max={65535}
+                      innerButtons
+                      placeholder={auto ? '自动分配' : '宿主端口'}
+                      aria-label={
+                        auto
+                          ? `端口映射 ${index + 1} 的宿主端口（自动分配）`
+                          : `端口映射 ${index + 1} 的宿主端口`
+                      }
                       style={{ width: '100%' }}
-                      optionList={[
-                        { value: 'tcp', label: 'TCP' },
-                        { value: 'udp', label: 'UDP' },
-                      ]}
                       onChange={(next) => {
                         const ports = [...docker.ports];
                         ports[index] = {
                           ...port,
-                          protocol: next === 'udp' ? 'udp' : 'tcp',
+                          hostPort: typeof next === 'number' ? next : Number(next) || 0,
                         };
                         patch({ ports });
                       }}
                     />
-                  ) : (
-                    <Tag size="small" color="grey">
-                      TCP
-                    </Tag>
-                  )}
-                  <Button
-                    icon={<IconDelete />}
-                    theme="borderless"
-                    type="danger"
-                    disabled={disabled}
-                    aria-label={`删除端口映射 ${index + 1}`}
-                    onClick={() => patch({ ports: docker.ports.filter((_, i) => i !== index) })}
-                  />
-                </div>
-              ))}
+                    <InputNumber
+                      value={numberOrUndefined(String(port.containerPort))}
+                      disabled={disabled}
+                      min={1}
+                      max={65535}
+                      innerButtons
+                      placeholder="容器端口"
+                      aria-label={`端口映射 ${index + 1} 的容器端口`}
+                      style={{ width: '100%' }}
+                      onChange={(next) => {
+                        const ports = [...docker.ports];
+                        ports[index] = {
+                          ...port,
+                          containerPort: typeof next === 'number' ? next : Number(next) || 0,
+                        };
+                        patch({ ports });
+                      }}
+                    />
+                    {features.udp ? (
+                      <Select
+                        value={port.protocol ?? 'tcp'}
+                        disabled={disabled}
+                        aria-label={`端口映射 ${index + 1} 的协议`}
+                        style={{ width: '100%' }}
+                        optionList={[
+                          { value: 'tcp', label: 'TCP' },
+                          { value: 'udp', label: 'UDP' },
+                        ]}
+                        onChange={(next) => {
+                          const ports = [...docker.ports];
+                          ports[index] = {
+                            ...port,
+                            protocol: next === 'udp' ? 'udp' : 'tcp',
+                          };
+                          patch({ ports });
+                        }}
+                      />
+                    ) : (
+                      <Tag size="small" color="grey">
+                        TCP
+                      </Tag>
+                    )}
+                    <Button
+                      icon={<IconDelete />}
+                      theme="borderless"
+                      type="danger"
+                      disabled={disabled}
+                      aria-label={`删除端口映射 ${index + 1}`}
+                      onClick={() => patch({ ports: docker.ports.filter((_, i) => i !== index) })}
+                    />
+                    <div className={styles.portRowFoot}>
+                      <Checkbox
+                        checked={auto}
+                        disabled={disabled}
+                        aria-label={`端口映射 ${index + 1} 自动分配宿主端口`}
+                        onChange={(event) => {
+                          const next = event.target.checked === true;
+                          const ports = [...docker.ports];
+                          ports[index] = {
+                            ...port,
+                            autoHostPort: next,
+                            hostPort: next ? undefined : port.hostPort,
+                          };
+                          patch({ ports });
+                        }}
+                      >
+                        自动分配宿主端口
+                      </Checkbox>
+                      {auto ? (
+                        <span className={styles.portAutoHint}>
+                          {hint.dedicated === undefined ? (
+                            '先填写 1–65535 的容器端口，变量编号取自它。'
+                          ) : (
+                            <>
+                              命令中可用 <code className={styles.varCode}>{hint.dedicated}</code>
+                              {hint.generic === undefined ? null : (
+                                <>
+                                  ；两协议同目标共用号码时还可用{' '}
+                                  <code className={styles.varCode}>{hint.generic}</code>
+                                </>
+                              )}
+                              。{port.hostPort === undefined
+                                ? '提交时省略宿主端口，由面板按端口池分配。'
+                                : `当前分配 ${port.hostPort}；提交时省略宿主端口，按现有归属保留。`}
+                            </>
+                          )}
+                        </span>
+                      ) : (
+                        <span className={styles.portAutoHint}>
+                          宿主端口按填写值提交；勾选后由面板在端口池中分配。
+                        </span>
+                      )}
+                      {hint.bothProtocols ? (
+                        <span className={styles.portAutoNote}>
+                          通用变量要求 TCP/UDP 严格同号；拆分时请改用各协议专用变量。
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
           {errors.ports === undefined ? null : <p className={styles.fieldError}>{errors.ports}</p>}

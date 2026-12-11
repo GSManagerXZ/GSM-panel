@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/google/uuid"
 )
 
@@ -77,6 +78,8 @@ type View struct {
 	AutoDelete      *bool                    `json:"autoDelete,omitempty"`
 	DeleteAfterDays int                      `json:"deleteAfterDays,omitempty"`
 	Config          map[string]any           `json:"config,omitempty"`
+	Connections     []ports.Connection       `json:"connections,omitempty"`
+	PortAssignments []ports.Assignment       `json:"portAssignments,omitempty"`
 	External        bool                     `json:"external,omitempty"`
 	Deleting        bool                     `json:"deleting,omitempty"`
 	OperationID     string                   `json:"operationId,omitempty"`
@@ -101,7 +104,7 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 	v.ExpiryPending = r.ExpiresAt != nil && !s.now().Before(*r.ExpiresAt) && v.State != "stopped" && v.State != "exited"
 	if admin {
 		members := append([]int64{}, r.MemberIDs...)
-		v.WorkDir, v.StopInput, v.MemberIDs, v.AutoDelete, v.DeleteAfterDays, v.Config, v.External, v.Revision = r.WorkDir, r.StopInput, &members, &r.AutoDelete, r.DeleteAfterDays, catalogCommandForView(config), r.External, r.Revision
+		v.WorkDir, v.StopInput, v.MemberIDs, v.AutoDelete, v.DeleteAfterDays, v.Config, v.External, v.Revision = r.WorkDir, r.StopInput, &members, &r.AutoDelete, r.DeleteAfterDays, portConfigView(r, config), r.External, r.Revision
 	}
 	return v
 }
@@ -394,6 +397,9 @@ func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map
 					} else if err != nil {
 						return err
 					}
+					if err := s.observeDockerPorts(ctx, r, snap); err != nil {
+						return err
+					}
 					observed[r.ID] = catalogObservation{snapshot: snap, version: r.Version, observedAt: r.ObservedAt}
 				}
 				return nil
@@ -439,6 +445,9 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		return View{}, err
 	}
 	view := s.catalogView(r, admin, config, caps[r.NodeID])
+	if err := s.setPortConnections(ctx, r, &view, admin); err != nil {
+		return View{}, err
+	}
 	if admin {
 		ops, err := s.operations(ctx, id, true)
 		if err != nil {
@@ -461,7 +470,8 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 			}
 		}
 	}
-	return view, actor.check(false)
+	_, err = s.authorized(ctx, actor, id, false)
+	return view, err
 }
 
 func (s *Service) catalogRead(ctx context.Context, actor Actor, r Record, caps map[string]instancewire.Caps, failedCaps map[string]bool) (Record, map[string]any, error) {
@@ -522,6 +532,9 @@ func (s *Service) catalogCommitObservation(ctx context.Context, r Record, snap i
 	}
 	if next.Revision != r.Revision {
 		defer s.lock("dirs:" + r.NodeID)()
+		if err := s.observeDockerPorts(ctx, r, snap); err != nil {
+			return Record{}, err
+		}
 		work, refs := catalogReferences(c.OS, snap.Config, nil)
 		if snap.Mode != "docker" {
 			next.WorkDir = work

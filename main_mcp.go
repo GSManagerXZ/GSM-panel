@@ -185,6 +185,7 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 		"checkInstanceFileAccess", "listInstanceFiles", "readInstanceFileText", "submitInstanceFileOperation",
 		"getInstanceFileOperation", "issueInstanceFileTransfer", "getInstanceFileTransfer",
 		"listNodes", "getNode", "addNode", "updateNode", "removeNode", "setNodeConnection",
+		"getNodePortPool", "setNodePortPool", "listNodePorts", "previewNodePorts",
 		"listNodePlugins", "actOnNodePlugin", "getNodePluginConfig", "saveNodePluginConfig",
 		"listNodeUpgradeTargets", "submitNodeUpgrade", "listNodeUpgrades", "getNodeUpgrade",
 		"issueNodeUpgradeTicket", "checkNodeUpgradeUpload", "getSystemUpgradeInspection",

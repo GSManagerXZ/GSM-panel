@@ -41,6 +41,7 @@ import { TerminalPanel } from './terminal/TerminalPanel';
 import { showTerminal } from './streams';
 import { ResourcePanel } from './resources/ResourcePanel';
 import { PowerBar } from './PowerBar';
+import { ConnectionAddresses } from './ConnectionAddresses';
 import { EditInstanceDialog, type EditDraft } from './dialogs/EditInstanceDialog';
 import { AssignDialog } from './dialogs/AssignDialog';
 import { DeleteDialog } from './dialogs/DeleteDialog';
@@ -315,6 +316,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       config: draft.config,
       restart,
       stopInput: draft.stopInput,
+      ...(draft.portChanges === undefined || draft.portChanges.length === 0
+        ? {}
+        : { portChanges: draft.portChanges }),
       };
     const saved = await instanceDetailApi.update(instanceId, payload);
     if (generationRef.current !== generation) {
@@ -779,6 +783,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             </div>
 
             <div className={styles.consolePrimary}>
+              <ConnectionAddresses connections={instance.connections} state={instance.state} />
               {terminalView ? (
                 <TerminalPanel
                   key={`${instance.id}:${terminalIdentityRef.current.runId}`}
@@ -906,7 +911,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   <h3 className={styles.subTitle}>运行参数</h3>
                   <InfoHint
                     label="参数生效与口径说明"
-                    content="启动参数下次启动生效；停止命令用于下一次正常停机。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
+                    content="启动参数下次启动生效；停止命令用于下一次正常停机。启动命令里的端口变量在保存前由面板替换为实际端口号，节点只收到数值配置。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
                   />
                 </div>
                 {instance.config === undefined ? (

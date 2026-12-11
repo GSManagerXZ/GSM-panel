@@ -1696,6 +1696,203 @@ button.powerBtn:global(.semi-button):disabled {
   gap: 10px;
 }
 
+/* 编辑实例的端口归属：用途、释放与换号 */
+
+.portSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.assignmentList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.assignmentRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.assignmentRow[data-released='true'] {
+  opacity: 0.72;
+}
+
+.assignmentHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.assignmentPort {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.assignmentVar {
+  padding: 0 5px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 5px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.assignmentPurposeRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.assignmentUsage {
+  margin: 0;
+  color: var(--semi-color-warning);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.assignmentSwap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.assignmentSwap .fieldHint {
+  flex: 1 1 220px;
+}
+
+.assignmentActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 实例连接地址：终端上方（无终端时同一位置）的紧凑清单 */
+
+.connections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
+}
+
+.connectionsHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.connectionsIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  font-size: 14px;
+}
+
+.connectionsTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.connectionsMeta {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.connectionList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connectionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.connectionMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.connectionAddress {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.connectionPurpose {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.connectionNote {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.connectionStatus {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.connectionStatus:empty {
+  display: none;
+}
+
 /* 响应式：中屏摘要条双列，小屏全单列并关闭窄屏宽度缩放手柄 */
 
 @media (max-width: 1180px) {
@@ -1779,6 +1976,10 @@ button.powerBtn:global(.semi-button):disabled {
     flex-direction: column;
     align-items: stretch;
     padding: 14px;
+  }
+
+  .connectionRow {
+    align-items: flex-start;
   }
 
   .identity {
