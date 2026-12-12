@@ -426,6 +426,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   };
 
   const suggestedPath = nodeOptions?.suggestedPath.trim() ?? '';
+  const linuxNode = /^linux/i.test((nodeOptions?.os ?? '').trim());
   const canCreateDirectory = nodeOptions?.directoryBinding === true;
   const canPreview = nodeOptions?.directoryPreview === true && nodeOptions.directoryBinding === true && (nodeOptions.fileRoot ?? '').trim() !== '';
   const previewInitial =
@@ -661,13 +662,20 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       <div className={styles.basePathBox}>
         <div className={styles.basePathHead}>
           <div>
-            <div className={styles.fieldLabel}>节点建议起点</div>
-            <span className={styles.mono}>{nodeOptions?.basePath.trim() === '' ? '未配置' : nodeOptions?.basePath}</span>
+            <div className={styles.fieldLabel}>{linuxNode ? '节点授权根（跟随脚本）' : '节点建议起点'}</div>
+            <span className={styles.mono}>
+              {nodeOptions?.basePath.trim() === ''
+                ? linuxNode
+                  ? '未核实到授权根'
+                  : '未配置'
+                : nodeOptions?.basePath}
+            </span>
           </div>
         </div>
         <p className={styles.fieldHelp}>
-          这是节点级持久设置，只在实例列表的「节点目录起点」中修改；向导的取消与后退不会改动它。
-          建议目录只影响后续创建，不改变已有实例：
+          {linuxNode
+            ? 'Linux 节点跟随脚本授权根，这里不能修改；授权根变化后重新读取节点能力即可跟随。建议目录只影响后续创建，不改变已有实例：'
+            : '这是节点级持久设置，只在实例列表的「节点目录起点」中修改；向导的取消与后退不会改动它。建议目录只影响后续创建，不改变已有实例：'}
           <span className={styles.mono}>{suggestedPath === '' ? '未生成' : suggestedPath}</span>
         </p>
         {!canCreateDirectory ? (
@@ -1220,6 +1228,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 function NodeOptionsFacts({ options }: { options: InstanceNodeOptions }) {
   const modes = Array.isArray(options.modes) ? options.modes : [];
+  const linux = /^linux/i.test((options.os ?? '').trim());
   return (
     <dl className={styles.factList}>
       <Fact label="稳定节点 ID">
@@ -1229,8 +1238,10 @@ function NodeOptionsFacts({ options }: { options: InstanceNodeOptions }) {
         {options.os === '' ? '未读取' : options.os}
         <span className={styles.summaryMeta}>（只用于路径校验，不据此猜能力）</span>
       </Fact>
-      <Fact label="建议起点">
-        <span className={styles.mono}>{options.basePath === '' ? '未配置' : options.basePath}</span>
+      <Fact label={linux ? '授权根（跟随脚本）' : '建议起点'}>
+        <span className={styles.mono}>
+          {options.basePath === '' ? (linux ? '未核实到授权根' : '未配置') : options.basePath}
+        </span>
       </Fact>
       <Fact label="建议目录">
         <span className={styles.mono}>{options.suggestedPath === '' ? '未生成' : options.suggestedPath}</span>

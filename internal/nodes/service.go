@@ -40,10 +40,11 @@ type View struct {
 }
 
 type Input struct {
-	Name        string  `json:"name"`
-	Endpoint    string  `json:"endpoint"`
-	Token       *string `json:"token"`
-	Fingerprint *string `json:"fingerprint"`
+	Name              string  `json:"name"`
+	Endpoint          string  `json:"endpoint"`
+	Token             *string `json:"token"`
+	Fingerprint       *string `json:"fingerprint"`
+	SteamCMDDirectory *string `json:"steamcmdDirectory"`
 }
 
 type connection struct {
@@ -135,6 +136,9 @@ func (s *Service) AddLocal(ctx context.Context, id string, in Input) (store.Node
 }
 
 func (s *Service) add(ctx context.Context, in Input, expectedID string, authorize func() error) (View, error) {
+	if in.SteamCMDDirectory != nil {
+		return View{}, errors.Join(ErrInvalid, errors.New("先登记节点并核对 Windows 平台，再配置 SteamCMD 目录"))
+	}
 	n, err := checked(store.Node{}, in)
 	if err != nil {
 		return View{}, err
@@ -185,6 +189,20 @@ func (s *Service) Update(ctx context.Context, id string, in Input, authorize fun
 		return View{}, err
 	}
 	state := s.state(id)
+	setSteamDirectory := func(c *connection) error {
+		if in.SteamCMDDirectory == nil {
+			return nil
+		}
+		if c.target.GetOs() != "windows" {
+			return errors.Join(ErrInvalid, errors.New("SteamCMD 目录只可在已核实的 Windows 节点设置；原值未更改"))
+		}
+		p := *in.SteamCMDDirectory
+		if len(p) > 4096 || !utf8.ValidString(p) || strings.IndexFunc(p, unicode.IsControl) >= 0 {
+			return errors.Join(ErrInvalid, errors.New("SteamCMD 目录过长或包含控制字符"))
+		}
+		next.SteamCMDDirectory = strings.TrimSpace(p)
+		return nil
+	}
 	changed := next.Endpoint != n.Endpoint || next.Token != n.Token || next.Fingerprint != n.Fingerprint
 	if changed {
 		// 维护中的编辑绝不隐式拨号。恢复按钮只用先前已核实的接入信息。
@@ -200,7 +218,15 @@ func (s *Service) Update(ctx context.Context, id string, in Input, authorize fun
 			_ = client.Close()
 			return View{}, err
 		}
-		if err = authorize(); err == nil {
+		var target *pb.PluginTarget
+		if in.SteamCMDDirectory != nil {
+			target = readTarget(ctx, client, info)
+			err = setSteamDirectory(&connection{target: target})
+		}
+		if err == nil {
+			err = authorize()
+		}
+		if err == nil {
 			err = s.db.UpdateNode(ctx, next)
 		}
 		if err != nil {
@@ -208,10 +234,17 @@ func (s *Service) Update(ctx context.Context, id string, in Input, authorize fun
 			return View{}, err
 		}
 		state.close()
-		state.client = client
-		state.info = info
+		state.client, state.info, state.target = client, info, target
 		s.observed(ctx, id, state)
 	} else {
+		if in.SteamCMDDirectory != nil {
+			if err := s.refresh(ctx, n, state, true); err != nil {
+				return View{}, err
+			}
+			if err := setSteamDirectory(state); err != nil {
+				return View{}, err
+			}
+		}
 		if err := authorize(); err != nil {
 			return View{}, err
 		}
@@ -368,12 +401,20 @@ func (s *Service) refresh(ctx context.Context, n store.Node, c *connection, chec
 	c.info = info
 	s.observed(ctx, n.ID, c)
 	if checkTarget || c.target == nil {
-		probe, cancel := context.WithTimeout(ctx, rpcTimeout)
-		inventory, err := c.client.Plugins.ListPlugins(probe, &emptypb.Empty{})
-		cancel()
-		if err == nil && inventory.GetBootId() == info.GetBootId() {
-			c.target = inventory.GetNodeTarget()
-		}
+		c.target = readTarget(ctx, c.client, info)
+	}
+	return nil
+}
+
+func readTarget(ctx context.Context, client *agentclient.Client, info *pb.NodeInfo) *pb.PluginTarget {
+	if client.Plugins == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	defer cancel()
+	inventory, err := client.Plugins.ListPlugins(ctx, &emptypb.Empty{})
+	if err == nil && inventory.GetBootId() == info.GetBootId() {
+		return inventory.GetNodeTarget()
 	}
 	return nil
 }

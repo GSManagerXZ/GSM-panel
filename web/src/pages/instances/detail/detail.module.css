@@ -2038,3 +2038,25 @@ button.powerBtn:global(.semi-button):disabled {
     gap: 2px;
   }
 }
+
+/* Steam 维护弹窗：动作选择与操作回执摘要 */
+.accountRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.operationBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.operationHeadRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

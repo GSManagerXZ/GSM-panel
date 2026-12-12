@@ -14,11 +14,12 @@ import type { TaskScope, TaskSummary } from '../api/tasks';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
 import { InlineNotice } from '../components/InlineNotice';
-import { formatUtc } from '../lib/format';
+import { formatBytes, formatUtc } from '../lib/format';
 import {
+  isActiveTaskStatus,
   taskErrorMeta,
-  taskProgressPercent,
   taskProgressStroke,
+  taskProgressView,
   taskStatusMeta,
   taskTitleText,
   taskTypeLabel,
@@ -89,14 +90,25 @@ export function TasksPage() {
         title: '进度',
         dataIndex: 'progress',
         width: 150,
-        render: (_value: unknown, record: TaskSummary) => (
-          <Progress
-            percent={taskProgressPercent(record)}
-            stroke={taskProgressStroke(record.status)}
-            showInfo
-            aria-label={`任务 #${record.id} 的进度`}
-          />
-        ),
+        render: (_value: unknown, record: TaskSummary) => {
+          const { percent } = taskProgressView(record, formatBytes);
+          return percent === undefined && isActiveTaskStatus(record.status) ? (
+            <Progress
+              indeterminate
+              stroke={taskProgressStroke(record.status)}
+              aria-label={`任务 #${record.id} 进度（后台未提供可信字节进度）`}
+            />
+          ) : percent === undefined ? (
+            <Typography.Text type="secondary">未提供</Typography.Text>
+          ) : (
+            <Progress
+              percent={percent}
+              stroke={taskProgressStroke(record.status)}
+              showInfo
+              aria-label={`任务 #${record.id} 的进度`}
+            />
+          );
+        },
       },
       ...(showOwner
         ? [
@@ -130,7 +142,7 @@ export function TasksPage() {
         dataIndex: 'message',
         render: (_value: unknown, record: TaskSummary) => {
           const err = record.error.trim();
-          const msg = record.message.trim();
+          const { message: msg } = taskProgressView(record, formatBytes);
           const errMeta = taskErrorMeta(record.status);
           return (
             <div className={styles.stackTight}>

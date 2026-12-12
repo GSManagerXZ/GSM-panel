@@ -49,14 +49,23 @@ func (s *Service) Options(ctx context.Context, actor Actor, node string) (Option
 	return s.catalogNodeOptions(ctx, actor, n.ID, n.Name, base, c)
 }
 
-func (s *Service) catalogNodeOptions(ctx context.Context, actor Actor, node, name, base string, c instancewire.Caps) (OptionsView, error) {
-	options := catalogOptions(node, name, base, c)
-	if base == "" && c.FileRoot != "" && c.DirectoryBinding {
-		d, err := s.catalogResolve(ctx, actor, node, c, c.FileRoot, "file", c.DirectoryGeneration, false)
-		if err == nil {
-			options.SuggestedPath = catalogJoin(c.OS, d.Path, options.RequestID)
-		}
+func (s *Service) catalogEffectiveBase(ctx context.Context, actor Actor, node, base string, c instancewire.Caps) string {
+	if c.OS != "linux" {
+		return base
 	}
+	if c.FileRoot == "" || !c.DirectoryBinding {
+		return ""
+	}
+	d, err := s.catalogResolve(ctx, actor, node, c, c.FileRoot, "file", c.DirectoryGeneration, false)
+	if err != nil {
+		return ""
+	}
+	return d.Path
+}
+
+func (s *Service) catalogNodeOptions(ctx context.Context, actor Actor, node, name, base string, c instancewire.Caps) (OptionsView, error) {
+	base = s.catalogEffectiveBase(ctx, actor, node, base, c)
+	options := catalogOptions(node, name, base, c)
 	if err := actor.check(true); err != nil {
 		return OptionsView{}, err
 	}
@@ -80,6 +89,9 @@ func (s *Service) SetBase(ctx context.Context, actor Actor, node, base string) (
 	c, err := s.wire.Capabilities(ctx, node)
 	if err != nil {
 		return OptionsView{}, err
+	}
+	if c.OS == "linux" {
+		return OptionsView{}, catalogInvalid("Linux 默认目录跟随节点脚本的文件授权根，请在创建时填写自定义路径")
 	}
 	if base != "" && !catalogAbsolute(c.OS, base) {
 		return OptionsView{}, catalogInvalid("目录起点须为目标节点的宿主绝对路径")
@@ -327,6 +339,15 @@ func (s *Service) catalogResolve(ctx context.Context, actor Actor, node string, 
 }
 
 func (s *Service) catalogDirectoryGuards(ctx context.Context, r Record, os string, refs []Directory) error {
+	for _, d := range refs {
+		busy, err := s.db.SteamDirectoryBusy(ctx, r.NodeID, catalogPathKey(os, d.Path), "")
+		if err != nil {
+			return err
+		}
+		if busy {
+			return catalogInvalid("工作目录或挂载与正在部署的目录重叠；请先核查原任务")
+		}
+	}
 	records, err := s.all(ctx)
 	if err != nil {
 		return err

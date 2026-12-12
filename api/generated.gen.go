@@ -426,19 +426,19 @@ func (e InstanceFileTransferInputDirection) Valid() bool {
 
 // Defines values for InstanceMode.
 const (
-	Docker InstanceMode = "docker"
-	Native InstanceMode = "native"
-	Pty    InstanceMode = "pty"
+	InstanceModeDocker InstanceMode = "docker"
+	InstanceModeNative InstanceMode = "native"
+	InstanceModePty    InstanceMode = "pty"
 )
 
 // Valid indicates whether the value is a known member of the InstanceMode enum.
 func (e InstanceMode) Valid() bool {
 	switch e {
-	case Docker:
+	case InstanceModeDocker:
 		return true
-	case Native:
+	case InstanceModeNative:
 		return true
-	case Pty:
+	case InstanceModePty:
 		return true
 	default:
 		return false
@@ -504,16 +504,16 @@ func (e InstanceOperationStepStatus) Valid() bool {
 
 // Defines values for InstancePortProtocol.
 const (
-	Tcp InstancePortProtocol = "tcp"
-	Udp InstancePortProtocol = "udp"
+	InstancePortProtocolTcp InstancePortProtocol = "tcp"
+	InstancePortProtocolUdp InstancePortProtocol = "udp"
 )
 
 // Valid indicates whether the value is a known member of the InstancePortProtocol enum.
 func (e InstancePortProtocol) Valid() bool {
 	switch e {
-	case Tcp:
+	case InstancePortProtocolTcp:
 		return true
-	case Udp:
+	case InstancePortProtocolUdp:
 		return true
 	default:
 		return false
@@ -855,10 +855,12 @@ func (e InstanceViewOperationStatus) Valid() bool {
 
 // Defines values for InstanceViewStatus.
 const (
-	Creating    InstanceViewStatus = "creating"
-	Deleting    InstanceViewStatus = "deleting"
-	NodeOffline InstanceViewStatus = "nodeOffline"
-	Normal      InstanceViewStatus = "normal"
+	Creating         InstanceViewStatus = "creating"
+	Deleting         InstanceViewStatus = "deleting"
+	Deploying        InstanceViewStatus = "deploying"
+	DeploymentFailed InstanceViewStatus = "deploymentFailed"
+	NodeOffline      InstanceViewStatus = "nodeOffline"
+	Normal           InstanceViewStatus = "normal"
 )
 
 // Valid indicates whether the value is a known member of the InstanceViewStatus enum.
@@ -867,6 +869,10 @@ func (e InstanceViewStatus) Valid() bool {
 	case Creating:
 		return true
 	case Deleting:
+		return true
+	case Deploying:
+		return true
+	case DeploymentFailed:
 		return true
 	case NodeOffline:
 		return true
@@ -1093,6 +1099,174 @@ func (e SessionResponseRole) Valid() bool {
 	case SessionResponseRoleAdmin:
 		return true
 	case SessionResponseRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamChallengeKind.
+const (
+	DeviceApproval SteamChallengeKind = "deviceApproval"
+	EmailCode      SteamChallengeKind = "emailCode"
+	GuardCode      SteamChallengeKind = "guardCode"
+	Password       SteamChallengeKind = "password"
+	Unknown        SteamChallengeKind = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the SteamChallengeKind enum.
+func (e SteamChallengeKind) Valid() bool {
+	switch e {
+	case DeviceApproval:
+		return true
+	case EmailCode:
+		return true
+	case GuardCode:
+		return true
+	case Password:
+		return true
+	case Unknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamDeploymentInputLoginMode.
+const (
+	Account   SteamDeploymentInputLoginMode = "account"
+	Anonymous SteamDeploymentInputLoginMode = "anonymous"
+)
+
+// Valid indicates whether the value is a known member of the SteamDeploymentInputLoginMode enum.
+func (e SteamDeploymentInputLoginMode) Valid() bool {
+	switch e {
+	case Account:
+		return true
+	case Anonymous:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamMaintenanceInputAction.
+const (
+	SteamMaintenanceInputActionReinstall SteamMaintenanceInputAction = "reinstall"
+	SteamMaintenanceInputActionUpdate    SteamMaintenanceInputAction = "update"
+	SteamMaintenanceInputActionValidate  SteamMaintenanceInputAction = "validate"
+)
+
+// Valid indicates whether the value is a known member of the SteamMaintenanceInputAction enum.
+func (e SteamMaintenanceInputAction) Valid() bool {
+	switch e {
+	case SteamMaintenanceInputActionReinstall:
+		return true
+	case SteamMaintenanceInputActionUpdate:
+		return true
+	case SteamMaintenanceInputActionValidate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamMarketGameMode.
+const (
+	SteamMarketGameModeDocker SteamMarketGameMode = "docker"
+	SteamMarketGameModePty    SteamMarketGameMode = "pty"
+)
+
+// Valid indicates whether the value is a known member of the SteamMarketGameMode enum.
+func (e SteamMarketGameMode) Valid() bool {
+	switch e {
+	case SteamMarketGameModeDocker:
+		return true
+	case SteamMarketGameModePty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamMarketGamePortsProtocol.
+const (
+	SteamMarketGamePortsProtocolTcp SteamMarketGamePortsProtocol = "tcp"
+	SteamMarketGamePortsProtocolUdp SteamMarketGamePortsProtocol = "udp"
+)
+
+// Valid indicates whether the value is a known member of the SteamMarketGamePortsProtocol enum.
+func (e SteamMarketGamePortsProtocol) Valid() bool {
+	switch e {
+	case SteamMarketGamePortsProtocolTcp:
+		return true
+	case SteamMarketGamePortsProtocolUdp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamOperationAction.
+const (
+	SteamOperationActionAuth          SteamOperationAction = "auth"
+	SteamOperationActionDeleteAccount SteamOperationAction = "deleteAccount"
+	SteamOperationActionInstall       SteamOperationAction = "install"
+	SteamOperationActionProbe         SteamOperationAction = "probe"
+	SteamOperationActionReinstall     SteamOperationAction = "reinstall"
+	SteamOperationActionUpdate        SteamOperationAction = "update"
+	SteamOperationActionValidate      SteamOperationAction = "validate"
+)
+
+// Valid indicates whether the value is a known member of the SteamOperationAction enum.
+func (e SteamOperationAction) Valid() bool {
+	switch e {
+	case SteamOperationActionAuth:
+		return true
+	case SteamOperationActionDeleteAccount:
+		return true
+	case SteamOperationActionInstall:
+		return true
+	case SteamOperationActionProbe:
+		return true
+	case SteamOperationActionReinstall:
+		return true
+	case SteamOperationActionUpdate:
+		return true
+	case SteamOperationActionValidate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamOperationPhase.
+const (
+	SteamOperationPhaseCancelled      SteamOperationPhase = "cancelled"
+	SteamOperationPhaseFailed         SteamOperationPhase = "failed"
+	SteamOperationPhaseNeedsReview    SteamOperationPhase = "needsReview"
+	SteamOperationPhasePending        SteamOperationPhase = "pending"
+	SteamOperationPhaseRunning        SteamOperationPhase = "running"
+	SteamOperationPhaseSavingInstance SteamOperationPhase = "savingInstance"
+	SteamOperationPhaseSucceeded      SteamOperationPhase = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the SteamOperationPhase enum.
+func (e SteamOperationPhase) Valid() bool {
+	switch e {
+	case SteamOperationPhaseCancelled:
+		return true
+	case SteamOperationPhaseFailed:
+		return true
+	case SteamOperationPhaseNeedsReview:
+		return true
+	case SteamOperationPhasePending:
+		return true
+	case SteamOperationPhaseRunning:
+		return true
+	case SteamOperationPhaseSavingInstance:
+		return true
+	case SteamOperationPhaseSucceeded:
 		return true
 	default:
 		return false
@@ -2714,6 +2888,9 @@ type InstanceView struct {
 	// Deleting 正在处理删除；普通用户不能访问正在删除的实例。
 	Deleting *bool `json:"deleting,omitempty"`
 
+	// DeploymentError 仅超级管理可读取的原部署失败原因。
+	DeploymentError *string `json:"deploymentError,omitempty"`
+
 	// ExpiresAt 实例共享截止时刻；不限期时可省略。
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 
@@ -2737,6 +2914,12 @@ type InstanceView struct {
 
 	// Id 面板实例编号。
 	Id string `json:"id"`
+
+	// MarketGameId 内置清单的 steam: 稳定键。
+	MarketGameId *string `json:"marketGameId,omitempty"`
+
+	// MarketGameName 部署时绑定的市场游戏名。
+	MarketGameName *string `json:"marketGameName,omitempty"`
 
 	// MemberIds 仅超级管理：受配账号编号。
 	MemberIds *[]int64 `json:"memberIds,omitempty"`
@@ -2783,8 +2966,11 @@ type InstanceView struct {
 	// State 原节点报告的实例运行状态；离线时为 unknown，不推断已停止。
 	State string `json:"state"`
 
-	// Status 面板管理状态：正常、创建中、删除中、节点离线。列表和详情核实节点连接，离线优先；不刷新节点的写入回执仅反映本地生命周期。
+	// Status 面板管理状态：正常、创建中、删除中、节点离线、部署中、部署失败。列表和详情核实节点连接，离线优先；不刷新节点的写入回执仅反映本地生命周期。
 	Status InstanceViewStatus `json:"status"`
+
+	// SteamAccountId 仅超级管理可读取。
+	SteamAccountId *string `json:"steamAccountId,omitempty"`
 
 	// StopInput 仅超级管理：保存的原生 PTY 或 Docker 停止命令。
 	StopInput *string `json:"stopInput,omitempty"`
@@ -2802,7 +2988,7 @@ type InstanceView struct {
 // InstanceViewOperationStatus 当前待核对的操作状态。
 type InstanceViewOperationStatus string
 
-// InstanceViewStatus 面板管理状态：正常、创建中、删除中、节点离线。列表和详情核实节点连接，离线优先；不刷新节点的写入回执仅反映本地生命周期。
+// InstanceViewStatus 面板管理状态：正常、创建中、删除中、节点离线、部署中、部署失败。列表和详情核实节点连接，离线优先；不刷新节点的写入回执仅反映本地生命周期。
 type InstanceViewStatus string
 
 // LoginRequest defines model for LoginRequest.
@@ -2869,6 +3055,9 @@ type Node struct {
 
 	// Status 当前面板的连接状态或维护意图。
 	Status NodeStatus `json:"status"`
+
+	// SteamcmdDirectory Windows 节点 SteamCMD 安装目录。
+	SteamcmdDirectory *string `json:"steamcmdDirectory,omitempty"`
 }
 
 // NodeStatus 当前面板的连接状态或维护意图。
@@ -2911,6 +3100,9 @@ type NodeChange struct {
 
 	// Name 在面板核实的节点或插件显示名称。
 	Name string `json:"name"`
+
+	// SteamcmdDirectory 仅接受已核实的 Windows 节点。省略保留，空串清除。
+	SteamcmdDirectory *string `json:"steamcmdDirectory,omitempty"`
 
 	// Token 节点安装入口提供的令牌，只用于接入验证，不在响应回显。
 	Token *string `json:"token,omitempty"`
@@ -2974,7 +3166,7 @@ type NodeInstanceDirectory struct {
 
 // NodeInstanceOptions defines model for NodeInstanceOptions.
 type NodeInstanceOptions struct {
-	// BasePath 管理员配置的宿主目录建议起点。
+	// BasePath Linux 为已核实的脚本授权根，无法核实时为空；Windows 为管理员配置的宿主目录建议起点。
 	BasePath *string `json:"basePath,omitempty"`
 
 	// ByMode 按实际运行方式划分的能力。
@@ -3037,7 +3229,7 @@ type NodeInstanceOptions struct {
 
 // NodeInstanceOptionsInput defines model for NodeInstanceOptionsInput.
 type NodeInstanceOptionsInput struct {
-	// BasePath 节点宿主的目录建议起点，不是强制工作根。
+	// BasePath Windows 节点宿主的目录建议起点，不是强制工作根；Linux 不接受修改。
 	BasePath string `json:"basePath"`
 }
 
@@ -3554,6 +3746,257 @@ type StatusResponse struct {
 	Version string `json:"version"`
 }
 
+// SteamAccounts defines model for SteamAccounts.
+type SteamAccounts struct {
+	// Accounts 仅包含当前节点的账号编号和登录名。
+	Accounts []struct {
+		// AccountId 该节点的 Steam 账号绑定 UUID。
+		AccountId string `json:"accountId"`
+
+		// LoginName Steam 登录名，不含认证资料。
+		LoginName string `json:"loginName"`
+	} `json:"accounts"`
+
+	// ActiveAccountId 该节点当前选中的账号编号。
+	ActiveAccountId *string `json:"activeAccountId,omitempty"`
+}
+
+// SteamAuthInput defines model for SteamAuthInput.
+type SteamAuthInput struct {
+	// AccountId 该节点的 Steam 账号绑定 UUID。
+	AccountId *string `json:"accountId,omitempty"`
+
+	// LoginName Steam 登录名，不含认证资料。
+	LoginName string `json:"loginName"`
+
+	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
+	RequestId string `json:"requestId"`
+}
+
+// SteamAuthResponseInput defines model for SteamAuthResponseInput.
+type SteamAuthResponseInput struct {
+	// AccountId 该节点的 Steam 账号绑定 UUID。
+	AccountId string `json:"accountId"`
+
+	// ChallengeId 原认证操作当前的一次性挑战 UUID。
+	ChallengeId string `json:"challengeId"`
+
+	// Value 仅经非持久通道提交一次，断线不得自动重发。
+	Value *string `json:"value,omitempty"`
+}
+
+// SteamChallenge defines model for SteamChallenge.
+type SteamChallenge struct {
+	// ExpiresInMs 收到时剩余的有效毫秒数。
+	ExpiresInMs int `json:"expiresInMs"`
+
+	// Id 本次短时挑战的稳定编号。
+	Id string `json:"id"`
+
+	// Kind 设备批准只轮询；未识别挑战不接受输入。
+	Kind SteamChallengeKind `json:"kind"`
+}
+
+// SteamChallengeKind 设备批准只轮询；未识别挑战不接受输入。
+type SteamChallengeKind string
+
+// SteamDeploymentCatalog defines model for SteamDeploymentCatalog.
+type SteamDeploymentCatalog struct {
+	// Architecture 目标节点实际架构。
+	Architecture string `json:"architecture"`
+
+	// BasePath 与创建实例共用的目录起点；Linux 为已核实的脚本授权根，无法核实时为空，Windows 为管理员配置。
+	BasePath string `json:"basePath"`
+
+	// Blockers 本次目标预检的阻塞项。
+	Blockers []struct {
+		// Code 预检阻塞代码。
+		Code string `json:"code"`
+
+		// Message 可向管理员展示的处理建议。
+		Message string `json:"message"`
+	} `json:"blockers"`
+
+	// Games 仅列出当前目标已审核可部署的游戏。
+	Games []SteamMarketGame `json:"games"`
+
+	// NodeId 已选目标节点的稳定编号。
+	NodeId string `json:"nodeId"`
+
+	// Platform 目标节点实际操作系统。
+	Platform string `json:"platform"`
+
+	// ProbeRequired Windows SteamCMD 需要运行原生持久探测任务。
+	ProbeRequired bool `json:"probeRequired"`
+
+	// PullCommand 缺少 Linux 镜像时供管理员手动执行的命令。
+	PullCommand *string `json:"pullCommand,omitempty"`
+
+	// Ready 已核实目标环境可用。
+	Ready bool `json:"ready"`
+}
+
+// SteamDeploymentInput defines model for SteamDeploymentInput.
+type SteamDeploymentInput struct {
+	// Directory 管理员确认的绝对路径；默认宿主视图。
+	Directory string `json:"directory"`
+
+	// DirectoryGeneration 仅文件视图提交预览时的授权代次。
+	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
+
+	// DirectoryView 目录选择器提交 file，手填宿主路径省略。
+	DirectoryView *string `json:"directoryView,omitempty"`
+
+	// Login 默认匿名；使用节点账号时显式指定绑定编号。
+	Login *struct {
+		// AccountId 该节点的 Steam 账号绑定 UUID。
+		AccountId *string `json:"accountId,omitempty"`
+
+		// Mode 匿名或指定账号登录。
+		Mode SteamDeploymentInputLoginMode `json:"mode"`
+	} `json:"login,omitempty"`
+
+	// MarketGameId 内置清单的 steam: 稳定键。
+	MarketGameId string `json:"marketGameId"`
+
+	// Name 游戏或待创建实例的名称。
+	Name string `json:"name"`
+
+	// NodeId 已选目标节点的稳定编号。
+	NodeId string `json:"nodeId"`
+
+	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
+	RequestId string `json:"requestId"`
+}
+
+// SteamDeploymentInputLoginMode 匿名或指定账号登录。
+type SteamDeploymentInputLoginMode string
+
+// SteamMaintenanceInput defines model for SteamMaintenanceInput.
+type SteamMaintenanceInput struct {
+	// Action 本次原操作的固定动作，校验会覆盖修改过的原版文件。
+	Action SteamMaintenanceInputAction `json:"action"`
+
+	// ConfirmReinstall 只有重装传 true，确认删除原目录全部内容。
+	ConfirmReinstall *bool `json:"confirmReinstall,omitempty"`
+
+	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
+	RequestId string `json:"requestId"`
+
+	// SteamAccountId 默认沿用原绑定；显式更换后在成功时更新。
+	SteamAccountId *string `json:"steamAccountId,omitempty"`
+}
+
+// SteamMaintenanceInputAction 本次原操作的固定动作，校验会覆盖修改过的原版文件。
+type SteamMaintenanceInputAction string
+
+// SteamMarketGame defines model for SteamMarketGame.
+type SteamMarketGame struct {
+	// Anonymous 清单是否支持匿名登录。
+	Anonymous bool `json:"anonymous"`
+
+	// AppId SteamCMD 服务端应用编号。
+	AppId string `json:"appId"`
+
+	// DocsUrl 游戏文档链接。
+	DocsUrl *string `json:"docsUrl,omitempty"`
+
+	// Hint 部署注意事项。
+	Hint *string `json:"hint,omitempty"`
+
+	// ImageUrl 上游封面地址。
+	ImageUrl *string `json:"imageUrl,omitempty"`
+
+	// MarketGameId 内置清单的 steam: 稳定键。
+	MarketGameId string `json:"marketGameId"`
+
+	// Mode 当前平台审核的运行方式。
+	Mode SteamMarketGameMode `json:"mode"`
+
+	// Name 游戏或待创建实例的名称。
+	Name string `json:"name"`
+
+	// Platforms 清单归一化后的候选操作系统。
+	Platforms []string `json:"platforms"`
+
+	// Ports 默认端口及对应传输协议。
+	Ports []struct {
+		// Port 端口号。
+		Port int `json:"port"`
+
+		// Protocol 传输协议。
+		Protocol SteamMarketGamePortsProtocol `json:"protocol"`
+	} `json:"ports"`
+
+	// StoreAppId Steam 商店应用编号，不用于安装。
+	StoreAppId *string `json:"storeAppId,omitempty"`
+
+	// StoreUrl Steam 商店链接。
+	StoreUrl *string `json:"storeUrl,omitempty"`
+}
+
+// SteamMarketGameMode 当前平台审核的运行方式。
+type SteamMarketGameMode string
+
+// SteamMarketGamePortsProtocol 传输协议。
+type SteamMarketGamePortsProtocol string
+
+// SteamOperation defines model for SteamOperation.
+type SteamOperation struct {
+	// AccountId 该节点的 Steam 账号绑定 UUID。
+	AccountId *string `json:"accountId,omitempty"`
+
+	// Action 本次原操作的固定动作，校验会覆盖修改过的原版文件。
+	Action    SteamOperationAction `json:"action"`
+	Challenge *SteamChallenge      `json:"challenge,omitempty"`
+
+	// Error 已过滤的失败或未决原因。
+	Error *string `json:"error,omitempty"`
+
+	// InstanceId 关联的面板实例编号；初装仅在保存核实后提供。
+	InstanceId *string `json:"instanceId,omitempty"`
+
+	// NodeId 已选目标节点的稳定编号。
+	NodeId string `json:"nodeId"`
+
+	// OperationId 面板操作 UUID，等于首次受理的 requestId。
+	OperationId string `json:"operationId"`
+
+	// Phase 原操作或传输当前阶段；待核查时不重发。
+	Phase    SteamOperationPhase `json:"phase"`
+	Progress *SteamProgress      `json:"progress,omitempty"`
+
+	// TaskId 目标 Agent 持久任务 UUID。
+	TaskId *string `json:"taskId,omitempty"`
+}
+
+// SteamOperationAction 本次原操作的固定动作，校验会覆盖修改过的原版文件。
+type SteamOperationAction string
+
+// SteamOperationPhase 原操作或传输当前阶段；待核查时不重发。
+type SteamOperationPhase string
+
+// SteamProbeInput defines model for SteamProbeInput.
+type SteamProbeInput struct {
+	// NodeId 已选目标节点的稳定编号。
+	NodeId string `json:"nodeId"`
+
+	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
+	RequestId string `json:"requestId"`
+}
+
+// SteamProgress defines model for SteamProgress.
+type SteamProgress struct {
+	// Bytes 当前阶段已传字节，十进制字符串。
+	Bytes *string `json:"bytes,omitempty"`
+
+	// Phase 原操作或传输当前阶段；待核查时不重发。
+	Phase *string `json:"phase,omitempty"`
+
+	// TotalBytes 可信的当前阶段总字节，未知时省略。
+	TotalBytes *string `json:"totalBytes,omitempty"`
+}
+
 // SystemUpgradeComponent defines model for SystemUpgradeComponent.
 type SystemUpgradeComponent struct {
 	// Dependencies 发行清单声明且已校验的组件依赖。
@@ -3827,6 +4270,12 @@ type NodePath = string
 // PluginPath defines model for PluginPath.
 type PluginPath = string
 
+// SteamAccountPath defines model for SteamAccountPath.
+type SteamAccountPath = string
+
+// SteamOperationPath defines model for SteamOperationPath.
+type SteamOperationPath = string
+
 // TaskScope defines model for TaskScope.
 type TaskScope string
 
@@ -3850,6 +4299,9 @@ type InstanceOperationAccepted = InstanceOperation
 
 // PasswordBusy defines model for PasswordBusy.
 type PasswordBusy = ErrorResponse
+
+// SteamOperationAccepted defines model for SteamOperationAccepted.
+type SteamOperationAccepted = SteamOperation
 
 // CreateInstance defines model for CreateInstance.
 type CreateInstance = InstanceCreateInput
@@ -3888,6 +4340,12 @@ type ExportAuditParams struct {
 
 	// To 不包含该时刻的 RFC 3339 时间上界，按 UTC 比较。
 	To *To `form:"to,omitempty" json:"to,omitempty"`
+}
+
+// GetSteamDeploymentCatalogParams defines parameters for GetSteamDeploymentCatalog.
+type GetSteamDeploymentCatalogParams struct {
+	// NodeId 已选目标节点的稳定编号。
+	NodeId string `form:"nodeId" json:"nodeId"`
 }
 
 // ListGamePresetsParams defines parameters for ListGamePresets.
@@ -4007,6 +4465,12 @@ type ListNodePortsParams struct {
 	PageSize *int `form:"pageSize,omitempty" json:"pageSize,omitempty"`
 }
 
+// DeleteSteamAccountParams defines parameters for DeleteSteamAccount.
+type DeleteSteamAccountParams struct {
+	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
+	RequestId string `form:"requestId" json:"requestId"`
+}
+
 // SubmitSystemUpgradeInspectionMultipartBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartBody struct {
 	// Archive 单个 Windows ZIP 或 Linux TAR.GZ 文件，最多 1 GiB。
@@ -4064,6 +4528,12 @@ type ListUsersParamsRole string
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
+// DeploySteamGameJSONRequestBody defines body for DeploySteamGame for application/json ContentType.
+type DeploySteamGameJSONRequestBody = SteamDeploymentInput
+
+// ProbeSteamDeploymentJSONRequestBody defines body for ProbeSteamDeployment for application/json ContentType.
+type ProbeSteamDeploymentJSONRequestBody = SteamProbeInput
+
 // CreateLocalGamePresetJSONRequestBody defines body for CreateLocalGamePreset for application/json ContentType.
 type CreateLocalGamePresetJSONRequestBody = GamePresetCreate
 
@@ -4102,6 +4572,9 @@ type IssueInstanceFileTransferJSONRequestBody = InstanceFileTransferInput
 
 // SaveInstanceGameConfigJSONRequestBody defines body for SaveInstanceGameConfig for application/json ContentType.
 type SaveInstanceGameConfigJSONRequestBody = GameConfigSave
+
+// MaintainSteamGameJSONRequestBody defines body for MaintainSteamGame for application/json ContentType.
+type MaintainSteamGameJSONRequestBody = SteamMaintenanceInput
 
 // SetInstanceGamePresetJSONRequestBody defines body for SetInstanceGamePreset for application/json ContentType.
 type SetInstanceGamePresetJSONRequestBody SetInstanceGamePresetJSONBody
@@ -4145,6 +4618,12 @@ type SetNodePortPoolJSONRequestBody = NodePortPool
 // PreviewNodePortsJSONRequestBody defines body for PreviewNodePorts for application/json ContentType.
 type PreviewNodePortsJSONRequestBody = NodePortPreviewInput
 
+// AddSteamAccountJSONRequestBody defines body for AddSteamAccount for application/json ContentType.
+type AddSteamAccountJSONRequestBody = SteamAuthInput
+
+// RespondSteamAuthJSONRequestBody defines body for RespondSteamAuth for application/json ContentType.
+type RespondSteamAuthJSONRequestBody = SteamAuthResponseInput
+
 // SubmitSystemUpgradeInspectionMultipartRequestBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspectionMultipartBody
 
@@ -4177,6 +4656,21 @@ type ServerInterface interface {
 	// GetSession 读取当前浏览器会话
 	// (GET /api/v1/auth/session)
 	GetSession(c *gin.Context)
+	// GetSteamDeploymentOperation 读取原 Steam 操作的持久回执
+	// (GET /api/v1/game-deployment-operations/{operationId})
+	GetSteamDeploymentOperation(c *gin.Context, operationId SteamOperationPath)
+	// DeploySteamGame 提交 Steam 首次部署
+	// (POST /api/v1/game-deployments)
+	DeploySteamGame(c *gin.Context)
+	// GetSteamDeploymentCatalog 核实选定节点并读取 Steam 清单
+	// (GET /api/v1/game-deployments/steam/catalog)
+	GetSteamDeploymentCatalog(c *gin.Context, params GetSteamDeploymentCatalogParams)
+	// ProbeSteamDeployment 提交 Windows SteamCMD 执行探测
+	// (POST /api/v1/game-deployments/steam/probe)
+	ProbeSteamDeployment(c *gin.Context)
+	// ListGameDeploymentTypes 读取游戏部署类型（超级管理）
+	// (GET /api/v1/game-deployments/types)
+	ListGameDeploymentTypes(c *gin.Context)
 	// ListGamePresets 列出游戏预设
 	// (GET /api/v1/game-presets)
 	ListGamePresets(c *gin.Context, params ListGamePresetsParams)
@@ -4258,6 +4752,9 @@ type ServerInterface interface {
 	// SaveInstanceGameConfig 保存实例游戏配置
 	// (POST /api/v1/instances/{id}/game-configs/{fileId})
 	SaveInstanceGameConfig(c *gin.Context, id InstancePath, fileId string)
+	// MaintainSteamGame 提交停止态市场实例的更新、校验或重装
+	// (POST /api/v1/instances/{id}/game-deployment)
+	MaintainSteamGame(c *gin.Context, id InstancePath)
 	// SetInstanceGamePreset 仅更新实例游戏预设
 	// (PUT /api/v1/instances/{id}/game-preset)
 	SetInstanceGamePreset(c *gin.Context, id InstancePath)
@@ -4360,6 +4857,27 @@ type ServerInterface interface {
 	// ListNodePorts 分页读取节点端口台账
 	// (GET /api/v1/nodes/{nodeId}/ports)
 	ListNodePorts(c *gin.Context, nodeId NodePath, params ListNodePortsParams)
+	// ListSteamAccounts 读取目标节点的 Steam 账号和当前账号
+	// (GET /api/v1/nodes/{nodeId}/steam-auth)
+	ListSteamAccounts(c *gin.Context, nodeId NodePath)
+	// AddSteamAccount 发起 Steam 新账号认证或原账号重新认证
+	// (POST /api/v1/nodes/{nodeId}/steam-auth/accounts)
+	AddSteamAccount(c *gin.Context, nodeId NodePath)
+	// DeleteSteamAccount 删除该节点的 Steam 账号缓存
+	// (DELETE /api/v1/nodes/{nodeId}/steam-auth/accounts/{accountId})
+	DeleteSteamAccount(c *gin.Context, nodeId NodePath, accountId SteamAccountPath, params DeleteSteamAccountParams)
+	// SwitchSteamAccount 切换目标节点当前 Steam 账号
+	// (PUT /api/v1/nodes/{nodeId}/steam-auth/accounts/{accountId}/active)
+	SwitchSteamAccount(c *gin.Context, nodeId NodePath, accountId SteamAccountPath)
+	// GetSteamAuthOperation 读取原认证操作及短时挑战
+	// (GET /api/v1/nodes/{nodeId}/steam-auth/operations/{operationId})
+	GetSteamAuthOperation(c *gin.Context, nodeId NodePath, operationId SteamOperationPath)
+	// CancelSteamAuth 请求取消原认证任务
+	// (POST /api/v1/nodes/{nodeId}/steam-auth/operations/{operationId}/cancel)
+	CancelSteamAuth(c *gin.Context, nodeId NodePath, operationId SteamOperationPath)
+	// RespondSteamAuth 一次性应答原 Steam 挑战
+	// (POST /api/v1/nodes/{nodeId}/steam-auth/operations/{operationId}/response)
+	RespondSteamAuth(c *gin.Context, nodeId NodePath, operationId SteamOperationPath)
 	// GetOpenAPIDocument 读取当前版本的 API 文档
 	// (GET /api/v1/openapi.json)
 	GetOpenAPIDocument(c *gin.Context)
@@ -4595,6 +5113,97 @@ func (siw *ServerInterfaceWrapper) GetSession(c *gin.Context) {
 	}
 
 	siw.Handler.GetSession(c)
+}
+
+// GetSteamDeploymentOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetSteamDeploymentOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId SteamOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSteamDeploymentOperation(c, operationId)
+}
+
+// DeploySteamGame operation middleware
+func (siw *ServerInterfaceWrapper) DeploySteamGame(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeploySteamGame(c)
+}
+
+// GetSteamDeploymentCatalog operation middleware
+func (siw *ServerInterfaceWrapper) GetSteamDeploymentCatalog(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSteamDeploymentCatalogParams
+
+	// ------------- Required query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSteamDeploymentCatalog(c, params)
+}
+
+// ProbeSteamDeployment operation middleware
+func (siw *ServerInterfaceWrapper) ProbeSteamDeployment(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ProbeSteamDeployment(c)
+}
+
+// ListGameDeploymentTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListGameDeploymentTypes(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListGameDeploymentTypes(c)
 }
 
 // ListGamePresets operation middleware
@@ -5315,6 +5924,31 @@ func (siw *ServerInterfaceWrapper) SaveInstanceGameConfig(c *gin.Context) {
 	}
 
 	siw.Handler.SaveInstanceGameConfig(c, id, fileId)
+}
+
+// MaintainSteamGame operation middleware
+func (siw *ServerInterfaceWrapper) MaintainSteamGame(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.MaintainSteamGame(c, id)
 }
 
 // SetInstanceGamePreset operation middleware
@@ -6248,6 +6882,237 @@ func (siw *ServerInterfaceWrapper) ListNodePorts(c *gin.Context) {
 	siw.Handler.ListNodePorts(c, nodeId, params)
 }
 
+// ListSteamAccounts operation middleware
+func (siw *ServerInterfaceWrapper) ListSteamAccounts(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListSteamAccounts(c, nodeId)
+}
+
+// AddSteamAccount operation middleware
+func (siw *ServerInterfaceWrapper) AddSteamAccount(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.AddSteamAccount(c, nodeId)
+}
+
+// DeleteSteamAccount operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSteamAccount(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId SteamAccountPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", c.Param("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter accountId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteSteamAccountParams
+
+	// ------------- Required query parameter "requestId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "requestId", c.Request.URL.Query(), &params.RequestId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter requestId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteSteamAccount(c, nodeId, accountId, params)
+}
+
+// SwitchSteamAccount operation middleware
+func (siw *ServerInterfaceWrapper) SwitchSteamAccount(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "accountId" -------------
+	var accountId SteamAccountPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "accountId", c.Param("accountId"), &accountId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter accountId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SwitchSteamAccount(c, nodeId, accountId)
+}
+
+// GetSteamAuthOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetSteamAuthOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId SteamOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSteamAuthOperation(c, nodeId, operationId)
+}
+
+// CancelSteamAuth operation middleware
+func (siw *ServerInterfaceWrapper) CancelSteamAuth(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId SteamOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CancelSteamAuth(c, nodeId, operationId)
+}
+
+// RespondSteamAuth operation middleware
+func (siw *ServerInterfaceWrapper) RespondSteamAuth(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId SteamOperationPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RespondSteamAuth(c, nodeId, operationId)
+}
+
 // GetOpenAPIDocument operation middleware
 func (siw *ServerInterfaceWrapper) GetOpenAPIDocument(c *gin.Context) {
 
@@ -6778,6 +7643,19 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 		ErrorHandler:       errorHandler,
 	}
 
+	router.GET(options.BaseURL+"/api/v1/game-deployments/types", wrapper.ListGameDeploymentTypes)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/catalog", wrapper.GetSteamDeploymentCatalog)
+	router.POST(options.BaseURL+"/api/v1/game-deployments/steam/probe", wrapper.ProbeSteamDeployment)
+	router.POST(options.BaseURL+"/api/v1/game-deployments", wrapper.DeploySteamGame)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/game-deployment", wrapper.MaintainSteamGame)
+	router.GET(options.BaseURL+"/api/v1/game-deployment-operations/:operationId", wrapper.GetSteamDeploymentOperation)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth", wrapper.ListSteamAccounts)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth/accounts", wrapper.AddSteamAccount)
+	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth/accounts/:accountId/active", wrapper.SwitchSteamAccount)
+	router.DELETE(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth/accounts/:accountId", wrapper.DeleteSteamAccount)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth/operations/:operationId", wrapper.GetSteamAuthOperation)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth/operations/:operationId/response", wrapper.RespondSteamAuth)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth/operations/:operationId/cancel", wrapper.CancelSteamAuth)
 	router.GET(options.BaseURL+"/api/v1/game-presets", wrapper.ListGamePresets)
 	router.GET(options.BaseURL+"/api/v1/game-presets/:id", wrapper.GetGamePreset)
 	router.POST(options.BaseURL+"/api/v1/game-presets/local", wrapper.CreateLocalGamePreset)

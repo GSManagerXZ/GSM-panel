@@ -1,0 +1,649 @@
+/**
+ * 游戏部署页与 Steam 认证的纯逻辑测试：node --test tests/game-deployments.test.mjs。
+ * 覆盖预检展示、清单筛选、目录建议与校验、载荷与请求指纹、操作阶段/进度、
+ * 账号与挑战、实例市场标签与维护可用性，以及部署相关实例状态词。
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  DEFAULT_PULL_COMMAND,
+  activeAccountOf,
+  activeAccountText,
+  authOperationNote,
+  basePathText,
+  buildDeploymentInput,
+  catalogBlockerViews,
+  catalogPlatformText,
+  challengeDeadline,
+  challengeDeadlineAt,
+  challengeExpired,
+  challengeKindMeta,
+  challengeRemainingText,
+  deploymentFingerprint,
+  directoryOwnerText,
+  filterMarketGames,
+  gameLoginText,
+  gameModeText,
+  gamePlatformsText,
+  gamePortsText,
+  instanceMarketTag,
+  isUncertainSubmitStatus,
+  maintenanceActionMeta,
+  maintenanceBlockers,
+  maintenanceConfirmError,
+  maintenanceFingerprint,
+  operationActionLabel,
+  operationPhaseMeta,
+  operationTaskNote,
+  pollRetryDelayMs,
+  pullCommandOf,
+  sanitizeDirectoryName,
+  steamAnswerStillApplies,
+  steamReadApplies,
+  suggestGameDirectory,
+  validateDeploymentDirectory,
+  validateDeploymentDraft,
+} from '../src/pages/deployments/model.ts';
+import { steamOperationProgressView } from '../src/lib/tasks.ts';
+import {
+  instanceStatusMeta,
+  instanceStatusNote,
+  instanceStatusOf,
+} from '../src/pages/instances/model.ts';
+
+const GAME = {
+  marketGameId: 'steam:terraria',
+  name: 'Terraria',
+  appId: '105600',
+  anonymous: true,
+  platforms: ['linux', 'windows'],
+  ports: [{ port: 7777, protocol: 'tcp' }],
+  mode: 'docker',
+};
+
+function catalog(overrides = {}) {
+  return {
+    nodeId: 'node-1',
+    platform: 'linux',
+    architecture: 'amd64',
+    basePath: '/srv/gsm',
+    ready: true,
+    probeRequired: false,
+    blockers: [],
+    games: [GAME],
+    ...overrides,
+  };
+}
+
+test('预检平台与目录起点只展示后端事实', () => {
+  assert.equal(catalogPlatformText(undefined), '未读取');
+  assert.equal(catalogPlatformText(catalog()), 'linux/amd64');
+  assert.equal(catalogPlatformText(catalog({ platform: 'windows', architecture: 'x86_64' })), 'windows/x86_64');
+  assert.equal(catalogPlatformText(catalog({ platform: '', architecture: '' })), '未返回平台信息');
+  assert.equal(catalogPlatformText(catalog({ platform: 'linux', architecture: '' })), 'linux');
+  assert.equal(basePathText(undefined), '未读取');
+  assert.equal(basePathText(catalog()), '/srv/gsm');
+  assert.equal(basePathText(catalog({ basePath: '  ' })), '未配置');
+});
+
+test('阻塞项保留代码并给出可读说明', () => {
+  assert.deepEqual(catalogBlockerViews(undefined), []);
+  assert.deepEqual(
+    catalogBlockerViews([
+      { code: 'imageMissing', message: '本地缺少镜像' },
+      { code: 'steamcmdInvalid', message: '' },
+      { code: '', message: '' },
+    ]),
+    [
+      { code: 'imageMissing', text: '本地缺少镜像' },
+      { code: 'steamcmdInvalid', text: '节点给出阻塞码，但没有说明原因' },
+      { code: '', text: '节点没有给出阻塞原因' },
+    ],
+  );
+});
+
+test('缺镜像时展示准确的人工拉取命令', () => {
+  assert.equal(pullCommandOf(undefined), '');
+  assert.equal(pullCommandOf(catalog()), '');
+  assert.equal(
+    pullCommandOf(catalog({ pullCommand: 'docker pull example:tag' })),
+    'docker pull example:tag',
+  );
+  assert.equal(
+    pullCommandOf(catalog({ blockers: [{ code: 'imageMissing', message: '' }] })),
+    DEFAULT_PULL_COMMAND,
+  );
+  assert.equal(
+    pullCommandOf(catalog({ blockers: [{ code: 'IMAGEMISSING', message: '忽略大小写' }] })),
+    DEFAULT_PULL_COMMAND,
+  );
+  // 只认准确阻塞码；中文报错文本不参与判断，避免猜错原因
+  assert.equal(
+    pullCommandOf(catalog({ blockers: [{ code: 'X', message: '本地缺少镜像标签' }] })),
+    '',
+  );
+  assert.equal(
+    pullCommandOf(catalog({ blockers: [{ code: 'steamcmdMissing', message: '未配置 SteamCMD 目录' }] })),
+    '',
+  );
+  assert.match(DEFAULT_PULL_COMMAND, /^docker pull docker\.io\/xiaozhu674\/game_container:steam-games-latest$/);
+});
+
+test('清单筛选按名称、市场 ID 与 AppID，忽略大小写与空白', () => {
+  const games = [
+    GAME,
+    { ...GAME, marketGameId: 'steam:palworld', name: 'Palworld', appId: '1623730' },
+    { ...GAME, marketGameId: 'steam:cs2', name: 'Counter-Strike 2', appId: '730' },
+  ];
+  assert.equal(filterMarketGames(games, '').length, 3);
+  assert.deepEqual(filterMarketGames(games, '  PAL ').map((item) => item.name), ['Palworld']);
+  assert.deepEqual(filterMarketGames(games, '1623730').map((item) => item.name), ['Palworld']);
+  assert.deepEqual(filterMarketGames(games, 'steam:cs2').map((item) => item.name), ['Counter-Strike 2']);
+  assert.deepEqual(filterMarketGames(games, '不存在'), []);
+  assert.deepEqual(filterMarketGames(undefined, ''), []);
+});
+
+test('清单条目的端口、平台、登录与运行方式文案', () => {
+  assert.equal(gamePortsText([{ port: 7777, protocol: 'tcp' }, { port: 7777, protocol: 'udp' }]), '7777/tcp、7777/udp');
+  assert.equal(gamePortsText([]), '未提供端口');
+  assert.equal(gamePlatformsText(['linux', ' windows ']), 'linux、windows');
+  assert.equal(gamePlatformsText([]), '未声明平台');
+  assert.equal(gameLoginText({ anonymous: true }), '默认匿名登录');
+  assert.equal(gameLoginText({ anonymous: false }), '需要 Steam 账号登录');
+  assert.equal(gameModeText('docker'), 'Docker');
+  assert.equal(gameModeText('pty'), '通用控制台（PTY）');
+  assert.equal(gameModeText('native'), '普通进程');
+  assert.equal(gameModeText('weird'), 'weird');
+  assert.equal(gameModeText(''), '未返回运行方式');
+});
+
+test('部署目录名只由稳定市场键推导并去掉路径保留字符', () => {
+  assert.equal(sanitizeDirectoryName('steam:terraria'), 'terraria');
+  assert.equal(sanitizeDirectoryName('steam:a/b\\c:d*e?f"g<h>i|j'), 'a-b-c-d-e-f-g-h-i-j');
+  assert.equal(sanitizeDirectoryName('  .steam:  '), 'steam'); // 去前缀后仅剩空白 → 兜底
+  assert.equal(sanitizeDirectoryName(''), 'steam-game');
+  assert.equal(sanitizeDirectoryName('steam:'), 'steam-game');
+  assert.equal(suggestGameDirectory('/srv/gsm', 'steam:terraria', 'linux'), '/srv/gsm/terraria');
+  assert.equal(suggestGameDirectory('/srv/gsm/', 'steam:terraria', 'linux'), '/srv/gsm/terraria');
+  assert.equal(suggestGameDirectory('D:\\GSM', 'steam:terraria', 'windows'), 'D:\\GSM\\terraria');
+  assert.equal(suggestGameDirectory('', 'steam:terraria', 'linux'), '');
+});
+
+test('部署目录必须是宿主绝对路径，不把根目录或上级目录当部署目标', () => {
+  assert.equal(validateDeploymentDirectory('', 'linux'), '请填写游戏部署目录');
+  assert.match(validateDeploymentDirectory('relative/path', 'linux'), /绝对路径/);
+  assert.match(validateDeploymentDirectory('/', 'linux'), /根目录/);
+  assert.match(validateDeploymentDirectory('C:\\', 'windows'), /根目录/);
+  assert.equal(validateDeploymentDirectory('/srv/gsm/terraria', 'linux'), undefined);
+  assert.equal(validateDeploymentDirectory('D:\\GSM\\terraria', 'windows'), undefined);
+  assert.match(validateDeploymentDirectory('/srv/gsm/../etc', 'linux'), /上级目录/);
+  assert.match(validateDeploymentDirectory('/srv/gsm/terraria', 'windows'), /Windows 绝对路径/);
+  assert.match(validateDeploymentDirectory('D:\\GSM\\terraria', 'linux'), /绝对路径/);
+});
+
+test('部署草稿校验：名称、目录与账号选择', () => {
+  const base = {
+    nodeId: 'node-1',
+    game: GAME,
+    name: 'Terraria 服',
+    directory: '/srv/gsm/terraria',
+    loginMode: 'anonymous',
+    accountId: '',
+    nodeOs: 'linux',
+  };
+  assert.equal(validateDeploymentDraft(base), undefined);
+  assert.match(validateDeploymentDraft({ ...base, name: '  ' }), /实例名称/);
+  assert.match(validateDeploymentDraft({ ...base, directory: 'relative' }), /绝对路径/);
+  assert.match(
+    validateDeploymentDraft({ ...base, loginMode: 'account', accountId: ' ' }),
+    /请选择一个账号/,
+  );
+  assert.equal(validateDeploymentDraft({ ...base, loginMode: 'account', accountId: 'acc-1' }), undefined);
+  // Linux 默认起点跟随脚本授权根；未核实到起点时仍可手填合法绝对路径
+  assert.equal(validateDeploymentDraft({ ...base, basePath: '' }), undefined);
+  // Windows 仍要求先保存共用目录起点
+  assert.match(
+    validateDeploymentDraft({
+      ...base,
+      nodeOs: 'windows',
+      directory: 'D:\\GSM\\terraria',
+      basePath: '',
+    }),
+    /保存该节点的实例目录起点/,
+  );
+  assert.equal(validateDeploymentDraft({ ...base, basePath: '/srv/gsm' }), undefined);
+  // 文件视图选择必须成对提交授权代次
+  assert.match(
+    validateDeploymentDraft({ ...base, directoryView: 'file', directoryGeneration: ' ' }),
+    /缺少授权代次/,
+  );
+  assert.equal(
+    validateDeploymentDraft({ ...base, directoryView: 'file', directoryGeneration: 'gen-1' }),
+    undefined,
+  );
+});
+
+test('首次部署载荷显式带上匿名或账号登录', () => {
+  const input = {
+    requestId: 'req-1',
+    nodeId: 'node-1',
+    game: GAME,
+    name: '  Terraria 服  ',
+    directory: '  /srv/gsm/terraria  ',
+    loginMode: 'anonymous',
+    accountId: '',
+    nodeOs: 'linux',
+  };
+  const anonymous = buildDeploymentInput(input);
+  assert.deepEqual(anonymous.payload, {
+    requestId: 'req-1',
+    nodeId: 'node-1',
+    marketGameId: 'steam:terraria',
+    name: 'Terraria 服',
+    directory: '/srv/gsm/terraria',
+    login: { mode: 'anonymous' },
+  });
+  const account = buildDeploymentInput({ ...input, loginMode: 'account', accountId: ' acc-9 ' });
+  assert.deepEqual(account.payload?.login, { mode: 'account', accountId: 'acc-9' });
+  assert.match(buildDeploymentInput({ ...input, name: '' }).error ?? '', /实例名称/);
+  assert.equal(buildDeploymentInput({ ...input, name: '' }).payload, undefined);
+});
+
+test('文件视图目录与授权代次成对提交，手填路径不携带', () => {
+  const base = {
+    requestId: 'req-1',
+    nodeId: 'node-1',
+    game: GAME,
+    name: 'Terraria',
+    directory: '/srv/gsm/terraria',
+    loginMode: 'anonymous',
+    accountId: '',
+    nodeOs: 'linux',
+    basePath: '/srv/gsm',
+  };
+  const picked = buildDeploymentInput({
+    ...base,
+    directoryView: 'file',
+    directoryGeneration: ' gen-1 ',
+  });
+  assert.equal(picked.payload?.directoryView, 'file');
+  assert.equal(picked.payload?.directoryGeneration, 'gen-1');
+  const manual = buildDeploymentInput(base);
+  assert.equal('directoryView' in (manual.payload ?? {}), false);
+  assert.equal('directoryGeneration' in (manual.payload ?? {}), false);
+  assert.match(
+    buildDeploymentInput({ ...base, directoryView: 'file' }).error ?? '',
+    /缺少授权代次/,
+  );
+  // Linux 无默认起点也可手填合法绝对路径提交；Windows 保持原门槛
+  assert.equal(buildDeploymentInput({ ...base, basePath: '' }).payload?.directory, '/srv/gsm/terraria');
+  assert.match(
+    buildDeploymentInput({
+      ...base,
+      nodeOs: 'windows',
+      directory: 'D:\\GSM\\terraria',
+      basePath: '',
+    }).error ?? '',
+    /保存该节点的实例目录起点/,
+  );
+});
+
+test('请求指纹区分节点、目录、名称与登录方式', () => {
+  const payload = {
+    requestId: 'req-1',
+    nodeId: 'node-1',
+    marketGameId: 'steam:terraria',
+    name: 'Terraria',
+    directory: '/srv/gsm/terraria',
+    login: { mode: 'anonymous' },
+  };
+  const same = deploymentFingerprint({ ...payload, requestId: 'req-2' });
+  assert.equal(deploymentFingerprint(payload), same);
+  assert.notEqual(deploymentFingerprint(payload), deploymentFingerprint({ ...payload, directory: '/srv/gsm/x' }));
+  assert.notEqual(
+    deploymentFingerprint(payload),
+    deploymentFingerprint({ ...payload, login: { mode: 'account', accountId: 'acc-1' } }),
+  );
+  assert.notEqual(
+    deploymentFingerprint(payload),
+    deploymentFingerprint({ ...payload, directoryView: 'file', directoryGeneration: 'gen-1' }),
+  );
+  assert.notEqual(
+    deploymentFingerprint({ ...payload, directoryView: 'file', directoryGeneration: 'gen-1' }),
+    deploymentFingerprint({ ...payload, directoryView: 'file', directoryGeneration: 'gen-2' }),
+  );
+  assert.notEqual(maintenanceFingerprint({ requestId: 'a', action: 'update' }), maintenanceFingerprint({ requestId: 'a', action: 'validate' }));
+  assert.notEqual(
+    maintenanceFingerprint({ requestId: 'a', action: 'reinstall' }),
+    maintenanceFingerprint({ requestId: 'a', action: 'reinstall', confirmReinstall: true }),
+  );
+  assert.equal(
+    maintenanceFingerprint({ requestId: 'a', action: 'update', steamAccountId: 'acc-1' }),
+    maintenanceFingerprint({ requestId: 'b', action: 'update', steamAccountId: 'acc-1' }),
+  );
+});
+
+test('操作阶段映射覆盖终态与需要人工核查的情况', () => {
+  assert.deepEqual(
+    ['pending', 'running', 'savingInstance'].map((phase) => operationPhaseMeta(phase).stopPolling),
+    [false, false, false],
+  );
+  assert.equal(operationPhaseMeta('pending').label, '等待执行');
+  assert.equal(operationPhaseMeta('running').label, '执行中');
+  assert.equal(operationPhaseMeta('savingInstance').label, '正在保存实例');
+  const review = operationPhaseMeta('needsReview');
+  assert.equal(review.stopPolling, true);
+  assert.equal(review.needsReview, true);
+  assert.equal(review.success, false);
+  const success = operationPhaseMeta('succeeded');
+  assert.equal(success.success, true);
+  assert.equal(success.tone, 'green');
+  const failed = operationPhaseMeta('failed');
+  assert.equal(failed.failure, true);
+  assert.equal(failed.stopPolling, true);
+  assert.equal(operationPhaseMeta('cancelled').label, '已取消');
+  const unknown = operationPhaseMeta('compressing');
+  assert.equal(unknown.known, false);
+  assert.equal(unknown.label, 'compressing');
+  assert.equal(unknown.stopPolling, false);
+  assert.equal(operationPhaseMeta(undefined).label, '未返回阶段');
+});
+
+test('操作动作中文名与未知值原样展示', () => {
+  assert.equal(operationActionLabel('install'), '首次部署');
+  assert.equal(operationActionLabel('update'), '更新');
+  assert.equal(operationActionLabel('validate'), '校验完整性');
+  assert.equal(operationActionLabel('reinstall'), '重装');
+  assert.equal(operationActionLabel('probe'), '环境探测');
+  assert.equal(operationActionLabel('auth'), '账号认证');
+  assert.equal(operationActionLabel('deleteAccount'), '删除账号缓存');
+  assert.equal(operationActionLabel('mystery'), 'mystery');
+  assert.equal(operationActionLabel(undefined), '未返回动作');
+});
+
+test('部署操作只按原操作的可信结构化字节计算进度', () => {
+  const view = (progress) => steamOperationProgressView(progress, (bytes) => `${bytes} B`);
+  const first = { phase: '正在下载游戏', bytes: '1037150145', totalBytes: '7180013985' };
+  assert.deepEqual(view(first), { percent: 14.4, message: '正在下载游戏 · 1037150145 B / 7180013985 B' });
+  assert.equal(view({ ...first, bytes: '2074300290' }).percent, 28.8);
+  assert.equal(view({ bytes: '0', totalBytes: '100' }).percent, 0);
+  assert.equal(view({ bytes: '50', totalBytes: '200' }).percent, 25);
+  assert.equal(view({ bytes: '500', totalBytes: '200' }).percent, undefined);
+  assert.equal(view({ bytes: '5', totalBytes: '0' }).percent, undefined);
+  assert.equal(view({ bytes: '5' }).percent, undefined);
+  assert.equal(view({ totalBytes: '5' }).percent, undefined);
+  assert.equal(view({ bytes: 'x', totalBytes: '5' }).percent, undefined);
+  assert.equal(view({ bytes: 2, totalBytes: '5' }).percent, undefined);
+  assert.equal(view({ bytes: '5', totalBytes: '18446744073709551616' }).percent, undefined);
+  assert.equal(view({ bytes: '9007199254740992', totalBytes: '9007199254740993' }).percent, 99.9);
+  assert.deepEqual(view({ phase: '正在校验游戏文件', bytes: '9007199254740993', totalBytes: '9007199254740993' }), {
+    percent: 99.9,
+    message: '正在校验游戏文件 · 9007199254740993 字节 / 9007199254740993 字节',
+  });
+  assert.deepEqual(view(undefined), { percent: undefined, message: '' });
+  assert.equal(view({ bytes: '1024' }).message, '已传输 1024 B');
+  assert.deepEqual(view({ bytes: '9007199254740993' }), {
+    percent: undefined,
+    message: '已传输 9007199254740993 字节',
+  });
+  assert.equal(view({ phase: '正在下载游戏（5/10 字节）' }).percent, undefined);
+  assert.equal(view({ ...first, bytes: '7180013986' }).message, first.phase);
+  assert.equal(view({}).message, '');
+});
+
+test('回执不明与任务关联说明', () => {
+  assert.equal(isUncertainSubmitStatus(0), true);
+  assert.equal(isUncertainSubmitStatus(500), true);
+  assert.equal(isUncertainSubmitStatus(502), true);
+  assert.equal(isUncertainSubmitStatus(400), false);
+  assert.equal(isUncertainSubmitStatus(409), false);
+  const running = { operationId: 'op-1', nodeId: 'node-1', phase: 'running', action: 'install', taskId: 'task-9' };
+  assert.match(operationTaskNote(running), /任务号 task-9/);
+  assert.match(operationTaskNote({ ...running, taskId: undefined }), /按操作编号继续查询/);
+  assert.equal(operationTaskNote({ ...running, phase: 'succeeded' }), '');
+  assert.equal(operationTaskNote({ ...running, phase: 'needsReview' }), '');
+});
+
+test('节点当前账号与账号列表展示', () => {
+  const accounts = {
+    activeAccountId: 'acc-2',
+    accounts: [
+      { accountId: 'acc-1', loginName: 'alice' },
+      { accountId: 'acc-2', loginName: 'bob' },
+    ],
+  };
+  assert.equal(activeAccountOf(accounts)?.loginName, 'bob');
+  assert.equal(activeAccountText(accounts), 'bob');
+  assert.equal(activeAccountText({ accounts: [], activeAccountId: '' }), '尚未认证账号');
+  assert.equal(activeAccountText({ accounts: [], activeAccountId: 'acc-x' }), 'acc-x（不在账号列表中）');
+  assert.equal(activeAccountText(undefined), '未读取');
+  assert.equal(activeAccountOf(undefined), undefined);
+});
+
+test('认证挑战类型：只有可识别且需要秘密的挑战收集输入', () => {
+  for (const kind of ['password', 'emailCode', 'guardCode']) {
+    const meta = challengeKindMeta(kind);
+    assert.equal(meta.secret, true);
+    assert.equal(meta.blocked, false);
+    assert.notEqual(meta.placeholder, '');
+  }
+  assert.equal(
+    challengeKindMeta('guardCode').description,
+    'Steam Guard 验证码，请按 Steam 本次提示，从邮箱或手机令牌中获取。',
+  );
+  const device = challengeKindMeta('deviceApproval');
+  assert.equal(device.secret, false);
+  assert.equal(device.blocked, false);
+  assert.match(device.description, /Steam 手机应用/);
+  const unknown = challengeKindMeta('unknown');
+  assert.equal(unknown.blocked, true);
+  assert.equal(unknown.secret, false);
+  assert.match(unknown.description, /不在此收集/);
+  assert.equal(challengeKindMeta('sms').blocked, true);
+  assert.equal(challengeKindMeta(undefined).label, '未返回挑战类型');
+});
+
+test('挑战有效期以收到回执的时刻起算', () => {
+  const received = 1_000_000;
+  assert.equal(challengeDeadline(60_000, received), 1_060_000);
+  assert.equal(challengeDeadline(0, received), undefined);
+  assert.equal(challengeDeadline(undefined, received), undefined);
+  assert.equal(challengeRemainingText(undefined, received), '未返回有效期');
+  assert.equal(challengeRemainingText(1_060_000, received), '约 1 分 0 秒后过期');
+  assert.equal(challengeRemainingText(1_030_000, received), '约 30 秒后过期');
+  assert.match(challengeRemainingText(999_000, received), /可能已过期/);
+  assert.equal(challengeExpired(1_060_000, received), false);
+  assert.equal(challengeExpired(1_000_000, received), true);
+  assert.equal(challengeExpired(undefined, received), false);
+});
+
+test('实例市场标签只在有稳定市场 ID 时出现', () => {
+  assert.deepEqual(instanceMarketTag({ marketGameId: 'steam:terraria', marketGameName: 'Terraria' }), {
+    id: 'steam:terraria',
+    label: 'Terraria',
+  });
+  assert.deepEqual(instanceMarketTag({ marketGameId: 'steam:terraria' }), {
+    id: 'steam:terraria',
+    label: 'steam:terraria',
+  });
+  assert.equal(instanceMarketTag({ marketGameName: 'Terraria' }), undefined);
+  assert.equal(instanceMarketTag({ marketGameId: '  ' }), undefined);
+});
+
+test('实例维护动作文案与重装二次确认', () => {
+  assert.equal(maintenanceActionMeta('update').label, '更新');
+  assert.match(maintenanceActionMeta('update').description, /\+app_update/);
+  assert.match(maintenanceActionMeta('validate').description, /覆盖已修改的原版文件/);
+  const reinstall = maintenanceActionMeta('reinstall');
+  assert.equal(reinstall.danger, true);
+  assert.match(reinstall.description, /删除该实例部署目录的全部内容/);
+  assert.match(maintenanceConfirmError('reinstall', false) ?? '', /勾选确认/);
+  assert.equal(maintenanceConfirmError('reinstall', true), undefined);
+  assert.equal(maintenanceConfirmError('update', false), undefined);
+  assert.equal(directoryOwnerText(' 泰拉瑞亚 ', '/srv/gsm/terraria'), '泰拉瑞亚 · /srv/gsm/terraria');
+  assert.equal(directoryOwnerText('', ''), '未命名实例 · （目录未读取）');
+});
+
+test('维护可用性：必须带市场游戏 ID 且确实已停止', () => {
+  assert.deepEqual(
+    maintenanceBlockers({ status: 'normal', state: 'stopped', marketGameId: 'steam:terraria' }),
+    [],
+  );
+  assert.deepEqual(
+    maintenanceBlockers({ status: 'normal', state: 'exited', marketGameId: 'steam:terraria' }),
+    [],
+  );
+  assert.match(maintenanceBlockers({ status: 'normal', state: 'stopped' })[0], /没有市场游戏 ID/);
+  assert.match(
+    maintenanceBlockers({ status: 'normal', state: 'running', marketGameId: 'steam:terraria' })[0],
+    /要求实例已停止/,
+  );
+  assert.match(
+    maintenanceBlockers({ status: 'normal', state: 'unknown', marketGameId: 'steam:terraria' })[0],
+    /不能当作已停止/,
+  );
+  const offline = maintenanceBlockers({ status: 'nodeOffline', state: 'unknown', marketGameId: 'steam:terraria' });
+  assert.equal(offline.length, 2);
+  assert.match(offline[0], /节点离线/);
+  const deploying = maintenanceBlockers({ status: 'deploying', state: 'stopped', marketGameId: 'steam:terraria' });
+  assert.match(deploying[0], /已有 Steam 部署\/维护操作/);
+  assert.match(
+    maintenanceBlockers({ status: 'deleting', state: 'stopped', marketGameId: 'steam:terraria' })[0],
+    /删除流程/,
+  );
+  assert.match(
+    maintenanceBlockers({ status: 'creating', state: 'stopped', marketGameId: 'steam:terraria' })[0],
+    /创建中/,
+  );
+  assert.deepEqual(maintenanceBlockers(undefined), ['实例详情尚未读取']);
+});
+
+test('认证操作说明不重放凭证', () => {
+  assert.equal(authOperationNote(undefined), '');
+  const running = { operationId: 'o', nodeId: 'n', phase: 'running', action: 'auth' };
+  assert.match(authOperationNote(running), /不会在任务或日志里保留/);
+  assert.match(authOperationNote(running), /还没有返回需要填写的下一步/);
+  assert.match(authOperationNote(running, true), /本次应答已提交/);
+  assert.match(authOperationNote(running, true), /不要重复提交同一挑战/);
+  assert.match(authOperationNote({ ...running, phase: 'pending' }), /认证已受理/);
+  const withChallenge = {
+    ...running,
+    challenge: { id: 'challenge-1', kind: 'password', expiresInMs: 60_000 },
+  };
+  assert.match(authOperationNote(withChallenge), /按上方提示完成本次挑战/);
+  assert.match(authOperationNote(withChallenge, true), /本次应答已提交/);
+  const needsReview = authOperationNote({ ...running, phase: 'needsReview' });
+  assert.match(needsReview, /人工核查/);
+  assert.match(needsReview, /原操作编号/);
+  assert.match(needsReview, /重新读取/);
+  assert.doesNotMatch(needsReview, /重新发起/);
+  assert.match(authOperationNote({ ...running, phase: 'failed' }), /不能重放/);
+  assert.match(authOperationNote({ ...running, phase: 'succeeded' }), /认证已完成/);
+  assert.match(authOperationNote({ ...running, phase: 'weird' }), /未识别的阶段/);
+});
+
+test('挑战按每次有效快照计时，进行中失败继续查询，交错旧回执不写回', () => {
+  assert.deepEqual(challengeDeadlineAt({ id: 'challenge-1', expiresInMs: 60_000 }, 1_000), {
+    id: 'challenge-1',
+    at: 61_000,
+  });
+  // 1.5 秒后的快照剩余 58.5 秒：按新快照重算，截止点不变，不会双倍倒计时
+  assert.deepEqual(
+    challengeDeadlineAt({ id: 'challenge-1', expiresInMs: 58_500 }, 2_500),
+    { id: 'challenge-1', at: 61_000 },
+  );
+  assert.deepEqual(challengeDeadlineAt({ id: 'challenge-2', expiresInMs: 30_000 }, 5_000), {
+    id: 'challenge-2',
+    at: 35_000,
+  });
+  assert.equal(challengeDeadlineAt({ id: 'challenge-1', expiresInMs: 0 }, 1_000), undefined);
+  assert.equal(challengeDeadlineAt(undefined, 1_000), undefined);
+
+  // 进行中读取失败仍继续查询；只有终态/待核查的显式重读失败才停
+  assert.equal(pollRetryDelayMs(false), 4_000);
+  assert.equal(pollRetryDelayMs(true), undefined);
+
+  // 交错的旧读取代次不一致时不能写回，避免覆盖新挑战或新状态
+  assert.equal(steamReadApplies(3, 3), true);
+  assert.equal(steamReadApplies(2, 3), false);
+});
+
+test('迟到的应答回执只写回仍进行中的同一操作', () => {
+  const submitted = { operationId: 'op-1', challengeId: 'c1' };
+  assert.equal(
+    steamAnswerStillApplies({ operationId: 'op-1', phase: 'running', challengeId: '' }, submitted),
+    true,
+  );
+  assert.equal(
+    steamAnswerStillApplies({ operationId: 'op-1', phase: 'running', challengeId: 'c1' }, submitted),
+    true,
+  );
+  assert.equal(
+    steamAnswerStillApplies({ operationId: 'op-1', phase: 'pending', challengeId: '' }, submitted),
+    true,
+  );
+  // 已换成新挑战：旧回执不能写回
+  assert.equal(
+    steamAnswerStillApplies({ operationId: 'op-1', phase: 'running', challengeId: 'c2' }, submitted),
+    false,
+  );
+  // 终态/待核查：一律不可写旧回执
+  for (const phase of ['failed', 'succeeded', 'cancelled', 'needsReview']) {
+    assert.equal(
+      steamAnswerStillApplies({ operationId: 'op-1', phase, challengeId: '' }, submitted),
+      false,
+    );
+  }
+  // 换了操作编号（重新发起认证）：旧回执不能写回
+  assert.equal(
+    steamAnswerStillApplies({ operationId: 'op-2', phase: 'running', challengeId: '' }, submitted),
+    false,
+  );
+  // 交错：204 回来时快照已是 failed，即使挑战编号相同也不能写旧回执
+  assert.equal(
+    steamAnswerStillApplies({ operationId: 'op-1', phase: 'failed', challengeId: 'c1' }, submitted),
+    false,
+  );
+});
+
+test('部署弹窗不因建议目录后台刷新而重置已编辑草稿', () => {
+  const source = readFileSync(
+    new URL('../src/pages/deployments/DeployGameDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  // 建议目录只用于打开时初始化；不在依赖里，后台重新校验不会清空名称/目录/登录方式
+  assert.match(
+    source,
+    /setDirectory\(suggestedDirectory\);[\s\S]*?\}, \[visible, game\.marketGameId, game\.name\]\);/,
+  );
+  assert.doesNotMatch(source, /\}, \[visible, game\.marketGameId, game\.name, suggestedDirectory\]\);/);
+  // 部署校验沿用目录页确认过的平台，避免节点 OS 缺失时把 Linux 当 Windows 拦下
+  assert.match(
+    source,
+    /nodeOs: \(catalog\.platform \?\? ''\)\.trim\(\) === '' \? node\.os : catalog\.platform/,
+  );
+});
+
+test('部署相关实例状态词：部署中与部署失败', () => {
+  const deploying = instanceStatusMeta('deploying');
+  assert.equal(deploying.label, '部署中');
+  assert.equal(deploying.tone, 'blue');
+  assert.equal(deploying.kind, 'deploying');
+  assert.equal(deploying.offline, false);
+  const failed = instanceStatusMeta('deploymentFailed');
+  assert.equal(failed.label, '部署失败');
+  assert.equal(failed.tone, 'red');
+  assert.equal(failed.kind, 'deploymentFailed');
+  assert.equal(instanceStatusOf({ status: 'deploying' }).kind, 'deploying');
+  // 旧响应缺 status 时仍只按 deleting 回退，部署状态不参与推断
+  assert.equal(instanceStatusOf({}).kind, 'normal');
+  assert.match(
+    instanceStatusNote({ status: 'deploying', state: 'stopped', observedAt: '2026-12-12T00:00:00Z' }),
+    /Steam 部署或维护操作进行中/,
+  );
+  assert.match(
+    instanceStatusNote({ status: 'deploymentFailed', state: 'stopped' }),
+    /最近一次 Steam 部署失败/,
+  );
+});

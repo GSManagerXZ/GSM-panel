@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +18,7 @@ import {
   mergeTaskPage,
   parseTaskStreamEvent,
   retainedTaskDetail,
+  taskProgressView,
   tasksStreamUrl,
   taskTypeLabel,
   upsertTaskList,
@@ -340,12 +342,13 @@ test('界面结构核验：左上角异步任务抽屉、Toast 通知与实例�
   assert.doesNotMatch(detail, /pendingStack/);
 
   // 实例详情侧边栏已删除「前台资源」「已保存配置」目录，摘要卡位于终端上方，终端支持宽度与右下角调节
-  assert.doesNotMatch(detail, /railNav/);
+  // 当前保留的只是控制台 / 游戏配置的视图切换导航（aria-label="实例视图"），不是旧的资源目录
+  assert.match(detail, /aria-label="实例视图"/);
   assert.doesNotMatch(detail, /factStack/);
+  // 控制台只是视图切换按钮，不是旧的侧栏目录；旧的「前台资源」「已保存配置」目录不再存在
   assert.doesNotMatch(detail, /id="instance-resources"/);
   assert.doesNotMatch(detail, /id="instance-config"/);
   assert.doesNotMatch(detail, />\s*已保存配置\s*</);
-  assert.doesNotMatch(detail, />\s*控制台\s*</);
   const stripIndex = detail.indexOf('styles.factStrip');
   const terminalIndex = detail.indexOf('<TerminalPanel');
   assert.ok(stripIndex !== -1 && terminalIndex !== -1 && stripIndex < terminalIndex, '实例摘要卡应位于终端顶端');
@@ -357,4 +360,60 @@ test('界面结构核验：左上角异步任务抽屉、Toast 通知与实例�
   assert.match(resources, /IconArrowUp/);
   assert.match(resources, /IconDownload/);
   assert.match(resources, /IconUpload/);
+});
+
+test('Steam 任务的实时快照按实际字节更新，不使用旧百分比字段', async () => {
+  // Node 直跑测试时仅补齐现有格式化模块依赖的两个扩展名，不改正式构建解析。
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const extensionless = specifier === '../api/http' || specifier === '../lib/requestProgress';
+      return nextResolve(extensionless ? `${specifier}.ts` : specifier, context);
+    },
+  });
+  const { formatBytes } = await import('../src/lib/format.ts').finally(() => hook.deregister());
+  const id = '637e7777-5ac1-49f6-8c0f-9d515e78af3f';
+  const tail = ` 操作编号：${id}`;
+  const phase = '正在下载游戏';
+  const base = sampleTask({ type: 'steam.install', status: 'running', progress: 2 });
+  const view = (message) => {
+    const event = parseTaskStreamEvent(JSON.stringify({ type: 'task', task: { ...base, message } }));
+    assert.equal(event?.type, 'task');
+    return taskProgressView(event.task, formatBytes);
+  };
+  assert.deepEqual(view(`${phase}（1037150145/7180013985 字节）${tail}`), {
+    percent: 14.4,
+    message: `${phase}（989 MiB / 6.7 GiB）${tail}`,
+  });
+  assert.equal(view(`${phase}（2074300290/7180013985 字节）${tail}`).percent, 28.8);
+  assert.equal(view(`${phase}（0/7180013985 字节）${tail}`).percent, 0);
+  assert.equal(view(`正在校验游戏文件（7180013985/7180013985 字节）${tail}`).percent, 99.9);
+  assert.deepEqual(view(`正在校验游戏文件（9007199254740993/9007199254740993 字节）${tail}`), {
+    percent: 99.9,
+    message: `正在校验游戏文件（9007199254740993 字节 / 9007199254740993 字节）${tail}`,
+  });
+  assert.equal(view(`${phase}${tail}`).percent, undefined);
+  assert.deepEqual(view(`${phase}（7180013986/7180013985 字节）${tail}`), { message: `${phase}${tail}` });
+  assert.equal(view(`正在下载 SteamCMD 更新（1037150145/7180013985 字节）${tail}`).percent, undefined);
+});
+
+test('Steam 缺少可信字节时忽略旧百分比，明确成功及其他任务不受影响', () => {
+  const base = sampleTask({ type: 'steam.install', status: 'running', progress: 2, message: '' });
+  for (const status of ['queued', 'running', 'failed', 'interrupted']) {
+    assert.equal(taskProgressView({ ...base, status }, String).percent, undefined);
+  }
+  assert.equal(taskProgressView({ ...base, status: 'succeeded', progress: 100 }, String).percent, 100);
+  assert.equal(taskProgressView({ ...base, type: 'instance.start' }, String).percent, 2);
+});
+
+test('Steam 任务类型显示中文名，未知子类型有通用名', () => {
+  assert.equal(taskTypeLabel('steam.install'), 'Steam 首次部署');
+  assert.equal(taskTypeLabel('steam.update'), 'Steam 更新');
+  assert.equal(taskTypeLabel('steam.validate'), 'Steam 校验完整性');
+  assert.equal(taskTypeLabel('steam.reinstall'), 'Steam 重装');
+  assert.equal(taskTypeLabel('steam.auth'), 'Steam 账号认证');
+  assert.equal(taskTypeLabel('steam.deleteaccount'), 'Steam 删除账号缓存');
+  assert.equal(taskTypeLabel('steam.probe'), 'Steam 环境探测');
+  assert.equal(taskTypeLabel('steam.somethingElse'), 'Steam 游戏部署');
+  assert.equal(taskTypeLabel('instance.start'), '启动实例');
+  assert.equal(taskTypeLabel(''), '异步任务');
 });

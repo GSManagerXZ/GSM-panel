@@ -63,9 +63,12 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
   const options = optionsResource.data;
   const currentBase = options?.basePath ?? '';
   const suggested = options?.suggestedPath ?? '';
+  // 读到平台前保持 Windows 的保存按钮（禁用）；确认 Linux 后隐藏，避免误报保存
+  const linux = options !== undefined && /^linux/i.test((options.os ?? '').trim());
+  const windows = !linux;
 
   const save = async () => {
-    if (nodeId === '' || saving) {
+    if (nodeId === '' || saving || !windows) {
       return;
     }
     const validation = validateBasePath(value);
@@ -107,21 +110,23 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
           <Button onClick={onClose} disabled={saving}>
             关闭
           </Button>
-          <Button
-            type="primary"
-            theme="solid"
-            loading={saving}
-            disabled={saving || nodeId === '' || options === undefined}
-            onClick={() => void save()}
-          >
-            保存起点
-          </Button>
+          {windows ? (
+            <Button
+              type="primary"
+              theme="solid"
+              loading={saving}
+              disabled={saving || nodeId === '' || options === undefined}
+              onClick={() => void save()}
+            >
+              保存起点
+            </Button>
+          ) : null}
         </div>
       }
     >
       <p className={styles.dialogNote}>
-        每个节点可以配置自己的建议起点。创建实例时面板用它加唯一子目录生成建议目录；
-        这不是强制工作根，用户仍可选择已有目录或手填合法宿主路径。
+        Windows 节点可配置建议起点；Linux 节点跟随脚本授权根，不在此编辑。
+        创建实例或部署时仍可选择已有目录或手填合法宿主路径，这不是强制工作根。
       </p>
 
       {nodesResource.error === undefined ? null : (
@@ -186,9 +191,11 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
         <>
           <dl className={styles.factList}>
             <div className={styles.factRow}>
-              <dt>当前起点</dt>
+              <dt>{windows ? '当前起点' : '当前授权根'}</dt>
               <dd>
-                <span className={styles.mono}>{currentBase === '' ? '未配置' : currentBase}</span>
+                <span className={styles.mono}>
+                  {currentBase === '' ? (windows ? '未配置' : '未核实到授权根') : currentBase}
+                </span>
               </dd>
             </div>
             <div className={styles.factRow}>
@@ -203,23 +210,31 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
             </div>
           </dl>
 
-          <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="base-path-value">
-              新的建议起点
-            </label>
-            <Input
-              id="base-path-value"
-              value={value}
-              disabled={saving}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={options.os !== undefined && /^win/i.test(options.os) ? 'D:\\GSM' : '/srv/gsm'}
-              onChange={setValue}
+          {windows ? (
+            <div className={styles.field}>
+              <label className={styles.fieldLabel} htmlFor="base-path-value">
+                新的建议起点
+              </label>
+              <Input
+                id="base-path-value"
+                value={value}
+                disabled={saving}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="D:\\GSM"
+                onChange={setValue}
+              />
+              <p className={styles.fieldHelp}>
+                必须是绝对路径。保存后只影响之后创建的建议目录；已有实例的工作目录不受影响。
+              </p>
+            </div>
+          ) : (
+            <InlineNotice
+              type="info"
+              title="Linux 节点跟随脚本授权根"
+              description="这里不能修改共用起点；节点按脚本授权根生成建议目录。需要其他路径时，请在创建实例或每次部署时手填合法绝对路径。"
             />
-            <p className={styles.fieldHelp}>
-              必须是绝对路径。保存后只影响之后创建的建议目录；已有实例的工作目录不受影响。
-            </p>
-          </div>
+          )}
         </>
       )}
 

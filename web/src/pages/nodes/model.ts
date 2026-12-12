@@ -85,6 +85,46 @@ export function locationText(node: { os?: string; arch?: string }): string {
   return os !== '' ? os : arch !== '' ? arch : '—';
 }
 
+/** 只有节点实际报告 Windows 时才展示/接受 SteamCMD 目录 */
+export function isWindowsNodeOs(os?: string): boolean {
+  return /^win/i.test((os ?? '').trim());
+}
+
+export function steamcmdDirectoryText(value?: string): string {
+  const text = (value ?? '').trim();
+  return text === '' ? '未配置' : text;
+}
+
+const STEAMCMD_DIRECTORY_MAX = 512;
+
+/**
+ * SteamCMD 安装目录：目录内应有 steamcmd.exe。
+ * 只校验形状（Windows 绝对路径、非根目录），保存路径不等于远端已验证；
+ * 可执行文件是否存在与平台是否匹配由目标节点的部署预检确认。
+ */
+export function validateSteamcmdDirectory(value: string): string | undefined {
+  const text = value.trim();
+  if (text === '') {
+    return undefined;
+  }
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(text)) {
+    return 'SteamCMD 目录不能包含控制字符';
+  }
+  if (text.length > STEAMCMD_DIRECTORY_MAX) {
+    return `SteamCMD 目录过长（最多 ${STEAMCMD_DIRECTORY_MAX} 个字符）`;
+  }
+  if (!/^[A-Za-z]:[\\/]/.test(text) && !/^\\\\[^\\]/.test(text)) {
+    return '请填写 Windows 绝对路径，例如 D:\\SteamCMD';
+  }
+  if (/^[A-Za-z]:[\\/]$/.test(text)) {
+    return '不要把盘符根目录作为 SteamCMD 目录';
+  }
+  if (text.split(/[\\/]+/).some((segment) => segment === '..')) {
+    return 'SteamCMD 目录不能包含上级目录（..）';
+  }
+  return undefined;
+}
+
 export function fingerprintText(fingerprint?: string): string {
   const value = (fingerprint ?? '').trim();
   return value === '' ? '未指定（校验系统信任）' : value;
@@ -464,6 +504,10 @@ export interface NodeDraftInput {
   fingerprint: string;
   /** 编辑时显式清除已有指纹，提交空串；不清除时空串表示保留 */
   clearFingerprint: boolean;
+  /** Windows 节点 SteamCMD 安装目录；仅当 windowsNode 为真时提交，空串表示清除 */
+  steamcmdDirectory?: string;
+  /** 当前节点是已核实的 Windows 节点；非 Windows 不提交该字段 */
+  windowsNode?: boolean;
 }
 
 export interface NodeDraftErrors {
@@ -471,6 +515,7 @@ export interface NodeDraftErrors {
   endpoint?: string;
   token?: string;
   fingerprint?: string;
+  steamcmdDirectory?: string;
 }
 
 const ENDPOINT_PATTERN = /^https?:\/\/\S+$/i;
@@ -509,6 +554,12 @@ export function validateNodeDraft(
   if (input.clearFingerprint && input.fingerprint.trim() !== '') {
     errors.fingerprint = '已选择清除指纹，不要再填写新指纹';
   }
+  if (input.windowsNode === true) {
+    const directoryError = validateSteamcmdDirectory(input.steamcmdDirectory ?? '');
+    if (directoryError !== undefined) {
+      errors.steamcmdDirectory = directoryError;
+    }
+  }
   return errors;
 }
 
@@ -518,6 +569,8 @@ export interface NodePayload {
   token?: string;
   /** 空串只在编辑时表示删除指纹 */
   fingerprint?: string;
+  /** Windows 节点：省略保留，空串清除 */
+  steamcmdDirectory?: string;
 }
 
 /**
@@ -547,6 +600,10 @@ export function buildNodePayload(
     if (fingerprint !== '') {
       payload.fingerprint = fingerprint;
     }
+  }
+  // Windows 节点始终提交该字段：空串表示清除已保存目录，避免「留空保留」与「清除」混淆
+  if (input.windowsNode === true) {
+    payload.steamcmdDirectory = (input.steamcmdDirectory ?? '').trim();
   }
   return { ok: true, payload };
 }

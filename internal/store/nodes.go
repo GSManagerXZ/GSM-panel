@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS panel_nodes (
  fingerprint TEXT NOT NULL DEFAULT '',
  maintenance INTEGER NOT NULL DEFAULT 0 CHECK (maintenance IN (0, 1)),
  last_seen_ns INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS panel_node_steamcmd (
+ node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,
+ directory TEXT NOT NULL
 );`
 
 var (
@@ -25,20 +29,21 @@ var (
 )
 
 type Node struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Endpoint    string     `json:"endpoint"`
-	Token       string     `json:"-"`
-	Fingerprint string     `json:"fingerprint,omitempty"`
-	Maintenance bool       `json:"-"`
-	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
+	ID                string     `json:"id"`
+	Name              string     `json:"name"`
+	Endpoint          string     `json:"endpoint"`
+	Token             string     `json:"-"`
+	Fingerprint       string     `json:"fingerprint,omitempty"`
+	Maintenance       bool       `json:"-"`
+	LastSeenAt        *time.Time `json:"lastSeenAt,omitempty"`
+	SteamCMDDirectory string     `json:"steamcmdDirectory,omitempty"`
 }
 
-const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns`
+const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns, COALESCE((SELECT directory FROM panel_node_steamcmd WHERE node_id=panel_nodes.id),'')`
 
 func scanNode(row interface{ Scan(...any) error }) (n Node, err error) {
 	var seen int64
-	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen)
+	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen, &n.SteamCMDDirectory)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNodeNotFound
 	}
@@ -76,8 +81,24 @@ func (s *Store) AddNode(ctx context.Context, n Node, seen time.Time) error {
 }
 
 func (s *Store) UpdateNode(ctx context.Context, n Node) error {
-	r, err := s.db.ExecContext(ctx, `UPDATE panel_nodes SET name=?,endpoint=?,token=?,fingerprint=? WHERE id=?`, n.Name, n.Endpoint, n.Token, n.Fingerprint, n.ID)
-	return nodeChanged(r, err, ErrNodeNotFound)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `UPDATE panel_nodes SET name=?,endpoint=?,token=?,fingerprint=? WHERE id=?`, n.Name, n.Endpoint, n.Token, n.Fingerprint, n.ID)
+	if err := nodeChanged(r, err, ErrNodeNotFound); err != nil {
+		return err
+	}
+	if n.SteamCMDDirectory == "" {
+		_, err = tx.ExecContext(ctx, `DELETE FROM panel_node_steamcmd WHERE node_id=?`, n.ID)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO panel_node_steamcmd(node_id,directory) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET directory=excluded.directory`, n.ID, n.SteamCMDDirectory)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SetNodeMaintenance(ctx context.Context, id string, maintenance bool) error {

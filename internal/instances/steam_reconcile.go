@@ -1,0 +1,318 @@
+package instances
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+)
+
+func steamDone(phase string) bool {
+	return phase == "failed" || phase == "cancelled" || phase == "succeeded"
+}
+
+func (s *Service) runSteam(ctx context.Context) {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		rows, err := s.db.DueSteamOperations(ctx)
+		s.lifecycleDiagnosticIf(ctx, "读取待核对 Steam 任务失败", err)
+		var wg sync.WaitGroup
+		slots := make(chan struct{}, 8)
+		for _, row := range rows {
+			if ctx.Err() != nil {
+				break
+			}
+			slots <- struct{}{}
+			wg.Go(func() {
+				defer func() { <-slots }()
+				s.lifecycleDiagnosticIf(ctx, "核对原 Steam 操作失败", s.reconcileSteam(ctx, row.ID))
+			})
+		}
+		wg.Wait()
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Service) reconcileSteam(ctx context.Context, id string) error {
+	defer s.lock("steam:" + id)()
+	row, err := s.db.SteamOperation(ctx, id)
+	if err != nil {
+		return err
+	}
+	var op steamOperation
+	if err = json.Unmarshal(row.Data, &op); err != nil {
+		return err
+	}
+	if steamDone(row.Status) {
+		s.mirrorSteam(ctx, row, op)
+		return nil
+	}
+	if op.SaveSent || op.Phase == "savingInstance" {
+		return s.saveSteamInstance(ctx, &row, &op)
+	}
+	result, err := s.wire.Task(ctx, row.NodeID, instancewire.Steam, steamActions[op.Action].submit, id, op.TaskID)
+	op.Progress = nil
+	if err != nil || !catalogRemoteID(result.TaskID) || op.TaskID != "" && result.TaskID != op.TaskID {
+		op.Phase, op.Error = "needsReview", "未能读取原节点任务，保留原操作等待对账，请勿重发"
+		return s.writeSteam(ctx, &row, op)
+	}
+	op.TaskID, op.Error = result.TaskID, ""
+	switch result.State {
+	case "running":
+		if result.Queued {
+			op.Phase = "pending"
+			break
+		}
+		op.Phase = "running"
+		if p := result.Progress; p != nil {
+			phase, counted := steamProgressPhase(op.Action, p.Phase)
+			if phase != "" {
+				op.Progress = &SteamProgress{Phase: phase}
+				if counted && p.GetTotalBytes() > 0 && p.BytesTransferred <= p.GetTotalBytes() {
+					op.Progress.Bytes = strconv.FormatUint(p.BytesTransferred, 10)
+					op.Progress.TotalBytes = strconv.FormatUint(p.GetTotalBytes(), 10)
+				}
+			}
+		}
+	case "failed":
+		op.Phase, op.Error = "failed", steamFailure(op.Action, result.Message)
+		if result.Cancelled {
+			op.Phase, op.Error = "cancelled", "节点已确认取消原 Steam 任务"
+		}
+	case "succeeded":
+		if !steamReceipt(&op, result.Result) {
+			op.Phase, op.Error = "needsReview", "原任务成功回执与目标不符，保留目录和任务等待核查"
+			break
+		}
+		if op.Action == "install" {
+			op.Phase = "savingInstance"
+			if err := s.writeSteam(ctx, &row, op); err != nil {
+				return err
+			}
+			return s.saveSteamInstance(ctx, &row, &op)
+		}
+		op.Phase = "succeeded"
+	default:
+		op.Phase, op.Error = "needsReview", "节点未能确认原操作结果，已保留目录和占用，请勿重发"
+	}
+	return s.writeSteam(ctx, &row, op)
+}
+
+func steamReceipt(op *steamOperation, out map[string]any) bool {
+	switch op.Action {
+	case "auth":
+		account, _ := out["account"].(map[string]any)
+		id := catalogString(account, "accountId")
+		if out["cacheVerified"] != true || !catalogRemoteID(id) || op.AccountID != "" && op.AccountID != id {
+			return false
+		}
+		op.AccountID = id
+		return true
+	case "probe":
+		return out["ready"] == true && out["platform"] == op.Platform
+	case "deleteAccount":
+		return out["deleted"] == true && out["accountId"] == op.AccountID
+	default:
+		account, ok := out["accountId"]
+		return ok && (account == nil && op.AccountID == "" || account == op.AccountID) && out["completed"] == true && out["appId"] == op.AppID && catalogPathKey(op.Platform, catalogString(out, "directory")) == catalogPathKey(op.Platform, op.Directory)
+	}
+}
+
+// 任务卡只保存固定阶段。能否输入以原任务的实时挑战为准。
+func steamProgressPhase(action, phase string) (string, bool) {
+	if text := (map[string]string{
+		"checkingSteamCMD":    "正在检查 SteamCMD 更新",
+		"downloadingSteamCMD": "正在下载 SteamCMD 更新",
+		"installingSteamCMD":  "正在安装 SteamCMD 更新",
+		"loadingSteamAPI":     "正在加载 Steam API",
+		"unloadingSteamAPI":   "正在卸载 Steam API，等待进程退出",
+		"probing":             "正在检测 SteamCMD 启动",
+		"verifyingCache":      "正在验证此节点能否复用登录状态",
+		"connecting":          "正在连接 Steam",
+	})[phase]; text != "" {
+		return text, false
+	}
+	switch action {
+	case "auth":
+		return map[string]string{
+			"authenticating":     "正在等待 Steam 返回登录结果",
+			"waitingForInput":    "正在等待认证应答，请查看当前认证窗口",
+			"waitingForApproval": "请在 Steam 手机应用中确认本次登录",
+		}[phase], false
+	case "install", "update", "validate", "reinstall":
+		if phase == "checkingInstances" {
+			return "正在核对实例状态和部署目录", false
+		}
+		return map[string]string{
+			"downloading":   "正在下载游戏",
+			"verifying":     "正在校验游戏文件",
+			"preallocating": "正在分配空间",
+			"preparing":     "正在准备游戏文件",
+			"committing":    "正在写入游戏文件",
+		}[phase], true
+	}
+	return "", false
+}
+
+func steamExitMessage(text, message string) string {
+	const marker = "（退出码 "
+	if i := strings.LastIndex(message, marker); i >= 0 {
+		if number, _, found := strings.Cut(message[i+len(marker):], "）"); found {
+			if code, err := strconv.ParseInt(number, 10, 32); err == nil {
+				return fmt.Sprintf("%s（退出码 %d）", text, code)
+			}
+		}
+	}
+	return text
+}
+
+// 只映射可识别的原因，SteamCMD 输出和 RPC 原文不会写入面板。
+func steamFailure(action, message string) string {
+	switch {
+	case strings.HasPrefix(message, "[STEAM_DIRECTORY_DENIED]"):
+		return "节点服务账号无权访问或创建部署目录。请检查各级父目录的通行权限和目标位置的读写权限，或换用可写目录后重试"
+	case strings.HasPrefix(message, "[STEAM_DISK_FULL]"):
+		return steamExitMessage("SteamCMD 报告磁盘空间不足；请检查 SteamCMD 工作目录和游戏目录所在磁盘，释放空间后重试。已下载文件保留", message)
+	case strings.HasPrefix(message, "[STEAM_DISK_WRITE]"):
+		return steamExitMessage("SteamCMD 报告磁盘写入失败；请检查磁盘状态、可用空间和写入权限后重试。已下载文件保留", message)
+	case strings.HasPrefix(message, "[STEAM_ACCESS_DENIED]"):
+		return steamExitMessage("SteamCMD 报告访问被拒绝；请检查 SteamCMD 工作目录及游戏目录的权限后重试。已下载文件保留", message)
+	case strings.Contains(message, "Permission denied (os error 13)") || strings.Contains(message, "Access is denied. (os error 5)"):
+		return "操作系统拒绝了节点服务账号的访问。请核查部署目录及其父目录、工具目录和节点数据目录权限后重试"
+	case strings.HasPrefix(message, "[STEAM_START_FAILED]") || strings.Contains(message, "无法启动节点私有 SteamCMD 会话"):
+		return "节点无法启动 SteamCMD 私有会话。请核对部署插件版本、程序执行权限及进程限制后重试"
+	case strings.HasPrefix(message, "[STEAM_PROBE_FAILED]") || strings.Contains(message, "启动检测返回非零退出码"):
+		return "SteamCMD 启动检测未通过。请检查工具安装是否完整、能否完成自更新后重试"
+	case strings.HasPrefix(message, "[STEAM_AUTH_REJECTED]"):
+		return "SteamCMD 未确认本次登录成功；请核对认证信息和 Steam Guard 状态，并用新操作重新认证"
+	case strings.HasPrefix(message, "[STEAM_CHALLENGE_EXPIRED]"):
+		return "本次 Steam 验证已过期，请重新认证，不要重复提交之前的验证码"
+	case strings.HasPrefix(message, "[STEAM_PROMPT_UNSUPPORTED]"):
+		return "节点无法识别 SteamCMD 的认证提示，已停止输入。请核对 SteamCMD 和插件版本后重新认证"
+	case strings.HasPrefix(message, "[STEAM_CONNECTION_FAILED]"):
+		return "SteamCMD 未能连接 Steam，请检查节点网络和 Steam 服务状态后重试"
+	case strings.HasPrefix(message, "[STEAM_NATIVE_CHECK_FAILED]"):
+		return "原生进程插件未确认目标目录可用。请核查插件、实例停止状态和目录占用后重试"
+	case strings.HasPrefix(message, "[STEAM_DOCKER_CHECK_FAILED]"):
+		return "Docker 插件未确认目标目录可用。请核查插件、容器状态和挂载占用后重试"
+	case strings.HasPrefix(message, "[STEAM_INSTALL_FAILED]") || strings.Contains(message, "SteamCMD 下载或校验失败（退出码"):
+		return steamExitMessage("SteamCMD 已启动，但下载或校验失败，具体原因未确认；已下载文件不自动清理", message)
+	case strings.Contains(message, "STEAM_NO_SUBSCRIPTION"):
+		return steamExitMessage("此账号没有该游戏的下载许可，请显式选择有权的 Steam 账号", message)
+	case strings.Contains(message, "STEAM_AUTH_REQUIRED"):
+		return "Steam 登录已失效，请重新认证该节点账号"
+	case strings.Contains(message, "超时"):
+		return "SteamCMD 等待超时，请核查网络及认证挑战后重试"
+	case strings.Contains(message, "原对象身份") || strings.Contains(message, "没有足够证据"):
+		return "未证实原目录身份或独占归属，节点拒绝清理，请核查原目录"
+	case strings.Contains(message, "已有 Steam 部署回执"):
+		return "目录已有部署回执，请核查原实例，不要再次首次安装"
+	case strings.Contains(message, "重叠") || strings.Contains(message, "占用"):
+		return "目标或工具目录重叠或正在使用，请核查后重试"
+	case strings.Contains(message, "挑战") || strings.Contains(message, "回显"):
+		return "Steam 认证挑战过期、被拒绝或未能安全识别，请重新认证"
+	case action == "auth":
+		return "未能确认 Steam 登录及缓存复用，请检查账号授权和节点网络后重新认证"
+	case action == "probe":
+		return "节点 SteamCMD 执行探测失败，请核查工具目录、权限和网络后重试"
+	case action == "deleteAccount":
+		return "节点未完成账号缓存删除，请核实账号及在途任务后重试"
+	case action == "reinstall":
+		return "重装清理或下载失败，目录可能已部分变更，请核查原任务和备份"
+	default:
+		return "节点未完成 SteamCMD 下载或校验，请核查原任务、目录权限和网络；已有文件不自动清理"
+	}
+}
+
+func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamOperation) error {
+	persist, cancel := operationPersist(ctx)
+	defer cancel()
+	b, err := json.Marshal(op)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(b, row.Data) {
+		row.Data, row.Status = b, op.Phase
+		if op.Phase == "succeeded" && row.InstanceID != "" {
+			var creation []byte
+			if op.Action == "install" {
+				rec := Record{ID: row.InstanceID, RemoteID: op.RemoteID, NodeID: op.NodeID, NodeName: op.NodeName, Name: op.Name, Provider: op.Provider, Mode: catalogString(op.Config, "mode"), State: "stopped", Version: 1, Revision: 1, MarketGameID: op.MarketID, MarketGameName: op.GameName, SteamAccountID: op.AccountID, SteamDirectory: op.Directory, SteamAppID: op.AppID, SteamPorts: op.Ports, WorkDir: op.Directory, Directories: []Directory{{Path: op.Directory}}}
+				creation, err = json.Marshal(rec)
+				if err != nil {
+					return err
+				}
+			}
+			if err := s.db.FinishSteamGame(persist, *row, op.Provider, op.RemoteID, creation, op.AccountID); err != nil {
+				return err
+			}
+		} else {
+			ok, err := s.db.UpdateSteamOperation(persist, *row)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return store.ErrSteamBusy
+			}
+		}
+		row.Revision++
+		if steamDone(op.Phase) {
+			spec := steamActions[op.Action]
+			outcome := "failure"
+			if op.Phase == "succeeded" {
+				outcome = "success"
+			} else if op.Phase == "cancelled" {
+				outcome = "cancelled"
+			}
+			target := strings.Join([]string{op.NodeID, row.InstanceID, op.MarketID, op.AccountID, op.OperationID}, "/")
+			s.record(persist, Actor{User: op.User, IP: op.IP}, spec.code, spec.label+"："+strings.TrimSpace(op.NodeName+" "+op.GameName+" "+op.Name), target, outcome)
+			s.changed()
+		}
+	}
+	s.mirrorSteam(persist, *row, op)
+	return nil
+}
+
+func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamOperation) {
+	spec := steamActions[op.Action]
+	title := []rune(strings.TrimSpace(spec.label + "：" + op.NodeName + " " + op.Name))
+	update := store.ExternalTaskUpdate{ExternalKey: "steam:" + row.ID, OwnerID: row.OwnerID, TaskType: "steam." + strings.ToLower(op.Action), Title: string(title[:min(len(title), 240)]), Status: "running", Message: "正在核对节点任务"}
+	switch op.Phase {
+	case "pending":
+		update.Status, update.Message = "queued", "已受理，等待节点调度"
+	case "savingInstance":
+		update.Message = "下载已确认，正在保存实例"
+		if op.Error != "" {
+			update.Message = op.Error
+		}
+	case "needsReview":
+		update.Message = op.Error
+	case "failed", "cancelled":
+		update.Status, update.Error, update.Message = "failed", op.Error, ""
+	case "succeeded":
+		update.Status, update.Progress, update.Message = "succeeded", 100, "操作已完成"
+	default:
+		if p := op.Progress; p != nil {
+			update.Message = p.Phase
+			b, _ := strconv.ParseUint(p.Bytes, 10, 64)
+			t, _ := strconv.ParseUint(p.TotalBytes, 10, 64)
+			if t > 0 && b <= t {
+				update.Progress = min(99, int(float64(b)*100/float64(t)))
+				update.Message += fmt.Sprintf("（%d/%d 字节）", b, t)
+			}
+		}
+	}
+	update.Message = strings.TrimSpace(update.Message + " 操作编号：" + row.ID)
+	s.lifecycleDiagnosticIf(ctx, "同步 Steam 任务卡失败，稍后只重试同步", s.db.SyncSteamTask(ctx, row, update))
+}

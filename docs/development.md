@@ -12,7 +12,7 @@
 | --- | --- |
 | 账户与面板 | 两角色、用户和实例分配、账号与会话管理、API Key、普通用户及管理总览、操作日志、统计、面板配置；纳入 TOTP、SSO、用户工作台、多语言、布局自定义、卡片/资产配置、发行与升级管理。 |
 | 节点与宿主 | 多节点接入、版本/连接/状态/资源、插件能力发现、安装/启停/重载/卸载、节点包维护与回退；Linux Docker 镜像与容器环境管理、Java/运行环境管理。已有 SDK 网络能力按实际用例呈现。 |
-| 实例与控制 | 普通原生、原生 PTY、Linux Docker；创建、导入/迁出、复制、批量管理、启动/停止/重启/强停、更新/重装，命令、终端（输入/输出/缩放/接回）、日志、指标和可选限额，计划任务、事件、快捷操作、游戏状态查询与 RCON。 |
+| 实例与控制 | 普通原生、原生 PTY、Linux Docker；创建、导入/迁出、复制、批量管理、启动/停止/重启/强停、更新/校验/重装，命令、终端（输入/输出/缩放/接回）、日志、指标和可选限额，计划任务、事件、快捷操作、游戏状态查询与 RCON。 |
 | 文件与游戏生态 | 文件查看/编辑/增删移动、压缩解压、HTTPS 直传、离线下载与任务取消；游戏配置、模组/插件管理、模板、应用市场、一键部署 Minecraft、Steam 等游戏及程序。 |
 | 自动化与对接 | REST、MCP、开发者扩展协议、外部集成；实例可分配给多个普通用户，两种角色不变。到期是实例策略，不是账号或计费系统；商业发放、收费等另轮确定。 |
 
@@ -20,87 +20,104 @@
 
 **唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
-## 本轮：游戏预设与配置文件可视化
+## 本轮：游戏部署
 
-**已构建交付，未实测。** [使用、升级回退、制品摘要与验证记录](usage.md#游戏预设与配置文件可视化)。本轮已在 Panel 增加游戏预设、配置文件可视化，以及可经 REST/MCP 维护的面板级“本地”游戏预设。实例游戏预设是 Panel 元数据，文件只按用户显式保存写回。不新增 Agent 插件或公共 gRPC/Protobuf，不自动安装游戏、接受 EULA 或启停实例，也不实现下一阶段的游戏专属启动参数表单。保留下方当轮范围和验收基线；正式安装与回退、真实浏览器键盘/窄屏/HTTP 与 HTTPS 保存和真实节点验证仍待负责人验收。
+**2026-12-12 追加：Steam 安装与 Linux 授权目录衔接。** Windows 任务 116 的 SteamCMD 已启动但以退出码 8 失败，原始输出未留存，不能推断具体原因。节点对可明确识别的 SteamCMD 失败只记录固定分类、阶段和退出码，不保存原始输出、账号或秘密；面板展示可信分类及退出码，未知原因如实提示。Linux 文件管理授权根由文件执行器管理，Worker 可能仅有通行权。负责人明确选择由统一安装入口为节点运行账号管理当前授权根的必要读写权限，换根或撤销只处理可证实由脚本管理且未被外部修改的授权，不递归改动既有文件的权限或属主，不由 Worker 提权；须说明这使节点运行账号能够访问授权根内受该权限影响的数据，并保护其他主体的有效权限。实例和部署页面共享的默认目录应跟随当前节点脚本授权根变化，同时保留手动指定的合法绝对路径，不把默认目录当白名单；授权根变化不迁移既有实例或在途任务。可由现有安装器及业务插件配合面板完成，不修改宿主框架或公共 Protobuf；替代方案是借助文件执行器创建单个目录，但跨 RPC 目录身份绑定需要额外能力。用户还报告 Linux 输入密码后未出现预期手机令牌，按原操作核对插件版本、挑战与状态，不读取秘密或盲目重发。验证覆盖首装与更新、换根和撤销、已有 ACL、授权外正常路径、旧契约、脱敏及 Windows 固定错误分类；双平台按正式入口构建，真实 Steam 登录和下载仍待负责人验收。
 
-### 1. 用户路径与行为
+**2026-12-12 实施说明（优先于下方原计划，实机待验收）。** 负责人确认节点插件已就绪并将整轮交给本会话，包含部署页面。已接入 `steam.deployment` 0.1.0 及既有插件桥接；在 `process.native` 0.3.4 / `process.docker` 0.2.5 的 `instance.save` 增加只创建的 `createId`，不动宿主、SDK 或公共 Protobuf。随机返回的实例 ID 在保存回执丢失时无法核对，故先持久化 UUID，恢复只查 `instance.get`，不靠名称或路径认领。旧输入不变；升级和回退须核对在途任务并排空旧原生 Runner。安装、认证、缓存与清理均在节点插件；面板使用现有 gRPC，SQLite 短事务认领，按原提交键查任务。审核源、可用条目、页面对接和制品见[使用文档](usage.md#steam-游戏部署)。
 
-- 创建向导现有「实例内容与参数」步骤增加可选「游戏预设」；编辑实例沿用同一字段。选择器可输入文字搜索，按游戏/核心类型列出选项，例如「Minecraft（Paper）」；搜索匹配游戏名、核心类型和配置文件名。一个选项代表一个游戏/核心预设，预设可关联多份配置文件；不是为每个文件单独增加一个选项。默认「通用（未选择游戏预设）」，不根据名称、镜像、启动命令或节点系统自动猜游戏。预设与 native、PTY、Docker 运行方式独立；老实例记录缺少预设 ID 时显示通用状态。
-- 选中预设后，实例详情出现「游戏配置」入口，列出该游戏/核心类型对应的全部配置文件，标记存在、缺失、重复路径、不可读或格式不支持。存在且可解析的文件进入结构化编辑；未知字段仍显示并保留。格式不支持或文件结构有歧义时提供原始文本编辑入口，并明确提示原因。
-- 结构化编辑仅修改实例工作目录内的预设文件。读取与保存沿用当前实例文件授权、相对路径范围、文件版本及操作编号；保存前显示校验错误，文件版本或预设版本变化时拒绝覆盖并要求重新读取。有效受配普通用户沿用现有实例文件权限；不会因配置可视化额外开放其它实例或宿主路径。
-- 更改游戏预设只更新 Panel 元数据，不写入 Agent 的 `InstanceConfig`，不改变运行方式、启动命令、Docker 参数或游戏运行状态。若编辑只改了预设，不调用 `instance.save`、不改节点 revision，也不重启；同一表单还改了运行参数时，仍按原实例保存/重启契约处理这些参数。
-- 预设文件只呈现与编辑，不代替原始文件管理器。没有预设时仍可从「文件管理」手动处理文件；不自动创建缺失文件或补写模板默认值，不自动接受 EULA。
+**契约差异。** Windows 额外使用显式环境探测任务（`probeSteamEnvironment`），主动取消认证记录 `cancelSteamAuth`，均只记操作人、对象和结果。匿名 Linux 启动命令使用固定 Bash 模板和位置参数；按当前节点契约先设安装目录再登录。节点私有 Steam 缓存不挂入游戏容器，账号部署的 Linux 游戏直接运行游戏预设，更新/校验请使用停止态维护，不在容器启动时发起无凭据的账号登录。真实 Steam 登录、缓存隔离、各款启动、破坏性重装、浏览器与安装更新仍待负责人隔离验收。以下保留原任务范围及验收条件。
 
-### 2. MCSManager 固定版本覆盖清单
+唯一交由负责人指定的其它工具模型开发的是「游戏部署」页面本身的前端；除此之外，本轮任务范围内的 Panel 后端、OpenAPI/任务接线、顶栏与路由、节点管理 SteamCMD 路径、实例详情标签/更新/校验/重装等前后端均须完成。游戏部署页面后端还要提供该页所需的认证与账号管理 API；页面模型负责呈现当前账号 ID、添加/认证、切换和删除。它只接收已实现的 Panel API/类型，不负责其它页面；实现交付时最后附完整的页面前端对接说明，供负责人交给该模型。当前工作区的 `Game_container/` 是未跟踪目录，本轮只读参考。
 
-本轮以 MCSManager `da1cb82382750bbceed0783e54269cdf994042a6` 为固定功能基线。其 `INSTANCE_CONFIGS` 的 23 条文件定义与 87 条类别关联形成 21 个有文件映射的游戏/核心类型。源码的 `instanceConfigMap.ts` 实际提供 21 组字段定义；本轮按下列范围移植其中 8 组，其余 15 条文件定义使用对应解析器生成通用结构化编辑器。预设粒度是游戏/核心类型，一项预设包含该类型的多条文件映射；每条文件映射作为该预设下的一条配置文件定义。所有游戏类型与类别关联从固定提交的源清单读取，不凭文件名推断。相同文件名或相对路径在不同游戏/组件下分别保留定义；同一预设实际命中多个定义时显示冲突并拒绝预设写回。
+### 1. 目标、角色与页面边界
 
-| 游戏或组件 | 实例工作目录内的相对路径 | 解析器 | 本轮移植专用字段说明 |
-| --- | --- | --- | --- |
-| Minecraft Java | `server.properties` | Properties | 有 |
-| Minecraft Java | `eula.txt` | Properties | 有 |
-| Spigot | `spigot.yml` | YAML | 有 |
-| Bukkit | `bukkit.yml` | YAML | 有 |
-| BungeeCord | `config.yml` | YAML | 有 |
-| Velocity | `velocity.toml` | TOML | 无 |
-| Minecraft Bedrock / BDS | `server.properties` | Properties | 有 |
-| Mohist | `mohist-config/mohist.yml` | YAML | 无 |
-| Paper | `paper.yml` | YAML | 有 |
-| Paper | `config/paper-global.yml` | YAML | 无 |
-| Paper | `config/paper-world-defaults.yml` | YAML | 无 |
-| Purpur | `purpur.yml` | YAML | 有 |
-| Pufferfish | `pufferfish.yml` | YAML | 无 |
-| Geyser | `config.yml` | YAML | 无 |
-| MCDR | `config.yml` | YAML | 无 |
-| MCDR | `permission.yml` | YAML | 无 |
-| TShock / Terraria | `tshock/config.json` | JSON | 无 |
-| Forge | `config/fml.toml` | TOML | 无 |
-| NeoForge | `config/neoforge-server.toml` | TOML | 无 |
-| NeoForge | `config/neoforge-common.toml` | TOML | 无 |
-| Leaves | `leaves.yml` | YAML | 无 |
-| Terraria | `serverconfig.txt` | 行式键值（MCSM `properties_not_unicode`） | 无 |
-| Hytale | `config.json` | JSON | 无 |
+- 顶栏增加独立「游戏部署」入口。进入后**第一步先选择目标节点**；节点确定后，页面进入该节点的部署工作区，此后的环境校验、Steam 账号认证/切换、游戏目录与部署操作都必须显式针对当前节点，不允许跨节点沿用或误发。节点选择之后再选部署类型；首期只有 Steam 一个可用类型，不为尚未实现的游戏类型做假入口。按当前节点实际系统、架构、插件能力和本地镜像进行预检；未就绪时解释阻塞项，不显示可部署游戏列表。页面须提供切换目标节点的入口；每次切换均重新触发目标节点环境校验并刷新该节点的目录、账号与游戏可部署状态。切换时清除或重新验证仅对旧节点有效的草稿/选择，不将其静默带到新节点；已提交的异步部署操作继续绑定原节点，切换页面上下文不得取消、迁移或重放该操作。
+- 本轮游戏部署、Steam 账号认证、实例更新、校验和重装仅对超级管理开放；暂不实现或预留普通用户自行部署游戏的流程，不改变现有用户/实例授权模型。
+- 用户须确认或填写游戏部署目录。默认值读取现有每节点实例目录起点；未配置时，部署页可通过同一个节点实例选项设置保存共享值，并使用现有建议目录/目录预览能力。不得另存一份部署专属“默认路径”，也不得把目录起点变成路径白名单。
+- 完成安装后才在 Panel 中创建正式游戏实例、绑定市场游戏 ID 并显示标签。按现有实例创建行为，实例先保持停止；不因部署成功自动启动服务器。Linux 游戏实例统一使用 Docker；Windows 使用原生进程，默认类型为 PTY。Windows 各游戏的运行方式须逐个实际测试，确认适合后再把对应游戏预设从 PTY 调整为普通进程；未经验证不擅自改默认值。最终实例的启动命令应是下次启动使用的游戏运行命令，不用一个通用命令套所有游戏。
+- 游戏预设 `gamePresetId` 仍专用于配置文件可视化；市场游戏使用单独的稳定 `marketGameId`（首期 `steam:<清单键>`），不得从实例名、镜像、路径或启动命令推断。手动创建、未绑定市场 ID 的旧实例保持原行为。
 
-8 种专用字段定义对应 `common/server.properties`、`common/eula.txt`、`bukkit/bukkit.yml`、`bds/server.properties`、`bukkit/spigot.yml`、`bungeecord/config.yml`、`paper/paper.yml`、`purpur/purpur.yml`。字段说明只注释实际文件中存在的值，不因 schema 中有描述就向文件补默认键。Minecraft Java Properties 需兼容转义及 Unicode 转义值，包括 MCSM 对 `server.properties` 的 Unicode 写回处理。
+### 2. 3.0 游戏清单、启动命令与兼容边界
 
-### 3. 预设、解析器与复用边界
+- 清单基线是本机 3.0 仓 `C:\Users\17737\Code\Opensource\GameServerManager3\GameServerManager-网站` 的干净提交 `b63d018689baecc806dfc45829cf6eb93aaa0fb4`，源文件 `server/data/games/installgame.json`。该文件给出对象键、中文名、SteamCMD `appid`、提示、图片/商店/文档链接、`system`、`system_info`、匿名登录默认值、端口和旧 `memory` 等字段。实现时迁入 GSM4 的静态内置目录并对所有记录做结构校验；不在运行时从 GSM3 路径或可变远端地址拉清单。
+- 3.0 将 `system` 缺失或空列表视为所有平台；`system_info` 是其面板兼容信息，不能和实际目标系统混为一列。GSM4 应保留原值并显式归一化目标平台；只有确认目标运行方式、架构及启动预设兼容的记录才标成可部署。Linux 游戏运行统一使用 Docker，镜像只支持 Linux x86_64/amd64；SteamCMD 下载 helper 也在该 Linux 节点的 Docker 环境执行。Windows 使用宿主 SteamCMD 与原生进程，不创建 Docker 容器，游戏实例默认使用 PTY；逐个实际测试后，才可将已验证适合的游戏预设改为普通进程。Windows-only 游戏不出现在 Linux 默认可部署列表中；缺平台或缺可靠启动预设的条目不能仅凭 AppID 通过兼容检查。
+- **启动命令不能只从 `installgame.json` 推导。** 当前该文件只有 Terraria 一项明确 `start_command`；3.0 的 `gameDeployment.ts` 还会按 Windows/Linux 拉取独立实例市场清单，再以游戏名模糊匹配 `command`。这些远端数据未固定在当前 GSM3 仓，运行时模糊匹配也无法保证稳定映射。实现前必须冻结当时可取得的 Windows/Linux 命令快照，逐条对应到稳定清单键，形成每款游戏、每个平台的 `launchPreset`，其中包含启动命令和进程类型。Windows 普通进程的例外由负责人逐款实测后修改对应预设；预设修改用于后续创建的实例。没有准确匹配或审核的游戏保留为不可部署并给出具体原因，不得把另一款游戏的命令猜配过去。GSM4 不依赖 GSM3 服务在线。
+- 保留 3.0 卡片所需的中文名、封面 URL、商店/文档链接、提示、支持平台及端口，并可搜索游戏名；默认只显示所选节点当前可部署的平台条目。SteamCMD AppID 与 Steam 商店页面 AppID 是不同字段时分别保存，不互相替代。图片沿用源 URL，不把第三方 Steam 图片打进面板包。
+- 3.0 清单中的旧 `memory` 字段仅作为源清单信息，不映射为游戏实例的 CPU/内存等资源配置；本轮不提供游戏资源字段或资源默认值设置。
+- 容器基线见 [Game_container 使用说明](../../Game_container/README.md)：准确镜像 `docker.io/xiaozhu674/game_container:steam-games-latest`，SteamCMD `/opt/steamcmd/steamcmd.sh`，持久挂载 `/data`，当前只支持 `linux/amd64`，默认以 root 运行。游戏清单中要求非 root、依赖额外运行时或仅 Windows 的游戏必须逐项核实；当前 `process.docker` 未提供容器用户字段，不能因目录写了 Linux 就承诺镜像可运行。镜像未拉取时只显示人工命令 `docker pull docker.io/xiaozhu674/game_container:steam-games-latest` 与说明；不调用 pull、不自动替用户拉镜像。
 
-- 建立一个与节点运行方式、Agent 配置分离的游戏预设解析层。内置预设使用稳定的 `builtin:<id>` 标识；MCP 新建预设由 Panel 生成 `local:<UUID>`，`source` 由服务端确定且不可由请求伪造。界面按 `source=local` 在游戏类型名称后追加「（本地）」；标识命名空间独立，未来代码内置同名游戏也不会覆盖或认领本地预设。
-- 每个预设代表一个游戏/核心类型，包含稳定 ID、游戏类型名、显示名、定义版本及一组配置文件映射；每条文件定义含稳定文件 ID、实例目录相对路径、解析器 ID、分组/说明和可选字段描述。同一解析器与字段描述模型供内置与本地定义共用，不为每种游戏另写一份编辑器。`gamePresetId` 保存到 Panel 实例记录和创建/编辑操作回执中；不放入节点 `config`，不改 Agent wire format。
-- 解析器注册表提供 `properties`、YAML、TOML、JSON 和 MCSM Terraria 行式键值解析器。解析结果使用同一树形文档模型，保留原始文本、注释、顺序、未知字段和格式元数据；字段定义提供标签、帮助、数据类型、枚举选项及静态边界。当前值推断与字段描述共同决定文本、布尔、数字、枚举、数组/对象控件，不依赖每个游戏的自定义代码。
-- 保存只改动用户编辑的值，并保留未识别键、注释、空值、顺序与原文件格式；解析失败、歧义语法或不能无损写回时改为只读并可打开原始文本编辑。复用现有 YAML/TOML 依赖和标准库能力；先核实既有依赖能否满足保真要求，再评估是否增加依赖。
-- MCP 定义是纯声明数据：允许选择已实现的 parser ID 和字段类型，拒绝可执行脚本、模板代码、任意表达式及越出实例工作目录的绝对路径或 `..` 路径。自定义定义不携带实际游戏配置正文，不提供远程执行能力。
-- 共享预设可继续扩展下一阶段的实例专属字段；本轮只持久化选择的 `gamePresetId` 并复用字段描述基础，不渲染或提交游戏专属启动参数、Docker 选项或其它实例字段。后续可在同一解析层添加 `instanceFields`，而不混入现有 `InstanceConfig`。
+### 3. 节点预检、默认目录与跨端接口
 
-### 4. 持久化、REST/MCP、授权与审计
+- **Windows 节点：** 节点管理新增 `steamcmdDirectory`（SteamCMD 安装目录，目录内须有 `steamcmd.exe`；沿用 GSM3 `installPath` 语义）。只对 Agent 实际报告为 Windows 的节点展示/接受此字段，存于 Panel 节点记录；保存路径不等于远端文件已验证。部署预检由目标 Agent 确认可执行文件存在且能运行；未配置或无效时提示管理员前往节点管理修正，Panel 不下载/安装 SteamCMD。Windows 路径只用宿主 OS 权限，不增加额外目录白名单。
+- **Linux 节点：** 必须是 `linux/amd64`，`process.docker` 就绪且 `image.list` 可用；用实际镜像列表确认准确标签（可将 Docker Hub 默认的 `docker.io/` 前缀做确定性规范化，不能做宽泛模糊匹配）。镜像缺失、能力未就绪、架构不支持、连接身份不符分别返回不同的预检状态。禁止从 Panel、Agent 或 helper 容器执行拉取。
+- 部署目录沿用 `GET/PUT /api/v1/nodes/{nodeId}/instance-options` 的 `basePath`，存储仍是既有 `panel_instance_bases`。从部署页修改即与实例创建页共用；不同节点互不共享。没设置时先让管理员填写并保存共同的起点，再使用已有唯一目录建议；最终仍由管理员确认目标绝对路径。目录起点不是访问限制，不能强制所有实例在其子目录中。
+- 页面不直连 Agent，不持有节点令牌。对接初稿如下，实施时写入 `api/openapi.json` 并生成类型；最终契约以 OpenAPI 为准：
 
-- built-in 预设来自 Panel 静态注册表；local 预设写入 Panel SQLite 新表，保存 ID、类型名、显示名、当前版本、声明式文件定义、启用状态及更新时间。`panel_instances.data` 增加可选 `gamePresetId`；既有数据缺字段时按通用预设读取。更新数据库 schema，启动迁移不访问节点、不改既有实例配置。归档本地预设不删除仍被实例引用的定义：它不再出现在新选项中，已绑定实例仍能解析并查看；恢复可重新启用。
-- 补充 OpenAPI/REST 和 MCP 操作：`listGamePresets`、`getGamePreset`、`createLocalGamePreset`、`updateLocalGamePreset`、`archiveLocalGamePreset`。读取要求有效会话/API Key；创建、更新、归档只允许超级管理，同源 REST 与 MCP API Key 均复用现有角色授权。新增 MCP 工具按现有 `x-mcp-tool` 和 operationId allowlist 接线；本轮 MCP 只读写预设定义，不读取或修改游戏文件内容。
-- 本地预设创建由服务端生成 UUID 并按原 `requestId` 幂等；更新提交 `expectedVersion`，冲突时返回现存版本，不覆盖。字段、parser ID、路径、重复项、嵌套深度与正文大小在服务端校验；未知内置 ID、已归档预设的新绑定及不支持的 parser 均返回明确错误。并发更新预设与绑定实例用短 SQLite 写事务先取写锁；事务内不做 Agent RPC 或文件 I/O。预设 revision 改变时，正在编辑的旧表单保存失败并提示刷新。
-- 新增实例配置文件 REST 视图复用现有 `fileRoot`、`ReadFileText`、文件版本、`FileOperation(writeText)` 及实例授权；不增加 Agent 插件、节点文件协议或第二套文件安全范围。结构化读写 API 按当前实例 ID 与预设文件 ID解析路径，不接受客户端给出的宿主绝对路径。文件原文仍受现有 UTF-8 与 256 KiB 边界约束。
-- 业务审计覆盖 `createLocalGamePreset`、`updateLocalGamePreset`、`archiveLocalGamePreset`，记录操作者（REST 会话或 MCP API Key）、本地预设 ID/游戏类型、结果与稳定操作码；不记字段正文、配置文件内容或凭据。配置文件写回复用现有 `writeInstanceFile` 审计；读取与预设查询不记操作。审计写失败留诊断，不把已完成的保存误报为失败或重放。
+| 用途 | 规划接口/既有接口 | 关键行为 |
+| --- | --- | --- |
+| 部署类型 | `GET /api/v1/game-deployments/types` | 仅返回已实现的类型；首期只有 `steam`。 |
+| 预检与游戏目录 | `GET /api/v1/game-deployments/steam/catalog?nodeId=...` | 用户先选定节点后调用；返回该节点平台/架构、目录起点、`ready`、分项阻塞原因及标准化清单。每个可部署条目包含按当前平台解析的进程类型。切换节点时必须以新 `nodeId` 重新请求并重新校验，不复用旧节点缓存结果；用户可主动重新触发同一节点的环境校验。未就绪时 `games` 为空；不能用前端平台猜测替代 Agent 探测。 |
+| Windows SteamCMD 目录 | 既有 `PATCH /api/v1/nodes/{nodeId}` 扩展 `steamcmdDirectory` | 超级管理可写；节点 OS 不符时拒绝新值，节点离线时保留原值且不假定路径有效。 |
+| 共用默认部署路径 | 既有 `GET/PUT /api/v1/nodes/{nodeId}/instance-options` | 复用 `basePath`、`suggestedPath` 和已有目录预览；不新建第二份设置。 |
+| 首次部署 | `POST /api/v1/game-deployments` | `requestId`、节点、稳定游戏 ID、实例名称、绝对部署目录、Steam 登录方式；服务端按目标平台及该游戏预设确定进程类型，核对节点相应运行能力，重新做预检并按原 requestId 幂等。返回 Panel 操作 ID 与任务摘要，不以 HTTP 受理表示安装完成。 |
+| 实例更新/校验/重装 | `POST /api/v1/instances/{id}/game-deployment` | 只能作用于带市场游戏 ID 的实例。点击「更新/校验」后选择「更新」或「校验完整性」，确认选择后提交；`action` 分别为 `update`、`validate`，重装使用 `reinstall`。`requestId` 幂等且绑定所选动作，同一请求号更换动作返回冲突。重装必须显式二次确认。 |
+| 操作状态/结果 | `GET /api/v1/game-deployment-operations/{operationId}` | 返回阶段、失败原因、原 Agent task/请求关联及成功后 `instanceId`；无权时不泄露目标实例/节点详情。Task Center 继续用既有 `/api/v1/tasks` 和 `gsm-tasks-v1`。 |
+| 节点 Steam 账号 | `GET /api/v1/nodes/{nodeId}/steam-auth`、`POST /api/v1/nodes/{nodeId}/steam-auth/accounts`、`GET /api/v1/nodes/{nodeId}/steam-auth/operations/{id}`、`POST /api/v1/nodes/{nodeId}/steam-auth/operations/{id}/response`、`PUT /api/v1/nodes/{nodeId}/steam-auth/accounts/{accountId}/active`、`DELETE /api/v1/nodes/{nodeId}/steam-auth/accounts/{accountId}` | 仅超级管理。列表返回该节点账号绑定 `accountId`、Steam 登录名 `loginName` 与 `activeAccountId`；页面显示当前账号的登录名作为 Steam 账号 ID。新增先提交 `requestId` 与登录账号名，状态接口可返回 `password`、`emailCode`、`guardCode`、`deviceApproval` 或 `unknown` 挑战类型及用户可读提示；用户输入的密码/验证码只经一次性非持久化响应传给 Agent。切换只变更该节点当前账号；删除只移除该账号的本机认证缓存，不删实例或游戏目录。读取不返回密码、令牌或缓存文件；挑战值严禁写 Panel/Agent 任务库、审计或日志。 |
 
-### 5. 开发顺序与验收
+### 4. 节点级 Steam 认证与安全
 
-1. 实施前核对 Panel、Agent 当前分支和 SQLite schema；从固定 MCSM 提交导出并核对 23 条映射、全部 `category` 关联、8 种字段说明及解析格式。把行为与字段数据按 Apache-2.0 来源要求记录；不复制 MCSM 实现代码。
-2. 先完成预设/文件描述模型、namespaced IDs、Schema 迁移、声明式验证和无网络的 parser/round-trip 局部测试；随后接入 REST/MCP profile CRUD、权限、幂等、并发版本和操作审计。
-3. 接通 `createInstance`/`editInstance` 中 Panel 预设持久化，确认只改预设不会派发节点保存；再在实例文件服务中复用已核验的目录 scope 和文件版本，暴露预设文件列表、解析读取与结构化保存 API。任何节点回执语义仍沿用现有文件操作，不盲目重发未知写入。
-4. 前端由 `subagent_frontend_dev_session` 实现创建/编辑预设选择、详情「游戏配置」入口、文件状态列表、通用字段编辑器和原始文本回退。没有新设计稿；按现有实例页与文件管理模式自行设计并沿用项目视觉规范。通用子代理不代写前端；本轮不派发 Agent 改造。
-5. 使用唯一 `docs/usage.md` 更新本轮实际使用、更新/回退、制品摘要及验证状态；完成 Panel 正式离线制品构建和要求的局部自动化验证。默认不连接在役节点、不启动服务或浏览器实测；未实测标「已构建交付，未实测」或「待验收」。
+- 默认登录 `anonymous`。清单标记 `login_anonymous:false` 或匿名安装明确返回订阅/认证错误时，允许使用所选节点的 Steam 账号；账号的购买/订阅权限仍由 SteamCMD 最终核实，认证成功不代表有权下载某个 AppID。
+- 认证发生在**已选择的节点**，节点之间不复制登录状态。每个节点可绑定多个 Steam 账号，每个账号分别保留认证状态/缓存；管理员可在部署页新增、切换、删除账号。选定节点后，部署页显示当前账号的 Steam 登录名（账号 ID）；匿名仍是默认选项。实例市场元数据保存本次使用的节点账号 `steamAccountId`，更新/校验/重装默认使用该账号；切换节点当前账号只影响后续部署，不偷偷改写既有实例的认证归属。
+- SteamCMD 官方说明首次账号登录可能要求密码与 Steam Guard 代码，成功认证后可复用本地保存的登录状态，清除相关文件可能再次要求认证。所谓「记住设备」由用户在 Steam/Steam Guard 自己的授权设备或官方认证界面中选择（若该界面提供此项）；GSM4 不提供自己的记住复选框。GSM4 默认把 SteamCMD 成功生成的认证缓存持久保留在所选 Agent 节点的本地受保护目录中，按 Steam 账号隔离；这不代表将明文密码或验证码存盘。
+- Steam 认证缓存只由目标节点上的 Steam 部署能力持有，不进入 Panel SQLite、节点普通配置、实例定义/工作目录、Docker 命令、环境变量、任务输入/输出、审计或日志；Panel 仅存非秘密的 Steam 登录名/账号 ID、`activeAccountId`、认证状态和更新时间。删除账号前先阻止其正在运行的 SteamCMD 任务并对账；确认后只清理该账号的节点缓存，不删实例/游戏目录。已有实例仍保留其 `steamAccountId`，若缓存删除则明确提示后续更新/校验/重装需重新认证或选择有权账号。不能清 Panel 字段就假装注销成功。
+- **邮箱验证码/Steam Guard 代码：** 若 SteamCMD 输出要求从邮箱输入访问码，管理员在自己可访问的邮箱中读取并把码输入 Panel 当前认证挑战表单；若要求 Steam Guard 手机动态码，则输入 SteamCMD 此次要求的动态码；若是手机 App 确认推送则在手机上批准并回到页面刷新/继续，不要把“批准”误当成验证码。Steam 的授权设备/页面如提供「记住设备」选项，由用户在该官方设备/页面自己决定勾选；Panel 不替用户勾选或复制这个决定。
+- 优先使用受控的网页挑战流程而不是终端：Agent 启动登录进程并只解析/转发**不含秘密值**的提示，Panel 显示提示、挑战类型和有效期；密码、邮件码或动态码通过一次性 response 请求写入 SteamCMD stdin。response 绑定 node、account、auth operation 和 challenge 序号，短时有效且只能消费一次；Agent 必须将其从内存送入进程并立即清除，不得回显、日志、落盘、写任务输入/输出或写审计。认证任务状态只报告「等待用户输入」「等待设备批准」「认证中」等非秘密阶段。SteamCMD 拒绝/过期时向用户重新要新码；用户取消不重放原凭证，重新认证需要新操作。手机批准不需要在 GSM4 输入秘密，只轮询/续查原操作状态。
+- 当前 `process.native.instance.sendCommand` 是异步持久任务，不能用它传密码或验证码。challenge-response 必须是 Agent 支持的非持久秘密动作/通道，并确认正在等待认证的 SteamCMD 任务不会占尽 Worker 导致 response 无法处理。SteamCMD 输出无法安全识别、stdin 无法可靠关联挑战或秘密脱敏不能证明时，才退回临时 SteamCMD helper 实例的终端交互；helper 只服务该认证操作、关闭输出留存、禁止把含秘密的终端数据放入任务卡/日志，完成后清理，绝不能当正式游戏实例。若连终端秘密隔离都不能保证，则安全失败并说明原因，不能把密码/验证码写进 Shell 命令或可持久任务。
+- 认证结果与游戏下载是两个阶段。登录/Guard 失败不提交正式游戏实例；只有 SteamCMD 明确成功并且缓存写入状态确定后，才可创建正式实例。结果未知时保留操作和目录，查询原任务，不自动重新认证或重做。缓存应在 SteamCMD 需要的用户/安装上下文中保持稳定；Linux 镜像的 `/root/.steam/sdk32`、`sdk64` 是 SDK 链接，持久化缓存不得挂载覆盖它们。实现前必须核实 Windows 与 Linux 实际缓存位置、权限、隔离和清除行为。
+- Valve 建议专用 Steam 账号，并说明同一账号的 Steam 客户端与 SteamCMD 登录会相互影响/同一时刻不能重复登录；认证前明确提示可能使该账号的其它 Steam 客户端会话失效。Steam Guard 手机批准或重新认证可能需要管理员在线，不能承诺永久免交互更新；重新授权时要求用户显式操作。[Valve SteamCMD 登录说明](https://developer.valvesoftware.com/wiki/SteamCMD) · [LinuxGSM Steam Guard 与缓存说明](https://docs.linuxgsm.com/steamcmd)。
+
+### 5. 安装任务、实例创建与更新/校验/重装
+
+- Agent 侧必须使用宿主持久异步任务；Panel 为任务中心创建用户归属的持久任务/业务操作记录，并按原 `taskId` 或 `(plugin_id, action, request_id)` 对账。同步接口只返回已受理编号；页面关闭、HTTP/WS 断连不取消作业。Panel/Agent/Worker 重启后查询原任务与实例/容器，不重放未知结果。
+- Windows 以目标节点 SteamCMD 安装目录运行 SteamCMD，保留任务输出；Linux 使用已存在的专用镜像启动短时 SteamCMD helper，宿主部署目录挂载到 `/data`，安装目标按约定写到 `/data/server`。helper 不拉镜像、不作为正式实例启动，不清理用户数据。Steam AppID、安装路径、清单启动模板均由服务端验证/转义；客户端不能覆盖 AppID 或任意追加 Shell 片段。
+- 初始 SteamCMD 安装步骤对齐用户提供的容器形式（helper 阶段只执行 `+login ... +force_install_dir /data/server +app_update <AppID> validate +quit`，不在 helper 内启动游戏）。正式实例保存每款游戏的平台启动预设；Linux 最终启动命令形状为 `/bin/bash -lc '/opt/steamcmd/steamcmd.sh +login <anonymous 或已认证账号> +force_install_dir /data/server +app_update <AppID> validate +quit && exec <该游戏的启动程序和参数>'`，其中启动脚本/参数按该游戏的冻结预设替换，不假定全部是 `start-server.sh`。命令经参数数组/受控模板生成，不把用户可编辑文本拼成额外 Shell 命令。Windows 使用对应的 `steamcmd.exe` 与平台启动预设，按 `program/args` 传参；需要脚本时显式走项目支持的解释器。
+- `TaskProgress` 当前提供阶段、传输字节、可选总量/速率，没有通用 percent 字段。SteamCMD 输出可以尝试解析下载/校验阶段与有总量的进度；实际输出格式可能变化，需用代表性日志夹具测试。只在拿到可信的已传/总字节时计算百分比；否则显示阶段和不确定进度，不从日志行数或耗时伪造百分比。成功必须同时确认 SteamCMD 退出码、原任务终态和正式实例保存结果。
+- **初次部署：** 先持久化本次用户操作和部署目录占用，再运行 SteamCMD；下载成功后再走现有 `instance.save` 创建正式实例并写 `marketGameId`，保存其默认端口、平台启动预设、运行类型与对应配置（Linux Docker；Windows 原生 PTY，逐游戏验证后方可改普通进程），以及 Docker 镜像/`/data` 挂载/`/data/server` 工作路径。不得声明或提交游戏专属 CPU/内存资源配置。实例创建受理回执未知时核对原操作/实例 ID，不重新保存新实例。SteamCMD 失败保留已下载的部分文件及失败任务，不创建正式实例、不擅自清理用户目录。
+- **更新/校验：** 实例详情提供「更新/校验」入口，点击后让管理员选择「更新」或「校验完整性」，确认后再提交对应异步任务。两种操作均要求实例已停止且带市场游戏 ID，使用原 AppID、安装目录和实例绑定的 Steam 账号。完成后实例保持停止。运行中、节点离线、另有生命周期操作、认证状态未知或部署目录被其他实例共享时，返回具体原因。
+- 两种操作使用明确的 SteamCMD 参数。更新执行 `+app_update <AppID>`，校验完整性执行 `+app_update <AppID> validate`，之后均执行 `+quit`；安装目录和登录参数沿用该平台的受控调用方式。Windows 的 `steamcmd.exe` 与 Linux Docker helper 使用同一动作映射。任务记录和任务中心显示所选动作及结果，重试和断线恢复按原动作对账。
+- 校验完整性会检查并重新下载缺失或损坏的 Steam 管理文件，也可能取得更新内容、覆盖已修改的原版文件。选择界面须说明这一效果，完成状态以 SteamCMD 和原任务的真实结果为准。更新和校验均直接在现有安装目录执行，重装按下述清理流程执行。
+- **重装：** 明确二次确认节点、游戏、实例和部署目录，告知会删除该目录全部内容（含存档/配置/日志）。只在核实目标实例停止、目录身份与归属、没有与其他实例/清理作业重叠后清空其内容；不跟随符号链接/重解析点去删除目录外对象，不触碰其他实例。然后重跑 SteamCMD 安装并保留原实例 ID、市场标签和用户分配。清理或下载失败保留原操作及实际结果，不谎报完成，不自动重放。
+- 更新/校验/重装期间 Panel 独立 `status` 显示 `deploying`，Agent 进程 `state` 仍表示真实运行状态。与当前节点离线优先级一致：离线显示 `nodeOffline`，底层任务仍待对账。成功后恢复 `normal`；确定失败标为 `deploymentFailed` 并显示原任务原因；结果未知保留待核查状态并阻止同目标重复操作。按 `(nodeId, instanceId/目标目录)` 串行，数据库短事务先取得写锁，不在事务内等待 Agent RPC、Steam 下载或文件 I/O。
+
+### 6. Agent 能力边界、纯插件评估与模块职责
+
+- Panel 现有 `process.docker` 已提供 `image.list` 与 Docker 实例保存/生命周期任务；`process.native` 能管理普通进程/PTY。当前没有 SteamCMD 专用异步安装、节点级 Steam 认证缓存、Steam Guard 一次性秘密应答或通用的一次性容器安装动作。`process.docker` 的 Engine 是插件内部实现，插件间没有公开调用接口；不能假定新插件只声明依赖就能直接调用它。
+- 首选由 Agent 负责人单独立项一个可选 `steam.deployment` 业务插件：拥有 Windows SteamCMD 调用、Linux 已有镜像的一次性 SteamCMD helper、节点级认证缓存、挑战/结果、进度解析及清理；正式游戏进程/容器仍由现有 `process.native` / `process.docker` 持有，保证插件卸载/热重载不会停止游戏。核心 SteamCMD 下载与缓存逻辑应可无网络、无 Worker 局部测试。Linux Docker Engine 复用方案必须由 Agent 负责人具体核定；若只能通过改共享内核/API 才能安全做到，先在 Agent 唯一开发文档说明扩展点缺口、最小改动、旧插件兼容和回退，再由负责人确认，不由 Panel 模拟或重复实现另一套 Engine 管理。
+- 新插件的安装/就绪/版本兼容从 `ListCapabilities` 和 action schema 判断，不凭 Agent 版本号或 OS 名称猜测。Agent 新能力与接口是先决依赖；应由负责人另行从 Agent 开发入口派工。本 Panel 文档只记录契约候选，不改 Agent 入口、Protobuf、插件包或宿主安装器。
+- Panel 模块职责：Steam 静态清单；按节点做预检的应用服务；节点级非秘密设置/认证状态视图；持久部署操作和 Task Center 镜像；实例 `marketGameId`/状态/运行类型/更新/校验/重装；路由只做协议校验和调用服务。认证秘密只在内存请求路径，面板审计记录稳定操作码、操作者、节点/游戏/实例和结果，不保存密码、Guard code、Steam token、命令正文或原始请求。
+- 需要新增操作审计：`addSteamAccount`、`switchSteamAccount`、`deleteSteamAccount`、`authenticateSteamAccount`、`deploySteamGame`、`updateSteamGame`、`validateSteamGame`、`reinstallSteamGame`。超级管理通过同一 REST 会话触发；查询清单/任务/账号状态不记业务操作。审计只记录账号 ID 与节点/游戏/实例对象及结果，不记录密码、Guard code、缓存路径或命令正文。审计写失败留诊断，不把已成功的认证/部署误报失败或自动再做一次。
+
+### 7. 开发顺序与验收
+
+1. 先由负责人决定并另行派发 Agent 能力开发；核验 Windows/Linux SteamCMD 首次认证与缓存位置/权限、Docker helper 的 Engine 所有者/重启边界，以及密码、邮件访问码、Steam Guard 动态码和手机批准各挑战的输出、stdin 响应与脱敏方式。证明网页一次性 response 能安全送达且不会阻塞 response 动作前，不实现账号认证 UI；不支持某个挑战类型时明确回退临时终端或安全失败。
+2. 固定 GSM3 清单及 Windows/Linux 启动命令快照，记录来源 commit；逐项验证稳定游戏键、AppID、平台、端口、登录要求、启动命令、非 root/额外依赖限制及运行类型。Linux 游戏统一 Docker；Windows 默认为 PTY，后续逐款实际测试后再调整为普通进程。不可映射/未核实条目标记不可部署，不凭搜索近似认领。
+3. Agent 契约可用后，先改 Panel OpenAPI/生成类型与 Schema 迁移，再实现节点 `steamcmdDirectory`、共享目录设置复用、认证状态、catalog/preflight、部署操作/Task Center、market game metadata 和逐游戏运行类型配置。暂不增加游戏资源默认值 API、字段或普通用户自行部署流程。事务内只认领/写操作，不等待节点 RPC；节点操作在事务外按原 ID 对账。
+4. Panel 实现者完成顶栏与路由挂载、节点管理 SteamCMD 目录、实例详情的市场游戏名标签/更新/校验/重装及其余后端 UI；新部署状态与进程 `state` 分离。只有「游戏部署」页面本身的前端交由负责人指定的外部模型开发，它消费本节 OpenAPI/生成类型，不直接操作 Agent，也不负责其它页面或顶栏接入。该页面承载当前节点账号 ID 展示、添加/认证、切换和删除账号。功能其余部分验收完成后，交付一份页面对接说明，列明路由挂载点、API/类型、预检状态、任务订阅/查询、认证挑战/账号切换删除和错误处理。
+5. 更新唯一 `GSM-panel/docs/usage.md` 记录真实用户路径、版本、安装/更新/回退及本次构建/验证状态；代码实现按正式入口构建并跑相关本地逻辑测试。当前规划回合无代码、无构建、无节点/浏览器实测。
 
 | 验收范围 | 必须覆盖 |
 | --- | --- |
-| MCSM 覆盖 | 固定提交的 23 条配置文件映射和全部游戏类型类别逐项一致；8 种字段说明均映射到正确文件/字段路径，另外 15 种都由通用 parser 可视化；同名路径不串用游戏 schema，重复映射明确警告。 |
-| 解析与保真 | 五类 parser 分别覆盖其格式适用的语法边界，包括注释、引号/转义、Unicode、空值、标量类型、嵌套结构或数组；未改文件 round-trip 不改变字节或有明确格式基线，单字段保存保留注释、未知字段和顺序；损坏或不支持语法只读回退，绝不静默重写。 |
-| MCP 本地预设 | API Key 所属超级管理可创建、读取、按版本更新和归档；普通账号不能写。重复 requestId 不产生重复记录，过期版本不覆盖。local ID 固定为独立命名空间，界面始终显示「（本地）」；归档保留现有引用，未来 builtin 同名不抢占。审计写操作有记录，读取无记录，正文和凭据不入审计。 |
-| 创建/编辑基底 | 默认不选预设；新建和编辑使用可输入搜索的游戏/核心类型选择器，选中一个类型后显示其全部关联文件；Minecraft 不同核心类型可分别检索选择。修改后 ID 持久且详情读取一致；旧实例无 ID 可读可编辑；预设与运行模式独立。只更改预设不调用 Agent、无节点 revision 变化、不重启。 |
-| 配置文件交互 | 文件存在/缺失/不可读/解析错误/重复路径/保存中/版本冲突均有可理解状态；普通用户只对已受配实例工作目录内文件使用现有权限；删除、创建、自动 EULA 确认不发生。网页端类型检查、键盘可达性、窄屏布局、HTTP/HTTPS 保存和可访问错误反馈覆盖。 |
-| 文件安全与审计 | 配置路径只能来自有效预设定义且相对实例工作目录；工作目录/授权代次变化、文件 revision 变化、撤权及并发写入时拒绝旧写入；读取无审计，写入复用 `writeInstanceFile` 审计，未知回执按原 requestId 核对、不重放。 |
+| 节点预检与页面输入 | 进入页面第一步必须选目标节点；后续类型、环境、账号、目录、游戏清单及部署均绑定该节点。切换节点或手动重验时重新请求并显示该节点最新预检，旧节点结果不能短暂冒充新节点结果；切换清除/重验节点专属表单状态，已提交任务仍留在原节点且不被取消、迁移或重发。Windows 不要求 Docker；SteamCMD 未配置/无效时跳转节点设置，不显示可部署项。Linux 仅 amd64；镜像标签存在才显示清单，缺失时展示准确手动拉取命令、不触发 pull。默认部署目录始终和实例创建页读取/保存同一 per-node `basePath`，自定义绝对路径按现有目录能力传递。HTTP 下复制命令仍可手动复制。 |
+| 清单与启动预设 | 从固定 3.0 源逐条核对清单；目标平台过滤、图片/链接/端口/提示和搜索稳定；每个可部署条目有明确 platform-specific 启动预设。无命令、错 AppID、Windows-only/Linux container、非 root 或额外依赖不匹配时不能误标可部署。旧 `memory` 推荐信息不变成 Docker 限额。 |
+| Steam 认证与隐私 | 默认匿名；节点 A 的账号/cache 不可用于 B。一个节点可绑定多个不同账号，部署页准确显示当前账号 ID；切换只影响后续操作，实例保留部署时的 `steamAccountId`。认证成功后 SteamCMD cache 默认保存在该节点、该账号隔离的本地目录；删除账号只清本地对应 cache，已有实例不丢失但提示后续需重新认证或选其他账号。用户在 Steam 官方授权设备/界面看到“记住设备”时自行决定；GSM4 不显示第二个记住开关。密码、邮箱访问码、Steam Guard 动态码及 token 不出现在 Task SQLite/Panel SQLite、任务中心、调用日志、实例配置、命令行、环境变量、Steam 输出、审计及截图；普通读接口不返回缓存。分别验证邮件验证码输入、手机动态码输入、设备批准推送后刷新、挑战超时/拒绝/换码、响应重放被拒绝、登录任务等待期间 response 仍可处理，以及用户取消、错误密码、无订阅、账号切换/删除与活动任务互斥。若 SteamCMD 特定版本无法安全捕获验证码提示/关联 stdin，则只允许无秘密留存的临时终端降级，否则明确失败；HTTP 页面沿用明文风险提示，不宣称加密。 |
+| 首次部署与任务恢复 | 任务先持久化再派发；同 requestId 同输入返回同作业，异输入冲突；双调用争同一 node/目录只能一个运行。终端掉线、面板/Agent/Worker 重启按原 taskId/operation 对账，不重复下载/创建实例；只有 SteamCMD 成功并保存实例确认后才有正式市场实例和标签；未知创建结果不生成第二个实例。失败保留局部下载和可查原因。 |
+| 更新/校验/重装 | 点击「更新/校验」后可选择更新或校验完整性，取消选择不派发任务。核对 Windows 与 Linux helper 的参数，`update` 使用 `+app_update <AppID>`，`validate` 使用 `+app_update <AppID> validate`。两种任务均要求 Agent 确认实例已停止，保留 Steam 管理范围外的测试哨兵文件；校验提示说明重新下载及覆盖修改文件的效果，并验证任务名称、结果、审计操作码与所选动作一致。同一 requestId 换动作返回冲突，恢复查询保留原动作。重装明确确认后只删除选中的实例目录内容，保留目录本身，不跟随链接或触及同级/邻接实例。并发启动、编辑、删除、更新/校验/重装互斥；在线失败显示可重试原因，结果未知保持待核查。成功后仍保留同一实例 ID、成员分配及市场标签，实例保持停止。 |
+| SteamCMD 进度 | 用安全样本测试下载中、校验中、SteamCMD 正常退出和错误；Parser 对未知格式降级到阶段/不确定进度，不显示虚假百分比。进度重连按原任务，终态不依赖 WebSocket 是否在线。 |
+| 运行类型/审计/授权 | Linux 游戏实例均为 Docker；Windows 默认 PTY，只有逐款实际测试确认适合后才可改为普通进程，并以清单中的平台运行类型为准。不得添加游戏专属 CPU/内存资源字段或资源默认值 API。所有写操作按上表审计，读操作不审计，审计和错误日志无秘密。游戏部署、Steam 账号与实例更新/校验/重装仅对超级管理开放；本轮不实现普通用户自行部署。 |
+| 页面交接 | API 文档/生成类型与真实路由一致；对接说明包含类型清单、预检 blocker、游戏 DTO、任务开始/查询、挑战/认证流程、创建后实例 ID、错误码和 HTTP/HTTPS 文本复制兼容。游戏部署页面只消费 Panel API 和 Task Center，不直连 Agent。 |
 
-**MCSM 参考源码（均固定 `da1cb82382750bbceed0783e54269cdf994042a6`）：** [游戏类型及 23 条文件目录](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/hooks/useInstance.ts)、[可视化字段元数据（本轮移植其中 8 组）](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/config/instanceConfigMap.ts)、[配置文件发现及冲突提示](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/widgets/instance/ServerConfigOverview.vue)、[结构化编辑与原文回退](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/widgets/instance/ServerConfigFile.vue)。若直接转录字段说明或配置结构数据，按 Apache-2.0 记录具体文件、commit、署名及修改说明；不复用参考实现代码。
-
-### 6. 实例管理状态
+## 已定义的实例管理状态投影
 
 - 实例列表与详情在现有 REST 视图中提供独立的 `status`：`normal`（正常，默认）、`creating`（创建中）、`deleting`（删除中）、`nodeOffline`（节点离线）。`state` 仍表示节点进程的运行事实，不把离线视为已停止。以节点身份连接和维护开关判定离线，优先于创建或删除；恢复后按仍存在的持久创建回执或删除标记恢复显示。节点在线但实例或插件查询失败时，仍按原规则显示运行状态未知，不误标节点离线。
 - 节点离线的详情只保留「节点离线，请联系管理员核实」提示，不渲染实例操作、终端、资源或其他实例信息。列表继续保留可访问的实例。权限与既有操作对账不变。
@@ -207,6 +224,7 @@ Docker 的主数据挂载可提交 `useWorkDir: true`（不再同时提交 `sour
 
 上一轮的任务正文保存在 Panel `2760641` 的 Git 历史中。实现状态、制品摘要和既有证据沿用使用文档。
 
+- **游戏预设与配置文件可视化。** 面板 `0.1.8` 已构建、未实测；正式安装/回退、真实浏览器键盘/窄屏/HTTP 与 HTTPS 保存和真实节点验证仍待负责人验收，见[使用文档](usage.md#游戏预设与配置文件可视化)。
 - **REST/MCP。** 已完成 Linux 隔离环境 HTTP 与 HTTPS 的 MCP 验证。Windows 运行、第三方客户端、真实 Docker 路径及系统服务切换与回退仍待验收。面板自升级的既有证据只覆盖持久交接。[MCP 实测边界](usage.md#mcp-linux-实测与功能边界2026-12-10)
 - **实例文件管理。** Panel 源码及双平台 Agent 文件组件已交付。生产环境 Monaco Worker、真实直传、正式安装和更新仍待验收。[实例文件管理](usage.md#实例文件管理)
 - **节点升级与移除。** 插件选点、批量首装和续传的真实浏览器路径，Linux 文件组件组合更新的服务切换、回退和中断恢复，以及移除后重新登记仍待验收。[节点管理与选点升级](usage.md#节点管理与选点升级)

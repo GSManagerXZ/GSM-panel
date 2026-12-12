@@ -1,0 +1,159 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+)
+
+const steamImage = "docker.io/xiaozhu674/game_container:steam-games-latest"
+
+type SteamCatalog struct {
+	NodeID        string              `json:"nodeId"`
+	Platform      string              `json:"platform"`
+	Architecture  string              `json:"architecture"`
+	BasePath      string              `json:"basePath"`
+	Ready         bool                `json:"ready"`
+	ProbeRequired bool                `json:"probeRequired"`
+	PullCommand   string              `json:"pullCommand,omitempty"`
+	Blockers      []map[string]string `json:"blockers"`
+	Games         []map[string]any    `json:"games"`
+	node          store.Node
+	caps          instancewire.Caps
+	image         string
+}
+
+func (c SteamCatalog) environment() map[string]any {
+	if c.Platform == "windows" {
+		return map[string]any{"steamcmdDirectory": c.node.SteamCMDDirectory}
+	}
+	return map[string]any{}
+}
+
+func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (SteamCatalog, error) {
+	c := SteamCatalog{NodeID: node, Blockers: []map[string]string{}, Games: []map[string]any{}}
+	if err := a.check(true); err != nil {
+		return c, err
+	}
+	var err error
+	c.node, err = s.db.Node(ctx, node)
+	if err != nil {
+		return c, err
+	}
+	c.BasePath, err = s.db.InstanceBase(ctx, node)
+	if err != nil {
+		return c, err
+	}
+	block := func(code, message string) (SteamCatalog, error) {
+		c.Blockers = append(c.Blockers, map[string]string{"code": code, "message": message})
+		return c, a.check(true)
+	}
+	c.caps, err = s.wire.Capabilities(ctx, node)
+	if errors.Is(err, nodes.ErrIdentity) {
+		return block("identityMismatch", "节点身份和登记编号不符，已拒绝部署")
+	}
+	if nodeUnavailable(err) || c.node.Maintenance {
+		return block("nodeOffline", "节点已离线或正在维护，恢复后重新校验")
+	}
+	if err != nil {
+		return block("capability", "未能读取节点插件能力，请检查连接后重试")
+	}
+	c.Platform, c.Architecture = c.caps.OS, c.caps.Architecture
+	c.BasePath = s.catalogEffectiveBase(ctx, a, node, c.BasePath, c.caps)
+	if c.Platform != "windows" && c.Platform != "linux" {
+		return block("platform", "无法确认节点是 Windows 或 Linux，请检查节点平台")
+	}
+	if c.Architecture != "x86_64" && c.Architecture != "amd64" {
+		return block("architecture", "Steam 部署仅支持 x86_64 / amd64 节点")
+	}
+	if c.caps.SteamProblem != "" {
+		return block("steamPlugin", c.caps.SteamProblem)
+	}
+	if c.Platform == "windows" {
+		if !catalogAbsolute("windows", c.node.SteamCMDDirectory) {
+			return block("steamcmdDirectory", "请到节点管理填写含 steamcmd.exe 的 Windows 绝对目录")
+		}
+		if _, ok := c.caps.ByMode["pty"]; !ok {
+			return block("native", "节点未确认原生 PTY 和 Runner 就绪，请检查原生进程插件")
+		}
+	} else {
+		if !c.caps.ByMode["docker"].WorkingDir {
+			return block("docker", "未确认 Docker Engine、工作目录及本地镜像列表可用，请检查 Docker 插件")
+		}
+		for _, image := range c.caps.Images {
+			if image == steamImage || image == strings.TrimPrefix(steamImage, "docker.io/") {
+				c.image = image
+				break
+			}
+		}
+		if c.image == "" {
+			c.PullCommand = "docker pull " + steamImage
+			return block("imageMissing", "目标节点缺少指定镜像，请在节点手动拉取后重新校验")
+		}
+	}
+	if !c.caps.SteamCreate {
+		return block("createId", "节点实例提供方不支持指定创建编号，请更新相应的实例插件后重试")
+	}
+	if err := a.check(true); err != nil {
+		return c, err
+	}
+	env, err := s.wire.Call(ctx, node, instancewire.Steam, "environment.get", operationID(), c.environment())
+	if err != nil || env["platform"] != c.Platform {
+		if c.Platform == "windows" {
+			return block("steamcmdInvalid", "未能核实 steamcmd.exe，请检查节点管理中的工具目录和执行权限后重试")
+		}
+		return block("environment", "节点无法确认 Linux 本地镜像和部署环境，请检查插件依赖及镜像架构")
+	}
+	if c.Platform == "windows" && env["probeRequired"] == true {
+		c.ProbeRequired = true
+		return block("probeRequired", "SteamCMD 需要执行探测；请提交探测并等待原任务完成")
+	}
+	if env["ready"] != true || c.Platform == "linux" && catalogString(env, "imageId") == "" {
+		return block("environment", "SteamCMD 环境尚未就绪，请检查节点工具或镜像版本后重试")
+	}
+	games, err := market.Catalog()
+	if err != nil {
+		return c, err
+	}
+	sampleDir := "/data"
+	if c.Platform == "windows" {
+		sampleDir = c.node.SteamCMDDirectory
+	}
+	for _, g := range games {
+		p, ok := g.LaunchPresets[c.Platform]
+		if !ok {
+			continue
+		}
+		if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir, true), c.caps) != nil {
+			continue
+		}
+		c.Games = append(c.Games, map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint})
+	}
+	c.Ready = true
+	return c, a.check(true)
+}
+
+func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir string, anonymous bool) map[string]any {
+	if c.Platform == "windows" {
+		program := p.Program
+		if strings.HasPrefix(program, `.\`) {
+			program = catalogJoin("windows", dir, program[2:])
+		}
+		return map[string]any{"mode": "pty", "program": program, "args": p.Args, "cwd": dir, "recordLogs": true}
+	}
+	args := append([]string{p.Program}, p.Args...)
+	// 游戏容器不挂载私有认证缓存。实名下载只在受控 helper 内执行，绝不把登录资料放进启动命令。
+	if anonymous {
+		args = append([]string{"/bin/bash", "-lc", `/opt/steamcmd/steamcmd.sh +force_install_dir /data/server +login anonymous +app_update "$1" validate +quit && shift && exec "$@"`, "steam-game", g.AppID}, args...)
+	}
+	ports := []any{}
+	for _, port := range g.Ports {
+		ports = append(ports, map[string]any{"hostPort": port.Port, "containerPort": port.Port, "protocol": port.Protocol})
+	}
+	return map[string]any{"mode": "docker", "image": c.image, "args": args, "workingDir": "/data/server", "mounts": []any{map[string]any{"source": dir, "target": "/data"}}, "ports": ports}
+}

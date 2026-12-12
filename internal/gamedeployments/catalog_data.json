@@ -1,0 +1,3166 @@
+{
+  "source": {
+    "installgame": {
+      "url": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/data/games/installgame.json",
+      "commit": "b63d018689baecc806dfc45829cf6eb93aaa0fb4",
+      "gitBlob": "d41da46975b72eeb55068c9b0b63abda220c2566",
+      "license": "GPL-3.0",
+      "licenseUrl": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/LICENSE",
+      "recordCount": 74,
+      "note": "保留结构化事实；提示自行改写，未复制旧清单整份原文。字段存在性以各游戏 source 中对应键为准。"
+    },
+    "instanceMarkets": {
+      "selectorUrl": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/src/utils/remoteSources.ts#L13-L17",
+      "consumerUrl": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/src/routes/gameDeployment.ts#L1645-L1684",
+      "note": "3.0 按平台读取远端 instances 并通过双向名称包含匹配取命令。本目录不用模糊匹配、未内嵌许可证未明的市场正文；marketRows 仅记录确切来源行号，值为 instances 的零基下标，不代表接受该行命令。",
+      "windows": {
+        "url": "https://web.files.xiaozhuhouses.asia/files/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE/GameServerManager/Instance/Instance_Windows.json",
+        "fetchedAt": "2026-12-12T03:07:35.7205963Z",
+        "sha256": "becb3bf510370c711792e1320c31aa9259c1f60e754815d85c3bccb371126ad8",
+        "etag": "25f5421b87e9b64cd6891d20804121e9",
+        "lastModified": "2026-10-02T14:10:23Z",
+        "bytes": 1915,
+        "recordCount": 16,
+        "unrelatedIndices": [
+          14
+        ]
+      },
+      "linux": {
+        "url": "https://web.files.xiaozhuhouses.asia/files/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE/GameServerManager/Instance/Instance_Linux.json",
+        "fetchedAt": "2026-12-12T03:07:35.8777065Z",
+        "sha256": "2776fb9c111b9344e42e23696df4022645e4b312fa7538612857065a4107d569",
+        "etag": "4ee567f742d1a90c9a616ba06ceae9c1",
+        "lastModified": "2026-10-02T14:10:23Z",
+        "bytes": 4216,
+        "recordCount": 31,
+        "unrelatedIndices": [
+          12,
+          20
+        ]
+      }
+    },
+    "image": {
+      "name": "docker.io/xiaozhu674/game_container:steam-games-latest",
+      "platform": "linux/amd64",
+      "user": "root",
+      "workdir": "/data/server",
+      "mount": "/data",
+      "steamcmd": "/opt/steamcmd/steamcmd.sh",
+      "repository": "https://github.com/GSManagerXZ/Game_container",
+      "localCommit": "4bfdd11c289e3dbc53beacd9beb93a2a9fb22373",
+      "dockerfilePath": "Game_container/Steam_Games/Dockerfile",
+      "dockerfileGitBlob": "ccd812d5f371b555fd75c867c1a5bb62fa2b243b",
+      "dockerfileSha256": "3215bf697328c67496d752084816d70b09186aa8beed6ca33328e8fd6a8b315c",
+      "note": "以本地固定 Dockerfile 和 README 为准；公开原始文件请求未能读取此提交。Debian 13，含 Bash、常见 32/64 位运行库和 Steam SDK 链接，不含系统 Java、Python、Node.js 或 Wine。README 记录该镜像仅在隔离节点本地打标，尚未推送；标签可变，本轮未拉取或启动。"
+    },
+    "normalizationNote": "system 是源清单候选平台，不等于可部署。进程类型以 launchPresets 为准。anonymous 是 3.0 默认值，不保证实际订阅授权；ports 只拆分原结构化 tcp/udp，不从旧提示猜测。"
+  },
+  "games": [
+    {
+      "key": "Palworld",
+      "name": "幻兽帕鲁",
+      "appId": "2394010",
+      "storeAppId": "1623730",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1623730/44e7cf48b38e3ace008e9f49c316f8cd949f7918/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1623730/Palworld/",
+      "docsUrl": "",
+      "hint": "UDP 8211；首次启动后再编辑设置。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [
+        {
+          "port": 8211,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "2394010",
+        "game_nameCN": "幻兽帕鲁",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 8211,
+            "protocol": "udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1623730/44e7cf48b38e3ace008e9f49c316f8cd949f7918/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1623730/Palworld/",
+        "memory": 4,
+        "cloud": {}
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\PalServer.exe",
+          "args": [
+            "-port=8211"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {
+        "linux": "服务端需要非 root；当前 Docker 不能指定用户。"
+      },
+      "marketRows": {
+        "linux": 0
+      },
+      "evidence": {
+        "windows": {
+          "basis": "Pocketpair 说明列出 2394010、Windows 64 位、PalServer.exe 和 -port。",
+          "urls": [
+            "https://tech.palworldgame.com/getting-started/deploy-dedicated-server",
+            "https://tech.palworldgame.com/settings-and-operation/arguments",
+            "https://tech.palworldgame.com/getting-started/requirements"
+          ],
+          "risk": "原生 PTY 输出未实测；首启后再按说明配置。"
+        }
+      }
+    },
+    {
+      "key": "SCUM",
+      "name": "人渣",
+      "appId": "3792580",
+      "storeAppId": "513710",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/513710/dc41d8c9bad51f61f618419b8e510f0b4617ad42/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/513710",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E4%BA%BA%E6%B8%A3%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "旧版 Windows 示例使用游戏端口 7777、查询端口 27015。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "3792580",
+        "game_nameCN": "人渣",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/513710/dc41d8c9bad51f61f618419b8e510f0b4617ad42/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/513710",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E4%BA%BA%E6%B8%A3%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+        "memory": 6,
+        "cloud": {}
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "旧提示要求开启输出流转发；未核实当前服务端和 PTY 日志。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Rust",
+      "name": "腐蚀",
+      "appId": "258550",
+      "storeAppId": "252490",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/252490/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/252490/Rust/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E8%85%90%E8%9A%80%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "首次生成地图可能较久；端口以游戏、RCON 和 Rust+ 实际配置为准。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [
+        {
+          "port": 28015,
+          "protocol": "tcp"
+        },
+        {
+          "port": 28015,
+          "protocol": "udp"
+        },
+        {
+          "port": 28016,
+          "protocol": "tcp"
+        },
+        {
+          "port": 28016,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "258550",
+        "game_nameCN": "腐蚀",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 28015,
+            "protocol": "tcp/udp"
+          },
+          {
+            "port": 28016,
+            "protocol": "tcp/udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/252490/header.jpg",
+        "url": "https://store.steampowered.com/app/252490/Rust/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E8%85%90%E8%9A%80%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+        "memory": 12,
+        "cloud": {}
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\RustDedicated.exe",
+          "args": [
+            "-batchmode",
+            "-nographics",
+            "-logfile",
+            "-",
+            "+server.identity",
+            "gsm-server",
+            "+server.port",
+            "28015"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        },
+        "linux": {
+          "program": "/usr/bin/env",
+          "args": [
+            "LD_LIBRARY_PATH=/data/server:/data/server/RustDedicated_Data/Plugins:/data/server/RustDedicated_Data/Plugins/x86_64",
+            "./RustDedicated",
+            "-batchmode",
+            "-nographics",
+            "-logfile",
+            "-",
+            "+server.identity",
+            "gsm-server",
+            "+server.port",
+            "28015"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {},
+      "marketRows": {
+        "linux": 1
+      },
+      "evidence": {
+        "windows": {
+          "basis": "Facepunch 明示 258550、RustDedicated.exe 及批处理、端口、实例标识参数。",
+          "urls": [
+            "https://wiki.facepunch.com/rust/Creating-a-server"
+          ],
+          "risk": "首次生成地图较久，不预置 RCON 密码。"
+        },
+        "linux": {
+          "basis": "Linux 快照 index 1 与官方 AppID 和 RustDedicated 原生入口对应；游戏自带 x86_64 插件，镜像有 Debian 基础库和 Steam SDK 链接。对照容器入口未切换 UID 即调用 RustDedicated；本预设只运行原版游戏，用 env 指定游戏库路径。",
+          "urls": [
+            "https://wiki.facepunch.com/rust/Creating-a-server",
+            "https://renode.space/blog/rust-dedicated-server-setup",
+            "https://steamdb.info/app/258550/depots",
+            "https://github.com/indifferentbroccoli/rust-server-docker/blob/0c92ca546d02ea1922e09667a26348d512d3c152/Dockerfile",
+            "https://github.com/indifferentbroccoli/rust-server-docker/blob/0c92ca546d02ea1922e09667a26348d512d3c152/scripts/init.sh",
+            "https://github.com/indifferentbroccoli/rust-server-docker/blob/0c92ca546d02ea1922e09667a26348d512d3c152/scripts/start.sh"
+          ],
+          "risk": "本镜像的 root 和动态链接尚未实测；对照容器额外安装 libgdiplus，本镜像无该库，不承诺绘制或模组功能。Linux 不保证控制台可写，需要 RCON 时请配置独立凭据。"
+        }
+      }
+    },
+    {
+      "key": "Satisfactory",
+      "name": "幸福工厂",
+      "appId": "1690800",
+      "storeAppId": "526870",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/526870/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/526870/_/",
+      "docsUrl": "",
+      "hint": "进游戏认领；源端口与当前文档的 7777 TCP/UDP、8888 TCP 可能不同。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [
+        {
+          "port": 5355,
+          "protocol": "tcp"
+        },
+        {
+          "port": 5355,
+          "protocol": "udp"
+        },
+        {
+          "port": 7777,
+          "protocol": "tcp"
+        },
+        {
+          "port": 7777,
+          "protocol": "udp"
+        },
+        {
+          "port": 8888,
+          "protocol": "tcp"
+        }
+      ],
+      "source": {
+        "appid": "1690800",
+        "game_nameCN": "幸福工厂",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 5355,
+            "protocol": "tcp/udp"
+          },
+          {
+            "port": 7777,
+            "protocol": "tcp/udp"
+          },
+          {
+            "port": 8888,
+            "protocol": "tcp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/526870/header.jpg",
+        "url": "https://store.steampowered.com/app/526870/_/"
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\FactoryServer.exe",
+          "args": [
+            "-log",
+            "-unattended"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {
+        "linux": "源清单要求非 root，未证实当前 root 镜像兼容。"
+      },
+      "marketRows": {
+        "linux": 22
+      },
+      "evidence": {
+        "windows": {
+          "basis": "官方 Wiki 确认 1690800、Windows 64 位和 FactoryServer.exe。",
+          "urls": [
+            "https://satisfactory.wiki.gg/wiki/Dedicated_servers"
+          ],
+          "risk": "宿主可能需要 Visual C++ 重新发行组件；需在游戏内认领。"
+        }
+      }
+    },
+    {
+      "key": "L4D2",
+      "name": "求生之路2",
+      "appId": "222860",
+      "storeAppId": "550",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/550/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/550/Left_4_Dead_2/",
+      "docsUrl": "",
+      "hint": "旧提示称需账号，Valve 下载列表允许匿名；以 SteamCMD 实际订阅结果为准。配置在游戏的 cfg 目录。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "222860",
+        "game_nameCN": "求生之路2",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/550/header.jpg",
+        "url": "https://store.steampowered.com/app/550/Left_4_Dead_2/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核对当前 Windows 的前台入口及参数。",
+        "linux": "已定位 SRCDS 快照项，未确认镜像依赖和初始配置。"
+      },
+      "marketRows": {
+        "linux": 2
+      },
+      "evidence": {}
+    },
+    {
+      "key": "7_Days_to_Die",
+      "name": "七日杀",
+      "appId": "294420",
+      "storeAppId": "251570",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/251570/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/251570/7_Days_to_Die/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E4%B8%83%E6%97%A5%E6%9D%80%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [
+        {
+          "port": 26902,
+          "protocol": "udp"
+        },
+        {
+          "port": 26900,
+          "protocol": "tcp"
+        },
+        {
+          "port": 26900,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "294420",
+        "game_nameCN": "七日杀",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 26902,
+            "protocol": "udp"
+          },
+          {
+            "port": 26900,
+            "protocol": "tcp/udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/251570/header.jpg",
+        "url": "https://store.steampowered.com/app/251570/7_Days_to_Die/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E4%B8%83%E6%97%A5%E6%9D%80%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前脚本的前台入口与 PTY 输出。",
+        "linux": "未核实快照启动脚本的前台方式及镜像依赖。"
+      },
+      "marketRows": {
+        "linux": 21
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Unturned",
+      "name": "未转变者",
+      "appId": "1110390",
+      "storeAppId": "304930",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/304930/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/304930/Unturned/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%9C%AA%E8%BD%AC%E5%8F%98%E8%80%85%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "旧提示 Windows 需要输出流转发。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [
+        {
+          "port": 28015,
+          "protocol": "tcp"
+        },
+        {
+          "port": 28015,
+          "protocol": "udp"
+        },
+        {
+          "port": 28016,
+          "protocol": "tcp"
+        },
+        {
+          "port": 28016,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "1110390",
+        "game_nameCN": "未转变者",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 28015,
+            "protocol": "tcp/udp"
+          },
+          {
+            "port": 28016,
+            "protocol": "tcp/udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/304930/header.jpg",
+        "url": "https://store.steampowered.com/app/304930/Unturned/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%9C%AA%E8%BD%AC%E5%8F%98%E8%80%85%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+        "cloud": {}
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "旧例缺专用服模式及会话参数。",
+        "linux": "未核实 Linux 当前入口、运行库和 root 行为。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Dont_Starve_Together",
+      "name": "饥荒联机版",
+      "appId": "343050",
+      "storeAppId": "322330",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/322330/22aa99418c3e4337aa023bd43ea3d9fe1cdc34e4/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/322330/_/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E9%A5%A5%E8%8D%92%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "需要另行准备集群、令牌和世界数据。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "343050",
+        "game_nameCN": "饥荒联机版",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/322330/22aa99418c3e4337aa023bd43ea3d9fe1cdc34e4/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/322330/_/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E9%A5%A5%E8%8D%92%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "缺集群存档、配置及服务器令牌。",
+        "linux": "缺集群存档、配置及服务器令牌。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Terraria",
+      "name": "泰拉瑞亚",
+      "appId": "105600",
+      "storeAppId": "105600",
+      "anonymous": false,
+      "imageUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/105600/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/105600/Terraria/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%B3%B0%E6%8B%89%E7%91%9E%E4%BA%9A%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "需要拥有游戏的 Steam 账号；准备 serverconfig.txt 可避免进入交互选世界。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [
+        {
+          "port": 7777,
+          "protocol": "tcp"
+        }
+      ],
+      "source": {
+        "appid": "105600",
+        "game_nameCN": "泰拉瑞亚",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 7777,
+            "protocol": "tcp"
+          }
+        ],
+        "image": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/105600/header.jpg",
+        "url": "https://store.steampowered.com/app/105600/Terraria/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%B3%B0%E6%8B%89%E7%91%9E%E4%BA%9A%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+        "login_anonymous": false,
+        "memory": 1
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\TerrariaServer.exe",
+          "args": [
+            "-config",
+            "serverconfig.txt"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {
+        "linux": "官方 ZIP 不证明 Steam 105600 的 Linux depot 含同样相对路径，且未核对镜像库。"
+      },
+      "marketRows": {},
+      "evidence": {
+        "windows": {
+          "basis": "固定 3.0 源提供此 Windows 程序及参数；官方 Wiki 确认可独立启动。",
+          "urls": [
+            "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/data/games/installgame.json#L153-L175",
+            "https://terraria.wiki.gg/wiki/Server"
+          ],
+          "risk": "登录有游戏权限的账号；配置缺失或未设世界时会进入交互流程。"
+        }
+      }
+    },
+    {
+      "key": "Project_Zomboid",
+      "name": "僵尸毁灭工程",
+      "appId": "380870",
+      "storeAppId": "108600",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/108600/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/108600/Project_Zomboid/",
+      "docsUrl": "",
+      "hint": "首启需设置管理员密码；源列 TCP/UDP，当前文档仅要求 UDP 16261、16262。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Windows",
+        "Linux"
+      ],
+      "ports": [
+        {
+          "port": 16261,
+          "protocol": "tcp"
+        },
+        {
+          "port": 16261,
+          "protocol": "udp"
+        },
+        {
+          "port": 16262,
+          "protocol": "tcp"
+        },
+        {
+          "port": 16262,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "380870",
+        "game_nameCN": "僵尸毁灭工程",
+        "system_info": [
+          "Windows",
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 16261,
+            "protocol": "tcp/udp"
+          },
+          {
+            "port": 16262,
+            "protocol": "tcp/udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/108600/header.jpg",
+        "url": "https://store.steampowered.com/app/108600/Project_Zomboid/",
+        "cloud": {}
+      },
+      "launchPresets": {
+        "windows": {
+          "program": "cmd.exe",
+          "args": [
+            "/d",
+            "/c",
+            ".\\StartServer64.bat"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "./start-server.sh",
+            "-cachedir=/data/server/Zomboid"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {},
+      "marketRows": {
+        "windows": 1,
+        "linux": 23
+      },
+      "evidence": {
+        "windows": {
+          "basis": "Windows 快照第 1 项、PZwiki 380870/StartServer64.bat 及包内 jre64 互相印证；cmd 只执行固定脚本。",
+          "urls": [
+            "https://pzwiki.net/wiki/Dedicated_Server",
+            "https://steamcommunity.com/sharedfiles/filedetails?id=2846078620"
+          ],
+          "risk": "首次启动须设置管理员密码；默认存档位于 Windows 运行账户目录，同一账户的多个实例需另配置独立存档及端口。"
+        },
+        "linux": {
+          "basis": "Linux 快照 index 23 与 PZwiki 的 380870/start-server.sh 一致；游戏附带 Java，对照容器未切换 UID 即调用该脚本。使用官方 Wiki 记录的绝对 cachedir 将存档放进持久挂载。",
+          "urls": [
+            "https://pzwiki.net/wiki/Dedicated_Server",
+            "https://pzwiki.net/wiki/Startup_parameters",
+            "https://steamcommunity.com/sharedfiles/filedetails?id=514493377",
+            "https://github.com/indifferentbroccoli/projectzomboid-server-docker/blob/ec04aaf661e3f8875080a3e60ccc6ec5d7b01b19/Dockerfile",
+            "https://github.com/indifferentbroccoli/projectzomboid-server-docker/blob/ec04aaf661e3f8875080a3e60ccc6ec5d7b01b19/scripts/init.sh",
+            "https://github.com/indifferentbroccoli/projectzomboid-server-docker/blob/ec04aaf661e3f8875080a3e60ccc6ec5d7b01b19/scripts/start.sh"
+          ],
+          "risk": "本镜像的 root、动态库和控制台交互未实测；首次需要从游戏控制台设置管理员密码。若容器终端无可用 stdin，首启会停在提示处，不能以固定明文口令规避。"
+        }
+      }
+    },
+    {
+      "key": "Valheim",
+      "name": "英灵神殿",
+      "appId": "896660",
+      "storeAppId": "892970",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/892970/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/892970/Valheim/",
+      "docsUrl": "",
+      "hint": "设置独立世界名及口令，确认 UDP 端口和存档位置。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "896660",
+        "game_nameCN": "英灵神殿",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/892970/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/892970/Valheim/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "市场命令有名称、世界和口令占位，未接安全配置输入。",
+        "linux": "市场项硬编码宿主路径，同时需要独立游戏口令。"
+      },
+      "marketRows": {
+        "windows": 2,
+        "linux": 26
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Team_Fortress_2",
+      "name": "军团要塞2",
+      "appId": "232250",
+      "storeAppId": "440",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/440/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/440/Team_Fortress_2/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E5%86%9B%E5%9B%A2%E8%A6%81%E5%A1%9E2%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [
+        {
+          "port": 27015,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "232250",
+        "game_nameCN": "军团要塞2",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 27015,
+            "protocol": "udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/440/header.jpg",
+        "url": "https://store.steampowered.com/app/440/Team_Fortress_2/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E5%86%9B%E5%9B%A2%E8%A6%81%E5%A1%9E2%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+        "cloud": {}
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实引入 64 位后的 Windows 入口。",
+        "linux": "冻结命令使用旧 SRCDS 名称和带后缀地图参数，未核对当前 depot 和附加库。"
+      },
+      "marketRows": {
+        "linux": 3
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Insurgency_Sandstorm",
+      "name": "叛乱：沙漠风暴",
+      "appId": "581330",
+      "storeAppId": "581320",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/581320/header_alt_assets_3_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/581320/Insurgency_Sandstorm/",
+      "docsUrl": "",
+      "hint": "配置在 Insurgency/Saved/Config；旧提示为 27015 TCP/UDP。",
+      "system": [
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "581330",
+        "game_nameCN": "叛乱：沙漠风暴",
+        "system": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/581320/header_alt_assets_3_schinese.jpg",
+        "url": "https://store.steampowered.com/app/581320/Insurgency_Sandstorm/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "源清单仅声明 Linux，不提供此平台部署预设。",
+        "linux": "未核实 UE 服务端当前入口、配置及 root 兼容。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Killing_Floor_2",
+      "name": "杀戮空间2",
+      "appId": "232130",
+      "storeAppId": "232090",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/232090/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/232090/Killing_Floor_2/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%9D%80%E6%88%AE%E7%A9%BA%E9%97%B42.html",
+      "hint": "配置游戏端口、PeerPort 和独立管理口令。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Windows",
+        "Linux"
+      ],
+      "ports": [],
+      "source": {
+        "appid": "232130",
+        "game_nameCN": "杀戮空间2",
+        "system_info": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/232090/header.jpg",
+        "url": "https://store.steampowered.com/app/232090/Killing_Floor_2/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%9D%80%E6%88%AE%E7%A9%BA%E9%97%B42.html"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "旧例有固定管理员口令，未核实安全默认参数。",
+        "linux": "市场路径含 Win64 却指向 Linux ELF，未证实真实布局及依赖。"
+      },
+      "marketRows": {
+        "linux": 4
+      },
+      "evidence": {}
+    },
+    {
+      "key": "ARK",
+      "name": "方舟：生存进化",
+      "appId": "376030",
+      "storeAppId": "346110",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/346110/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/346110/ARK/",
+      "docsUrl": "",
+      "hint": "旧提示 UDP 7777、7778、27015；持久化 ShooterGame/Saved，端口监听不代表能正常进服。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [],
+      "source": {
+        "appid": "376030",
+        "game_nameCN": "方舟：生存进化",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/346110/header.jpg",
+        "url": "https://store.steampowered.com/app/346110/ARK/",
+        "memory": 8
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前地图、入口及反作弊默认行为。",
+        "linux": "市场启用 BattlEye，未确认镜像依赖和地图可用。"
+      },
+      "marketRows": {
+        "linux": 5
+      },
+      "evidence": {}
+    },
+    {
+      "key": "ARK: Survival Ascended",
+      "name": "方舟：生存飞升",
+      "appId": "2430930",
+      "storeAppId": "2399830",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2399830/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/2399830/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [
+        ""
+      ],
+      "ports": [],
+      "source": {
+        "appid": "2430930",
+        "game_nameCN": "方舟：生存飞升",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [
+          ""
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2399830/header.jpg",
+        "url": "https://store.steampowered.com/app/2399830/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 地图、启动参数和前台方式。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Squad",
+      "name": "战术小队",
+      "appId": "403240",
+      "storeAppId": "393380",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/393380/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/393380/Squad/",
+      "docsUrl": "",
+      "hint": "配置在 SquadGame/ServerConfig；旧提示 UDP 7787、27165。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "403240",
+        "game_nameCN": "战术小队",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/393380/header.jpg",
+        "url": "https://store.steampowered.com/app/393380/Squad/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实初始配置、许可和 Windows 前台参数。",
+        "linux": "未核实初始配置、许可和 Linux 运行库。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Insurgency_2014",
+      "name": "叛乱2",
+      "appId": "237410",
+      "storeAppId": "237410",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/581320/header_alt_assets_3_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/237410/Insurgency_2014/",
+      "docsUrl": "",
+      "hint": "旧封面指向另一款《叛乱》；旧提示 27015 TCP/UDP。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "237410",
+        "game_nameCN": "叛乱2",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/581320/header_alt_assets_3_schinese.jpg",
+        "url": "https://store.steampowered.com/app/237410/Insurgency_2014/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 237410 的 Windows 入口。",
+        "linux": "市场仅给 srcds_run，未核对游戏、地图和镜像依赖。"
+      },
+      "marketRows": {
+        "linux": 6
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Last_Oasis",
+      "name": "最后的绿洲",
+      "appId": "920720",
+      "storeAppId": "903950",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/903950/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/903950/Last_Oasis/",
+      "docsUrl": "",
+      "hint": "旧提示配置在 Engine/Saved/Config/LinuxServer。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "920720",
+        "game_nameCN": "最后的绿洲",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/903950/header.jpg",
+        "url": "https://store.steampowered.com/app/903950/Last_Oasis/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实服务器注册及 Windows 入口。",
+        "linux": "未核实服务器注册、Linux 入口和容器依赖。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Euro_Truck_Simulator_2",
+      "name": "欧洲卡车模拟2",
+      "appId": "1948160",
+      "storeAppId": "227300",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/227300/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/227300/Euro_Truck_Simulator_2/",
+      "docsUrl": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%AC%A7%E6%B4%B2%E5%8D%A1%E8%BD%A6%E6%A8%A1%E6%8B%9F2_%E7%BE%8E%E5%9B%BD%E5%8D%A1%E8%BD%A6%E6%A8%A1%E6%8B%9F%20%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
+      "hint": "联运服务端需要客户端导出的服务器包和配置。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [
+        {
+          "port": 27016,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "1948160",
+        "game_nameCN": "欧洲卡车模拟2",
+        "ports": [
+          {
+            "port": 27016,
+            "protocol": "udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/227300/header.jpg",
+        "url": "https://store.steampowered.com/app/227300/Euro_Truck_Simulator_2/",
+        "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%AC%A7%E6%B4%B2%E5%8D%A1%E8%BD%A6%E6%A8%A1%E6%8B%9F2_%E7%BE%8E%E5%9B%BD%E5%8D%A1%E8%BD%A6%E6%A8%A1%E6%8B%9F%20%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "需要从客户端导出服务器包。",
+        "linux": "需要客户端服务器包，且持久路径与库未核实。"
+      },
+      "marketRows": {
+        "windows": 0,
+        "linux": 7
+      },
+      "evidence": {}
+    },
+    {
+      "key": "American_Truck_Simulator",
+      "name": "美国卡车模拟",
+      "appId": "2239530",
+      "storeAppId": "270880",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/270880/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/270880/American_Truck_Simulator/",
+      "docsUrl": "",
+      "hint": "先上传客户端导出的配置，查询端口依实际配置。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2239530",
+        "game_nameCN": "美国卡车模拟",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/270880/header.jpg",
+        "url": "https://store.steampowered.com/app/270880/American_Truck_Simulator/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "需要从客户端导出服务器包。",
+        "linux": "需要客户端服务器包，且持久路径与库未核实。"
+      },
+      "marketRows": {
+        "windows": 3,
+        "linux": 8
+      },
+      "evidence": {}
+    },
+    {
+      "key": "ECO",
+      "name": "生态生存",
+      "appId": "739590",
+      "storeAppId": "382310",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/382310/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/382310/ECO/",
+      "docsUrl": "",
+      "hint": "源提示 3001 TCP、3000 UDP；配置在 Configs，持久化 Storage。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "739590",
+        "game_nameCN": "生态生存",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/382310/header.jpg",
+        "url": "https://store.steampowered.com/app/382310/ECO/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "旧版需 GUI 登录；未证实在服务会话无界面首启。",
+        "linux": "市场使用 offline，当前 .NET 及配置未核实。"
+      },
+      "marketRows": {
+        "windows": 4,
+        "linux": 9
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Soulmask_Linux",
+      "name": "灵魂面甲Linux",
+      "appId": "3017300",
+      "storeAppId": "2646460",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2646460/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/2646460/Soulmask/",
+      "docsUrl": "",
+      "hint": "默认游戏 UDP 8777；请持久保存 WS/Saved，首启可能较久。",
+      "system": [
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "3017300",
+        "game_nameCN": "灵魂面甲Linux",
+        "system": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2646460/header.jpg",
+        "url": "https://store.steampowered.com/app/2646460/Soulmask/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "源清单仅声明 Linux，不提供此平台部署预设。",
+        "linux": "原生服需要非 root，市场还含固定管理员口令。"
+      },
+      "marketRows": {
+        "linux": 24
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Soulmask_Windows",
+      "name": "灵魂面甲Windows",
+      "appId": "3017310",
+      "storeAppId": "2646460",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2646460/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/2646460/Soulmask/",
+      "docsUrl": "",
+      "hint": "默认游戏 UDP 8777；请持久保存 WS/Saved，首启可能较久。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "3017310",
+        "game_nameCN": "灵魂面甲Windows",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2646460/header.jpg",
+        "url": "https://store.steampowered.com/app/2646460/Soulmask/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "已定位独立 AppID，尚未核实没有示例固定口令的启动及模式配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "MORDHAU",
+      "name": "雷霆一击",
+      "appId": "629800",
+      "storeAppId": "629760",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/629760/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/629760/MORDHAU/",
+      "docsUrl": "",
+      "hint": "核对 Mordhau/Saved/Config、游戏、查询和 Peer 端口。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "629800",
+        "game_nameCN": "雷霆一击",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/629760/header.jpg",
+        "url": "https://store.steampowered.com/app/629760/MORDHAU/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实旧示例地图、参数和当前 Windows depot。",
+        "linux": "未核实 UE 入口、库和 root 兼容。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "No_More_Room_in_Hell",
+      "name": "地狱已满",
+      "appId": "317670",
+      "storeAppId": "292000",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/224260/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/292000/No_More_Room_in_Hell/",
+      "docsUrl": "",
+      "hint": "旧商店链接可能误指；配置在 nmrih/cfg，旧提示 27015 TCP/UDP、27020 UDP。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [],
+      "source": {
+        "appid": "317670",
+        "game_nameCN": "地狱已满",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/224260/header.jpg",
+        "url": "https://store.steampowered.com/app/292000/No_More_Room_in_Hell/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "商店链接与封面不一致，未核对 Windows 入口。",
+        "linux": "商店标识不一致，未核对 SRCDS 入口和镜像库。"
+      },
+      "marketRows": {
+        "linux": 10
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Hurtworld",
+      "name": "伤害世界",
+      "appId": "405100",
+      "storeAppId": "393420",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/393420/header.jpg?",
+      "storeUrl": "https://store.steampowered.com/app/393420/Hurtworld/",
+      "docsUrl": "",
+      "hint": "旧提示 UDP 12881，端口及保存路径以实际配置为准。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [],
+      "source": {
+        "appid": "405100",
+        "game_nameCN": "伤害世界",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/393420/header.jpg?",
+        "url": "https://store.steampowered.com/app/393420/Hurtworld/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核对 Windows 入口和前台参数。",
+        "linux": "市场查询/游戏端口与旧提示冲突，Unity 库未核实。"
+      },
+      "marketRows": {
+        "linux": 11
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Half_Life",
+      "name": "半条命",
+      "appId": "90",
+      "storeAppId": "70",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/70/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/70/HalfLife/",
+      "docsUrl": "",
+      "hint": "GoldSrc/HLDS，不是《半条命2》；旧提示 27015 TCP/UDP。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "90",
+        "game_nameCN": "半条命",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/70/header.jpg",
+        "url": "https://store.steampowered.com/app/70/HalfLife/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "共用 AppID 90，未核实目录初始化及 valve 模块。",
+        "linux": "快照使用 valve，需核实 AppID 90 专用安装参数或重复下载流程。"
+      },
+      "marketRows": {
+        "linux": 13
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Half_Life2",
+      "name": "半条命2",
+      "appId": "232370",
+      "storeAppId": "220",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/220/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/220/HalfLife_2/",
+      "docsUrl": "",
+      "hint": "本条是《半条命2：死亡竞赛》服务器，商店链接保留本体；配置在 hl2mp/cfg。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [],
+      "source": {
+        "appid": "232370",
+        "game_nameCN": "半条命2",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/220/header.jpg",
+        "url": "https://store.steampowered.com/app/220/HalfLife_2/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核对当前 HL2 Deathmatch Windows 入口及地图。",
+        "linux": "冻结命令仅安装 CS:Source 的 232330，不是 232370 的启动命令。"
+      },
+      "marketRows": {
+        "linux": 14
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Starbound",
+      "name": "星际边界",
+      "appId": "533830",
+      "storeAppId": "211820",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/211820/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/211820/Starbound",
+      "docsUrl": "",
+      "hint": "旧版未验证 Steam 授权。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "533830",
+        "game_nameCN": "星际边界",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/211820/header.jpg",
+        "url": "https://store.steampowered.com/app/211820/Starbound"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Steam 授权及 Windows 入口。",
+        "linux": "未核实 Steam 授权、Linux 文件布局及依赖。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "SCP: Containment Breach Multiplayer",
+      "name": "SCP:收容失效",
+      "appId": "1801280",
+      "storeAppId": "1782380",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1801280/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1782380/SCP_Containment_Breach_Multiplayer/",
+      "docsUrl": "",
+      "hint": "旧来源提醒服务端版本较早。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1801280",
+        "game_nameCN": "SCP:收容失效",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1801280/header.jpg",
+        "url": "https://store.steampowered.com/app/1782380/SCP_Containment_Breach_Multiplayer/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "源 AppID 与商店 ID 不同，未确认正确的服务端入口。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "ASTRONEER Dedicated Server",
+      "name": "异星探险家",
+      "appId": "728470",
+      "storeAppId": "361420",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/361420/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/361420/ASTRONEER",
+      "docsUrl": "",
+      "hint": "请核对公网可达性与官方服务器设置。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "728470",
+        "game_nameCN": "异星探险家",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/361420/header.jpg",
+        "url": "https://store.steampowered.com/app/361420/ASTRONEER"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 服务会话的前台入口和首启网络配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Enshrouded",
+      "name": "雾锁王国",
+      "appId": "2278520",
+      "storeAppId": "1203620",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1203620/e67cd0b0a988dd61beaf0c9f0782ba0dcc23e0fa/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1203620/_Enshrouded/",
+      "docsUrl": "",
+      "hint": "检查 enshrouded_server.json 的访问权限及查询端口。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2278520",
+        "game_nameCN": "雾锁王国",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1203620/e67cd0b0a988dd61beaf0c9f0782ba0dcc23e0fa/header.jpg",
+        "url": "https://store.steampowered.com/app/1203620/_Enshrouded/"
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\enshrouded_server.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {
+        "windows": 5
+      },
+      "evidence": {
+        "windows": {
+          "basis": "Windows 快照第 5 项与 Steam 2278520 的 Windows depot 及专用服务端文档一致。",
+          "urls": [
+            "https://www.gameserverkings.com/knowledge-base/enshrouded-dedicated-server",
+            "https://steamdb.info/app/2278520/depots"
+          ],
+          "risk": "公网开放前检查访问控制及查询端口。"
+        }
+      }
+    },
+    {
+      "key": "The Forest",
+      "name": "森林",
+      "appId": "556450",
+      "storeAppId": "242760",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/242760/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/242760/The_Forest/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [
+        ""
+      ],
+      "ports": [],
+      "source": {
+        "appid": "556450",
+        "game_nameCN": "森林",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [
+          ""
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/242760/header.jpg",
+        "url": "https://store.steampowered.com/app/242760/The_Forest/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 无界面入口及参数。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Sons Of The Forest",
+      "name": "森林之子",
+      "appId": "2465200",
+      "storeAppId": "1326470",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1326470/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1326470/Sons_Of_The_Forest/",
+      "docsUrl": "",
+      "hint": "首启生成配置，开放前设置访问权限及网络参数。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2465200",
+        "game_nameCN": "森林之子",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1326470/header.jpg",
+        "url": "https://store.steampowered.com/app/1326470/Sons_Of_The_Forest/"
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\SonsOfTheForestDS.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {
+        "windows": 6
+      },
+      "evidence": {
+        "windows": {
+          "basis": "Windows 快照第 6 项、Endnight 服务端指南和 2465200 的 Windows depot 一致。",
+          "urls": [
+            "https://steamcommunity.com/sharedfiles/filedetails/?id=2992700419",
+            "https://steamdb.info/app/2465200/depots",
+            "https://www.redswitches.com/blog/sons-of-the-forest-dedicated-server-setup-guide"
+          ],
+          "risk": "配置/存档可能在运行账户的 LocalLow；网络自检失败可能阻止首启。"
+        }
+      }
+    },
+    {
+      "key": "V Rising",
+      "name": "夜族崛起",
+      "appId": "1829350",
+      "storeAppId": "1604030",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1604030/123091b358ac705c36642df5599d230825ad3cd6/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1604030/",
+      "docsUrl": "",
+      "hint": "运行后检查存档和服务器权限，不使用示例口令。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1829350",
+        "game_nameCN": "夜族崛起",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1604030/123091b358ac705c36642df5599d230825ad3cd6/header.jpg",
+        "url": "https://store.steampowered.com/app/1604030/"
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\VRisingServer.exe",
+          "args": [
+            "-persistentDataPath",
+            ".\\save-data",
+            "-logFile",
+            "-"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {
+        "windows": 7
+      },
+      "evidence": {
+        "windows": {
+          "basis": "Windows 快照第 7 项、Stunlock 文档及 Steam 1829350 的 Windows depot 一致。",
+          "urls": [
+            "https://github.com/StunlockStudios/vrising-dedicated-server-instructions",
+            "https://steamdb.info/app/1829350/depots"
+          ],
+          "risk": "首启后检查访问权限及日志；PTY 未实测。"
+        }
+      }
+    },
+    {
+      "key": "Conan Exiles",
+      "name": "流放者柯南",
+      "appId": "443030",
+      "storeAppId": "440900",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/440900/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/440900/Conan_Exiles/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [
+        ""
+      ],
+      "ports": [],
+      "source": {
+        "appid": "443030",
+        "game_nameCN": "流放者柯南",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [
+          ""
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/440900/header.jpg",
+        "url": "https://store.steampowered.com/app/440900/Conan_Exiles/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 当前前台入口和首启配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "NoOneSurvived",
+      "name": "无人生还",
+      "appId": "2329680",
+      "storeAppId": "1963370",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1963370/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1963370/",
+      "docsUrl": "",
+      "hint": "旧示例使用游戏端口 27015。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2329680",
+        "game_nameCN": "无人生还",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1963370/header.jpg",
+        "url": "https://store.steampowered.com/app/1963370/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "只有旧日志转发示例，未核实当前 depot 和 PTY 输出。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Space Engineers",
+      "name": "太空工程师",
+      "appId": "298740",
+      "storeAppId": "244850",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/244850/8b4024ca64963c836319bb89fab74f308f6ace05/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/244850/Space_Engineers/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [
+        ""
+      ],
+      "ports": [],
+      "source": {
+        "appid": "298740",
+        "game_nameCN": "太空工程师",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [
+          ""
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/244850/8b4024ca64963c836319bb89fab74f308f6ace05/header.jpg",
+        "url": "https://store.steampowered.com/app/244850/Space_Engineers/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未证实专用服务可脱离 GUI 管理器启动。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "TerraTech Worlds",
+      "name": "泰拉科技世界",
+      "appId": "2533070",
+      "storeAppId": "2313330",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2313330/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/2313330/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [
+        ""
+      ],
+      "ports": [],
+      "source": {
+        "appid": "2533070",
+        "game_nameCN": "泰拉科技世界",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [
+          ""
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2313330/header.jpg",
+        "url": "https://store.steampowered.com/app/2313330/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 入口及首启配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Abiotic Factor",
+      "name": "非生物因素",
+      "appId": "2857200",
+      "storeAppId": "427410",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/427410/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/427410/Abiotic_Factor/",
+      "docsUrl": "",
+      "hint": "旧示例使用游戏端口 27015。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2857200",
+        "game_nameCN": "非生物因素",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/427410/header.jpg",
+        "url": "https://store.steampowered.com/app/427410/Abiotic_Factor/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "旧示例未与当前 Windows depot 和首启配置核对。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "The Isle",
+      "name": "恐龙岛",
+      "appId": "412680",
+      "storeAppId": "376210",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/376210/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/376210/The_Isle/",
+      "docsUrl": "",
+      "hint": "不同分支的地图和配置不能互换。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "412680",
+        "game_nameCN": "恐龙岛",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/376210/header.jpg",
+        "url": "https://store.steampowered.com/app/376210/The_Isle/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未区分 Legacy/Evrima，旧示例内置固定服务端及管理员口令。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Outworlder",
+      "name": "伤害世界",
+      "appId": "1738800",
+      "storeAppId": "3501850",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/3501850/d8556334690d2d49812b16fd6c12a013392cd252/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/3501850/Echoes_of_the_Outworlder/",
+      "docsUrl": "",
+      "hint": "不要凭旧中文名匹配；旧提示需要 Steam 账号。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1738800",
+        "game_nameCN": "伤害世界",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/3501850/d8556334690d2d49812b16fd6c12a013392cd252/header.jpg",
+        "url": "https://store.steampowered.com/app/3501850/Echoes_of_the_Outworlder/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "中文名与 Hurtworld 重复；未确认 1738800 与商店 3501850 的关系、授权和入口。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Arma 3",
+      "name": "武装突袭3",
+      "appId": "233780",
+      "storeAppId": "107410",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/107410/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/107410/3/",
+      "docsUrl": "",
+      "hint": "旧清单提示需要 Steam 账号。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "233780",
+        "game_nameCN": "武装突袭3",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/107410/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/107410/3/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实分支、Steam 授权、配置和 Windows 前台参数。",
+        "linux": "未核实分支、Steam 授权及 Linux 入口和库。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "DayZ",
+      "name": "僵尸末日",
+      "appId": "223350",
+      "storeAppId": "221100",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/221100/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/221100/DayZ/",
+      "docsUrl": "",
+      "hint": "旧清单提示需要 Steam 账号。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "223350",
+        "game_nameCN": "僵尸末日",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/221100/header.jpg",
+        "url": "https://store.steampowered.com/app/221100/DayZ/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Steam 授权、服务器配置和 Windows 前台参数。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Necesse",
+      "name": "奈斯启示录",
+      "appId": "1169370",
+      "storeAppId": "1169040",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1169040/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1169040/_Necesse/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1169370",
+        "game_nameCN": "奈斯启示录",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1169040/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1169040/_Necesse/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "市场引用包内 JRE，未核实当前 depot 所含运行时的路径。",
+        "linux": "市场依赖系统 Java，镜像没有，未证实 Linux depot 自带可用运行时。"
+      },
+      "marketRows": {
+        "windows": 8,
+        "linux": 15
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Myth of Empires",
+      "name": "帝国神话",
+      "appId": "1794810",
+      "storeAppId": "1371580",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1371580/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1371580/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1794810",
+        "game_nameCN": "帝国神话",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1371580/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1371580/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 前台入口及集群配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Barotrauma",
+      "name": "潜渊症",
+      "appId": "1026340",
+      "storeAppId": "602960",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/602960/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/602960/Barotrauma/",
+      "docsUrl": "",
+      "hint": "检查 serversettings.xml；1026340 并不是盖瑞模组。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1026340",
+        "game_nameCN": "潜渊症",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/602960/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/602960/Barotrauma/"
+      },
+      "launchPresets": {
+        "windows": {
+          "program": ".\\DedicatedServer.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
+      "unavailable": {
+        "linux": "1026340 确认为 Barotrauma，但未核实 Linux 运行库和容器存档持久化。"
+      },
+      "marketRows": {
+        "windows": 10,
+        "linux": 16
+      },
+      "evidence": {
+        "windows": {
+          "basis": "Windows 快照第 10 项指向和 Steam 1026340/602960 对应的 Windows 服务端，并非市场第 9 项所称的盖瑞模组。",
+          "urls": [
+            "https://steamdb.info/app/1026340/depots",
+            "https://dedicatedgameservers.net/articles/barotrauma-dedicated-server-setup-2026"
+          ],
+          "risk": "启动后检查服务器可见性、端口及访问权限。"
+        }
+      }
+    },
+    {
+      "key": "Garry's Mod",
+      "name": "盖瑞模组",
+      "appId": "1026340",
+      "storeAppId": "4000",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/4000/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/4000/Garrys_Mod/",
+      "docsUrl": "",
+      "hint": "盖瑞模组官方服务端号 4020；保留旧值但禁用。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1026340",
+        "game_nameCN": "盖瑞模组",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/4000/header.jpg",
+        "url": "https://store.steampowered.com/app/4000/Garrys_Mod/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "原 1026340 和市场入口实为潜渊症，Facepunch 的 AppID 和入口不同。",
+        "linux": "原 1026340 和市场入口实为潜渊症，不部署错误游戏。"
+      },
+      "marketRows": {
+        "windows": 9,
+        "linux": 18
+      },
+      "evidence": {
+        "identity": {
+          "basis": "Facepunch 指定 AppID 4020；源 1026340 属于 Barotrauma。",
+          "urls": [
+            "https://wiki.facepunch.com/gmod/Downloading_a_Dedicated_Server",
+            "https://steamdb.info/app/1026340/depots"
+          ]
+        }
+      }
+    },
+    {
+      "key": "Risk of Rain 2",
+      "name": "护核纪元",
+      "appId": "1963720",
+      "storeAppId": "1621690",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1621690/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1621690/",
+      "docsUrl": "",
+      "hint": "旧键与护核纪元商店及 AppID 冲突。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [],
+      "source": {
+        "appid": "1963720",
+        "game_nameCN": "护核纪元",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1621690/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1621690/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "键为 Risk of Rain 2，但 AppID、中文名和商店均指向 Core Keeper。",
+        "linux": "键与 AppID 指向不同游戏，不猜配。"
+      },
+      "marketRows": {},
+      "evidence": {
+        "identity": {
+          "basis": "1963720 是 Steam 1621690 的 Core Keeper Dedicated Server，Risk of Rain 2 商店号是 632360。",
+          "urls": [
+            "https://steamdb.info/app/1963720/depots",
+            "https://store.steampowered.com/app/632360/Risk_of_Rain_2/"
+          ]
+        }
+      }
+    },
+    {
+      "key": "The Front",
+      "name": "前线",
+      "appId": "2612550",
+      "storeAppId": "2285150",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2285150/3950b0ad3f33165d963268d631b4bc0b65ee780e/header_alt_assets_0_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/2285150/The_Front/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2612550",
+        "game_nameCN": "前线",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2285150/3950b0ad3f33165d963268d631b4bc0b65ee780e/header_alt_assets_0_schinese.jpg",
+        "url": "https://store.steampowered.com/app/2285150/The_Front/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 当前入口和首启参数。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Icarus",
+      "name": "翼星求生",
+      "appId": "2089300",
+      "storeAppId": "1149460",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1149460/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1149460/_ICARUS/",
+      "docsUrl": "",
+      "hint": "旧示例使用游戏端口 17777。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2089300",
+        "game_nameCN": "翼星求生",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1149460/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1149460/_ICARUS/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "仅有旧示例；未核实现行 Windows 路径及配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Mindustry",
+      "name": "像素工厂",
+      "appId": "1183370",
+      "storeAppId": "1127400",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1127400/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1127400/Mindustry/",
+      "docsUrl": "",
+      "hint": "旧提示需要 Steam 账号。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1183370",
+        "game_nameCN": "像素工厂",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1127400/header.jpg",
+        "url": "https://store.steampowered.com/app/1127400/Mindustry/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实授权、Java 和 Windows 入口。",
+        "linux": "镜像没有 Java，未核实 depot 自带可用运行时。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Craftopia",
+      "name": "创世理想乡",
+      "appId": "1670340",
+      "storeAppId": "1307550",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1307550/92ed05d6cc21460e00cd5671520b8969a66a3c6f/header_alt_assets_10_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1307550/Craftopia/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1670340",
+        "game_nameCN": "创世理想乡",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1307550/92ed05d6cc21460e00cd5671520b8969a66a3c6f/header_alt_assets_10_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1307550/Craftopia/",
+        "memory": 8
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "市场给 Craftopia.exe，未证实其为当前可前台运行的服务端。",
+        "linux": "无 Linux 快照项，未核实 Linux 专用入口和库。"
+      },
+      "marketRows": {
+        "windows": 11
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Night of the Dead",
+      "name": "死亡之夜",
+      "appId": "1420710",
+      "storeAppId": "1377380",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1377380/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1377380/Night_of_the_Dead/",
+      "docsUrl": "",
+      "hint": "旧示例使用游戏端口 25000。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "1420710",
+        "game_nameCN": "死亡之夜",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1377380/header.jpg",
+        "url": "https://store.steampowered.com/app/1377380/Night_of_the_Dead/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前 Windows depot、前台参数和日志转发。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Assetto Corsa",
+      "name": "神力科莎",
+      "appId": "302550",
+      "storeAppId": "244210",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/244210/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/244210/_Assetto_Corsa/",
+      "docsUrl": "",
+      "hint": "旧提示需要有授权的 Steam 账号。",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "302550",
+        "game_nameCN": "神力科莎",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/244210/header.jpg",
+        "url": "https://store.steampowered.com/app/244210/_Assetto_Corsa/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实授权、配置生成及 Windows 前台程序。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Black Mesa",
+      "name": "黑山基地",
+      "appId": "346680",
+      "storeAppId": "362890",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/362890/674b9a0e7b31996efd5032dc15e695dbf457d71d/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/362890/Black_Mesa/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [
+        "Linux"
+      ],
+      "ports": [],
+      "source": {
+        "appid": "346680",
+        "game_nameCN": "黑山基地",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/362890/674b9a0e7b31996efd5032dc15e695dbf457d71d/header.jpg",
+        "url": "https://store.steampowered.com/app/362890/Black_Mesa/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前 Windows 服务端入口和参数。",
+        "linux": "快照仅给通用 srcds_run，缺专用参数和镜像库证据。"
+      },
+      "marketRows": {
+        "linux": 19
+      },
+      "evidence": {}
+    },
+    {
+      "key": "FOUNDRY",
+      "name": "铸造厂",
+      "appId": "2915550",
+      "storeAppId": "983870",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/983870/0608c22323c3eb742de2c07da639c97c54bccf17/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/983870/FOUNDRY/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "2915550",
+        "game_nameCN": "铸造厂",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/983870/0608c22323c3eb742de2c07da639c97c54bccf17/header.jpg",
+        "url": "https://store.steampowered.com/app/983870/FOUNDRY/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "市场给候选 EXE，未核实当前专用 depot 路径及配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {
+        "windows": 12
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Avorion",
+      "name": "猎户座",
+      "appId": "565060",
+      "storeAppId": "445220",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/445220/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/445220/Avorion/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "565060",
+        "game_nameCN": "猎户座",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/445220/header.jpg",
+        "url": "https://store.steampowered.com/app/445220/Avorion/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "市场含固定管理员示例，未核实不含示例值的前台启动方式。",
+        "linux": "未核实 Linux 附加库、前台模式和 root 行为。"
+      },
+      "marketRows": {
+        "windows": 13
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Operation: Harsh Doorstop",
+      "name": "行动严峻考验",
+      "appId": "950900",
+      "storeAppId": "736590",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/736590/f97103050391e071a864ddd748e3c3f32b6ebe7d/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/736590/Operation_Harsh_Doorstop/",
+      "docsUrl": "",
+      "hint": "旧 Windows 示例使用 AAS 测试地图并转发日志；地图、人数和服务器名称应按实际配置核对。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "950900",
+        "game_nameCN": "行动严峻考验",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/736590/f97103050391e071a864ddd748e3c3f32b6ebe7d/header.jpg",
+        "url": "https://store.steampowered.com/app/736590/Operation_Harsh_Doorstop/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "旧例含地图，未核实当前 Windows 路径和参数。",
+        "linux": "市场为启动脚本，未核实当前 UE 库和 root 兼容性。"
+      },
+      "marketRows": {
+        "linux": 17
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Counter-Strike 2",
+      "name": "反恐精英2",
+      "appId": "730",
+      "storeAppId": "730",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/730/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/730/CounterStrike_2/",
+      "docsUrl": "",
+      "hint": "公网服务可能需要专用 GSLT，不使用固定令牌。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "730",
+        "game_nameCN": "反恐精英2",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/730/header.jpg",
+        "url": "https://store.steampowered.com/app/730/CounterStrike_2/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前服务器模式、GSLT 和安全默认参数。",
+        "linux": "未核实 Debian 13 镜像满足该版 Steam Linux Runtime 和服务器注册前置。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Half-Life Dedicated Server",
+      "name": "半条命 dedicated server",
+      "appId": "90",
+      "storeAppId": "90",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/90/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/90/Half-Life_Dedicated_Server/",
+      "docsUrl": "",
+      "hint": "与 Half_Life 共用 HLDS，但模块不可互换。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "90",
+        "game_nameCN": "半条命 dedicated server",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/90/header.jpg",
+        "url": "https://store.steampowered.com/app/90/Half-Life_Dedicated_Server/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "AppID 90 共用工具，不指定模块不能确认安装后可启动所选玩法。",
+        "linux": "半条命快照选择 valve 模块，不能替代此键提示的 CS 1.6。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "The_Riftbreaker",
+      "name": "银河破裂者",
+      "appId": "4114030",
+      "storeAppId": "780310",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/780310/dd5bfa48472fc06f2d802de1844d4dee850eb23b/header_alt_assets_6_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/780310/The_Riftbreaker/?l=schinese",
+      "docsUrl": "",
+      "hint": "旧来源未提供适用的服务端启动脚本。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "4114030",
+        "game_nameCN": "银河破裂者",
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/780310/dd5bfa48472fc06f2d802de1844d4dee850eb23b/header_alt_assets_6_schinese.jpg",
+        "url": "https://store.steampowered.com/app/780310/The_Riftbreaker/?l=schinese"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实此 AppID 对应的 Windows 前台入口。",
+        "linux": "未核实 Linux depot、入口及镜像依赖。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "VEIN",
+      "name": "静脉",
+      "appId": "2131400",
+      "storeAppId": "1857950",
+      "anonymous": true,
+      "imageUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1857950/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1857950/VEIN/",
+      "docsUrl": "",
+      "hint": "游戏端口 UDP 7777；Linux 需非 root。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [],
+      "ports": [
+        {
+          "port": 7777,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "2131400",
+        "game_nameCN": "静脉",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [],
+        "ports": [
+          {
+            "port": 7777,
+            "protocol": "udp"
+          }
+        ],
+        "image": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1857950/header.jpg",
+        "url": "https://store.steampowered.com/app/1857950/VEIN/",
+        "memory": 10
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前 Windows 前台入口。",
+        "linux": "源明确要求非 root；当前 Docker 无法指定用户。"
+      },
+      "marketRows": {
+        "linux": 25
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Longvinter",
+      "name": "隆冬",
+      "appId": "1639880",
+      "storeAppId": "1635450",
+      "anonymous": true,
+      "imageUrl": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1635450/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1635450/Longvinter/",
+      "docsUrl": "",
+      "hint": "旧版 Linux 启动异常，未验证已经修复。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [],
+      "ports": [],
+      "source": {
+        "appid": "1639880",
+        "game_nameCN": "隆冬",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [],
+        "ports": [],
+        "image": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1635450/header.jpg",
+        "url": "https://store.steampowered.com/app/1635450/Longvinter/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前 Windows 前台入口。",
+        "linux": "旧清单记录 Linux 启动失败，缺当前快照项和修复证据。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Smalland: Survive the Wilds",
+      "name": "小小世界: 原野求生",
+      "appId": "808040",
+      "storeAppId": "768200",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/768200/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/768200/_/",
+      "docsUrl": "",
+      "hint": "旧来源记录 Linux 脚本参数赋值错误，本轮不修改上游文件。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": null,
+      "ports": [
+        {
+          "port": 7777,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "808040",
+        "game_nameCN": "小小世界: 原野求生",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "ports": [
+          {
+            "port": 7777,
+            "protocol": "udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/768200/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/768200/_/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 入口及对应模式。",
+        "linux": "需非 root 且旧版启动脚本需修补，不能直接运行。"
+      },
+      "marketRows": {
+        "linux": 27
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Windrose",
+      "name": "风启之旅",
+      "appId": "4129620",
+      "storeAppId": "3041230",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/3041230/6c0d1a762a62736e6aa7eabad29bfece0846feae/header_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/3041230/Windrose/?l=schinese",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": null,
+      "ports": [],
+      "source": {
+        "appid": "4129620",
+        "game_nameCN": "风启之旅",
+        "system": [
+          "Windows"
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/3041230/6c0d1a762a62736e6aa7eabad29bfece0846feae/header_schinese.jpg",
+        "url": "https://store.steampowered.com/app/3041230/Windrose/?l=schinese"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "市场为 StartServerForeground.bat，未核实当前 depot 脚本行为和首启配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {
+        "windows": 15
+      },
+      "evidence": {}
+    },
+    {
+      "key": "RuneScape",
+      "name": "符文世界：龙之荒野",
+      "appId": "4019830",
+      "storeAppId": "1374490",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1374490/284a46dc9ea5b8424102881a4b8f8599595aa142/header_alt_assets_4_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1374490/RuneScape_Dragonwilds/",
+      "docsUrl": "",
+      "hint": "游戏端口 UDP 7777；Linux 需非 root。",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [],
+      "ports": [
+        {
+          "port": 7777,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "4019830",
+        "game_nameCN": "符文世界：龙之荒野",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [],
+        "ports": [
+          {
+            "port": 7777,
+            "protocol": "udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1374490/284a46dc9ea5b8424102881a4b8f8599595aa142/header_alt_assets_4_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1374490/RuneScape_Dragonwilds/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 专用入口和配置。",
+        "linux": "源明确要求非 root；当前 Docker 无法指定用户。"
+      },
+      "marketRows": {
+        "linux": 28
+      },
+      "evidence": {}
+    },
+    {
+      "key": "StarRupture",
+      "name": "星际裂变",
+      "appId": "1631270",
+      "storeAppId": "1631270",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1631270/8b770eb4015a18cbfbb4e551fe4bbd619da75b52/header_alt_assets_4_schinese.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1631270/_StarRupture/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [],
+      "ports": [],
+      "source": {
+        "appid": "1631270",
+        "game_nameCN": "星际裂变",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [],
+        "ports": [],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1631270/8b770eb4015a18cbfbb4e551fe4bbd619da75b52/header_alt_assets_4_schinese.jpg",
+        "url": "https://store.steampowered.com/app/1631270/_StarRupture/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "源使用商店同 AppID，未核实 Windows depot 含专用服而非客户端。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "Nightingale",
+      "name": "夜莺传说",
+      "appId": "3796810",
+      "storeAppId": "1928980",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1928980/header.jpg?t=1769102593",
+      "storeUrl": "https://store.steampowered.com/app/1928980/_/",
+      "docsUrl": "",
+      "hint": "游戏端口 UDP 7777；Linux 需非 root。",
+      "system": [
+        "linux",
+        "windows"
+      ],
+      "systemInfo": [],
+      "ports": [
+        {
+          "port": 7777,
+          "protocol": "udp"
+        }
+      ],
+      "source": {
+        "appid": "3796810",
+        "game_nameCN": "夜莺传说",
+        "system": [
+          "Linux",
+          "Windows"
+        ],
+        "system_info": [],
+        "ports": [
+          {
+            "port": 7777,
+            "protocol": "udp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1928980/header.jpg?t=1769102593",
+        "url": "https://store.steampowered.com/app/1928980/_/",
+        "memory": 4
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 当前专用服入口和首启配置。",
+        "linux": "源明确要求非 root；当前 Docker 无法指定用户。"
+      },
+      "marketRows": {
+        "linux": 29
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Quake_Live",
+      "name": "雷神之锤",
+      "appId": "349090",
+      "storeAppId": "282440",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/282440/header.jpg?t=1742481724",
+      "storeUrl": "https://store.steampowered.com/app/282440/Quake_Live/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows",
+        "linux"
+      ],
+      "systemInfo": [],
+      "ports": [
+        {
+          "port": 27960,
+          "protocol": "udp"
+        },
+        {
+          "port": 40265,
+          "protocol": "tcp"
+        }
+      ],
+      "source": {
+        "appid": "349090",
+        "game_nameCN": "雷神之锤",
+        "system": [
+          "Windows",
+          "Linux"
+        ],
+        "system_info": [],
+        "ports": [
+          {
+            "port": 27960,
+            "protocol": "udp"
+          },
+          {
+            "port": 40265,
+            "protocol": "tcp"
+          }
+        ],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/282440/header.jpg?t=1742481724",
+        "url": "https://store.steampowered.com/app/282440/Quake_Live/",
+        "memory": 0
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前 Windows 原生前台入口。",
+        "linux": "市场指向 run_server_x64.sh，未核实脚本前置、镜像库和 root 行为。"
+      },
+      "marketRows": {
+        "linux": 30
+      },
+      "evidence": {}
+    },
+    {
+      "key": "Voyagers_of_Nera",
+      "name": "尼拉航海者",
+      "appId": "3937860",
+      "storeAppId": "2686630",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2686630/0c4806ac39e2008ed4ff0249bfb43d02f7e87e24/header.jpg?t=1787841447",
+      "storeUrl": "https://store.steampowered.com/app/2686630/Voyagers_of_Nera/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [],
+      "ports": [],
+      "source": {
+        "appid": "3937860",
+        "game_nameCN": "尼拉航海者",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [],
+        "ports": [],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2686630/0c4806ac39e2008ed4ff0249bfb43d02f7e87e24/header.jpg?t=1787841447",
+        "url": "https://store.steampowered.com/app/2686630/Voyagers_of_Nera/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实当前 Windows 无界面入口和配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "PixARK",
+      "name": "方块方舟",
+      "appId": "824360",
+      "storeAppId": "593600",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/593600/header.jpg?t=1787790345",
+      "storeUrl": "https://store.steampowered.com/app/593600/PixARK/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [],
+      "ports": [],
+      "source": {
+        "appid": "824360",
+        "game_nameCN": "方块方舟",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [],
+        "ports": [],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/593600/header.jpg?t=1787790345",
+        "url": "https://store.steampowered.com/app/593600/PixARK/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 Windows 无界面入口和默认地图配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    },
+    {
+      "key": "CryoFall",
+      "name": "末日觉醒",
+      "appId": "1061710",
+      "storeAppId": "829590",
+      "anonymous": true,
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/829590/header_schinese.jpg?t=1789476949",
+      "storeUrl": "https://store.steampowered.com/app/829590/_CryoFall/",
+      "docsUrl": "",
+      "hint": "",
+      "system": [
+        "windows"
+      ],
+      "systemInfo": [],
+      "ports": [],
+      "source": {
+        "appid": "1061710",
+        "game_nameCN": "末日觉醒",
+        "system": [
+          "Windows"
+        ],
+        "system_info": [],
+        "ports": [],
+        "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/829590/header_schinese.jpg?t=1789476949",
+        "url": "https://store.steampowered.com/app/829590/_CryoFall/"
+      },
+      "launchPresets": {},
+      "unavailable": {
+        "windows": "未核实 .NET 环境、Windows 入口和前台运行。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      },
+      "marketRows": {},
+      "evidence": {}
+    }
+  ]
+}

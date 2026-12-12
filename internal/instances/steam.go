@@ -1,0 +1,327 @@
+package instances
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+)
+
+type SteamRequest struct {
+	DirectoryView, DirectoryGeneration                                                                    string
+	RequestID, NodeID, Action, InstanceID, MarketGameID, Name, Directory, LoginName, AccountID, LoginMode string
+	ConfirmReinstall                                                                                      bool
+}
+
+type SteamView struct {
+	OperationID string          `json:"operationId"`
+	NodeID      string          `json:"nodeId"`
+	Phase       string          `json:"phase"`
+	Action      string          `json:"action"`
+	TaskID      string          `json:"taskId,omitempty"`
+	InstanceID  string          `json:"instanceId,omitempty"`
+	AccountID   string          `json:"accountId,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	Challenge   *SteamChallenge `json:"challenge,omitempty"`
+	Progress    *SteamProgress  `json:"progress,omitempty"`
+}
+
+type SteamProgress struct {
+	Phase      string `json:"phase"`
+	Bytes      string `json:"bytes,omitempty"`
+	TotalBytes string `json:"totalBytes,omitempty"`
+}
+
+// 不持久化挑战、认证应答、节点输出、原始请求或登录名。
+type steamOperation struct {
+	SteamView
+	Digest                                                                                 [32]byte
+	User                                                                                   store.User
+	IP, NodeName, Platform, Provider, RemoteID, Name, Directory, AppID, MarketID, GameName string
+	Config                                                                                 map[string]any `json:",omitempty"`
+	Ports                                                                                  []market.Port  `json:",omitempty"`
+	SaveSent                                                                               bool
+}
+
+var steamActions = map[string]struct{ submit, code, label string }{
+	"probe":         {"environment.probe.submit", "probeSteamEnvironment", "探测 SteamCMD"},
+	"auth":          {"auth.begin", "authenticateSteamAccount", "认证 Steam 账号"},
+	"deleteAccount": {"accounts.delete.submit", "deleteSteamAccount", "删除 Steam 账号"},
+	"install":       {"deployment.submit", "deploySteamGame", "部署游戏"},
+	"update":        {"deployment.submit", "updateSteamGame", "更新游戏"},
+	"validate":      {"deployment.submit", "validateSteamGame", "校验游戏完整性"},
+	"reinstall":     {"deployment.submit", "reinstallSteamGame", "重装游戏"},
+}
+
+type steamSubmitter interface {
+	SubmitSteam(context.Context, string, string, string, map[string]any) (string, error)
+}
+
+func (s *Service) SteamStatus(ctx context.Context, a Actor, id string) (SteamView, error) {
+	if err := a.check(true); err != nil {
+		return SteamView{}, err
+	}
+	if !catalogRemoteID(id) {
+		return SteamView{}, ErrNotFound
+	}
+	row, err := s.db.SteamOperation(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && row.OwnerID != a.User.ID {
+		return SteamView{}, ErrNotFound
+	}
+	if err != nil {
+		return SteamView{}, err
+	}
+	var v SteamView
+	if err = json.Unmarshal(row.Data, &v); err != nil {
+		return SteamView{}, err
+	}
+	return v, nil
+}
+
+func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (SteamView, error) {
+	if err := a.check(true); err != nil {
+		return SteamView{}, err
+	}
+	spec, valid := steamActions[in.Action]
+	if !valid || !catalogRemoteID(in.RequestID) {
+		return SteamView{}, catalogInvalid("请提供有效的部署动作及原请求 UUID")
+	}
+	defer s.lock("steam:" + in.RequestID)()
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return SteamView{}, err
+	}
+	op := steamOperation{SteamView: SteamView{OperationID: in.RequestID, Action: in.Action, NodeID: in.NodeID, Phase: "pending", AccountID: in.AccountID}, User: a.User, IP: a.IP, Digest: sha256.Sum256(raw)}
+	replay := func() (SteamView, error) {
+		row, err := s.db.SteamOperation(ctx, in.RequestID)
+		if err != nil {
+			return SteamView{}, err
+		}
+		var old steamOperation
+		if err := json.Unmarshal(row.Data, &old); err != nil {
+			return SteamView{}, err
+		}
+		if row.OwnerID != a.User.ID || old.Digest != op.Digest {
+			return SteamView{}, ErrConflict
+		}
+		return old.SteamView, a.check(true)
+	}
+	if v, err := replay(); !errors.Is(err, sql.ErrNoRows) {
+		return v, err
+	}
+	var existing Record
+	maintenance := in.Action == "update" || in.Action == "validate" || in.Action == "reinstall"
+	if maintenance {
+		if in.InstanceID == "" || in.ConfirmReinstall != (in.Action == "reinstall") {
+			return SteamView{}, catalogInvalid("重装必须单独确认清空原目录；更新或校验不能提交重装确认")
+		}
+		defer s.lock(in.InstanceID)()
+		existing, err = s.authorized(ctx, a, in.InstanceID, true)
+		if err != nil {
+			return SteamView{}, err
+		}
+		if existing.MarketGameID == "" || existing.SteamDirectory == "" || existing.SteamAppID == "" || existing.Deleting || existing.RemoteID == "" {
+			return SteamView{}, catalogInvalid("只能维护已部署且未在删除中的市场实例")
+		}
+		if err := s.ensureInstanceIdle(ctx, existing.ID); err != nil {
+			return SteamView{}, err
+		}
+		op.InstanceID, op.NodeID = existing.ID, existing.NodeID
+		in.MarketGameID, in.Directory, in.Name = existing.MarketGameID, existing.SteamDirectory, existing.Name
+		if op.AccountID == "" {
+			op.AccountID = existing.SteamAccountID
+		}
+	}
+	if op.NodeID == "" {
+		return SteamView{}, catalogInvalid("请先选择目标节点")
+	}
+	wire, ok := s.wire.(steamSubmitter)
+	if !ok {
+		return SteamView{}, nodesUnavailableSteam()
+	}
+	var c SteamCatalog
+	if in.Action == "deleteAccount" {
+		c.node, err = s.db.Node(ctx, op.NodeID)
+		if err != nil {
+			return SteamView{}, err
+		}
+	} else {
+		c, err = s.SteamCatalog(ctx, a, op.NodeID)
+		if err != nil {
+			return SteamView{}, err
+		}
+		if !c.Ready && !(in.Action == "probe" && c.ProbeRequired) {
+			return SteamView{}, catalogInvalid(c.Blockers[0]["message"])
+		}
+	}
+	op.Platform, op.NodeName = c.Platform, c.node.Name
+	if op.AccountID != "" || in.Action == "deleteAccount" {
+		if !catalogRemoteID(op.AccountID) {
+			return SteamView{}, catalogInvalid("请提供当前节点有效的 Steam 账号编号")
+		}
+		accounts, err := s.SteamAccounts(ctx, a, op.NodeID)
+		if err != nil {
+			return SteamView{}, err
+		}
+		if !slices.ContainsFunc(accounts.Accounts, func(ac SteamAccount) bool {
+			return ac.AccountID == op.AccountID && (in.Action != "auth" || strings.EqualFold(in.LoginName, ac.LoginName))
+		}) {
+			return SteamView{}, catalogInvalid("原 Steam 账号在此节点不可用，请重新认证或选择有权限的账号")
+		}
+	}
+	payload := map[string]any{"environment": c.environment()}
+	row := store.SteamRow{ID: op.OperationID, OwnerID: a.User.ID, InstanceID: op.InstanceID, NodeID: op.NodeID, Revision: 1, Status: op.Phase}
+	switch in.Action {
+	case "probe":
+		if !c.ProbeRequired || c.Platform != "windows" {
+			return SteamView{}, catalogInvalid("当前环境不需要执行 SteamCMD 探测，请重新校验")
+		}
+		payload = c.environment()
+	case "auth":
+		if !steamAuthLoginName(in.LoginName) {
+			return SteamView{}, catalogInvalid("请填写有效的 Steam 登录名")
+		}
+		payload["loginName"] = in.LoginName
+		if op.AccountID != "" {
+			payload["accountId"] = op.AccountID
+		}
+	case "deleteAccount":
+		payload = map[string]any{"accountId": op.AccountID}
+	default:
+		defer s.lock("dirs:" + op.NodeID)()
+		if in.DirectoryView != "" || in.DirectoryGeneration != "" {
+			if in.DirectoryView != "file" || in.DirectoryGeneration == "" {
+				return SteamView{}, catalogInvalid("目录预览需要原文件视图和授权代次，请重新选择目录")
+			}
+			bound, e := s.catalogResolve(ctx, a, op.NodeID, c.caps, in.Directory, "file", in.DirectoryGeneration, false)
+			if e != nil {
+				return SteamView{}, e
+			}
+			in.Directory = bound.Path
+		}
+		if !catalogAbsolute(c.Platform, in.Directory) || strings.IndexFunc(in.Directory, unicode.IsControl) >= 0 {
+			return SteamView{}, catalogInvalid("请确认目标节点的绝对部署目录")
+		}
+		row.DirectoryKey = catalogPathKey(c.Platform, in.Directory)
+		if row.DirectoryKey == "/" || c.Platform == "windows" && strings.HasSuffix(row.DirectoryKey, ":") {
+			return SteamView{}, catalogInvalid("不可将卷根目录用作游戏目录")
+		}
+		g, p, err := market.Find(in.MarketGameID, c.Platform)
+		if err != nil {
+			return SteamView{}, catalogInvalid(err.Error())
+		}
+		op.MarketID, op.GameName, op.AppID, op.Name, op.Directory = g.ID(), g.Name, g.AppID, strings.TrimSpace(in.Name), in.Directory
+		op.Provider = catalogProvider(p.ProcessType)
+		if op.AccountID == "" && !g.Anonymous {
+			return SteamView{}, catalogInvalid("该游戏需要选择已认证的节点 Steam 账号")
+		}
+		login := map[string]any{"mode": "anonymous"}
+		if op.AccountID != "" {
+			login = map[string]any{"mode": "account", "accountId": op.AccountID}
+		}
+		payload["login"] = login
+		game := map[string]any{"action": in.Action, "appId": g.AppID, "directory": in.Directory}
+		payload["game"] = game
+		if !maintenance {
+			if op.Name == "" || len(op.Name) > 512 || strings.IndexFunc(op.Name, unicode.IsControl) >= 0 {
+				return SteamView{}, catalogInvalid("请填写有效的实例名称，不超过 512 字节")
+			}
+			if in.LoginMode != "" && in.LoginMode != "anonymous" && in.LoginMode != "account" || (in.LoginMode == "account") != (op.AccountID != "") {
+				return SteamView{}, catalogInvalid("匿名登录不需要账号；账号登录必须指定节点账号")
+			}
+			op.RemoteID = operationID()
+			row.InstanceID = op.RemoteID
+			op.Ports = g.Ports
+			op.Config = steamConfig(c, g, p, op.Directory, op.AccountID == "")
+			if err := instancewire.ValidateConfig(p.ProcessType, op.Config, c.caps); err != nil {
+				return SteamView{}, catalogInvalid(err.Error())
+			}
+		} else {
+			if existing.Provider != op.Provider || existing.SteamAppID != op.AppID || catalogPathKey(c.Platform, existing.WorkDir) != row.DirectoryKey {
+				return SteamView{}, catalogInvalid("当前目录、游戏或运行方式与原部署不符，请先核查实例配置")
+			}
+			snap, e := s.wire.Get(ctx, op.NodeID, op.Provider, existing.RemoteID)
+			if e != nil {
+				return SteamView{}, e
+			}
+			if snap.ID != existing.RemoteID || !stoppedState(snap.State) || snap.Revision != existing.Revision {
+				return SteamView{}, catalogInvalid("目标实例必须已停止，且配置版本与节点一致，请刷新后重试")
+			}
+			op.RemoteID = existing.RemoteID
+			game["instanceId"], game["revision"] = op.RemoteID, strconv.FormatInt(snap.Revision, 10)
+			if in.Action == "reinstall" {
+				game["confirmReinstall"] = true
+			}
+		}
+		records, e := s.all(ctx)
+		if e != nil {
+			return SteamView{}, e
+		}
+		for _, r := range records {
+			if r.NodeID != op.NodeID || r.ID == row.InstanceID {
+				continue
+			}
+			if catalogOverlap(c.Platform, r.WorkDir, in.Directory) || slices.ContainsFunc(r.Directories, func(d Directory) bool { return catalogOverlap(c.Platform, d.Path, in.Directory) }) {
+				return SteamView{}, catalogInvalid("部署目录与其他实例目录或挂载重叠，请先核实独占目录")
+			}
+		}
+	}
+	if err := a.check(true); err != nil {
+		return SteamView{}, err
+	}
+	row.Data, err = json.Marshal(op)
+	if err != nil {
+		return SteamView{}, err
+	}
+	var tool *string
+	if c.Platform == "windows" {
+		tool = &c.node.SteamCMDDirectory
+	}
+	if err = s.db.InsertSteamOperation(ctx, row, tool); err != nil {
+		if errors.Is(err, store.ErrSteamBusy) {
+			if v, re := replay(); !errors.Is(re, sql.ErrNoRows) {
+				return v, re
+			}
+			return SteamView{}, fmt.Errorf("%w：%s", ErrConflict, err)
+		}
+		return SteamView{}, err
+	}
+	// 原编号已持久化。此后无论连接、卡片或写回是否失败，恢复只能查询该编号。
+	persist, cancel := operationPersist(ctx)
+	defer cancel()
+	s.mirrorSteam(persist, row, op)
+	if in.Action == "auth" && op.AccountID == "" {
+		s.record(persist, a, "addSteamAccount", "添加 Steam 账号：「"+op.NodeName+"」", op.NodeID+"/"+op.OperationID, "accepted")
+	}
+	if e := a.check(true); e != nil {
+		op.Phase, op.Error = "failed", "会话已失效，未派发节点任务"
+	} else {
+		task, e := wire.SubmitSteam(persist, op.NodeID, spec.submit, op.OperationID, payload)
+		switch {
+		case e != nil && instancewire.DefiniteRejection(e):
+			op.Phase, op.Error = "failed", "节点拒绝受理，请检查目标、账号及插件兼容性后重试"
+		case e != nil || !catalogRemoteID(task):
+			op.Phase, op.Error = "needsReview", "节点受理回执未核实，正在按原提交编号对账；请勿重复提交"
+		default:
+			op.TaskID, op.Phase = task, "pending"
+		}
+	}
+	if err := s.writeSteam(ctx, &row, op); err != nil {
+		return SteamView{}, err
+	}
+	return op.SteamView, nil
+}
+
+func nodesUnavailableSteam() error {
+	return catalogInvalid("节点连接不支持 Steam 持久任务，请更新节点后重试")
+}

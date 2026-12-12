@@ -1,0 +1,730 @@
+/**
+ * 游戏部署页的纯逻辑：预检展示、清单筛选、目录建议与校验、请求载荷与幂等指纹、
+ * 操作阶段、认证挑战与实例维护可用性。不依赖 React、不发请求，便于用 `node --test` 覆盖。
+ * 未识别阶段、阻塞码与挑战类型一律原样展示，不猜测语义。
+ */
+import type {
+  SteamCatalogBlocker,
+  SteamChallenge,
+  SteamDeploymentCatalog,
+  SteamDeploymentInput,
+  SteamDeploymentLogin,
+  SteamMarketGame,
+  SteamMaintenanceAction,
+  SteamMaintenanceInput,
+  SteamOperation,
+} from '../../api/gameDeployments';
+import type { SteamAccount, SteamAccounts } from '../../api/steamAuth';
+import type { InstanceSummary } from '../../api/instances';
+
+/** 开发文档与 Agent 说明中的准确镜像；只在目录确实缺镜像时展示为人工命令 */
+export const STEAM_GAMES_IMAGE = 'docker.io/xiaozhu674/game_container:steam-games-latest';
+export const DEFAULT_PULL_COMMAND = `docker pull ${STEAM_GAMES_IMAGE}`;
+
+/*
+ * 下面的路径与请求号小工具与 `pages/instances/model.ts` 同源，这里保留本地副本：
+ * 本模块必须零运行时依赖，才能被 `node --test` 直接加载；改规则时两处一起核对。
+ */
+function isWindowsOs(os: string | undefined): boolean {
+  return /^win/i.test((os ?? '').trim());
+}
+
+function isLinuxOs(os: string | undefined): boolean {
+  return /^linux/i.test((os ?? '').trim());
+}
+
+function trimTrailingSeparators(path: string): string {
+  const value = path.trim();
+  if (value === '/' || /^[A-Za-z]:[\\/]$/.test(value)) {
+    return value;
+  }
+  const trimmed = value.replace(/[\\/]+$/, '');
+  return trimmed === '' ? value : trimmed;
+}
+
+function joinNodePath(base: string, child: string, os: string | undefined): string {
+  const root = trimTrailingSeparators(base);
+  const name = child.replace(/^[\\/]+/, '');
+  if (root === '') {
+    return name;
+  }
+  const separator = os !== undefined && isWindowsOs(os) ? '\\' : root.includes('\\') && !root.includes('/') ? '\\' : '/';
+  return `${root}${separator}${name}`;
+}
+
+function isAbsoluteNodePath(path: string, os?: string): boolean {
+  const value = path.trim();
+  if (value === '' || value.includes('\0')) {
+    return false;
+  }
+  const windowsStyle = /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value);
+  if (isWindowsOs(os)) {
+    return windowsStyle;
+  }
+  if (os === undefined || os.trim() === '') {
+    return (value.startsWith('/') && !value.includes('\0')) || windowsStyle;
+  }
+  return value.startsWith('/') && !value.includes('\0');
+}
+
+function deploymentNameError(name: string): string | undefined {
+  const value = name.trim();
+  if (value === '') {
+    return '请填写实例名称';
+  }
+  if (Array.from(value).length > 64) {
+    return '实例名称最多 64 个字符';
+  }
+  if (/[\u0000-\u001F\u007F-\u009F]/.test(value)) {
+    return '实例名称不能包含控制字符';
+  }
+  return undefined;
+}
+
+/** 浏览器 UUID；非安全上下文没有 randomUUID 时按同样格式补齐，仍只作为幂等请求号 */
+export function createRequestId(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi !== undefined && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (cryptoApi !== undefined && typeof cryptoApi.getRandomValues === 'function') {
+    cryptoApi.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export interface DeployToneMeta {
+  label: string;
+  tone: 'green' | 'amber' | 'red' | 'blue' | 'grey';
+}
+
+/** 预检平台行：两项都缺时明确写未读取，不猜成某个平台 */
+export function catalogPlatformText(catalog: SteamDeploymentCatalog | undefined): string {
+  if (catalog === undefined) {
+    return '未读取';
+  }
+  const platform = (catalog.platform ?? '').trim();
+  const architecture = (catalog.architecture ?? '').trim();
+  if (platform === '' && architecture === '') {
+    return '未返回平台信息';
+  }
+  return platform === '' ? architecture : architecture === '' ? platform : `${platform}/${architecture}`;
+}
+
+export interface CatalogBlockerView {
+  code: string;
+  text: string;
+}
+
+/** 阻塞项：message 优先；只有 code 时也给出可读说明，不隐藏问题 */
+export function catalogBlockerViews(blockers: SteamCatalogBlocker[] | undefined): CatalogBlockerView[] {
+  return (blockers ?? []).map((blocker) => {
+    const code = (blocker.code ?? '').trim();
+    const message = (blocker.message ?? '').trim();
+    const text = message !== '' ? message : code !== '' ? '节点给出阻塞码，但没有说明原因' : '节点没有给出阻塞原因';
+    return { code, text };
+  });
+}
+
+/**
+ * 缺镜像时给人工命令：合并后端 pullCommand；没有下发时只在准确阻塞码 imageMissing 时
+ * 使用文档里的完整镜像名。不从中文报错文本猜原因。
+ */
+export function pullCommandOf(catalog: SteamDeploymentCatalog | undefined): string {
+  if (catalog === undefined) {
+    return '';
+  }
+  const explicit = (catalog.pullCommand ?? '').trim();
+  if (explicit !== '') {
+    return explicit;
+  }
+  const missingImage = (catalog.blockers ?? []).some(
+    (blocker) => (blocker.code ?? '').trim().toLowerCase() === 'imagemissing',
+  );
+  return missingImage ? DEFAULT_PULL_COMMAND : '';
+}
+
+/** 目录起点：未配置时明确写未配置，不回退到别的节点或浏览器本地路径 */
+export function basePathText(catalog: SteamDeploymentCatalog | undefined): string {
+  if (catalog === undefined) {
+    return '未读取';
+  }
+  const value = (catalog.basePath ?? '').trim();
+  return value === '' ? '未配置' : value;
+}
+
+export function filterMarketGames(
+  games: SteamMarketGame[] | undefined,
+  query: string,
+): SteamMarketGame[] {
+  const list = games ?? [];
+  const keyword = query.trim().toLowerCase();
+  if (keyword === '') {
+    return list;
+  }
+  return list.filter((game) => {
+    const haystack = `${game.name} ${game.marketGameId} ${game.appId}`.toLowerCase();
+    return haystack.includes(keyword);
+  });
+}
+
+export function gamePortsText(ports: SteamMarketGame['ports']): string {
+  const list = ports ?? [];
+  if (list.length === 0) {
+    return '未提供端口';
+  }
+  return list
+    .map((entry) => `${entry.port}/${(entry.protocol ?? '').trim() === '' ? 'tcp' : entry.protocol}`)
+    .join('、');
+}
+
+export function gamePlatformsText(platforms: string[] | undefined): string {
+  const list = (platforms ?? []).map((item) => item.trim()).filter((item) => item !== '');
+  return list.length === 0 ? '未声明平台' : list.join('、');
+}
+
+export function gameLoginText(game: Pick<SteamMarketGame, 'anonymous'>): string {
+  return game.anonymous ? '默认匿名登录' : '需要 Steam 账号登录';
+}
+
+export function gameModeText(mode: string | undefined): string {
+  const value = (mode ?? '').trim();
+  if (value === 'docker') {
+    return 'Docker';
+  }
+  if (value === 'pty') {
+    return '通用控制台（PTY）';
+  }
+  if (value === 'native') {
+    return '普通进程';
+  }
+  return value === '' ? '未返回运行方式' : value;
+}
+
+/** 子目录名只由稳定市场键推导，替换路径分隔符与 Windows 保留字符 */
+export function sanitizeDirectoryName(value: string): string {
+  const cleaned = value
+    .replace(/^steam:/i, '')
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 48);
+  return cleaned === '' ? 'steam-game' : cleaned;
+}
+
+/** 部署目录建议：节点起点 + 稳定市场键；起点为空时返回空串，由管理员先配置 */
+export function suggestGameDirectory(
+  basePath: string,
+  marketGameId: string,
+  os: string | undefined,
+): string {
+  const base = trimTrailingSeparators(basePath ?? '');
+  if (base === '') {
+    return '';
+  }
+  return joinNodePath(base, sanitizeDirectoryName(marketGameId), os);
+}
+
+export function validateDeploymentDirectory(directory: string, os: string | undefined): string | undefined {
+  const value = directory.trim();
+  if (value === '') {
+    return '请填写游戏部署目录';
+  }
+  if (!isAbsoluteNodePath(value, os)) {
+    return isWindowsOs(os)
+      ? '请填写 Windows 绝对路径，例如 D:\\GSM\\terraria'
+      : '请填写绝对路径，例如 /srv/gsm/terraria';
+  }
+  if (value === '/' || /^[A-Za-z]:[\\/]$/.test(value)) {
+    return '不要把文件系统根目录作为部署目录';
+  }
+  if (value.split(/[\\/]+/).some((segment) => segment === '..')) {
+    return '部署目录不能包含上级目录（..）';
+  }
+  return undefined;
+}
+
+export interface DeploymentDraftInput {
+  nodeId: string;
+  game: Pick<SteamMarketGame, 'marketGameId' | 'name' | 'anonymous'>;
+  name: string;
+  directory: string;
+  /** 目录来自节点文件视图选择；手填宿主路径时省略 */
+  directoryView?: 'file';
+  /** 文件视图授权代次；与 directoryView=file 成对提交 */
+  directoryGeneration?: string;
+  /** 节点实例目录起点；未配置时不能提交初装 */
+  basePath?: string;
+  loginMode: 'anonymous' | 'account';
+  accountId: string;
+  /** 节点平台，仅用于目录路径规则 */
+  nodeOs?: string;
+}
+
+export function validateDeploymentDraft(input: DeploymentDraftInput): string | undefined {
+  const nameError = deploymentNameError(input.name);
+  if (nameError !== undefined) {
+    return nameError;
+  }
+  // Linux 默认起点由节点脚本授权根提供；未核实到起点时仍允许手填合法绝对路径
+  if (input.basePath !== undefined && input.basePath.trim() === '' && !isLinuxOs(input.nodeOs)) {
+    return '请先在「环境与目录」保存该节点的实例目录起点；未配置起点时不能提交首次部署。';
+  }
+  const directoryError = validateDeploymentDirectory(input.directory, input.nodeOs);
+  if (directoryError !== undefined) {
+    return directoryError;
+  }
+  if (input.directoryView === 'file' && (input.directoryGeneration ?? '').trim() === '') {
+    return '目录来自节点文件视图，但缺少授权代次；请重新选择目录，或改为手填宿主绝对路径。';
+  }
+  if (input.loginMode === 'account' && input.accountId.trim() === '') {
+    return '已选择使用节点 Steam 账号，请选择一个账号，或改为匿名登录';
+  }
+  return undefined;
+}
+
+export interface DeploymentBuildResult {
+  payload?: SteamDeploymentInput;
+  error?: string;
+}
+
+/** 组请求体：匿名也显式带上 mode，避免后端把缺省解释成另一种登录 */
+export function buildDeploymentInput(
+  input: DeploymentDraftInput & { requestId: string },
+): DeploymentBuildResult {
+  const error = validateDeploymentDraft(input);
+  if (error !== undefined) {
+    return { error };
+  }
+  const login: SteamDeploymentLogin =
+    input.loginMode === 'account'
+      ? { mode: 'account', accountId: input.accountId.trim() }
+      : { mode: 'anonymous' };
+  const payload: SteamDeploymentInput = {
+    requestId: input.requestId,
+    nodeId: input.nodeId,
+    marketGameId: input.game.marketGameId,
+    name: input.name.trim(),
+    directory: input.directory.trim(),
+    login,
+  };
+  // 文件视图选择必须成对提交，由后端解析为真实宿主目录；手填路径不携带
+  if (input.directoryView === 'file' && (input.directoryGeneration ?? '').trim() !== '') {
+    payload.directoryView = 'file';
+    payload.directoryGeneration = (input.directoryGeneration ?? '').trim();
+  }
+  return { payload };
+}
+
+/** 同一 requestId 只能对应同一输入；指纹用于在输入变化时换新请求号 */
+export function deploymentFingerprint(payload: SteamDeploymentInput): string {
+  return JSON.stringify([
+    payload.nodeId,
+    payload.marketGameId,
+    payload.name,
+    payload.directory,
+    payload.directoryView ?? '',
+    payload.directoryGeneration ?? '',
+    payload.login?.mode ?? 'anonymous',
+    payload.login?.accountId ?? '',
+  ]);
+}
+
+/** 实例维护载荷指纹：动作、重装确认与账号都参与比较 */
+export function maintenanceFingerprint(input: SteamMaintenanceInput): string {
+  return JSON.stringify([
+    input.action,
+    input.confirmReinstall === true,
+    input.steamAccountId ?? '',
+  ]);
+}
+
+export interface OperationPhaseMeta extends DeployToneMeta {
+  known: boolean;
+  /** 不再需要轮询：终态或必须人工核查 */
+  stopPolling: boolean;
+  success: boolean;
+  failure: boolean;
+  needsReview: boolean;
+}
+
+/** 阶段词来自 SteamOperation.phase；未识别值原样展示并继续查询 */
+export function operationPhaseMeta(phase: string | undefined): OperationPhaseMeta {
+  switch ((phase ?? '').trim()) {
+    case 'pending':
+      return { label: '等待执行', tone: 'blue', known: true, stopPolling: false, success: false, failure: false, needsReview: false };
+    case 'running':
+      return { label: '执行中', tone: 'blue', known: true, stopPolling: false, success: false, failure: false, needsReview: false };
+    case 'savingInstance':
+      return { label: '正在保存实例', tone: 'blue', known: true, stopPolling: false, success: false, failure: false, needsReview: false };
+    case 'needsReview':
+      return { label: '需要人工核查', tone: 'amber', known: true, stopPolling: true, success: false, failure: false, needsReview: true };
+    case 'succeeded':
+      return { label: '已完成', tone: 'green', known: true, stopPolling: true, success: true, failure: false, needsReview: false };
+    case 'failed':
+      return { label: '失败', tone: 'red', known: true, stopPolling: true, success: false, failure: true, needsReview: false };
+    case 'cancelled':
+      return { label: '已取消', tone: 'grey', known: true, stopPolling: true, success: false, failure: false, needsReview: false };
+    default: {
+      const raw = (phase ?? '').trim();
+      return {
+        label: raw === '' ? '未返回阶段' : raw,
+        tone: 'grey',
+        known: false,
+        stopPolling: false,
+        success: false,
+        failure: false,
+        needsReview: false,
+      };
+    }
+  }
+}
+
+export function operationActionLabel(action: string | undefined): string {
+  switch ((action ?? '').trim()) {
+    case 'probe':
+      return '环境探测';
+    case 'auth':
+      return '账号认证';
+    case 'deleteAccount':
+      return '删除账号缓存';
+    case 'install':
+      return '首次部署';
+    case 'update':
+      return '更新';
+    case 'validate':
+      return '校验完整性';
+    case 'reinstall':
+      return '重装';
+    default: {
+      const raw = (action ?? '').trim();
+      return raw === '' ? '未返回动作' : raw;
+    }
+  }
+}
+
+/** 回执不明的提交状态：内容可能已受理，界面不得自动重发 */
+export function isUncertainSubmitStatus(status: number): boolean {
+  return status === 0 || status === 500 || status === 502;
+}
+
+/** 非终态操作可在任务中心按 taskId 关联；这里给出可直接展示的说明 */
+export function operationTaskNote(operation: SteamOperation): string {
+  const meta = operationPhaseMeta(operation.phase);
+  const taskId = (operation.taskId ?? '').trim();
+  if (meta.stopPolling) {
+    return '';
+  }
+  return taskId === ''
+    ? '操作仍在进行；关闭页面不会取消节点任务，重新打开后可按操作编号继续查询。'
+    : `操作仍在进行；可在「异步任务」按任务号 ${taskId} 查看。关闭页面不会取消节点任务。`;
+}
+
+export function activeAccountOf(accounts: SteamAccounts | undefined): SteamAccount | undefined {
+  if (accounts === undefined) {
+    return undefined;
+  }
+  const activeId = (accounts.activeAccountId ?? '').trim();
+  if (activeId === '') {
+    return undefined;
+  }
+  return accounts.accounts.find((account) => account.accountId === activeId);
+}
+
+export function activeAccountText(accounts: SteamAccounts | undefined): string {
+  const active = activeAccountOf(accounts);
+  if (active !== undefined) {
+    return active.loginName;
+  }
+  const raw = (accounts?.activeAccountId ?? '').trim();
+  if (raw !== '') {
+    return `${raw}（不在账号列表中）`;
+  }
+  return accounts === undefined ? '未读取' : '尚未认证账号';
+}
+
+export interface ChallengeKindMeta {
+  label: string;
+  description: string;
+  /** 只有需要用户输入秘密的挑战才显示输入框 */
+  secret: boolean;
+  /** 无法安全识别时拒绝在此输入，避免把秘密交给未知提示 */
+  blocked: boolean;
+  placeholder: string;
+}
+
+export function challengeKindMeta(kind: string | undefined): ChallengeKindMeta {
+  switch ((kind ?? '').trim()) {
+    case 'password':
+      return {
+        label: 'Steam 密码',
+        description: '只随本次应答提交，面板与任务记录都不保存；登录可能使该账号在其它 Steam 客户端的会话失效。',
+        secret: true,
+        blocked: false,
+        placeholder: '输入该 Steam 账号的密码',
+      };
+    case 'emailCode':
+      return {
+        label: '邮箱验证码',
+        description: '在 Steam 发给该账号的邮箱里读取访问码并填入。',
+        secret: true,
+        blocked: false,
+        placeholder: '输入邮件中的验证码',
+      };
+    case 'guardCode':
+      return {
+        label: 'Steam Guard 验证码',
+        description: 'Steam Guard 验证码，请按 Steam 本次提示，从邮箱或手机令牌中获取。',
+        secret: true,
+        blocked: false,
+        placeholder: '输入 Steam Guard 验证码',
+      };
+    case 'deviceApproval':
+      return {
+        label: '等待手机批准',
+        description: '请在 Steam 手机应用中确认本次登录；这里不需要填写任何内容，页面会继续查询原操作。',
+        secret: false,
+        blocked: false,
+        placeholder: '',
+      };
+    case 'unknown':
+      return {
+        label: '未识别的认证提示',
+        description:
+          '面板无法安全识别 SteamCMD 这次的提示，因此不在此收集密码或验证码。请按 Agent 文档在节点本机用受控方式完成认证，或取消本次操作。',
+        secret: false,
+        blocked: true,
+        placeholder: '',
+      };
+    default: {
+      const raw = (kind ?? '').trim();
+      return {
+        label: raw === '' ? '未返回挑战类型' : raw,
+        description: '未识别的挑战类型；为避免把秘密交给未知提示，这里不收集输入。',
+        secret: false,
+        blocked: true,
+        placeholder: '',
+      };
+    }
+  }
+}
+
+/** 挑战有效期以收到回执的时刻为起点，不用本地缓存的旧值推算 */
+export function challengeDeadline(
+  expiresInMs: number | undefined,
+  receivedAtMs: number,
+): number | undefined {
+  if (typeof expiresInMs !== 'number' || !Number.isFinite(expiresInMs) || expiresInMs <= 0) {
+    return undefined;
+  }
+  return receivedAtMs + expiresInMs;
+}
+
+/**
+ * 每次有效读取都按“收到时刻 + 该次剩余值”重算截止点；同一挑战的快照应给出接近不变的结果，
+ * 不再用首次起点叠加后续递减的剩余时间，避免倒计时按双倍速度走。
+ */
+export function challengeDeadlineAt(
+  challenge: Pick<SteamChallenge, 'id' | 'expiresInMs'> | undefined,
+  receivedAtMs: number,
+): { id: string; at: number } | undefined {
+  if (challenge === undefined || !(challenge.expiresInMs > 0)) {
+    return undefined;
+  }
+  return { id: challenge.id, at: receivedAtMs + challenge.expiresInMs };
+}
+
+/** 轮询失败后的重试间隔：只有终态/待核查才停一次，进行中始终继续查询 */
+export function pollRetryDelayMs(stopPolling: boolean): number | undefined {
+  return stopPolling ? undefined : 4_000;
+}
+
+/** 交错的读取只有在读取代次未变化时才能写回；track/reset/reload 都会换代 */
+export function steamReadApplies(readGeneration: number, currentGeneration: number): boolean {
+  return readGeneration === currentGeneration;
+}
+
+export interface SteamAnswerSnapshot {
+  operationId: string;
+  phase: string;
+  challengeId: string;
+}
+
+/**
+ * 迟到的应答回执只有在仍处于同一进行中操作、且没有换成新挑战时才允许写回。
+ * 终态/待核查（stopPolling）与换了 operationId 一律拒绝，避免旧的“已提交/失败”反馈盖住新结果。
+ */
+export function steamAnswerStillApplies(
+  latest: SteamAnswerSnapshot,
+  submitted: { operationId: string; challengeId: string },
+): boolean {
+  if (latest.operationId !== submitted.operationId) {
+    return false;
+  }
+  if (operationPhaseMeta(latest.phase).stopPolling) {
+    return false;
+  }
+  return latest.challengeId === '' || latest.challengeId === submitted.challengeId;
+}
+
+export function challengeRemainingText(deadline: number | undefined, nowMs: number): string {
+  if (deadline === undefined) {
+    return '未返回有效期';
+  }
+  const remaining = Math.floor((deadline - nowMs) / 1000);
+  if (remaining <= 0) {
+    return '可能已过期；等待新提示或取消本次认证';
+  }
+  const minutes = Math.floor(remaining / 60);
+  return minutes > 0 ? `约 ${minutes} 分 ${remaining % 60} 秒后过期` : `约 ${remaining} 秒后过期`;
+}
+
+export function challengeExpired(deadline: number | undefined, nowMs: number): boolean {
+  return deadline !== undefined && deadline <= nowMs;
+}
+
+/** 实例的市场游戏标签；手动创建或旧实例没有该字段 */
+export function instanceMarketTag(
+  instance: Pick<InstanceSummary, 'marketGameId' | 'marketGameName'>,
+): { id: string; label: string } | undefined {
+  const id = (instance.marketGameId ?? '').trim();
+  if (id === '') {
+    return undefined;
+  }
+  const name = (instance.marketGameName ?? '').trim();
+  return { id, label: name === '' ? id : name };
+}
+
+export interface MaintenanceActionMeta extends DeployToneMeta {
+  description: string;
+  danger: boolean;
+}
+
+export function maintenanceActionMeta(action: SteamMaintenanceAction): MaintenanceActionMeta {
+  switch (action) {
+    case 'update':
+      return {
+        label: '更新',
+        tone: 'blue',
+        danger: false,
+        description: '只运行 +app_update 下载更新，不做完整性校验；直接写入现有安装目录，保留存档与配置。',
+      };
+    case 'validate':
+      return {
+        label: '校验完整性',
+        tone: 'blue',
+        danger: false,
+        description:
+          '运行 +app_update validate：检查并重新下载缺失或损坏的 Steam 管理文件，也可能取得更新内容、覆盖已修改的原版文件。',
+      };
+    case 'reinstall':
+      return {
+        label: '重装',
+        tone: 'red',
+        danger: true,
+        description:
+          '会删除该实例部署目录的全部内容（含存档、配置和日志），再重新下载；实例 ID、市场标签与用户分配保留，实例保持停止。',
+      };
+  }
+}
+
+export interface MaintenanceContext {
+  status?: string;
+  state?: string;
+  marketGameId?: string;
+  memberIds?: number[];
+  workDir?: string;
+}
+
+/**
+ * 更新/校验/重装的可用性：只允许带市场游戏 ID 且运行事实为已停止的实例。
+ * 未知状态不能被当成已停止；部署中、删除中、离线都给出具体原因。
+ */
+export function maintenanceBlockers(instance: MaintenanceContext | undefined): string[] {
+  if (instance === undefined) {
+    return ['实例详情尚未读取'];
+  }
+  const blockers: string[] = [];
+  if ((instance.marketGameId ?? '').trim() === '') {
+    blockers.push('该实例没有市场游戏 ID（手动创建或旧实例），不能使用更新、校验或重装。');
+  }
+  const status = (instance.status ?? '').trim();
+  if (status === 'nodeOffline') {
+    blockers.push('节点离线；无法派发 Steam 任务，恢复连接后再试。');
+  } else if (status === 'deleting') {
+    blockers.push('实例正在删除流程中，不再接受 Steam 维护操作。');
+  } else if (status === 'creating') {
+    blockers.push('实例仍在创建中，完成后再维护。');
+  } else if (status === 'deploying') {
+    blockers.push('已有 Steam 部署/维护操作在进行中；先按原操作编号核对结果。');
+  }
+  const state = (instance.state ?? '').trim().toLowerCase();
+  if (state === 'running' || state === 'starting' || state === 'stopping') {
+    blockers.push('实例正在运行或切换运行状态；更新、校验与重装都要求实例已停止。');
+  } else if (state !== 'stopped' && state !== 'exited') {
+    blockers.push('实例运行状态不是已停止（或状态未知）；请先核对实际状态，不能当作已停止。');
+  }
+  return blockers;
+}
+
+/** 重装必须显式勾选二次确认；取消勾选则不提交 */
+export function maintenanceConfirmError(
+  action: SteamMaintenanceAction,
+  confirmed: boolean,
+): string | undefined {
+  return action === 'reinstall' && !confirmed
+    ? '重装会清空该部署目录；请先勾选确认，确认节点、游戏、实例和目录都正确。'
+    : undefined;
+}
+
+/** 目录所属节点地址，供部署与维护确认文案复用 */
+export function directoryOwnerText(displayName: string, directory: string): string {
+  const name = displayName.trim() === '' ? '未命名实例' : displayName.trim();
+  const path = directory.trim() === '' ? '（目录未读取）' : directory.trim();
+  return `${name} · ${path}`;
+}
+
+/**
+ * 认证状态文案：优先已提交应答与当前挑战，其次区分已受理/等待下一步。
+ * 读取可能落后实时挑战，这里只描述界面已知事实，不推断登录成功，也不建议重发。
+ */
+export function authOperationNote(operation: SteamOperation | undefined, answered = false): string {
+  if (operation === undefined) {
+    return '';
+  }
+  const meta = operationPhaseMeta(operation.phase);
+  if (meta.success) {
+    return '认证已完成；可刷新账号列表核对当前账号。';
+  }
+  if (meta.failure) {
+    return `${operation.error?.trim() || '认证未完成，节点没有给出原因'}。可重新发起一次认证，但不能重放上一次的密码或验证码。`;
+  }
+  if (meta.needsReview) {
+    return '认证结果需要人工核查：请按原操作编号核对节点实际状态，可点「重新读取操作状态」再查一次；不要自动重试或重发凭证。';
+  }
+  const privacy = '密码与验证码只随一次性应答发送，不会在任务或日志里保留。';
+  if (answered) {
+    return `本次应答已提交，不会在本页保留；等待节点返回结果或下一个挑战。${privacy}页面会继续查询原操作，不要重复提交同一挑战。`;
+  }
+  if (operation.challenge !== undefined) {
+    return `认证进行中；${privacy}请按上方提示完成本次挑战，只提交一次；页面会继续查询原操作。`;
+  }
+  const phase = (operation.phase ?? '').trim();
+  if (!meta.known) {
+    return `原操作返回了未识别的阶段「${phase === '' ? '空' : phase}」；${privacy}页面会继续查询，请按操作编号核对。`;
+  }
+  if (phase === 'pending') {
+    return `认证已受理，等待节点开始执行。${privacy}关闭窗口不会取消节点任务，重新打开可按操作编号继续查询。`;
+  }
+  return `认证进行中，节点还没有返回需要填写的下一步，可能在等待认证输出或你在手机上批准登录。${privacy}页面会继续查询原操作，不要重复发起。`;
+}

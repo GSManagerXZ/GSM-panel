@@ -20,11 +20,11 @@ import {
 } from '@douyinfe/semi-icons';
 import type { TaskScope, TaskSummary } from '../api/tasks';
 import { StatusDot } from '../components/StatusDot';
-import { formatUtc } from '../lib/format';
+import { formatBytes, formatUtc } from '../lib/format';
 import {
   isActiveTaskStatus,
-  taskProgressPercent,
   taskProgressStroke,
+  taskProgressView,
   taskStatusMeta,
   taskTitleText,
   taskTypeLabel,
@@ -208,9 +208,9 @@ export function AsyncTasksDrawer() {
           visibleTasks.map((task: TaskSummary) => {
             const meta = taskStatusMeta(task.status);
             const active = isActiveTaskStatus(task.status);
-            const percent = taskProgressPercent(task);
-            const detailText =
-              task.error.trim() !== '' ? task.error.trim() : task.message.trim();
+            const { message, percent } = taskProgressView(task, formatBytes);
+            const progressUnknown = percent === undefined && active;
+            const detailText = task.error.trim() || message;
 
             return (
               <button
@@ -234,13 +234,26 @@ export function AsyncTasksDrawer() {
                 </div>
 
                 <div className={styles.progressRow}>
-                  <Progress
-                    percent={percent}
-                    stroke={taskProgressStroke(task.status)}
-                    size="small"
-                    showInfo
-                    aria-label={`任务 #${task.id} 进度 ${percent}%`}
-                  />
+                  {progressUnknown ? (
+                    <Progress
+                      indeterminate
+                      stroke={taskProgressStroke(task.status)}
+                      size="small"
+                      aria-label={`任务 #${task.id} 进度（后台未提供可信字节进度）`}
+                    />
+                  ) : percent === undefined ? (
+                    <Typography.Text type="secondary" size="small">
+                      未提供可信字节进度
+                    </Typography.Text>
+                  ) : (
+                    <Progress
+                      percent={percent}
+                      stroke={taskProgressStroke(task.status)}
+                      size="small"
+                      showInfo
+                      aria-label={`任务 #${task.id} 进度 ${percent}%`}
+                    />
+                  )}
                 </div>
 
                 {detailText === '' ? null : (

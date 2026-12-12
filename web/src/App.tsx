@@ -12,6 +12,7 @@ import { TasksPage } from './pages/TasksPage';
 import { InstancesPage } from './pages/instances/InstancesPage';
 import { InstanceDetailPage } from './pages/instances/detail/InstanceDetailPage';
 import { NodesPage } from './pages/nodes/NodesPage';
+import { GameDeployPage } from './pages/deployments/GameDeployPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { PagePage } from './pages/PagePage';
 import { UsersPage } from './pages/users/UsersPage';
@@ -77,6 +78,15 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
       );
     case 'nodes':
       return role === 'admin' ? <NodesPage /> : <DashboardPage />;
+    case 'deployments':
+      return role === 'admin' ? (
+        <GameDeployPage
+          onNavigate={callbacks.onNavigate}
+          onOpenInstance={callbacks.onOpenInstance}
+        />
+      ) : (
+        <DashboardPage />
+      );
     case 'config':
       return <ConfigPage />;
     case 'page':

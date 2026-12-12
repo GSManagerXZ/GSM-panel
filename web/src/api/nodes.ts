@@ -29,6 +29,11 @@ export interface NodeRecord {
   apiMinor?: number;
   os?: string;
   arch?: string;
+  /**
+   * Windows 节点的 SteamCMD 安装目录（目录内应有 steamcmd.exe）。
+   * 保存路径不等于远端已核实；有效性与可执行性由节点预检确认。
+   */
+  steamcmdDirectory?: string;
 }
 
 export interface NodeList {
@@ -48,6 +53,8 @@ export interface NodeUpdatePayload {
   endpoint: string;
   token?: string;
   fingerprint?: string;
+  /** 仅已核实的 Windows 节点接受；省略保留，空串清除 */
+  steamcmdDirectory?: string;
 }
 
 export interface NodeConnectionPayload {

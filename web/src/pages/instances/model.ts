@@ -76,7 +76,7 @@ export function instanceStateMeta(state: string | undefined): InstanceStateMeta 
 export type InstanceStatusKind = InstanceStatus;
 
 export interface InstanceStatusMeta extends ToneMeta {
-  /** 行为分支用的四种状态之一；未识别值按正常处理，但不冒充已知值 */
+  /** 行为分支用的契约状态之一；未识别值按正常处理，但不冒充已知值 */
   kind: InstanceStatusKind;
   known: boolean;
   /** 节点离线：不展示运行状态，也不派发任何实例操作 */
@@ -97,15 +97,31 @@ const INSTANCE_STATUS_META: Record<InstanceStatus, InstanceStatusMeta> = {
     offline: true,
     showState: false,
   },
+  deploying: { label: '部署中', tone: 'blue', kind: 'deploying', known: true, offline: false, showState: true },
+  deploymentFailed: {
+    label: '部署失败',
+    tone: 'red',
+    kind: 'deploymentFailed',
+    known: true,
+    offline: false,
+    showState: true,
+  },
 };
 
 /**
- * 面板维护状态的展示口径：四个中文值直接来自 `status`，不按 `state` 反推离线。
+ * 面板维护状态的展示口径：中文值直接来自 `status`，不按 `state` 反推离线。
  * 缺失字段按契约默认的正常处理；未识别字符串原样灰色展示，行为上仍按正常派发。
  */
 export function instanceStatusMeta(status: string | undefined): InstanceStatusMeta {
   const value = (status ?? '').trim();
-  if (value === 'normal' || value === 'creating' || value === 'deleting' || value === 'nodeOffline') {
+  if (
+    value === 'normal' ||
+    value === 'creating' ||
+    value === 'deleting' ||
+    value === 'nodeOffline' ||
+    value === 'deploying' ||
+    value === 'deploymentFailed'
+  ) {
     return { ...INSTANCE_STATUS_META[value] };
   }
   if (value === '') {
@@ -287,7 +303,7 @@ export function instanceStateNote(
 }
 
 /**
- * 列表第二行说明：正常沿用运行状态口径；离线、创建中、删除中改说面板维护状态，
+ * 列表第二行说明：正常沿用运行状态口径；离线、创建中、删除中、部署中改说面板维护状态，
  * 避免把离线读成已停止，也不重复「删除中」标签。
  */
 export function instanceStatusNote(
@@ -303,12 +319,32 @@ export function instanceStatusNote(
   if (!meta.known || meta.kind === 'normal') {
     return instanceStateNote(instance);
   }
-  const head =
-    meta.kind === 'nodeOffline'
-      ? '节点离线；运行状态暂不可核实，不能派发操作'
-      : meta.kind === 'creating'
-        ? '创建操作进行中；完成后按节点实际状态展示'
-        : '删除操作进行中；不以从列表消失判断完成';
+  switch (meta.kind) {
+    case 'nodeOffline':
+      return withNoteTail('节点离线；运行状态暂不可核实，不能派发操作', instance);
+    case 'creating':
+      return withNoteTail('创建操作进行中；完成后按节点实际状态展示', instance);
+    case 'deleting':
+      return withNoteTail('删除操作进行中；不以从列表消失判断完成', instance);
+    case 'deploying':
+      return withNoteTail(
+        'Steam 部署或维护操作进行中；以原操作终态为准，关闭页面不会取消任务',
+        instance,
+      );
+    case 'deploymentFailed':
+      return withNoteTail(
+        '最近一次 Steam 部署失败；按详情里的原操作原因核对后再决定是否重试',
+        instance,
+      );
+    default:
+      return instanceStateNote(instance);
+  }
+}
+
+function withNoteTail(
+  head: string,
+  instance: { observedAt?: string; expiryPending?: boolean },
+): string {
   const parts = [head];
   if (instance.expiryPending === true) {
     parts.push('已到期，待停机');

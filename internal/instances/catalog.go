@@ -65,6 +65,10 @@ type InstanceCapabilitiesView struct {
 }
 
 type View struct {
+	MarketGameID    string                   `json:"marketGameId,omitempty"`
+	MarketGameName  string                   `json:"marketGameName,omitempty"`
+	SteamAccountID  string                   `json:"steamAccountId,omitempty"`
+	DeploymentError string                   `json:"deploymentError,omitempty"`
 	ID              string                   `json:"id"`
 	NodeID          string                   `json:"nodeId"`
 	NodeName        string                   `json:"nodeName"`
@@ -106,6 +110,10 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		Status: StatusNormal, State: r.State, RunID: r.RunID, RunMode: r.RunMode, Terminal: r.Terminal, Resources: r.Resources,
 		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin},
 		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
+	v.MarketGameID, v.MarketGameName = r.MarketGameID, r.MarketGameName
+	if admin {
+		v.SteamAccountID = r.SteamAccountID
+	}
 	if r.Deleting {
 		v.Status = StatusDeleting
 	}
@@ -125,6 +133,28 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		v.WorkDir, v.StopInput, v.MemberIDs, v.AutoDelete, v.DeleteAfterDays, v.Config, v.External, v.Revision = r.WorkDir, r.StopInput, &members, &r.AutoDelete, r.DeleteAfterDays, portConfigView(r, config), r.External, r.Revision
 	}
 	return v
+}
+
+func (s *Service) steamProjection(ctx context.Context, v *View, admin bool) error {
+	if v.MarketGameID == "" || v.Deleting {
+		return nil
+	}
+	phase, message, err := s.db.SteamInstanceStatus(ctx, v.ID)
+	if err != nil {
+		return err
+	}
+	switch phase {
+	case "", "succeeded":
+		return nil
+	case "failed", "cancelled":
+		v.Status = "deploymentFailed"
+	default:
+		v.Status = "deploying"
+	}
+	if admin {
+		v.DeploymentError = message
+	}
+	return nil
 }
 
 func nodeUnavailable(err error) bool {
@@ -329,6 +359,9 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 	}
 	matched := make([]View, 0, len(views))
 	for _, v := range views {
+		if err := s.steamProjection(ctx, &v, admin); err != nil {
+			return ListPage{}, err
+		}
 		v.markNodeOffline(nodeErrors[v.NodeID])
 		if matchesInstanceQuery(v, tokens) {
 			matched = append(matched, v)
@@ -439,6 +472,13 @@ func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map
 					}
 					r, err := s.lookup(ctx, node.ID, provider, snap.ID)
 					if errors.Is(err, ErrNotFound) {
+						pending, err := s.db.SteamCreating(ctx, node.ID, snap.ID)
+						if err != nil {
+							return err
+						}
+						if pending {
+							continue
+						}
 						r = Record{ID: uuid.NewString(), NodeID: node.ID, NodeName: node.Name, Provider: provider, RemoteID: snap.ID, Version: 1, External: true}
 						r = s.catalogObserve(r, snap, c)
 						r.WorkDir, r.Directories = catalogReferences(c.OS, snap.Config, nil)
@@ -506,6 +546,9 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		return View{}, err
 	}
 	view := s.catalogView(r, admin, config, caps[r.NodeID])
+	if err := s.steamProjection(ctx, &view, admin); err != nil {
+		return View{}, err
+	}
 	view.markNodeOffline(nodeErrors[r.NodeID])
 	if err := s.setGamePresetSummary(ctx, &view); err != nil {
 		return View{}, err

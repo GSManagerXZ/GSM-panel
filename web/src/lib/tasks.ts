@@ -2,6 +2,7 @@
  * 异步任务的展示与通知分类规则：状态词、进度值、任务类型中文名、列表合并及 Toast 通知判定。
  * 只翻译契约里写明的状态；其余原样展示并保持中性色，不猜语义。
  */
+import type { SteamProgress } from '../api/gameDeployments';
 import type { TaskScope, TaskStatus, TaskSummary } from '../api/tasks';
 
 export type TaskStreamEvent =
@@ -187,12 +188,73 @@ export function isActiveTaskStatus(status: string): boolean {
   return status === 'queued' || status === 'running';
 }
 
-/** 接口约定 progress 是 0-100；异常值按 0 处理，不替后台补完成度 */
-export function taskProgressPercent(task: TaskSummary): number {
-  if (!Number.isFinite(task.progress)) {
-    return 0;
+type FormatBytes = (bytes: number) => string;
+
+interface ProgressView {
+  percent?: number;
+  message: string;
+}
+
+const MAX_UINT64 = (1n << 64n) - 1n;
+
+function parseByteCount(value: unknown): bigint | undefined {
+  if (typeof value !== 'string' || !/^\d{1,20}$/.test(value)) {
+    return undefined;
   }
-  return Math.min(100, Math.max(0, Math.round(task.progress)));
+  const bytes = BigInt(value);
+  return bytes <= MAX_UINT64 ? bytes : undefined;
+}
+
+function formatByteCount(bytes: bigint, formatBytes: FormatBytes): string {
+  return bytes > BigInt(Number.MAX_SAFE_INTEGER) ? `${bytes} 字节` : formatBytes(Number(bytes));
+}
+
+/** 字节已传完也不代表操作成功；进行中按十分之一计算，最高显示 99.9%。 */
+function byteProgress(bytes: bigint | undefined, total: bigint | undefined, formatBytes: FormatBytes) {
+  if (bytes === undefined || total === undefined || total === 0n || bytes > total) {
+    return undefined;
+  }
+  return {
+    percent: Math.min(99.9, Number((bytes * 1000n) / total) / 10),
+    sizes: `${formatByteCount(bytes, formatBytes)} / ${formatByteCount(total, formatBytes)}`,
+  };
+}
+
+/** 部署及维护页使用原操作 API 的结构化字段，不解析说明。 */
+export function steamOperationProgressView(progress: SteamProgress | undefined, formatBytes: FormatBytes): ProgressView {
+  const phase = typeof progress?.phase === 'string' ? progress.phase.trim() : '';
+  const bytes = parseByteCount(progress?.bytes);
+  const sample = byteProgress(bytes, parseByteCount(progress?.totalBytes), formatBytes);
+  const size = sample?.sizes ?? (bytes !== undefined && progress?.totalBytes === undefined
+    ? `已传输 ${formatByteCount(bytes, formatBytes)}` : '');
+  return { percent: sample?.percent, message: [phase, size].filter(Boolean).join(' · ') };
+}
+
+const STEAM_GAME_TASK_TYPES = new Set(['steam.install', 'steam.update', 'steam.validate', 'steam.reinstall']);
+// 任务列表及实时流没有独立的字节字段；只读面板 mirrorSteam 写入的固定格式，不解析 SteamCMD 输出或任意说明。
+const STEAM_BYTE_MESSAGE = /^(正在下载游戏|正在校验游戏文件|正在分配空间|正在准备游戏文件|正在写入游戏文件)（(\d{1,20})\/(\d{1,20}) 字节）( 操作编号：[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+export function taskProgressView(task: TaskSummary, formatBytes: FormatBytes): ProgressView {
+  const message = task.message.trim();
+  const type = task.type.trim();
+  if (!type.startsWith('steam.')) {
+    const percent = Number.isFinite(task.progress) ? Math.min(100, Math.max(0, Math.round(task.progress))) : 0;
+    return { percent, message };
+  }
+  if (task.status === 'succeeded') {
+    return { percent: 100, message };
+  }
+  if (task.status === 'running' && STEAM_GAME_TASK_TYPES.has(type)) {
+    const match = STEAM_BYTE_MESSAGE.exec(message);
+    if (match !== null) {
+      const [, phase, transferred, totalBytes, operation] = match;
+      const sample = byteProgress(parseByteCount(transferred), parseByteCount(totalBytes), formatBytes);
+      return sample === undefined
+        ? { message: `${phase}${operation}` }
+        : { percent: sample.percent, message: `${phase}（${sample.sizes}）${operation}` };
+    }
+  }
+  return { message };
 }
 
 /** 条状进度条只承担状态语义；未知状态用中性色，不提前判定成功或失败 */
@@ -242,11 +304,24 @@ export function taskTypeText(task: TaskSummary): string {
   return type === '' ? '未返回类型' : type;
 }
 
+const STEAM_TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
+  'steam.install': 'Steam 首次部署',
+  'steam.update': 'Steam 更新',
+  'steam.validate': 'Steam 校验完整性',
+  'steam.reinstall': 'Steam 重装',
+  'steam.auth': 'Steam 账号认证',
+  'steam.deleteaccount': 'Steam 删除账号缓存',
+  'steam.probe': 'Steam 环境探测',
+};
+
 /** 界面可读中文分类；未登记类型原样回落 */
 export function taskTypeLabel(type: string): string {
   const trimmed = type.trim();
   if (trimmed === '') {
     return '异步任务';
+  }
+  if (trimmed.startsWith('steam.')) {
+    return STEAM_TASK_TYPE_LABELS[trimmed] ?? 'Steam 游戏部署';
   }
   return TASK_TYPE_LABELS[trimmed] ?? trimmed;
 }

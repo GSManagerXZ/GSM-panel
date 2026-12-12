@@ -2,9 +2,132 @@
 
 ## 当前交付状态
 
+### Steam 游戏部署
+
+#### Steam 部署进度展示修正（2026-12-12）
+
+任务中心和关联任务卡会把 Steam 正在下载、校验等阶段报告的可信已传/总字节数显示为可读单位，并按该字节对重新计算百分比；不再沿用可能滞后的任务整数百分比。进行中即使字节数达到总量也最高显示 99.9%，只有收到操作成功终态才显示 100%。缺总量、总量为零、数据超范围或格式无法确认时显示不确定进度。部署页操作卡继续使用原操作回执中的结构化字节字段。例：1,037,150,145 / 7,180,013,985 字节显示为 989 MiB / 6.7 GiB、14.4%。
+
+**已构建交付，未实测。** Panel 0.1.8 / SQLite schema 1，Windows x86_64 与 Linux x86_64 独立二进制均以当前 Host/Remote 正式 Web 构建嵌入。任务中心、部署页及实例视图相关四套前端逻辑回归共 86 项通过，web 两套 TypeScript 检查通过，Host/Remote 正式构建和 Remote 产物校验通过；目标运行环境的浏览器界面和真实 Steam 下载未实测。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板 EXE](../dist/steam-progress-display-20261212/gsm-panel-windows-amd64.exe) | `b20bbbf9ef6b65e85771e1511e2f2585e8ef7bd5c3d9bc2c29bb955539092bb3` |
+| Linux x86_64 | [独立面板 ELF](../dist/steam-progress-display-20261212/gsm-panel-linux-amd64) | `6f51ae83fadad8189764d5b00466348f72b78625efebadba036468eae61a3d9c` |
+
+独立面板先备份数据、核对在途任务并停止旧程序，再用相应平台新程序指向原面板数据目录启动；不是受管离线更新包。更新受管安装请使用节点/面板统一管理入口。回退也先核对在途任务并恢复兼容二进制，保留数据库及已下载游戏文件。
+
+#### 原 Steam 操作核查（2026-12-12）
+
+- Linux 认证原操作 `d8974fcc-12e5-4169-a428-012669062be7` 的持久状态为失败，固定分类是 SteamCMD 未确认本次登录成功；该分类不能断言密码错误，也不能证明某一种挑战没有出现。已按同一原操作查询，不重发认证。
+- Linux Project Zomboid 部署原操作 `16e58c02-2c3c-44aa-bc25-9ca216d10d37`（任务卡 #132，AppID 380870，匿名）在 Docker bridge 网关恢复后继续推进，并已收到 SteamCMD 成功与实例保存的终态回执；任务卡终态为成功，helper 已清理。期间的进度卡住与节点 Docker bridge 实际缺少 IPv4 地址相符。节点曾报告 Docker bridge 网关 172.17.0.1，但内核 bridge 无该地址和直连路由；恢复临时地址后原作业继续。操作成功、helper 清理且确认 bridge 容器数为 0 后，当前仍将 172.17.0.1/16 临时留在 docker0，以免下一次 bridge 任务马上复发；对应内核路由存在，Docker 服务未重启。该地址未写入持久配置，Docker 服务/网络重建后可能消失；这不是长期修复。节点后续若继续用 bridge 部署，需管理员通过受支持的宿主网络管理方式持久修复 Docker bridge 状态；未擅自写 daemon 配置或重启 Docker。
+- Windows 历史操作 `3cb2d730-bc1c-4059-bbfb-df88dcd84a8e` 是 Windows/AppID 380870/匿名部署，最终 SteamCMD 退出码 8，失败时没有原始输出可供分类。Panel 关联 taskId 为 `aee565f6-5382-4474-823b-716d20ed8c56`（4476）。当前目标目录、配置 SteamCMD、ACL 与 C: 空间只读检查未能唯一归因历史失败；当前 Windows DNS/TCP 443 检查成功也不能还原失败时网络。因此原因仍未确认，不能把 8 特判为订阅、磁盘、权限或路径问题。SteamCMD 官方资料说明 `force_install_dir` 在命令中须先于安装动作、正确 AppID 的明确安装成功输出可作为安装证据，但官方页面未提供可据此归因的 Windows 退出码 8 解释；只读项目参数顺序和 UTF-16/CreateProcessW 启动链未发现代码层中文路径降级证据。未运行 SteamCMD、未读取原始输出、凭据、Agent 任务库或缓存，也未重放 Windows 操作。
+
+#### 授权目录与 Steam 诊断（2026-12-12）
+
+面板 `0.1.8`，节点 Steam 插件 `0.1.2`，平台均为 x86_64。Linux 的实例与 Steam 部署默认目录跟随安装入口当前核实的文件授权根；手填其他合法宿主绝对路径仍按系统权限执行，授权根不是其他插件的路径白名单。换根只影响之后重新读取的默认建议，不移动已有实例或已提交任务。无法核实授权根时不沿用旧根，可手填合法路径。
+
+Linux 安装入口为当前授权根管理节点运行账号所需的读写权限；这会让该账号能够访问根目录中受所授权限影响的数据。祖先仍只授予必要的通行权限；不递归修改已有文件或目录，不改属主。安装入口运行期间，管理员不得同时使用其他工具修改同一目录 ACL：Linux ACL 没有条件原子写入接口。安装器校验实际目录、现有 ACL 和自管记录，对无法安全合并或已被外改的条目拒绝继续，不把管理员已有授权认领为自管。撤销或换根只处理能够证实属于脚本且未外改的授权；已有子项仍受各自系统权限约束。
+
+Steam 下载错误只呈现可确定的固定分类及可信退出码，不保存原始输出或认证秘密。Windows 历史任务 116 的退出码为 8，原始错误未保留，原因未知，不能推断为磁盘、权限、路径或网络。`0.1.2` 新增对已核实的无句点手机批准提示的精确兼容，但 Linux 更新到 `0.1.1` 后仍等待的真实认证未能复现，具体原因尚未确认，不能声称已修复。输入密码或验证码仅限本人界面；应答受理不等于 Steam 已消费。查询或取消原任务前不要重新提交同一挑战，取消后确认原任务和 helper 终态再发起新的认证。先更换曾在聊天中暴露的密码。
+
+节点同平台包和安装入口必须放在一起；Windows 双击入口，Linux 使用 `bash gsm-setup.sh`，更新插件前核查原 Steam 任务和 helper，避免中断进行中的操作。Linux 已有节点按「更新运行环境」→ 如同时安装面板则选「Agent 节点运行环境」→「文件管理目录授权」→「修复当前授权根的目录访问权限」，阅读风险并确认。该修复不换根、不重启 Agent、文件执行器或游戏；权限冲突或文件系统不支持 ACL 时请核查实际原因，不强行覆盖。换根或撤销可能排空或停用文件 Worker，按入口提示确认。独立面板更新前备份面板数据、核查在途任务并停止原程序；这不是受管面板升级包。回退前同样核对在途任务和授权记录，不能用回退清除或恢复游戏文件。
+
+**构建及验证：** Windows 安装器 35 项、Steam/PTY/维护 32 项通过；Linux 安装器 63 项及 root 隔离 ACL 生命周期 3 项通过，Steam 21 项、Docker 62 项及维护 1 项通过。Docker 一项既有基线失败用例跳过。前端 256 项测试、类型检查及正式 Host/Remote 构建通过；面板 API、实例、节点通信局部测试和静态检查通过。隔离 Steam Worker 桥接使用合成凭据覆盖密码到手机码，Docker attach 用受控双向流验证；均不代表真实 Steam 成功。未进行真实 Steam 登录、游戏下载、浏览器操作或最终安装升级验收，这些仍待验收。Windows 和 Linux 隔离构建、测试及镜像导出目录已清理，未更改在役授权根、服务或认证任务。Linux 发布构建有一条仅测试使用的代码未使用警告。
+
+| 平台 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板](../dist/steam-directory-auth-20261212/gsm-panel-windows-amd64.exe) | `bd8f19e2c1e31c892c443d2214cd7e476acf52fcef4554e94e89580fbeedf983` |
+| Linux x86_64 | [独立面板](../dist/steam-directory-auth-20261212/gsm-panel-linux-amd64) | `5dae11574999cb7efb25da8fda20e3c1baba1e24f52938c19258446373db9161` |
+| Windows x86_64 | [节点插件包](../../GSM-agent/target/steam-root-access-012/windows/gsm-agent-windows-x86_64.zip) | `734cf9e26c9f292774bbd2e30123f641aa1f062139fcfaa3adf364cff8ae2c40` |
+| Windows x86_64 | [安装入口](../../GSM-agent/target/steam-root-access-012/windows/gsm-setup.exe) | `10b22eb17eda156652f6380f4971a96655fffd878d723ac8d1072f253eca1930` |
+| Linux x86_64 | [节点插件包](../../GSM-agent/target/steam-root-access-012/linux/gsm-agent-linux-x86_64.tar.gz) | `7d64f4b632e88a5dc1cf41eaa027867a79dd74501c79977b610e4fbf9f3e0647` |
+| Linux x86_64 | [安装入口](../../GSM-agent/target/steam-root-access-012/linux/gsm-setup.sh) | `7e5971542e81cd77c75017c1aa63012aced421cabc56ce22374b879a16cb126e` |
+
+两个节点包分别核对 5/5、7/7 项载荷摘要；所带本说明为封包前快照，SHA-256 为 `9d7d674eef4c67b066b49be3bf6ca2c5712fe1ec183b92495f831cda125d0cf9`，上表最终包摘要在封包后补录。
+
+以下为此前 SteamCMD 执行修复的历史交付记录。
+
+#### SteamCMD 执行修复（2026-12-12）
+
+**已构建，待真实业务验收。** 本次面板仍为 `0.1.8`，节点 `steam.deployment` 更新为 `0.1.1`；Windows 搭配 `process.native` 0.3.4，Linux 还搭配 `process.docker` 0.2.5。两个平台均为 x86_64。修复 Windows 开发 Worker 位于 Job 时无法启动私有 SteamCMD，识别当前手机批准和验证码提示；面板持续显示已受理应答及真实阶段，读取失败后继续只读查询原操作，结果未知不重发。探测、工具更新、认证及下载不再设整个任务的执行时限；验证码挑战有效期为 120 秒，清理及单次通信仍有超时。进度无可信字节总量时不显示估算百分比。
+
+**复测前检查：** Linux 节点服务账号需能穿过部署目录的各级父目录，并能在选定的目录起点创建及读写游戏子目录。原任务 #112 所选 `/root/Code/test` 对 `_gsm_agent` 不可写，该任务在运行 SteamCMD 前即失败；选择服务账号实际可写的目录或由管理员自行调整权限，不需要改文件管理服务的授权。Windows 先更新插件，再在节点管理确认 SteamCMD 目录并重新探测；首次会联网下载 SteamCMD 组件。认证仅在自己的界面输入密码和验证码，手机批准在 Steam 官方应用完成，收到未知提示或操作待核查时先查询原编号。已暴露的账号密码请先更换。原任务是历史记录，不会被新版本自动重跑。
+
+**更新与回退：** 节点使用下列同平台离线包及同目录安装入口更新，Windows 双击 `gsm-setup.exe`，Linux 执行 `bash gsm-setup.sh`，菜单 4 选择 `steam.deployment`；按实际依赖和现有版本决定是否同时更新随包实例插件，检查在途任务后再操作。已安装但禁用的 Steam 插件需显式启用。开发环境也可通过主仓 `dev.ps1` 的构建插件菜单更新并显式确认应用；开发面板的 Go 后端需通过开发菜单重启才能采用后端改动。独立面板先备份数据、核对在途任务并停止原程序，再按[独立运行](#独立运行)使用对应平台新程序；它不是受管安装升级包。回退前查明原 Steam 任务及 helper 状态，使用相同入口换回兼容版本，不自动清理部分下载或账号缓存。
+
+| 平台 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板](../dist/steamcmd-fix-20261212/gsm-panel-windows-amd64.exe) | `f4cf0ae85a8e0d5bd9ba0c0f67716147b49d2ca21e458560a1ce471b18695776` |
+| Linux x86_64 | [独立面板](../dist/steamcmd-fix-20261212/gsm-panel-linux-amd64) | `4b8d23eb974a64225252aa0172b72b00de1a64bddeb61e7a7ca815fec562607a` |
+| Windows x86_64 | [节点插件包](../../GSM-agent/target/steam-guard-011-final/windows/gsm-agent-windows-x86_64.zip) | `11140fc5999860bd94b4bd20b17a8aa471c8565ede6a4bedb00192178800f174` |
+| Windows x86_64 | [安装入口](../../GSM-agent/target/steam-guard-011-final/windows/gsm-setup.exe) | `7ac5fcc9fcd428cf5907026463e3f400391c499cfab047903f854c334d246976` |
+| Linux x86_64 | [节点插件包](../../GSM-agent/target/steam-guard-011-final/linux/gsm-agent-linux-x86_64.tar.gz) | `2fb74f21211e755f5bdc13e57fc586f751fa79bc655cefd12e43ae219e0b1cb6` |
+| Linux x86_64 | [安装入口](../../GSM-agent/target/steam-guard-011-final/linux/gsm-setup.sh) | `91378c173ad9752d4123dda7136f49082c04c63fb28a37124b1045c84199bab8` |
+
+两份节点归档包含封包前的本说明快照，整包摘要在封包后补录于上表；Windows 与 Linux 归档分别核对 5 项和 7 项载荷摘要。
+
+**验证：** Windows Steam 插件等局部测试 30 项通过；Linux 相关测试 139 项通过，一项既有 Docker 基线失败用例 `direct_kill_does_not_target_a_replaced_run` 跳过。面板实例、节点通信、部署清单及服务端包测试与 `go vet`、任务存储定向测试通过；前端 255 项测试、类型检查和正式 Host/Remote 构建通过。Windows 本机隔离临时目录仅用已验签 Valve SteamCMD 和私有会话执行无账号 `+quit`，正式解析器确认加载/卸载 Steam API 且退出码为 0，临时目录已清理；该探测不是对最终交付包的安装验收。未登录真实账号、未做 Steam Guard、实际游戏下载、浏览器或最终包安装升级验收，未改正式服务、账号缓存或用户目录，状态仍为待验收。
+
+以下为本轮修复前的历史交付记录。
+
+本轮面板 `0.1.8`，构建标识 `steam-deployment-20261212`，SQLite schema `1`，仅超级管理可部署、认证和维护。部署入口为顶栏「游戏部署」（`#/deployments`）。游戏图片使用外部 URL，不随程序打包。清单取自 [GSM3 固定版本](https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/data/games/installgame.json)，[内置目录](../internal/gamedeployments/catalog_data.json)记录两个命令源的时间、摘要、索引和审核依据。74 个稳定键不等于 74 款已验证游戏；只有已核对平台与启动程序的记录出现。未做真实游戏兼容性验收。
+
+| 目标节点 | 通过静态审核的预设 |
+| --- | --- |
+| Windows x86_64，原生 PTY | Palworld、Rust、Satisfactory、Terraria、Project Zomboid、Enshrouded、Sons of the Forest、V Rising、Barotrauma |
+| Linux x86_64，Docker | Rust、Project Zomboid |
+
+1. **先更新插件**。已有 Agent ≥ 0.8.0 将同平台的插件包和配套安装入口放在一起，Windows 双击入口，Linux 用 `bash gsm-setup.sh`，菜单 4 选 `steam.deployment` 0.1.0、`process.native` 0.3.4，Linux 还选 `process.docker` 0.2.5。Steam 是可选插件，需明确选择并启用。原生旧 Runner 可能在插件更新后继续持有游戏，请安排停服窗口排空后重载原生插件，勿为热更强停游戏。更新包不含 Agent 主程序。恢复前确认 Docker Engine 权限、磁盘、网络及 DNS。
+2. **准备节点**。Windows 在「节点管理」编辑已核实的 Windows 节点，填写包含 `steamcmd.exe` 的工具目录；保存不代表可运行。按部署页提示探测，首次可能联网，结束后重新校验。Linux 仅使用本地 `linux/amd64` 镜像；缺少时管理员在相应宿主手动执行 `docker pull docker.io/xiaozhu674/game_container:steam-games-latest`。镜像可用性取决于发布方，面板不下载工具或拉镜像。
+3. **选择节点和游戏**。选定目标，查看 Steam 预检。切换节点会重读目录、环境和账号；已提交的任务仍留在原节点。先保存本节点与「创建实例」共用的目录起点，再确认独立绝对目录。建议优先用新的空目录；手填路径不限于起点下。预览选择已有目录按原授权代次解析，不能直接把 Linux 文件视图根当作宿主根。部署后检查默认端口是否冲突，多开时还要核实各游戏的存档位置。
+4. **登录与授权**。默认匿名；需要订阅时选该节点已绑定账号。建议专用 Steam 账号，登录可能使其他客户端离线。添加或重新认证后只回答当前的一次性挑战；邮箱码从本人邮箱获取，动态码从 Steam Guard 获取，设备批准在官方应用完成后刷新。未识别挑战不输入凭据；取消或回执不明时查询原操作，不重复发送密码或验证码。记住设备由 Steam 决定。HTTP 或节点明文连接不加密，请在可信网络使用并优先使用 HTTPS 和节点 TLS。认证成功不保证下载授权。
+5. **查看结果**。202 表示受理；任务中心及原操作查询显示进度。确认下载和实例保存均成功后才出现绑定市场 ID 的停止态实例。Linux 将宿主目录挂载为 `/data`，游戏在 `/data/server`。匿名部署的 Linux 启动预设先执行 SteamCMD 校验再运行游戏；使用账号部署时，登录缓存只供节点临时 helper 使用，游戏容器不挂载账号缓存，启动直接运行游戏，需显式停机维护。Windows 仅按对应 PTY 预设启动。市场绑定与配置可视化预设相互独立。
+6. **维护与删除账号**。在已停止的市场实例详情选择「更新/校验」后确认具体动作。更新不带 `validate`；校验完整性可能下载更新、覆盖已修改的原版文件。**重装会清空原目录中的存档、配置、日志和其他内容，先备份并核对节点、游戏、实例和完整目录。** 未能证实独占、最初非空、目录身份变化等情况会被拒绝。切换节点当前账号不改旧实例，删除只清节点对应缓存，原实例之后须重新认证或显式选择有权账号。维护不改变成员分配或实例编号，不自动启动。显示「部署失败」时核查原因；「需要人工核查」时禁止重复派发。切换账号后，既有启动命令不会自动改写。
+
+**安装与回退**：本轮提供[独立面板程序](#独立运行)，嵌入正式 Web 构建，非受管网页升级包。独立部署更新前核查所有在途任务，备份面板数据和游戏目录，停止原面板后用新程序指向原数据目录；不直接覆盖受管安装目录。回退前先核对所有原任务及 helper，再恢复原面板程序与相容的数据备份，最后按需用同一安装入口恢复兼容的插件包。旧版可能丢失市场绑定，不要用旧版编辑新实例。回退程序不能恢复重装删除的文件，也不会注销 Steam 授权。
+
+#### 本机开发节点补装 Steam
+
+「构建全部」会打包 Steam，但不会自动把可选插件装到已有开发节点。摘要显示「默认不安装」时，即使确认应用也不会补装。开发菜单更新后，旧窗口仍使用旧程序；主菜单选 `0` 退出并保留开发会话，再从主仓执行 `pwsh -File .\dev.ps1`，无需停止 Agent 或面板。
+
+1. 选 `2 编译打包 → 2 指定插件`，输入列表中 `steam.deployment` 对应的编号，不输入插件名。先确认「是否应用到当前开发环境」，再单独确认「是否补装并启用 steam.deployment」。拒绝第二次确认时只跳过该插件，保留离线包。其他已安装插件保留原启用状态。
+2. Agent 正在运行时，确认后会启动该插件的 Worker；Agent 未运行时，下次启动生效。用 `3 → 1` 核对 `steam.deployment 0.1.0，已就绪` 和代次。若原本已安装但禁用，改用 `3 → 4` 输入 ID `steam.deployment` 并确认启用。
+3. 回到「游戏部署」选择原节点并重新校验环境。Windows 仍需填写 SteamCMD 目录，插件就绪不表示 SteamCMD 已安装或探测通过。
+
+本次只修复开发菜单：[Windows x86_64 开发工具 0.1.0](../../GSM-agent/target/dev-run-steam-sideload/windows-x86_64/gsm-dev-run.exe)，SHA-256 `f02ee9338d355613b786d6b5cd80068aa44b931b08e836b26d0acea52b77789d`。使用上述脚本加载，无需替换运行中的 Agent。开发工具 20 项测试及宿主依赖预检隔离回归通过，已核对脚本构建与交付副本摘要一致。未实际应用补装或启动插件，安装由开发者自行确认；本次修复不改变下列正式插件包和面板程序。
+
+#### 游戏部署制品与验证
+
+**已构建交付，未实测，待验收。** 面板为独立运行版，节点为已有 Agent 的插件更新包。下载时按各自运行平台选择；同平台的节点包和安装入口必须放在同一目录，不能用下面的安装入口更新面板。下文「实例管理状态」等历史交付中的旧面板包不含本轮功能。
+
+| 平台 / 架构 | 本轮文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板 EXE](../dist/steam-deployment-20261212/gsm-panel-windows-amd64.exe) | `b9fa6cd4171858a5f21fbd0c249eef3ebcc42ff98b9c65c96525b03de2b5c064` |
+| Windows x86_64 | [节点插件 ZIP](../../GSM-agent/target/steam-create-id-artifacts/windows/gsm-agent-windows-x86_64.zip) | `0060a7ef3ab1d637d3ce29836c85a6df7ed60c0ba659023e4ffbf478ea6073d3` |
+| Windows x86_64 | [节点安装入口 EXE](../../GSM-agent/target/steam-create-id-artifacts/windows/gsm-setup.exe) | `07cbb61734f16e17543f205ab1fde5d47b77c6b2f8dfd02a94dfcfd374972a6d` |
+| Linux x86_64 | [独立面板 ELF](../dist/steam-deployment-20261212/gsm-panel-linux-amd64) | `bb83f1a285a44829c7cfcc2efc75676c396f06204a4f0b1a3dd4f1286b246d65` |
+| Linux x86_64 | [节点插件 TAR.GZ](../../GSM-agent/target/steam-create-id-artifacts/linux/gsm-agent-linux-x86_64.tar.gz) | `f2ad9b7aaf91f676a66ea9828c556618194c302317507101d83ae6d9adac37d9` |
+| Linux x86_64 | [节点安装入口 SH](../../GSM-agent/target/steam-create-id-artifacts/linux/gsm-setup.sh) | `91378c173ad9752d4123dda7136f49082c04c63fb28a37124b1045c84199bab8` |
+
+已核对两份面板的 PE / ELF 架构，嵌入的 HTML、主脚本、样式及 Remote 入口与本轮正式 Web 构建逐字节一致。Windows `release-info` 返回 `0.1.8`、schema `1`、升级协议 `1`。Windows 面板 Go 全量测试、`go vet`、OpenAPI 生成一致性、Web 253 项测试、两套 TypeScript 检查和 Host / Remote 构建通过。节点实例插件本轮定向测试 Windows 7/7、Linux 13/13 通过，已核对离线包内插件摘要；不是 Agent 全量回归。
+
+未执行安装、升级、回退、浏览器或真实节点联调。Steam 登录与各类挑战、节点缓存隔离与清除、实际下载、Docker helper、各游戏启动、断线恢复及破坏性重装仍需在隔离环境验收。没有操作在役节点。Linux 使用账号部署的实例启动时不会自动校验；在维护中更换账号只更新绑定，不改写原启动命令。
+
+#### 部署页接口对接
+
+以 [OpenAPI](../api/openapi.json) 和 [Go 生成类型](../api/generated.gen.go)、[前端部署类型](../web/src/api/gameDeployments.ts)、[账号接口](../web/src/api/steamAuth.ts) 为准。以下路径相对 `/api/v1`，仅同一面板浏览器超级管理会话，写请求校验同源。浏览器不持有节点令牌、不直连 Agent。HTTP 下复制不可用时可手选命令。
+
+- `GET /nodes` 选择节点；`GET /game-deployments/types` 仅 `steam`。切换时丢弃旧节点响应和草稿；`GET /game-deployments/steam/catalog?nodeId=...` 返回 `SteamDeploymentCatalog`。`ready=false` 时 `games=[]`；`blockers[].code` 区分 `nodeOffline`、`identityMismatch`、`capability`、`platform`、`architecture`、`steamPlugin`、`native`、`docker`、`createId`、`steamcmdDirectory`、`steamcmdInvalid`、`probeRequired`、`imageMissing`、`environment`，显示对应 `message`。Windows 通过 `PATCH /nodes/{nodeId}` 保存目录；按需 `POST /game-deployments/steam/probe` 传 `nodeId,requestId`，成功后重新预检。`SteamMarketGame` 的 `appId` 与 `storeAppId` 分开，以 `marketGameId` 选择，不自行组织命令、资源限额或端口。
+- `GET/PUT /nodes/{nodeId}/instance-options` 读取或写入 `basePath`，用 `suggestedPath` 建议目录。`POST /game-deployments` 传 `requestId,nodeId,marketGameId,name,directory,login`；若通过 `instance-directories` 选择已有目录，同时传 `directoryView=file,directoryGeneration`，手填不传。登录方式 `anonymous` 或 `account` 加 `accountId`。`POST /instances/{id}/game-deployment` 传 `requestId,action`（`update/validate/reinstall`），重装必须 `confirmReinstall=true`；可显式带 `steamAccountId`，成功后才更新绑定。
+- `GET /nodes/{nodeId}/steam-auth` 读取 `accounts` 与 `activeAccountId`，页面展示对应 `loginName`；以下账号路径相对此前缀。`POST /accounts` 传 `requestId,loginName`，重认证加 `accountId`。`GET /operations/{operationId}` 读取原任务挑战 `id,kind,expiresInMs`。仅 `password/emailCode/guardCode` 使用 `POST /operations/{operationId}/response` 提交 `accountId,challengeId,value`，204 只表示已消费；`deviceApproval` 只查原状态，`unknown` 不收输入。`POST /operations/{operationId}/cancel` 请求取消。`PUT /accounts/{accountId}/active` 返回 204 后刷新账号；`DELETE /accounts/{accountId}?requestId=...` 返回异步删除操作。查询不返回缓存、密钥或挑战值。
+- `SteamOperation.operationId` 即原请求 UUID。`GET /game-deployment-operations/{operationId}` 由发起人查询，`taskId` 是节点 UUID，不是任务中心数字 ID。`pending/running/savingInstance` 等待，`needsReview` 核查原操作，`succeeded/failed/cancelled` 是终态。首次安装 `succeeded` 才返回 `instanceId`。`GET /tasks` 和 `gsm-tasks-v1` 使用原任务中心订阅，仅在阶段字节总量可信时计算进度。400 检查输入和环境、401 重新登录、403 核查角色或来源、404 核查原对象与发起人、409 核查目标占用或同编号异参；超时或 5xx 先按原编号查，不能自动重发。节点恢复后只对账原任务和已派发的原 `createId`，未提交的保存步骤在权限与环境重新核实后继续。
+
+认证与删除账号均可用节点级 `GET /nodes/{nodeId}/steam-auth/operations/{operationId}` 查询。只有进行中的认证可应答挑战。离开页面后，可从任务中心的「操作编号」找回原操作；请勿把任务卡数字 ID 当作操作编号。
+
 ### 实例管理状态
 
-顶栏「实例列表」显示四种实例管理状态：**正常**（默认）、**创建中**、**删除中**和**节点离线**。正常不等于运行中；启动、运行、停止等进程状态仍独立显示。节点失联或被管理员设为维护下线时，所属实例仍留在有权访问的列表里，但节点离线状态优先，不会把之前运行的实例误判为已停止。
+顶栏「实例列表」显示**正常**（默认）、**创建中**、**删除中**和**节点离线**；市场实例另有**部署中**和**部署失败**。正常不等于运行中；启动、运行、停止等进程状态仍独立显示。节点失联或被管理员设为维护下线时，所属实例仍留在有权访问的列表里，但节点离线状态优先，不会把之前运行的实例误判为已停止。
 
 打开离线实例时，详情内容只显示「节点离线，请联系管理员核实」，不提供该实例的操作、终端和资源。已打开的详情在前台空闲时每 30 秒核对一次，列表可手动刷新。节点恢复后，面板按最新连接和原创建、删除记录恢复显示，不自动启动实例或重放请求。对接方使用 [REST 契约](../api/openapi.json)中的 `status` 读取管理状态，使用 `state` 读取运行状态；节点在线但插件无法确认实例时，仍按原规则返回未知运行状态。
 

@@ -18,6 +18,7 @@ import {
   IconRefresh,
   IconServer,
   IconSetting,
+  IconSync,
   IconTerminal,
   IconUserGroup,
 } from '@douyinfe/semi-icons';
@@ -49,7 +50,9 @@ import { DeleteDialog } from './dialogs/DeleteDialog';
 import { OperationDialog } from './dialogs/OperationDialog';
 import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
+import { GameDeploymentDialog } from './dialogs/GameDeploymentDialog';
 import { SchedulesDialog } from './schedules/SchedulesDialog';
+import { instanceMarketTag } from '../../deployments/model';
 import { GameConfigDialog } from '../gameConfigs/GameConfigDialog';
 import {
   presetBindingText,
@@ -122,6 +125,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [activeView, setActiveView] = useState<'console' | 'configs'>('console');
   const [eventsOpen, setEventsOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [deploymentOpen, setDeploymentOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
   const fileTriggerRef = useRef<HTMLElement | null>(null);
   const closeFiles = useCallback(() => {
@@ -185,6 +189,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setActiveView('console');
     setEventsOpen(false);
     setSchedulesOpen(false);
+    setDeploymentOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
     setDispatching(null);
@@ -211,6 +216,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const statusMeta = instanceStatusOf(instance);
   const offline = statusMeta.offline;
   const modeMeta = instanceModeMeta(instance?.mode);
+  const marketTag = instance === undefined ? undefined : instanceMarketTag(instance);
   const expiryMeta = useMemo(
     () =>
       instanceExpiryMeta({
@@ -280,6 +286,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setFilesOpen(false);
     setEventsOpen(false);
     setSchedulesOpen(false);
+    setDeploymentOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
     setDispatching(null);
@@ -688,6 +695,20 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           </div>
           {isAdmin ? (
             <div className={styles.railActions}>
+              {marketTag === undefined ? null : (
+                <Button
+                  theme="borderless"
+                  icon={<IconSync />}
+                  className={styles.railAction}
+                  aria-haspopup="dialog"
+                  aria-expanded={deploymentOpen}
+                  disabled={extras.deleting}
+                  onClick={() => setDeploymentOpen(true)}
+                >
+                  更新 / 校验 / 重装
+                  <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+                </Button>
+              )}
               <Button
                 theme="borderless"
                 icon={<IconEdit />}
@@ -757,6 +778,13 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                       </Tag>
                     </Tooltip>
                   ) : null}
+                  {marketTag === undefined ? null : (
+                    <Tooltip content={`市场游戏 ID：${marketTag.id}`} trigger="hover">
+                      <Tag size="small" type="light" color="teal">
+                        {marketTag.label}
+                      </Tag>
+                    </Tooltip>
+                  )}
                   {extras.expiryPending ? (
                     <Tag size="small" type="light" color="amber">
                       到期待停
@@ -855,6 +883,14 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   ? `普通用户的操作已被阻止，${expiryPolicyText(expiryMeta)}。续期不会自动开机。`
                   : '本实例已到期，操作与长连接会被关闭；需要续期请联系超级管理。'
               }`}
+            />
+          ) : null}
+
+          {isAdmin && (instance.deploymentError ?? '').trim() !== '' ? (
+            <InlineNotice
+              type="danger"
+              title="最近一次 Steam 部署失败"
+              description={`${instance.deploymentError}。请按原任务核对节点上的实际目录与进程；确认原因后可从左侧「更新 / 校验 / 重装」重新选择操作，结果不明时不要重放。`}
             />
           ) : null}
 
@@ -1114,6 +1150,24 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                       <dt>游戏预设</dt>
                       <dd className={styles.wrapAny}>{presetText}</dd>
                     </div>
+                    {marketTag === undefined ? null : (
+                      <>
+                        <div>
+                          <dt>市场游戏</dt>
+                          <dd className={styles.wrapAny}>
+                            {marketTag.label} <span className={styles.mono}>{marketTag.id}</span>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Steam 账号</dt>
+                          <dd className={styles.mono}>
+                            {(instance.steamAccountId ?? '').trim() === ''
+                              ? '未绑定节点账号'
+                              : instance.steamAccountId}
+                          </dd>
+                        </div>
+                      </>
+                    )}
                   </dl>
                 )}
               </article>
@@ -1163,6 +1217,16 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         onClose={() => setSchedulesOpen(false)}
         onChanged={reload}
       />
+
+      {isAdmin && marketTag !== undefined ? (
+        <GameDeploymentDialog
+          key={`game-deployment-${instance.id}`}
+          visible={deploymentOpen}
+          instance={instance}
+          onClose={() => setDeploymentOpen(false)}
+          onRefresh={reload}
+        />
+      ) : null}
 
       <Modal
         title={`立即终止：${instance.name}`}

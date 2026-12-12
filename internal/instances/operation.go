@@ -135,6 +135,13 @@ func (s *Service) operations(ctx context.Context, instance string, activeOnly bo
 }
 
 func (s *Service) ensureInstanceIdle(ctx context.Context, id string) error {
+	phase, _, err := s.db.SteamInstanceStatus(ctx, id)
+	if err != nil {
+		return err
+	}
+	if phase != "" && !steamDone(phase) {
+		return ErrConflict
+	}
 	ops, err := s.operations(ctx, id, true)
 	if err != nil {
 		return err

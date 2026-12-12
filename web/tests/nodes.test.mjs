@@ -21,6 +21,7 @@ import {
   installPayload,
   installedStateTags,
   isUncertainNodeStatus,
+  isWindowsNodeOs,
   locationText,
   nodeInteractive,
   nodeStatusMeta,
@@ -30,12 +31,14 @@ import {
   problemCodeLabel,
   problemSummary,
   shortDigest,
+  steamcmdDirectoryText,
   stoppingGenerationsText,
   targetText,
   transportOf,
   validateConfigFields,
   validateConfigText,
   validateNodeDraft,
+  validateSteamcmdDirectory,
 } from '../src/pages/nodes/model.ts';
 
 const installedBase = {
@@ -402,4 +405,54 @@ test('连接意图：只有维护下线转为恢复，其余都提交下线意�
   assert.deepEqual(connectionActionMeta('online'), { maintenance: true, label: '下线（仅断开）' });
   assert.deepEqual(connectionActionMeta('offline'), { maintenance: true, label: '下线（仅断开）' });
   assert.deepEqual(connectionActionMeta('unknown'), { maintenance: true, label: '下线（仅断开）' });
+});
+
+test('只有节点实际报告 Windows 才展示 SteamCMD 目录', () => {
+  assert.equal(isWindowsNodeOs('windows'), true);
+  assert.equal(isWindowsNodeOs('Windows 11 Pro'), true);
+  assert.equal(isWindowsNodeOs('WIN32'), true);
+  assert.equal(isWindowsNodeOs('linux'), false);
+  assert.equal(isWindowsNodeOs(''), false);
+  assert.equal(isWindowsNodeOs(undefined), false);
+  assert.equal(steamcmdDirectoryText('D:\\SteamCMD'), 'D:\\SteamCMD');
+  assert.equal(steamcmdDirectoryText('  '), '未配置');
+  assert.equal(steamcmdDirectoryText(undefined), '未配置');
+});
+
+test('SteamCMD 目录只校验形状：Windows 绝对路径、非根目录、无控制字符', () => {
+  assert.equal(validateSteamcmdDirectory(''), undefined, '空串表示清除，不报错');
+  assert.equal(validateSteamcmdDirectory('  D:\\SteamCMD  '), undefined);
+  assert.equal(validateSteamcmdDirectory('\\\\fileserver\\tools\\SteamCMD'), undefined);
+  assert.match(validateSteamcmdDirectory('SteamCMD'), /Windows 绝对路径/);
+  assert.match(validateSteamcmdDirectory('/opt/steamcmd'), /Windows 绝对路径/);
+  assert.match(validateSteamcmdDirectory('C:\\'), /盘符根目录/);
+  assert.match(validateSteamcmdDirectory('D:\\GSM\\..\\Windows'), /上级目录/);
+  assert.match(validateSteamcmdDirectory('D:\\Steam\u0000CMD'), /控制字符/);
+  assert.match(validateSteamcmdDirectory(`D:\\${'a'.repeat(600)}`), /过长/);
+});
+
+test('Windows 节点的 SteamCMD 目录随编辑提交，空串清除，非 Windows 不提交', () => {
+  const base = {
+    name: '机房-A',
+    endpoint: 'https://192.0.2.10:9443',
+    token: '',
+    fingerprint: '',
+    clearFingerprint: false,
+  };
+  const win = buildNodePayload(
+    { ...base, windowsNode: true, steamcmdDirectory: '  D:\\SteamCMD  ' },
+    'edit',
+  );
+  assert.equal(win.ok, true);
+  assert.equal(win.payload.steamcmdDirectory, 'D:\\SteamCMD');
+  const cleared = buildNodePayload({ ...base, windowsNode: true, steamcmdDirectory: '' }, 'edit');
+  assert.equal(cleared.payload.steamcmdDirectory, '');
+  const linux = buildNodePayload({ ...base, windowsNode: false, steamcmdDirectory: 'D:\\SteamCMD' }, 'edit');
+  assert.equal('steamcmdDirectory' in linux.payload, false);
+  const invalid = buildNodePayload(
+    { ...base, windowsNode: true, steamcmdDirectory: 'relative\\path' },
+    'edit',
+  );
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.errors.steamcmdDirectory, /Windows 绝对路径/);
 });

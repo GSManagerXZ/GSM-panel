@@ -1,0 +1,208 @@
+/**
+ * 游戏部署（Steam）接口封装。
+ * 契约以 `api/openapi.json` 的 Steam* schema 为准：浏览器只提交用户选择，
+ * 不直连节点、不持有节点令牌，也不把 202 受理当成安装完成。
+ */
+import { requestJson } from './http';
+import { instancePath } from './instances';
+
+export const GAME_DEPLOYMENTS_PATH = '/api/v1/game-deployments';
+export const GAME_DEPLOYMENT_OPERATIONS_PATH = '/api/v1/game-deployment-operations';
+export const DEPLOYMENT_READ_TIMEOUT_MS = 30_000;
+export const DEPLOYMENT_SUBMIT_TIMEOUT_MS = 60_000;
+
+/** 请求体上限与规则由后端校验；前端只按 schema 形状提交 */
+export interface GameDeploymentType {
+  id: string;
+  label: string;
+}
+
+export interface GameDeploymentTypeList {
+  types: GameDeploymentType[];
+}
+
+/** 预检阻塞项：code 是后端稳定码，未识别时原样展示 */
+export interface SteamCatalogBlocker {
+  code: string;
+  message: string;
+}
+
+export interface SteamGamePort {
+  port: number;
+  protocol: 'tcp' | 'udp' | string;
+}
+
+/** 市场清单条目；mode 是服务端按当前平台解析后的运行方式 */
+export interface SteamMarketGame {
+  marketGameId: string;
+  name: string;
+  appId: string;
+  storeAppId?: string;
+  anonymous: boolean;
+  platforms: string[];
+  ports: SteamGamePort[];
+  mode: 'pty' | 'docker' | string;
+  imageUrl?: string;
+  storeUrl?: string;
+  docsUrl?: string;
+  hint?: string;
+}
+
+export interface SteamDeploymentCatalog {
+  nodeId: string;
+  platform: string;
+  architecture: string;
+  basePath: string;
+  ready: boolean;
+  probeRequired: boolean;
+  pullCommand?: string;
+  blockers: SteamCatalogBlocker[];
+  games: SteamMarketGame[];
+}
+
+export type SteamLoginMode = 'anonymous' | 'account';
+
+export interface SteamDeploymentLogin {
+  mode: SteamLoginMode;
+  /** mode=account 时必填 */
+  accountId?: string;
+}
+
+export interface SteamDeploymentInput {
+  requestId: string;
+  nodeId: string;
+  marketGameId: string;
+  name: string;
+  directory: string;
+  /**
+   * 目录来自节点文件视图选择时显式标注 `file`；手填宿主绝对路径时省略。
+   * 后端按 catalogResolve 解析为真实宿主目录，前端不自行转换。
+   */
+  directoryView?: 'file';
+  /** 文件视图授权代次；与 directoryView=file 一起提交，手填路径时清除 */
+  directoryGeneration?: string;
+  login?: SteamDeploymentLogin;
+}
+
+export interface SteamProbeInput {
+  requestId: string;
+  nodeId: string;
+}
+
+export type SteamMaintenanceAction = 'update' | 'validate' | 'reinstall';
+
+export interface SteamMaintenanceInput {
+  requestId: string;
+  action: SteamMaintenanceAction;
+  confirmReinstall?: boolean;
+  steamAccountId?: string;
+}
+
+/** 操作动作与 SteamOperation.action 一致；auth/deleteAccount 走节点账号接口 */
+export type SteamOperationAction =
+  | 'probe'
+  | 'auth'
+  | 'deleteAccount'
+  | 'install'
+  | 'update'
+  | 'validate'
+  | 'reinstall';
+
+/**
+ * 阶段由后端持久保存：pending/running/savingInstance 仍在进行，
+ * needsReview 必须人工核查，succeeded/failed/cancelled 才是终态。
+ */
+export type SteamOperationPhase =
+  | 'pending'
+  | 'running'
+  | 'savingInstance'
+  | 'needsReview'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | string;
+
+export interface SteamProgress {
+  phase?: string;
+  /** 十进制字节字符串；不使用 Number 累计以免丢精度 */
+  bytes?: string;
+  totalBytes?: string;
+}
+
+export interface SteamChallenge {
+  id: string;
+  kind: 'password' | 'emailCode' | 'guardCode' | 'deviceApproval' | 'unknown' | string;
+  /** 挑战短时有效期的相对毫秒数；只在收到时刻视为有效起点 */
+  expiresInMs: number;
+}
+
+export interface SteamOperation {
+  operationId: string;
+  nodeId: string;
+  phase: SteamOperationPhase;
+  action: SteamOperationAction | string;
+  taskId?: string;
+  instanceId?: string;
+  accountId?: string;
+  challenge?: SteamChallenge;
+  error?: string;
+  progress?: SteamProgress;
+}
+
+export function steamCatalogPath(nodeId: string): string {
+  return `${GAME_DEPLOYMENTS_PATH}/steam/catalog?nodeId=${encodeURIComponent(nodeId)}`;
+}
+
+export function steamProbePath(): string {
+  return `${GAME_DEPLOYMENTS_PATH}/steam/probe`;
+}
+
+export function gameDeploymentOperationPath(operationId: string): string {
+  return `${GAME_DEPLOYMENT_OPERATIONS_PATH}/${encodeURIComponent(operationId)}`;
+}
+
+/** 实例更新/校验/重装入口；只对带市场游戏 ID 的实例有意义 */
+export function instanceGameDeploymentPath(instanceId: string): string {
+  return `${instancePath(instanceId)}/game-deployment`;
+}
+
+export const gameDeploymentsApi = {
+  /** 仅返回已实现的类型；首期只有 steam */
+  types: () => requestJson<GameDeploymentTypeList>(`${GAME_DEPLOYMENTS_PATH}/types`),
+
+  /** 选定节点后调用；env 未就绪时 games 为空，不能按 OS 名称自行猜测 */
+  catalog: (nodeId: string) =>
+    requestJson<SteamDeploymentCatalog>(steamCatalogPath(nodeId), {
+      timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+    }),
+
+  /** Windows 持久探测：返回原操作，205/202 都只代表已受理 */
+  probeSteam: (input: SteamProbeInput) =>
+    requestJson<SteamOperation>(steamProbePath(), {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: DEPLOYMENT_SUBMIT_TIMEOUT_MS,
+    }),
+
+  /** 首次部署：requestId 幂等，重试必须沿用同一输入 */
+  create: (input: SteamDeploymentInput) =>
+    requestJson<SteamOperation>(GAME_DEPLOYMENTS_PATH, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: DEPLOYMENT_SUBMIT_TIMEOUT_MS,
+    }),
+
+  /** 原操作查询：不重发任务，不把读取失败当成操作失败 */
+  operation: (operationId: string) =>
+    requestJson<SteamOperation>(gameDeploymentOperationPath(operationId), {
+      timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+    }),
+
+  /** 实例更新、校验或重装；同一 requestId 换动作会被后端拒绝 */
+  instanceAction: (instanceId: string, input: SteamMaintenanceInput) =>
+    requestJson<SteamOperation>(instanceGameDeploymentPath(instanceId), {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: DEPLOYMENT_SUBMIT_TIMEOUT_MS,
+    }),
+};

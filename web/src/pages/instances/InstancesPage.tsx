@@ -47,6 +47,7 @@ import { messageOf } from '../../lib/format';
 import { BatchPower } from './BatchPower';
 import { CreateInstanceWizard } from './CreateInstanceWizard';
 import { NodeBasePathDialog } from './NodeBasePathDialog';
+import { instanceMarketTag } from '../deployments/model';
 import { instanceDetailApi, waitOperation } from './detail/api';
 import {
   applyPowerBlocks,
@@ -459,6 +460,7 @@ export function InstancesPage({
       render: (_value: unknown, record: InstanceSummary) => {
         const stateMeta = instanceStateMeta(record.state);
         const statusMeta = instanceStatusOf(record);
+        const marketTag = instanceMarketTag(record);
         // 创建中/删除中已由状态标签表达，不再叠加「操作中」；待核查是独立语义，照旧保留
         const opActive =
           statusMeta.kind === 'normal' &&
@@ -488,6 +490,13 @@ export function InstancesPage({
                     外部
                   </Tag>
                 ) : null}
+                {marketTag === undefined ? null : (
+                  <Tooltip content={`市场游戏 ID：${marketTag.id}`} trigger="hover">
+                    <Tag size="small" type="light" color="teal">
+                      {marketTag.label}
+                    </Tag>
+                  </Tooltip>
+                )}
                 {opActive ? (
                   <Tag size="small" type="light" color="blue">
                     操作中
@@ -776,7 +785,7 @@ export function InstancesPage({
                 刷新
               </Button>
               {isAdmin ? (
-                <Tooltip content="配置各节点创建实例时的默认目录起点" trigger="hover">
+                <Tooltip content="查看节点目录起点；Windows 可配置，Linux 跟随脚本授权根" trigger="hover">
                   <Button icon={<IconFolderOpen />} onClick={() => setBasePathOpen(true)}>
                     目录起点
                   </Button>

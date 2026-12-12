@@ -1,11 +1,12 @@
 import { Button, Descriptions, Modal, Progress, Tag, Typography } from '@douyinfe/semi-ui';
 import type { TaskSummary } from '../api/tasks';
-import { formatUtc } from '../lib/format';
+import { formatBytes, formatUtc } from '../lib/format';
 import {
+  isActiveTaskStatus,
   taskErrorMeta,
   taskOwnerLabel,
-  taskProgressPercent,
   taskProgressStroke,
+  taskProgressView,
   taskStatusMeta,
   taskTitleText,
   taskTypeText,
@@ -24,8 +25,9 @@ function timeCell(value: string | undefined, emptyText: string) {
 function TaskDetailFacts({ task }: { task: TaskSummary }) {
   const status = taskStatusMeta(task.status);
   const errorMeta = taskErrorMeta(task.status);
-  const message = task.message.trim();
+  const { message, percent } = taskProgressView(task, formatBytes);
   const error = task.error.trim();
+  const progressUnknown = percent === undefined && isActiveTaskStatus(task.status);
   const facts = [
     { key: '标题', value: <span className={styles.wrapAny}>{taskTitleText(task)}</span> },
     { key: '编号', value: <span className={styles.mono}>{task.id}</span> },
@@ -43,9 +45,25 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
     },
     {
       key: '进度',
-      value: (
+      value: progressUnknown ? (
+        <div className={styles.stackTight}>
+          <Progress
+            indeterminate
+            stroke={taskProgressStroke(task.status)}
+            aria-label={`任务 #${task.id} 进度（后台未提供可信字节进度）`}
+            style={{ maxWidth: 240 }}
+          />
+          <Typography.Text type="secondary" size="small">
+            Steam 任务暂无可信的已传/总量，不显示百分比。
+          </Typography.Text>
+        </div>
+      ) : percent === undefined ? (
+        <Typography.Text type="secondary">
+          后台未提供可信字节进度，以状态和阶段说明为准。
+        </Typography.Text>
+      ) : (
         <Progress
-          percent={taskProgressPercent(task)}
+          percent={percent}
           stroke={taskProgressStroke(task.status)}
           showInfo
           aria-label={`任务 #${task.id} 的进度`}

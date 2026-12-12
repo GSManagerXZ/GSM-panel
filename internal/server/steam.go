@@ -1,0 +1,137 @@
+package server
+
+import (
+	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/gin-gonic/gin"
+)
+
+func steamAccountID(id *string) string {
+	if id == nil {
+		return ""
+	}
+	return *id
+}
+
+func (s *Server) ListGameDeploymentTypes(c *gin.Context) {
+	if _, ok := s.instanceActor(c, true, false); ok {
+		c.JSON(200, gin.H{"types": []gin.H{{"id": "steam", "label": "Steam"}}})
+	}
+}
+func (s *Server) GetSteamDeploymentCatalog(c *gin.Context, p api.GetSteamDeploymentCatalogParams) {
+	if a, ok := s.instanceActor(c, true, false); ok {
+		out, err := s.Instances.SteamCatalog(c.Request.Context(), a, p.NodeId)
+		s.instanceResponse(c, 200, out, err)
+	}
+}
+func (s *Server) startSteam(c *gin.Context, a instances.Actor, in instances.SteamRequest) {
+	ctx, cancel := nodeMutationContext(c)
+	defer cancel()
+	out, err := s.Instances.StartSteam(ctx, a, in)
+	s.instanceResponse(c, 202, out, err)
+}
+func (s *Server) ProbeSteamDeployment(c *gin.Context) {
+	a, ok := s.instanceActor(c, true, true)
+	var in api.SteamProbeInput
+	if ok && bindJSON(c, &in) {
+		s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: "probe", NodeID: in.NodeId})
+	}
+}
+func (s *Server) DeploySteamGame(c *gin.Context) {
+	a, ok := s.instanceActor(c, true, true)
+	var in api.SteamDeploymentInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory}
+	if in.DirectoryView != nil {
+		r.DirectoryView = *in.DirectoryView
+	}
+	if in.DirectoryGeneration != nil {
+		r.DirectoryGeneration = *in.DirectoryGeneration
+	}
+	if in.Login != nil {
+		if !in.Login.Mode.Valid() {
+			writeError(c, 400, "Steam 登录方式无效")
+			return
+		}
+		r.AccountID = steamAccountID(in.Login.AccountId)
+		r.LoginMode = string(in.Login.Mode)
+	}
+	s.startSteam(c, a, r)
+}
+func (s *Server) MaintainSteamGame(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in api.SteamMaintenanceInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	if !in.Action.Valid() {
+		writeError(c, 400, "请选择更新、校验完整性或重装")
+		return
+	}
+	s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: string(in.Action), InstanceID: id, AccountID: steamAccountID(in.SteamAccountId), ConfirmReinstall: in.ConfirmReinstall != nil && *in.ConfirmReinstall})
+}
+func (s *Server) GetSteamDeploymentOperation(c *gin.Context, id string) {
+	if a, ok := s.instanceActor(c, true, false); ok {
+		out, err := s.Instances.SteamStatus(c.Request.Context(), a, id)
+		s.instanceResponse(c, 200, out, err)
+	}
+}
+func (s *Server) ListSteamAccounts(c *gin.Context, node string) {
+	if a, ok := s.instanceActor(c, true, false); ok {
+		out, err := s.Instances.SteamAccounts(c.Request.Context(), a, node)
+		s.instanceResponse(c, 200, out, err)
+	}
+}
+func (s *Server) AddSteamAccount(c *gin.Context, node string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in api.SteamAuthInput
+	if ok && bindJSON(c, &in) {
+		s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: "auth", NodeID: node, AccountID: steamAccountID(in.AccountId), LoginName: in.LoginName})
+	}
+}
+func (s *Server) DeleteSteamAccount(c *gin.Context, node, account string, p api.DeleteSteamAccountParams) {
+	if a, ok := s.instanceActor(c, true, true); ok {
+		s.startSteam(c, a, instances.SteamRequest{RequestID: p.RequestId, Action: "deleteAccount", NodeID: node, AccountID: account})
+	}
+}
+func (s *Server) SwitchSteamAccount(c *gin.Context, node, account string) {
+	if a, ok := s.instanceActor(c, true, true); ok {
+		if err := s.Instances.SwitchSteamAccount(c.Request.Context(), a, node, account); err != nil {
+			s.instanceError(c, err)
+			return
+		}
+		c.Status(204)
+	}
+}
+func (s *Server) GetSteamAuthOperation(c *gin.Context, node, id string) {
+	if a, ok := s.instanceActor(c, true, false); ok {
+		out, err := s.Instances.SteamAuthStatus(c.Request.Context(), a, node, id)
+		s.instanceResponse(c, 200, out, err)
+	}
+}
+func (s *Server) RespondSteamAuth(c *gin.Context, node, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in api.SteamAuthResponseInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	if in.Value == nil {
+		writeError(c, 400, "请填写当前挑战要求的内容")
+		return
+	}
+	err := s.Instances.RespondSteamAuth(c.Request.Context(), a, node, id, in.AccountId, in.ChallengeId, *in.Value)
+	in.Value = nil
+	if err != nil {
+		s.instanceError(c, err)
+		return
+	}
+	c.Status(204)
+}
+func (s *Server) CancelSteamAuth(c *gin.Context, node, id string) {
+	if a, ok := s.instanceActor(c, true, true); ok {
+		out, err := s.Instances.CancelSteamAuth(c.Request.Context(), a, node, id)
+		s.instanceResponse(c, 202, out, err)
+	}
+}

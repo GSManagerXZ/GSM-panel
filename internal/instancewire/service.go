@@ -176,7 +176,50 @@ func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID st
 	return "", errors.New("Agent 未返回可信任务编号，请按原提交键核查，不要重新提交")
 }
 
+const Steam = "steam.deployment"
+
+// Steam 的同步提交动作由插件通过 SDK 接入宿主持久任务，回执在 output.task 中。
+func (s *Service) SubmitSteam(ctx context.Context, node, action, requestID string, input map[string]any) (string, error) {
+	out, err := s.Call(ctx, node, Steam, action, requestID, input)
+	if err != nil {
+		return "", err
+	}
+	task, _ := out["task"].(map[string]any)
+	id := wireString(task, "taskId")
+	if !validID(id) || wireString(task, "pluginId") != Steam || wireString(task, "requestId") != requestID || wireString(task, "action") != taskAction(Steam, action) {
+		return "", errors.New("Steam 提交回执身份不符，请按原提交键核查")
+	}
+	return id, nil
+}
+
+func (s *Service) CancelSteamAuth(ctx context.Context, node, taskID, requestID string) error {
+	return s.onNode(ctx, node, func(_ store.Node, c *agentclient.Client) error {
+		call, cancel := context.WithTimeout(ctx, rpcTimeout)
+		defer cancel()
+		r, err := c.Tasks.CancelTask(call, &pb.CancelTaskRequest{TaskId: taskID})
+		if err != nil {
+			return err
+		}
+		if r.GetTaskId() != taskID || r.GetPluginId() != Steam || r.GetAction() != "auth.run" || r.GetRequestId() != requestID {
+			return errors.New("Steam 取消回执身份不符，请查询原操作")
+		}
+		return nil
+	})
+}
+
 func taskAction(plugin, action string) string {
+	if plugin == Steam {
+		switch action {
+		case "auth.begin":
+			return "auth.run"
+		case "accounts.delete.submit":
+			return "accounts.delete"
+		case "deployment.submit":
+			return "deployment.run"
+		case "environment.probe.submit":
+			return "environment.probe"
+		}
+	}
 	if plugin == Files && action == boundSubmit {
 		return boundTask
 	}
@@ -184,6 +227,9 @@ func taskAction(plugin, action string) string {
 }
 
 type TaskResult struct {
+	Progress        *pb.TaskProgress
+	Cancelled       bool
+	Queued          bool
 	TaskID          string
 	State           string
 	Result          map[string]any
@@ -218,6 +264,9 @@ func (s *Service) Task(ctx context.Context, node, plugin, action, requestID, tas
 		return TaskResult{}, errors.New("Agent 任务回执与原任务标识不符，无法确认结果")
 	}
 	out := TaskResult{TaskID: task.GetTaskId(), State: "unknown", Message: task.GetError()}
+	out.Progress = task.GetProgress()
+	out.Cancelled = task.GetState() == pb.TaskState_TASK_STATE_CANCELLED
+	out.Queued = task.GetState() == pb.TaskState_TASK_STATE_QUEUED
 	if task.GetOutput() != nil {
 		out.Result = task.GetOutput().AsMap()
 	}

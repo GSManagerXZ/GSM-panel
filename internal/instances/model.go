@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -86,6 +87,12 @@ type Directory struct {
 	Binding map[string]any
 }
 type Record struct {
+	MarketGameID                                                                                    string        `json:"marketGameId,omitempty"`
+	MarketGameName                                                                                  string        `json:"marketGameName,omitempty"`
+	SteamAccountID                                                                                  string        `json:"steamAccountId,omitempty"`
+	SteamAppID                                                                                      string        `json:"steamAppId,omitempty"`
+	SteamDirectory                                                                                  string        `json:"steamDirectory,omitempty"`
+	SteamPorts                                                                                      []market.Port `json:"steamPorts,omitempty"`
 	ID, NodeID, NodeName, Provider, RemoteID, Name, Mode, WorkDir, StopInput, State, RunID, RunMode string
 	GamePresetID                                                                                    string `json:"gamePresetId,omitempty"`
 	Version, Revision                                                                               int64

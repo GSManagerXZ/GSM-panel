@@ -28,10 +28,17 @@ export interface InstanceListSummary {
 export type InstanceMode = 'native' | 'pty' | 'docker';
 
 /**
- * 面板维护状态：由节点连接事实与持久创建/删除回执投影得出，GET 列表与详情必有。
- * 节点离线优先于创建/删除；`state` 仍是节点进程的运行事实，离线时不改写成已停止。
+ * 面板维护状态：由节点连接事实与持久创建/删除/部署操作回执投影得出，GET 列表与详情必有。
+ * 节点离线优先于创建/删除/部署；`state` 仍是节点进程的运行事实，离线时不改写成已停止。
+ * deploying 指 Steam 更新/校验/重装进行中；deploymentFailed 保留最近一次部署失败原因，等待人工处理。
  */
-export type InstanceStatus = 'normal' | 'creating' | 'deleting' | 'nodeOffline';
+export type InstanceStatus =
+  | 'normal'
+  | 'creating'
+  | 'deleting'
+  | 'nodeOffline'
+  | 'deploying'
+  | 'deploymentFailed';
 
 /** 资源限额按 Agent 的 camelCase 形状提交；内存是十进制字节字符串 */
 export interface InstanceLimits {
@@ -176,6 +183,14 @@ export interface InstanceSummary {
   gamePresetId?: string;
   /** 预设摘要；归档或被删定义的实例仍可能返回，界面不据此猜可编辑性 */
   gamePreset?: GamePresetSummary;
+  /** 市场游戏稳定 ID（首期 steam:<清单键>）；手动创建或旧实例省略，不按名称/路径推断 */
+  marketGameId?: string;
+  /** 市场清单显示名；只用于展示与标签，不参与能力判断 */
+  marketGameName?: string;
+  /** 本次部署绑定的节点 Steam 账号；切换节点当前账号不改写它 */
+  steamAccountId?: string;
+  /** 最近一次部署/维护失败原因；仅超级管理可读取 */
+  deploymentError?: string;
 }
 
 export interface InstanceRun {

@@ -37,6 +37,9 @@ type ModeCaps struct {
 }
 
 type Caps struct {
+	Architecture        string              `json:"-"`
+	SteamProblem        string              `json:"-"`
+	SteamCreate         bool                `json:"-"`
 	Modes               []string            `json:"modes"`
 	DirectoryPreview    bool                `json:"directoryPreview"`
 	DirectoryBinding    bool                `json:"directoryBinding"`
@@ -200,7 +203,15 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 	if client.Plugins != nil {
 		c.inventory = readInventory(ctx, client)
 		c.OS = c.inventory.GetNodeTarget().GetOs()
+		c.Architecture = c.inventory.GetNodeTarget().GetArch()
 	}
+	c.SteamProblem = c.steamProblem()
+	provider := Native
+	if c.OS == "linux" {
+		provider = Docker
+	}
+	createID := property(c.actions[provider]["instance.save"].GetInputSchema().AsMap(), "createId")
+	c.SteamCreate = createID["type"] == "string" && createID["format"] == "uuid"
 	probe := func(plugin, action string, input map[string]any) (map[string]any, error) {
 		req, err := request(plugin, action, newRequestID(), input)
 		if err != nil {
@@ -322,6 +333,36 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 }
 
 func flag(data map[string]any, key string) bool { value, _ := data[key].(bool); return value }
+
+func (c Caps) steamProblem() string {
+	if c.actions[Steam] == nil {
+		return c.unavailable(Steam)
+	}
+	for _, name := range []string{"environment.get", "environment.probe.submit", "accounts.list", "accounts.active.set", "accounts.delete.submit", "auth.begin", "auth.status", "auth.respond", "deployment.submit"} {
+		if !c.SupportsAction(Steam, name, false) {
+			return "Steam 部署插件未提供兼容的同步接口：" + name
+		}
+	}
+	for _, name := range []string{"auth.run", "environment.probe", "accounts.delete", "deployment.run"} {
+		if !c.SupportsAction(Steam, name, true) {
+			return "Steam 部署插件未提供持久任务：" + name
+		}
+	}
+	schema := c.actions[Steam]["auth.respond"].GetInputSchema().AsMap()
+	if property(schema, "value")["writeOnly"] != true || property(schema, "challengeId")["format"] != "uuid" || property(schema, "taskId")["format"] != "uuid" || property(schema, "accountId")["format"] != "uuid" {
+		return "Steam 插件未声明安全的一次性认证应答"
+	}
+	deploy := c.actions[Steam]["deployment.submit"].GetInputSchema().AsMap()
+	for _, action := range []string{"install", "update", "validate", "reinstall"} {
+		if !advertisedEnum(property(deploy, "game", "action"), action) {
+			return "Steam 部署动作版本不兼容"
+		}
+	}
+	if property(deploy, "game", "appId")["type"] != "string" || property(deploy, "game", "confirmReinstall")["type"] != "boolean" {
+		return "Steam 部署参数版本不兼容"
+	}
+	return ""
+}
 
 func imageNames(data map[string]any) ([]string, bool) {
 	rows, ok := data["images"].([]any)

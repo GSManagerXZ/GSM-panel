@@ -223,6 +223,7 @@ test('源码核验：Banner 只经 InlineNotice 封装使用，所有请求入�
 test('源码核验：说明与持续状态使用 InlineNotice，声明式 ToastNotice 只留给一次性操作结果', () => {
   // 允许用声明式 Toast 反馈操作结果的文件；其余文件出现 <ToastNotice 即视为把说明做成了 Toast
   const toastAllowed = new Set([
+    'pages/deployments/GameDeployPage.tsx',
     'pages/instances/InstancesPage.tsx',
     'pages/instances/NodeBasePathDialog.tsx',
     'pages/instances/detail/InstanceDetailPage.tsx',

@@ -27,6 +27,7 @@ type mockNode struct {
 	token         atomic.Value
 	identityCalls atomic.Int32
 	writes        atomic.Int32
+	linux         atomic.Bool
 }
 
 func (m *mockNode) GetNodeInfo(ctx context.Context, _ *emptypb.Empty) (*pb.NodeInfo, error) {
@@ -42,6 +43,9 @@ func (m *mockNode) ListCapabilities(context.Context, *emptypb.Empty) (*pb.Capabi
 	return &pb.CapabilityList{}, nil
 }
 func (m *mockNode) ListPlugins(context.Context, *emptypb.Empty) (*pb.PluginInventory, error) {
+	if m.linux.Load() {
+		return &pb.PluginInventory{BootId: "boot-a", NodeTarget: &pb.PluginTarget{Os: "linux", Arch: "x86_64"}}, nil
+	}
 	g := uint64(9007199254740999)
 	return &pb.PluginInventory{BootId: "boot-a", NodeTarget: &pb.PluginTarget{Os: "windows", Arch: "x86_64"}, SupportsReload: true, SupportsConfigEdit: true, Installed: []*pb.InstalledPlugin{{Metadata: &pb.PluginMetadata{PluginId: "fake.plugin", Name: "示例插件"}, WorkerGeneration: &g, HasEditableConfig: true}}}, nil
 }
@@ -125,6 +129,16 @@ func TestRegisteredIdentityMaintenanceAndPluginGuards(t *testing.T) {
 	}
 	m.id.Store("node-a")
 	replacement := "test-token-rotated"
+	dir := `D:\steamcmd`
+	change := Input{Name: "原节点", Endpoint: endpoint, SteamCMDDirectory: &dir}
+	m.linux.Store(true)
+	if _, err = s.Update(ctx, "node-a", change, permit); !errors.Is(err, ErrInvalid) {
+		t.Fatal("Linux 接受了 Windows 工具目录", err)
+	}
+	m.linux.Store(false)
+	if v, err = s.Update(ctx, "node-a", change, permit); err != nil || v.SteamCMDDirectory != dir {
+		t.Fatal("Windows 工具目录未保存", err)
+	}
 	m.token.Store(replacement)
 	if _, err = s.Update(ctx, "node-a", Input{Name: "合法轮换", Endpoint: endpoint, Token: &replacement}, permit); err != nil {
 		t.Fatalf("合法轮换: %v", err)
@@ -140,6 +154,12 @@ func TestRegisteredIdentityMaintenanceAndPluginGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := New(db)
+	if _, err = restarted.Update(ctx, "node-a", change, permit); !errors.Is(err, store.ErrNodeMaintenance) {
+		t.Fatal("维护中不应更新目录", err)
+	}
+	if saved, err := db.Node(ctx, "node-a"); err != nil || saved.SteamCMDDirectory != dir {
+		t.Fatal("原工具目录丢失", err)
+	}
 	calls := m.identityCalls.Load()
 	if err = restarted.Access(ctx, "node-a", func(store.Node, *agentclient.Client) error { t.Fatal("维护中意外拨号"); return nil }); !errors.Is(err, store.ErrNodeMaintenance) || calls != m.identityCalls.Load() {
 		t.Fatalf("重启后维护意图丢失: %v", err)
