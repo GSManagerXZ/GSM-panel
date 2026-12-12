@@ -242,7 +242,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			op.RemoteID = operationID()
 			row.InstanceID = op.RemoteID
 			op.Ports = g.Ports
-			op.Config = steamConfig(c, g, p, op.Directory, op.AccountID == "")
+			op.Config = steamConfig(c, g, p, op.Directory)
 			if err := instancewire.ValidateConfig(p.ProcessType, op.Config, c.caps); err != nil {
 				return SteamView{}, catalogInvalid(err.Error())
 			}

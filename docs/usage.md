@@ -4,6 +4,21 @@
 
 ### Steam 游戏部署
 
+#### Linux Steam 实例改为直接启动游戏（2026-12-12）
+
+**已构建交付并按要求完成指定实例实测。** 根因是旧版 Panel 为匿名部署保存了 `steamcmd +app_update validate && exec 游戏` 的容器命令包装；SteamCMD 未能确认校验终态时，游戏脚本不会运行。镜像没有 `ENTRYPOINT`，故问题来自 Panel 保存的配置，不是容器镜像注入。现在匿名与账号部署都直接保存游戏清单中经过核实的平台启动预设。SteamCMD 仍只用于安装、更新及校验维护，不在日常启动时运行；不变更 Agent、gRPC、数据库 schema、市场清单、镜像或 steam 插件。
+
+**目标实例已由原编号实例编辑入口更新**：Project Zomboid AppID 380870，实例 `57890ad8-5c16-41e7-b773-c398beb37a7e`。配置直接运行 `/bin/bash ./start-server.sh -cachedir=/data/server/Zomboid`，工作目录 `/data/server`，保留原读写数据挂载、16261/16262 端口映射、Steam 市场标签与实例 ID。实际通过当前面板编译出的 Windows x86_64 最终 EXE 连接 Linux x86_64 节点 `192.168.10.66`，以正式 REST→gRPC 生命周期入口编辑并启动实例。Docker 检查证实启动命令无 SteamCMD；游戏输出 `*** SERVER STARTED ****` 和两个监听端口日志；进程 `ProjectZomboid6` 持续运行，UDP 16261/16262 已由该进程监听；容器 `OOMKilled=false`，首次启动配置/数据库已创建。最初安装已完整，未重新下载或校验。Panel 操作及实机证据仍在该测试节点上，不代表其他游戏的真实运行验收。
+
+Project Zomboid 首次启动要求设置游戏管理员密码。测试中生成了一次性随机密码，经实测 PTY 首先核对为 `/dev/pts/0` 并关闭 ECHO 后，只在两个首次初始化提示中通过 Panel 真实 WebSocket 输入一次；随后立即恢复 PTY 原始 echo 标志。密码未放进命令、Steam、面板/Agent 任务、终端日志或 Docker 日志，保存在仅当前 Windows 用户有权限读取的本地凭据文件 [本机受限凭据](../../GSM-agent/.gsm-dev/game-credentials/project-zomboid-57890ad8.txt)。请管理员首次使用后修改该服务器密码。游戏实例保持运行；本次验收没有安装节点插件，也未执行 Steam 下载或更新。
+
+**构建与测试：** Panel 保持 `0.1.8` / SQLite schema `1`。受影响 Go 包测试 `./internal/instances ./internal/gamedeployments ./internal/server ./internal/instancewire` 通过，`go vet ./internal/instances ./internal/gamedeployments` 通过；Host/Remote 正式 Web 构建及 Remote 产物检查通过。Vite 仍显示既有大块和第三方 `eval` 警告。Windows x86_64 本机构建，Linux x86_64 使用相同源码和正式嵌入 Web 内容交叉构建；两平台 `release-info`/SHA-256 已核对。构建文件不是安装器离线包；若更新已安装面板，先备份面板数据、核对在途任务并停止旧程序，再用对应二进制指向原数据目录启动；回退恢复原二进制，保留数据库和游戏文件。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [最终独立面板 EXE](../dist/steam-direct-launch-20261212/gsm-panel-windows-amd64.exe) | `8e395c9c5f4ebf1fa916a6dd84f6a2e97e2144e9adf7c5a3168e00101a4b7301` |
+| Linux x86_64 | [最终独立面板 ELF](../dist/steam-direct-launch-20261212/gsm-panel-linux-amd64) | `6612b389f7cd9a58aa2c6928515bbcf7b439046b64b59dd3c2e929f542baedb2` |
+
 #### Steam 手机批准认证与安装目录顺序修复（2026-12-12）
 
 **已构建交付，未实测，待负责人验收。** Panel 仍为 `0.1.8` / SQLite schema `1`；节点插件为 `steam.deployment 0.1.3`，Linux 还需 `process.docker 0.2.6`。这次修复不改 Panel API 或数据库结构。

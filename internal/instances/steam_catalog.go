@@ -129,7 +129,7 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		if !ok {
 			continue
 		}
-		if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir, true), c.caps) != nil {
+		if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir), c.caps) != nil {
 			continue
 		}
 		c.Games = append(c.Games, map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint})
@@ -138,7 +138,7 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 	return c, a.check(true)
 }
 
-func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir string, anonymous bool) map[string]any {
+func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir string) map[string]any {
 	if c.Platform == "windows" {
 		program := p.Program
 		if strings.HasPrefix(program, `.\`) {
@@ -147,10 +147,6 @@ func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir string, ano
 		return map[string]any{"mode": "pty", "program": program, "args": p.Args, "cwd": dir, "recordLogs": true}
 	}
 	args := append([]string{p.Program}, p.Args...)
-	// 游戏容器不挂载私有认证缓存。实名下载只在受控 helper 内执行，绝不把登录资料放进启动命令。
-	if anonymous {
-		args = append([]string{"/bin/bash", "-lc", `/opt/steamcmd/steamcmd.sh +force_install_dir /data/server +login anonymous +app_update "$1" validate +quit && shift && exec "$@"`, "steam-game", g.AppID}, args...)
-	}
 	ports := []any{}
 	for _, port := range g.Ports {
 		ports = append(ports, map[string]any{"hostPort": port.Port, "containerPort": port.Port, "protocol": port.Protocol})

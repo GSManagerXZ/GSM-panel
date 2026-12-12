@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
@@ -66,6 +68,18 @@ func steamFixture(t *testing.T) (*Service, *steamWire, Actor, SteamRequest) {
 			t.Fatalf("意外的同步调用：%s", action)
 		}
 		w.saves++
+		config := in["config"].(map[string]any)
+		_, preset, findErr := market.Find("steam:Rust", "linux")
+		if findErr != nil {
+			t.Fatal(findErr)
+		}
+		want := []any{preset.Program}
+		for _, arg := range preset.Args {
+			want = append(want, arg)
+		}
+		if !reflect.DeepEqual(config["args"], want) {
+			t.Fatal("部署保存的实例没有直接运行游戏", config["args"])
+		}
 		if in["instanceId"] != nil || !catalogRemoteID(catalogString(in, "createId")) {
 			t.Fatal("实例创建未使用固定编号")
 		}
@@ -426,6 +440,39 @@ func TestSteamPlatformPreflight(t *testing.T) {
 	a.User.Role = "user"
 	if _, e = s.StartSteam(ctx, a, in); !errors.Is(e, ErrForbidden) {
 		t.Fatal(e)
+	}
+}
+
+func TestSteamLaunchPresetsRunGameDirectly(t *testing.T) {
+	games, err := market.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, game := range games {
+		for platform, preset := range game.LaunchPresets {
+			t.Run(game.Key+"/"+platform, func(t *testing.T) {
+				dir := "/srv/game with spaces"
+				if platform == "windows" {
+					dir = `C:\Games\game with spaces`
+				}
+				config := steamConfig(SteamCatalog{Platform: platform, image: steamImage}, game, preset, dir)
+				if platform == "windows" {
+					program := preset.Program
+					if strings.HasPrefix(program, `.\`) {
+						program = catalogJoin(platform, dir, program[2:])
+					}
+					if config["program"] != program || !reflect.DeepEqual(config["args"], preset.Args) || config["cwd"] != dir {
+						t.Fatal("Windows 游戏启动预设或目录丢失", config)
+					}
+					return
+				}
+				want := append([]string{preset.Program}, preset.Args...)
+				mounts := []any{map[string]any{"source": dir, "target": "/data"}}
+				if !reflect.DeepEqual(config["args"], want) || config["workingDir"] != "/data/server" || !reflect.DeepEqual(config["mounts"], mounts) {
+					t.Fatal("Linux 实例没有直接运行游戏，或持久目录丢失", config)
+				}
+			})
+		}
 	}
 }
 
