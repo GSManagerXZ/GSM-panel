@@ -363,10 +363,14 @@ test('界面结构核验：左上角异步任务抽屉、Toast 通知与实例�
 });
 
 test('Steam 任务的实时快照按实际字节更新，不使用旧百分比字段', async () => {
-  // Node 直跑测试时仅补齐现有格式化模块依赖的两个扩展名，不改正式构建解析。
+  // Node 直跑测试时仅补齐本模块依赖链上的三个无扩展名导入，不改正式构建解析。
+  // 链：format.ts → ../api/http → ../lib/requestProgress、./requestAbort
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
-      const extensionless = specifier === '../api/http' || specifier === '../lib/requestProgress';
+      const extensionless =
+        specifier === '../api/http' ||
+        specifier === '../lib/requestProgress' ||
+        specifier === './requestAbort';
       return nextResolve(extensionless ? `${specifier}.ts` : specifier, context);
     },
   });

@@ -166,6 +166,26 @@ func (s *Server) SetInstanceAssignment(c *gin.Context, id string) {
 	s.instanceResponse(c, http.StatusOK, out, err)
 }
 
+func (s *Server) GetInstanceLogs(c *gin.Context, id string, params api.GetInstanceLogsParams) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	var runID, afterSeq string
+	if params.RunId != nil {
+		runID = *params.RunId
+	}
+	if params.AfterSeq != nil {
+		afterSeq = *params.AfterSeq
+	}
+	out, err := s.Instances.GetLogs(c.Request.Context(), a, id, runID, afterSeq)
+	if errors.Is(err, instances.ErrLogsUnavailable) {
+		writeError(c, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
 func (s *Server) GetInstanceEvents(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, false, false)
 	if !ok {

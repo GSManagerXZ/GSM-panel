@@ -442,6 +442,24 @@ func (e InstanceFileTransferInputDirection) Valid() bool {
 	}
 }
 
+// Defines values for InstanceLogChunkStream.
+const (
+	Stderr InstanceLogChunkStream = "stderr"
+	Stdout InstanceLogChunkStream = "stdout"
+)
+
+// Valid indicates whether the value is a known member of the InstanceLogChunkStream enum.
+func (e InstanceLogChunkStream) Valid() bool {
+	switch e {
+	case Stderr:
+		return true
+	case Stdout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceMode.
 const (
 	InstanceModeDocker InstanceMode = "docker"
@@ -1918,6 +1936,9 @@ type InstanceAssignmentInput struct {
 
 // InstanceCapabilities defines model for InstanceCapabilities.
 type InstanceCapabilities struct {
+	// Limits 仅已保存为普通进程、且节点明确支持配置限额时返回 true。
+	Limits *bool `json:"limits,omitempty"`
+
 	// ManagedStdin 普通原生受管 stdin 能力；仅节点明确确认时为 true。
 	ManagedStdin bool `json:"managedStdin"`
 }
@@ -2458,6 +2479,51 @@ type InstanceListSummary struct {
 
 	// Total 当前搜索条件下可访问的实例总数。
 	Total int `json:"total"`
+}
+
+// InstanceLogChunk defines model for InstanceLogChunk.
+type InstanceLogChunk struct {
+	// DataBase64 日志原始字节的 Base64 表示；同一输出流的 UTF-8 字符可能跨块。
+	DataBase64 string `json:"dataBase64"`
+
+	// Sequence 代次内序号。
+	Sequence string `json:"sequence"`
+
+	// Stream 日志来自标准输出（stdout）或标准错误（stderr）。
+	Stream InstanceLogChunkStream `json:"stream"`
+}
+
+// InstanceLogChunkStream 日志来自标准输出（stdout）或标准错误（stderr）。
+type InstanceLogChunkStream string
+
+// InstanceLogPage defines model for InstanceLogPage.
+type InstanceLogPage struct {
+	// Chunks 按序号递增的日志块，可为空。
+	Chunks []InstanceLogChunk `json:"chunks"`
+
+	// Complete 该运行代次的日志记录是否已结束。
+	Complete bool `json:"complete"`
+
+	// DroppedChunks 节点报告的丢弃块数，以十进制字符串表示。
+	DroppedChunks string `json:"droppedChunks"`
+
+	// Enabled 该运行代次启动时是否开启日志记录。
+	Enabled bool `json:"enabled"`
+
+	// Gap 此页序号之间是否有不可用的日志。
+	Gap bool `json:"gap"`
+
+	// HasMore 是否还有已知的下一页。
+	HasMore bool `json:"hasMore"`
+
+	// NextAfterSequence 后续读取的无符号十进制游标。
+	NextAfterSequence string `json:"nextAfterSequence"`
+
+	// RunId 这页日志所属的普通进程运行代次；未找到可选代次时省略。
+	RunId *string `json:"runId,omitempty"`
+
+	// Unavailable 节点报告该代次已记录日志全部或部分无法读取。
+	Unavailable bool `json:"unavailable"`
 }
 
 // InstanceMode 普通原生、原生 PTY 或 Docker；能力以目标节点探测为准。
@@ -4447,6 +4513,15 @@ type SetInstanceGamePresetJSONBody struct {
 	Version int64 `json:"version"`
 }
 
+// GetInstanceLogsParams defines parameters for GetInstanceLogs.
+type GetInstanceLogsParams struct {
+	// RunId 指定普通进程运行代次的 UUID。
+	RunId *string `form:"runId,omitempty" json:"runId,omitempty"`
+
+	// AfterSeq 从此序号之后读取，须同时传入 runId；默认为 0。
+	AfterSeq *string `form:"afterSeq,omitempty" json:"afterSeq,omitempty"`
+}
+
 // GetInstanceResourcesParams defines parameters for GetInstanceResources.
 type GetInstanceResourcesParams struct {
 	// RunId 详情返回的当前运行代次；服务端重新核对，不接受过期代次。
@@ -4800,6 +4875,9 @@ type ServerInterface interface {
 	// SetInstanceGamePreset 仅更新实例游戏预设
 	// (PUT /api/v1/instances/{id}/game-preset)
 	SetInstanceGamePreset(c *gin.Context, id InstancePath)
+	// GetInstanceLogs 读取普通进程日志
+	// (GET /api/v1/instances/{id}/logs)
+	GetInstanceLogs(c *gin.Context, id InstancePath, params GetInstanceLogsParams)
 	// ActOnInstancePower 提交实例电源操作
 	// (POST /api/v1/instances/{id}/power)
 	ActOnInstancePower(c *gin.Context, id InstancePath)
@@ -6016,6 +6094,50 @@ func (siw *ServerInterfaceWrapper) SetInstanceGamePreset(c *gin.Context) {
 	}
 
 	siw.Handler.SetInstanceGamePreset(c, id)
+}
+
+// GetInstanceLogs operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceLogs(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetInstanceLogsParams
+
+	// ------------- Optional query parameter "runId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runId", c.Request.URL.Query(), &params.RunId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "afterSeq" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "afterSeq", c.Request.URL.Query(), &params.AfterSeq, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter afterSeq: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceLogs(c, id, params)
 }
 
 // ActOnInstancePower operation middleware
@@ -7714,6 +7836,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/instances/power", wrapper.ActOnInstancePowerBatch)
 	router.GET(options.BaseURL+"/api/v1/instance-power-batches/:id", wrapper.GetInstancePowerBatch)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/power", wrapper.ActOnInstancePower)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/logs", wrapper.GetInstanceLogs)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/events", wrapper.GetInstanceEvents)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/events", wrapper.SaveInstanceEvents)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/schedules", wrapper.ListInstanceSchedules)

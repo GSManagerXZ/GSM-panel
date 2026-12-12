@@ -11,6 +11,7 @@ import {
   canSendInput,
   canOpenTerminal,
   showTerminal,
+  consoleViewOf,
   MAX_PENDING_INPUT_FRAMES,
   clampTerminalSize,
   compareU64,
@@ -199,6 +200,71 @@ test('运行视图按活动代次 runMode：退出快照的旧 runMode 回退已
   // 普通活动代次 + 已保存 PTY：不显示终端；停止时才按已保存方式给出「终端未连接」
   assert.equal(showTerminal(false, 'running', 'pty', 'native', false), false);
   assert.equal(showTerminal(false, 'stopped', 'pty', undefined, false), true);
+});
+
+test('控制台视图：已核实的普通进程代次优先于 terminalView，活跃 PTY/Docker 仍优先', () => {
+  // 保存 PTY、实际跑普通进程：stopping / exited 时 showTerminal 会误判成终端，日志视图必须优先
+  for (const state of ['running', 'stopping', 'exited']) {
+    assert.deepEqual(
+      consoleViewOf({
+        terminalAvailable: false,
+        terminalView: showTerminal(false, state, 'pty', 'native', false),
+        runMode: 'native',
+        savedMode: 'pty',
+        runId: 'r1',
+      }),
+      { view: 'logs', logRunId: 'r1' },
+      state,
+    );
+  }
+
+  // 活跃 PTY / Docker：核实终端优先，不被已保存方式或日志视图抢走
+  assert.deepEqual(
+    consoleViewOf({ terminalAvailable: true, terminalView: true, runMode: 'pty', savedMode: 'native', runId: 'r1' }),
+    { view: 'terminal' },
+  );
+  assert.deepEqual(
+    consoleViewOf({ terminalAvailable: true, terminalView: true, runMode: 'docker', savedMode: 'docker', runId: 'r1' }),
+    { view: 'terminal' },
+  );
+
+  // 普通进程还没跑过：给日志面板，但不绑定代次（首次由后端取最新一代）
+  assert.deepEqual(
+    consoleViewOf({ terminalAvailable: false, terminalView: false, runMode: '', savedMode: 'native' }),
+    { view: 'logs' },
+  );
+  // 旧 Runner 不返回 runMode：沿用已保存方式，并复用已核实的原代次
+  assert.deepEqual(
+    consoleViewOf({ terminalAvailable: false, terminalView: false, runMode: '', savedMode: 'native', runId: 'r2' }),
+    { view: 'logs', logRunId: 'r2' },
+  );
+
+  // 退出快照实际是 PTY（已保存方式为普通进程）：读只读终端，不按日志代次读
+  assert.deepEqual(
+    consoleViewOf({
+      terminalAvailable: false,
+      terminalView: showTerminal(false, 'exited', 'native', 'pty', false),
+      runMode: 'pty',
+      savedMode: 'native',
+      runId: 'r3',
+    }),
+    { view: 'terminal' },
+  );
+  // Docker 停止后沿用只读终端
+  assert.deepEqual(
+    consoleViewOf({
+      terminalAvailable: false,
+      terminalView: showTerminal(false, 'stopped', 'docker', undefined, false),
+      runMode: '',
+      savedMode: 'docker',
+    }),
+    { view: 'terminal' },
+  );
+  // 方式未知：不猜，保留原状态面板
+  assert.deepEqual(
+    consoleViewOf({ terminalAvailable: false, terminalView: false, runMode: '', savedMode: '' }),
+    { view: 'status' },
+  );
 });
 
 test('WS 地址：同源、按 runId 绑定、https 换 wss、afterSeq 可选', () => {

@@ -1,5 +1,12 @@
 import type { HealthResponse, PanelStatus, SessionUser } from '../federation/contract';
 import { beginRequestProgress } from '../lib/requestProgress';
+import {
+  composeRequestAbort,
+  isAbortError,
+  requestFailureText,
+  type RequestAbort,
+  type RequestFailureKind,
+} from './requestAbort';
 
 export interface ApiErrorDetail {
   status: number;
@@ -45,10 +52,14 @@ function effectiveTimeout(timeoutMs: number | undefined): number {
     : REQUEST_TIMEOUT_MS;
 }
 
-function withTimeout(timeoutMs: number): { signal: AbortSignal; clear: () => void } {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+/** 取消、超时与连接失败统一按 ApiError 上报；只在读正文/解析也结束时才解除取消能力 */
+function waitFailure(path: string, timeoutMs: number, wait: RequestAbort): ApiError {
+  const kind: RequestFailureKind = wait.cancelled() ? 'cancelled' : 'timeout';
+  return new ApiError(requestFailureText(path, kind, timeoutMs), {
+    status: 0,
+    path,
+    retryable: kind !== 'cancelled',
+  });
 }
 
 async function readJson<T>(response: Response, path: string): Promise<T> {
@@ -77,57 +88,70 @@ export async function requestJson<T>(path: string, init: RequestOptions = {}): P
 }
 
 async function executeRequestJson<T>(path: string, init: RequestOptions = {}): Promise<T> {
-  const { timeoutMs, ...requestInit } = init;
+  // signal 由本函数按超时与调用方的取消信号合成，不透传原始值
+  const { timeoutMs, signal: externalSignal, ...requestInit } = init;
   const waitMs = effectiveTimeout(timeoutMs);
-  const { signal, clear } = withTimeout(waitMs);
+  const wait = composeRequestAbort(waitMs, externalSignal);
   const headers = new Headers(requestInit.headers);
   headers.set('Accept', 'application/json');
   if (requestInit.body !== undefined) {
     headers.set('Content-Type', 'application/json');
   }
 
-  let response: Response;
+  // 取消与超时的生命周期覆盖到正文读完、解析结束：只在 finally 里解除，
+  // 否则响应头一到就失去取消能力，读大正文时离开页面仍会白等。
   try {
-    response = await fetch(path, {
-      ...requestInit,
-      headers,
-      signal,
-      credentials: 'same-origin',
-    });
-  } catch (error) {
-    const aborted = error instanceof DOMException && error.name === 'AbortError';
-    throw new ApiError(
-      aborted
-        ? `请求 ${path} 超时（${waitMs / 1000} 秒未收到响应），请检查面板进程是否可用`
-        : `无法连接面板后端（${path}），请确认服务已启动且当前地址可访问`,
-      { status: 0, path, retryable: true },
-    );
-  } finally {
-    clear();
-  }
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    const reason = extractErrorReason(body);
-    if (response.status === 401) {
-      // 登录接口本身返回 401 时页面还处于未登录态，监听方会忽略这次广播
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    let response: Response;
+    try {
+      response = await fetch(path, {
+        ...requestInit,
+        headers,
+        signal: wait.signal,
+        credentials: 'same-origin',
+      });
+    } catch (error) {
+      throw isAbortError(error)
+        ? waitFailure(path, waitMs, wait)
+        : new ApiError(requestFailureText(path, 'network', waitMs), {
+            status: 0,
+            path,
+            retryable: true,
+          });
     }
-    const hint =
-      response.status === 401
-        ? '登录状态已失效，请重新登录'
-        : response.status >= 500
-          ? '后端处理失败'
-          : '请求被拒绝';
-    throw new ApiError(`${hint}：${path} 返回 ${response.status}${reason ? `（${reason}）` : ''}`, {
-      status: response.status,
-      path,
-      retryable: response.status >= 500 || response.status === 0,
-      reason,
-    });
-  }
 
-  return readJson<T>(response, path);
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      // 读错误正文时被取消或超时：按取消/超时报告，不把空正文当成后端原因
+      if (wait.aborted()) {
+        throw waitFailure(path, waitMs, wait);
+      }
+      const reason = extractErrorReason(body);
+      if (response.status === 401) {
+        // 登录接口本身返回 401 时页面还处于未登录态，监听方会忽略这次广播
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      }
+      const hint =
+        response.status === 401
+          ? '登录状态已失效，请重新登录'
+          : response.status >= 500
+            ? '后端处理失败'
+            : '请求被拒绝';
+      throw new ApiError(`${hint}：${path} 返回 ${response.status}${reason ? `（${reason}）` : ''}`, {
+        status: response.status,
+        path,
+        retryable: response.status >= 500 || response.status === 0,
+        reason,
+      });
+    }
+
+    try {
+      return await readJson<T>(response, path);
+    } catch (error) {
+      throw isAbortError(error) ? waitFailure(path, waitMs, wait) : error;
+    }
+  } finally {
+    wait.clear();
+  }
 }
 
 /** 从后端错误响应里取出可直接展示的原因；XHR 上传与 fetch 请求共用同一口径 */

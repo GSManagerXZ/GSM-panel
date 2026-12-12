@@ -574,6 +574,53 @@ export function featuresFromCapabilities(caps?: InstanceCapabilities): InstanceF
   };
 }
 
+export interface EditFeaturesInput {
+  /** 表单当前的目标方式；未识别值按不支持处理 */
+  targetMode: string;
+  /** 实例已保存的方式 */
+  savedMode: string;
+  /** 详情里的能力表（后端按已保存方式核实后投影） */
+  capabilities?: InstanceCapabilities;
+  /** 本次读取到的节点实例选项；未读取或失败时不传 */
+  options?: InstanceNodeOptions;
+}
+
+/**
+ * 编辑弹窗的字段能力：切换方式时只认本次读取到的节点选项；
+ * 未切换时沿用详情能力表，运行时动态能力（CPU 核心、Docker 网络）与
+ * 同模式普通进程的限额从节点 byMode 补齐。限额以节点按方式的真实声明为准：
+ * 本次已读到该方式的 byMode 时，声明 false 就按不支持（权限/能力可变），
+ * 只有没读到 byMode 时才用详情能力表兜底。
+ */
+export function editFieldFeatures(input: EditFeaturesInput): InstanceFeatures {
+  const known = (value: string): InstanceMode | '' =>
+    value === 'native' || value === 'pty' || value === 'docker' ? value : '';
+  const target = known(input.targetMode);
+  const saved = known(input.savedMode);
+  if (target === '') {
+    return NO_FEATURES;
+  }
+  if ((target === 'native' || target === 'pty') && target !== saved) {
+    return featuresForMode(input.options, target);
+  }
+  if (target === 'docker' && input.options !== undefined) {
+    return featuresForMode(input.options, 'docker');
+  }
+  const mode = saved === '' ? target : saved;
+  const byMode = input.options === undefined ? undefined : featuresForMode(input.options, mode);
+  const declared = input.options?.byMode?.[mode as InstanceMode] !== undefined;
+  const base = featuresFromCapabilities(input.capabilities);
+  return {
+    ...base,
+    limits:
+      target === 'native' && declared && byMode !== undefined
+        ? byMode.limits === true
+        : base.limits,
+    cpuCores: byMode?.cpuCores === true,
+    networkMode: byMode?.networkMode === true,
+  };
+}
+
 export function isWindowsOs(os: string | undefined): boolean {
   return /^win/i.test((os ?? '').trim());
 }
@@ -1445,8 +1492,21 @@ function buildLimits(config: ConfigDraft): InstanceLimits | undefined {
   return Object.keys(limits).length === 0 ? undefined : limits;
 }
 
-/** 组装 Agent 的配置形状；只提交所选方式与能力允许的字段 */
-export function buildInstanceConfig(
+/**
+ * 内存限额按 MiB 回写：已保存的字节数不是整 MiB、而界面显示值没变时保留原始字节，
+ * 避免只因为显示取整就把用户保存的限额悄悄改掉。
+ */
+export function memoryBytesFromMiB(mib: number, saved?: string): string {
+  if (saved !== undefined) {
+    const bytes = Number(saved);
+    if (Number.isFinite(bytes) && Math.round(bytes / (1024 * 1024)) === mib) {
+      return saved;
+    }
+  }
+  return (BigInt(Math.trunc(mib)) * 1024n * 1024n).toString();
+}
+
+/** 组装 Agent 的配置形状；只提交所选方式与能力允许的字段 */export function buildInstanceConfig(
   mode: InstanceMode,
   config: ConfigDraft,
   features: InstanceFeatures,

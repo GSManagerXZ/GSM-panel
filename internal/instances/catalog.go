@@ -62,6 +62,7 @@ type ListPage struct {
 // View 不直接序列化持久记录；普通用户只看到身份、时效和可用的运行能力。
 type InstanceCapabilitiesView struct {
 	ManagedStdin bool `json:"managedStdin"`
+	Limits       bool `json:"limits,omitempty"`
 }
 
 type View struct {
@@ -108,7 +109,7 @@ type View struct {
 func (s *Service) catalogView(r Record, admin bool, config map[string]any, c instancewire.Caps) View {
 	v := View{ID: r.ID, NodeID: r.NodeID, NodeName: r.NodeName, Provider: r.Provider, Name: r.Name, Mode: r.Mode,
 		Status: StatusNormal, State: r.State, RunID: r.RunID, RunMode: r.RunMode, Terminal: r.Terminal, Resources: r.Resources,
-		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin},
+		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin, Limits: r.Mode == "native" && c.ByMode["native"].Limits},
 		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
 	v.MarketGameID, v.MarketGameName = r.MarketGameID, r.MarketGameName
 	if admin {

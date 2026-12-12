@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -66,6 +67,38 @@ func TestSessionRoutesUseSameCookieAuthorization(t *testing.T) {
 	}
 	if payload.Transport.Warning == nil || *payload.Transport.Warning == "" {
 		t.Fatal("HTTP 明文风险提示缺失")
+	}
+}
+
+func TestInstanceLogRouteRequiresSessionAndDoesNotCache(t *testing.T) {
+	data, err := store.Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := data.Login("admin", "correct horse battery staple", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	api.RegisterHandlers(router, &Server{Store: data, Instances: instances.New(data, nil, nil, nil)})
+	for _, tc := range []struct {
+		session bool
+		status  int
+	}{{false, http.StatusUnauthorized}, {true, http.StatusNotFound}} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/instances/unknown/logs", nil)
+		if tc.session {
+			request.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, request)
+		if w.Code != tc.status || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("会话=%v，返回=%d，预期=%d，响应头=%v", tc.session, w.Code, tc.status, w.Header())
+		}
 	}
 }
 

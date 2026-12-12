@@ -36,6 +36,50 @@ export function showTerminal(available: boolean, state: string, mode: string, ru
   return retained || mode === 'pty' || mode === 'docker' || runMode === 'pty' || runMode === 'docker';
 }
 
+export interface ConsoleViewInput {
+  /** 后端核实的活跃终端位（活动 PTY/Docker 为 true） */
+  terminalAvailable: boolean;
+  /** showTerminal 的结果：停止后保留只读终端 */
+  terminalView: boolean;
+  /** 详情返回的当前代次实际运行方式；未返回时为空 */
+  runMode?: string;
+  /** 已保存的运行方式 */
+  savedMode: string;
+  /** 已核实或本页保留的代次编号 */
+  runId?: string;
+}
+
+export interface ConsoleDecision {
+  view: 'terminal' | 'logs' | 'status';
+  /** 日志面板要绑定的已核实普通进程代次；undefined 表示还没有核实代次，首次取最新一代 */
+  logRunId?: string;
+}
+
+/**
+ * 控制台主区挂哪个视图。已核实的普通进程代次优先于 terminalView：
+ * showTerminal 只看状态与方式字符串，state=stopping（或退出快照）且已保存 PTY、
+ * 实际跑的是普通进程时会误判成终端；退出快照里 runMode=native 的原代次也要能读它的尾部日志。
+ * 活跃 PTY/Docker 的核实终端仍然优先，不会因为已保存方式被日志视图抢走。
+ */
+export function consoleViewOf(input: ConsoleViewInput): ConsoleDecision {
+  if (input.terminalAvailable) {
+    return { view: 'terminal' };
+  }
+  const runId = (input.runId ?? '').trim();
+  const logs: ConsoleDecision = runId === '' ? { view: 'logs' } : { view: 'logs', logRunId: runId };
+  const observed = (input.runMode ?? '').trim().toLowerCase();
+  const saved = (input.savedMode ?? '').trim().toLowerCase();
+  // 已核实为普通进程的代次（含退出快照里的原代次）：读它的日志，而不是按已保存方式猜终端
+  if (observed === 'native') {
+    return logs;
+  }
+  // 旧 Runner 不返回 runMode：已保存方式为普通进程时同样给只读日志
+  if (observed === '' && saved === 'native') {
+    return logs;
+  }
+  return input.terminalView ? { view: 'terminal' } : { view: 'status' };
+}
+
 export const MIN_COLS = 1;
 export const MAX_COLS = 500;
 export const MIN_ROWS = 1;

@@ -25,6 +25,34 @@ Panel 二进制保持 `0.1.8` / schema `1`；不是受管离线包。旧版兼�
 
 ## 当前交付状态
 
+### 普通进程：资源限额、日志与正常停止
+
+- 在「实例详情 → 编辑实例」选择「普通进程」。节点确认支持限额后，可以修改或清空 CPU 毫核、内存、任务数限额；CPU 核心绑定仍是单独选项。仅保存不改变当前进程，下次启动生效。节点最终校验宿主限制是否可用；保存或启动失败时按节点回执检查设置，不使用假限额。
+- 在实例详情的终端区域查看普通进程记录的标准输出和标准错误。这里是只读日志，不接收键盘输入，也不会启动 PTY。运行时继续读取本代次，退出后仍可查看节点保留的日志；未开启记录、已被回收的部分和节点读取失败会分别提示。「记录进程日志」开关从下次启动生效，无法补录过去未记录的输出。
+- 更新后的原生 Runner 在普通进程正常停止时默认发送 Ctrl+C（Linux：SIGINT；Windows：专属控制台的 Ctrl+C 事件）。Windows 显式配置为 stdin EOF 停止的实例继续使用 EOF。若程序未退出或节点不能安全送达控制事件，先核对原停机结果；正常停止不会自动强杀，可按页面给出的独立强停操作处理。原生 PTY 和 Docker 的停机方式不变。
+
+**更新与回退。** 本次 `process.native 0.3.6` 需要 Agent ≥ `0.8.0`。Windows 双击同目录 `gsm-setup.exe`，Linux 执行 `bash gsm-setup.sh`，选择更新原生进程插件。先核对在途操作，建议安排停机窗口，排空原生运行（含 PTY）；更新不会强停旧 Runner 持有的实例。若更新时它仍持有运行，则保留原停机行为，全部退出后再重载插件才能切换。Panel 为独立二进制，不直接覆盖受管安装；备份并核对在途操作后停止旧独立程序，用新程序指向原数据目录启动。回退先排空新 Runner 的活动代次，再由同一安装入口恢复兼容插件，Panel 恢复对应旧二进制；不删除实例、目录和日志。
+
+**节点制品（`process.native 0.3.6`，同批安装入口 `0.1.0`）。** 同一平台两件文件放在一起，不需要手工解包。节点增量包不内含 Agent 本体，未配置发行签名。包内使用说明是封包前的快照，SHA-256 为 `8e9acd67b1cd4a855d02abcc6decd78a4174e6ab761b370240c2215ee292d9be`。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [原生进程插件包](../../GSM-agent/target/delivery/native-process-controls-20261213/windows/gsm-agent-windows-x86_64.zip) | `49d37e79f43531db02a0b8f5c8fc231827baea0ec0ec6e9cef09c99652c422b7` |
+| Windows x86_64 | [安装入口](../../GSM-agent/target/delivery/native-process-controls-20261213/windows/gsm-setup.exe) | `879e97056e072b60b538fdbec03d4cfb9635e0110ebbe5daa83672412e2e5407` |
+| Linux x86_64 | [原生进程插件包](../../GSM-agent/target/delivery/native-process-controls-20261213/linux/gsm-agent-linux-x86_64.tar.gz) | `c136de627c77fcb543004bc150614ac8f3c0120d8a250c1350d0f6a598a61142` |
+| Linux x86_64 | [安装入口](../../GSM-agent/target/delivery/native-process-controls-20261213/linux/gsm-setup.sh) | `3423e800b43488d8f15b1679bc886e580ab983339837e0b45fc461b895fb5e8b` |
+
+**节点验证与边界。** Windows 隔离自动化 62 项通过、6 项忽略（含父用例运行的子进程夹具）；覆盖真实 `CTRL_C_EVENT`、并发通知、外部 Job 成员拒绝、邻接运行不受影响、EOF 及强停。Linux 完成编译及 `cargo check --tests`，未运行测试二进制；SIGINT 发给已核实的首进程，若后代仍然存活，就继续等待进程树。Windows 只广播至该运行的专属控制台，核对成员和 Job 后才发送；系统没有原子「核对后发送」接口，不能排除同权限外部进程恰好在最后核对后主动附加的情况。程序可以忽略 Ctrl+C，送出通知不等于退出成功。双平台核对清单、载荷、目标架构、入口及摘要；未安装到节点或操作真实游戏。
+
+**面板制品（`0.1.8` / SQLite schema `1`，构建 `native-process-controls-20261213`）。**
+
+| 平台 / 架构 | 独立程序 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [下载 Windows 面板](../dist/native-process-controls-20261213/gsm-panel-windows-amd64.exe) | `d32c1c9b1d5d8aae1ca5dff3cbc31f38389eae188add0db0bf6ef91c654bc473` |
+| Linux x86_64 | [下载 Linux 面板](../dist/native-process-controls-20261213/gsm-panel-linux-amd64) | `c65527456e7c63e6b7e79692b34ef88fe0c3b874314444e1c5389736603b9d2c` |
+
+**已构建交付，未实测。** Panel 的 Go 全量测试和 `go vet`、前端 283 项自动化测试及 TypeScript 检查通过。最终 Host/Remote 构建、产物检查、Go 内嵌资源及 REST 契约复核通过。核对双平台目标架构和摘要，Windows `release-info` 返回 `0.1.8` / schema `1` / 升级协议 `1`。保留 Vite 原有大分块、第三方 `eval` 和 MDX 模块指令警告；未启动服务、走真实浏览器或连接在役节点。
+
 ### 实例编辑切换进程类型（2026-12-12）
 
 超级管理从「实例详情 → 编辑实例 → 运行方式」可在「普通进程」和「通用控制台（PTY）」之间切换，目标类型须由当前节点确认支持。Docker 不参与互转。切换本身保留实例编号、工作目录、启动命令、成员分配、到期策略和已有文件，不迁移节点或重新创建实例。

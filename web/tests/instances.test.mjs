@@ -24,6 +24,7 @@ import {
   draftWithDirectoryOptions,
   draftWithPreviewWorkDir,
   draftWithSuggestedWorkDir,
+  editFieldFeatures,
   editStopInputValue,
   expiryPolicyText,
   featuresForMode,
@@ -43,6 +44,7 @@ import {
   isIpAddress,
   isUncertainCreateStatus,
   joinNodePath,
+  memoryBytesFromMiB,
   mergeDirectoryPage,
   modeAvailability,
   modeSwitchChoices,
@@ -76,6 +78,7 @@ import {
   validateWorkDir,
   withCpuCores,
 } from '../src/pages/instances/model.ts';
+import { submissionConfig } from '../src/pages/instances/portModel.ts';
 import { resolveLocation, locationHash } from '../src/routes.ts';
 
 const options = {
@@ -457,6 +460,155 @@ test('编辑切换：只列普通进程与 PTY，目标能力按节点真实 mod
     rows: 30,
   });
   assert.deepEqual(nativeConfigForMode(native, 'native'), native);
+});
+
+test('编辑表单能力：同模式普通进程的限额以节点 byMode 为准，详情能力表只兜底，PTY/Docker 口径不变', () => {
+  // 详情还没投影限额能力、节点按方式声明支持：同模式普通进程要能改限额
+  const fromNode = editFieldFeatures({
+    targetMode: 'native',
+    savedMode: 'native',
+    capabilities: { managedStdin: true },
+    options,
+  });
+  assert.equal(fromNode.limits, true);
+  assert.equal(fromNode.managedStdin, true, '受管 stdin 仍按详情能力表');
+  assert.equal(fromNode.recordLogs, true);
+  assert.equal(fromNode.cpuCores, false, '节点未声明 CPU 核心绑定时不显示该字段');
+  assert.equal(
+    editFieldFeatures({
+      targetMode: 'native',
+      savedMode: 'native',
+      capabilities: {},
+      options: { ...options, byMode: { native: { ...options.byMode.native, cpuCores: true } } },
+    }).cpuCores,
+    true,
+  );
+
+  // 节点还没读到（读取中/失败）时用详情能力表兜底
+  const fallback = editFieldFeatures({
+    targetMode: 'native',
+    savedMode: 'native',
+    capabilities: { limits: true },
+    options: undefined,
+  });
+  assert.equal(fallback.limits, true);
+  assert.equal(fallback.cpuCores, false, '未读到节点选项时不显示假的核心绑定');
+
+  // 旧节点：能力表与实际都没确认，不显示假字段
+  const oldNode = editFieldFeatures({
+    targetMode: 'native',
+    savedMode: 'native',
+    capabilities: undefined,
+    options: { ...options, byMode: { native: { terminal: false, limits: false } }, limits: [] },
+  });
+  assert.equal(oldNode.limits, false);
+
+  // 本次已读到 byMode 且声明 false：详情能力表的旧 true 不能把结论盖回去（能力与权限可变）
+  const changedCapability = editFieldFeatures({
+    targetMode: 'native',
+    savedMode: 'native',
+    capabilities: { limits: true },
+    options: { ...options, byMode: { native: { limits: false } }, limits: [] },
+  });
+  assert.equal(changedCapability.limits, false);
+  // 反过来：byMode 明确 true 时即使详情还没投影也给可编辑
+  const declaredTrue = editFieldFeatures({
+    targetMode: 'native',
+    savedMode: 'native',
+    capabilities: undefined,
+    options,
+  });
+  assert.equal(declaredTrue.limits, true);
+
+  // 节点按方式明确声明不支持，详情能力表也不认：仍不显示
+  const undeclaredNode = editFieldFeatures({
+    targetMode: 'native',
+    savedMode: 'native',
+    capabilities: { limits: false },
+    options: { ...options, modes: ['pty'], byMode: {}, limits: [] },
+  });
+  assert.equal(undeclaredNode.limits, false);
+
+  // PTY 不提供限额：即使节点实例选项写了，也不改变已交付的 PTY 口径
+  const pty = editFieldFeatures({
+    targetMode: 'pty',
+    savedMode: 'pty',
+    capabilities: { limits: false },
+    options,
+  });
+  assert.equal(pty.limits, false);
+
+  // 切换方式时只认本次读取到的节点选项
+  const switchToPty = editFieldFeatures({ targetMode: 'pty', savedMode: 'native', capabilities: { limits: true }, options });
+  assert.equal(switchToPty.limits, false);
+  assert.equal(switchToPty.stopInput, true, 'PTY 的停止命令按节点 gracefulStop');
+  const switchToNative = editFieldFeatures({ targetMode: 'native', savedMode: 'pty', capabilities: {}, options });
+  assert.equal(switchToNative.limits, true);
+
+  // 节点选项没读到时不确认目标方式在切换后可提交
+  const switchUnread = editFieldFeatures({ targetMode: 'pty', savedMode: 'native', capabilities: { limits: true }, options: undefined });
+  assert.equal(switchUnread.limits, false);
+  assert.equal(switchUnread.stopInput, false);
+
+  // Docker 保持原口径：方式字段按节点 byMode，网络类型只认节点声明
+  const docker = editFieldFeatures({ targetMode: 'docker', savedMode: 'docker', capabilities: {}, options });
+  assert.equal(docker.limits, true);
+  assert.equal(docker.env, true);
+  assert.equal(docker.udp, true);
+  assert.equal(docker.networkMode, false, '节点未声明 networkMode 时为 false');
+  assert.equal(
+    editFieldFeatures({
+      targetMode: 'docker',
+      savedMode: 'docker',
+      capabilities: {},
+      options: { ...options, byMode: { docker: { ...options.byMode.docker, networkMode: true } } },
+    }).networkMode,
+    true,
+  );
+
+  // 未识别方式：不猜任何字段
+  const unknown = editFieldFeatures({ targetMode: '', savedMode: 'native', capabilities: { limits: true }, options });
+  assert.deepEqual(unknown, {
+    limits: false,
+    udp: false,
+    env: false,
+    workingDir: false,
+    stopInput: false,
+    recordLogs: false,
+    managedStdin: false,
+    cpuCores: false,
+    networkMode: false,
+  });
+});
+
+test('编辑提交：已保存限额不被表单静默丢掉，清空后省略 limits 才算解除', () => {
+  const saved = {
+    mode: 'native',
+    startCommand: '/opt/game --port 25565',
+    limits: { cpuMillicores: 1500, memoryBytes: '536870912', taskLimit: 4 },
+  };
+  // 节点未确认限额能力时表单只回显，提交仍是原值：不能因为没渲染可编辑字段就悄悄清空
+  assert.deepEqual(submissionConfig(saved).limits, saved.limits);
+  // 清空某一项只丢该项
+  assert.deepEqual(
+    submissionConfig({ ...saved, limits: { taskLimit: 4 } }).limits,
+    { taskLimit: 4 },
+  );
+  // 三项都清空：完整保存中省略 limits，节点按解除限额处理（JSON 里没有这个键）
+  const cleared = JSON.parse(JSON.stringify(submissionConfig({ ...saved, limits: undefined })));
+  assert.equal('limits' in cleared, false);
+});
+
+test('内存限额回写：整 MiB 按 MiB 换算，非整 MiB 且显示未变时保留原始字节', () => {
+  assert.equal(memoryBytesFromMiB(2048), '2147483648');
+  assert.equal(memoryBytesFromMiB(512, '536870912'), '536870912');
+  // 1500000000 字节 ≈ 1430.5 MiB，界面显示 1431：未改动就保留原字节，不改写
+  assert.equal(memoryBytesFromMiB(1431, '1500000000'), '1500000000');
+  // 用户真的改成别的 MiB 数：按新值换算
+  assert.equal(memoryBytesFromMiB(2048, '1500000000'), '2147483648');
+  // 非法/缺失的已保存值只用输入值换算
+  assert.equal(memoryBytesFromMiB(1, '不是数字'), '1048576');
+  assert.equal(memoryBytesFromMiB(1), '1048576');
 });
 
 test('路径：建议目录用唯一子名，绝对路径按节点 OS 校验，根目录拒绝', () => {

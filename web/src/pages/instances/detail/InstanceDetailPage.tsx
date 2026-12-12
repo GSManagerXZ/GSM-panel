@@ -45,7 +45,8 @@ import {
 } from './model';
 import { InfoHint } from './InfoHint';
 import { TerminalPanel } from './terminal/TerminalPanel';
-import { showTerminal } from './streams';
+import { LogsPanel } from './logs/LogsPanel';
+import { showTerminal, consoleViewOf } from './streams';
 import { ResourcePanel } from './resources/ResourcePanel';
 import { PowerBar } from './PowerBar';
 import { ConnectionAddresses } from './ConnectionAddresses';
@@ -613,6 +614,18 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const currentRunMode = activeRunMode(instance.runMode, instance.mode, hasActiveRun);
   const currentRunHasTerminal = currentRunMode === 'pty' || currentRunMode === 'docker';
   const savedModeChanged = modeChangedSinceRun(instance.runMode, instance.mode, hasActiveRun);
+  /**
+   * 控制台主区视图：已核实的普通进程代次优先于 terminalView。
+   * stopping/exited 且已保存 PTY、实际跑普通进程时 showTerminal 会误判成终端；
+   * 活跃 PTY/Docker 的核实终端仍优先，普通进程停止后仍按原代次读尾部日志。
+   */
+  const consoleDecision = consoleViewOf({
+    terminalAvailable,
+    terminalView,
+    runMode: instance.runMode,
+    savedMode: instance.mode,
+    runId: terminalIdentityRef.current.runId,
+  });
   const uptime = formatUptime(instance.run?.startedAt, now);
   const stateNote = instanceStateNote({
     state: instance.state,
@@ -1014,7 +1027,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
 
             <div className={styles.consolePrimary}>
               <ConnectionAddresses connections={instance.connections} state={instance.state} />
-              {terminalView ? (
+              {consoleDecision.view === 'terminal' ? (
                 <TerminalPanel
                   key={`${instance.id}:${terminalIdentityRef.current.runId}`}
                   instanceId={instance.id}
@@ -1024,6 +1037,16 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   capable={terminalAvailable}
                   onAccessLost={reload}
                   onExited={reload}
+                />
+              ) : consoleDecision.view === 'logs' ? (
+                /* 活动代次是普通进程：终端区域换成只读日志；同代次运行→停止不重挂，换代次才换 key */
+                <LogsPanel
+                  key={`${instance.id}:log:${consoleDecision.logRunId ?? 'latest'}`}
+                  instanceId={instance.id}
+                  instanceName={instance.name}
+                  runId={consoleDecision.logRunId}
+                  live={running || isStoppingState(instance.state)}
+                  onSettled={reload}
                 />
               ) : (
                 <div className={styles.statusPanel}>

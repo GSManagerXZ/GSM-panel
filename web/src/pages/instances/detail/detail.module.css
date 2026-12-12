@@ -362,9 +362,10 @@ button.powerBtn:global(.semi-button):disabled {
   text-decoration: underline;
 }
 
-/* 终端画布：严格限定在 .terminal 作用域内的曜石深底 #0a0e14 */
+/* 输出画布：终端与普通进程只读日志共用，深底变量只在这两个作用域内定义 */
 
-.terminal {
+.terminal,
+.logView {
   --gsm-term-bg: #0a0e14;
   --gsm-term-bar: #101621;
   --gsm-term-text: #e2e8f0;
@@ -551,6 +552,61 @@ button.powerBtn:global(.semi-button):disabled {
   color: var(--gsm-term-text);
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* 普通进程只读日志：与终端同一块深底画布，正文按纯文本排版，可键盘聚焦滚动 */
+
+.logNote {
+  margin: 8px 12px 0;
+  color: var(--gsm-term-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.logStage {
+  position: relative;
+  height: 520px;
+  min-height: 280px;
+  margin-top: 8px;
+}
+
+.logBody {
+  height: 100%;
+  margin: 0;
+  padding: 10px 12px 12px;
+  overflow: auto;
+  color: var(--gsm-term-text);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+}
+
+.logBody:focus-visible {
+  outline: 2px solid var(--gsm-term-ok);
+  outline-offset: -2px;
+}
+
+.logBody::selection {
+  background-color: #263b52;
+  color: var(--gsm-term-text);
+}
+
+.logBody::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.logBody::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background-color: rgba(148, 163, 184, 0.35);
+}
+
+.logBody::-webkit-scrollbar-track {
+  background-color: transparent;
 }
 
 .terminalResizerX {
@@ -2030,6 +2086,11 @@ button.powerBtn:global(.semi-button):disabled {
 
   .terminalScreen {
     max-height: 72vh;
+    min-height: 260px;
+  }
+
+  .logStage {
+    height: 300px;
     min-height: 260px;
   }
 

@@ -17,10 +17,12 @@ import type {
   DockerNetworkMode,
   InstanceConfig,
   InstanceFeatures,
+  InstanceLimits,
   InstanceMode,
   NativeInstanceConfig,
 } from '../../api/instances';
 import {
+  memoryBytesFromMiB,
   trimTrailingSeparators,
   type FieldErrors,
   type WorkDirSource,
@@ -53,6 +55,11 @@ export interface InstanceConfigFieldsProps {
   imageOptions?: string[];
   /** 当前方式是否提供 CPU 核心绑定；PTY 不适用，不传即不渲染 */
   cpuCores?: CpuCoresFieldProps;
+  /**
+   * 节点未确认当前方式的资源限额能力、但实例已保存限额：给出原因后按只读回显，
+   * 不改值也不在保存时丢掉已保存的限额。
+   */
+  limitsUnsupportedReason?: string;
 }
 
 interface FieldProps {
@@ -160,6 +167,7 @@ export function InstanceConfigFields({
   workDirSource,
   imageOptions = [],
   cpuCores,
+  limitsUnsupportedReason,
 }: InstanceConfigFieldsProps) {
   const nativeValue = mode === 'docker' ? undefined : (value as NativeInstanceConfig);
   const dockerValue = mode === 'docker' ? (value as DockerInstanceConfig) : undefined;
@@ -755,7 +763,7 @@ export function InstanceConfigFields({
           </Field>
         ) : null}
 
-        {features.limits ? renderLimits(docker, patch, features, disabled, prefix, errors) : null}
+        {features.limits ? renderLimits(docker, patch, undefined, disabled, prefix, errors) : null}
 
         {renderCpuCores()}
       </div>
@@ -805,8 +813,8 @@ export function InstanceConfigFields({
         </div>
       ) : null}
 
-      {mode === 'native' && features.limits
-        ? renderLimits(native, patchNative, features, disabled, prefix, errors)
+      {mode === 'native' && (features.limits || limitsUnsupportedReason !== undefined)
+        ? renderLimits(native, patchNative, limitsUnsupportedReason, disabled, prefix, errors)
         : null}
 
       {renderCpuCores()}
@@ -815,47 +823,46 @@ export function InstanceConfigFields({
 }
 
 function renderLimits(
-  value: { limits?: { cpuMillicores?: number; memoryBytes?: string; taskLimit?: number } },
-  patch: (next: { limits?: { cpuMillicores?: number; memoryBytes?: string; taskLimit?: number } }) => void,
-  _features: InstanceFeatures,
+  value: { limits?: InstanceLimits },
+  patch: (next: { limits?: InstanceLimits }) => void,
+  unsupportedReason: string | undefined,
   disabled: boolean,
   prefix: string,
   errors: FieldErrors,
 ) {
   const limits = value.limits ?? {};
+  // 节点未确认限额能力时只回显已保存的值：不回写、不丢值
+  const locked = disabled || unsupportedReason !== undefined;
+  const memoryRaw = limits.memoryBytes;
   const memoryMiB =
-    limits.memoryBytes === undefined
-      ? undefined
-      : Math.round(Number(limits.memoryBytes) / (1024 * 1024));
-  const update = (next: {
-    cpuMillicores?: number;
-    memoryBytes?: string;
-    taskLimit?: number;
-  }) => {
+    memoryRaw === undefined ? undefined : Math.round(Number(memoryRaw) / (1024 * 1024));
+  const update = (next: InstanceLimits) => {
     const cleaned = Object.fromEntries(
       Object.entries(next).filter(([, item]) => item !== undefined && item !== ''),
     );
+    // 三项都清空即整体不提交：普通进程的完整保存中省略 limits 等于解除限额
     patch({
-      limits:
-        Object.keys(cleaned).length === 0
-          ? undefined
-          : (cleaned as { cpuMillicores?: number; memoryBytes?: string; taskLimit?: number }),
+      limits: Object.keys(cleaned).length === 0 ? undefined : (cleaned as InstanceLimits),
     });
   };
+  /** 已保存的字节数不是整 MiB 时，未改动就保留原值，避免只因显示取整而改写用户的限额 */
+  const memoryBytesFor = (mib: number): string => memoryBytesFromMiB(mib, memoryRaw);
 
   return (
     <fieldset className={styles.fieldGroup}>
       <legend className={styles.sectionTitle}>资源限额（可选）</legend>
       <p className={styles.sectionHint}>
         节点声明可提交这些限额；实际能否生效由 Agent 在保存/启动时结合宿主能力核对。
-        留空表示不设置，不能填 0。
+        留空表示不设置，不能填 0；已保存的项清空后保存即解除该项，三项都清空则不再提交限额。
+        全部在下一次启动时生效。
       </p>
+      {unsupportedReason === undefined ? null : <p className={styles.fieldHelp}>{unsupportedReason}</p>}
       <div className={styles.limitsGrid}>
         <Field id={`${prefix}-cpu`} label="CPU（毫核）" error={errors.cpuMillicores}>
           <InputNumber
             id={`${prefix}-cpu`}
             value={limits.cpuMillicores}
-            disabled={disabled}
+            disabled={locked}
             min={1}
             precision={0}
             innerButtons
@@ -874,7 +881,7 @@ function renderLimits(
           <InputNumber
             id={`${prefix}-memory`}
             value={Number.isFinite(memoryMiB) ? memoryMiB : undefined}
-            disabled={disabled}
+            disabled={locked}
             min={1}
             max={1048576}
             precision={0}
@@ -887,7 +894,7 @@ function renderLimits(
                 ...limits,
                 memoryBytes:
                   typeof next === 'number' && Number.isFinite(next)
-                    ? (BigInt(Math.trunc(next)) * 1024n * 1024n).toString()
+                    ? memoryBytesFor(next)
                     : undefined,
               })
             }
@@ -897,7 +904,7 @@ function renderLimits(
           <InputNumber
             id={`${prefix}-tasks`}
             value={limits.taskLimit}
-            disabled={disabled}
+            disabled={locked}
             min={1}
             precision={0}
             innerButtons

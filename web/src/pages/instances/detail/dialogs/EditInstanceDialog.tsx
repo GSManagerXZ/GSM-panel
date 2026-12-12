@@ -28,8 +28,8 @@ import { presetBindingPayload, presetEditDiff } from '../../gameConfigs/model';
 import {
   cpuCoresSubmission,
   cpuCoresText,
+  editFieldFeatures,
   editStopInputValue,
-  featuresFromCapabilities,
   featuresForMode,
   modeSwitchChoices,
   nativeConfigForMode,
@@ -160,29 +160,25 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   const ptyChoice = modeChoices.find((choice) => choice.mode === 'pty');
   const savedModeChoice = savedNativeMode === 'native' ? nativeChoice : savedNativeMode === 'pty' ? ptyChoice : undefined;
   const targetModeChoice = targetNativeMode === 'native' ? nativeChoice : targetNativeMode === 'pty' ? ptyChoice : undefined;
-  const features = useMemo(() => {
-    const mode = config?.mode ?? instance.mode;
-    if ((mode === 'native' || mode === 'pty') && mode !== instance.mode) {
-      // 目标方式的能力只认本次读取到的节点选项；未确认时字段保持最少，提交会被阻止
-      return featuresForMode(options.data, mode);
-    }
-    // Docker 仍以节点选项为准；native/PTY 的字段能力沿用详情能力表，
-    // 只有运行时动态能力（CPU 核心、Docker 网络）从节点选项补齐，不改动既有字段口径。
-    const byMode =
-      options.data !== undefined &&
-      (instance.mode === 'native' || instance.mode === 'pty' || instance.mode === 'docker')
-        ? featuresForMode(options.data, instance.mode)
-        : undefined;
-    const base =
-      instance.mode === 'docker' && options.data !== undefined
-        ? featuresForMode(options.data, 'docker')
-        : featuresFromCapabilities(instance.capabilities);
-    return {
-      ...base,
-      cpuCores: byMode?.cpuCores === true,
-      networkMode: byMode?.networkMode === true,
-    };
-  }, [config?.mode, instance.mode, instance.capabilities, options.data]);
+  const features = useMemo(
+    () =>
+      editFieldFeatures({
+        targetMode: config?.mode ?? instance.mode,
+        savedMode: instance.mode,
+        capabilities: instance.capabilities,
+        options: options.data,
+      }),
+    [config?.mode, instance.mode, instance.capabilities, options.data],
+  );
+  /**
+   * 已保存限额但节点没确认普通进程的限额能力：只回显不伪装可改；
+   * 提交时原值照旧带上，不因表单不提供修改而丢掉已保存的限额。
+   */
+  const savedLimits = config?.mode === 'native' ? config.limits : undefined;
+  const limitsUnsupportedReason =
+    targetNativeMode === 'native' && features.limits !== true && savedLimits !== undefined
+      ? '当前节点未声明普通进程的资源限额能力（可能为旧 Runner）：本表单只回显已保存的限额，不能新增、修改或清空。已保存的值会随完整配置原样提交；旧 Runner 不接受这些值时整份保存会被拒绝，并显示节点返回的原因。更新节点插件并重新打开本窗口后可修改。'
+      : undefined;
   const running = isRunningState(instance.state);
   const pty = targetMode === 'pty';
   const docker = instance.mode === 'docker';
@@ -664,6 +660,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
             workDirSource={directoryGeneration === undefined ? 'manual' : 'preview'}
             disabled={submitting !== null}
             idPrefix="edit-config"
+            limitsUnsupportedReason={limitsUnsupportedReason}
             cpuCores={
               targetNativeMode === 'pty'
                 ? undefined
@@ -776,14 +773,20 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
         </div>
       ) : null}
 
-      {targetNativeMode === 'native' && (instance.mode === 'pty' || retainedStopBytes > 0) ? (
+      {targetNativeMode === 'native' ? (
         <div className={styles.field}>
-          <span className={styles.fieldLabel}>停止命令（普通进程不使用）</span>
+          <span className={styles.fieldLabel}>停止命令与正常停止（普通进程）</span>
           <p className={styles.fieldHint}>
-            {retainedStopBytes > 0
-              ? `本窗口的停止命令不会保存或提交给普通进程。已保存的原命令（${retainedStopBytes} 字节）会保留，只在实际运行方式为 PTY 时用于正常停机，包括保存并重启时先停原 PTY。`
-              : '普通进程不使用停止命令，本窗口的停止命令不会保存或提交。'}
+            普通进程不使用停止命令：正常停止默认向进程发送 Ctrl+C（标准中断通知）；实例显式启用「关闭标准输入即停止」时按 stdin EOF 处理（该开关只在 Windows 生效），「立即终止」是单独的强停。
+            旧节点插件可能仍按各自方式处理正常停止，界面不据此改写停机结果。
           </p>
+          {instance.mode === 'pty' || retainedStopBytes > 0 ? (
+            <p className={styles.fieldHint}>
+              {retainedStopBytes > 0
+                ? `本窗口的停止命令不会保存或提交给普通进程。已保存的原命令（${retainedStopBytes} 字节）会保留，只在实际运行方式为 PTY 时用于正常停机，包括保存并重启时先停原 PTY。`
+                : '普通进程不使用停止命令，本窗口的停止命令不会保存或提交。'}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </Modal>
