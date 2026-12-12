@@ -439,6 +439,7 @@ func TestSteamFailureRedaction(t *testing.T) {
 		{"install", "[STEAM_DISK_WRITE]", "写入失败"},
 		{"install", "[STEAM_ACCESS_DENIED]", "访问被拒绝"},
 		{"auth", "[STEAM_CHALLENGE_EXPIRED]", "已过期"},
+		{"auth", "[STEAM_AUTH_PROCESS_FAILED] 退出码 8", "认证进程异常结束"},
 		{"auth", "[STEAM_AUTH_REJECTED]", "未确认本次登录成功"},
 		{"auth", "[STEAM_PROMPT_UNSUPPORTED]", "无法识别"},
 		{"auth", "[STEAM_CONNECTION_FAILED]", "连接 Steam"},

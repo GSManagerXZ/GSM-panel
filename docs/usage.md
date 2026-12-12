@@ -4,6 +4,31 @@
 
 ### Steam 游戏部署
 
+#### Steam 手机批准认证与安装目录顺序修复（2026-12-12）
+
+**已构建交付，未实测，待负责人验收。** Panel 仍为 `0.1.8` / SQLite schema `1`；节点插件为 `steam.deployment 0.1.3`，Linux 还需 `process.docker 0.2.6`。这次修复不改 Panel API 或数据库结构。
+
+**问题一：手机 App 批准后误报认证失败。** SteamCMD 的实际成功行可能是 `Waiting for user info...Waiting for compat in post-logon took: 0.050591sOK`，而旧解析器只接受完整行恰好为 `Waiting for user info...OK` 或 `Logged in OK`，所以没有设置登录成功标志，任务随后将“无成功证据”退回认证拒绝。现在只有格式完整的 compat 耗时成功行/既有成功标记、SteamCMD 退出码为 0、无未完成挑战，并且独立缓存核验成功，才确认账号认证成功。手机批准、单独的 `OK`、未知格式或零退出但缺终态都不能单独判成功；明确认证拒绝继续按拒绝处理，其他非零异常用固定进程错误分类，结果未知保留原操作、不自动重放。面板现在将进程异常与凭据/Guard 拒绝分开提示，不保存原始 SteamCMD 输出或挑战秘密。
+
+**问题二：登录阶段出现 `Please use force_install_dir before logon!`。** 认证和缓存核验阶段原先单独执行 `+login`，没有先设置安装目录。现在先设置账号私有运行目录（Windows 私有 profile；Linux 已挂载的 `/var/lib/gsm-steam`）再登录；不把正式游戏目录用于认证。带 AppID 的安装、更新、校验和重装也先设置目标目录再登录，Linux 游戏目录仍是 `/data/server`。Valve 文档也说明登录前应设置安装目录：[SteamCMD](https://developer.valvesoftware.com/wiki/SteamCMD)。
+
+原任务 #138 的失败状态不会被代码更新追改或自动重放；由于原认证原始输出未留存，不能唯一证明其完整失败轨迹与截图完全相同。新版本覆盖了截图中的输出形态。更新后应先核对该原任务/helper 已终结，再从部署页新建认证操作；手机批准后查询同一新操作，不重发旧密码或验证码。
+
+**节点插件更新与回退：** Windows 将本平台离线包和入口放在同一目录，双击 `gsm-setup.exe`，在「管理插件 → 从离线包安装 / 更新插件」选择 `steam.deployment 0.1.3`。Linux 同样使用一对文件，运行 `bash gsm-setup.sh`，同时选择 `steam.deployment 0.1.3` 与 `process.docker 0.2.6`。更新前核对在途认证/部署任务和 helper，不在运行中替换插件。回退时先确认原任务与 helper 状态，再从同一入口恢复兼容的 `steam.deployment 0.1.2`；Linux 同时恢复 `process.docker 0.2.5`。不删除 Steam 缓存、游戏文件或历史任务。
+
+**独立 Panel 二进制更新：** 以下 Panel 文件是独立运行程序，不是受管离线升级包；更新前备份面板数据库、核对在途操作并停止旧程序，再用对应平台程序指向原数据目录启动。回退也恢复旧二进制并保留数据库和游戏文件。面板版本及 schema 不变。
+
+| 平台 / 架构 | 组件与文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Panel 独立 EXE](<../dist/steam-auth-recognition-20261212/gsm-panel-windows-amd64.exe>) | `61918d4e42680090446bbdaaeff5c3676e43c22ba00d251fa05607eb11877a2b` |
+| Linux x86_64 | [Panel 独立 ELF](<../dist/steam-auth-recognition-20261212/gsm-panel-linux-amd64>) | `d90b2820a7f21e24f66ed214a8e4be71e6872c4da0bf9c010352ec59c53766fc` |
+| Windows x86_64 | [`steam.deployment 0.1.3` 离线包](<../../GSM-agent/dist/steam-013/windows/gsm-agent-windows-x86_64.zip>) | `fc6ef94ec42596f20c0db8c05da46832074799ed730218f04e37aee7def62bd0` |
+| Windows x86_64 | [节点安装入口](<../../GSM-agent/dist/steam-013/windows/gsm-setup.exe>) | `ae094e3b97938fbc0544b42f1eb51bad466d9fe652f0a17b75687dd106542275` |
+| Linux x86_64 | [`steam.deployment 0.1.3` + `process.docker 0.2.6` 离线包](<../../GSM-agent/dist/steam-013/linux/gsm-agent-linux-x86_64.tar.gz>) | `2ce0f94a50f8b5f2c7f2aee89723800ccbacef6c4be3179d20a0961940c6251d` |
+| Linux x86_64 | [节点安装入口](<../../GSM-agent/dist/steam-013/linux/gsm-setup.sh>) | `43903fdb25bd4e0e33e7f09938309b7fb52c2ceaede0e06b0417a9a98d5d6581` |
+
+**构建及验证：** Windows Steam 局部测试 24 项、维护共享库 2 项通过；Linux 相关 crate 的 `cargo check --tests` 通过，但未执行 Linux 测试二进制。Panel 的 `TestSteamFailureRedaction`、`go vet ./internal/instances` 通过，正式 Host/Remote Web 构建通过；Windows/Linux x86_64 Panel 二进制均构建完成，Windows `release-info` 为 `0.1.8` / schema `1` / upgrade protocol `1`。Linux Agent 与 Panel 均为交叉构建；已核对制品摘要及目标架构信息。Web 构建有现存的大块体积和第三方 `eval` 警告。未进行真实 Steam 登录、缓存复用、节点安装/回退、下载或浏览器验收，仍待负责人隔离验收。
+
 #### Steam 部署进度展示修正（2026-12-12）
 
 任务中心和关联任务卡会把 Steam 正在下载、校验等阶段报告的可信已传/总字节数显示为可读单位，并按该字节对重新计算百分比；不再沿用可能滞后的任务整数百分比。进行中即使字节数达到总量也最高显示 99.9%，只有收到操作成功终态才显示 100%。缺总量、总量为零、数据超范围或格式无法确认时显示不确定进度。部署页操作卡继续使用原操作回执中的结构化字节字段。例：1,037,150,145 / 7,180,013,985 字节显示为 989 MiB / 6.7 GiB、14.4%。
