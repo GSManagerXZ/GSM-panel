@@ -21,6 +21,7 @@ type SteamRequest struct {
 	DirectoryView, DirectoryGeneration                                                                    string
 	RequestID, NodeID, Action, InstanceID, MarketGameID, Name, Directory, LoginName, AccountID, LoginMode string
 	ConfirmReinstall                                                                                      bool
+	StartCommand                                                                                          *string `json:",omitempty"`
 }
 
 type SteamView struct {
@@ -156,7 +157,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			return SteamView{}, err
 		}
 	} else {
-		c, err = s.SteamCatalog(ctx, a, op.NodeID)
+		c, err = s.steamEnvironment(ctx, a, op.NodeID)
 		if err != nil {
 			return SteamView{}, err
 		}
@@ -216,7 +217,16 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		if row.DirectoryKey == "/" || c.Platform == "windows" && strings.HasSuffix(row.DirectoryKey, ":") {
 			return SteamView{}, catalogInvalid("不可将卷根目录用作游戏目录")
 		}
-		g, p, err := market.Find(in.MarketGameID, c.Platform)
+		presetPath := s.steamPresetsPath
+		if maintenance {
+			// 维护按原实例与内置 AppID 核对，不读取只影响新实例的命令覆盖文件。
+			presetPath = ""
+		}
+		games, err := loadSteamGames(presetPath)
+		if err != nil {
+			return SteamView{}, catalogInvalid(err.Error())
+		}
+		g, p, err := market.FindIn(games, in.MarketGameID, c.Platform)
 		if err != nil {
 			return SteamView{}, catalogInvalid(err.Error())
 		}
@@ -233,6 +243,15 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		game := map[string]any{"action": in.Action, "appId": g.AppID, "directory": in.Directory}
 		payload["game"] = game
 		if !maintenance {
+			if in.StartCommand != nil {
+				p, err = steamCommandPreset(p, *in.StartCommand)
+				if err != nil {
+					return SteamView{}, err
+				}
+			}
+			if p.Program == "" {
+				return SteamView{}, catalogInvalid("该游戏没有默认启动命令，请填写实际游戏启动命令后重试")
+			}
 			if op.Name == "" || len(op.Name) > 512 || strings.IndexFunc(op.Name, unicode.IsControl) >= 0 {
 				return SteamView{}, catalogInvalid("请填写有效的实例名称，不超过 512 字节")
 			}

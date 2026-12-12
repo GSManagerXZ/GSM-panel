@@ -137,6 +137,7 @@ type Service struct {
 	scheduleWorkers   map[string]struct{}
 	scheduleStopping  bool
 	scheduleWG        sync.WaitGroup
+	steamPresetsPath  string
 }
 
 func New(db *store.Store, wire Gateway, history *audit.Store, logger *slog.Logger) *Service {

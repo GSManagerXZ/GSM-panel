@@ -153,6 +153,36 @@
   font-weight: 500;
 }
 
+.fieldWarning {
+  margin: 0;
+  color: var(--semi-color-warning);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 启动命令：标签与预设状态并排；textarea 字体由 Semi 固定，用后代选择器改成等宽 */
+.commandHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.commandInput textarea {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
 .directoryRow {
   display: flex;
   align-items: center;
@@ -271,6 +301,17 @@
   line-height: 1.6;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+}
+
+/* 卡片里的启动预设只占一行；完整命令在部署弹窗中查看和编辑 */
+.commandPreview {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--semi-color-text-1);
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
 }
 
 .gameFoot {
@@ -419,6 +460,16 @@
   color: var(--semi-color-text-0);
   font-size: 12.5px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* 清单里的旧运行约束提示：完整显示，不截断也不改写 */
+.dialogHint {
+  margin: 0 0 12px;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

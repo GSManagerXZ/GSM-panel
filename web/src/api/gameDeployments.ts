@@ -46,6 +46,17 @@ export interface SteamMarketGame {
   storeUrl?: string;
   docsUrl?: string;
   hint?: string;
+  /**
+   * 该游戏在当前平台的内置启动预设，部署弹窗的编辑框以它为初始值。
+   * 可空字符串：空值表示清单没有可信命令，必须由用户填写后才能部署；
+   * 不从 AppID、镜像或其它游戏推断。
+   */
+  startCommand: string;
+  /**
+   * 启动预设的运行约束提示（例如命令来自 3.0 清单、尚未在本节点实测）。
+   * 可空字符串；页面原样展示，不据此声称已验证。
+   */
+  launchWarning: string;
 }
 
 export interface SteamDeploymentCatalog {
@@ -82,6 +93,12 @@ export interface SteamDeploymentInput {
   /** 文件视图授权代次；与 directoryView=file 一起提交，手填路径时清除 */
   directoryGeneration?: string;
   login?: SteamDeploymentLogin;
+  /**
+   * 部署完成后实例的启动命令，页面必须提交用户确认后的非空值。
+   * 面板按空白和单双引号拆分程序与参数，不隐式经过 Shell；只影响最终实例，
+   * SteamCMD 下载参数不受它影响。
+   */
+  startCommand?: string;
 }
 
 export interface SteamProbeInput {

@@ -209,6 +209,43 @@ export function gameModeText(mode: string | undefined): string {
   return value === '' ? '未返回运行方式' : value;
 }
 
+/** 清单里的启动预设原文；缺失或只有空白都按“没有可信命令”处理 */
+export function launchPresetOf(game: Pick<SteamMarketGame, 'startCommand'>): string {
+  return (game.startCommand ?? '').trim();
+}
+
+export type LaunchCommandState = 'preset' | 'edited' | 'empty';
+
+/**
+ * 编辑框相对内置预设的状态：空预设要求手填，和预设有差异表示用户已改写。
+ * 只比较去掉首尾空白后的文本，不判断命令本身能否运行。
+ */
+export function launchCommandState(preset: string, draft: string): LaunchCommandState {
+  const current = draft.trim();
+  if (current === '') {
+    return 'empty';
+  }
+  return current === (preset ?? '').trim() ? 'preset' : 'edited';
+}
+
+/** 清单卡片的一行预览：多行折叠成单行，过长交给 CSS 省略；空预设明确写要手填 */
+export function launchCommandPreview(preset: string): string {
+  const single = (preset ?? '').replace(/\s+/g, ' ').trim();
+  return single === '' ? '未提供，部署时填写' : single;
+}
+
+/** 启动命令必填：空值无法在部署后启动游戏，NUL 不能进入命令文本 */
+export function validateLaunchCommand(command: string): string | undefined {
+  const value = (command ?? '').trim();
+  if (value === '') {
+    return '请填写启动命令：部署完成后游戏实例用它启动，留空不能部署。';
+  }
+  if (value.includes('\0')) {
+    return '启动命令不能包含空字符。';
+  }
+  return undefined;
+}
+
 /** 子目录名只由稳定市场键推导，替换路径分隔符与 Windows 保留字符 */
 export function sanitizeDirectoryName(value: string): string {
   const cleaned = value
@@ -267,6 +304,8 @@ export interface DeploymentDraftInput {
   basePath?: string;
   loginMode: 'anonymous' | 'account';
   accountId: string;
+  /** 部署后游戏实例的启动命令；必填非空，默认取所选游戏的内置预设 */
+  startCommand: string;
   /** 节点平台，仅用于目录路径规则 */
   nodeOs?: string;
 }
@@ -290,7 +329,7 @@ export function validateDeploymentDraft(input: DeploymentDraftInput): string | u
   if (input.loginMode === 'account' && input.accountId.trim() === '') {
     return '已选择使用节点 Steam 账号，请选择一个账号，或改为匿名登录';
   }
-  return undefined;
+  return validateLaunchCommand(input.startCommand);
 }
 
 export interface DeploymentBuildResult {
@@ -316,6 +355,8 @@ export function buildDeploymentInput(
     marketGameId: input.game.marketGameId,
     name: input.name.trim(),
     directory: input.directory.trim(),
+    // 编辑后的命令始终随请求提交；后端只把它用作最终实例的启动命令
+    startCommand: input.startCommand.trim(),
     login,
   };
   // 文件视图选择必须成对提交，由后端解析为真实宿主目录；手填路径不携带
@@ -337,6 +378,7 @@ export function deploymentFingerprint(payload: SteamDeploymentInput): string {
     payload.directoryGeneration ?? '',
     payload.login?.mode ?? 'anonymous',
     payload.login?.accountId ?? '',
+    payload.startCommand ?? '',
   ]);
 }
 

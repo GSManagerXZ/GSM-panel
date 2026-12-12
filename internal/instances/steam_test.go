@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -167,6 +168,22 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 	r.MemberIDs = []int64{7}
 	if e := s.update(ctx, r); e != nil {
 		t.Fatal(e)
+	}
+	presetFile := filepath.Join(t.TempDir(), SteamPresetsFilename)
+	if err := os.WriteFile(presetFile, []byte(`{"version":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConfigureSteamPresets(presetFile); err == nil {
+		t.Fatal("现有预设文件无效时必须报告错误")
+	}
+	if _, err := s.SteamCatalog(ctx, a, req.NodeID); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("新部署目录必须报告无效预设：%v", err)
+	}
+	newDeploy := req
+	newDeploy.RequestID = operationID()
+	newDeploy.Directory = "/srv/another-game"
+	if _, err := s.StartSteam(ctx, a, newDeploy); !errors.Is(err, ErrInvalid) || w.submits != 1 {
+		t.Fatalf("预设损坏时不能提交新部署：%v", err)
 	}
 	for _, action := range []string{"update", "validate", "reinstall"} {
 		in := SteamRequest{RequestID: operationID(), InstanceID: r.ID, Action: action}
@@ -417,7 +434,7 @@ func TestSteamPlatformPreflight(t *testing.T) {
 			t.Fatal(v, e)
 		}
 	}
-	check(true, 2, "")
+	check(true, 46, "")
 	w.c.Images = []string{steamImage + "-wrong"}
 	check(false, 0, "imageMissing")
 	w.c.Architecture = "aarch64"
@@ -434,7 +451,7 @@ func TestSteamPlatformPreflight(t *testing.T) {
 	if e := s.db.UpdateNode(ctx, n); e != nil {
 		t.Fatal(e)
 	}
-	check(true, 9, "")
+	check(true, 72, "")
 	w.c.SteamProblem = "未启用"
 	check(false, 0, "steamPlugin")
 	a.User.Role = "user"

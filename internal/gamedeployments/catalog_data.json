@@ -1,43 +1,12 @@
 {
   "source": {
-    "installgame": {
-      "url": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/data/games/installgame.json",
-      "commit": "b63d018689baecc806dfc45829cf6eb93aaa0fb4",
-      "gitBlob": "d41da46975b72eeb55068c9b0b63abda220c2566",
-      "license": "GPL-3.0",
-      "licenseUrl": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/LICENSE",
-      "recordCount": 74,
-      "note": "保留结构化事实；提示自行改写，未复制旧清单整份原文。字段存在性以各游戏 source 中对应键为准。"
-    },
-    "instanceMarkets": {
-      "selectorUrl": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/src/utils/remoteSources.ts#L13-L17",
-      "consumerUrl": "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/src/routes/gameDeployment.ts#L1645-L1684",
-      "note": "3.0 按平台读取远端 instances 并通过双向名称包含匹配取命令。本目录不用模糊匹配、未内嵌许可证未明的市场正文；marketRows 仅记录确切来源行号，值为 instances 的零基下标，不代表接受该行命令。",
-      "windows": {
-        "url": "https://web.files.xiaozhuhouses.asia/files/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE/GameServerManager/Instance/Instance_Windows.json",
-        "fetchedAt": "2026-12-12T03:07:35.7205963Z",
-        "sha256": "becb3bf510370c711792e1320c31aa9259c1f60e754815d85c3bccb371126ad8",
-        "etag": "25f5421b87e9b64cd6891d20804121e9",
-        "lastModified": "2026-10-02T14:10:23Z",
-        "bytes": 1915,
-        "recordCount": 16,
-        "unrelatedIndices": [
-          14
-        ]
-      },
-      "linux": {
-        "url": "https://web.files.xiaozhuhouses.asia/files/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE/GameServerManager/Instance/Instance_Linux.json",
-        "fetchedAt": "2026-12-12T03:07:35.8777065Z",
-        "sha256": "2776fb9c111b9344e42e23696df4022645e4b312fa7538612857065a4107d569",
-        "etag": "4ee567f742d1a90c9a616ba06ceae9c1",
-        "lastModified": "2026-10-02T14:10:23Z",
-        "bytes": 4216,
-        "recordCount": 31,
-        "unrelatedIndices": [
-          12,
-          20
-        ]
-      }
+    "formatVersion": 1,
+    "catalogPath": "GSM-panel/internal/gamedeployments/catalog_data.json",
+    "commandSnapshotPath": "GSM-panel/internal/gamedeployments/source_snapshot.json",
+    "recordCount": 74,
+    "commandSources": {
+      "windows": { "sourceRecords": 26, "defaultPresets": 24, "snapshot": "source_snapshot.json#instanceMarkets.windows" },
+      "linux": { "sourceRecords": 30, "defaultPresets": 27, "snapshot": "source_snapshot.json#instanceMarkets.linux" }
     },
     "image": {
       "name": "docker.io/xiaozhu674/game_container:steam-games-latest",
@@ -46,14 +15,12 @@
       "workdir": "/data/server",
       "mount": "/data",
       "steamcmd": "/opt/steamcmd/steamcmd.sh",
-      "repository": "https://github.com/GSManagerXZ/Game_container",
+      "sourcePath": "Game_container/Steam_Games/Dockerfile",
       "localCommit": "4bfdd11c289e3dbc53beacd9beb93a2a9fb22373",
-      "dockerfilePath": "Game_container/Steam_Games/Dockerfile",
-      "dockerfileGitBlob": "ccd812d5f371b555fd75c867c1a5bb62fa2b243b",
       "dockerfileSha256": "3215bf697328c67496d752084816d70b09186aa8beed6ca33328e8fd6a8b315c",
-      "note": "以本地固定 Dockerfile 和 README 为准；公开原始文件请求未能读取此提交。Debian 13，含 Bash、常见 32/64 位运行库和 Steam SDK 链接，不含系统 Java、Python、Node.js 或 Wine。README 记录该镜像仅在隔离节点本地打标，尚未推送；标签可变，本轮未拉取或启动。"
+      "note": "当前工作区内的固定 Dockerfile 和 README 仅作为镜像结构参考；面板不拉取镜像、不执行下载，也不从外部仓库读取启动命令。"
     },
-    "normalizationNote": "system 是源清单候选平台，不等于可部署。进程类型以 launchPresets 为准。anonymous 是 3.0 默认值，不保证实际订阅授权；ports 只拆分原结构化 tcp/udp，不从旧提示猜测。"
+    "normalizationNote": "启动命令和来源证据全部随当前仓库固定在本地 JSON；sourceCommands 保留导入原文，空字符串表示没有可用默认命令。launchPresets 用于安装目录直接运行（Windows PTY、Linux Docker /data/server），缺预设可在部署表单手填。launchWarnings 描述未实测、依赖及原文问题，不作为平台门禁。anonymous 是清单默认值，不保证订阅授权；ports 只拆分原结构化 tcp/udp。"
   },
   "games": [
     {
@@ -105,11 +72,20 @@
           "architectures": [
             "amd64"
           ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./PalServer.sh -useperfthreads -NoAsyncLoadingThread -UseMultithreadForDS -port=8211 -players=32"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
         }
       },
-      "unavailable": {
-        "linux": "服务端需要非 root；当前 Docker 不能指定用户。"
-      },
+      "unavailable": {},
       "marketRows": {
         "linux": 0
       },
@@ -123,6 +99,14 @@
           ],
           "risk": "原生 PTY 输出未实测；首启后再按说明配置。"
         }
+      },
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./PalServer.sh -useperfthreads -NoAsyncLoadingThread -UseMultithreadForDS -port=8211 -players=32"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
       }
     },
     {
@@ -152,13 +136,34 @@
         "memory": 6,
         "cloud": {}
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\SCUM\\Binaries\\Win64\\SCUMServer.exe",
+          "args": [
+            "-Port=7777",
+            "-QueryPort=27015",
+            "-MaxPlayers=32",
+            "-log"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "旧提示要求开启输出流转发；未核实当前服务端和 PTY 日志。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\SCUM\\Binaries\\Win64\\SCUMServer.exe -Port=7777 -QueryPort=27015 -MaxPlayers=32 -log",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。本地导入资料提示要求输出流转发；预设将示例路径放在安装目录下。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Rust",
@@ -278,6 +283,14 @@
           ],
           "risk": "本镜像的 root 和动态链接尚未实测；对照容器额外安装 libgdiplus，本镜像无该库，不承诺绘制或模组功能。Linux 不保证控制台可写，需要 RCON 时请配置独立凭据。"
         }
+      },
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./RustDedicated -batchmode +server.hostname \"My Rust Server\" +server.identity \"my_server\" +server.port 28015 +server.maxplayers 50 +server.worldsize 3000 +server.seed 12345 +server.saveinterval 300"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "本轮未实测该启动预设。保留既有动态库路径、前台日志和实例名参数；本地导入快照参数另存为原文。"
       }
     },
     {
@@ -357,11 +370,20 @@
           "architectures": [
             "amd64"
           ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./FactoryServer.sh"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
         }
       },
-      "unavailable": {
-        "linux": "源清单要求非 root，未证实当前 root 镜像兼容。"
-      },
+      "unavailable": {},
       "marketRows": {
         "linux": 22
       },
@@ -373,6 +395,14 @@
           ],
           "risk": "宿主可能需要 Visual C++ 重新发行组件；需在游戏内认领。"
         }
+      },
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./FactoryServer.sh"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
       }
     },
     {
@@ -401,15 +431,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/550/header.jpg",
         "url": "https://store.steampowered.com/app/550/Left_4_Dead_2/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./srcds_run -game left4dead2 -console -port 27015 +exec server.cfg +map c1m1_hotel"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核对当前 Windows 的前台入口及参数。",
-        "linux": "已定位 SRCDS 快照项，未确认镜像依赖和初始配置。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 2
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./srcds_run -game left4dead2 -console -port 27015 +exec server.cfg +map c1m1_hotel"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照读取游戏内 server.cfg；请检查配置、32 位运行库与 Steam 授权。"
+      }
     },
     {
       "key": "7_Days_to_Die",
@@ -466,15 +515,34 @@
         "url": "https://store.steampowered.com/app/251570/7_Days_to_Die/",
         "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E4%B8%83%E6%97%A5%E6%9D%80%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./startserver.sh -configfile=serverconfig.xml"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实当前脚本的前台入口与 PTY 输出。",
-        "linux": "未核实快照启动脚本的前台方式及镜像依赖。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 21
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./startserver.sh -configfile=serverconfig.xml"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照脚本读取安装目录中的 serverconfig.xml；请检查配置。"
+      }
     },
     {
       "key": "Unturned",
@@ -533,11 +601,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "旧例缺专用服模式及会话参数。",
-        "linux": "未核实 Linux 当前入口、运行库和 root 行为。"
+        "windows": "本地导入资料示例含 <路径> 占位，且未指定专用服模式或会话；请按实际安装文件手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "<路径>\\Unturned.exe  -batchmode -nographics",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料示例含 <路径> 占位，且未指定专用服模式或会话；请按实际安装文件手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Dont_Starve_Together",
@@ -564,11 +640,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "缺集群存档、配置及服务器令牌。",
-        "linux": "缺集群存档、配置及服务器令牌。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Terraria",
@@ -608,7 +692,11 @@
         "url": "https://store.steampowered.com/app/105600/Terraria/",
         "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%B3%B0%E6%8B%89%E7%91%9E%E4%BA%9A%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
         "login_anonymous": false,
-        "memory": 1
+        "memory": 1,
+        "start_command": {
+          "Windows": ".\\TerrariaServer.exe -config serverconfig.txt",
+          "Linux": "./TerrariaServer.bin.x86_64 -config serverconfig.txt"
+        }
       },
       "launchPresets": {
         "windows": {
@@ -621,21 +709,38 @@
           "architectures": [
             "amd64"
           ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./TerrariaServer.bin.x86_64 -config serverconfig.txt"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
         }
       },
-      "unavailable": {
-        "linux": "官方 ZIP 不证明 Steam 105600 的 Linux depot 含同样相对路径，且未核对镜像库。"
-      },
+      "unavailable": {},
       "marketRows": {},
       "evidence": {
         "windows": {
           "basis": "固定 3.0 源提供此 Windows 程序及参数；官方 Wiki 确认可独立启动。",
           "urls": [
-            "https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/data/games/installgame.json#L153-L175",
+            "catalog_data.json#games.Terraria.source.start_command",
             "https://terraria.wiki.gg/wiki/Server"
           ],
           "risk": "登录有游戏权限的账号；配置缺失或未设世界时会进入交互流程。"
         }
+      },
+      "sourceCommands": {
+        "windows": ".\\TerrariaServer.exe -config serverconfig.txt",
+        "linux": "./TerrariaServer.bin.x86_64 -config serverconfig.txt"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。请先检查 serverconfig.txt；SteamCMD 安装需要有游戏授权的账号。",
+        "linux": "本轮未实测该启动预设。请检查 Steam 下载是否包含本地导入清单中的 Linux 入口，以及 serverconfig.txt 与运行库。"
       }
     },
     {
@@ -746,6 +851,14 @@
           ],
           "risk": "本镜像的 root、动态库和控制台交互未实测；首次需要从游戏控制台设置管理员密码。若容器终端无可用 stdin，首启会停在提示处，不能以固定明文口令规避。"
         }
+      },
+      "sourceCommands": {
+        "windows": ".\\StartServer64.bat",
+        "linux": "./start-server.sh"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "保留既有已实测的缓存路径与直接启动方式；首次启动请按终端提示完成初始化。"
       }
     },
     {
@@ -772,14 +885,22 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "市场命令有名称、世界和口令占位，未接安全配置输入。",
-        "linux": "市场项硬编码宿主路径，同时需要独立游戏口令。"
+        "windows": "本地导入快照命令的名称、世界与口令均为占位；请填写实际值，勿照用占位口令。",
+        "linux": "市场命令硬编码 /home/steam/games/Valheim，并包含世界名、服务器名与口令占位；请按实际工作目录 /data/server 与自己的值改写后手填。"
       },
       "marketRows": {
         "windows": 2,
         "linux": 26
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\valheim_server.exe -nographics -batchmode -name \"服务器名称\" -port 2456 -world \"世界名称\" -password \"密码\" -public 0",
+        "linux": "cd /home/steam/games/Valheim && ./valheim_server.x86_64 -name \"服务器名称\" -port 2456 -world \"世界名称\" -password \"设置密码\" -public 1"
+      },
+      "launchWarnings": {
+        "windows": "本地导入快照命令的名称、世界与口令均为占位；请填写实际值，勿照用占位口令。",
+        "linux": "市场命令硬编码 /home/steam/games/Valheim，并包含世界名、服务器名与口令占位；请按实际工作目录 /data/server 与自己的值改写后手填。"
+      }
     },
     {
       "key": "Team_Fortress_2",
@@ -825,15 +946,34 @@
         "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E5%86%9B%E5%9B%A2%E8%A6%81%E5%A1%9E2%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html",
         "cloud": {}
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./srcds_run -game tf +map ctf_2fort.bsp"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实引入 64 位后的 Windows 入口。",
-        "linux": "冻结命令使用旧 SRCDS 名称和带后缀地图参数，未核对当前 depot 和附加库。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 3
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./srcds_run -game tf +map ctf_2fort.bsp"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照使用 srcds_run 和带 .bsp 后缀的地图名；请核对当前入口和地图参数。"
+      }
     },
     {
       "key": "Insurgency_Sandstorm",
@@ -862,10 +1002,18 @@
       "launchPresets": {},
       "unavailable": {
         "windows": "源清单仅声明 Linux，不提供此平台部署预设。",
-        "linux": "未核实 UE 服务端当前入口、配置及 root 兼容。"
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "源清单仅声明 Linux，不提供此平台部署预设。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Killing_Floor_2",
@@ -897,15 +1045,34 @@
         "url": "https://store.steampowered.com/app/232090/Killing_Floor_2/",
         "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%9D%80%E6%88%AE%E7%A9%BA%E9%97%B42.html"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./Binaries/Win64/KFGameSteamServer.bin.x86_64 kf-outpost"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "旧例有固定管理员口令，未核实安全默认参数。",
-        "linux": "市场路径含 Win64 却指向 Linux ELF，未证实真实布局及依赖。"
+        "windows": "本地导入资料示例含固定管理员口令和空游戏口令；未设默认，请使用自己的参数及口令。"
       },
       "marketRows": {
         "linux": 4
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "Binaries\\win64\\KFServer.exe kf-bioticslab?GamePassword=?adminpassword=123?port=12345?PeerPort=7778",
+        "linux": "./Binaries/Win64/KFGameSteamServer.bin.x86_64 kf-outpost"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料示例含固定管理员口令和空游戏口令；未设默认，请使用自己的参数及口令。",
+        "linux": "本轮未实测该启动预设。本地导入快照 Linux 路径含 Binaries/Win64，却指向 Linux ELF；预设保留原路径，请以实际下载布局为准。"
+      }
     },
     {
       "key": "ARK",
@@ -939,15 +1106,38 @@
         "url": "https://store.steampowered.com/app/346110/ARK/",
         "memory": 8
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "./ShooterGame/Binaries/Linux/ShooterGameServer",
+          "args": [
+            "Ragnarok?listen?Port=7777?QueryPort=27015?MaxPlayers=120?bRawSockets?AllowCrateSpawnsOnTopOfStructures=True",
+            "-UseBattlEye",
+            "-nosteamclient",
+            "-game",
+            "-server",
+            "-log"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实当前地图、入口及反作弊默认行为。",
-        "linux": "市场启用 BattlEye，未确认镜像依赖和地图可用。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 5
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./ShooterGame/Binaries/Linux/ShooterGameServer Ragnarok?listen?Port=7777?QueryPort=27015?MaxPlayers=120?bRawSockets?AllowCrateSpawnsOnTopOfStructures=True -UseBattlEye -nosteamclient -game -server -log"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照启用 BattlEye 并指定 Ragnarok 地图；请核对镜像依赖、地图与终端输出。"
+      }
     },
     {
       "key": "ARK: Survival Ascended",
@@ -980,11 +1170,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 地图、启动参数和前台方式。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Squad",
@@ -1014,11 +1212,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实初始配置、许可和 Windows 前台参数。",
-        "linux": "未核实初始配置、许可和 Linux 运行库。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Insurgency_2014",
@@ -1042,15 +1248,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/581320/header_alt_assets_3_schinese.jpg",
         "url": "https://store.steampowered.com/app/237410/Insurgency_2014/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./srcds_run"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实 237410 的 Windows 入口。",
-        "linux": "市场仅给 srcds_run，未核对游戏、地图和镜像依赖。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 6
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./srcds_run"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照仅有通用 srcds_run；请核对游戏模块、地图、配置文件与运行库。"
+      }
     },
     {
       "key": "Last_Oasis",
@@ -1080,11 +1305,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实服务器注册及 Windows 入口。",
-        "linux": "未核实服务器注册、Linux 入口和容器依赖。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Euro_Truck_Simulator_2",
@@ -1120,16 +1353,41 @@
         "url": "https://store.steampowered.com/app/227300/Euro_Truck_Simulator_2/",
         "docs": "https://docs.gsm.xiaozhuhouses.asia/%E6%B8%B8%E6%88%8F%E7%99%BE%E7%A7%91/Steam/%E6%AC%A7%E6%B4%B2%E5%8D%A1%E8%BD%A6%E6%A8%A1%E6%8B%9F2_%E7%BE%8E%E5%9B%BD%E5%8D%A1%E8%BD%A6%E6%A8%A1%E6%8B%9F%20%E9%A3%9F%E7%94%A8%E8%AF%B4%E6%98%8E.html"
       },
-      "launchPresets": {},
-      "unavailable": {
-        "windows": "需要从客户端导出服务器包。",
-        "linux": "需要客户端服务器包，且持久路径与库未核实。"
+      "launchPresets": {
+        "windows": {
+          "program": ".\\bin\\win_x64\\eurotrucks2_server.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./bin/linux_x64/eurotrucks2_server"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
       },
+      "unavailable": {},
       "marketRows": {
         "windows": 0,
         "linux": 7
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\bin\\win_x64\\eurotrucks2_server.exe",
+        "linux": "./bin/linux_x64/eurotrucks2_server"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。首次运行前可能需从客户端导出专用服配置包。",
+        "linux": "本轮未实测该启动预设。首次运行前可能需从客户端导出专用服配置包。"
+      }
     },
     {
       "key": "American_Truck_Simulator",
@@ -1153,16 +1411,41 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/270880/header.jpg",
         "url": "https://store.steampowered.com/app/270880/American_Truck_Simulator/"
       },
-      "launchPresets": {},
-      "unavailable": {
-        "windows": "需要从客户端导出服务器包。",
-        "linux": "需要客户端服务器包，且持久路径与库未核实。"
+      "launchPresets": {
+        "windows": {
+          "program": ".\\bin\\win_x64\\amtrucks_server.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./bin/linux_x64/amtrucks_server"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
       },
+      "unavailable": {},
       "marketRows": {
         "windows": 3,
         "linux": 8
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\bin\\win_x64\\amtrucks_server.exe",
+        "linux": "./bin/linux_x64/amtrucks_server"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。首次运行前可能需从客户端导出专用服配置包。",
+        "linux": "本轮未实测该启动预设。首次运行前可能需从客户端导出专用服配置包。"
+      }
     },
     {
       "key": "ECO",
@@ -1186,16 +1469,41 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/382310/header.jpg",
         "url": "https://store.steampowered.com/app/382310/ECO/"
       },
-      "launchPresets": {},
-      "unavailable": {
-        "windows": "旧版需 GUI 登录；未证实在服务会话无界面首启。",
-        "linux": "市场使用 offline，当前 .NET 及配置未核实。"
+      "launchPresets": {
+        "windows": {
+          "program": ".\\EcoServer.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./EcoServer -offline"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
       },
+      "unavailable": {},
       "marketRows": {
         "windows": 4,
         "linux": 9
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\EcoServer.exe",
+        "linux": "./EcoServer -offline"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。本地导入资料提示 Windows 可能需要 GUI 登录；服务会话内首启方式未确认。",
+        "linux": "本轮未实测该启动预设。本地导入快照使用 -offline；请核对 .NET 运行时及所需配置。"
+      }
     },
     {
       "key": "Soulmask_Linux",
@@ -1221,15 +1529,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/2646460/header.jpg",
         "url": "https://store.steampowered.com/app/2646460/Soulmask/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./StartServer.sh -nullrhi -backup=900"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "源清单仅声明 Linux，不提供此平台部署预设。",
-        "linux": "原生服需要非 root，市场还含固定管理员口令。"
+        "windows": "源清单仅声明 Linux，不提供此平台部署预设。"
       },
       "marketRows": {
         "linux": 24
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./StartServer.sh -nullrhi -backup=900 -adminpsw=123"
+      },
+      "launchWarnings": {
+        "windows": "源清单仅声明 Linux，不提供此平台部署预设。",
+        "linux": "本轮未实测该启动预设。当前镜像默认为 root，需核对运行用户；预设移除了公开示例 -adminpsw=123，请配置自己的口令。"
+      }
     },
     {
       "key": "Soulmask_Windows",
@@ -1257,11 +1584,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "已定位独立 AppID，尚未核实没有示例固定口令的启动及模式配置。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "MORDHAU",
@@ -1289,13 +1624,39 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/629760/header.jpg",
         "url": "https://store.steampowered.com/app/629760/MORDHAU/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\MordhauServer.exe",
+          "args": [
+            "/Game/Mordhau/Maps/ThePit/FFA_ThePit?MultiHome=0.0.0.0",
+            "QueryPort=27015",
+            "MaxPlayers=16",
+            "-port=7777",
+            "-PeerPort=7778",
+            "-game",
+            "-server",
+            "-log",
+            "-servergamelog"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实旧示例地图、参数和当前 Windows depot。",
-        "linux": "未核实 UE 入口、库和 root 兼容。"
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\MordhauServer.exe /Game/Mordhau/Maps/ThePit/FFA_ThePit?MultiHome=0.0.0.0 QueryPort=27015 MaxPlayers=16 -port=7777 -PeerPort=7778 -game -server -log -servergamelog",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。保留旧示例的地图与分隔参数，未推定语法正确；本地导入资料要求输出流转发。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "No_More_Room_in_Hell",
@@ -1328,15 +1689,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/224260/header.jpg",
         "url": "https://store.steampowered.com/app/292000/No_More_Room_in_Hell/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./srcds_run -game nmrih -console -maxplayers 8 +map nmrih_derailed"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "商店链接与封面不一致，未核对 Windows 入口。",
-        "linux": "商店标识不一致，未核对 SRCDS 入口和镜像库。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 10
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./srcds_run -game nmrih -console -maxplayers 8 +map nmrih_derailed"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。请核对 SRCDS 入口、地图与 32 位运行库；本地导入清单商店链接与封面标识不一致。"
+      }
     },
     {
       "key": "Hurtworld",
@@ -1369,15 +1749,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/393420/header.jpg?",
         "url": "https://store.steampowered.com/app/393420/Hurtworld/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./Hurtworld.x86_64 -batchmode -nographics -exec \"host 12871;queryport 12881;servername My Server;maxplayers 50;save\""
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核对 Windows 入口和前台参数。",
-        "linux": "市场查询/游戏端口与旧提示冲突，Unity 库未核实。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 11
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./Hurtworld.x86_64 -batchmode -nographics -exec \"host 12871;queryport 12881;servername My Server;maxplayers 50;save\""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照示例的游戏/查询端口与本地导入资料提示不同，请按实际参数配置转发。"
+      }
     },
     {
       "key": "Half_Life",
@@ -1401,15 +1800,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/70/header.jpg",
         "url": "https://store.steampowered.com/app/70/HalfLife/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./hlds_run -game valve +map c1a0 +maxplayers 16"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "共用 AppID 90，未核实目录初始化及 valve 模块。",
-        "linux": "快照使用 valve，需核实 AppID 90 专用安装参数或重复下载流程。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 13
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./hlds_run -game valve +map c1a0 +maxplayers 16"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照指定 valve 模块；共有 AppID 90，请核实已下载该模块。"
+      }
     },
     {
       "key": "Half_Life2",
@@ -1444,13 +1862,21 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核对当前 HL2 Deathmatch Windows 入口及地图。",
-        "linux": "冻结命令仅安装 CS:Source 的 232330，不是 232370 的启动命令。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "市场原文安装的是 Counter-Strike: Source AppID 232330，不是本条 232370 的启动命令，请勿执行。"
       },
       "marketRows": {
         "linux": 14
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./steamcmd.sh +login anonymous +app_update 232330 validate +quit"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "市场原文安装的是 Counter-Strike: Source AppID 232330，不是本条 232370 的启动命令，请勿执行。"
+      }
     },
     {
       "key": "Starbound",
@@ -1480,11 +1906,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Steam 授权及 Windows 入口。",
-        "linux": "未核实 Steam 授权、Linux 文件布局及依赖。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "SCP: Containment Breach Multiplayer",
@@ -1512,11 +1946,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "源 AppID 与商店 ID 不同，未确认正确的服务端入口。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "ASTRONEER Dedicated Server",
@@ -1544,11 +1986,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 服务会话的前台入口和首启网络配置。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Enshrouded",
@@ -1599,6 +2049,14 @@
           ],
           "risk": "公网开放前检查访问控制及查询端口。"
         }
+      },
+      "sourceCommands": {
+        "windows": ".\\enshrouded_server.exe",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       }
     },
     {
@@ -1632,11 +2090,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 无界面入口及参数。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Sons Of The Forest",
@@ -1688,6 +2154,14 @@
           ],
           "risk": "配置/存档可能在运行账户的 LocalLow；网络自检失败可能阻止首启。"
         }
+      },
+      "sourceCommands": {
+        "windows": ".\\SonsOfTheForestDS.exe",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       }
     },
     {
@@ -1744,6 +2218,14 @@
           ],
           "risk": "首启后检查访问权限及日志；PTY 未实测。"
         }
+      },
+      "sourceCommands": {
+        "windows": ".\\VRisingServer.exe",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。保留既有前台日志和存档参数；本地导入快照短命令另存为原文。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       }
     },
     {
@@ -1777,11 +2259,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 当前前台入口和首启配置。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "NoOneSurvived",
@@ -1807,13 +2297,33 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1963370/header.jpg",
         "url": "https://store.steampowered.com/app/1963370/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\WRSHServer.exe",
+          "args": [
+            "-Port=27015",
+            "-MaxPlayers=10",
+            "-Log"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "只有旧日志转发示例，未核实当前 depot 和 PTY 输出。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\WRSHServer.exe -Port=27015 -MaxPlayers=10 -Log",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。本地导入资料记录输出可能转到游戏自己的控制台；新 PTY 日志未实测。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Space Engineers",
@@ -1846,11 +2356,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未证实专用服务可脱离 GUI 管理器启动。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "TerraTech Worlds",
@@ -1883,11 +2401,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 入口及首启配置。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Abiotic Factor",
@@ -1913,13 +2439,33 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/427410/header.jpg",
         "url": "https://store.steampowered.com/app/427410/Abiotic_Factor/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\AbioticFactorServer.exe",
+          "args": [
+            "-Port=27015",
+            "-MaxPlayers=6",
+            "-Log"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "旧示例未与当前 Windows depot 和首启配置核对。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\AbioticFactorServer.exe -Port=27015 -MaxPlayers=6 -Log",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。本地导入资料要求输出流转发。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "The Isle",
@@ -1947,11 +2493,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未区分 Legacy/Evrima，旧示例内置固定服务端及管理员口令。",
+        "windows": "本地导入资料示例含固定游戏及管理员口令，且各分支入口可能不同；请核对分支并手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\TheIsleServer.exe 'TheIsland?listen?SessionName=MyServer?ServerPassword=123456?ServerAdminPassword=admin123' -server -log",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料示例含固定游戏及管理员口令，且各分支入口可能不同；请核对分支并手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Outworlder",
@@ -1979,11 +2533,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "中文名与 Hurtworld 重复；未确认 1738800 与商店 3501850 的关系、授权和入口。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Arma 3",
@@ -1994,7 +2556,7 @@
       "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/107410/header_schinese.jpg",
       "storeUrl": "https://store.steampowered.com/app/107410/3/",
       "docsUrl": "",
-      "hint": "旧清单提示需要 Steam 账号。",
+      "hint": "本地导入清单提示需要 Steam 账号。",
       "system": [
         "windows",
         "linux"
@@ -2013,11 +2575,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实分支、Steam 授权、配置和 Windows 前台参数。",
-        "linux": "未核实分支、Steam 授权及 Linux 入口和库。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "DayZ",
@@ -2028,7 +2598,7 @@
       "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/221100/header.jpg",
       "storeUrl": "https://store.steampowered.com/app/221100/DayZ/",
       "docsUrl": "",
-      "hint": "旧清单提示需要 Steam 账号。",
+      "hint": "本地导入清单提示需要 Steam 账号。",
       "system": [
         "windows"
       ],
@@ -2045,11 +2615,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Steam 授权、服务器配置和 Windows 前台参数。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Necesse",
@@ -2073,16 +2651,45 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1169040/header_schinese.jpg",
         "url": "https://store.steampowered.com/app/1169040/_Necesse/"
       },
-      "launchPresets": {},
-      "unavailable": {
-        "windows": "市场引用包内 JRE，未核实当前 depot 所含运行时的路径。",
-        "linux": "市场依赖系统 Java，镜像没有，未证实 Linux depot 自带可用运行时。"
+      "launchPresets": {
+        "windows": {
+          "program": ".\\jre\\bin\\java.exe",
+          "args": [
+            "-jar",
+            "Server.jar",
+            "-nogui"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec java -jar Server.jar -nogui -localdir"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
       },
+      "unavailable": {},
       "marketRows": {
         "windows": 8,
         "linux": 15
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "jre\\bin\\java.exe -jar Server.jar -nogui",
+        "linux": "java -jar Server.jar -nogui -localdir"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。市场使用游戏目录自带的 JRE；请确认下载中包含该运行时。",
+        "linux": "本轮未实测该启动预设。本地导入快照调用系统 Java；当前镜像未自带 Java，需自行准备兼容运行时。"
+      }
     },
     {
       "key": "Myth of Empires",
@@ -2110,11 +2717,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 前台入口及集群配置。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Barotrauma",
@@ -2150,11 +2765,20 @@
           "architectures": [
             "amd64"
           ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./DedicatedServer"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
         }
       },
-      "unavailable": {
-        "linux": "1026340 确认为 Barotrauma，但未核实 Linux 运行库和容器存档持久化。"
-      },
+      "unavailable": {},
       "marketRows": {
         "windows": 10,
         "linux": 16
@@ -2168,6 +2792,14 @@
           ],
           "risk": "启动后检查服务器可见性、端口及访问权限。"
         }
+      },
+      "sourceCommands": {
+        "windows": ".\\DedicatedServer.exe",
+        "linux": "./DedicatedServer"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "本轮未实测该启动预设。"
       }
     },
     {
@@ -2198,8 +2830,8 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "原 1026340 和市场入口实为潜渊症，Facepunch 的 AppID 和入口不同。",
-        "linux": "原 1026340 和市场入口实为潜渊症，不部署错误游戏。"
+        "windows": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。",
+        "linux": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。"
       },
       "marketRows": {
         "windows": 9,
@@ -2213,6 +2845,14 @@
             "https://steamdb.info/app/1026340/depots"
           ]
         }
+      },
+      "sourceCommands": {
+        "windows": ".\\DedicatedServer.exe",
+        "linux": "./DedicatedServer"
+      },
+      "launchWarnings": {
+        "windows": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。",
+        "linux": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。"
       }
     },
     {
@@ -2248,8 +2888,8 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "键为 Risk of Rain 2，但 AppID、中文名和商店均指向 Core Keeper。",
-        "linux": "键与 AppID 指向不同游戏，不猜配。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。稳定键与 AppID、中文名、商店链接所指游戏不一致，后者均指向护核纪元。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。稳定键与 AppID、中文名、商店链接所指游戏不一致，后者均指向护核纪元。"
       },
       "marketRows": {},
       "evidence": {
@@ -2260,6 +2900,14 @@
             "https://store.steampowered.com/app/632360/Risk_of_Rain_2/"
           ]
         }
+      },
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。稳定键与 AppID、中文名、商店链接所指游戏不一致，后者均指向护核纪元。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。稳定键与 AppID、中文名、商店链接所指游戏不一致，后者均指向护核纪元。"
       }
     },
     {
@@ -2288,11 +2936,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 当前入口和首启参数。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Icarus",
@@ -2318,13 +2974,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1149460/header_schinese.jpg",
         "url": "https://store.steampowered.com/app/1149460/_ICARUS/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\IcarusServer.exe",
+          "args": [
+            "-dedicated",
+            "-port=17777",
+            "-maxplayers=8",
+            "-log"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "仅有旧示例；未核实现行 Windows 路径及配置。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\IcarusServer.exe -dedicated -port=17777 -maxplayers=8 -log",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。本地导入资料要求输出流转发。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Mindustry",
@@ -2354,11 +3031,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实授权、Java 和 Windows 入口。",
-        "linux": "镜像没有 Java，未核实 depot 自带可用运行时。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Craftopia",
@@ -2387,15 +3072,31 @@
         "url": "https://store.steampowered.com/app/1307550/Craftopia/",
         "memory": 8
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\Craftopia.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "市场给 Craftopia.exe，未证实其为当前可前台运行的服务端。",
-        "linux": "无 Linux 快照项，未核实 Linux 专用入口和库。"
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "windows": 11
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\Craftopia.exe",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Night of the Dead",
@@ -2421,13 +3122,33 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1377380/header.jpg",
         "url": "https://store.steampowered.com/app/1377380/Night_of_the_Dead/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\LFServer.exe",
+          "args": [
+            "-Port=25000",
+            "-MaxPlayers=16",
+            "-Log"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实当前 Windows depot、前台参数和日志转发。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\LFServer.exe -Port=25000 -MaxPlayers=16 -Log",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。本地导入资料要求输出流转发。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Assetto Corsa",
@@ -2455,11 +3176,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实授权、配置生成及 Windows 前台程序。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Black Mesa",
@@ -2492,15 +3221,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/362890/674b9a0e7b31996efd5032dc15e695dbf457d71d/header.jpg",
         "url": "https://store.steampowered.com/app/362890/Black_Mesa/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./srcds_run"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实当前 Windows 服务端入口和参数。",
-        "linux": "快照仅给通用 srcds_run，缺专用参数和镜像库证据。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 19
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./srcds_run"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入快照仅有通用 srcds_run；请核对服务端模式、地图及运行库。"
+      }
     },
     {
       "key": "FOUNDRY",
@@ -2526,15 +3274,31 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/983870/0608c22323c3eb742de2c07da639c97c54bccf17/header.jpg",
         "url": "https://store.steampowered.com/app/983870/FOUNDRY/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\FoundryDedicatedServer.exe",
+          "args": [],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "市场给候选 EXE，未核实当前专用 depot 路径及配置。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {
         "windows": 12
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\FoundryDedicatedServer.exe",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Avorion",
@@ -2562,15 +3326,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/445220/header.jpg",
         "url": "https://store.steampowered.com/app/445220/Avorion/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": ".\\bin\\AvorionServer.exe",
+          "args": [
+            "--galaxy-name",
+            "avorion_galaxy"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "市场含固定管理员示例，未核实不含示例值的前台启动方式。",
-        "linux": "未核实 Linux 附加库、前台模式和 root 行为。"
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "windows": 13
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\bin\\AvorionServer.exe --galaxy-name avorion_galaxy --admin avorion_admin",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。预设未沿用市场示例的 --admin avorion_admin；如需设置管理员，请填写自己的标识。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Operation: Harsh Doorstop",
@@ -2598,15 +3381,44 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/736590/f97103050391e071a864ddd748e3c3f32b6ebe7d/header.jpg",
         "url": "https://store.steampowered.com/app/736590/Operation_Harsh_Doorstop/"
       },
-      "launchPresets": {},
-      "unavailable": {
-        "windows": "旧例含地图，未核实当前 Windows 路径和参数。",
-        "linux": "市场为启动脚本，未核实当前 UE 库和 root 兼容性。"
+      "launchPresets": {
+        "windows": {
+          "program": ".\\HarshDoorstop\\Binaries\\Win64\\HarshDoorstopServer-Win64-Shipping.exe",
+          "args": [
+            "AAS-TestMap?MaxPlayers=16",
+            "-log",
+            "-SteamServerName=Harsh Doorstop Dedicated Server"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        },
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./HarshDoorstopServer.sh"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
       },
+      "unavailable": {},
       "marketRows": {
         "linux": 17
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "\\HarshDoorstop\\Binaries\\Win64\\HarshDoorstopServer-Win64-Shipping.exe AAS-TestMap?MaxPlayers=16 -log -SteamServerName='Harsh Doorstop Dedicated Server'",
+        "linux": "./HarshDoorstopServer.sh"
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。沿用旧示例地图，将带空格的服务器名作为一个参数。本地导入资料要求输出流转发。",
+        "linux": "本轮未实测该启动预设。请核对 UE 服务端脚本依赖、配置和容器运行用户。"
+      }
     },
     {
       "key": "Counter-Strike 2",
@@ -2636,11 +3448,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实当前服务器模式、GSLT 和安全默认参数。",
-        "linux": "未核实 Debian 13 镜像满足该版 Steam Linux Runtime 和服务器注册前置。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "Half-Life Dedicated Server",
@@ -2670,11 +3490,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "AppID 90 共用工具，不指定模块不能确认安装后可启动所选玩法。",
-        "linux": "半条命快照选择 valve 模块，不能替代此键提示的 CS 1.6。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "The_Riftbreaker",
@@ -2700,11 +3528,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实此 AppID 对应的 Windows 前台入口。",
-        "linux": "未核实 Linux depot、入口及镜像依赖。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
+      }
     },
     {
       "key": "VEIN",
@@ -2745,15 +3581,34 @@
         "url": "https://store.steampowered.com/app/1857950/VEIN/",
         "memory": 10
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec ./VeinServer.sh"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实当前 Windows 前台入口。",
-        "linux": "源明确要求非 root；当前 Docker 无法指定用户。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 25
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "./VeinServer.sh"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
+      }
     },
     {
       "key": "Longvinter",
@@ -2785,11 +3640,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实当前 Windows 前台入口。",
-        "linux": "旧清单记录 Linux 启动失败，缺当前快照项和修复证据。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。本地导入资料记录当时 Linux 服务端无法启动，且未给出命令；请核对当前版本。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。本地导入资料记录当时 Linux 服务端无法启动，且未给出命令；请核对当前版本。"
+      }
     },
     {
       "key": "Smalland: Survive the Wilds",
@@ -2828,15 +3691,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/768200/header_schinese.jpg",
         "url": "https://store.steampowered.com/app/768200/_/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec bash start-server.sh"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实 Windows 入口及对应模式。",
-        "linux": "需非 root 且旧版启动脚本需修补，不能直接运行。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 27
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "bash start-server.sh"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。本地导入资料记录旧版脚本在 TAMEDCREATURESIMMORTAL 赋值前误用 set；请核对当前脚本。"
+      }
     },
     {
       "key": "Windrose",
@@ -2862,15 +3744,35 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/3041230/6c0d1a762a62736e6aa7eabad29bfece0846feae/header_schinese.jpg",
         "url": "https://store.steampowered.com/app/3041230/Windrose/?l=schinese"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "windows": {
+          "program": "cmd.exe",
+          "args": [
+            "/d",
+            "/c",
+            ".\\StartServerForeground.bat"
+          ],
+          "processType": "pty",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "市场为 StartServerForeground.bat，未核实当前 depot 脚本行为和首启配置。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {
         "windows": 15
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": ".\\StartServerForeground.bat",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本轮未实测该启动预设。本地导入快照使用前台批处理；请核对下载文件和首启配置。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "RuneScape",
@@ -2910,15 +3812,34 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1374490/284a46dc9ea5b8424102881a4b8f8599595aa142/header_alt_assets_4_schinese.jpg",
         "url": "https://store.steampowered.com/app/1374490/RuneScape_Dragonwilds/"
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec bash RSDragonwildsServer.sh"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实 Windows 专用入口和配置。",
-        "linux": "源明确要求非 root；当前 Docker 无法指定用户。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 28
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "bash RSDragonwildsServer.sh"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
+      }
     },
     {
       "key": "StarRupture",
@@ -2948,11 +3869,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "源使用商店同 AppID，未核实 Windows depot 含专用服而非客户端。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "Nightingale",
@@ -2993,15 +3922,34 @@
         "url": "https://store.steampowered.com/app/1928980/_/",
         "memory": 4
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec bash NWXServer.sh"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实 Windows 当前专用服入口和首启配置。",
-        "linux": "源明确要求非 root；当前 Docker 无法指定用户。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 29
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "bash NWXServer.sh"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
+      }
     },
     {
       "key": "Quake_Live",
@@ -3050,15 +3998,34 @@
         "url": "https://store.steampowered.com/app/282440/Quake_Live/",
         "memory": 0
       },
-      "launchPresets": {},
+      "launchPresets": {
+        "linux": {
+          "program": "/bin/bash",
+          "args": [
+            "-lc",
+            "exec bash run_server_x64.sh"
+          ],
+          "processType": "docker",
+          "architectures": [
+            "amd64"
+          ]
+        }
+      },
       "unavailable": {
-        "windows": "未核实当前 Windows 原生前台入口。",
-        "linux": "市场指向 run_server_x64.sh，未核实脚本前置、镜像库和 root 行为。"
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {
         "linux": 30
       },
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": "bash run_server_x64.sh"
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "本轮未实测该启动预设。请核对脚本、配置与镜像依赖。"
+      }
     },
     {
       "key": "Voyagers_of_Nera",
@@ -3088,11 +4055,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实当前 Windows 无界面入口和配置。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "PixARK",
@@ -3122,11 +4097,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 Windows 无界面入口和默认地图配置。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     },
     {
       "key": "CryoFall",
@@ -3156,11 +4139,19 @@
       },
       "launchPresets": {},
       "unavailable": {
-        "windows": "未核实 .NET 环境、Windows 入口和前台运行。",
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {}
+      "evidence": {},
+      "sourceCommands": {
+        "windows": "",
+        "linux": ""
+      },
+      "launchWarnings": {
+        "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
+        "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
+      }
     }
   ]
 }

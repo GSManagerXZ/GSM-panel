@@ -43,7 +43,7 @@ func (s *Server) DeploySteamGame(c *gin.Context) {
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory}
+	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory, StartCommand: in.StartCommand}
 	if in.DirectoryView != nil {
 		r.DirectoryView = *in.DirectoryView
 	}

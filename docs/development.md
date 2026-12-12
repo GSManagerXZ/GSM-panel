@@ -20,9 +20,21 @@
 
 **唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
-## 本轮：Agent 与 Panel 风险依赖升级
+## 本轮：Steam 游戏完整导入与部署启动命令
 
-按负责人提供的告警，仅升级 Agent 的 `zip` 和 Panel 的 gRPC-Go、quic-go、DOMPurify、ws（含传递依赖）。保留既有压缩功能、通信协议、安装和权限边界，不新增业务功能、数据库迁移或节点前置条件。验证以官方安全公告、锁文件版本、相关自动化测试和 Windows/Linux x86_64 正式构建为准；不安装到现有节点，不重启服务，不做浏览器实测。交付、更新和回退记入[使用说明](usage.md)。只清理已确认无活动引用、可重建的构建缓存，保留源码、交付包、验收证据、工具链、凭据和游戏数据。
+负责人要求完整导入游戏及启动命令，在 Steam 部署表单显示并允许编辑最终游戏启动命令，并提供逐游戏、逐平台的预置启动命令配置文件。本轮不做实际游戏安装或启动测试，后续由负责人逐款验证。所有启动命令、来源行和映射证据已固化在当前仓库 `internal/gamedeployments/` 的本地 JSON；运行时不读取旧仓库、远端地址或可变服务。缺命令的游戏仍收录并允许部署时手填，不猜配其他游戏的命令。未验证的运行依赖和来源缺口明确提示。
+
+**实现与职责。** 复用现有 Steam 安装、原生 PTY 与 Docker 插件，纯插件执行能力已足够，无需改 Agent、框架、SDK 或 Protobuf。Panel 编译时内置静态清单；仓库中的来源快照仅供本地核对。面板数据目录提供 `steam-launch-presets.json`，按稳定市场 ID 与平台设置命令；首次启动生成默认文件，后续读取修改，不覆盖既有配置。文件异常仅阻止读取部署清单和提交新部署，不影响面板启动或维护既有实例。代价是来源命令未经实际运行验证；替代方案是逐款测试后开放，但负责人已明确本轮只导入。前端由专属子代理完成，后端复用既有启动命令解析，不隐式添加 Shell。
+
+**接口、持久化和断连。** catalog 每款当前平台游戏返回 `startCommand` 与 `launchWarning`；部署 POST 接受可选 `startCommand`，省略使用预设，显式空值拒绝创建。命令仅保存到最终实例配置，不能改变 SteamCMD 下载 AppID、认证及目录参数。提交前解析并验证，最终配置与请求摘要一并持久化，重启或断连按原操作继续核对；同 requestId 更换命令返回冲突。配置读取使用独立快照，不修改共享内置清单，也不覆盖在途任务或既有实例命令。
+
+**权限和审计。** 沿用超级管理权限、`deploySteamGame` 操作码和既有结果审计，对象为目标节点、游戏及实例；审计不保存命令正文。清单与预设读取不记业务操作，不新增数据库迁移或旁路管理 API。
+
+**验证与交付。** 做导入完整性、平台及来源映射、命令编辑持久化/恢复/幂等、配置读写和错误边界的局部自动化测试、前端类型检查与正式构建。交付 Windows/Linux x86_64 Panel 独立程序及可编辑预设样例；不连接节点、不运行 SteamCMD、不做浏览器或实际游戏测试。实际路径、配置说明、制品摘要及未测项统一记入[使用说明](usage.md)。
+
+## 既有状态：Agent 与 Panel 风险依赖升级
+
+依赖升级已完成，构建及验证记录保留于[使用说明](usage.md)。本轮保留对应锁文件和既有改动，不另行更新依赖。
 
 ## 既有状态：开放 Docker Host 主机网络选择
 
@@ -60,16 +72,16 @@
 
 ### 2. 3.0 游戏清单、启动命令与兼容边界
 
-- 清单基线是本机 3.0 仓 `C:\Users\17737\Code\Opensource\GameServerManager3\GameServerManager-网站` 的干净提交 `b63d018689baecc806dfc45829cf6eb93aaa0fb4`，源文件 `server/data/games/installgame.json`。该文件给出对象键、中文名、SteamCMD `appid`、提示、图片/商店/文档链接、`system`、`system_info`、匿名登录默认值、端口和旧 `memory` 等字段。实现时迁入 GSM4 的静态内置目录并对所有记录做结构校验；不在运行时从 GSM3 路径或可变远端地址拉清单。
+- 清单基线已迁入当前仓库的 `internal/gamedeployments/catalog_data.json`，共 74 条结构化记录；命令来源和映射证据已迁入同目录 `source_snapshot.json`。运行时只读取当前仓库内嵌清单和面板数据目录中的预设文件，不访问旧仓库路径或可变远端地址。记录保留对象键、中文名、SteamCMD `appid`、提示、图片/商店/文档链接、平台、匿名登录默认值和端口等字段，并在加载时做结构校验。
 - 3.0 将 `system` 缺失或空列表视为所有平台；`system_info` 是其面板兼容信息，不能和实际目标系统混为一列。GSM4 应保留原值并显式归一化目标平台；只有确认目标运行方式、架构及启动预设兼容的记录才标成可部署。Linux 游戏运行统一使用 Docker，镜像只支持 Linux x86_64/amd64；SteamCMD 下载 helper 也在该 Linux 节点的 Docker 环境执行。Windows 使用宿主 SteamCMD 与原生进程，不创建 Docker 容器，游戏实例默认使用 PTY；逐个实际测试后，才可将已验证适合的游戏预设改为普通进程。Windows-only 游戏不出现在 Linux 默认可部署列表中；缺平台或缺可靠启动预设的条目不能仅凭 AppID 通过兼容检查。
-- **启动命令不能只从 `installgame.json` 推导。** 当前该文件只有 Terraria 一项明确 `start_command`；3.0 的 `gameDeployment.ts` 还会按 Windows/Linux 拉取独立实例市场清单，再以游戏名模糊匹配 `command`。这些远端数据未固定在当前 GSM3 仓，运行时模糊匹配也无法保证稳定映射。实现前必须冻结当时可取得的 Windows/Linux 命令快照，逐条对应到稳定清单键，形成每款游戏、每个平台的 `launchPreset`，其中包含启动命令和进程类型。Windows 普通进程的例外由负责人逐款实测后修改对应预设；预设修改用于后续创建的实例。没有准确匹配或审核的游戏保留为不可部署并给出具体原因，不得把另一款游戏的命令猜配过去。GSM4 不依赖 GSM3 服务在线。
+- **启动命令使用当前仓库的本地快照。** 每款游戏的 `sourceCommands`、稳定键映射、命令原文和异常说明都保存在 `source_snapshot.json` 与 `catalog_data.json`；固定快照不在运行时联网或按名称模糊匹配。每个平台形成 `launchPreset`，包含启动命令和进程类型；没有可靠默认命令的条目保留为空并要求部署时手填，不把另一款游戏的命令猜配过去。Windows 普通进程的例外由负责人逐款实测后修改对应预设；预设修改用于后续创建的实例。
 - 保留 3.0 卡片所需的中文名、封面 URL、商店/文档链接、提示、支持平台及端口，并可搜索游戏名；默认只显示所选节点当前可部署的平台条目。SteamCMD AppID 与 Steam 商店页面 AppID 是不同字段时分别保存，不互相替代。图片沿用源 URL，不把第三方 Steam 图片打进面板包。
 - 3.0 清单中的旧 `memory` 字段仅作为源清单信息，不映射为游戏实例的 CPU/内存等资源配置；本轮不提供游戏资源字段或资源默认值设置。
 - 容器基线见 [Game_container 使用说明](../../Game_container/README.md)：准确镜像 `docker.io/xiaozhu674/game_container:steam-games-latest`，SteamCMD `/opt/steamcmd/steamcmd.sh`，持久挂载 `/data`，当前只支持 `linux/amd64`，默认以 root 运行。游戏清单中要求非 root、依赖额外运行时或仅 Windows 的游戏必须逐项核实；当前 `process.docker` 未提供容器用户字段，不能因目录写了 Linux 就承诺镜像可运行。镜像未拉取时只显示人工命令 `docker pull docker.io/xiaozhu674/game_container:steam-games-latest` 与说明；不调用 pull、不自动替用户拉镜像。
 
 ### 3. 节点预检、默认目录与跨端接口
 
-- **Windows 节点：** 节点管理新增 `steamcmdDirectory`（SteamCMD 安装目录，目录内须有 `steamcmd.exe`；沿用 GSM3 `installPath` 语义）。只对 Agent 实际报告为 Windows 的节点展示/接受此字段，存于 Panel 节点记录；保存路径不等于远端文件已验证。部署预检由目标 Agent 确认可执行文件存在且能运行；未配置或无效时提示管理员前往节点管理修正，Panel 不下载/安装 SteamCMD。Windows 路径只用宿主 OS 权限，不增加额外目录白名单。
+- **Windows 节点：** 节点管理新增 `steamcmdDirectory`（SteamCMD 安装目录，目录内须有 `steamcmd.exe`）。只对 Agent 实际报告为 Windows 的节点展示/接受此字段，存于 Panel 节点记录；保存路径不等于远端文件已验证。部署预检由目标 Agent 确认可执行文件存在且能运行；未配置或无效时提示管理员前往节点管理修正，Panel 不下载/安装 SteamCMD。Windows 路径只用宿主 OS 权限，不增加额外目录白名单。
 - **Linux 节点：** 必须是 `linux/amd64`，`process.docker` 就绪且 `image.list` 可用；用实际镜像列表确认准确标签（可将 Docker Hub 默认的 `docker.io/` 前缀做确定性规范化，不能做宽泛模糊匹配）。镜像缺失、能力未就绪、架构不支持、连接身份不符分别返回不同的预检状态。禁止从 Panel、Agent 或 helper 容器执行拉取。
 - 部署目录沿用 `GET/PUT /api/v1/nodes/{nodeId}/instance-options` 的 `basePath`，存储仍是既有 `panel_instance_bases`。从部署页修改即与实例创建页共用；不同节点互不共享。没设置时先让管理员填写并保存共同的起点，再使用已有唯一目录建议；最终仍由管理员确认目标绝对路径。目录起点不是访问限制，不能强制所有实例在其子目录中。
 - 页面不直连 Agent，不持有节点令牌。对接初稿如下，实施时写入 `api/openapi.json` 并生成类型；最终契约以 OpenAPI 为准：
@@ -123,7 +135,7 @@
 ### 7. 开发顺序与验收
 
 1. 先由负责人决定并另行派发 Agent 能力开发；核验 Windows/Linux SteamCMD 首次认证与缓存位置/权限、Docker helper 的 Engine 所有者/重启边界，以及密码、邮件访问码、Steam Guard 动态码和手机批准各挑战的输出、stdin 响应与脱敏方式。证明网页一次性 response 能安全送达且不会阻塞 response 动作前，不实现账号认证 UI；不支持某个挑战类型时明确回退临时终端或安全失败。
-2. 固定 GSM3 清单及 Windows/Linux 启动命令快照，记录来源 commit；逐项验证稳定游戏键、AppID、平台、端口、登录要求、启动命令、非 root/额外依赖限制及运行类型。Linux 游戏统一 Docker；Windows 默认为 PTY，后续逐款实际测试后再调整为普通进程。不可映射/未核实条目标记不可部署，不凭搜索近似认领。
+2. 核对当前仓库 `internal/gamedeployments/` 中的本地清单和 Windows/Linux 启动命令快照；逐项核验稳定游戏键、AppID、平台、端口、登录要求、命令、非 root/额外依赖限制及运行类型。Linux 游戏统一 Docker；Windows 默认为 PTY，后续逐款实际测试后再调整为普通进程。不可映射/未核实条目保留为空命令并提示手填，不凭搜索近似认领。
 3. Agent 契约可用后，先改 Panel OpenAPI/生成类型与 Schema 迁移，再实现节点 `steamcmdDirectory`、共享目录设置复用、认证状态、catalog/preflight、部署操作/Task Center、market game metadata 和逐游戏运行类型配置。暂不增加游戏资源默认值 API、字段或普通用户自行部署流程。事务内只认领/写操作，不等待节点 RPC；节点操作在事务外按原 ID 对账。
 4. Panel 实现者完成顶栏与路由挂载、节点管理 SteamCMD 目录、实例详情的市场游戏名标签/更新/校验/重装及其余后端 UI；新部署状态与进程 `state` 分离。只有「游戏部署」页面本身的前端交由负责人指定的外部模型开发，它消费本节 OpenAPI/生成类型，不直接操作 Agent，也不负责其它页面或顶栏接入。该页面承载当前节点账号 ID 展示、添加/认证、切换和删除账号。功能其余部分验收完成后，交付一份页面对接说明，列明路由挂载点、API/类型、预检状态、任务订阅/查询、认证挑战/账号切换删除和错误处理。
 5. 更新唯一 `GSM-panel/docs/usage.md` 记录真实用户路径、版本、安装/更新/回退及本次构建/验证状态；代码实现按正式入口构建并跑相关本地逻辑测试。当前规划回合无代码、无构建、无节点/浏览器实测。

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal, Radio, RadioGroup, Select } from '@douyinfe/semi-ui';
+import { Button, Input, Modal, Radio, RadioGroup, Select, Tag, TextArea } from '@douyinfe/semi-ui';
 import { IconFolderOpen } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ApiError } from '../../api/http';
@@ -21,7 +21,10 @@ import {
   gameModeText,
   gamePortsText,
   isUncertainSubmitStatus,
+  launchCommandState,
+  launchPresetOf,
   validateDeploymentDraft,
+  validateLaunchCommand,
 } from './model';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -42,7 +45,8 @@ interface DeployGameDialogProps {
 }
 
 /**
- * 首次部署：名称、绝对目录与登录方式。匿名是默认，账号只能显式选择。
+ * 首次部署：名称、绝对目录、登录方式与启动命令。匿名是默认，账号只能显式选择。
+ * 启动命令默认取该游戏的内置预设，可在提交前改写；空预设必须由用户填写。
  * 同一 requestId 只对应同一输入；受理回执未确认时保留请求号并停止重复提交，
  * 202 只表示受理，完成结果由页面按原操作编号查询。
  */
@@ -64,6 +68,7 @@ export function DeployGameDialog({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [loginMode, setLoginMode] = useState<'anonymous' | 'account'>('anonymous');
   const [accountId, setAccountId] = useState('');
+  const [startCommand, setStartCommand] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -78,7 +83,8 @@ export function DeployGameDialog({
     if (!visible) {
       return;
     }
-    // 只在打开或换游戏时初始化；后台刷新建议目录不能覆盖已编辑的名称、目录和登录方式
+    // 打开、换游戏、换节点或平台时重置草稿；后台刷新清单不会改动依赖里的值，
+    // 因此不会覆盖已编辑的名称、目录、登录方式和命令
     setName(game.name);
     setDirectory(suggestedDirectory);
     setDirectoryView(undefined);
@@ -86,11 +92,25 @@ export function DeployGameDialog({
     setPickerOpen(false);
     setLoginMode('anonymous');
     setAccountId('');
+    setStartCommand(game.startCommand ?? '');
     setError(null);
     setUncertain(false);
     setSubmitting(false);
     requestRef.current = null;
-  }, [visible, game.marketGameId, game.name]);
+  }, [visible, game.marketGameId, game.name, node.id, catalog.platform]);
+
+  const launchPreset = launchPresetOf(game);
+  const commandState = launchCommandState(launchPreset, startCommand);
+  const commandIssue = validateLaunchCommand(startCommand);
+  // 空命令是必填未填，用警告色说明；含空字符等无法提交的内容才按错误处理
+  const commandTone =
+    commandIssue === undefined ? 'default' : startCommand.trim() === '' ? 'warning' : 'error';
+  const commandBadge: { label: string; tone: 'grey' | 'blue' | 'amber' } =
+    commandState === 'empty'
+      ? { label: '需手填', tone: 'amber' }
+      : commandState === 'edited'
+        ? { label: '已修改', tone: 'blue' }
+        : { label: '来自游戏预设', tone: 'grey' };
 
   const selectAccountMode = (mode: string) => {
     if (mode !== 'anonymous' && mode !== 'account') {
@@ -117,6 +137,7 @@ export function DeployGameDialog({
       basePath: catalog.basePath,
       loginMode,
       accountId,
+      startCommand,
       nodeOs: (catalog.platform ?? '').trim() === '' ? node.os : catalog.platform,
     };
     const invalid = validateDeploymentDraft(draft);
@@ -168,6 +189,8 @@ export function DeployGameDialog({
       title={`部署 ${game.name}`}
       width={640}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
+      // 字段变多后内容可能超出视口：正文自己滚动，页脚按钮和关闭入口始终可见
+      bodyStyle={{ maxHeight: 'calc(100vh - 260px)', overflowY: 'auto', overscrollBehavior: 'contain' }}
       maskClosable={false}
       closable={!submitting}
       closeOnEsc={!submitting}
@@ -220,6 +243,8 @@ export function DeployGameDialog({
           <dd>{gamePortsText(game.ports)}</dd>
         </div>
       </dl>
+
+      {(game.hint ?? '').trim() === '' ? null : <p className={styles.dialogHint}>{game.hint}</p>}
 
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="steam-deploy-name">
@@ -330,6 +355,62 @@ export function DeployGameDialog({
             匿名登录不需要节点账号；如果该游戏要求订阅或账号，SteamCMD 会返回认证错误，到时再改用账号重试。
           </p>
         )}
+      </div>
+
+      <div className={styles.field}>
+        <div className={styles.commandHead}>
+          <label className={styles.fieldLabel} htmlFor="steam-deploy-command">
+            启动命令
+          </label>
+          <Tag size="small" type="light" color={commandBadge.tone}>
+            {commandBadge.label}
+          </Tag>
+        </div>
+
+        {(game.launchWarning ?? '').trim() === '' ? null : (
+          <InlineNotice type="warning" title="启动预设提示" description={game.launchWarning} />
+        )}
+
+        <TextArea
+          id="steam-deploy-command"
+          value={startCommand}
+          disabled={submitting}
+          rows={2}
+          autosize={{ minRows: 2, maxRows: 6 }}
+          spellCheck={false}
+          autoComplete="off"
+          className={styles.commandInput}
+          placeholder={linux ? './start-server.sh' : 'cmd.exe /c start-server.bat'}
+          validateStatus={commandTone}
+          aria-invalid={commandTone === 'error'}
+          aria-describedby="steam-deploy-command-help"
+          onChange={(value: string) => {
+            setStartCommand(value);
+            setError(null);
+          }}
+        />
+
+        {commandIssue === undefined ? null : (
+          <p
+            className={commandTone === 'error' ? styles.fieldError : styles.fieldWarning}
+            role={commandTone === 'error' ? 'alert' : undefined}
+            aria-live="polite"
+          >
+            {commandIssue}
+          </p>
+        )}
+
+        <p className={pageStyles.fieldDesc} id="steam-deploy-command-help">
+          按空白与单双引号拆分程序和参数，不隐式经过 Shell；需要管道或{' '}
+          <span className={pageStyles.mono}>&&</span> 时显式写{' '}
+          <span className={pageStyles.mono}>{linux ? 'bash -lc' : 'cmd.exe /c'}</span>。
+          命令只用于部署完成后实例的启动，SteamCMD 的下载参数不受影响。
+        </p>
+        <p className={pageStyles.fieldDesc}>
+          预设来自 Panel 数据目录下的{' '}
+          <span className={pageStyles.mono}>steam-launch-presets.json</span>
+          ，只影响之后新建的实例；已创建实例请在实例详情中修改。
+        </p>
       </div>
 
       {uncertain ? (

@@ -165,6 +165,9 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	nodeService := nodes.New(data)
 	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access)
 	instanceService := instances.New(data, instancewire.New(nodeService.Access), history, logger)
+	if err := instanceService.ConfigureSteamPresets(filepath.Join(cfg.DataDir, instances.SteamPresetsFilename)); err != nil {
+		logger.Warn("Steam 启动预设不可用，修复文件后可继续部署新游戏", "error", err)
+	}
 	presetService := gamepresets.New(data)
 	app := &server.Server{Instances: instanceService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
 	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})

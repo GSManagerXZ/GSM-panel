@@ -10,18 +10,52 @@ Agent 的 Rust `zip` 从 4.6.1 升至 9.9.0（Cargo 清单最低要求 9.0.5，�
 
 **构建、验证与制品。** Agent Windows/Linux x86_64 离线套件均用同一源码及 `zip 9.9.0` 构建。Windows 文件管理/发布包测试通过（文件管理单测 6 项、解码集成 5 项、Worker 集成 2 项、发布包 21 项）；Linux 对相同目标运行 `cargo check --tests` 并完成正式离线套件构建，未运行 Linux 测试二进制。Panel Go `go test ./... -count=1` 与 `go vet ./...` 通过；前端类型检查、Host/Remote 正式构建、Remote 产物检查及七组逻辑测试（共 164 项）通过。`npm audit` 与依赖树核验报告 0 项风险，锁定 `dompurify@3.5.1`、`@module-federation/vite@1.25.4`、`ws@8.23.1`。Panel Windows/Linux x86_64 均以 Go 1.27.4 构建，Windows `release-info` 为 `0.1.8` / schema `1` / upgrade protocol `1`。未安装制品、未运行服务、未连接 Agent 节点或实测浏览器。构建仍显示既有的大体积前端分块、第三方 `lottie-web` `eval` 及 MDX 模块指令警告。
 
-| 平台 / 架构 | 文件 | SHA-256 |
+**本地制品状态。** 按负责人要求，本次 Agent / Panel 的 Windows 和 Linux 交付文件及历史本地发布副本已清理。下表保留原文件名和 SHA-256 作为构建记录；后文指向本地交付目录的历史链接不代表文件仍可下载。
+
+| 平台 / 架构 | 原交付文件 | SHA-256 |
 | --- | --- | --- |
-| Windows x86_64 | [Agent 离线包](../../GSM-agent/dist/dependency-security-20261212/windows/releases/release-e07bb18efd3f4c614f97f26fefd3d3b22d4a95821df7295194ecacbea8bc04b5/gsm-agent-windows-x86_64.zip) | `37cb4892f2bc88bf345a1320d231e0323135af2f5bd19fb47cca90e7895bcc12` |
-| Windows x86_64 | [Agent 安装入口](../../GSM-agent/dist/dependency-security-20261212/windows/releases/release-e07bb18efd3f4c614f97f26fefd3d3b22d4a95821df7295194ecacbea8bc04b5/gsm-setup.exe) | `a6e34b3ab3c0da2eb018602c4db10166e190b1c676e5ed418e636236c956c140` |
-| Linux x86_64 | [Agent 离线包](../../GSM-agent/dist/dependency-security-20261212/linux/gsm-agent-linux-x86_64.tar.gz) | `45320c97f447dcf20d869b66058e0c8723bbd3a5a75f07274f9d4277007e2342` |
-| Linux x86_64 | [Agent 安装入口](../../GSM-agent/dist/dependency-security-20261212/linux/gsm-setup.sh) | `c978323cab67e9efb93606043f610a8cc17b9f4d006e0dab42bec50a4f76e697` |
-| Windows x86_64 | [独立 Panel EXE](../dist/dependency-security-20261212/gsm-panel-windows-amd64.exe) | `51a50a48ba855bba53b05df091b21243df6281427b1c74d11dfefb1db550202d` |
-| Linux x86_64 | [独立 Panel ELF](../dist/dependency-security-20261212/gsm-panel-linux-amd64) | `1623593ed45ef64ed3da29a23a35e0958c35716e4661f447f10dbbc314549468` |
+| Windows x86_64 | Agent 离线包 `gsm-agent-windows-x86_64.zip` | `37cb4892f2bc88bf345a1320d231e0323135af2f5bd19fb47cca90e7895bcc12` |
+| Windows x86_64 | Agent 安装入口 `gsm-setup.exe` | `a6e34b3ab3c0da2eb018602c4db10166e190b1c676e5ed418e636236c956c140` |
+| Linux x86_64 | Agent 离线包 `gsm-agent-linux-x86_64.tar.gz` | `45320c97f447dcf20d869b66058e0c9547bbd3a5a75f07274f9d4277007e2342` |
+| Linux x86_64 | Agent 安装入口 `gsm-setup.sh` | `c978323cab67e9efb93606043f610a8cc17b9f4d006e0dab42bec50a4f76e697` |
+| Windows x86_64 | 独立 Panel `gsm-panel-windows-amd64.exe` | `51a50a48ba855bba53b05df091b21243df6281427b1c74d11dfefb1db550202d` |
+| Linux x86_64 | 独立 Panel `gsm-panel-linux-amd64` | `1623593ed45ef64ed3da29a23a35e0958c35716e4661f447f10dbbc314549468` |
 
 Panel 二进制保持 `0.1.8` / schema `1`；不是受管离线包。旧版兼容性及具体入口见相邻历史使用记录。
 
 ## 当前交付状态
+
+### Steam 游戏清单、启动命令与预置文件（2026-12-12）
+
+Steam 部署清单及默认启动命令由当前仓库的 [Steam 清单](<../internal/gamedeployments/catalog_data.json>) 维护，编译时嵌入面板。[本地命令快照](<../internal/gamedeployments/source_snapshot.json>) 保留导入原文和映射，仅供核对。运行时不访问旧仓库或远端命令表；游戏封面、商店和说明链接只用于展示，不参与命令读取。
+
+共收录 74 款游戏；节点预检通过后，Windows 清单有 72 款、Linux 有 46 款，分别预填 24 份和 27 份启动命令。进入「游戏部署」→ 选择节点 → Steam → 选择游戏，部署弹窗会显示当前平台的启动命令，可直接编辑。没有可靠默认命令时留空，由管理员填写后再提交；存在 AppID 或入口错配的条目请先核对提示，不要照用原始命令。启动命令只用于最终实例，不改变 SteamCMD 安装或认证参数；部署完成后实例保持停止。命令按空白及单双引号拆分，不隐式经过 Shell；使用管道、重定向或 `&&` 时请显式写 `bash -lc`、`cmd.exe /c` 等解释器。不要将密码或令牌写入预设命令。
+
+**预置文件位置。** 新版 Panel 启动时在数据目录创建 `steam-launch-presets.json`，已有同名文件不会覆盖。若设置 `GSM_PANEL_DATA_DIR`，文件就在该目录；独立运行未指定数据目录时，Windows 通常为 `%APPDATA%\GSManager\panel\steam-launch-presets.json`，Linux 通常为 `${XDG_CONFIG_HOME:-$HOME/.config}/GSManager/panel/steam-launch-presets.json`。示例：
+
+```json
+{
+  "version": 1,
+  "games": {
+    "steam:Terraria": {
+      "windows": ".\\TerrariaServer.exe -config serverconfig.txt",
+      "linux": "/bin/bash -lc 'exec ./TerrariaServer.bin.x86_64 -config serverconfig.txt'"
+    }
+  }
+}
+```
+
+保存有效 JSON 后重新进入部署页或切换节点，预设即重新读取，无需重启。未写的游戏或平台沿用内置值；空字符串表示部署时手填。配置有误时，修正后刷新即可，不影响面板启动、既有实例或已提交的任务。已经创建的实例请在实例详情直接编辑。
+
+**更新与回退。** 本轮仅更新 Panel，不要求更新 Agent。独立运行版先备份数据目录、核对在途任务、停止旧程序，再换用对应平台制品继续使用原数据目录。回退时恢复兼容的旧程序，保留数据库、预设文件和已下载游戏；不要重复派发回执未知的任务。下列制品不属于受管安装升级包。
+
+**构建与验证：已构建交付，未实测。** Panel `0.1.8` / SQLite schema `1`，构建标识 `steam-local-presets-20261212`。Windows x86_64 本机构建，Linux x86_64 交叉构建。Go 全量测试及静态检查、前端类型检查、逻辑测试和正式 Host/Remote 构建通过；未连接真实节点、未运行 SteamCMD、未做浏览器或游戏安装/启动测试。
+
+| 平台 / 用途 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板 EXE](<../dist/steam-local-presets-20261212/gsm-panel-windows-amd64.exe>) | `8b4a5338f34980b9f547cefefc87f924a941596486b42c36910a878c5c594879` |
+| Linux x86_64 | [独立面板](<../dist/steam-local-presets-20261212/gsm-panel-linux-amd64>) | `55fc4501359595a2a3980b587cf2b9e7a07cd0a1332ca05469e820ee7fd7d614` |
+| 预置格式参考 | [启动预设 JSON 样例](<../dist/steam-local-presets-20261212/steam-launch-presets.example.json>) | `de211f79821f096305768a0eb13958a37be0522f5d0965ae35211171207fec0c` |
 
 ### 实例 CPU 绑定、Docker 网络与 Ctrl+C 停止（2026-12-12）
 
@@ -153,7 +187,7 @@ Steam 下载错误只呈现可确定的固定分类及可信退出码，不保�
 
 以下为本轮修复前的历史交付记录。
 
-本轮面板 `0.1.8`，构建标识 `steam-deployment-20261212`，SQLite schema `1`，仅超级管理可部署、认证和维护。部署入口为顶栏「游戏部署」（`#/deployments`）。游戏图片使用外部 URL，不随程序打包。清单取自 [GSM3 固定版本](https://github.com/GSManagerXZ/GameServerManager/blob/b63d018689baecc806dfc45829cf6eb93aaa0fb4/server/data/games/installgame.json)，[内置目录](../internal/gamedeployments/catalog_data.json)记录两个命令源的时间、摘要、索引和审核依据。74 个稳定键不等于 74 款已验证游戏；只有已核对平台与启动程序的记录出现。未做真实游戏兼容性验收。
+该历史版本为面板 `0.1.8`，构建标识 `steam-deployment-20261212`，SQLite schema `1`，仅超级管理可部署、认证和维护。部署入口为顶栏「游戏部署」（`#/deployments`）。当时只显示通过静态审核的启动预设，未做真实游戏兼容性验收。当前版本请以 [Steam 游戏清单、启动命令与预置文件](#steam-游戏清单启动命令与预置文件2026-12-12) 一节为准。
 
 | 目标节点 | 通过静态审核的预设 |
 | --- | --- |

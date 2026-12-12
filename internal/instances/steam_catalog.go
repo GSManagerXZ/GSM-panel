@@ -35,7 +35,7 @@ func (c SteamCatalog) environment() map[string]any {
 	return map[string]any{}
 }
 
-func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (SteamCatalog, error) {
+func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (SteamCatalog, error) {
 	c := SteamCatalog{NodeID: node, Blockers: []map[string]string{}, Games: []map[string]any{}}
 	if err := a.check(true); err != nil {
 		return c, err
@@ -116,9 +116,19 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 	if env["ready"] != true || c.Platform == "linux" && catalogString(env, "imageId") == "" {
 		return block("environment", "SteamCMD 环境尚未就绪，请检查节点工具或镜像版本后重试")
 	}
-	games, err := market.Catalog()
-	if err != nil {
+	c.Ready = true
+	return c, a.check(true)
+}
+
+func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (SteamCatalog, error) {
+	c, err := s.steamEnvironment(ctx, a, node)
+	if err != nil || !c.Ready {
 		return c, err
+	}
+	games, err := loadSteamGames(s.steamPresetsPath)
+	if err != nil {
+		c.Ready = false
+		return c, catalogInvalid(err.Error())
 	}
 	sampleDir := "/data"
 	if c.Platform == "windows" {
@@ -129,12 +139,21 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		if !ok {
 			continue
 		}
+		command := steamPresetCommand(p)
+		warning := g.LaunchWarnings[c.Platform]
+		if command == "" {
+			if warning == "" || !strings.Contains(warning, "手填") {
+				warning = strings.TrimSpace(warning + " 当前没有可用的默认启动命令，请在部署前填写。")
+			}
+			// 空命令不影响目录收录；这里只检查节点运行能力和默认端口。
+			p.Program = "gsm-launch-command-required"
+		}
 		if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir), c.caps) != nil {
 			continue
 		}
-		c.Games = append(c.Games, map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint})
+		warning = strings.TrimSpace(warning + " 本轮仅导入，未做实际游戏运行测试，请核对启动参数与运行依赖。")
+		c.Games = append(c.Games, map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint, "startCommand": command, "launchWarning": warning})
 	}
-	c.Ready = true
 	return c, a.check(true)
 }
 

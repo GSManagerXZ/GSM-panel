@@ -29,6 +29,9 @@ import {
   gamePortsText,
   instanceMarketTag,
   isUncertainSubmitStatus,
+  launchCommandPreview,
+  launchCommandState,
+  launchPresetOf,
   maintenanceActionMeta,
   maintenanceBlockers,
   maintenanceConfirmError,
@@ -44,6 +47,7 @@ import {
   suggestGameDirectory,
   validateDeploymentDirectory,
   validateDeploymentDraft,
+  validateLaunchCommand,
 } from '../src/pages/deployments/model.ts';
 import { steamOperationProgressView } from '../src/lib/tasks.ts';
 import {
@@ -60,6 +64,8 @@ const GAME = {
   platforms: ['linux', 'windows'],
   ports: [{ port: 7777, protocol: 'tcp' }],
   mode: 'docker',
+  startCommand: 'bash start-server.sh',
+  launchWarning: '',
 };
 
 function catalog(overrides = {}) {
@@ -158,6 +164,57 @@ test('清单条目的端口、平台、登录与运行方式文案', () => {
   assert.equal(gameModeText(''), '未返回运行方式');
 });
 
+test('启动命令预设：空预设要求手填，改写后按新命令提交', () => {
+  assert.equal(launchPresetOf({ startCommand: '  bash run.sh  ' }), 'bash run.sh');
+  assert.equal(launchPresetOf({ startCommand: '' }), '');
+  assert.equal(launchPresetOf({}), '');
+  // 预设状态只比较去掉首尾空白后的文本
+  assert.equal(launchCommandState('bash run.sh', 'bash run.sh'), 'preset');
+  assert.equal(launchCommandState('bash run.sh', '  bash run.sh  '), 'preset');
+  assert.equal(launchCommandState('bash run.sh', 'bash run.sh --port 7777'), 'edited');
+  assert.equal(launchCommandState('', 'bash run.sh'), 'edited');
+  assert.equal(launchCommandState('bash run.sh', '   '), 'empty');
+  // 卡片预览折叠成一行；空预设明确写要手填，不猜命令
+  assert.equal(launchCommandPreview('bash\n  start-server.sh'), 'bash start-server.sh');
+  assert.equal(launchCommandPreview('  '), '未提供，部署时填写');
+  assert.equal(launchCommandPreview(''), '未提供，部署时填写');
+  // 必填与空字符
+  assert.match(validateLaunchCommand(''), /请填写启动命令/);
+  assert.match(validateLaunchCommand('   '), /请填写启动命令/);
+  assert.match(validateLaunchCommand('bash run.sh\0'), /空字符/);
+  assert.equal(validateLaunchCommand('bash run.sh'), undefined);
+});
+
+test('部署载荷与指纹包含编辑后的启动命令', () => {
+  const base = {
+    requestId: 'req-1',
+    nodeId: 'node-1',
+    game: { ...GAME, startCommand: '' },
+    name: 'Terraria',
+    directory: '/srv/gsm/terraria',
+    loginMode: 'anonymous',
+    accountId: '',
+    nodeOs: 'linux',
+    basePath: '/srv/gsm',
+    startCommand: '  bash start-server.sh --port 7777  ',
+  };
+  const built = buildDeploymentInput(base);
+  assert.equal(built.payload?.startCommand, 'bash start-server.sh --port 7777');
+  // 空预设不是错误：用户填写命令后照常提交，命令内容以用户输入为准
+  assert.equal(buildDeploymentInput({ ...base, game: GAME }).payload?.startCommand, built.payload?.startCommand);
+  // 空命令不生成载荷
+  const blank = buildDeploymentInput({ ...base, startCommand: '  ' });
+  assert.match(blank.error ?? '', /请填写启动命令/);
+  assert.equal(blank.payload, undefined);
+  const fingerprint = deploymentFingerprint(built.payload);
+  assert.equal(fingerprint, deploymentFingerprint({ ...built.payload, requestId: 'req-2' }));
+  // 换命令必须换新请求号：指纹不同
+  assert.notEqual(
+    fingerprint,
+    deploymentFingerprint({ ...built.payload, startCommand: 'bash start-server.sh --port 7778' }),
+  );
+});
+
 test('部署目录名只由稳定市场键推导并去掉路径保留字符', () => {
   assert.equal(sanitizeDirectoryName('steam:terraria'), 'terraria');
   assert.equal(sanitizeDirectoryName('steam:a/b\\c:d*e?f"g<h>i|j'), 'a-b-c-d-e-f-g-h-i-j');
@@ -191,9 +248,11 @@ test('部署草稿校验：名称、目录与账号选择', () => {
     loginMode: 'anonymous',
     accountId: '',
     nodeOs: 'linux',
+    startCommand: 'bash start-server.sh',
   };
   assert.equal(validateDeploymentDraft(base), undefined);
   assert.match(validateDeploymentDraft({ ...base, name: '  ' }), /实例名称/);
+  assert.match(validateDeploymentDraft({ ...base, startCommand: '  ' }), /启动命令/);
   assert.match(validateDeploymentDraft({ ...base, directory: 'relative' }), /绝对路径/);
   assert.match(
     validateDeploymentDraft({ ...base, loginMode: 'account', accountId: ' ' }),
@@ -234,6 +293,7 @@ test('首次部署载荷显式带上匿名或账号登录', () => {
     loginMode: 'anonymous',
     accountId: '',
     nodeOs: 'linux',
+    startCommand: 'bash run.sh',
   };
   const anonymous = buildDeploymentInput(input);
   assert.deepEqual(anonymous.payload, {
@@ -242,6 +302,7 @@ test('首次部署载荷显式带上匿名或账号登录', () => {
     marketGameId: 'steam:terraria',
     name: 'Terraria 服',
     directory: '/srv/gsm/terraria',
+    startCommand: 'bash run.sh',
     login: { mode: 'anonymous' },
   });
   const account = buildDeploymentInput({ ...input, loginMode: 'account', accountId: ' acc-9 ' });
@@ -261,6 +322,7 @@ test('文件视图目录与授权代次成对提交，手填路径不携带', ()
     accountId: '',
     nodeOs: 'linux',
     basePath: '/srv/gsm',
+    startCommand: 'bash run.sh',
   };
   const picked = buildDeploymentInput({
     ...base,
@@ -289,13 +351,14 @@ test('文件视图目录与授权代次成对提交，手填路径不携带', ()
   );
 });
 
-test('请求指纹区分节点、目录、名称与登录方式', () => {
+test('请求指纹区分节点、目录、名称、登录方式与启动命令', () => {
   const payload = {
     requestId: 'req-1',
     nodeId: 'node-1',
     marketGameId: 'steam:terraria',
     name: 'Terraria',
     directory: '/srv/gsm/terraria',
+    startCommand: 'bash run.sh',
     login: { mode: 'anonymous' },
   };
   const same = deploymentFingerprint({ ...payload, requestId: 'req-2' });
@@ -312,6 +375,11 @@ test('请求指纹区分节点、目录、名称与登录方式', () => {
   assert.notEqual(
     deploymentFingerprint({ ...payload, directoryView: 'file', directoryGeneration: 'gen-1' }),
     deploymentFingerprint({ ...payload, directoryView: 'file', directoryGeneration: 'gen-2' }),
+  );
+  // 改启动命令必须换新请求号，不能沿用原编号提交不同输入
+  assert.notEqual(
+    deploymentFingerprint(payload),
+    deploymentFingerprint({ ...payload, startCommand: 'bash run.sh --port 7777' }),
   );
   assert.notEqual(maintenanceFingerprint({ requestId: 'a', action: 'update' }), maintenanceFingerprint({ requestId: 'a', action: 'validate' }));
   assert.notEqual(
@@ -612,12 +680,26 @@ test('部署弹窗不因建议目录后台刷新而重置已编辑草稿', () =>
     new URL('../src/pages/deployments/DeployGameDialog.tsx', import.meta.url),
     'utf8',
   );
-  // 建议目录只用于打开时初始化；不在依赖里，后台重新校验不会清空名称/目录/登录方式
+  // 建议目录与启动预设只在打开、换游戏、换节点或平台时初始化；后台重新校验不会清空草稿
   assert.match(
     source,
-    /setDirectory\(suggestedDirectory\);[\s\S]*?\}, \[visible, game\.marketGameId, game\.name\]\);/,
+    /setDirectory\(suggestedDirectory\);[\s\S]*?setStartCommand\(game\.startCommand \?\? ''\);/,
   );
   assert.doesNotMatch(source, /\}, \[visible, game\.marketGameId, game\.name, suggestedDirectory\]\);/);
+  const resetDeps = source.match(
+    /setStartCommand\(game\.startCommand \?\? ''\);[\s\S]*?\}, \[([^\]]*)\]\);/,
+  );
+  assert.ok(resetDeps !== null, '初始化 effect 应重置启动命令草稿');
+  // 换节点或平台必须清掉旧草稿；命令本身不能在依赖里，否则后台清单刷新会覆盖已编辑内容
+  assert.match(resetDeps[1], /node\.id/);
+  assert.match(resetDeps[1], /catalog\.platform/);
+  assert.doesNotMatch(resetDeps[1], /startCommand/);
+  // 编辑命令后清掉旧错误提示，提交草稿里带当前命令
+  assert.match(source, /setStartCommand\(value\);[\s\S]*?setError\(null\);/);
+  assert.match(source, /startCommand,\n\s+nodeOs:/);
+  // 预设状态只说明来源，不声称已验证；文件位置指向 Panel 数据目录
+  assert.match(source, /来自游戏预设/);
+  assert.match(source, /steam-launch-presets\.json/);
   // 部署校验沿用目录页确认过的平台，避免节点 OS 缺失时把 Linux 当 Windows 拦下
   assert.match(
     source,

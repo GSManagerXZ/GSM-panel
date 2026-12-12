@@ -3850,7 +3850,7 @@ type SteamDeploymentCatalog struct {
 		Message string `json:"message"`
 	} `json:"blockers"`
 
-	// Games 仅列出当前目标已审核可部署的游戏。
+	// Games 列出清单支持目标平台且节点运行能力匹配的全部游戏；缺默认命令时需在部署前手填，导入不代表实际运行已验证。
 	Games []SteamMarketGame `json:"games"`
 
 	// NodeId 已选目标节点的稳定编号。
@@ -3900,6 +3900,9 @@ type SteamDeploymentInput struct {
 
 	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
 	RequestId string `json:"requestId"`
+
+	// StartCommand 最终游戏实例的启动命令；可编辑，省略使用当前平台预设，显式空值拒绝。按空白及单双引号解析程序与参数，不隐式经过 Shell；不改变 SteamCMD 安装参数。
+	StartCommand *string `json:"startCommand,omitempty"`
 }
 
 // SteamDeploymentInputLoginMode 匿名或指定账号登录。
@@ -3940,10 +3943,13 @@ type SteamMarketGame struct {
 	// ImageUrl 上游封面地址。
 	ImageUrl *string `json:"imageUrl,omitempty"`
 
+	// LaunchWarning 启动命令的来源缺口、运行依赖和未实测说明。
+	LaunchWarning string `json:"launchWarning"`
+
 	// MarketGameId 内置清单的 steam: 稳定键。
 	MarketGameId string `json:"marketGameId"`
 
-	// Mode 当前平台审核的运行方式。
+	// Mode 当前平台的运行方式：Windows PTY，Linux Docker。
 	Mode SteamMarketGameMode `json:"mode"`
 
 	// Name 游戏或待创建实例的名称。
@@ -3961,6 +3967,9 @@ type SteamMarketGame struct {
 		Protocol SteamMarketGamePortsProtocol `json:"protocol"`
 	} `json:"ports"`
 
+	// StartCommand 当前平台预置的最终游戏启动命令，空字符串表示需要部署时手填。
+	StartCommand string `json:"startCommand"`
+
 	// StoreAppId Steam 商店应用编号，不用于安装。
 	StoreAppId *string `json:"storeAppId,omitempty"`
 
@@ -3968,7 +3977,7 @@ type SteamMarketGame struct {
 	StoreUrl *string `json:"storeUrl,omitempty"`
 }
 
-// SteamMarketGameMode 当前平台审核的运行方式。
+// SteamMarketGameMode 当前平台的运行方式：Windows PTY，Linux Docker。
 type SteamMarketGameMode string
 
 // SteamMarketGamePortsProtocol 传输协议。

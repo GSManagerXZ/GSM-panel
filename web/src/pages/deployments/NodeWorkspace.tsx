@@ -46,6 +46,8 @@ import {
   gamePlatformsText,
   gamePortsText,
   isUncertainSubmitStatus,
+  launchCommandPreview,
+  launchPresetOf,
   pullCommandOf,
   sanitizeDirectoryName,
   suggestGameDirectory,
@@ -503,6 +505,7 @@ export function NodeWorkspace({
           <ul className={styles.gameGrid}>
             {games.map((game) => {
               const coverFailed = coverErrors[game.marketGameId] === true;
+              const presetCommand = launchPresetOf(game);
               return (
                 <li key={game.marketGameId} className={styles.gameCard}>
                   <div className={styles.coverWrap}>
@@ -538,6 +541,15 @@ export function NodeWorkspace({
                     <p className={styles.gameMeta}>
                       平台 {gamePlatformsText(game.platforms)}
                       {' · '}部署目录 <span className={pageStyles.mono}>…/{sanitizeDirectoryName(game.marketGameId)}</span>
+                    </p>
+                    <p className={styles.gameMeta}>
+                      启动命令{' '}
+                      <span
+                        className={`${styles.commandPreview} ${pageStyles.mono}`}
+                        title={presetCommand === '' ? undefined : presetCommand}
+                      >
+                        {launchCommandPreview(presetCommand)}
+                      </span>
                     </p>
                     {(game.hint ?? '').trim() === '' ? null : (
                       <p className={styles.gameHint}>{game.hint}</p>
@@ -585,6 +597,7 @@ export function NodeWorkspace({
         {ready && catalog !== undefined ? (
           <p className={pageStyles.fieldDesc}>
             可部署列表来自面板内置清单，只显示当前平台可部署的条目；首次部署完成后实例保持停止，不会自动启动。
+            清单缺少可信启动命令的条目显示「未提供，部署时填写」，需在部署弹窗确认命令后才能提交；游戏预设只影响之后新建的实例。
           </p>
         ) : null}
       </section>

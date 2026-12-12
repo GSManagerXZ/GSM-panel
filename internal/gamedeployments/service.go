@@ -1,4 +1,4 @@
-// Package gamedeployments 持有只读的市场快照和按平台审核的启动预设。
+// Package gamedeployments 持有只读的市场快照和按平台导入的启动预设。
 package gamedeployments
 
 import (
@@ -32,6 +32,7 @@ type Game struct {
 	LaunchPresets                                                   map[string]Preset
 	Unavailable                                                     map[string]string
 	Ports                                                           []Port
+	SourceCommands, LaunchWarnings                                  map[string]string
 }
 
 var Catalog = sync.OnceValues(func() ([]Game, error) { return parse(catalogData) })
@@ -39,13 +40,19 @@ var Catalog = sync.OnceValues(func() ([]Game, error) { return parse(catalogData)
 func parse(data []byte) ([]Game, error) {
 	var file struct {
 		Games  []Game
-		Source struct{ InstallGame struct{ RecordCount int } }
+		Source struct{ RecordCount int }
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, err
 	}
-	if len(file.Games) == 0 || len(file.Games) != file.Source.InstallGame.RecordCount {
+	if len(file.Games) == 0 || len(file.Games) != file.Source.RecordCount {
 		return nil, fmt.Errorf("Steam 内置清单条数不符")
+	}
+	// 旧清单缺失或空 system 时按所有已实现平台导入。
+	for i := range file.Games {
+		if len(file.Games[i].System) == 0 {
+			file.Games[i].System = []string{"windows", "linux"}
+		}
 	}
 	seen := map[string]bool{}
 	for _, g := range file.Games {
@@ -95,6 +102,20 @@ func parse(data []byte) ([]Game, error) {
 			}
 		}
 	}
+	// 清单平台决定收录范围；源缺启动命令时由部署表单明确要求填写。
+	for i := range file.Games {
+		g := &file.Games[i]
+		for platform, mode := range map[string]string{"windows": "pty", "linux": "docker"} {
+			if slices.Contains(g.System, platform) {
+				if g.LaunchPresets == nil {
+					g.LaunchPresets = map[string]Preset{}
+				}
+				if _, exists := g.LaunchPresets[platform]; !exists {
+					g.LaunchPresets[platform] = Preset{ProcessType: mode, Architectures: []string{"amd64"}, Args: []string{}}
+				}
+			}
+		}
+	}
 	return file.Games, nil
 }
 
@@ -104,6 +125,11 @@ func Find(id, platform string) (Game, Preset, error) {
 	if err != nil {
 		return Game{}, Preset{}, err
 	}
+	return FindIn(games, id, platform)
+}
+
+// FindIn 使用一次配置读取的快照，部署期间不重新读取管理员修改的预设。
+func FindIn(games []Game, id, platform string) (Game, Preset, error) {
 	for _, g := range games {
 		if g.ID() == id {
 			p, ok := g.LaunchPresets[platform]
