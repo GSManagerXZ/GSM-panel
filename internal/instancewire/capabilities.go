@@ -33,6 +33,8 @@ type ModeCaps struct {
 	ManagedStdin   bool `json:"managedStdin"`
 	SendCommand    bool `json:"sendCommand"`
 	StopOnStdinEof bool `json:"stopOnStdinEof"`
+	CPUCores       bool `json:"cpuCores"`
+	NetworkMode    bool `json:"networkMode"`
 	Events         bool `json:"events"`
 }
 
@@ -159,6 +161,11 @@ func advertisedEnum(schema map[string]any, value string) bool {
 	return slices.Contains(values, any(value))
 }
 
+func integerArray(schema map[string]any) bool {
+	items, _ := schema["items"].(map[string]any)
+	return schema["type"] == "array" && items["type"] == "integer"
+}
+
 func (s *Service) Capabilities(ctx context.Context, node string) (Caps, error) {
 	var out Caps
 	err := s.onNode(ctx, node, func(n store.Node, c *agentclient.Client) error {
@@ -262,6 +269,7 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 			}
 			if advertisedEnum(property(config, "mode"), "native") {
 				c.add("native", ModeCaps{Limits: confirmedResource && property(config, "limits") != nil,
+					CPUCores:     flag(probeControl, "cpuCores") && integerArray(property(config, "cpuCores")),
 					Resources:    confirmedResource && slices.Contains(streams[Native], resourceMethod),
 					GracefulStop: grace, ForceStop: force, Kill: kill, ManagedStdin: managedStdin, SendCommand: managedStdin,
 					StopOnStdinEof: grace && flag(probeControl, "stopOnStdinEof") && property(config, "stopOnStdinEof") != nil,
@@ -288,9 +296,12 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 				grace := stop.GetAsynchronous()
 				terminal := slices.Contains(streams[Docker], terminalMethod)
 				stopInput := grace && terminal && property(stop.GetInputSchema().AsMap(), "stopInput")["type"] == "string"
+				networkMode := property(config, "networkMode")
 				c.add("docker", ModeCaps{Terminal: terminal, SendCommand: terminal,
-					Resources: c.SupportsAction(Docker, resourceGet, false) && slices.Contains(streams[Docker], resourceMethod),
-					Limits:    property(config, "limits") != nil, UDP: advertisedEnum(property(ports, "protocol"), "udp"),
+					Resources:   c.SupportsAction(Docker, resourceGet, false) && slices.Contains(streams[Docker], resourceMethod),
+					CPUCores:    integerArray(property(config, "cpuCores")),
+					NetworkMode: networkMode["type"] == "string" && advertisedEnum(networkMode, "bridge") && advertisedEnum(networkMode, "host"),
+					Limits:      property(config, "limits") != nil, UDP: advertisedEnum(property(ports, "protocol"), "udp"),
 					Env: property(config, "env") != nil, WorkingDir: property(config, "workingDir") != nil,
 					GracefulStop: grace, StopInput: stopInput, ForceStop: c.CanForceStopRun("docker"),
 					Kill:   c.SupportsAction(Docker, "instance.kill", true),

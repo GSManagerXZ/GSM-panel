@@ -32,6 +32,10 @@ func TestLifecyclePTYStopUsesCommandOnlyWhenConfigured(t *testing.T) {
 		{"CRLF不重复提交", "stop\r\n", nativeStopAction, "stop\r"},
 		{"已有回车不重复", "stop\r", nativeStopAction, "stop\r"},
 		{"各行按终端回车提交", "say closing\nstop", nativeStopAction, "say closing\rstop\r"},
+		{"控制快捷键不补回车", "^C", nativeStopAction, "\x03"},
+		{"独立快捷键行发送控制字节", "save\n^C", nativeStopAction, "save\r\x03"},
+		{"普通文本中的快捷键不替换", "echo ^C", nativeStopAction, "echo ^C\r"},
+		{"裸回车后的快捷键不是独立行", "^C\r", nativeStopAction, "^C\r"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, w, r, _ := newLifecycle(t)
@@ -108,6 +112,7 @@ func TestLifecycleDockerStopInput(t *testing.T) {
 		{"旧插件未配置命令仍沿用原动作", "stop", "", false, true},
 		{"旧插件不降级为信号", "stop", "stop", false, false},
 		{"停止发送原容器命令", "stop", "stop", true, true},
+		{"停止向容器终端发送Ctrl+C", "stop", "^C", true, true},
 		{"重启等待原容器退出", "restart", "stop", true, true},
 		{"到期发送原容器命令", "expire", "stop", true, true},
 	} {

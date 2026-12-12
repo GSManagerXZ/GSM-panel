@@ -56,18 +56,47 @@ func ValidateConfig(mode string, config map[string]any, caps Caps) error {
 	}
 	m := caps.ByMode[mode]
 	m.Limits = m.Limits || slices.Contains(caps.Limits, mode)
+	if raw, has := config["cpuCores"]; has {
+		cores, ok := raw.([]any)
+		if !ok || mode == "pty" || !m.CPUCores {
+			return badField("cpuCores")
+		}
+		seen := make(map[float64]struct{}, len(cores))
+		for _, rawCore := range cores {
+			if !integer(rawCore, 0, 65535) {
+				return badField("cpuCores")
+			}
+			core := rawCore.(float64)
+			if _, duplicate := seen[core]; duplicate {
+				return badField("cpuCores")
+			}
+			seen[core] = struct{}{}
+		}
+	}
 	if mode == "docker" {
-		if err := only(config, "mode", "image", "args", "mounts", "ports", "env", "workingDir", "limits"); err != nil {
+		if err := only(config, "mode", "image", "args", "mounts", "ports", "env", "workingDir", "limits", "cpuCores", "networkMode"); err != nil {
 			return err
 		}
 		if !text(config["image"]) || strings.TrimSpace(wireString(config, "image")) == "" {
 			return badField("image")
 		}
+		if raw, has := config["networkMode"]; has {
+			mode, ok := raw.(string)
+			if !ok || !m.NetworkMode || mode != "bridge" && mode != "host" {
+				return badField("networkMode")
+			}
+			if mode == "host" {
+				ports, _ := config["ports"].([]any)
+				if len(ports) != 0 {
+					return badField("ports")
+				}
+			}
+		}
 		if err := validateDocker(config, m); err != nil {
 			return err
 		}
 	} else if mode == "native" || mode == "pty" {
-		if err := only(config, "mode", "program", "args", "cwd", "recordLogs", "cols", "rows", "limits", "stopOnStdinEof"); err != nil {
+		if err := only(config, "mode", "program", "args", "cwd", "recordLogs", "cols", "rows", "limits", "stopOnStdinEof", "cpuCores"); err != nil {
 			return err
 		}
 		if !text(config["program"]) || strings.TrimSpace(wireString(config, "program")) == "" {

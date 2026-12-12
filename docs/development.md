@@ -20,7 +20,21 @@
 
 **唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
-## 本轮：游戏部署
+## 本轮：开放 Docker Host 主机网络选择
+
+**用户需求。** 目前 Docker 表单不再固定桥接网络；在节点真实声明 `networkMode` 能力时，创建和编辑实例均可选择 `bridge` 或 `host`，Host 主机网络本轮即开放。
+
+**既有接口与约束。** Agent `process.docker` schema 已声明 `networkMode` 枚举 `bridge`/`host`；Panel 能力探测、配置往返与校验已经支持 Host。省略字段仍按 bridge 兼容旧实例；能力未声明的旧节点不显示可选 Host 且不得提交该字段。Host 模式不能含端口映射，Panel 后端会拒绝非空端口列表。前端不得静默丢弃端口：须清晰提示，并要求用户显式移除映射后才能保存 Host 配置。
+
+**Panel 模块范围。** 仅修改创建/编辑/详情表单与摘要，使用户选择真实反映在配置提交和回读中；保留现有 CPU、挂载、环境变量等字段。复用 `createInstance` / `editInstance` 审计，无新增 API、数据库迁移、Agent 能力或操作审计类型。
+
+**验证与交付。** 前端回归覆盖 bridge/host 新建及编辑往返、Host 空/非空端口约束、旧节点能力缺失；实例、详情、端口、OpenAPI 测试共 76 项通过，`npm run typecheck` 与 `npm run build`（Remote、Remote 检查、Host）通过。后端既有 Host 定向覆盖 `go test ./internal/instancewire ./internal/instances ./api -count=1` 通过。Panel 0.1.8 / SQLite schema 1 的 Windows x86_64 本机构建及 Linux x86_64 交叉构建成功；Windows `release-info` 核实 `0.1.8` / schema `1` / Panel upgrade protocol `1`。独立二进制及 SHA-256、更新/回退说明见[使用说明](usage.md#实例-cpu-绑定docker-网络与-ctrlc-停止)。未生成 Panel 离线安装包；未连接真实 Agent/Docker、未安装或启动实例、未做浏览器实测，标记「已构建交付，未实测」。
+
+## 历史轮次：实例 CPU 绑定、Docker 配置契约与 Ctrl+C（2026-12-12）
+
+普通原生进程和 Docker CPU 绑定、Docker `bridge`/`host` 配置契约及终端 `^C` 停止字节已经实现；此前前端仅创建 bridge 并保留既有 Host，此限制由本轮需求明确撤销。双平台 Agent 插件包、安装入口和 Panel 独立程序已构建；Go/前端自动化测试与类型检查通过。原交付物、SHA-256、面板离线包构建缺口以及未实测事项保留在[使用说明](usage.md#实例-cpu-绑定docker-网络与-ctrlc-停止)。
+
+## 历史轮次：游戏部署（2026-12-12，历史范围与证据保留）
 
 **2026-12-12 追加：Steam 游戏直接启动与指定实例实测。** 负责人报告实例 `57890ad8-5c16-41e7-b773-c398beb37a7e` 启动时先执行 SteamCMD 且未进入游戏，要求直接启动游戏并在实测成功后交付。正式游戏实例统一保存每款游戏的平台启动程序与参数，匿名和账号部署均直接运行游戏，下载、更新和校验继续通过现有持久维护任务执行。修正指定既有实例时通过现有实例编辑入口保留其编号、市场绑定、目录、挂载及端口，不重新部署。此改动由 Panel 现有启动预设生成完成，纯业务修复，无需节点插件、内核或公共协议变更。验收使用最终面板制品通过真实 REST/gRPC 生命周期入口编辑和启动目标实例，核对容器实际命令、游戏进程、成功日志及监听端口，覆盖首次运行的实际初始化要求。下方旧计划中 Linux 启动前自动运行 SteamCMD 的描述由本条替代。
 

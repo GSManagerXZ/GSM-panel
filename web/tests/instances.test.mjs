@@ -13,6 +13,9 @@ import {
   buildInstanceConfig,
   configDraftFromValue,
   configValueFromDraft,
+  cpuCoresLabel,
+  cpuCoresSubmission,
+  cpuCoresText,
   createRequestId,
   createUniqueToken,
   directoryEntries,
@@ -42,6 +45,7 @@ import {
   joinNodePath,
   mergeDirectoryPage,
   modeAvailability,
+  networkModeLabel,
   newWizardDraft,
   nodeChoiceMeta,
   normalizeInstanceListPage,
@@ -50,20 +54,25 @@ import {
   operationOutcome,
   operationStepStatusMeta,
   parentDirectoryPath,
+  parseCpuCoresText,
   pathCrumbs,
   resolveOutOfRangePage,
   shortInstanceId,
+  stopInputSentText,
   suggestInstanceWorkDir,
   trimTrailingSeparators,
   utf8Length,
   validateBasePath,
   validateConfigDraft,
+  validateCpuCoresText,
+  validateDockerNetwork,
   validateEditConfig,
   validateEditStopInput,
   validateStopInput,
   validateInstanceName,
   validateWizardStep,
   validateWorkDir,
+  withCpuCores,
 } from '../src/pages/instances/model.ts';
 import { resolveLocation, locationHash } from '../src/routes.ts';
 
@@ -370,6 +379,8 @@ test('节点能力：只列真实支持的方式，PTY 不伪装限额，旧节�
     stopInput: false,
     recordLogs: true,
     managedStdin: false,
+    cpuCores: false,
+    networkMode: false,
   });
 });
 
@@ -883,10 +894,12 @@ test('切换方式/节点：清除不适用值，保留可复用名称与程序'
 
   const docker = draftWithMode({ ...pty, config: { ...pty.config, stopInput: 'pty stop' } }, 'docker');
   assert.equal(docker.config.stopInput, '');
-  const dockerWithStop = { ...docker, config: { ...docker.config, stopInput: 'docker stop' } };
+  const dockerWithStop = { ...docker, config: { ...docker.config, stopInput: 'docker stop', cpuCores: '0 2' } };
   assert.equal(draftWithMode(dockerWithStop, 'docker').config.stopInput, 'docker stop');
   assert.equal(draftWithMode(dockerWithStop, 'pty').config.stopInput, '');
   assert.equal(draftWithNode(dockerWithStop).config.stopInput, '');
+  // 核心绑定按节点运行时能力声明，换节点不带旧值
+  assert.equal(draftWithNode(dockerWithStop).config.cpuCores, '');
 
   const reset = draftWithNode(native);
   assert.equal(reset.nodeId, '');
@@ -1221,4 +1234,194 @@ test('后端分页与搜索归整：区间文案、状态汇总兜底与末页�
   assert.equal(resolveOutOfRangePage(2, 0, 0), 1);
   assert.equal(resolveOutOfRangePage(3, 2, 0), 2);
   assert.equal(resolveOutOfRangePage(2, 2, 5), undefined);
+});
+
+const coreOptions = {
+  ...options,
+  byMode: {
+    native: { ...options.byMode.native, cpuCores: true },
+    pty: { ...options.byMode.pty },
+    docker: { ...options.byMode.docker, cpuCores: true, networkMode: true },
+  },
+};
+
+test('CPU 核心：空格分隔解析、去重升序与非法项', () => {
+  assert.deepEqual(parseCpuCoresText(''), { ok: true });
+  assert.deepEqual(parseCpuCoresText('   '), { ok: true });
+  assert.deepEqual(parseCpuCoresText('0'), { ok: true, cores: [0] });
+  assert.deepEqual(parseCpuCoresText('0 2 4'), { ok: true, cores: [0, 2, 4] });
+  // 空格、制表符与重复项都应归整成升序去重结果
+  assert.deepEqual(parseCpuCoresText(' 4\t2  2 0 '), { ok: true, cores: [0, 2, 4] });
+  for (const bad of ['-1', '1.5', 'x', '0,y', '0 2 4a']) {
+    const parsed = parseCpuCoresText(bad);
+    assert.equal(parsed.ok, false, bad);
+    assert.match(parsed.error, /非负整数/, bad);
+  }
+  // 服务端只接受 0–65535 的核心序号，超出范围在本地就说明
+  assert.deepEqual(parseCpuCoresText('65535'), { ok: true, cores: [65535] });
+  assert.match(parseCpuCoresText('65536').error, /0–65535/);
+  assert.equal(cpuCoresLabel(undefined), '未绑定');
+  assert.equal(cpuCoresLabel([]), '未绑定');
+  assert.equal(cpuCoresLabel([0, 2]), '0、2');
+  assert.equal(cpuCoresText([0, 2, 4]), '0 2 4');
+  assert.equal(cpuCoresText(undefined), '');
+  assert.equal(validateCpuCoresText('0 2', true), undefined);
+  assert.match(validateCpuCoresText('0 x', true), /非负整数/);
+  // 旧 Runner：字段不渲染也不提交，残留文本不阻塞提交
+  assert.equal(validateCpuCoresText('', false), undefined);
+  assert.equal(validateCpuCoresText('0 2', false), undefined);
+});
+
+test('CPU 核心提交：未填写省略，清空已绑定提交空数组，缺能力不提交', () => {
+  assert.deepEqual(cpuCoresSubmission(undefined, ''), { ok: true });
+  assert.deepEqual(cpuCoresSubmission([], ''), { ok: true });
+  assert.deepEqual(cpuCoresSubmission([0, 1], ''), { ok: true, cores: [] });
+  assert.deepEqual(cpuCoresSubmission([0, 1], '3 1'), { ok: true, cores: [1, 3] });
+
+  assert.equal(featuresForMode(coreOptions, 'native').cpuCores, true);
+  assert.equal(featuresForMode(coreOptions, 'docker').cpuCores, true);
+  assert.equal(featuresForMode(coreOptions, 'pty').cpuCores, false);
+
+  const draft = baseDraft('native', { config: { ...baseDraft().config, cpuCores: '0 2' } });
+  const built = buildCreatePayload(draft, 'cores', { options: coreOptions, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.deepEqual(built.payload.config.cpuCores, [0, 2]);
+
+  const emptyBuilt = buildCreatePayload(baseDraft('native'), 'cores', { options: coreOptions, nodeOs: 'linux' });
+  assert.equal('cpuCores' in emptyBuilt.payload.config, false);
+
+  // PTY 不适用：即使草稿里残留文本也不提交
+  const ptyDraft = baseDraft('pty', { config: { ...baseDraft().config, cpuCores: '0 2' } });
+  const ptyBuilt = buildCreatePayload(ptyDraft, 'cores', { options: coreOptions, nodeOs: 'linux' });
+  assert.equal('cpuCores' in ptyBuilt.payload.config, false);
+
+  // 节点未声明运行时能力：不显示也不提交，草稿里的文本不提交也不阻塞
+  const oldDraft = baseDraft('native', { config: { ...baseDraft().config, cpuCores: '0 2' } });
+  const oldErrors = validateConfigDraft(
+    'native',
+    oldDraft.name,
+    oldDraft.config,
+    featuresForMode(options, 'native'),
+    oldDraft.workDir,
+  );
+  assert.equal(oldErrors.cpuCores, undefined);
+  const oldBuilt = buildCreatePayload(baseDraft('native'), 'cores', { options, nodeOs: 'linux' });
+  assert.equal('cpuCores' in oldBuilt.payload.config, false);
+
+  // 编辑侧写回：解除绑定传空数组，写回不丢其他字段
+  const edited = withCpuCores({ mode: 'docker', image: 'local', ports: [], mounts: [], networkMode: 'host', cpuCores: [0] }, []);
+  assert.deepEqual(edited.cpuCores, []);
+  assert.equal(edited.networkMode, 'host');
+  assert.equal('cpuCores' in withCpuCores({ mode: 'native', startCommand: 'x', cpuCores: [2] }, undefined), false);
+});
+
+test('停止命令 ^C：独立一行转 Ctrl+C 控制码，行内不转换，长度按发送内容', () => {
+  assert.equal(validateStopInput('^C'), undefined);
+  assert.equal(stopInputSentText(''), '');
+  assert.equal(stopInputSentText('^C'), '\u0003');
+  assert.equal(stopInputSentText('^C\n'), '\u0003');
+  assert.equal(stopInputSentText('quit'), 'quit\r');
+  assert.equal(stopInputSentText('quit\n'), 'quit\r');
+  assert.equal(stopInputSentText('stop\r\n'), 'stop\r');
+  assert.equal(stopInputSentText('quit\n^C'), 'quit\r\u0003');
+  assert.equal(stopInputSentText('^C\nquit\n'), '\u0003quit\r');
+  // 行内与带空白的 ^C 不转换，按普通文本补回车
+  assert.equal(stopInputSentText('say ^C please'), 'say ^C please\r');
+  assert.equal(stopInputSentText(' ^C'), ' ^C\r');
+  assert.equal(stopInputSentText('a^C'), 'a^C\r');
+  // 单独的 CR 不是独立一行（文本框不会产生），与面板后端一致按普通文本发送
+  assert.equal(stopInputSentText('^C\r'), '^C\r');
+  assert.equal(stopInputSentText('a\rb'), 'a\rb\r');
+  // 控制码只占 1 字节，不额外补回车
+  assert.equal(utf8Length(stopInputSentText('^C')), 1);
+  assert.equal(validateStopInput('x'.repeat(4095)), undefined);
+  assert.match(validateStopInput('x'.repeat(4096)), /4096 字节/);
+
+  // 前端原样提交，转换由面板后端按行完成
+  const ptyDraft = baseDraft('pty', { config: { ...baseDraft().config, stopInput: 'say hi\n^C' } });
+  const built = buildCreatePayload(ptyDraft, 'stop', { options, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.stopInput, 'say hi\n^C');
+  assert.equal(editStopInputValue('pty', 'say hi\n^C'), 'say hi\n^C');
+});
+
+test('Docker 网络：能力声明时可选 bridge/host 并真实提交，host 与端口映射互斥', () => {
+  assert.equal(featuresForMode(coreOptions, 'docker').networkMode, true);
+  assert.equal(featuresForMode(options, 'docker').networkMode, false);
+  assert.equal(featuresForMode(coreOptions, 'native').networkMode, false);
+
+  // 展示口径：缺省等价 bridge；host 说明端口映射不生效；未识别值原样展示
+  assert.equal(networkModeLabel(undefined), 'bridge（桥接网络，默认）');
+  assert.equal(networkModeLabel('bridge'), 'bridge（桥接网络）');
+  assert.equal(networkModeLabel('host'), 'host（主机网络，端口映射不生效）');
+  assert.match(networkModeLabel('vlan'), /未识别的网络类型/);
+
+  // 新建默认 bridge；节点声明能力时显式提交所选值
+  const built = buildCreatePayload(dockerDraft(), 'net', { options: coreOptions, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.config.networkMode, 'bridge');
+
+  const hostDraft = dockerDraft({
+    config: { ...dockerDraft().config, ports: [], networkMode: 'host' },
+  });
+  const hostBuilt = buildCreatePayload(hostDraft, 'net', { options: coreOptions, nodeOs: 'linux' });
+  assert.equal(hostBuilt.ok, true);
+  assert.equal(hostBuilt.payload.config.networkMode, 'host');
+  assert.deepEqual(hostBuilt.payload.config.ports, []);
+
+  // host 与已有端口映射冲突：阻止提交、报出明确原因，端口行原样保留不静默丢弃
+  const conflictDraft = dockerDraft({ config: { ...dockerDraft().config, networkMode: 'host' } });
+  const conflict = buildCreatePayload(conflictDraft, 'net', { options: coreOptions, nodeOs: 'linux' });
+  assert.equal(conflict.ok, false);
+  assert.match(conflict.errors.networkMode, /host 主机网络.*不允许端口映射/);
+  assert.equal(conflictDraft.config.ports.length, 1);
+
+  // 桥接仍可带端口
+  const bridgePorts = buildCreatePayload(dockerDraft(), 'net', { options: coreOptions, nodeOs: 'linux' });
+  assert.equal(bridgePorts.payload.config.ports.length, 1);
+
+  // 节点未声明能力：不提交该字段，草稿残留的 host 不伪造提交、也不因此阻塞
+  for (const draft of [hostDraft, conflictDraft]) {
+    const legacy = buildCreatePayload(draft, 'net', { options, nodeOs: 'linux' });
+    assert.equal(legacy.ok, true);
+    assert.equal('networkMode' in legacy.payload.config, false);
+  }
+
+  // 编辑转换往返：已有 host 保留，切回 bridge 生效，原未设置时按 bridge 显示且不新增字段
+  const savedHost = { mode: 'docker', image: 'local', ports: [], mounts: [], networkMode: 'host' };
+  const fromHost = configDraftFromValue('docker', savedHost, newWizardDraft().config);
+  assert.equal(fromHost.networkMode, 'host');
+  assert.equal(configValueFromDraft('docker', fromHost).networkMode, 'host');
+  const fromBridge = configDraftFromValue('docker', { ...savedHost, networkMode: 'bridge' }, fromHost);
+  assert.equal(fromBridge.networkMode, 'bridge');
+  assert.equal('networkMode' in configValueFromDraft('docker', fromBridge), false);
+  const fromUnset = configDraftFromValue(
+    'docker',
+    { mode: 'docker', image: 'local', ports: [], mounts: [] },
+    fromHost,
+  );
+  assert.equal(fromUnset.networkMode, 'bridge');
+  assert.equal('networkMode' in configValueFromDraft('docker', fromUnset), false);
+  assert.equal(buildInstanceConfig('docker', fromHost, featuresForMode(coreOptions, 'docker'), '/game').networkMode, 'host');
+  assert.equal(
+    'networkMode' in buildInstanceConfig('docker', fromHost, featuresForMode(options, 'docker'), '/game'),
+    false,
+  );
+
+  // 编辑写回不丢网络类型；host 带端口时本窗口先拦截，桥接带端口放行
+  assert.equal(withCpuCores(savedHost, [0, 2]).networkMode, 'host');
+  assert.equal(withCpuCores(savedHost, undefined).networkMode, 'host');
+  assert.match(
+    validateDockerNetwork({ ...savedHost, ports: [{ containerPort: 25565 }] }),
+    /host 主机网络.*不允许端口映射/,
+  );
+  assert.equal(validateDockerNetwork({ ...savedHost, ports: [] }), undefined);
+  assert.equal(
+    validateDockerNetwork({ mode: 'docker', image: 'local', ports: [{ containerPort: 25565 }], mounts: [] }),
+    undefined,
+  );
+  assert.equal(validateDockerNetwork({ mode: 'native', startCommand: 'x' }), undefined);
+
+  // 换节点回到默认 bridge，不把旧节点的 host 带过去
+  assert.equal(draftWithNode(hostDraft).config.networkMode, 'bridge');
 });

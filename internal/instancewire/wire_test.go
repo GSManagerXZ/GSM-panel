@@ -303,8 +303,8 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 	save := func(schema string) []*pb.Action {
 		return []*pb.Action{{Name: "instance.list"}, {Name: "instance.get"}, {Name: "instance.save", InputSchema: fields(t, schema)}, {Name: "instance.start", Asynchronous: true}, {Name: resourceGet}, {Name: "instance.forceStop"}, {Name: "instance.events.get"}, {Name: "instance.events.save"}}
 	}
-	native := append(save(`{"properties":{"config":{"properties":{"mode":{"enum":["native","pty"]},"limits":{},"stopOnStdinEof":{}}}}}`), &pb.Action{Name: "instance.controlCapabilities"}, &pb.Action{Name: "instance.stopGracefully", Asynchronous: true})
-	docker := append(save(`{"properties":{"config":{"properties":{"mode":{"enum":["docker"]},"limits":{},"env":{},"workingDir":{},"ports":{"items":{"properties":{"protocol":{"enum":["tcp","udp"]}}}}}}}}`), &pb.Action{Name: "image.list"}, &pb.Action{Name: "instance.stop", Asynchronous: true})
+	native := append(save(`{"properties":{"config":{"properties":{"mode":{"enum":["native","pty"]},"limits":{},"stopOnStdinEof":{},"cpuCores":{"type":"array","items":{"type":"integer"}}}}}}`), &pb.Action{Name: "instance.controlCapabilities"}, &pb.Action{Name: "instance.stopGracefully", Asynchronous: true})
+	docker := append(save(`{"properties":{"config":{"properties":{"mode":{"enum":["docker"]},"limits":{},"env":{},"workingDir":{},"cpuCores":{"type":"array","items":{"type":"integer"}},"networkMode":{"type":"string","enum":["bridge","host"]},"ports":{"items":{"properties":{"protocol":{"enum":["tcp","udp"]}}}}}}}}`), &pb.Action{Name: "image.list"}, &pb.Action{Name: "instance.stop", Asynchronous: true})
 	for _, legacy := range []bool{false, true} {
 		client := &agentclient.Client{
 			Node:    nodeStub{caps: []*pb.Capability{{PluginId: Native, Actions: native, StreamingMethods: []string{resourceMethod, terminalMethod}}, {PluginId: Docker, Actions: docker, StreamingMethods: []string{resourceMethod}}, {PluginId: Files, Actions: []*pb.Action{{Name: "file.list"}, {Name: "file.directoryCapabilities"}, {Name: "file.resolveDirectory"}, {Name: "file.createBoundDirectory"}, {Name: boundSubmit}, {Name: boundTask, Asynchronous: true}}}}},
@@ -318,7 +318,7 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 					if legacy {
 						out = `{"gracefulStop":false,"forceStop":false,"stopOnStdinEof":false,"eventPolicy":false}`
 					} else {
-						out = `{"gracefulStop":true,"forceStop":true,"stopOnStdinEof":false,"eventPolicy":true}`
+						out = `{"gracefulStop":true,"forceStop":true,"stopOnStdinEof":false,"cpuCores":true,"eventPolicy":true}`
 					}
 				case resourceGet:
 					if req.GetPluginId() != Native || !validID(req.GetInput().GetFields()["runId"].GetStringValue()) {
@@ -359,12 +359,12 @@ func TestCapabilitiesUseDeclaredAndProbedData(t *testing.T) {
 			t.Fatal("原生事件能力须 eventPolicy 与动作声明同时成立：", c)
 		}
 		if legacy {
-			if !slices.Equal(c.Modes, []string{"native", "pty"}) || len(c.Limits) != 0 || c.GracefulStop || c.ForceStop || c.DirectoryBinding || c.DirectoryPreview || !c.CanForceStopRun("docker") || c.CanForceStopRun("pty") {
+			if !slices.Equal(c.Modes, []string{"native", "pty"}) || len(c.Limits) != 0 || c.GracefulStop || c.ForceStop || c.ByMode["native"].CPUCores || c.DirectoryBinding || c.DirectoryPreview || !c.CanForceStopRun("docker") || c.CanForceStopRun("pty") {
 				t.Fatal(c)
 			}
 			continue
 		}
-		if !slices.Equal(c.Modes, []string{"native", "pty", "docker"}) || !slices.Equal(c.Limits, []string{"native", "docker"}) || !c.UDP || !c.Env || !c.WorkingDir || c.ByMode["docker"].Terminal || !c.ByMode["native"].Resources || !c.DirectoryBinding || c.DirectoryGeneration != "a" || !slices.Equal(c.Images, []string{"game:latest", "sha256:2"}) {
+		if !slices.Equal(c.Modes, []string{"native", "pty", "docker"}) || !slices.Equal(c.Limits, []string{"native", "docker"}) || !c.UDP || !c.Env || !c.WorkingDir || !c.ByMode["native"].CPUCores || !c.ByMode["docker"].CPUCores || !c.ByMode["docker"].NetworkMode || c.ByMode["docker"].Terminal || !c.ByMode["native"].Resources || !c.DirectoryBinding || c.DirectoryGeneration != "a" || !slices.Equal(c.Images, []string{"game:latest", "sha256:2"}) {
 			t.Fatal(c)
 		}
 		raw, err := json.Marshal(c)
@@ -430,24 +430,43 @@ func TestDockerStopInputRequiresDeclaredAsyncStopAndTerminal(t *testing.T) {
 }
 
 func TestValidateConfigAndOldTCP(t *testing.T) {
-	c := Caps{Modes: []string{"native", "pty", "docker"}, ByMode: map[string]ModeCaps{"native": {Limits: true}, "docker": {Limits: true}, "pty": {Terminal: true}}}
+	c := Caps{Modes: []string{"native", "pty", "docker"}, ByMode: map[string]ModeCaps{"native": {Limits: true, CPUCores: true}, "docker": {Limits: true, CPUCores: true, NetworkMode: true}, "pty": {Terminal: true}}}
 	for _, item := range []struct {
 		mode, conf string
 		valid      bool
 	}{
 		{"native", `{"mode":"native","program":"test","args":[],"limits":{"memoryBytes":"4096"}}`, true},
+		{"native", `{"mode":"native","program":"test","args":[],"cpuCores":[0,2,4]}`, true},
+		{"native", `{"mode":"native","program":"test","args":[],"cpuCores":[0,2,2]}`, false},
+		{"native", `{"mode":"native","program":"test","args":[],"cpuCores":[1.5]}`, false},
+		{"native", `{"mode":"native","program":"test","args":[],"cpuCores":[-1]}`, false},
+		{"native", `{"mode":"native","program":"test","args":[],"cpuCores":[]}`, true},
+		{"pty", `{"mode":"pty","program":"test","args":[],"cpuCores":[0]}`, false},
 		{"native", `{"mode":"native","program":"test"}`, false},
 		{"native", `{"mode":"native","program":"test","args":[],"stopOnStdinEof":true}`, false},
 		{"pty", `{"mode":"pty","program":"test","args":["&"]}`, true},
 		{"pty", `{"mode":"pty","program":"test","args":["&"],"cols":500,"rows":300}`, true},
 		{"pty", `{"mode":"pty","program":"test","args":[],"limits":{"taskLimit":2}}`, false},
 		{"docker", `{"mode":"docker","image":"test","ports":[{"hostPort":4321,"containerPort":1234,"protocol":"tcp"}]}`, true},
+		{"docker", `{"mode":"docker","image":"test","networkMode":"bridge","cpuCores":[0,2,4]}`, true},
+		{"docker", `{"mode":"docker","image":"test","networkMode":"host","ports":[]}`, true},
+		{"docker", `{"mode":"docker","image":"test","networkMode":"host","ports":[{"hostPort":1,"containerPort":2}]}`, false},
+		{"docker", `{"mode":"docker","image":"test","networkMode":"none"}`, false},
 		{"docker", `{"mode":"docker","image":"test","ports":[{"hostPort":4321,"containerPort":1234,"protocol":"udp"}]}`, false},
 		{"docker", `{"mode":"docker","image":"test","env":{"TOKEN":" a b "}}`, false},
 	} {
 		if err := ValidateConfig(item.mode, data(t, item.conf), c); (err == nil) != item.valid {
 			t.Fatal(item, err)
 		}
+	}
+	c.ByMode["native"] = ModeCaps{}
+	if err := ValidateConfig("native", data(t, `{"mode":"native","program":"test","args":[],"cpuCores":[0]}`), c); err == nil {
+		t.Fatal("旧 Runner 未报告 CPU 核心支持，不能提交绑定")
+	}
+	c.ByMode["native"] = ModeCaps{CPUCores: true}
+	c.ByMode["docker"] = ModeCaps{}
+	if err := ValidateConfig("docker", data(t, `{"mode":"docker","image":"test","networkMode":"bridge"}`), c); err == nil {
+		t.Fatal("旧 Docker schema 未声明网络模式，不能发送字段")
 	}
 	m := data(t, `{"config":{"ports":[{"protocol":"tcp","hostPort":1,"containerPort":2}]}}`)
 	req, err := request(Docker, "instance.save", "key", m)

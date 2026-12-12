@@ -132,7 +132,7 @@ func TestCatalogRecoverDirectoryOnlyUnknownDoesNotDispatch(t *testing.T) {
 
 func TestCatalogConfigDigestNormalizesWireDefaultsNotEnvironment(t *testing.T) {
 	before := map[string]any{"mode": "docker", "image": "local:1", "env": map[string]any{"SECRET": "prior"}, "mounts": []any{map[string]any{"source": "/host", "target": "/data"}}, "ports": []any{map[string]any{"hostPort": float64(53), "containerPort": float64(53), "protocol": "tcp"}}}
-	after := map[string]any{"mode": "docker", "image": "local:1", "args": []any{}, "env": map[string]any{"SECRET": "prior"}, "mounts": []any{map[string]any{"source": "/host", "target": "/data", "readOnly": false}}, "ports": []any{map[string]any{"hostPort": float64(53), "containerPort": float64(53)}}}
+	after := map[string]any{"mode": "docker", "image": "local:1", "args": []any{}, "networkMode": "bridge", "cpuCores": []any{}, "env": map[string]any{"SECRET": "prior"}, "mounts": []any{map[string]any{"source": "/host", "target": "/data", "readOnly": false}}, "ports": []any{map[string]any{"hostPort": float64(53), "containerPort": float64(53)}}}
 	a, err := catalogConfigDigest("docker", before)
 	b, err2 := catalogConfigDigest("docker", after)
 	if err != nil || err2 != nil || a != b {

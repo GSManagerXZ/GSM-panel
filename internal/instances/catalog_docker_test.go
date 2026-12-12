@@ -140,6 +140,39 @@ func TestCatalogDockerStopInputSaveAndCompatibility(t *testing.T) {
 	}
 }
 
+func TestCatalogDockerCpuAndHostNetworkRoundTrip(t *testing.T) {
+	s, w, actor, in := catalogFixture(t)
+	w.c.Modes = []string{"docker"}
+	w.c.ByMode = map[string]instancewire.ModeCaps{"docker": {CPUCores: true, NetworkMode: true, WorkingDir: true}}
+	w.c.Images = []string{"game:latest"}
+	in.Mode = "docker"
+	in.Config = map[string]any{"mode": "docker", "image": "game:latest", "networkMode": "host", "cpuCores": []any{0, 2, 4}, "mounts": []any{
+		map[string]any{"useWorkDir": true, "target": "/data"},
+	}}
+	var saved map[string]any
+	w.call = func(action, _ string, input map[string]any) (map[string]any, error) {
+		if action != "instance.save" {
+			t.Fatal("意外的节点调用", action)
+		}
+		saved = input["config"].(map[string]any)
+		reply := catalogReply(w.saveID, 1, input)
+		var err error
+		w.snap, err = instancewire.DecodeSnapshot(instancewire.Docker, reply)
+		return reply, err
+	}
+	created, err := s.Create(t.Context(), actor, in)
+	if err != nil || created.Status != opCompleted {
+		t.Fatal(created, err)
+	}
+	if saved["networkMode"] != "host" || !reflect.DeepEqual(saved["cpuCores"], []any{0, 2, 4}) {
+		t.Fatal("应向 Agent 无损提交 CPU 与 host 网络配置", saved)
+	}
+	view, err := s.Detail(t.Context(), actor, created.InstanceID)
+	if err != nil || view.Config["networkMode"] != "host" || !reflect.DeepEqual(view.Config["cpuCores"], []any{0, 2, 4}) {
+		t.Fatal("编辑/详情必须保留 CPU 与网络配置", view.Config, err)
+	}
+}
+
 func TestCatalogWorkDirMountRejectsAmbiguousSource(t *testing.T) {
 	mount := map[string]any{"useWorkDir": true, "source": "/other", "target": "/data"}
 	cfg := map[string]any{"mounts": []any{mount}}

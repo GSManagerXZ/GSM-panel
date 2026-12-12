@@ -5,7 +5,7 @@
  */
 import { formatBytes } from '../../../lib/format';
 import type { InstanceConfig, InstanceLimits, InstanceSummary } from '../../../api/instances';
-import { instanceModeLabel } from '../model';
+import { cpuCoresLabel, instanceModeLabel, networkModeLabel } from '../model';
 
 export * from './power';
 
@@ -58,11 +58,13 @@ export function savedConfigRows(config: InstanceConfig | undefined): Array<[stri
     const envCount = Object.keys(config.env ?? {}).length;
     return [
       ['镜像', config.image],
+      ['网络类型', networkModeLabel(config.networkMode)],
       ['启动命令', command],
       ['端口', ports],
       ['挂载', mounts],
       ['环境变量', envCount === 0 ? '（未配置）' : `${envCount} 个（值不显示）`],
       ['容器内工作目录', config.workingDir ?? '（镜像默认）'],
+      ['CPU 核心', cpuCoresLabel(config.cpuCores)],
       ['启动限额', limitsText(config.limits)],
     ];
   }
@@ -71,6 +73,7 @@ export function savedConfigRows(config: InstanceConfig | undefined): Array<[stri
     ['工作目录', config.cwd ?? '（实例工作目录）'],
     ['记录日志', config.recordLogs === true ? '是' : config.recordLogs === false ? '否' : '未设置'],
     ['关闭标准输入即停止', config.stopOnStdinEof === true ? '是' : '否'],
+    ['CPU 核心', cpuCoresLabel(config.cpuCores)],
     ['启动限额', limitsText(config.limits)],
   ];
 }

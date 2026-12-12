@@ -5,6 +5,7 @@
  */
 import type {
   CreateInstancePayload,
+  DockerNetworkMode,
   InstanceCapabilities,
   InstanceConfig,
   InstanceDirectoryEntry,
@@ -452,7 +453,21 @@ const NO_FEATURES: InstanceFeatures = {
   workingDir: false,
   stopInput: false,
   recordLogs: false,
+  managedStdin: false,
+  cpuCores: false,
+  networkMode: false,
 };
+
+/**
+ * 运行时能力位可能以布尔或模式列表返回（多模式为后续扩展预留）；
+ * 只有明确 true 或非空列表才算可用，其余一律视为不支持。
+ */
+function capabilityOn(value: unknown): boolean {
+  if (value === true) {
+    return true;
+  }
+  return Array.isArray(value) && value.length > 0;
+}
 
 /** 该方式可用的字段能力；缺省能力按不支持处理，不显示假字段 */
 export function featuresForMode(
@@ -477,6 +492,9 @@ export function featuresForMode(
     recordLogs: mode === 'native',
     // 受管 stdin 只对普通原生进程有意义；节点明确声明能力才算可用
     managedStdin: mode === 'native' && caps.managedStdin === true,
+    // CPU 核心绑定按运行时动态能力声明：PTY 不适用，native 与 Docker 各自判断
+    cpuCores: (mode === 'native' || mode === 'docker') && capabilityOn(caps.cpuCores),
+    networkMode: mode === 'docker' && capabilityOn(caps.networkMode),
   };
 }
 
@@ -490,6 +508,9 @@ export function featuresFromCapabilities(caps?: InstanceCapabilities): InstanceF
     stopInput: caps?.stopInput === true,
     recordLogs: true,
     managedStdin: caps?.managedStdin === true,
+    // 详情能力表不带运行时 CPU/网络能力；由编辑弹窗单独读取节点选项补齐
+    cpuCores: false,
+    networkMode: false,
   };
 }
 
@@ -730,6 +751,10 @@ export interface ConfigDraft {
   cpuMillicores: string;
   memoryMiB: string;
   taskLimit: string;
+  /** 绑定的 CPU 核心序号文本，空格分隔（例如 0 2 4）；保留原文便于连续输入 */
+  cpuCores: string;
+  /** Docker 网络类型；节点声明该能力时才提交，缺省按 bridge */
+  networkMode: DockerNetworkMode;
   stopInput: string;
 }
 
@@ -748,8 +773,122 @@ export function emptyConfigDraft(): ConfigDraft {
     cpuMillicores: '',
     memoryMiB: '',
     taskLimit: '',
+    cpuCores: '',
+    networkMode: 'bridge',
     stopInput: '',
   };
+}
+
+/** CPU 核心表格与提交共用的解析结果；空文本表示不设置（不是 0 号核） */
+export interface CpuCoresParse {
+  ok: boolean;
+  error?: string;
+  /** undefined 表示文本为空、不设置；空数组表示显式解除绑定 */
+  cores?: number[];
+}
+
+/**
+ * 解析空格分隔的 CPU 核心序号：非负整数，去重并按升序归整。
+ * 空文本返回 undefined（不设置）；非法项说明是哪一项无法识别。
+ */
+export function parseCpuCoresText(text: string): CpuCoresParse {
+  const value = text.trim();
+  if (value === '') {
+    return { ok: true };
+  }
+  const cores: number[] = [];
+  for (const token of value.split(/\s+/)) {
+    if (!/^\d+$/.test(token)) {
+      return {
+        ok: false,
+        error: `CPU 核心必须是空格分隔的非负整数，例如 0 2 4；「${token}」不是有效序号。`,
+      };
+    }
+    const parsed = Number(token);
+    if (!Number.isSafeInteger(parsed) || parsed > 65535) {
+      return {
+        ok: false,
+        error: `CPU 核心序号「${token}」超出 0–65535 的范围；请填写节点上真实存在的核心序号。`,
+      };
+    }
+    cores.push(parsed);
+  }
+  return { ok: true, cores: Array.from(new Set(cores)).sort((left, right) => left - right) };
+}
+
+/**
+ * 编辑时的核心提交值：清空原有绑定要显式提交空数组，未绑定过的实例则省略该字段。
+ * 不把「未设置」和「解除绑定」混成同一个请求。
+ */
+export function cpuCoresSubmission(original: number[] | undefined, text: string): CpuCoresParse {
+  const parsed = parseCpuCoresText(text);
+  if (!parsed.ok || parsed.cores !== undefined) {
+    return parsed;
+  }
+  return (original ?? []).length > 0 ? { ok: true, cores: [] } : { ok: true };
+}
+
+/** 把核心绑定写进配置：undefined 表示不提交该字段 */
+export function withCpuCores<T extends InstanceConfig>(config: T, cores: number[] | undefined): T {
+  const next: InstanceConfig = { ...config };
+  if (cores === undefined) {
+    delete next.cpuCores;
+  } else {
+    next.cpuCores = cores;
+  }
+  return next as T;
+}
+
+/** 核心绑定的展示文本；未绑定与空数组都写「未绑定」，不填 0 号核 */
+export function cpuCoresLabel(cores: number[] | undefined): string {
+  const list = (cores ?? []).filter((core) => Number.isInteger(core) && core >= 0);
+  return list.length === 0 ? '未绑定' : list.join('、');
+}
+
+/** 核心数字数组转回输入框文本 */
+export function cpuCoresText(cores: number[] | undefined): string {
+  return (cores ?? []).filter((core) => Number.isInteger(core) && core >= 0).join(' ');
+}
+
+/** Docker 网络类型的展示口径：缺省等价 bridge，host 说明端口映射不生效 */
+export function networkModeLabel(mode: string | undefined): string {
+  const value = (mode ?? '').trim();
+  if (value === 'host') {
+    return 'host（主机网络，端口映射不生效）';
+  }
+  if (value === 'bridge') {
+    return 'bridge（桥接网络）';
+  }
+  return value === '' ? 'bridge（桥接网络，默认）' : `${value}（未识别的网络类型）`;
+}
+
+/**
+ * host 主机网络不允许端口映射（面板后端同样拒绝）。
+ * 不静默丢弃已有端口：保留端口行，只阻止提交并给出恢复方式。
+ */
+export const DOCKER_HOST_PORTS_CONFLICT =
+  '当前为 host 主机网络，不允许端口映射；请先删除全部端口映射，或把网络类型切回桥接后再保存。';
+
+/** 已有配置的 host + 端口冲突检查；桥接、未设置或非 Docker 通过 */
+export function validateDockerNetwork(config: InstanceConfig | undefined): string | undefined {
+  if (config === undefined || config.mode !== 'docker') {
+    return undefined;
+  }
+  return config.networkMode === 'host' && (config.ports ?? []).length > 0
+    ? DOCKER_HOST_PORTS_CONFLICT
+    : undefined;
+}
+
+/**
+ * 校验核心输入文本；只在 native/docker 且节点声明能力时使用。
+ * 节点未声明能力时不渲染也不提交该字段，残留文本不阻塞提交、也不假装生效。
+ */
+export function validateCpuCoresText(text: string, supported: boolean): string | undefined {
+  if (!supported) {
+    return undefined;
+  }
+  const parsed = parseCpuCoresText(text);
+  return parsed.ok ? undefined : parsed.error;
 }
 
 function memoryMiBText(bytes: string | undefined): string {
@@ -799,6 +938,8 @@ export function configValueFromDraft(mode: InstanceMode, config: ConfigDraft): I
       ...(buildLimits(config) === undefined ? {} : { limits: buildLimits(config) }),
       ...(Object.keys(env).length === 0 ? {} : { env }),
       ...(config.workingDir.trim() === '' ? {} : { workingDir: config.workingDir }),
+      // 只在非默认值出现，保持 bridge 等价于省略该字段
+      ...(config.networkMode === 'host' ? { networkMode: 'host' as const } : {}),
     };
   }
   return {
@@ -847,6 +988,7 @@ export function configDraftFromValue(
         value.limits?.cpuMillicores === undefined ? '' : String(value.limits.cpuMillicores),
       memoryMiB: memoryMiBText(value.limits?.memoryBytes),
       taskLimit: value.limits?.taskLimit === undefined ? '' : String(value.limits.taskLimit),
+      networkMode: value.networkMode === 'host' ? 'host' : 'bridge',
       stopInput: previous.stopInput,
     };
   }
@@ -990,14 +1132,43 @@ export function utf8Length(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-/** 按停机时的回车转换校验，但保存原文。 */
+/** 单独一行精确的 ^C 表示 Ctrl+C；行内出现的 ^C 不转换 */
+export const STOP_INPUT_CTRL_C_LINE = '^C';
+
+/** 单独一行 ^C 对应的控制码（ETX），不补回车 */
+const STOP_INPUT_CTRL_C = '\u0003';
+
+/**
+ * 停止命令实际发送的文本：单独一行 ^C 只写一个 Ctrl+C 控制码且不补回车，
+ * 其余行按终端回车结束。面板后端负责同一份转换，这里按同一规则计算字节上限。
+ */
+export function stopInputSentText(value: string): string {
+  if (value === '') {
+    return '';
+  }
+  const normalized = value.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  let sent = '';
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === STOP_INPUT_CTRL_C_LINE) {
+      sent += STOP_INPUT_CTRL_C;
+      continue;
+    }
+    sent += line.replace(/\r$/, '');
+    if (index < lines.length - 1 || !normalized.endsWith('\n')) {
+      sent += '\r';
+    }
+  }
+  return sent;
+}
+
+/** 按停机时的回车与控制码转换校验，但保存原文。 */
 export function validateStopInput(value: string): string | undefined {
   if (value === '') return undefined;
   if (value.includes('\0')) return '停止命令不能包含空字符。';
-  const converted = value.replace(/\r\n|\n/g, '\r');
-  const input = converted.endsWith('\r') ? converted : `${converted}\r`;
-  if (utf8Length(value) > 4096 || utf8Length(input) > 4096) {
-    return '停止命令原文和换行转换并补回车后的 UTF-8 内容均不能超过 4096 字节。';
+  if (utf8Length(value) > 4096 || utf8Length(stopInputSentText(value)) > 4096) {
+    return '停止命令原文和发送（单独一行 ^C 转 Ctrl+C 控制码、其余行补回车）后的 UTF-8 内容均不能超过 4096 字节。';
   }
   return undefined;
 }
@@ -1039,6 +1210,12 @@ export function validateConfigDraft(
     if (stopError !== undefined) errors.stopInput = stopError;
   } else if (mode === 'docker' && config.stopInput !== '') {
     errors.stopInput = '当前节点不支持停止命令；请清空命令或更新节点插件。';
+  }
+
+  // CPU 核心绑定按运行时能力开放：PTY 不适用，native 与 Docker 各自核对
+  if (mode === 'native' || mode === 'docker') {
+    const cpuError = validateCpuCoresText(config.cpuCores, features.cpuCores === true);
+    if (cpuError !== undefined) errors.cpuCores = cpuError;
   }
 
   if (mode === 'docker') {
@@ -1127,6 +1304,10 @@ export function validateConfigDraft(
     if (features.limits) {
       const limitErrors = validateLimits(config);
       Object.assign(errors, limitErrors);
+    }
+    // host 不允许端口映射：只阻止提交，端口行原样保留由用户处置
+    if (features.networkMode === true && config.networkMode === 'host' && config.ports.length > 0) {
+      errors.networkMode = DOCKER_HOST_PORTS_CONFLICT;
     }
     return errors;
   }
@@ -1222,6 +1403,7 @@ export function buildInstanceConfig(
       }
     }
     const limits = features.limits ? buildLimits(config) : undefined;
+    const cores = features.cpuCores === true ? parseCpuCoresText(config.cpuCores).cores : undefined;
     return {
       mode: 'docker',
       image: config.image.trim(),
@@ -1243,10 +1425,16 @@ export function buildInstanceConfig(
       ...(features.workingDir && config.workingDir.trim() !== ''
         ? { workingDir: config.workingDir.trim() }
         : {}),
+      ...(cores === undefined ? {} : { cpuCores: cores }),
+      // 节点声明网络类型能力时才提交所选值；未声明的旧节点不提交，避免伪造 host
+      ...(features.networkMode === true ? { networkMode: config.networkMode } : {}),
     };
   }
 
   const limits = mode === 'native' && features.limits ? buildLimits(config) : undefined;
+  const cores = mode === 'native' && features.cpuCores === true
+    ? parseCpuCoresText(config.cpuCores).cores
+    : undefined;
   return {
     mode,
     startCommand: config.startCommand,
@@ -1257,6 +1445,8 @@ export function buildInstanceConfig(
       ? { managedStdin: config.managedStdin === true }
       : {}),
     ...(limits === undefined ? {} : { limits }),
+    // PTY 不适用核心绑定；未填写时省略该字段
+    ...(cores === undefined ? {} : { cpuCores: cores }),
   };
 }
 
@@ -1464,7 +1654,8 @@ export function draftWithNode(draft: WizardDraft): WizardDraft {
     workDirSource: 'suggested',
     directoryGeneration: undefined,
     createDirectory: false,
-    config: { ...draft.config, stopInput: '' },
+    // 停止命令、核心绑定与网络类型都按节点运行时能力声明，换节点后不带旧节点的值
+    config: { ...draft.config, stopInput: '', cpuCores: '', networkMode: 'bridge' },
   };
 }
 

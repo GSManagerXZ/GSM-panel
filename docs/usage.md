@@ -2,6 +2,27 @@
 
 ## 当前交付状态
 
+### 实例 CPU 绑定、Docker 网络与 Ctrl+C 停止（2026-12-12）
+
+**功能说明。** 普通原生进程和 Docker 实例可选填写 CPU 核心序号，多个编号用空格分隔，例如 `0 2 4`；只影响下一次启动，核心是否存在及可用范围由节点校验。PTY 不支持此字段。Docker 实例可选 bridge 桥接或 host 主机网络；需节点插件声明 `networkMode` 能力。host 模式下容器使用宿主网络，不支持 Docker 端口映射；切换前请显式移除所有映射，面板不会静默丢弃。正常停止命令中，单独一行精确写 `^C` 可发送 Ctrl+C（字节 `0x03`），不会附加回车；含 `^C` 的普通文本不会被替换。停止仍绑定原运行代次；未知回执请核对原操作，不要盲目重复。
+
+**更新步骤。** 更新 Panel 及节点插件前检查并核对在途实例操作。先使用同平台 Agent 安装入口安装/更新 `process.native 0.3.5` 和 `process.docker 0.2.7`。普通进程若旧 Runner 仍持有活动实例，插件 Worker 更新不会强制替换它；安排业务停机窗口，等待这些运行实例退出后再重载原生插件，并在实例能力中确认 CPU 绑定可用。桥接网络与 Docker 创建仍兼容旧插件；选择 Host 或使用 CPU 绑定须更新 Docker 插件，并确认节点能力中已报告网络模式。CPU 绑定及网络模式在实例保存后供后续启动读取，不改当前运行代次。Panel 此次交付为独立二进制（非离线安装包）：备份面板数据并核对在途操作，停止旧面板后，使用新程序指向原数据目录启动；若设置了 `GSM_PANEL_DATA_DIR`，沿用原值。
+
+**回退。** 先停止新建或编辑含 CPU 绑定/host 网络的操作，确认所有受影响实例的配置、在途任务和运行状态；通过同一 Agent 安装入口恢复兼容插件版本前，先用新版解除 CPU 绑定并将网络恢复为 bridge，确认实例已保存后再回退，避免旧插件遇到不识别的配置。Panel 回退时先核对在途任务、停止新程序，再恢复旧独立二进制并指向原数据目录；旧面板不提供本轮表单和 `^C` 转换。回退不会自行停止实例或清理数据。
+
+**构建与验证。** Panel 0.1.8 / SQLite schema 1；Windows x86_64 本机构建、Linux x86_64 交叉构建，Windows `release-info` 返回 `0.1.8` / schema `1` / Panel upgrade protocol `1`。Go 配置/能力/停止定向测试通过；前端实例、详情、端口、OpenAPI 测试共 76 项通过，TypeScript 检查及 Remote/Host 构建通过。Panel 正式离线包未生成：此前 `npm ci` 在移除被正在运行的 Vite 使用的 Rolldown `.node` 文件时返回 EPERM；未停止该既有进程或重试破坏性安装，本轮交付双平台独立二进制而非离线安装包/入口。未实测浏览器或真实节点；CPU 调度、旧 Runner 换代及 PTY/容器对 Ctrl+C 的实际响应仍待负责人验收。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板 EXE](../dist/docker-host-network-20261212/gsm-panel-windows-amd64.exe) | `33b7347f19fdc84cdcd92eac9fed65a5e2aa1bcf88c7a5992077cde38ad3ea9c` |
+| Linux x86_64 | [独立面板 ELF](../dist/docker-host-network-20261212/gsm-panel-linux-amd64) | `1466bc8a70c0225e48a0b068d4f9eb9601be76474687ae4d57be8492597eb10c` |
+| Windows x86_64 | [Agent 增量插件包](../../GSM-agent/dist/instance-cpu-035-final/windows/gsm-agent-windows-x86_64.zip) | `6b602bf1b45ea7515486efd53042a13f796333ed59ede06e4537bbcdb04a87f7` |
+| Windows x86_64 | [Agent 安装入口](../../GSM-agent/dist/instance-cpu-035-final/windows/gsm-setup.exe) | `66710885cf20e39564ac68ed98b1ac4ed0c3e6d93ee028c1e0750a34247aca25` |
+| Linux x86_64 | [Agent 增量插件包](../../GSM-agent/dist/instance-cpu-035-final/linux/gsm-agent-linux-x86_64.tar.gz) | `7afbc066cfb575d16bdd61e403b4fe77cdbeac43efa769eadd41d9775c8d0be9` |
+| Linux x86_64 | [Agent 安装入口](../../GSM-agent/dist/instance-cpu-035-final/linux/gsm-setup.sh) | `5d47891db8da441f2ce179c0e9371806a4af0b52e7b156e373f205fece3d662e` |
+
+Agent 插件包适用于 Agent ≥ 0.8.0，同平台插件包与 `gsm-setup` 安装入口需置于同一目录；Panel 独立程序不是受管离线安装包，不能用其覆盖受管安装路径。
+
 ### Steam 游戏部署
 
 #### Linux Steam 实例改为直接启动游戏（2026-12-12）

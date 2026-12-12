@@ -63,6 +63,7 @@ import {
   instanceModeMeta,
   isUncertainCreateStatus,
   newWizardDraft,
+  networkModeLabel,
   nodeChoiceMeta,
   operationOutcome,
   operationStepStatusMeta,
@@ -794,6 +795,18 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             workDirSource={draft.workDirSource}
             imageOptions={nodeOptions?.images ?? []}
             idPrefix="instance-create-config"
+            cpuCores={
+              draft.mode === 'pty' || modeFeatures.cpuCores !== true
+                ? undefined
+                : {
+                    text: draft.config.cpuCores,
+                    onChange: (next) =>
+                      setDraft((previous) => ({
+                        ...previous,
+                        config: { ...previous.config, cpuCores: next },
+                      })),
+                  }
+            }
             onChange={(next) =>
               setDraft((previous) => ({
                 ...previous,
@@ -801,6 +814,12 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
               }))
             }
           />
+
+          {draft.mode !== 'pty' && modeFeatures.cpuCores !== true ? (
+            <p className={styles.fieldHelp}>
+              该节点未声明 CPU 核心绑定能力（可能为旧 Runner）；本次不显示该字段。更新节点插件并重新读取能力后可设置。
+            </p>
+          ) : null}
 
           {draft.mode === 'pty' ? (
             <p className={styles.fieldHelp}>
@@ -839,7 +858,8 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                 {draft.mode === 'docker'
                   ? '正常停机时发送到原容器主进程终端；超时不会自动强制停止。留空使用 Docker 原停止方式。'
                   : '正常停机时发送到原 PTY；留空时手动停止会强制结束，重启等操作仍按正常停止流程处理。'}
-                保存原文，发送时换行转为回车并在末尾补回车；原文及转换后均最多 4096 字节，不含空字符。
+                保存原文；发送时单独一行的 ^C 转为 Ctrl+C 控制码（不补回车），其余行的换行转为回车并在末尾补回车，
+                行内的 ^C 不转换。原文与发送内容均最多 4096 字节，不含空字符。
                 当前原文 {new TextEncoder().encode(draft.config.stopInput).length} 字节。
                 {draft.mode === 'docker' && !modeFeatures.stopInput ? ' 当前节点不支持，请清空此草稿或更新节点插件。' : ''}
               </p>
@@ -889,6 +909,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         nodeId={draft.nodeId}
         users={usersResource.items}
         requestId={requestId}
+        networkModeSupported={modeFeatures.networkMode === true}
         presetName={
           draft.gamePresetId === ''
             ? '通用（未选择游戏预设）'
@@ -1358,6 +1379,7 @@ function ConfirmationSummary({
   users,
   requestId,
   presetName,
+  networkModeSupported,
 }: {
   draft: WizardDraft;
   nodeName: string;
@@ -1365,6 +1387,8 @@ function ConfirmationSummary({
   users: { id: number; username: string }[];
   requestId: string;
   presetName: string;
+  /** 节点声明 networkMode 能力时摘要展示所选模式；未声明时不提交该字段 */
+  networkModeSupported: boolean;
 }) {
   const expiry = instanceExpiryMeta({
     expiresAt: draft.expiresAt?.toISOString(),
@@ -1408,6 +1432,20 @@ function ConfirmationSummary({
         <Fact label="运行参数">{configSummary(draft)}</Fact>
         {draft.mode === 'docker' ? <Fact label="数据挂载">{draft.config.mounts.map((mount) => `${mount.useWorkDir ? '使用工作目录' : `宿主目录 ${mount.source}`} → 容器内 ${mount.target || '未填写'}${mount.readOnly ? '（只读）' : ''}`).join('；') || '未添加'}</Fact> : null}
         <Fact label="资源限额">{limitsSummary(draft)}</Fact>
+        {draft.mode === 'native' || draft.mode === 'docker' ? (
+          <Fact label="CPU 核心">
+            {draft.config.cpuCores.trim() === ''
+              ? '不绑定（未设置）'
+              : `核心 ${draft.config.cpuCores.trim()}`}
+          </Fact>
+        ) : null}
+        {draft.mode === 'docker' ? (
+          <Fact label="网络类型">
+            {networkModeSupported
+              ? networkModeLabel(draft.config.networkMode)
+              : 'bridge（节点默认，不提交该字段）'}
+          </Fact>
+        ) : null}
         <Fact label="分配对象">{memberNames.join('、')}</Fact>
         <Fact label="期限">
           {expiry.at === undefined ? '不限期' : formatUtcTimestamp(expiry.at.toISOString())}

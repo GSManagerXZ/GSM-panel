@@ -32,6 +32,9 @@ func catalogConfigDigest(mode string, config map[string]any) (string, error) {
 		}
 	}
 	set(c, "limits", map[string]any{})
+	if cores, ok := c["cpuCores"].([]any); ok && len(cores) == 0 {
+		delete(c, "cpuCores")
+	}
 	if limits, ok := c["limits"].(map[string]any); ok {
 		if memory, ok := limits["memoryBytes"].(string); ok {
 			if bytes, err := strconv.ParseUint(memory, 10, 64); err == nil {
@@ -44,6 +47,7 @@ func catalogConfigDigest(mode string, config map[string]any) (string, error) {
 		set(c, "recordLogs", true)
 		set(c, "stopOnStdinEof", false)
 	case "docker":
+		set(c, "networkMode", "bridge")
 		for _, key := range []string{"args", "mounts", "ports"} {
 			set(c, key, []any{})
 		}

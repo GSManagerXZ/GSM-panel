@@ -5,6 +5,8 @@ import {
   Input,
   TextArea,
   InputNumber,
+  Radio,
+  RadioGroup,
   Select,
   Tag,
   Typography,
@@ -12,6 +14,7 @@ import {
 import { IconPlus, IconDelete } from '@douyinfe/semi-icons';
 import type {
   DockerInstanceConfig,
+  DockerNetworkMode,
   InstanceConfig,
   InstanceFeatures,
   InstanceMode,
@@ -24,6 +27,15 @@ import {
 } from './model';
 import { autoPortHint } from './portModel';
 import styles from './instances.module.css';
+
+/** CPU 核心绑定的输入区：原文留在调用方，提交时才解析成数组 */
+export interface CpuCoresFieldProps {
+  /** 已输入的核心序号原文，空格分隔 */
+  text: string;
+  onChange: (next: string) => void;
+  /** 节点未声明运行时能力（旧 Runner）时的原因；给出后字段锁定为只读 */
+  unsupportedReason?: string;
+}
 
 export interface InstanceConfigFieldsProps {
   mode: InstanceMode;
@@ -39,6 +51,8 @@ export interface InstanceConfigFieldsProps {
   workDirSource?: WorkDirSource;
   /** Docker 镜像候选：节点本机已有镜像；不传时仍可手填 */
   imageOptions?: string[];
+  /** 当前方式是否提供 CPU 核心绑定；PTY 不适用，不传即不渲染 */
+  cpuCores?: CpuCoresFieldProps;
 }
 
 interface FieldProps {
@@ -145,10 +159,117 @@ export function InstanceConfigFields({
   workDir,
   workDirSource,
   imageOptions = [],
+  cpuCores,
 }: InstanceConfigFieldsProps) {
   const nativeValue = mode === 'docker' ? undefined : (value as NativeInstanceConfig);
   const dockerValue = mode === 'docker' ? (value as DockerInstanceConfig) : undefined;
   const prefix = idPrefix;
+
+  // CPU 核心绑定：输入原文由调用方持有，这里只负责显示、禁用与错误
+  const renderCpuCores = () => {
+    if (cpuCores === undefined) {
+      return null;
+    }
+    const locked = disabled || cpuCores.unsupportedReason !== undefined;
+    return (
+      <fieldset className={styles.fieldGroup}>
+        <legend className={styles.sectionTitle}>CPU 核心绑定（可选）</legend>
+        <p className={styles.sectionHint}>
+          填写要绑定的宿主 CPU 核心序号，用空格分隔，例如 0 2 4；留空表示不绑定。
+          只在下一次启动时生效，序号是否可用由节点按宿主的实际核心核对。
+        </p>
+        <Field
+          id={`${prefix}-cpu-cores`}
+          label="核心序号"
+          help={
+            cpuCores.unsupportedReason === undefined
+              ? '清空输入并保存会对未绑定过的实例省略该字段；已绑定的实例清空后提交空数组，解除绑定。'
+              : cpuCores.unsupportedReason
+          }
+          error={errors.cpuCores}
+        >
+          <Input
+            id={`${prefix}-cpu-cores`}
+            value={cpuCores.text}
+            disabled={locked}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="例如 0 2 4"
+            aria-invalid={errors.cpuCores !== undefined}
+            validateStatus={errors.cpuCores === undefined ? 'default' : 'error'}
+            onChange={(next) => cpuCores.onChange(next)}
+          />
+        </Field>
+      </fieldset>
+    );
+  };
+
+  // 网络类型：节点声明能力时可在 bridge/host 之间切换，未声明时只展示已保存值
+  const renderNetworkMode = (
+    networkMode: DockerNetworkMode | undefined,
+    portCount: number,
+    supported: boolean,
+    onSelect: (next: DockerNetworkMode) => void,
+  ) => {
+    const selected: DockerNetworkMode = networkMode === 'host' ? 'host' : 'bridge';
+    const labelId = `${prefix}-network-label`;
+    const helpId = `${prefix}-network-help`;
+    if (!supported) {
+      return (
+        <div className={styles.field}>
+          <span className={styles.fieldLabel} id={labelId}>
+            网络类型
+          </span>
+          <div>
+            <Tag size="small" color={selected === 'host' ? 'amber' : 'grey'}>
+              {selected === 'host' ? 'host 主机网络' : 'bridge 桥接网络'}
+            </Tag>
+          </div>
+          <p className={styles.fieldHelp} id={helpId}>
+            {selected === 'host'
+              ? '该实例已保存为 host 主机网络；未读到节点的网络类型能力，本表单不提供切换，保存时按已保存的值原样提交。host 模式不允许端口映射。'
+              : '未读到节点的网络类型能力：本表单不提供切换，保存时不提交该字段，由节点按默认桥接网络运行。'}
+          </p>
+        </div>
+      );
+    }
+    const conflict = selected === 'host' && portCount > 0;
+    const error = errors.networkMode;
+    return (
+      <div className={styles.field}>
+        <span className={styles.fieldLabel} id={labelId}>
+          网络类型
+        </span>
+        <RadioGroup
+          id={`${prefix}-network`}
+          type="button"
+          name={`${prefix}-network-mode`}
+          aria-labelledby={labelId}
+          aria-describedby={helpId}
+          aria-invalid={error !== undefined}
+          disabled={disabled}
+          value={selected}
+          onChange={(event) => onSelect(event.target.value === 'host' ? 'host' : 'bridge')}
+        >
+          <Radio value="bridge">桥接（bridge）</Radio>
+          <Radio value="host">主机（host）</Radio>
+        </RadioGroup>
+        <p className={styles.fieldHelp} id={helpId}>
+          {selected === 'host'
+            ? '容器直接使用宿主网络，不能配置端口映射；选择后须删除下方全部端口映射才能保存。'
+            : '容器使用独立的桥接网络，端口按下方映射发布到宿主。'}
+        </p>
+        {conflict ? (
+          <p
+            className={error === undefined ? styles.fieldWarning : styles.fieldError}
+            role={error === undefined ? undefined : 'alert'}
+          >
+            host 主机网络不允许端口映射，当前仍保留 {portCount} 条：请删除这些映射，或把网络类型切回桥接。
+          </p>
+        ) : null}
+      </div>
+    );
+  };
 
   const renderCommand = (command: string, update: (next: string) => void, optional: boolean) => (
     <>
@@ -233,6 +354,10 @@ export function InstanceConfigFields({
 
         {renderCommand(docker.startCommand ?? '', (next) => patch({ startCommand: next }), true)}
 
+        {renderNetworkMode(docker.networkMode, docker.ports.length, features.networkMode === true, (next) =>
+          patch({ networkMode: next }),
+        )}
+
         <fieldset className={styles.fieldGroup}>
           <legend className={styles.sectionTitle}>端口映射</legend>
           <p className={styles.sectionHint}>
@@ -240,6 +365,11 @@ export function InstanceConfigFields({
             宿主端口默认按填写值提交；勾选「自动分配宿主端口」后才从节点对应协议组申请，提交时省略宿主端口。
             容器端口相同的一条 TCP 与一条 UDP 视为一个双协议请求，优先共用一个宿主号码。
           </p>
+          {docker.networkMode === 'host' ? (
+            <p className={styles.fieldWarning}>
+              host 主机网络不发布端口映射：请删除下列映射，或把上方网络类型切回桥接。
+            </p>
+          ) : null}
           {docker.ports.length === 0 ? (
             <Typography.Text type="tertiary" size="small">
               还没有端口映射；不添加时容器只能通过节点本机访问。
@@ -626,6 +756,8 @@ export function InstanceConfigFields({
         ) : null}
 
         {features.limits ? renderLimits(docker, patch, features, disabled, prefix, errors) : null}
+
+        {renderCpuCores()}
       </div>
     );
   }
@@ -676,6 +808,8 @@ export function InstanceConfigFields({
       {mode === 'native' && features.limits
         ? renderLimits(native, patchNative, features, disabled, prefix, errors)
         : null}
+
+      {renderCpuCores()}
     </div>
   );
 }

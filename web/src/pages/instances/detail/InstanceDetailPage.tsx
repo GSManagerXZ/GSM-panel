@@ -1123,7 +1123,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   <h3 className={styles.subTitle}>运行参数</h3>
                   <InfoHint
                     label="参数生效与口径说明"
-                    content="启动参数下次启动生效；停止命令用于下一次正常停机。启动命令里的端口变量在保存前由面板替换为实际端口号，节点只收到数值配置。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
+                    content="启动参数下次启动生效；停止命令用于下一次正常停机，单独一行 ^C 表示发送 Ctrl+C。启动命令里的端口变量在保存前由面板替换为实际端口号，节点只收到数值配置。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
                   />
                 </div>
                 {instance.config === undefined ? (

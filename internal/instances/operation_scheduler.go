@@ -350,12 +350,21 @@ func ptyStopInput(input string) string {
 	if input == "" {
 		return ""
 	}
-	// 文本框换行是 LF，终端的 Enter 键发送 CR。已有行尾不再补一次。
-	input = strings.NewReplacer("\r\n", "\r", "\n", "\r").Replace(input)
-	if !strings.HasSuffix(input, "\r") {
-		input += "\r"
+	input = strings.ReplaceAll(input, "\r\n", "\n")
+	lines := strings.Split(input, "\n")
+	var out strings.Builder
+	for i, line := range lines {
+		if line == "^C" {
+			out.WriteByte(0x03)
+		} else {
+			line = strings.TrimSuffix(line, "\r")
+			out.WriteString(line)
+			if i < len(lines)-1 || !strings.HasSuffix(input, "\n") {
+				out.WriteByte('\r')
+			}
+		}
 	}
-	return input
+	return out.String()
 }
 
 func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) error {

@@ -97,6 +97,9 @@ export interface InstanceMount {
   readOnly?: boolean;
 }
 
+/** Docker 网络类型；缺省等价 bridge，host 使用宿主网络且不允许端口映射 */
+export type DockerNetworkMode = 'bridge' | 'host';
+
 /** process.native 的配置；mode 为 native 或 pty */
 export interface NativeInstanceConfig {
   mode: 'native' | 'pty';
@@ -109,6 +112,11 @@ export interface NativeInstanceConfig {
   stopOnStdinEof?: boolean;
   /** 普通进程的受管 stdin（定时任务发送命令用），下次启动生效；旧节点不返回该字段时原样保留 */
   managedStdin?: boolean;
+  /**
+   * 绑定的宿主机 CPU 核心序号，例如 [0, 2, 4]；仅下次启动生效。
+   * 只用于 native（PTY 不适用）；空数组表示解除绑定，省略表示不设置。
+   */
+  cpuCores?: number[];
 }
 
 /** process.docker 的配置；宿主与容器路径是两套命名空间 */
@@ -121,6 +129,10 @@ export interface DockerInstanceConfig {
   limits?: InstanceLimits;
   env?: Record<string, string>;
   workingDir?: string;
+  /** 同原生：绑定的 CPU 核心序号数组；空数组表示解除绑定 */
+  cpuCores?: number[];
+  /** 网络类型；省略等价 bridge。节点声明 networkMode 能力时才可切换与提交 */
+  networkMode?: DockerNetworkMode;
 }
 
 export type InstanceConfig = NativeInstanceConfig | DockerInstanceConfig;
@@ -137,6 +149,10 @@ export interface InstanceFeatures {
   recordLogs?: boolean;
   /** 普通进程受管 stdin；只有后端明确报出 true 时才显示开关，PTY/Docker 不显示 */
   managedStdin?: boolean;
+  /** 该方式是否支持绑定 CPU 核心；运行时动态能力，旧 Runner 可能不声明 */
+  cpuCores?: boolean;
+  /** Docker 是否支持 networkMode；未声明时只读展示，不提供切换也不提交该字段 */
+  networkMode?: boolean;
 }
 
 export interface InstanceSummary {
@@ -256,6 +272,10 @@ export interface InstanceModeCaps {
   stopOnStdinEof?: boolean;
   /** 普通进程受管 stdin（native 模式） */
   managedStdin?: boolean;
+  /** 该方式是否支持绑定 CPU 核心（native、docker 由运行时按宿主能力声明） */
+  cpuCores?: boolean;
+  /** Docker 是否支持 networkMode 字段（bridge/host） */
+  networkMode?: boolean;
 }
 
 /**

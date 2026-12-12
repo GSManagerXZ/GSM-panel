@@ -17,9 +17,13 @@ import { messageOf } from '../../../../lib/format';
 import { PresetPicker } from '../../gameConfigs/PresetPicker';
 import { presetBindingPayload, presetEditDiff } from '../../gameConfigs/model';
 import {
+  cpuCoresSubmission,
+  cpuCoresText,
   editStopInputValue,
   featuresFromCapabilities,
   featuresForMode,
+  validateCpuCoresText,
+  validateDockerNetwork,
   validateEditConfig,
   instanceModeMeta,
   utf8Length,
@@ -27,6 +31,7 @@ import {
   validateStopInput,
   validateInstanceName,
   validateWorkDir,
+  withCpuCores,
 } from '../../model';
 import {
   buildPortChanges,
@@ -70,11 +75,13 @@ interface EditInstanceDialogProps {
 /** 下次运行才生效的字段分组：逐项可聚焦地说明，不只放在一句总提示里 */
 const NEXT_RUN_FIELDS: Array<{ key: string; text: string }> = [
   { key: 'program', text: '镜像与启动命令' },
+  { key: 'network', text: '网络类型（Docker：bridge / host）' },
   { key: 'ports', text: '端口映射与协议（Docker）' },
   { key: 'mounts', text: '宿主与容器挂载、只读开关（Docker）' },
   { key: 'env', text: '环境变量键值（Docker）' },
   { key: 'workdir', text: '容器内工作目录与实例工作目录' },
   { key: 'limits', text: 'CPU / 内存 / 任务数启动限额' },
+  { key: 'cores', text: 'CPU 核心绑定' },
   { key: 'stdin', text: '受管 stdin 开关（普通进程；定时任务发送命令用）' },
 ];
 
@@ -90,10 +97,11 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   const [workDir, setWorkDir] = useState(instance.workDir);
   const [directoryGeneration, setDirectoryGeneration] = useState<string | undefined>();
   const [dirOpen, setDirOpen] = useState(false);
-  const options = useInstanceOptions(visible && instance.mode === 'docker' ? instance.nodeId : '');
+  const options = useInstanceOptions(visible ? instance.nodeId : '');
   const [createDirectory, setCreateDirectory] = useState(instance.createDirectory === true);
   const [config, setConfig] = useState<InstanceConfig | undefined>(instance.config);
   const [stopInput, setStopInput] = useState(instance.stopInput ?? '');
+  const [cpuCores, setCpuCores] = useState(cpuCoresText(instance.config?.cpuCores));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [portErrors, setPortErrors] = useState<Record<string, string>>({});
   const [portDrafts, setPortDrafts] = useState<AssignmentDrafts>(() =>
@@ -108,12 +116,24 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   const presets = presetsResource.data?.presets ?? [];
 
   const modeMeta = instanceModeMeta(instance.mode);
-  const features = useMemo(
-    () => instance.mode === 'docker' && options.data !== undefined
-      ? featuresForMode(options.data, 'docker')
-      : featuresFromCapabilities(instance.capabilities),
-    [instance.mode, instance.capabilities, options.data],
-  );
+  const features = useMemo(() => {
+    // Docker 仍以节点选项为准；native/PTY 的字段能力沿用详情能力表，
+    // 只有运行时动态能力（CPU 核心、Docker 网络）从节点选项补齐，不改动既有字段口径。
+    const byMode =
+      options.data !== undefined &&
+      (instance.mode === 'native' || instance.mode === 'pty' || instance.mode === 'docker')
+        ? featuresForMode(options.data, instance.mode)
+        : undefined;
+    const base =
+      instance.mode === 'docker' && options.data !== undefined
+        ? featuresForMode(options.data, 'docker')
+        : featuresFromCapabilities(instance.capabilities);
+    return {
+      ...base,
+      cpuCores: byMode?.cpuCores === true,
+      networkMode: byMode?.networkMode === true,
+    };
+  }, [instance.mode, instance.capabilities, options.data]);
   const running = isRunningState(instance.state);
   const pty = instance.mode === 'pty';
   const docker = instance.mode === 'docker';
@@ -131,6 +151,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     setCreateDirectory(instance.createDirectory === true);
     setConfig(instance.config);
     setStopInput(instance.stopInput ?? '');
+    setCpuCores(cpuCoresText(instance.config?.cpuCores));
     setErrors({});
     setPortErrors({});
     setPortDrafts(draftsFromAssignments(instance.portAssignments ?? []));
@@ -140,6 +161,17 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   }, [visible, instance.id, instance.version]);
 
   const assignments = instance.portAssignments ?? EMPTY_ASSIGNMENTS;
+
+  // CPU 核心绑定：节点未声明运行时能力时保持原值，不绕过能力直接改
+  const cpuSubmission = cpuCoresSubmission(instance.config?.cpuCores, cpuCores);
+  const cpuCoresError =
+    instance.mode === 'pty' || features.cpuCores !== true
+      ? undefined
+      : validateCpuCoresText(cpuCores, true);
+  const configWithCores =
+    config === undefined || features.cpuCores !== true || !cpuSubmission.ok
+      ? config
+      : withCpuCores(config, cpuSubmission.cores);
 
   // 端口处置的实时结果：既用于行内错误，也让预览只带有效改动
   const liveChanges = useMemo(
@@ -171,7 +203,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       name,
       workDir,
       createDirectory,
-      config,
+      config: configWithCores,
       stopInput,
       portChanges: liveChanges !== undefined && liveChanges.ok ? liveChanges.changes : [],
     },
@@ -195,6 +227,9 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     } else {
       Object.assign(next, validateEditConfig(config, name, features, workDir, directoryGeneration === undefined ? 'manual' : 'preview'));
       Object.assign(next, validateDockerPorts(config));
+      // host 网络不允许端口映射；先在本窗口提示，避免提交后才被节点拒绝
+      const networkError = validateDockerNetwork(config);
+      if (networkError !== undefined) next.ports = networkError;
       const built = buildPortChanges(assignments, portDrafts, config);
       if (built.ok) {
         changes = built.changes;
@@ -208,6 +243,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       ? validateEditStopInput(stopInput, instance.stopInput ?? '', dockerStopSupported)
       : pty ? validateStopInput(stopInput) : undefined;
     if (stopError !== undefined) next.stopInput = stopError;
+    if (cpuCoresError !== undefined) next.cpuCores = cpuCoresError;
     return { errors: next, changes };
   };
 
@@ -215,7 +251,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     const result = validate();
     setErrors(result.errors);
     setFailure(null);
-    if (Object.keys(result.errors).length > 0 || config === undefined) {
+    if (Object.keys(result.errors).length > 0 || config === undefined || configWithCores === undefined) {
       return;
     }
     // 只改了预设时不重启：面板只更新元数据，节点配置与运行代次都不变
@@ -228,7 +264,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
           workDir: directoryGeneration === undefined ? workDir.trim() : workDir,
           ...(directoryGeneration === undefined ? {} : { directoryView: 'file' as const, directoryGeneration }),
           createDirectory,
-          config: submissionConfig(config),
+          config: submissionConfig(configWithCores),
           stopInput: editStopInputValue(instance.mode, stopInput),
           ...(result.changes.length === 0 ? {} : { portChanges: result.changes }),
           ...(presetDelta === undefined ? {} : { gamePresetId: presetDelta }),
@@ -436,6 +472,20 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
             workDirSource={directoryGeneration === undefined ? 'manual' : 'preview'}
             disabled={submitting !== null}
             idPrefix="edit-config"
+            cpuCores={
+              instance.mode === 'pty'
+                ? undefined
+                : {
+                    text: cpuCores,
+                    onChange: setCpuCores,
+                    ...(features.cpuCores === true
+                      ? {}
+                      : {
+                          unsupportedReason:
+                            '当前节点未声明 CPU 核心绑定能力（可能为旧 Runner）：本表单不提供该设置，已保存的绑定不可修改。更新节点插件并重新打开本窗口后可设置。',
+                        }),
+                  }
+            }
           />
         </div>
       )}
@@ -511,7 +561,9 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
             {docker
               ? '正常停机时发送到原容器主进程终端；超时不会自动强制停止。留空使用 Docker 原停止方式。'
               : '正常停机时发送到原 PTY；留空时手动停止会强制结束，重启等操作仍按正常停止流程处理。'}
-            保存后在下一次正常停机生效。{docker ? '无需重建容器。' : ''}换行转为回车并在末尾补回车；原文及转换后均最多 4096 字节，不含空字符。
+            保存后在下一次正常停机生效。{docker ? '无需重建容器。' : ''}
+            发送时单独一行的 ^C 转为 Ctrl+C 控制码（不补回车），其余行的换行转为回车并在末尾补回车，行内的 ^C 不转换；
+            原文与发送内容均最多 4096 字节，不含空字符。
             当前原文 {utf8Length(stopInput)} 字节，审计不显示命令。
           </p>
           {docker && !dockerStopSupported ? (

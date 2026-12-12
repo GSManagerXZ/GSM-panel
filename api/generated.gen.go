@@ -142,6 +142,24 @@ func (e HealthResponseStatus) Valid() bool {
 	}
 }
 
+// Defines values for InstanceConfigNetworkMode.
+const (
+	InstanceConfigNetworkModeBridge InstanceConfigNetworkMode = "bridge"
+	InstanceConfigNetworkModeHost   InstanceConfigNetworkMode = "host"
+)
+
+// Valid indicates whether the value is a known member of the InstanceConfigNetworkMode enum.
+func (e InstanceConfigNetworkMode) Valid() bool {
+	switch e {
+	case InstanceConfigNetworkModeBridge:
+		return true
+	case InstanceConfigNetworkModeHost:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceCreateInputDirectoryView.
 const (
 	InstanceCreateInputDirectoryViewFile InstanceCreateInputDirectoryView = "file"
@@ -1913,6 +1931,9 @@ type InstanceConfig struct {
 	// Cols PTY 初始列数。
 	Cols *int `json:"cols,omitempty"`
 
+	// CpuCores 可选 CPU 核心绑定；仅普通原生进程和 Docker 可用，具体编号范围按节点能力校验。省略或空数组表示不绑定。
+	CpuCores *[]int `json:"cpuCores,omitempty"`
+
 	// Cwd 节点实际使用的原生工作目录；提交时由面板按 workDir 核对填入。
 	Cwd *string `json:"cwd,omitempty"`
 
@@ -1933,6 +1954,9 @@ type InstanceConfig struct {
 
 	// Mounts Docker 持久数据挂载；外部共享目录不随实例删除。
 	Mounts *[]InstanceMount `json:"mounts,omitempty"`
+
+	// NetworkMode Docker 网络类型；旧配置省略等同 bridge。host 模式不允许 ports；当前面板创建界面固定 bridge。
+	NetworkMode *InstanceConfigNetworkMode `json:"networkMode,omitempty"`
 
 	// Ports Docker 端口映射。
 	Ports *[]InstancePort `json:"ports,omitempty"`
@@ -1956,6 +1980,9 @@ type InstanceConfig struct {
 	// WorkingDir Docker 容器内部工作目录，与宿主目录不同。
 	WorkingDir *string `json:"workingDir,omitempty"`
 }
+
+// InstanceConfigNetworkMode Docker 网络类型；旧配置省略等同 bridge。host 模式不允许 ports；当前面板创建界面固定 bridge。
+type InstanceConfigNetworkMode string
 
 // InstanceConnection defines model for InstanceConnection.
 type InstanceConnection struct {
@@ -2007,7 +2034,7 @@ type InstanceCreateInput struct {
 	// RequestId 客户端生成的请求编号，用于查询并去重原提交。
 	RequestId string `json:"requestId"`
 
-	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；换行转换为终端回车，末尾自动补齐。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
+	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；普通换行转换为终端回车，末尾自动补齐。完整独立一行的 `^C` 发送单字节 Ctrl+C（0x03），不追加回车；行内普通文本 `^C` 不转换。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
 	StopInput *string `json:"stopInput,omitempty"`
 
 	// WorkDir 工作目录；默认按宿主绝对路径解释。
@@ -2100,7 +2127,7 @@ type InstanceEditInput struct {
 	// Restart 仅在确认保存成功后重启实例。
 	Restart bool `json:"restart"`
 
-	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；换行转换为终端回车，末尾自动补齐。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
+	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；普通换行转换为终端回车，末尾自动补齐。完整独立一行的 `^C` 发送单字节 Ctrl+C（0x03），不追加回车；行内普通文本 `^C` 不转换。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
 	StopInput *string `json:"stopInput,omitempty"`
 
 	// Version 读取实例时取得的版本；冲突时不覆盖。
@@ -2438,6 +2465,9 @@ type InstanceMode string
 
 // InstanceModeCapabilities defines model for InstanceModeCapabilities.
 type InstanceModeCapabilities struct {
+	// CpuCores 当前运行方式是否声明支持 CPU 核心绑定；普通原生还须当前 Runner 动态确认。
+	CpuCores *bool `json:"cpuCores,omitempty"`
+
 	// Env 是否支持配置环境变量。
 	Env *bool `json:"env,omitempty"`
 
@@ -2455,6 +2485,9 @@ type InstanceModeCapabilities struct {
 
 	// ManagedStdin 普通原生 Runner 是否声明受管 stdin 配置能力。
 	ManagedStdin *bool `json:"managedStdin,omitempty"`
+
+	// NetworkMode Docker 是否支持 bridge/host 网络类型。
+	NetworkMode *bool `json:"networkMode,omitempty"`
 
 	// Resources 能否读取本次运行的资源。
 	Resources *bool `json:"resources,omitempty"`
