@@ -144,6 +144,14 @@ func steamProgressPhase(action, phase string) (string, bool) {
 	})[phase]; text != "" {
 		return text, false
 	}
+	if action == "install" {
+		switch phase {
+		case "connectingForVerification":
+			return "正在为校验连接 Steam", false
+		case "waitingForVerification":
+			return "已连接 Steam，等待校验进度", false
+		}
+	}
 	switch action {
 	case "auth":
 		return map[string]string{
@@ -209,6 +217,8 @@ func steamFailure(action, message string) string {
 		return "原生进程插件未确认目标目录可用。请核查插件、实例停止状态和目录占用后重试"
 	case strings.HasPrefix(message, "[STEAM_DOCKER_CHECK_FAILED]"):
 		return "Docker 插件未确认目标目录可用。请核查插件、容器状态和挂载占用后重试"
+	case strings.HasPrefix(message, "[STEAM_MISSING_CONFIGURATION]"):
+		return steamExitMessage("SteamCMD 报告游戏配置缺失（Missing configuration），未完成下载或校验；已下载文件保留。请稍后重试，若仍失败请核查该游戏的 Steam 服务端配置", message)
 	case strings.HasPrefix(message, "[STEAM_INSTALL_FAILED]") || strings.Contains(message, "SteamCMD 下载或校验失败（退出码"):
 		return steamExitMessage("SteamCMD 已启动，但下载或校验失败，具体原因未确认；已下载文件不自动清理", message)
 	case strings.Contains(message, "STEAM_NO_SUBSCRIPTION"):

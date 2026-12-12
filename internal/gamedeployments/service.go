@@ -27,7 +27,7 @@ type Preset struct {
 }
 type Game struct {
 	Key, Name, AppID, StoreAppID, ImageURL, StoreURL, DocsURL, Hint string
-	Anonymous                                                       bool
+	Anonymous, LinuxNonRoot                                         bool
 	System                                                          []string
 	LaunchPresets                                                   map[string]Preset
 	Unavailable                                                     map[string]string
@@ -57,7 +57,7 @@ func parse(data []byte) ([]Game, error) {
 	seen := map[string]bool{}
 	for _, g := range file.Games {
 		invalid := fmt.Errorf("Steam 内置清单条目 %q 结构或预设不完整", g.Key)
-		if g.Key == "" || seen[g.Key] || g.Name == "" || g.Ports == nil {
+		if g.Key == "" || seen[g.Key] || g.Name == "" || g.Ports == nil || g.LinuxNonRoot && !slices.Contains(g.System, "linux") {
 			return nil, invalid
 		}
 		seen[g.Key] = true

@@ -25,6 +25,34 @@ Panel 二进制保持 `0.1.8` / schema `1`；不是受管离线包。旧版兼�
 
 ## 当前交付状态
 
+### Steam Linux 游戏非 root 启动与宿主写入（2026-12-12）
+
+**唯一标签：** 镜像构建、归档、SteamCMD 和 Linux 游戏运行均使用 `docker.io/xiaozhu674/game_container:steam-games-latest`。除非负责人明确要求改版本，不再为非 root 或其他运行方式创建标签；用镜像 ID 或归档 SHA-256 区分构建。
+
+新部署的 **幻兽帕鲁、幸福工厂、灵魂面甲 Linux、静脉、小小世界：原野求生、符文世界：龙之荒野、夜莺传说** 保存实例时才在原游戏命令前加 `/usr/local/bin/gsm-run-game`，表单仍只填游戏命令。其他游戏不加启动器；启动游戏不运行 SteamCMD，Windows 与 SteamCMD 维护链路不变，无需升级 Agent。
+
+**部署。** 更新运行面板的独立程序（先核对在途操作、备份、停止旧程序，沿用原数据目录）。未更新镜像的 Linux x86_64 节点先导入下方归档，再在「游戏部署」重新校验：
+
+```sh
+docker load -i steam-games-latest-linux-amd64.tar.gz
+```
+
+归档自身携带唯一标签，不需要再打标签。节点若已装同名旧镜像，仍需导入含降权启动器的新版；预检只能确认同名标签，不能辨认旧构建。若启动时提示找不到 `gsm-run-game`，请核对镜像 ID 并重新导入，不要改回 root 绕过。镜像未推送 Docker Hub。已确认的 `192.168.10.66` 节点已导入新版并清理两个无人引用的别名，无需再导入；本次未替换正在使用的 Panel 程序。
+
+**数据与权限。** 宿主实例目录照常读写挂载到 `/data`；游戏进程使用镜像内 `gsm-game` 账号，UID/GID 与挂载内 `/data/server` 的非零属主一致。游戏工作目录及 HOME 分别写入宿主 `server/`、`server/.gsm-game-home/`，容器重建会保留。启动器不创建宿主用户、不递归修改属主或放宽权限。遇到只读挂载、root 属主或目录不可写会报错。排查时用 `stat -c '%u:%g %a %n'` 核对宿主目录和文件的权限，和节点 SteamCMD 运行身份比较；先备份，只处理确认有问题的实例文件。游戏自行指定到其他未挂载路径的存档不在此持久化范围内。
+
+**已有实例与回退。** 不自动更改已有实例或在途操作；清理旧别名前先核对在途任务和已保存的实例配置。已有实例如果曾选用旧别名，停止并备份后在编辑页选择 `steam-games-latest`，保留已设的启动器、`/data` 读写挂载及 `/data/server` 工作目录。若给原先未降权的实例切换，还须核对旧存档权限，并在原游戏命令前加 `/usr/local/bin/gsm-run-game `。回退时使用与单标签镜像兼容的 Panel 构建；若必须切回不含降权启动器的旧镜像，先核对受影响实例的启动命令和存档位置。
+
+**验证。** 单标签归档在 Linux x86_64 Docker 29.9.0 重新载入，镜像 ID 与此前实测的镜像一致。[挂载回归](<../../Game_container/tests/steam-nonroot.sh>) 已验证非 root 主进程和参数、配置/HOME 写回宿主及容器重建后持久、保留 0700 目录权限、拒绝异常挂载；SteamCMD helper `+quit` 通过，未登录或下载。本轮 Go 定向及全量测试、`go vet`、Web 类型检查和 Host/Remote 正式构建均通过；两平台独立 Panel 的 `release-info` 为 `0.1.8` / schema `1` / upgrade protocol `1`，不是离线安装包。未实测七款游戏本体、实际 Panel→Agent 部署、浏览器或 rootless/userns-remap 环境。
+
+| 交付物 | SHA-256 |
+| --- | --- |
+| [Linux x86_64 游戏镜像归档](<../dist/steam-latest-20261212/steam-games-latest-linux-amd64.tar.gz>) | `80b85eb6ee9b2e7d582416b081d1726f2000c75292062886e5ce49c4fd1282ee` |
+| [Windows x86_64 独立 Panel](<../dist/steam-latest-20261212/gsm-panel-windows-amd64.exe>) | `8c7007681c6108d63be0df4ca328df1b0caa9c8d762b56270a4d868989a899f9` |
+| [Linux x86_64 独立 Panel](<../dist/steam-latest-20261212/gsm-panel-linux-amd64>) | `b63ef337cc3814aadc43a300298559f088f4af615517ce20fc0c91cd72524c84` |
+
+加载后的镜像 ID：`sha256:81501a902f485a851ae7bd84dfe472ab950be5456c7b007661b92cf69818a722`。
+
 ### Steam 游戏清单、启动命令与预置文件（2026-12-12）
 
 Steam 部署清单及默认启动命令由当前仓库的 [Steam 清单](<../internal/gamedeployments/catalog_data.json>) 维护，编译时嵌入面板。[本地命令快照](<../internal/gamedeployments/source_snapshot.json>) 保留导入原文和映射，仅供核对。运行时不访问旧仓库或远端命令表；游戏封面、商店和说明链接只用于展示，不参与命令读取。
@@ -79,6 +107,40 @@ Steam 部署清单及默认启动命令由当前仓库的 [Steam 清单](<../int
 Agent 插件包适用于 Agent ≥ 0.8.0，同平台插件包与 `gsm-setup` 安装入口需置于同一目录；Panel 独立程序不是受管离线安装包，不能用其覆盖受管安装路径。
 
 ### Steam 游戏部署
+
+#### Linux 首次部署：单独显示校验阶段（2026-12-12）
+
+下载完成进入第二段后，任务中心和部署页先显示「正在为校验连接 Steam」；确认登录但尚未收到工作进度时，显示「已连接 Steam，等待校验进度」。收到实际校验或修复输出后展示相应阶段；没有可信字节数和总量时不显示百分比。此次只调整阶段提示，不改变超时、校验、重试、任务终态或已有实例。先前的幻兽帕鲁操作 `58a74ec0-43ab-4bb1-83ad-b413dfd1a613` 已用上一版两段式流程成功创建实例，新提示未在该操作上实测。
+
+**更新与回退。** 将节点同平台包和入口放在同一目录，通过「管理插件 → 从离线包安装 / 更新插件」更新 `steam.deployment 0.1.5`；Windows 双击入口，Linux 执行 `bash gsm-setup.sh`。同时更新独立面板 `0.1.8`（schema `1`），先备份数据、核对在途任务，再停止旧面板并让新版沿用原数据目录。独立面板不是受管离线升级包。不必更换镜像或重新部署已有实例。回退前核对在途任务，通过同一入口恢复 `0.1.4`，再恢复此前面板程序及原数据目录，不删除游戏文件。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | [节点插件增量包](<../../GSM-agent/dist/steam-015/linux/gsm-agent-linux-x86_64.tar.gz>) | `637d6126337b1575c8edc3a3e51407af6216665bd2faae9831d355ff96ab928a` |
+| Linux x86_64 | [节点安装入口](<../../GSM-agent/dist/steam-015/linux/gsm-setup.sh>) | `74e61714a45a08ab198fdd8d354f8f8c1b0e7812b4164d2df644e3d6f96579d8` |
+| Linux x86_64 | [独立面板](<../dist/steam-validation-progress-20261212/gsm-panel-linux-amd64>) | `991111ee5daa507aaeb8ca2467ae72b037d42e4cef88ab88b7a33ee5ccefcfab` |
+| Windows x86_64 | [节点插件增量包](<../../GSM-agent/dist/steam-015/windows/gsm-agent-windows-x86_64.zip>) | `59ab8505083e9f559fb6e94e4ec9ce2a8072f3dd6902bdd98cc22af8468fedc9` |
+| Windows x86_64 | [节点安装入口](<../../GSM-agent/dist/steam-015/windows/gsm-setup.exe>) | `c61ef360b650cd803145ff139be922655d4f8e500e95d654a273839c92be6838` |
+| Windows x86_64 | [独立面板](<../dist/steam-validation-progress-20261212/gsm-panel-windows-amd64.exe>) | `82a88a303d710a0deba440fd143f5d90c9e3d48e80ebef2365fac3ffdb9908d0` |
+
+**已构建交付，未实测。** Windows Agent 局部测试 33 项通过；Linux 完成测试代码检查和交叉构建。Panel 实例、节点接线、HTTP 服务相关 Go 测试及静态检查通过，覆盖下载切换到校验、等待时不沿用下载字节、真实校验进度仍可显示。前端未改，复用已有 Web 产物。已核对两平台归档、载荷和制品摘要；未安装新版或重试实际部署任务。
+
+#### Linux 首次部署：下载后校验与具体错误提示（2026-12-12）
+
+Linux 首次部署在同一任务和原目标目录内先下载，在确认下载成功后再单独运行 SteamCMD 校验；两段都成功才创建实例。任一阶段失败时保留已下载文件，不自动重试；结果未知时先按原编号核对，不另发新任务。Windows 首次部署、所有平台的更新、手动校验和重装参数不变。节点明确报告目标 AppID 的 `Missing configuration` 时，面板在现有任务详情展示该原因和退出码，不回显 SteamCMD 原始输出。历史任务 #181 不会追改；隔离探测复现了该错误，但没确认 Steam 端触发原因，本轮也不把它归咎于网关、权限或 `validate`。
+
+**安装与回退。** 节点使用同平台一对文件，在统一入口「管理插件 → 从离线包安装 / 更新插件」更新 `steam.deployment` 至 `0.1.4`，需要 Agent ≥ 0.8.0、`process.native` ≥ 0.3.3；Linux 继续使用已就绪、兼容的 `process.docker`，不必换镜像。面板用下方对应平台的独立程序（`0.1.8` / schema `1`，不是受管离线包）：备份数据、核对在途操作、停止旧程序后，用新程序沿用原面板数据目录。回退时先核对在途任务和 helper，再从同一安装入口恢复此前兼容插件；独立面板恢复旧程序并沿用数据，保留账号缓存和游戏文件。两端均更新后，从「游戏部署」用新任务发起安装，不需先清理旧任务留下的数据。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | [节点插件增量包](<../../GSM-agent/dist/steam-014/linux/gsm-agent-linux-x86_64.tar.gz>) | `dfed2c51023083be02fd2246f3ee996c199a62956f2283cc7967dbc48a2cdac4` |
+| Linux x86_64 | [节点安装入口](<../../GSM-agent/dist/steam-014/linux/gsm-setup.sh>) | `74e61714a45a08ab198fdd8d354f8f8c1b0e7812b4164d2df644e3d6f96579d8` |
+| Linux x86_64 | [独立面板](<../dist/steam-install-stages-20261212/gsm-panel-linux-amd64>) | `88adabf7f19b6ddd637bb0122f4c9726f85127e948bce16d7007f89e9887ac60` |
+| Windows x86_64 | [节点插件增量包](<../../GSM-agent/dist/steam-014/windows/gsm-agent-windows-x86_64.zip>) | `699c96bbf65c843eafeb9a8ef876498f3ba60b7e45c2366ce4f28dc87f30ca57` |
+| Windows x86_64 | [节点安装入口](<../../GSM-agent/dist/steam-014/windows/gsm-setup.exe>) | `c61ef360b650cd803145ff139be922655d4f8e500e95d654a273839c92be6838` |
+| Windows x86_64 | [独立面板](<../dist/steam-install-stages-20261212/gsm-panel-windows-amd64.exe>) | `5e1f1f4ec4b888eb9b3772faac15711f1daf5a1313a6691571516f1b1dda855c` |
+
+**已构建交付，未实测。** Windows Agent 插件和维护库 30 项局部测试通过；Linux x86_64 完成测试代码检查和交叉构建，未运行 Linux 测试程序。Panel 相关四个 Go 包测试和静态检查通过，补充验证任务详情、任务卡和原始输出脱敏；复用未变更的正式 Web 资源。已核对两个平台的制品摘要、节点包内载荷和架构；未安装制品、重试原任务或用最终制品执行真实 Steam 端到端部署。
 
 #### Linux Steam 实例改为直接启动游戏（2026-12-12）
 

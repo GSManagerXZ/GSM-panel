@@ -2,6 +2,8 @@ package instances
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -140,6 +142,26 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 	}
 	cards, e := s.db.ListTasks(ctx, a.User.ID, 0, 10)
 	if e != nil || len(cards) != 1 || cards[0].Progress != 50 || !strings.Contains(cards[0].Message, req.RequestID) {
+		t.Fatal(cards, e)
+	}
+	for _, stage := range []struct{ phase, label string }{
+		{"connectingForVerification", "正在为校验连接 Steam"},
+		{"waitingForVerification", "已连接 Steam，等待校验进度"},
+	} {
+		// 这些阶段即使收到旧字节数，也不能显示下载或校验百分比。
+		w.task.Progress.Phase = stage.phase
+		if p := poll(v.OperationID).Progress; p == nil || p.Phase != stage.label || p.Bytes != "" || p.TotalBytes != "" {
+			t.Fatal(stage.phase, p)
+		}
+		if cards, e = s.db.ListTasks(ctx, a.User.ID, 0, 10); e != nil || len(cards) != 1 || cards[0].Progress != 0 || !strings.HasPrefix(cards[0].Message, stage.label) || w.saves != 0 {
+			t.Fatal(stage.phase, cards, e)
+		}
+	}
+	w.task.Progress = &pb.TaskProgress{Phase: "verifying", BytesTransferred: 6, TotalBytes: new(uint64(10))}
+	if p := poll(v.OperationID).Progress; p == nil || p.Phase != "正在校验游戏文件" || p.Bytes != "6" || p.TotalBytes != "10" {
+		t.Fatal(p)
+	}
+	if cards, e = s.db.ListTasks(ctx, a.User.ID, 0, 10); e != nil || len(cards) != 1 || cards[0].Progress != 60 {
 		t.Fatal(cards, e)
 	}
 	w.task.Progress = &pb.TaskProgress{Phase: "verifying"}
@@ -465,14 +487,20 @@ func TestSteamLaunchPresetsRunGameDirectly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nonRoot := map[string]bool{"Palworld": true, "Satisfactory": true, "Soulmask_Linux": true, "VEIN": true,
+		"Smalland: Survive the Wilds": true, "RuneScape": true, "Nightingale": true}
 	for _, game := range games {
+		if game.LinuxNonRoot != nonRoot[game.Key] {
+			t.Fatal("非 root 标记不符", game.Key)
+		}
+		delete(nonRoot, game.Key)
 		for platform, preset := range game.LaunchPresets {
 			t.Run(game.Key+"/"+platform, func(t *testing.T) {
 				dir := "/srv/game with spaces"
 				if platform == "windows" {
 					dir = `C:\Games\game with spaces`
 				}
-				config := steamConfig(SteamCatalog{Platform: platform, image: steamImage}, game, preset, dir)
+				config := steamConfig(SteamCatalog{Platform: platform}, game, preset, dir)
 				if platform == "windows" {
 					program := preset.Program
 					if strings.HasPrefix(program, `.\`) {
@@ -484,12 +512,72 @@ func TestSteamLaunchPresetsRunGameDirectly(t *testing.T) {
 					return
 				}
 				want := append([]string{preset.Program}, preset.Args...)
+				if game.LinuxNonRoot {
+					want = append([]string{steamRunNonRoot}, want...)
+				}
 				mounts := []any{map[string]any{"source": dir, "target": "/data"}}
-				if !reflect.DeepEqual(config["args"], want) || config["workingDir"] != "/data/server" || !reflect.DeepEqual(config["mounts"], mounts) {
-					t.Fatal("Linux 实例没有直接运行游戏，或持久目录丢失", config)
+				if !reflect.DeepEqual(config["args"], want) || config["image"] != steamImage || config["workingDir"] != "/data/server" || !reflect.DeepEqual(config["mounts"], mounts) {
+					t.Fatal("Linux 游戏的命令、镜像或持久目录不符", config)
 				}
 			})
 		}
+	}
+	if len(nonRoot) != 0 {
+		t.Fatal("非 root 游戏从清单丢失", nonRoot)
+	}
+}
+
+func TestSteamNonRootDeploymentUsesSharedImageAndKeepsEditedCommand(t *testing.T) {
+	s, w, a, req := steamFixture(t)
+	ctx := t.Context()
+	req.MarketGameID = "steam:Palworld"
+	req.StartCommand = new(`/bin/bash -lc 'exec ./server --name "two words"'`)
+	w.c.Images = []string{steamImage + "-wrong"}
+	if _, err := s.StartSteam(ctx, a, req); err == nil || !strings.Contains(err.Error(), "缺少指定镜像") || w.submits != 0 {
+		t.Fatal("缺共享镜像时不应提交游戏下载", err, w.submits)
+	}
+	if _, err := s.db.SteamOperation(ctx, req.RequestID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("镜像导入后应能重用同一个尚未记录的请求", err)
+	}
+
+	w.c.Images = []string{strings.TrimPrefix(steamImage, "docker.io/")}
+	c, err := s.SteamCatalog(ctx, a, req.NodeID)
+	if err != nil || !c.Ready {
+		t.Fatal(c, err)
+	}
+	found := false
+	for _, game := range c.Games {
+		if game["marketGameId"] == req.MarketGameID {
+			found = true
+			if !strings.Contains(catalogString(game, "launchWarning"), "含降权启动器的新版 steam-games-latest") || strings.Contains(catalogString(game, "startCommand"), steamRunNonRoot) {
+				t.Fatal("应提示共享镜像需含启动器，并保持原游戏命令", game)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("清单缺少目标游戏")
+	}
+	w.submit = func(_, _ string, in map[string]any) (string, error) {
+		want := map[string]any{"appId": "2394010", "directory": req.Directory, "action": "install"}
+		if !reflect.DeepEqual(in["game"], want) || len(in) != 3 {
+			t.Fatal("SteamCMD 下载参数不应包含降权命令或镜像覆盖", in)
+		}
+		return w.task.TaskID, nil
+	}
+	if _, err := s.StartSteam(ctx, a, req); err != nil || w.submits != 1 {
+		t.Fatal(err, w.submits)
+	}
+	row, err := s.db.SteamOperation(ctx, req.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var op steamOperation
+	if err := json.Unmarshal(row.Data, &op); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{steamRunNonRoot, "/bin/bash", "-lc", `exec ./server --name "two words"`}
+	if op.Config["image"] != steamImage || !reflect.DeepEqual(op.Config["args"], want) {
+		t.Fatal("在途部署必须保留封装后的最终命令和镜像", op.Config)
 	}
 }
 
@@ -514,6 +602,38 @@ func TestSteamFailureRedaction(t *testing.T) {
 		got := steamFailure(tc.action, tc.message+" private-output")
 		if !strings.Contains(got, tc.want) || strings.Contains(got, "private-output") {
 			t.Errorf("%s 映射不符：%s", tc.message, got)
+		}
+	}
+}
+
+func TestSteamMissingConfigurationRedaction(t *testing.T) {
+	const private = "https://example.invalid/depot?auth_key=private"
+	const failure = "[STEAM_MISSING_CONFIGURATION] " + private + "（退出码 8）"
+	want := steamFailure("install", failure)
+	if !strings.Contains(want, "Missing configuration") || !strings.Contains(want, "退出码 8") || !strings.Contains(want, "已下载文件保留") || strings.Contains(want, private) {
+		t.Fatalf("应显示固定原因和退出码，不应保留原始输出：%s", want)
+	}
+	s, w, a, req := steamFixture(t)
+	ctx := t.Context()
+	if _, err := s.StartSteam(ctx, a, req); err != nil {
+		t.Fatal(err)
+	}
+	w.task.State, w.task.Message = "failed", failure
+	if err := s.reconcileSteam(ctx, req.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.SteamStatus(ctx, a, req.RequestID)
+	cards, cardErr := s.db.ListTasks(ctx, a.User.ID, 0, 10)
+	if err != nil || cardErr != nil || view.Phase != "failed" || view.Error != want || len(cards) != 1 || cards[0].Status != "failed" || cards[0].Error != want || w.submits != 1 || w.saves != 0 {
+		t.Fatal(view, cards, err, cardErr, w.submits, w.saves)
+	}
+	for _, raw := range []string{
+		"[STEAM_INSTALL_FAILED] Failed to install app '2394010' (Missing configuration) " + private,
+		"原始输出包含字样 [STEAM_MISSING_CONFIGURATION] " + private,
+	} {
+		got := steamFailure("install", raw)
+		if strings.Contains(got, "Missing configuration") || strings.Contains(got, private) {
+			t.Fatalf("未收到固定分类时不应推断或回显原始输出：%s", got)
 		}
 	}
 }

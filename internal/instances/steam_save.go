@@ -2,7 +2,6 @@ package instances
 
 import (
 	"context"
-	"slices"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -28,7 +27,7 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 			return fail("failed", "原管理员已失去权限；下载已保留，未创建实例")
 		}
 		c, e := s.wire.Capabilities(ctx, row.NodeID)
-		if e != nil || !c.SteamCreate || c.OS != op.Platform || instancewire.ValidateConfig(catalogString(op.Config, "mode"), op.Config, c) != nil || op.Provider == instancewire.Docker && !slices.Contains(c.Images, catalogString(op.Config, "image")) {
+		if e != nil || !c.SteamCreate || c.OS != op.Platform || instancewire.ValidateConfig(catalogString(op.Config, "mode"), op.Config, c) != nil || op.Provider == instancewire.Docker && !steamHasImage(c.Images, catalogString(op.Config, "image")) {
 			return fail("savingInstance", "下载已完成，等待原节点、实例提供方或本地镜像恢复；未派发保存")
 		}
 		op.Error = ""

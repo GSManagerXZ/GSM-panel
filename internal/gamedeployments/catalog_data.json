@@ -18,7 +18,7 @@
       "sourcePath": "Game_container/Steam_Games/Dockerfile",
       "localCommit": "4bfdd11c289e3dbc53beacd9beb93a2a9fb22373",
       "dockerfileSha256": "3215bf697328c67496d752084816d70b09186aa8beed6ca33328e8fd6a8b315c",
-      "note": "当前工作区内的固定 Dockerfile 和 README 仅作为镜像结构参考；面板不拉取镜像、不执行下载，也不从外部仓库读取启动命令。"
+      "note": "这里的提交及摘要记录导入时的基础镜像证据。linuxNonRoot 标记的游戏另用含降权启动器的游戏镜像；面板不拉取镜像，也不从外部仓库读取启动命令。"
     },
     "normalizationNote": "启动命令和来源证据全部随当前仓库固定在本地 JSON；sourceCommands 保留导入原文，空字符串表示没有可用默认命令。launchPresets 用于安装目录直接运行（Windows PTY、Linux Docker /data/server），缺预设可在部署表单手填。launchWarnings 描述未实测、依赖及原文问题，不作为平台门禁。anonymous 是清单默认值，不保证订阅授权；ports 只拆分原结构化 tcp/udp。"
   },
@@ -106,8 +106,9 @@
       },
       "launchWarnings": {
         "windows": "本轮未实测该启动预设。",
-        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
-      }
+        "linux": "本轮未实测该启动预设。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "SCUM",
@@ -402,8 +403,9 @@
       },
       "launchWarnings": {
         "windows": "本轮未实测该启动预设。",
-        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
-      }
+        "linux": "本轮未实测该启动预设。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "L4D2",
@@ -1555,8 +1557,9 @@
       },
       "launchWarnings": {
         "windows": "源清单仅声明 Linux，不提供此平台部署预设。",
-        "linux": "本轮未实测该启动预设。当前镜像默认为 root，需核对运行用户；预设移除了公开示例 -adminpsw=123，请配置自己的口令。"
-      }
+        "linux": "本轮未实测该启动预设。预设移除了公开示例 -adminpsw=123，请配置自己的口令。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "Soulmask_Windows",
@@ -3607,8 +3610,9 @@
       },
       "launchWarnings": {
         "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
-        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
-      }
+        "linux": "本轮未实测该启动预设。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "Longvinter",
@@ -3717,8 +3721,9 @@
       },
       "launchWarnings": {
         "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
-        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。本地导入资料记录旧版脚本在 TAMEDCREATURESIMMORTAL 赋值前误用 set；请核对当前脚本。"
-      }
+        "linux": "本轮未实测该启动预设。本地导入资料记录旧版脚本在 TAMEDCREATURESIMMORTAL 赋值前误用 set；请核对当前脚本。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "Windrose",
@@ -3838,8 +3843,9 @@
       },
       "launchWarnings": {
         "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
-        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
-      }
+        "linux": "本轮未实测该启动预设。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "StarRupture",
@@ -3948,8 +3954,9 @@
       },
       "launchWarnings": {
         "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
-        "linux": "本轮未实测该启动预设。本地导入清单要求非 root，当前镜像默认为 root；请核对运行用户。"
-      }
+        "linux": "本轮未实测该启动预设。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "Quake_Live",

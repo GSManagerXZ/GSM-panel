@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
@@ -11,7 +12,10 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
-const steamImage = "docker.io/xiaozhu674/game_container:steam-games-latest"
+const (
+	steamImage      = "docker.io/xiaozhu674/game_container:steam-games-latest"
+	steamRunNonRoot = "/usr/local/bin/gsm-run-game"
+)
 
 type SteamCatalog struct {
 	NodeID        string              `json:"nodeId"`
@@ -25,7 +29,13 @@ type SteamCatalog struct {
 	Games         []map[string]any    `json:"games"`
 	node          store.Node
 	caps          instancewire.Caps
-	image         string
+}
+
+func steamHasImage(images []string, ref string) bool {
+	short := strings.TrimPrefix(ref, "docker.io/")
+	return slices.ContainsFunc(images, func(image string) bool {
+		return strings.TrimPrefix(image, "docker.io/") == short
+	})
 }
 
 func (c SteamCatalog) environment() map[string]any {
@@ -85,15 +95,9 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 		if !c.caps.ByMode["docker"].WorkingDir {
 			return block("docker", "未确认 Docker Engine、工作目录及本地镜像列表可用，请检查 Docker 插件")
 		}
-		for _, image := range c.caps.Images {
-			if image == steamImage || image == strings.TrimPrefix(steamImage, "docker.io/") {
-				c.image = image
-				break
-			}
-		}
-		if c.image == "" {
+		if !steamHasImage(c.caps.Images, steamImage) {
 			c.PullCommand = "docker pull " + steamImage
-			return block("imageMissing", "目标节点缺少指定镜像，请在节点手动拉取后重新校验")
+			return block("imageMissing", "目标节点缺少指定镜像，请在节点导入或手动拉取后重新校验")
 		}
 	}
 	if !c.caps.SteamCreate {
@@ -151,7 +155,10 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir), c.caps) != nil {
 			continue
 		}
-		warning = strings.TrimSpace(warning + " 本轮仅导入，未做实际游戏运行测试，请核对启动参数与运行依赖。")
+		if c.Platform == "linux" && g.LinuxNonRoot {
+			warning = strings.TrimSpace(warning + " 游戏以非 root 启动，请确认节点已导入含降权启动器的新版 steam-games-latest 镜像；游戏工作目录和 HOME 均在宿主机持久挂载内。")
+		}
+		warning = strings.TrimSpace(warning + " 未做实际游戏运行测试，请核对启动参数与运行依赖。")
 		c.Games = append(c.Games, map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint, "startCommand": command, "launchWarning": warning})
 	}
 	return c, a.check(true)
@@ -166,9 +173,12 @@ func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir string) map
 		return map[string]any{"mode": "pty", "program": program, "args": p.Args, "cwd": dir, "recordLogs": true}
 	}
 	args := append([]string{p.Program}, p.Args...)
+	if g.LinuxNonRoot {
+		args = append([]string{steamRunNonRoot}, args...)
+	}
 	ports := []any{}
 	for _, port := range g.Ports {
 		ports = append(ports, map[string]any{"hostPort": port.Port, "containerPort": port.Port, "protocol": port.Protocol})
 	}
-	return map[string]any{"mode": "docker", "image": c.image, "args": args, "workingDir": "/data/server", "mounts": []any{map[string]any{"source": dir, "target": "/data"}}, "ports": ports}
+	return map[string]any{"mode": "docker", "image": steamImage, "args": args, "workingDir": "/data/server", "mounts": []any{map[string]any{"source": dir, "target": "/data"}}, "ports": ports}
 }
