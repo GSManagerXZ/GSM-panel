@@ -28,6 +28,8 @@ import {
   terminalSocketUrl,
 } from '../src/pages/instances/detail/streams.ts';
 import {
+  activeRunGeneration,
+  activeRunMode,
   applyPowerBlocks,
   blockPowerForOffline,
   canConfirmDelete,
@@ -39,6 +41,7 @@ import {
   formatUptime,
   isTerminalPhase,
   memberIdsAsNumbers,
+  modeChangedSinceRun,
   operationDetailText,
   operationInFlight,
   operationPhase,
@@ -166,6 +169,36 @@ test('终端显示与连接：停机保留，未测量或无授权不能新开�
   assert.equal(canOpenTerminal(true, true, true, 'r1', false, true), false);
   assert.equal(canOpenTerminal(true, true, true, '', false, false), false);
   assert.equal(canOpenTerminal(true, true, true, 'r1', false, false), true);
+});
+
+test('运行视图按活动代次 runMode：退出快照的旧 runMode 回退已保存方式', () => {
+  // 活动代次只看 running/stopping + 代次编号；已退出快照仍可能带旧 runId/runMode
+  assert.equal(activeRunGeneration('running', 'r1'), true);
+  assert.equal(activeRunGeneration('stopping', 'r1'), true);
+  assert.equal(activeRunGeneration('exited', 'r1'), false);
+  assert.equal(activeRunGeneration('stopped', 'r1'), false);
+  assert.equal(activeRunGeneration('unknown', 'r1'), false);
+  assert.equal(activeRunGeneration('running', ''), false);
+
+  // 有活动代次时优先 runMode；没有活动代次或节点未返回时才用已保存方式
+  assert.equal(activeRunMode('native', 'pty', true), 'native');
+  assert.equal(activeRunMode('pty', 'native', true), 'pty');
+  assert.equal(activeRunMode(undefined, 'pty', true), 'pty');
+  assert.equal(activeRunMode('', 'native', true), 'native');
+  assert.equal(activeRunMode('native', 'pty', false), 'pty');
+  assert.equal(activeRunMode('native', 'pty', activeRunGeneration('exited', 'r1')), 'pty');
+
+  // 已保存方式与活动代次不同：只提示下次启动生效
+  assert.equal(modeChangedSinceRun('native', 'pty', true), true);
+  assert.equal(modeChangedSinceRun('pty', 'native', true), true);
+  assert.equal(modeChangedSinceRun('native', 'native', true), false);
+  assert.equal(modeChangedSinceRun('native', 'pty', false), false);
+  assert.equal(modeChangedSinceRun(undefined, 'pty', true), false);
+  assert.equal(modeChangedSinceRun('native', 'pty', activeRunGeneration('exited', 'r1')), false);
+
+  // 普通活动代次 + 已保存 PTY：不显示终端；停止时才按已保存方式给出「终端未连接」
+  assert.equal(showTerminal(false, 'running', 'pty', 'native', false), false);
+  assert.equal(showTerminal(false, 'stopped', 'pty', undefined, false), true);
 });
 
 test('WS 地址：同源、按 runId 绑定、https 换 wss、afterSeq 可选', () => {

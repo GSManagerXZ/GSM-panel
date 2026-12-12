@@ -96,7 +96,7 @@ func ValidateConfig(mode string, config map[string]any, caps Caps) error {
 			return err
 		}
 	} else if mode == "native" || mode == "pty" {
-		if err := only(config, "mode", "program", "args", "cwd", "recordLogs", "cols", "rows", "limits", "stopOnStdinEof", "cpuCores"); err != nil {
+		if err := only(config, "mode", "program", "args", "cwd", "recordLogs", "cols", "rows", "limits", "stopOnStdinEof", "cpuCores", "managedStdin"); err != nil {
 			return err
 		}
 		if !text(config["program"]) || strings.TrimSpace(wireString(config, "program")) == "" {
@@ -121,6 +121,11 @@ func ValidateConfig(mode string, config map[string]any, caps Caps) error {
 		if v, has := config["stopOnStdinEof"]; has {
 			if _, ok := v.(bool); !ok || mode != "native" || !m.StopOnStdinEof {
 				return badField("stopOnStdinEof")
+			}
+		}
+		if v, has := config["managedStdin"]; has {
+			if _, ok := v.(bool); !ok || mode != "native" || !m.ManagedStdin {
+				return badField("managedStdin")
 			}
 		}
 	} else {

@@ -24,8 +24,13 @@ import {
 } from '@douyinfe/semi-icons';
 import { instanceDetailApi, instanceExtras, requireInstanceVersion, waitOperation } from './api';
 import {
+  activeRunGeneration,
+  activeRunMode,
   describeEditOperation,
   isRunningState,
+  isStoppedState,
+  isStoppingState,
+  modeChangedSinceRun,
   operationDetailText,
   operationInFlight,
   powerActionLabel,
@@ -603,6 +608,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     : undefined;
   // 终端与资源的能力在上面按实际运行代次算好，这里不再按已保存配置重复推断
   const savedModeHasTerminal = instance.mode === 'pty' || instance.mode === 'docker';
+  // 保存新运行方式不改变当前代次：状态提示与资源视图按活动代次的 runMode 说当前事实
+  const hasActiveRun = activeRunGeneration(instance.state, instance.runId);
+  const currentRunMode = activeRunMode(instance.runMode, instance.mode, hasActiveRun);
+  const currentRunHasTerminal = currentRunMode === 'pty' || currentRunMode === 'docker';
+  const savedModeChanged = modeChangedSinceRun(instance.runMode, instance.mode, hasActiveRun);
   const uptime = formatUptime(instance.run?.startedAt, now);
   const stateNote = instanceStateNote({
     state: instance.state,
@@ -894,6 +904,14 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             />
           ) : null}
 
+          {savedModeChanged ? (
+            <InlineNotice
+              type="info"
+              title="运行方式将在下次启动生效"
+              description={`已保存的运行方式为「${modeMeta.label}」，当前运行代次仍按「${instanceModeMeta(currentRunMode).label}」运行。保存不会改变当前终端、资源与停机方式；下次启动才按已保存的运行方式运行。`}
+            />
+          ) : null}
+
           <div className={`${styles.consoleView} ${showingConfigs ? styles.viewHidden : ''}`}>
           <section className={styles.consoleDeck} aria-label="控制台与实例状态">
             <div
@@ -1014,14 +1032,20 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                       <IconTerminal />
                     </span>
                     <span className={styles.statusPanelTitle}>
-                      {savedModeHasTerminal ? '终端未连接' : '无网页终端'}
+                      {currentRunHasTerminal ? '终端未连接' : '无网页终端'}
                     </span>
                     <InfoHint
                       label="终端状态说明"
                       content={
-                        savedModeHasTerminal
-                          ? '程序未运行，没有可附着的运行代次；启动实例后这里会显示实时终端。'
-                          : '普通进程由宿主直接运行，不提供伪终端输入；可通过电源按钮控制启停并查看下方资源读数。'
+                        currentRunHasTerminal
+                          ? running || isStoppingState(instance.state)
+                            ? `当前代次为${instanceModeMeta(currentRunMode).label}，但暂时没有可附着的网页终端；请刷新或核对节点状态。`
+                            : isStoppedState(instance.state)
+                              ? '程序未运行，没有可附着的运行代次；启动实例后这里会显示实时终端。'
+                              : '当前没有可附着的网页终端；启动完成或刷新后这里会显示实时终端。'
+                          : savedModeHasTerminal
+                            ? '当前代次为普通进程，没有网页终端；已保存的运行方式为 PTY，按新方式启动后才会显示终端。'
+                            : '普通进程由宿主直接运行，不提供伪终端输入；可通过电源按钮控制启停并查看下方资源读数。'
                       }
                     />
                   </div>
@@ -1054,7 +1078,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           {showResources ? (
             <ResourcePanel
               instanceId={instance.id}
-              mode={instance.mode}
+              mode={currentRunMode}
               state={instance.state}
               runId={instance.runId}
               capable={showResources}
@@ -1123,7 +1147,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   <h3 className={styles.subTitle}>运行参数</h3>
                   <InfoHint
                     label="参数生效与口径说明"
-                    content="启动参数下次启动生效；停止命令用于下一次正常停机，单独一行 ^C 表示发送 Ctrl+C。启动命令里的端口变量在保存前由面板替换为实际端口号，节点只收到数值配置。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
+                    content="启动参数与运行方式下次启动生效；停止命令只对 PTY 或 Docker 运行生效，单独一行 ^C 表示发送 Ctrl+C。启动命令里的端口变量在保存前由面板替换为实际端口号，节点只收到数值配置。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
                   />
                 </div>
                 {instance.config === undefined ? (
@@ -1136,13 +1160,17 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                         <dd className={styles.wrapAny}>{value}</dd>
                       </div>
                     ))}
-                    {instance.mode === 'pty' || instance.mode === 'docker' ? (
+                    {instance.mode === 'pty' || instance.mode === 'docker' || (instance.stopInput ?? '') !== '' ? (
                       <div>
                         <dt>停止命令</dt>
                         <dd>
                           {instance.stopInput === undefined || instance.stopInput === null || instance.stopInput === ''
                             ? '未设置'
-                            : `已设置（${new TextEncoder().encode(instance.stopInput).length} B）`}
+                            : `已设置（${new TextEncoder().encode(instance.stopInput).length} B）${
+                                instance.mode === 'native'
+                                  ? '；仅用于停止仍按 PTY 运行的原代次，普通进程不使用'
+                                  : ''
+                              }`}
                         </dd>
                       </div>
                     ) : null}

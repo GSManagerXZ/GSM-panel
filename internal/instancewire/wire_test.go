@@ -430,7 +430,7 @@ func TestDockerStopInputRequiresDeclaredAsyncStopAndTerminal(t *testing.T) {
 }
 
 func TestValidateConfigAndOldTCP(t *testing.T) {
-	c := Caps{Modes: []string{"native", "pty", "docker"}, ByMode: map[string]ModeCaps{"native": {Limits: true, CPUCores: true}, "docker": {Limits: true, CPUCores: true, NetworkMode: true}, "pty": {Terminal: true}}}
+	c := Caps{Modes: []string{"native", "pty", "docker"}, ByMode: map[string]ModeCaps{"native": {Limits: true, CPUCores: true, ManagedStdin: true}, "docker": {Limits: true, CPUCores: true, NetworkMode: true}, "pty": {Terminal: true}}}
 	for _, item := range []struct {
 		mode, conf string
 		valid      bool
@@ -444,6 +444,9 @@ func TestValidateConfigAndOldTCP(t *testing.T) {
 		{"pty", `{"mode":"pty","program":"test","args":[],"cpuCores":[0]}`, false},
 		{"native", `{"mode":"native","program":"test"}`, false},
 		{"native", `{"mode":"native","program":"test","args":[],"stopOnStdinEof":true}`, false},
+		{"native", `{"mode":"native","program":"test","args":[],"managedStdin":true}`, true},
+		{"native", `{"mode":"native","program":"test","args":[],"managedStdin":"true"}`, false},
+		{"pty", `{"mode":"pty","program":"test","args":[],"managedStdin":true}`, false},
 		{"pty", `{"mode":"pty","program":"test","args":["&"]}`, true},
 		{"pty", `{"mode":"pty","program":"test","args":["&"],"cols":500,"rows":300}`, true},
 		{"pty", `{"mode":"pty","program":"test","args":[],"limits":{"taskLimit":2}}`, false},
@@ -462,6 +465,9 @@ func TestValidateConfigAndOldTCP(t *testing.T) {
 	c.ByMode["native"] = ModeCaps{}
 	if err := ValidateConfig("native", data(t, `{"mode":"native","program":"test","args":[],"cpuCores":[0]}`), c); err == nil {
 		t.Fatal("旧 Runner 未报告 CPU 核心支持，不能提交绑定")
+	}
+	if err := ValidateConfig("native", data(t, `{"mode":"native","program":"test","args":[],"managedStdin":false}`), c); err == nil {
+		t.Fatal("旧 Runner 未声明受管 stdin 能力，不能发送字段")
 	}
 	c.ByMode["native"] = ModeCaps{CPUCores: true}
 	c.ByMode["docker"] = ModeCaps{}

@@ -101,14 +101,16 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 		return OperationView{}, catalogInvalid("实例已到期，不能保存并重启；可仅保存配置")
 	}
 	mode := catalogString(in.Config, "mode")
-	if catalogProvider(mode) != r.Provider {
-		return OperationView{}, catalogInvalid("编辑不能更改实例的运行提供方或节点")
+	if provider := catalogProvider(mode); provider == "" {
+		return OperationView{}, catalogInvalid("请选择有效的进程类型后重试")
+	} else if provider != r.Provider {
+		return OperationView{}, catalogInvalid("只能在普通进程和通用控制台（PTY）之间切换，不能与 Docker 互转或更改节点")
 	}
 	stopInput := ""
 	if in.StopInput != nil {
 		stopInput = *in.StopInput
-	} else if mode == "docker" {
-		// 旧面板不认识 Docker 停止命令，不能在编辑其他设置时丢掉它。
+	} else if mode == "docker" || mode == "pty" && r.Mode == "native" {
+		// 旧面板可能省略 Docker 命令；切回 PTY 时也允许沿用上次的命令。
 		stopInput = r.StopInput
 	}
 	op := s.newOperation(actor, r, "edit", false)
@@ -176,6 +178,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		return OperationView{}, err
 	}
 	oldImage := ""
+	clearCPUCores, clearManagedStdin := false, false
 	if op.Action == "edit" {
 		snap, err := s.wire.Get(ctx, r.NodeID, r.Provider, r.RemoteID)
 		if err != nil {
@@ -191,6 +194,15 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		r = s.catalogObserve(r, snap, c)
 		op.RemoteRevision = snap.Revision
 		oldImage = catalogString(snap.Config, "image")
+		if snap.Mode == "native" && in.mode == "pty" {
+			cores, _ := snap.Config["cpuCores"].([]any)
+			clearCPUCores = len(cores) > 0
+			clearManagedStdin, _ = snap.Config["managedStdin"].(bool)
+		}
+		if in.mode == "native" {
+			// 原 PTY 可能仍在运行；只在实际运行模式为 PTY 时使用这条命令。
+			in.stopInput = r.StopInput
+		}
 	}
 	image := catalogString(in.config, "image")
 	if in.mode == "docker" && image != oldImage && !slices.Contains(c.Images, image) {
@@ -312,6 +324,13 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		if _, err := s.catalogPolicy(ctx, Record{}, AssignmentInput{MemberIDs: r.MemberIDs, ExpiresAt: r.ExpiresAt, AutoDelete: r.AutoDelete, DeleteAfterDays: r.DeleteAfterDays}); err != nil {
 			return s.catalogEnd(ctx, actor, op, index, opFailed, "创建前分配对象或期限核对失败；未保存实例，已存在目录保留")
 		}
+	}
+	// 原生 Runner 会继承这两个省略的字段；切换到 PTY 时须显式解除旧配置。
+	if clearCPUCores {
+		cfg["cpuCores"] = []any{}
+	}
+	if clearManagedStdin {
+		cfg["managedStdin"] = false
 	}
 	if op.Action == "edit" || r.Ports != nil {
 		digest, err := catalogConfigDigest(in.mode, cfg)

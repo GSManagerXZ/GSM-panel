@@ -19,6 +19,7 @@ import type {
   InstanceOperationView,
   InstanceStatus,
   InstanceSummary,
+  NativeInstanceConfig,
 } from '../../api/instances';
 
 export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
@@ -444,6 +445,65 @@ export function availableModes(options: InstanceNodeOptions | undefined): Instan
   return (['native', 'pty', 'docker'] as InstanceMode[]).filter(
     (mode) => modeAvailability(options, mode).available,
   );
+}
+
+/** 编辑窗口内可切换的两种原生运行方式；Docker 不参与切换，也不作为可选项出现 */
+export const NATIVE_MODES: readonly ['native', 'pty'] = ['native', 'pty'];
+
+export interface ModeChoice extends ModeAvailability {
+  label: string;
+}
+
+/** 切换选项只按节点真实 modes 判定；能力未读取时两种都不可用并给出原因 */
+export function modeSwitchChoices(options: InstanceNodeOptions | undefined): ModeChoice[] {
+  return NATIVE_MODES.map((mode) => ({
+    ...modeAvailability(options, mode),
+    label: MODE_NAMES[mode],
+  }));
+}
+
+/**
+ * 原生运行方式之间的配置转换：只保留目标方式接受的字段。
+ * recordLogs 在 wire 上两种方式都支持，按原值保留；切换为 PTY 时去掉限额、
+ * CPU 核心、受管 stdin 与 stdin EOF 设置，切回普通进程时去掉终端列行。
+ */
+export function nativeConfigForMode(
+  source: NativeInstanceConfig,
+  target: 'native' | 'pty',
+): NativeInstanceConfig {
+  const next: NativeInstanceConfig = { mode: target, startCommand: source.startCommand };
+  if (source.cwd !== undefined) {
+    next.cwd = source.cwd;
+  }
+  if (source.recordLogs !== undefined) {
+    next.recordLogs = source.recordLogs;
+  }
+  if (target === 'pty') {
+    if (source.mode === 'pty') {
+      if (source.cols !== undefined) {
+        next.cols = source.cols;
+      }
+      if (source.rows !== undefined) {
+        next.rows = source.rows;
+      }
+    }
+    return next;
+  }
+  if (source.mode === 'native') {
+    if (source.limits !== undefined) {
+      next.limits = source.limits;
+    }
+    if (source.cpuCores !== undefined) {
+      next.cpuCores = source.cpuCores;
+    }
+    if (source.stopOnStdinEof !== undefined) {
+      next.stopOnStdinEof = source.stopOnStdinEof;
+    }
+    if (source.managedStdin !== undefined) {
+      next.managedStdin = source.managedStdin;
+    }
+  }
+  return next;
 }
 
 const NO_FEATURES: InstanceFeatures = {

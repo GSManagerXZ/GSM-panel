@@ -46,6 +46,9 @@ func catalogConfigDigest(mode string, config map[string]any) (string, error) {
 	case "native", "pty":
 		set(c, "recordLogs", true)
 		set(c, "stopOnStdinEof", false)
+		if enabled, ok := c["managedStdin"].(bool); ok && !enabled {
+			delete(c, "managedStdin")
+		}
 	case "docker":
 		set(c, "networkMode", "bridge")
 		for _, key := range []string{"args", "mounts", "ports"} {

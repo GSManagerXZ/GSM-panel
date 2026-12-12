@@ -36,6 +36,29 @@ export function resourceCapable(input: { resources?: boolean }): boolean {
   return input.resources === true;
 }
 
+/**
+ * 活动代次 = 有代次编号且状态为运行中/停止中。
+ * Agent 已退出的快照仍可能带原 runId/runMode，不能据此说「当前运行代次」。
+ */
+export function activeRunGeneration(state: string | undefined, runId: string | undefined): boolean {
+  return (runId ?? '') !== '' && (isRunningState(state) || isStoppingState(state));
+}
+
+/**
+ * 运行视图（终端、资源、停机方式提示）只认当前代次的实际方式；
+ * 没有活动代次或节点未返回 runMode 时才退回已保存方式，避免保存新方式后把原代次说错。
+ */
+export function activeRunMode(runMode: string | undefined, savedMode: string, activeRun: boolean): string {
+  const observed = (runMode ?? '').trim();
+  return activeRun && observed !== '' ? observed : savedMode;
+}
+
+/** 已保存方式与当前运行代次不同：保存只改下次启动，界面据此提示生效时机 */
+export function modeChangedSinceRun(runMode: string | undefined, savedMode: string, activeRun: boolean): boolean {
+  const observed = (runMode ?? '').trim();
+  return activeRun && observed !== '' && observed !== savedMode;
+}
+
 export type PowerAction = 'start' | 'stop' | 'restart' | 'forceStop';
 
 export function powerActionLabel(action: PowerAction): string {

@@ -14,11 +14,12 @@ import (
 
 func TestCatalogEditUnknownReconcilesOnlyExactDefinition(t *testing.T) {
 	s, w, a, in := catalogFixture(t)
-	original := Record{ID: uuid.NewString(), NodeID: in.NodeID, Provider: instancewire.Native, RemoteID: w.saveID, Name: "旧名称", Mode: "pty", Version: 7, Revision: 4, WorkDir: "/games/old", StopInput: "old\n", Directories: []Directory{{Path: "/games/old", Owned: true}}}
+	original := Record{ID: uuid.NewString(), NodeID: in.NodeID, Provider: instancewire.Native, RemoteID: w.saveID, Name: "旧名称", Mode: "native", Version: 7, Revision: 4, WorkDir: "/games/old", StopInput: "old\n", Directories: []Directory{{Path: "/games/old", Owned: true}}}
 	if err := s.put(t.Context(), original); err != nil {
 		t.Fatal(err)
 	}
-	w.snap = instancewire.Snapshot{ID: w.saveID, Name: original.Name, State: "stopped", Mode: "pty", Revision: 4}
+	w.snap = instancewire.Snapshot{ID: w.saveID, Name: original.Name, State: "stopped", Mode: "native", Revision: 4,
+		Config: map[string]any{"mode": "native", "cpuCores": []any{float64(0)}, "managedStdin": true}}
 	edit := EditInput{Version: 7, Name: "新名称", WorkDir: "/games/new", StopInput: new("quit\n"), Restart: true, Config: map[string]any{"mode": "pty", "program": "new-program", "args": []any{"--new"}}}
 	calls := 0
 	w.call = func(action, key string, input map[string]any) (map[string]any, error) {
@@ -71,7 +72,7 @@ func TestCatalogEditUnknownReconcilesOnlyExactDefinition(t *testing.T) {
 		})
 	}
 	result, err := s.catalogListObservation(t.Context(), a, newer, catalogObservation{snapshot: matching, version: newer.Version}, w.c)
-	if err != nil || result.Version != 11 || result.StopInput != *edit.StopInput || result.WorkDir != edit.WorkDir || len(result.Directories) != 2 || !result.Directories[0].Owned || result.Directories[1].Owned || !result.ExpiresAt.Equal(expiry) || len(result.MemberIDs) != 1 || result.MemberIDs[0] != 77 {
+	if err != nil || result.Version != 11 || result.Mode != "pty" || result.StopInput != *edit.StopInput || result.WorkDir != edit.WorkDir || len(result.Directories) != 2 || !result.Directories[0].Owned || result.Directories[1].Owned || !result.ExpiresAt.Equal(expiry) || len(result.MemberIDs) != 1 || result.MemberIDs[0] != 77 {
 		t.Fatal(result, err)
 	}
 	op, err := s.readOperation(t.Context(), started.ID)

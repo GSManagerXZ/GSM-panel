@@ -4,13 +4,22 @@ import {
   Checkbox,
   Input,
   Modal,
+  Radio,
+  RadioGroup,
   TextArea,
   Tag,
   Tooltip,
 } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { IconAlertCircle } from '@douyinfe/semi-icons';
-import type { InstanceConfig, InstanceDetail, InstancePortAssignment, PortChange } from '../../../../api/instances';
+import type {
+  InstanceConfig,
+  InstanceDetail,
+  InstanceMode,
+  InstancePortAssignment,
+  NativeInstanceConfig,
+  PortChange,
+} from '../../../../api/instances';
 import { gamePresetsApi } from '../../../../api/gamePresets';
 import { useApiResource } from '../../../../hooks/useApiResource';
 import { messageOf } from '../../../../lib/format';
@@ -22,6 +31,8 @@ import {
   editStopInputValue,
   featuresFromCapabilities,
   featuresForMode,
+  modeSwitchChoices,
+  nativeConfigForMode,
   validateCpuCoresText,
   validateDockerNetwork,
   validateEditConfig,
@@ -74,18 +85,36 @@ interface EditInstanceDialogProps {
 
 /** 下次运行才生效的字段分组：逐项可聚焦地说明，不只放在一句总提示里 */
 const NEXT_RUN_FIELDS: Array<{ key: string; text: string }> = [
-  { key: 'program', text: '镜像与启动命令' },
+  { key: 'program', text: '启动命令（Docker 另含镜像）' },
   { key: 'network', text: '网络类型（Docker：bridge / host）' },
   { key: 'ports', text: '端口映射与协议（Docker）' },
   { key: 'mounts', text: '宿主与容器挂载、只读开关（Docker）' },
   { key: 'env', text: '环境变量键值（Docker）' },
-  { key: 'workdir', text: '容器内工作目录与实例工作目录' },
+  { key: 'workdir', text: '工作目录（Docker 另含容器内工作目录）' },
   { key: 'limits', text: 'CPU / 内存 / 任务数启动限额' },
   { key: 'cores', text: 'CPU 核心绑定' },
   { key: 'stdin', text: '受管 stdin 开关（普通进程；定时任务发送命令用）' },
 ];
 
 const EMPTY_ASSIGNMENTS: InstancePortAssignment[] = [];
+
+type NativeMode = 'native' | 'pty';
+type NativeDrafts = Partial<Record<NativeMode, NativeInstanceConfig>>;
+
+/** 打开窗口时把已保存的原生配置放进草稿表；切回原方式时能恢复未展示的列行等字段 */
+function nativeDraftsOf(config: InstanceConfig | undefined): NativeDrafts {
+  if (config === undefined || config.mode === 'docker') {
+    return {};
+  }
+  return { [config.mode]: config };
+}
+
+/** 切换方向对应的「不会提交」说明；recordLogs 两种方式共享，不在其中 */
+function modeSwitchEffectText(target: NativeMode): string {
+  return target === 'pty'
+    ? '启动命令、工作目录、实例名称、分配与游戏预设保持不变。资源限额、CPU 核心绑定与受管 stdin 属于普通进程，切换后不适用，保存时不提交；本次窗口内切回普通进程仍保留已填内容。'
+    : '启动命令、工作目录、实例名称、分配与游戏预设保持不变。终端行列不会作为普通进程设置提交；停止命令不提交给普通进程。';
+}
 
 /**
  * 编辑实例：复用创建参数表单，只提交「该实例的完整定义」。
@@ -100,6 +129,8 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   const options = useInstanceOptions(visible ? instance.nodeId : '');
   const [createDirectory, setCreateDirectory] = useState(instance.createDirectory === true);
   const [config, setConfig] = useState<InstanceConfig | undefined>(instance.config);
+  /** 每种原生方式最近一次未保存的草稿；切回原选项时不丢已填内容 */
+  const [nativeDrafts, setNativeDrafts] = useState<NativeDrafts>(() => nativeDraftsOf(instance.config));
   const [stopInput, setStopInput] = useState(instance.stopInput ?? '');
   const [cpuCores, setCpuCores] = useState(cpuCoresText(instance.config?.cpuCores));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -116,7 +147,25 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   const presets = presetsResource.data?.presets ?? [];
 
   const modeMeta = instanceModeMeta(instance.mode);
+  const savedNativeMode: NativeMode | undefined =
+    instance.mode === 'native' || instance.mode === 'pty' ? instance.mode : undefined;
+  /** 表单当前的目标方式；Docker 实例不参与切换，目标恒为 Docker */
+  const targetMode: InstanceMode | string = config?.mode ?? instance.mode;
+  const targetNativeMode: NativeMode | undefined =
+    targetMode === 'native' || targetMode === 'pty' ? targetMode : undefined;
+  const switchingMode =
+    savedNativeMode !== undefined && targetNativeMode !== undefined && savedNativeMode !== targetNativeMode;
+  const modeChoices = useMemo(() => modeSwitchChoices(options.data), [options.data]);
+  const nativeChoice = modeChoices.find((choice) => choice.mode === 'native');
+  const ptyChoice = modeChoices.find((choice) => choice.mode === 'pty');
+  const savedModeChoice = savedNativeMode === 'native' ? nativeChoice : savedNativeMode === 'pty' ? ptyChoice : undefined;
+  const targetModeChoice = targetNativeMode === 'native' ? nativeChoice : targetNativeMode === 'pty' ? ptyChoice : undefined;
   const features = useMemo(() => {
+    const mode = config?.mode ?? instance.mode;
+    if ((mode === 'native' || mode === 'pty') && mode !== instance.mode) {
+      // 目标方式的能力只认本次读取到的节点选项；未确认时字段保持最少，提交会被阻止
+      return featuresForMode(options.data, mode);
+    }
     // Docker 仍以节点选项为准；native/PTY 的字段能力沿用详情能力表，
     // 只有运行时动态能力（CPU 核心、Docker 网络）从节点选项补齐，不改动既有字段口径。
     const byMode =
@@ -133,11 +182,32 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       cpuCores: byMode?.cpuCores === true,
       networkMode: byMode?.networkMode === true,
     };
-  }, [instance.mode, instance.capabilities, options.data]);
+  }, [config?.mode, instance.mode, instance.capabilities, options.data]);
   const running = isRunningState(instance.state);
-  const pty = instance.mode === 'pty';
+  const pty = targetMode === 'pty';
   const docker = instance.mode === 'docker';
   const dockerStopSupported = docker && options.data !== undefined && featuresForMode(options.data, 'docker').stopInput === true;
+  // PTY 的停止命令能力来自节点 byMode.gracefulStop；详情能力表不保证带 stopInput，不能拿它判断同模式旧编辑
+  const ptyStopSupported = options.data === undefined ? undefined : featuresForMode(options.data, 'pty').stopInput === true;
+  const retainedStopBytes = utf8Length(instance.stopInput ?? '');
+  const nextRunFields = NEXT_RUN_FIELDS.filter((item) => {
+    switch (item.key) {
+      case 'network':
+      case 'ports':
+      case 'mounts':
+        return targetMode === 'docker';
+      case 'env':
+        return targetMode === 'docker' && features.env;
+      case 'limits':
+        return features.limits;
+      case 'cores':
+        return features.cpuCores;
+      case 'stdin':
+        return targetMode === 'native' && features.managedStdin;
+      default:
+        return true;
+    }
+  });
 
   // 每次打开都按当前实例重置草稿；关掉再开不会带上上一次未保存的修改
   useEffect(() => {
@@ -150,6 +220,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     setDirOpen(false);
     setCreateDirectory(instance.createDirectory === true);
     setConfig(instance.config);
+    setNativeDrafts(nativeDraftsOf(instance.config));
     setStopInput(instance.stopInput ?? '');
     setCpuCores(cpuCoresText(instance.config?.cpuCores));
     setErrors({});
@@ -162,10 +233,38 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
 
   const assignments = instance.portAssignments ?? EMPTY_ASSIGNMENTS;
 
+  /**
+   * 切换运行方式只改表单目标：公共字段取当前草稿，目标方式上次的草稿优先恢复；
+   * Docker 不参与，保存前都不写节点。
+   */
+  const changeTargetMode = (next: NativeMode) => {
+    if (config === undefined || config.mode === 'docker' || config.mode === next) {
+      return;
+    }
+    const current = config;
+    const restored = nativeDrafts[next];
+    if (restored === undefined) {
+      setConfig(nativeConfigForMode(current, next));
+    } else {
+      const cwd = current.cwd ?? restored.cwd;
+      const recordLogs = current.recordLogs ?? restored.recordLogs;
+      setConfig({
+        ...restored,
+        mode: next,
+        startCommand: current.startCommand,
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(recordLogs === undefined ? {} : { recordLogs }),
+      });
+    }
+    setNativeDrafts((previous) => ({ ...previous, [current.mode]: current }));
+    setErrors({});
+    setFailure(null);
+  };
+
   // CPU 核心绑定：节点未声明运行时能力时保持原值，不绕过能力直接改
   const cpuSubmission = cpuCoresSubmission(instance.config?.cpuCores, cpuCores);
   const cpuCoresError =
-    instance.mode === 'pty' || features.cpuCores !== true
+    targetNativeMode === 'pty' || features.cpuCores !== true
       ? undefined
       : validateCpuCoresText(cpuCores, true);
   const configWithCores =
@@ -221,6 +320,14 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     if (workDirError !== undefined) {
       next.workDir = workDirError;
     }
+    // 目标方式必须由本次读取到的节点能力确认；读取中、失败或未声明时不允许提交切换
+    if (switchingMode && targetModeChoice !== undefined) {
+      if (options.phase !== 'ready') {
+        next.mode = '节点能力尚未读取完成；确认目标运行方式可用前不能保存切换。请重试读取能力，或切回原运行方式。';
+      } else if (!targetModeChoice.available) {
+        next.mode = `节点当前未确认${targetModeChoice.label}方式：${targetModeChoice.reason ?? '未返回原因'}。请切回原运行方式或更新节点插件。`;
+      }
+    }
     let changes: PortChange[] = [];
     if (config === undefined) {
       next.config = '没有读到已保存的运行参数，无法提交编辑；请刷新实例后重试。';
@@ -239,9 +346,16 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
         setPortErrors(built.errors);
       }
     }
-    const stopError = docker
-      ? validateEditStopInput(stopInput, instance.stopInput ?? '', dockerStopSupported)
-      : pty ? validateStopInput(stopInput) : undefined;
+    let stopError: string | undefined;
+    if (docker) {
+      stopError = validateEditStopInput(stopInput, instance.stopInput ?? '', dockerStopSupported);
+    } else if (pty) {
+      // 切换到 PTY 时，节点未确认正常停止能力就不能带上非空命令；后端会直接拒绝
+      const unsupported = switchingMode && options.phase === 'ready' && ptyStopSupported === false && stopInput !== '';
+      stopError = unsupported
+        ? '节点未确认目标 PTY 支持停止命令；请清空停止命令，或保持原运行方式。'
+        : validateStopInput(stopInput);
+    }
     if (stopError !== undefined) next.stopInput = stopError;
     if (cpuCoresError !== undefined) next.cpuCores = cpuCoresError;
     return { errors: next, changes };
@@ -265,7 +379,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
           ...(directoryGeneration === undefined ? {} : { directoryView: 'file' as const, directoryGeneration }),
           createDirectory,
           config: submissionConfig(configWithCores),
-          stopInput: editStopInputValue(instance.mode, stopInput),
+          stopInput: editStopInputValue(targetMode, stopInput),
           ...(result.changes.length === 0 ? {} : { portChanges: result.changes }),
           ...(presetDelta === undefined ? {} : { gamePresetId: presetDelta }),
         },
@@ -359,7 +473,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       {running ? (
         <InlineNotice
           type="warning"
-          description="实例正在运行：启动参数在下次运行生效，停止命令保存后用于下一次正常停机。只有「保存并重启」会在保存成功后正常停止原运行，再按新配置启动新代次。"
+          description="实例正在运行：运行方式与启动参数都在下次运行生效，当前代次仍按原方式、原终端与原停机方式运行。停止命令保存后用于下一次正常停机。只有「保存并重启」会在保存成功后正常停止原运行，再按新配置启动新代次。"
         />
       ) : null}
 
@@ -444,12 +558,90 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
         </Checkbox>
       </div>
 
+      {savedNativeMode !== undefined && config !== undefined && (config.mode === 'native' || config.mode === 'pty') ? (
+        <div className={styles.field}>
+          <span className={styles.fieldLabel} id="edit-mode-label">
+            运行方式（下次启动生效）
+          </span>
+          <RadioGroup
+            type="button"
+            name="edit-mode"
+            aria-labelledby="edit-mode-label"
+            aria-describedby="edit-mode-help"
+            value={targetMode}
+            onChange={(event) => changeTargetMode(event.target.value === 'pty' ? 'pty' : 'native')}
+          >
+            {/* 已保存方式始终可点回；只锁尚未确认可用的新目标 */}
+            <Radio
+              value="native"
+              disabled={
+                submitting !== null ||
+                (savedNativeMode !== 'native' && (options.phase !== 'ready' || nativeChoice?.available !== true))
+              }
+            >
+              普通进程
+            </Radio>
+            <Radio
+              value="pty"
+              disabled={
+                submitting !== null ||
+                (savedNativeMode !== 'pty' && (options.phase !== 'ready' || ptyChoice?.available !== true))
+              }
+            >
+              通用控制台（PTY）
+            </Radio>
+          </RadioGroup>
+          <p className={styles.fieldHint} id="edit-mode-help" aria-live="polite">
+            {options.phase === 'loading'
+              ? '正在读取节点能力；读取完成前不能切换到其他运行方式，可随时保留或切回已保存方式，其他字段仍可继续编辑。'
+              : options.phase === 'error'
+                ? `读取节点能力失败（${options.error ?? '未返回原因'}），不能确认目标运行方式是否可用；在重新读取成功前只能保留或切回已保存方式，其他字段仍可保存原方式。`
+                : switchingMode
+                  ? `当前已保存：${modeMeta.label}。保存后下次启动按${instanceModeMeta(targetMode).label}运行；正在运行的代次不会改变。`
+                  : `当前已保存：${modeMeta.label}。${modeMeta.description}`}
+          </p>
+          {options.phase === 'error' ? (
+            <div>
+              <Button size="small" onClick={options.reload}>重试读取能力</Button>
+            </div>
+          ) : null}
+          {options.phase === 'ready'
+            ? modeChoices
+                .filter((choice) => !choice.available && choice.mode !== savedNativeMode)
+                .map((choice) => (
+                  <p className={styles.fieldHint} key={choice.mode}>
+                    {choice.label}暂不可选：{choice.reason ?? '节点未返回原因'}
+                  </p>
+                ))
+            : null}
+          {options.phase === 'ready' && savedModeChoice !== undefined && !savedModeChoice.available ? (
+            <InlineNotice
+              type="warning"
+              title="节点当前未确认实例已保存的运行方式"
+              description="保存可能被节点拒绝；请先核对节点插件版本。"
+            />
+          ) : null}
+          {switchingMode && targetNativeMode !== undefined ? (
+            <InlineNotice
+              type="info"
+              title={`保存后按「${instanceModeMeta(targetNativeMode).label}」启动`}
+              description={modeSwitchEffectText(targetNativeMode)}
+            />
+          ) : null}
+          {errors.mode === undefined ? null : (
+            <p className={styles.fieldError} role="alert">
+              {errors.mode}
+            </p>
+          )}
+        </div>
+      ) : null}
+
       <div className={styles.nextRunBox} tabIndex={0} role="note" aria-label="以下字段下次运行才生效">
         <p className={styles.nextRunTitle}>
           <IconAlertCircle aria-hidden="true" /> 运行参数：以下字段都要等下次运行才生效
         </p>
         <ul className={styles.nextRunList}>
-          {NEXT_RUN_FIELDS.map((item) => (
+          {nextRunFields.map((item) => (
             <li key={item.key}>{item.text}</li>
           ))}
         </ul>
@@ -463,7 +655,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       ) : (
         <div className={styles.configFields}>
           <InstanceConfigFields
-            mode={instance.mode as 'native' | 'pty' | 'docker'}
+            mode={targetMode as 'native' | 'pty' | 'docker'}
             value={config}
             onChange={(next) => setConfig(next)}
             features={features}
@@ -473,7 +665,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
             disabled={submitting !== null}
             idPrefix="edit-config"
             cpuCores={
-              instance.mode === 'pty'
+              targetNativeMode === 'pty'
                 ? undefined
                 : {
                     text: cpuCores,
@@ -573,9 +765,25 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
               {options.phase === 'error' ? <Button size="small" onClick={options.reload}>重试读取能力</Button> : null}
             </p>
           ) : null}
+          {switchingMode && pty && ptyStopSupported === false ? (
+            <p className={styles.fieldHint}>
+              当前节点未确认目标 PTY 的正常停止能力：保存时需要清空停止命令，或切回原运行方式。
+            </p>
+          ) : null}
           {errors.stopInput === undefined ? null : (
             <p className={styles.fieldError} role="alert">{errors.stopInput}</p>
           )}
+        </div>
+      ) : null}
+
+      {targetNativeMode === 'native' && (instance.mode === 'pty' || retainedStopBytes > 0) ? (
+        <div className={styles.field}>
+          <span className={styles.fieldLabel}>停止命令（普通进程不使用）</span>
+          <p className={styles.fieldHint}>
+            {retainedStopBytes > 0
+              ? `本窗口的停止命令不会保存或提交给普通进程。已保存的原命令（${retainedStopBytes} 字节）会保留，只在实际运行方式为 PTY 时用于正常停机，包括保存并重启时先停原 PTY。`
+              : '普通进程不使用停止命令，本窗口的停止命令不会保存或提交。'}
+          </p>
         </div>
       ) : null}
     </Modal>

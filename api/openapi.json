@@ -92,7 +92,7 @@
     "/api/v1/instances/{id}": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
       "get": {"operationId":"getInstance","summary":"读取实例详情","description":"普通用户只可读取有效受配实例及其连接地址，响应不含端口分配台账、工作目录、配置或成员名单；离线不推断已停止。","security":[{"sessionCookie":[]}],"responses":{"200":{"$ref":"#/components/responses/InstanceDetail"},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}},
-      "put": {"operationId":"editInstance","summary":"按版本保存实例配置","description":"仅超级管理可同源提交；可仅保存或保存成功后再重启，失败不覆盖新版本。","security":[{"sessionCookie":[]}],"requestBody":{"$ref":"#/components/requestBodies/EditInstance"},"responses":{"202":{"$ref":"#/components/responses/InstanceOperationAccepted"},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}}
+      "put": {"operationId":"editInstance","summary":"按版本保存实例配置","description":"仅超级管理可同源提交。通过 config.mode 在节点支持的普通进程（native）与通用控制台（pty）之间切换，不更改节点或实例编号，不支持和 Docker 互转。提交目标模式的配置，不提交另一模式专用字段。仅保存时当前运行代次不变，下次启动生效；保存并重启时先确认保存，再按原运行模式停止实例。切到普通进程时不提交 stopInput；原命令仍可用于尚在运行的 PTY，不发送给普通进程。切回 PTY 时可省略 stopInput 沿用，或传空字符串清空。版本冲突不覆盖新配置。","security":[{"sessionCookie":[]}],"requestBody":{"$ref":"#/components/requestBodies/EditInstance"},"responses":{"202":{"$ref":"#/components/responses/InstanceOperationAccepted"},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/instances/{id}/assignment": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"}],

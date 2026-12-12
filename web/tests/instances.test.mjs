@@ -45,6 +45,8 @@ import {
   joinNodePath,
   mergeDirectoryPage,
   modeAvailability,
+  modeSwitchChoices,
+  nativeConfigForMode,
   networkModeLabel,
   newWizardDraft,
   nodeChoiceMeta,
@@ -382,6 +384,79 @@ test('节点能力：只列真实支持的方式，PTY 不伪装限额，旧节�
     cpuCores: false,
     networkMode: false,
   });
+});
+
+test('编辑切换：只列普通进程与 PTY，目标能力按节点真实 modes，目标不支持的字段不提交', () => {
+  const choices = modeSwitchChoices(options);
+  assert.deepEqual(
+    choices.map((choice) => [choice.mode, choice.available]),
+    [
+      ['native', true],
+      ['pty', true],
+    ],
+  );
+  assert.deepEqual(
+    choices.map((choice) => choice.label),
+    ['普通进程', '通用控制台（PTY）'],
+  );
+  // Docker 不参与切换，也不作为可选项
+  assert.equal(
+    choices.some((choice) => choice.mode === 'docker'),
+    false,
+  );
+
+  const ptyOnly = { ...options, modes: ['pty'], byMode: { pty: options.byMode.pty } };
+  const ptyChoices = modeSwitchChoices(ptyOnly);
+  assert.equal(ptyChoices[0].available, false);
+  assert.match(ptyChoices[0].reason, /未提供/);
+  assert.equal(ptyChoices[1].available, true);
+
+  const unknown = modeSwitchChoices(undefined);
+  assert.equal(
+    unknown.every((choice) => !choice.available),
+    true,
+  );
+  assert.match(unknown[0].reason, /尚未读取/);
+
+  const native = {
+    mode: 'native',
+    startCommand: '/opt/game --port 1',
+    cwd: '/srv/game',
+    recordLogs: false,
+    limits: { cpuMillicores: 1000 },
+    cpuCores: [0, 2],
+    stopOnStdinEof: true,
+    managedStdin: true,
+  };
+  assert.deepEqual(
+    nativeConfigForMode(native, 'pty'),
+    {
+      mode: 'pty',
+      startCommand: '/opt/game --port 1',
+      cwd: '/srv/game',
+      recordLogs: false,
+    },
+    '普通进程专用字段不进入 PTY；recordLogs 两种方式共享，按原值保留',
+  );
+
+  const back = nativeConfigForMode(
+    { mode: 'pty', startCommand: '/bin/sh', cwd: '/srv/game', recordLogs: false, cols: 120, rows: 30 },
+    'native',
+  );
+  assert.deepEqual(back, {
+    mode: 'native',
+    startCommand: '/bin/sh',
+    cwd: '/srv/game',
+    recordLogs: false,
+  }, '切回普通进程不提交终端列行');
+
+  assert.deepEqual(nativeConfigForMode({ mode: 'pty', startCommand: '/bin/sh', cols: 120, rows: 30 }, 'pty'), {
+    mode: 'pty',
+    startCommand: '/bin/sh',
+    cols: 120,
+    rows: 30,
+  });
+  assert.deepEqual(nativeConfigForMode(native, 'native'), native);
 });
 
 test('路径：建议目录用唯一子名，绝对路径按节点 OS 校验，根目录拒绝', () => {
