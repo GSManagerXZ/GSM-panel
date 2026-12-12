@@ -1,5 +1,26 @@
 # GSManager 面板使用说明
 
+### Agent 与 Panel 风险依赖升级（2026-12-12）
+
+**已构建交付，未实测。** 按负责人提供的依赖风险列表升级 Agent 与 Panel 的对应依赖，未改通信协议、数据库 schema 或业务能力。
+
+Agent 的 Rust `zip` 从 4.6.1 升至 9.9.0（Cargo 清单最低要求 9.0.5，锁文件固定本次解析版本），覆盖设备管理文件解压、发布包解析和开发打包器。ZIP 解压现显式校验本地头与中央目录一致，并保留现有重复条目、符号链接及特殊文件拒绝；新增本地头名称与中央目录名称不一致的回归。Panel 后端 `google.golang.org/grpc` 从 1.80.0 升至 1.83.2，`quic-go` 从 0.59.0 升至 0.59.1（`qpack` 保持 0.6.0）。前端 Module Federation Vite 插件从 1.25.3 升至 1.25.4，将其声明文件插件同步到 2.9.7 / `ws` 8.23.1；Monaco 所带 DOMPurify 通过针对 Monaco 的 npm override 升至 3.5.1。当前 `npm audit` 报告 0 项漏洞。需要注意：一条 DOMPurify 公告没有发布明确的修复版本；3.5.1 已超出它列出的 `<=3.4.6` 影响范围，但不代表该公告已明确标记为上游修复。
+
+**更新与回退。** Agent 使用对应平台目录中的离线包与同目录安装入口，按通常的统一安装管理入口选择 Agent/插件更新；不要混用平台包。Windows 双击 `gsm-setup.exe`；Linux 执行 `bash gsm-setup.sh`。更新前核对在途 Agent/插件任务，并按面板更新提示处理运行中的组件。回退使用同一安装入口恢复兼容版本。Panel 制品是独立二进制，不是离线更新包：备份面板数据、核对在途操作、停止旧面板后替换为对应平台程序，再指向原数据目录启动；若使用 `GSM_PANEL_DATA_DIR`，保持原值。回退恢复旧二进制，保留数据和 Agent 组件，不盲目重放在途任务。
+
+**构建、验证与制品。** Agent Windows/Linux x86_64 离线套件均用同一源码及 `zip 9.9.0` 构建。Windows 文件管理/发布包测试通过（文件管理单测 6 项、解码集成 5 项、Worker 集成 2 项、发布包 21 项）；Linux 对相同目标运行 `cargo check --tests` 并完成正式离线套件构建，未运行 Linux 测试二进制。Panel Go `go test ./... -count=1` 与 `go vet ./...` 通过；前端类型检查、Host/Remote 正式构建、Remote 产物检查及七组逻辑测试（共 164 项）通过。`npm audit` 与依赖树核验报告 0 项风险，锁定 `dompurify@3.5.1`、`@module-federation/vite@1.25.4`、`ws@8.23.1`。Panel Windows/Linux x86_64 均以 Go 1.27.4 构建，Windows `release-info` 为 `0.1.8` / schema `1` / upgrade protocol `1`。未安装制品、未运行服务、未连接 Agent 节点或实测浏览器。构建仍显示既有的大体积前端分块、第三方 `lottie-web` `eval` 及 MDX 模块指令警告。
+
+| 平台 / 架构 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Agent 离线包](../../GSM-agent/dist/dependency-security-20261212/windows/releases/release-e07bb18efd3f4c614f97f26fefd3d3b22d4a95821df7295194ecacbea8bc04b5/gsm-agent-windows-x86_64.zip) | `37cb4892f2bc88bf345a1320d231e0323135af2f5bd19fb47cca90e7895bcc12` |
+| Windows x86_64 | [Agent 安装入口](../../GSM-agent/dist/dependency-security-20261212/windows/releases/release-e07bb18efd3f4c614f97f26fefd3d3b22d4a95821df7295194ecacbea8bc04b5/gsm-setup.exe) | `a6e34b3ab3c0da2eb018602c4db10166e190b1c676e5ed418e636236c956c140` |
+| Linux x86_64 | [Agent 离线包](../../GSM-agent/dist/dependency-security-20261212/linux/gsm-agent-linux-x86_64.tar.gz) | `45320c97f447dcf20d869b66058e0c8723bbd3a5a75f07274f9d4277007e2342` |
+| Linux x86_64 | [Agent 安装入口](../../GSM-agent/dist/dependency-security-20261212/linux/gsm-setup.sh) | `c978323cab67e9efb93606043f610a8cc17b9f4d006e0dab42bec50a4f76e697` |
+| Windows x86_64 | [独立 Panel EXE](../dist/dependency-security-20261212/gsm-panel-windows-amd64.exe) | `51a50a48ba855bba53b05df091b21243df6281427b1c74d11dfefb1db550202d` |
+| Linux x86_64 | [独立 Panel ELF](../dist/dependency-security-20261212/gsm-panel-linux-amd64) | `1623593ed45ef64ed3da29a23a35e0958c35716e4661f447f10dbbc314549468` |
+
+Panel 二进制保持 `0.1.8` / schema `1`；不是受管离线包。旧版兼容性及具体入口见相邻历史使用记录。
+
 ## 当前交付状态
 
 ### 实例 CPU 绑定、Docker 网络与 Ctrl+C 停止（2026-12-12）
