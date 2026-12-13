@@ -442,6 +442,45 @@ func (e InstanceFileTransferInputDirection) Valid() bool {
 	}
 }
 
+// Defines values for InstanceListStatusFilter.
+const (
+	InstanceListStatusFilterCreating         InstanceListStatusFilter = "creating"
+	InstanceListStatusFilterDeleting         InstanceListStatusFilter = "deleting"
+	InstanceListStatusFilterDeploying        InstanceListStatusFilter = "deploying"
+	InstanceListStatusFilterDeploymentFailed InstanceListStatusFilter = "deploymentFailed"
+	InstanceListStatusFilterNodeOffline      InstanceListStatusFilter = "nodeOffline"
+	InstanceListStatusFilterRunning          InstanceListStatusFilter = "running"
+	InstanceListStatusFilterStopped          InstanceListStatusFilter = "stopped"
+	InstanceListStatusFilterTransitioning    InstanceListStatusFilter = "transitioning"
+	InstanceListStatusFilterUnknown          InstanceListStatusFilter = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the InstanceListStatusFilter enum.
+func (e InstanceListStatusFilter) Valid() bool {
+	switch e {
+	case InstanceListStatusFilterCreating:
+		return true
+	case InstanceListStatusFilterDeleting:
+		return true
+	case InstanceListStatusFilterDeploying:
+		return true
+	case InstanceListStatusFilterDeploymentFailed:
+		return true
+	case InstanceListStatusFilterNodeOffline:
+		return true
+	case InstanceListStatusFilterRunning:
+		return true
+	case InstanceListStatusFilterStopped:
+		return true
+	case InstanceListStatusFilterTransitioning:
+		return true
+	case InstanceListStatusFilterUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceLogChunkStream.
 const (
 	Stderr InstanceLogChunkStream = "stderr"
@@ -891,28 +930,28 @@ func (e InstanceViewOperationStatus) Valid() bool {
 
 // Defines values for InstanceViewStatus.
 const (
-	Creating         InstanceViewStatus = "creating"
-	Deleting         InstanceViewStatus = "deleting"
-	Deploying        InstanceViewStatus = "deploying"
-	DeploymentFailed InstanceViewStatus = "deploymentFailed"
-	NodeOffline      InstanceViewStatus = "nodeOffline"
-	Normal           InstanceViewStatus = "normal"
+	InstanceViewStatusCreating         InstanceViewStatus = "creating"
+	InstanceViewStatusDeleting         InstanceViewStatus = "deleting"
+	InstanceViewStatusDeploying        InstanceViewStatus = "deploying"
+	InstanceViewStatusDeploymentFailed InstanceViewStatus = "deploymentFailed"
+	InstanceViewStatusNodeOffline      InstanceViewStatus = "nodeOffline"
+	InstanceViewStatusNormal           InstanceViewStatus = "normal"
 )
 
 // Valid indicates whether the value is a known member of the InstanceViewStatus enum.
 func (e InstanceViewStatus) Valid() bool {
 	switch e {
-	case Creating:
+	case InstanceViewStatusCreating:
 		return true
-	case Deleting:
+	case InstanceViewStatusDeleting:
 		return true
-	case Deploying:
+	case InstanceViewStatusDeploying:
 		return true
-	case DeploymentFailed:
+	case InstanceViewStatusDeploymentFailed:
 		return true
-	case NodeOffline:
+	case InstanceViewStatusNodeOffline:
 		return true
-	case Normal:
+	case InstanceViewStatusNormal:
 		return true
 	default:
 		return false
@@ -1215,25 +1254,25 @@ func (e SessionResponseRole) Valid() bool {
 
 // Defines values for SteamChallengeKind.
 const (
-	DeviceApproval SteamChallengeKind = "deviceApproval"
-	EmailCode      SteamChallengeKind = "emailCode"
-	GuardCode      SteamChallengeKind = "guardCode"
-	Password       SteamChallengeKind = "password"
-	Unknown        SteamChallengeKind = "unknown"
+	SteamChallengeKindDeviceApproval SteamChallengeKind = "deviceApproval"
+	SteamChallengeKindEmailCode      SteamChallengeKind = "emailCode"
+	SteamChallengeKindGuardCode      SteamChallengeKind = "guardCode"
+	SteamChallengeKindPassword       SteamChallengeKind = "password"
+	SteamChallengeKindUnknown        SteamChallengeKind = "unknown"
 )
 
 // Valid indicates whether the value is a known member of the SteamChallengeKind enum.
 func (e SteamChallengeKind) Valid() bool {
 	switch e {
-	case DeviceApproval:
+	case SteamChallengeKindDeviceApproval:
 		return true
-	case EmailCode:
+	case SteamChallengeKindEmailCode:
 		return true
-	case GuardCode:
+	case SteamChallengeKindGuardCode:
 		return true
-	case Password:
+	case SteamChallengeKindPassword:
 		return true
-	case Unknown:
+	case SteamChallengeKindUnknown:
 		return true
 	default:
 		return false
@@ -2532,10 +2571,25 @@ type InstanceLimits struct {
 	TaskLimit *int `json:"taskLimit,omitempty"`
 }
 
+// InstanceListNode defines model for InstanceListNode.
+type InstanceListNode struct {
+	// Id 稳定节点编号，可作为 nodeId 筛选值。
+	Id string `json:"id"`
+
+	// Name 节点名称；缺失时回退为节点编号。
+	Name string `json:"name"`
+}
+
 // InstanceListPage defines model for InstanceListPage.
 type InstanceListPage struct {
 	// Instances 当前页返回的可访问实例列表，按实例名称与编号稳定排序。
 	Instances []InstanceView `json:"instances"`
+
+	// NodeId 本次生效的去首尾空白节点编号筛选；未筛选时省略。
+	NodeId *string `json:"nodeId,omitempty"`
+
+	// Nodes 调用者可访问的实例所在的节点，按名称与编号稳定排序，供节点筛选使用；不受本次搜索和筛选影响，普通用户只含自己可访问的实例的节点。
+	Nodes []InstanceListNode `json:"nodes"`
 
 	// Page 本次请求的页码（从 1 开始）。
 	Page int `json:"page"`
@@ -2546,28 +2600,34 @@ type InstanceListPage struct {
 	// Query 本次生效的去首尾空白搜索关键词；未筛选时省略。
 	Query *string `json:"query,omitempty"`
 
-	// Summary 当前搜索条件下全部可访问实例的状态汇总。
+	// Status 本次生效的状态筛选；未筛选时省略。
+	Status *InstanceListStatusFilter `json:"status,omitempty"`
+
+	// Summary 当前搜索与筛选条件下全部可访问实例的状态汇总。
 	Summary InstanceListSummary `json:"summary"`
 
-	// Total 当前搜索条件下符合要求的实例总数。
+	// Total 当前搜索与筛选条件下符合要求的实例总数。
 	Total int `json:"total"`
 
 	// TotalPages 按当前 total 与 pageSize 计算的总页数；无匹配项时为 0。
 	TotalPages int `json:"totalPages"`
 }
 
+// InstanceListStatusFilter 实例列表的状态筛选值，每个实例恰好属于一个：running 正常且运行中；stopped 正常且已停止或已退出；transitioning 正常且启动中或停止中；unknown 正常但进程状态未知、异常或未返回；creating 创建中；deleting 删除中；nodeOffline 节点离线（优先于创建、删除和部署）；deploying 部署中；deploymentFailed 部署失败。
+type InstanceListStatusFilter string
+
 // InstanceListSummary defines model for InstanceListSummary.
 type InstanceListSummary struct {
-	// Other 当前搜索条件下处于启动中、停止中、未知、异常、创建中、删除中或节点离线的实例数；未知不计入已停止。
+	// Other 当前搜索与筛选条件下处于启动中、停止中、未知、异常、创建中、删除中、部署中、部署失败或节点离线的实例数；未知不计入已停止。
 	Other int `json:"other"`
 
-	// Running 当前搜索条件下经节点核实处于运行中的实例数。
+	// Running 当前搜索与筛选条件下经节点核实处于运行中的实例数。
 	Running int `json:"running"`
 
-	// Stopped 当前搜索条件下处于已停止或已退出的实例数。
+	// Stopped 当前搜索与筛选条件下处于已停止或已退出的实例数。
 	Stopped int `json:"stopped"`
 
-	// Total 当前搜索条件下可访问的实例总数。
+	// Total 当前搜索与筛选条件下可访问的实例总数。
 	Total int `json:"total"`
 }
 
@@ -4748,6 +4808,12 @@ type ListInstancesParams struct {
 
 	// Query 按实例名称、实例编号、节点名称或节点编号进行不区分大小写的关键词搜索（支持空格分隔多词同时匹配）；省略或为空时不筛选。
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// Status 按实例状态筛选；每个实例只属于其中一个状态，与响应汇总的口径一致。省略或为空时不筛选；与搜索关键词、节点筛选同时给出时取交集。
+	Status *InstanceListStatusFilter `form:"status,omitempty" json:"status,omitempty"`
+
+	// NodeId 按稳定节点编号精确筛选，不按名称匹配；省略或为空时不筛选。编号不属于调用者可访问的实例时返回空列表，不报错。
+	NodeId *string `form:"nodeId,omitempty" json:"nodeId,omitempty"`
 }
 
 // ListInstanceFilesParams defines parameters for ListInstanceFiles.
@@ -5825,6 +5891,22 @@ func (siw *ServerInterfaceWrapper) ListInstances(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", c.Request.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter query: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", c.Request.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter status: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
 		return
 	}
 

@@ -4,17 +4,44 @@
  * 不自行选择 Agent 动作，也不把受理回执当成创建成功。
  */
 import { requestJson, type RequestOptions } from './http';
+import { INSTANCES_PATH, instanceListPath, withQuery } from './instanceListPath';
 import type { GamePresetSummary } from './gamePresets';
 
-export const INSTANCES_PATH = '/api/v1/instances';
+export { INSTANCES_PATH, instanceListPath };
+
 export const INSTANCE_OPERATIONS_PATH = '/api/v1/instance-operations';
 export const DEFAULT_INSTANCE_PAGE_SIZE = 20;
 export const INSTANCE_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
+
+/**
+ * 列表的状态筛选值；每个实例恰好属于其中一个，与响应 summary 的口径一致：
+ * 面板维护状态不是 normal 的按该状态归类（节点离线优先），normal 的再按进程状态归类。
+ */
+export type InstanceStatusFilter =
+  | 'running'
+  | 'stopped'
+  | 'transitioning'
+  | 'unknown'
+  | 'creating'
+  | 'deleting'
+  | 'nodeOffline'
+  | 'deploying'
+  | 'deploymentFailed';
 
 export interface InstanceListQuery {
   page?: number;
   pageSize?: number;
   query?: string;
+  /** 状态筛选；省略或空串不筛选 */
+  status?: InstanceStatusFilter | '';
+  /** 按稳定节点编号精确筛选，不按名称；省略或空串不筛选 */
+  nodeId?: string;
+}
+
+/** 筛选下拉用的节点选项：来自调用者可访问的实例，不受本次搜索和筛选影响 */
+export interface InstanceListNode {
+  id: string;
+  name: string;
 }
 
 export interface InstanceListSummary {
@@ -255,6 +282,9 @@ export interface InstanceList {
   total: number;
   totalPages: number;
   query?: string;
+  status?: InstanceStatusFilter;
+  nodeId?: string;
+  nodes: InstanceListNode[];
   summary: InstanceListSummary;
 }
 
@@ -403,26 +433,6 @@ export function instanceOptionsPath(nodeId: string): string {
 
 export function instanceDirectoriesPath(nodeId: string): string {
   return `/api/v1/nodes/${encodeURIComponent(nodeId)}/instance-directories`;
-}
-
-function withQuery(path: string, params: Record<string, string | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') {
-      search.set(key, value);
-    }
-  }
-  const text = search.toString();
-  return text === '' ? path : `${path}?${text}`;
-}
-
-export function instanceListPath(params: InstanceListQuery = {}): string {
-  const query = params.query?.trim();
-  return withQuery(INSTANCES_PATH, {
-    page: params.page !== undefined ? String(params.page) : undefined,
-    pageSize: params.pageSize !== undefined ? String(params.pageSize) : undefined,
-    query: query !== undefined && query !== '' ? query : undefined,
-  });
 }
 
 export const instancesApi = {

@@ -12,12 +12,14 @@ import type {
   InstanceFeatures,
   InstanceLimits,
   InstanceList,
+  InstanceListNode,
   InstanceListSummary,
   InstanceMode,
   InstanceModeCaps,
   InstanceNodeOptions,
   InstanceOperationView,
   InstanceStatus,
+  InstanceStatusFilter,
   InstanceSummary,
   NativeInstanceConfig,
 } from '../../api/instances';
@@ -1985,6 +1987,83 @@ export function offlineSelectedCount(
   return instances.filter((instance) => instanceStatusOf(instance).offline).length;
 }
 
+/** 状态筛选项，顺序即下拉展示顺序；值与后端的唯一状态桶一一对应 */
+export const INSTANCE_STATUS_FILTER_OPTIONS: ReadonlyArray<{
+  value: InstanceStatusFilter;
+  label: string;
+}> = [
+  { value: 'running', label: '运行中' },
+  { value: 'stopped', label: '已停止' },
+  { value: 'transitioning', label: '启动中 / 停止中' },
+  { value: 'unknown', label: '未知 / 异常' },
+  { value: 'creating', label: '创建中' },
+  { value: 'deleting', label: '删除中' },
+  { value: 'nodeOffline', label: '节点离线' },
+  { value: 'deploying', label: '部署中' },
+  { value: 'deploymentFailed', label: '部署失败' },
+];
+
+export function isInstanceStatusFilter(value: string): value is InstanceStatusFilter {
+  return INSTANCE_STATUS_FILTER_OPTIONS.some((option) => option.value === value);
+}
+
+/** 筛选值的中文名；未识别的值原样返回，不猜语义 */
+export function instanceStatusFilterLabel(value: string): string {
+  return INSTANCE_STATUS_FILTER_OPTIONS.find((option) => option.value === value)?.label ?? value;
+}
+
+/**
+ * 节点筛选下拉的选项：后端给出的可访问节点；已选节点不在其中时（实例已被删除或撤权）
+ * 仍保留一项，让用户看得见并能清除，而不是静默换成「全部」。
+ */
+export function nodeFilterOptions(
+  nodes: InstanceListNode[],
+  selectedNodeId: string,
+): Array<{ value: string; label: string }> {
+  const options = nodes.map((node) => ({ value: node.id, label: node.name }));
+  const selected = selectedNodeId.trim();
+  if (selected !== '' && !options.some((option) => option.value === selected)) {
+    options.push({ value: selected, label: `${shortInstanceId(selected)}（当前无可访问实例）` });
+  }
+  return options;
+}
+
+/**
+ * 节点筛选是否值得显示：只有一个节点（单节点部署或只有一个节点有实例）时筛选没有意义，
+ * 除非已经选了节点（此时必须能看见并清除）。
+ */
+export function showNodeFilter(nodes: InstanceListNode[], selectedNodeId: string): boolean {
+  return nodes.length > 1 || selectedNodeId.trim() !== '';
+}
+
+/** 列表是否处在搜索或筛选之中：用于“匹配 N 个”类文案和空结果提示 */
+export function isInstanceListFiltered(conditions: {
+  query: string;
+  status: string;
+  nodeId: string;
+}): boolean {
+  return conditions.query.trim() !== '' || conditions.status !== '' || conditions.nodeId !== '';
+}
+
+/** 空结果提示里列出当前生效的条件，让用户知道为什么没有结果 */
+export function describeInstanceListConditions(conditions: {
+  query: string;
+  status: string;
+  nodeName: string;
+}): string {
+  const parts: string[] = [];
+  if (conditions.query.trim() !== '') {
+    parts.push(`关键词「${conditions.query.trim()}」`);
+  }
+  if (conditions.status !== '') {
+    parts.push(`状态「${instanceStatusFilterLabel(conditions.status)}」`);
+  }
+  if (conditions.nodeName !== '') {
+    parts.push(`节点「${conditions.nodeName}」`);
+  }
+  return parts.join('、');
+}
+
 export interface NormalizedInstancePage {
   instances: InstanceSummary[];
   page: number;
@@ -1992,6 +2071,7 @@ export interface NormalizedInstancePage {
   total: number;
   totalPages: number;
   query: string;
+  nodes: InstanceListNode[];
   summary: InstanceListSummary;
 }
 
@@ -2030,7 +2110,17 @@ export function normalizeInstanceListPage(
       ? rawSummary
       : { total, running: 0, stopped: 0, other: total };
   const query = typeof data?.query === 'string' ? data.query.trim() : '';
-  return { instances, page, pageSize, total, totalPages, query, summary };
+  // 节点选项缺省或形状不对时不猜：按空处理，筛选下拉随之不显示
+  const nodes: InstanceListNode[] = [];
+  for (const node of Array.isArray(data?.nodes) ? data.nodes : []) {
+    const id = typeof node?.id === 'string' ? node.id.trim() : '';
+    if (id === '' || nodes.some((item) => item.id === id)) {
+      continue;
+    }
+    const name = typeof node.name === 'string' ? node.name.trim() : '';
+    nodes.push({ id, name: name === '' ? id : name });
+  }
+  return { instances, page, pageSize, total, totalPages, query, nodes, summary };
 }
 
 /** 分页脚注文案：仅根据后端返回的页码、页大小、当前页条数与总数计算区间 */

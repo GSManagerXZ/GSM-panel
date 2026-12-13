@@ -33,14 +33,17 @@ const (
 	StatusNodeOffline Status = "nodeOffline"
 )
 
-// ListQuery 描述实例列表的后端分页与关键词搜索参数。
+// ListQuery 描述实例列表的后端分页、关键词搜索和筛选参数。
+// Status 与 NodeID 为空表示不筛选，取值与口径见 catalog_filter.go。
 type ListQuery struct {
 	Page     int
 	PageSize int
 	Query    string
+	Status   string
+	NodeID   string
 }
 
-// ListSummary 汇总当前搜索条件下全部可访问实例的真实核实状态。
+// ListSummary 汇总当前搜索与筛选条件下全部可访问实例的真实核实状态。
 type ListSummary struct {
 	Total   int `json:"total"`
 	Running int `json:"running"`
@@ -48,7 +51,7 @@ type ListSummary struct {
 	Other   int `json:"other"`
 }
 
-// ListPage 是后端分页与搜索后的实例列表响应。
+// ListPage 是后端分页、搜索与筛选后的实例列表响应。
 type ListPage struct {
 	Instances  []View      `json:"instances"`
 	Page       int         `json:"page"`
@@ -56,6 +59,9 @@ type ListPage struct {
 	Total      int         `json:"total"`
 	TotalPages int         `json:"totalPages"`
 	Query      string      `json:"query,omitempty"`
+	Status     string      `json:"status,omitempty"`
+	NodeID     string      `json:"nodeId,omitempty"`
+	Nodes      []ListNode  `json:"nodes"`
 	Summary    ListSummary `json:"summary"`
 }
 
@@ -190,32 +196,34 @@ func (s *Service) catalogObserve(r Record, snap instancewire.Snapshot, c instanc
 	return r
 }
 
-func normalizeListQuery(q ListQuery) (page, pageSize int, trimmed string, tokens []string, err error) {
-	page = q.Page
-	if page == 0 {
-		page = DefaultListPage
+func normalizeListQuery(q ListQuery) (listFilter, error) {
+	f := listFilter{page: q.Page, pageSize: q.PageSize}
+	if f.page == 0 {
+		f.page = DefaultListPage
 	}
-	if page < 1 {
-		return 0, 0, "", nil, catalogInvalid("页码必须为大于等于 1 的整数")
+	if f.page < 1 {
+		return listFilter{}, catalogInvalid("页码必须为大于等于 1 的整数")
 	}
-	pageSize = q.PageSize
-	if pageSize == 0 {
-		pageSize = DefaultListPageSize
+	if f.pageSize == 0 {
+		f.pageSize = DefaultListPageSize
 	}
-	if pageSize < 1 || pageSize > MaxListPageSize {
-		return 0, 0, "", nil, catalogInvalid("每页数量须为 1 到 100 的整数")
+	if f.pageSize < 1 || f.pageSize > MaxListPageSize {
+		return listFilter{}, catalogInvalid("每页数量须为 1 到 100 的整数")
 	}
 	if len(q.Query) > MaxListQueryRunes*4+256 {
-		return 0, 0, "", nil, catalogInvalid("搜索关键词长度不能超过 200 个字符")
+		return listFilter{}, catalogInvalid("搜索关键词长度不能超过 200 个字符")
 	}
-	trimmed = strings.TrimSpace(q.Query)
-	if utf8.RuneCountInString(trimmed) > MaxListQueryRunes {
-		return 0, 0, "", nil, catalogInvalid("搜索关键词长度不能超过 200 个字符")
+	f.query = strings.TrimSpace(q.Query)
+	if utf8.RuneCountInString(f.query) > MaxListQueryRunes {
+		return listFilter{}, catalogInvalid("搜索关键词长度不能超过 200 个字符")
 	}
-	if trimmed != "" {
-		tokens = strings.Fields(strings.ToLower(trimmed))
+	if f.query != "" {
+		f.tokens = strings.Fields(strings.ToLower(f.query))
 	}
-	return page, pageSize, trimmed, tokens, nil
+	if err := f.setFilters(q.Status, q.NodeID); err != nil {
+		return listFilter{}, err
+	}
+	return f, nil
 }
 
 // matchesInstanceQuery 仅匹配对两种角色都可见的身份与节点字段，避免普通用户探测受限配置。
@@ -264,14 +272,10 @@ func compareInstanceView(a, b View) int {
 func summarizeInstanceViews(views []View) ListSummary {
 	summary := ListSummary{Total: len(views)}
 	for _, v := range views {
-		if v.Status != StatusNormal {
-			summary.Other++
-			continue
-		}
-		switch strings.ToLower(strings.TrimSpace(v.State)) {
-		case "running":
+		switch instanceFilterBucket(v) {
+		case FilterRunning:
 			summary.Running++
-		case "stopped", "exited":
+		case FilterStopped:
 			summary.Stopped++
 		default:
 			summary.Other++
@@ -284,10 +288,11 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 	if err := actor.check(false); err != nil {
 		return ListPage{}, err
 	}
-	page, pageSize, trimmedQuery, tokens, err := normalizeListQuery(q)
+	filter, err := normalizeListQuery(q)
 	if err != nil {
 		return ListPage{}, err
 	}
+	page, pageSize := filter.page, filter.pageSize
 	admin := actor.User.Role == "admin"
 	observed := map[string]catalogObservation{}
 	caps := map[string]instancewire.Caps{}
@@ -359,12 +364,14 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 		return ListPage{}, err
 	}
 	matched := make([]View, 0, len(views))
+	accessible := make([]View, 0, len(views))
 	for _, v := range views {
 		if err := s.steamProjection(ctx, &v, admin); err != nil {
 			return ListPage{}, err
 		}
 		v.markNodeOffline(nodeErrors[v.NodeID])
-		if matchesInstanceQuery(v, tokens) {
+		accessible = append(accessible, v)
+		if matchesInstanceQuery(v, filter.tokens) && matchesInstanceFilter(v, filter) {
 			matched = append(matched, v)
 		}
 	}
@@ -399,7 +406,10 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 		PageSize:   pageSize,
 		Total:      total,
 		TotalPages: totalPages,
-		Query:      trimmedQuery,
+		Query:      filter.query,
+		Status:     filter.status,
+		NodeID:     filter.nodeID,
+		Nodes:      listNodeOptions(accessible),
 		Summary:    summary,
 	}, nil
 }

@@ -13,6 +13,7 @@ import {
   Input,
   Modal,
   Pagination,
+  Select,
   Skeleton,
   Table,
   Tag,
@@ -36,6 +37,7 @@ import {
   DEFAULT_INSTANCE_PAGE_SIZE,
   INSTANCE_PAGE_SIZE_OPTIONS,
   instancesApi,
+  type InstanceStatusFilter,
   type InstanceSummary,
 } from '../../api/instances';
 import { InlineNotice } from '../../components/InlineNotice';
@@ -63,16 +65,22 @@ import {
 } from './detail/power';
 import {
   assignmentText,
+  describeInstanceListConditions,
   expiryPolicyText,
+  INSTANCE_STATUS_FILTER_OPTIONS,
   instanceExpiryMeta,
   instanceModeMeta,
   instancePageRangeText,
   instanceStateMeta,
   instanceStatusNote,
   instanceStatusOf,
+  isInstanceListFiltered,
+  isInstanceStatusFilter,
+  nodeFilterOptions,
   normalizeInstanceListPage,
   resolveOutOfRangePage,
   shortInstanceId,
+  showNodeFilter,
   type Tone,
 } from './model';
 import pageStyles from '../page.module.css';
@@ -91,6 +99,14 @@ interface PendingRowOp {
 }
 
 const PAGE_SIZE_OPTS: number[] = [...INSTANCE_PAGE_SIZE_OPTIONS];
+
+/** 筛选下拉里「不筛选」的哨兵值：不与任何状态值或节点编号混淆，不会发送给后端 */
+const FILTER_ALL = '__all__';
+
+const STATUS_FILTER_SELECT_OPTIONS = [
+  { value: FILTER_ALL, label: '全部' },
+  ...INSTANCE_STATUS_FILTER_OPTIONS,
+];
 
 interface InstancesPageProps {
   role: string;
@@ -202,16 +218,25 @@ export function InstancesPage({
   const [pageSize, setPageSize] = useState(DEFAULT_INSTANCE_PAGE_SIZE);
   const [searchDraft, setSearchDraft] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<InstanceStatusFilter | ''>('');
+  const [nodeFilter, setNodeFilter] = useState('');
 
   const headingRef = useRef<HTMLDivElement>(null);
   const wasWizard = useRef(false);
   const unmountedRef = useRef(false);
   const reloadRef = useRef<() => void>(() => {});
 
-  const queryKey = `${page}|${pageSize}|${appliedQuery}`;
+  const queryKey = JSON.stringify([page, pageSize, appliedQuery, statusFilter, nodeFilter]);
   const load = useCallback(
-    () => instancesApi.list({ page, pageSize, query: appliedQuery }),
-    [page, pageSize, appliedQuery],
+    () =>
+      instancesApi.list({
+        page,
+        pageSize,
+        query: appliedQuery,
+        status: statusFilter,
+        nodeId: nodeFilter,
+      }),
+    [page, pageSize, appliedQuery, statusFilter, nodeFilter],
   );
   const resource = useApiResource(load, queryKey);
   const reloadResource = resource.reload;
@@ -291,6 +316,29 @@ export function InstancesPage({
       setPage(1);
     }
   }, [appliedQuery]);
+
+  // 筛选变化回到第 1 页并丢弃已选行：选中的实例可能已不在结果里，不能继续用于批量电源
+  const changeStatusFilter = useCallback((value: unknown) => {
+    const next = typeof value === 'string' && isInstanceStatusFilter(value) ? value : '';
+    setSelectedIds([]);
+    setStatusFilter(next);
+    setPage(1);
+  }, []);
+
+  const changeNodeFilter = useCallback((value: unknown) => {
+    setSelectedIds([]);
+    setNodeFilter(typeof value === 'string' && value !== FILTER_ALL ? value : '');
+    setPage(1);
+  }, []);
+
+  const clearAllConditions = useCallback(() => {
+    setSearchDraft('');
+    setSelectedIds([]);
+    setAppliedQuery('');
+    setStatusFilter('');
+    setNodeFilter('');
+    setPage(1);
+  }, []);
 
   const handlePaginationChange = useCallback(
     (nextPage: number, nextSize: number) => {
@@ -445,6 +493,18 @@ export function InstancesPage({
   const firstLoading = resource.data === undefined && resource.error === undefined;
   const firstLoadFailed = resource.data === undefined && resource.error !== undefined;
   const hasSearch = appliedQuery !== '';
+  const isFiltered = isInstanceListFiltered({
+    query: appliedQuery,
+    status: statusFilter,
+    nodeId: nodeFilter,
+  });
+  const nodeSelectOptions = nodeFilterOptions(pageData.nodes, nodeFilter);
+  const nodeFilterVisible = showNodeFilter(pageData.nodes, nodeFilter);
+  const conditionText = describeInstanceListConditions({
+    query: appliedQuery,
+    status: statusFilter,
+    nodeName: nodeSelectOptions.find((option) => option.value === nodeFilter)?.label ?? '',
+  });
   const rangeText = instancePageRangeText(
     pageData.page,
     pageData.pageSize,
@@ -730,6 +790,25 @@ export function InstancesPage({
       >
         搜索
       </Button>
+      <Select
+        className={styles.filterSelect}
+        insetLabel="状态"
+        aria-label="按状态筛选实例"
+        value={statusFilter === '' ? FILTER_ALL : statusFilter}
+        optionList={STATUS_FILTER_SELECT_OPTIONS}
+        onChange={changeStatusFilter}
+      />
+      {nodeFilterVisible ? (
+        <Select
+          className={`${styles.filterSelect} ${styles.nodeFilterSelect}`}
+          insetLabel="节点"
+          aria-label="按节点筛选实例"
+          value={nodeFilter === '' ? FILTER_ALL : nodeFilter}
+          optionList={[{ value: FILTER_ALL, label: '全部' }, ...nodeSelectOptions]}
+          filter={nodeSelectOptions.length > 8}
+          onChange={changeNodeFilter}
+        />
+      ) : null}
       {hasSearch ? (
         <Tag
           key={appliedQuery}
@@ -763,7 +842,7 @@ export function InstancesPage({
           badge={
             resource.data === undefined ? null : (
               <span className={pageStyles.countBadge}>
-                {hasSearch ? `匹配 ${pageData.total} 个实例` : `共 ${pageData.total} 个实例`}
+                {isFiltered ? `匹配 ${pageData.total} 个实例` : `共 ${pageData.total} 个实例`}
               </span>
             )
           }
@@ -832,7 +911,7 @@ export function InstancesPage({
         <section className={styles.statsGrid} aria-label="实例状态概览">
           <div className={styles.statCard}>
             <div className={styles.statLabelRow}>
-              <span className={styles.statLabel}>{hasSearch ? '匹配实例' : '全部实例'}</span>
+              <span className={styles.statLabel}>{isFiltered ? '匹配实例' : '全部实例'}</span>
               <IconLayers size="small" className={styles.statIcon} aria-hidden="true" />
             </div>
             <div className={styles.statValue}>{pageData.summary.total}</div>
@@ -954,14 +1033,14 @@ export function InstancesPage({
               }}
               empty={
                 <div className={styles.emptyBox}>
-                  {hasSearch ? (
+                  {isFiltered ? (
                     <>
                       <Empty
                         title="未找到匹配的实例"
-                        description={`没有找到与「${appliedQuery}」匹配的实例；可检查名称、实例 ID 或节点名称后重试。`}
+                        description={`没有找到符合 ${conditionText} 的实例；可调整或清除条件后重试，状态以最近一次节点核实为准。`}
                       />
-                      <Button theme="light" type="primary" onClick={clearSearch}>
-                        清除搜索条件
+                      <Button theme="light" type="primary" onClick={clearAllConditions}>
+                        清除全部条件
                       </Button>
                     </>
                   ) : (

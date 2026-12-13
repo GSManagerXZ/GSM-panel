@@ -530,6 +530,83 @@ func TestCatalogListPaginationSearchSortingAndSummary(t *testing.T) {
 		t.Fatalf("普通用户搜索命中了隐藏的 stopInput：%+v %v", leakedStop, err)
 	}
 
+	// 4b. 状态与节点筛选：服务端按唯一状态桶和稳定节点编号筛选，结果、分页和汇总都只反映筛选后的集合。
+	wantNodes := []ListNode{{ID: nodeSH.ID, Name: nodeSH.Name}, {ID: nodeBJ.ID, Name: nodeBJ.Name}, {ID: nodeOff.ID, Name: nodeOff.Name}}
+	bucketTotal := 0
+	for status, want := range map[string]ListSummary{
+		FilterRunning:       {Total: 8, Running: 8},
+		FilterStopped:       {Total: 13, Stopped: 13},
+		FilterTransitioning: {Total: 1, Other: 1},
+		FilterDeleting:      {Total: 1, Other: 1},
+		FilterNodeOffline:   {Total: 2, Other: 2},
+		FilterUnknown:       {},
+		FilterCreating:      {},
+	} {
+		got, err := s.List(t.Context(), admin, ListQuery{Status: " " + status + " ", PageSize: 100})
+		if err != nil || got.Total != want.Total || len(got.Instances) != want.Total || got.Summary != want || got.Status != status {
+			t.Fatalf("状态筛选 %s 结果异常：%+v %v", status, got, err)
+		}
+		if !reflect.DeepEqual(got.Nodes, wantNodes) {
+			t.Fatalf("状态筛选不应改变节点选项：%+v", got.Nodes)
+		}
+		for _, v := range got.Instances {
+			if instanceFilterBucket(v) != status {
+				t.Fatalf("状态筛选 %s 混入了 %s/%s 的实例 %s", status, v.Status, v.State, v.ID)
+			}
+		}
+		bucketTotal += got.Total
+	}
+	if bucketTotal != 25 {
+		t.Fatalf("状态桶应恰好划分全部 25 个实例，实际 %d", bucketTotal)
+	}
+	byBJ, err := s.List(t.Context(), admin, ListQuery{NodeID: " " + nodeBJ.ID + " ", PageSize: 100})
+	if err != nil || byBJ.Total != 8 || byBJ.NodeID != nodeBJ.ID || byBJ.Summary != (ListSummary{Total: 8, Stopped: 7, Other: 1}) || !reflect.DeepEqual(byBJ.Nodes, wantNodes) {
+		t.Fatalf("节点筛选异常：%+v %v", byBJ, err)
+	}
+	for _, v := range byBJ.Instances {
+		if v.NodeID != nodeBJ.ID {
+			t.Fatalf("节点筛选混入了其他节点实例：%+v", v)
+		}
+	}
+	// 两个筛选与关键词取交集；分页、总数和汇总只按筛选后的集合计算。
+	shStopped, err := s.List(t.Context(), admin, ListQuery{Status: FilterStopped, NodeID: nodeSH.ID, PageSize: 4, Page: 2})
+	if err != nil || shStopped.Total != 6 || shStopped.TotalPages != 2 || len(shStopped.Instances) != 2 || shStopped.Summary != (ListSummary{Total: 6, Stopped: 6}) {
+		t.Fatalf("状态与节点组合筛选分页异常：%+v %v", shStopped, err)
+	}
+	mcRunning, err := s.List(t.Context(), admin, ListQuery{Query: "minecraft", Status: FilterRunning, NodeID: nodeSH.ID})
+	if err != nil || mcRunning.Total != 1 || mcRunning.Instances[0].ID != "inst-03" {
+		t.Fatalf("关键词与筛选取交集失败：%+v %v", mcRunning, err)
+	}
+	mcStopped, err := s.List(t.Context(), admin, ListQuery{Query: "minecraft", Status: FilterStopped})
+	if err != nil || mcStopped.Total != 0 || mcStopped.Instances == nil || len(mcStopped.Instances) != 0 {
+		t.Fatalf("关键词与不匹配的状态应为空列表：%+v %v", mcStopped, err)
+	}
+	// 未知节点编号得到空结果而不是错误，选项仍稳定；节点名称不能当作编号。
+	for _, id := range []string{"node-missing", nodeBJ.Name} {
+		none, err := s.List(t.Context(), admin, ListQuery{NodeID: id})
+		if err != nil || none.Total != 0 || none.Instances == nil || len(none.Instances) != 0 || !reflect.DeepEqual(none.Nodes, wantNodes) {
+			t.Fatalf("未知节点筛选 %q 应返回空列表：%+v %v", id, none, err)
+		}
+	}
+	// 普通用户的节点选项只包含自己可访问实例的节点，筛选也不能越过实例授权。
+	userNodes := []ListNode{{ID: nodeSH.ID, Name: nodeSH.Name}, {ID: nodeOff.ID, Name: nodeOff.Name}}
+	userAll, err := s.List(t.Context(), user, ListQuery{PageSize: 100})
+	if err != nil || !reflect.DeepEqual(userAll.Nodes, userNodes) {
+		t.Fatalf("普通用户节点选项泄露了无权节点：%+v %v", userAll.Nodes, err)
+	}
+	userBJ, err := s.List(t.Context(), user, ListQuery{NodeID: nodeBJ.ID})
+	if err != nil || userBJ.Total != 0 || len(userBJ.Instances) != 0 {
+		t.Fatalf("普通用户不应通过节点筛选看到未分配的实例：%+v %v", userBJ, err)
+	}
+	userRunning, err := s.List(t.Context(), user, ListQuery{Status: FilterRunning})
+	if err != nil || userRunning.Total != 4 || userRunning.Summary != (ListSummary{Total: 4, Running: 4}) {
+		t.Fatalf("普通用户状态筛选异常：%+v %v", userRunning, err)
+	}
+	userOffline, err := s.List(t.Context(), user, ListQuery{Status: FilterNodeOffline})
+	if err != nil || userOffline.Total != 2 || userOffline.Summary != (ListSummary{Total: 2, Other: 2}) {
+		t.Fatalf("普通用户节点离线筛选异常：%+v %v", userOffline, err)
+	}
+
 	// 在线插件失败与节点失联分别处理；恢复时回到原生命周期状态。
 	for _, tc := range []struct {
 		name     string
@@ -579,6 +656,9 @@ func TestCatalogListPaginationSearchSortingAndSummary(t *testing.T) {
 		{PageSize: -1},
 		{PageSize: 101},
 		{Query: strings.Repeat("测", 201)},
+		{Status: "paused"},
+		{Status: "Running"},
+		{NodeID: strings.Repeat("n", MaxListNodeIDRunes+1)},
 	} {
 		if _, err := s.List(t.Context(), admin, bad); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("非法查询 %+v 应返回 ErrInvalid，实际 %v", bad, err)

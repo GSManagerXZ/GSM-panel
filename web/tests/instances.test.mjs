@@ -18,6 +18,7 @@ import {
   cpuCoresText,
   createRequestId,
   createUniqueToken,
+  describeInstanceListConditions,
   directoryEntries,
   draftWithMode,
   draftWithNode,
@@ -31,6 +32,7 @@ import {
   featuresFromCapabilities,
   formatUtcTimestamp,
   hasResourceLimits,
+  INSTANCE_STATUS_FILTER_OPTIONS,
   instanceExpiryMeta,
   instanceModeLabel,
   instanceModeMeta,
@@ -39,8 +41,11 @@ import {
   instanceStateNote,
   instanceStatusMeta,
   instanceStatusNote,
+  instanceStatusFilterLabel,
   instanceStatusOf,
   isAbsoluteNodePath,
+  isInstanceListFiltered,
+  isInstanceStatusFilter,
   isIpAddress,
   isUncertainCreateStatus,
   joinNodePath,
@@ -52,6 +57,7 @@ import {
   networkModeLabel,
   newWizardDraft,
   nodeChoiceMeta,
+  nodeFilterOptions,
   normalizeInstanceListPage,
   offlineSelectedCount,
   operationErrorText,
@@ -62,6 +68,7 @@ import {
   pathCrumbs,
   resolveOutOfRangePage,
   shortInstanceId,
+  showNodeFilter,
   stopInputSentText,
   suggestInstanceWorkDir,
   trimTrailingSeparators,
@@ -78,6 +85,7 @@ import {
   validateWorkDir,
   withCpuCores,
 } from '../src/pages/instances/model.ts';
+import { instanceListPath } from '../src/api/instanceListPath.ts';
 import { submissionConfig } from '../src/pages/instances/portModel.ts';
 import { resolveLocation, locationHash } from '../src/routes.ts';
 
@@ -1413,9 +1421,19 @@ test('真实契约：创建载荷字段、操作状态与目录/选项形状与 
   assert.equal(queryParams.pageSize?.in, 'query');
   assert.equal(queryParams.pageSize?.schema?.default, 20);
   assert.equal(queryParams.query?.in, 'query');
+  assert.equal(queryParams.status?.in, 'query');
+  assert.equal(queryParams.nodeId?.in, 'query');
+  assert.equal(queryParams.nodeId?.schema?.type, 'string');
+  // 界面可选的状态筛选值必须与契约枚举逐项一致，顺序不限
+  assert.deepEqual(
+    [...schemas.InstanceListStatusFilter.enum].sort(),
+    INSTANCE_STATUS_FILTER_OPTIONS.map((option) => option.value).sort(),
+  );
+  assert.equal(queryParams.status?.schema?.$ref, '#/components/schemas/InstanceListStatusFilter');
+  assert.deepEqual([...schemas.InstanceListNode.required].sort(), ['id', 'name']);
   assert.deepEqual(
     [...schemas.InstanceListPage.required].sort(),
-    ['instances', 'page', 'pageSize', 'summary', 'total', 'totalPages'],
+    ['instances', 'nodes', 'page', 'pageSize', 'summary', 'total', 'totalPages'],
   );
   assert.deepEqual(
     [...schemas.InstanceListSummary.required].sort(),
@@ -1461,6 +1479,100 @@ test('后端分页与搜索归整：区间文案、状态汇总兜底与末页�
   assert.equal(resolveOutOfRangePage(2, 0, 0), 1);
   assert.equal(resolveOutOfRangePage(3, 2, 0), 2);
   assert.equal(resolveOutOfRangePage(2, 2, 5), undefined);
+});
+
+test('实例列表请求路径：只带非空的筛选条件，节点按编号而不是名称', () => {
+  assert.equal(instanceListPath({}), '/api/v1/instances');
+  assert.equal(instanceListPath({ status: '', nodeId: '  ' }), '/api/v1/instances');
+  assert.equal(
+    instanceListPath({ page: 2, pageSize: 50, query: ' mc ', status: 'running', nodeId: ' node-1 ' }),
+    '/api/v1/instances?page=2&pageSize=50&query=mc&status=running&nodeId=node-1',
+  );
+  // 特殊字符被编码，不会拼成额外的查询参数
+  assert.equal(
+    instanceListPath({ nodeId: 'a&status=stopped' }),
+    '/api/v1/instances?nodeId=a%26status%3Dstopped',
+  );
+});
+
+test('状态筛选项：值与中文名一一对应，未识别值原样返回', () => {
+  const values = INSTANCE_STATUS_FILTER_OPTIONS.map((option) => option.value);
+  assert.equal(new Set(values).size, values.length);
+  assert.equal(new Set(INSTANCE_STATUS_FILTER_OPTIONS.map((option) => option.label)).size, values.length);
+  for (const value of values) {
+    assert.equal(isInstanceStatusFilter(value), true, value);
+    assert.notEqual(instanceStatusFilterLabel(value), value, value);
+  }
+  assert.equal(isInstanceStatusFilter(''), false);
+  assert.equal(isInstanceStatusFilter('Running'), false);
+  assert.equal(isInstanceStatusFilter('__all__'), false);
+  assert.equal(instanceStatusFilterLabel('running'), '运行中');
+  assert.equal(instanceStatusFilterLabel('nodeOffline'), '节点离线');
+  assert.equal(instanceStatusFilterLabel('mystery'), 'mystery');
+});
+
+test('节点筛选项：已选节点失去实例后仍可见，只有一个节点时不显示', () => {
+  const nodes = [
+    { id: 'n-1', name: '上海机房' },
+    { id: 'n-2', name: '北京机房' },
+  ];
+  assert.deepEqual(nodeFilterOptions(nodes, ''), [
+    { value: 'n-1', label: '上海机房' },
+    { value: 'n-2', label: '北京机房' },
+  ]);
+  assert.deepEqual(nodeFilterOptions(nodes, 'n-2'), nodeFilterOptions(nodes, ''));
+  const stale = nodeFilterOptions(nodes, 'node-gone-0123456789');
+  assert.equal(stale.length, 3);
+  assert.equal(stale[2].value, 'node-gone-0123456789');
+  assert.match(stale[2].label, /当前无可访问实例/);
+
+  assert.equal(showNodeFilter([], ''), false);
+  assert.equal(showNodeFilter([nodes[0]], ''), false);
+  assert.equal(showNodeFilter(nodes, ''), true);
+  // 已选择节点时，即使只剩一个或没有选项也要能看见并清除
+  assert.equal(showNodeFilter([nodes[0]], 'n-1'), true);
+  assert.equal(showNodeFilter([], 'n-1'), true);
+});
+
+test('搜索与筛选的条件文案', () => {
+  assert.equal(isInstanceListFiltered({ query: '', status: '', nodeId: '' }), false);
+  assert.equal(isInstanceListFiltered({ query: '  ', status: '', nodeId: '' }), false);
+  assert.equal(isInstanceListFiltered({ query: 'a', status: '', nodeId: '' }), true);
+  assert.equal(isInstanceListFiltered({ query: '', status: 'running', nodeId: '' }), true);
+  assert.equal(isInstanceListFiltered({ query: '', status: '', nodeId: 'n-1' }), true);
+  assert.equal(
+    describeInstanceListConditions({ query: ' mc ', status: 'stopped', nodeName: '上海机房' }),
+    '关键词「mc」、状态「已停止」、节点「上海机房」',
+  );
+  assert.equal(
+    describeInstanceListConditions({ query: '', status: 'nodeOffline', nodeName: '' }),
+    '状态「节点离线」',
+  );
+});
+
+test('列表响应的节点选项：去重、补名称，缺省时为空数组', () => {
+  const page = normalizeInstanceListPage(
+    {
+      instances: [],
+      nodes: [
+        { id: ' n-1 ', name: ' 上海机房 ' },
+        { id: 'n-1', name: '重复' },
+        { id: 'n-2', name: '   ' },
+        { id: '', name: '无编号' },
+        { name: '缺编号' },
+        null,
+      ],
+    },
+    1,
+    20,
+  );
+  assert.deepEqual(page.nodes, [
+    { id: 'n-1', name: '上海机房' },
+    { id: 'n-2', name: 'n-2' },
+  ]);
+  assert.deepEqual(normalizeInstanceListPage({ instances: [] }, 1, 20).nodes, []);
+  assert.deepEqual(normalizeInstanceListPage({ instances: [], nodes: 'bad' }, 1, 20).nodes, []);
+  assert.deepEqual(normalizeInstanceListPage(undefined, 1, 20).nodes, []);
 });
 
 const coreOptions = {

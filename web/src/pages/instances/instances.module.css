@@ -115,6 +115,15 @@
   min-width: 180px;
 }
 
+.filterSelect {
+  flex: none;
+  width: 148px;
+}
+
+.nodeFilterSelect {
+  width: 192px;
+}
+
 .activeSearchTag {
   max-width: 240px;
 }
@@ -1849,6 +1858,13 @@ button.powerIconBtn:global(.semi-button):disabled {
 
   .searchInput {
     max-width: none;
+  }
+
+  .filterSelect,
+  .nodeFilterSelect {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 140px;
   }
 
   .stepCard {

@@ -115,6 +115,13 @@ func (s *Server) ListInstances(c *gin.Context, params api.ListInstancesParams) {
 	if params.Query != nil {
 		q.Query = *params.Query
 	}
+	// 状态与节点筛选值的取值范围和长度由实例服务统一校验，非法值返回 400。
+	if params.Status != nil {
+		q.Status = string(*params.Status)
+	}
+	if params.NodeId != nil {
+		q.NodeID = *params.NodeId
+	}
 	out, err := s.Instances.List(c.Request.Context(), a, q)
 	s.instanceResponse(c, http.StatusOK, out, err)
 }

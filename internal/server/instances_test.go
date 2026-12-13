@@ -205,7 +205,13 @@ func TestInstanceRESTListPaginationAndSearch(t *testing.T) {
 		Total      int              `json:"total"`
 		TotalPages int              `json:"totalPages"`
 		Query      string           `json:"query"`
-		Summary    struct {
+		Status     string           `json:"status"`
+		NodeID     string           `json:"nodeId"`
+		Nodes      []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"nodes"`
+		Summary struct {
 			Total   int `json:"total"`
 			Running int `json:"running"`
 			Stopped int `json:"stopped"`
@@ -277,8 +283,49 @@ func TestInstanceRESTListPaginationAndSearch(t *testing.T) {
 		t.Fatalf("普通用户搜索不得匹配管理路径：%+v", userLeak)
 	}
 
-	// 无效分页与过长关键词返回 400
+	// 节点与状态筛选：结果和汇总只反映筛选后的集合，节点选项不随筛选变化
+	if len(first.Nodes) != 2 || first.Nodes[0].ID != "node-east" || first.Nodes[1].ID != "node-west" || first.Nodes[0].Name != "华东节点" {
+		t.Fatalf("响应缺少稳定排序的节点选项：%+v", first.Nodes)
+	}
+	w = f.get(t, "/api/v1/instances?nodeId=node-west&status=nodeOffline&pageSize=2", f.adminSession, 200)
+	var filtered listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &filtered); err != nil {
+		t.Fatal(err)
+	}
+	if filtered.Total != 5 || filtered.TotalPages != 3 || len(filtered.Instances) != 2 || filtered.NodeID != "node-west" || filtered.Status != "nodeOffline" ||
+		filtered.Summary.Total != 5 || filtered.Summary.Other != 5 || len(filtered.Nodes) != 2 {
+		t.Fatalf("节点与状态组合筛选响应异常：%+v", filtered)
+	}
+	for _, instance := range filtered.Instances {
+		if instance["nodeId"] != "node-west" {
+			t.Fatalf("节点筛选混入了其他节点实例：%+v", instance)
+		}
+	}
+	w = f.get(t, "/api/v1/instances?status=running", f.adminSession, 200)
+	var noRunning listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &noRunning); err != nil {
+		t.Fatal(err)
+	}
+	if noRunning.Total != 0 || noRunning.TotalPages != 0 || len(noRunning.Instances) != 0 || noRunning.Summary.Total != 0 || len(noRunning.Nodes) != 2 {
+		t.Fatalf("离线节点上没有运行中的实例：%+v", noRunning)
+	}
+	if !strings.Contains(w.Body.String(), `"instances":[]`) {
+		t.Fatalf("筛选后无结果时 instances 应为空数组：%s", w.Body.String())
+	}
+	w = f.get(t, "/api/v1/instances?nodeId=node-west&status=nodeOffline", f.userSession, 200)
+	var userWest listResp
+	if err := json.Unmarshal(w.Body.Bytes(), &userWest); err != nil {
+		t.Fatal(err)
+	}
+	if userWest.Total != 0 || len(userWest.Instances) != 0 || len(userWest.Nodes) != 1 || userWest.Nodes[0].ID != "node-east" {
+		t.Fatalf("普通用户不应通过筛选看到未分配节点的实例或选项：%+v", userWest)
+	}
+
+	// 无效分页、过长关键词、未知状态与过长节点编号返回 400
 	for _, bad := range []string{
+		"/api/v1/instances?status=paused",
+		"/api/v1/instances?status=Running",
+		"/api/v1/instances?nodeId=" + strings.Repeat("n", 201),
 		"/api/v1/instances?page=0",
 		"/api/v1/instances?page=-2",
 		"/api/v1/instances?page=abc",
