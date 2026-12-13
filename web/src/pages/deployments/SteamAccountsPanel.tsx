@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Empty, Modal, Skeleton, Tag, Tooltip } from '@douyinfe/semi-ui';
-import { IconKey, IconRefresh, IconUserCircle } from '@douyinfe/semi-icons';
+import { IconKey, IconRefresh, IconTickCircle, IconUserCircle } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ApiError } from '../../api/http';
 import type { SteamOperation } from '../../api/gameDeployments';
@@ -11,17 +11,29 @@ import {
 } from '../../api/steamAuth';
 import { messageOf } from '../../lib/format';
 import { useSteamOperation } from './useSteamOperation';
-import { activeAccountOf, activeAccountText, createRequestId, isUncertainSubmitStatus, operationPhaseMeta } from './model';
+import {
+  activeAccountOf,
+  activeAccountText,
+  createRequestId,
+  isUncertainSubmitStatus,
+  operationPhaseMeta,
+} from './model';
 import { AuthDialog } from './AuthDialog';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
 
-interface SteamAccountsPanelProps {
+export interface SteamAccountsPanelProps {
   nodeId: string;
   nodeName: string;
   accounts: SteamAccounts | undefined;
-  phase: 'loading' | 'ready' | 'error';
+  phase: 'idle' | 'loading' | 'ready' | 'error';
   error?: string;
+  /** 嵌入向导步骤容器时使用更轻的内层容器样式 */
+  embedded?: boolean;
+  /** 是否允许在列表中点击选择本次部署使用的 Steam 账号 */
+  selectable?: boolean;
+  selectedAccountId?: string;
+  onSelectAccount?: (accountId: string) => void;
   onReload: () => void;
   /** 账号新增、切换或删除后刷新列表与部署弹窗可选项 */
   onChanged: () => void;
@@ -33,8 +45,8 @@ interface DeleteTarget {
 }
 
 /**
- * 节点级 Steam 账号：只展示登录名、账号 ID 与当前账号，认证缓存不出节点。
- * 删除只清理该节点该账号的缓存；切换只影响后续部署，不改写既有实例绑定。
+ * 节点级 Steam 账号：只展示登录名、账号 ID 与当前默认账号，认证缓存不出节点。
+ * 删除只清理该节点该账号的缓存；切换默认账号只影响后续默认项，不改写既有实例绑定。
  */
 export function SteamAccountsPanel({
   nodeId,
@@ -42,6 +54,10 @@ export function SteamAccountsPanel({
   accounts,
   phase,
   error,
+  embedded = false,
+  selectable = false,
+  selectedAccountId = '',
+  onSelectAccount,
   onReload,
   onChanged,
   onNotice,
@@ -74,7 +90,10 @@ export function SteamAccountsPanel({
     const meta = operationPhaseMeta(deleteOperation.phase);
     if (meta.success && deleteFinishedRef.current !== deleteOperation.operationId) {
       deleteFinishedRef.current = deleteOperation.operationId;
-      onNotice('success', `已删除 ${deleteTarget.account.loginName} 在该节点的认证缓存；已有实例保留，后续维护可能需要重新认证。`);
+      onNotice(
+        'success',
+        `已删除 ${deleteTarget.account.loginName} 在该节点的认证缓存；已有实例保留，后续维护可能需要重新认证。`,
+      );
       onChanged();
       setDeleteTarget(null);
       setDeleteConfirmed(false);
@@ -95,6 +114,7 @@ export function SteamAccountsPanel({
     try {
       await steamAuthApi.setActive(nodeId, account.accountId);
       onNotice('success', `已将 ${account.loginName} 设为该节点当前账号；只影响后续部署，既有实例保留原绑定。`);
+      onSelectAccount?.(account.accountId);
       onChanged();
     } catch (error: unknown) {
       setSwitchError(`切换当前账号失败：${messageOf(error)}`);
@@ -125,21 +145,26 @@ export function SteamAccountsPanel({
     }
   };
 
+  const containerClass = embedded ? styles.embeddedAccountsPanel : pageStyles.surfaceCard;
+
   return (
-    <section className={pageStyles.surfaceCard} aria-label="节点 Steam 账号">
+    <section className={containerClass} aria-label="节点 Steam 账号">
       <div className={pageStyles.surfaceHead}>
         <div className={styles.sectionTitleGroup}>
           <span className={styles.sectionIcon} aria-hidden="true">
             <IconUserCircle />
           </span>
-          <h2 className={pageStyles.surfaceTitle}>节点 Steam 账号</h2>
+          <h3 className={styles.accountSectionTitle}>
+            {selectable ? `选择节点「${nodeName}」的绑定 Steam 账号` : '节点 Steam 账号'}
+          </h3>
           <Tag size="small" type="ghost" color={active === undefined ? 'grey' : 'teal'}>
-            当前账号：{activeAccountText(accounts)}
+            节点默认：{activeAccountText(accounts)}
           </Tag>
         </div>
         <div className={pageStyles.actions}>
           <Tooltip content="重新读取账号列表" trigger="hover">
             <Button
+              size="small"
               theme="borderless"
               icon={<IconRefresh />}
               aria-label="重新读取 Steam 账号列表"
@@ -147,15 +172,21 @@ export function SteamAccountsPanel({
               onClick={onReload}
             />
           </Tooltip>
-          <Button icon={<IconKey />} disabled={phase === 'loading'} onClick={() => openAuth(undefined)}>
-            添加账号
+          <Button
+            size="small"
+            type={list.length === 0 ? 'primary' : 'tertiary'}
+            theme={list.length === 0 ? 'solid' : 'light'}
+            icon={<IconKey />}
+            disabled={phase === 'loading'}
+            onClick={() => openAuth(undefined)}
+          >
+            添加并认证账号
           </Button>
         </div>
       </div>
 
       <p className={pageStyles.fieldDesc}>
-        匿名仍是部署默认。一个节点可绑定多个账号，各自的认证缓存只保存在该节点；切换当前账号只影响后续部署，
-        每个实例继续保留部署时绑定的账号。删除只清该节点该账号的缓存，不删除实例或游戏目录。
+        每个节点的认证缓存独立保存在该节点本地，不跨节点共享。切换当前账号只影响后续部署，既有实例继续保留原绑定账号；删除只清该节点对应缓存，不删除实例与游戏目录。
       </p>
 
       {phase === 'loading' && accounts === undefined ? (
@@ -168,34 +199,82 @@ export function SteamAccountsPanel({
         <InlineNotice
           type="danger"
           title="读取 Steam 账号失败"
-          description={`${error}；可重试。匿名部署仍可使用。`}
+          description={`${error}；可重试，或改选匿名登录。`}
         />
       )}
 
       {switchError === null ? null : <InlineNotice type="danger" description={switchError} />}
 
       {list.length === 0 && phase !== 'loading' ? (
-        <Empty
-          title="该节点还没有认证账号"
-          description="匿名部署不需要账号；需要登录的 AppID 可先在这里添加并完成 Steam Guard 挑战。"
-        />
+        <div className={styles.emptyAccountBox}>
+          <Empty
+            title="该节点还没有已认证的 Steam 账号"
+            description="点击下方按钮添加账号并完成 Steam Guard 认证；如仅部署支持匿名下载的游戏，也可切换为「匿名登录」。"
+          >
+            <Button type="primary" theme="solid" icon={<IconKey />} onClick={() => openAuth(undefined)}>
+              立即添加 Steam 账号
+            </Button>
+          </Empty>
+        </div>
       ) : (
-        <ul className={styles.accountList}>
+        <ul
+          className={styles.accountList}
+          role={selectable ? 'radiogroup' : undefined}
+          aria-label={selectable ? '选择本次部署使用的 Steam 账号' : undefined}
+        >
           {list.map((account) => {
             const isActive = accounts?.activeAccountId === account.accountId;
+            const isSelected = selectable && selectedAccountId === account.accountId;
             return (
-              <li key={account.accountId} className={styles.accountRow}>
-                <div className={styles.accountMain}>
-                  <span className={styles.accountName}>
-                    {account.loginName}
-                    {isActive ? (
-                      <Tag size="small" type="light" color="teal">
-                        当前账号
-                      </Tag>
-                    ) : null}
-                  </span>
-                  <span className={`${pageStyles.mono} ${styles.accountId}`}>{account.accountId}</span>
-                </div>
+              <li
+                key={account.accountId}
+                className={`${styles.accountRow} ${selectable ? styles.accountRowSelectable : ''} ${isSelected ? styles.accountRowSelected : ''}`}
+              >
+                {selectable ? (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={styles.accountSelectTrigger}
+                    onClick={() => onSelectAccount?.(account.accountId)}
+                  >
+                    <span
+                      className={`${styles.accountRadioMark} ${isSelected ? styles.accountRadioMarkChecked : ''}`}
+                      aria-hidden="true"
+                    >
+                      {isSelected ? <IconTickCircle size="small" /> : null}
+                    </span>
+                    <span className={styles.accountMain}>
+                      <span className={styles.accountName}>
+                        <span>{account.loginName}</span>
+                        {isSelected ? (
+                          <Tag size="small" type="light" color="blue">
+                            本次选用
+                          </Tag>
+                        ) : null}
+                        {isActive ? (
+                          <Tag size="small" type="light" color="teal">
+                            节点默认
+                          </Tag>
+                        ) : null}
+                      </span>
+                      <span className={`${pageStyles.mono} ${styles.accountId}`}>{account.accountId}</span>
+                    </span>
+                  </button>
+                ) : (
+                  <div className={styles.accountMain}>
+                    <span className={styles.accountName}>
+                      <span>{account.loginName}</span>
+                      {isActive ? (
+                        <Tag size="small" type="light" color="teal">
+                          当前账号
+                        </Tag>
+                      ) : null}
+                    </span>
+                    <span className={`${pageStyles.mono} ${styles.accountId}`}>{account.accountId}</span>
+                  </div>
+                )}
+
                 <div className={styles.accountActions}>
                   {isActive ? null : (
                     <Button
@@ -205,7 +284,7 @@ export function SteamAccountsPanel({
                       disabled={switchingId !== null}
                       onClick={() => void switchAccount(account)}
                     >
-                      设为当前
+                      设为默认
                     </Button>
                   )}
                   <Button size="small" theme="borderless" onClick={() => openAuth(account)}>
@@ -315,7 +394,9 @@ export function SteamAccountsPanel({
             <p className={styles.operationMeta}>
               操作 <span className={pageStyles.mono}>{deleteOperation.operationId}</span> · {deleteMeta.label}
               {deleteOperation.taskId === undefined || deleteOperation.taskId === '' ? null : (
-                <> · 任务号 <span className={pageStyles.mono}>{deleteOperation.taskId}</span></>
+                <>
+                  {' '}· 任务号 <span className={pageStyles.mono}>{deleteOperation.taskId}</span>
+                </>
               )}
             </p>
             {deleteMeta.needsReview ? (

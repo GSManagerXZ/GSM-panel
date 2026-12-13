@@ -1,10 +1,243 @@
-/* 游戏部署页：节点选择、预检、账号、清单与操作回执。只使用 Semi 语义变量。 */
+/* 引导式游戏部署页：严格使用 Semi 语义变量，兼容明暗主题，零硬编码色值。 */
 
 .skeletonBox {
   padding: 8px 0;
 }
 
-/* 节点选择卡 */
+.noticeStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 顶部四步向导条 */
+
+.stepperCard {
+  padding: 16px 22px;
+}
+
+.stepsBar {
+  width: 100%;
+}
+
+.stepLocked {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+/* 向导主阶段卡片与通用头部/底部 */
+
+.stepStage {
+  gap: 18px;
+  padding: 22px 24px;
+}
+
+.stepHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.stepHeaderMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.stepTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+}
+
+.stepSubtitle {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stepFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding-top: 16px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.stepFooterRight,
+.stepFooterActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.stepFooterHint {
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* 第一步与第三步通用可选卡片 */
+
+.choiceCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  padding: 18px 20px;
+  border: 1.5px solid var(--semi-color-border);
+  border-radius: 14px;
+  background-color: var(--semi-color-bg-0);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+.choiceCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 48%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 24%, var(--semi-color-bg-0));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--semi-color-black) 5%, transparent);
+}
+
+.choiceCard:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.choiceCardSelected {
+  border-color: var(--semi-color-primary);
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 48%, var(--semi-color-bg-0));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--semi-color-primary) 14%, transparent),
+    0 6px 18px color-mix(in srgb, var(--semi-color-primary) 10%, transparent);
+}
+
+.choiceHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.choiceTitle {
+  color: var(--semi-color-text-0);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.choiceDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.selectedPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background-color: var(--semi-color-primary);
+  color: var(--semi-color-white);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* 第一步：部署类型（Steam Logo 徽章） */
+
+.typeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.typeCard {
+  align-items: center;
+  padding: 22px 24px;
+}
+
+.brandMedallion {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-text-0) 12%, var(--semi-color-border));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--semi-color-fill-1) 85%, var(--semi-color-bg-2)),
+    color-mix(in srgb, var(--semi-color-primary-light-default) 55%, var(--semi-color-bg-1))
+  );
+  color: var(--semi-color-text-0);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--semi-color-white) 24%, transparent);
+  transition: transform 180ms ease, background 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.brandMedallionActive {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 50%, var(--semi-color-border));
+  background: linear-gradient(
+    145deg,
+    var(--semi-color-primary),
+    color-mix(in srgb, var(--semi-color-primary) 72%, var(--semi-color-text-0))
+  );
+  color: var(--semi-color-white);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--semi-color-primary) 28%, transparent);
+}
+
+.typeCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.featureChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.featureChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 999px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-1);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+/* 第二步：节点选择网格 + 环境检测面板 */
 
 .nodeGrid {
   display: grid;
@@ -48,44 +281,225 @@
   line-height: 1.55;
 }
 
-/* 按操作编号查询 */
+.envPlaceholder {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-fill-0);
+}
 
-.lookupRow {
+.envPlaceholderIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  border: 1px solid var(--semi-color-border);
+  color: var(--semi-color-text-2);
+}
+
+.envPlaceholderBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.envPlaceholderTitle {
+  color: var(--semi-color-text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.envPlaceholderDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.envPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.envBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--semi-color-border);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.envBannerReady {
+  border-color: color-mix(in srgb, var(--semi-color-success) 38%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-success-light-default) 72%, var(--semi-color-bg-1));
+}
+
+.envBannerWarning {
+  border-color: color-mix(in srgb, var(--semi-color-warning) 42%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-warning-light-default) 70%, var(--semi-color-bg-1));
+}
+
+.envBannerError {
+  border-color: color-mix(in srgb, var(--semi-color-danger) 42%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 68%, var(--semi-color-bg-1));
+}
+
+.envBannerLoading {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 32%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 56%, var(--semi-color-bg-1));
+}
+
+.envBannerMain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
+.envBannerIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  border: 1px solid color-mix(in srgb, var(--semi-color-border) 80%, transparent);
+}
+
+.envIconSuccess {
+  color: var(--semi-color-success);
+}
+
+.envIconWarning {
+  color: var(--semi-color-warning);
+}
+
+.envIconDanger {
+  color: var(--semi-color-danger);
+}
+
+.envBannerText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.envBannerTitleRow {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.lookupRow > :first-child {
-  flex: 1 1 260px;
-  min-width: 0;
+.envBannerTitle {
+  color: var(--semi-color-text-0);
+  font-size: 15px;
+  font-weight: 650;
 }
 
-/* 环境事实与阻塞 */
-
-.factGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px 18px;
+.envBannerDesc {
   margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.envCheckGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.envCheckItem {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.envCheckItemHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.envCheckItemLabel {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.envCheckItemValue {
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.probeCallout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-primary) 30%, var(--semi-color-border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 44%, var(--semi-color-bg-1));
+}
+
+.probeCalloutText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 280px;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+}
+
+.directorySettingBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px 14px;
   border: 1px solid var(--semi-color-border);
   border-radius: 10px;
   background-color: var(--semi-color-fill-0);
 }
 
-.factGrid dt {
-  color: var(--semi-color-text-2);
-  font-size: 12px;
-}
-
-.factGrid dd {
-  margin: 2px 0 0;
-  color: var(--semi-color-text-0);
-  font-size: 13px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
+.directorySettingHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
 }
 
 .blockerList p {
@@ -99,14 +513,7 @@
   margin-top: 4px;
 }
 
-.toolRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-/* 手动镜像命令：可选中复制，HTTP 下也能量手选 */
+/* 手动镜像命令：可选中复制，HTTP 下也能手动选择 */
 
 .commandBlock {
   display: flex;
@@ -139,7 +546,594 @@
   user-select: all;
 }
 
-/* 表单 */
+/* 第三步：Steam 账户（上下文面包屑 + 匿名/绑定模式卡 + 节点绑定账号列表） */
+
+.contextStrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+  font-size: 12.5px;
+}
+
+.contextBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--semi-color-text-0);
+  font-weight: 500;
+}
+
+.contextMeta {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.contextDivider {
+  color: var(--semi-color-text-3);
+}
+
+.accountModeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.modeChoiceCard {
+  align-items: flex-start;
+  padding: 18px 20px;
+}
+
+.modeIconWrap {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.modeIconWrapActive {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 45%, var(--semi-color-border));
+  background-color: var(--semi-color-primary);
+  color: var(--semi-color-white);
+}
+
+.modeChoiceBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.anonymousNoteCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-success) 32%, var(--semi-color-border));
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--semi-color-success-light-default) 56%, var(--semi-color-bg-1));
+}
+
+.anonymousNoteMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.anonymousNoteTitle {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.anonymousNoteDesc {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.anonymousNoteAction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.boundAccountBox {
+  display: flex;
+  flex-direction: column;
+}
+
+.embeddedAccountsPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.accountSectionTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.emptyAccountBox {
+  padding: 8px 0;
+}
+
+/* 账号列表 */
+
+.sectionTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.sectionIcon {
+  display: inline-flex;
+  color: var(--semi-color-text-2);
+}
+
+.accountList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accountRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  flex-wrap: wrap;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.accountRowSelectable:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 42%, var(--semi-color-border));
+}
+
+.accountRowSelected {
+  border-color: var(--semi-color-primary);
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 52%, var(--semi-color-bg-1));
+}
+
+.accountSelectTrigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accountSelectTrigger:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.accountRadioMark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1.5px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-0);
+  color: var(--semi-color-primary);
+}
+
+.accountRadioMarkChecked {
+  border-color: transparent;
+  background-color: transparent;
+}
+
+.accountMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.accountName {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.accountId {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.accountActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+/* 第四步：配置总览条 + 游戏筛选工具栏 + 游戏卡片网格 */
+
+.summaryStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.summaryStripPills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 480px;
+  min-width: 0;
+}
+
+.summaryPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 6px 11px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.summaryPill:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 45%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 32%, var(--semi-color-bg-1));
+}
+
+.summaryPill:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.summaryPillIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-primary);
+}
+
+.summaryPillBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.summaryPillLabel {
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.summaryPillValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.summaryPillSub {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.summaryPillEdit {
+  color: var(--semi-color-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  margin-left: 2px;
+}
+
+.gamesToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.gamesToolbarLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.gamesHeadingGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.searchBox {
+  width: 260px;
+  max-width: 100%;
+}
+
+.gameGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gameCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  overflow: hidden;
+  background-color: var(--semi-color-bg-0);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--semi-color-black) 4%, transparent);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.gameCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 42%, var(--semi-color-border));
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--semi-color-black) 8%, transparent);
+  transform: translateY(-2px);
+}
+
+.coverWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 460 / 215;
+  overflow: hidden;
+  background-color: var(--semi-color-fill-0);
+}
+
+.cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 280ms ease;
+}
+
+.gameCard:hover .cover {
+  transform: scale(1.03);
+}
+
+.coverScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--semi-color-black) 58%, transparent) 0%,
+    transparent 52%
+  );
+  pointer-events: none;
+}
+
+.coverFallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--semi-color-text-3);
+  font-size: 32px;
+}
+
+.coverMode {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--semi-color-bg-0) 90%, transparent);
+  color: var(--semi-color-text-0);
+  font-size: 11px;
+  font-weight: 600;
+  backdrop-filter: blur(6px);
+}
+
+.coverLoginBadge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+}
+
+.coverLoginAnon {
+  background-color: color-mix(in srgb, var(--semi-color-success) 88%, var(--semi-color-bg-0));
+  color: var(--semi-color-white);
+}
+
+.coverLoginAccount {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 90%, var(--semi-color-bg-0));
+  color: var(--semi-color-white);
+}
+
+.gameBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 14px 16px 14px;
+}
+
+.gameTitleRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gameTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.appIdPill {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 5px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+}
+
+.gameSpecList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.gameSpecRow {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 6px;
+  align-items: baseline;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.gameSpecRow dt {
+  color: var(--semi-color-text-2);
+  white-space: nowrap;
+}
+
+.gameSpecRow dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+}
+
+.gameHint {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gameAccountNotice {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--semi-color-warning-light-default) 70%, var(--semi-color-bg-1));
+  color: var(--semi-color-warning);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* 卡片里的启动预设只占一行；完整命令在部署弹窗中查看和编辑 */
+.commandPreview {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--semi-color-text-1);
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.gameFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--semi-color-border) 65%, transparent);
+  flex-wrap: wrap;
+}
+
+/* 表单与弹窗复用 */
 
 .field {
   display: flex;
@@ -169,7 +1163,6 @@
   overflow-wrap: anywhere;
 }
 
-/* 启动命令：标签与预设状态并排；textarea 字体由 Semi 固定，用后代选择器改成等宽 */
 .commandHead {
   display: flex;
   align-items: center;
@@ -195,136 +1188,24 @@
   min-width: 0;
 }
 
-.searchBox {
-  width: 240px;
-  max-width: 100%;
-}
-
 .metaMuted {
   color: var(--semi-color-text-2);
   font-size: 12px;
 }
 
-/* 游戏清单 */
+/* 按操作编号查询与已提交操作 */
 
-.gameGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.gameCard {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--semi-color-border);
-  border-radius: 12px;
-  overflow: hidden;
-  background-color: var(--semi-color-bg-0);
-}
-
-.coverWrap {
-  position: relative;
+.lookupRow {
   display: flex;
   align-items: center;
-  justify-content: center;
-  aspect-ratio: 460 / 215;
-  background-color: var(--semi-color-fill-0);
-}
-
-.cover {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.coverFallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--semi-color-text-3);
-  font-size: 32px;
-}
-
-.coverMode {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background-color: color-mix(in srgb, var(--semi-color-bg-0) 88%, transparent);
-  color: var(--semi-color-text-1);
-  font-size: 11px;
-}
-
-.gameBody {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px 14px 14px;
-}
-
-.gameTitleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
-}
-
-.gameTitle {
-  margin: 0;
-  color: var(--semi-color-text-0);
-  font-size: 15px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.gameMeta {
-  margin: 0;
-  color: var(--semi-color-text-2);
-  font-size: 12px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.gameHint {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--semi-color-text-1);
-  font-size: 12px;
-  line-height: 1.6;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-/* 卡片里的启动预设只占一行；完整命令在部署弹窗中查看和编辑 */
-.commandPreview {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--semi-color-text-1);
-  text-overflow: ellipsis;
-  vertical-align: bottom;
-  white-space: nowrap;
-}
-
-.gameFoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 6px;
   flex-wrap: wrap;
 }
 
-/* 已提交操作 */
+.lookupRow > :first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
 
 .operationCard {
   gap: 10px;
@@ -370,72 +1251,6 @@
   font-size: 12px;
 }
 
-/* 账号 */
-
-.sectionTitleGroup {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.sectionIcon {
-  display: inline-flex;
-  color: var(--semi-color-text-2);
-}
-
-.accountList {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.accountRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 2px;
-  border-top: 1px solid var(--semi-color-border);
-  flex-wrap: wrap;
-}
-
-.accountRow:first-child {
-  border-top: none;
-}
-
-.accountMain {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.accountName {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--semi-color-text-0);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.accountId {
-  color: var(--semi-color-text-2);
-  font-size: 11.5px;
-  overflow-wrap: anywhere;
-}
-
-.accountActions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-wrap: wrap;
-}
-
 /* 弹窗 */
 
 .facts {
@@ -463,7 +1278,6 @@
   overflow-wrap: anywhere;
 }
 
-/* 清单里的旧运行约束提示：完整显示，不截断也不改写 */
 .dialogHint {
   margin: 0 0 12px;
   color: var(--semi-color-text-1);
@@ -495,10 +1309,41 @@
   gap: 12px;
 }
 
+/* 响应式断点 */
+
+@media (max-width: 1024px) {
+  .envCheckGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .accountModeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stepStage {
+    padding: 16px;
+  }
+
+  .stepperCard {
+    padding: 12px 14px;
+    overflow-x: auto;
+  }
+}
+
 @media (max-width: 640px) {
   .nodeGrid,
-  .gameGrid {
+  .gameGrid,
+  .typeGrid,
+  .envCheckGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .typeCard {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 18px;
   }
 
   .searchBox {
@@ -507,5 +1352,10 @@
 
   .directoryRow > :first-child {
     flex: 1 1 100%;
+  }
+
+  .stepFooterRight {
+    width: 100%;
+    justify-content: flex-end;
   }
 }

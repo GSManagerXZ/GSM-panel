@@ -40,6 +40,10 @@ interface DeployGameDialogProps {
   suggestedDirectory: string;
   /** 目录浏览起点：节点文件视图根；为空时用建议目录 */
   pickerStart: string;
+  /** 向导第三步选择的默认登录方式；默认匿名 */
+  initialLoginMode?: 'anonymous' | 'account';
+  /** 向导第三步选择的绑定账号 ID；仅 initialLoginMode='account' 时生效 */
+  initialAccountId?: string;
   onClose: () => void;
   onSubmitted: (operation: SteamOperation, context: { gameName: string; nodeName: string }) => void;
 }
@@ -58,6 +62,8 @@ export function DeployGameDialog({
   accounts,
   suggestedDirectory,
   pickerStart,
+  initialLoginMode = 'anonymous',
+  initialAccountId = '',
   onClose,
   onSubmitted,
 }: DeployGameDialogProps) {
@@ -75,6 +81,8 @@ export function DeployGameDialog({
   const requestRef = useRef<{ id: string; fingerprint: string } | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const initialLoginRef = useRef({ mode: initialLoginMode, accountId: initialAccountId });
+  initialLoginRef.current = { mode: initialLoginMode, accountId: initialAccountId };
 
   const activeAccount = activeAccountOf(accounts);
   const accountList = accounts?.accounts ?? [];
@@ -85,13 +93,14 @@ export function DeployGameDialog({
     }
     // 打开、换游戏、换节点或平台时重置草稿；后台刷新清单不会改动依赖里的值，
     // 因此不会覆盖已编辑的名称、目录、登录方式和命令
+    const preferred = initialLoginRef.current;
     setName(game.name);
     setDirectory(suggestedDirectory);
     setDirectoryView(undefined);
     setDirectoryGeneration('');
     setPickerOpen(false);
-    setLoginMode('anonymous');
-    setAccountId('');
+    setLoginMode(preferred.mode);
+    setAccountId(preferred.mode === 'account' ? preferred.accountId : '');
     setStartCommand(game.startCommand ?? '');
     setError(null);
     setUncertain(false);

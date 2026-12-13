@@ -13,6 +13,9 @@ import {
   authOperationNote,
   basePathText,
   buildDeploymentInput,
+  canProceedFromAccountStep,
+  canProceedFromNodeStep,
+  canProceedFromTypeStep,
   catalogBlockerViews,
   catalogPlatformText,
   challengeDeadline,
@@ -22,12 +25,15 @@ import {
   challengeRemainingText,
   deploymentFingerprint,
   directoryOwnerText,
+  environmentCheckView,
   filterMarketGames,
+  filterMarketGamesByLogin,
   gameLoginText,
   gameModeText,
   gamePlatformsText,
   gamePortsText,
   instanceMarketTag,
+  isSteamTypeSupported,
   isUncertainSubmitStatus,
   launchCommandPreview,
   launchCommandState,
@@ -36,11 +42,13 @@ import {
   maintenanceBlockers,
   maintenanceConfirmError,
   maintenanceFingerprint,
+  maxReachableDeployStep,
   operationActionLabel,
   operationPhaseMeta,
   operationTaskNote,
   pollRetryDelayMs,
   pullCommandOf,
+  resolveSelectedAccountId,
   sanitizeDirectoryName,
   steamAnswerStillApplies,
   steamReadApplies,
@@ -728,4 +736,161 @@ test('部署相关实例状态词：部署中与部署失败', () => {
     instanceStatusNote({ status: 'deploymentFailed', state: 'stopped' }),
     /最近一次 Steam 部署失败/,
   );
+});
+
+test('引导向导环境检测状态投影：未拿到当前节点结果前不判定就绪', () => {
+  const idle = environmentCheckView(undefined, 'idle');
+  assert.equal(idle.status, 'idle');
+  assert.equal(idle.headline, '环境检测：等待选择节点');
+
+  const loading = environmentCheckView(undefined, 'loading');
+  assert.equal(loading.status, 'loading');
+  assert.equal(loading.headline, '环境检测：检测中');
+
+  const err = environmentCheckView(undefined, 'error', '节点连接超时');
+  assert.equal(err.status, 'error');
+  assert.equal(err.headline, '环境检测：读取失败');
+  assert.match(err.description, /节点连接超时/);
+
+  const ready = environmentCheckView(catalog({ ready: true, games: [GAME] }), 'ready');
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.label, '就绪');
+  assert.equal(ready.headline, '环境检测：就绪');
+  assert.equal(ready.tone, 'green');
+  assert.match(ready.description, /1 款游戏/);
+
+  const notReady = environmentCheckView(
+    catalog({ ready: false, blockers: [{ code: 'imageMissing', message: '本地缺少镜像' }] }),
+    'ready',
+  );
+  assert.equal(notReady.status, 'notReady');
+  assert.equal(notReady.headline, '环境检测：未就绪');
+  assert.equal(notReady.tone, 'amber');
+});
+
+test('引导向导步骤门控与绑定账号选择规则', () => {
+  const accounts = {
+    activeAccountId: 'acc-2',
+    accounts: [
+      { accountId: 'acc-1', loginName: 'alice' },
+      { accountId: 'acc-2', loginName: 'bob' },
+    ],
+  };
+
+  // 类型可用性：加载中不放行；后端明确返回空数组不放行；接口报错时沿用默认 Steam 允许选节点
+  assert.equal(isSteamTypeSupported(undefined, true, undefined), false);
+  assert.equal(isSteamTypeSupported([], false, undefined), false);
+  assert.equal(isSteamTypeSupported([{ id: 'steam', label: 'Steam' }], false, undefined), true);
+  assert.equal(isSteamTypeSupported(undefined, false, 'network error'), true);
+
+  // 账号解析：保留仍存在的所选，否则回退节点默认或首个，空列表回空串
+  assert.equal(resolveSelectedAccountId(accounts, 'acc-1'), 'acc-1');
+  assert.equal(resolveSelectedAccountId(accounts, 'acc-removed'), 'acc-2');
+  assert.equal(resolveSelectedAccountId({ accounts: [{ accountId: 'acc-1', loginName: 'alice' }] }, ''), 'acc-1');
+  assert.equal(resolveSelectedAccountId({ accounts: [] }, 'acc-1'), '');
+  assert.equal(resolveSelectedAccountId(undefined, 'acc-1'), '');
+
+  // 步骤放行
+  assert.equal(canProceedFromTypeStep('steam', true, false), true);
+  assert.equal(canProceedFromTypeStep('steam', false, false), false);
+  assert.equal(
+    canProceedFromNodeStep({
+      typeId: 'steam',
+      steamSupported: true,
+      typesLoading: false,
+      nodeSelected: true,
+      catalogReady: false,
+    }),
+    false,
+  );
+  assert.equal(
+    canProceedFromNodeStep({
+      typeId: 'steam',
+      steamSupported: true,
+      typesLoading: false,
+      nodeSelected: true,
+      catalogReady: true,
+    }),
+    true,
+  );
+  assert.equal(canProceedFromAccountStep('anonymous', undefined, ''), true);
+  assert.equal(canProceedFromAccountStep('account', accounts, ''), false);
+  assert.equal(canProceedFromAccountStep('account', accounts, 'acc-other-node'), false);
+  assert.equal(canProceedFromAccountStep('account', accounts, 'acc-1'), true);
+
+  // 最高可达步骤
+  assert.equal(
+    maxReachableDeployStep({
+      typeId: 'steam',
+      steamSupported: false,
+      typesLoading: false,
+      nodeSelected: true,
+      catalogReady: true,
+      loginMode: 'anonymous',
+      accounts,
+      selectedAccountId: '',
+    }),
+    0,
+  );
+  assert.equal(
+    maxReachableDeployStep({
+      typeId: 'steam',
+      steamSupported: true,
+      typesLoading: false,
+      nodeSelected: true,
+      catalogReady: false,
+      loginMode: 'anonymous',
+      accounts,
+      selectedAccountId: '',
+    }),
+    1,
+  );
+  assert.equal(
+    maxReachableDeployStep({
+      typeId: 'steam',
+      steamSupported: true,
+      typesLoading: false,
+      nodeSelected: true,
+      catalogReady: true,
+      loginMode: 'account',
+      accounts: { accounts: [] },
+      selectedAccountId: '',
+    }),
+    2,
+  );
+  assert.equal(
+    maxReachableDeployStep({
+      typeId: 'steam',
+      steamSupported: true,
+      typesLoading: false,
+      nodeSelected: true,
+      catalogReady: true,
+      loginMode: 'account',
+      accounts,
+      selectedAccountId: 'acc-2',
+    }),
+    3,
+  );
+});
+
+test('游戏清单按登录方式与关键词组合筛选', () => {
+  const games = [
+    GAME,
+    { ...GAME, marketGameId: 'steam:dst', name: 'Don\'t Starve Together', appId: '343050', anonymous: false },
+    { ...GAME, marketGameId: 'steam:palworld', name: 'Palworld', appId: '2394010', anonymous: true },
+  ];
+  assert.equal(filterMarketGamesByLogin(games, '', 'all').length, 3);
+  assert.deepEqual(
+    filterMarketGamesByLogin(games, '', 'anonymous').map((item) => item.marketGameId),
+    ['steam:terraria', 'steam:palworld'],
+  );
+  assert.deepEqual(
+    filterMarketGamesByLogin(games, '', 'account').map((item) => item.marketGameId),
+    ['steam:dst'],
+  );
+  assert.deepEqual(
+    filterMarketGamesByLogin(games, 'pal', 'anonymous').map((item) => item.marketGameId),
+    ['steam:palworld'],
+  );
+  assert.deepEqual(filterMarketGamesByLogin(games, 'pal', 'account'), []);
 });

@@ -4,11 +4,13 @@
  * 未识别阶段、阻塞码与挑战类型一律原样展示，不猜测语义。
  */
 import type {
+  GameDeploymentType,
   SteamCatalogBlocker,
   SteamChallenge,
   SteamDeploymentCatalog,
   SteamDeploymentInput,
   SteamDeploymentLogin,
+  SteamLoginMode,
   SteamMarketGame,
   SteamMaintenanceAction,
   SteamMaintenanceInput,
@@ -769,4 +771,193 @@ export function authOperationNote(operation: SteamOperation | undefined, answere
     return `认证已受理，等待节点开始执行。${privacy}关闭窗口不会取消节点任务，重新打开可按操作编号继续查询。`;
   }
   return `认证进行中，节点还没有返回需要填写的下一步，可能在等待认证输出或你在手机上批准登录。${privacy}页面会继续查询原操作，不要重复发起。`;
+}
+
+/** 四步引导向导步骤：0 部署类型 -> 1 目标节点与环境检测 -> 2 Steam 账户 -> 3 可部署游戏 */
+export type DeployWizardStep = 0 | 1 | 2 | 3;
+
+export type GameLoginFilter = 'all' | 'anonymous' | 'account';
+
+export type EnvironmentCheckStatus = 'idle' | 'loading' | 'error' | 'ready' | 'notReady';
+
+export interface EnvironmentCheckView extends DeployToneMeta {
+  status: EnvironmentCheckStatus;
+  /** 醒目的检测状态标签，例如「环境检测：就绪」 */
+  headline: string;
+  description: string;
+}
+
+/**
+ * 节点环境检测的纯状态投影：只根据当前节点的预检接口与加载状态给出结论，
+ * 未拿到当前节点最新结果前不判定为就绪。
+ */
+export function environmentCheckView(
+  catalog: SteamDeploymentCatalog | undefined,
+  phase: 'idle' | 'loading' | 'ready' | 'error',
+  error?: string,
+): EnvironmentCheckView {
+  if (phase === 'idle') {
+    return {
+      status: 'idle',
+      label: '待检测',
+      headline: '环境检测：等待选择节点',
+      tone: 'grey',
+      description: '选择在线目标节点后，自动检测该节点的平台架构、运行环境与 Steam 部署能力。',
+    };
+  }
+  if (phase === 'loading' && catalog === undefined) {
+    return {
+      status: 'loading',
+      label: '检测中',
+      headline: '环境检测：检测中',
+      tone: 'blue',
+      description: '正在向目标节点核验平台架构、运行环境、目录起点与可部署清单…',
+    };
+  }
+  if (phase === 'error' && catalog === undefined) {
+    return {
+      status: 'error',
+      label: '读取失败',
+      headline: '环境检测：读取失败',
+      tone: 'red',
+      description: error?.trim() || '读取该节点预检失败；请重试后再继续。',
+    };
+  }
+  if (catalog !== undefined && catalog.ready === true) {
+    const count = (catalog.games ?? []).length;
+    return {
+      status: 'ready',
+      label: '就绪',
+      headline: '环境检测：就绪',
+      tone: 'green',
+      description:
+        count > 0
+          ? `目标节点已满足 Steam 部署条件，当前平台可部署 ${count} 款游戏，可进入下一步。`
+          : '目标节点已满足 Steam 部署条件，可进入下一步。',
+    };
+  }
+  const blockerCount = (catalog?.blockers ?? []).length;
+  return {
+    status: 'notReady',
+    label: '未就绪',
+    headline: '环境检测：未就绪',
+    tone: 'amber',
+    description:
+      blockerCount > 0
+        ? `检测到 ${blockerCount} 项阻塞条件；请先按下方提示处理后再重新检测。`
+        : '节点预检未通过；请先确认节点插件与运行环境，再重新检测。',
+  };
+}
+
+/**
+ * 是否启用了 Steam 部署类型：
+ * 后端明确返回空数组时视为未启用；接口暂时报错时沿用默认 Steam 允许进入选节点阶段（最终仍由后端校验）。
+ */
+export function isSteamTypeSupported(
+  types: GameDeploymentType[] | undefined,
+  typesLoading: boolean,
+  typesError?: string,
+): boolean {
+  if (typesLoading) {
+    return false;
+  }
+  if ((types ?? []).some((item) => item.id === 'steam')) {
+    return true;
+  }
+  return types === undefined && typesError !== undefined;
+}
+
+/** 节点内有效的 Steam 账号选择：当前所选仍在列表时保留，否则回退到当前默认账号或首个账号 */
+export function resolveSelectedAccountId(
+  accounts: SteamAccounts | undefined,
+  currentId: string,
+): string {
+  const list = accounts?.accounts ?? [];
+  if (list.length === 0) {
+    return '';
+  }
+  const trimmed = currentId.trim();
+  if (trimmed !== '' && list.some((item) => item.accountId === trimmed)) {
+    return trimmed;
+  }
+  const activeId = (accounts?.activeAccountId ?? '').trim();
+  if (activeId !== '' && list.some((item) => item.accountId === activeId)) {
+    return activeId;
+  }
+  return list[0].accountId;
+}
+
+export interface DeployWizardGateInput {
+  typeId: string;
+  steamSupported: boolean;
+  typesLoading: boolean;
+  nodeSelected: boolean;
+  catalogReady: boolean;
+  loginMode: SteamLoginMode;
+  accounts: SteamAccounts | undefined;
+  selectedAccountId: string;
+}
+
+export function canProceedFromTypeStep(
+  typeId: string,
+  steamSupported: boolean,
+  typesLoading: boolean,
+): boolean {
+  return !typesLoading && steamSupported && typeId === 'steam';
+}
+
+export function canProceedFromNodeStep(input: Pick<
+  DeployWizardGateInput,
+  'typeId' | 'steamSupported' | 'typesLoading' | 'nodeSelected' | 'catalogReady'
+>): boolean {
+  return (
+    canProceedFromTypeStep(input.typeId, input.steamSupported, input.typesLoading) &&
+    input.nodeSelected &&
+    input.catalogReady
+  );
+}
+
+export function canProceedFromAccountStep(
+  loginMode: SteamLoginMode,
+  accounts: SteamAccounts | undefined,
+  selectedAccountId: string,
+): boolean {
+  if (loginMode === 'anonymous') {
+    return true;
+  }
+  const id = selectedAccountId.trim();
+  if (id === '') {
+    return false;
+  }
+  return (accounts?.accounts ?? []).some((item) => item.accountId === id);
+}
+
+/** 计算当前向导最高可直达的步骤索引（用于顶部 Steps 点击门控） */
+export function maxReachableDeployStep(input: DeployWizardGateInput): DeployWizardStep {
+  if (!canProceedFromTypeStep(input.typeId, input.steamSupported, input.typesLoading)) {
+    return 0;
+  }
+  if (!canProceedFromNodeStep(input)) {
+    return 1;
+  }
+  if (!canProceedFromAccountStep(input.loginMode, input.accounts, input.selectedAccountId)) {
+    return 2;
+  }
+  return 3;
+}
+
+/** 组合关键词与登录要求筛选可部署游戏 */
+export function filterMarketGamesByLogin(
+  games: SteamMarketGame[] | undefined,
+  query: string,
+  loginFilter: GameLoginFilter,
+): SteamMarketGame[] {
+  const matched = filterMarketGames(games, query);
+  if (loginFilter === 'anonymous') {
+    return matched.filter((game) => game.anonymous);
+  }
+  if (loginFilter === 'account') {
+    return matched.filter((game) => !game.anonymous);
+  }
+  return matched;
 }
