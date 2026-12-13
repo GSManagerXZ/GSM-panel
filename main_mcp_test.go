@@ -1,0 +1,308 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/server"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/gin-gonic/gin"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations := mcpOperations(spec)
+	schemaOf := func(t *testing.T, id string) map[string]any {
+		t.Helper()
+		raw, err := mcpToolSchema(spec, operations[id])
+		if err != nil {
+			t.Fatalf("%s：%v", id, err)
+		}
+		var schema map[string]any
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatalf("%s：入参结构不是合法 JSON：%v", id, err)
+		}
+		return schema
+	}
+	property := func(t *testing.T, node map[string]any, key string) map[string]any {
+		t.Helper()
+		value, ok := node[key].(map[string]any)
+		if !ok {
+			t.Fatalf("结构缺少对象字段 %s：%v", key, node[key])
+		}
+		return value
+	}
+	// member 判断 JSON 数组里是否有某个字符串成员。
+	member := func(values any, want string) bool {
+		items, _ := values.([]any)
+		return slices.ContainsFunc(items, func(value any) bool { return value == want })
+	}
+
+	total := 0
+	for id, operation := range operations {
+		raw, err := mcpToolSchema(spec, operation)
+		if err != nil {
+			t.Fatalf("%s：%v", id, err)
+		}
+		total += len(raw)
+		if strings.Contains(string(raw), `"$ref"`) {
+			t.Errorf("%s 的入参结构仍有未展开的引用", id)
+		}
+		var schema any
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			t.Fatalf("%s：%v", id, err)
+		}
+		if keyword, found := readOnlyKeyword(schema); found {
+			t.Errorf("%s 的入参结构把只读字段 %q 当作了入参", id, keyword)
+		}
+	}
+	t.Logf("%d 个工具的入参结构合计 %d 字节", len(operations), total)
+	if total > 128<<10 {
+		t.Fatalf("入参结构合计 %d 字节，超过给调用方保留上下文的上限", total)
+	}
+
+	logs := schemaOf(t, "getInstanceLogs")
+	path := property(t, property(t, logs, "properties"), "pathParams")
+	if fmt.Sprint(path["required"]) != "[id]" || fmt.Sprint(logs["required"]) != "[pathParams]" {
+		t.Fatalf("getInstanceLogs 的路径参数应只有必填的 id：%v", logs)
+	}
+	query := property(t, property(t, logs, "properties"), "query")
+	for _, name := range []string{"runId", "afterSeq"} {
+		if _, ok := property(t, query, "properties")[name]; !ok {
+			t.Fatalf("getInstanceLogs 缺少已声明的查询参数 %s：%v", name, query)
+		}
+	}
+	if _, ok := property(t, logs, "properties")["body"]; ok {
+		t.Fatal("没有请求体的操作不应列出 body")
+	}
+
+	deploy := schemaOf(t, "deploySteamGame")
+	body := property(t, property(t, deploy, "properties"), "body")
+	for _, name := range []string{"requestId", "nodeId", "marketGameId", "name", "directory"} {
+		if !member(body["required"], name) {
+			t.Fatalf("deploySteamGame 的 body 应要求 %s：%v", name, body["required"])
+		}
+	}
+	if !member(deploy["required"], "body") {
+		t.Fatalf("请求体必填的操作应在顶层要求 body：%v", deploy["required"])
+	}
+	login := property(t, property(t, body, "properties"), "login")
+	if fmt.Sprint(property(t, property(t, login, "properties"), "mode")["enum"]) != "[anonymous account]" {
+		t.Fatalf("deploySteamGame 的 login.mode 应保留枚举：%v", login)
+	}
+	if _, ok := property(t, deploy, "properties")["pathParams"]; ok {
+		t.Fatal("路径里没有模板参数的操作不应列出 pathParams")
+	}
+
+	power := schemaOf(t, "actOnInstancePower")
+	action := property(t, property(t, property(t, property(t, power, "properties"), "body"), "properties"), "action")
+	if !member(action["enum"], "start") || !member(action["enum"], "stop") {
+		t.Fatalf("actOnInstancePower 的 action 应保留枚举：%v", action)
+	}
+
+	create := schemaOf(t, "createInstance")
+	config := property(t, property(t, property(t, property(t, create, "properties"), "body"), "properties"), "config")
+	for _, name := range []string{"image", "mounts", "startCommand", "ports"} {
+		if _, ok := property(t, config, "properties")[name]; !ok {
+			t.Fatalf("createInstance 的 config 应展开 %s：%v", name, config)
+		}
+	}
+	for name := range property(t, config, "properties") {
+		if slices.Contains([]string{"id", "runId", "state", "revision"}, name) {
+			t.Fatalf("createInstance 的 config 不应把只读字段 %s 当作入参", name)
+		}
+	}
+
+	// 没有任何参数的操作只保留可传的 query 层。
+	types := schemaOf(t, "listGameDeploymentTypes")
+	properties := property(t, types, "properties")
+	query, onlyQuery := properties["query"].(map[string]any)
+	if len(properties) != 1 || !onlyQuery {
+		t.Fatalf("没有参数的操作不应列出 pathParams 或 body：%v", types)
+	}
+	if _, ok := types["required"]; ok {
+		t.Fatalf("没有必填输入的操作不应要求任何一层：%v", types)
+	}
+	if len(property(t, query, "properties")) != 0 || query["additionalProperties"] != true {
+		t.Fatalf("没有已声明的查询参数时 query 应保持可传：%v", query)
+	}
+}
+
+func TestMCPServerReturnsInstructionsAndGuide(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	data, err := store.Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	auditStore, err := audit.Open(filepath.Join(t.TempDir(), "audit.sqlite"), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer auditStore.Close()
+	app := &server.Server{
+		Store: data, Audit: auditStore, Version: "0.1.0", WebReady: true,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	app.Instances = instances.New(data, nil, auditStore, app.Logger)
+	app.GamePresets = gamepresets.New(data)
+	router, err := newPanelRouter(app, fstest.MapFS{
+		"index.html":            {Data: []byte("host")},
+		"remote/remoteEntry.js": {Data: []byte("remote")},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpServer, names, err := newMCPServer(app, router)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- mcpServer.Run(ctx, serverTransport) }()
+	client := mcp.NewClient(&mcp.Implementation{Name: "guide-test", Version: "0"}, nil)
+	session, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	if got := session.InitializeResult().Instructions; got != mcpInstructions {
+		t.Fatalf("握手说明与必读不一致：%q", got)
+	}
+	listed, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Tools) != len(names) {
+		t.Fatalf("tools/list 与登记的工具数不一致：%d %d", len(listed.Tools), len(names))
+	}
+	var guide *mcp.Tool
+	for _, tool := range listed.Tools {
+		if tool.Name == mcpGuideTool {
+			guide = tool
+			continue
+		}
+		if tool.Name != "get_panel_version" && !strings.Contains(tool.Description, mcpGuideTool) {
+			t.Fatalf("%s 的描述应指向使用必读", tool.Name)
+		}
+	}
+	if guide == nil || guide.Annotations == nil || !guide.Annotations.ReadOnlyHint {
+		t.Fatal("缺少只读的使用指南工具")
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: mcpGuideTool})
+	if err != nil || result.IsError || len(result.Content) != 1 {
+		t.Fatalf("读取使用指南失败：%v %+v", err, result)
+	}
+	if text, ok := result.Content[0].(*mcp.TextContent); !ok || text.Text != mcpGuide {
+		t.Fatal("使用指南工具应原样返回嵌入的指南")
+	}
+	cancel()
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("MCP 服务结束异常：%v", err)
+	}
+}
+
+func TestDecodeInstanceLogPageMakesLogsReadable(t *testing.T) {
+	line := "服务端已启动\n"
+	chunk := func(stream string, data []byte) map[string]any {
+		return map[string]any{"sequence": "1", "stream": stream, "dataBase64": base64.StdEncoding.EncodeToString(data)}
+	}
+	page := map[string]any{
+		"runId": "run", "enabled": true, "complete": false, "nextAfterSequence": "5", "gap": false, "hasMore": true, "unavailable": false, "droppedChunks": "0",
+		"chunks": []any{
+			// 一个多字节字符被切在相邻两块之间。
+			chunk("stdout", []byte(line[:4])),
+			chunk("stdout", []byte(line[4:])),
+			map[string]any{"sequence": "3", "stream": "stderr", "dataBase64": "not base64"},
+			chunk("stderr", []byte{0xff}),
+		},
+	}
+	encoded, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := mcpAPIResult{HTTPStatus: http.StatusOK, ContentType: "application/json", Body: encoded}
+	decodeInstanceLogPage(&result)
+	if result.Text != "[stdout]\n服务端已启动\n[stderr]\n[存在无法解码的日志块]\n\uFFFD" {
+		t.Fatalf("解码后的日志文本不正确：%q", result.Text)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(result.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["chunks"]; ok {
+		t.Fatal("解码后正文不应再带 Base64 块")
+	}
+	if body["nextAfterSequence"] != "5" || body["hasMore"] != true {
+		t.Fatalf("解码后应保留分页信息：%v", body)
+	}
+
+	for _, sample := range []mcpAPIResult{
+		{HTTPStatus: http.StatusBadRequest, Body: json.RawMessage(`{"error":"日志分页只适用于普通原生进程"}`)},
+		{HTTPStatus: http.StatusOK, Body: json.RawMessage(`{"error":"x"}`)},
+	} {
+		before := string(sample.Body)
+		decodeInstanceLogPage(&sample)
+		if string(sample.Body) != before || sample.Text != "" {
+			t.Fatalf("非日志页或失败回执不应被改写：%+v", sample)
+		}
+	}
+	empty := mcpAPIResult{HTTPStatus: http.StatusOK, Body: json.RawMessage(`{"chunks":[]}`)}
+	decodeInstanceLogPage(&empty)
+	if empty.Text != "" || string(empty.Body) != "{}" {
+		t.Fatalf("空日志页应得到空文本：%+v", empty)
+	}
+}
+
+// readOnlyKeyword 在入参结构里查找作为关键字的 readOnly；properties 下的同名条目是普通入参字段。
+func readOnlyKeyword(node any) (string, bool) {
+	switch value := node.(type) {
+	case map[string]any:
+		for keyword, child := range value {
+			if keyword == "readOnly" {
+				return keyword, true
+			}
+			if properties, ok := child.(map[string]any); keyword == "properties" && ok {
+				for _, property := range properties {
+					if found, ok := readOnlyKeyword(property); ok {
+						return found, true
+					}
+				}
+				continue
+			}
+			if found, ok := readOnlyKeyword(child); ok {
+				return found, true
+			}
+		}
+	case []any:
+		for _, child := range value {
+			if found, ok := readOnlyKeyword(child); ok {
+				return found, true
+			}
+		}
+	}
+	return "", false
+}
