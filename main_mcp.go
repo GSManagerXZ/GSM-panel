@@ -3,15 +3,20 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
@@ -24,6 +29,22 @@ import (
 const maxMCPAPIBody = 1 << 20
 const maxMCPAPIResponse = 4 << 20
 
+//go:embed mcp_guide.md
+var mcpGuide string
+
+const mcpGuideTool = "readMCPGuide"
+
+// mcpInstructions 是握手时返回的精简必读；完整内容见 mcp_guide.md。
+const mcpInstructions = `GSManager 面板 MCP 使用必读（完整指南调用 readMCPGuide）：
+1. 工具就是面板的 REST 操作，工具名是 OpenAPI 的 operationId。入参分 pathParams、query、body 三层，字段以各工具的入参结构为准，结构里没有的不要传。
+2. 先看 structuredContent.httpStatus：200 表示读取成功，操作结果仍以正文状态为准；202 只表示受理，按原编号核对（实例操作用 getInstanceOperation，Steam 部署用 getSteamDeploymentOperation）。
+3. 写操作真实执行。回执不明（超时、断线）时禁止重发，先用原 requestId 或操作编号查询。仅确认原操作未受理或已终结后，才考虑用新编号提交变更后的请求。
+4. 节点能做什么以运行时回执为准（getNodeInstanceOptions、listNodePlugins），不要假设节点上的路径、命令或能力。
+5. 本批 MCP 只支持 Steam 游戏部署。部署成功只登记停止态实例；用户要求启动时，再调用 actOnInstancePower 并核对原电源操作。Minecraft Java 部署和节点环境管理请使用面板。`
+
+// mcpMaxSchemaDepth 限制入参结构的展开层数，契约里意外的循环引用不至于拖垮工具注册。
+const mcpMaxSchemaDepth = 32
+
 type mcpRouteKey struct{}
 type mcpIPKey struct{}
 
@@ -33,6 +54,9 @@ type mcpAPIOperation struct {
 	method      string
 	title       string
 	description string
+	// pathParameters 是声明在路径一级的参数；operation 是操作自身，含操作级参数和请求体。
+	pathParameters openapi3.Parameters
+	operation      *openapi3.Operation
 }
 
 type mcpAPICall struct {
@@ -67,7 +91,8 @@ func newMCPServer(app *server.Server, router *gin.Engine) (*mcp.Server, []string
 		return nil, nil, fmt.Errorf("OpenAPI 契约没有可供 MCP 调用的 JSON REST 操作")
 	}
 
-	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "gsm-panel", Title: "GSManager 面板", Version: app.Version}, nil)
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "gsm-panel", Title: "GSManager 面板", Version: app.Version},
+		&mcp.ServerOptions{Instructions: mcpInstructions})
 	mcp.AddTool[struct{}, api.VersionResponse](mcpServer, &mcp.Tool{
 		Name:        versionTool,
 		Title:       versionOperation.Get.Summary,
@@ -76,20 +101,16 @@ func newMCPServer(app *server.Server, router *gin.Engine) (*mcp.Server, []string
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, api.VersionResponse, error) {
 		return nil, api.VersionResponse{Version: app.Version}, nil
 	})
-
-	schema, err := json.Marshal(map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"pathParams": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "路径模板中的参数名和值。"},
-			"query":      map[string]any{"type": "object", "additionalProperties": true, "description": "REST query 参数；数组按重复 query key 发送。"},
-			"body":       map[string]any{"type": "object", "additionalProperties": true, "description": "REST JSON 请求对象；无请求体时省略。"},
-		},
-		"additionalProperties": false,
+	mcpServer.AddTool(&mcp.Tool{
+		Name:        mcpGuideTool,
+		Title:       "MCP 使用必读",
+		Description: "返回 GSManager 面板 MCP 的完整使用指南：调用约定、回执核对、安全规则、部署游戏的步骤和常见拒绝。首次使用、结果不符合预期或不知道下一步调用什么时先读它。",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPointer(false)},
+	}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: mcpGuide}}}, nil
 	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("生成 MCP REST 工具参数契约失败：%w", err)
-	}
-	toolNames := []string{versionTool}
+	toolNames := []string{versionTool, mcpGuideTool}
 	ids := make([]string, 0, len(operations))
 	for id := range operations {
 		ids = append(ids, id)
@@ -97,12 +118,16 @@ func newMCPServer(app *server.Server, router *gin.Engine) (*mcp.Server, []string
 	sort.Strings(ids)
 	for _, id := range ids {
 		operation := operations[id]
+		schema, err := mcpToolSchema(spec, operation)
+		if err != nil {
+			return nil, nil, fmt.Errorf("生成 MCP 工具 %s 的入参结构失败：%w", operation.id, err)
+		}
 		readOnly := operation.method == http.MethodGet && id != "exportAudit" && id != "downloadPanelLog"
 		mcpServer.AddTool(&mcp.Tool{
 			Name:        operation.id,
 			Title:       operation.title,
-			Description: fmt.Sprintf("%s %s。%s。沿用面板原有权限、审计和回执语义。写操作会实际执行；结果不明时查原编号，不要重复提交。", operation.method, operation.path, operation.description),
-			InputSchema: json.RawMessage(schema),
+			Description: fmt.Sprintf("%s %s。%s。沿用面板原有权限、审计和回执语义。写操作会实际执行；结果不明时查原编号，不要重复提交。首次使用先读 %s。", operation.method, operation.path, operation.description, mcpGuideTool),
+			InputSchema: schema,
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: boolPointer(operation.method != http.MethodGet)},
 		}, mcpAPIHandler(app, router, operation))
 		toolNames = append(toolNames, id)
@@ -139,6 +164,9 @@ func mcpAPIHandler(app *server.Server, router *gin.Engine, operation mcpAPIOpera
 		if err != nil {
 			return mcpToolError(err.Error()), nil
 		}
+		if operation.id == "getInstanceLogs" {
+			decodeInstanceLogPage(&result)
+		}
 		encoded, err := json.Marshal(result)
 		if err != nil {
 			return mcpToolError("编码面板 REST 响应失败，请检查原操作编号后重试"), nil
@@ -163,6 +191,7 @@ func mcpOperations(spec *openapi3.T) map[string]mcpAPIOperation {
 			}
 			operations[operation.OperationID] = mcpAPIOperation{
 				id: operation.OperationID, path: path, method: strings.ToUpper(method), title: operation.Summary, description: operation.Description,
+				pathParameters: item.Parameters, operation: operation,
 			}
 		}
 	}
@@ -193,11 +222,329 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 		"listNodeUpgradeTargets", "submitNodeUpgrade", "listNodeUpgrades", "getNodeUpgrade",
 		"issueNodeUpgradeTicket", "checkNodeUpgradeUpload", "getSystemUpgradeInspection",
 		"applyPanelUpgrade", "getPanelUpgradeApplication", "listTasks", "listAudit", "getAudit",
-		"listMyAudit", "getMyAudit", "exportAudit", "listPanelLogs", "downloadPanelLog":
+		"listMyAudit", "getMyAudit", "exportAudit", "listPanelLogs", "downloadPanelLog",
+		"listGameDeploymentTypes", "getSteamDeploymentCatalog", "probeSteamDeployment", "deploySteamGame",
+		"maintainSteamGame", "getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount",
+		"deleteSteamAccount", "getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs":
 		return true
 	default:
 		return false
 	}
+}
+
+// mcpToolSchema 由 OpenAPI 操作生成工具入参：路径参数取自路径模板，query 取自已声明的查询参数，
+// 请求体的引用就地展开且不带只读字段。没有路径参数或 JSON 请求体时省略对应层；保留可选 query 以兼容旧客户端。
+func mcpToolSchema(spec *openapi3.T, operation mcpAPIOperation) (json.RawMessage, error) {
+	pathProperties := map[string]any{}
+	pathRequired := mcpPathParameterNames(operation.path)
+	for _, name := range pathRequired {
+		pathProperties[name] = map[string]any{"type": "string"}
+	}
+	queryProperties := map[string]any{}
+	queryRequired := []string{}
+	parameters := make(openapi3.Parameters, 0, len(operation.pathParameters)+len(operation.operation.Parameters))
+	parameters = append(parameters, operation.pathParameters...)
+	parameters = append(parameters, operation.operation.Parameters...)
+	for _, ref := range parameters {
+		parameter := ref.Value
+		if parameter == nil {
+			continue
+		}
+		property, err := mcpSchemaNode(spec, parameter.Schema, nil, 0)
+		if err != nil {
+			return nil, fmt.Errorf("参数 %s：%w", parameter.Name, err)
+		}
+		if _, ok := property["description"]; !ok && parameter.Description != "" {
+			property["description"] = parameter.Description
+		}
+		switch parameter.In {
+		case openapi3.ParameterInPath:
+			// 路径参数一律按字符串填入路径模板，数值类约束不带入入参结构。
+			if _, ok := pathProperties[parameter.Name]; !ok {
+				continue
+			}
+			for _, keyword := range []string{"type", "items", "default", "minimum", "maximum", "minItems", "maxItems", "uniqueItems", "nullable"} {
+				delete(property, keyword)
+			}
+			property["type"] = "string"
+			pathProperties[parameter.Name] = property
+		case openapi3.ParameterInQuery:
+			queryProperties[parameter.Name] = property
+			if parameter.Required {
+				queryRequired = append(queryRequired, parameter.Name)
+			}
+		}
+	}
+	properties := map[string]any{}
+	required := []string{}
+	if len(pathProperties) > 0 {
+		properties["pathParams"] = map[string]any{
+			"type": "object", "properties": pathProperties, "required": pathRequired, "additionalProperties": false,
+		}
+		required = append(required, "pathParams")
+	}
+	query := map[string]any{"type": "object", "properties": queryProperties, "additionalProperties": true}
+	if len(queryRequired) > 0 {
+		query["required"] = queryRequired
+		required = append(required, "query")
+	}
+	properties["query"] = query
+	if request := operation.operation.RequestBody; request != nil && request.Value != nil {
+		if media := request.Value.Content.Get("application/json"); media != nil && media.Schema != nil {
+			body, err := mcpSchemaNode(spec, media.Schema, nil, 0)
+			if err != nil {
+				return nil, fmt.Errorf("请求体：%w", err)
+			}
+			properties["body"] = body
+			if request.Value.Required {
+				required = append(required, "body")
+			}
+		}
+	}
+	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	return json.Marshal(schema)
+}
+
+func mcpPathParameterNames(path string) []string {
+	var names []string
+	for {
+		start := strings.IndexByte(path, '{')
+		if start < 0 {
+			return names
+		}
+		end := strings.IndexByte(path[start:], '}')
+		if end < 0 {
+			return names
+		}
+		names = append(names, path[start+1:start+end])
+		path = path[start+end+1:]
+	}
+}
+
+// mcpSchemaNode 把已解析的 Schema 转成入参用的普通 JSON：引用就地展开，只读属性不作为入参，
+// 递归引用保持为可传任意对象。
+func mcpSchemaNode(spec *openapi3.T, ref *openapi3.SchemaRef, visiting map[string]bool, depth int) (map[string]any, error) {
+	if depth > mcpMaxSchemaDepth {
+		return nil, fmt.Errorf("结构嵌套超过 %d 层", mcpMaxSchemaDepth)
+	}
+	if ref == nil || ref.Value == nil {
+		return map[string]any{}, nil
+	}
+	if name, ok := strings.CutPrefix(ref.Ref, "#/components/schemas/"); ok {
+		if visiting[name] {
+			return map[string]any{"type": "object", "additionalProperties": true}, nil
+		}
+		visiting = maps.Clone(visiting)
+		if visiting == nil {
+			visiting = map[string]bool{}
+		}
+		visiting[name] = true
+	}
+	schema := ref.Value
+	node := map[string]any{}
+	if schema.Type != nil {
+		switch len(*schema.Type) {
+		case 1:
+			node["type"] = (*schema.Type)[0]
+		case 0:
+		default:
+			node["type"] = []string(*schema.Type)
+		}
+	}
+	if schema.Description != "" {
+		node["description"] = schema.Description
+	}
+	if schema.Format != "" {
+		node["format"] = schema.Format
+	}
+	if len(schema.Enum) > 0 {
+		node["enum"] = schema.Enum
+	}
+	if schema.Const != nil {
+		node["const"] = schema.Const
+	}
+	if schema.Default != nil {
+		node["default"] = schema.Default
+	}
+	if schema.Nullable {
+		node["nullable"] = true
+	}
+	if schema.WriteOnly {
+		node["writeOnly"] = true
+	}
+	if schema.MinLength > 0 {
+		node["minLength"] = schema.MinLength
+	}
+	if schema.MaxLength != nil {
+		node["maxLength"] = *schema.MaxLength
+	}
+	if schema.Pattern != "" {
+		node["pattern"] = schema.Pattern
+	}
+	if schema.Min != nil {
+		node["minimum"] = *schema.Min
+	}
+	if schema.Max != nil {
+		node["maximum"] = *schema.Max
+	}
+	if schema.MinItems > 0 {
+		node["minItems"] = schema.MinItems
+	}
+	if schema.MaxItems != nil {
+		node["maxItems"] = *schema.MaxItems
+	}
+	if schema.UniqueItems {
+		node["uniqueItems"] = true
+	}
+	for keyword, alternatives := range map[string]openapi3.SchemaRefs{
+		"oneOf": schema.OneOf, "anyOf": schema.AnyOf, "allOf": schema.AllOf,
+	} {
+		if len(alternatives) == 0 {
+			continue
+		}
+		options := make([]any, 0, len(alternatives))
+		for _, alternative := range alternatives {
+			option, err := mcpSchemaNode(spec, alternative, visiting, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			options = append(options, option)
+		}
+		node[keyword] = options
+	}
+	if schema.Items != nil {
+		items, err := mcpSchemaNode(spec, schema.Items, visiting, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		node["items"] = items
+	}
+	dropped := map[string]bool{}
+	properties := map[string]any{}
+	for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
+		property := schema.Properties[name]
+		if property != nil && property.Value != nil && property.Value.ReadOnly && !property.Value.WriteOnly {
+			dropped[name] = true
+			continue
+		}
+		expanded, err := mcpSchemaNode(spec, property, visiting, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		properties[name] = expanded
+	}
+	if len(properties) > 0 {
+		node["properties"] = properties
+	}
+	if required := slices.DeleteFunc(slices.Clone(schema.Required), func(name string) bool { return dropped[name] }); len(required) > 0 {
+		node["required"] = required
+	}
+	if schema.AdditionalProperties.Schema != nil {
+		additional, err := mcpSchemaNode(spec, schema.AdditionalProperties.Schema, visiting, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		node["additionalProperties"] = additional
+	} else if schema.AdditionalProperties.Has != nil {
+		node["additionalProperties"] = *schema.AdditionalProperties.Has
+	}
+	return node, nil
+}
+
+// decodeInstanceLogPage 把日志页里的 Base64 块解码成可读文本放进 text，正文只留分页元信息：
+// 调用方多为模型，无法可靠解码，原样透传等于读不到。非成功回执原样返回。
+func decodeInstanceLogPage(result *mcpAPIResult) {
+	if result.HTTPStatus != http.StatusOK || len(result.Body) == 0 {
+		return
+	}
+	var page struct {
+		Chunks *[]struct {
+			Stream string `json:"stream"`
+			Data   string `json:"dataBase64"`
+		} `json:"chunks"`
+	}
+	if err := json.Unmarshal(result.Body, &page); err != nil || page.Chunks == nil {
+		return
+	}
+	var text strings.Builder
+	currentStream := ""
+	hasStream := false
+	write := func(stream, content string) {
+		if content == "" {
+			return
+		}
+		if !hasStream || stream != currentStream {
+			currentStream = stream
+			hasStream = true
+			fmt.Fprintf(&text, "[%s]\n", stream)
+		}
+		text.WriteString(content)
+	}
+	pending := map[string][]byte{}
+	flushPending := func(stream string) {
+		if rem := pending[stream]; len(rem) > 0 {
+			write(stream, strings.ToValidUTF8(string(rem), "\uFFFD"))
+			delete(pending, stream)
+		}
+	}
+	for _, chunk := range *page.Chunks {
+		raw, err := base64.StdEncoding.DecodeString(chunk.Data)
+		if err != nil {
+			flushPending(chunk.Stream)
+			write(chunk.Stream, "[存在无法解码的日志块]\n")
+			continue
+		}
+		// 同一输出流的 UTF-8 字符可能跨块且可能被另一条流交错，按流保留未完成字节。
+		buf := raw
+		if rem := pending[chunk.Stream]; len(rem) > 0 {
+			buf = append(rem, raw...)
+		}
+		decoded, rem := decodeUTF8Prefix(buf)
+		if len(rem) > 0 {
+			pending[chunk.Stream] = rem
+		} else {
+			delete(pending, chunk.Stream)
+		}
+		write(chunk.Stream, decoded)
+	}
+	if hasStream {
+		flushPending(currentStream)
+	}
+	for _, stream := range slices.Sorted(maps.Keys(pending)) {
+		flushPending(stream)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(result.Body, &fields); err != nil {
+		return
+	}
+	delete(fields, "chunks")
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return
+	}
+	result.Body = encoded
+	result.Text = text.String()
+}
+
+// decodeUTF8Prefix 从字节流中解出所有完整字符及已确定的非法字节序列，
+// 末尾若存在合法但未完成的多字节 UTF-8 前缀（最多 3 字节）则原样留待后续同流拼接。
+func decodeUTF8Prefix(data []byte) (string, []byte) {
+	i := 0
+	for i < len(data) && utf8.FullRune(data[i:]) {
+		_, size := utf8.DecodeRune(data[i:])
+		i += size
+	}
+	var decoded string
+	if i > 0 {
+		decoded = strings.ToValidUTF8(string(data[:i]), "\uFFFD")
+	}
+	if i == len(data) {
+		return decoded, nil
+	}
+	return decoded, slices.Clone(data[i:])
 }
 
 func dispatchMCPAPI(ctx context.Context, router *gin.Engine, operation mcpAPIOperation, input mcpAPICall, principal store.User, authorization string) (mcpAPIResult, error) {

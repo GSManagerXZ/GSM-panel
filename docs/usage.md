@@ -1242,8 +1242,8 @@ curl -H 'Authorization: Bearer <API_KEY>' http://127.0.0.1:2080/api/v1/version
 ### MCP 使用方法
 
 1. 在个人中心签发 API Key，MCP 客户端选择 Streamable HTTP，地址为 `https://<面板地址>/mcp`（也支持面板显式配置的 HTTP），请求头为 `Authorization: Bearer <API_KEY>`。只将有写权限的 Key 交给可信客户端；**已有 Key 升级后也按所属账号取得新增工具权限**，无需重新签发。离开可信环境建议 HTTPS，不把真实 Key 写入 URL、命令历史或日志。
-2. 用 `tools/list` 查看工具。兼容工具 `get_panel_version` 不变；其余工具名是 [OpenAPI](../api/openapi.json) 的 `operationId`。例如 `getInstance` 参数为 `{"pathParams":{"id":"<面板实例编号>"}}`；`listTasks` 可传 `{"query":{"scope":"mine","limit":10}}`；电源工具 `actOnInstancePower` 用 `pathParams.id` 和 `body.action`。只有 `/mcp` 将 Bearer Key 映射为原账号；直接访问旧 REST 地址时，其 Cookie 与同源要求不变。
-3. 看 `structuredContent.httpStatus` 与 `body`（JSON）或 `text`（日志、审计导出）。MCP 外层 HTTP 200 仅表示收到工具回执，内部 202 仅表示受理；插件还须看 `applied` / `outcome`，升级与实例写操作按原编号查询。工具不重放写请求；回执不明不要重复提交。输出超过 4 MiB 标记 `truncated`，用分页、缩小筛选范围或从原入口完整下载。
+2. 用 `tools/list` 查看工具。兼容工具 `get_panel_version` 不变；只读工具 `readMCPGuide` 返回面板自带的使用指南（调用约定、回执核对、安全规则、部署游戏的步骤和常见拒绝），首次使用先读它。其余工具名是 [OpenAPI](../api/openapi.json) 的 `operationId`，每个工具的入参结构就是对应接口的路径参数、查询参数和请求体，按结构传 `pathParams`、`query`、`body`，结构里没有的层不要传。例如 `getInstance` 参数为 `{"pathParams":{"id":"<面板实例编号>"}}`；`listTasks` 可传 `{"query":{"scope":"mine","limit":10}}`；电源工具 `actOnInstancePower` 用 `pathParams.id` 和 `body.action`。只有 `/mcp` 将 Bearer Key 映射为原账号；直接访问旧 REST 地址时，其 Cookie 与同源要求不变。
+3. 看 `structuredContent.httpStatus` 与 `body`（JSON）或 `text`（日志、审计导出）。MCP 外层 HTTP 200 仅表示收到工具回执，内部 202 仅表示受理；插件还须看 `applied` / `outcome`，升级与实例写操作按原编号查询。工具不重放写请求；回执不明不要重复提交。`getInstanceLogs` 成功时 `text` 是解码后的日志文本，`body` 是分页信息；它只适用于运行方式为 `native` 的实例。输出超过 4 MiB 标记 `truncated`，用分页、缩小筛选范围或从原入口完整下载。
 4. MCP 与面板共用超级管理和普通用户权限、实例归属、删除原预览及等待时间、升级原摘要和选点条件。撤销 Key 或封禁账号会阻止后续调用，已派发的任务仍需核对原回执。文件和升级包字节按短期票据直达原节点，不由 MCP 代理；只使用核实的地址，不跟随重定向或记录票据。实例直传用原节点短租约，MCP Key 还受本次传输最长一小时及更早的实例到期约束，撤权停止续租。
 
 **保留原入口的 9 个 REST 操作**：登录、退出、Key 的列表/签发/撤销、终端 WebSocket、资源 WebSocket、任务 WebSocket、面板归档的 multipart 预检上传。对上传后的升级结果、选点、确认、签票和回执可使用 MCP。节点不支持的功能不会因面板工具存在而变为可用。
@@ -1254,6 +1254,31 @@ curl -H 'Authorization: Bearer <API_KEY>' http://127.0.0.1:2080/api/v1/version
 - **实测通过**：Ubuntu 24.04 `192.168.10.66` 使用同一 SHA-256 的最终制品，在 HTTP `127.0.0.1:29471` 与原生 HTTPS `127.0.0.1:29472` 上分别完成 173 和 171 项检查；两个入口均逐个成功调用全部 57 个工具（56 个 REST 能力和 1 个兼容版本工具）。使用独立数据库、测试证书、回环 TLS 隔离 Agent 与独立文件执行器；用实际账号、原生进程和临时文件核对了权限、启停、仅删定义、文本读写、直传下载及回执。也实测插件开关与按原版本保存相同配置、独立插件包预检/选点/签票/上传/对账，和签名面板包的升级确认、持久请求及 `pending` 回执。核对了普通用户越权拒绝、撤销或封禁 Key、同账号不同 Key 不可消费原删除确认、审计归属、只读不新增审计、路径及未注册操作拒绝。
 - **验收边界**：面板自升级实测到持久交接，没有触发系统服务替换、重启或回退。未测 Windows 运行、公网部署、第三方 MCP 客户端、Docker 容器启停，也未改变保留在原入口的实时流和 multipart 上传方式。最终 Go 全量测试及 `go vet` 通过；未改 Agent 源码或公共协议。结束后临时目录、测试账号、密钥和三处监听均已清理；正式 Agent 同 PID 持续运行，正式面板仍未运行。
 - **历史基线（仅版本工具）**：早期 `0.1.8` 二进制 SHA-256 为 `e545bb3ae005cbe90b284e9353e2920dd854dea5857096e3cf0789666272375c`，HTTP 与 HTTPS 各 44 项检查通过。当时修复了 Bearer scheme 大小写，核对了初始化、通知、空资源与提示列表、无效/撤销 Key、坏 JSON、1 MiB 请求限制、只读审计以及无状态 GET/DELETE 返回 405；未知 MCP 方法返回 400 属 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) 的拒绝路径。该结果不代替本次业务实测。
+
+### MCP Steam 部署工具、入参结构与使用必读（2026-12-13）
+
+- **用法与权限。** [PR #5](https://github.com/GSManagerXZ/GSM-panel/pull/5) 将游戏部署类型、Steam 部署及账号相关的 13 个 REST 操作和 `getInstanceLogs` 加入 MCP。Steam 部署仍仅超级管理可用，实例日志仍核对归属。使用 `readMCPGuide` 查看目标节点选择、Linux 授权根与代次、网络选项和原操作查询。成功部署只登记停止态实例，不自动启动。普通原生实例的日志从 `text` 读，分页将 `body.runId`、`body.nextAfterSequence` 分别传入 `query.runId`、`query.afterSeq`；Docker、PTY 输出仍到面板终端查看。
+- **合并适配。** 以 `ff40742` 的 Panel 主线为基线，保留单节点／多节点的 Steam 网络默认与显式 `bridge` / `host`、Linux 授权根视图和目录代次。工具入参继续从最新 OpenAPI 生成，既有实例工具保留受管 JDK UUID、编辑时省略保留及显式 `null` 解绑。Minecraft Java 虽在部署类型清单中，部署本身、节点环境管理、星辰 Key、正式节点模式和节点资源仍在面板原入口，不新增这些 API Key 权限。
+
+#### 本批独立制品
+
+构建标识 `mcp-pr5-20261213`，Panel `0.1.8`、SQLite schema `1`、面板升级协议 `1`。更新前核对在途任务并停止旧独立 Panel、备份数据目录；按[独立运行](#独立运行)使用同平台程序，保留原网络配置和 `GSM_PANEL_DATA_DIR`。回退时按同一流程换回上批程序，不撤销此前已受理的任务。以下不是离线安装包，不直接覆盖受管服务。已有 API Key 不必重新签发；回退后新增工具不再可用，可从原面板入口查任务。
+
+| 平台 | 独立 Panel | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Panel EXE](../dist/mcp-pr5-20261213/gsm-panel-windows-amd64.exe) | `1d34504c5afb44beb94f2b22aaa0aa275d5960c49e9bf03bfbe3c21b29c36d8e` |
+| Linux x86_64 | [Panel ELF](../dist/mcp-pr5-20261213/gsm-panel-linux-amd64) | `7e14c8b08a18bf1b11428c64b8d6254173acf68e3981d832f81104ff8d274a3e` |
+
+**已构建交付，未实测。** Go 全量、`go vet`、MCP 定向回归通过，覆盖 87 个 REST 工具契约、握手和指南、角色权限、原生实例日志解码及最新版清单。前端 418 项逻辑测试、类型检查和 Host／Remote 正式构建通过。两平台逐字节核对 49 个嵌入 Web 资源及 MCP 指南，Windows `release-info` 核对通过。未启动面板服务、连接真实节点或运行 Steam、浏览器和第三方 MCP 客户端。
+
+#### PR 作者历史证据（非合并版）
+
+- **历史制品。** 基于 `06f1b37` 的 Linux x86_64 独立版 SHA-256 为 `901ce65dcecf9f96ee70ac38d17ba8e3dfcfea4c6305bbd197c007830dd31b36`，贡献者报告 Go 全量、前端 343 项及正式构建通过。
+- **作者隔离环境实测（Linux）。** 面板状态显示 89 个 MCP 工具（87 个 REST 能力、`get_panel_version`、`readMCPGuide`）；以下不作为本批合并制品的运行验收。
+  - **第一款游戏（潜渊症 Barotrauma，AppID `1026340`，243 MB）**：ZCode 客户端的全新会话只收到“帮我部署个游戏”一句：先加载技能并调用 `readMCPGuide`，读节点能力和 Steam 清单，用 `deploySteamGame` 匿名部署潜渊症（全新缓存），按原编号轮询到 `succeeded`（约 1.5 分钟），`actOnInstancePower` 启动并核对操作完成，4 分钟内 5 次读到 `running`；全程只用面板 MCP 工具，没有重发，业务调用没有失败。同一环境用管理员会话直接走 REST 核对：部署 72 秒到 `succeeded`，实例启动后游戏输出 `Server started`，停止正常。
+  - **第二款游戏（雷神之锤 Quake Live，AppID `349090`，1.08 GB）**：基于最新 `origin/main` 合并版面板（`fbf796bb...`）与上游 `GSM-agent` `9c989f7` 构建的 `steam.deployment` 0.1.7 / `process.docker` 0.2.8（实验环境临时适配本机 Docker 20.10），清空实验节点 SteamCMD 缓存后经 `/mcp` 全程匿名部署：依次经过连接、准备、下载（1078681421 字节）、校验至 `succeeded`（242.8 秒，无 `Missing configuration`、无重发），`actOnInstancePower` 启动完成，连续 3 次 `getInstance` 均为 `running`（`networkMode: host`、`ports: []`），`getInstanceLogs` 对 Docker 实例返回 400（与指南一致），`actOnInstancePower` 正常停止并保留实例供核对。
+- **未实测。** Windows 运行、HTTPS 入口、ZCode 以外的第三方图形化 MCP 客户端；Steam 账号认证类工具未做真实账号调用；`getInstanceLogs` 的成功回执只由单元测试覆盖，实验节点没有可读日志的普通原生实例。
+- **观察到但未处理。** ZCode 不把 MCP 握手说明交给模型，必读实际靠工具描述指引和技能触发。节点没有目录归属绑定时，`listNodeInstanceDirectories` 返回 500 且提示“不要重复提交”。节点未装文件管理插件时，`checkInstanceFileAccess` 报告可用而 `listInstanceFiles` 返回 409。Docker 实例启动后控制台出现“Command "<二进制>" not found”，改动前的容器同样存在。
 
 维护接口时在同一契约登记路由、鉴权、接口及参数说明。若改了接口类型或路由，在面板仓运行 `go generate ./api` 更新 Go 绑定，然后按正常入口构建；说明修改会随下次 Go 编译自动进入文档，无需手工同步列表。契约测试会检查路由一致性及说明是否缺失。
 

@@ -198,12 +198,32 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 			}
 		}
 	}
-	if len(tools) != len(registered)+1 {
-		t.Fatalf("MCP 运行状态工具表未包含全部 REST 操作：tools=%d operations=%d", len(tools), len(registered))
+	if len(tools) != len(registered)+2 || tools[0] != "get_panel_version" || tools[1] != mcpGuideTool {
+		t.Fatalf("MCP 运行状态工具表未包含全部 REST 操作：tools=%d operations=%d names=%v", len(tools), len(registered), tools)
 	}
 	for _, tool := range []string{"listInstanceSchedules", "createInstanceSchedule", "getInstanceSchedule", "updateInstanceSchedule", "deleteInstanceSchedule", "listInstanceScheduleRuns"} {
 		if !slices.Contains(tools, tool) {
 			t.Fatalf("定时任务工具缺失：%s", tool)
+		}
+	}
+	for _, tool := range []string{
+		"listGameDeploymentTypes", "getSteamDeploymentCatalog", "probeSteamDeployment", "deploySteamGame", "maintainSteamGame",
+		"getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount", "deleteSteamAccount",
+		"getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs",
+	} {
+		if !slices.Contains(tools, tool) {
+			t.Fatalf("Steam 部署与实例日志工具缺失：%s", tool)
+		}
+	}
+	for _, tool := range []string{
+		"login", "logout", "listAPIKeys", "createAPIKey", "revokeAPIKey", "getInstanceTerminal", "getInstanceResources", "streamTasks", "submitSystemUpgradeInspection",
+		"getMinecraftEnvironment", "getMinecraftCatalog", "deployMinecraftGame", "getMinecraftOperation",
+		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "uninstallNodeJava", "installNodeDockerImage", "removeNodeDockerImage",
+		"getStarDownloadKeyStatus", "setStarDownloadKey", "clearStarDownloadKey",
+		"getPanelNodeMode", "setPanelNodeMode", "getNodeResources", "getNodeResourceHistory",
+	} {
+		if slices.Contains(tools, tool) {
+			t.Fatalf("保留在原入口的操作不应注册为 MCP 工具：%s", tool)
 		}
 	}
 	instance := instances.Record{ID: "d2f77e11-637d-47a0-92e3-ace09839236a", NodeID: "schedule-node", Provider: "process.native", RemoteID: "remote", Name: "调度实例", Mode: "native", Version: 1, MemberIDs: []int64{ordinaryUser.ID}}
@@ -267,6 +287,41 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	status, pool := call(adminKey.Key, 11, "getNodePortPool", portArgs)
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(pool), "httpStatus:200") {
 		t.Fatalf("超级管理无法经 MCP 读取节点端口池：%d %+v", status, pool)
+	}
+	// Steam 部署仅超级管理可用；普通用户在建立操作前即被拒绝，不留业务审计。
+	steamNode := map[string]any{"nodeId": "steam-node"}
+	for tool, arguments := range map[string]map[string]any{
+		"getSteamDeploymentCatalog": {"query": steamNode},
+		"listSteamAccounts":         {"pathParams": steamNode},
+		"deploySteamGame":           {"body": map[string]any{"nodeId": "steam-node"}},
+		"probeSteamDeployment":      {"body": map[string]any{"nodeId": "steam-node"}},
+		"maintainSteamGame":         {"pathParams": map[string]any{"id": instance.ID}},
+	} {
+		status, denied := call(ordinaryKey.Key, 12, tool, arguments)
+		if status != http.StatusOK || !strings.Contains(fmt.Sprint(denied), "httpStatus:403") {
+			t.Fatalf("MCP Steam 工具未限制超级管理：%s %d %+v", tool, status, denied)
+		}
+	}
+	// 游戏类型仍复用最新 REST 清单，返回 Minecraft 不代表为它注册部署工具。
+	status, reply := call(adminKey.Key, 13, "listGameDeploymentTypes", nil)
+	result, _ := reply["result"].(map[string]any)
+	structured, _ := result["structuredContent"].(map[string]any)
+	deploymentBody, _ := structured["body"].(map[string]any)
+	deploymentTypes, _ := deploymentBody["types"].([]any)
+	if status != http.StatusOK || structured["httpStatus"] != float64(http.StatusOK) || !slices.ContainsFunc(deploymentTypes, func(value any) bool {
+		typ, _ := value.(map[string]any)
+		return typ["id"] == "minecraft"
+	}) {
+		t.Fatalf("MCP 游戏类型应保留最新 REST 清单：%d %+v", status, reply)
+	}
+	if status, catalog := call(adminKey.Key, 13, "getSteamDeploymentCatalog", map[string]any{"query": map[string]any{"nodeId": "steam-node"}}); status != http.StatusOK ||
+		!strings.Contains(fmt.Sprint(catalog), "httpStatus:40") {
+		t.Fatalf("超级管理读取不存在节点的 Steam 清单应得到业务拒绝：%d %+v", status, catalog)
+	}
+	// 普通原生实例在未接节点时返回日志不可用，说明工具按实例归属分派到了日志读取。
+	logArgs := map[string]any{"pathParams": map[string]any{"id": instance.ID}}
+	if status, logs := call(ordinaryKey.Key, 14, "getInstanceLogs", logArgs); status != http.StatusOK || !strings.Contains(fmt.Sprint(logs), "httpStatus:503") {
+		t.Fatalf("已分配用户经 MCP 读取原生实例日志：%d %+v", status, logs)
 	}
 	for _, tool := range []string{"listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "archiveLocalGamePreset"} {
 		if !slices.Contains(tools, tool) {

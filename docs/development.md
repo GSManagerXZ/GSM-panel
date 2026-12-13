@@ -20,7 +20,13 @@
 
 **唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
-## 本轮：Minecraft Java 部署接入受管 JDK 与 Docker
+## 本轮：合并 MCP Steam 部署与实例日志（PR #5）
+
+- 从最新 Panel 主线合并 [PR #5](https://github.com/GSManagerXZ/GSM-panel/pull/5)，保留之后提交的网页 REST 功能。MCP 仅增加 PR 明确登记的 Steam 操作和普通原生实例日志，沿用 Panel 的 REST 授权、审计与原任务对账，不改数据库、Agent/Runner 或公共协议。后续加入的 Minecraft 部署、节点环境、星辰 Key、资源监控和正式节点模式仍只走原入口；类型目录与既有实例工具保留最新 OpenAPI 契约。
+- 超级管理在单节点使用已核实的唯一登记目标，多节点明确选目标；每次仍传节点编号、按目标读取清单与目录。本轮指南覆盖单／多节点 Steam 网络选择、Linux 授权根目录代次、失联查原编号和部署后不自动开服。MCP 不替代业务授权；Steam 写入复用原账户、目标和操作结果审计，读取日志仍按实例归属，不为只读新增审计。
+- 验证包括 MCP 契约、授权、回执和日志、单／多节点网络及目录回归，以及 Windows／Linux x86_64 独立面板构建。交付摘要和实际用户路径见[使用说明](usage.md#mcp-steam-部署工具入参结构与使用必读2026-12-13)；本轮不做真实节点、浏览器、Steam 或第三方 MCP 客户端实测。
+
+## 既有状态：Minecraft Java 部署接入受管 JDK 与 Docker
 
 - **故障证据。** Linux 操作 `c76ba5ec-fdc7-4d62-af79-093d1f5b0f04` 的原任务 `391bb29b-2f81-451e-b232-000fdc69a6a9` 使用 `minecraft.deployment 0.1.0` 部署原版 `26.3`，终态为失败、未发出实例保存；节点拒绝 Temurin JRE TAR 的链接条目。原归档有 142 个指向同一 Java 根内的相对符号链接，无硬链接；现有证据不支持把错误归因于网络或目录权限。沿用 JDK 解包规则，仅允许指向 Java 根内已解出的普通文件的相对符号链接，仍拒绝越界、硬链接和经链接写入；保留 Windows ZIP、校验及原子发布。不重试、不清理、不改写该历史操作。
 - **实施边界与顺序。** Agent 先调整现有 `minecraft.deployment`、受管 Java 校验和 `process.docker` Engine/helper，再由 Panel 接入。使用现有持久任务、插件 IPC、Runner 和 Docker Engine，不改内核、SDK 公共契约、Protobuf、宿主权限、镜像、Panel 路由或数据库表。原生按受管 UUID 解析并核验版本，Installer 执行期间与 JDK 维护互斥；Docker 只用环境管理的 Linux x86_64 Minecraft Java 项目镜像，核对 Engine、准确标签和完整镜像 ID。复用现有 helper 的任务属主、恢复和清理机制，以目标镜像实际运行 `javaN` 校验及 Fabric/Forge 安装；只给本次目录和只读 Installer 所需挂载，无 Docker 套接字、不执行用户启动命令。保存 Docker 预设前在镜像维护锁内复核同一 Engine 和镜像；实例仍保存项目标签，后续显式更新镜像行为不变。不改全局 Java、不自动拉取、不新加后台队列，不以宿主 Java 代替 Docker。代价是要预先安装至少一种匹配的运行环境，旧节点要升级兼容插件；不以回退到系统 Java 或通用 Docker 命令来绕过校验。
