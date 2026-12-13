@@ -27,6 +27,8 @@ interface DirectoryPickerProps {
   nodeName: string;
   /** 节点 OS，只用于路径分段展示 */
   os?: string;
+  /** Linux 授权根文件视图：路径以 / 为根，提交时由面板解析为宿主目录 */
+  virtual?: boolean;
   /** 打开时的起始目录：优先节点文件视图根 */
   initialPath: string;
   onCancel: () => void;
@@ -50,6 +52,7 @@ export function DirectoryPicker({
   nodeId,
   nodeName,
   os,
+  virtual = false,
   initialPath,
   onCancel,
   onSelect,
@@ -135,7 +138,7 @@ export function DirectoryPicker({
   return (
     <Modal
       visible={visible}
-      title="选择远端目录"
+      title={virtual ? '选择授权根内的目录' : '选择远端目录'}
       width={760}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
@@ -144,7 +147,9 @@ export function DirectoryPicker({
         <div className={styles.dialogFooter}>
           <span className={styles.dialogFooterNote}>
             {selectable
-              ? '只读预览；选择后回填文件视图路径与本次授权代次。'
+              ? virtual
+                ? '只读预览；选择后回填 / 路径与本次授权代次，提交时由面板解析为宿主目录。'
+                : '只读预览；选择后回填文件视图路径与本次授权代次。'
               : '节点没有返回目录授权代次，无法回填；可关闭后手填已有宿主目录。'}
           </span>
           <Button onClick={onCancel}>取消</Button>
@@ -156,6 +161,7 @@ export function DirectoryPicker({
     >
       <div className={styles.dirMeta}>
         <span className={styles.dirNode}>{nodeName}</span>
+        {virtual ? <span className={styles.dirHint}>授权根 /</span> : null}
         <span className={styles.dirPath} title={currentPath}>
           {currentPath}
         </span>
@@ -214,7 +220,11 @@ export function DirectoryPicker({
         <div className={styles.dirEmpty}>
           <Empty
             title="当前目录没有子目录"
-            description="可以返回上一级，或直接选择当前目录作为实例工作目录。"
+            description={
+              virtual
+                ? '可以返回上一级，或选择当前目录作为授权根内路径。'
+                : '可以返回上一级，或直接选择当前目录作为实例工作目录。'
+            }
           />
         </div>
       ) : (

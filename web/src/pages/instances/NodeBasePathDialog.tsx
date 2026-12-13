@@ -13,6 +13,7 @@ import { nodesApi } from '../../api/nodes';
 import { useApiResource } from '../../hooks/useApiResource';
 import { messageOf } from '../../lib/format';
 import { useInstanceOptions } from './useInstanceOptions';
+import { directoryRootOf, suggestedFilePathOf } from './directoryModel.ts';
 import { validateBasePath } from './model';
 import styles from './instances.module.css';
 
@@ -63,8 +64,10 @@ export function NodeBasePathDialog({ visible, onClose, initialNodeId }: NodeBase
 
   const nodes = nodesResource.data?.nodes ?? [];
   const options = optionsResource.data;
+  const directoryRoot = directoryRootOf(options);
   const currentBase = options?.basePath ?? '';
   const suggested = options?.suggestedPath ?? '';
+  const fileSuggested = suggestedFilePathOf(options) ?? '';
   // 读到平台前保持 Windows 的保存按钮（禁用）；确认 Linux 后隐藏，避免误报保存
   const linux = options !== undefined && /^linux/i.test((options.os ?? '').trim());
   const windows = !linux;
@@ -128,7 +131,8 @@ export function NodeBasePathDialog({ visible, onClose, initialNodeId }: NodeBase
     >
       <p className={styles.dialogNote}>
         Windows 节点可配置建议起点；Linux 节点跟随脚本授权根，不在此编辑。
-        创建实例或部署时仍可选择已有目录或手填合法宿主路径，这不是强制工作根。
+        创建实例或部署时默认在授权根文件视图内选择 / 子目录，也仍可显式填写合法宿主路径；
+        这不是强制工作根或访问白名单。
       </p>
 
       {nodesResource.error === undefined ? null : (
@@ -193,17 +197,42 @@ export function NodeBasePathDialog({ visible, onClose, initialNodeId }: NodeBase
         <>
           <dl className={styles.factList}>
             <div className={styles.factRow}>
-              <dt>{windows ? '当前起点' : '当前授权根'}</dt>
+              <dt>{windows ? '当前起点' : '授权根（文件视图）'}</dt>
               <dd>
                 <span className={styles.mono}>
-                  {currentBase === '' ? (windows ? '未配置' : '未核实到授权根') : currentBase}
+                  {windows
+                    ? currentBase === ''
+                      ? '未配置'
+                      : currentBase
+                    : (directoryRoot?.virtualRoot ?? '未核实')}
                 </span>
               </dd>
             </div>
+            {windows ? null : (
+              <div className={styles.factRow}>
+                <dt>宿主授权根</dt>
+                <dd>
+                  <span className={styles.mono}>
+                    {directoryRoot?.hostRoot ??
+                      (options.hostBasePath === undefined || options.hostBasePath === ''
+                        ? '未核实'
+                        : options.hostBasePath)}
+                  </span>
+                </dd>
+              </div>
+            )}
             <div className={styles.factRow}>
-              <dt>当前建议目录</dt>
+              <dt>{windows ? '当前建议目录' : '授权根内建议路径'}</dt>
               <dd>
-                <span className={styles.mono}>{suggested === '' ? '未生成' : suggested}</span>
+                <span className={styles.mono}>
+                  {windows
+                    ? suggested === ''
+                      ? '未生成'
+                      : suggested
+                    : fileSuggested === ''
+                      ? '未生成'
+                      : fileSuggested}
+                </span>
               </dd>
             </div>
             <div className={styles.factRow}>
@@ -234,7 +263,7 @@ export function NodeBasePathDialog({ visible, onClose, initialNodeId }: NodeBase
             <InlineNotice
               type="info"
               title="Linux 节点跟随脚本授权根"
-              description="这里不能修改共用起点；节点按脚本授权根生成建议目录。需要其他路径时，请在创建实例或每次部署时手填合法绝对路径。"
+              description="这里不能修改共用起点；节点按脚本授权根生成 / 路径建议。需要授权根外目录时，请在创建实例或每次部署时显式填写合法宿主绝对路径。"
             />
           )}
         </>

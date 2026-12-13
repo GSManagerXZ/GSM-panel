@@ -17,8 +17,14 @@ import type {
   SteamOperation,
 } from '../../api/gameDeployments';
 import type { SteamAccount, SteamAccounts } from '../../api/steamAuth';
-import type { InstanceSummary } from '../../api/instances';
+import type { InstanceNodeOptions, InstanceSummary } from '../../api/instances';
 import type { PanelNodeMode } from '../../api/nodeMode';
+import {
+  directoryRootOf,
+  suggestedFilePathOf,
+  validateVirtualDirectory,
+  type DirectoryViewMode,
+} from '../instances/directoryModel.ts';
 
 /** 开发文档与 Agent 说明中的准确镜像；只在目录确实缺镜像时展示为人工命令 */
 export const STEAM_GAMES_IMAGE = 'docker.io/xiaozhu674/game_container:steam-games-latest';
@@ -50,6 +56,9 @@ function joinNodePath(base: string, child: string, os: string | undefined): stri
   const name = child.replace(/^[\\/]+/, '');
   if (root === '') {
     return name;
+  }
+  if (root === '/') {
+    return `/${name}`;
   }
   const separator = os !== undefined && isWindowsOs(os) ? '\\' : root.includes('\\') && !root.includes('/') ? '\\' : '/';
   return `${root}${separator}${name}`;
@@ -408,6 +417,56 @@ export function suggestGameDirectory(
   return joinNodePath(base, sanitizeDirectoryName(marketGameId), os);
 }
 
+export interface DeploymentDirectorySuggestion {
+  directory: string;
+  /** file=授权根内 / 路径；host=节点宿主绝对路径 */
+  view: DirectoryViewMode;
+  /** 文件视图随首次部署提交的授权代次 */
+  generation?: string;
+}
+
+/**
+ * 首次部署的默认目录。Linux 授权根已核实时只用 suggestedFilePath 作为 / 建议并带代次；
+ * 旧字段 suggestedPath 与 SteamCatalog.basePath 始终是宿主路径，Windows/旧后端行为不变。
+ * 建议目录本身不创建，由后端在提交前核实或交由原 Steam 持久任务创建。
+ */
+export function deploymentDirectorySuggestion(
+  options: InstanceNodeOptions | undefined,
+  catalog: SteamDeploymentCatalog | undefined,
+  game: Pick<SteamMarketGame, 'marketGameId'>,
+  nodeOs: string | undefined,
+): DeploymentDirectorySuggestion {
+  const root = directoryRootOf(options);
+  if (root !== undefined) {
+    return {
+      directory: suggestedFilePathOf(options) ?? '',
+      view: 'file',
+      generation: root.generation,
+    };
+  }
+  const hostSuggested = options?.suggestedPath ?? '';
+  if (hostSuggested !== '') {
+    return { directory: hostSuggested, view: 'host' };
+  }
+  return {
+    directory: suggestGameDirectory(catalog?.basePath ?? '', game.marketGameId, nodeOs),
+    view: 'host',
+  };
+}
+
+/** 文件视图代次与 Options 当前代次不一致时不得提交；宿主路径不比较。 */
+export function deploymentGenerationStale(
+  view: DirectoryViewMode | undefined,
+  generation: string | undefined,
+  options: InstanceNodeOptions | undefined,
+): boolean {
+  if (view !== 'file') {
+    return false;
+  }
+  const current = (options?.directoryGeneration ?? '').trim();
+  return current !== '' && (generation ?? '').trim() !== current;
+}
+
 export function validateDeploymentDirectory(directory: string, os: string | undefined): string | undefined {
   const value = directory.trim();
   if (value === '') {
@@ -435,8 +494,8 @@ export interface DeploymentDraftInput {
   >;
   name: string;
   directory: string;
-  /** 目录来自节点文件视图选择；手填宿主路径时省略 */
-  directoryView?: 'file';
+  /** file=授权根内 / 路径；host 或省略=节点宿主绝对路径 */
+  directoryView?: DirectoryViewMode;
   /** 文件视图授权代次；与 directoryView=file 成对提交 */
   directoryGeneration?: string;
   /** 节点实例目录起点；未配置时不能提交初装 */
@@ -463,12 +522,18 @@ export function validateDeploymentDraft(input: DeploymentDraftInput): string | u
   if (input.basePath !== undefined && input.basePath.trim() === '' && !isLinuxOs(input.nodeOs)) {
     return '请先在「环境与目录」保存该节点的实例目录起点；未配置起点时不能提交首次部署。';
   }
-  const directoryError = validateDeploymentDirectory(input.directory, input.nodeOs);
+  const fileView = input.directoryView === 'file';
+  const directoryError =
+    fileView && isLinuxOs(input.nodeOs)
+      ? validateVirtualDirectory(input.directory)
+      : validateDeploymentDirectory(input.directory, input.nodeOs);
   if (directoryError !== undefined) {
-    return directoryError;
+    return fileView && isLinuxOs(input.nodeOs)
+      ? `${directoryError}；请重新选择授权根内目录，或改为手填宿主绝对路径。`
+      : directoryError;
   }
-  if (input.directoryView === 'file' && (input.directoryGeneration ?? '').trim() === '') {
-    return '目录来自节点文件视图，但缺少授权代次；请重新选择目录，或改为手填宿主绝对路径。';
+  if (fileView && (input.directoryGeneration ?? '').trim() === '') {
+    return '目录来自授权根文件视图，但缺少授权代次；请重新选择目录，或改为手填宿主绝对路径。';
   }
   if (input.loginMode === 'account' && input.accountId.trim() === '') {
     return '已选择使用节点 Steam 账号，请选择一个账号，或改为匿名登录';
@@ -503,12 +568,16 @@ export function buildDeploymentInput(
     input.loginMode === 'account'
       ? { mode: 'account', accountId: input.accountId.trim() }
       : { mode: 'anonymous' };
+  const fileView = input.directoryView === 'file';
+  // 授权根内路径按严格规范原样提交；不 trim、不折叠；显式宿主路径保持既有 trim。
+  const directory =
+    fileView && isLinuxOs(input.nodeOs) ? input.directory : input.directory.trim();
   const payload: SteamDeploymentInput = {
     requestId: input.requestId,
     nodeId: input.nodeId,
     marketGameId: input.game.marketGameId,
     name: input.name.trim(),
-    directory: input.directory.trim(),
+    directory,
     // 编辑后的命令始终随请求提交；后端只把它用作最终实例的启动命令
     startCommand: input.startCommand.trim(),
     login,

@@ -305,7 +305,7 @@ export function GameDeploymentDialog({
           </dd>
         </div>
         <div>
-          <dt>部署目录</dt>
+          <dt>部署目录（宿主）</dt>
           <dd className={styles.mono}>
             {(instance.workDir ?? '').trim() === '' ? '未读取' : instance.workDir}
           </dd>

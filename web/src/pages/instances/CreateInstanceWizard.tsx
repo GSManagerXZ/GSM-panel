@@ -57,10 +57,13 @@ import {
   createRequestId,
   draftWithDirectoryOptions,
   draftWithGamePreset,
+  draftWithManualWorkDirInput,
   draftWithMode,
   draftWithNode,
   draftWithPreviewWorkDir,
   draftWithSuggestedWorkDir,
+  draftWithWorkDirView,
+  suggestedWorkDirFor,
   expiryPolicyText,
   featuresForMode,
   formatUtcTimestamp,
@@ -75,9 +78,16 @@ import {
   operationOutcome,
   operationStepStatusMeta,
   validateWizardStep,
+  workDirViewOf,
   type FieldErrors,
   type WizardDraft,
 } from './model';
+import {
+  directoryRootOf,
+  hostPathFromVirtual,
+  looksLikeHostPath,
+  suggestedFilePathOf,
+} from './directoryModel.ts';
 import styles from './instances.module.css';
 
 interface CreateInstanceWizardProps {
@@ -160,6 +170,8 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   const [errors, setErrors] = useState<FieldErrors>({});
   const [errorSummary, setErrorSummary] = useState<string[] | null>(null);
   const [dirOpen, setDirOpen] = useState(false);
+  /** 文件/宿主视图切换时无法确定性转换的说明；不当作错误，用户继续填写或重新选择 */
+  const [pathSwitchNotice, setPathSwitchNotice] = useState<string | null>(null);
   const [submitState, setSubmitState] = useState<SubmitState>('idle');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [targetNotice, setTargetNotice] = useState<string | null>(null);
@@ -226,6 +238,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       if (currentDraft.nodeId !== next.nodeId) {
         appliedNodeRef.current = '';
         setRequestId('');
+        setPathSwitchNotice(null);
         setDraft((previousDraft) => ({ ...draftWithNode(previousDraft), nodeId: next.nodeId }));
         setErrors({});
         setErrorSummary(null);
@@ -252,6 +265,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     if (currentDraft.nodeId !== '') {
       appliedNodeRef.current = '';
       setRequestId('');
+      setPathSwitchNotice(null);
       setDraft((previousDraft) => draftWithNode(previousDraft));
       setErrors({});
       setErrorSummary(null);
@@ -295,6 +309,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       // 初次绑定只补空目标，不触碰原请求编号；已有草稿留给提交换目标校验
       if (boundTarget && boundNodeId !== '' && draftRef.current.nodeId === '') {
         appliedNodeRef.current = '';
+        setPathSwitchNotice(null);
         setDraft((previousDraft) => ({ ...draftWithNode(previousDraft), nodeId: boundNodeId }));
         setStep(2);
       }
@@ -378,6 +393,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       return;
     }
     setRequestId(id);
+    setPathSwitchNotice(null);
     setDraft((previous) => draftWithDirectoryOptions(previous, nodeOptions));
   }, [nodeOptions, setRequestId, submitState]);
 
@@ -444,6 +460,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     }
     appliedNodeRef.current = '';
     setRequestId('');
+    setPathSwitchNotice(null);
     setDraft((previous) => ({ ...draftWithNode(previous), nodeId }));
     setErrors({});
     setErrorSummary(null);
@@ -614,20 +631,65 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     );
   };
 
-  const suggestedPath = nodeOptions?.suggestedPath.trim() ?? '';
   const linuxNode = /^linux/i.test((nodeOptions?.os ?? '').trim());
+  const directoryRoot = directoryRootOf(nodeOptions);
+  const workDirView = workDirViewOf(draft);
+  const virtualView = workDirView === 'file';
+  const suggestedFilePath = suggestedFilePathOf(nodeOptions);
+  const suggestedWorkDir = suggestedWorkDirFor(workDirView, nodeOptions);
   const canCreateDirectory = nodeOptions?.directoryBinding === true;
   const canPreview = nodeOptions?.directoryPreview === true && nodeOptions.directoryBinding === true && (nodeOptions.fileRoot ?? '').trim() !== '';
+  const canPickVirtual = canPreview && directoryRoot !== undefined;
+  const showBrowser = linuxNode ? canPickVirtual && virtualView : canPreview;
   const previewInitial =
-    draft.workDirSource === 'preview' && draft.workDir.trim() !== ''
+    virtualView && draft.workDir !== ''
       ? draft.workDir
-      : (nodeOptions?.fileRoot ?? '').trim();
+      : (nodeOptions?.fileRoot ?? '');
+  const generationStale =
+    virtualView &&
+    directoryRoot !== undefined &&
+    (draft.directoryGeneration ?? '').trim() !== '' &&
+    draft.directoryGeneration !== directoryRoot.generation;
+  const resolvedHostHint =
+    virtualView && directoryRoot !== undefined && draft.workDir !== ''
+      ? hostPathFromVirtual(draft.workDir, directoryRoot.hostRoot)
+      : undefined;
+  const hostPathMisplaced =
+    virtualView &&
+    directoryRoot !== undefined &&
+    looksLikeHostPath(draft.workDir, directoryRoot.hostRoot);
+  const missingFileSuggestion =
+    linuxNode && virtualView && directoryRoot !== undefined && suggestedFilePath === undefined;
   const workDirSourceText =
-    draft.workDirSource === 'suggested'
-      ? '节点建议目录'
-      : draft.workDirSource === 'preview'
-        ? '文件视图预览'
-        : '手填宿主路径';
+    workDirView === 'file'
+      ? draft.workDirSource === 'suggested'
+        ? '授权根内 · 建议目录'
+        : draft.workDirSource === 'preview'
+          ? '授权根内 · 已选目录'
+          : '授权根内 · 手填路径'
+      : draft.workDirSource === 'suggested'
+        ? linuxNode
+          ? '节点建议目录（宿主路径）'
+          : '节点建议目录'
+        : '宿主绝对路径（高级）';
+
+  const handleWorkDirViewChange = (next: 'file' | 'host') => {
+    setPathSwitchNotice(null);
+    const switched = draftWithWorkDirView(draft, next, nodeOptions);
+    setDraft(switched.draft);
+    setErrors((previous) => {
+      if (previous.workDir === undefined) {
+        return previous;
+      }
+      const nextErrors = { ...previous };
+      delete nextErrors.workDir;
+      return nextErrors;
+    });
+    setErrorSummary(null);
+    if (switched.notice !== undefined) {
+      setPathSwitchNotice(switched.notice);
+    }
+  };
 
   const renderNodeStep = () => (
     <div className={styles.stepBody}>
@@ -773,13 +835,42 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   const renderWorkDirStep = () => (
     <div className={styles.stepBody}>
       <p className={styles.stepLede}>
-        面板预填目标节点上本实例独立的建议目录；这是节点级起点加唯一子目录，不用实例名保证唯一。
-        也可以改填已有绝对路径，或打开远端目录预览选择。不读取面板本机或浏览器本地目录。
+        {workDirView === 'file'
+          ? '默认使用节点安装器授权的文件视图：路径以 / 为授权根起点，提交时由面板核实为真实宿主目录。也可以改用宿主绝对路径（高级）填写授权根外的已有目录。不读取面板本机或浏览器本地目录。'
+          : '当前按节点宿主绝对路径填写，不经过文件授权；授权根内的目录也可以切回 / 路径选择，提交时由面板解析。不读取面板本机或浏览器本地目录。'}
       </p>
+
+      {linuxNode ? (
+        <div className={styles.field}>
+          <span className={styles.fieldLabel} id="instance-workdir-view-label">
+            路径类型
+          </span>
+          <RadioGroup
+            type="button"
+            buttonSize="small"
+            value={workDirView}
+            disabled={busy}
+            aria-labelledby="instance-workdir-view-label"
+            onChange={(event) =>
+              handleWorkDirViewChange(String(event.target.value) === 'file' ? 'file' : 'host')
+            }
+          >
+            <Radio value="file" disabled={directoryRoot === undefined}>
+              授权根内（/）
+            </Radio>
+            <Radio value="host">宿主绝对路径（高级）</Radio>
+          </RadioGroup>
+          <p className={styles.fieldHelp}>
+            {directoryRoot === undefined
+              ? '当前节点未核实文件授权根或代次，不能提交 / 路径；请使用宿主绝对路径，或重新读取节点能力。'
+              : '两种路径不会自动互猜：切到授权根内时只转换根内可确定映射的路径，切到宿主路径时显示对应宿主绝对路径。'}
+          </p>
+        </div>
+      ) : null}
 
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="instance-workdir">
-          工作目录
+          {workDirView === 'file' ? '工作目录（授权根内路径）' : '工作目录（宿主绝对路径）'}
         </label>
         <div className={styles.workDirRow}>
           <Input
@@ -788,46 +879,74 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             disabled={busy}
             autoComplete="off"
             spellCheck={false}
-            placeholder={nodeOptions?.os !== undefined && /^win/i.test(nodeOptions.os) ? 'D:\\GSM\\instance-a1b2' : '/srv/gsm/instance-a1b2'}
-            onChange={(value) =>
-              setDraft((previous) => ({
-                ...previous,
-                workDir: value,
-                workDirSource: 'manual',
-                directoryGeneration: undefined,
-                createDirectory:
-                  previous.workDirSource === 'manual' ? previous.createDirectory : false,
-              }))
+            placeholder={
+              workDirView === 'file'
+                ? '/instance-a1b2'
+                : nodeOptions?.os !== undefined && /^win/i.test(nodeOptions.os)
+                  ? 'D:\\GSM\\instance-a1b2'
+                  : '/srv/gsm/instance-a1b2'
             }
+            validateStatus={errors.workDir === undefined ? 'default' : 'error'}
+            onChange={(value) => {
+              setPathSwitchNotice(null);
+              setDraft((previous) => draftWithManualWorkDirInput(previous, value));
+            }}
           />
-          <Button
-            icon={<IconFolderOpen />}
-            disabled={busy || !canPreview}
-            onClick={() => setDirOpen(true)}
-            title={canPreview ? '打开远端目录预览' : '该节点不能预览目录'}
-          >
-            浏览远端目录
-          </Button>
+          {showBrowser ? (
+            <Button
+              icon={<IconFolderOpen />}
+              disabled={busy}
+              onClick={() => setDirOpen(true)}
+              title={linuxNode ? '浏览授权根内已有目录' : '打开远端目录预览'}
+            >
+              {linuxNode ? '浏览授权根目录' : '浏览远端目录'}
+            </Button>
+          ) : null}
         </div>
         <p className={styles.fieldHelp}>
           {workDirSourceText}
-          {draft.workDirSource === 'preview'
-            ? '：选择的是文件视图路径与授权代次，提交时由后端核对宿主路径，不自行猜 Linux 宿主路径。'
-            : draft.workDirSource === 'suggested'
-              ? canCreateDirectory
-                ? '：这是节点按本次请求生成的新目录，只在提交时创建；预览或取消不会留下目录。'
-                : '：这是节点生成的建议目录，尚未创建，当前节点也不能创建目录；直接提交会被拦下，请改填节点上已有的宿主绝对路径，或恢复节点目录能力。'
-              : canCreateDirectory
-                ? '：手填路径按节点宿主路径提交；是否创建由下方勾选决定。'
-                : '：手填路径按节点宿主路径提交；当前节点不能创建目录，勾选创建会被拦下。'}
+          {workDirView === 'file'
+            ? '：选择或手填的都是 / 路径，提交时由面板按授权代次解析为真实宿主目录，不自行猜宿主路径。'
+            : '：直接按节点宿主路径提交，不经过文件视图；请确认该目录在节点上存在或有权限创建。'}
         </p>
+        {resolvedHostHint === undefined ? null : (
+          <p className={styles.fieldHelp}>
+            预计解析为宿主目录：<span className={styles.mono}>{resolvedHostHint}</span>
+            （提交时再次核实，失败会保留操作供核对）
+          </p>
+        )}
+        {generationStale ? (
+          <InlineNotice
+            type="warning"
+            title="文件授权代次已变化"
+            description="当前 / 路径来自旧代次，不能继续提交。请重新选择目录、重新读取节点能力，或切到宿主绝对路径（高级）。"
+          />
+        ) : null}
+        {hostPathMisplaced ? (
+          <InlineNotice
+            type="warning"
+            title="路径类型可能不匹配"
+            description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径（高级）；否则它会按 / 视图解析。"
+          />
+        ) : null}
+        {pathSwitchNotice === null ? null : (
+          <InlineNotice
+            type="info"
+            description={pathSwitchNotice}
+            onClose={() => setPathSwitchNotice(null)}
+          />
+        )}
         {errors.workDir === undefined ? null : <p className={styles.fieldError}>{errors.workDir}</p>}
       </div>
 
       <div className={styles.inlineCheck}>
         <Checkbox
           checked={draft.createDirectory}
-          disabled={busy || draft.workDirSource === 'preview' || (!canCreateDirectory && !draft.createDirectory)}
+          disabled={
+            busy ||
+            draft.workDirSource === 'preview' ||
+            (!canCreateDirectory && !draft.createDirectory)
+          }
           onChange={(event) =>
             setDraft((previous) => ({
               ...previous,
@@ -839,63 +958,99 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         </Checkbox>
         <p className={styles.fieldHelp}>
           {draft.workDirSource === 'preview'
-            ? '已选择远端已有目录，不会清空，也不默认为独占；不再勾选创建。'
-            : canCreateDirectory
-              ? '新目录只在提交时创建；选择已有目录时可不勾选。'
-              : draft.createDirectory
-                ? '当前节点不能创建目录；可以取消勾选后按已有目录提交，或恢复节点目录能力。取消勾选不会创建或删除任何目录。'
-                : '该节点没有声明可创建目录的能力；请选择或手填已有的合法宿主目录。'}
+            ? '已选择授权根内已有目录，不会清空，也不默认为独占；不再勾选创建。'
+            : workDirView === 'file'
+              ? canCreateDirectory
+                ? '授权根内路径只在提交时创建；须是已有目录下的单级新目录（例如 /a），不会创建多级父目录。已存在目录不会清空。'
+                : '当前节点没有声明创建目录的能力；请选择或手填已存在的授权根内目录。'
+              : canCreateDirectory
+                ? '新目录只在提交时创建；已有目录请取消勾选，不会清空。'
+                : draft.createDirectory
+                  ? '当前节点不能创建目录；可以取消勾选后按已有目录提交，或恢复节点目录能力。取消勾选不会创建或删除任何目录。'
+                  : '该节点没有声明可创建目录的能力；请选择或手填已有的合法宿主目录。'}
         </p>
       </div>
 
       <div className={styles.basePathBox}>
         <div className={styles.basePathHead}>
           <div>
-            <div className={styles.fieldLabel}>{linuxNode ? '节点授权根（跟随脚本）' : '节点建议起点'}</div>
+            <div className={styles.fieldLabel}>{linuxNode ? '授权根（文件视图）' : '节点建议起点'}</div>
             <span className={styles.mono}>
-              {nodeOptions?.basePath.trim() === ''
-                ? linuxNode
-                  ? '未核实到授权根'
-                  : '未配置'
-                : nodeOptions?.basePath}
+              {linuxNode
+                ? directoryRoot === undefined
+                  ? '未核实'
+                  : directoryRoot.virtualRoot
+                : nodeOptions?.basePath.trim() === ''
+                  ? '未配置'
+                  : nodeOptions?.basePath}
             </span>
           </div>
         </div>
+        {linuxNode ? (
+          <p className={styles.fieldHelp}>
+            宿主授权根：
+            <span className={styles.mono}>
+              {directoryRoot === undefined ? '未核实' : directoryRoot.hostRoot}
+            </span>
+            。这里只说明 / 与实际宿主目录的对应，不是路径白名单；授权根变化后请重新读取节点能力，旧代次草稿不能提交。
+          </p>
+        ) : null}
         <p className={styles.fieldHelp}>
           {linuxNode
-            ? 'Linux 节点跟随脚本授权根，这里不能修改；授权根变化后重新读取节点能力即可跟随。建议目录只影响后续创建，不改变已有实例：'
+            ? virtualView
+              ? '授权根内建议路径（只影响后续创建，不改变已有实例）：'
+              : '宿主建议路径（只影响后续创建，不改变已有实例）：'
             : '这是节点级持久设置，只在实例列表的「节点目录起点」中修改；向导的取消与后退不会改动它。建议目录只影响后续创建，不改变已有实例：'}
-          <span className={styles.mono}>{suggestedPath === '' ? '未生成' : suggestedPath}</span>
+          <span className={styles.mono}>{suggestedWorkDir === '' ? '未生成' : suggestedWorkDir}</span>
         </p>
         {!canCreateDirectory ? (
           <InlineNotice
             type="info"
-            description="该节点没有声明创建目录的能力；上方预填的建议目录不会被创建，请改填节点上已有的宿主绝对路径，或先修复节点的文件插件后再创建新目录。"
+            description={
+              linuxNode
+                ? '该节点没有声明创建目录的能力；建议目录不会被创建，请选择或手填已存在的目录，或先修复节点的文件插件。'
+                : '该节点没有声明创建目录的能力；上方预填的建议目录不会被创建，请改填节点上已有的宿主绝对路径，或先修复节点的文件插件后再创建新目录。'
+            }
+          />
+        ) : null}
+        {missingFileSuggestion ? (
+          <InlineNotice
+            type="info"
+            description="节点没有返回 / 建议路径；请浏览授权根或手填 / 路径，或切到宿主绝对路径。不会把旧字段的宿主建议目录当作 / 路径。"
           />
         ) : null}
       </div>
 
       <div className={styles.rowActions}>
         <Button
-          disabled={busy || suggestedPath === ''}
-          onClick={() =>
+          disabled={busy || suggestedWorkDir === ''}
+          onClick={() => {
+            setPathSwitchNotice(null);
             setDraft((previous) =>
-              draftWithSuggestedWorkDir(previous, suggestedPath, canCreateDirectory),
-            )
-          }
+              draftWithSuggestedWorkDir(previous, nodeOptions, canCreateDirectory),
+            );
+          }}
         >
           使用建议目录
         </Button>
-        <Button
-          disabled={busy || !canPreview}
-          onClick={() => setDirOpen(true)}
-          icon={<IconFolderOpen />}
-        >
-          预览并选择已有目录
-        </Button>
+        {(!linuxNode && canPreview) || (linuxNode && virtualView && canPickVirtual) ? (
+          <Button
+            disabled={busy}
+            onClick={() => setDirOpen(true)}
+            icon={<IconFolderOpen />}
+          >
+            预览并选择已有目录
+          </Button>
+        ) : null}
       </div>
 
-      {!canPreview ? (
+      {linuxNode && !canPickVirtual ? (
+        <InlineNotice
+          type="info"
+          description="该节点当前未核实文件授权根或代次，或不能预览目录；不能提交 / 路径。仍可切到宿主绝对路径（高级），手填已有目录。"
+        />
+      ) : null}
+      {!linuxNode && !canPreview ? (
         <InlineNotice
           type="info"
           description="该节点当前不能选择远端目录（目录预览、绑定能力缺失或文件视图根为空）；仍可手填已有的宿主绝对路径。"
@@ -980,7 +1135,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             errors={errors}
             disabled={busy}
             workDir={draft.workDir}
-            workDirSource={draft.workDirSource}
+            workDirSource={workDirView === 'file' ? 'preview' : 'manual'}
             imageOptions={nodeOptions?.images ?? []}
             idPrefix="instance-create-config"
             cpuCores={
@@ -1471,14 +1626,21 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         nodeId={draft.nodeId}
         nodeName={nodeName}
         os={nodeOptions?.os}
+        virtual={linuxNode}
         initialPath={previewInitial}
         onCancel={() => setDirOpen(false)}
         onSelect={(path, generation) => {
+          setPathSwitchNotice(null);
           setDraft((previous) =>
             draftWithPreviewWorkDir(previous, path, generation),
           );
           setDirOpen(false);
-          Toast.success({ content: '已选择远端目录；尚未提交，未创建任何目录', duration: 3 });
+          Toast.success({
+            content: linuxNode
+              ? '已选择授权根内目录；尚未提交，未创建任何目录'
+              : '已选择远端目录；尚未提交，未创建任何目录',
+            duration: 3,
+          });
         }}
       />
     </div>
@@ -1531,6 +1693,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function NodeOptionsFacts({ options }: { options: InstanceNodeOptions }) {
   const modes = Array.isArray(options.modes) ? options.modes : [];
   const linux = /^linux/i.test((options.os ?? '').trim());
+  const root = directoryRootOf(options);
   return (
     <dl className={styles.factList}>
       <Fact label="稳定节点 ID">
@@ -1540,14 +1703,42 @@ function NodeOptionsFacts({ options }: { options: InstanceNodeOptions }) {
         {options.os === '' ? '未读取' : options.os}
         <span className={styles.summaryMeta}>（只用于路径校验，不据此猜能力）</span>
       </Fact>
-      <Fact label={linux ? '授权根（跟随脚本）' : '建议起点'}>
+      <Fact label={linux ? '授权根（文件视图）' : '建议起点'}>
         <span className={styles.mono}>
-          {options.basePath === '' ? (linux ? '未核实到授权根' : '未配置') : options.basePath}
+          {linux
+            ? root === undefined
+              ? '未核实'
+              : root.virtualRoot
+            : options.basePath === ''
+              ? '未配置'
+              : options.basePath}
         </span>
       </Fact>
-      <Fact label="建议目录">
-        <span className={styles.mono}>{options.suggestedPath === '' ? '未生成' : options.suggestedPath}</span>
-      </Fact>
+      {root === undefined ? null : (
+        <Fact label="宿主授权根">
+          <span className={styles.mono}>{root.hostRoot}</span>
+        </Fact>
+      )}
+      {linux ? (
+        <>
+          <Fact label="授权根内建议">
+            <span className={styles.mono}>
+              {suggestedFilePathOf(options) ?? '未生成'}
+            </span>
+          </Fact>
+          <Fact label="宿主建议（旧字段）">
+            <span className={styles.mono}>
+              {options.suggestedPath === '' ? '未生成' : options.suggestedPath}
+            </span>
+          </Fact>
+        </>
+      ) : (
+        <Fact label="建议目录">
+          <span className={styles.mono}>
+            {options.suggestedPath === '' ? '未生成' : options.suggestedPath}
+          </span>
+        </Fact>
+      )}
       <Fact label="可用方式">
         {modes.length === 0 ? '无' : modes.map((mode) => instanceModeLabel(mode)).join('、')}
       </Fact>
@@ -1683,12 +1874,17 @@ function ConfirmationSummary({
           const user = users.find((item) => String(item.id) === id);
           return user === undefined ? `#${id}` : `${user.username}（#${id}）`;
         });
+  const view = workDirViewOf(draft);
   const workDirSource =
-    draft.workDirSource === 'suggested'
-      ? '节点建议目录'
-      : draft.workDirSource === 'preview'
-        ? '文件视图预览'
-        : '手填宿主路径';
+    view === 'file'
+      ? draft.workDirSource === 'suggested'
+        ? '授权根内 · 建议目录'
+        : draft.workDirSource === 'preview'
+          ? '授权根内 · 已选目录'
+          : '授权根内 · 手填路径'
+      : draft.workDirSource === 'suggested'
+        ? '节点建议目录（宿主路径）'
+        : '宿主绝对路径（高级）';
   return (
     <section className={styles.confirmBox} aria-labelledby="confirm-title">
       <h3 className={styles.confirmTitle} id="confirm-title">
@@ -1704,7 +1900,7 @@ function ConfirmationSummary({
           <span className={styles.mono}>{draft.workDir === '' ? '未选择' : draft.workDir}</span>
           <span className={styles.summaryMeta}>
             {workDirSource}
-            {draft.workDirSource === 'preview' ? ' · 实际宿主目录提交时由后端核实，完成后在详情显示' : ''}
+            {view === 'file' ? ' · 实际宿主目录提交时由后端核实，完成后在详情显示' : ''}
             {draft.createDirectory ? ' · 提交时创建' : ''}
           </span>
         </Fact>

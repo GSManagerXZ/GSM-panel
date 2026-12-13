@@ -23,7 +23,9 @@ import {
   challengeExpired,
   challengeKindMeta,
   challengeRemainingText,
+  deploymentDirectorySuggestion,
   deploymentFingerprint,
+  deploymentGenerationStale,
   directoryOwnerText,
   environmentCheckView,
   filterMarketGames,
@@ -233,6 +235,157 @@ test('部署目录名只由稳定市场键推导并去掉路径保留字符', ()
   assert.equal(suggestGameDirectory('/srv/gsm/', 'steam:terraria', 'linux'), '/srv/gsm/terraria');
   assert.equal(suggestGameDirectory('D:\\GSM', 'steam:terraria', 'windows'), 'D:\\GSM\\terraria');
   assert.equal(suggestGameDirectory('', 'steam:terraria', 'linux'), '');
+});
+
+test('Linux 授权根部署建议：默认 / 路径与代次，Windows/旧节点降级宿主路径', () => {
+  const virtualOptions = {
+    nodeId: 'node-1',
+    basePath: '/srv/gsm-root',
+    hostBasePath: '/srv/gsm-root',
+    directoryGeneration: 'gen-root-1',
+    suggestedPath: '/srv/gsm-root/req-host',
+    suggestedFilePath: '/req-virtual',
+    requestId: 'req-virtual',
+    directoryPreview: true,
+    directoryBinding: true,
+    os: 'linux',
+    fileRoot: '/',
+  };
+  assert.deepEqual(
+    deploymentDirectorySuggestion(virtualOptions, { basePath: '/srv/gsm-root' }, GAME, 'linux'),
+    { directory: '/req-virtual', view: 'file', generation: 'gen-root-1' },
+  );
+  // 授权根可用但没有 suggestedFilePath：不伪造 / 建议，也不读旧 suggestedPath
+  assert.deepEqual(
+    deploymentDirectorySuggestion(
+      { ...virtualOptions, suggestedFilePath: '' },
+      undefined,
+      GAME,
+      'linux',
+    ),
+    { directory: '', view: 'file', generation: 'gen-root-1' },
+  );
+  // Windows 保持宿主机起点，不返回代次
+  assert.deepEqual(
+    deploymentDirectorySuggestion(
+      {
+        ...virtualOptions,
+        os: 'windows',
+        basePath: 'D:\\GSM',
+        hostBasePath: '',
+        directoryGeneration: '',
+        suggestedPath: 'D:\\GSM\\req',
+      },
+      { basePath: 'D:\\GSM' },
+      GAME,
+      'windows',
+    ),
+    { directory: 'D:\\GSM\\req', view: 'host' },
+  );
+  // Options 未到时 SteamCatalog.basePath 仍是宿主路径；按宿主根拼出 /terraria
+  assert.deepEqual(
+    deploymentDirectorySuggestion(undefined, { basePath: '/' }, GAME, 'linux'),
+    { directory: '/terraria', view: 'host' },
+  );
+  // 旧版 Linux Options 只有宿主起点：仍按宿主建议，不伪造 / 与代次
+  assert.deepEqual(
+    deploymentDirectorySuggestion(
+      {
+        ...virtualOptions,
+        hostBasePath: '',
+        directoryGeneration: '',
+        suggestedPath: '/srv/gsm/req',
+      },
+      { basePath: '/srv/gsm' },
+      GAME,
+      'linux',
+    ),
+    { directory: '/srv/gsm/req', view: 'host' },
+  );
+
+  // 授权根 / 与上级目录不能作为部署目标；代次必须显式携带
+  const base = {
+    requestId: 'req-1',
+    nodeId: 'node-1',
+    game: GAME,
+    name: 'Terraria',
+    directory: '/srv/gsm/terraria',
+    loginMode: 'anonymous',
+    accountId: '',
+    nodeOs: 'linux',
+    basePath: '/',
+    startCommand: 'bash run.sh',
+  };
+  const fileBase = { ...base, directory: '/terraria' };
+  assert.match(
+    validateDeploymentDraft({ ...fileBase, directoryView: 'file', directoryGeneration: ' ' }),
+    /缺少授权代次/,
+  );
+  assert.match(
+    validateDeploymentDraft({ ...fileBase, directory: '/', directoryView: 'file', directoryGeneration: 'gen' }),
+    /授权根/,
+  );
+  assert.match(
+    validateDeploymentDraft({
+      ...fileBase,
+      directory: '/a/../b',
+      directoryView: 'file',
+      directoryGeneration: 'gen',
+    }),
+    /上级目录/,
+  );
+  assert.match(
+    validateDeploymentDraft({
+      ...fileBase,
+      directory: '/a//b',
+      directoryView: 'file',
+      directoryGeneration: 'gen',
+    }),
+    /重复的 \//,
+  );
+  assert.match(
+    validateDeploymentDraft({
+      ...fileBase,
+      directory: '/a ',
+      directoryView: 'file',
+      directoryGeneration: 'gen',
+    }),
+    /首尾不能有空格/,
+  );
+  // 换根后旧代次不得提交；宿主视图不参与比较
+  assert.equal(
+    deploymentGenerationStale('file', 'gen-root-0', virtualOptions),
+    true,
+  );
+  assert.equal(
+    deploymentGenerationStale('file', 'gen-root-1', virtualOptions),
+    false,
+  );
+  assert.equal(deploymentGenerationStale('host', 'gen-root-0', virtualOptions), false);
+  assert.equal(deploymentGenerationStale('file', 'any', { ...virtualOptions, directoryGeneration: '' }), false);
+  const built = buildDeploymentInput({
+    ...fileBase,
+    directory: '/a/b/c',
+    directoryView: 'file',
+    directoryGeneration: ' gen ',
+  });
+  assert.equal(built.payload?.directory, '/a/b/c');
+  assert.equal(built.payload?.directoryView, 'file');
+  assert.equal(built.payload?.directoryGeneration, 'gen');
+  // 非严格规范的 / 路径不再被静默折叠
+  assert.match(
+    buildDeploymentInput({
+      ...fileBase,
+      directory: '/a//b/./c',
+      directoryView: 'file',
+      directoryGeneration: 'gen',
+    }).error ?? '',
+    /重复的 \//,
+  );
+  // 宿主视图保持原文，不规范化成 / 路径
+  const host = buildDeploymentInput({ ...base, directory: '/srv/gsm/terraria' });
+  assert.equal(host.payload?.directory, '/srv/gsm/terraria');
+  assert.equal('directoryView' in (host.payload ?? {}), false);
 });
 
 test('部署目录必须是宿主绝对路径，不把根目录或上级目录当部署目标', () => {
@@ -693,7 +846,7 @@ test('部署弹窗不因建议目录后台刷新而重置已编辑草稿', () =>
   // 建议目录与启动预设只在打开、换游戏、换节点或平台时初始化；后台重新校验不会清空草稿
   assert.match(
     source,
-    /setDirectory\(suggestedDirectory\);[\s\S]*?setStartCommand\(game\.startCommand \?\? ''\);/,
+    /setDirectory\(suggestion\.directory\);[\s\S]*?setStartCommand\(game\.startCommand \?\? ''\);/,
   );
   assert.doesNotMatch(source, /\}, \[visible, game\.marketGameId, game\.name, suggestedDirectory\]\);/);
   const resetDeps = source.match(

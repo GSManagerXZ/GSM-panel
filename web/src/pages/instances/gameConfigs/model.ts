@@ -1351,7 +1351,8 @@ export function describeSaveFailure(status: number, reason: string): SaveFailure
 export interface InstanceEditSnapshot {
   gamePresetId?: string;
   name: string;
-  workDir: string;
+  /** 真实宿主目录；undefined 表示当前视图无法确认映射，按目录已变化处理 */
+  workDir?: string;
   createDirectory: boolean;
   config?: InstanceConfig;
   stopInput?: string;
@@ -1384,7 +1385,8 @@ export function presetEditDiff(
   const presetChanged = cleanText(initial.gamePresetId) !== cleanText(next.gamePresetId);
   const runtimeChanged =
     initial.name.trim() !== next.name.trim() ||
-    initial.workDir.trim() !== next.workDir.trim() ||
+    // 目录用真实宿主路径精确比较：/ 路径已在调用方按同一代次映射；无法确认时按变化处理。
+    initial.workDir !== next.workDir ||
     initial.createDirectory !== next.createDirectory ||
     (initial.stopInput ?? '') !== (next.stopInput ?? '') ||
     stableJson(initial.config) !== stableJson(next.config) ||

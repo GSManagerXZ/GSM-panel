@@ -21,6 +21,7 @@ import { instancesApi, type InstanceNodeOptions } from '../../api/instances';
 import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
 import { validateBasePath } from '../instances/model';
+import { directoryRootOf, suggestedFilePathOf } from '../instances/directoryModel.ts';
 import type { PanelRoute } from '../../routes';
 import type { NodeResourcePhase } from './useNodeDeployData';
 import {
@@ -80,6 +81,8 @@ export function NodeWorkspace({
   const windows =
     /^win/i.test((node.os ?? '').trim()) ||
     (catalog?.platform ?? '').trim().toLowerCase() === 'windows';
+  const directoryRoot = directoryRootOf(options);
+  const suggestedFile = suggestedFilePathOf(options);
 
   // 目录起点来自该节点共享的实例设置；只在首次读到或节点数据更新时同步到输入框
   useEffect(() => {
@@ -290,23 +293,30 @@ export function NodeWorkspace({
                 tone={
                   catalog === undefined
                     ? 'grey'
-                    : (catalog.basePath ?? '').trim() !== ''
-                      ? 'green'
-                      : 'amber'
+                    : windows
+                      ? (catalog.basePath ?? '').trim() !== ''
+                        ? 'green'
+                        : 'amber'
+                      : directoryRoot !== undefined
+                        ? 'green'
+                        : 'amber'
                 }
               />
               <span className={styles.envCheckItemLabel}>
-                {windows ? '默认目录起点' : '节点授权根'}
+                {windows ? '默认目录起点' : '授权根（文件视图）'}
               </span>
             </div>
-            <span className={`${styles.envCheckItemValue} ${pageStyles.mono}`}>
+            <span
+              className={`${styles.envCheckItemValue} ${pageStyles.mono}`}
+              title={directoryRoot === undefined ? undefined : `宿主授权根：${directoryRoot.hostRoot}`}
+            >
               {catalog === undefined
                 ? '未读取'
                 : windows
                   ? basePathText(catalog)
-                  : catalog.basePath.trim() === ''
-                    ? '未核实到授权根'
-                    : catalog.basePath}
+                  : directoryRoot === undefined
+                    ? '未核实'
+                    : directoryRoot.virtualRoot}
             </span>
           </div>
 
@@ -399,13 +409,27 @@ export function NodeWorkspace({
       <div className={styles.directorySettingBox}>
         <div className={styles.directorySettingHead}>
           <label className={styles.fieldLabel} htmlFor={windows ? 'deploy-base-path' : undefined}>
-            {windows ? '节点实例目录起点（与实例创建共用）' : '节点授权根（跟随脚本授权）'}
+            {windows
+              ? '节点实例目录起点（与实例创建共用）'
+              : '授权根（文件视图，与实例创建共用）'}
           </label>
-          {options === undefined || options.suggestedPath.trim() === '' ? null : (
-            <span className={pageStyles.fieldDesc}>
-              建议目录：<span className={pageStyles.mono}>{options.suggestedPath}</span>
-            </span>
-          )}
+          {options === undefined
+            ? null
+            : windows
+              ? options.suggestedPath === ''
+                ? null
+                : (
+                    <span className={pageStyles.fieldDesc}>
+                      建议目录：<span className={pageStyles.mono}>{options.suggestedPath}</span>
+                    </span>
+                  )
+              : suggestedFile === undefined
+                ? null
+                : (
+                    <span className={pageStyles.fieldDesc}>
+                      授权根内建议：<span className={pageStyles.mono}>{suggestedFile}</span>
+                    </span>
+                  )}
         </div>
 
         {windows ? (
@@ -440,15 +464,24 @@ export function NodeWorkspace({
           </>
         ) : (
           <p className={pageStyles.fieldDesc}>
-            当前授权根为{' '}
-            <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>
-              {catalog === undefined
-                ? '未读取'
-                : catalog.basePath.trim() === ''
-                  ? '未核实到授权根'
-                  : catalog.basePath}
+            文件视图起点为{' '}
+            <span className={pageStyles.mono}>
+              {directoryRoot === undefined
+                ? options === undefined
+                  ? '未读取'
+                  : '未核实'
+                : directoryRoot.virtualRoot}
             </span>
-            ，跟随节点安装脚本授权（此处只读）；部署时仍可按需填写其他合法绝对路径。
+            ；宿主授权根为{' '}
+            <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>
+              {directoryRoot === undefined
+                ? options === undefined
+                  ? '未读取'
+                  : '未核实'
+                : directoryRoot.hostRoot}
+            </span>
+            （此处只读，跟随节点安装脚本授权）。实例与部署默认使用 / 子目录，提交时由面板解析；
+            仍可显式填写授权根外的宿主绝对路径。授权根变化后请重新检测，旧代次不能提交。
           </p>
         )}
       </div>

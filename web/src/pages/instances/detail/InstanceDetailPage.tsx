@@ -67,6 +67,8 @@ import {
   type PresetOverride,
 } from '../gameConfigs/model';
 import { useApiResource } from '../../../hooks/useApiResource';
+import { useInstanceOptions } from '../useInstanceOptions';
+import { instanceDirectoryDisplay } from '../directoryModel.ts';
 import { useSession } from '../../../auth/SessionProvider';
 import { StatusDot } from '../../../components/StatusDot';
 import { instancesApi, type InstanceDetail } from '../../../api/instances';
@@ -158,6 +160,12 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const instance = useMemo(
     () => withPresetOverride(loaded, presetOverride),
     [loaded, presetOverride],
+  );
+  // 仅管理员读取节点目录选项：把授权根内的旧实例宿主路径呈现为 / 路径；普通用户不请求该接口。
+  const directoryOptions = useInstanceOptions(isAdmin && loaded !== undefined ? loaded.nodeId : '');
+  const directoryDisplay = useMemo(
+    () => instanceDirectoryDisplay(instance?.workDir ?? '', directoryOptions.data),
+    [instance?.workDir, directoryOptions.data],
   );
   const headingRef = useRef<HTMLDivElement>(null);
   const offlineRef = useRef<HTMLDivElement>(null);
@@ -529,7 +537,12 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     if (instance === undefined) {
       return;
     }
-    await copyWithNotice(instance.workDir, '工作目录', workDirRef.current);
+    const path = directoryDisplay.path.trim() === '' ? instance.workDir : directoryDisplay.path;
+    await copyWithNotice(
+      path,
+      directoryDisplay.mapped ? '授权根内工作目录' : '工作目录',
+      workDirRef.current,
+    );
   };
 
   if (instance === undefined) {
@@ -985,21 +998,40 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                       <span
                         ref={workDirRef}
                         className={styles.workDirPath}
-                        title={(instance.workDir ?? '') === '' ? undefined : instance.workDir}
+                        title={
+                          directoryDisplay.path === ''
+                            ? undefined
+                            : directoryDisplay.mapped
+                              ? `宿主路径：${directoryDisplay.hostPath}`
+                              : directoryDisplay.path
+                        }
                       >
-                        {(instance.workDir ?? '') === '' ? '—' : instance.workDir}
+                        {directoryDisplay.path === '' ? '—' : directoryDisplay.path}
                       </span>
-                      <Tooltip content="复制工作目录" trigger="hover">
+                      {directoryDisplay.outsideRoot ? (
+                        <Tag size="small" type="ghost" color="grey">
+                          宿主路径
+                        </Tag>
+                      ) : null}
+                      <Tooltip
+                        content={directoryDisplay.mapped ? '复制授权根内路径' : '复制工作目录'}
+                        trigger="hover"
+                      >
                         <Button
                           theme="borderless"
                           size="small"
                           icon={<IconCopy />}
-                          aria-label="复制工作目录"
-                          disabled={(instance.workDir ?? '') === ''}
+                          aria-label={directoryDisplay.mapped ? '复制授权根内路径' : '复制工作目录'}
+                          disabled={directoryDisplay.path === ''}
                           onClick={() => void handleCopyWorkDir()}
                         />
                       </Tooltip>
                     </div>
+                    {directoryDisplay.mapped ? (
+                      <span className={styles.factSubText} title={directoryDisplay.hostPath}>
+                        宿主路径 <span className={styles.mono}>{directoryDisplay.hostPath}</span>
+                      </span>
+                    ) : null}
                   </div>
                 </article>
               ) : null}

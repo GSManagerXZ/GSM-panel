@@ -557,8 +557,8 @@ export function InstanceConfigFields({
         <fieldset className={styles.fieldGroup}>
           <legend className={styles.sectionTitle}>数据挂载</legend>
           <p className={styles.sectionHint}>
-            引用工作目录时由后端确定实际宿主目录；其他来源填写宿主绝对路径，目标填写容器内绝对路径。
-            容器内工作目录不由挂载自动改变。
+            引用工作目录时由后端确定实际宿主目录；其他来源填写节点宿主绝对路径，不按授权根 /
+            解析，目标填写容器内绝对路径。容器内工作目录不由挂载自动改变。
           </p>
           {docker.mounts.length === 0 ? (
             <Typography.Text type="tertiary" size="small">
@@ -575,7 +575,7 @@ export function InstanceConfigFields({
               {docker.mounts.map((mount, index) => (
                 <div className={styles.mountRow} key={`mount-${index}`}>
                   {mount.useWorkDir ? (
-                    <Typography.Text>使用工作目录：{workDirText || '未填写'}{workDirSource === 'preview' ? '（文件视图，宿主目录提交后核实）' : '（宿主目录）'}</Typography.Text>
+                    <Typography.Text>使用工作目录：{workDirText || '未填写'}{workDirSource === 'preview' ? '（授权根内路径，宿主目录提交后核实）' : '（宿主目录）'}</Typography.Text>
                   ) : <Input
                     value={mount.source ?? ''}
                     disabled={disabled}
@@ -656,7 +656,7 @@ export function InstanceConfigFields({
           </div>
           {workDirSource === 'preview' ? (
             <p className={styles.fieldHelp}>
-              工作目录是文件视图路径；引用该目录时，提交后由后端核实实际宿主目录并在详情回显。
+              工作目录是授权根内路径；引用该目录时，提交后由后端核实实际宿主目录并在详情回显。
             </p>
           ) : null}
         </fieldset>

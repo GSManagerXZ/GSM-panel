@@ -15,6 +15,8 @@ import (
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type SteamRequest struct {
@@ -207,9 +209,23 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		defer s.lock("dirs:" + op.NodeID)()
 		if in.DirectoryView != "" || in.DirectoryGeneration != "" {
 			if in.DirectoryView != "file" || in.DirectoryGeneration == "" {
-				return SteamView{}, catalogInvalid("目录预览需要原文件视图和授权代次，请重新选择目录")
+				return SteamView{}, catalogInvalid("文件视图需要当前授权代次，请重新选择目录")
+			}
+			if c.Platform == "linux" && catalogPathKey(c.Platform, in.Directory) == "/" {
+				return SteamView{}, catalogInvalid("不能直接使用文件授权根作为部署目录，请选择根下的独立子目录")
 			}
 			bound, e := s.catalogResolve(ctx, a, op.NodeID, c.caps, in.Directory, "file", in.DirectoryGeneration, false)
+			if status.Code(e) == codes.NotFound && c.Platform == "linux" && !maintenance {
+				// 首装由原 Steam 持久任务创建目录；这里只核实已有父目录，不提前产生文件副作用。
+				parent, child, ok := catalogSplit(c.Platform, in.Directory)
+				if !ok {
+					return SteamView{}, catalogInvalid("新部署目录须是已有目录下的单级子目录")
+				}
+				bound, e = s.catalogResolve(ctx, a, op.NodeID, c.caps, parent, "file", in.DirectoryGeneration, false)
+				if e == nil {
+					bound.Path = catalogJoin(c.Platform, bound.Path, child)
+				}
+			}
 			if e != nil {
 				return SteamView{}, e
 			}

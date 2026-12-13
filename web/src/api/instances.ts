@@ -315,10 +315,28 @@ export interface InstanceModeCaps {
 export interface InstanceNodeOptions {
   nodeId?: string;
   nodeName?: string;
-  /** 建议目录的节点级起点 */
+  /**
+   * 旧客户端兼容字段：始终是宿主路径起点。
+   * Linux 为已核实的宿主授权根（无法核实时为空串）；Windows 为管理员配置的宿主目录起点。
+   */
   basePath: string;
-  /** 后端按起点与唯一子名生成的建议目录 */
+  /**
+   * 旧客户端兼容字段：始终是宿主建议目录。
+   * Linux 为宿主授权根下的唯一子目录；不能当作 `/` 文件视图建议。
+   */
   suggestedPath: string;
+  /**
+   * Linux 授权根对应的真实宿主路径；仅核实成功时返回。
+   * 只用于旧实例路径呈现和高级宿主路径说明，不是访问白名单。
+   */
+  hostBasePath?: string;
+  /**
+   * Linux 当前文件授权代次；根内路径输入和目录预览都必须随请求原样提交。
+   * 切换节点、换根或撤销授权后不得沿用旧值。
+   */
+  directoryGeneration?: string;
+  /** Linux 文件视图建议目录（`/` + requestId）；核实成功时才返回 */
+  suggestedFilePath?: string;
   /** 与本次目录建议绑定；创建请求沿用同一个值 */
   requestId?: string;
   modes: string[];
@@ -337,7 +355,7 @@ export interface InstanceNodeOptions {
   reasons: string[];
   /** 节点操作系统，用于路径校验；不用于猜能力 */
   os: string;
-  /** 文件视图根；目录预览从这里开始 */
+  /** 文件视图根；Linux 为 `/`，目录预览从这里开始，不等同于宿主根 */
   fileRoot: string;
   byMode: Partial<Record<InstanceMode, InstanceModeCaps>>;
 }

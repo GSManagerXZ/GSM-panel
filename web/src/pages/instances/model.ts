@@ -23,6 +23,15 @@ import type {
   InstanceSummary,
   NativeInstanceConfig,
 } from '../../api/instances';
+import {
+  defaultDirectoryView,
+  directoryRootOf,
+  directoryViewSwitchNotice,
+  suggestedFilePathOf,
+  switchDirectoryView,
+  validateVirtualDirectory,
+  type DirectoryViewMode,
+} from './directoryModel.ts';
 
 export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
 
@@ -665,6 +674,9 @@ export function joinNodePath(base: string, child: string, os?: string): string {
   if (root === '') {
     return name;
   }
+  if (root === '/') {
+    return `/${name}`;
+  }
   const separator = os !== undefined && isWindowsOs(os) ? '\\' : separatorFor(root);
   if (root.endsWith('/') || root.endsWith('\\')) {
     return `${root}${name}`;
@@ -708,6 +720,11 @@ export function createRequestId(): string {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** 宿主目录保存值：保持原值（含尾随空白）时原样提交；已编辑才沿用旧手填 trim。 */
+export function submittedHostWorkDir(current: string, original: string): string {
+  return current === original ? current : current.trim();
 }
 
 export function validateWorkDir(path: string, os?: string): string | undefined {
@@ -1119,7 +1136,7 @@ export function configDraftFromValue(
   return previous;
 }
 
-/** suggested=节点建议的宿主路径；preview=文件视图预览选中；manual=手填宿主绝对路径 */
+/** suggested=节点建议目录；preview=目录预览选中；manual=手填（视图由 workDirView 决定） */
 export type WorkDirSource = 'suggested' | 'preview' | 'manual';
 
 export interface WizardDraft {
@@ -1128,7 +1145,9 @@ export interface WizardDraft {
   name: string;
   workDir: string;
   workDirSource: WorkDirSource;
-  /** 预览选中时随请求回送的授权代次 */
+  /** file=授权根内文件视图路径；host=节点宿主绝对路径。省略时按历史来源推断 */
+  workDirView?: DirectoryViewMode;
+  /** 文件视图随请求回送的授权代次 */
   directoryGeneration?: string;
   createDirectory: boolean;
   config: ConfigDraft;
@@ -1147,6 +1166,7 @@ export function newWizardDraft(): WizardDraft {
     name: '',
     workDir: '',
     workDirSource: 'suggested',
+    workDirView: 'host',
     createDirectory: false,
     config: emptyConfigDraft(),
     gamePresetId: '',
@@ -1154,6 +1174,86 @@ export function newWizardDraft(): WizardDraft {
     autoDelete: false,
     deleteAfterDays: String(DEFAULT_DELETE_DAYS),
   };
+}
+
+/** 草稿的目录视图；旧草稿没有该字段时按来源推断，保证旧测试与旧数据仍按宿主路径解释。 */
+export function workDirViewOf(draft: Pick<WizardDraft, 'workDirView' | 'workDirSource'>): DirectoryViewMode {
+  // 预览选择天然属于文件视图；切到宿主视图会同时把来源改为手填，不会与这里冲突。
+  if (draft.workDirSource === 'preview') {
+    return 'file';
+  }
+  if (draft.workDirView === 'file' || draft.workDirView === 'host') {
+    return draft.workDirView;
+  }
+  return 'host';
+}
+
+export interface WorkDirViewSwitch {
+  draft: WizardDraft;
+  /** 原路径未保留（清空或回退建议）；界面须提示并清除创建勾选 */
+  reset: boolean;
+  /** 共享提示文案；reset 时必有 */
+  notice?: string;
+}
+
+/**
+ * 切换文件视图与宿主视图。复用 `switchDirectoryView` 的唯一规则：
+ * file → host 只在代次与 Options 当前代次一致时确定性转换，否则清空并要求手填；
+ * host → file 在根内映射，根外/根路径回退建议路径。
+ */
+export function draftWithWorkDirView(
+  draft: WizardDraft,
+  view: DirectoryViewMode,
+  options: InstanceNodeOptions | undefined,
+): WorkDirViewSwitch {
+  const current = workDirViewOf(draft);
+  if (view === current) {
+    return { draft, reset: false };
+  }
+  const switched = switchDirectoryView(
+    { path: draft.workDir, view: current, generation: draft.directoryGeneration },
+    view,
+    options,
+  );
+  const nextDraft: WizardDraft = {
+    ...draft,
+    workDir: switched.path,
+    workDirView: switched.view,
+    workDirSource: 'manual',
+    directoryGeneration: switched.generation,
+    // 旧路径被清空或回退时不能继续带着创建意图；确定性转换时保留用户原勾选。
+    createDirectory:
+      switched.reset || switched.path === '' ? false : draft.createDirectory,
+  };
+  return {
+    draft: nextDraft,
+    reset: switched.reset,
+    notice: directoryViewSwitchNotice(switched),
+  };
+}
+
+/** 用户手填目录：不因后台 Options 刷新而静默改用新代次；切视图或重新选择才确认。 */
+export function draftWithManualWorkDirInput(draft: WizardDraft, path: string): WizardDraft {
+  const view = workDirViewOf(draft);
+  return {
+    ...draft,
+    workDir: path,
+    workDirSource: 'manual',
+    workDirView: view,
+    directoryGeneration: view === 'file' ? draft.directoryGeneration : undefined,
+    createDirectory: draft.workDirSource === 'manual' ? draft.createDirectory : false,
+  };
+}
+
+/** 当前视图可用的建议目录：file 只读 suggestedFilePath，host 只读 suggestedPath。 */
+export function suggestedWorkDirFor(
+  view: DirectoryViewMode,
+  options: InstanceNodeOptions | undefined,
+): string {
+  if (view === 'file') {
+    return directoryRootOf(options) === undefined ? '' : (suggestedFilePathOf(options) ?? '');
+  }
+  return options?.suggestedPath ?? '';
 }
 
 export type FieldErrors = Record<string, string>;
@@ -1599,29 +1699,62 @@ export function validateWizardStep(
     }
   }
   if (step === 3) {
-    if (draft.workDirSource === 'preview') {
-      if (draft.workDir.trim() === '') {
-        errors.workDir = '请选择或填写实例的工作目录';
-      } else if ((draft.directoryGeneration ?? '').trim() === '') {
-        errors.workDir = '目录预览没有返回授权代次，请刷新目录后重新选择';
+    const options = context.options;
+    const view = workDirViewOf(draft);
+    const root = directoryRootOf(options);
+    const nodeOs = context.nodeOs ?? options?.os;
+    const linux = /^linux/i.test((nodeOs ?? '').trim());
+    if (view === 'file') {
+      const generation = (draft.directoryGeneration ?? '').trim();
+      const current = (options?.directoryGeneration ?? '').trim();
+      if (options !== undefined && options.directoryBinding !== true) {
+        errors.workDir = '目录预览依赖的文件绑定能力已不可用，请重新选择或改填已有宿主绝对路径';
+      } else if (draft.workDir.trim() === '') {
+        errors.workDir = '请选择或填写授权根内的工作目录';
+      } else if (root !== undefined) {
+        const pathError = validateVirtualDirectory(draft.workDir);
+        if (pathError !== undefined) {
+          errors.workDir = pathError;
+        }
+      } else if (linux) {
+        // 旧版 Options 不返回根上下文；显式选择的预览代次仍可交给后端核实，不在这里伪造宿主映射。
+        if (generation === '') {
+          errors.workDir =
+            '节点授权根当前不可核实，也没有可用的目录授权代次；请重新读取节点能力，或改用宿主绝对路径（高级）';
+        } else {
+          const pathError = validateVirtualDirectory(draft.workDir);
+          if (pathError !== undefined) {
+            errors.workDir = pathError;
+          }
+        }
+      } else {
+        // Windows 的文件视图仍是节点绝对路径，保持既有规则
+        const pathError = validateWorkDir(draft.workDir, nodeOs);
+        if (pathError !== undefined) {
+          errors.workDir = pathError;
+        }
+      }
+      if (errors.workDir === undefined) {
+        if (generation === '') {
+          errors.workDir = '目录视图缺少授权代次，请重新选择目录或重新读取节点能力';
+        } else if (current !== '' && generation !== current) {
+          errors.workDir = '节点文件授权代次已变化，请重新选择目录，或改用宿主绝对路径（高级）';
+        }
       }
     } else {
-      const workDirError = validateWorkDir(draft.workDir, context.nodeOs);
+      const workDirError = validateWorkDir(draft.workDir, nodeOs);
       if (workDirError !== undefined) {
         errors.workDir = workDirError;
       }
-    }
-    const options = context.options;
-    // 建议目录是尚未创建的新目录；节点没有目录绑定能力时后端不会核实它是否存在，不能直接提交。
-    if (errors.workDir === undefined && options !== undefined && options.directoryBinding !== true) {
-      if (draft.workDirSource === 'suggested') {
-        errors.workDir =
-          '建议目录尚未创建，且当前节点不能创建目录；请改填节点上已有的宿主绝对路径，或恢复节点目录能力后再继续';
-      } else if (draft.workDirSource === 'preview') {
-        errors.workDir = '目录预览依赖的文件绑定能力已不可用，请重新选择或改填已有宿主绝对路径';
-      } else if (draft.createDirectory) {
-        errors.workDir =
-          '当前节点不能创建目录；请取消勾选「提交时创建该目录」并确认该路径已存在，或恢复节点目录能力后再提交';
+      // 建议目录是尚未创建的新目录；节点没有目录绑定能力时后端不会核实它是否存在，不能直接提交。
+      if (errors.workDir === undefined && options !== undefined && options.directoryBinding !== true) {
+        if (draft.workDirSource === 'suggested') {
+          errors.workDir =
+            '建议目录尚未创建，且当前节点不能创建目录；请改填节点上已有的宿主绝对路径，或恢复节点目录能力后再继续';
+        } else if (draft.createDirectory) {
+          errors.workDir =
+            '当前节点不能创建目录；请取消勾选「提交时创建该目录」并确认该路径已存在，或恢复节点目录能力后再提交';
+        }
       }
     }
   }
@@ -1636,7 +1769,7 @@ export function validateWizardStep(
         features,
         draft.workDir,
         context.nodeOs,
-        draft.workDirSource,
+        workDirViewOf(draft) === 'file' ? 'preview' : 'manual',
       ),
     );
   }
@@ -1712,6 +1845,10 @@ export function buildCreatePayload(
   const features = featuresForMode(context.options, draft.mode);
   const config = buildInstanceConfig(draft.mode, draft.config, features, draft.workDir);
   const expiresAt = draft.expiresAt?.toISOString();
+  const view = workDirViewOf(draft);
+  const generation = (draft.directoryGeneration ?? '').trim();
+  // 文件视图按原样提交严格规范的 / 路径与代次；不静默 trim/折叠，宿主视图保持既有 trim。
+  const workDir = view === 'file' ? draft.workDir : draft.workDir.trim();
   return {
     ok: true,
     payload: {
@@ -1719,14 +1856,12 @@ export function buildCreatePayload(
       nodeId: draft.nodeId,
       name: draft.name.trim(),
       mode: draft.mode,
-      workDir: draft.workDirSource === 'preview' ? draft.workDir : draft.workDir.trim(),
+      workDir,
       createDirectory: draft.createDirectory,
-      ...(draft.workDirSource === 'preview'
+      ...(view === 'file'
         ? {
             directoryView: 'file' as const,
-            ...(draft.directoryGeneration === undefined || draft.directoryGeneration === ''
-              ? {}
-              : { directoryGeneration: draft.directoryGeneration }),
+            ...(generation === '' ? {} : { directoryGeneration: generation }),
           }
         : {}),
       config,
@@ -1766,7 +1901,7 @@ export function draftWithMode(draft: WizardDraft, mode: InstanceMode): WizardDra
   };
 }
 
-/** 换节点：清除节点相关选择，保留名称与已填参数；目录起点由新节点重新建议 */
+/** 换节点：清除节点相关选择，保留名称与已填参数；目录起点与代次由新节点重新读取 */
 export function draftWithNode(draft: WizardDraft): WizardDraft {
   return {
     ...draft,
@@ -1774,6 +1909,7 @@ export function draftWithNode(draft: WizardDraft): WizardDraft {
     mode: '',
     workDir: '',
     workDirSource: 'suggested',
+    workDirView: 'host',
     directoryGeneration: undefined,
     createDirectory: false,
     // 停止命令、核心绑定与网络类型都按节点运行时能力声明，换节点后不带旧节点的值
@@ -1784,41 +1920,61 @@ export function draftWithNode(draft: WizardDraft): WizardDraft {
 /**
  * 用当前节点的建议目录刷新草稿。建议路径与 requestId 成对生成，重新读取能力时一起更新；
  * 只处理仍处于「建议目录」的来源，手填（含清空）与预览选择不被覆盖。
- * 有能力才默认勾选提交时创建；同一路径的重读保留用户自己的勾选结果。
+ * Linux 授权根可用时建议路径为 / 视图并带当前代次；有能力才默认勾选提交时创建。
  */
 export function draftWithDirectoryOptions(draft: WizardDraft, options: InstanceNodeOptions): WizardDraft {
   if (draft.workDirSource !== 'suggested') {
     return draft;
   }
-  const suggested = options.suggestedPath.trim();
+  const root = directoryRootOf(options);
+  const view = defaultDirectoryView(options);
+  // Linux 可信根下只使用 suggestedFilePath；旧 suggestedPath 是宿主路径，禁止当作 / 建议。
+  const suggested = root === undefined ? options.suggestedPath : (suggestedFilePathOf(options) ?? '');
   if (suggested === '') {
-    return draft.workDir === ''
+    const generation = view === 'file' ? root?.generation : undefined;
+    const unchanged =
+      draft.workDir === '' &&
+      workDirViewOf(draft) === view &&
+      draft.directoryGeneration === generation &&
+      draft.createDirectory === false;
+    return unchanged
       ? draft
-      : { ...draft, workDir: '', directoryGeneration: undefined, createDirectory: false };
+      : {
+          ...draft,
+          workDir: '',
+          workDirView: view,
+          directoryGeneration: generation,
+          createDirectory: false,
+        };
   }
-  const samePath = draft.workDir.trim() === suggested;
+  const samePath = draft.workDir === suggested && workDirViewOf(draft) === view;
   return {
     ...draft,
     workDir: suggested,
     workDirSource: 'suggested',
-    directoryGeneration: undefined,
+    workDirView: view,
+    directoryGeneration: view === 'file' ? root?.generation : undefined,
     createDirectory: options.directoryBinding ? (samePath ? draft.createDirectory : true) : false,
   };
 }
 
 export function draftWithSuggestedWorkDir(
   draft: WizardDraft,
-  suggested: string,
+  options: InstanceNodeOptions | undefined,
   canCreate: boolean,
 ): WizardDraft {
-  if (suggested.trim() === '') {
+  const view = workDirViewOf(draft);
+  const suggested = suggestedWorkDirFor(view, options);
+  if (suggested === '') {
     return draft;
   }
+  const root = directoryRootOf(options);
   return {
     ...draft,
     workDir: suggested,
     workDirSource: 'suggested',
-    directoryGeneration: undefined,
+    workDirView: view,
+    directoryGeneration: view === 'file' ? root?.generation : undefined,
     createDirectory: canCreate,
   };
 }
@@ -1833,22 +1989,25 @@ export function draftWithPreviewWorkDir(
     ...draft,
     workDir: path,
     workDirSource: 'preview',
+    workDirView: 'file',
     directoryGeneration: generation,
     createDirectory: false,
   };
 }
 
-/** 手填宿主绝对路径：去掉文件视图绑定；是否新建由用户显式勾选 */
+/** 手填目录：视图由调用方显式给出；是否新建由用户显式勾选 */
 export function draftWithManualWorkDir(
   draft: WizardDraft,
   path: string,
   createDirectory: boolean,
+  view: DirectoryViewMode = 'host',
 ): WizardDraft {
   return {
     ...draft,
     workDir: path,
     workDirSource: 'manual',
-    directoryGeneration: undefined,
+    workDirView: view,
+    directoryGeneration: view === 'file' ? draft.directoryGeneration : undefined,
     createDirectory,
   };
 }

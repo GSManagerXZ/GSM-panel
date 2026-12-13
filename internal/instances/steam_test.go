@@ -764,7 +764,7 @@ func TestLinuxSteamAndInstanceDefaultsFollowAuthorizedRoot(t *testing.T) {
 		root = next
 		w.c.DirectoryGeneration += "x"
 		options, err := s.Options(t.Context(), actor, req.NodeID)
-		if err != nil || options.BasePath != root || !strings.HasPrefix(options.SuggestedPath, root+"/") {
+		if err != nil || options.BasePath != root || options.HostBasePath != root || options.DirectoryGeneration != w.c.DirectoryGeneration || options.SuggestedPath != root+"/"+options.RequestID || options.SuggestedFilePath != "/"+options.RequestID {
 			t.Fatal("实例默认目录未跟随授权根", options, err)
 		}
 		catalog, err := s.SteamCatalog(t.Context(), actor, req.NodeID)
@@ -777,7 +777,7 @@ func TestLinuxSteamAndInstanceDefaultsFollowAuthorizedRoot(t *testing.T) {
 	}
 	w.c.DirectoryBinding = false
 	options, err := s.Options(t.Context(), actor, req.NodeID)
-	if err != nil || options.BasePath != "" || options.SuggestedPath != "" {
+	if err != nil || options.BasePath != "" || options.SuggestedPath != "" || options.SuggestedFilePath != "" || options.HostBasePath != "" || options.DirectoryGeneration != "" {
 		t.Fatal("授权不可核实时不能沿用旧路径", options, err)
 	}
 	view, err := s.StartSteam(t.Context(), actor, req)

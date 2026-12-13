@@ -34,6 +34,7 @@ import { DeployGameDialog } from './DeployGameDialog';
 import { SteamLogo } from './SteamLogo';
 import {
   catalogPlatformText,
+  deploymentDirectorySuggestion,
   filterMarketGamesByLogin,
   gameLoginText,
   gameModeText,
@@ -42,7 +43,6 @@ import {
   launchCommandPreview,
   launchPresetOf,
   sanitizeDirectoryName,
-  suggestGameDirectory,
   type DeployWizardStep,
   type GameLoginFilter,
 } from './model';
@@ -115,12 +115,10 @@ export function DeployStepGames({
   const missingWindowsBasePath =
     windows && catalog !== undefined && (catalog.basePath ?? '').trim() === '';
 
-  const suggestedDirectory =
-    (options?.suggestedPath ?? '').trim() !== ''
-      ? (options?.suggestedPath ?? '')
-      : deployGame === null
-        ? ''
-        : suggestGameDirectory(catalog?.basePath ?? '', deployGame.marketGameId, node.os);
+  const directorySuggestion =
+    deployGame === null
+      ? { directory: '', view: 'host' as const }
+      : deploymentDirectorySuggestion(options, catalog, deployGame, node.os);
   const pickerStart =
     (options?.fileRoot ?? '').trim() !== ''
       ? (options?.fileRoot ?? '')
@@ -360,8 +358,8 @@ export function DeployStepGames({
                       <dd>{gamePlatformsText(game.platforms)}</dd>
                     </div>
                     <div className={styles.gameSpecRow}>
-                      <dt>目录</dt>
-                      <dd className={pageStyles.mono}>…/{sanitizeDirectoryName(game.marketGameId)}</dd>
+                      <dt>目录名</dt>
+                      <dd className={pageStyles.mono}>{sanitizeDirectoryName(game.marketGameId)}</dd>
                     </div>
                     <div className={styles.gameSpecRow}>
                       <dt>启动</dt>
@@ -448,7 +446,8 @@ export function DeployStepGames({
           catalog={catalog}
           game={deployGame}
           accounts={accounts}
-          suggestedDirectory={suggestedDirectory}
+          options={options}
+          suggestion={directorySuggestion}
           pickerStart={pickerStart}
           initialLoginMode={loginMode}
           initialAccountId={selectedAccountId}

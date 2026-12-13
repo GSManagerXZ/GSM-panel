@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -41,6 +41,7 @@ import {
   validateEditStopInput,
   validateStopInput,
   validateInstanceName,
+  submittedHostWorkDir,
   validateWorkDir,
   withCpuCores,
 } from '../../model';
@@ -57,6 +58,16 @@ import { isRunningState } from '../power';
 import { InstanceConfigFields } from '../../InstanceConfigFields';
 import { DirectoryPicker } from '../../DirectoryPicker';
 import { useInstanceOptions } from '../../useInstanceOptions';
+import {
+  directoryRootOf,
+  directoryViewSwitchNotice,
+  editableInstanceDirectory,
+  effectiveHostDirectory,
+  looksLikeHostPath,
+  switchDirectoryView,
+  validateVirtualDirectory,
+  type DirectoryViewMode,
+} from '../../directoryModel.ts';
 import styles from '../detail.module.css';
 
 export interface EditDraft {
@@ -124,10 +135,16 @@ function modeSwitchEffectText(target: NativeMode): string {
 export function EditInstanceDialog({ visible, instance, onClose, onSave, onSavePreset }: EditInstanceDialogProps) {
   const [name, setName] = useState(instance.name);
   const [workDir, setWorkDir] = useState(instance.workDir);
+  const [workDirView, setWorkDirView] = useState<DirectoryViewMode>('host');
   const [directoryGeneration, setDirectoryGeneration] = useState<string | undefined>();
   const [dirOpen, setDirOpen] = useState(false);
+  const [dirSwitchNotice, setDirSwitchNotice] = useState<string | null>(null);
+  // 编辑的是已有实例，工作目录已存在；显式勾选才尝试创建新目录，避免重复创建同名目录。
+  const [createDirectory, setCreateDirectory] = useState(false);
+  const dirAppliedRef = useRef('');
+  const dirDirtyRef = useRef(false);
   const options = useInstanceOptions(visible ? instance.nodeId : '');
-  const [createDirectory, setCreateDirectory] = useState(instance.createDirectory === true);
+  const directoryRoot = directoryRootOf(options.data);
   const [config, setConfig] = useState<InstanceConfig | undefined>(instance.config);
   /** 每种原生方式最近一次未保存的草稿；切回原选项时不丢已填内容 */
   const [nativeDrafts, setNativeDrafts] = useState<NativeDrafts>(() => nativeDraftsOf(instance.config));
@@ -212,9 +229,13 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     }
     setName(instance.name);
     setWorkDir(instance.workDir ?? '');
+    setWorkDirView('host');
     setDirectoryGeneration(undefined);
     setDirOpen(false);
-    setCreateDirectory(instance.createDirectory === true);
+    setDirSwitchNotice(null);
+    dirAppliedRef.current = '';
+    dirDirtyRef.current = false;
+    setCreateDirectory(false);
     setConfig(instance.config);
     setNativeDrafts(nativeDraftsOf(instance.config));
     setStopInput(instance.stopInput ?? '');
@@ -226,6 +247,40 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     setGamePresetId(instance.gamePresetId ?? '');
     // 只在打开、实例身份或版本变化时重置；父页面轮询刷新（同一版本）不能冲掉正在编辑的内容
   }, [visible, instance.id, instance.version]);
+
+  /**
+   * 目录能力到达后，把授权根内的旧实例宿主路径确定性映射为 / 路径；
+   * 只应用一次，用户已开始编辑时不覆盖。根外路径保持宿主视图，不伪造映射。
+   */
+  useEffect(() => {
+    if (!visible || options.phase !== 'ready' || options.data === undefined) {
+      return;
+    }
+    const key = [
+      instance.id,
+      instance.version,
+      options.data.hostBasePath ?? '',
+      options.data.directoryGeneration ?? '',
+    ].join(':');
+    if (dirAppliedRef.current === key) {
+      return;
+    }
+    dirAppliedRef.current = key;
+    if (dirDirtyRef.current) {
+      return;
+    }
+    const initial = editableInstanceDirectory(instance.workDir ?? '', options.data);
+    setWorkDir(initial.path);
+    setWorkDirView(initial.view);
+    setDirectoryGeneration(initial.generation);
+  }, [
+    visible,
+    instance.id,
+    instance.version,
+    instance.workDir,
+    options.phase,
+    options.data,
+  ]);
 
   const assignments = instance.portAssignments ?? EMPTY_ASSIGNMENTS;
 
@@ -282,13 +337,22 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       ? liveChanges.changes
       : undefined;
 
-  // 只改预设：保存只更新面板元数据，不写节点配置、不改节点 revision、不重启
+  // 当前编辑视图对应的真实宿主目录；代次不一致/无法确认时为 undefined，不参与静默映射。
+  const effectiveEditHostDir = effectiveHostDirectory(
+    workDir,
+    workDirView,
+    directoryGeneration,
+    options.data,
+  );
+  // 只改预设：保存只更新面板元数据，不写节点配置、不改节点 revision、不重启。
+  // 目录用真实宿主路径比较：/game 在同代次下映射回 /srv/gsm-root/game 不算变化。
   const presetDiff = presetEditDiff(
     {
       gamePresetId: instance.gamePresetId,
       name: instance.name,
       workDir: instance.workDir ?? '',
-      createDirectory: instance.createDirectory === true,
+      // 编辑弹窗默认不勾选创建（目录已存在），基线必须与表单初值一致。
+      createDirectory: false,
       config: instance.config,
       stopInput: instance.stopInput ?? '',
       portChanges: [],
@@ -296,7 +360,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     {
       gamePresetId,
       name,
-      workDir,
+      workDir: effectiveEditHostDir,
       createDirectory,
       config: configWithCores,
       stopInput,
@@ -306,15 +370,90 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   // 原值未改选时（含实例原绑定的是已归档预设）不提交该字段，避免把旧 ID 当成新绑定
   const presetDelta = presetBindingPayload(instance.gamePresetId, gamePresetId);
 
+  const changeWorkDirView = (nextView: DirectoryViewMode) => {
+    if (nextView === workDirView) {
+      return;
+    }
+    dirDirtyRef.current = true;
+    setDirSwitchNotice(null);
+    setErrors((previous) => {
+      if (previous.workDir === undefined) {
+        return previous;
+      }
+      const nextErrors = { ...previous };
+      delete nextErrors.workDir;
+      return nextErrors;
+    });
+    const switched = switchDirectoryView(
+      { path: workDir, view: workDirView, generation: directoryGeneration },
+      nextView,
+      options.data,
+    );
+    setWorkDir(switched.path);
+    setWorkDirView(switched.view);
+    setDirectoryGeneration(switched.generation);
+    if (switched.reset || switched.path === '') {
+      setCreateDirectory(false);
+    }
+    const notice = directoryViewSwitchNotice(switched);
+    if (notice !== undefined) {
+      setDirSwitchNotice(notice);
+    }
+  };
+
   const validate = (): { errors: Record<string, string>; changes: PortChange[] } => {
     const next: Record<string, string> = {};
     const nameError = validateInstanceName(name);
     if (nameError !== undefined) {
       next.name = nameError;
     }
-    const workDirError = directoryGeneration === undefined ? validateWorkDir(workDir) : workDir.trim() === '' ? '请选择工作目录' : undefined;
-    if (workDirError !== undefined) {
-      next.workDir = workDirError;
+    if (workDirView === 'file') {
+      const linux = /^linux/i.test((options.data?.os ?? '').trim());
+      const generation = (directoryGeneration ?? '').trim();
+      const current = (directoryRoot?.generation ?? '').trim();
+      const bindingOk = options.phase !== 'ready' || options.data?.directoryBinding === true;
+      if (!bindingOk) {
+        next.workDir = '目录预览依赖的文件绑定能力已不可用；请重新选择，或切到宿主绝对路径（高级）';
+      } else if (workDir.trim() === '') {
+        next.workDir = '请选择或填写授权根内的工作目录';
+      } else if (directoryRoot !== undefined) {
+        const pathError = validateVirtualDirectory(workDir);
+        if (pathError !== undefined) {
+          next.workDir = pathError;
+        }
+      } else if (options.phase === 'error') {
+        next.workDir = '读取节点目录能力失败，无法核实 / 路径；请重试或切到宿主绝对路径（高级）';
+      } else if (options.phase !== 'ready') {
+        next.workDir = '正在读取节点目录能力；请稍后重试，或切到宿主绝对路径（高级）';
+      } else if (linux) {
+        // 旧版 Options 不返回根上下文；显式取得的预览代次仍可交给后端核实，不伪造宿主映射。
+        if (generation === '') {
+          next.workDir =
+            '节点授权根当前不可核实，也没有可用的目录授权代次；请重新读取节点能力，或切到宿主绝对路径（高级）';
+        } else {
+          const pathError = validateVirtualDirectory(workDir);
+          if (pathError !== undefined) {
+            next.workDir = pathError;
+          }
+        }
+      } else {
+        const pathError = validateWorkDir(workDir, options.data?.os);
+        if (pathError !== undefined) {
+          next.workDir = pathError;
+        }
+      }
+      if (next.workDir === undefined) {
+        if (generation === '') {
+          next.workDir = '目录视图缺少授权代次，请重新选择目录或重新读取节点能力';
+        } else if (current !== '' && generation !== current) {
+          next.workDir = '节点文件授权代次已变化，请重新选择目录，或切到宿主绝对路径（高级）';
+        }
+      }
+    } else {
+      const workDirError = validateWorkDir(workDir, options.data?.os);
+      if (workDirError !== undefined) {
+        next.workDir = workDirError;
+      }
     }
     // 目标方式必须由本次读取到的节点能力确认；读取中、失败或未声明时不允许提交切换
     if (switchingMode && targetModeChoice !== undefined) {
@@ -328,7 +467,16 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     if (config === undefined) {
       next.config = '没有读到已保存的运行参数，无法提交编辑；请刷新实例后重试。';
     } else {
-      Object.assign(next, validateEditConfig(config, name, features, workDir, directoryGeneration === undefined ? 'manual' : 'preview'));
+      // Docker 既有 mounts 可能是具体 host source：同代次可映射时按真实宿主目录/manual 匹配，
+      // 避免无目录更改也被误报缺少工作目录挂载；无法确认映射时仍按 preview 要求 useWorkDir。
+      const validatedWorkDir =
+        workDirView === 'file' && effectiveEditHostDir !== undefined ? effectiveEditHostDir : workDir;
+      const validatedSource =
+        workDirView === 'file' && effectiveEditHostDir === undefined ? 'preview' : 'manual';
+      Object.assign(
+        next,
+        validateEditConfig(config, name, features, validatedWorkDir, validatedSource),
+      );
       Object.assign(next, validateDockerPorts(config));
       // host 网络不允许端口映射；先在本窗口提示，避免提交后才被节点拒绝
       const networkError = validateDockerNetwork(config);
@@ -357,6 +505,28 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     return { errors: next, changes };
   };
 
+  const resolvedHostHint =
+    workDirView === 'file' && workDir.trim() !== '' ? effectiveEditHostDir : undefined;
+  const generationStale =
+    workDirView === 'file' &&
+    directoryRoot !== undefined &&
+    (directoryGeneration ?? '').trim() !== '' &&
+    directoryGeneration !== directoryRoot.generation;
+  const hostPathMisplaced =
+    workDirView === 'file' &&
+    directoryRoot !== undefined &&
+    looksLikeHostPath(workDir, directoryRoot.hostRoot);
+  const editNodeLinux = /^linux/i.test((options.data?.os ?? '').trim());
+  const canBrowseDirectory =
+    options.data?.directoryPreview === true &&
+    options.data?.directoryBinding === true &&
+    (options.data?.fileRoot ?? '').trim() !== '' &&
+    (editNodeLinux || instance.mode === 'docker');
+  const pickerStart =
+    workDirView === 'file' && workDir.trim() !== ''
+      ? workDir
+      : (options.data?.fileRoot ?? '');
+
   const submit = async (restart: boolean) => {
     const result = validate();
     setErrors(result.errors);
@@ -366,13 +536,26 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     }
     // 只改了预设时不重启：面板只更新元数据，节点配置与运行代次都不变
     const effectiveRestart = presetDiff.presetOnly ? false : restart;
+    // 未编辑/保持原值的宿主目录提交原始字符串，避免把合法的尾随空白静默去掉；
+    // 已编辑的宿主路径维持既有校验后的 trim 行为。file 视图始终提交 / 路径+代次。
+    const submittedWorkDir =
+      workDirView === 'file'
+        ? workDir
+        : submittedHostWorkDir(workDir, instance.workDir ?? '');
     setSubmitting(effectiveRestart ? 'restart' : 'save');
     try {
       await onSave(
         {
           name: name.trim(),
-          workDir: directoryGeneration === undefined ? workDir.trim() : workDir,
-          ...(directoryGeneration === undefined ? {} : { directoryView: 'file' as const, directoryGeneration }),
+          workDir: submittedWorkDir,
+          ...(workDirView === 'file'
+            ? {
+                directoryView: 'file' as const,
+                ...((directoryGeneration ?? '').trim() === ''
+                  ? {}
+                  : { directoryGeneration: (directoryGeneration ?? '').trim() }),
+              }
+            : {}),
           createDirectory,
           config: submissionConfig(configWithCores),
           stopInput: editStopInputValue(targetMode, stopInput),
@@ -525,31 +708,132 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="edit-workdir">
           工作目录
-          <Tooltip content="宿主上的绝对路径，下次运行生效" trigger="hover">
+          <Tooltip
+            content={
+              workDirView === 'file'
+                ? '授权根内路径，提交时由面板解析为宿主目录；下次运行生效'
+                : '节点宿主上的绝对路径，下次运行生效'
+            }
+            trigger="hover"
+          >
             <span className={styles.nextRunMark} tabIndex={0} role="note" aria-label="该字段下次运行才生效">
               <IconAlertCircle aria-hidden="true" /> 下次运行生效
             </span>
           </Tooltip>
         </label>
+        {directoryRoot === undefined ? (
+          workDirView === 'file' ? (
+            <div>
+              <Button
+                size="small"
+                disabled={submitting !== null}
+                onClick={() => changeWorkDirView('host')}
+              >
+                改用宿主绝对路径
+              </Button>
+            </div>
+          ) : null
+        ) : (
+          <>
+            <RadioGroup
+              type="button"
+              buttonSize="small"
+              value={workDirView}
+              aria-label="工作目录路径类型"
+              disabled={submitting !== null}
+              onChange={(event) =>
+                changeWorkDirView(String(event.target.value) === 'file' ? 'file' : 'host')
+              }
+            >
+              <Radio value="file">授权根内（/）</Radio>
+              <Radio value="host">宿主绝对路径（高级）</Radio>
+            </RadioGroup>
+            <p className={styles.fieldHint}>
+              切换只改本窗口草稿；根内可确定映射的路径会同时给出宿主路径，根外路径不冒充映射。
+            </p>
+          </>
+        )}
         <Input
           id="edit-workdir"
           value={workDir}
-          onChange={(value) => { setWorkDir(value); setDirectoryGeneration(undefined); }}
+          placeholder={
+            workDirView === 'file'
+              ? '/instance-a1b2'
+              : (options.data?.os ?? '').toLowerCase().startsWith('win')
+                ? 'D:\\GSM\\instance-a1b2'
+                : '/srv/gsm/instance-a1b2'
+          }
+          onChange={(value) => {
+            dirDirtyRef.current = true;
+            setDirSwitchNotice(null);
+            setWorkDir(value);
+            // 不因后台 Options 刷新而静默改绑到新代次；切视图或重新选择才确认。
+            setDirectoryGeneration(
+              workDirView === 'file' ? directoryGeneration : undefined,
+            );
+          }}
           validateStatus={errors.workDir === undefined ? 'default' : 'error'}
         />
-        {instance.mode === 'docker' ? (
-          <>
-            <Button disabled={submitting !== null || options.data?.directoryPreview !== true || options.data?.directoryBinding !== true || !options.data.fileRoot} onClick={() => setDirOpen(true)}>浏览远端目录</Button>
-            <p className={styles.fieldHint}>{directoryGeneration === undefined ? '当前填写的是宿主目录。' : '当前为文件视图路径；实际宿主目录提交时核实，完成后在详情显示。'}{options.phase === 'ready' && (options.data?.directoryPreview !== true || options.data?.directoryBinding !== true || !options.data.fileRoot) ? ' 节点未提供可用的目录预览与绑定能力，请手填宿主目录。' : ''}</p>
-            {options.phase === 'error' ? <p className={styles.fieldError}>读取目录能力失败：{options.error}。可重试或手填宿主目录。 <Button size="small" onClick={options.reload}>重试</Button></p> : null}
-          </>
+        {canBrowseDirectory ? (
+          <div>
+            <Button disabled={submitting !== null} onClick={() => setDirOpen(true)}>
+              {directoryRoot === undefined ? '浏览远端目录' : '浏览授权根目录'}
+            </Button>
+          </div>
+        ) : null}
+        <p className={styles.fieldHint}>
+          {workDirView === 'file'
+            ? '当前为授权根内路径；提交时按授权代次解析为宿主目录，完成后在详情显示。'
+            : '当前填写的是宿主目录，不经过文件授权。'}
+          {resolvedHostHint === undefined ? null : (
+            <span>
+              {' '}预计宿主目录：
+              <span className={`${styles.mono} ${styles.wrapAny}`}>{resolvedHostHint}</span>
+              （提交时再次核实）。
+            </span>
+          )}
+          {options.phase === 'ready' && !canBrowseDirectory
+            ? ' 节点未提供可用的目录预览与绑定能力；请手填宿主目录。'
+            : ''}
+        </p>
+        {generationStale ? (
+          <InlineNotice
+            type="warning"
+            title="文件授权代次已变化"
+            description="当前 / 路径来自旧代次，不能继续提交。请重新选择目录、重新读取节点能力，或切到宿主绝对路径（高级）。"
+          />
+        ) : null}
+        {hostPathMisplaced ? (
+          <InlineNotice
+            type="warning"
+            title="路径类型可能不匹配"
+            description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径（高级）；否则它会按 / 视图解析。"
+          />
+        ) : null}
+        {dirSwitchNotice === null ? null : (
+          <InlineNotice
+            type="info"
+            description={dirSwitchNotice}
+            onClose={() => setDirSwitchNotice(null)}
+          />
+        )}
+        {options.phase === 'error' ? (
+          <p className={styles.fieldError}>
+            读取目录能力失败：{options.error}。可重试或手填宿主目录。
+            <Button size="small" onClick={options.reload}>
+              重试
+            </Button>
+          </p>
         ) : null}
         {errors.workDir === undefined ? null : (
           <p className={styles.fieldError} role="alert">
             {errors.workDir}
           </p>
         )}
-        <Checkbox disabled={directoryGeneration !== undefined} checked={createDirectory} onChange={(event) => setCreateDirectory(event.target.checked === true)}>
+        <Checkbox
+          checked={createDirectory}
+          onChange={(event) => setCreateDirectory(event.target.checked === true)}
+        >
           提交时创建这个目录（仅当它还不存在；已有目录不清空）
         </Checkbox>
       </div>
@@ -657,7 +941,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
             features={features}
             errors={errors}
             workDir={workDir}
-            workDirSource={directoryGeneration === undefined ? 'manual' : 'preview'}
+            workDirSource={workDirView === 'file' ? 'preview' : 'manual'}
             disabled={submitting !== null}
             idPrefix="edit-config"
             limitsUnsupportedReason={limitsUnsupportedReason}
@@ -790,11 +1074,23 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
         </div>
       ) : null}
     </Modal>
-    {instance.mode === 'docker' && options.data ? <DirectoryPicker
-      visible={dirOpen} nodeId={instance.nodeId} nodeName={instance.nodeName ?? instance.nodeId}
-      os={options.data.os} initialPath={directoryGeneration === undefined ? options.data.fileRoot : workDir}
+    {options.data ? <DirectoryPicker
+      visible={dirOpen}
+      nodeId={instance.nodeId}
+      nodeName={instance.nodeName ?? instance.nodeId}
+      os={options.data.os}
+      virtual={directoryRoot !== undefined}
+      initialPath={pickerStart}
       onCancel={() => setDirOpen(false)}
-      onSelect={(path, generation) => { setWorkDir(path); setDirectoryGeneration(generation); setCreateDirectory(false); setDirOpen(false); }}
+      onSelect={(path, generation) => {
+        dirDirtyRef.current = true;
+        setDirSwitchNotice(null);
+        setWorkDir(path);
+        setWorkDirView('file');
+        setDirectoryGeneration(generation);
+        setCreateDirectory(false);
+        setDirOpen(false);
+      }}
     /> : null}
     </>
   );

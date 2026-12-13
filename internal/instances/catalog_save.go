@@ -208,6 +208,9 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	if in.mode == "docker" && image != oldImage && !slices.Contains(c.Images, image) {
 		return OperationView{}, catalogInvalid("节点本机未列出所选镜像；请刷新镜像列表，不会自动拉取")
 	}
+	if c.OS == "linux" && in.directoryView == "file" && catalogPathKey(c.OS, in.work) == "/" {
+		return OperationView{}, catalogInvalid("不能直接使用文件授权根作为实例目录，请选择根下的独立子目录")
+	}
 	d, err := s.catalogResolve(ctx, actor, r.NodeID, c, in.work, in.directoryView, in.generation, in.createDirectory)
 	if err != nil {
 		return OperationView{}, err

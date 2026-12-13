@@ -11,6 +11,7 @@ import {
   type SteamOperation,
 } from '../../api/gameDeployments';
 import type { SteamAccounts } from '../../api/steamAuth';
+import type { InstanceNodeOptions } from '../../api/instances';
 import { messageOf } from '../../lib/format';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
 import {
@@ -23,6 +24,7 @@ import {
   createRequestId,
   deployNetworkModeDecision,
   deploymentFingerprint,
+  deploymentGenerationStale,
   gameLoginText,
   gameModeText,
   gamePortsText,
@@ -34,7 +36,16 @@ import {
   validateLaunchCommand,
   validateNetworkMode,
   type DeployNetworkMode,
+  type DeploymentDirectorySuggestion,
 } from './model';
+import {
+  directoryRootOf,
+  directoryViewSwitchNotice,
+  hostPathFromVirtual,
+  looksLikeHostPath,
+  switchDirectoryView,
+  type DirectoryViewMode,
+} from '../instances/directoryModel.ts';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
 import { DirectoryPicker } from '../instances/DirectoryPicker';
@@ -45,9 +56,11 @@ interface DeployGameDialogProps {
   catalog: SteamDeploymentCatalog;
   game: SteamMarketGame;
   accounts: SteamAccounts | undefined;
-  /** 目录建议：优先节点给出的建议目录，其次 catalog.basePath + 稳定市场键 */
-  suggestedDirectory: string;
-  /** 目录浏览起点：节点文件视图根；为空时用建议目录 */
+  /** 节点目录选项；Linux 授权根可用时默认使用 / 路径，未读取时退回宿主路径 */
+  options?: InstanceNodeOptions;
+  /** 默认目录及视图：Linux 授权根内为 / 建议并带代次，Windows 保持宿主路径 */
+  suggestion: DeploymentDirectorySuggestion;
+  /** 目录浏览起点：节点文件视图根；为空时用当前目录 */
   pickerStart: string;
   /** 向导第三步选择的默认登录方式；默认匿名 */
   initialLoginMode?: 'anonymous' | 'account';
@@ -69,7 +82,8 @@ export function DeployGameDialog({
   catalog,
   game,
   accounts,
-  suggestedDirectory,
+  options,
+  suggestion,
   pickerStart,
   initialLoginMode = 'anonymous',
   initialAccountId = '',
@@ -78,9 +92,11 @@ export function DeployGameDialog({
 }: DeployGameDialogProps) {
   const [name, setName] = useState('');
   const [directory, setDirectory] = useState('');
-  const [directoryView, setDirectoryView] = useState<'file' | undefined>(undefined);
+  const [directoryView, setDirectoryView] = useState<DirectoryViewMode>('host');
   const [directoryGeneration, setDirectoryGeneration] = useState('');
+  const [dirSwitchNotice, setDirSwitchNotice] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const directoryRoot = directoryRootOf(options);
   const [loginMode, setLoginMode] = useState<'anonymous' | 'account'>('anonymous');
   const [accountId, setAccountId] = useState('');
   const [networkMode, setNetworkMode] = useState<DeployNetworkMode | ''>('');
@@ -90,6 +106,8 @@ export function DeployGameDialog({
   const [uncertain, setUncertain] = useState(false);
   const requestRef = useRef<{ id: string; fingerprint: string } | null>(null);
   const openContextRef = useRef<string | null>(null);
+  const dirDirtyRef = useRef(false);
+  const suggestionRef = useRef('');
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const initialLoginRef = useRef({ mode: initialLoginMode, accountId: initialAccountId });
@@ -116,9 +134,12 @@ export function DeployGameDialog({
     // 因此不会覆盖已编辑的名称、目录、登录方式和命令
     const preferred = initialLoginRef.current;
     setName(game.name);
-    setDirectory(suggestedDirectory);
-    setDirectoryView(undefined);
-    setDirectoryGeneration('');
+    setDirectory(suggestion.directory);
+    setDirectoryView(suggestion.view);
+    setDirectoryGeneration(suggestion.generation ?? '');
+    setDirSwitchNotice(null);
+    dirDirtyRef.current = false;
+    suggestionRef.current = `${suggestion.directory}|${suggestion.view}|${suggestion.generation ?? ''}`;
     setPickerOpen(false);
     setLoginMode(preferred.mode);
     setAccountId(preferred.mode === 'account' ? preferred.accountId : '');
@@ -136,6 +157,21 @@ export function DeployGameDialog({
     // 记住打开时依据的模式/目标上下文；提交时比较它，而不是点击时的新上下文
     openContextRef.current = nodeMode.contextSignature();
   }, [visible, game.marketGameId, game.name, node.id, catalog.platform]);
+
+  // 目录能力晚到时补上默认视图；用户已改过目录时不再覆盖，避免吃掉草稿
+  useEffect(() => {
+    if (!visible || dirDirtyRef.current) {
+      return;
+    }
+    const key = `${suggestion.directory}|${suggestion.view}|${suggestion.generation ?? ''}`;
+    if (suggestionRef.current === key) {
+      return;
+    }
+    suggestionRef.current = key;
+    setDirectory(suggestion.directory);
+    setDirectoryView(suggestion.view);
+    setDirectoryGeneration(suggestion.generation ?? '');
+  }, [visible, suggestion.directory, suggestion.view, suggestion.generation]);
 
   const launchPreset = launchPresetOf(game);
   const commandState = launchCommandState(launchPreset, startCommand);
@@ -161,8 +197,46 @@ export function DeployGameDialog({
     }
   };
 
+  const resolvedHostHint =
+    directoryView === 'file' && directoryRoot !== undefined && directory.trim() !== ''
+      ? hostPathFromVirtual(directory, directoryRoot.hostRoot)
+      : undefined;
+  // Options 当前代次与草稿不一致时不提交旧代次；换根后须重新检测并重新选择。
+  const generationStale = deploymentGenerationStale(directoryView, directoryGeneration, options);
+  const hostPathMisplaced =
+    directoryView === 'file' &&
+    directoryRoot !== undefined &&
+    looksLikeHostPath(directory, directoryRoot.hostRoot);
+
+  const changeDirectoryView = (next: DirectoryViewMode) => {
+    if (next === directoryView) {
+      return;
+    }
+    dirDirtyRef.current = true;
+    setDirSwitchNotice(null);
+    setError(null);
+    const switched = switchDirectoryView(
+      { path: directory, view: directoryView, generation: directoryGeneration },
+      next,
+      options,
+    );
+    setDirectory(switched.path);
+    setDirectoryView(switched.view);
+    setDirectoryGeneration(switched.generation ?? '');
+    const notice = directoryViewSwitchNotice(switched);
+    if (notice !== undefined) {
+      setDirSwitchNotice(notice);
+    }
+  };
+
   const submit = async () => {
     if (submitting) {
+      return;
+    }
+    if (generationStale) {
+      setError(
+        '节点文件授权代次已变化，不能提交旧代次；请先回到「环境与目录」重新检测并重新选择目录，或改用宿主绝对路径。',
+      );
       return;
     }
     if (targetBlockers.length > 0) {
@@ -277,6 +351,7 @@ export function DeployGameDialog({
               submitting ||
               uncertain ||
               networkIssue !== undefined ||
+              generationStale ||
               targetBlockers.length > 0 ||
               (!linux && (catalog.basePath ?? '').trim() === '')
             }
@@ -346,8 +421,39 @@ export function DeployGameDialog({
 
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="steam-deploy-directory">
-          游戏部署目录（{linux ? '节点宿主绝对路径' : 'Windows 宿主绝对路径'}）
+          {directoryView === 'file'
+            ? '游戏部署目录（授权根内路径）'
+            : linux
+              ? '游戏部署目录（节点宿主绝对路径）'
+              : '游戏部署目录（Windows 宿主绝对路径）'}
         </label>
+        {directoryRoot === undefined ? (
+          directoryView === 'file' ? (
+            <div>
+              <Button
+                size="small"
+                disabled={submitting}
+                onClick={() => changeDirectoryView('host')}
+              >
+                改用宿主绝对路径
+              </Button>
+            </div>
+          ) : null
+        ) : (
+          <RadioGroup
+            type="button"
+            buttonSize="small"
+            value={directoryView}
+            aria-label="游戏部署目录路径类型"
+            disabled={submitting}
+            onChange={(event) =>
+              changeDirectoryView(String(event.target.value) === 'file' ? 'file' : 'host')
+            }
+          >
+            <Radio value="file">授权根内（/）</Radio>
+            <Radio value="host">宿主绝对路径（高级）</Radio>
+          </RadioGroup>
+        )}
         <div className={styles.directoryRow}>
           <Input
             id="steam-deploy-directory"
@@ -356,35 +462,97 @@ export function DeployGameDialog({
             autoComplete="off"
             spellCheck={false}
             className={pageStyles.mono}
-            placeholder={linux ? '/srv/gsm/terraria' : 'D:\\GSM\\terraria'}
+            placeholder={
+              directoryView === 'file'
+                ? '/terraria'
+                : linux
+                  ? '/srv/gsm/terraria'
+                  : 'D:\\GSM\\terraria'
+            }
             onChange={(value: string) => {
-              // 手填路径即宿主路径：清掉文件视图选择与授权代次，避免后端按旧代次解析
+              dirDirtyRef.current = true;
               setDirectory(value);
-              setDirectoryView(undefined);
-              setDirectoryGeneration('');
+              // 后台 Options 刷新不静默改绑代次；切视图或重新选择目录才确认。
+              setDirectoryGeneration(directoryView === 'file' ? directoryGeneration : '');
+              setDirSwitchNotice(null);
               setError(null);
             }}
           />
-          <Button
-            icon={<IconFolderOpen />}
-            disabled={submitting}
-            onClick={() => setPickerOpen(true)}
-          >
-            浏览节点已有目录
-          </Button>
+          {!linux ||
+          (options?.directoryPreview === true &&
+            options?.directoryBinding === true &&
+            (options?.fileRoot ?? '').trim() !== '') ? (
+            <Button
+              icon={<IconFolderOpen />}
+              disabled={submitting}
+              onClick={() => setPickerOpen(true)}
+            >
+              {directoryRoot === undefined ? '浏览节点已有目录' : '浏览授权根目录'}
+            </Button>
+          ) : null}
         </div>
         <p className={pageStyles.fieldDesc}>
-          手填时必须是节点宿主绝对路径。通过「浏览节点已有目录」选择文件视图目录时，会随请求提交
-          <span className={pageStyles.mono}> directoryView=file </span>
-          与授权代次，由后端解析为真实宿主目录；手填后这两项会自动清除。
-          {linux ? '默认目录跟随节点脚本授权根；手填其他合法绝对路径不受限制。' : ''}
+          {directoryView === 'file' ? (
+            <>
+              以 / 为授权根起点；手填与目录选择都会提交
+              <span className={pageStyles.mono}> directoryView=file </span>
+              与授权代次。提交时由面板解析为真实宿主目录；路径不存在时，首次部署只核实已有父目录，
+              并由原 Steam 持久任务创建单级目录，父目录不存在会失败。
+            </>
+          ) : (
+            '直接使用节点宿主绝对路径，不经过文件授权；授权根外的合法目录仍可填写。'
+          )}
           {linux
-            ? '目录会挂载到 helper 容器的 /data，游戏写入 /data/server。'
-            : 'SteamCMD 使用节点配置的安装目录，游戏写入这里。'}
+            ? ' 目录会挂载到 helper 容器的 /data，游戏写入 /data/server。'
+            : ' SteamCMD 使用节点配置的安装目录，游戏写入这里。'}
         </p>
+        {resolvedHostHint === undefined ? null : (
+          <p className={pageStyles.fieldDesc}>
+            预计解析为宿主目录：
+            <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{resolvedHostHint}</span>
+            （提交时再次核实；失败会保留操作编号供核对）
+          </p>
+        )}
+        {directoryRoot !== undefined && directoryView === 'file' && directory === '' ? (
+          <p className={pageStyles.fieldDesc}>
+            节点没有返回 / 建议路径；请浏览授权根或手填 / 路径，或改用宿主绝对路径。旧字段的宿主建议不会当作 / 路径。
+          </p>
+        ) : null}
+        {directoryRoot === undefined && linux ? (
+          <InlineNotice
+            type="info"
+            description={
+              options === undefined
+                ? '正在读取节点目录能力；授权根内路径暂不可用，仍可先填写宿主绝对路径。'
+                : '该节点当前未核实授权根文件视图或代次，不能提交 / 路径；请使用宿主绝对路径（高级），或回到环境检测重新读取节点能力。'
+            }
+          />
+        ) : null}
+        {generationStale ? (
+          <InlineNotice
+            type="warning"
+            title="文件授权代次已变化"
+            description="当前 / 路径或目录预览来自旧代次，不能继续提交。请重新检测节点并重新选择目录，或改用宿主绝对路径（高级）。"
+          />
+        ) : null}
+        {hostPathMisplaced ? (
+          <InlineNotice
+            type="warning"
+            title="路径类型可能不匹配"
+            description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径（高级）；否则它会按 / 视图解析。"
+          />
+        ) : null}
+        {dirSwitchNotice === null ? null : (
+          <InlineNotice
+            type="info"
+            description={dirSwitchNotice}
+            onClose={() => setDirSwitchNotice(null)}
+          />
+        )}
         {directoryView === 'file' ? (
           <p className={pageStyles.fieldDesc}>
-            已选择文件视图目录（授权代次 <span className={pageStyles.mono}>{directoryGeneration || '未返回'}</span>）；
+            已选择授权根内路径（授权代次{' '}
+            <span className={pageStyles.mono}>{directoryGeneration || '未返回'}</span>）；
             提交后由面板解析，失败会保留操作编号供核对。
           </p>
         ) : null}
@@ -569,15 +737,11 @@ export function DeployGameDialog({
 
       {error === null ? null : <InlineNotice type="danger" description={error} />}
 
-      {(catalog.basePath ?? '').trim() === '' ? (
+      {!linux && (catalog.basePath ?? '').trim() === '' ? (
         <InlineNotice
-          type={linux ? 'info' : 'warning'}
-          title={linux ? '尚未核实节点脚本授权根' : '缺少节点实例目录起点'}
-          description={
-            linux
-              ? 'Linux 默认目录跟随节点脚本授权根；当前未核实到授权根，可手填节点宿主绝对路径后继续部署。'
-              : '首次部署前必须先在「环境与目录」保存该节点的共用目录起点；未配置起点时不能提交部署。保存后本弹窗会按新的建议目录预填。'
-          }
+          type="warning"
+          title="缺少节点实例目录起点"
+          description="首次部署前必须先在「环境与目录」保存该节点的共用目录起点；未配置起点时不能提交部署。保存后本弹窗会按新的建议目录预填。"
         />
       ) : null}
 
@@ -586,13 +750,22 @@ export function DeployGameDialog({
         nodeId={node.id}
         nodeName={node.name}
         os={node.os}
-        initialPath={pickerStart.trim() === '' ? directory : pickerStart}
+        virtual={directoryRoot !== undefined}
+        initialPath={
+          directoryView === 'file' && directory.trim() !== ''
+            ? directory
+            : pickerStart.trim() === ''
+              ? directory
+              : pickerStart
+        }
         onCancel={() => setPickerOpen(false)}
         onSelect={(path, generation) => {
-          // 文件视图选择与授权代次成对提交，由后端解析为真实宿主目录
+          // 授权根内选择与授权代次成对提交，由后端解析为真实宿主目录
+          dirDirtyRef.current = true;
           setDirectory(path);
           setDirectoryView('file');
           setDirectoryGeneration(generation);
+          setDirSwitchNotice(null);
           setPickerOpen(false);
           setError(null);
         }}

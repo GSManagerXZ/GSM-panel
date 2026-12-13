@@ -2163,7 +2163,7 @@ type InstanceCreateInput struct {
 	// CreateDirectory 是否在最终提交时新建指定目录。
 	CreateDirectory bool `json:"createDirectory"`
 
-	// DirectoryGeneration 从目录预览获得的授权代次；切换授权根后旧草稿不得继续。
+	// DirectoryGeneration 目录选项或预览返回的授权代次；切换授权根后旧草稿不得继续。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
 
 	// DirectoryView workDir 使用宿主路径还是节点文件视图路径。
@@ -2259,7 +2259,7 @@ type InstanceEditInput struct {
 	// CreateDirectory 是否在最终提交时新建指定目录。
 	CreateDirectory bool `json:"createDirectory"`
 
-	// DirectoryGeneration 从目录预览获得的授权代次；切换授权根后旧草稿不得继续。
+	// DirectoryGeneration 目录选项或预览返回的授权代次；切换授权根后旧草稿不得继续。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
 
 	// DirectoryView workDir 使用宿主路径还是节点文件视图路径。
@@ -3421,7 +3421,7 @@ type NodeInstanceDirectory struct {
 
 // NodeInstanceOptions defines model for NodeInstanceOptions.
 type NodeInstanceOptions struct {
-	// BasePath Linux 为已核实的脚本授权根，无法核实时为空；Windows 为管理员配置的宿主目录建议起点。
+	// BasePath 宿主目录建议起点：Linux 为已核实的授权根宿主路径，无法核实时为空；Windows 为管理员配置的宿主路径。
 	BasePath *string `json:"basePath,omitempty"`
 
 	// ByMode 按实际运行方式划分的能力。
@@ -3429,6 +3429,9 @@ type NodeInstanceOptions struct {
 
 	// DirectoryBinding 能否核实目录标识与授权代次。
 	DirectoryBinding *bool `json:"directoryBinding,omitempty"`
+
+	// DirectoryGeneration 仅 Linux 授权根核实成功时返回当前代次；根内路径输入和目录预览均须随请求原样提交。
+	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
 
 	// DirectoryPreview 能否在节点文件视图预览目录。
 	DirectoryPreview *bool `json:"directoryPreview,omitempty"`
@@ -3444,6 +3447,9 @@ type NodeInstanceOptions struct {
 
 	// GracefulStop 是否支持正常停止。
 	GracefulStop *bool `json:"gracefulStop,omitempty"`
+
+	// HostBasePath 仅 Linux 授权根核实成功时返回其宿主路径，用于已有实例路径呈现与高级宿主路径说明，不作为其他插件白名单。
+	HostBasePath *string `json:"hostBasePath,omitempty"`
 
 	// Images 可发现的本地镜像；不自动拉取。
 	Images *[]string `json:"images,omitempty"`
@@ -3472,7 +3478,10 @@ type NodeInstanceOptions struct {
 	// StopOnStdinEof 普通进程是否支持以关闭标准输入通知退出。
 	StopOnStdinEof *bool `json:"stopOnStdinEof,omitempty"`
 
-	// SuggestedPath 建议的新实例独立目录。
+	// SuggestedFilePath Linux 已核实授权根时建议的独立实例目录（文件视图 / 下），须与 file 视图和授权代次一起提交。
+	SuggestedFilePath *string `json:"suggestedFilePath,omitempty"`
+
+	// SuggestedPath 建议的新实例独立目录（宿主路径）。
 	SuggestedPath *string `json:"suggestedPath,omitempty"`
 
 	// Udp Docker 是否支持 UDP 端口。
@@ -4255,10 +4264,10 @@ type SteamDeploymentInput struct {
 	// Directory 管理员确认的绝对路径；默认宿主视图。
 	Directory string `json:"directory"`
 
-	// DirectoryGeneration 仅文件视图提交预览时的授权代次。
+	// DirectoryGeneration 文件视图提交实例选项或目录预览返回的授权代次。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
 
-	// DirectoryView 目录选择器提交 file，手填宿主路径省略。
+	// DirectoryView 授权根内手填和目录选择均提交 file；高级宿主路径省略。
 	DirectoryView *string `json:"directoryView,omitempty"`
 
 	// Login 默认匿名；使用节点账号时显式指定绑定编号。

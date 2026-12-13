@@ -73,6 +73,7 @@ export interface SteamDeploymentCatalog {
   nodeId: string;
   platform: string;
   architecture: string;
+  /** 与实例创建共用的宿主目录起点：Linux 为授权根宿主路径，Windows 为管理员配置的宿主路径 */
   basePath: string;
   ready: boolean;
   probeRequired: boolean;
@@ -94,13 +95,17 @@ export interface SteamDeploymentInput {
   nodeId: string;
   marketGameId: string;
   name: string;
+  /**
+   * 目录：文件视图下为 `/` 开头的授权根内路径，宿主视图下为节点宿主绝对路径。
+   * 省略 directoryView 时仍按宿主路径解释，兼容旧调用。
+   */
   directory: string;
   /**
-   * 目录来自节点文件视图选择时显式标注 `file`；手填宿主绝对路径时省略。
-   * 后端按 catalogResolve 解析为真实宿主目录，前端不自行转换。
+   * 授权根内手填或目录选择时显式提交 `file`；高级宿主路径省略。
+   * 后端按授权代次把文件视图路径解析为真实宿主目录，前端不自行转换。
    */
   directoryView?: 'file';
-  /** 文件视图授权代次；与 directoryView=file 一起提交，手填路径时清除 */
+  /** 文件视图授权代次；与 directoryView=file 成对提交，宿主路径不携带 */
   directoryGeneration?: string;
   login?: SteamDeploymentLogin;
   /**

@@ -261,7 +261,7 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
               </dd>
             </div>
             <div>
-              <dt>实际路径</dt>
+              <dt>实际路径（宿主）</dt>
               <dd className={styles.mono}>{(instance.workDir ?? '') === '' ? '未返回' : instance.workDir}</dd>
             </div>
             <div>

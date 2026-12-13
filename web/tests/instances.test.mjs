@@ -20,11 +20,15 @@ import {
   createUniqueToken,
   describeInstanceListConditions,
   directoryEntries,
+  draftWithManualWorkDirInput,
   draftWithMode,
   draftWithNode,
   draftWithDirectoryOptions,
   draftWithPreviewWorkDir,
   draftWithSuggestedWorkDir,
+  draftWithWorkDirView,
+  suggestedWorkDirFor,
+  workDirViewOf,
   editFieldFeatures,
   editStopInputValue,
   expiryPolicyText,
@@ -83,8 +87,25 @@ import {
   validateInstanceName,
   validateWizardStep,
   validateWorkDir,
+  submittedHostWorkDir,
   withCpuCores,
 } from '../src/pages/instances/model.ts';
+import {
+  defaultDirectoryView,
+  directoryRootOf,
+  editableInstanceDirectory,
+  canonicalVirtualDirectory,
+  directoryViewSwitchNotice,
+  effectiveHostDirectory,
+  hostPathFromVirtual,
+  instanceDirectoryDisplay,
+  looksLikeHostPath,
+  suggestedFilePathOf,
+  switchDirectoryView,
+  validateVirtualDirectory,
+  virtualPathFromHost,
+} from '../src/pages/instances/directoryModel.ts';
+import { presetEditDiff } from '../src/pages/instances/gameConfigs/model.ts';
 import { instanceListPath } from '../src/api/instanceListPath.ts';
 import { submissionConfig } from '../src/pages/instances/portModel.ts';
 import { resolveLocation, locationHash } from '../src/routes.ts';
@@ -124,6 +145,17 @@ const options = {
       stopInput: true,
     },
   },
+};
+
+/** 新版 Linux Options：fileRoot=/、hostBasePath、代次与 suggestedFilePath；旧字段仍是宿主路径 */
+const virtualOptions = {
+  ...options,
+  basePath: '/srv/gsm-root',
+  hostBasePath: '/srv/gsm-root',
+  directoryGeneration: 'gen-root-1',
+  suggestedPath: '/srv/gsm-root/req-host',
+  suggestedFilePath: '/req-virtual',
+  requestId: 'req-virtual',
 };
 
 function baseDraft(mode = 'native', patch = {}) {
@@ -1143,9 +1175,19 @@ test('切换方式/节点：清除不适用值，保留可复用名称与程序'
   assert.equal(reset.name, '生存服');
   assert.equal(reset.config.startCommand, '/opt/game/server --port 25565');
 
-  const suggested = draftWithSuggestedWorkDir(newWizardDraft(), '/srv/gsm/x', true);
+  const suggested = draftWithSuggestedWorkDir(newWizardDraft(), options, true);
+  assert.equal(suggested.workDir, '/srv/gsm/instance-a1b2');
+  assert.equal(suggested.workDirView, 'host');
   assert.equal(suggested.createDirectory, true);
   assert.equal(suggested.workDirSource, 'suggested');
+  const suggestedFile = draftWithSuggestedWorkDir(
+    { ...newWizardDraft(), workDirView: 'file' },
+    virtualOptions,
+    true,
+  );
+  assert.equal(suggestedFile.workDir, '/req-virtual');
+  assert.equal(suggestedFile.workDirView, 'file');
+  assert.equal(suggestedFile.directoryGeneration, 'gen-root-1');
 });
 
 test('建议目录预填：无目录能力也填真实值，手填/清空/预览不被刷新覆盖', () => {
@@ -1200,6 +1242,341 @@ test('建议目录预填：无目录能力也填真实值，手填/清空/预览
     draftWithDirectoryOptions({ ...unchecked, createDirectory: true }, noBinding).createDirectory,
     false,
     '能力失效后不保留创建勾选',
+  );
+});
+
+test('Linux 授权根：/ 路径、段级映射与代次降级', () => {
+  const root = directoryRootOf(virtualOptions);
+  assert.deepEqual(root, {
+    virtualRoot: '/',
+    hostRoot: '/srv/gsm-root',
+    generation: 'gen-root-1',
+  });
+  assert.equal(directoryRootOf({ ...virtualOptions, os: 'windows' }), undefined);
+  assert.equal(directoryRootOf({ ...virtualOptions, directoryGeneration: '' }), undefined);
+  assert.equal(directoryRootOf({ ...virtualOptions, fileRoot: '/other' }), undefined);
+  assert.equal(directoryRootOf({ ...virtualOptions, hostBasePath: '' }), undefined);
+  assert.equal(suggestedFilePathOf(virtualOptions), '/req-virtual');
+  assert.equal(suggestedFilePathOf({ ...virtualOptions, suggestedFilePath: '/a//b' }), undefined);
+  // 旧 suggestedPath 只作宿主建议，不能进入 file 建议
+  assert.equal(suggestedWorkDirFor('file', virtualOptions), '/req-virtual');
+  assert.equal(suggestedWorkDirFor('host', virtualOptions), '/srv/gsm-root/req-host');
+  assert.equal(suggestedWorkDirFor('file', options), '');
+  assert.equal(defaultDirectoryView(virtualOptions), 'file');
+  assert.equal(defaultDirectoryView(options), 'host');
+
+  // 段级映射：防前缀误判；根目录本身映射为 /
+  assert.equal(virtualPathFromHost('/srv/gsm-root/world', '/srv/gsm-root'), '/world');
+  assert.equal(virtualPathFromHost('/srv/gsm-root/world/sub', '/srv/gsm-root/'), '/world/sub');
+  assert.equal(virtualPathFromHost('/srv/gsm-root', '/srv/gsm-root'), '/');
+  assert.equal(virtualPathFromHost('/srv/gsm-root2/world', '/srv/gsm-root'), undefined);
+  assert.equal(virtualPathFromHost('/srv/gsm-root-old', '/srv/gsm-root'), undefined);
+  assert.equal(hostPathFromVirtual('/world/sub', '/srv/gsm-root'), '/srv/gsm-root/world/sub');
+  assert.equal(hostPathFromVirtual('/', '/srv/gsm-root'), '/srv/gsm-root');
+  assert.equal(hostPathFromVirtual('/../escape', '/srv/gsm-root'), undefined);
+  assert.equal(virtualPathFromHost('/srv/gsm-root\\world', '/srv/gsm-root'), undefined);
+  // 无法无损表达时不自动转换：尾随空格、重复分隔符、. 段都保持宿主路径。
+  assert.equal(virtualPathFromHost('/srv/gsm-root/world ', '/srv/gsm-root'), undefined);
+  assert.equal(virtualPathFromHost('/srv/gsm-root//world', '/srv/gsm-root'), undefined);
+  assert.equal(virtualPathFromHost('/srv/gsm-root/./world', '/srv/gsm-root'), undefined);
+  // 目录根尾随分隔符不代表目录名，允许映射
+  assert.equal(virtualPathFromHost('/srv/gsm-root/world', '/srv/gsm-root/'), '/world');
+  assert.equal(canonicalVirtualDirectory('/a/b/c'), '/a/b/c');
+  assert.equal(canonicalVirtualDirectory('/a//b/./c'), undefined);
+  assert.equal(canonicalVirtualDirectory('/a/../c'), undefined);
+  assert.equal(canonicalVirtualDirectory('/a/'), undefined);
+  // 宿主根前缀只提示不自动转换；相邻根目录不算命中
+  assert.equal(looksLikeHostPath('/srv/gsm-root/world', '/srv/gsm-root'), true);
+  assert.equal(looksLikeHostPath('/srv/gsm-root', '/srv/gsm-root'), true);
+  assert.equal(looksLikeHostPath('/srv/gsm-root2/world', '/srv/gsm-root'), false);
+  assert.equal(looksLikeHostPath('/world', '/srv/gsm-root'), false);
+  assert.equal(looksLikeHostPath('', '/srv/gsm-root'), false);
+  assert.equal(looksLikeHostPath('/srv/gsm-root/world', ''), false);
+
+  // 授权根 / 不能直接作为实例或部署目录
+  assert.match(validateVirtualDirectory('/'), /授权根 \/ 直接/);
+  assert.match(validateVirtualDirectory('relative'), /\/ 开头/);
+  assert.match(validateVirtualDirectory('/a/../b'), /上级目录/);
+  assert.match(validateVirtualDirectory('/a\\b'), /反斜杠/);
+  assert.match(validateVirtualDirectory('/a//b'), /重复的 \//);
+  assert.match(validateVirtualDirectory('/a/ '), /首尾不能有空格/);
+  assert.match(validateVirtualDirectory('/a/./b'), /\. 段/);
+  assert.match(validateVirtualDirectory('/a/'), /不能以 \/ 结尾/);
+  assert.equal(validateVirtualDirectory('/a/b'), undefined);
+
+  // 新建议：/UUID + 当前代次；file 载荷显式携带代次与创建意图
+  const filled = draftWithDirectoryOptions(newWizardDraft(), virtualOptions);
+  assert.equal(filled.workDir, '/req-virtual');
+  assert.equal(workDirViewOf(filled), 'file');
+  assert.equal(filled.directoryGeneration, 'gen-root-1');
+  const built = buildCreatePayload(
+    {
+      ...filled,
+      nodeId: 'node-1',
+      mode: 'native',
+      name: '生存服',
+      config: baseDraft().config,
+    },
+    'req-v',
+    { options: virtualOptions, nodeOs: 'linux' },
+  );
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.workDir, '/req-virtual');
+  assert.equal(built.payload.directoryView, 'file');
+  assert.equal(built.payload.directoryGeneration, 'gen-root-1');
+  assert.equal(built.payload.createDirectory, true);
+
+  // 代次变化后旧草稿不能继续提交
+  const stale = { ...filled, directoryGeneration: 'gen-root-0' };
+  assert.match(
+    validateWizardStep(3, stale, { options: virtualOptions, nodeOs: 'linux' }).workDir,
+    /代次已变化/,
+  );
+  assert.equal(
+    buildCreatePayload(stale, 'req-stale', { options: virtualOptions, nodeOs: 'linux' }).ok,
+    false,
+  );
+
+  // 视图切换：根内互转；根外不冒充映射，回退建议路径
+  const inside = {
+    ...newWizardDraft(),
+    workDir: '/srv/gsm-root/world',
+    workDirSource: 'manual',
+    workDirView: 'host',
+  };
+  const toFile = draftWithWorkDirView(inside, 'file', virtualOptions);
+  assert.equal(toFile.draft.workDir, '/world');
+  assert.equal(toFile.draft.workDirView, 'file');
+  assert.equal(toFile.draft.directoryGeneration, 'gen-root-1');
+  assert.equal(toFile.reset, false);
+  assert.equal(toFile.notice, undefined);
+  const toHost = draftWithWorkDirView(toFile.draft, 'host', virtualOptions);
+  assert.equal(toHost.draft.workDir, '/srv/gsm-root/world');
+  assert.equal(toHost.draft.workDirView, 'host');
+  assert.equal(toHost.draft.directoryGeneration, undefined);
+  assert.equal(toHost.notice, undefined);
+
+  const outside = {
+    ...newWizardDraft(),
+    workDir: '/opt/other',
+    workDirSource: 'manual',
+    workDirView: 'host',
+  };
+  const fallback = draftWithWorkDirView(outside, 'file', virtualOptions);
+  assert.equal(fallback.reset, true);
+  assert.equal(fallback.draft.workDir, '/req-virtual');
+  assert.equal(fallback.draft.workDirView, 'file');
+  assert.match(fallback.notice ?? '', /不在当前授权根内/);
+  // 授权根本身不能作为实例目录；同样回退建议路径
+  const atRoot = {
+    ...newWizardDraft(),
+    workDir: '/srv/gsm-root',
+    workDirSource: 'manual',
+    workDirView: 'host',
+  };
+  const rootFallback = draftWithWorkDirView(atRoot, 'file', virtualOptions);
+  assert.equal(rootFallback.reset, true);
+  assert.equal(rootFallback.draft.workDir, '/req-virtual');
+  assert.match(rootFallback.notice ?? '', /授权根本身/);
+
+  // 代次不一致/缺少根时 file→host 不能把 / 字符串原样当宿主路径
+  const staleFile = {
+    ...newWizardDraft(),
+    workDir: '/world',
+    workDirSource: 'manual',
+    workDirView: 'file',
+    directoryGeneration: 'gen-old',
+    createDirectory: true,
+  };
+  const staleHost = draftWithWorkDirView(staleFile, 'host', virtualOptions);
+  assert.equal(staleHost.reset, true);
+  assert.equal(staleHost.draft.workDir, '');
+  assert.equal(staleHost.draft.createDirectory, false);
+  assert.match(staleHost.notice ?? '', /代次/);
+
+  const noRootFile = {
+    ...newWizardDraft(),
+    workDir: '/world',
+    workDirSource: 'manual',
+    workDirView: 'file',
+    directoryGeneration: 'gen-9',
+    createDirectory: true,
+  };
+  const noRootHost = draftWithWorkDirView(noRootFile, 'host', options);
+  assert.equal(noRootHost.reset, true);
+  assert.equal(noRootHost.draft.workDir, '');
+  assert.equal(noRootHost.draft.createDirectory, false);
+  assert.match(noRootHost.notice ?? '', /无法核实/);
+
+  const windowsFile = {
+    ...newWizardDraft(),
+    workDir: 'C:\\GSM\\world',
+    workDirSource: 'manual',
+    workDirView: 'file',
+    directoryGeneration: 'gen-win',
+  };
+  const windowsHost = draftWithWorkDirView(windowsFile, 'host', { ...options, os: 'windows' });
+  assert.equal(windowsHost.reset, true);
+  assert.equal(windowsHost.draft.workDir, '');
+  assert.match(windowsHost.notice ?? '', /无法核实/);
+
+  // 共享切换逻辑直接回归：同一代次才映射，否则清空
+  const direct = switchDirectoryView(
+    { path: '/world', view: 'file', generation: 'gen-root-1' },
+    'host',
+    virtualOptions,
+  );
+  assert.equal(direct.path, '/srv/gsm-root/world');
+  assert.equal(direct.reset, false);
+  assert.equal(directoryViewSwitchNotice(direct), undefined);
+  const directMissing = switchDirectoryView(
+    { path: '/world', view: 'file', generation: 'gen-root-1' },
+    'host',
+    options,
+  );
+  assert.equal(directMissing.reset, true);
+  assert.equal(directMissing.path, '');
+  assert.match(directoryViewSwitchNotice(directMissing) ?? '', /无法核实/);
+  const directLossy = switchDirectoryView(
+    { path: '/a//b', view: 'file', generation: 'gen-root-1' },
+    'host',
+    virtualOptions,
+  );
+  assert.equal(directLossy.reset, true);
+  assert.equal(directLossy.path, '');
+  assert.match(directoryViewSwitchNotice(directLossy) ?? '', /无法可靠转换/);
+  const directRoot = switchDirectoryView(
+    { path: '/', view: 'file', generation: 'gen-root-1' },
+    'host',
+    virtualOptions,
+  );
+  assert.equal(directRoot.reset, true);
+  assert.equal(directRoot.path, '');
+  assert.match(directoryViewSwitchNotice(directRoot) ?? '', /授权根本身/);
+
+  // 手填 file 路径不因 Options 刷新静默改绑代次
+  const manual = draftWithManualWorkDirInput(staleFile, '/other');
+  assert.equal(manual.directoryGeneration, 'gen-old');
+
+  // 尾随空格等无法无损表达的旧宿主路径保持宿主路径，不自动映射
+  assert.deepEqual(editableInstanceDirectory('/srv/gsm-root/old ', virtualOptions), {
+    path: '/srv/gsm-root/old ',
+    view: 'host',
+  });
+  assert.equal(instanceDirectoryDisplay('/srv/gsm-root/old ', virtualOptions).mapped, false);
+  const trailingVirtual = {
+    ...filled,
+    nodeId: 'node-1',
+    mode: 'native',
+    name: '生存服',
+    config: baseDraft().config,
+    workDir: '/req-virtual ',
+  };
+  assert.match(
+    validateWizardStep(3, trailingVirtual, { options: virtualOptions, nodeOs: 'linux' }).workDir,
+    /首尾不能有空格/,
+  );
+
+  // 旧实例宿主路径映射；根外保持宿主视图
+  assert.deepEqual(editableInstanceDirectory('/srv/gsm-root/old', virtualOptions), {
+    path: '/old',
+    view: 'file',
+    generation: 'gen-root-1',
+  });
+  assert.deepEqual(editableInstanceDirectory('/opt/old', virtualOptions), {
+    path: '/opt/old',
+    view: 'host',
+  });
+  const display = instanceDirectoryDisplay('/srv/gsm-root/old', virtualOptions);
+  assert.equal(display.path, '/old');
+  assert.equal(display.hostPath, '/srv/gsm-root/old');
+  assert.equal(display.mapped, true);
+  assert.equal(instanceDirectoryDisplay('/opt/old', virtualOptions).outsideRoot, true);
+  assert.equal(instanceDirectoryDisplay('/srv/gsm-root/old', options).mapped, false);
+});
+
+test('编辑只改预设：同代次 / 路径与宿主路径不算目录变化，换子路径算', () => {
+  const initial = {
+    gamePresetId: 'preset-a',
+    name: '生存服',
+    workDir: '/srv/gsm-root/game',
+    createDirectory: false,
+    config: { mode: 'native', startCommand: './run.sh' },
+    stopInput: '',
+    portChanges: [],
+  };
+  const sameHost = effectiveHostDirectory('/game', 'file', 'gen-root-1', virtualOptions);
+  assert.equal(sameHost, '/srv/gsm-root/game');
+  assert.deepEqual(
+    presetEditDiff(initial, {
+      ...initial,
+      gamePresetId: 'preset-b',
+      workDir: sameHost,
+    }),
+    { presetChanged: true, runtimeChanged: false, presetOnly: true },
+  );
+  const otherHost = effectiveHostDirectory('/other', 'file', 'gen-root-1', virtualOptions);
+  assert.equal(otherHost, '/srv/gsm-root/other');
+  assert.equal(
+    presetEditDiff(initial, {
+      ...initial,
+      gamePresetId: 'preset-b',
+      workDir: otherHost,
+    }).presetOnly,
+    false,
+  );
+  // 旧代次无法确认映射：按目录变化处理，不能静默当未变
+  const staleHost = effectiveHostDirectory('/game', 'file', 'gen-root-0', virtualOptions);
+  assert.equal(staleHost, undefined);
+  assert.equal(
+    presetEditDiff(initial, {
+      ...initial,
+      gamePresetId: 'preset-b',
+      workDir: staleHost,
+    }).presetOnly,
+    false,
+  );
+  // 创建勾选基线为 false：仅勾选创建也算运行配置变化
+  assert.equal(
+    presetEditDiff(initial, {
+      ...initial,
+      gamePresetId: 'preset-b',
+      workDir: sameHost,
+      createDirectory: true,
+    }).presetOnly,
+    false,
+  );
+  // 宿主视图保持原字符串（含尾随空白）精确比较
+  const spaced = { ...initial, workDir: '/srv/gsm-root/game ' };
+  assert.equal(
+    presetEditDiff(spaced, {
+      ...spaced,
+      gamePresetId: 'preset-b',
+      workDir: effectiveHostDirectory('/srv/gsm-root/game ', 'host', undefined, virtualOptions),
+    }).presetOnly,
+    true,
+  );
+  // 未编辑的宿主目录原样提交，不静默去掉合法尾随空白；已编辑保持旧 trim
+  assert.equal(submittedHostWorkDir('/srv/gsm-root/game ', '/srv/gsm-root/game '), '/srv/gsm-root/game ');
+  assert.equal(submittedHostWorkDir('/srv/gsm-root/other ', '/srv/gsm-root/game '), '/srv/gsm-root/other');
+});
+
+test('编辑 Docker：同代次宿主路径按 manual 匹配既有 host 挂载', () => {
+  const config = {
+    mode: 'docker',
+    image: 'local',
+    startCommand: 'bash run.sh',
+    ports: [],
+    mounts: [{ source: '/srv/gsm-root/game', target: '/data' }],
+  };
+  const features = featuresForMode(virtualOptions, 'docker');
+  assert.equal(
+    validateEditConfig(config, '生存服', features, '/srv/gsm-root/game', 'manual').mounts,
+    undefined,
+  );
+  assert.match(
+    validateEditConfig(config, '生存服', features, '/game', 'preview').mounts,
+    /工作目录/,
   );
 });
 
@@ -1376,7 +1753,10 @@ test('真实契约：创建载荷字段、操作状态与目录/选项形状与 
   const optionsSchema = schemas.NodeInstanceOptions;
   for (const key of [
     'basePath',
+    'hostBasePath',
+    'directoryGeneration',
     'suggestedPath',
+    'suggestedFilePath',
     'requestId',
     'modes',
     'directoryPreview',

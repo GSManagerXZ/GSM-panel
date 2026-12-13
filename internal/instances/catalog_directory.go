@@ -15,11 +15,14 @@ import (
 
 type OptionsView struct {
 	instancewire.Caps
-	NodeID        string `json:"nodeId"`
-	NodeName      string `json:"nodeName"`
-	BasePath      string `json:"basePath"`
-	SuggestedPath string `json:"suggestedPath"`
-	RequestID     string `json:"requestId"`
+	NodeID              string `json:"nodeId"`
+	NodeName            string `json:"nodeName"`
+	BasePath            string `json:"basePath"`
+	HostBasePath        string `json:"hostBasePath,omitempty"`
+	DirectoryGeneration string `json:"directoryGeneration,omitempty"`
+	SuggestedPath       string `json:"suggestedPath"`
+	SuggestedFilePath   string `json:"suggestedFilePath,omitempty"`
+	RequestID           string `json:"requestId"`
 }
 
 type DirectoryPage struct {
@@ -66,6 +69,11 @@ func (s *Service) catalogEffectiveBase(ctx context.Context, actor Actor, node, b
 func (s *Service) catalogNodeOptions(ctx context.Context, actor Actor, node, name, base string, c instancewire.Caps) (OptionsView, error) {
 	base = s.catalogEffectiveBase(ctx, actor, node, base, c)
 	options := catalogOptions(node, name, base, c)
+	if c.OS == "linux" && base != "" {
+		options.HostBasePath = base
+		options.SuggestedFilePath = catalogJoin(c.OS, c.FileRoot, options.RequestID)
+		options.DirectoryGeneration = c.DirectoryGeneration
+	}
 	if err := actor.check(true); err != nil {
 		return OptionsView{}, err
 	}
@@ -91,7 +99,7 @@ func (s *Service) SetBase(ctx context.Context, actor Actor, node, base string) (
 		return OptionsView{}, err
 	}
 	if c.OS == "linux" {
-		return OptionsView{}, catalogInvalid("Linux 默认目录跟随节点脚本的文件授权根，请在创建时填写自定义路径")
+		return OptionsView{}, catalogInvalid("Linux 默认目录使用节点脚本授权根的文件视图，请在创建时填写根内路径或显式选择宿主路径")
 	}
 	if base != "" && !catalogAbsolute(c.OS, base) {
 		return OptionsView{}, catalogInvalid("目录起点须为目标节点的宿主绝对路径")
