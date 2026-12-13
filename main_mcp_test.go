@@ -95,6 +95,38 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 	if _, ok := property(t, logs, "properties")["body"]; ok {
 		t.Fatal("没有请求体的操作不应列出 body")
 	}
+	if _, ok := query["required"]; ok {
+		t.Fatalf("没有必填查询参数的操作不应把 query 标为必填：%v", query)
+	}
+
+	catalog := schemaOf(t, "getSteamDeploymentCatalog")
+	if fmt.Sprint(catalog["required"]) != "[query]" {
+		t.Fatalf("getSteamDeploymentCatalog 存在必填查询参数时顶层 required 应只含 query：%v", catalog["required"])
+	}
+	catalogQuery := property(t, property(t, catalog, "properties"), "query")
+	if !member(catalogQuery["required"], "nodeId") {
+		t.Fatalf("getSteamDeploymentCatalog 的 query.required 应包含 nodeId：%v", catalogQuery["required"])
+	}
+
+	deleteAccount := schemaOf(t, "deleteSteamAccount")
+	if fmt.Sprint(deleteAccount["required"]) != "[pathParams query]" {
+		t.Fatalf("deleteSteamAccount 的顶层 required 应包含 pathParams 与 query：%v", deleteAccount["required"])
+	}
+	deleteQuery := property(t, property(t, deleteAccount, "properties"), "query")
+	if !member(deleteQuery["required"], "requestId") {
+		t.Fatalf("deleteSteamAccount 的 query.required 应包含 requestId：%v", deleteQuery["required"])
+	}
+
+	readFile := schemaOf(t, "readInstanceFileText")
+	if fmt.Sprint(readFile["required"]) != "[pathParams query]" {
+		t.Fatalf("readInstanceFileText 的顶层 required 应包含 pathParams 与 query：%v", readFile["required"])
+	}
+	readQuery := property(t, property(t, readFile, "properties"), "query")
+	for _, name := range []string{"path", "scopeVersion"} {
+		if !member(readQuery["required"], name) {
+			t.Fatalf("readInstanceFileText 的 query.required 应包含 %s：%v", name, readQuery["required"])
+		}
+	}
 
 	deploy := schemaOf(t, "deploySteamGame")
 	body := property(t, property(t, deploy, "properties"), "body")
@@ -274,6 +306,72 @@ func TestDecodeInstanceLogPageMakesLogsReadable(t *testing.T) {
 	decodeInstanceLogPage(&empty)
 	if empty.Text != "" || string(empty.Body) != "{}" {
 		t.Fatalf("空日志页应得到空文本：%+v", empty)
+	}
+
+	cases := []struct {
+		name   string
+		chunks []any
+		want   string
+	}{
+		{
+			name: "交错流拆分多字节字符",
+			chunks: []any{
+				chunk("stdout", []byte{0xe6}),
+				chunk("stderr", []byte("warning\n")),
+				chunk("stdout", []byte{0x9c, 0x8d}),
+			},
+			want: "[stderr]\nwarning\n[stdout]\n服",
+		},
+		{
+			name: "带前缀文本的交错流拆分",
+			chunks: []any{
+				chunk("stdout", []byte{'a', 0xe6}),
+				chunk("stderr", []byte("warning\n")),
+				chunk("stdout", []byte{0x9c, 0x8d}),
+			},
+			want: "[stdout]\na[stderr]\nwarning\n[stdout]\n服",
+		},
+		{
+			name: "页尾残留交错流孤立半字节冲刷",
+			chunks: []any{
+				chunk("stdout", []byte{0xe6, 0x9c}),
+				chunk("stderr", []byte("warn\n")),
+			},
+			want: "[stderr]\nwarn\n[stdout]\n\uFFFD",
+		},
+		{
+			name: "页尾残留当前流孤立半字节不重复流标记",
+			chunks: []any{
+				chunk("stdout", []byte{'o', 'k', 0xe6}),
+			},
+			want: "[stdout]\nok\uFFFD",
+		},
+		{
+			name: "同流非法 Base64 先冲刷本流残片且不影响另一流",
+			chunks: []any{
+				chunk("stdout", []byte{0xe6}),
+				chunk("stderr", []byte{0xe9}),
+				map[string]any{"sequence": "3", "stream": "stdout", "dataBase64": "not base64"},
+				chunk("stderr", []byte{0x94, 0x99}),
+			},
+			want: "[stdout]\n\uFFFD[存在无法解码的日志块]\n[stderr]\n错",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"chunks": tc.chunks})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := mcpAPIResult{HTTPStatus: http.StatusOK, ContentType: "application/json", Body: raw}
+			decodeInstanceLogPage(&got)
+			if got.Text != tc.want {
+				t.Fatalf("got %q, want %q", got.Text, tc.want)
+			}
+			if string(got.Body) != "{}" {
+				t.Fatalf("解码后应移除 chunks，保留其余字段：%s", got.Body)
+			}
+		})
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
@@ -285,6 +286,7 @@ func mcpToolSchema(spec *openapi3.T, operation mcpAPIOperation) (json.RawMessage
 	query := map[string]any{"type": "object", "properties": queryProperties, "additionalProperties": true}
 	if len(queryRequired) > 0 {
 		query["required"] = queryRequired
+		required = append(required, "query")
 	}
 	properties["query"] = query
 	if request := operation.operation.RequestBody; request != nil && request.Value != nil {
@@ -468,30 +470,52 @@ func decodeInstanceLogPage(result *mcpAPIResult) {
 		return
 	}
 	var text strings.Builder
-	previous := ""
-	pending := []byte{}
-	flush := func() {
-		if len(pending) > 0 {
-			text.WriteString(strings.ToValidUTF8(string(pending), "\uFFFD"))
-			pending = nil
+	currentStream := ""
+	hasStream := false
+	write := func(stream, content string) {
+		if content == "" {
+			return
+		}
+		if !hasStream || stream != currentStream {
+			currentStream = stream
+			hasStream = true
+			fmt.Fprintf(&text, "[%s]\n", stream)
+		}
+		text.WriteString(content)
+	}
+	pending := map[string][]byte{}
+	flushPending := func(stream string) {
+		if rem := pending[stream]; len(rem) > 0 {
+			write(stream, strings.ToValidUTF8(string(rem), "\uFFFD"))
+			delete(pending, stream)
 		}
 	}
 	for _, chunk := range *page.Chunks {
-		if chunk.Stream != previous {
-			flush()
-			previous = chunk.Stream
-			fmt.Fprintf(&text, "[%s]\n", chunk.Stream)
-		}
 		raw, err := base64.StdEncoding.DecodeString(chunk.Data)
 		if err != nil {
-			flush()
-			text.WriteString("[存在无法解码的日志块]\n")
+			flushPending(chunk.Stream)
+			write(chunk.Stream, "[存在无法解码的日志块]\n")
 			continue
 		}
-		// 同一输出流的 UTF-8 字符可能跨块，按流合并后再解码。
-		pending = append(pending, raw...)
+		// 同一输出流的 UTF-8 字符可能跨块且可能被另一条流交错，按流保留未完成字节。
+		buf := raw
+		if rem := pending[chunk.Stream]; len(rem) > 0 {
+			buf = append(rem, raw...)
+		}
+		decoded, rem := decodeUTF8Prefix(buf)
+		if len(rem) > 0 {
+			pending[chunk.Stream] = rem
+		} else {
+			delete(pending, chunk.Stream)
+		}
+		write(chunk.Stream, decoded)
 	}
-	flush()
+	if hasStream {
+		flushPending(currentStream)
+	}
+	for _, stream := range slices.Sorted(maps.Keys(pending)) {
+		flushPending(stream)
+	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(result.Body, &fields); err != nil {
 		return
@@ -503,6 +527,24 @@ func decodeInstanceLogPage(result *mcpAPIResult) {
 	}
 	result.Body = encoded
 	result.Text = text.String()
+}
+
+// decodeUTF8Prefix 从字节流中解出所有完整字符及已确定的非法字节序列，
+// 末尾若存在合法但未完成的多字节 UTF-8 前缀（最多 3 字节）则原样留待后续同流拼接。
+func decodeUTF8Prefix(data []byte) (string, []byte) {
+	i := 0
+	for i < len(data) && utf8.FullRune(data[i:]) {
+		_, size := utf8.DecodeRune(data[i:])
+		i += size
+	}
+	var decoded string
+	if i > 0 {
+		decoded = strings.ToValidUTF8(string(data[:i]), "\uFFFD")
+	}
+	if i == len(data) {
+		return decoded, nil
+	}
+	return decoded, slices.Clone(data[i:])
 }
 
 func dispatchMCPAPI(ctx context.Context, router *gin.Engine, operation mcpAPIOperation, input mcpAPICall, principal store.User, authorization string) (mcpAPIResult, error) {

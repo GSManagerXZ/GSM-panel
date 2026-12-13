@@ -6,7 +6,7 @@
 
 1. `get_panel_version`：确认连到了预期的面板。
 2. `listNodes`：`body.nodes[]` 里有节点编号 `id` 和 `status`。离线或维护中的节点不要派发操作。
-3. 按需读节点的能力自述：`getNodeInstanceOptions`（运行方式、节点本地已有的镜像、每种方式支持的能力和缺失原因）、`listNodePlugins`（插件、版本、可提交的动作）、`getNodePortPool`（可自动分配的端口范围）。
+3. 按需读节点的能力自述：`getNodeInstanceOptions`（运行方式、节点本地已有的镜像、目录起点与 Linux 文件授权根/代次、每种方式支持的能力和缺失原因）、`listNodePlugins`（插件、版本、可提交的动作）、`getNodePortPool`（可自动分配的端口范围）。
 
 后面每一步能做什么，都以这些运行时回执为准。
 
@@ -80,7 +80,8 @@ API Key 等同于签发它的账号。超级管理可以调用全部工具；普
    - `body.games[]` 每项有 `marketGameId`、`name`、`appId`、`anonymous`、`startCommand`、`ports`、`launchWarning`、`hint`。`startCommand` 为空表示这款游戏没有可确认的启动命令，不要直接部署，先和用户确定启动命令再传。`launchWarning` 和 `hint` 是运行依赖和注意事项，部署前读给用户。
 3. **和用户确认三件事**：部署哪一款、实例名称、安装目录。`anonymous` 为 `false` 的游戏需要 Steam 账号，先用 `listSteamAccounts` 看该节点有没有可用账号，没有就请用户先在面板里添加。
 4. **提交部署**：`deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory`，默认匿名登录。返回 202，`body.operationId` 就是你传的 `requestId`。
-   - `directory` 是节点上的绝对路径。目录可以尚不存在，节点会创建它，游戏文件放在其下的 `server` 子目录。
+   - `directory` 默认按节点宿主绝对路径解释（省略 `directoryView`）；目录可以尚不存在，节点会创建它，游戏文件放在其下的 `server` 子目录。
+   - **Linux 文件授权根视图**：若 `getNodeInstanceOptions` 返回了 `fileRoot: "/"`、`directoryBinding: true` 与非空 `directoryGeneration`，也可以在授权根内传 `/<子目录>`（如 `suggestedFilePath`），并**成对**带上 `directoryView: "file"` 和该 `directoryGeneration`；不要把 `"/"` 本身作为目录，新目录须是已有父目录下的单级子目录。使用授权根外路径或节点无文件授权时，省略 `directoryView` 并传宿主绝对路径。同样规则也适用于 `createInstance` / `editInstance` 的 `workDir`。
 5. **等安装**：`getSteamDeploymentOperation`，`pathParams.operationId` 填操作编号，轮询到终态。
    - Linux 节点的进度依次是“正在连接 Steam”“正在准备游戏文件”“正在下载游戏”（带 `bytes` 和 `totalBytes`）、“正在为校验连接 Steam”“已连接 Steam，等待校验进度”。下载和校验是两次独立运行，所以进度会走两遍，属于正常现象。
    - `succeeded` 时 `body.instanceId` 是新建的实例编号；`failed` 时 `body.error` 是原因。
@@ -104,6 +105,8 @@ API Key 等同于签发它的账号。超级管理可以调用全部工具；普
 | 提交了什么 | 面板返回 |
 | --- | --- |
 | `createDirectory: true`，节点没有目录归属绑定 | 400“当前节点无法创建带身份绑定的新目录；可手填已存在的宿主目录” |
+| Linux `directoryView: "file"` 直接传 `"/"` | 400“不能直接使用文件授权根作为实例/部署目录，请选择根下的独立子目录” |
+| `directoryView: "file"` 缺 `directoryGeneration` 或授权根已换代 | 400“文件视图需要当前授权代次，请重新选择目录”（先重读 `getNodeInstanceOptions`） |
 | Docker 运行方式带 `recordLogs` | 400“实例配置字段 recordLogs 无效或当前方式不支持” |
 | 对未运行的实例发 `stop` | 409“无法确认可停止的原运行代次” |
 | 同一 `requestId` 换了载荷再提交 | 409 冲突，换新的 UUID |
