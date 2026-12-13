@@ -35,6 +35,10 @@ import {
   resourceStateNotice,
   sampleTimeText,
   shouldApplyResourceResponse,
+  usageStrokeColor,
+  recentHistoryDomain,
+  nearestTimedValue,
+  formatCompactSampleClock,
 } from '../src/components/nodeResources/model.ts';
 
 function validView() {
@@ -300,4 +304,44 @@ test('历史区间与时间轴：UTC 分钟、排他 to、无有效点返回空'
   assert.equal(formatUtcClock('2026-12-13T05:07:00Z'), '05:07');
   assert.equal(formatUtcClock('bad'), '—');
   assert.equal(historyDomain('bad', '2026-12-13T01:00:00Z'), null);
+});
+
+test('视觉色阶、近期趋势窗口与悬停采样点查找：严格遵循缺失不插值', () => {
+  assert.equal(usageStrokeColor(null, 'primary'), 'var(--semi-color-fill-2)');
+  assert.equal(usageStrokeColor(42, 'info'), 'var(--semi-color-info)');
+  assert.equal(usageStrokeColor(78, 'primary'), 'var(--semi-color-warning)');
+  assert.equal(usageStrokeColor(92, 'primary'), 'var(--semi-color-danger)');
+
+  const fullHistory = {
+    from: '2026-12-12T00:00:00Z',
+    to: '2026-12-13T00:00:00Z',
+    stepSeconds: 60,
+    points: [
+      { at: '2026-12-12T23:10:00Z', cpuUsagePercent: 20, memoryUsagePercent: 40, receiveBytesPerSecond: null, sendBytesPerSecond: null, readBytesPerSecond: null, writeBytesPerSecond: null },
+      { at: '2026-12-12T23:50:00Z', cpuUsagePercent: 30, memoryUsagePercent: 42, receiveBytesPerSecond: null, sendBytesPerSecond: null, readBytesPerSecond: null, writeBytesPerSecond: null },
+    ],
+  };
+  const recent = recentHistoryDomain(fullHistory, 120);
+  assert.equal(recent.toMs - recent.fromMs, 120 * 60_000);
+
+  const oldOnlyHistory = {
+    ...fullHistory,
+    points: [
+      { at: '2026-12-12T02:00:00Z', cpuUsagePercent: 10, memoryUsagePercent: 20, receiveBytesPerSecond: null, sendBytesPerSecond: null, readBytesPerSecond: null, writeBytesPerSecond: null },
+      { at: '2026-12-12T02:01:00Z', cpuUsagePercent: 12, memoryUsagePercent: 20, receiveBytesPerSecond: null, sendBytesPerSecond: null, readBytesPerSecond: null, writeBytesPerSecond: null },
+    ],
+  };
+  const fallback = recentHistoryDomain(oldOnlyHistory, 120);
+  assert.equal(fallback.toMs - fallback.fromMs, 24 * 60 * 60_000);
+
+  const series = [
+    { t: 100_000, value: 10 },
+    { t: 220_000, value: 30 },
+  ];
+  assert.equal(nearestTimedValue(series, 110_000, 45_000)?.value, 10);
+  assert.equal(nearestTimedValue(series, 160_000, 30_000), null);
+
+  assert.equal(formatCompactSampleClock(null), '—');
+  assert.equal(formatCompactSampleClock('bad'), '—');
+  assert.match(formatCompactSampleClock('2026-12-13T05:07:09Z'), /^\d{2}:\d{2}:\d{2}$/);
 });

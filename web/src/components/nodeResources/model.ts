@@ -639,3 +639,95 @@ export function shouldApplyResourceResponse(input: {
     input.requestNodeId === input.currentNodeId
   );
 }
+
+export type ResourceVisualTone = 'primary' | 'info' | 'success' | 'warning';
+
+const BASE_STROKE_TOKENS: Record<ResourceVisualTone, string> = {
+  primary: 'var(--semi-color-primary)',
+  info: 'var(--semi-color-info)',
+  success: 'var(--semi-color-success)',
+  warning: 'var(--semi-color-warning)',
+};
+
+/**
+ * 负载环形/条形仪表语义色：严格引用 Semi 语义变量；缺失值灰轨，高负载升级琥珀/红。
+ */
+export function usageStrokeColor(
+  percent: number | null,
+  baseTone: ResourceVisualTone = 'primary',
+): string {
+  if (percent === null || !Number.isFinite(percent)) {
+    return 'var(--semi-color-fill-2)';
+  }
+  if (percent >= 90) {
+    return 'var(--semi-color-danger)';
+  }
+  if (percent >= 75) {
+    return 'var(--semi-color-warning)';
+  }
+  return BASE_STROKE_TOKENS[baseTone];
+}
+
+/**
+ * 紧凑趋势图时间窗口：若近 windowMinutes 内至少有两个有效点则聚焦近期起伏，
+ * 否则回退完整 24 小时区间，不丢弃早些时候保留的历史点。
+ */
+export function recentHistoryDomain(
+  history: NodeResourceHistory,
+  windowMinutes = 120,
+): ChartDomain | null {
+  const full = historyDomain(history.from, history.to);
+  if (full === null) {
+    return null;
+  }
+  const windowMs = Math.max(5, windowMinutes) * 60_000;
+  if (full.toMs - full.fromMs <= windowMs) {
+    return full;
+  }
+  const recentFrom = full.toMs - windowMs;
+  let recentCount = 0;
+  for (const point of history.points) {
+    const t = Date.parse(point.at);
+    if (Number.isFinite(t) && t >= recentFrom && t < full.toMs) {
+      recentCount += 1;
+      if (recentCount >= 2) {
+        return { fromMs: recentFrom, toMs: full.toMs };
+      }
+    }
+  }
+  return full;
+}
+
+/** 在严格步长容差内查找最接近 targetMs 的采样点；缺失分钟返回 null，绝不跨缺口插值。 */
+export function nearestTimedValue(
+  values: TimedValue[],
+  targetMs: number,
+  toleranceMs: number,
+): TimedValue | null {
+  if (!Number.isFinite(targetMs) || toleranceMs <= 0 || values.length === 0) {
+    return null;
+  }
+  let best: TimedValue | null = null;
+  let bestDelta = Infinity;
+  for (const item of values) {
+    const delta = Math.abs(item.t - targetMs);
+    if (delta <= toleranceMs && delta < bestDelta) {
+      best = item;
+      bestDelta = delta;
+    }
+  }
+  return best;
+}
+
+/** 卡片底部用的紧凑采样时钟（本地时间 HH:mm:ss），不完整时间戳回退 — */
+export function formatCompactSampleClock(sampledAt: string | null): string {
+  if (sampledAt === null) {
+    return '—';
+  }
+  const date = new Date(sampledAt);
+  if (Number.isNaN(date.getTime())) {
+    return '—';
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}

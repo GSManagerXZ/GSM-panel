@@ -734,7 +734,260 @@
   flex: 1 1 340px;
 }
 
-/* 单节点工作区：插件 / 节点设置同页切换 */
+/* 节点名册大卡片布局（桌面一行两个，内嵌实时资源监控） */
+
+.rosterSummaryBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 10px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  font-size: 12.5px;
+  color: var(--semi-color-text-1);
+}
+
+.rosterSummaryItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.rosterSummaryItem strong {
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.rosterSummaryHint {
+  margin-left: auto;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.rosterGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.rosterSkeletonCard {
+  padding: 20px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.rosterCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 6px 16px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.rosterCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 34%, var(--semi-color-border));
+  box-shadow:
+    0 2px 6px color-mix(in srgb, var(--semi-color-black) 6%, transparent),
+    0 10px 24px color-mix(in srgb, var(--semi-color-black) 4%, transparent);
+}
+
+.rosterCard[data-status='offline'] {
+  border-color: color-mix(in srgb, var(--semi-color-danger) 30%, var(--semi-color-border));
+}
+
+.rosterCard[data-status='maintenance'] {
+  border-color: color-mix(in srgb, var(--semi-color-warning) 34%, var(--semi-color-border));
+}
+
+.rosterCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rosterIdentity {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.rosterIconBox {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  border: 1px solid var(--semi-color-border);
+}
+
+.rosterIconBox[data-tone='green'] {
+  background-color: color-mix(in srgb, var(--semi-color-success) 13%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-success) 28%, transparent);
+  color: var(--semi-color-success);
+}
+
+.rosterIconBox[data-tone='red'] {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-danger) 28%, transparent);
+  color: var(--semi-color-danger);
+}
+
+.rosterIconBox[data-tone='amber'] {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 30%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.rosterTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.rosterTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.rosterNameBtn {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--semi-color-text-0);
+  font-size: 16px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rosterNameBtn:hover {
+  color: var(--semi-color-primary);
+}
+
+.rosterMetaRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.rosterEndpoint {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.rosterHeadActions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rosterFacts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rosterFactChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.rosterFactChip strong {
+  color: var(--semi-color-text-0);
+  font-weight: 600;
+}
+
+.rosterReason {
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-danger) 24%, var(--semi-color-border));
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 50%, var(--semi-color-bg-1));
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.rosterMonitorSection {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.rosterCardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--semi-color-border);
+  min-width: 0;
+}
+
+.rosterNodeId {
+  color: var(--semi-color-text-3);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 52%;
+}
+
+.rosterDetailBtn {
+  flex: none;
+  font-size: 12px;
+}
+
+/* 单节点工作区：插件 / 资源监控 / 节点设置同页切换 */
 
 .viewSwitch {
   align-self: flex-start;
@@ -749,6 +1002,17 @@
 
 .viewGroup[hidden] {
   display: none;
+}
+
+@media (max-width: 980px) {
+  .rosterGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rosterSummaryHint {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 900px) {
@@ -767,6 +1031,10 @@
 
 @media (max-width: 640px) {
   .heroCard {
+    padding: 14px;
+  }
+
+  .rosterCard {
     padding: 14px;
   }
 

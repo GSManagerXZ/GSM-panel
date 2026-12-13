@@ -65,6 +65,8 @@ const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
 
 /** 实例列表两种角色都有；详情由列表进入，归属由后端校验 */
 const INSTANCE_ROUTE: PanelRoute = 'instances';
+/** 节点管理仅超级管理可见；允许通过 #/nodes/{nodeId} 直接定位节点详情 */
+const NODE_ROUTE: PanelRoute = 'nodes';
 
 export function isAdminRoute(route: PanelRoute): boolean {
   return ADMIN_ROUTES.has(route);
@@ -78,6 +80,8 @@ export interface PanelLocation {
   route: PanelRoute;
   /** 实例详情路径里的实例 ID；仅 route=instances 时出现 */
   instanceId?: string;
+  /** 节点详情路径里的节点 ID；仅 route=nodes 时出现 */
+  nodeId?: string;
 }
 
 /** 是否处于实例详情页；该页自身已有骨架屏、操作状态与实时流指示，不展示顶部全局加载条 */
@@ -110,6 +114,9 @@ function locationFromHash(hash: string): PanelLocation | null {
   if (route === INSTANCE_ROUTE && second !== undefined && second !== '') {
     return { route, instanceId: decodeSegment(second) };
   }
+  if (route === NODE_ROUTE && second !== undefined && second !== '') {
+    return { route, nodeId: decodeSegment(second) };
+  }
   return { route };
 }
 
@@ -117,11 +124,18 @@ export function locationHash(location: PanelLocation): string {
   if (location.route === INSTANCE_ROUTE && location.instanceId !== undefined) {
     return `${ROUTE_HASH.instances}/${encodeURIComponent(location.instanceId)}`;
   }
+  if (location.route === NODE_ROUTE && location.nodeId !== undefined && location.nodeId !== '') {
+    return `${ROUTE_HASH.nodes}/${encodeURIComponent(location.nodeId)}`;
+  }
   return ROUTE_HASH[location.route];
 }
 
 export function instanceHash(instanceId: string): string {
   return `${ROUTE_HASH.instances}/${encodeURIComponent(instanceId)}`;
+}
+
+export function nodeHash(nodeId: string): string {
+  return `${ROUTE_HASH.nodes}/${encodeURIComponent(nodeId)}`;
 }
 
 /**

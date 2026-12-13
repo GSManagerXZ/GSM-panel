@@ -108,22 +108,31 @@
 
 .metricGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 
 .metric {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 15px 16px;
   border: 1px solid var(--semi-color-border);
   border-radius: 12px;
   background-color: var(--semi-color-bg-1);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
+  transition: border-color 150ms ease;
+}
+
+.metric:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 26%, var(--semi-color-border));
+}
+
+.metricProgress {
+  margin-top: -2px;
 }
 
 .metricHead {
@@ -299,7 +308,7 @@
   flex-direction: column;
   justify-content: space-between;
   width: 52px;
-  height: 126px;
+  height: 132px;
   color: var(--semi-color-text-3);
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 10px;
@@ -314,11 +323,84 @@
   min-width: 0;
 }
 
+.chartInteractiveArea {
+  position: relative;
+  width: 100%;
+  height: 132px;
+  cursor: crosshair;
+}
+
 .chartSvg {
   display: block;
   width: 100%;
-  height: 126px;
+  height: 132px;
   overflow: visible;
+}
+
+.chartCrosshair {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background-color: color-mix(in srgb, var(--semi-color-primary) 55%, var(--semi-color-border));
+  pointer-events: none;
+}
+
+.chartHoverTip {
+  position: absolute;
+  top: 6px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 126px;
+  padding: 7px 9px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--semi-color-bg-2) 94%, transparent);
+  box-shadow: var(--semi-shadow-elevated);
+  pointer-events: none;
+  transform: translateX(10px);
+  backdrop-filter: blur(8px);
+}
+
+.chartHoverTip[data-align='right'] {
+  transform: translateX(calc(-100% - 10px));
+}
+
+.chartHoverTime {
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.chartHoverRows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.chartHoverRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.chartHoverLabel {
+  color: var(--semi-color-text-2);
+}
+
+.chartHoverVal {
+  margin-left: auto;
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .chartGridLine {
@@ -675,9 +757,393 @@
   overflow-wrap: anywhere;
 }
 
+/* 卡片级实时资源监控面板（大卡片与首页概览复用） */
+
+.cardMonitor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cardMonitor[data-stale='true'] .gaugeRow,
+.cardMonitor[data-stale='true'] .ioStripGrid {
+  opacity: 0.72;
+}
+
+.cardMonitorStatusRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardMonitorBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cardMonitorStateLabel {
+  color: var(--semi-color-text-1);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.cardMonitorClock {
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardMonitorSkeleton {
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.cardMonitorEmpty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.cardMonitorEmptyHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardMonitorEmptyIcon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--semi-color-text-2);
+}
+
+.cardMonitorEmptyTitle {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cardMonitorRetry {
+  margin-left: auto;
+}
+
+.cardMonitorEmptyDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.gaugeRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.gaugeTile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+  transition: border-color 140ms ease;
+}
+
+.gaugeTile:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 28%, var(--semi-color-border));
+}
+
+.gaugeTop {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.gaugeRingWrap {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ringPct {
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.gaugeInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.gaugeLabelRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gaugeIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+}
+
+.gaugeIcon[data-tone='info'] {
+  background-color: var(--semi-color-info-light-default);
+  color: var(--semi-color-info);
+}
+
+.gaugeIcon[data-tone='success'] {
+  background-color: color-mix(in srgb, var(--semi-color-success) 15%, transparent);
+  color: var(--semi-color-success);
+}
+
+.gaugeIcon[data-tone='warning'] {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 16%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.gaugeTitle {
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gaugeExact {
+  margin-left: auto;
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gaugeSub {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gaugeMemLine {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gaugeMemSep,
+.gaugeMemTotal {
+  color: var(--semi-color-text-2);
+  font-weight: 500;
+}
+
+.gaugeMetaRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gaugeHint {
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coreMiniTrigger {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 999px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-primary);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.coreMiniTrigger:hover {
+  border-color: var(--semi-color-primary);
+  background-color: var(--semi-color-primary-light-default);
+}
+
+/* 迷你微趋势图 */
+
+.sparklineWrap {
+  width: 100%;
+  overflow: hidden;
+}
+
+.sparklineSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sparklineMidline {
+  stroke: var(--semi-color-border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.55;
+}
+
+.sparklineLine {
+  fill: none;
+  stroke: var(--semi-color-primary);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sparklineLine[data-tone='primary'] {
+  stroke: var(--semi-color-primary);
+}
+
+.sparklineLine[data-tone='info'] {
+  stroke: var(--semi-color-info);
+}
+
+.sparklineLine[data-tone='success'] {
+  stroke: var(--semi-color-success);
+}
+
+.sparklineLine[data-tone='warning'] {
+  stroke: var(--semi-color-warning);
+}
+
+.sparklineEmpty {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.sparklineEmptyLine {
+  display: block;
+  width: 100%;
+  height: 1px;
+  border-top: 1px dashed var(--semi-color-border);
+  opacity: 0.7;
+}
+
+/* I/O 实时吞吐双胶囊条 */
+
+.ioStripGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.ioStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.ioStripLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ioStripTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ioStripLabel {
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ioStripRates {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--semi-color-text-0);
+}
+
+.ioRateItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.ioStripSpark {
+  flex: none;
+  width: 72px;
+}
+
 @media (max-width: 900px) {
   .metricGrid {
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .chartMeta {
@@ -724,5 +1190,10 @@
 
   .chartTimeAxis {
     font-size: 9.5px;
+  }
+
+  .gaugeRow,
+  .ioStripGrid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

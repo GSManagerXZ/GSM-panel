@@ -1,44 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Button,
-  Dropdown,
-  Empty,
-  Skeleton,
-  Table,
-  Tag,
-  Toast,
-  Typography,
-} from '@douyinfe/semi-ui';
-import { InlineNotice } from '../../components/InlineNotice';
-import { ToastNotice } from '../../components/ToastNotice';
-import {
-  IconDelete,
-  IconEdit,
-  IconLink,
-  IconMore,
-  IconPlus,
-  IconRefresh,
-  IconUnlink,
-} from '@douyinfe/semi-icons';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Empty, Skeleton, Toast } from '@douyinfe/semi-ui';
+import { IconPlus, IconRefresh } from '@douyinfe/semi-icons';
 import { ApiError } from '../../api/http';
 import type { PanelNodeMode } from '../../api/nodeMode';
 import { nodesApi, type NodeRecord } from '../../api/nodes';
+import { InlineNotice } from '../../components/InlineNotice';
+import { useMultiNodeResources } from '../../components/nodeResources/useMultiNodeResources';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
-import { formatUtc, messageOf } from '../../lib/format';
+import { ToastNotice } from '../../components/ToastNotice';
+import { messageOf } from '../../lib/format';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
+import { ConfirmDialog } from './ConfirmDialog';
+import { isUncertainNodeStatus } from './model';
 import { NodeDetail } from './NodeDetail';
 import { NodeFormDialog } from './NodeFormDialog';
 import { NodeModePanel } from './NodeModePanel';
-import { ConfirmDialog } from './ConfirmDialog';
-import {
-  apiVersionText,
-  connectionActionMeta,
-  isUncertainNodeStatus,
-  locationText,
-  nodeStatusMeta,
-  transportOf,
-} from './model';
+import { NodeRosterCard } from './NodeRosterCard';
 import styles from '../page.module.css';
 import local from './nodes.module.css';
 
@@ -54,12 +32,19 @@ interface ConfirmState {
   node: NodeRecord;
 }
 
+interface NodesPageProps {
+  /** 从外部路由（#/nodes/{nodeId}）传入的待查看节点 ID */
+  selectedNodeId?: string;
+  /** 选中或返回名册时同步路由 */
+  onSelectNode?: (nodeId: string | null) => void;
+}
+
 /**
  * 节点名册与节点模式。页面与接口都只对超级管理开放：普通用户在路由层就被退回概览，
  * 不会挂载本页，也不会触发节点请求。单节点（含临时预览）直接进入目标节点工作区，
- * 插件为默认视图，同页可切节点设置；多节点保留名册与详情。
+ * 插件为默认视图，同页可切资源监控与节点设置；多节点采用一行两个大卡片布局并集成实时资源监控。
  */
-export function NodesPage() {
+export function NodesPage({ selectedNodeId, onSelectNode }: NodesPageProps) {
   const {
     view,
     viewPhase,
@@ -77,7 +62,8 @@ export function NodesPage() {
   const singleView = preview.active || view?.mode === 'single';
   const [savingMode, setSavingMode] = useState(false);
 
-  const [selectedNode, setSelectedNode] = useState<NodeRecord | null>(null);
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<NodeRecord | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingNode, setEditingNode] = useState<NodeRecord | null>(null);
@@ -89,6 +75,61 @@ export function NodesPage() {
   const headingRef = useRef<HTMLDivElement>(null);
   const wasDetail = useRef(false);
 
+  const activeNodeId =
+    selectedNodeId !== undefined && selectedNodeId !== ''
+      ? selectedNodeId
+      : internalSelectedId;
+
+  const selectedNode = useMemo(() => {
+    if (activeNodeId === null) {
+      return null;
+    }
+    const found = nodes.find((item) => item.id === activeNodeId);
+    if (found !== undefined) {
+      return found;
+    }
+    if (selectedSnapshot !== null && selectedSnapshot.id === activeNodeId) {
+      return selectedSnapshot;
+    }
+    return null;
+  }, [activeNodeId, nodes, selectedSnapshot]);
+
+  const selectNode = (node: NodeRecord | null) => {
+    if (node === null) {
+      setInternalSelectedId(null);
+      setSelectedSnapshot(null);
+      onSelectNode?.(null);
+    } else {
+      setInternalSelectedId(node.id);
+      setSelectedSnapshot(node);
+      onSelectNode?.(node.id);
+    }
+  };
+
+  const nodeIds = useMemo(() => nodes.map((item) => item.id), [nodes]);
+  const rosterMonitoringEnabled = !singleView && selectedNode === null && nodes.length > 0;
+  const resources = useMultiNodeResources({
+    enabled: rosterMonitoringEnabled,
+    nodeIds,
+    includeHistory: true,
+  });
+
+  const summary = useMemo(() => {
+    let online = 0;
+    let offline = 0;
+    let maintenance = 0;
+    for (const item of nodes) {
+      if (item.status === 'online') {
+        online += 1;
+      } else if (item.status === 'maintenance') {
+        maintenance += 1;
+      } else {
+        offline += 1;
+      }
+    }
+    return { total: nodes.length, online, offline, maintenance };
+  }, [nodes]);
+
   /** 正式模式切换：前后端都按已登记节点数判断；预览期间不提供该操作 */
   const handleSaveMode = async (mode: PanelNodeMode) => {
     if (savingMode || preview.active) {
@@ -98,13 +139,13 @@ export function NodesPage() {
     setNotice(null);
     try {
       const saved = await setMode(mode);
-      setSelectedNode(null);
+      selectNode(null);
       setNotice({
         tone: 'success',
         text:
           saved.mode === 'single'
             ? '已切换为单节点模式：各向导会省略独立选择目标的步骤，写入仍绑定该节点。'
-            : '已切换为多节点模式：节点名册和逐项选择目标的能力保留。',
+            : '已切换为多节点模式：节点大卡片名册和逐项选择目标的能力保留。',
       });
       refresh();
     } catch (error: unknown) {
@@ -146,7 +187,8 @@ export function NodesPage() {
   // 单节点/预览只有目标工作区：切换模式后不保留多节点详情选择
   useEffect(() => {
     if (singleView) {
-      setSelectedNode(null);
+      setInternalSelectedId(null);
+      setSelectedSnapshot(null);
     }
   }, [singleView]);
 
@@ -176,6 +218,7 @@ export function NodesPage() {
       await nodesApi.setConnection(node.id, false);
       Toast.success({ content: `已请求恢复「${node.name}」的连接`, duration: 3 });
       refresh();
+      resources.refreshNode(node.id);
     } catch (error: unknown) {
       const prefix =
         error instanceof ApiError && isUncertainNodeStatus(error.status)
@@ -203,6 +246,7 @@ export function NodesPage() {
         await nodesApi.setConnection(node.id, true);
         setConfirm(null);
         Toast.success({ content: `已下线「${node.name}」（仅断开本面板连接）`, duration: 3 });
+        resources.refreshNode(node.id);
       } else {
         await nodesApi.remove(node.id);
         setConfirm(null);
@@ -237,7 +281,7 @@ export function NodesPage() {
           : `已保存节点「${saved.name}」的信息。`,
     });
     if (selectedNode !== null && selectedNode.id === saved.id) {
-      setSelectedNode(saved);
+      setSelectedSnapshot(saved);
     }
     refresh();
   };
@@ -248,17 +292,17 @@ export function NodesPage() {
         nodeId={selectedNode.id}
         initialNode={selectedNode}
         onBack={() => {
-          setSelectedNode(null);
+          selectNode(null);
           refresh();
         }}
         onChanged={() => refresh()}
         onRemoved={(name) => {
-          setSelectedNode(null);
+          selectNode(null);
           setNotice({ tone: 'success', text: `已移除节点「${name}」（未操作远端节点）。` });
           refresh();
         }}
         onRemoveUncertain={(message) => {
-          setSelectedNode(null);
+          selectNode(null);
           setNotice({
             tone: 'warning',
             text: `${message}。已刷新节点名册，请核对该节点是否仍在；没有自动重试。`,
@@ -269,134 +313,11 @@ export function NodesPage() {
     );
   }
 
-  const columns = [
-    {
-      title: '名称',
-      dataIndex: 'name',
-      width: 250,
-      render: (_value: unknown, record: NodeRecord) => (
-        <div className={local.tableName}>
-          <Typography.Text strong ellipsis={{ showTooltip: true }} style={{ maxWidth: 220 }}>
-            {record.name}
-          </Typography.Text>
-          <span className={`${styles.mono} ${local.nodeMeta}`}>{record.id}</span>
-        </div>
-      ),
-    },
-    {
-      title: '接入地址',
-      dataIndex: 'endpoint',
-      width: 290,
-      render: (_value: unknown, record: NodeRecord) => {
-        const transport = transportOf(record.endpoint);
-        return (
-          <div className={local.cellStack}>
-            <span className={`${styles.mono} ${styles.wrapAny}`}>{record.endpoint}</span>
-            <span>
-              <Tag size="small" color={transport.plaintext ? 'amber' : 'grey'}>
-                {transport.label}
-              </Tag>
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      title: 'Agent',
-      dataIndex: 'agentVersion',
-      width: 180,
-      render: (_value: unknown, record: NodeRecord) => (
-        <div className={local.cellStack}>
-          <span className={styles.mono}>{record.agentVersion ?? '未读取'}</span>
-          <span className={local.nodeMeta}>
-            {apiVersionText(record.apiMajor, record.apiMinor)} · {locationText(record)}
-          </span>
-        </div>
-      ),
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      width: 200,
-      render: (_value: unknown, record: NodeRecord) => {
-        const status = nodeStatusMeta(record.status);
-        return (
-          <div className={local.cellStack}>
-            <span className={local.statusLine}>
-              <StatusDot tone={status.tone} pulse={record.status === 'online'} />
-              <Tag size="small" type="light" color={status.tone}>
-                {status.label}
-              </Tag>
-            </span>
-            <span className={local.nodeMeta}>
-              {record.lastSeenAt === undefined ? '尚无观测记录' : `上次观测 ${formatUtc(record.lastSeenAt)}`}
-            </span>
-            {record.reason === undefined || record.reason.trim() === '' ? null : (
-              <span className={local.nodeMeta}>说明：{record.reason}</span>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      title: '操作',
-      width: 200,
-      render: (_value: unknown, record: NodeRecord) => {
-        const connection = connectionActionMeta(record.status);
-        return (
-          <div className={local.rowActions}>
-            <Button
-              size="small"
-              theme="borderless"
-              type="primary"
-              aria-label={`管理节点 ${record.name}`}
-              onClick={() => setSelectedNode(record)}
-            >
-              管理
-            </Button>
-            <Dropdown
-              trigger="click"
-              position="bottomRight"
-              closeOnEsc
-              render={
-                <Dropdown.Menu>
-                  <Dropdown.Item icon={<IconEdit />} onClick={() => openEdit(record)}>
-                    编辑接入信息
-                  </Dropdown.Item>
-                  <Dropdown.Item
-                    icon={connection.maintenance ? <IconLink /> : <IconUnlink />}
-                    onClick={() => {
-                      if (connection.maintenance) {
-                        openConfirm('disconnect', record);
-                      } else {
-                        void handleRestore(record);
-                      }
-                    }}
-                  >
-                    {connection.label}
-                  </Dropdown.Item>
-                  <Dropdown.Divider />
-                  <Dropdown.Item icon={<IconDelete />} type="danger" onClick={() => openConfirm('remove', record)}>
-                    移除节点
-                  </Dropdown.Item>
-                </Dropdown.Menu>
-              }
-            >
-              <Button
-                size="small"
-                theme="borderless"
-                icon={<IconMore />}
-                loading={restoringId === record.id}
-                disabled={restoringId !== null && restoringId !== record.id}
-                title="更多节点操作"
-                aria-label={`更多节点操作：${record.name}`}
-              />
-            </Dropdown>
-          </div>
-        );
-      },
-    },
-  ];
+  const missingRouteNode =
+    !singleView &&
+    activeNodeId !== null &&
+    selectedNode === null &&
+    nodesPhase !== 'loading';
 
   const firstLoading = nodesPhase === 'loading' && nodes.length === 0 && nodesError === undefined;
   const firstLoadFailed = nodesPhase === 'error' && nodes.length === 0;
@@ -404,11 +325,28 @@ export function NodesPage() {
   const singleBlocked = singleView && !singleTargetReady;
   const pageTitle = singleView ? (preview.active ? '插件 · 临时预览' : '插件') : '节点管理';
   const pageDescription = singleView
-    ? '单节点模式直接进入目标节点：默认显示插件区，同页可切到节点设置维护接入信息、普通用户文件下载限速、端口池与目录起点。写入仍绑定该节点；切换正式模式在页面底部的「节点模式」中完成。'
-    : '超级管理在这里登记节点、维护本面板的下线与恢复，并管理节点内插件与各节点的普通用户文件下载限速。地址、令牌和证书指纹来自节点安装器；下线只断开本面板连接，不停止 Agent、插件或游戏。插件只从节点本地候选安装，本页不上传包、不重启 Agent。节点包升级或插件安装从「设置 → 升级/安装插件」发起。';
+    ? '单节点模式直接进入目标节点：默认显示插件区，同页可切到资源监控或节点设置维护接入信息、普通用户文件下载限速、端口池与目录起点。写入仍绑定该节点；切换正式模式在页面底部的「节点模式」中完成。'
+    : '实时查看各节点硬件负载、连接状态与接入信息，支持维护下线/恢复、插件管理与节点级文件下载限速。下线只断开本面板连接，不停止 Agent、插件或游戏；升级或安装新插件从「设置 → 升级/安装插件」发起。';
 
   const renderRoster = () => (
     <>
+      {missingRouteNode ? (
+        <InlineNotice
+          type="warning"
+          title="未找到指定节点"
+          description={`节点 ${activeNodeId} 不在当前登记名册中，已回到节点列表；若刚刚登记请刷新。`}
+          onClose={() => selectNode(null)}
+        />
+      ) : null}
+
+      {resources.forbidden ? (
+        <InlineNotice
+          type="danger"
+          title="无权读取节点资源"
+          description="当前会话已失去节点资源读取权限，已停止自动轮询并清空监控读数。"
+        />
+      ) : null}
+
       {firstLoadFailed ? (
         <div className={styles.actions}>
           <Button icon={<IconRefresh />} onClick={refresh}>
@@ -418,38 +356,64 @@ export function NodesPage() {
       ) : null}
 
       {firstLoading ? (
-        <div className={styles.skeletonBox} role="status" aria-live="polite" aria-busy="true">
-          <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
-        </div>
-      ) : (
-        <section className={styles.tableCard} aria-label="节点名册表">
-          <div className={styles.tableCardHeader}>
-            <span className={styles.metaText}>
-              节点状态为最近一次读取的结果；下线与恢复意图由后端持久保存，面板重启后仍生效。
-            </span>
-            <span className={styles.countBadge}>共 {nodes.length} 个节点</span>
+        <div className={local.rosterGrid} role="status" aria-live="polite" aria-busy="true">
+          <div className={local.rosterSkeletonCard}>
+            <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
           </div>
-          <div className={styles.tableCardBody}>
-            <Table
-              className={
-                nodes.length > 0 ? `${styles.table} ${styles.tableMin980}` : styles.table
-              }
-              dataSource={nodes}
-              columns={columns}
-              rowKey="id"
-              loading={nodesPhase === 'loading'}
-              pagination={false}
-              empty={
-                <div className={local.emptyBox}>
-                  <Empty
-                    title="还没有登记节点"
-                    description="在节点安装器中取得接入地址、令牌和适用的证书指纹后，用右上角「登记节点」接入；面板会主动连接并绑定节点 ID。"
-                  />
-                </div>
-              }
-            />
+          <div className={local.rosterSkeletonCard}>
+            <Skeleton active placeholder={<Skeleton.Paragraph rows={6} />} loading />
+          </div>
+        </div>
+      ) : nodes.length === 0 ? (
+        <section className={styles.surfaceCard} aria-label="节点名册空态">
+          <div className={local.emptyBox}>
+            <Empty
+              title="还没有登记节点"
+              description="在节点安装器中取得接入地址、令牌和适用的证书指纹后，用右上角「登记节点」接入；面板会主动连接并绑定节点 ID。"
+            >
+              <Button type="primary" theme="solid" icon={<IconPlus />} onClick={openCreate}>
+                登记节点
+              </Button>
+            </Empty>
           </div>
         </section>
+      ) : (
+        <>
+          <div className={local.rosterSummaryBar} role="region" aria-label="节点状态统计">
+            <span className={local.rosterSummaryItem}>
+              <StatusDot tone="green" pulse={summary.online > 0} />
+              在线 <strong>{summary.online}</strong>
+            </span>
+            <span className={local.rosterSummaryItem}>
+              <StatusDot tone="red" />
+              离线/异常 <strong>{summary.offline}</strong>
+            </span>
+            <span className={local.rosterSummaryItem}>
+              <StatusDot tone="amber" />
+              维护下线 <strong>{summary.maintenance}</strong>
+            </span>
+            <span className={local.rosterSummaryHint}>
+              资源指标约每 5 秒自动更新，缺失项不补零；点击任意节点卡片可进入完整 24 小时曲线与插件管理。
+            </span>
+          </div>
+
+          <section className={local.rosterGrid} aria-label="节点卡片列表">
+            {nodes.map((node) => (
+              <NodeRosterCard
+                key={node.id}
+                node={node}
+                resource={resources.byNodeId[node.id]}
+                restoring={restoringId === node.id}
+                onManage={(record) => selectNode(record)}
+                onEdit={openEdit}
+                onRestore={(record) => void handleRestore(record)}
+                onDisconnect={(record) => openConfirm('disconnect', record)}
+                onRemove={(record) => openConfirm('remove', record)}
+                onRetryResource={resources.refreshNode}
+              />
+            ))}
+          </section>
+        </>
       )}
     </>
   );
@@ -517,6 +481,9 @@ export function NodesPage() {
                 onClick={() => {
                   setNotice(null);
                   refresh();
+                  if (rosterMonitoringEnabled) {
+                    resources.refreshAll();
+                  }
                 }}
               >
                 刷新

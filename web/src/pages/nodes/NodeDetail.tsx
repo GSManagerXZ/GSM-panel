@@ -60,7 +60,7 @@ interface NodeDetailProps {
   initialTab?: NodeDetailTab;
 }
 
-export type NodeDetailTab = 'plugins' | 'settings';
+export type NodeDetailTab = 'plugins' | 'resources' | 'settings';
 
 /**
  * 节点详情：接入事实、维护下线/恢复、插件维护，以及该节点的普通用户下载限速。
@@ -351,14 +351,32 @@ export function NodeDetail({
           value={tab}
           className={local.viewSwitch}
           aria-label="节点工作区视图"
-          onChange={(event) => setTab(String(event.target.value) === 'settings' ? 'settings' : 'plugins')}
+          onChange={(event) => {
+            const value = String(event.target.value);
+            if (value === 'settings' || value === 'resources') {
+              setTab(value);
+            } else {
+              setTab('plugins');
+            }
+          }}
         >
           <Radio value="plugins">插件</Radio>
+          <Radio value="resources">资源监控</Radio>
           <Radio value="settings">节点设置</Radio>
         </RadioGroup>
       ) : null}
 
-      {single ? null : (
+      {single ? (
+        <div hidden={tab !== 'resources'} className={local.viewGroup}>
+          <Card className={styles.card} title="资源监控">
+            <NodeResourceOverview
+              key={node.id}
+              nodeId={node.id}
+              enabled={tab === 'resources'}
+            />
+          </Card>
+        </div>
+      ) : (
         <Card className={styles.card} title="资源监控">
           <NodeResourceOverview key={node.id} nodeId={node.id} />
         </Card>

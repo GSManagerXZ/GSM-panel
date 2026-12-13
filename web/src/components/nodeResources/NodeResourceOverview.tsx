@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Empty, Popover, Skeleton, Tag } from '@douyinfe/semi-ui';
+import { Button, Empty, Popover, Progress, Skeleton, Tag } from '@douyinfe/semi-ui';
 import {
   IconArrowDown,
   IconArrowUp,
@@ -34,6 +34,7 @@ import {
   resourceStateMeta,
   resourceStateNotice,
   sampleTimeText,
+  usageStrokeColor,
 } from './model';
 import styles from './nodeResources.module.css';
 
@@ -52,6 +53,7 @@ interface MetricTileProps {
   tone: 'primary' | 'info' | 'success' | 'warning';
   value: ReactNode;
   sub?: ReactNode;
+  progress?: { percent: number | null; ariaLabel: string };
   chart: ReactNode;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
@@ -63,6 +65,7 @@ function MetricTile({
   tone,
   value,
   sub,
+  progress,
   chart,
   onMouseEnter,
   onMouseLeave,
@@ -84,6 +87,21 @@ function MetricTile({
         </span>
         <span className={styles.metricValue}>{value}</span>
       </div>
+      {progress === undefined ? null : (
+        <div className={styles.metricProgress}>
+          <Progress
+            percent={
+              progress.percent === null
+                ? 0
+                : Math.min(100, Math.max(0, progress.percent))
+            }
+            stroke={usageStrokeColor(progress.percent, tone)}
+            orbitStroke="var(--semi-color-fill-1)"
+            style={{ height: 6 }}
+            aria-label={progress.ariaLabel}
+          />
+        </div>
+      )}
       {sub === undefined ? null : <div className={styles.metricSub}>{sub}</div>}
       {chart}
     </article>
@@ -512,6 +530,14 @@ export function NodeResourceOverview({
             value={
               sample === null ? sampleEmpty('—') : formatPercent(sample.cpu.usagePercent)
             }
+            progress={
+              sample === null
+                ? undefined
+                : {
+                    percent: sample.cpu.usagePercent,
+                    ariaLabel: `CPU 使用率 ${formatPercent(sample.cpu.usagePercent)}`,
+                  }
+            }
             sub={
               sample === null
                 ? '暂无实时样本'
@@ -554,6 +580,14 @@ export function NodeResourceOverview({
             tone="info"
             value={
               sample === null ? sampleEmpty('—') : formatByteValue(sample.memory.usedBytes)
+            }
+            progress={
+              sample === null
+                ? undefined
+                : {
+                    percent: memoryUsedPercent(sample.memory),
+                    ariaLabel: `内存使用率 ${formatPercent(memoryUsedPercent(sample.memory))}`,
+                  }
             }
             sub={
               sample === null ? (

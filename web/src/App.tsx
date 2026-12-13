@@ -29,6 +29,7 @@ import {
   instanceHash,
   isInstanceDetailLocation,
   locationHash,
+  nodeHash,
   resolveLocation,
   type PanelLocation,
   type PanelRoute,
@@ -42,6 +43,8 @@ interface InstanceNotice {
 
 interface RenderCallbacks {
   onOpenInstance: (instanceId: string) => void;
+  onOpenNode: (nodeId: string) => void;
+  onSelectNode: (nodeId: string | null) => void;
   onInstanceDeleted: (name: string) => void;
   onNavigate: (route: PanelRoute) => void;
   instanceNotice: InstanceNotice | null;
@@ -55,7 +58,13 @@ interface RenderCallbacks {
 function renderPanelPage(location: PanelLocation, role: string, callbacks: RenderCallbacks): ReactNode {
   switch (location.route) {
     case 'dashboard':
-      return <DashboardPage onNavigate={callbacks.onNavigate} />;
+      return (
+        <DashboardPage
+          onNavigate={callbacks.onNavigate}
+          onOpenNode={callbacks.onOpenNode}
+          onOpenInstance={callbacks.onOpenInstance}
+        />
+      );
     case 'tasks':
       return <TasksPage />;
     case 'instances':
@@ -78,7 +87,17 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
         />
       );
     case 'nodes':
-      return role === 'admin' ? <NodesPage /> : <DashboardPage />;
+      return role === 'admin' ? (
+        <NodesPage
+          selectedNodeId={location.nodeId}
+          onSelectNode={callbacks.onSelectNode}
+        />
+      ) : (
+        <DashboardPage
+          onNavigate={callbacks.onNavigate}
+          onOpenInstance={callbacks.onOpenInstance}
+        />
+      );
     case 'deployments':
       return role === 'admin' ? (
         <GameDeployPage
@@ -149,6 +168,30 @@ function SessionGate() {
     [role],
   );
 
+  const handleOpenNode = useCallback(
+    (nodeId: string) => {
+      if (role === undefined || !canAccess('nodes', role)) {
+        return;
+      }
+      if (window.location.hash !== nodeHash(nodeId)) {
+        window.location.hash = nodeHash(nodeId);
+      }
+      setLocation({ route: 'nodes', nodeId });
+    },
+    [role],
+  );
+
+  const handleSelectNode = useCallback(
+    (nodeId: string | null) => {
+      if (nodeId === null || nodeId === '') {
+        navigate({ route: 'nodes' });
+      } else {
+        handleOpenNode(nodeId);
+      }
+    },
+    [handleOpenNode, navigate],
+  );
+
   useEffect(() => {
     if (role === undefined) {
       return;
@@ -198,6 +241,8 @@ function SessionGate() {
             >
               {renderPanelPage(location, user.role, {
                 onOpenInstance: handleOpenInstance,
+                onOpenNode: handleOpenNode,
+                onSelectNode: handleSelectNode,
                 onInstanceDeleted: (name) => {
                   setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
                   navigate({ route: 'instances' });
