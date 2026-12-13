@@ -95,7 +95,8 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools) < 40 || tools[0] != "get_panel_version" || !slices.Contains(tools, "listUsers") || !slices.Contains(tools, "actOnInstancePower") {
+	if len(tools) < 40 || tools[0] != "get_panel_version" || !slices.Contains(tools, "listUsers") ||
+		!slices.Contains(tools, "actOnInstancePower") || !slices.Contains(tools, "getSteamBranches") {
 		t.Fatalf("MCP 注册工具=%v", tools)
 	}
 	handler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpServer }, &mcp.StreamableHTTPOptions{
@@ -161,6 +162,22 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	status, batch = call(adminKey.Key, 6, "getInstancePowerBatch", map[string]any{"pathParams": map[string]any{"id": batchID}})
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(batch), "httpStatus:404") {
 		t.Fatalf("MCP 须按原编号查询批次：status=%d response=%v", status, batch)
+	}
+	const nodeID = "b2f77e11-637d-47a0-92e3-ace09839236a"
+	if err := data.AddNode(t.Context(), store.Node{ID: nodeID, Name: "Steam 节点"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	status, branches := call(ordinaryKey.Key, 7, "getSteamBranches", map[string]any{
+		"query": map[string]any{"nodeId": nodeID, "appId": "1026340"},
+	})
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(branches), "httpStatus:403") {
+		t.Fatalf("MCP 应拒绝普通用户查询 Steam 分支：status=%d response=%v", status, branches)
+	}
+	status, branches = call(adminKey.Key, 8, "getSteamBranches", map[string]any{
+		"query": map[string]any{"nodeId": nodeID},
+	})
+	if status != http.StatusOK || !strings.Contains(fmt.Sprint(branches), "httpStatus:400") {
+		t.Fatalf("管理员经 MCP 查询 Steam 分支时应校验游戏参数：status=%d response=%v", status, branches)
 	}
 	entries, err := auditStore.List(context.Background(), admin.ID, 0, 10)
 	if err != nil || len(entries) != 0 {
