@@ -4,6 +4,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -43,6 +44,129 @@ func (e CreateUserRequestRole) Valid() bool {
 	case CreateUserRequestRoleAdmin:
 		return true
 	case CreateUserRequestRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DockerImageInstallInputImageId.
+const (
+	DockerImageInstallInputImageIdMinecraftJava DockerImageInstallInputImageId = "minecraft-java"
+	DockerImageInstallInputImageIdSteamGames    DockerImageInstallInputImageId = "steam-games"
+)
+
+// Valid indicates whether the value is a known member of the DockerImageInstallInputImageId enum.
+func (e DockerImageInstallInputImageId) Valid() bool {
+	switch e {
+	case DockerImageInstallInputImageIdMinecraftJava:
+		return true
+	case DockerImageInstallInputImageIdSteamGames:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DockerImageRemoveInputImageId.
+const (
+	DockerImageRemoveInputImageIdMinecraftJava DockerImageRemoveInputImageId = "minecraft-java"
+	DockerImageRemoveInputImageIdSteamGames    DockerImageRemoveInputImageId = "steam-games"
+)
+
+// Valid indicates whether the value is a known member of the DockerImageRemoveInputImageId enum.
+func (e DockerImageRemoveInputImageId) Valid() bool {
+	switch e {
+	case DockerImageRemoveInputImageIdMinecraftJava:
+		return true
+	case DockerImageRemoveInputImageIdSteamGames:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EnvironmentOperationAction.
+const (
+	EnvironmentOperationActionRemove EnvironmentOperationAction = "remove"
+	EnvironmentOperationActionUpdate EnvironmentOperationAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentOperationAction enum.
+func (e EnvironmentOperationAction) Valid() bool {
+	switch e {
+	case EnvironmentOperationActionRemove:
+		return true
+	case EnvironmentOperationActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EnvironmentOperationDownloadChannel.
+const (
+	Accelerated EnvironmentOperationDownloadChannel = "accelerated"
+	Existing    EnvironmentOperationDownloadChannel = "existing"
+	Public      EnvironmentOperationDownloadChannel = "public"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentOperationDownloadChannel enum.
+func (e EnvironmentOperationDownloadChannel) Valid() bool {
+	switch e {
+	case Accelerated:
+		return true
+	case Existing:
+		return true
+	case Public:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EnvironmentOperationKind.
+const (
+	EnvironmentOperationKindDocker EnvironmentOperationKind = "docker"
+	EnvironmentOperationKindJava   EnvironmentOperationKind = "java"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentOperationKind enum.
+func (e EnvironmentOperationKind) Valid() bool {
+	switch e {
+	case EnvironmentOperationKindDocker:
+		return true
+	case EnvironmentOperationKindJava:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EnvironmentOperationPhase.
+const (
+	EnvironmentOperationPhaseCancelled   EnvironmentOperationPhase = "cancelled"
+	EnvironmentOperationPhaseFailed      EnvironmentOperationPhase = "failed"
+	EnvironmentOperationPhaseNeedsReview EnvironmentOperationPhase = "needsReview"
+	EnvironmentOperationPhasePending     EnvironmentOperationPhase = "pending"
+	EnvironmentOperationPhaseRunning     EnvironmentOperationPhase = "running"
+	EnvironmentOperationPhaseSucceeded   EnvironmentOperationPhase = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the EnvironmentOperationPhase enum.
+func (e EnvironmentOperationPhase) Valid() bool {
+	switch e {
+	case EnvironmentOperationPhaseCancelled:
+		return true
+	case EnvironmentOperationPhaseFailed:
+		return true
+	case EnvironmentOperationPhaseNeedsReview:
+		return true
+	case EnvironmentOperationPhasePending:
+		return true
+	case EnvironmentOperationPhaseRunning:
+		return true
+	case EnvironmentOperationPhaseSucceeded:
 		return true
 	default:
 		return false
@@ -958,6 +1082,63 @@ func (e InstanceViewStatus) Valid() bool {
 	}
 }
 
+// Defines values for JavaInstallationState.
+const (
+	JavaInstallationStateReady       JavaInstallationState = "ready"
+	JavaInstallationStateUnavailable JavaInstallationState = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the JavaInstallationState enum.
+func (e JavaInstallationState) Valid() bool {
+	switch e {
+	case JavaInstallationStateReady:
+		return true
+	case JavaInstallationStateUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JavaTargetChannel.
+const (
+	Ea JavaTargetChannel = "ea"
+	Ga JavaTargetChannel = "ga"
+)
+
+// Valid indicates whether the value is a known member of the JavaTargetChannel enum.
+func (e JavaTargetChannel) Valid() bool {
+	switch e {
+	case Ea:
+		return true
+	case Ga:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JavaTargetProvider.
+const (
+	Adoptium JavaTargetProvider = "adoptium"
+	Azul     JavaTargetProvider = "azul"
+	Sponsor  JavaTargetProvider = "sponsor"
+)
+
+// Valid indicates whether the value is a known member of the JavaTargetProvider enum.
+func (e JavaTargetProvider) Valid() bool {
+	switch e {
+	case Adoptium:
+		return true
+	case Azul:
+		return true
+	case Sponsor:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPStatusStatus.
 const (
 	MCPStatusStatusReady       MCPStatusStatus = "ready"
@@ -1228,6 +1409,45 @@ func (e PanelUpgradeApplicationStatus) Valid() bool {
 	case PanelUpgradeApplicationStatusRolledBack:
 		return true
 	case PanelUpgradeApplicationStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectDockerImageId.
+const (
+	ProjectDockerImageIdMinecraftJava ProjectDockerImageId = "minecraft-java"
+	ProjectDockerImageIdSteamGames    ProjectDockerImageId = "steam-games"
+)
+
+// Valid indicates whether the value is a known member of the ProjectDockerImageId enum.
+func (e ProjectDockerImageId) Valid() bool {
+	switch e {
+	case ProjectDockerImageIdMinecraftJava:
+		return true
+	case ProjectDockerImageIdSteamGames:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectDockerImageStatus.
+const (
+	Installed  ProjectDockerImageStatus = "installed"
+	Missing    ProjectDockerImageStatus = "missing"
+	TagPresent ProjectDockerImageStatus = "tagPresent"
+)
+
+// Valid indicates whether the value is a known member of the ProjectDockerImageStatus enum.
+func (e ProjectDockerImageStatus) Valid() bool {
+	switch e {
+	case Installed:
+		return true
+	case Missing:
+		return true
+	case TagPresent:
 		return true
 	default:
 		return false
@@ -1768,6 +1988,114 @@ type CreateUserRequest struct {
 // CreateUserRequestRole 固定用户组：admin 为超级管理，user 为普通用户。
 type CreateUserRequestRole string
 
+// DockerEnvironment defines model for DockerEnvironment.
+type DockerEnvironment struct {
+	// Images Engine 和镜像能力就绪时返回固定的两个项目镜像。
+	Images []ProjectDockerImage `json:"images"`
+
+	// Reason 当前状态核对指引。
+	Reason *string `json:"reason,omitempty"`
+
+	// RegistryMirrors Engine 实际报告的可展示镜像加速器，不含凭据。
+	RegistryMirrors []string `json:"registryMirrors"`
+
+	// RemoveSupported Engine 就绪且节点声明支持卸载项目镜像时为 true。
+	RemoveSupported *bool `json:"removeSupported,omitempty"`
+
+	// Status 目标 Engine、插件或项目镜像的前置状态。
+	Status string `json:"status"`
+
+	// UpdateSupported Engine 就绪且节点声明支持显式更新项目镜像时为 true。
+	UpdateSupported *bool `json:"updateSupported,omitempty"`
+}
+
+// DockerImageInstallInput defines model for DockerImageInstallInput.
+type DockerImageInstallInput struct {
+	// ImageId Panel 项目镜像目录 ID，不是任意镜像地址。
+	ImageId DockerImageInstallInputImageId `json:"imageId"`
+
+	// RequestId 本次提交 UUID；回执未知时使用原编号查证。
+	RequestId string `json:"requestId"`
+
+	// Update 显式重新拉取已存在的镜像标签；省略或 false 保持安装或本地核验。
+	Update *bool `json:"update,omitempty"`
+}
+
+// DockerImageInstallInputImageId Panel 项目镜像目录 ID，不是任意镜像地址。
+type DockerImageInstallInputImageId string
+
+// DockerImageRemoveInput defines model for DockerImageRemoveInput.
+type DockerImageRemoveInput struct {
+	// ExpectedImageId 管理员确认时看到的完整镜像 ID；不同则刷新并重新确认。
+	ExpectedImageId string `json:"expectedImageId"`
+
+	// ImageId Panel 项目镜像目录 ID。
+	ImageId DockerImageRemoveInputImageId `json:"imageId"`
+
+	// RequestId 本次提交 UUID；回执未知时使用原编号查证。
+	RequestId string `json:"requestId"`
+}
+
+// DockerImageRemoveInputImageId Panel 项目镜像目录 ID。
+type DockerImageRemoveInputImageId string
+
+// EnvironmentOperation defines model for EnvironmentOperation.
+type EnvironmentOperation struct {
+	// Action 显式更新镜像为 update，卸载为 remove；省略表示安装或核验。
+	Action *EnvironmentOperationAction `json:"action,omitempty"`
+
+	// Bytes 十进制已下载字节；无进度时省略。
+	Bytes *string `json:"bytes,omitempty"`
+
+	// DownloadChannel 确认完成的 JDK 下载通道，或复用已有安装。
+	DownloadChannel *EnvironmentOperationDownloadChannel `json:"downloadChannel,omitempty"`
+
+	// Error 脱敏原因和重试或核对指引。
+	Error *string `json:"error,omitempty"`
+
+	// FallbackReason 星辰采用公开通道的已确认原因。
+	FallbackReason *string `json:"fallbackReason,omitempty"`
+
+	// Kind JDK 或项目镜像操作。
+	Kind EnvironmentOperationKind `json:"kind"`
+
+	// Message 已验证的阶段或结果摘要。
+	Message *string `json:"message,omitempty"`
+
+	// NodeId 原任务所属稳定节点编号。
+	NodeId string `json:"nodeId"`
+
+	// OperationId 原 Panel 操作编号，等于原请求 UUID。
+	OperationId string `json:"operationId"`
+
+	// Phase 待执行、运行中、待核查或已确认终态。
+	Phase EnvironmentOperationPhase `json:"phase"`
+
+	// Target JDK 发行源:主版本:通道、受管 JDK UUID，或项目镜像目录 ID。
+	Target string `json:"target"`
+
+	// TargetLabel 核实的 JDK 卸载对象名称，供原任务展示。
+	TargetLabel *string `json:"targetLabel,omitempty"`
+
+	// TaskId 节点已确认的原任务编号。
+	TaskId *string `json:"taskId,omitempty"`
+
+	// TotalBytes 有可信总量时才返回的十进制字节。
+	TotalBytes *string `json:"totalBytes,omitempty"`
+}
+
+// EnvironmentOperationAction 显式更新镜像为 update，卸载为 remove；省略表示安装或核验。
+type EnvironmentOperationAction string
+
+// EnvironmentOperationDownloadChannel 确认完成的 JDK 下载通道，或复用已有安装。
+type EnvironmentOperationDownloadChannel string
+
+// EnvironmentOperationKind JDK 或项目镜像操作。
+type EnvironmentOperationKind string
+
+// EnvironmentOperationPhase 待执行、运行中、待核查或已确认终态。
+type EnvironmentOperationPhase string
+
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	// Error 请求失败的具体原因及可采取的处理方式。
@@ -2089,6 +2417,9 @@ type InstanceConfig struct {
 
 	// Env Docker 环境键值，值不写日志或审计。
 	Env *map[string]string `json:"env,omitempty"`
+
+	// EnvironmentId 仅原生及 PTY：节点已安装 JDK 的 UUID。省略时编辑保留绑定，null 显式清除。Docker 不接受该字段。
+	EnvironmentId json.RawMessage `json:"environmentId,omitempty"`
 
 	// Image Docker 节点本地已有的镜像。
 	Image *string `json:"image,omitempty"`
@@ -3240,6 +3571,121 @@ type InstanceViewOperationStatus string
 // InstanceViewStatus 面板管理状态：正常、创建中、删除中、节点离线、部署中、部署失败。列表和详情核实节点连接，离线优先；不刷新节点的写入回执仅反映本地生命周期。
 type InstanceViewStatus string
 
+// JavaCatalogMatch defines model for JavaCatalogMatch.
+type JavaCatalogMatch struct {
+	// Archive 资产文件名，不含下载地址。
+	Archive *string `json:"archive,omitempty"`
+
+	// Available 节点目录是否匹配该版本的 JDK 资产，不保证下载服务器在线。
+	Available bool `json:"available"`
+}
+
+// JavaEnvironment defines model for JavaEnvironment.
+type JavaEnvironment struct {
+	// BindingReady 节点 Runner 是否实际支持设置和清除 JDK 引用；独立于 Java 下载安装状态。
+	BindingReady bool `json:"bindingReady"`
+
+	// Installations 节点现有安装及可用状态。
+	Installations []JavaInstallation `json:"installations"`
+
+	// Presets 便捷主版本，须查询实际资产才可安装。
+	Presets []int `json:"presets"`
+
+	// Providers 当前节点声明的发行源。
+	Providers []JavaProvider `json:"providers"`
+
+	// Reason 未就绪时的核对指引。
+	Reason *string `json:"reason,omitempty"`
+
+	// Status 当前节点 Java 安装能力状态。
+	Status string `json:"status"`
+
+	// UninstallReason 尚无法执行卸载时的脱敏核对指引。
+	UninstallReason *string `json:"uninstallReason,omitempty"`
+
+	// UninstallSupported Java 插件和节点运行代次保护均就绪时为 true。
+	UninstallSupported *bool `json:"uninstallSupported,omitempty"`
+}
+
+// JavaInstallInput defines model for JavaInstallInput.
+type JavaInstallInput struct {
+	// RequestId 本次提交 UUID；回执未知时使用原编号查证。
+	RequestId string     `json:"requestId"`
+	Target    JavaTarget `json:"target"`
+}
+
+// JavaInstallation 就绪项含版本、发行方与通道；损坏项可能只有 UUID、状态及原因。
+type JavaInstallation struct {
+	// Channel 安装所用发布通道。
+	Channel *string `json:"channel,omitempty"`
+
+	// EnvironmentId 仅在所属节点有效的稳定 JDK UUID。
+	EnvironmentId string `json:"environmentId"`
+
+	// Major JDK 主版本号。
+	Major *int `json:"major,omitempty"`
+
+	// Provider 安装所用发行源。
+	Provider *string `json:"provider,omitempty"`
+
+	// Reason JDK 未就绪原因。
+	Reason *string `json:"reason,omitempty"`
+
+	// State 仅 ready 可用于新增绑定。
+	State JavaInstallationState `json:"state"`
+
+	// Version 节点验证过的完整 JDK 版本。
+	Version *string `json:"version,omitempty"`
+}
+
+// JavaInstallationState 仅 ready 可用于新增绑定。
+type JavaInstallationState string
+
+// JavaProvider defines model for JavaProvider.
+type JavaProvider struct {
+	// Channels 发行源支持的发布通道。
+	Channels []string `json:"channels"`
+
+	// Custom 是否允许查询自定义主版本。
+	Custom *bool `json:"custom,omitempty"`
+
+	// Id 发行源稳定 ID。
+	Id string `json:"id"`
+
+	// Label 发行源名称。
+	Label string `json:"label"`
+
+	// Majors 该发行源的维护预设主版本。
+	Majors *[]int `json:"majors,omitempty"`
+}
+
+// JavaTarget defines model for JavaTarget.
+type JavaTarget struct {
+	// Channel 正式版 ga 或早期访问版 ea；以发行源声明为准。
+	Channel JavaTargetChannel `json:"channel"`
+
+	// Major 目标 Java 主版本。
+	Major int `json:"major"`
+
+	// Provider 目标节点目录中的 JDK 发行源。
+	Provider JavaTargetProvider `json:"provider"`
+}
+
+// JavaTargetChannel 正式版 ga 或早期访问版 ea；以发行源声明为准。
+type JavaTargetChannel string
+
+// JavaTargetProvider 目标节点目录中的 JDK 发行源。
+type JavaTargetProvider string
+
+// JavaUninstallInput defines model for JavaUninstallInput.
+type JavaUninstallInput struct {
+	// EnvironmentId 确认卸载的目标节点受管 JDK UUID。
+	EnvironmentId string `json:"environmentId"`
+
+	// RequestId 本次提交 UUID；回执未知时使用原编号查证。
+	RequestId string `json:"requestId"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	// Password 账号密码，区分大小写；创建账号时为初始密码。
@@ -3355,6 +3801,34 @@ type NodeChange struct {
 
 	// Token 节点安装入口提供的令牌，只用于接入验证，不在响应回显。
 	Token *string `json:"token,omitempty"`
+}
+
+// NodeEnvironments defines model for NodeEnvironments.
+type NodeEnvironments struct {
+	// Arch 当前观测的节点架构，未知时省略。
+	Arch *string `json:"arch,omitempty"`
+
+	// Docker 仅已核实为 Linux 的节点返回。
+	Docker *DockerEnvironment `json:"docker,omitempty"`
+	Java   JavaEnvironment    `json:"java"`
+
+	// NodeId 已核对的目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// NodeName 面板登记的目标节点名称。
+	NodeName string `json:"nodeName"`
+
+	// Operations 属于原节点登记的进行中操作和最近终态。
+	Operations []EnvironmentOperation `json:"operations"`
+
+	// Os 当前观测的节点系统，未知时省略。
+	Os *string `json:"os,omitempty"`
+
+	// StarKeyConfigured 面板是否持有加速 Key，不代表已在线验证。
+	StarKeyConfigured bool `json:"starKeyConfigured"`
+
+	// StarKeyError 本地凭据状态无法核实时提供说明；不影响公开下载。
+	StarKeyError *string `json:"starKeyError,omitempty"`
 }
 
 // NodeFileDownloadSettings defines model for NodeFileDownloadSettings.
@@ -4124,6 +4598,33 @@ type PortAssignmentChange struct {
 // PortProtocols defines model for PortProtocols.
 type PortProtocols = []string
 
+// ProjectDockerImage defines model for ProjectDockerImage.
+type ProjectDockerImage struct {
+	// Digests 原 Engine 核验回执中可信的仓库摘要，离线镜像可能无摘要。
+	Digests *[]string `json:"digests,omitempty"`
+
+	// Id 项目镜像目录 ID。
+	Id ProjectDockerImageId `json:"id"`
+
+	// ImageId 当前节点本地准确标签指向的完整镜像 ID。
+	ImageId *string `json:"imageId,omitempty"`
+
+	// Name 项目镜像显示名称。
+	Name string `json:"name"`
+
+	// Reference 包含明确仓库标签的 Docker Hub 引用。
+	Reference string `json:"reference"`
+
+	// Status 缺少准确标签、已发现但未核验平台、或已核验并安装。
+	Status ProjectDockerImageStatus `json:"status"`
+}
+
+// ProjectDockerImageId 项目镜像目录 ID。
+type ProjectDockerImageId string
+
+// ProjectDockerImageStatus 缺少准确标签、已发现但未核验平台、或已核验并安装。
+type ProjectDockerImageStatus string
+
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
 	// Role 账号的角色：admin 为超级管理，user 为普通用户。
@@ -4135,6 +4636,18 @@ type SessionResponse struct {
 
 // SessionResponseRole 账号的角色：admin 为超级管理，user 为普通用户。
 type SessionResponseRole string
+
+// StarDownloadKeyInput defines model for StarDownloadKeyInput.
+type StarDownloadKeyInput struct {
+	// Key 只写加速凭据，最长 4096 UTF-8 字节。
+	Key *string `json:"key,omitempty"`
+}
+
+// StarDownloadKeyStatus defines model for StarDownloadKeyStatus.
+type StarDownloadKeyStatus struct {
+	// Configured 是否已保存凭据，不代表已在线验证。
+	Configured bool `json:"configured"`
+}
 
 // StatusComponents defines model for StatusComponents.
 type StatusComponents struct {
@@ -4894,6 +5407,18 @@ type SetNodeConnectionJSONBody struct {
 	Maintenance bool `json:"maintenance"`
 }
 
+// ResolveNodeJavaCatalogParams defines parameters for ResolveNodeJavaCatalog.
+type ResolveNodeJavaCatalogParams struct {
+	// Provider 节点目录中的发行源 ID。
+	Provider string `form:"provider" json:"provider"`
+
+	// Major JDK 主版本号。
+	Major int `form:"major" json:"major"`
+
+	// Channel 发布通道：正式 ga 或早期访问 ea。
+	Channel string `form:"channel" json:"channel"`
+}
+
 // ListNodeInstanceDirectoriesParams defines parameters for ListNodeInstanceDirectories.
 type ListNodeInstanceDirectoriesParams struct {
 	// Path 文件视图的路径，首屏可省略。
@@ -5062,6 +5587,18 @@ type UpdateNodeJSONRequestBody = NodeChange
 // SetNodeConnectionJSONRequestBody defines body for SetNodeConnection for application/json ContentType.
 type SetNodeConnectionJSONRequestBody SetNodeConnectionJSONBody
 
+// InstallNodeDockerImageJSONRequestBody defines body for InstallNodeDockerImage for application/json ContentType.
+type InstallNodeDockerImageJSONRequestBody = DockerImageInstallInput
+
+// RemoveNodeDockerImageJSONRequestBody defines body for RemoveNodeDockerImage for application/json ContentType.
+type RemoveNodeDockerImageJSONRequestBody = DockerImageRemoveInput
+
+// InstallNodeJavaJSONRequestBody defines body for InstallNodeJava for application/json ContentType.
+type InstallNodeJavaJSONRequestBody = JavaInstallInput
+
+// UninstallNodeJavaJSONRequestBody defines body for UninstallNodeJava for application/json ContentType.
+type UninstallNodeJavaJSONRequestBody = JavaUninstallInput
+
 // SetNodeFileDownloadSettingsJSONRequestBody defines body for SetNodeFileDownloadSettings for application/json ContentType.
 type SetNodeFileDownloadSettingsJSONRequestBody = NodeFileDownloadSettings
 
@@ -5088,6 +5625,9 @@ type RespondSteamAuthJSONRequestBody = SteamAuthResponseInput
 
 // SetPanelNodeModeJSONRequestBody defines body for SetPanelNodeMode for application/json ContentType.
 type SetPanelNodeModeJSONRequestBody = PanelNodeModeInput
+
+// SetStarDownloadKeyJSONRequestBody defines body for SetStarDownloadKey for application/json ContentType.
+type SetStarDownloadKeyJSONRequestBody = StarDownloadKeyInput
 
 // SubmitSystemUpgradeInspectionMultipartRequestBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspectionMultipartBody
@@ -5292,6 +5832,24 @@ type ServerInterface interface {
 	// SetNodeConnection 维护下线或恢复连接
 	// (PUT /api/v1/nodes/{nodeId}/connection)
 	SetNodeConnection(c *gin.Context, nodeId NodePath)
+	// GetNodeEnvironments 读取目标节点的 Java、Docker 和原安装操作
+	// (GET /api/v1/nodes/{nodeId}/environments)
+	GetNodeEnvironments(c *gin.Context, nodeId NodePath)
+	// InstallNodeDockerImage 提交指定项目镜像的安装、本地核验或显式更新
+	// (POST /api/v1/nodes/{nodeId}/environments/docker/install)
+	InstallNodeDockerImage(c *gin.Context, nodeId NodePath)
+	// RemoveNodeDockerImage 提交卸载指定 Docker 项目镜像
+	// (POST /api/v1/nodes/{nodeId}/environments/docker/remove)
+	RemoveNodeDockerImage(c *gin.Context, nodeId NodePath)
+	// ResolveNodeJavaCatalog 查询目标节点上的单个 JDK 发行项
+	// (GET /api/v1/nodes/{nodeId}/environments/java/catalog)
+	ResolveNodeJavaCatalog(c *gin.Context, nodeId NodePath, params ResolveNodeJavaCatalogParams)
+	// InstallNodeJava 提交节点 JDK 安装
+	// (POST /api/v1/nodes/{nodeId}/environments/java/install)
+	InstallNodeJava(c *gin.Context, nodeId NodePath)
+	// UninstallNodeJava 提交卸载节点受管 JDK
+	// (POST /api/v1/nodes/{nodeId}/environments/java/uninstall)
+	UninstallNodeJava(c *gin.Context, nodeId NodePath)
 	// GetNodeFileDownloadSettings 读取该节点的普通用户文件下载限速
 	// (GET /api/v1/nodes/{nodeId}/file-download-settings)
 	GetNodeFileDownloadSettings(c *gin.Context, nodeId NodePath)
@@ -5367,6 +5925,15 @@ type ServerInterface interface {
 	// SetPanelNodeMode 保存面板正式节点模式
 	// (PUT /api/v1/panel/node-mode)
 	SetPanelNodeMode(c *gin.Context)
+	// ClearStarDownloadKey 清除星辰加速 Key
+	// (DELETE /api/v1/settings/star-download-key)
+	ClearStarDownloadKey(c *gin.Context)
+	// GetStarDownloadKeyStatus 读取星辰加速 Key 的配置状态
+	// (GET /api/v1/settings/star-download-key)
+	GetStarDownloadKeyStatus(c *gin.Context)
+	// SetStarDownloadKey 保存或替换只写的星辰加速 Key
+	// (PUT /api/v1/settings/star-download-key)
+	SetStarDownloadKey(c *gin.Context)
 	// GetStatus 读取面板框架状态
 	// (GET /api/v1/status)
 	GetStatus(c *gin.Context)
@@ -7088,6 +7655,183 @@ func (siw *ServerInterfaceWrapper) SetNodeConnection(c *gin.Context) {
 	siw.Handler.SetNodeConnection(c, nodeId)
 }
 
+// GetNodeEnvironments operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeEnvironments(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeEnvironments(c, nodeId)
+}
+
+// InstallNodeDockerImage operation middleware
+func (siw *ServerInterfaceWrapper) InstallNodeDockerImage(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.InstallNodeDockerImage(c, nodeId)
+}
+
+// RemoveNodeDockerImage operation middleware
+func (siw *ServerInterfaceWrapper) RemoveNodeDockerImage(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RemoveNodeDockerImage(c, nodeId)
+}
+
+// ResolveNodeJavaCatalog operation middleware
+func (siw *ServerInterfaceWrapper) ResolveNodeJavaCatalog(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ResolveNodeJavaCatalogParams
+
+	// ------------- Required query parameter "provider" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "provider", c.Request.URL.Query(), &params.Provider, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter provider: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "major" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "major", c.Request.URL.Query(), &params.Major, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter major: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "channel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "channel", c.Request.URL.Query(), &params.Channel, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter channel: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ResolveNodeJavaCatalog(c, nodeId, params)
+}
+
+// InstallNodeJava operation middleware
+func (siw *ServerInterfaceWrapper) InstallNodeJava(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.InstallNodeJava(c, nodeId)
+}
+
+// UninstallNodeJava operation middleware
+func (siw *ServerInterfaceWrapper) UninstallNodeJava(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UninstallNodeJava(c, nodeId)
+}
+
 // GetNodeFileDownloadSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetNodeFileDownloadSettings(c *gin.Context) {
 
@@ -7798,6 +8542,45 @@ func (siw *ServerInterfaceWrapper) SetPanelNodeMode(c *gin.Context) {
 	siw.Handler.SetPanelNodeMode(c)
 }
 
+// ClearStarDownloadKey operation middleware
+func (siw *ServerInterfaceWrapper) ClearStarDownloadKey(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ClearStarDownloadKey(c)
+}
+
+// GetStarDownloadKeyStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetStarDownloadKeyStatus(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetStarDownloadKeyStatus(c)
+}
+
+// SetStarDownloadKey operation middleware
+func (siw *ServerInterfaceWrapper) SetStarDownloadKey(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetStarDownloadKey(c)
+}
+
 // GetStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetStatus(c *gin.Context) {
 
@@ -8379,6 +9162,15 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.UpdateNode)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/resources", wrapper.GetNodeResources)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/resources/history", wrapper.GetNodeResourceHistory)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments", wrapper.GetNodeEnvironments)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/catalog", wrapper.ResolveNodeJavaCatalog)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/install", wrapper.InstallNodeJava)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/uninstall", wrapper.UninstallNodeJava)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/install", wrapper.InstallNodeDockerImage)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/remove", wrapper.RemoveNodeDockerImage)
+	router.DELETE(options.BaseURL+"/api/v1/settings/star-download-key", wrapper.ClearStarDownloadKey)
+	router.GET(options.BaseURL+"/api/v1/settings/star-download-key", wrapper.GetStarDownloadKeyStatus)
+	router.PUT(options.BaseURL+"/api/v1/settings/star-download-key", wrapper.SetStarDownloadKey)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/connection", wrapper.SetNodeConnection)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/port-pool", wrapper.GetNodePortPool)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/port-pool", wrapper.SetNodePortPool)

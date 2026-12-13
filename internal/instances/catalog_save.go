@@ -177,7 +177,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	if err := actor.check(true); err != nil {
 		return OperationView{}, err
 	}
-	oldImage := ""
+	oldImage, oldEnvironment := "", ""
 	clearCPUCores, clearManagedStdin := false, false
 	if op.Action == "edit" {
 		snap, err := s.wire.Get(ctx, r.NodeID, r.Provider, r.RemoteID)
@@ -194,6 +194,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		r = s.catalogObserve(r, snap, c)
 		op.RemoteRevision = snap.Revision
 		oldImage = catalogString(snap.Config, "image")
+		oldEnvironment = catalogString(snap.Config, "environmentId")
 		if snap.Mode == "native" && in.mode == "pty" {
 			cores, _ := snap.Config["cpuCores"].([]any)
 			clearCPUCores = len(cores) > 0
@@ -203,6 +204,9 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 			// 原 PTY 可能仍在运行；只在实际运行模式为 PTY 时使用这条命令。
 			in.stopInput = r.StopInput
 		}
+	}
+	if err := s.validateEnvironmentChange(ctx, r.NodeID, in.mode, c, in.config, oldEnvironment); err != nil {
+		return OperationView{}, err
 	}
 	image := catalogString(in.config, "image")
 	if in.mode == "docker" && image != oldImage && !slices.Contains(c.Images, image) {
@@ -335,8 +339,9 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	if clearManagedStdin {
 		cfg["managedStdin"] = false
 	}
+	expectedConfig := expectedEnvironmentConfig(cfg, oldEnvironment)
 	if op.Action == "edit" || r.Ports != nil {
-		digest, err := catalogConfigDigest(in.mode, cfg)
+		digest, err := catalogConfigDigest(in.mode, expectedConfig)
 		if err != nil {
 			return s.catalogEnd(ctx, actor, op, index, opFailed, "无法生成完整配置摘要；未派发实例保存，目录保留")
 		}
@@ -378,7 +383,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	_, expectedRefs := catalogReferences(c.OS, cfg, nil)
 	_, actualRefs := catalogReferences(c.OS, snap.Config, nil)
 	matchesRefs := slices.EqualFunc(expectedRefs, actualRefs, func(a, b Directory) bool { return catalogPathKey(c.OS, a.Path) == catalogPathKey(c.OS, b.Path) })
-	if err != nil || !matchesRefs || snap.Mode != in.mode || snap.Name != in.name || snap.Revision != op.RemoteRevision+1 || r.RemoteID != "" && snap.ID != r.RemoteID || r.RemoteID == "" && (snap.State != "stopped" || snap.RunID != "") {
+	if err != nil || !matchesRefs || catalogString(snap.Config, "environmentId") != catalogString(expectedConfig, "environmentId") || snap.Mode != in.mode || snap.Name != in.name || snap.Revision != op.RemoteRevision+1 || r.RemoteID != "" && snap.ID != r.RemoteID || r.RemoteID == "" && (snap.State != "stopped" || snap.RunID != "") {
 		return s.catalogEnd(ctx, actor, op, index, opReview, "实例保存回执未能核实，保留目录；请核查原请求，不要重发")
 	}
 	r.RemoteID = snap.ID

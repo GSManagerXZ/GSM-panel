@@ -96,8 +96,11 @@ func ValidateConfig(mode string, config map[string]any, caps Caps) error {
 			return err
 		}
 	} else if mode == "native" || mode == "pty" {
-		if err := only(config, "mode", "program", "args", "cwd", "recordLogs", "cols", "rows", "limits", "stopOnStdinEof", "cpuCores", "managedStdin"); err != nil {
+		if err := only(config, "mode", "program", "args", "cwd", "recordLogs", "cols", "rows", "limits", "stopOnStdinEof", "cpuCores", "managedStdin", "environmentId"); err != nil {
 			return err
+		}
+		if v, has := config["environmentId"]; has && (!caps.JavaHome || v != nil && !validID(wireString(config, "environmentId"))) {
+			return fmt.Errorf("JDK 绑定须是本节点的 UUID 或 null，并需要兼容的原生 Runner；请刷新节点能力")
 		}
 		if !text(config["program"]) || strings.TrimSpace(wireString(config, "program")) == "" {
 			return badField("program")

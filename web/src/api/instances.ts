@@ -144,6 +144,11 @@ export interface NativeInstanceConfig {
    * 只用于 native（PTY 不适用）；空数组表示解除绑定，省略表示不设置。
    */
   cpuCores?: number[];
+  /**
+   * 节点已安装 JDK 的 UUID（仅原生与 PTY）：省略时编辑保留原绑定，
+   * 显式 null 清除绑定。Docker 配置不接受该字段。
+   */
+  environmentId?: string | null;
 }
 
 /** process.docker 的配置；宿主与容器路径是两套命名空间 */

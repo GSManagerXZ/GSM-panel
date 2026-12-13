@@ -20,13 +20,73 @@
 
 **唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
-## 本轮：Linux 实例与部署统一使用授权根路径
+## 本轮：卸载受管 Java JDK 与 Docker 项目镜像
 
-- **用户路径与范围。** 负责人确认默认使用安装器授权根的文件视图 `/`，实例创建、编辑和 Steam 部署输入 `/子目录`，不再要求日常填写宿主绝对路径；同时保留显式高级宿主路径，兼容授权根外的合法实例。`/` 是命名空间起点，不是让不同实例共用所有文件，默认仍建议独立 `/UUID` 子目录。单节点使用已核实的唯一目标，多节点使用所选节点；换节点重取根和代次，不能沿用旧节点草稿。Windows 路径不变。
-- **契约、兼容与权限。** 复用现有 `directoryView=file`、`directoryGeneration` 和 `file.resolveDirectory` / `file.createBoundDirectory`：Panel 通过原生 gRPC 核实虚拟路径对应的宿主目录、对象身份及授权代次后，仍把真实路径交给 Runner、Docker 与 Steam。实例选项用 `fileRoot` 和 `suggestedFilePath` 表示 `/` 与建议子目录，并返回已核实的 `hostBasePath`、`directoryGeneration`。既有 `basePath`、`suggestedPath` 保持宿主语义，旧请求省略视图仍按宿主路径。Steam 首装根内目标不存在时，只核实已有父目录，再由原 Steam 持久任务创建单级子目录，不提前写入。已有实例不迁移目录或改写运行配置；只有当前授权根内路径可确定性映射，根外保留宿主输入。缺绑定能力、授权失效或代次变化不伪造映射，提示刷新核对或显式使用宿主路径。高级宿主路径不因文件插件授权范围而被禁止。
-- **方案和职责。** 现有插件契约足够，纯 Panel 业务和前端适配；Agent、安装器、SDK、内核、公共 Protobuf 与数据库 schema 无改动。替代方案为让插件直接把所有路径都改成虚拟路径，但会破坏运行插件现有宿主路径语义，本轮不采用。Panel 目录服务负责映射与验证，前端共享路径逻辑负责默认视图、切换及旧配置呈现；Docker 容器内工作目录和显式额外挂载不能被误当成授权根路径。不新增后台资源或持久任务；写操作沿用已有锁、持久操作号及断线对账，不重放结果未知的操作。
-- **风险与审计。** 拦截旧授权代次映射到新宿主目录、虚拟路径越界或无法证明目录身份的写操作；放行同一授权根内正常子目录和显式授权根外宿主目录。文件视图不接受把授权根本身用作实例或部署目录，避免把整个授权范围绑定成单个实例的数据目录；显式宿主路径不受此新视图检查。保留既有独立实例文件根与清理保护。复用 `createInstance`、`editInstance`、`deploySteamGame` 等既有审计，记录原操作者、节点/实例与结果，不记录命令正文；选项和目录读取不产生业务审计。
-- **验证与交付。** 覆盖两节点根隔离、换根/撤销、file 视图新建/已有目录到真实运行路径、旧宿主请求、Docker 挂载和 Steam 部署、旧实例编辑、Windows 不变与单/多节点入口。执行局部 Go/前端自动化、类型检查和正式构建，交付 Windows/Linux x86_64 独立 Panel。默认不连接真实节点、不安装、不启停服务、不运行浏览器，未实测状态保留于[使用说明](usage.md)。
+- **范围与前置。** 负责人明确要求在「环境管理」卸载 Java 和 Docker **镜像**，不是卸载 Docker Engine 或更改宿主权限。现有 `java.runtime` 只有目录、清单、安装和加速凭据动作；`process.docker` 只有镜像清单和拉取／更新，没有删除镜像动作。负责人已授权重新派专用 Agent 子代理补齐两项；Panel 按节点已确认的动作及守卫探测接线。旧节点不显示可执行的卸载入口，不用面板命令或通用远程删除代替。
+- **入口与权限。** 超级管理从单节点顶栏「环境管理」或多节点「节点管理 → 所选节点 → 环境管理」进入，同一页面核对明确的节点、对象和影响范围。仅确认后提交，换节点清除未提交选择；原任务留在原节点，只按原操作号查询，不在结果未知时补发。
+- **受管 JDK。** 建议持久动作 `java.uninstall {environmentId}`，只接受节点自己安装、可确认归属的 JDK，不动系统 Java、实例数据或配置。必须同时检查现存绑定和正在运行或启动中的原生代次；即使配置已改，仍使用旧 JDK 的运行代次也应拦截。节点侧保护要与绑定保存和 Runner 启动/退出协作，不用 Panel 清单或单次预检替代。无法确认占用时说明原因，不删除。成功须核对该受管安装确已移除；恢复时从常规安装入口重装、显式重新绑定，不能承诺原 UUID 复用。
+- **项目镜像。** 建议持久动作 `image.remove {reference,engineId,expectedImageId}`：只处理当前所选的准确项目标签，重新检查 Engine、实际标签和镜像 ID，与同标签安装／更新串行。标签变更时提示刷新；有容器引用时说明原因，不强制移除。通过 Docker Engine 非强制、不开启清理工作执行，不删除其他标签、容器、卷、系统 Docker 或游戏数据；共享层是否回收以 Engine 实际结果为准。终态复核目标标签是否移除；连接丢失或回执不可信时不推断成功、不自动重放。项目镜像在 Panel 中仍按现有目录呈现，节点契约不把目录当通用白名单。
+- **实现与审计。** 优先复用已有插件、Runner 保护点、Engine 和框架持久任务，不改公共 Protobuf、宿主安装器或通用框架。JDK 运行代次保护不能只在 Java 插件内实现；`java.uninstallProbe {}` 必须实际确认保护能力，不能用 Worker 版本冒充旧 Runner 就绪。外部 Docker CLI 不经过 Agent 同标签锁，Docker Engine 也没有按期望 ID 条件删除标签的接口；执行期间避免其他程序并发修改同标签，不宣称对外部改写原子。Panel REST 使用 `POST …/environments/java/uninstall {requestId,environmentId}` 和 `POST …/environments/docker/remove {requestId,imageId,expectedImageId}`，其中 `expectedImageId` 固定为管理员确认时看到的完整 ID；Engine 身份由后端探测，不由浏览器提供。不接受原始路径、Shell 或任意删除参数。Panel 沿用同节点和对象占用、原任务对账及任务中心，新增审计码 `uninstallJavaJdk`、`removeDockerImage`，记录已核实的操作者、节点、目标和结果，不记录凭据、宿主路径或原始请求。只读查询不审计；审计错误不重放业务。
+- **验证与交付。** 覆盖空闲受管对象允许删除、JDK 已绑定或仍被旧代次使用拒绝、保存／启动并发、镜像同标签更新并发、镜像 ID 或 Engine 变化、容器引用、其他标签及数据保留、失联只对账、旧节点以及单／多节点目标隔离。默认不在在役节点实测或卸载。节点按目标平台交付增量包和同批入口，Panel 完成实际制品，记录在[使用说明](usage.md)。
+
+**本轮状态：已构建交付，未实测。** Windows／Linux x86_64 节点增量包、同批安装入口和两平台独立 Panel 已校验。使用入口、版本、摘要及未测范围见[卸载使用说明](usage.md#节点环境卸载-java-jdk-与-docker-项目镜像)。
+
+**上一批状态：** 原 Linux 星辰 JDK 25 故障修复、Docker 项目镜像显式更新和星辰 Key 获取链接已构建交付，运行实测仍待验收；见[节点环境维护说明](usage.md#节点环境维护linux-jdk-修复与-docker-镜像更新)。
+
+## 既有状态：节点环境管理（Java JDK 与 Linux Docker 镜像）
+
+**负责人已确认 Agent 交接并要求继续 Panel。** 已交付 Agent、原生 Runner 和 Linux 统一安装入口，契约、制品及未实测范围见[节点环境管理：Agent 交接](usage.md#节点环境管理agent-交接2026-12-13)。本轮 Panel 仅使用这些已交付能力，不从历史任务另行派工，不用面板执行命令或模拟缺失能力。
+
+### 1. 用户入口与范围
+
+- **多节点：** 超级管理从「节点管理 → 所选节点 → 环境管理」进入。**单节点：** 复用共享节点模式，在顶部导航栏增加「环境管理」，直接进入已核实的唯一节点，不重复选点。两处使用同一页面和权限；页面及表单始终显示实际目标节点。无唯一有效目标则提示核对登记；切换节点或模式时重新读取能力和状态，清除未提交的节点专属选择，忽略迟到响应。已提交任务仍留在原节点，不随导航取消、迁移或重发。
+- Windows/Linux 首期仅提供 **Java JDK** 环境，支持选择可用版本/下载源、安装、查看已安装 JDK 与任务结果；不做 JRE、其他运行时、环境卸载或批量安装。Linux 另提供 Docker Engine 状态、软件源和镜像加速器说明，以及 Docker 就绪后的两个项目镜像安装入口；Windows 不提供 Docker 功能。前端沿用现有 Semi Design 与项目界面，3.0 仅作功能参考，不照搬视觉。环境管理和实例环境配置仅超级管理可用；受配普通用户仍只能按既有权限启动自己的实例，不因此取得节点管理、密钥配置或环境编辑权限。
+- 使用目标节点实际身份、OS/架构、能力 schema 和运行探测区分未安装、未启用、不兼容、维护/离线、Docker 未安装、服务未运行及 Engine 无权访问；不能把面板机器或旧缓存当成目标状态。恢复后手动刷新/重查原操作；状态未知不开放依赖该状态的写入。页面重开能找回原任务，进度优先显示可信阶段；没有可靠总量不显示伪造的百分比。
+
+### 2. Java JDK、星辰下载源与实例绑定
+
+- **对照 3.0。** 旧站 `b63d018` 的[下载目录与解析](<../../../GameServerManager-网站/server/src/utils/javaDownloadArtifacts.ts>)、[安装路由](<../../../GameServerManager-网站/server/src/routes/environment.ts#L81-L175>)与[启动环境处理](<../../../GameServerManager-网站/server/src/utils/javaRuntimeEnvironment.ts>)为功能基线。节点提供适合实际平台/架构的预设、版本及下载源：星辰全球下载源（仅其已维护的 GA 预设）、Eclipse Temurin、Azul Zulu；后两者按实际资产支持 GA/EA 及自定义主版本。安装请求传目录条目或结构化版本/发行方、通道，不由浏览器给任意下载 URL；具体版本仅在有匹配的 JDK 资产时标为可用。旧站系统包管理器中的 `-jre-headless` 选项、历史固定包版本及默认项不直接照搬；例如不能把旧站 Windows x86 资产标为 x86_64。首发平台 Windows/Linux x86_64。
+- **星辰 Key。** 对齐旧站[设置入口](<../../../GameServerManager-网站/client/src/pages/SettingsPage.tsx#L2203>)和[下载会话协议](<../../../GameServerManager-网站/server/src/utils/sponsorDownload.ts#L14-L50>)：Panel「设置 → 星辰加速源」使用一份面板级 Key，环境页显示「已配置／未配置」并可进入设置；支持保存、替换和清除。保存不在线校验，不把「已配置」当作「专用通道已验证」，不回读 Key。仅星辰下载任务使用：目标节点以本次授权凭据向星辰 HTTPS 会话端点提交 `activation_code`，换会话 Cookie 请求同一星辰资源。没有 Key、会话拒绝或加速服务不可用时，使用同源公开通道并报告实际通道；公开下载也失败则报真实失败，不改选 Temurin 或 Zulu。密钥不用于 Docker、实例环境变量或项目其他下载。
+- **秘密交接。** Key 仅由 Panel 后端受保护地持久保存；优先复用 Agent Steam 的短时、非持久应答模式：先以不含秘密的参数受理任务，再通过已鉴权且验明身份的 TLS gRPC 把 Key 一次性送到目标任务的有期挑战，绑定节点、原任务和挑战标识。显式明文节点连接仍可用公开下载，但不发送 Key，并明确实际原因。会话 Cookie 仅用于受信的星辰 HTTPS 源，不随跨源重定向转发；Key、Cookie、带秘密的 URL 和上游原始错误不得进入任务库、命令行、审计、日志或浏览器存储。节点只在内存短时持有，不能用另一台节点的挑战消费；换 Key 或清除只影响尚未取得凭据的新下载，不承诺撤回已建立的外部会话。
+- **安装及引用。** JDK 下载、校验、解包和验证由目标 Agent 的持久异步任务完成。按匹配的发行包校验来源、上游已发布的摘要/签名（可用时），解到临时目录，拒绝越出本次目标的归档条目；验证 `java`、`javac` 和实际版本/架构后原子发布，不覆盖仍在使用的 JDK。使用节点自有目录及安装清单；已就绪记录至少含稳定 `environmentId`、完整版本、来源和状态。同节点版本可并存；同一安装目标重复提交不并发执行。不改系统 `PATH`、全局 `JAVA_HOME`、软链接默认 Java 或实例工作目录。
+- **创建和编辑。** 普通原生和原生 PTY 的创建、编辑复用「运行环境」字段：默认「不指定」，可选本节点实际已装且兼容的 JDK（显示准确版本）；创建时换节点/运行方式丢弃不适用选择，编辑禁止换节点。保存的是原生实例定义内的节点本地 `environmentId`，不保存当时的临时路径、凭据，不以版本号自动替换。旧请求省略字段表示创建默认不指定、编辑保留原值；显式清除才移除绑定。离线、缺能力或原 JDK 不可用时保留已有引用并说明，不默默清空；未绑定实例保持旧启动体验。Docker 实例使用镜像内的 Java，不展示宿主 JDK，不挂载或注入宿主 Java；原有容器环境变量字段不变。
+- **实际运行。** Agent 在每次新运行或重启时核对该节点的绑定和可执行文件；向真正启动游戏的 Runner 交付进程级环境，使 Windows/Linux 的普通进程和 PTY 都先从所选 JDK 的 `bin` 解析裸 `java`，并向子进程继承 `JAVA_HOME` 和前置 JDK `bin` 的 `PATH`（保留原 PATH，使用平台分隔符和 Windows 不区分大小写的环境键）。直接 `java -jar …` 和按现有规则显式使用解释器的启动脚本都应生效；不把命令重写成 Shell，不覆盖用户显式指定的绝对可执行路径，也不承诺覆盖脚本自身重设的环境。JDK 被移除、实际版本不符或 Runner 不支持时，启动前明确失败，不悄悄用系统 Java。编辑仅在下一代启动生效，沿用「仅保存／保存并重启」；先确认保存，再停原代次，重启失败单独报告「配置已保存」。「保存并重启」停原代次前核对新绑定和 Runner 已就绪；核对失败则保留现有运行，不先停再试。
+
+### 3. Linux Docker 安装、镜像源与项目镜像
+
+- **按负责人确认：宿主 Docker 在本机安装，网页只管理镜像。** Agent 已在[统一安装器](../../GSM-agent/tools/setup/src/platform/linux/docker.rs)交付显式安装/换源。首装由本机管理员显式选择 Docker 运行环境时，或已安装节点在同一 `gsm-setup.sh` 的「更新运行环境」中，可选择「安装 Docker」或「添加镜像加速器」。面板的环境管理页展示目标节点状态、缺项与该本机入口，并可在操作后重新检测；**不**提供远程执行安装脚本、修改系统服务或授予 Docker 权限的 RPC。只装 Agent/只装 Panel 或更新离线组件不能顺带联网安装 Docker；安装 Docker 是本机管理员明确选择后才发生的在线操作。
+- **LinuxMirrors 无人值守。** 采用官方 [Docker 安装与换源脚本](https://linuxmirrors.cn/docker.sh)及其[无人值守参数](https://linuxmirrors.cn/other#无人值守自动化)。区分 Docker CE 软件包源（`--source`）和 Docker Hub 镜像加速器（`--source-registry`）。首次安装传入已选软件源和镜像源、`--protocol https`、`--use-intranet-source false`、`--install-latest true`（固定包版本时按上游契约）、`--close-firewall false`、`--ignore-backup-tips`；可用 `--lang zh-hans`、`--clean-screen false` 保持中文输出和现场信息。已有 Docker 只执行 `--only-registry` 加明确的 `--source-registry`，不重装或升级 Engine；加入加速器时合并、去重并保留既有条目，不覆盖无关设置。发行时锁定并核对经审阅的脚本版本和摘要；本机入口下载/验证后以参数数组无交互执行，禁止网页传脚本、Shell 片段或提权参数。
+- **宿主保护。** 本机入口先核对发行版、包安装状态、服务类型及现有配置；无法保留自配项或不能确认受支持服务时说明原因，不接管。变更前说明可能重启 Docker、影响运行中的容器，备份并核验配置，只恢复可证实由本次操作写入的项目，不覆盖管理员后续更改。安装/换源后核实 Engine、实际镜像源及 Agent 已有访问授权是否就绪；安装成功但 Agent 仍无权访问时单列问题，复用本机入口授权/撤销，不放宽套接字权限、不把 Agent 改成 root。撤销不自动卸载系统 Docker，不删除数据根、镜像、容器或游戏数据。
+- **镜像目录。** Docker Engine 与节点镜像能力均就绪后，显示以下两个固定条目。以 [Game_container 清单](../../Game_container/README.md#gsmanager-4-游戏服务器容器)及[发布工作流](../../Game_container/.github/workflows/publish.yml#L3-L25)为源，运行时不遍历源码、不在节点构建镜像。两项只支持 `linux/amd64`。
+
+  | 构建目录 | 镜像引用 | 用途 |
+  | --- | --- | --- |
+  | [Steam_Games](../../Game_container/Steam_Games/Dockerfile) | `docker.io/xiaozhu674/game_container:steam-games-latest` | SteamCMD 与 Steam 游戏服务端 |
+  | [Minecraft_Java](../../Game_container/Minecraft_Java/Dockerfile) | `docker.io/xiaozhu674/game_container:minecraft-java-latest` | Minecraft Java 服务端多 JDK 镜像；不包含游戏 JAR |
+
+- 超级管理点击某项「安装镜像」才在目标节点的 Docker Engine 提交拉取任务；走该 Engine 已配置的镜像源，成功后再以本地镜像信息核对准确标签、平台和实际镜像 ID/可用摘要，刷新环境页与既有 Docker 实例镜像选项。只有节点原任务核验过平台、镜像 ID 且随后仍能读到同 Engine 的准确标签时显示「已安装」。已有标签但旧列表不提供平台时显示「待核验」，管理员可显式核验；Agent 先查本地标签而不更新 `latest`。只扩展显式安装入口，创建实例、Steam 预检或访问页面仍不自动拉取，也不启动或重建任何容器。目录中有构建文件不等于标签已发布；按 Engine 可信结果报告标签未找到、镜像源不可用、权限不足、架构不符或拉取中断，无法区分镜像源未代理与标签未发布时不猜测。已有离线镜像可以被本地列表识别；本轮不新增归档上传、镜像编译、发布、删除、更新或任意镜像管理界面。
+
+### 4. Agent 前置、接口与状态归属
+
+| 所属 | 实际节点契约与后续职责 |
+| --- | --- |
+| `java.runtime 0.1.0` | Agent ≥0.8.0，显式选装 `network.egress` ≥0.1.0。同步 `java.catalog` 空输入读预设、传 `{provider,major,channel}` 解析单项；`java.list {}` 读 `installations`。异步 `java.install {target,keyMode}` 只传非秘密参数。星辰 `challenge` 模式用同步 `java.challenge {taskId}`、`java.respond {taskId,bootId,challengeId,value}`；超时 30 秒，换代不可重发。发送方核对 TLS、目标节点和代次；明文只用 `plaintext`，无 Key 用 `public`。终态读 `installation,downloadChannel,fallbackReason`。 |
+| `process.native 0.3.7` 和独立 Runner | `instance.controlCapabilities.javaHome` 必须为 true。`instance.save/get` 使用 `config.environmentId`（UUID，省略保留，JSON null 清除）。保存后、停机前用同步 `instance.environmentCheck {instanceId}` 对照 `revision,environmentId,ready`。Runner 自读节点 `java-v1/<UUID>/gsm-jdk.json` v1，核对启动文件与版本文件；旧 Runner 忙时不强退，排空后重载。 |
+| Linux `process.docker 0.2.9` | 短时同步 `engine.probe {}` 返回 `ready,status,linuxAmd64,registryMirrors` 等，复用 `image.list {}`。异步 `image.pull {reference}` 明确传带标签引用，给出 `id,reference,platform,digests,alreadyInstalled`；两个项目条目不是节点白名单。本机安装/换源仅在统一入口执行，不纳入 Panel Task Center。 |
+| Panel | 用已验身份的 `gsm.agent.v1` gRPC 调用 `ListCapabilities`、插件动作和 `TaskService.GetTask`；浏览器只经 Panel REST/任务中心。按 [OpenAPI](../api/openapi.json)提供节点环境快照、JDK 单项查询、JDK 安装、镜像安装，以及全局 Key 只写保存、清除和只读状态。原生绑定从节点实例定义读回，不另存引用真源，不新增 MCP 工具。 |
+
+依赖现有插件生命周期、宿主持久任务和角色模型。JDK 下载及镜像拉取可由业务插件完成，但**整轮不是只加一个插件**：运行环境必须接到原生 Runner，Docker Engine 安装/换源必须扩展本机入口。默认不改 Agent 内核、SDK 或公共 Protobuf；如果现有插件/Runner 扩展点不足，Agent 模型先提交缺口、最小变更、旧版本影响与回退方案供负责人确认。代价是 Docker 前置需要本机管理员操作、原生绑定需要兼容 Runner；不用全局环境变量、全节点重启，也不以通用远程 Shell 或常驻 root Agent 换取网页一键。游戏进程、容器及终端仍归原 Runner/Engine，管理插件更新不应终止现有运行代次。
+
+### 5. 任务、审计、验证与交接
+
+- **持久任务和并发。** Java/镜像操作按节点登记身份和安装目标串行，首次提交前保存 Panel 操作号和幂等请求键；同键同输入查原操作，换节点或参数冲突。复用 Task Center，按原 `taskId` 或 `(plugin_id, action, request_id)` 查询 Agent；浏览器、Panel、Agent 或 Worker 断连/重启后，先核对原任务和已安装事实，结果不明不补发。部分解包不可见为已安装，部分拉取不报成功；确定失败后再由管理员显式重试。Panel SQLite 用短写事务认领和合并回执，不在事务内等待 gRPC。已有运行状态和安装状态都不能凭提交受理回执推断。
+- **操作审计。** Panel 的已鉴权超级管理发起时，业务记录稳定操作码 `installJavaJdk`、`installDockerImage`、`setStarDownloadKey`、`clearStarDownloadKey`；环境引用复用 `createInstance`、`editInstance` 及既有电源审计。记录操作者、核实的节点/实例或设置对象、版本/项目镜像标识、原操作号及真实结果；不记录 Key、Cookie、原始 URL、环境值、命令或请求正文。读取清单、状态刷新和任务查询不审计，审计写入失败只留脱敏诊断，不改报业务失败或重新执行。本机安装/换源由安装入口单独记录本机操作、受管变更和结果，不冒充网页用户。
+- **Agent 先交付。** 交接真实插件 ID、动作/schema/最小兼容版本、参数和安全错误示例、任务/挑战及最终状态、Windows/Linux Runner 启动路径和回退步骤、Linux 安装器变更边界；交付 Windows/Linux x86_64 对应离线组件包及同批入口、构建标识与 SHA-256。覆盖含空格的 JDK 路径、裸 `java` 与显式脚本两个入口、双版本并存/找不到选定 Java、旧 Runner 拒绝、星辰有/无/无效 Key 与凭据重定向/断连、归档越界与正常条目、Linux 参数无交互/防火墙不被关闭/保留已有源与 daemon 设置、错误或缺少镜像标签及正确平台。至少一项真实交错的自动化回归覆盖重复安装或回执竞争；不拿顺序测试替代。
+- **Panel 交付：已构建，未实测。** 已完成定向和全量逻辑检查、类型检查与正式构建。Windows/Linux x86_64 独立制品、摘要、自动化覆盖和回退步骤见[使用说明](usage.md#panel-制品与验证)。首装/存量本机更新、Java 普通与 PTY 实际启动、Docker 源实际生效与拉取、真实单/多节点及浏览器保留为负责人隔离验收。
+
+## 既有状态：Linux 实例与部署使用授权根路径
+
+已构建交付，未实测。Linux 默认使用授权根视图，保留显式宿主绝对路径及旧请求语义；不迁移已有数据。交付与未验收范围见[使用说明](usage.md#linux-实例与部署使用授权根路径)，不属于本轮派工。
 
 ## 既有状态：节点级普通用户文件下载限速
 
@@ -47,6 +107,14 @@
 1. Agent 双平台采集、能力声明和现有离线插件入口已完成，已核对双平台包与同批入口；部分指标缺失、重置与换代、并发快照、双 Worker 隔离有局部回归。未安装或实测真实节点。
 2. 下载限速自动化覆盖旧库默认不限、设置保存／清除及重启、输入校验、权限与审计、会话与 MCP Key 使用同一签票服务并下发精确字节速率、管理员及上传不受影响、设置与票据签发交错、读设置失败及旧节点不静默绕过限速。
 3. 监控夹具覆盖 Windows/Linux 响应形状、部分指标和逐核缺项、代次与序号、24 小时边界和缺口、维护／离线／重启、解除登记与同 ID 重登的采集竞态、普通用户隔离及迟到响应过滤。Go 全量与静态检查、前端 324 项逻辑测试、类型检查和正式构建已通过，已交付双平台独立 Panel，复用现有 Agent 插件增量包与同批入口。真实浏览器下的正式单节点／多节点和预览、键盘与触屏、真实带宽及长时间采集未实测；未经另行确认不安装或连接真实节点。
+
+## 既有状态：Linux SteamCMD 下载前预取应用配置
+
+**已构建交付，未实测。** 制品、回退及重试边界见[使用说明](usage.md#linux-steamcmd下载前预取应用配置2026-12-13)；以下保留既有说明，不属于本轮派工。
+
+- 面板任务 #221 的 Linux 幻兽帕鲁首次部署再次报 `Missing configuration`（退出码 8）；截图不足以确定出错阶段、节点插件版本或 Steam 后端根因。已有 Linux 两段下载/校验修复不保证私有冷缓存已有应用配置。参照 Windows 0.1.6，在 Linux SteamCMD 同一会话完成登录后、各 `Download` 阶段的 `app_update` 前更新应用索引并读取同一目标 AppID。认证、缓存核验和环境探测不预取；保留首装两段、原有失败/成功识别和下载文件，不在失败后自动重放。
+- 由现有 `steam.deployment` 与 `process.docker` 内部 helper 按职责实现，不改 Panel、公开协议、权限、镜像或宿主运行环境。若 helper 的改动必须随插件同时升级，用既有插件依赖/版本机制确保目标节点确实执行新逻辑，不让新部署插件在旧 helper 上静默跳过。单节点仍使用唯一已核实目标，多节点操作和 Steam 缓存仍只属所选节点；任务状态、部署审计及断线继续核对原任务，不修改现有失败记录。
+- 定向覆盖 Linux 匿名和账号的参数顺序、首装两段及 Windows 行为不回退、引号中的应用元数据不误报成功或失败、真实错误仍可识别。交付 Linux x86_64 所需节点增量包及同批 Linux 安装入口，更新本仓[使用说明](usage.md)；不安装现有节点、不重试原任务，不执行真实 Steam 下载。
 
 ## 既有状态：Linux Steam 首次部署分开下载与校验
 

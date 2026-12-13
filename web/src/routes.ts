@@ -9,6 +9,7 @@ export type PanelRoute =
   | 'instances'
   | 'deployments'
   | 'nodes'
+  | 'environments'
   | 'config'
   | 'page'
   | 'users'
@@ -25,6 +26,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
   instances: '实例列表',
   deployments: '游戏部署',
   nodes: '节点管理',
+  environments: '环境管理',
   config: '配置验证',
   page: '页面渲染',
   users: '用户管理',
@@ -42,6 +44,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
   instances: '#/instances',
   deployments: '#/deployments',
   nodes: '#/nodes',
+  environments: '#/environments',
   config: '#/config',
   page: '#/page',
   users: '#/users',
@@ -55,6 +58,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
 
 const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
   'nodes',
+  'environments',
   'deployments',
   'users',
   'audit',
@@ -67,6 +71,8 @@ const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
 const INSTANCE_ROUTE: PanelRoute = 'instances';
 /** 节点管理仅超级管理可见；允许通过 #/nodes/{nodeId} 直接定位节点详情 */
 const NODE_ROUTE: PanelRoute = 'nodes';
+/** 环境管理仅超级管理；多节点从节点详情带节点编号进入 #/environments/{nodeId} */
+const ENVIRONMENT_ROUTE: PanelRoute = 'environments';
 
 export function isAdminRoute(route: PanelRoute): boolean {
   return ADMIN_ROUTES.has(route);
@@ -80,7 +86,7 @@ export interface PanelLocation {
   route: PanelRoute;
   /** 实例详情路径里的实例 ID；仅 route=instances 时出现 */
   instanceId?: string;
-  /** 节点详情路径里的节点 ID；仅 route=nodes 时出现 */
+  /** 节点详情或环境管理路径里的节点 ID；route=nodes/environments 时出现 */
   nodeId?: string;
 }
 
@@ -117,6 +123,9 @@ function locationFromHash(hash: string): PanelLocation | null {
   if (route === NODE_ROUTE && second !== undefined && second !== '') {
     return { route, nodeId: decodeSegment(second) };
   }
+  if (route === ENVIRONMENT_ROUTE && second !== undefined && second !== '') {
+    return { route, nodeId: decodeSegment(second) };
+  }
   return { route };
 }
 
@@ -127,6 +136,13 @@ export function locationHash(location: PanelLocation): string {
   if (location.route === NODE_ROUTE && location.nodeId !== undefined && location.nodeId !== '') {
     return `${ROUTE_HASH.nodes}/${encodeURIComponent(location.nodeId)}`;
   }
+  if (
+    location.route === ENVIRONMENT_ROUTE &&
+    location.nodeId !== undefined &&
+    location.nodeId !== ''
+  ) {
+    return `${ROUTE_HASH.environments}/${encodeURIComponent(location.nodeId)}`;
+  }
   return ROUTE_HASH[location.route];
 }
 
@@ -136,6 +152,10 @@ export function instanceHash(instanceId: string): string {
 
 export function nodeHash(nodeId: string): string {
   return `${ROUTE_HASH.nodes}/${encodeURIComponent(nodeId)}`;
+}
+
+export function environmentHash(nodeId: string): string {
+  return `${ROUTE_HASH.environments}/${encodeURIComponent(nodeId)}`;
 }
 
 /**

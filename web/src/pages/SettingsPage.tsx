@@ -12,6 +12,7 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
 import { InlineNotice } from '../components/InlineNotice';
+import { StarDownloadKeyCard } from './StarDownloadKeyCard';
 import { HOST_PROTOCOL_VERSION } from '../federation/contract';
 import { SEMI_UI_VERSION } from '../federation/versions';
 import type { PanelRoute } from '../routes';
@@ -102,7 +103,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
             运行视图与运维入口
           </Tag>
         }
-        description="汇总面板运维快捷入口与当前运行环境事实。节点级设置（如普通用户文件下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
+        description="汇总面板运维快捷入口与当前运行环境事实。星辰加速源是唯一的在线可写设置（只写保存/替换/清除）；节点级设置（如普通用户文件下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
       />
 
       <InlineNotice
@@ -110,6 +111,8 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
         title="系统运行参数仍只读"
         description="监听地址、TLS 证书、数据目录与可信反向代理由安装入口或环境变量管理，本页不提供在线修改。"
       />
+
+      <StarDownloadKeyCard />
 
       <section className={styles.section} aria-label="运维快捷入口">
         <div className={styles.surfaceHead}>

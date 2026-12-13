@@ -37,6 +37,8 @@ interface NodesPageProps {
   selectedNodeId?: string;
   /** 选中或返回名册时同步路由 */
   onSelectNode?: (nodeId: string | null) => void;
+  /** 多节点：进入所选节点的环境管理页 */
+  onOpenEnvironment?: (nodeId: string) => void;
 }
 
 /**
@@ -44,7 +46,7 @@ interface NodesPageProps {
  * 不会挂载本页，也不会触发节点请求。单节点（含临时预览）直接进入目标节点工作区，
  * 插件为默认视图，同页可切资源监控与节点设置；多节点采用一行两个大卡片布局并集成实时资源监控。
  */
-export function NodesPage({ selectedNodeId, onSelectNode }: NodesPageProps) {
+export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: NodesPageProps) {
   const {
     view,
     viewPhase,
@@ -309,6 +311,7 @@ export function NodesPage({ selectedNodeId, onSelectNode }: NodesPageProps) {
           });
           refresh();
         }}
+        {...(onOpenEnvironment === undefined ? {} : { onOpenEnvironment })}
       />
     );
   }

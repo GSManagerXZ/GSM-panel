@@ -107,6 +107,15 @@ func (s *Service) planPower(ctx context.Context, a Actor, r Record, action strin
 	if saved && p.Revision != r.Revision {
 		return operationRecord{}, fmt.Errorf("%w：保存的配置版本已变化", ErrConflict)
 	}
+	if saved && r.Provider == instancewire.Native && str(p.Config, "environmentId") != "" {
+		caps, err := s.wire.Capabilities(ctx, r.NodeID)
+		if err != nil {
+			return operationRecord{}, catalogInvalid("无法确认原生 Runner 的 JDK 能力，保留当前运行")
+		}
+		if err := s.checkLaunchEnvironment(ctx, r, caps, p); err != nil {
+			return operationRecord{}, err
+		}
+	}
 	op := s.newOperation(a, r, action, false)
 	op.Name = p.Name
 	bindPower(&op, r, p)

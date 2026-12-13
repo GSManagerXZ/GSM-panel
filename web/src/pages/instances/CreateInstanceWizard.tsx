@@ -31,6 +31,7 @@ import {
   type InstanceOperationView,
 } from '../../api/instances';
 import { useApiResource } from '../../hooks/useApiResource';
+import { useNodeEnvironments } from '../../hooks/useNodeEnvironments';
 import { messageOf } from '../../lib/format';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
 import {
@@ -208,6 +209,13 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       : undefined;
   const selectedNode = nodes.find((node) => node.id === draft.nodeId);
   const nodeName = selectedNode?.name ?? nodeOptions?.nodeName ?? draft.nodeId;
+  // 运行环境只在原生/PTY 且已选节点时读取；Docker 不展示也不提交宿主 JDK
+  const envResource = useNodeEnvironments(
+    draft.nodeId,
+    draft.mode !== '' && draft.mode !== 'docker',
+  );
+  const envData = envResource.data;
+  const javaBindable = envData?.java.bindingReady === true;
   const usersResource = useAssignableUsers(step === 5);
   // 预设是可选内容元数据：与节点、运行方式独立，读取失败仍可用「通用」继续创建
   const loadPresets = useCallback(() => gamePresetsApi.list(), []);
@@ -412,7 +420,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   }, [nodeOptions, draft.mode]);
 
   const busy = submitState === 'submitting' || submitState === 'polling';
-  const ctx = { options: nodeOptions, nodeOs: nodeOptions?.os, now: new Date() };
+  const ctx = { options: nodeOptions, nodeOs: nodeOptions?.os, now: new Date(), javaBindable };
   const modeFeatures = featuresForMode(nodeOptions, draft.mode);
   const modes = availableModes(nodeOptions);
   const targetMeta = boundNode === undefined ? undefined : nodeChoiceMeta(boundNode);
@@ -1138,6 +1146,26 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             workDirSource={workDirView === 'file' ? 'preview' : 'manual'}
             imageOptions={nodeOptions?.images ?? []}
             idPrefix="instance-create-config"
+            {...(draft.mode === 'docker'
+              ? {}
+              : {
+                  environment: {
+                    selection: draft.config.environmentId,
+                    saved: '',
+                    installations: envData?.java.installations,
+                    providers: envData?.java.providers,
+                    phase: envResource.phase,
+                    ...(envResource.error === undefined ? {} : { loadError: envResource.error }),
+                    ...(errors.environmentId === undefined ? {} : { error: errors.environmentId }),
+                    bindingReady: javaBindable,
+                    statusReady: envData === undefined ? undefined : envData.java.status === 'ready',
+                    onChange: (next: string) =>
+                      setDraft((previous) => ({
+                        ...previous,
+                        config: { ...previous.config, environmentId: next },
+                      })),
+                  },
+                })}
             cpuCores={
               draft.mode === 'pty' || modeFeatures.cpuCores !== true
                 ? undefined

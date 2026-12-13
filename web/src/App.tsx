@@ -13,6 +13,7 @@ import { TasksPage } from './pages/TasksPage';
 import { InstancesPage } from './pages/instances/InstancesPage';
 import { InstanceDetailPage } from './pages/instances/detail/InstanceDetailPage';
 import { NodesPage } from './pages/nodes/NodesPage';
+import { EnvironmentsPage } from './pages/environments/EnvironmentsPage';
 import { GameDeployPage } from './pages/deployments/GameDeployPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { PagePage } from './pages/PagePage';
@@ -26,6 +27,7 @@ import { ApiDocsPage } from './pages/ApiDocsPage';
 import {
   ROUTE_TITLES,
   canAccess,
+  environmentHash,
   instanceHash,
   isInstanceDetailLocation,
   locationHash,
@@ -44,6 +46,7 @@ interface InstanceNotice {
 interface RenderCallbacks {
   onOpenInstance: (instanceId: string) => void;
   onOpenNode: (nodeId: string) => void;
+  onOpenEnvironment: (nodeId: string) => void;
   onSelectNode: (nodeId: string | null) => void;
   onInstanceDeleted: (name: string) => void;
   onNavigate: (route: PanelRoute) => void;
@@ -91,12 +94,23 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
         <NodesPage
           selectedNodeId={location.nodeId}
           onSelectNode={callbacks.onSelectNode}
+          onOpenEnvironment={callbacks.onOpenEnvironment}
         />
       ) : (
         <DashboardPage
           onNavigate={callbacks.onNavigate}
           onOpenInstance={callbacks.onOpenInstance}
         />
+      );
+    case 'environments':
+      return role === 'admin' ? (
+        <EnvironmentsPage
+          explicitNodeId={location.nodeId}
+          onNavigate={callbacks.onNavigate}
+          onOpenNode={callbacks.onOpenNode}
+        />
+      ) : (
+        <DashboardPage />
       );
     case 'deployments':
       return role === 'admin' ? (
@@ -192,6 +206,20 @@ function SessionGate() {
     [handleOpenNode, navigate],
   );
 
+  /** 环境管理：带明确节点编号，页面内仍会核对当前登记与在线状态 */
+  const handleOpenEnvironment = useCallback(
+    (nodeId: string) => {
+      if (role === undefined || !canAccess('environments', role) || nodeId.trim() === '') {
+        return;
+      }
+      if (window.location.hash !== environmentHash(nodeId)) {
+        window.location.hash = environmentHash(nodeId);
+      }
+      setLocation({ route: 'environments', nodeId });
+    },
+    [role],
+  );
+
   useEffect(() => {
     if (role === undefined) {
       return;
@@ -242,6 +270,7 @@ function SessionGate() {
               {renderPanelPage(location, user.role, {
                 onOpenInstance: handleOpenInstance,
                 onOpenNode: handleOpenNode,
+                onOpenEnvironment: handleOpenEnvironment,
                 onSelectNode: handleSelectNode,
                 onInstanceDeleted: (name) => {
                   setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });

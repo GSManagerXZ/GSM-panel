@@ -211,6 +211,7 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 	}
 	call, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+	var launchSnapshot instancewire.Snapshot
 	if isDefinitionStep(step.Action) || stoppingAction(step.Action) || step.Action == startAction || step.Action == forceAction {
 		p, err := s.freshInstance(call, r)
 		if err != nil {
@@ -221,6 +222,9 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 		}
 		if op.Action == "restart" && p.Revision != op.RemoteRevision {
 			return s.rejectPending(ctx, op, i, r, "已保存配置版本已变化，不再派发原重启步骤")
+		}
+		if op.Provider == instancewire.Native && (step.Action == startAction || op.Action == "restart" && stoppingAction(step.Action)) {
+			launchSnapshot = p
 		}
 		switch {
 		case step.Action == startAction:
@@ -263,6 +267,9 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 	caps, err := s.wire.Capabilities(call, r.NodeID)
 	if err != nil {
 		return s.awaitStep(ctx, op, i, "节点或提供方当前不可用，尚未派发")
+	}
+	if err := s.checkLaunchEnvironment(call, r, caps, launchSnapshot); err != nil {
+		return s.rejectPending(ctx, op, i, r, err.Error())
 	}
 	if op.Action == "delete" && op.Provider == instancewire.Docker && stoppingAction(step.Action) {
 		definition := dockerDeleteAction(op.Thorough)

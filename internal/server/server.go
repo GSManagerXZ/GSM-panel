@@ -14,6 +14,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/environments"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
@@ -38,6 +39,7 @@ type Server struct {
 	SystemUpgrade  *systemupgrade.Manager
 	PanelUpdater   *systemupgrade.Updater
 	Instances      *instances.Service
+	Environments   *environments.Service
 	GamePresets    *gamepresets.Service
 	Nodes          *nodes.Service
 	NodeUpgrade    *nodeupgrade.Service

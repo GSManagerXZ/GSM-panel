@@ -32,6 +32,7 @@ import {
   validateVirtualDirectory,
   type DirectoryViewMode,
 } from './directoryModel.ts';
+import { ENVIRONMENT_KEEP, withEnvironmentBinding } from './environmentBinding.ts';
 
 export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
 
@@ -881,6 +882,8 @@ export interface ConfigDraft {
   cpuCores: string;
   /** Docker 网络类型；节点声明该能力时才提交，缺省按 bridge */
   networkMode: DockerNetworkMode;
+  /** 运行环境（仅原生/PTY）：空串不指定，'keep' 保持原绑定，其它为节点 JDK UUID */
+  environmentId: string;
   stopInput: string;
 }
 
@@ -901,6 +904,7 @@ export function emptyConfigDraft(): ConfigDraft {
     taskLimit: '',
     cpuCores: '',
     networkMode: 'bridge',
+    environmentId: '',
     stopInput: '',
   };
 }
@@ -1262,6 +1266,8 @@ export interface StepContext {
   options?: InstanceNodeOptions;
   nodeOs?: string;
   now?: Date;
+  /** 目标节点声明 Runner 可绑定 JDK；缺省视为不可绑定，不提交新绑定 */
+  javaBindable?: boolean;
 }
 
 export function hasErrors(errors: FieldErrors): boolean {
@@ -1839,11 +1845,30 @@ export function buildCreatePayload(
   if (draft.mode === '') {
     errors.mode = '请选择一种运行方式';
   }
+  // 选了 JDK 却无法确认可绑定：明确阻止提交，不静默丢掉该选择
+  const selectedEnvironment = draft.config.environmentId.trim();
+  if (
+    draft.mode !== 'docker' &&
+    selectedEnvironment !== '' &&
+    selectedEnvironment !== ENVIRONMENT_KEEP &&
+    context.javaBindable !== true
+  ) {
+    errors.environmentId =
+      '所选 JDK 当前无法确认可绑定（节点离线、Runner 未就绪或环境读取失败）；请重新读取节点环境，或改为「不指定」。';
+  }
   if (hasErrors(errors) || draft.mode === '') {
     return { ok: false, errors };
   }
   const features = featuresForMode(context.options, draft.mode);
-  const config = buildInstanceConfig(draft.mode, draft.config, features, draft.workDir);
+  // 运行环境只对原生/PTY 生效：未指定时省略字段，Docker 永不提交该字段
+  const config = withEnvironmentBinding(
+    buildInstanceConfig(draft.mode, draft.config, features, draft.workDir),
+    {
+      mode: draft.mode,
+      selection: draft.config.environmentId,
+      bindable: context.javaBindable === true,
+    },
+  );
   const expiresAt = draft.expiresAt?.toISOString();
   const view = workDirViewOf(draft);
   const generation = (draft.directoryGeneration ?? '').trim();
@@ -1894,10 +1919,16 @@ export function draftWithGamePreset(draft: WizardDraft, gamePresetId: string): W
 
 /** 切换运行方式：清掉不适用且容易误提交的值，保留可复用字段 */
 export function draftWithMode(draft: WizardDraft, mode: InstanceMode): WizardDraft {
+  const switching = mode !== draft.mode;
   return {
     ...draft,
     mode,
-    config: mode === draft.mode ? draft.config : { ...draft.config, stopInput: '' },
+    config: {
+      ...draft.config,
+      ...(switching ? { stopInput: '' } : {}),
+      // Docker 不展示也不提交宿主 JDK 绑定，切过去时丢弃该草稿
+      ...(mode === 'docker' ? { environmentId: '' } : {}),
+    },
   };
 }
 
@@ -1912,8 +1943,8 @@ export function draftWithNode(draft: WizardDraft): WizardDraft {
     workDirView: 'host',
     directoryGeneration: undefined,
     createDirectory: false,
-    // 停止命令、核心绑定与网络类型都按节点运行时能力声明，换节点后不带旧节点的值
-    config: { ...draft.config, stopInput: '', cpuCores: '', networkMode: 'bridge' },
+    // 停止命令、核心绑定、网络类型与 JDK 绑定都按节点能力声明，换节点后不带旧节点的值
+    config: { ...draft.config, stopInput: '', cpuCores: '', networkMode: 'bridge', environmentId: '' },
   };
 }
 

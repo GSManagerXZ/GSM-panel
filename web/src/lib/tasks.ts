@@ -162,6 +162,8 @@ const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'instance-file.delete': '删除目录',
   'instance-file.upload': '上传文件',
   'instance-file.download': '下载文件',
+  'environment.java': 'JDK 安装',
+  'environment.docker': '项目镜像安装',
 };
 
 /** 排队中只是等待，不需要注意；已中断没有跑完，用琥珀色提示可能需要核对 */
@@ -231,12 +233,43 @@ export function steamOperationProgressView(progress: SteamProgress | undefined, 
 }
 
 const STEAM_GAME_TASK_TYPES = new Set(['steam.install', 'steam.update', 'steam.validate', 'steam.reinstall']);
+/** 节点环境安装卡由面板把可信字节附在说明里：（已下载 N 字节）或（N/M 字节） */
+const ENVIRONMENT_BYTE_MESSAGE = /（(?:已下载 )?(\d{1,20})(?:\/(\d{1,20}))? 字节）/;
+const OPERATION_ID_PATTERN = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+
+/** 没有总量时只显示阶段与已下载字节；有总量才给百分比 */
+function environmentTaskProgressView(message: string, formatBytes: FormatBytes): ProgressView {
+  const match = ENVIRONMENT_BYTE_MESSAGE.exec(message);
+  if (match === null) {
+    return { message };
+  }
+  const bytes = parseByteCount(match[1]);
+  if (bytes === undefined) {
+    return { message };
+  }
+  const total = match[2] === undefined ? undefined : parseByteCount(match[2]);
+  const sample = byteProgress(bytes, total, formatBytes);
+  const prefix = message.slice(0, match.index).trim();
+  const operationId = OPERATION_ID_PATTERN.exec(message.slice(match.index + match[0].length));
+  const size = sample === undefined ? `已下载 ${formatByteCount(bytes, formatBytes)}` : sample.sizes;
+  const tail = operationId === null ? '' : ` 操作编号：${operationId[0]}`;
+  return {
+    ...(sample === undefined ? {} : { percent: sample.percent }),
+    message: `${prefix}（${size}）${tail}`,
+  };
+}
+
 // 任务列表及实时流没有独立的字节字段；只读面板 mirrorSteam 写入的固定格式，不解析 SteamCMD 输出或任意说明。
 const STEAM_BYTE_MESSAGE = /^(正在下载游戏|正在校验游戏文件|正在分配空间|正在准备游戏文件|正在写入游戏文件)（(\d{1,20})\/(\d{1,20}) 字节）( 操作编号：[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 export function taskProgressView(task: TaskSummary, formatBytes: FormatBytes): ProgressView {
   const message = task.message.trim();
   const type = task.type.trim();
+  if (type.startsWith('environment.')) {
+    // 节点环境安装（JDK、项目镜像）与 Steam 同一口径：只认面板附在说明里的字节，
+    // 没有可信总量就只显示阶段与已下载字节，不给 0% 或估算百分比。
+    return task.status === 'succeeded' ? { percent: 100, message } : environmentTaskProgressView(message, formatBytes);
+  }
   if (!type.startsWith('steam.')) {
     const percent = Number.isFinite(task.progress) ? Math.min(100, Math.max(0, Math.round(task.progress))) : 0;
     return { percent, message };

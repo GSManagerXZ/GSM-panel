@@ -58,6 +58,7 @@ interface NodeDetailProps {
   /** 单节点工作区：同一页用标签切换「插件」与「节点设置」，不进入节点名册 */
   single?: boolean;
   initialTab?: NodeDetailTab;
+  onOpenEnvironment?: (nodeId: string) => void;
 }
 
 export type NodeDetailTab = 'plugins' | 'resources' | 'settings';
@@ -77,6 +78,7 @@ export function NodeDetail({
   onRemoveUncertain,
   single = false,
   initialTab = 'plugins',
+  onOpenEnvironment,
 }: NodeDetailProps) {
   const loadNode = useCallback(() => nodesApi.get(nodeId), [nodeId]);
   const nodeResource = useApiResource(loadNode, nodeId);
@@ -452,6 +454,19 @@ export function NodeDetail({
           onNotice={(tone, text) => setNotice({ tone, text })}
         />
       </Card>
+
+      {single || onOpenEnvironment === undefined ? null : (
+        <Card className={styles.card} title="环境管理">
+          <p className={styles.sectionHint}>
+            在该节点安装 Java JDK、查看 Docker Engine 状态与已配置的镜像加速器，并安装两个项目镜像。
+            {isWindowsNodeOs(node.os) ? 'Windows 节点只提供 Java 运行环境，不提供 Docker 入口。' : ''}
+            宿主 Docker 只能在本机安装入口安装或换源；网页不远程执行系统安装脚本，也不创建或重建容器。
+          </p>
+          <div className={styles.actions}>
+            <Button onClick={() => onOpenEnvironment(node.id)}>打开环境管理</Button>
+          </div>
+        </Card>
+      )}
       </div>
 
       <div hidden={single && tab !== 'plugins'} className={local.viewGroup}>

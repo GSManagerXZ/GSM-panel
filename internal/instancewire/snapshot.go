@@ -44,6 +44,9 @@ func DecodeSnapshot(provider string, out map[string]any) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("%s 实例回执的身份、模式、状态或配置版本无效", provider)
 	}
 	s.Revision = int64(rev)
+	if env, present := s.Config["environmentId"]; present && (provider != Native || env != nil && !validID(wireString(s.Config, "environmentId"))) {
+		return Snapshot{}, fmt.Errorf("%s 实例回执的运行环境引用无效", provider)
+	}
 	if raw := out["run"]; raw != nil {
 		run, ok := raw.(map[string]any)
 		s.RunID, s.RunMode = wireString(run, "runId"), wireString(run, "mode")

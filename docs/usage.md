@@ -1,5 +1,138 @@
 # GSManager 面板使用说明
 
+## 节点环境：卸载 Java JDK 与 Docker 项目镜像
+
+以下入口要求支持卸载的新版 Panel 和对应节点插件。超级管理在单节点模式打开顶栏「环境管理」，或在多节点模式打开「节点管理 → 所选节点 → 环境管理」，确认页面显示的是目标节点。旧节点只保留已有的安装、核验与更新功能。
+
+- **卸载 Java JDK（Windows/Linux x86_64）。** 在已安装 JDK 中选择要卸载的受管版本，核对名称和环境编号后确认。节点不改系统 Java、不动实例配置或游戏数据。若有实例绑定，先到实例编辑把运行环境改为其他版本或「不指定」，再确认仍使用旧 JDK 的运行代次已停止。仅更新 Worker 并不保证旧 Runner 已切换；核对旧代运行与在途任务后按正常入口重载，直到卸载探测就绪。Linux 对升级前已安装的 JDK，或曾由未受完整隔离的脚本／PTY 使用的 JDK，可能无法证明退出；在解绑、停服后若仍提示无法核实，安排一次节点宿主重启后刷新再试，不会自动重启。重装得到新的受管编号，需要显式重新绑定。
+- **卸载 Docker 项目镜像（Linux x86_64）。** 对已存在标签选择「卸载镜像」，核对完整镜像 ID 后确认。节点只移除指定标签，不强制删除，不清理其他标签、容器、卷或游戏数据，也不卸载 Docker Engine。若标签已改指其他镜像，刷新后重新确认；若仍有容器或实例引用，先按正常入口处理引用，不要用强制删除绕过。维护期间不要与外部 Docker CLI 或其他管理程序并发改写同一标签。恢复时用「安装镜像」重新拉取同一标签；仓库的这次标签可能已指向不同镜像。
+- **待核查。** 两类卸载均在节点上作为任务执行。受理不是成功；在本页的近期操作和任务中心查原操作，回执未知时刷新、核对原任务与清单，不提交新的请求号。
+
+### 节点增量包与验证
+
+构建标识 `environment-uninstall-20261213`。Windows x86_64：`process.native 0.3.8` 与 `java.runtime 0.1.2`；Linux x86_64：同两项及可单独更新的 `process.docker 0.2.11`。要求 Agent ≥ `0.8.0`；Java 保留已安装并启用的 `network.egress` ≥ `0.1.0`，本批不含 Agent 本体或联网插件。把同平台增量包和入口放在同一目录，Linux 执行 `bash gsm-setup.sh`、Windows 双击配套程序，从「安装 / 更新组件」选择需要的版本。启用 Java 卸载先更新原生插件，待旧 Runner 排空并完成接管后刷新探测，再更新或启用 Java 插件。Docker 镜像卸载只需更新 Linux Docker 插件。失败或回退前先核对在途任务；通过同一入口恢复上一批兼容插件，回退插件不会自动找回已移除的 JDK 或镜像。
+
+| 平台 | 本批文件 | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | [节点增量包](<../../GSM-agent/target/delivery/environment-uninstall-20261213/linux/gsm-plugins-linux-x86_64.tar.gz>) | `f9e27e3460ebeecb96f8ff6f31bb14b21759b7e96eadf5722b55b3e1bab69d45` |
+| Linux x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/environment-uninstall-20261213/linux/gsm-setup.sh>) | `db2190129cc82356f6c6a179407043e2b976be588e78273dbea75d82f7a716c9` |
+| Windows x86_64 | [节点增量包](<../../GSM-agent/target/delivery/environment-uninstall-20261213/windows/gsm-plugins-windows-x86_64.zip>) | `aaf861212dc1d31338fd00f19af10ae05675bd1b61a406137a4f8d5f6a90e7b2` |
+| Windows x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/environment-uninstall-20261213/windows/gsm-setup.exe>) | `3dc33fba09508bf8cc67e5d5cc0dd3401fabe60d4f9e750b85efd669b853f405` |
+
+**已构建交付，未实测。** 双平台 v2 包、插件元信息、PE／ELF 架构、载荷摘要和配套入口已核验。Windows 三个相关组件串行复跑 82 项通过、6 项既有忽略；首次并行的既有 Ctrl+C 时序用例偶发失败，串行通过。Linux 以 glibc 2.28 目标交叉编译并链接测试二进制，未运行 Linux 测试二进制。未安装真实节点、未重启宿主、未执行真实卸载。
+
+### 本批独立 Panel 制品与验证
+
+独立 Panel `0.1.8`、schema `1`、面板升级协议 `1`，构建标识 `environment-uninstall-20261213`。先备份原数据目录、核对在途操作，停止旧独立 Panel 后沿用原配置和数据目录启动同平台新版；回退时恢复旧程序，已有卸载结果不会回滚。详见[独立运行](#独立运行)，此独立程序不直接覆盖受管服务。
+
+| 平台 | 独立 Panel | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | [Linux Panel](<../dist/environment-uninstall-20261213/gsm-panel-linux-amd64>) | `f3145efdba4631af68099846eb4e7589b69023642cb5b9324525944e1161e6b5` |
+| Windows x86_64 | [Windows Panel](<../dist/environment-uninstall-20261213/gsm-panel-windows-amd64.exe>) | `7f9f2b13dc0a067c82e164f5eb8a264f096c48ede9596833e497842918bb0013` |
+
+**已构建交付，未实测。** Go 卸载回归、跨连接目标互斥及 REST 权限连续 10 轮通过，`go vet`、OpenAPI 生成一致和最终内嵌资源校验通过。Go 全量中 `TestInstanceScheduleDueRunConsumesOnceAndCompletesOneShot` 复现既有的计划任务时序失败；未改计划任务，排除该用例后其余测试通过。Web 385 项逻辑测试通过（环境管理 42 项）、类型检查及 Host／Remote 正式构建通过。双平台制品核对了最终前端字节和两个卸载入口。仅做 Windows `release-info` 自检，未启动面板实例、未打开真实浏览器，也未在实际单节点／多节点执行卸载。前端构建仍有既有大分块、第三方 `eval` 与 MDX 警告。
+
+## 节点环境维护：Linux JDK 修复与 Docker 镜像更新
+
+- **JDK 安装失败。** 原操作 `de827092-ba85-44d2-a407-14ae5e31986a` 已确认失败，不重放。当前星辰 JDK 25 GA Linux 公开归档（SHA-256 `59cdcaf255add4721de38eb411d4ecfe779356b61fb671aee63c7dec78054c2b`，与官方同版摘要一致）包含没有目录条目的纯符号链接目录；旧插件不能解包这一布局，产生与原任务相同的文件不存在错误。原任务未保留归档摘要或失败阶段，不能证明当时唯一根因。升级 Java 插件后，可按已失败任务重新发起新操作；有新失败时，核对页面显示的资产解析、下载、解包、验证或发布阶段，不把待核查当作失败重试。
+- **更新镜像。** 超级管理在单节点「环境管理」或多节点「节点管理 → 所选节点 → 环境管理」，确认目标节点和项目镜像，点击「更新镜像」并确认。仅在 Linux x86_64、Docker Engine 就绪、标签已存在且节点支持显式更新时提供入口。Engine 通过已配置的镜像源重新拉取同一标签；核验镜像 ID 是否变化。**不会停止、启动或重建现有容器，不清理旧镜像。** 如果标签缺失，先选「安装镜像」；旧节点仍可安装和核验，不用旧安装代替更新。断连或结果未知时通过原操作和镜像清单核对，不提交新请求。
+- **获取星辰加速 Key。** 从「设置 → 星辰加速源」打开[获取星辰加速 Key](https://afdian.com/item/cb614b5abd6811f189d95254001e7c00?utm_source=copylink&utm_medium=link)。外链不会带上面板保存的 Key；获取后仍由管理员回到该设置手动填写。
+- **上一批不含卸载能力。** Java JDK 和 Docker 镜像的卸载另见[新版卸载入口](#节点环境卸载-java-jdk-与-docker-项目镜像)。现有安装器的「撤销 Docker 授权」只撤销 Agent 权限，**不是**卸载 Docker Engine。
+
+### 本批 Panel 制品与验证
+
+构建标识 `env-maintenance-20261213`，独立 Panel `0.1.8`、SQLite schema `1`、升级协议 `1`，Windows/Linux x86_64 使用同一份正式 Web 产物。先核对在途操作、停旧独立 Panel 并备份原数据目录，再按[独立运行](#独立运行)用同平台程序和原数据目录启动。回退时先核对所有在途更新，再停独立 Panel、换回保留的旧二进制；不要直接覆盖受管服务，也不要重发旧请求。回退节点插件需通过同一离线安装入口恢复上一批兼容包，先核对原任务、本地镜像与 JDK 清单；组件回退不会还原已经更新的镜像标签。
+
+| 平台 | 独立 Panel | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | [Linux Panel](<../dist/env-maintenance-20261213/gsm-panel-linux-amd64>) | `ad2426758cf00d593d0c3c77925ba4d074addfb13e5a1f80a20aa7f10fb50f64` |
+| Windows x86_64 | [Windows Panel](<../dist/env-maintenance-20261213/gsm-panel-windows-amd64.exe>) | `a41c64d75dce4c692579a4272621b973127718d2a9cc35c310b6e15166edeb26` |
+
+**已构建交付，未实测。** Go 全量与静态检查通过，镜像安装/更新的跨连接交错、阶段错误脱敏和 REST 权限回归重复通过 10 次；Web 378 项逻辑测试（含环境管理 35 项）、类型检查、Host/Remote 构建与产物检查通过。核对 OpenAPI 生成一致及双平台内嵌网页入口和星辰链接；仅运行 Windows 的 `release-info` 自检，Linux 为交叉构建。未部署制品、未在真实浏览器/节点测试单节点与多节点、未重试原 JDK 安装、未拉取真实 Docker 镜像。前端仍有既有大分块、第三方 `eval` 和 MDX 警告。
+
+### 本批节点增量包与安装入口
+
+要求已有 Agent ≥ `0.8.0`；Java 还需已安装并启用 `network.egress` ≥ `0.1.0`，不含在本批。Linux 交付 `java.runtime 0.1.1` 和 `process.docker 0.2.10`，Windows 仅交付 `java.runtime 0.1.1`。下表同平台两件放在同一目录，Linux 执行 `bash gsm-setup.sh`，Windows 双击入口；选择「安装 / 更新组件」，明确勾选所需组件（Java 不预选）。不升级 Agent 内核或 Runner，不需要重新登记节点。在环境页重新探测，确认版本和能力后再发新任务；不要重复派发待核查操作。
+
+| 平台 | 本批文件 | SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | [节点增量包](<../../GSM-agent/target/delivery/env-maintenance-20261213/linux/gsm-plugins-linux-x86_64.tar.gz>) | `ab30df494eb85182954a7bb71951f643ea146ab2969ba9d28b35a866914c17a8` |
+| Linux x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/env-maintenance-20261213/linux/gsm-setup.sh>) | `be09f3fe6c608ee9fb5be3e15b065c4eb088b899e2c7406458618db4b670a196` |
+| Windows x86_64 | [节点增量包](<../../GSM-agent/target/delivery/env-maintenance-20261213/windows/gsm-plugins-windows-x86_64.zip>) | `6e9141ea6cc5d8c8c677aec20dd88bd8080bf01cadb299f5bf3b21f79253dcc3` |
+| Windows x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/env-maintenance-20261213/windows/gsm-setup.exe>) | `2b1339a3940a72e860d7e2c3d3341fbc977fff9ac6031090dfb7b4bad0993a0c` |
+
+**已构建交付，未实测。** 核验了 v2 包清单、载荷架构与摘要、安装入口。Windows 节点侧定向自动化 Java 9 项、Docker 5 项通过（包括跨进程同标签竞争、归档链接越界拒绝、旧拉取模式及更新回执异常）；Linux 通过测试目标交叉检查和发行构建。修正后的解包路径使用当前实际 JDK 25 归档核对了 205 个符号链接、GZip CRC 和必要文件；Windows 测试中以复制代替最后的符号链接创建，不等同于真实 Linux 安装。没有更新在役服务、执行 Java 工具或实际拉取镜像。
+
+## 节点环境管理：Panel（上一批发行记录）
+
+- **入口。** 超级管理在单节点模式从顶部「环境管理」打开唯一登记目标；多节点从「节点管理 → 所选节点 → 环境管理」进入。先确认页面显示的是要操作的节点。普通用户不能进入或修改实例运行环境，仍可按原授权启动自己的实例。
+- **安装 Java JDK。** 选择星辰全球下载源、Eclipse Temurin 或 Azul Zulu，再选择版本及其支持的发布通道，点击查询资产，确认匹配后提交安装。预设不代表发行包可用。下载、校验和解包在节点执行；节点确认后的 JDK 才显示为已就绪。任务可在本页「近期操作」与「任务中心」核对。收到待核查或连接中断提示时，用原节点刷新操作和安装清单，不要用新请求重发。已明确失败后可按提示处理并重新提交。
+- **星辰加速源。** 在「设置 → 星辰加速源」保存、替换或清除面板级 Key。不会回显，保存不在线验证。Key 只在已核验身份的 TLS 节点连接上交给本次星辰任务；节点用明文、没有可用 Key 或加速不可用时，使用同源公开通道，结果会显示实际通道。公开通道也失败不会切换发行源。通过 HTTP 使用面板时，浏览器提交给面板仍是明文；建议通过 HTTPS 或本机回环配置。
+- **原生实例绑定。** 创建或编辑「普通进程」或「通用控制台（PTY）」时，从该节点的就绪 JDK 选择「运行环境」。选择后可直接填写 `java -jar server.jar`；在下次启动时，Runner 设置该进程的 `JAVA_HOME`，并把 JDK 的 `bin` 放在原 `PATH` 前，不改系统默认 Java。编辑未改选时保留原绑定，显式选择「不指定」可清除。若新版 Runner 尚未接管或绑定已失效，先检查节点状态；预检失败的「保存并重启」不会停掉原运行。Docker 实例只使用镜像里的 Java，不绑定宿主 JDK。
+- **Linux Docker。** 安装 Docker 或添加镜像加速器仍在节点本机通过统一安装入口「更新运行环境 → Docker 运行环境」进行，可能影响运行中的容器，见下文 Agent 交接。回到面板刷新，Engine 与插件就绪后可安装 **Steam Games** 或 **Minecraft Java**（仅 `linux/amd64`）。镜像已存在同名标签但未核验平台时，点击核验；不会替换已有标签、自动更新 `latest`、下载游戏、启动或重建容器。成功后重新打开或刷新实例配置即可读到节点本地镜像。仓库标签是否已发布由 Engine 实际拉取结果确认。
+
+**更新与回退。** 按下文的 [Agent 交接](#节点环境管理agent-交接2026-12-13)准备节点组件。Panel 按[独立运行](#独立运行)更新：先核对在途操作并停止旧面板，备份完整数据目录并保留旧程序，再启动对应平台的新程序，保持原 `GSM_PANEL_DATA_DIR` 和网络设置；已有数据不要重新初始化。备份含星辰凭据时须继续限制访问。以下程序不是受管离线包，不用于直接覆盖已安装的服务。回退旧 Panel 或旧 Runner 前，先在新版清除相关绑定、核对在途任务和运行代次；停止独立面板后换回旧程序，Runner 回退按下文 Agent 步骤。不要为回退重放未知任务，也不会自动卸载 JDK、Docker 或镜像。
+
+### Panel 制品与验证
+
+**已构建交付，未实测。** 独立 Panel `0.1.8`，数据库 schema `1`、升级协议 `1`；构建标识 `node-environment-panel-20261213`。Windows 和 Linux x86_64 均以 Go 1.27.4 从同一份正式 Web 产物构建。
+
+| 平台 | 独立程序 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [下载 Windows Panel](../dist/node-environment-panel-20261213/gsm-panel-windows-amd64.exe) | `57f60b5ed2f076b255288b05ef8701a68c47faee6c30b4ae5b291eba92da4fdd` |
+| Linux x86_64 | [下载 Linux Panel](../dist/node-environment-panel-20261213/gsm-panel-linux-amd64) | `fca806c63372b28253118ff085a7d262c067786e43f8eb880b8dc11627ce0749` |
+
+- **自动化。** Go 环境管理定向测试、串行全量测试及 `go vet ./...` 通过，环境任务的并发提交和跨连接回执竞争各重复 10 轮通过。Web 371 项逻辑测试（其中环境管理 28 项）、类型检查、Host/Remote 正式构建和 Remote 产物检查通过。Windows 仅执行 `release-info` 核对版本和内嵌资源；Linux 仅核对 `linux/amd64` 构建元数据，未执行程序。
+- **已知提示。** 原有计划任务单测偶发先读到已完成的执行记录、后读到计划终态，未改动的基线也可复现；本轮串行全量通过。Web 构建仍有大体积分块、第三方 `lottie-web` 的 `eval` 和 MDX 模块指令警告，未改变依赖。
+- **待实测。** 未安装制品、启动面板服务、连接实际节点或使用浏览器。单／多节点真实入口、星辰凭据和 JDK 实际下载、普通进程／PTY 使用所选 JDK 启动，以及 Linux Docker 本机安装／换源、镜像标签发布与拉取，留待负责人隔离验收。
+
+## 节点环境管理：Agent 交接（2026-12-13）
+
+本批 `node-environment-20261213` 只涉及 Agent 侧。下面的动作是节点 gRPC 契约；网页入口见[节点环境管理：Panel](#节点环境管理panel)。两平台 x86_64 均提供 `gsm-agent 0.8.0`、`process.native 0.3.7`（含独立 Runner）、`java.runtime 0.1.0`、`network.egress 0.1.0`；Linux 另含 `process.docker 0.2.9`。这是本轮组件集，不含其余插件、Panel、JDK 安装包、Docker 软件包或游戏镜像。内核、公共 SDK、Protobuf 和任务库不变。
+
+### 安装、升级与回退
+
+- Windows 双击同目录 `gsm-setup.exe`，Linux 执行 `bash gsm-setup.sh`，无需解压。新节点选择 Agent；存量节点在「安装 / 更新组件」按需更新，不重装、不重登节点。使用 Agent ≥0.8.0，**明确选中并启用 `network.egress` 和 `java.runtime`**（两者不预选，Java 依赖联网插件 ≥0.1.0），再更新原生进程插件；Linux 按需选 Docker 插件。以实际能力表和运行探测为准。先收尾在途任务，保留原配置、节点状态目录和实例数据备份。
+- 原生 Runner 随 `process.native` 发布，已有运行不会因换 Worker 被终止。旧 Runner 忙时先接回，`instance.controlCapabilities {}` 返回 `javaHome:false`，不能保存绑定或执行 JDK 预检；待实例与在途操作排空后重载原生插件，确认 `javaHome:true`。回退先在新版显式清除绑定并核对实例定义，再排空运行、退役新版 Runner，恢复兼容旧包；不能让不识别字段的旧 Runner 直接读有绑定的定义。先停用 Java 插件再停用其联网依赖，保留节点 `java-v1` 及任务状态，不用切换系统 Java 代替回退。
+- Linux 首装明确选择启用 Docker 运行环境并确认组权限后可选联网操作，默认仍为离线。已装节点在「更新运行环境 → Docker 运行环境」选择「安装 Docker」或「添加镜像加速器」，分别填可信的 CE 源（如 `download.docker.com`）与 HTTPS 加速器域名，或只填加速器；回车取消。**会以本机管理员身份联网，可能重启 Docker、中断容器**。先安排停机，不要并发修改配置。只有标准 systemd、可核实包信息的 Debian/Ubuntu 或支持的 RPM 系统可执行；已有 Docker 仅对标准运行中 Docker CE + CLI 使用 `--only-registry`，不升级。自定义服务、改写了配置路径、无法无损传递的加速器或冲突容器包会停止操作，不接管。
+- 本机入口通过 curl 或 wget 下载 [LinuxMirrors 固定源码](https://github.com/SuperManito/LinuxMirrors/blob/e98843111b6ceddc36a809b4a5d7737f7d59c6c2/DockerInstallation.sh)（2026-12-07，SHA-256 `21a38215a3fbc0a2236bac837ddbe96a8cb3059310761c0ec8fe961b02425881`），核验后仅对临时副本关闭卸包、自动清理、删除原源和旧密钥、防火墙及直接重启步骤；使用参数数组和关闭的标准输入，镜像设置先输出到暂存目录。入口合并去重、保留其他 daemon 设置，验证候选后再切换，核对运行中 Engine 的实际源。记录和原配置备份在 `/etc/gsm-agent-setup/`（`docker-maintenance.log`、`daemon-backup-*`）；失败仅在现场仍为本次提交时还原镜像配置，不覆盖后续编辑。系统包和 CE 软件源变更不随 Agent 事务回滚，失败先核实本机状态。使用同一菜单单独授权或撤销 Agent 的 `docker` 附加组；授权通常相当于宿主管理权限，生效可能短暂重启 Agent，不把 Agent 改为 root。未启用插件再从「管理插件」启用并重新探测。撤销不卸载 Docker、不删除容器或数据。
+
+### 节点动作与断连处理
+
+单节点选已核实的唯一目标，多节点选指定登记，均按目标的 `node_id`、`boot_id` 和 `ListCapabilities` 调 `gsm.agent.v1.PluginService/Invoke`。所有安装任务只提交一次；异步受理不表示已安装。用 `TaskService/GetTask` 查原 `task_id` 或 `(plugin_id,action,request_id)`；同键不同输入冲突，断线、重载或结果未知先查原任务和实际清单，**不要自动补发**。可取消排队任务，不承诺运行中撤销。进度为非持久快照，未给总量时不算百分比。
+
+| 插件及动作 | 参数、回执与使用边界 |
+| --- | --- |
+| `java.runtime` · `java.catalog`（同步） | `{}` 返回 `os,arch,presets,providers`；预设不是可用性承诺。传 `{"provider":"adoptium","major":21,"channel":"ga"}` 查单项 `available,archive`。`adoptium`、`azul` 按实际平台资产解析 GA/EA 和自定义正整数主版本；`sponsor` 只提供维护的 GA 目录，Windows 8 的 i586 不在其中。星辰目录匹配不保证外站在线。 |
+| `java.install`（持久异步） | `{"target":{"provider":"sponsor","major":21,"channel":"ga"},"keyMode":"public"}`。不接收 URL 或密钥。阶段含 `resolving`、可选 `awaitingKey`、下载、`extracting`、`verifying`。Temurin、Zulu 核对上游 SHA-256；星辰固定 HTTPS 资源没有预置摘要，记录实收摘要，不能当作上游签名。临时解包、核验 java/javac、版本和 x86_64 成功后才发布。成功返回 `installation` 与 `downloadChannel`（`public`、`accelerated`、`existing`）；公开降级原因见 `fallbackReason`。例如「JDK 长度或摘要与上游不符」时未安装，核对来源后显式重试。 |
+| `java.challenge`、`java.respond`（同步） | 仅当持有 Key 且 **Panel 已验明目标 TLS 身份**，星辰任务才用 `keyMode:"challenge"`。用 `{"taskId":"…"}` 查询 `challenge`（可为 null）；核对 `bootId`、节点与原任务后在 30 秒内仅一次发送 `{taskId,bootId,challengeId,value}`，`value` 为只写 Key。`accepted:true` 不代表会话成功。Worker 内存挑战过期、换代或被消费后不可重用。**调用方负责 TLS 判断**，明文只传 `keyMode:"plaintext"`，无 Key 用 `public`，都不发送秘密。拒绝、失联超时或加速下载不可用时仅回同源公开通道；`noKey / plaintext / challengeExpired / sessionUnavailable / acceleratorUnavailable` 分别表示无 Key、明文、挑战过期、未获会话和加速下载失败。Cookie 只随星辰 HTTPS 原请求发送，跨源重定向去除；禁止把应答放入任务参数、日志、审计或浏览器。 |
+| `java.list`（同步） | `{}` → `installations[]`，含节点本地 UUID `environmentId`、完整 `version`、`major,provider,channel,os,arch,archiveSha256,state`。仅 `ready` 可选；损坏项 `unavailable` 保留编号和原因。每个 UUID 独立目录，`java-v1/<UUID>/gsm-jdk.json` schema 1 由 Java 插件写、Runner 直接读并校验启动文件和 release 指纹；没有跨插件 RPC 依赖。临时目录不列出。 |
+| `process.native` · `instance.save/get` | 普通与 PTY 共用 `config.environmentId`。创建省略不绑定，编辑省略保留，显式 JSON `null` 清除；仅保存不影响原代次。保存后在停止前调 `instance.environmentCheck {instanceId}`，核对 `ready,revision,environmentId` 与保存回执，失败保留原运行。`instance.restart` 也在停旧代前核验；启动与监督器拉起均重新解析。只给游戏进程传 `JAVA_HOME` 和前置 `bin` 的 `PATH`；裸 `java` 用选中程序，显式解释器脚本继承环境，显式绝对程序不替换，脚本可自行重设。失效不回退系统 Java。Docker 不注入。 |
+| Linux `process.docker` · `engine.probe`、`image.list` | 同步 `{}`。探测 `ready,status`，成功给出 `engineId,version,architecture,linuxAmd64,registryMirrors`；失败 `permissionDenied / notRunning / notDetected / timeout / unavailable` 加 `reason`。`notDetected` 是未发现标准安装证据，不证明不存在自定义安装。若 Worker 本身未就绪，先核对原绑定和插件状态。`image.list` 仍返回 `images[{id,tags}]`，不拉取。 |
+| `image.pull`（持久异步） | `{"reference":"docker.io/xiaozhu674/game_container:steam-games-latest"}` 或 `docker.io/xiaozhu674/game_container:minecraft-java-latest`；网页目录由 Panel 限定，节点接受结构化的带标签仓库引用。已匹配则不更新。拉取经本机 Engine 和其镜像源，按层报告下载字节，终态核对准确标签、`linux/amd64`、完整 `id`、`digests` 和 `alreadyInstalled`。缺标签时提示核对发布或代理，不猜测原因。断流查镜像事实；不会自动创建或重建容器。 |
+
+
+### Agent 交付文件与验证
+
+**Linux x86_64 纯插件增量包 `node-environment-plugins-20261213`**：已有 Agent ≥0.8.0 的节点可用，不含 Agent 主程序和 Panel，不能单独首装。将下列两个文件放在同一目录，执行 `bash gsm-setup.sh`，选择「安装 / 更新组件」。包含 `process.native 0.3.7`、`process.docker 0.2.9`、`java.runtime 0.1.0` 和 `network.egress 0.1.0`；使用 JDK 功能时明确选择并启用后两项。升级与回退顺序见上文。已重新打包并验证四项载荷与下方 Linux 组件包一致，未安装或实测。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| [Linux 纯插件包](../../GSM-agent/target/delivery/node-environment-plugins-20261213/linux/gsm-plugins-linux-x86_64.tar.gz) | `92b82dfc0ab8a17f2635e37db5bfda1bdf7c22404058963d91524cd7abea8f5a` |
+| [同批安装入口](../../GSM-agent/target/delivery/node-environment-plugins-20261213/linux/gsm-setup.sh) | `e7718276d95ac0fe47011894bd0e9f0c91ef39179b9e21c16e270cd9c7e2d6dd` |
+
+**已构建交付，未实测。** 构建标识 `node-environment-20261213`，每个平台下载两件并放在同一目录。随包说明取自本页打包时的版本，最终制品摘要列在此处。
+
+| 平台 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [离线组件包](../../GSM-agent/target/delivery/node-environment-20261213/windows/gsm-agent-windows-x86_64.zip) | `7d6532ae699825437dabd70fae900e206546362a8e38720e730790512c54b62d` |
+| Windows x86_64 | [安装与更新入口](../../GSM-agent/target/delivery/node-environment-20261213/windows/gsm-setup.exe) | `b8e3dc901c984b70679cac8ca5ae4c3509815a8fdeb96e9e830d7d7ff3c368a7` |
+| Linux x86_64 | [离线组件包](../../GSM-agent/target/delivery/node-environment-20261213/linux/gsm-agent-linux-x86_64.tar.gz) | `22132cee9679791559d969f6905995935f1ef251980744ffa8204b9ee1ed27d5` |
+| Linux x86_64 | [安装与更新入口](../../GSM-agent/target/delivery/node-environment-20261213/linux/gsm-setup.sh) | `e7718276d95ac0fe47011894bd0e9f0c91ef39179b9e21c16e270cd9c7e2d6dd` |
+
+- Windows 上本轮相关 Rust 测试 143 项通过（Java 7、清单 1、原生进程 64、PTY 10、镜像纯逻辑 2、安装工具 39、开发打包工具 20），原生插件另有 6 项按原定义忽略。联网插件跨源移除 Cookie 的 Go 回归通过。覆盖实际交错的同目标安装锁、挑战错代/单次消费与断开、会话响应、ZIP 越界、正常 ZIP/TAR、含空格的双版本目录、裸程序/脚本选择与环境块、旧 Runner 拒绝、缺 JDK 保留原运行、标签/平台与中断回执、锁定脚本保护点、参数和镜像源合并。仅核对公开发行元数据和脚本源文件，未向星辰发送真实凭据。
+- Linux 通过受影响组件的测试目标交叉检查，未在 Linux 执行测试程序。基于本批发行工具构建并逐平台重开压缩包，核对清单、插件平台及载荷摘要；交叉打包复用同源码 Windows Agent 导出的公共协议描述符。实际首装和存量更新、真实 JDK 下载和普通/PTY 游戏启动、Docker 软件源与镜像加速器生效、服务权限及拉取、单/多节点和浏览器联调仍待负责人隔离验收。未修改在役节点或面板程序。
+
 ### Agent 与 Panel 风险依赖升级（2026-12-12）
 
 **已构建交付，未实测。** 按负责人提供的依赖风险列表升级 Agent 与 Panel 的对应依赖，未改通信协议、数据库 schema 或业务能力。
@@ -250,6 +383,23 @@ Steam 部署清单及默认启动命令由当前仓库的 [Steam 清单](<../int
 Agent 插件包适用于 Agent ≥ 0.8.0，同平台插件包与 `gsm-setup` 安装入口需置于同一目录；Panel 独立程序不是受管离线安装包，不能用其覆盖受管安装路径。
 
 ### Steam 游戏部署
+
+#### Linux SteamCMD：下载前预取应用配置（2026-12-13）
+
+Linux 首次部署仍先下载、再独立校验。参照 Windows 的冷缓存修复，每次执行 `app_update` 前，SteamCMD 先在同一会话登录，再刷新索引并读取本次目标 AppID 的配置；认证和环境探测的 SteamCMD 命令不增加预取。应用元数据不作为安装终态或下载进度，仍以目标 AppID 的真实成功回执和退出状态为准。无需更换 Steam 镜像或更新 Panel。
+
+**升级与回退（Linux x86_64）。** 将[节点插件增量包](<../../GSM-agent/dist/steam-linux-017/linux/gsm-agent-linux-x86_64.tar.gz>)和[同批安装入口](<../../GSM-agent/dist/steam-linux-017/linux/gsm-setup.sh>)放在同一目录，不手工解包。先核对在途 Steam 与 Docker 管理任务均已结束，再运行 `bash gsm-setup.sh`，从「从离线包安装 / 更新」先更新 `process.docker 0.2.8`，确认就绪后再更新 `steam.deployment 0.1.7`。需要 Agent ≥ `0.8.0`、`process.native` ≥ `0.3.3` 及已就绪的 Docker 运行环境，不需重装 Agent。若目标节点允许未签名插件包，也可在面板上传同一增量包，从「设置 → 升级/安装插件」预检，在同一目标节点按上述顺序更新。若部署页提示无法确认 Linux 本地镜像和部署环境，先核对 `process.docker` 是否已更新到 `0.2.8` 或更高且就绪，再检查镜像；新版 Steam 插件不会在旧 Docker helper 上静默绕过预取。回退时先恢复原 Steam 插件，再恢复原 Docker 插件；不卸载游戏、不删除账号缓存或游戏数据。Windows 节点不需要更新。
+
+**如何重试。** 先确认原 Steam 任务已失败、对应 helper 已结束，且目标目录没有被其他实例占用。更新目标节点插件后，从「游戏部署」选择同一 Linux 节点和游戏，核对登录方式及原部署目录，再发起一条新部署任务。不需要先删除部分下载，也不要选「重装」代替重试。原任务 #221 保留失败记录；如果再次出现退出码 8，请记录新操作编号和失败时所处的下载或校验阶段。结果未知时只核对原操作，不重复提交。
+
+| Linux x86_64 制品 | SHA-256 |
+| --- | --- |
+| [节点插件增量包](<../../GSM-agent/dist/steam-linux-017/linux/gsm-agent-linux-x86_64.tar.gz>) | `49f3c7efc7b7f82e90f4008a37285205937654bd854333d47992b5a549bdf736` |
+| [节点安装入口（内嵌 `gsm-setup 0.1.0`）](<../../GSM-agent/dist/steam-linux-017/linux/gsm-setup.sh>) | `adc0fe2d6b8c39e9c89bf382ac346e907d8c3d37ce1fae26af4089ee17ae5d91` |
+
+归档为未签名 v2 增量包，仅含两个插件；不含 Agent、Panel 或文件执行器。制品最高 glibc 符号版本为 `2.30`；本机入口另需 Bash、systemd 和管理员权限。包内使用说明是封包前快照，SHA-256 为 `59043a7629ed791375925dbb4d55adf1ff51e8ba0e8a3967124bda3d365a6c10`。
+
+**已构建交付，未实测。** 38 项节点定向测试和两项面板既有错误映射回归通过。Linux 目标测试代码交叉检查与发行构建通过，已核对归档摘要和插件载荷；没有在 Linux 节点运行测试二进制、安装、重新部署幻兽帕鲁或连接真实 Steam。
 
 #### Linux 首次部署：单独显示校验阶段（2026-12-12）
 

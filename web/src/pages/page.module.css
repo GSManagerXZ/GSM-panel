@@ -555,6 +555,14 @@
   line-height: 1.65;
 }
 
+/* 星辰加速 Key 获取入口：链接与说明同排，窄屏自然换行 */
+.keyAcquireRow {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+}
+
 .metaText {
   color: var(--semi-color-text-2);
   font-size: 12px;

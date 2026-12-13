@@ -44,6 +44,10 @@ func catalogConfigDigest(mode string, config map[string]any) (string, error) {
 	}
 	switch mode {
 	case "native", "pty":
+		// 节点序列化未绑定时可能省略；清除请求的 null 与其等价。
+		if c["environmentId"] == nil {
+			delete(c, "environmentId")
+		}
 		set(c, "recordLogs", true)
 		set(c, "stopOnStdinEof", false)
 		if enabled, ok := c["managedStdin"].(bool); ok && !enabled {

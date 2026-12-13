@@ -1,10 +1,5 @@
-import { ApiError } from '../api/http';
-
-/** 统一取出可展示的错误原因：优先使用 ApiError 已拼好的「哪一步失败 + 状态 + 后端原因」 */
+/** 统一取出可展示的错误原因：ApiError 已拼好「哪一步失败 + 状态 + 后端原因」，这里只读 message */
 export function messageOf(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.message;
-  }
   if (error instanceof Error) {
     return error.message;
   }

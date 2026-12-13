@@ -39,6 +39,7 @@ type ModeCaps struct {
 }
 
 type Caps struct {
+	JavaHome            bool                `json:"-"`
 	Architecture        string              `json:"-"`
 	SteamProblem        string              `json:"-"`
 	SteamCreate         bool                `json:"-"`
@@ -186,15 +187,15 @@ func readInventory(ctx context.Context, c *agentclient.Client) *pb.PluginInvento
 	return inventory
 }
 
-func probeCapabilities(ctx context.Context, node string, client *agentclient.Client) (Caps, error) {
+func declaredCapabilities(ctx context.Context, client *agentclient.Client) (Caps, map[string][]string, error) {
 	call, cancel := context.WithTimeout(ctx, rpcTimeout)
 	list, err := client.Node.ListCapabilities(call, &emptypb.Empty{})
 	cancel()
 	if err != nil {
-		return Caps{}, err
+		return Caps{}, nil, err
 	}
 	if list == nil {
-		return Caps{}, errors.New("Agent 未返回实例能力清单")
+		return Caps{}, nil, errors.New("Agent 未返回实例能力清单")
 	}
 	c := Caps{Modes: []string{}, Limits: []string{}, Images: []string{}, Reasons: []string{},
 		ByMode: map[string]ModeCaps{}, actions: map[string]map[string]*pb.Action{}}
@@ -211,6 +212,14 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		c.inventory = readInventory(ctx, client)
 		c.OS = c.inventory.GetNodeTarget().GetOs()
 		c.Architecture = c.inventory.GetNodeTarget().GetArch()
+	}
+	return c, streams, nil
+}
+
+func probeCapabilities(ctx context.Context, node string, client *agentclient.Client) (Caps, error) {
+	c, streams, err := declaredCapabilities(ctx, client)
+	if err != nil {
+		return Caps{}, err
 	}
 	c.SteamProblem = c.steamProblem()
 	provider := Native
@@ -249,6 +258,7 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 					c.Reasons = append(c.Reasons, "无法核实原生 Runner 控制能力；请重试")
 				}
 			}
+			c.JavaHome = flag(probeControl, "javaHome") && c.DeclaresJavaBinding()
 			grace := flag(probeControl, "gracefulStop") && c.SupportsAction(Native, "instance.stopGracefully", true)
 			events := flag(probeControl, "eventPolicy") && c.SupportsAction(Native, "instance.events.get", false) && c.SupportsAction(Native, "instance.events.save", false)
 			force := flag(probeControl, "forceStop") && grace && c.SupportsAction(Native, "instance.forceStop", false)

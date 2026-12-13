@@ -33,6 +33,7 @@ interface MenuSection {
 const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome /> };
 const INSTANCES: NavLeaf = { key: 'instances', label: '实例', icon: <IconAppCenter /> };
 const DEPLOYMENTS: NavLeaf = { key: 'deployments', label: '游戏部署', icon: <IconBox /> };
+const ENVIRONMENTS: NavLeaf = { key: 'environments', label: '环境管理', icon: <IconServer /> };
 const USERS: NavLeaf = { key: 'users', label: '用户', icon: <IconUserGroup /> };
 
 const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
@@ -76,6 +77,7 @@ interface TopNavProps {
  * 顶栏主导航（无全局侧栏）：
  * 严格按「概览 / 实例 / 游戏部署 / 用户 / 设置 ▾」排序（普通用户隐藏游戏部署与用户）；
  * 游戏部署仅超级管理可见，进入后选择目标节点（单节点模式下由共享上下文自动绑定）；
+ * 环境管理只在单节点（含临时预览）时直接进入唯一节点；多节点从「节点管理 → 所选节点」进入同一页面；
  * 节点管理、面板设置、升级/安装插件、操作审计、面板日志及框架验证按角色分组收纳在「设置 ▾」中；
  * 单节点（含临时预览）时「节点管理」改称「插件」，直接落到目标节点的插件区；
  * 异步任务由顶栏左上角按钮打开右侧抽屉，不放在设置下拉内；
@@ -121,6 +123,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
       {renderLeaf(DASHBOARD)}
       {renderLeaf(INSTANCES)}
       {isAdmin ? renderLeaf(DEPLOYMENTS) : null}
+      {isAdmin && singleNodeView ? renderLeaf(ENVIRONMENTS) : null}
       {isAdmin ? renderLeaf(USERS) : null}
 
       <Dropdown

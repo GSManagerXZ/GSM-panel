@@ -58,6 +58,15 @@ import { isRunningState } from '../power';
 import { InstanceConfigFields } from '../../InstanceConfigFields';
 import { DirectoryPicker } from '../../DirectoryPicker';
 import { useInstanceOptions } from '../../useInstanceOptions';
+import { useNodeEnvironments } from '../../../../hooks/useNodeEnvironments';
+import {
+  ENVIRONMENT_KEEP,
+  environmentBindingPayload,
+  environmentSelectState,
+  initialEnvironmentSelection,
+  savedEnvironmentId,
+  withEnvironmentBinding,
+} from '../../environmentBinding';
 import {
   directoryRootOf,
   directoryViewSwitchNotice,
@@ -168,6 +177,18 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     instance.mode === 'native' || instance.mode === 'pty' ? instance.mode : undefined;
   /** 表单当前的目标方式；Docker 实例不参与切换，目标恒为 Docker */
   const targetMode: InstanceMode | string = config?.mode ?? instance.mode;
+  /**
+   * 运行环境绑定：saved 是打开时读到的保存值，selection 是本次表单选择。
+   * 保存时按「省略/保留/null/绑定」换算，读取失败或 Runner 不可绑定都不清空原值。
+   * Docker 目标不需要宿主 JDK，不为此发环境请求。
+   */
+  const savedEnvironment = savedEnvironmentId(instance.mode, instance.config);
+  const [environmentSelection, setEnvironmentSelection] = useState(savedEnvironment);
+  const envResource = useNodeEnvironments(
+    visible ? instance.nodeId : '',
+    visible && targetMode !== 'docker',
+  );
+  const envAppliedRef = useRef(false);
   const targetNativeMode: NativeMode | undefined =
     targetMode === 'native' || targetMode === 'pty' ? targetMode : undefined;
   const switchingMode =
@@ -245,8 +266,30 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     setPortDrafts(draftsFromAssignments(instance.portAssignments ?? []));
     setFailure(null);
     setGamePresetId(instance.gamePresetId ?? '');
+    setEnvironmentSelection(savedEnvironment);
+    envAppliedRef.current = false;
     // 只在打开、实例身份或版本变化时重置；父页面轮询刷新（同一版本）不能冲掉正在编辑的内容
-  }, [visible, instance.id, instance.version]);
+  }, [visible, instance.id, instance.version, savedEnvironment]);
+
+  /**
+   * 环境快照到达后校正一次初始选择：已保存绑定仍就绪就保持选中，
+   * 不在就绪清单里则转为「保持原绑定」，绝不静默清空。
+   */
+  useEffect(() => {
+    if (!visible || envAppliedRef.current) {
+      return;
+    }
+    const data = envResource.data;
+    if (envResource.phase !== 'ready' || data === undefined) {
+      return;
+    }
+    envAppliedRef.current = true;
+    setEnvironmentSelection((previous) =>
+      previous !== savedEnvironment
+        ? previous
+        : initialEnvironmentSelection(savedEnvironment, data.java.installations),
+    );
+  }, [visible, envResource.phase, envResource.data, savedEnvironment]);
 
   /**
    * 目录能力到达后，把授权根内的旧实例宿主路径确定性映射为 / 路径；
@@ -346,6 +389,19 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   );
   // 只改预设：保存只更新面板元数据，不写节点配置、不改节点 revision、不重启。
   // 目录用真实宿主路径比较：/game 在同代次下映射回 /srv/gsm-root/game 不算变化。
+  // 运行环境绑定不写在 config 里，必须单独计入运行参数变化，否则「只改预设 + 改 JDK」会漏写绑定。
+  const environmentBinding = environmentBindingPayload({
+    mode: targetMode,
+    selection: environmentSelection,
+    saved: savedEnvironment,
+    bindable: envResource.data?.java.bindingReady === true,
+  });
+  const environmentCapability = environmentSelectState({
+    bindingReady: envResource.data?.java.bindingReady === true,
+    phase: envResource.phase,
+    ...(envResource.error === undefined ? {} : { error: envResource.error }),
+    ...(envResource.data === undefined ? {} : { statusReady: envResource.data.java.status === 'ready' }),
+  });
   const presetDiff = presetEditDiff(
     {
       gamePresetId: instance.gamePresetId,
@@ -356,6 +412,13 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       config: instance.config,
       stopInput: instance.stopInput ?? '',
       portChanges: [],
+      // 基线：按打开时的原绑定计算，未改动时同样是「省略」
+      environmentBinding: environmentBindingPayload({
+        mode: instance.mode,
+        selection: savedEnvironment,
+        saved: savedEnvironment,
+        bindable: true,
+      }),
     },
     {
       gamePresetId,
@@ -365,6 +428,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       config: configWithCores,
       stopInput,
       portChanges: liveChanges !== undefined && liveChanges.ok ? liveChanges.changes : [],
+      environmentBinding,
     },
   );
   // 原值未改选时（含实例原绑定的是已归档预设）不提交该字段，避免把旧 ID 当成新绑定
@@ -502,6 +566,17 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     }
     if (stopError !== undefined) next.stopInput = stopError;
     if (cpuCoresError !== undefined) next.cpuCores = cpuCoresError;
+    // 选了 JDK 但当前无法确认可绑定：明确阻止保存，不静默丢掉该选择
+    const selectedEnvironment = environmentSelection.trim();
+    if (
+      targetMode !== 'docker' &&
+      selectedEnvironment !== '' &&
+      selectedEnvironment !== ENVIRONMENT_KEEP &&
+      !environmentCapability.canBind
+    ) {
+      next.environmentId =
+        '所选 JDK 当前无法确认可绑定（节点环境读取失败或 Runner 未就绪）；请刷新后重新确认，或把运行环境改为「不指定」。';
+    }
     return { errors: next, changes };
   };
 
@@ -557,7 +632,14 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
               }
             : {}),
           createDirectory,
-          config: submissionConfig(configWithCores),
+          config: submissionConfig(
+            withEnvironmentBinding(configWithCores, {
+              mode: targetMode,
+              selection: environmentSelection,
+              saved: savedEnvironment,
+              bindable: envResource.data?.java.bindingReady === true,
+            }),
+          ),
           stopInput: editStopInputValue(targetMode, stopInput),
           ...(result.changes.length === 0 ? {} : { portChanges: result.changes }),
           ...(presetDelta === undefined ? {} : { gamePresetId: presetDelta }),
@@ -945,6 +1027,25 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
             disabled={submitting !== null}
             idPrefix="edit-config"
             limitsUnsupportedReason={limitsUnsupportedReason}
+            {...(targetMode === 'docker'
+              ? {}
+              : {
+                  environment: {
+                    selection: environmentSelection,
+                    saved: savedEnvironment,
+                    installations: envResource.data?.java.installations,
+                    providers: envResource.data?.java.providers,
+                    phase: envResource.phase,
+                    ...(envResource.error === undefined ? {} : { loadError: envResource.error }),
+                    ...(errors.environmentId === undefined ? {} : { error: errors.environmentId }),
+                    bindingReady: envResource.data?.java.bindingReady === true,
+                    statusReady:
+                      envResource.data === undefined
+                        ? undefined
+                        : envResource.data.java.status === 'ready',
+                    onChange: setEnvironmentSelection,
+                  },
+                })}
             cpuCores={
               targetNativeMode === 'pty'
                 ? undefined

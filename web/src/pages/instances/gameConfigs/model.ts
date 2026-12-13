@@ -1357,6 +1357,22 @@ export interface InstanceEditSnapshot {
   config?: InstanceConfig;
   stopInput?: string;
   portChanges?: unknown;
+  /**
+   * 运行环境提交意图：undefined=省略（保持原绑定）、null=显式清除、字符串=绑定。
+   * 它不写在 config 里，必须单独比较，否则「只改预设 + 改 JDK」会误判成只改预设。
+   */
+  environmentBinding?: string | null;
+}
+
+/** 绑定意图的比较键：省略与「原值未变」等价，null 与 UUID 各自独立 */
+function environmentBindingKey(value: string | null | undefined): string {
+  if (value === undefined) {
+    return '';
+  }
+  if (value === null) {
+    return 'clear';
+  }
+  return `bind:${value.trim()}`;
 }
 
 export interface PresetEditDiff {
@@ -1390,6 +1406,7 @@ export function presetEditDiff(
     initial.createDirectory !== next.createDirectory ||
     (initial.stopInput ?? '') !== (next.stopInput ?? '') ||
     stableJson(initial.config) !== stableJson(next.config) ||
+    environmentBindingKey(initial.environmentBinding) !== environmentBindingKey(next.environmentBinding) ||
     stableJson(normalizedPortChanges(initial.portChanges)) !==
       stableJson(normalizedPortChanges(next.portChanges));
   return { presetChanged, runtimeChanged, presetOnly: presetChanged && !runtimeChanged };

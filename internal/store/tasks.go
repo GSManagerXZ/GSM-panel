@@ -371,8 +371,8 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		if err != nil {
 			return Task{}, fmt.Errorf("读取已有外部异步任务失败：%w", err)
 		}
-		// Steam 的进度只表示当前下载或校验阶段，切换阶段后可能没有可信总量。
-		if status != "succeeded" && progress < curProgress && !strings.HasPrefix(key, "steam:") {
+		// Steam 和环境安装的总量只代表当前阶段；下一阶段可能没有可信总量。
+		if status != "succeeded" && progress < curProgress && !strings.HasPrefix(key, "steam:") && !strings.HasPrefix(key, "environment:") {
 			progress = curProgress
 		}
 		if message == "" {

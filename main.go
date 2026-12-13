@@ -24,6 +24,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/config"
+	"github.com/GSManagerXZ/GSM-panel/internal/environments"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
@@ -164,18 +165,21 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	}
 	nodeService := nodes.New(data)
 	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access)
-	instanceService := instances.New(data, instancewire.New(nodeService.Access), history, logger)
+	agentWire := instancewire.New(nodeService.Access)
+	instanceService := instances.New(data, agentWire, history, logger)
+	environmentService := environments.New(data, agentWire, history, logger, cfg.DataDir)
 	if err := instanceService.ConfigureSteamPresets(filepath.Join(cfg.DataDir, instances.SteamPresetsFilename)); err != nil {
 		logger.Warn("Steam 启动预设不可用，修复文件后可继续部署新游戏", "error", err)
 	}
 	presetService := gamepresets.New(data)
-	app := &server.Server{Instances: instanceService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	app := &server.Server{Instances: instanceService, Environments: environmentService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
 	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(nodesDone); nodeService.Run(ctx) }()
 	go func() { defer close(nodeUpdatesDone); nodeUpdates.Run(ctx) }()
-	instanceDone := make(chan struct{})
+	instanceDone, environmentsDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(instanceDone); instanceService.Run(ctx) }()
-	defer func() { stop(); <-instanceDone; <-nodeUpdatesDone; <-nodesDone }()
+	go func() { defer close(environmentsDone); environmentService.Run(ctx) }()
+	defer func() { stop(); <-environmentsDone; <-instanceDone; <-nodeUpdatesDone; <-nodesDone }()
 	if updater != nil {
 		applicationDone := make(chan struct{})
 		go func() {

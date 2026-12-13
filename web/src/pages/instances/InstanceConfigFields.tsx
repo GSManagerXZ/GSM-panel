@@ -28,6 +28,7 @@ import {
   type WorkDirSource,
 } from './model';
 import { autoPortHint } from './portModel';
+import { EnvironmentBindingField, type EnvironmentBindingFieldProps } from './EnvironmentBindingField';
 import styles from './instances.module.css';
 
 /** CPU 核心绑定的输入区：原文留在调用方，提交时才解析成数组 */
@@ -60,6 +61,11 @@ export interface InstanceConfigFieldsProps {
    * 不改值也不在保存时丢掉已保存的限额。
    */
   limitsUnsupportedReason?: string;
+  /**
+   * 运行环境（仅原生与 PTY）：由调用方持有选择值并在提交时换算成
+   * 「省略/保留/null/绑定」，字段组件自己不发请求。
+   */
+  environment?: Omit<EnvironmentBindingFieldProps, 'idPrefix' | 'mode' | 'disabled'>;
 }
 
 interface FieldProps {
@@ -168,6 +174,7 @@ export function InstanceConfigFields({
   imageOptions = [],
   cpuCores,
   limitsUnsupportedReason,
+  environment,
 }: InstanceConfigFieldsProps) {
   const nativeValue = mode === 'docker' ? undefined : (value as NativeInstanceConfig);
   const dockerValue = mode === 'docker' ? (value as DockerInstanceConfig) : undefined;
@@ -780,6 +787,10 @@ export function InstanceConfigFields({
   return (
     <div className={styles.configFields}>
       {renderCommand(native.startCommand, (next) => patchNative({ startCommand: next }), false)}
+
+      {environment === undefined ? null : (
+        <EnvironmentBindingField {...environment} idPrefix={prefix} mode={mode} disabled={disabled} />
+      )}
 
       {mode === 'native' ? (
         <div className={styles.inlineCheck}>
