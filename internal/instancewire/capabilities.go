@@ -43,6 +43,8 @@ type Caps struct {
 	Architecture          string              `json:"-"`
 	SteamProblem          string              `json:"-"`
 	SteamCreate           bool                `json:"-"`
+	SteamBranch           bool                `json:"-"`
+	SteamBranchesQuery    bool                `json:"-"`
 	MinecraftProblem      string              `json:"-"`
 	MinecraftDockerCreate bool                `json:"-"`
 	NativeCreate          bool                `json:"-"`
@@ -251,6 +253,11 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		return Caps{}, err
 	}
 	c.SteamProblem, c.MinecraftProblem = c.steamProblem(), c.minecraftProblem()
+	if c.SupportsAction(Steam, "deployment.submit", false) {
+		deploy := c.actions[Steam]["deployment.submit"].GetInputSchema().AsMap()
+		c.SteamBranch = property(deploy, "game", "branch")["type"] == "string"
+	}
+	c.SteamBranchesQuery = c.SupportsAction(Steam, "branches.submit", false) && c.SupportsAction(Steam, "branches.list", true)
 	c.NativeCreate = c.canCreateWithID(Native)
 	c.SteamCreate = c.NativeCreate
 	if c.OS == "linux" {

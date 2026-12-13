@@ -22,9 +22,30 @@ import (
 type SteamRequest struct {
 	DirectoryView, DirectoryGeneration                                                                    string
 	RequestID, NodeID, Action, InstanceID, MarketGameID, Name, Directory, LoginName, AccountID, LoginMode string
+	Branch                                                                                                string `json:",omitempty"`
 	ConfirmReinstall                                                                                      bool
 	StartCommand                                                                                          *string `json:",omitempty"`
 	NetworkMode                                                                                           *string `json:",omitempty"`
+}
+
+func validSteamBranch(name string) bool {
+	if len(name) == 0 || len(name) > 64 || name[0] == '-' {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		b := name[i]
+		if !(b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '.' || b == '_' || b == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeSteamBranch(branch string) string {
+	if branch == "" {
+		return "public"
+	}
+	return branch
 }
 
 type SteamView struct {
@@ -52,6 +73,7 @@ type steamOperation struct {
 	Digest                                                                                 [32]byte
 	User                                                                                   store.User
 	IP, NodeName, Platform, Provider, RemoteID, Name, Directory, AppID, MarketID, GameName string
+	Branch                                                                                 string         `json:",omitempty"`
 	Config                                                                                 map[string]any `json:",omitempty"`
 	Ports                                                                                  []market.Port  `json:",omitempty"`
 	SaveSent                                                                               bool
@@ -153,6 +175,12 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	var defaultPanelMode string
 	var existing Record
 	maintenance := in.Action == "update" || in.Action == "validate" || in.Action == "reinstall"
+	if in.Branch != "" && in.Action != "install" && !maintenance {
+		return SteamView{}, catalogInvalid("仅首次部署与维护操作支持指定 Steam 分支")
+	}
+	if in.Branch != "" && !validSteamBranch(in.Branch) {
+		return SteamView{}, catalogInvalid("Steam 分支名称无效，仅支持 1–64 字节 ASCII 字母、数字、点、下划线或连字符，且不能以 - 开头")
+	}
 	if maintenance {
 		if in.InstanceID == "" || in.ConfirmReinstall != (in.Action == "reinstall") {
 			return SteamView{}, catalogInvalid("重装必须单独确认清空原目录；更新或校验不能提交重装确认")
@@ -288,6 +316,13 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		game := map[string]any{"action": in.Action, "appId": g.AppID, "directory": in.Directory}
 		payload["game"] = game
 		if !maintenance {
+			if in.Branch != "" {
+				if !c.SupportsBetaBranch {
+					return SteamView{}, catalogInvalid("目标节点插件或 Docker 镜像不支持指定 Steam 分支，请升级节点 steam.deployment 插件后重试")
+				}
+				game["branch"] = in.Branch
+				op.Branch = in.Branch
+			}
 			if in.StartCommand != nil {
 				p, err = steamCommandPreset(p, *in.StartCommand)
 				if err != nil {
@@ -347,6 +382,29 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			}
 			op.RemoteID = existing.RemoteID
 			game["instanceId"], game["revision"] = op.RemoteID, strconv.FormatInt(snap.Revision, 10)
+			currentBranch := existing.SteamBranch
+			if in.Branch == "" {
+				if currentBranch != "" && currentBranch != "public" {
+					if !validSteamBranch(currentBranch) {
+						return SteamView{}, catalogInvalid("实例记录的当前 Steam 分支名称无效，请显式指定目标分支后重试")
+					}
+					if !c.SupportsBetaBranch {
+						return SteamView{}, catalogInvalid("目标节点插件或 Docker 镜像不支持保持当前 Steam 分支，请升级节点 steam.deployment 插件后重试")
+					}
+					game["branch"] = currentBranch
+					op.Branch = currentBranch
+				}
+			} else {
+				if !c.SupportsBetaBranch {
+					return SteamView{}, catalogInvalid("目标节点插件或 Docker 镜像不支持指定 Steam 分支，请升级节点 steam.deployment 插件后重试")
+				}
+				game["branch"] = in.Branch
+				op.Branch = in.Branch
+				if in.Action == "update" && normalizeSteamBranch(in.Branch) != normalizeSteamBranch(currentBranch) {
+					game["action"] = "validate"
+					op.Action = "validate"
+				}
+			}
 			if in.Action == "reinstall" {
 				game["confirmReinstall"] = true
 			}

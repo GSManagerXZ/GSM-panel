@@ -17,6 +17,8 @@ export const GAME_DEPLOYMENTS_PATH = GAME_DEPLOYMENTS_BASE;
 export const GAME_DEPLOYMENT_OPERATIONS_PATH = '/api/v1/game-deployment-operations';
 export const DEPLOYMENT_READ_TIMEOUT_MS = 30_000;
 export const DEPLOYMENT_SUBMIT_TIMEOUT_MS = 60_000;
+/** 公开分支查询可能需拉起 SteamCMD 容器，与后端 90 秒任务预算对齐 */
+export const BRANCH_LOOKUP_TIMEOUT_MS = 95_000;
 
 export {
   MINECRAFT_DEPLOYMENT_PATH,
@@ -83,6 +85,34 @@ export interface SteamMarketGame {
   launchWarning: string;
 }
 
+export interface SteamBranchItem {
+  name: string;
+  buildId: string;
+  description: string;
+  timeUpdated?: number;
+  licenseRequired: boolean;
+}
+
+export interface SteamBranchesResponse {
+  nodeId: string;
+  appId: string;
+  supported: boolean;
+  available: boolean;
+  /** 降级手填时为 manual */
+  fallback?: string;
+  /** 如 unsupportedNode / unsupportedDockerHelper / anonymousAppInfoDenied */
+  reason?: string;
+  publicBuildId?: string;
+  branches: SteamBranchItem[];
+  cached: boolean;
+}
+
+export interface SteamBranchesQuery {
+  marketGameId?: string;
+  appId?: string;
+  refresh?: boolean;
+}
+
 export interface SteamDeploymentCatalog {
   nodeId: string;
   platform: string;
@@ -91,6 +121,10 @@ export interface SteamDeploymentCatalog {
   basePath: string;
   ready: boolean;
   probeRequired: boolean;
+  /** 目标节点插件及运行环境是否支持指定 Steam 分支部署与维护 */
+  supportsBetaBranch?: boolean;
+  /** 目标节点插件及运行环境是否支持自动查询游戏公开分支列表 */
+  supportsBranchLookup?: boolean;
   pullCommand?: string;
   blockers: SteamCatalogBlocker[];
   games: SteamMarketGame[];
@@ -134,7 +168,11 @@ export interface SteamDeploymentInput {
    * SteamCMD 下载参数不受它影响。
    */
   startCommand?: string;
+  /** 可选 Steam 公开分支名称；省略使用默认分支并兼容旧节点 */
+  branch?: string;
 }
+
+export type DeploySteamGameInput = SteamDeploymentInput;
 
 export interface SteamProbeInput {
   requestId: string;
@@ -148,7 +186,11 @@ export interface SteamMaintenanceInput {
   action: SteamMaintenanceAction;
   confirmReinstall?: boolean;
   steamAccountId?: string;
+  /** 可选目标 Steam 分支；省略保持当前分支，显式 public 可切回默认分支 */
+  branch?: string;
 }
+
+export type MaintainSteamGameInput = SteamMaintenanceInput;
 
 /** 操作动作与 SteamOperation.action 一致；auth/deleteAccount 走节点账号接口 */
 export type SteamOperationAction =
@@ -348,6 +390,32 @@ export function steamCatalogPath(nodeId: string): string {
   return `${GAME_DEPLOYMENTS_PATH}/steam/catalog?nodeId=${encodeURIComponent(nodeId)}`;
 }
 
+export function steamBranchesPath(nodeId: string, params: SteamBranchesQuery = {}): string {
+  const query = new URLSearchParams();
+  query.set('nodeId', nodeId);
+  if ((params.marketGameId ?? '').trim() !== '') {
+    query.set('marketGameId', params.marketGameId!.trim());
+  }
+  if ((params.appId ?? '').trim() !== '') {
+    query.set('appId', params.appId!.trim());
+  }
+  if (params.refresh === true) {
+    query.set('refresh', 'true');
+  }
+  return `${GAME_DEPLOYMENTS_PATH}/steam/branches?${query.toString()}`;
+}
+
+export function getSteamBranches(
+  nodeId: string,
+  params: SteamBranchesQuery = {},
+  signal?: AbortSignal,
+): Promise<SteamBranchesResponse> {
+  return requestJson<SteamBranchesResponse>(steamBranchesPath(nodeId, params), {
+    timeoutMs: BRANCH_LOOKUP_TIMEOUT_MS,
+    signal,
+  });
+}
+
 export function steamProbePath(): string {
   return `${GAME_DEPLOYMENTS_PATH}/steam/probe`;
 }
@@ -370,6 +438,10 @@ export const gameDeploymentsApi = {
     requestJson<SteamDeploymentCatalog>(steamCatalogPath(nodeId), {
       timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
     }),
+
+  /** 查询节点上指定游戏的 Steam 公开分支；不支持时后端返回 200 降级视图 */
+  branches: (nodeId: string, params: SteamBranchesQuery = {}, signal?: AbortSignal) =>
+    getSteamBranches(nodeId, params, signal),
 
   /** Windows 持久探测：返回原操作，205/202 都只代表已受理 */
   probeSteam: (input: SteamProbeInput) =>

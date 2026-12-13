@@ -17,6 +17,9 @@ func TestSteamSessionBoundary(t *testing.T) {
 	f.get(t, root+"/types", "", 401)
 	f.get(t, root+"/types", f.adminSession, 200)
 	f.get(t, root+"/steam/catalog?nodeId=missing", f.adminSession, 404)
+	f.get(t, root+"/steam/branches?nodeId=missing&appId=258550", f.userSession, 403)
+	f.get(t, root+"/steam/branches?nodeId=missing&appId=258550", "", 401)
+	f.get(t, root+"/steam/branches?nodeId=missing&appId=258550", f.adminSession, 404)
 	f.get(t, "/api/v1/nodes/example/steam-auth", f.userSession, 403)
 	for _, tc := range []struct {
 		session, origin, body string

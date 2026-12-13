@@ -90,6 +90,7 @@ type Record struct {
 	MarketGameID                                                                                    string        `json:"marketGameId,omitempty"`
 	MarketGameName                                                                                  string        `json:"marketGameName,omitempty"`
 	SteamAccountID                                                                                  string        `json:"steamAccountId,omitempty"`
+	SteamBranch                                                                                     string        `json:"steamBranch,omitempty"`
 	SteamAppID                                                                                      string        `json:"steamAppId,omitempty"`
 	SteamDirectory                                                                                  string        `json:"steamDirectory,omitempty"`
 	SteamPorts                                                                                      []market.Port `json:"steamPorts,omitempty"`
@@ -121,24 +122,35 @@ type keyLock struct {
 	refs int
 }
 type Service struct {
-	db                *store.Store
-	wire              Gateway
-	history           *audit.Store
-	logger            *slog.Logger
-	now               func() time.Time
-	lockMu            sync.Mutex
-	locks             map[string]*keyLock
-	changesMu         sync.Mutex
-	signal            chan struct{}
-	deleteMu          sync.Mutex
-	deletePreviews    map[string]deleteConfirmation
-	fileProxyTickets  sync.Map // Panel 操作编号 → *fileProxyTicket，只保存未消费的短期票据
-	scheduleStartedAt time.Time
-	scheduleMu        sync.Mutex
-	scheduleWorkers   map[string]struct{}
-	scheduleStopping  bool
-	scheduleWG        sync.WaitGroup
-	steamPresetsPath  string
+	db                      *store.Store
+	wire                    Gateway
+	history                 *audit.Store
+	logger                  *slog.Logger
+	now                     func() time.Time
+	lockMu                  sync.Mutex
+	locks                   map[string]*keyLock
+	changesMu               sync.Mutex
+	signal                  chan struct{}
+	deleteMu                sync.Mutex
+	deletePreviews          map[string]deleteConfirmation
+	fileProxyTickets        sync.Map // Panel 操作编号 → *fileProxyTicket，只保存未消费的短期票据
+	scheduleStartedAt       time.Time
+	scheduleMu              sync.Mutex
+	scheduleWorkers         map[string]struct{}
+	scheduleStopping        bool
+	scheduleWG              sync.WaitGroup
+	steamPresetsPath        string
+	steamBranchMu           sync.Mutex
+	steamBranchCache        map[string]steamBranchCacheEntry
+	steamBranchCachePruned  time.Time
+	steamBranchFlights      map[string]*steamBranchFlight
+	steamBranchNodeSem      map[string]chan struct{}
+	steamBranchPending      map[string]steamBranchPendingReconcile
+	steamBranchTimeout      time.Duration
+	steamBranchRemoteWindow time.Duration
+	steamBranchCancel       time.Duration
+	steamBranchPoll         time.Duration
+	steamBranchCleanupWG    sync.WaitGroup
 }
 
 func New(db *store.Store, wire Gateway, history *audit.Store, logger *slog.Logger) *Service {

@@ -596,6 +596,8 @@ func TestSteamFailureRedaction(t *testing.T) {
 		{"auth", "[STEAM_PROMPT_UNSUPPORTED]", "无法识别"},
 		{"auth", "[STEAM_CONNECTION_FAILED]", "连接 Steam"},
 		{"auth", "[UNRECOGNIZED]", "未能确认"},
+		{"install", "[STEAM_BRANCH_MISMATCH]", "目标 Steam 分支未生效（所选分支不存在或当前账号无权访问）"},
+		{"update", "[STEAM_BRANCH_MISMATCH] raw stderr", "目标 Steam 分支未生效（所选分支不存在或当前账号无权访问）"},
 		{"install", "[STEAM_INSTALL_FAILED] SteamCMD 下载或校验失败（退出码 8）", "退出码 8"},
 		{"install", "[STEAM_INSTALL_FAILED] SteamCMD 下载或校验失败（退出码 secret）", "具体原因未确认"},
 	} {
@@ -783,5 +785,193 @@ func TestLinuxSteamAndInstanceDefaultsFollowAuthorizedRoot(t *testing.T) {
 	view, err := s.StartSteam(t.Context(), actor, req)
 	if err != nil || view.Phase != "pending" || w.submits != 1 {
 		t.Fatal("默认路径不可用时仍应允许手填合法路径", view, err)
+	}
+}
+
+func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
+	// 1. 分支名称校验边界。
+	for _, valid := range []string{"public", "staging", "aux01", "v1.2_beta-1", strings.Repeat("a", 64)} {
+		if !validSteamBranch(valid) {
+			t.Fatalf("合法分支名被拒绝：%q", valid)
+		}
+	}
+	for _, invalid := range []string{"", "-beta", strings.Repeat("a", 65), "beta branch", "测试分支", "beta\n1", "a/b"} {
+		if validSteamBranch(invalid) {
+			t.Fatalf("非法分支名未被拒绝：%q", invalid)
+		}
+	}
+
+	ctx := t.Context()
+	s, w, a, req := steamFixture(t)
+	poll := func(id string) SteamView {
+		t.Helper()
+		if err := s.reconcileSteam(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.SteamStatus(ctx, a, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	// 2. 旧节点（无 SteamBranch）拒绝带 branch 部署，且不阻断空分支部署。
+	badReq := req
+	badReq.RequestID = operationID()
+	badReq.Branch = "-invalid"
+	if _, err := s.StartSteam(ctx, a, badReq); !errors.Is(err, ErrInvalid) || w.submits != 0 {
+		t.Fatalf("非法分支名必须拒绝：%v submits=%d", err, w.submits)
+	}
+	req.Branch = "staging"
+	if _, err := s.StartSteam(ctx, a, req); !errors.Is(err, ErrInvalid) || w.submits != 0 {
+		t.Fatalf("旧节点不支持分支时必须拒绝：%v submits=%d", err, w.submits)
+	}
+	// Linux 节点声明 SteamBranch 但旧 Helper 未返回 betaBranch=true：同样拒绝。
+	w.c.SteamBranch = true
+	if _, err := s.StartSteam(ctx, a, req); !errors.Is(err, ErrInvalid) || w.submits != 0 {
+		t.Fatalf("旧 Linux Helper 未声明 betaBranch 时必须拒绝：%v submits=%d", err, w.submits)
+	}
+
+	// 3. 升级节点与 Linux Helper 支持 betaBranch：部署 staging 并核对幂等与回执落库。
+	baseCall := w.call
+	w.call = func(action, key string, in map[string]any) (map[string]any, error) {
+		if action == "environment.get" {
+			return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:new", "betaBranch": true, "inspectAppInfo": true}, nil
+		}
+		return baseCall(action, key, in)
+	}
+	var gotGame map[string]any
+	w.submit = func(action, _ string, in map[string]any) (string, error) {
+		if action != "deployment.submit" {
+			t.Fatalf("意外动作 %s", action)
+		}
+		gotGame = in["game"].(map[string]any)
+		return w.task.TaskID, nil
+	}
+	v, err := s.StartSteam(ctx, a, req)
+	if err != nil || v.Phase != "pending" || gotGame["branch"] != "staging" || gotGame["action"] != "install" {
+		t.Fatalf("分支首装提交异常：v=%+v err=%v game=%v", v, err, gotGame)
+	}
+	// 相同 RequestID 改分支必须返回 ErrConflict（分支纳入 SHA-256 Digest）。
+	changedBranch := req
+	changedBranch.Branch = "public"
+	if _, err := s.StartSteam(ctx, a, changedBranch); !errors.Is(err, ErrConflict) {
+		t.Fatalf("同 RequestID 换分支必须冲突：%v", err)
+	}
+
+	// 回执中分支与请求不符时必须进入 needsReview，不创建实例。
+	w.task.State = "succeeded"
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public"}
+	if statusView := poll(req.RequestID); statusView.Phase != "needsReview" || w.saves != 0 {
+		t.Fatalf("分支回执不符应进入 needsReview：%+v saves=%d", statusView, w.saves)
+	}
+
+	// 修正回执为 staging，推进至保存并完成，核对 Record.SteamBranch 与权限隔离。
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "staging"}
+	// 第一次 reconcile 触发 instance.save（模拟回执超时进入 needsReview），第二次 Get 核实并写库。
+	if statusView := poll(req.RequestID); statusView.Phase != "needsReview" || w.saves != 1 {
+		t.Fatalf("首次保存预期 needsReview：%+v saves=%d", statusView, w.saves)
+	}
+	if statusView := poll(req.RequestID); statusView.Phase != "succeeded" || statusView.InstanceID != w.snap.ID {
+		t.Fatalf("二次核对预期成功：%+v", statusView)
+	}
+	rec, err := s.load(ctx, w.snap.ID)
+	if err != nil || rec.SteamBranch != "staging" {
+		t.Fatalf("首装成功后未落库 steamBranch：%+v err=%v", rec, err)
+	}
+	if adminView := s.catalogView(rec, true, nil, w.c); adminView.SteamBranch != "staging" {
+		t.Fatalf("超级管理视图应返回 steamBranch：%+v", adminView)
+	}
+	if userView := s.catalogView(rec, false, nil, w.c); userView.SteamBranch != "" {
+		t.Fatalf("普通用户视图不得暴露 steamBranch：%+v", userView)
+	}
+
+	// 4. 维护省略 branch：实例当前为 staging 时保持下发 game.branch="staging"，动作仍为 update。
+	keepReq := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update"}
+	w.task.TaskID = operationID()
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "staging"}
+	if _, err := s.StartSteam(ctx, a, keepReq); err != nil {
+		t.Fatal(err)
+	}
+	if gotGame["branch"] != "staging" || gotGame["action"] != "update" {
+		t.Fatalf("省略分支维护应保持原分支且不误升级动作：%v", gotGame)
+	}
+	if statusView := poll(keepReq.RequestID); statusView.Phase != "succeeded" {
+		t.Fatalf("保持分支维护失败：%+v", statusView)
+	}
+	if rec, err = s.load(ctx, rec.ID); err != nil || rec.SteamBranch != "staging" {
+		t.Fatalf("保持分支维护后 steamBranch 丢失：%+v err=%v", rec, err)
+	}
+
+	// 5. 维护显式传 public 且动作是 update：下发 game.branch="public" 且自动升级为 validate，完成后写回 steamBranch="public"。
+	switchToPublic := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update", Branch: "public"}
+	w.task.TaskID = operationID()
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public"}
+	accepted, err := s.StartSteam(ctx, a, switchToPublic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotGame["branch"] != "public" || gotGame["action"] != "validate" || accepted.Action != "validate" {
+		t.Fatalf("切回 public 的 update 必须自动升级为 validate 并透传 branch=public：game=%v view=%+v", gotGame, accepted)
+	}
+	// 同 RequestID 幂等重放仍须命中原操作。
+	if replay, err := s.StartSteam(ctx, a, switchToPublic); err != nil || replay != accepted {
+		t.Fatalf("自动升级后的操作幂等重放异常：replay=%+v accepted=%+v err=%v", replay, accepted, err)
+	}
+	if statusView := poll(switchToPublic.RequestID); statusView.Phase != "succeeded" {
+		t.Fatalf("切回 public 维护失败：%+v", statusView)
+	}
+	if rec, err = s.load(ctx, rec.ID); err != nil || rec.SteamBranch != "public" {
+		t.Fatalf("FinishSteamGame 未写回切回后的 steamBranch=public：%+v err=%v", rec, err)
+	}
+
+	// 6. 当前已是 public，省略 branch 维护时不发 game["branch"]（兼容旧节点），且不清空已有 steamBranch="public"。
+	w.c.SteamBranch = false
+	legacyKeep := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update"}
+	w.task.TaskID = operationID()
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	if _, err := s.StartSteam(ctx, a, legacyKeep); err != nil {
+		t.Fatalf("public 实例在旧节点省略分支维护应兼容：%v", err)
+	}
+	if _, hasBranch := gotGame["branch"]; hasBranch || gotGame["action"] != "update" {
+		t.Fatalf("public 实例省略分支不应下发 branch：%v", gotGame)
+	}
+	if statusView := poll(legacyKeep.RequestID); statusView.Phase != "succeeded" {
+		t.Fatalf("旧节点维护失败：%+v", statusView)
+	}
+	if rec, err = s.load(ctx, rec.ID); err != nil || rec.SteamBranch != "public" {
+		t.Fatalf("未产生新分支值时不应清空已有 steamBranch：%+v err=%v", rec, err)
+	}
+
+	// 7. 同分支显式 public + update 不误升级 validate；切到新分支 experimental + update 自动升级 validate。
+	w.c.SteamBranch = true
+	samePublic := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update", Branch: "public"}
+	w.task.TaskID = operationID()
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public"}
+	if _, err := s.StartSteam(ctx, a, samePublic); err != nil {
+		t.Fatal(err)
+	}
+	if gotGame["branch"] != "public" || gotGame["action"] != "update" {
+		t.Fatalf("同分支显式 public 不应升级为 validate：%v", gotGame)
+	}
+	if statusView := poll(samePublic.RequestID); statusView.Phase != "succeeded" {
+		t.Fatal(statusView)
+	}
+
+	toExp := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update", Branch: "experimental"}
+	w.task.TaskID = operationID()
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	if _, err := s.StartSteam(ctx, a, toExp); err != nil {
+		t.Fatal(err)
+	}
+	if gotGame["branch"] != "experimental" || gotGame["action"] != "validate" {
+		t.Fatalf("切换到 experimental 应升级为 validate：%v", gotGame)
+	}
+	if statusView := poll(toExp.RequestID); statusView.Phase != "succeeded" {
+		t.Fatal(statusView)
+	}
+	// 旧回执省略 branch 时也应落库请求的 experimental。
+	if rec, err = s.load(ctx, rec.ID); err != nil || rec.SteamBranch != "experimental" {
+		t.Fatalf("切到 experimental 后未写回 steamBranch：%+v err=%v", rec, err)
 	}
 }

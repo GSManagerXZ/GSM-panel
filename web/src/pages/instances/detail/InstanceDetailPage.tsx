@@ -58,7 +58,7 @@ import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
 import { GameDeploymentDialog } from './dialogs/GameDeploymentDialog';
 import { SchedulesDialog } from './schedules/SchedulesDialog';
-import { instanceMarketTag } from '../../deployments/model';
+import { instanceMarketTag, steamBranchDisplayLabel } from '../../deployments/model';
 import { GameConfigDialog } from '../gameConfigs/GameConfigDialog';
 import {
   presetBindingText,
@@ -1247,6 +1247,12 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                             {(instance.steamAccountId ?? '').trim() === ''
                               ? '未绑定节点账号'
                               : instance.steamAccountId}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Steam 分支</dt>
+                          <dd className={styles.mono}>
+                            {steamBranchDisplayLabel(instance.steamBranch)}
                           </dd>
                         </div>
                       </>

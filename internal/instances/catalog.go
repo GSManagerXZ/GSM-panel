@@ -75,6 +75,7 @@ type View struct {
 	MarketGameID    string                   `json:"marketGameId,omitempty"`
 	MarketGameName  string                   `json:"marketGameName,omitempty"`
 	SteamAccountID  string                   `json:"steamAccountId,omitempty"`
+	SteamBranch     string                   `json:"steamBranch,omitempty"`
 	DeploymentError string                   `json:"deploymentError,omitempty"`
 	ID              string                   `json:"id"`
 	NodeID          string                   `json:"nodeId"`
@@ -120,6 +121,7 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 	v.MarketGameID, v.MarketGameName = r.MarketGameID, r.MarketGameName
 	if admin {
 		v.SteamAccountID = r.SteamAccountID
+		v.SteamBranch = r.SteamBranch
 	}
 	if r.Deleting {
 		v.Status = StatusDeleting

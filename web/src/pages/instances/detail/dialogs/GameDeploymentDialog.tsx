@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
+  Input,
   Modal,
   Progress,
   Radio,
@@ -10,11 +11,13 @@ import {
   Tag,
   Typography,
 } from '@douyinfe/semi-ui';
-import { IconCopy, IconInfoCircle } from '@douyinfe/semi-icons';
+import { IconCopy, IconInfoCircle, IconRefresh } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { ApiError } from '../../../../api/http';
 import {
   gameDeploymentsApi,
+  getSteamBranches,
+  type SteamBranchesResponse,
   type SteamMaintenanceAction,
   type SteamMaintenanceInput,
   type SteamOperation,
@@ -25,8 +28,11 @@ import { copyWithNotice } from '../../../../lib/clipboard';
 import { formatBytes, messageOf } from '../../../../lib/format';
 import { steamOperationProgressView } from '../../../../lib/tasks';
 import {
+  BRANCH_SWITCH_VALIDATE_NOTICE,
+  branchSwitchTriggersValidate,
   createRequestId,
   directoryOwnerText,
+  formatSteamBranchOption,
   instanceMarketTag,
   isUncertainSubmitStatus,
   maintenanceActionMeta,
@@ -36,6 +42,9 @@ import {
   operationActionLabel,
   operationPhaseMeta,
   operationTaskNote,
+  steamBranchDisplayLabel,
+  steamBranchFallbackNotice,
+  validateSteamBranch,
 } from '../../../deployments/model';
 import styles from '../detail.module.css';
 
@@ -66,6 +75,13 @@ export function GameDeploymentDialog({
   const [accounts, setAccounts] = useState<SteamAccount[]>([]);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountOverride, setAccountOverride] = useState('');
+  const [supportsBetaBranch, setSupportsBetaBranch] = useState(false);
+  const [supportsBranchLookup, setSupportsBranchLookup] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState('');
+  const [branchMode, setBranchMode] = useState<'select' | 'manual'>('select');
+  const [branchesLoading, setBranchesLoading] = useState(false);
+  const [branchesResponse, setBranchesResponse] = useState<SteamBranchesResponse | null>(null);
+  const [branchesError, setBranchesError] = useState<string | null>(null);
   const [operation, setOperation] = useState<SteamOperation | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -76,6 +92,9 @@ export function GameDeploymentDialog({
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const successNotifiedRef = useRef('');
+  const branchReqSeqRef = useRef(0);
+  const branchAbortRef = useRef<AbortController | null>(null);
+  const branchDirtyRef = useRef(false);
 
   const marketTag = instanceMarketTag(instance);
   const blockers = maintenanceBlockers({
@@ -107,9 +126,104 @@ export function GameDeploymentDialog({
     setPollError(null);
     setCopyNote('');
     setAccountOverride('');
+    setSelectedBranch('');
+    setBranchMode('select');
+    setBranchesResponse(null);
+    setBranchesError(null);
+    setBranchesLoading(false);
+    branchDirtyRef.current = false;
     requestRef.current = null;
     successNotifiedRef.current = '';
   }, [visible, instance.id]);
+
+  // 检测节点分支能力；旧节点不阻塞原有更新/校验/重装流程
+  useEffect(() => {
+    if (!visible || (instance.marketGameId ?? '').trim() === '') {
+      setSupportsBetaBranch(false);
+      setSupportsBranchLookup(false);
+      return;
+    }
+    let cancelled = false;
+    gameDeploymentsApi
+      .catalog(instance.nodeId)
+      .then((catalog) => {
+        if (cancelled) {
+          return;
+        }
+        const canBranch = catalog.supportsBetaBranch === true;
+        const canLookup = canBranch && catalog.supportsBranchLookup === true;
+        setSupportsBetaBranch(canBranch);
+        setSupportsBranchLookup(canLookup);
+        if (!canLookup) {
+          setBranchMode('manual');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSupportsBetaBranch(false);
+          setSupportsBranchLookup(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, instance.nodeId, instance.marketGameId]);
+
+  const loadBranches = useCallback(
+    (refresh: boolean) => {
+      branchAbortRef.current?.abort();
+      const marketGameId = (instance.marketGameId ?? '').trim();
+      if (!visible || !supportsBranchLookup || marketGameId === '') {
+        setBranchesLoading(false);
+        return;
+      }
+      const controller = new AbortController();
+      branchAbortRef.current = controller;
+      const seq = branchReqSeqRef.current + 1;
+      branchReqSeqRef.current = seq;
+      setBranchesLoading(true);
+      setBranchesError(null);
+      getSteamBranches(instance.nodeId, { marketGameId, refresh }, controller.signal)
+        .then((response) => {
+          if (!visibleRef.current || branchReqSeqRef.current !== seq || controller.signal.aborted) {
+            return;
+          }
+          setBranchesResponse(response);
+          setBranchesError(null);
+          const list = response.branches ?? [];
+          if (response.supported && response.available && list.length > 0) {
+            setBranchMode((current) => (branchDirtyRef.current ? current : 'select'));
+          } else {
+            setBranchMode('manual');
+          }
+        })
+        .catch((error: unknown) => {
+          if (!visibleRef.current || branchReqSeqRef.current !== seq || controller.signal.aborted) {
+            return;
+          }
+          setBranchesError(messageOf(error));
+          setBranchMode('manual');
+        })
+        .finally(() => {
+          if (branchReqSeqRef.current === seq) {
+            setBranchesLoading(false);
+          }
+        });
+    },
+    [visible, supportsBranchLookup, instance.nodeId, instance.marketGameId],
+  );
+
+  useEffect(() => {
+    if (!visible || !supportsBranchLookup) {
+      branchAbortRef.current?.abort();
+      setBranchesLoading(false);
+      return;
+    }
+    loadBranches(false);
+    return () => {
+      branchAbortRef.current?.abort();
+    };
+  }, [visible, supportsBranchLookup, loadBranches]);
 
   // 节点账号只用于本次操作的可选覆盖；读取失败不影响按实例原绑定提交
   useEffect(() => {
@@ -204,12 +318,21 @@ export function GameDeploymentDialog({
       setFailure(confirmError);
       return;
     }
+    const branchError = supportsBetaBranch ? validateSteamBranch(selectedBranch) : undefined;
+    if (branchError !== undefined) {
+      setFailure(branchError);
+      return;
+    }
     const payload: SteamMaintenanceInput = { requestId: '', action };
     if (action === 'reinstall') {
       payload.confirmReinstall = true;
     }
     if (accountOverride.trim() !== '') {
       payload.steamAccountId = accountOverride.trim();
+    }
+    const trimmedBranch = supportsBetaBranch ? selectedBranch.trim() : '';
+    if (trimmedBranch !== '') {
+      payload.branch = trimmedBranch;
     }
     const fingerprint = maintenanceFingerprint(payload);
     if (requestRef.current === null || requestRef.current.fingerprint !== fingerprint) {
@@ -244,6 +367,27 @@ export function GameDeploymentDialog({
   };
 
   const busy = submitting || (operation !== null && !phaseMeta.stopPolling);
+  const currentBranchLabel = steamBranchDisplayLabel(instance.steamBranch);
+  const branchIssue = supportsBetaBranch ? validateSteamBranch(selectedBranch) : undefined;
+  const branchList =
+    branchesResponse?.supported === true && branchesResponse.available === true
+      ? (branchesResponse.branches ?? [])
+      : [];
+  const hasBranchSelect = supportsBranchLookup && branchList.length > 0;
+  const maintenanceBranchOptions = [
+    { value: '', label: `保持当前分支（${currentBranchLabel}）` },
+    ...branchList.map((item) => {
+      const formatted = formatSteamBranchOption(item);
+      return { value: formatted.value, label: formatted.label };
+    }),
+  ];
+  const branchFallbackText = supportsBetaBranch
+    ? !supportsBranchLookup
+      ? '当前节点暂不支持自动获取公开分支列表，可留空保持当前分支或手动输入目标分支名称。'
+      : steamBranchFallbackNotice(branchesResponse ?? undefined, branchesError)
+    : undefined;
+  const willAutoValidate =
+    supportsBetaBranch && branchSwitchTriggersValidate(action, instance.steamBranch, selectedBranch);
 
   return (
     <Modal
@@ -251,6 +395,7 @@ export function GameDeploymentDialog({
       title="更新、校验或重装游戏"
       width={640}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
+      bodyStyle={{ maxHeight: 'calc(100vh - 260px)', overflowY: 'auto', overscrollBehavior: 'contain' }}
       maskClosable={false}
       closable={!busy}
       closeOnEsc={!busy}
@@ -271,7 +416,7 @@ export function GameDeploymentDialog({
             type={meta.danger ? 'danger' : 'primary'}
             theme="solid"
             loading={submitting}
-            disabled={busy || blockers.length > 0}
+            disabled={busy || blockers.length > 0 || branchIssue !== undefined}
             onClick={() => void submit()}
           >
             {meta.label}
@@ -309,6 +454,10 @@ export function GameDeploymentDialog({
           <dd className={styles.mono}>
             {(instance.workDir ?? '').trim() === '' ? '未读取' : instance.workDir}
           </dd>
+        </div>
+        <div>
+          <dt>当前分支</dt>
+          <dd className={styles.mono}>{currentBranchLabel}</dd>
         </div>
       </dl>
 
@@ -374,6 +523,127 @@ export function GameDeploymentDialog({
               })}
             </RadioGroup>
           </div>
+
+          {supportsBetaBranch ? (
+            <div className={styles.field}>
+              <div className={styles.branchHead}>
+                <div className={styles.branchHeadMeta}>
+                  <label className={styles.fieldLabel} htmlFor="steam-maintenance-branch">
+                    目标 Steam 分支（可选）
+                  </label>
+                  {branchesLoading ? (
+                    <Tag size="small" type="light" color="blue">
+                      正在获取公开分支
+                    </Tag>
+                  ) : hasBranchSelect ? (
+                    <Tag size="small" type="light" color={branchesResponse?.cached ? 'grey' : 'green'}>
+                      {branchesResponse?.cached
+                        ? `已加载 ${branchList.length} 个分支（缓存）`
+                        : `已加载 ${branchList.length} 个分支`}
+                    </Tag>
+                  ) : null}
+                </div>
+                {supportsBranchLookup ? (
+                  <Button
+                    size="small"
+                    icon={<IconRefresh />}
+                    loading={branchesLoading}
+                    disabled={submitting || branchesLoading}
+                    onClick={() => loadBranches(true)}
+                  >
+                    刷新分支
+                  </Button>
+                ) : null}
+              </div>
+
+              {hasBranchSelect ? (
+                <RadioGroup
+                  type="button"
+                  buttonSize="small"
+                  value={branchMode}
+                  aria-label="选择维护目标分支输入方式"
+                  disabled={submitting}
+                  onChange={(event) => {
+                    const next = String(event.target.value) === 'manual' ? 'manual' : 'select';
+                    branchDirtyRef.current = true;
+                    setBranchMode(next);
+                    if (
+                      next === 'select' &&
+                      selectedBranch.trim() !== '' &&
+                      !branchList.some((item) => item.name === selectedBranch.trim())
+                    ) {
+                      setSelectedBranch('');
+                    }
+                    setFailure(null);
+                  }}
+                >
+                  <Radio value="select">公开分支列表</Radio>
+                  <Radio value="manual">手动输入其他分支</Radio>
+                </RadioGroup>
+              ) : null}
+
+              {hasBranchSelect && branchMode === 'select' ? (
+                <Select
+                  id="steam-maintenance-branch"
+                  value={selectedBranch}
+                  disabled={submitting}
+                  filter
+                  style={{ width: '100%' }}
+                  optionList={maintenanceBranchOptions}
+                  onChange={(value) => {
+                    setSelectedBranch(value === undefined ? '' : String(value));
+                    setFailure(null);
+                  }}
+                />
+              ) : (
+                <Input
+                  id="steam-maintenance-branch"
+                  value={selectedBranch}
+                  disabled={submitting}
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={64}
+                  className={styles.mono}
+                  placeholder={`留空保持当前（${currentBranchLabel}）；输入 public 切回默认分支`}
+                  validateStatus={branchIssue === undefined ? 'default' : 'error'}
+                  aria-invalid={branchIssue !== undefined}
+                  onChange={(value: string) => {
+                    branchDirtyRef.current = true;
+                    setSelectedBranch(value);
+                    setFailure(null);
+                  }}
+                />
+              )}
+
+              {branchIssue === undefined ? null : (
+                <p className={styles.fieldError} role="alert">
+                  {branchIssue}
+                </p>
+              )}
+
+              {willAutoValidate ? (
+                <InlineNotice
+                  type="info"
+                  title="将自动执行文件校验"
+                  description={BRANCH_SWITCH_VALIDATE_NOTICE}
+                />
+              ) : null}
+
+              {branchesLoading && !hasBranchSelect ? (
+                <p className={styles.fieldHint}>
+                  正在向节点查询公开分支列表；等待期间仍可留空保持当前分支或手动输入目标分支。
+                </p>
+              ) : null}
+
+              {branchFallbackText === undefined || branchesLoading ? null : (
+                <InlineNotice type="info" description={branchFallbackText} />
+              )}
+
+              <p className={styles.fieldHint}>
+                留空将沿用实例当前分支（<span className={styles.mono}>{currentBranchLabel}</span>）；选择 <span className={styles.mono}>public</span> 可显式切回主线分支。
+              </p>
+            </div>
+          ) : null}
 
           <div className={styles.field}>
             <label className={styles.fieldLabel} htmlFor="steam-maintenance-account">
