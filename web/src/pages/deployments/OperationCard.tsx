@@ -1,24 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Progress, Tag, Tooltip } from '@douyinfe/semi-ui';
 import { IconCopy, IconDelete } from '@douyinfe/semi-icons';
-import type { SteamOperation } from '../../api/gameDeployments';
+import type { DeployOperationView } from '../../api/gameDeployments';
 import { copyWithNotice } from '../../lib/clipboard';
 import { formatBytes } from '../../lib/format';
 import { steamOperationProgressView } from '../../lib/tasks';
 import { InlineNotice } from '../../components/InlineNotice';
 import { useSteamOperation } from './useSteamOperation';
 import { operationActionLabel, operationPhaseMeta, operationTaskNote } from './model';
+import { minecraftPreservedNote } from './minecraftModel';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
 
 interface OperationCardProps {
-  /** 提交时的上下文标题（游戏名或「环境探测」）；不随后续刷新改写 */
+  /** 提交时的上下文标题（游戏名、Minecraft 实例名或「环境探测」）；不随后续刷新改写 */
   title: string;
   /** 提交时所在节点的显示名快照；切换页面节点不改写它 */
   nodeName: string;
-  operation: SteamOperation;
-  read: (operationId: string) => Promise<SteamOperation>;
+  operation: DeployOperationView;
+  read: (operationId: string) => Promise<DeployOperationView>;
   active: boolean;
+  /** 动作中文名覆盖：回执没有 action 时由调用方给出准确名称 */
+  actionLabel?: string;
+  /** 成功说明按部署引擎区分，避免把 Minecraft 说成 SteamCMD 结果 */
+  engine?: 'steam' | 'minecraft';
   onRemove?: () => void;
   onOpenInstance?: (instanceId: string) => void;
   onNavigateTasks?: () => void;
@@ -34,6 +39,8 @@ export function OperationCard({
   operation: initial,
   read,
   active,
+  actionLabel,
+  engine = 'steam',
   onRemove,
   onOpenInstance,
   onNavigateTasks,
@@ -54,6 +61,8 @@ export function OperationCard({
   const operation = tracker.operation ?? initial;
   const meta = operationPhaseMeta(operation.phase);
   const { percent, message: progressCopy } = steamOperationProgressView(operation.progress, formatBytes);
+  const label = actionLabel ?? operationActionLabel(operation.action);
+  const preservedNote = minecraftPreservedNote(operation);
 
   return (
     <article className={`${pageStyles.surfaceCard} ${styles.operationCard}`} aria-live="polite">
@@ -61,7 +70,7 @@ export function OperationCard({
         <div className={styles.operationTitleGroup}>
           <span className={styles.operationTitle}>{title}</span>
           <Tag size="small" type="ghost" color="grey">
-            {operationActionLabel(operation.action)}
+            {label}
           </Tag>
           <Tag size="small" type="light" color={meta.tone}>
             {meta.label}
@@ -103,12 +112,19 @@ export function OperationCard({
       </p>
 
       {percent === undefined ? (
-        <Progress indeterminate size="small" aria-label={`${title} 操作进行中`} />
+        // 终态/待核查没有可信总量时不显示“进行中”的不确定进度，避免把已结束说成还在跑
+        meta.stopPolling ? null : (
+          <Progress indeterminate size="small" aria-label={`${title} 操作进行中`} />
+        )
       ) : (
         <Progress percent={percent} showInfo size="small" aria-label={`${title} 操作进度`} />
       )}
       <p className={styles.operationMeta}>
-        {progressCopy === '' ? '节点尚未返回阶段或字节进度；页面会继续查询原操作，不显示估算百分比。' : progressCopy}
+        {progressCopy === ''
+          ? meta.stopPolling
+            ? '节点没有返回阶段或字节进度；以回执阶段与原文为准，不显示估算百分比。'
+            : '节点尚未返回阶段或字节进度；页面会继续查询原操作，不显示估算百分比。'
+          : progressCopy}
       </p>
 
       {copyNote === '' ? null : (
@@ -120,7 +136,7 @@ export function OperationCard({
       {tracker.readError === undefined ? null : (
         <InlineNotice
           type="warning"
-          description={`读取原操作失败：${tracker.readError}。操作仍在节点上执行；不会自动重试提交。`}
+          description={`无法确认原操作当前状态：${tracker.readError}。页面不会自动重发；请按操作编号与任务号核对。`}
         />
       )}
 
@@ -135,22 +151,36 @@ export function OperationCard({
       {meta.failure ? (
         <InlineNotice
           type="danger"
-          title={`${operationActionLabel(operation.action)}失败`}
+          title={`${label}失败`}
           description={operation.error?.trim() || '节点没有给出失败原因；请按操作编号核对。'}
         />
       ) : null}
 
       {meta.success ? (
-        <InlineNotice
-          type="success"
-          title={`${operationActionLabel(operation.action)}已完成`}
-          description={
-            operation.instanceId === undefined || operation.instanceId === ''
-              ? `${title} 的操作已确认完成。`
-              : '已按 SteamCMD 结果与实例保存回执确认完成；实例保持停止。'
-          }
-        />
+        engine === 'minecraft' && (operation.instanceId ?? '').trim() === '' ? (
+          <InlineNotice
+            type="warning"
+            title="回执缺少实例编号"
+            description="节点回执为成功，但没有返回实例编号；请按操作编号与实例列表核对，不能据此认定实例已创建或部署完成。"
+          />
+        ) : (
+          <InlineNotice
+            type="success"
+            title={`${label}已完成`}
+            description={
+              engine === 'minecraft'
+                ? '已按节点任务回执与实例保存结果确认完成；实例保持停止，不会自动启动。'
+                : operation.instanceId === undefined || operation.instanceId === ''
+                  ? `${title} 的操作已确认完成。`
+                  : '已按 SteamCMD 结果与实例保存回执确认完成；实例保持停止。'
+            }
+          />
+        )
       ) : null}
+
+      {preservedNote === undefined ? null : (
+        <InlineNotice type="info" title="保留已有配置文件" description={preservedNote} />
+      )}
 
       <div className={styles.operationFoot}>
         {operationTaskNote(operation) === '' ? <span /> : <span>{operationTaskNote(operation)}</span>}

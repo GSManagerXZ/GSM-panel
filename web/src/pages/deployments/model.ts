@@ -699,8 +699,16 @@ export function isUncertainSubmitStatus(status: number): boolean {
   return status === 0 || status === 500 || status === 502;
 }
 
+/**
+ * 提交失败是否属于“结果不确定”：底层抛出非 ApiError（没有 HTTP 状态，例如本地异常或响应解析失败）
+ * 与 0/500/502 一致处理——冻结表单、只按原编号核对；只有确定的 4xx 拒绝才允许修正后重新提交。
+ */
+export function submitFailureUncertain(status: number | null): boolean {
+  return status === null || isUncertainSubmitStatus(status);
+}
+
 /** 非终态操作可在任务中心按 taskId 关联；这里给出可直接展示的说明 */
-export function operationTaskNote(operation: SteamOperation): string {
+export function operationTaskNote(operation: Pick<SteamOperation, 'phase' | 'taskId'>): string {
   const meta = operationPhaseMeta(operation.phase);
   const taskId = (operation.taskId ?? '').trim();
   if (meta.stopPolling) {

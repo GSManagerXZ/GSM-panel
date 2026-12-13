@@ -2,9 +2,14 @@ package instances
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op *steamOperation) error {
@@ -14,10 +19,15 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		op.Phase, op.Error = phase, message
 		return s.writeSteam(ctx, row, *op)
 	}
+	wire := s.deploymentWire(op.registration())
+	var minecraftRuntime *MinecraftRuntime
+	if op.Minecraft != nil {
+		minecraftRuntime = op.Minecraft.Runtime
+	}
 	var snap instancewire.Snapshot
 	var err error
 	if op.SaveSent {
-		snap, err = s.wire.Get(ctx, row.NodeID, op.Provider, op.RemoteID)
+		snap, err = wire.Get(ctx, row.NodeID, op.Provider, op.RemoteID)
 	} else {
 		active, e := s.db.ActiveAdmin(row.OwnerID)
 		if e != nil {
@@ -26,35 +36,74 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		if !active {
 			return fail("failed", "原管理员已失去权限；下载已保留，未创建实例")
 		}
-		c, e := s.wire.Capabilities(ctx, row.NodeID)
-		if e != nil || !c.SteamCreate || c.OS != op.Platform || instancewire.ValidateConfig(catalogString(op.Config, "mode"), op.Config, c) != nil || op.Provider == instancewire.Docker && !steamHasImage(c.Images, catalogString(op.Config, "image")) {
-			return fail("savingInstance", "下载已完成，等待原节点、实例提供方或本地镜像恢复；未派发保存")
+		c, e := wire.Capabilities(ctx, row.NodeID)
+		canCreate := c.SteamCreate
+		waiting := "下载已完成，等待原节点、实例提供方或本地镜像恢复；未派发保存"
+		if op.Action == minecraftInstall {
+			canCreate = c.NativeCreate
+			waiting = "Minecraft 文件已就绪，等待原节点和原生实例提供方恢复；未派发保存"
+			if op.Provider == instancewire.Docker {
+				canCreate = c.MinecraftDockerCreate
+				waiting = "Minecraft 文件已就绪，等待原节点和 Docker 实例提供方恢复；未派发保存"
+			}
+		}
+		if e != nil || !canCreate || c.OS != op.Platform || instancewire.ValidateConfig(catalogString(op.Config, "mode"), op.Config, c) != nil || op.Provider == instancewire.Docker && minecraftRuntime == nil && !steamHasImage(c.Images, catalogString(op.Config, "image")) {
+			return fail("savingInstance", waiting)
 		}
 		op.Error = ""
 		op.SaveSent = true
 		if err = s.writeSteam(ctx, row, *op); err != nil {
 			return err
 		}
+		in := map[string]any{"createId": op.RemoteID, "name": op.Name, "config": op.Config}
+		if minecraftRuntime != nil && minecraftRuntime.Kind == "image" {
+			in["expectedEngineId"], in["expectedImageId"] = minecraftRuntime.EngineID, minecraftRuntime.ExpectedImageID
+		}
 		var out map[string]any
-		out, err = s.wire.Call(ctx, row.NodeID, op.Provider, "instance.save", op.OperationID, map[string]any{"createId": op.RemoteID, "name": op.Name, "config": op.Config})
+		out, err = wire.Call(ctx, row.NodeID, op.Provider, "instance.save", op.OperationID, in)
 		if err == nil {
 			snap, err = instancewire.DecodeSnapshot(op.Provider, out)
+			if minecraftRuntime != nil && err == nil && steamMatchesSaved(op, snap) {
+				snap, err = wire.Get(ctx, row.NodeID, op.Provider, op.RemoteID)
+			}
 		} else if instancewire.DefiniteRejection(err) {
+			if minecraftRuntime != nil {
+				st := status.Convert(err)
+				text := st.Message()
+				if st.Code() == codes.AlreadyExists || strings.HasPrefix(text, "[MC_CREATE_ID_EXISTS]") || text == "createId 对应的实例已存在，未修改定义；请查询原实例" {
+					return fail("needsReview", "节点报告原创建编号已有实例；只核查原编号和配置，不重新创建")
+				}
+				if strings.HasPrefix(text, "[MC_IMAGE_CHANGED]") || strings.HasPrefix(text, "[MC_IMAGE_UNAVAILABLE]") {
+					return fail("failed", minecraftFailure(text))
+				}
+				return fail("failed", "Minecraft 文件已就绪，但节点拒绝保存实例；文件已保留，请检查所选运行环境和实例提供方后重试")
+			}
 			return fail("failed", "游戏下载已完成，节点拒绝保存实例；文件已保留，请核查原实例及提供方版本")
 		}
 	}
 	if err != nil {
 		return fail("needsReview", "游戏下载已完成，实例保存结果未知；只核查原编号，不重新创建")
 	}
-	mode := catalogString(op.Config, "mode")
-	before, e1 := catalogConfigDigest(mode, op.Config)
-	after, e2 := catalogConfigDigest(mode, snap.Config)
-	if snap.ID != op.RemoteID || snap.Name != op.Name || snap.Mode != mode || snap.Revision != 1 || snap.State != "stopped" || snap.RunID != "" || e1 != nil || e2 != nil || before != after {
+	if !steamMatchesSaved(op, snap) {
 		return fail("needsReview", "原实例的身份、停止状态或启动配置与部署请求不符，请核查原操作")
 	}
 	op.InstanceID, op.Phase, op.Error = row.InstanceID, "succeeded", ""
 	if err = s.writeSteam(ctx, row, *op); err != nil {
+		if minecraftRuntime != nil && errors.Is(err, ports.ErrConflict) {
+			op.InstanceID = ""
+			return fail("needsReview", "原实例已确认保存，但端口存在其他占用；保留原实例和预留，请核查，不要重发")
+		}
 		return err
 	}
+	if op.Action == minecraftInstall {
+		return nil
+	}
 	return s.observeDockerPorts(ctx, Record{ID: row.InstanceID, NodeID: op.NodeID, Provider: op.Provider, RemoteID: op.RemoteID, Name: op.Name}, snap)
+}
+
+func steamMatchesSaved(op *steamOperation, snap instancewire.Snapshot) bool {
+	mode := catalogString(op.Config, "mode")
+	before, e1 := catalogConfigDigest(mode, op.Config)
+	after, e2 := catalogConfigDigest(mode, snap.Config)
+	return snap.ID == op.RemoteID && snap.Name == op.Name && snap.Mode == mode && snap.Revision == 1 && snap.State == "stopped" && snap.RunID == "" && e1 == nil && e2 == nil && before == after
 }

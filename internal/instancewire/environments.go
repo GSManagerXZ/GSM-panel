@@ -11,7 +11,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-const Java = "java.runtime"
+const (
+	Java           = "java.runtime"
+	MinecraftImage = "docker.io/xiaozhu674/game_container:minecraft-java-latest"
+)
 
 var ErrRegistrationChanged = errors.New("节点登记已变化；不向新登记转交原操作")
 

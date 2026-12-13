@@ -39,28 +39,31 @@ type ModeCaps struct {
 }
 
 type Caps struct {
-	JavaHome            bool                `json:"-"`
-	Architecture        string              `json:"-"`
-	SteamProblem        string              `json:"-"`
-	SteamCreate         bool                `json:"-"`
-	Modes               []string            `json:"modes"`
-	DirectoryPreview    bool                `json:"directoryPreview"`
-	DirectoryBinding    bool                `json:"directoryBinding"`
-	Limits              []string            `json:"limits"`
-	UDP                 bool                `json:"udp"`
-	Env                 bool                `json:"env"`
-	WorkingDir          bool                `json:"workingDir"`
-	GracefulStop        bool                `json:"gracefulStop"`
-	ForceStop           bool                `json:"forceStop"`
-	StopOnStdinEof      bool                `json:"stopOnStdinEof"`
-	Images              []string            `json:"images"`
-	Reasons             []string            `json:"reasons"`
-	OS                  string              `json:"os"`
-	FileRoot            string              `json:"fileRoot"`
-	ByMode              map[string]ModeCaps `json:"byMode"`
-	DirectoryGeneration string              `json:"-"`
-	actions             map[string]map[string]*pb.Action
-	inventory           *pb.PluginInventory
+	JavaHome              bool                `json:"-"`
+	Architecture          string              `json:"-"`
+	SteamProblem          string              `json:"-"`
+	SteamCreate           bool                `json:"-"`
+	MinecraftProblem      string              `json:"-"`
+	MinecraftDockerCreate bool                `json:"-"`
+	NativeCreate          bool                `json:"-"`
+	Modes                 []string            `json:"modes"`
+	DirectoryPreview      bool                `json:"directoryPreview"`
+	DirectoryBinding      bool                `json:"directoryBinding"`
+	Limits                []string            `json:"limits"`
+	UDP                   bool                `json:"udp"`
+	Env                   bool                `json:"env"`
+	WorkingDir            bool                `json:"workingDir"`
+	GracefulStop          bool                `json:"gracefulStop"`
+	ForceStop             bool                `json:"forceStop"`
+	StopOnStdinEof        bool                `json:"stopOnStdinEof"`
+	Images                []string            `json:"images"`
+	Reasons               []string            `json:"reasons"`
+	OS                    string              `json:"os"`
+	FileRoot              string              `json:"fileRoot"`
+	ByMode                map[string]ModeCaps `json:"byMode"`
+	DirectoryGeneration   string              `json:"-"`
+	actions               map[string]map[string]*pb.Action
+	inventory             *pb.PluginInventory
 }
 
 func (c Caps) InventoryKnown() bool { return c.inventory != nil }
@@ -124,6 +127,32 @@ func pluginProblem(problem *pb.PluginProblem) string {
 func (c Caps) SupportsAction(plugin, action string, asynchronous bool) bool {
 	a := c.actions[plugin][action]
 	return a != nil && a.GetAsynchronous() == asynchronous
+}
+
+const (
+	Minecraft       = "minecraft.deployment"
+	MinecraftDeploy = "deployment.run"
+)
+
+func (c Caps) canCreateWithID(provider string) bool {
+	id := property(c.actions[provider]["instance.save"].GetInputSchema().AsMap(), "createId")
+	return id["type"] == "string" && id["format"] == "uuid"
+}
+
+func (c Caps) minecraftProblem() string {
+	if !c.SupportsAction(Minecraft, "environment.get", false) || !c.SupportsAction(Minecraft, "catalog.get", false) || !c.SupportsAction(Minecraft, MinecraftDeploy, true) {
+		return c.unavailable(Minecraft)
+	}
+	input := c.actions[Minecraft][MinecraftDeploy].GetInputSchema().AsMap()
+	if property(input, "directory")["type"] != "string" || property(input, "acceptEula")["type"] != "boolean" || property(input, "memory", "minMb")["type"] != "integer" {
+		return "Minecraft 部署参数不兼容，请更新节点插件"
+	}
+	for _, core := range []string{"vanilla", "paper", "fabric", "forge"} {
+		if !advertisedEnum(property(input, "core"), core) {
+			return "Minecraft 核心清单不兼容，请更新节点插件"
+		}
+	}
+	return ""
 }
 
 // CanForceStopRun 用于已经核实运行模式的实例；Docker 停机持锁时镜像列表可能读不到。
@@ -221,13 +250,14 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 	if err != nil {
 		return Caps{}, err
 	}
-	c.SteamProblem = c.steamProblem()
-	provider := Native
+	c.SteamProblem, c.MinecraftProblem = c.steamProblem(), c.minecraftProblem()
+	c.NativeCreate = c.canCreateWithID(Native)
+	c.SteamCreate = c.NativeCreate
 	if c.OS == "linux" {
-		provider = Docker
+		c.SteamCreate = c.canCreateWithID(Docker)
+		save := c.actions[Docker]["instance.save"].GetInputSchema().AsMap()
+		c.MinecraftDockerCreate = c.SteamCreate && property(save, "expectedEngineId")["type"] == "string" && property(save, "expectedImageId")["type"] == "string"
 	}
-	createID := property(c.actions[provider]["instance.save"].GetInputSchema().AsMap(), "createId")
-	c.SteamCreate = createID["type"] == "string" && createID["format"] == "uuid"
 	probe := func(plugin, action string, input map[string]any) (map[string]any, error) {
 		req, err := request(plugin, action, newRequestID(), input)
 		if err != nil {

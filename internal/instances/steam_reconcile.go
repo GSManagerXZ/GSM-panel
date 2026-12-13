@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
@@ -23,7 +23,7 @@ func (s *Service) runSteam(ctx context.Context) {
 	defer tick.Stop()
 	for ctx.Err() == nil {
 		rows, err := s.db.DueSteamOperations(ctx)
-		s.lifecycleDiagnosticIf(ctx, "读取待核对 Steam 任务失败", err)
+		s.lifecycleDiagnosticIf(ctx, "读取待核对游戏部署任务失败", err)
 		var wg sync.WaitGroup
 		slots := make(chan struct{}, 8)
 		for _, row := range rows {
@@ -33,7 +33,7 @@ func (s *Service) runSteam(ctx context.Context) {
 			slots <- struct{}{}
 			wg.Go(func() {
 				defer func() { <-slots }()
-				s.lifecycleDiagnosticIf(ctx, "核对原 Steam 操作失败", s.reconcileSteam(ctx, row.ID))
+				s.lifecycleDiagnosticIf(ctx, "核对原游戏部署操作失败", s.reconcileSteam(ctx, row.ID))
 			})
 		}
 		wg.Wait()
@@ -62,7 +62,8 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 	if op.SaveSent || op.Phase == "savingInstance" {
 		return s.saveSteamInstance(ctx, &row, &op)
 	}
-	result, err := s.wire.Task(ctx, row.NodeID, instancewire.Steam, steamActions[op.Action].submit, id, op.TaskID)
+	wire := s.deploymentWire(op.registration())
+	result, err := wire.Task(ctx, row.NodeID, op.plugin(), steamActions[op.Action].submit, id, op.TaskID)
 	op.Progress = nil
 	if err != nil || !catalogRemoteID(result.TaskID) || op.TaskID != "" && result.TaskID != op.TaskID {
 		op.Phase, op.Error = "needsReview", "未能读取原节点任务，保留原操作等待对账，请勿重发"
@@ -78,6 +79,9 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 		op.Phase = "running"
 		if p := result.Progress; p != nil {
 			phase, counted := steamProgressPhase(op.Action, p.Phase)
+			if op.Action == minecraftInstall {
+				phase, counted = minecraftProgress(p.Phase)
+			}
 			if phase != "" {
 				op.Progress = &SteamProgress{Phase: phase}
 				if counted && p.GetTotalBytes() > 0 && p.BytesTransferred <= p.GetTotalBytes() {
@@ -88,15 +92,18 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 		}
 	case "failed":
 		op.Phase, op.Error = "failed", steamFailure(op.Action, result.Message)
+		if op.Action == minecraftInstall {
+			op.Error = minecraftFailure(result.Message)
+		}
 		if result.Cancelled {
-			op.Phase, op.Error = "cancelled", "节点已确认取消原 Steam 任务"
+			op.Phase, op.Error = "cancelled", "节点已确认取消原任务"
 		}
 	case "succeeded":
 		if !steamReceipt(&op, result.Result) {
 			op.Phase, op.Error = "needsReview", "原任务成功回执与目标不符，保留目录和任务等待核查"
 			break
 		}
-		if op.Action == "install" {
+		if op.Action == "install" || op.Action == minecraftInstall {
 			op.Phase = "savingInstance"
 			if err := s.writeSteam(ctx, &row, op); err != nil {
 				return err
@@ -106,12 +113,17 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 		op.Phase = "succeeded"
 	default:
 		op.Phase, op.Error = "needsReview", "节点未能确认原操作结果，已保留目录和占用，请勿重发"
+		if op.Action == minecraftInstall && strings.HasPrefix(result.Message, "[MC_HELPER_UNKNOWN]") {
+			op.Error = "节点未确认原 Minecraft 安装容器已清理；保留目录与端口占用，请核查原任务，不要重发"
+		}
 	}
 	return s.writeSteam(ctx, &row, op)
 }
 
 func steamReceipt(op *steamOperation, out map[string]any) bool {
 	switch op.Action {
+	case minecraftInstall:
+		return minecraftReceipt(op, out)
 	case "auth":
 		account, _ := out["account"].(map[string]any)
 		id := catalogString(account, "accountId")
@@ -259,14 +271,34 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 		row.Data, row.Status = b, op.Phase
 		if op.Phase == "succeeded" && row.InstanceID != "" {
 			var creation []byte
-			if op.Action == "install" {
-				rec := Record{ID: row.InstanceID, RemoteID: op.RemoteID, NodeID: op.NodeID, NodeName: op.NodeName, Name: op.Name, Provider: op.Provider, Mode: catalogString(op.Config, "mode"), State: "stopped", Version: 1, Revision: 1, MarketGameID: op.MarketID, MarketGameName: op.GameName, SteamAccountID: op.AccountID, SteamDirectory: op.Directory, SteamAppID: op.AppID, SteamPorts: op.Ports, WorkDir: op.Directory, Directories: []Directory{{Path: op.Directory}}}
+			var port *store.DeployPortResult
+			if op.Action == "install" || op.Action == minecraftInstall {
+				rec := Record{ID: row.InstanceID, RemoteID: op.RemoteID, NodeID: op.NodeID, NodeName: op.NodeName, Name: op.Name, Provider: op.Provider, Mode: catalogString(op.Config, "mode"), State: "stopped", Version: 1, Revision: 1, WorkDir: op.Directory, Directories: []Directory{{Path: op.Directory}}}
+				if op.Action == minecraftInstall {
+					rec.GamePresetID, rec.StopInput = "builtin:"+minecraftPreset(op.Minecraft.Core), "stop"
+					if op.Minecraft.Runtime != nil {
+						rec.StopInput, rec.Ports = op.Minecraft.StopInput, op.Minecraft.Ports
+						_, rec.Directories = catalogReferences(op.Platform, op.Config, &Directory{Path: op.Directory})
+						if rec.Ports != nil {
+							settings := *rec.Ports
+							settings.Digest, err = catalogConfigDigest(rec.Mode, op.Config)
+							if err != nil {
+								return err
+							}
+							rec.Ports = &settings
+						}
+						port = &store.DeployPortResult{Target: portTarget(rec), Assignments: savedPorts(rec).Assignments, Bindings: ports.DockerBindings(op.Config)}
+					}
+				} else {
+					rec.MarketGameID, rec.MarketGameName = op.MarketID, op.GameName
+					rec.SteamAccountID, rec.SteamDirectory, rec.SteamAppID, rec.SteamPorts = op.AccountID, op.Directory, op.AppID, op.Ports
+				}
 				creation, err = json.Marshal(rec)
 				if err != nil {
 					return err
 				}
 			}
-			if err := s.db.FinishSteamGame(persist, *row, op.Provider, op.RemoteID, creation, op.AccountID); err != nil {
+			if err := s.db.FinishSteamGame(persist, *row, op.Provider, op.RemoteID, creation, op.AccountID, port); err != nil {
 				return err
 			}
 		} else {
@@ -299,7 +331,11 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamOperation) {
 	spec := steamActions[op.Action]
 	title := []rune(strings.TrimSpace(spec.label + "：" + op.NodeName + " " + op.Name))
-	update := store.ExternalTaskUpdate{ExternalKey: "steam:" + row.ID, OwnerID: row.OwnerID, TaskType: "steam." + strings.ToLower(op.Action), Title: string(title[:min(len(title), 240)]), Status: "running", Message: "正在核对节点任务"}
+	key, kind := "steam:"+row.ID, "steam."+strings.ToLower(op.Action)
+	if op.Action == minecraftInstall {
+		key, kind = "minecraft:"+row.ID, "minecraft.install"
+	}
+	update := store.ExternalTaskUpdate{ExternalKey: key, OwnerID: row.OwnerID, TaskType: kind, Title: string(title[:min(len(title), 240)]), Status: "running", Message: "正在核对节点任务"}
 	switch op.Phase {
 	case "pending":
 		update.Status, update.Message = "queued", "已受理，等待节点调度"
@@ -326,5 +362,5 @@ func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamO
 		}
 	}
 	update.Message = strings.TrimSpace(update.Message + " 操作编号：" + row.ID)
-	s.lifecycleDiagnosticIf(ctx, "同步 Steam 任务卡失败，稍后只重试同步", s.db.SyncSteamTask(ctx, row, update))
+	s.lifecycleDiagnosticIf(ctx, "同步游戏部署任务卡失败，稍后只重试同步", s.db.SyncSteamTask(ctx, row, update))
 }

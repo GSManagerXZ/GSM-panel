@@ -242,6 +242,8 @@ export function targetSignature(
 export const CREATE_WIZARD_STEPS = [1, 2, 3, 4, 5] as const;
 /** 游戏部署向导内部步骤（0 基）：类型、目标节点、Steam 账户、可部署游戏 */
 export const DEPLOY_WIZARD_STEPS = [0, 1, 2, 3] as const;
+/** Minecraft 部署向导内部步骤（0 基）：类型、目标节点、Minecraft 服务器与目录 */
+export const MINECRAFT_WIZARD_STEPS = [0, 1, 3] as const;
 
 /**
  * 单节点语境省略独立目标步骤后的可见步骤。
@@ -253,6 +255,11 @@ export function createWizardSteps(bound: boolean): number[] {
 
 export function deployWizardSteps(bound: boolean): number[] {
   return bound ? [0, 2, 3] : [...DEPLOY_WIZARD_STEPS];
+}
+
+/** Minecraft 没有 Steam 账户步骤；单节点同样省略独立目标节点步骤 */
+export function minecraftWizardSteps(bound: boolean): number[] {
+  return bound ? [0, 3] : [...MINECRAFT_WIZARD_STEPS];
 }
 
 /** 内部步骤号在可见步骤中的索引；找不到时返回 0，避免 current 越界 */

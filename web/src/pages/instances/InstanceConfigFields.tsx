@@ -40,6 +40,17 @@ export interface CpuCoresFieldProps {
   unsupportedReason?: string;
 }
 
+/**
+ * 由调用方提供、不在本表单里改动的字段。
+ * 部署流程会自己决定镜像、启动命令、容器内工作目录与运行环境，只借用其余可选参数。
+ */
+export interface InstanceConfigFieldVisibility {
+  image?: boolean;
+  command?: boolean;
+  workingDir?: boolean;
+  environment?: boolean;
+}
+
 export interface InstanceConfigFieldsProps {
   mode: InstanceMode;
   value: InstanceConfig;
@@ -66,6 +77,8 @@ export interface InstanceConfigFieldsProps {
    * 「省略/保留/null/绑定」，字段组件自己不发请求。
    */
   environment?: Omit<EnvironmentBindingFieldProps, 'idPrefix' | 'mode' | 'disabled'>;
+  /** 这些字段由调用方在表单外提供；不渲染对应输入，避免与部署预设冲突 */
+  hide?: InstanceConfigFieldVisibility;
 }
 
 interface FieldProps {
@@ -175,10 +188,15 @@ export function InstanceConfigFields({
   cpuCores,
   limitsUnsupportedReason,
   environment,
+  hide,
 }: InstanceConfigFieldsProps) {
   const nativeValue = mode === 'docker' ? undefined : (value as NativeInstanceConfig);
   const dockerValue = mode === 'docker' ? (value as DockerInstanceConfig) : undefined;
   const prefix = idPrefix;
+  const hideImage = hide?.image === true;
+  const hideCommand = hide?.command === true;
+  const hideWorkingDir = hide?.workingDir === true;
+  const hideEnvironment = hide?.environment === true;
 
   // CPU 核心绑定：输入原文由调用方持有，这里只负责显示、禁用与错误
   const renderCpuCores = () => {
@@ -346,28 +364,32 @@ export function InstanceConfigFields({
 
     return (
       <div className={styles.configFields}>
-        <Field
-          id={`${prefix}-image`}
-          label="镜像"
-          help="只使用节点本机已有镜像，提交不会自动拉取；镜像名不能包含空格。"
-          error={errors.image}
-        >
-          <Select
+        {hideImage ? null : (
+          <Field
             id={`${prefix}-image`}
-            value={docker.image}
-            disabled={disabled}
-            filter
-            allowCreate
-            showClear
-            placeholder="选择本机已有镜像，或输入完整镜像名"
-            style={{ width: '100%' }}
-            optionList={imageOptions.map((image) => ({ value: image, label: image }))}
-            emptyContent="节点没有列出镜像；仍可输入本机已有的完整镜像名"
-            onChange={(next) => patch({ image: String(next ?? '') })}
-          />
-        </Field>
+            label="镜像"
+            help="只使用节点本机已有镜像，提交不会自动拉取；镜像名不能包含空格。"
+            error={errors.image}
+          >
+            <Select
+              id={`${prefix}-image`}
+              value={docker.image}
+              disabled={disabled}
+              filter
+              allowCreate
+              showClear
+              placeholder="选择本机已有镜像，或输入完整镜像名"
+              style={{ width: '100%' }}
+              optionList={imageOptions.map((image) => ({ value: image, label: image }))}
+              emptyContent="节点没有列出镜像；仍可输入本机已有的完整镜像名"
+              onChange={(next) => patch({ image: String(next ?? '') })}
+            />
+          </Field>
+        )}
 
-        {renderCommand(docker.startCommand ?? '', (next) => patch({ startCommand: next }), true)}
+        {hideCommand
+          ? null
+          : renderCommand(docker.startCommand ?? '', (next) => patch({ startCommand: next }), true)}
 
         {renderNetworkMode(docker.networkMode, docker.ports.length, features.networkMode === true, (next) =>
           patch({ networkMode: next }),
@@ -751,7 +773,7 @@ export function InstanceConfigFields({
           </fieldset>
         ) : null}
 
-        {features.workingDir ? (
+        {features.workingDir && !hideWorkingDir ? (
           <Field
             id={`${prefix}-container-workdir`}
             label="容器内工作目录（可选）"
@@ -786,9 +808,11 @@ export function InstanceConfigFields({
 
   return (
     <div className={styles.configFields}>
-      {renderCommand(native.startCommand, (next) => patchNative({ startCommand: next }), false)}
+      {hideCommand
+        ? null
+        : renderCommand(native.startCommand, (next) => patchNative({ startCommand: next }), false)}
 
-      {environment === undefined ? null : (
+      {environment === undefined || hideEnvironment ? null : (
         <EnvironmentBindingField {...environment} idPrefix={prefix} mode={mode} disabled={disabled} />
       )}
 

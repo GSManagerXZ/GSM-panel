@@ -55,16 +55,32 @@ type steamOperation struct {
 	Config                                                                                 map[string]any `json:",omitempty"`
 	Ports                                                                                  []market.Port  `json:",omitempty"`
 	SaveSent                                                                               bool
+	Minecraft                                                                              *minecraftOperation `json:",omitempty"`
+}
+
+func (op steamOperation) plugin() string {
+	if op.Action == minecraftInstall {
+		return instancewire.Minecraft
+	}
+	return instancewire.Steam
+}
+
+func (op steamOperation) registration() string {
+	if op.Minecraft != nil {
+		return op.Minecraft.Registration
+	}
+	return ""
 }
 
 var steamActions = map[string]struct{ submit, code, label string }{
-	"probe":         {"environment.probe.submit", "probeSteamEnvironment", "探测 SteamCMD"},
-	"auth":          {"auth.begin", "authenticateSteamAccount", "认证 Steam 账号"},
-	"deleteAccount": {"accounts.delete.submit", "deleteSteamAccount", "删除 Steam 账号"},
-	"install":       {"deployment.submit", "deploySteamGame", "部署游戏"},
-	"update":        {"deployment.submit", "updateSteamGame", "更新游戏"},
-	"validate":      {"deployment.submit", "validateSteamGame", "校验游戏完整性"},
-	"reinstall":     {"deployment.submit", "reinstallSteamGame", "重装游戏"},
+	"probe":          {"environment.probe.submit", "probeSteamEnvironment", "探测 SteamCMD"},
+	"auth":           {"auth.begin", "authenticateSteamAccount", "认证 Steam 账号"},
+	"deleteAccount":  {"accounts.delete.submit", "deleteSteamAccount", "删除 Steam 账号"},
+	"install":        {"deployment.submit", "deploySteamGame", "部署游戏"},
+	"update":         {"deployment.submit", "updateSteamGame", "更新游戏"},
+	"validate":       {"deployment.submit", "validateSteamGame", "校验游戏完整性"},
+	"reinstall":      {"deployment.submit", "reinstallSteamGame", "重装游戏"},
+	minecraftInstall: {instancewire.MinecraftDeploy, "deployMinecraftServer", "部署 Minecraft Java"},
 }
 
 type steamSubmitter interface {
@@ -72,24 +88,32 @@ type steamSubmitter interface {
 }
 
 func (s *Service) SteamStatus(ctx context.Context, a Actor, id string) (SteamView, error) {
+	op, err := s.deploymentStatus(ctx, a, id, false)
+	return op.SteamView, err
+}
+
+func (s *Service) deploymentStatus(ctx context.Context, a Actor, id string, minecraft bool) (steamOperation, error) {
 	if err := a.check(true); err != nil {
-		return SteamView{}, err
+		return steamOperation{}, err
 	}
 	if !catalogRemoteID(id) {
-		return SteamView{}, ErrNotFound
+		return steamOperation{}, ErrNotFound
 	}
 	row, err := s.db.SteamOperation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && row.OwnerID != a.User.ID {
-		return SteamView{}, ErrNotFound
+		return steamOperation{}, ErrNotFound
 	}
 	if err != nil {
-		return SteamView{}, err
+		return steamOperation{}, err
 	}
-	var v SteamView
-	if err = json.Unmarshal(row.Data, &v); err != nil {
-		return SteamView{}, err
+	var op steamOperation
+	if err = json.Unmarshal(row.Data, &op); err != nil {
+		return steamOperation{}, err
 	}
-	return v, nil
+	if minecraft != (op.Action == minecraftInstall) {
+		return steamOperation{}, ErrNotFound
+	}
+	return op, nil
 }
 
 func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (SteamView, error) {
@@ -97,7 +121,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		return SteamView{}, err
 	}
 	spec, valid := steamActions[in.Action]
-	if !valid || !catalogRemoteID(in.RequestID) {
+	if !valid || in.Action == minecraftInstall || !catalogRemoteID(in.RequestID) {
 		return SteamView{}, catalogInvalid("请提供有效的部署动作及原请求 UUID")
 	}
 	defer s.lock("steam:" + in.RequestID)()

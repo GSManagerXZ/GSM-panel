@@ -77,7 +77,7 @@ type projectImage struct {
 
 var images = []projectImage{
 	{ID: "steam-games", Name: "Steam Games", Reference: "docker.io/xiaozhu674/game_container:steam-games-latest", Status: "missing"},
-	{ID: "minecraft-java", Name: "Minecraft Java", Reference: "docker.io/xiaozhu674/game_container:minecraft-java-latest", Status: "missing"},
+	{ID: "minecraft-java", Name: "Minecraft Java", Reference: instancewire.MinecraftImage, Status: "missing"},
 }
 
 type dockerView struct {

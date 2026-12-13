@@ -1,16 +1,15 @@
+import type { ReactNode } from 'react';
 import { Button, Skeleton, Tag } from '@douyinfe/semi-ui';
-import { IconArrowRight, IconApps, IconRefresh, IconServer, IconTickCircle } from '@douyinfe/semi-icons';
+import {
+  IconArrowRight,
+  IconApps,
+  IconRefresh,
+  IconServer,
+  IconTickCircle,
+} from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
 import type { NodeRecord } from '../../api/nodes';
-import type {
-  GameDeploymentType,
-  SteamDeploymentCatalog,
-  SteamOperation,
-} from '../../api/gameDeployments';
-import type { InstanceNodeOptions } from '../../api/instances';
-import type { PanelRoute } from '../../routes';
-import type { NodeResourcePhase } from './useNodeDeployData';
-import { NodeWorkspace } from './NodeWorkspace';
+import type { GameDeploymentType } from '../../api/gameDeployments';
 import { SteamLogo } from './SteamLogo';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -24,29 +23,36 @@ export interface DeployStepTypeProps {
   onSelectType: (typeId: string) => void;
   onRetryTypes: () => void;
   onNext: () => void;
-  /** 步骤序号文案：单节点时可见步骤更少，由页面按实际 children 换算 */
+  /** 步骤序号文案：不同类型与单节点语境的可见步骤不同，由页面换算 */
   stepText?: string;
   nextLabel?: string;
+  /** 已就绪 / 未就绪时页脚提示；默认按 Steam 口径，Minecraft 由页面覆盖 */
+  readyHint?: string;
+  blockedHint?: string;
   /** 单节点语境：目标已自动绑定，类型步骤同时完成原节点步骤的环境预检与重检 */
   targetBound?: boolean;
   targetNode?: NodeRecord;
   targetBlockers?: string[];
-  steamSupported?: boolean;
-  catalog?: SteamDeploymentCatalog;
-  catalogPhase?: NodeResourcePhase;
-  catalogError?: string;
-  options?: InstanceNodeOptions;
-  onReloadCatalog?: () => void;
-  onNavigate?: (route: PanelRoute) => void;
-  onNotice?: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
-  onProbeSubmitted?: (operation: SteamOperation) => void;
-  onBeforeProbe?: () => Promise<{ ok: boolean; reason?: string }>;
+  /** 已绑定目标的环境检测面板：Steam 与 Minecraft 由页面各自组合，本组件不内置探测 */
+  boundEnvironment?: ReactNode;
 }
 
 const STEAM_FEATURES = ['SteamCMD 驱动', '支持匿名与绑定账号', 'Linux Docker · Windows PTY'];
+const MINECRAFT_FEATURES = ['原版 / Paper / Fabric / Forge', '原生 Runner · 不使用 Docker', '节点自带 Java'];
+
+function typeDescription(typeId: string): string {
+  if (typeId === 'steam') {
+    return '自动连接节点上的 SteamCMD（Windows）或 Steam 游戏容器（Linux Docker），完成环境校验后按所选账户下载并创建实例。';
+  }
+  if (typeId === 'minecraft') {
+    return '由目标节点插件按所选核心与版本下载 Minecraft Java 服务端，再创建停止态实例；不需要 Docker，也不需要 SteamCMD。';
+  }
+  return '使用面板已实现的该平台能力在目标节点部署游戏服务端。';
+}
 
 /**
- * 引导第一步：选择部署游戏类型（目前内置支持 Steam，展示 Steam 标志与平台能力摘要）。
+ * 引导第一步：选择部署游戏类型。类型只来自后端返回的已实现类型，
+ * 不添加占位入口；Minecraft 的环境检测由页面在下方单独组合，不与 Steam 共用探测。
  */
 export function DeployStepType({
   types,
@@ -59,19 +65,12 @@ export function DeployStepType({
   onNext,
   stepText,
   nextLabel,
+  readyHint,
+  blockedHint,
   targetBound = false,
   targetNode,
   targetBlockers = [],
-  steamSupported = false,
-  catalog,
-  catalogPhase,
-  catalogError,
-  options,
-  onReloadCatalog,
-  onNavigate,
-  onNotice,
-  onProbeSubmitted,
-  onBeforeProbe,
+  boundEnvironment,
 }: DeployStepTypeProps) {
   // 读取类型接口报错时按既有口径允许沿用默认 Steam 类型继续（最终仍由后端预检校验）
   const displayedTypes: GameDeploymentType[] =
@@ -81,6 +80,12 @@ export function DeployStepType({
         ? [{ id: 'steam', label: 'Steam' }]
         : [];
 
+  const defaultHint = targetBound
+    ? canNext
+      ? '目标环境已就绪，可继续选择 Steam 账户'
+      : '需要目标节点环境检测就绪后才能继续'
+    : '确认部署类型后，下一步将选择目标节点并执行实时环境检测。';
+
   return (
     <section className={`${pageStyles.surfaceCard} ${styles.stepStage}`} aria-labelledby="deploy-step-type-title">
       <div className={styles.stepHeader}>
@@ -89,7 +94,7 @@ export function DeployStepType({
             选择部署游戏类型
           </h2>
           <p className={styles.stepSubtitle}>
-            选择游戏服务端的发行来源与部署方式；目前支持通过 Steam 官方专用服务端一键部署。
+            选择游戏服务端的发行来源与部署方式；每种类型使用自己的节点能力与环境检测，互不触发对方的探测。
           </p>
         </div>
         <Tag size="small" type="light" color="blue">
@@ -126,6 +131,7 @@ export function DeployStepType({
         <div className={styles.typeGrid} role="radiogroup" aria-label="部署游戏类型">
           {displayedTypes.map((type) => {
             const isSteam = type.id === 'steam';
+            const isMinecraft = type.id === 'minecraft';
             const selected = selectedTypeId === type.id;
             return (
               <button
@@ -147,6 +153,11 @@ export function DeployStepType({
                         SteamCMD
                       </Tag>
                     ) : null}
+                    {isMinecraft ? (
+                      <Tag size="small" type="light" color="grey">
+                        原生 Runner
+                      </Tag>
+                    ) : null}
                     {selected ? (
                       <span className={styles.selectedPill}>
                         <IconTickCircle size="small" aria-hidden="true" />
@@ -154,14 +165,10 @@ export function DeployStepType({
                       </span>
                     ) : null}
                   </div>
-                  <p className={styles.choiceDesc}>
-                    {isSteam
-                      ? '自动连接节点上的 SteamCMD（Windows）或 Steam 游戏容器（Linux Docker），完成环境校验后按所选账户下载并创建实例。'
-                      : '使用面板已实现的该平台能力在目标节点部署游戏服务端。'}
-                  </p>
-                  {isSteam ? (
+                  <p className={styles.choiceDesc}>{typeDescription(type.id)}</p>
+                  {isSteam || isMinecraft ? (
                     <div className={styles.featureChips}>
-                      {STEAM_FEATURES.map((feature) => (
+                      {(isSteam ? STEAM_FEATURES : MINECRAFT_FEATURES).map((feature) => (
                         <span key={feature} className={styles.featureChip}>
                           {feature}
                         </span>
@@ -208,32 +215,14 @@ export function DeployStepType({
                 description={targetBlockers.join(' ')}
               />
             ) : null}
-            <NodeWorkspace
-              key={targetNode.id}
-              node={targetNode}
-              catalog={catalog}
-              catalogPhase={catalogPhase ?? 'idle'}
-              catalogError={catalogError}
-              options={options}
-              steamSupported={steamSupported}
-              typesLoading={typesLoading}
-              onReload={onReloadCatalog ?? (() => undefined)}
-              onNavigate={onNavigate ?? (() => undefined)}
-              onNotice={onNotice ?? (() => undefined)}
-              onProbeSubmitted={onProbeSubmitted ?? (() => undefined)}
-              onBeforeSubmit={onBeforeProbe}
-            />
+            {boundEnvironment}
           </div>
         )
       ) : null}
 
       <div className={styles.stepFooter}>
         <span className={styles.stepFooterHint}>
-          {targetBound
-            ? canNext
-              ? '目标环境已就绪，可继续选择 Steam 账户'
-              : '需要目标节点环境检测就绪后才能继续'
-            : '确认部署类型后，下一步将选择目标节点并执行实时环境检测。'}
+          {targetBound ? (canNext ? (readyHint ?? defaultHint) : (blockedHint ?? defaultHint)) : defaultHint}
         </span>
         <div className={styles.stepFooterActions}>
           <Button

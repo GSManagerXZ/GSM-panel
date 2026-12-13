@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input, Steps, Tag } from '@douyinfe/semi-ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Input, Select, Steps, Tag } from '@douyinfe/semi-ui';
 import { IconRefresh, IconSearch } from '@douyinfe/semi-icons';
 import { PageHeader } from '../../components/PageHeader';
 import { InlineNotice } from '../../components/InlineNotice';
@@ -8,7 +8,9 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { nodesApi } from '../../api/nodes';
 import {
   gameDeploymentsApi,
+  type DeployOperationView,
   type GameDeploymentType,
+  type MinecraftOperation,
   type SteamLoginMode,
   type SteamOperation,
 } from '../../api/gameDeployments';
@@ -17,15 +19,20 @@ import type { PanelRoute } from '../../routes';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
 import {
   deployWizardSteps,
+  minecraftWizardSteps,
   visibleStepIndex,
 } from '../../state/nodeMode/model';
 import { useSteamOperation } from './useSteamOperation';
 import { useNodeDeployData } from './useNodeDeployData';
+import { useMinecraftEnvironment } from './useMinecraftEnvironment';
 import { OperationCard } from './OperationCard';
 import { DeployStepType } from './DeployStepType';
 import { DeployStepNode } from './DeployStepNode';
 import { DeployStepAccount } from './DeployStepAccount';
 import { DeployStepGames } from './DeployStepGames';
+import { NodeWorkspace } from './NodeWorkspace';
+import { MinecraftEnvironmentPanel } from './MinecraftEnvironmentPanel';
+import { MinecraftServerStep } from './MinecraftServerStep';
 import {
   canProceedFromAccountStep,
   canProceedFromNodeStep,
@@ -37,6 +44,13 @@ import {
   resolveSelectedAccountId,
   type DeployWizardStep,
 } from './model';
+import {
+  isMinecraftTypeSupported,
+  minecraftEnvironmentTrusted,
+  minecraftEnvironmentView,
+  minecraftSubmitNotice,
+  MINECRAFT_TYPE_ID,
+} from './minecraftModel';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
 
@@ -47,11 +61,14 @@ interface Notice {
   text: string;
 }
 
+type DeployEngine = 'steam' | 'minecraft';
+
 interface TrackedOperation {
-  operation: SteamOperation;
+  operation: DeployOperationView;
   title: string;
   /** 提交时的节点显示名快照；切换页面节点不改写 */
   nodeName: string;
+  engine: DeployEngine;
 }
 
 export interface GameDeployPageProps {
@@ -62,13 +79,10 @@ export interface GameDeployPageProps {
 const MAX_TRACKED = 6;
 
 /**
- * 引导式游戏部署页面（四步）：
- * 1. 选择部署游戏类型（Steam）
- * 2. 选择部署目标节点并执行实时环境检测（环境检测：就绪后放行）
- * 3. 选择 Steam 账户（匿名登录 / 绑定 Steam 账号）
- * 4. 浏览并部署适配该节点的可部署游戏
- *
- * 已提交的异步操作留在底部「已提交操作」按原编号跟踪，切换步骤或节点不会取消、迁移或重放。
+ * 引导式游戏部署页面。
+ * Steam：类型 → 目标节点与环境 → Steam 账户 → 可部署游戏；Minecraft：类型 →（目标节点与环境）→ 服务器与目录。
+ * 两个类型的探测互不触发：当前类型不需要的资源不读取、不提交。
+ * 已提交的异步操作留在底部「已提交操作」按原编号跟踪，切换步骤、类型或节点不会取消、迁移或重放。
  * 仅超级管理可见；本页不直连 Agent，也不保存任何 Steam 密码或验证码。
  */
 export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPageProps) {
@@ -76,7 +90,6 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   const boundTarget = nodeMode.target.source !== undefined;
   const boundNodeId = (nodeMode.target.nodeId ?? '').trim();
   const boundNode = nodeMode.target.node;
-  const stepNumbers = deployWizardSteps(boundTarget);
   const targetBlockers = nodeMode.targetBlockers;
   const contextKey = nodeMode.contextSignature();
 
@@ -97,6 +110,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   const [probeNodeName, setProbeNodeName] = useState('');
   const [catalogSignal, setCatalogSignal] = useState(0);
   const [lookupValue, setLookupValue] = useState('');
+  const [lookupEngine, setLookupEngine] = useState<DeployEngine>('steam');
   const [lookupBusy, setLookupBusy] = useState(false);
   const handledProbeRef = useRef<Set<string>>(new Set());
   const operationsRef = useRef<HTMLElement | null>(null);
@@ -105,15 +119,17 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   const nodes = nodesResource.data?.nodes ?? [];
   const types: GameDeploymentType[] = typesResource.data?.types ?? [];
   const typesLoading = typesResource.phase === 'loading' && typesResource.data === undefined;
-  const steamSupported = isSteamTypeSupported(
-    typesResource.data?.types,
-    typesLoading,
-    typesResource.error,
-  );
+  const isMinecraft = typeId === MINECRAFT_TYPE_ID;
+  const steamSupported = isSteamTypeSupported(typesResource.data?.types, typesLoading, typesResource.error);
+  const minecraftSupported = isMinecraftTypeSupported(typesResource.data?.types, typesLoading);
+  const stepNumbers = isMinecraft ? minecraftWizardSteps(boundTarget) : deployWizardSteps(boundTarget);
+
   const activeNodeId = boundTarget ? boundNodeId : nodeId;
   const selectedNode = boundTarget ? boundNode : nodes.find((node) => node.id === nodeId);
 
-  const nodeData = useNodeDeployData(activeNodeId, catalogSignal);
+  // Steam 资源只在当前类型是 Steam 时读取；目录选项两种类型共用同一份节点设置
+  const nodeData = useNodeDeployData(activeNodeId, catalogSignal, !isMinecraft);
+  const minecraftEnv = useMinecraftEnvironment(isMinecraft ? activeNodeId : '');
   const probeTracker = useSteamOperation(gameDeploymentsApi.operation, true);
   const probeOperation = probeTracker.operation;
 
@@ -123,48 +139,80 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   );
 
   const catalogReady = nodeData.catalog?.ready === true;
-  const envView = environmentCheckView(
-    nodeData.catalog,
-    nodeData.catalogPhase,
-    nodeData.catalogError,
+  // 只有本次读取成功且回执编号匹配时才可信：刷新中/失败不沿用上一次成功
+  const minecraftReady = minecraftEnvironmentTrusted(
+    minecraftEnv.environment,
+    minecraftEnv.phase,
+    activeNodeId,
+  );
+  const targetReady = isMinecraft ? minecraftReady : catalogReady;
+  const envView = environmentCheckView(nodeData.catalog, nodeData.catalogPhase, nodeData.catalogError);
+  const minecraftEnvView = minecraftEnvironmentView(
+    minecraftEnv.environment,
+    minecraftEnv.phase,
+    minecraftEnv.error,
   );
 
-  const typeStepReady = canProceedFromTypeStep(typeId, steamSupported, typesLoading);
+  const typeStepReady = isMinecraft
+    ? !typesLoading && minecraftSupported
+    : canProceedFromTypeStep(typeId, steamSupported, typesLoading);
   const canNextFromType =
     typeStepReady &&
-    (!boundTarget ||
-      (targetBlockers.length === 0 && selectedNode !== undefined && catalogReady));
+    (!boundTarget || (targetBlockers.length === 0 && selectedNode !== undefined && targetReady));
   const nodeSelected = activeNodeId !== '' && (selectedNode !== undefined || boundTarget);
-  const canNextFromNode = canProceedFromNodeStep({
-    typeId,
-    steamSupported,
-    typesLoading,
-    nodeSelected,
-    catalogReady,
-  });
+  const canNextFromNode = isMinecraft
+    ? typeStepReady && nodeSelected && targetReady
+    : canProceedFromNodeStep({
+        typeId,
+        steamSupported,
+        typesLoading,
+        nodeSelected,
+        catalogReady,
+      });
   const canNextFromAccount = canProceedFromAccountStep(
     loginMode,
     nodeData.accounts,
     effectiveAccountId,
   );
 
-  // 单节点时可见步骤是 0（类型+预检）→ 2（账号）→ 3（游戏），最高可直达的内部步骤
-  const maxReachable = boundTarget
-    ? !canNextFromType
-      ? 0
-      : canProceedFromAccountStep(loginMode, nodeData.accounts, effectiveAccountId)
-        ? 3
-        : 2
-    : maxReachableDeployStep({
-        typeId,
-        steamSupported,
-        typesLoading,
-        nodeSelected,
-        catalogReady,
-        loginMode,
-        accounts: nodeData.accounts,
-        selectedAccountId: effectiveAccountId,
-      });
+  // 单节点时可见步骤是 0（类型+环境）→ 3（服务器/游戏）；多节点多一步目标节点
+  const maxReachable = useMemo<DeployWizardStep>(() => {
+    if (isMinecraft) {
+      if (!canNextFromType) {
+        return 0;
+      }
+      return boundTarget ? 3 : canNextFromNode ? 3 : 1;
+    }
+    return boundTarget
+      ? !canNextFromType
+        ? 0
+        : canProceedFromAccountStep(loginMode, nodeData.accounts, effectiveAccountId)
+          ? 3
+          : 2
+      : maxReachableDeployStep({
+          typeId,
+          steamSupported,
+          typesLoading,
+          nodeSelected,
+          catalogReady,
+          loginMode,
+          accounts: nodeData.accounts,
+          selectedAccountId: effectiveAccountId,
+        });
+  }, [
+    boundTarget,
+    canNextFromNode,
+    canNextFromType,
+    catalogReady,
+    effectiveAccountId,
+    isMinecraft,
+    loginMode,
+    nodeData.accounts,
+    nodeSelected,
+    steamSupported,
+    typeId,
+    typesLoading,
+  ]);
   const maxReachableIndex = visibleStepIndex(stepNumbers, maxReachable);
 
   // 后端类型列表加载后若当前 typeId 不在列表中，回落到第一个可用类型
@@ -174,11 +222,17 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     }
     if (!types.some((item) => item.id === typeId)) {
       setTypeId(types[0].id);
+      setStep(0);
     }
   }, [types, typeId]);
 
+  // 按操作编号查询默认跟随当前部署类型
+  useEffect(() => {
+    setLookupEngine(isMinecraft ? 'minecraft' : 'steam');
+  }, [isMinecraft]);
+
   // 以有效上下文签名驱动：模式/目标/预览或登记状态变化时回到预检或目标步骤，
-  // 清掉节点专属账号与旧目标草稿；已提交操作仍按原编号跟踪，不重发。
+  // 清掉节点专属选择与旧目标草稿；已提交操作仍按原编号跟踪，不重发。
   useEffect(() => {
     if (
       nodeMode.view === undefined ||
@@ -204,24 +258,25 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     setNodeId('');
     setStep(boundTarget ? 0 : 1);
     setTargetNotice(
-      '节点模式或目标上下文已变化：已回到预检/目标步骤，账号与目标选择需要重新复核；已提交操作仍按原编号保留，不会重发。',
+      '节点模式或目标上下文已变化：已回到预检/目标步骤，类型、账号与目标选择需要重新复核；已提交操作仍按原编号保留，不会重发。',
     );
   }, [boundNodeId, boundTarget, contextKey, nodeId, nodeMode.nodesPhase, nodeMode.view]);
 
+  // 单节点隐藏目标步骤：Steam 从类型直接到账户，Minecraft 直接到服务器与目录
   useEffect(() => {
     if (boundTarget && step === 1) {
-      setStep(2);
+      setStep(isMinecraft ? 3 : 2);
     }
-  }, [boundTarget, step]);
+  }, [boundTarget, isMinecraft, step]);
 
-  // 退出单节点/预览后没有显式节点：回到目标步骤，避免停在没有目标的账号或游戏阶段
+  // 退出单节点/预览后没有显式节点：回到目标步骤，避免停在没有目标的后续阶段
   useEffect(() => {
     if (!boundTarget && nodeId === '' && step > 1) {
       setStep(1);
     }
   }, [boundTarget, nodeId, step]);
 
-  // 所选节点刚被移除时，退回到目标节点步骤（单节点回到类型/环境），不继续展示旧节点的账号或游戏清单
+  // 所选节点刚被移除时，退回到目标节点步骤（单节点回到类型/环境），不继续展示旧节点的结果
   useEffect(() => {
     if (boundTarget) {
       if (selectedNode === undefined && step !== 0) {
@@ -242,12 +297,15 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     [nodes],
   );
 
-  const trackOperation = useCallback((operation: SteamOperation, title: string, nodeName: string) => {
-    setTracked((previous) => {
-      const rest = previous.filter((item) => item.operation.operationId !== operation.operationId);
-      return [{ operation, title, nodeName }, ...rest].slice(0, MAX_TRACKED);
-    });
-  }, []);
+  const trackOperation = useCallback(
+    (operation: DeployOperationView, title: string, nodeName: string, engine: DeployEngine) => {
+      setTracked((previous) => {
+        const rest = previous.filter((item) => item.operation.operationId !== operation.operationId);
+        return [{ operation, title, nodeName, engine }, ...rest].slice(0, MAX_TRACKED);
+      });
+    },
+    [],
+  );
 
   const showNotice = useCallback(
     (tone: NoticeTone, text: string) => setNotice({ tone, text }),
@@ -275,6 +333,15 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     return nodeMode.verifyTargetContext(contextKey);
   };
 
+  /** Minecraft 提交前的上下文核对：与草稿依据的指纹比较，不在点击时换目标 */
+  const verifyMinecraftContext = useCallback(async () => {
+    const expected = appliedContextRef.current;
+    if (expected === null) {
+      return { ok: false, reason: '尚未读取节点模式与目标；本次没有提交，请刷新后重试。' };
+    }
+    return nodeMode.verifyTargetContext(expected);
+  }, [nodeMode]);
+
   const handleSwitchNode = (next: string) => {
     if (boundTarget) {
       return;
@@ -284,6 +351,18 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     // 切换节点必须清空节点专属账号选择，避免把旧节点的账号带到新节点
     setLoginMode('anonymous');
     setSelectedAccountId('');
+  };
+
+  const handleSelectType = (next: string) => {
+    if (next === typeId) {
+      return;
+    }
+    // 换类型等于换部署能力：回到类型步骤，丢弃另一个类型的提交草稿与账号选择
+    setTypeId(next);
+    setNotice(null);
+    setLoginMode('anonymous');
+    setSelectedAccountId('');
+    setStep(0);
   };
 
   // 探测完成：只有仍是当前节点时才自动重读预检，避免把旧节点结果带进新节点
@@ -312,6 +391,9 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     setStep(internal as DeployWizardStep);
   };
 
+  const readOperation = (engine: DeployEngine) =>
+    engine === 'minecraft' ? gameDeploymentsApi.minecraftOperation : gameDeploymentsApi.operation;
+
   const lookupOperation = async () => {
     const id = lookupValue.trim();
     if (id === '' || lookupBusy) {
@@ -320,24 +402,60 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     setLookupBusy(true);
     setNotice(null);
     try {
-      const operation = await gameDeploymentsApi.operation(id);
-      trackOperation(operation, '按编号查询', nodeNameOf(operation.nodeId));
+      const operation: DeployOperationView = await readOperation(lookupEngine)(id);
+      trackOperation(
+        operation,
+        '按编号查询',
+        nodeNameOf(operation.nodeId),
+        lookupEngine,
+      );
       setLookupValue('');
-      setNotice({ tone: 'success', text: `已读取操作 ${operation.operationId} 的最新回执。` });
+      setNotice({
+        tone: 'success',
+        text: `已读取操作 ${operation.operationId} 的最新回执（${lookupEngine === 'minecraft' ? 'Minecraft Java' : 'Steam'}）。`,
+      });
     } catch (error: unknown) {
       setNotice({
         tone: 'danger',
-        text: `读取操作 ${id} 失败：${messageOf(error)}。认证或删除账号的操作请到节点账号区查看。`,
+        text: `读取操作 ${id} 失败：${messageOf(error)}。请确认操作类型是否选对；认证或删除 Steam 账号的操作请到节点账号区查看。`,
       });
     } finally {
       setLookupBusy(false);
     }
   };
 
-  const activeOpsCount = (probeOperation === undefined ? 0 : 1) + tracked.length;
-  const selectedTypeLabel = types.find((item) => item.id === typeId)?.label ?? 'Steam';
+  const handleMinecraftSubmitted = (
+    operation: MinecraftOperation,
+    context: { instanceName: string; nodeName: string },
+  ) => {
+    trackOperation(operation, context.instanceName, context.nodeName, 'minecraft');
+    // 202 只是 HTTP 受理：回执阶段可能是失败、已取消或需核查，按真实阶段提示
+    const view = minecraftSubmitNotice(operation, context.instanceName);
+    setNotice({ tone: view.tone, text: view.text });
+  };
 
-  const nodeStepStatus =
+  /** 受理回执不明：把原编号放进「已提交操作」只读核对，不换新号重发 */
+  const handleMinecraftUncertain = (
+    operation: MinecraftOperation,
+    context: { instanceName: string; nodeName: string },
+  ) => {
+    trackOperation(operation, `${context.instanceName}（结果未确认）`, context.nodeName, 'minecraft');
+    setNotice({
+      tone: 'warning',
+      text: `Minecraft 部署受理回执未确认：已按原操作编号 ${operation.operationId} 加入「已提交操作」，请在异步任务与实例列表核对；不要用新编号重发。`,
+    });
+  };
+
+  const activeOpsCount = (probeOperation === undefined ? 0 : 1) + tracked.length;
+  const selectedTypeLabel =
+    types.find((item) => item.id === typeId)?.label ?? (isMinecraft ? 'Minecraft Java' : 'Steam');
+
+  const targetStepDesc =
+    selectedNode === undefined
+      ? '选择节点并检测环境'
+      : `${selectedNode.name} · ${isMinecraft ? minecraftEnvView.label : envView.label}`;
+
+  const steamNodeStepStatus =
     step > 1 && catalogReady
       ? 'finish'
       : step === 1
@@ -350,10 +468,18 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           ? 'finish'
           : 'wait';
 
-  const nodeStepDesc =
-    selectedNode === undefined
-      ? '选择节点并检测环境'
-      : `${selectedNode.name} · ${envView.label}`;
+  const minecraftNodeStepStatus =
+    step > 1 && minecraftReady
+      ? 'finish'
+      : step === 1
+        ? minecraftEnvView.status === 'error'
+          ? 'error'
+          : minecraftEnvView.status === 'notReady'
+            ? 'warning'
+            : 'process'
+        : minecraftReady
+          ? 'finish'
+          : 'wait';
 
   const accountStepDesc =
     !canNextFromNode
@@ -369,14 +495,65 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
       ? `可部署 ${nodeData.catalog.games.length} 款游戏`
       : '浏览并部署游戏';
 
+  const minecraftStepDesc = minecraftReady
+    ? '环境就绪，填写并提交'
+    : step === 3
+      ? '等待环境检测就绪'
+      : '版本、目录与服务端选项';
+
+  const refreshAll = () => {
+    nodesResource.reload();
+    typesResource.reload();
+    if (selectedNode !== undefined) {
+      if (isMinecraft) {
+        minecraftEnv.reload();
+      } else {
+        nodeData.reloadAll();
+      }
+    }
+  };
+
+  const minecraftEnvironmentPanel =
+    selectedNode === undefined ? null : (
+      <MinecraftEnvironmentPanel
+        key={selectedNode.id}
+        node={selectedNode}
+        environment={minecraftEnv.environment}
+        phase={minecraftEnv.phase}
+        error={minecraftEnv.error}
+        options={nodeData.options}
+        onReload={minecraftEnv.reload}
+        onNavigate={onNavigate}
+      />
+    );
+
+  const steamNodeWorkspace =
+    selectedNode === undefined ? undefined : (
+      <NodeWorkspace
+        key={selectedNode.id}
+        node={selectedNode}
+        catalog={nodeData.catalog}
+        catalogPhase={nodeData.catalogPhase}
+        catalogError={nodeData.catalogError}
+        options={nodeData.options}
+        steamSupported={steamSupported}
+        typesLoading={typesLoading}
+        onReload={nodeData.reloadCatalogAndOptions}
+        onNavigate={onNavigate}
+        onNotice={showNotice}
+        onProbeSubmitted={handleProbeSubmitted}
+        onBeforeSubmit={() => verifyProbeContext(selectedNode.id)}
+      />
+    );
+
   return (
     <div className={pageStyles.page}>
       <PageHeader
         title="游戏部署"
         description={
           boundTarget
-            ? '仅超级管理。单节点模式已自动绑定目标节点：类型步骤完成原节点环境预检与重检，再选择 Steam 账户与可部署游戏；本页不直连节点，也不保存 Steam 密码或验证码。'
-            : '仅超级管理。按步骤选择部署类型、目标节点与 Steam 账户，环境检测就绪后即可部署适配游戏；本页不直连节点，也不保存 Steam 密码或验证码。'
+            ? '仅超级管理。单节点模式已自动绑定目标节点：在当前类型里完成原节点环境预检，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
+            : '仅超级管理。按步骤选择部署类型、目标节点与环境，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
         }
         actions={
           <div className={pageStyles.actions}>
@@ -392,14 +569,8 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             ) : null}
             <Button
               icon={<IconRefresh />}
-              loading={nodesResource.phase === 'loading'}
-              onClick={() => {
-                nodesResource.reload();
-                typesResource.reload();
-                if (selectedNode !== undefined) {
-                  nodeData.reloadAll();
-                }
-              }}
+              loading={nodesResource.phase === 'loading' || typesResource.phase === 'loading'}
+              onClick={refreshAll}
             >
               刷新状态
             </Button>
@@ -450,23 +621,34 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           {boundTarget ? null : (
             <Steps.Step
               title="目标节点与检测"
-              description={nodeStepDesc}
-              status={nodeStepStatus}
+              description={targetStepDesc}
+              status={isMinecraft ? minecraftNodeStepStatus : steamNodeStepStatus}
               className={visibleStepIndex(stepNumbers, 1) > maxReachableIndex ? styles.stepLocked : undefined}
             />
           )}
-          <Steps.Step
-            title="选择 Steam 账户"
-            description={accountStepDesc}
-            status={step > 2 && canNextFromAccount ? 'finish' : step === 2 ? 'process' : 'wait'}
-            className={visibleStepIndex(stepNumbers, 2) > maxReachableIndex ? styles.stepLocked : undefined}
-          />
-          <Steps.Step
-            title="可部署游戏"
-            description={gamesStepDesc}
-            status={step === 3 ? 'process' : 'wait'}
-            className={visibleStepIndex(stepNumbers, 3) > maxReachableIndex ? styles.stepLocked : undefined}
-          />
+          {isMinecraft ? (
+            <Steps.Step
+              title="Minecraft 服务器与目录"
+              description={minecraftStepDesc}
+              status={step === 3 ? 'process' : 'wait'}
+              className={visibleStepIndex(stepNumbers, 3) > maxReachableIndex ? styles.stepLocked : undefined}
+            />
+          ) : (
+            <>
+              <Steps.Step
+                title="选择 Steam 账户"
+                description={accountStepDesc}
+                status={step > 2 && canNextFromAccount ? 'finish' : step === 2 ? 'process' : 'wait'}
+                className={visibleStepIndex(stepNumbers, 2) > maxReachableIndex ? styles.stepLocked : undefined}
+              />
+              <Steps.Step
+                title="可部署游戏"
+                description={gamesStepDesc}
+                status={step === 3 ? 'process' : 'wait'}
+                className={visibleStepIndex(stepNumbers, 3) > maxReachableIndex ? styles.stepLocked : undefined}
+              />
+            </>
+          )}
         </Steps>
       </nav>
 
@@ -477,27 +659,31 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           typesError={typesResource.error}
           selectedTypeId={typeId}
           canNext={canNextFromType}
-          onSelectType={(next) => {
-            setTypeId(next);
-            setNotice(null);
-          }}
+          onSelectType={handleSelectType}
           onRetryTypes={() => typesResource.reload()}
           stepText={`第 1 步 / 共 ${stepNumbers.length} 步`}
-          nextLabel={boundTarget ? '下一步：选择 Steam 账户' : undefined}
+          nextLabel={
+            boundTarget
+              ? isMinecraft
+                ? '下一步：Minecraft 服务器'
+                : '下一步：选择 Steam 账户'
+              : undefined
+          }
+          readyHint={
+            isMinecraft
+              ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
+              : '目标环境已就绪，可继续选择 Steam 账户'
+          }
+          blockedHint={
+            isMinecraft
+              ? '需要目标节点 Minecraft 环境检测就绪后才能继续'
+              : '需要目标节点环境检测就绪后才能继续'
+          }
           targetBound={boundTarget}
           targetNode={boundNode}
           targetBlockers={targetBlockers}
-          steamSupported={steamSupported}
-          catalog={nodeData.catalog}
-          catalogPhase={nodeData.catalogPhase}
-          catalogError={nodeData.catalogError}
-          options={nodeData.options}
-          onReloadCatalog={nodeData.reloadCatalogAndOptions}
-          onNavigate={onNavigate}
-          onNotice={showNotice}
-          onProbeSubmitted={handleProbeSubmitted}
-          onBeforeProbe={() => verifyProbeContext(boundNodeId)}
-          onNext={() => setStep(boundTarget ? 2 : 1)}
+          boundEnvironment={isMinecraft ? minecraftEnvironmentPanel : steamNodeWorkspace}
+          onNext={() => setStep(boundTarget ? (isMinecraft ? 3 : 2) : 1)}
         />
       ) : null}
 
@@ -508,26 +694,45 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           nodesError={nodesResource.error}
           selectedNodeId={nodeId}
           selectedNode={selectedNode}
+          canNext={canNextFromNode}
+          onSelectNode={handleSwitchNode}
+          onReloadNodes={() => nodesResource.reload()}
+          onBack={() => setStep(0)}
+          onNext={() => setStep(isMinecraft ? 3 : 2)}
+          environment={isMinecraft ? minecraftEnvironmentPanel : undefined}
+          subtitle={
+            isMinecraft
+              ? 'Minecraft 环境、目录与服务器选项均绑定所选节点；选定节点后读取该节点的平台、原生 Runner 与联网状态。'
+              : undefined
+          }
+          stepText={`第 2 步 / 共 ${stepNumbers.length} 步`}
+          nextLabel={isMinecraft ? '下一步：Minecraft 服务器' : '下一步：选择 Steam 账户'}
+          readyHint={
+            isMinecraft
+              ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
+              : '环境检测已就绪，可继续选择 Steam 账户'
+          }
+          blockedHint={
+            isMinecraft
+              ? '需要目标节点 Minecraft 环境检测就绪后才能继续'
+              : '环境检测未就绪，需检测就绪后才可进入下一步'
+          }
+          showSteamcmd={!isMinecraft}
           catalog={nodeData.catalog}
           catalogPhase={nodeData.catalogPhase}
           catalogError={nodeData.catalogError}
           options={nodeData.options}
           steamSupported={steamSupported}
           typesLoading={typesLoading}
-          canNext={canNextFromNode}
-          onSelectNode={handleSwitchNode}
-          onReloadNodes={() => nodesResource.reload()}
-          onReloadCatalog={() => nodeData.reloadAll()}
+          onReloadCatalog={nodeData.reloadCatalogAndOptions}
           onNavigate={onNavigate}
           onNotice={showNotice}
           onProbeSubmitted={handleProbeSubmitted}
           onBeforeProbe={() => verifyProbeContext(selectedNode?.id ?? nodeId)}
-          onBack={() => setStep(0)}
-          onNext={() => setStep(2)}
         />
       ) : null}
 
-      {step === 2 && selectedNode !== undefined && nodeData.catalog !== undefined ? (
+      {step === 2 && !isMinecraft && selectedNode !== undefined && nodeData.catalog !== undefined ? (
         <DeployStepAccount
           node={selectedNode}
           catalog={nodeData.catalog}
@@ -553,7 +758,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         />
       ) : null}
 
-      {step === 3 && selectedNode !== undefined ? (
+      {step === 3 && !isMinecraft && selectedNode !== undefined ? (
         <DeployStepGames
           node={selectedNode}
           catalog={nodeData.catalog}
@@ -575,7 +780,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           }}
           onReloadAll={nodeData.reloadAll}
           onDeploySubmitted={(operation, context) => {
-            trackOperation(operation, context.gameName, context.nodeName);
+            trackOperation(operation, context.gameName, context.nodeName, 'steam');
             setNotice({
               tone: 'success',
               text: `已受理「${context.gameName}」部署；完成前可在下方「已提交操作」按原编号查看进度，关闭页面不会取消任务。`,
@@ -584,10 +789,29 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         />
       ) : null}
 
+      {step === 3 && isMinecraft && selectedNode !== undefined ? (
+        <MinecraftServerStep
+          key={`${selectedNode.id}`}
+          node={selectedNode}
+          environment={minecraftEnv.environment}
+          environmentPhase={minecraftEnv.phase}
+          environmentError={minecraftEnv.error}
+          options={nodeData.options}
+          typeSupported={minecraftSupported}
+          typesLoading={typesLoading}
+          stepText={`第 ${visibleStepIndex(stepNumbers, 3) + 1} 步 / 共 ${stepNumbers.length} 步`}
+          backLabel={boundTarget ? '上一步：类型与环境检测' : '上一步：目标节点与环境'}
+          onBack={() => setStep(boundTarget ? 0 : 1)}
+          onSubmitted={handleMinecraftSubmitted}
+          onUncertain={handleMinecraftUncertain}
+          onBeforeSubmit={verifyMinecraftContext}
+        />
+      ) : null}
+
       <section
         ref={operationsRef}
         className={pageStyles.surfaceCard}
-        aria-label="已提交的 Steam 操作"
+        aria-label="已提交的部署操作"
       >
         <div className={pageStyles.surfaceHead}>
           <div className={styles.sectionTitleGroup}>
@@ -599,21 +823,35 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             )}
           </div>
           <span className={pageStyles.fieldDesc}>
-            按原操作编号只读查询；切换步骤或节点不会取消、迁移或重放。刷新页面后可按编号恢复查看。
+            按原操作编号只读查询；切换步骤、类型或节点不会取消、迁移或重放。刷新页面后可按编号恢复查看。
           </span>
         </div>
 
         <div className={styles.lookupRow}>
+          <Select
+            style={{ width: 168 }}
+            value={lookupEngine}
+            aria-label="按操作编号查询的部署类型"
+            optionList={[
+              { value: 'steam', label: 'Steam 部署' },
+              { value: 'minecraft', label: 'Minecraft Java' },
+            ]}
+            onChange={(next) => setLookupEngine(next === 'minecraft' ? 'minecraft' : 'steam')}
+          />
           <Input
             prefix={<IconSearch />}
             value={lookupValue}
             placeholder="按操作编号查询（例如刚提交但页面已刷新的操作）"
-            aria-label="按操作编号查询 Steam 操作"
+            aria-label="按操作编号查询部署操作"
             onChange={setLookupValue}
             onEnterPress={() => void lookupOperation()}
             className={pageStyles.mono}
           />
-          <Button loading={lookupBusy} disabled={lookupValue.trim() === ''} onClick={() => void lookupOperation()}>
+          <Button
+            loading={lookupBusy}
+            disabled={lookupValue.trim() === ''}
+            onClick={() => void lookupOperation()}
+          >
             查询
           </Button>
         </div>
@@ -625,6 +863,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             operation={probeOperation}
             read={gameDeploymentsApi.operation}
             active
+            engine="steam"
             onNavigateTasks={() => onNavigate('tasks')}
           />
         )}
@@ -635,8 +874,10 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             title={item.title}
             nodeName={item.nodeName}
             operation={item.operation}
-            read={gameDeploymentsApi.operation}
+            read={readOperation(item.engine)}
             active
+            engine={item.engine}
+            actionLabel={item.engine === 'minecraft' ? 'Minecraft 安装' : undefined}
             onOpenInstance={onOpenInstance}
             onNavigateTasks={() => onNavigate('tasks')}
             onRemove={() =>
@@ -649,7 +890,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
 
         {probeOperation === undefined && tracked.length === 0 ? (
           <p className={pageStyles.fieldDesc}>
-            还没有提交过 Steam 操作。提交游戏部署或环境探测后，会在这里按原编号实时展示阶段、任务号与进度。
+            还没有提交过部署操作。提交 Steam 游戏部署、Minecraft 部署或环境探测后，会在这里按原编号实时展示阶段、任务号与进度。
           </p>
         ) : null}
       </section>

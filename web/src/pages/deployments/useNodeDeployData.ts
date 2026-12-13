@@ -33,8 +33,14 @@ const IDLE_STATE = { phase: 'idle' as const };
  * 节点绑定的部署预检、目录选项与 Steam 账号资源。
  * 严格按 nodeId 与请求代次隔离：未选节点时不发请求；切换节点当帧同步清空视图，
  * 迟到的旧节点响应一律丢弃，绝不冒充新节点预检或把 A 节点账号带到 B 节点。
+ * `steamEnabled=false`（例如当前选择 Minecraft 部署）时不读取 Steam 预检与账号，
+ * 两个部署类型不会互相触发探测；目录选项仍共用同一份节点设置。
  */
-export function useNodeDeployData(nodeId: string, reloadSignal: number): NodeDeployData {
+export function useNodeDeployData(
+  nodeId: string,
+  reloadSignal: number,
+  steamEnabled = true,
+): NodeDeployData {
   const [catalogState, setCatalogState] = useState<KeyedResource<SteamDeploymentCatalog>>(IDLE_STATE);
   const [optionsState, setOptionsState] = useState<KeyedResource<InstanceNodeOptions>>(IDLE_STATE);
   const [accountsState, setAccountsState] = useState<KeyedResource<SteamAccounts>>(IDLE_STATE);
@@ -138,15 +144,26 @@ export function useNodeDeployData(nodeId: string, reloadSignal: number): NodeDep
   }, []);
 
   useEffect(() => {
-    loadCatalog(nodeId);
     loadOptions(nodeId);
+    if (!steamEnabled) {
+      catalogGenRef.current += 1;
+      accountsGenRef.current += 1;
+      setCatalogState(IDLE_STATE);
+      setAccountsState(IDLE_STATE);
+      return () => {
+        catalogGenRef.current += 1;
+        optionsGenRef.current += 1;
+        accountsGenRef.current += 1;
+      };
+    }
+    loadCatalog(nodeId);
     loadAccounts(nodeId);
     return () => {
       catalogGenRef.current += 1;
       optionsGenRef.current += 1;
       accountsGenRef.current += 1;
     };
-  }, [nodeId, loadCatalog, loadOptions, loadAccounts]);
+  }, [nodeId, steamEnabled, loadCatalog, loadOptions, loadAccounts]);
 
   useEffect(() => {
     if (reloadSignal === lastSignalRef.current) {
@@ -154,39 +171,48 @@ export function useNodeDeployData(nodeId: string, reloadSignal: number): NodeDep
     }
     lastSignalRef.current = reloadSignal;
     if (nodeId !== '') {
-      loadCatalog(nodeId);
       loadOptions(nodeId);
+      if (steamEnabled) {
+        loadCatalog(nodeId);
+      }
     }
-  }, [reloadSignal, nodeId, loadCatalog, loadOptions]);
+  }, [reloadSignal, nodeId, steamEnabled, loadCatalog, loadOptions]);
 
   const reloadCatalogAndOptions = useCallback(() => {
-    loadCatalog(nodeId);
+    if (steamEnabled) {
+      loadCatalog(nodeId);
+    }
     loadOptions(nodeId);
-  }, [nodeId, loadCatalog, loadOptions]);
+  }, [nodeId, steamEnabled, loadCatalog, loadOptions]);
 
   const reloadAccounts = useCallback(() => {
+    if (!steamEnabled) {
+      return;
+    }
     loadAccounts(nodeId);
-  }, [nodeId, loadAccounts]);
+  }, [nodeId, steamEnabled, loadAccounts]);
 
   const reloadAll = useCallback(() => {
-    loadCatalog(nodeId);
+    if (steamEnabled) {
+      loadCatalog(nodeId);
+      loadAccounts(nodeId);
+    }
     loadOptions(nodeId);
-    loadAccounts(nodeId);
-  }, [nodeId, loadCatalog, loadOptions, loadAccounts]);
+  }, [nodeId, steamEnabled, loadCatalog, loadOptions, loadAccounts]);
 
-  const catalog = nodeId !== '' && catalogState.dataKey === nodeId ? catalogState.data : undefined;
+  const catalog = steamEnabled && nodeId !== '' && catalogState.dataKey === nodeId ? catalogState.data : undefined;
   const options = nodeId !== '' && optionsState.dataKey === nodeId ? optionsState.data : undefined;
-  const accounts = nodeId !== '' && accountsState.dataKey === nodeId ? accountsState.data : undefined;
+  const accounts = steamEnabled && nodeId !== '' && accountsState.dataKey === nodeId ? accountsState.data : undefined;
 
   return {
     catalog,
-    catalogPhase: nodeId === '' ? 'idle' : catalogState.phase,
-    catalogError: nodeId === '' ? undefined : catalogState.error,
+    catalogPhase: steamEnabled && nodeId !== '' ? catalogState.phase : 'idle',
+    catalogError: steamEnabled && nodeId !== '' ? catalogState.error : undefined,
     options,
     optionsPhase: nodeId === '' ? 'idle' : optionsState.phase,
     accounts,
-    accountsPhase: nodeId === '' ? 'idle' : accountsState.phase,
-    accountsError: nodeId === '' ? undefined : accountsState.error,
+    accountsPhase: steamEnabled && nodeId !== '' ? accountsState.phase : 'idle',
+    accountsError: steamEnabled && nodeId !== '' ? accountsState.error : undefined,
     reloadCatalogAndOptions,
     reloadAccounts,
     reloadAll,

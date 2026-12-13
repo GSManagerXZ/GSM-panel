@@ -1157,6 +1157,150 @@ func (e MCPStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for MinecraftCatalogSource.
+const (
+	MinecraftCatalogSourceForge   MinecraftCatalogSource = "forge"
+	MinecraftCatalogSourceMojang  MinecraftCatalogSource = "mojang"
+	MinecraftCatalogSourceMsl     MinecraftCatalogSource = "msl"
+	MinecraftCatalogSourcePapermc MinecraftCatalogSource = "papermc"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftCatalogSource enum.
+func (e MinecraftCatalogSource) Valid() bool {
+	switch e {
+	case MinecraftCatalogSourceForge:
+		return true
+	case MinecraftCatalogSourceMojang:
+		return true
+	case MinecraftCatalogSourceMsl:
+		return true
+	case MinecraftCatalogSourcePapermc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftCore.
+const (
+	MinecraftCoreFabric  MinecraftCore = "fabric"
+	MinecraftCoreForge   MinecraftCore = "forge"
+	MinecraftCorePaper   MinecraftCore = "paper"
+	MinecraftCoreVanilla MinecraftCore = "vanilla"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftCore enum.
+func (e MinecraftCore) Valid() bool {
+	switch e {
+	case MinecraftCoreFabric:
+		return true
+	case MinecraftCoreForge:
+		return true
+	case MinecraftCorePaper:
+		return true
+	case MinecraftCoreVanilla:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftDeploymentInputDirectoryView.
+const (
+	MinecraftDeploymentInputDirectoryViewFile MinecraftDeploymentInputDirectoryView = "file"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftDeploymentInputDirectoryView enum.
+func (e MinecraftDeploymentInputDirectoryView) Valid() bool {
+	switch e {
+	case MinecraftDeploymentInputDirectoryViewFile:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftImageSelectionKind.
+const (
+	MinecraftImageSelectionKindImage MinecraftImageSelectionKind = "image"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftImageSelectionKind enum.
+func (e MinecraftImageSelectionKind) Valid() bool {
+	switch e {
+	case MinecraftImageSelectionKindImage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftJdkSelectionKind.
+const (
+	MinecraftJdkSelectionKindManagedJdk MinecraftJdkSelectionKind = "managedJdk"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftJdkSelectionKind enum.
+func (e MinecraftJdkSelectionKind) Valid() bool {
+	switch e {
+	case MinecraftJdkSelectionKindManagedJdk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftOperationPhase.
+const (
+	MinecraftOperationPhaseCancelled      MinecraftOperationPhase = "cancelled"
+	MinecraftOperationPhaseFailed         MinecraftOperationPhase = "failed"
+	MinecraftOperationPhaseNeedsReview    MinecraftOperationPhase = "needsReview"
+	MinecraftOperationPhasePending        MinecraftOperationPhase = "pending"
+	MinecraftOperationPhaseRunning        MinecraftOperationPhase = "running"
+	MinecraftOperationPhaseSavingInstance MinecraftOperationPhase = "savingInstance"
+	MinecraftOperationPhaseSucceeded      MinecraftOperationPhase = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftOperationPhase enum.
+func (e MinecraftOperationPhase) Valid() bool {
+	switch e {
+	case MinecraftOperationPhaseCancelled:
+		return true
+	case MinecraftOperationPhaseFailed:
+		return true
+	case MinecraftOperationPhaseNeedsReview:
+		return true
+	case MinecraftOperationPhasePending:
+		return true
+	case MinecraftOperationPhaseRunning:
+		return true
+	case MinecraftOperationPhaseSavingInstance:
+		return true
+	case MinecraftOperationPhaseSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftRuntimeOptionKind.
+const (
+	MinecraftRuntimeOptionKindImage      MinecraftRuntimeOptionKind = "image"
+	MinecraftRuntimeOptionKindManagedJdk MinecraftRuntimeOptionKind = "managedJdk"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftRuntimeOptionKind enum.
+func (e MinecraftRuntimeOptionKind) Valid() bool {
+	switch e {
+	case MinecraftRuntimeOptionKindImage:
+		return true
+	case MinecraftRuntimeOptionKindManagedJdk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NodeStatus.
 const (
 	NodeStatusMaintenance NodeStatus = "maintenance"
@@ -3710,6 +3854,250 @@ type MCPStatus struct {
 // MCPStatusStatus MCP 服务就绪或不可用。
 type MCPStatusStatus string
 
+// MinecraftCatalog defines model for MinecraftCatalog.
+type MinecraftCatalog struct {
+	// Attribution 版本清单镜像服务的署名。
+	Attribution string `json:"attribution"`
+
+	// Core 原版、Paper、Fabric 或 Forge。
+	Core MinecraftCore `json:"core"`
+
+	// Home 版本清单镜像服务的公开主页。
+	Home string `json:"home"`
+
+	// JavaMajor 成功查询具体版本及构建时返回节点确认的确切 Java 主版本；查询版本列表时省略。
+	JavaMajor *int `json:"javaMajor,omitempty"`
+
+	// MinecraftVersion 指定版本查询详情时返回该版本。
+	MinecraftVersion *string `json:"minecraftVersion,omitempty"`
+
+	// NodeId 返回该清单的目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// ResolvedBuild 按所选核心解析的构建号、加载器版本或 Forge 版本。
+	ResolvedBuild *string `json:"resolvedBuild,omitempty"`
+
+	// Source 节点实际使用的版本清单来源。
+	Source MinecraftCatalogSource `json:"source"`
+
+	// Versions 所选核心可查询的 Minecraft 版本。
+	Versions []string `json:"versions"`
+}
+
+// MinecraftCatalogSource 节点实际使用的版本清单来源。
+type MinecraftCatalogSource string
+
+// MinecraftCore 原版、Paper、Fabric 或 Forge。
+type MinecraftCore string
+
+// MinecraftDeploymentInput defines model for MinecraftDeploymentInput.
+type MinecraftDeploymentInput struct {
+	// AcceptEula 必须是 true：管理员已阅读并明确同意 Minecraft EULA。
+	AcceptEula bool `json:"acceptEula"`
+
+	// Build 可选；原版不传；其余按核心选择构建或加载器版本。
+	Build *string `json:"build,omitempty"`
+
+	// Core 原版、Paper、Fabric 或 Forge。
+	Core MinecraftCore `json:"core"`
+
+	// Directory 节点上独立的绝对目录；授权视图以其根为基准。
+	Directory string `json:"directory"`
+
+	// DirectoryGeneration 文件视图需提交当前授权代次。
+	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
+
+	// DirectoryView 授权根视图提交 file，宿主路径省略此字段。
+	DirectoryView *MinecraftDeploymentInputDirectoryView `json:"directoryView,omitempty"`
+	Instance      MinecraftInstanceInput                 `json:"instance"`
+
+	// InstanceName 不超过 64 个 UTF-8 字节且无控制字符。
+	InstanceName string `json:"instanceName"`
+
+	// Memory JVM 内存（MiB）；minMb 不大于 maxMb。
+	Memory struct {
+		// MaxMb JVM 最大堆内存（MiB）。
+		MaxMb int `json:"maxMb"`
+
+		// MinMb JVM 初始堆内存（MiB）。
+		MinMb int `json:"minMb"`
+	} `json:"memory"`
+
+	// MinecraftVersion 从当前核心清单选择的 Minecraft 版本。
+	MinecraftVersion string `json:"minecraftVersion"`
+
+	// NodeId 管理员确认的部署目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// RequestId 调用方生成的操作 UUID；断连后按原操作编号查询。
+	RequestId string `json:"requestId"`
+
+	// Runtime 从当前节点已核实并与该版本的 Java 主版本匹配的环境中选择。
+	Runtime MinecraftDeploymentInput_Runtime `json:"runtime"`
+
+	// Server 省略时使用节点默认值；不覆盖已有 server.properties。
+	Server *struct {
+		// LevelName 世界名，1–64 个字母、数字或 ._-，不是 . 或 ..。
+		LevelName string `json:"levelName"`
+
+		// MaxPlayers 允许的最大玩家数。
+		MaxPlayers int `json:"maxPlayers"`
+
+		// Motd 服务器简介，最多 128 个 UTF-8 字节，无控制字符。
+		Motd string `json:"motd"`
+
+		// OnlineMode 是否启用 Minecraft 在线账号验证。
+		OnlineMode bool `json:"onlineMode"`
+
+		// Port 服务端监听端口。
+		Port int `json:"port"`
+	} `json:"server,omitempty"`
+}
+
+// MinecraftDeploymentInputDirectoryView 授权根视图提交 file，宿主路径省略此字段。
+type MinecraftDeploymentInputDirectoryView string
+
+// MinecraftDeploymentInput_Runtime 从当前节点已核实并与该版本的 Java 主版本匹配的环境中选择。
+type MinecraftDeploymentInput_Runtime struct {
+	union json.RawMessage
+}
+
+// MinecraftEnvironment defines model for MinecraftEnvironment.
+type MinecraftEnvironment struct {
+	// Architecture 目标节点实际架构；未能核实时为空。
+	Architecture string `json:"architecture"`
+
+	// Attribution 版本清单镜像服务的署名。
+	Attribution string `json:"attribution"`
+
+	// Blockers 部署前置或单个运行环境分支的阻塞原因；另一分支可用时可以非空。
+	Blockers []struct {
+		// Code 阻塞分类码。
+		Code string `json:"code"`
+
+		// Message 面向管理员的处理建议。
+		Message string `json:"message"`
+	} `json:"blockers"`
+
+	// Home 版本清单镜像服务的公开主页。
+	Home string `json:"home"`
+
+	// NodeId 已核实的目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// Platform 目标节点实际操作系统；未能核实时为空。
+	Platform string `json:"platform"`
+
+	// Ready 目标节点部署前置已就绪，且存在至少一个已安装的运行环境；仍应按具体构建的 Java 主版本筛选。
+	Ready bool `json:"ready"`
+
+	// Runtimes 目标节点本次已核实的环境选项。
+	Runtimes []MinecraftRuntimeOption `json:"runtimes"`
+}
+
+// MinecraftImageSelection defines model for MinecraftImageSelection.
+type MinecraftImageSelection struct {
+	// EngineId 环境检查返回的 Docker Engine 身份。
+	EngineId string `json:"engineId"`
+
+	// ExpectedImageId 环境检查返回的完整项目镜像 ID。
+	ExpectedImageId string `json:"expectedImageId"`
+
+	// Kind 使用已安装的项目 Docker 镜像。
+	Kind MinecraftImageSelectionKind `json:"kind"`
+}
+
+// MinecraftImageSelectionKind 使用已安装的项目 Docker 镜像。
+type MinecraftImageSelectionKind string
+
+// MinecraftInstanceInput defines model for MinecraftInstanceInput.
+type MinecraftInstanceInput struct {
+	// Config 现有实例的模式相关可选字段；不接受程序、参数、目录、镜像、运行环境、模式或启动命令字段；Docker 的 /data 主挂载由面板填充。
+	Config *map[string]any `json:"config,omitempty"`
+
+	// Mode 普通原生、原生 PTY 或 Docker；能力以目标节点探测为准。
+	Mode InstanceMode `json:"mode"`
+
+	// StartCommand 省略或空字符串为部署后生成推荐命令；非空按实例命令的参数语义解析，仅供之后启动。
+	StartCommand *string `json:"startCommand,omitempty"`
+
+	// StopInput 支持停止输入的实例可设置停止命令。
+	StopInput *string `json:"stopInput,omitempty"`
+}
+
+// MinecraftJdkSelection defines model for MinecraftJdkSelection.
+type MinecraftJdkSelection struct {
+	// EnvironmentId 已安装的节点本地 JDK UUID。
+	EnvironmentId string `json:"environmentId"`
+
+	// Kind 使用受管 JDK。
+	Kind MinecraftJdkSelectionKind `json:"kind"`
+}
+
+// MinecraftJdkSelectionKind 使用受管 JDK。
+type MinecraftJdkSelectionKind string
+
+// MinecraftOperation defines model for MinecraftOperation.
+type MinecraftOperation struct {
+	// Error 已过滤的明确原因或待核查提示。
+	Error *string `json:"error,omitempty"`
+
+	// InstanceId 仅确认创建停止态实例后返回。
+	InstanceId *string `json:"instanceId,omitempty"`
+
+	// NodeId 与原操作绑定的目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// OperationId 面板操作 UUID，等于首次提交的 requestId。
+	OperationId string `json:"operationId"`
+
+	// Phase 原操作的核实阶段；needsReview 时只查询，不重发。
+	Phase    MinecraftOperationPhase `json:"phase"`
+	Progress *SteamProgress          `json:"progress,omitempty"`
+
+	// ServerPropertiesPreserved 为 true 时保留了原本的服务端配置，不代表表单值已写入。
+	ServerPropertiesPreserved *bool `json:"serverPropertiesPreserved,omitempty"`
+
+	// TaskId 目标节点持久任务 UUID；未核实时省略。
+	TaskId *string `json:"taskId,omitempty"`
+}
+
+// MinecraftOperationPhase 原操作的核实阶段；needsReview 时只查询，不重发。
+type MinecraftOperationPhase string
+
+// MinecraftRuntimeOption defines model for MinecraftRuntimeOption.
+type MinecraftRuntimeOption struct {
+	// EngineId 已核实的 Docker Engine 身份。
+	EngineId *string `json:"engineId,omitempty"`
+
+	// EnvironmentId 受管 JDK 的节点本地环境编号。
+	EnvironmentId *string `json:"environmentId,omitempty"`
+
+	// ExpectedImageId 准确项目标签解析出的完整镜像 ID。
+	ExpectedImageId *string `json:"expectedImageId,omitempty"`
+
+	// JavaMajors 此环境可供选择的 Java 主版本。
+	JavaMajors []int `json:"javaMajors"`
+
+	// Kind 受管 JDK 或项目 Docker 镜像。
+	Kind MinecraftRuntimeOptionKind `json:"kind"`
+
+	// Modes 本次核实该环境可用的实例运行方式。
+	Modes []InstanceMode `json:"modes"`
+
+	// Provider 已安装 JDK 的发行源。
+	Provider *string `json:"provider,omitempty"`
+
+	// Reference 环境管理下的 Minecraft Java 项目标签。
+	Reference *string `json:"reference,omitempty"`
+
+	// Version 已安装 JDK 的版本。
+	Version *string `json:"version,omitempty"`
+}
+
+// MinecraftRuntimeOptionKind 受管 JDK 或项目 Docker 镜像。
+type MinecraftRuntimeOptionKind string
+
 // Node defines model for Node.
 type Node struct {
 	// AgentVersion 节点当前报告的 Agent 版本。
@@ -5299,6 +5687,27 @@ type ExportAuditParams struct {
 	To *To `form:"to,omitempty" json:"to,omitempty"`
 }
 
+// GetMinecraftCatalogParams defines parameters for GetMinecraftCatalog.
+type GetMinecraftCatalogParams struct {
+	// NodeId 当前选定的目标节点编号。
+	NodeId string `form:"nodeId" json:"nodeId"`
+
+	// Core 查询所用的服务端核心。
+	Core MinecraftCore `form:"core" json:"core"`
+
+	// MinecraftVersion 省略时只读版本列表；指定时还核对版本及构建。
+	MinecraftVersion *string `form:"minecraftVersion,omitempty" json:"minecraftVersion,omitempty"`
+
+	// Build Paper 构建号、Fabric 加载器版本或 Forge 版本；原版不传。
+	Build *string `form:"build,omitempty" json:"build,omitempty"`
+}
+
+// GetMinecraftEnvironmentParams defines parameters for GetMinecraftEnvironment.
+type GetMinecraftEnvironmentParams struct {
+	// NodeId 当前选定的目标节点编号。
+	NodeId string `form:"nodeId" json:"nodeId"`
+}
+
 // GetSteamDeploymentCatalogParams defines parameters for GetSteamDeploymentCatalog.
 type GetSteamDeploymentCatalogParams struct {
 	// NodeId 已选目标节点的稳定编号。
@@ -5515,6 +5924,9 @@ type LoginJSONRequestBody = LoginRequest
 // DeploySteamGameJSONRequestBody defines body for DeploySteamGame for application/json ContentType.
 type DeploySteamGameJSONRequestBody = SteamDeploymentInput
 
+// DeployMinecraftGameJSONRequestBody defines body for DeployMinecraftGame for application/json ContentType.
+type DeployMinecraftGameJSONRequestBody = MinecraftDeploymentInput
+
 // ProbeSteamDeploymentJSONRequestBody defines body for ProbeSteamDeployment for application/json ContentType.
 type ProbeSteamDeploymentJSONRequestBody = SteamProbeInput
 
@@ -5641,6 +6053,68 @@ type CreateUserJSONRequestBody = CreateUserRequest
 // ResetUserPasswordJSONRequestBody defines body for ResetUserPassword for application/json ContentType.
 type ResetUserPasswordJSONRequestBody = PasswordRequest
 
+// AsMinecraftJdkSelection returns the union data inside the MinecraftDeploymentInput_Runtime as a MinecraftJdkSelection
+func (t MinecraftDeploymentInput_Runtime) AsMinecraftJdkSelection() (MinecraftJdkSelection, error) {
+	var body MinecraftJdkSelection
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMinecraftJdkSelection overwrites any union data inside the MinecraftDeploymentInput_Runtime as the provided MinecraftJdkSelection
+func (t *MinecraftDeploymentInput_Runtime) FromMinecraftJdkSelection(v MinecraftJdkSelection) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMinecraftJdkSelection performs a merge with any union data inside the MinecraftDeploymentInput_Runtime, using the provided MinecraftJdkSelection
+func (t *MinecraftDeploymentInput_Runtime) MergeMinecraftJdkSelection(v MinecraftJdkSelection) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMinecraftImageSelection returns the union data inside the MinecraftDeploymentInput_Runtime as a MinecraftImageSelection
+func (t MinecraftDeploymentInput_Runtime) AsMinecraftImageSelection() (MinecraftImageSelection, error) {
+	var body MinecraftImageSelection
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMinecraftImageSelection overwrites any union data inside the MinecraftDeploymentInput_Runtime as the provided MinecraftImageSelection
+func (t *MinecraftDeploymentInput_Runtime) FromMinecraftImageSelection(v MinecraftImageSelection) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMinecraftImageSelection performs a merge with any union data inside the MinecraftDeploymentInput_Runtime, using the provided MinecraftImageSelection
+func (t *MinecraftDeploymentInput_Runtime) MergeMinecraftImageSelection(v MinecraftImageSelection) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t MinecraftDeploymentInput_Runtime) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *MinecraftDeploymentInput_Runtime) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListAudit 分页读取操作审计
@@ -5667,6 +6141,18 @@ type ServerInterface interface {
 	// DeploySteamGame 提交 Steam 首次部署
 	// (POST /api/v1/game-deployments)
 	DeploySteamGame(c *gin.Context)
+	// DeployMinecraftGame 提交 Minecraft Java 首次部署
+	// (POST /api/v1/game-deployments/minecraft)
+	DeployMinecraftGame(c *gin.Context)
+	// GetMinecraftCatalog 读取所选节点的 Minecraft 核心版本清单
+	// (GET /api/v1/game-deployments/minecraft/catalog)
+	GetMinecraftCatalog(c *gin.Context, params GetMinecraftCatalogParams)
+	// GetMinecraftEnvironment 检测所选节点的 Minecraft 部署环境
+	// (GET /api/v1/game-deployments/minecraft/environment)
+	GetMinecraftEnvironment(c *gin.Context, params GetMinecraftEnvironmentParams)
+	// GetMinecraftOperation 读取原 Minecraft 部署操作
+	// (GET /api/v1/game-deployments/minecraft/operations/{operationId})
+	GetMinecraftOperation(c *gin.Context, operationId string)
 	// GetSteamDeploymentCatalog 核实选定节点并读取 Steam 清单
 	// (GET /api/v1/game-deployments/steam/catalog)
 	GetSteamDeploymentCatalog(c *gin.Context, params GetSteamDeploymentCatalogParams)
@@ -6204,6 +6690,122 @@ func (siw *ServerInterfaceWrapper) DeploySteamGame(c *gin.Context) {
 	}
 
 	siw.Handler.DeploySteamGame(c)
+}
+
+// DeployMinecraftGame operation middleware
+func (siw *ServerInterfaceWrapper) DeployMinecraftGame(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeployMinecraftGame(c)
+}
+
+// GetMinecraftCatalog operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftCatalog(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMinecraftCatalogParams
+
+	// ------------- Required query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "core" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "core", c.Request.URL.Query(), &params.Core, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter core: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "minecraftVersion" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "minecraftVersion", c.Request.URL.Query(), &params.MinecraftVersion, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter minecraftVersion: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "build" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "build", c.Request.URL.Query(), &params.Build, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter build: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftCatalog(c, params)
+}
+
+// GetMinecraftEnvironment operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftEnvironment(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMinecraftEnvironmentParams
+
+	// ------------- Required query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftEnvironment(c, params)
+}
+
+// GetMinecraftOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftOperation(c, operationId)
 }
 
 // GetSteamDeploymentCatalog operation middleware
@@ -9099,6 +9701,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	}
 
 	router.GET(options.BaseURL+"/api/v1/game-deployments/types", wrapper.ListGameDeploymentTypes)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/environment", wrapper.GetMinecraftEnvironment)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/catalog", wrapper.GetMinecraftCatalog)
+	router.POST(options.BaseURL+"/api/v1/game-deployments/minecraft", wrapper.DeployMinecraftGame)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/operations/:operationId", wrapper.GetMinecraftOperation)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/catalog", wrapper.GetSteamDeploymentCatalog)
 	router.POST(options.BaseURL+"/api/v1/game-deployments/steam/probe", wrapper.ProbeSteamDeployment)
 	router.POST(options.BaseURL+"/api/v1/game-deployments", wrapper.DeploySteamGame)

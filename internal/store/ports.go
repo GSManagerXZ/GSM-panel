@@ -238,6 +238,13 @@ func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op st
 	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES(?,?,?,'pending',?)`, op, t.Node, t.ID, data); err != nil {
 		return err
 	}
+	if err := reservePortClaims(ctx, tx, t, op, desired); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func reservePortClaims(ctx context.Context, tx *sql.Tx, t PortTarget, op string, desired []ports.Assignment) error {
 	for _, a := range desired {
 		var existing string
 		var mask ports.Mask
@@ -261,7 +268,7 @@ func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op st
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // PublishCatalogPorts 写入确认的实例和端口终态。没有可信回执时保留原端口。
@@ -271,24 +278,39 @@ func (s *Store) PublishCatalogPorts(ctx context.Context, op string, t PortTarget
 		return err
 	}
 	defer tx.Rollback()
-	if len(desired) > 0 {
-		snapshot, err := portSnapshot(ctx, tx, t.Node)
-		if err != nil {
-			return err
-		}
-		for _, a := range desired {
-			for _, holder := range snapshot.Claims[a.Port] {
-				if !t.Owns(holder) {
-					return ports.Conflict("端口 %d 发布前发现另一实例的占用，请核查，不自动更改或释放端口", a.Port)
-				}
-			}
-		}
+	if err := checkPortPublication(ctx, tx, t, desired); err != nil {
+		return err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
  SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, t.ID, t.Node, t.Provider, t.Remote, data, op, t.Node, t.ID)
 	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
 		return err
 	}
+	if err := publishPortClaims(ctx, tx, op, t, desired, bindings); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkPortPublication(ctx context.Context, tx *sql.Tx, t PortTarget, desired []ports.Assignment) error {
+	if len(desired) == 0 {
+		return nil
+	}
+	snapshot, err := portSnapshot(ctx, tx, t.Node)
+	if err != nil {
+		return err
+	}
+	for _, a := range desired {
+		for _, holder := range snapshot.Claims[a.Port] {
+			if !t.Owns(holder) {
+				return ports.Conflict("端口 %d 发布前发现另一实例的占用，请核查，不自动更改或释放端口", a.Port)
+			}
+		}
+	}
+	return nil
+}
+
+func publishPortClaims(ctx context.Context, tx *sql.Tx, op string, t PortTarget, desired []ports.Assignment, bindings map[int]ports.Mask) error {
 	keys := []any{t.Node, t.ID}
 	query := `DELETE FROM panel_port_claims WHERE node_id=? AND instance_id=?`
 	if len(desired) > 0 {
@@ -311,10 +333,7 @@ func (s *Store) PublishCatalogPorts(ctx context.Context, op string, t PortTarget
 			return fmt.Errorf("发布端口 %d 的原预留失败：%w", a.Port, err)
 		}
 	}
-	if err := writeDockerPorts(ctx, tx, t, bindings, true); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return writeDockerPorts(ctx, tx, t, bindings, true)
 }
 
 func (s *Store) EndCatalogPorts(ctx context.Context, id, node, instance, status string, data []byte) error {
@@ -327,19 +346,24 @@ func (s *Store) EndCatalogPorts(ctx context.Context, id, node, instance, status 
 	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
 		return err
 	}
-	switch status {
-	case "failed":
-		if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET pending_operation='',pending_protocols=0 WHERE pending_operation=?`, id); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM panel_port_claims WHERE operation_id=? AND status IN ('reserved','needsReview')`, id)
-	case "needsReview":
-		_, err = tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE operation_id=? AND status='reserved'`, id)
-	}
-	if err != nil {
+	if err := endPortClaims(ctx, tx, node, instance, id, status); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func endPortClaims(ctx context.Context, tx *sql.Tx, node, instance, id, status string) error {
+	var err error
+	switch status {
+	case "failed", "cancelled":
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET pending_operation='',pending_protocols=0 WHERE node_id=? AND instance_id=? AND pending_operation=?`, node, instance, id); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM panel_port_claims WHERE node_id=? AND instance_id=? AND operation_id=? AND status IN ('reserved','needsReview')`, node, instance, id)
+	case "needsReview":
+		_, err = tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE node_id=? AND instance_id=? AND operation_id=? AND status='reserved'`, node, instance, id)
+	}
+	return err
 }
 
 // NodePortNumbers 用于可信删除后的审计，不包含非本实例的重复占用。

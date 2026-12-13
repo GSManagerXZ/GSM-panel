@@ -308,6 +308,10 @@ func catalogBound(node, os, generation, entered, view string, out map[string]any
 }
 
 func (s *Service) catalogResolve(ctx context.Context, actor Actor, node string, c instancewire.Caps, p, view, generation string, create bool) (Directory, error) {
+	return resolveCatalogDirectory(ctx, s.wire, actor, node, c, p, view, generation, create)
+}
+
+func resolveCatalogDirectory(ctx context.Context, wire Gateway, actor Actor, node string, c instancewire.Caps, p, view, generation string, create bool) (Directory, error) {
 	if view == "" {
 		view = "host"
 	}
@@ -335,7 +339,7 @@ func (s *Service) catalogResolve(ctx context.Context, actor Actor, node string, 
 	if err := actor.check(true); err != nil {
 		return Directory{}, err
 	}
-	out, err := s.wire.Call(ctx, node, instancewire.Files, "file.resolveDirectory", uuid.NewString(), map[string]any{"path": p, "view": view})
+	out, err := wire.Call(ctx, node, instancewire.Files, "file.resolveDirectory", uuid.NewString(), map[string]any{"path": p, "view": view})
 	if err != nil {
 		// 宿主可访问范围可能大于 Linux 文件授权；显式宿主路径不据此取得任何清理权。
 		if view == "host" && c.OS == "linux" && status.Code(err) == codes.InvalidArgument && strings.HasSuffix(status.Convert(err).Message(), "宿主目录不在当前文件授权根内") {

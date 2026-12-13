@@ -15,7 +15,7 @@ func steamAccountID(id *string) string {
 
 func (s *Server) ListGameDeploymentTypes(c *gin.Context) {
 	if _, ok := s.instanceActor(c, true, false); ok {
-		c.JSON(200, gin.H{"types": []gin.H{{"id": "steam", "label": "Steam"}}})
+		c.JSON(200, gin.H{"types": []gin.H{{"id": "steam", "label": "Steam"}, {"id": "minecraft", "label": "Minecraft Java"}}})
 	}
 }
 func (s *Server) GetSteamDeploymentCatalog(c *gin.Context, p api.GetSteamDeploymentCatalogParams) {

@@ -1,15 +1,29 @@
 /**
- * 游戏部署（Steam）接口封装。
- * 契约以 `api/openapi.json` 的 Steam* schema 为准：浏览器只提交用户选择，
+ * 游戏部署（Steam 与 Minecraft Java）接口封装。
+ * 契约以 `api/openapi.json` 为准：浏览器只提交用户选择，
  * 不直连节点、不持有节点令牌，也不把 202 受理当成安装完成。
  */
 import { requestJson } from './http';
 import { instancePath } from './instances';
+import {
+  GAME_DEPLOYMENTS_BASE,
+  MINECRAFT_DEPLOYMENT_PATH,
+  minecraftCatalogPath,
+  minecraftEnvironmentPath,
+  minecraftOperationPath,
+} from './minecraftPaths';
 
-export const GAME_DEPLOYMENTS_PATH = '/api/v1/game-deployments';
+export const GAME_DEPLOYMENTS_PATH = GAME_DEPLOYMENTS_BASE;
 export const GAME_DEPLOYMENT_OPERATIONS_PATH = '/api/v1/game-deployment-operations';
 export const DEPLOYMENT_READ_TIMEOUT_MS = 30_000;
 export const DEPLOYMENT_SUBMIT_TIMEOUT_MS = 60_000;
+
+export {
+  MINECRAFT_DEPLOYMENT_PATH,
+  minecraftCatalogPath,
+  minecraftEnvironmentPath,
+  minecraftOperationPath,
+};
 
 /** 请求体上限与规则由后端校验；前端只按 schema 形状提交 */
 export interface GameDeploymentType {
@@ -187,6 +201,149 @@ export interface SteamOperation {
   progress?: SteamProgress;
 }
 
+/**
+ * 部署操作公共回执：Steam 与 Minecraft 共用同一组字段。
+ * 页面按它展示阶段、任务号、可信字节进度与成功后的实例；
+ * `serverPropertiesPreserved` 只在节点复用目录里已有的 server.properties 时出现。
+ */
+export interface DeployOperationView {
+  operationId: string;
+  nodeId: string;
+  phase: string;
+  action?: string;
+  taskId?: string;
+  instanceId?: string;
+  error?: string;
+  progress?: SteamProgress;
+  serverPropertiesPreserved?: true;
+}
+
+export type MinecraftCore = 'vanilla' | 'paper' | 'fabric' | 'forge';
+
+/** 实例运行方式：原生、原生 PTY、Docker；由所选运行环境实际声明的 modes 决定 */
+export type MinecraftInstanceMode = 'native' | 'pty' | 'docker';
+
+/** 节点阻塞项：code 是后端稳定码，message 是后端给出的原因；都原样展示 */
+export interface MinecraftBlocker {
+  code: string;
+  message: string;
+}
+
+/**
+ * 已装运行环境：受管 JDK（节点环境管理的 UUID）或官方 Java 多 JDK 镜像。
+ * 只有后端核实过的条目才会返回；javaMajors 是该项可直接运行的 Java 主版本。
+ * 前端只按当前版本所需 javaMajor 精确筛选，不猜别的主版本能否运行。
+ */
+export interface MinecraftManagedJdkRuntime {
+  kind: 'managedJdk';
+  environmentId: string;
+  /** 完整版本；节点未返回时省略 */
+  version?: string;
+  /** 发行方标识；节点未返回时省略 */
+  provider?: string;
+  javaMajors: number[];
+  /** 该 JDK 实际可用的实例方式（native 与/或 pty） */
+  modes: MinecraftInstanceMode[];
+}
+
+export interface MinecraftImageRuntime {
+  kind: 'image';
+  /** 项目镜像目录 ID，例如 minecraft-java */
+  engineId: string;
+  /** 已核验的完整镜像 ID，提交时原样回送以便绑定同一构建 */
+  expectedImageId: string;
+  /** 完整镜像引用，例如 docker.io/xiaozhu674/game_container:minecraft-java-latest */
+  reference: string;
+  javaMajors: number[];
+  modes: MinecraftInstanceMode[];
+}
+
+export type MinecraftRuntime = MinecraftManagedJdkRuntime | MinecraftImageRuntime;
+
+/**
+ * Minecraft 部署环境：平台、阻塞项、已装运行环境与 MSL 署名都由目标节点经面板返回。
+ * ready 表示节点前置满足且至少有一个已装可用环境；blockers 可能同时说明另一分支不可用。
+ */
+export interface MinecraftEnvironment {
+  nodeId: string;
+  /** 'linux' | 'windows'；未返回时为空串 */
+  platform: string;
+  architecture: string;
+  ready: boolean;
+  blockers: MinecraftBlocker[];
+  attribution: string;
+  home: string;
+  /** 节点已装、可用的运行环境；为空表示没有可提交的环境 */
+  runtimes: MinecraftRuntime[];
+}
+
+/**
+ * 版本清单：不带 minecraftVersion 时只给 versions；
+ * 带 minecraftVersion 时给出解析后的版本、构建与所需 Java 主版本（可能不提供）。
+ */
+export interface MinecraftCatalog {
+  nodeId: string;
+  core: string;
+  source: 'msl' | 'mojang' | 'papermc' | 'forge' | string;
+  versions: string[];
+  minecraftVersion?: string;
+  resolvedBuild?: string;
+  javaMajor?: number;
+  attribution: string;
+  home: string;
+}
+
+/** 服务端选项：提交时五个字段必须齐全，空目录首次启动按它写 server.properties */
+export interface MinecraftServerOptions {
+  port: number;
+  onlineMode: boolean;
+  maxPlayers: number;
+  motd: string;
+  levelName: string;
+}
+
+/** 提交时显式绑定的运行环境：受管 JDK UUID 或已核验的官方 Java 多 JDK 镜像 */
+export type MinecraftRuntimeSelection =
+  | { kind: 'managedJdk'; environmentId: string }
+  | { kind: 'image'; engineId: string; expectedImageId: string };
+
+/**
+ * 实例运行参数：面板决定程序、参数、镜像与主数据挂载，这里只装用户可选的运行参数。
+ * startCommand 省略表示由部署结果生成推荐命令；stopInput 省略表示不设置自定义停止输入。
+ * config 只含 recordLogs/managedStdin/limits/cpuCores（原生、PTY）或
+ * ports/mounts/env/limits/cpuCores/networkMode（Docker）等可选字段。
+ */
+export interface MinecraftInstanceInput {
+  mode: MinecraftInstanceMode;
+  startCommand?: string;
+  stopInput?: string;
+  config?: Record<string, unknown>;
+}
+
+export interface MinecraftDeploymentInput {
+  requestId: string;
+  nodeId: string;
+  instanceName: string;
+  core: MinecraftCore;
+  minecraftVersion: string;
+  /** 可选覆盖；原版不传，Paper 最多 9 位数字，Fabric/Forge 最多 32 个版本字符 */
+  build?: string;
+  directory: string;
+  /** Linux 授权根内路径显式提交 file 与代次；高级宿主绝对路径省略两个字段 */
+  directoryView?: 'file';
+  directoryGeneration?: string;
+  /** 用户显式同意 Minecraft EULA 后才会提交 */
+  acceptEula: true;
+  /** MiB 整数，128..262144，minMb <= maxMb */
+  memory: { minMb: number; maxMb: number };
+  server: MinecraftServerOptions;
+  /** 本次部署显式绑定的运行环境；不再接受任意 Java 可执行文件路径 */
+  runtime: MinecraftRuntimeSelection;
+  instance: MinecraftInstanceInput;
+}
+
+export type MinecraftOperation = DeployOperationView;
+
 export function steamCatalogPath(nodeId: string): string {
   return `${GAME_DEPLOYMENTS_PATH}/steam/catalog?nodeId=${encodeURIComponent(nodeId)}`;
 }
@@ -242,5 +399,37 @@ export const gameDeploymentsApi = {
       method: 'POST',
       body: JSON.stringify(input),
       timeoutMs: DEPLOYMENT_SUBMIT_TIMEOUT_MS,
+    }),
+
+  /** 选定节点后读取 Minecraft 部署环境；ready=false 时按 blockers 说明原因，不猜本机状态 */
+  minecraftEnvironment: (nodeId: string) =>
+    requestJson<MinecraftEnvironment>(minecraftEnvironmentPath(nodeId), {
+      timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+    }),
+
+  /** 版本/构建清单；signal 用于在换节点、换核心或换版本时丢弃迟到查询 */
+  minecraftCatalog: (query: {
+    nodeId: string;
+    core?: string;
+    minecraftVersion?: string;
+    build?: string;
+  }, signal?: AbortSignal) =>
+    requestJson<MinecraftCatalog>(minecraftCatalogPath(query), {
+      timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    }),
+
+  /** Minecraft 首次部署：202 只代表受理；requestId 幂等，重试必须沿用同一输入 */
+  createMinecraft: (input: MinecraftDeploymentInput) =>
+    requestJson<MinecraftOperation>(MINECRAFT_DEPLOYMENT_PATH, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: DEPLOYMENT_SUBMIT_TIMEOUT_MS,
+    }),
+
+  /** 原操作查询：不重发任务，不把读取失败当成操作失败 */
+  minecraftOperation: (operationId: string) =>
+    requestJson<MinecraftOperation>(minecraftOperationPath(operationId), {
+      timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
     }),
 };

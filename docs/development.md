@@ -20,16 +20,18 @@
 
 **唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
-## 本轮：卸载受管 Java JDK 与 Docker 项目镜像
+## 本轮：Minecraft Java 部署接入受管 JDK 与 Docker
 
-- **范围与前置。** 负责人明确要求在「环境管理」卸载 Java 和 Docker **镜像**，不是卸载 Docker Engine 或更改宿主权限。现有 `java.runtime` 只有目录、清单、安装和加速凭据动作；`process.docker` 只有镜像清单和拉取／更新，没有删除镜像动作。负责人已授权重新派专用 Agent 子代理补齐两项；Panel 按节点已确认的动作及守卫探测接线。旧节点不显示可执行的卸载入口，不用面板命令或通用远程删除代替。
-- **入口与权限。** 超级管理从单节点顶栏「环境管理」或多节点「节点管理 → 所选节点 → 环境管理」进入，同一页面核对明确的节点、对象和影响范围。仅确认后提交，换节点清除未提交选择；原任务留在原节点，只按原操作号查询，不在结果未知时补发。
-- **受管 JDK。** 建议持久动作 `java.uninstall {environmentId}`，只接受节点自己安装、可确认归属的 JDK，不动系统 Java、实例数据或配置。必须同时检查现存绑定和正在运行或启动中的原生代次；即使配置已改，仍使用旧 JDK 的运行代次也应拦截。节点侧保护要与绑定保存和 Runner 启动/退出协作，不用 Panel 清单或单次预检替代。无法确认占用时说明原因，不删除。成功须核对该受管安装确已移除；恢复时从常规安装入口重装、显式重新绑定，不能承诺原 UUID 复用。
-- **项目镜像。** 建议持久动作 `image.remove {reference,engineId,expectedImageId}`：只处理当前所选的准确项目标签，重新检查 Engine、实际标签和镜像 ID，与同标签安装／更新串行。标签变更时提示刷新；有容器引用时说明原因，不强制移除。通过 Docker Engine 非强制、不开启清理工作执行，不删除其他标签、容器、卷、系统 Docker 或游戏数据；共享层是否回收以 Engine 实际结果为准。终态复核目标标签是否移除；连接丢失或回执不可信时不推断成功、不自动重放。项目镜像在 Panel 中仍按现有目录呈现，节点契约不把目录当通用白名单。
-- **实现与审计。** 优先复用已有插件、Runner 保护点、Engine 和框架持久任务，不改公共 Protobuf、宿主安装器或通用框架。JDK 运行代次保护不能只在 Java 插件内实现；`java.uninstallProbe {}` 必须实际确认保护能力，不能用 Worker 版本冒充旧 Runner 就绪。外部 Docker CLI 不经过 Agent 同标签锁，Docker Engine 也没有按期望 ID 条件删除标签的接口；执行期间避免其他程序并发修改同标签，不宣称对外部改写原子。Panel REST 使用 `POST …/environments/java/uninstall {requestId,environmentId}` 和 `POST …/environments/docker/remove {requestId,imageId,expectedImageId}`，其中 `expectedImageId` 固定为管理员确认时看到的完整 ID；Engine 身份由后端探测，不由浏览器提供。不接受原始路径、Shell 或任意删除参数。Panel 沿用同节点和对象占用、原任务对账及任务中心，新增审计码 `uninstallJavaJdk`、`removeDockerImage`，记录已核实的操作者、节点、目标和结果，不记录凭据、宿主路径或原始请求。只读查询不审计；审计错误不重放业务。
-- **验证与交付。** 覆盖空闲受管对象允许删除、JDK 已绑定或仍被旧代次使用拒绝、保存／启动并发、镜像同标签更新并发、镜像 ID 或 Engine 变化、容器引用、其他标签及数据保留、失联只对账、旧节点以及单／多节点目标隔离。默认不在在役节点实测或卸载。节点按目标平台交付增量包和同批入口，Panel 完成实际制品，记录在[使用说明](usage.md)。
+- **故障证据。** Linux 操作 `c76ba5ec-fdc7-4d62-af79-093d1f5b0f04` 的原任务 `391bb29b-2f81-451e-b232-000fdc69a6a9` 使用 `minecraft.deployment 0.1.0` 部署原版 `26.3`，终态为失败、未发出实例保存；节点拒绝 Temurin JRE TAR 的链接条目。原归档有 142 个指向同一 Java 根内的相对符号链接，无硬链接；现有证据不支持把错误归因于网络或目录权限。沿用 JDK 解包规则，仅允许指向 Java 根内已解出的普通文件的相对符号链接，仍拒绝越界、硬链接和经链接写入；保留 Windows ZIP、校验及原子发布。不重试、不清理、不改写该历史操作。
+- **实施边界与顺序。** Agent 先调整现有 `minecraft.deployment`、受管 Java 校验和 `process.docker` Engine/helper，再由 Panel 接入。使用现有持久任务、插件 IPC、Runner 和 Docker Engine，不改内核、SDK 公共契约、Protobuf、宿主权限、镜像、Panel 路由或数据库表。原生按受管 UUID 解析并核验版本，Installer 执行期间与 JDK 维护互斥；Docker 只用环境管理的 Linux x86_64 Minecraft Java 项目镜像，核对 Engine、准确标签和完整镜像 ID。复用现有 helper 的任务属主、恢复和清理机制，以目标镜像实际运行 `javaN` 校验及 Fabric/Forge 安装；只给本次目录和只读 Installer 所需挂载，无 Docker 套接字、不执行用户启动命令。保存 Docker 预设前在镜像维护锁内复核同一 Engine 和镜像；实例仍保存项目标签，后续显式更新镜像行为不变。不改全局 Java、不自动拉取、不新加后台队列，不以宿主 Java 代替 Docker。代价是要预先安装至少一种匹配的运行环境，旧节点要升级兼容插件；不以回退到系统 Java 或通用 Docker 命令来绕过校验。
+- **界面与权限。** 超级管理从既有「游戏部署」进入；单节点复用共享目标，多节点显式选择，第 3 步选择核心、版本和构建后使用节点返回的确切 Java 主版本筛选已装 JDK 或已装 Docker 镜像。环境检查只读，分别解释缺项，唯一可用项可默认，多个可用项须明确选择。JDK 下 Windows 默认 PTY、Linux 默认普通原生；PTY 不传 `managedStdin`。复用实例目录选择和现有原生/PTY 及 Docker 实例表单字段；保留目录起点、节点、内存、服务端选项和显式 EULA。启动命令可用部署结果生成的推荐值或显式填写；推荐值以实际产物为准，不提前猜 Forge 参数文件。显式命令仅供之后启动，命令中的 JVM 参数优先。Docker Bridge 默认映射 Minecraft TCP 端口到同一宿主端口，可用端口池；Host 不允许遗留映射，用户须显式移除；额外挂载不能覆盖部署挂载 `/data`。切换节点、版本或不兼容的运行方式时，不把旧环境选择带到新目标。
+- **接口。** 复用 `GET …/minecraft/environment`、`GET …/minecraft/catalog`、`POST …/minecraft` 与原操作查询；Node 环境与能力只读，目录查询为原版、Paper、Fabric、Forge 返回可核实的 Java 主版本。提交增加必选 `runtime`（`managedJdk` 的 `environmentId` 或 `image` 的 `engineId,expectedImageId`）及 `instance`（`mode`、可选 `startCommand`、`stopInput`、已有实例表单受能力支持的配置）。目录、项目标签、运行环境绑定由后端确定。保留旧版插件的 `deployment.run` 与历史收据对账；新 Panel 不接受缺少选择的新部署。
+- **持久化与审计。** 复用短事务、固定 `createId` 与按节点登记核对的请求键。库事务中不等待节点 RPC；目录、Docker 端口保留和发布复用现有目录占用及端口表。下载回执核对目录、EULA、核心/版本和所选环境，实例保存失联时只查原编号，未知不得重放或释放端口。实例读回停止并匹配预期配置后才发布占用和报成功，确定失败才释放。继续使用原操作、唯一任务卡与 `deployMinecraftServer`，操作者为已认证管理员，目标为已核实节点及游戏/实例，结果为真实终态；不记录命令、环境值、原始错误、URL、凭据或正文。环境与进度查询不审计，任务卡和审计写失败不重发。
+- **验证与交付。** 自动化覆盖 Windows/Linux 的命令与模式、独立环境和双可用选择、四类核心的 Java 元数据、归档放行/拒绝、旧节点与旧收据、权限/EULA、目录与端口竞争、环境维护与部署真实交错、丢失或不匹配回执以及任务卡去重。构建 Windows/Linux x86_64 独立 Panel、节点增量包与同批安装入口，在[使用说明](usage.md)记录制品摘要与升级/回退。无在役升级、原任务重试、真实下载或游戏启动；真实浏览器与节点验收由负责人另行安排。
 
-**本轮状态：已构建交付，未实测。** Windows／Linux x86_64 节点增量包、同批安装入口和两平台独立 Panel 已校验。使用入口、版本、摘要及未测范围见[卸载使用说明](usage.md#节点环境卸载-java-jdk-与-docker-项目镜像)。
+**本轮状态：已构建交付，未实测。** 双平台 Panel、节点增量包、同批入口、摘要和验证边界见[受管 JDK 与 Docker 部署说明](usage.md#minecraft-java受管-jdk-与-docker-部署)。原操作没有重试，真实浏览器、单/多节点、下载、容器与游戏启动待负责人验收。Agent PR #3 对应的[既有交付记录](usage.md#minecraft-java-服务端部署)保留，不计入本轮验收。
+
+**上一轮卸载状态：已构建交付，未实测。** 双平台节点增量包、同批入口和独立 Panel 见[卸载使用说明](usage.md#节点环境卸载-java-jdk-与-docker-项目镜像)。
 
 **上一批状态：** 原 Linux 星辰 JDK 25 故障修复、Docker 项目镜像显式更新和星辰 Key 获取链接已构建交付，运行实测仍待验收；见[节点环境维护说明](usage.md#节点环境维护linux-jdk-修复与-docker-镜像更新)。
 

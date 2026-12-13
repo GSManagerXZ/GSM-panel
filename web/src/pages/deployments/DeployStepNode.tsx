@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button, Empty, Radio, RadioGroup, Skeleton, Tag } from '@douyinfe/semi-ui';
 import { IconArrowLeft, IconArrowRight, IconRefresh, IconServer } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
@@ -19,28 +20,38 @@ export interface DeployStepNodeProps {
   nodesError?: string;
   selectedNodeId: string;
   selectedNode?: NodeRecord;
-  catalog?: SteamDeploymentCatalog;
-  catalogPhase: NodeResourcePhase;
-  catalogError?: string;
-  options?: InstanceNodeOptions;
-  steamSupported: boolean;
-  typesLoading: boolean;
   canNext: boolean;
   onSelectNode: (nodeId: string) => void;
   onReloadNodes: () => void;
-  onReloadCatalog: () => void;
-  onNavigate: (route: PanelRoute) => void;
-  onNotice: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
-  onProbeSubmitted: (operation: SteamOperation) => void;
-  /** 提交前核对节点模式/目标上下文（仅新的探测提交） */
-  onBeforeProbe?: () => Promise<{ ok: boolean; reason?: string }>;
   onBack: () => void;
   onNext: () => void;
+  /** 选中节点后的环境面板；传入时不再渲染 Steam 环境检测，避免另一种部署触发 Steam 探测 */
+  environment?: ReactNode;
+  subtitle?: string;
+  stepText?: string;
+  nextLabel?: string;
+  readyHint?: string;
+  blockedHint?: string;
+  /** 节点卡片上的 SteamCMD 目录只与 Steam 有关，Minecraft 部署不展示 */
+  showSteamcmd?: boolean;
+  catalog?: SteamDeploymentCatalog;
+  catalogPhase?: NodeResourcePhase;
+  catalogError?: string;
+  options?: InstanceNodeOptions;
+  steamSupported?: boolean;
+  typesLoading?: boolean;
+  onReloadCatalog?: () => void;
+  onNavigate?: (route: PanelRoute) => void;
+  onNotice?: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
+  onProbeSubmitted?: (operation: SteamOperation) => void;
+  /** 提交前核对节点模式/目标上下文（仅新的探测提交） */
+  onBeforeProbe?: () => Promise<{ ok: boolean; reason?: string }>;
 }
 
 /**
  * 引导第二步：选择目标节点并执行环境检测。
- * 切换节点立即重建环境检测面板，旧节点结果绝不冒充新节点；仅当「环境检测：就绪」后允许进入第三步。
+ * 切换节点立即重建环境面板，旧节点结果绝不冒充新节点；仅当环境检测就绪后允许进入下一步。
+ * Steam 与 Minecraft 共用节点卡片与门控，环境内容由调用方组合。
  */
 export function DeployStepNode({
   nodes,
@@ -48,24 +59,37 @@ export function DeployStepNode({
   nodesError,
   selectedNodeId,
   selectedNode,
-  catalog,
-  catalogPhase,
-  catalogError,
-  options,
-  steamSupported,
-  typesLoading,
   canNext,
   onSelectNode,
   onReloadNodes,
+  onBack,
+  onNext,
+  environment,
+  subtitle,
+  stepText,
+  nextLabel,
+  readyHint,
+  blockedHint,
+  showSteamcmd = true,
+  catalog,
+  catalogPhase = 'idle',
+  catalogError,
+  options,
+  steamSupported = false,
+  typesLoading = false,
   onReloadCatalog,
   onNavigate,
   onNotice,
   onProbeSubmitted,
   onBeforeProbe,
-  onBack,
-  onNext,
 }: DeployStepNodeProps) {
   const envView = environmentCheckView(catalog, catalogPhase, catalogError);
+  const hint =
+    selectedNode === undefined
+      ? '请先选择目标节点'
+      : canNext
+        ? (readyHint ?? '环境检测已就绪，可继续选择 Steam 账户')
+        : (blockedHint ?? `${envView.headline}，需检测就绪后才可进入下一步`);
 
   return (
     <section className={`${pageStyles.surfaceCard} ${styles.stepStage}`} aria-labelledby="deploy-step-node-title">
@@ -75,7 +99,8 @@ export function DeployStepNode({
             选择目标节点与环境检测
           </h2>
           <p className={styles.stepSubtitle}>
-            环境、目录、Steam 账号与可部署游戏均绑定所选节点；选定节点后将自动检测平台架构、镜像或 SteamCMD 状态。
+            {subtitle ??
+              '环境、目录、Steam 账号与可部署游戏均绑定所选节点；选定节点后将自动检测平台架构、镜像或 SteamCMD 状态。'}
           </p>
         </div>
         <div className={pageStyles.actions}>
@@ -88,7 +113,7 @@ export function DeployStepNode({
             刷新节点
           </Button>
           <Tag size="small" type="light" color="blue">
-            第 2 步 / 共 4 步
+            {stepText ?? '第 2 步 / 共 4 步'}
           </Tag>
         </div>
       </div>
@@ -119,7 +144,7 @@ export function DeployStepNode({
           title="还没有可选择的节点"
           description="先在「节点管理」登记节点并恢复连接，再回到本页继续部署。"
         >
-          <Button type="primary" theme="solid" onClick={() => onNavigate('nodes')}>
+          <Button type="primary" theme="solid" onClick={() => onNavigate?.('nodes')}>
             前往节点管理
           </Button>
         </Empty>
@@ -168,7 +193,7 @@ export function DeployStepNode({
                       最后观测 {formatUtcTimestamp(node.lastSeenAt)}
                     </span>
                   )}
-                  {windows ? (
+                  {showSteamcmd && windows ? (
                     <span className={styles.nodeCardMeta}>
                       SteamCMD：
                       <span className={pageStyles.mono}>
@@ -201,10 +226,12 @@ export function DeployStepNode({
           <div className={styles.envPlaceholderBody}>
             <strong className={styles.envPlaceholderTitle}>环境检测：等待选择节点</strong>
             <p className={styles.envPlaceholderDesc}>
-              在上方选择一个在线节点后，将自动检测该节点的平台架构、Docker 镜像或 SteamCMD 目录及目录起点。
+              在上方选择一个在线节点后，将自动检测该节点的平台架构、运行环境与目录起点。
             </p>
           </div>
         </div>
+      ) : environment !== undefined ? (
+        <div key={selectedNode.id}>{environment}</div>
       ) : (
         <NodeWorkspace
           key={selectedNode.id}
@@ -215,10 +242,10 @@ export function DeployStepNode({
           options={options}
           steamSupported={steamSupported}
           typesLoading={typesLoading}
-          onReload={onReloadCatalog}
-          onNavigate={onNavigate}
-          onNotice={onNotice}
-          onProbeSubmitted={onProbeSubmitted}
+          onReload={onReloadCatalog ?? (() => undefined)}
+          onNavigate={onNavigate ?? (() => undefined)}
+          onNotice={onNotice ?? (() => undefined)}
+          onProbeSubmitted={onProbeSubmitted ?? (() => undefined)}
           onBeforeSubmit={onBeforeProbe}
         />
       )}
@@ -228,13 +255,7 @@ export function DeployStepNode({
           上一步：部署类型
         </Button>
         <div className={styles.stepFooterRight}>
-          <span className={styles.stepFooterHint}>
-            {selectedNode === undefined
-              ? '请先选择目标节点'
-              : canNext
-                ? '环境检测已就绪，可继续选择 Steam 账户'
-                : `${envView.headline}，需检测就绪后才可进入下一步`}
-          </span>
+          <span className={styles.stepFooterHint}>{hint}</span>
           <Button
             type="primary"
             theme="solid"
@@ -243,7 +264,7 @@ export function DeployStepNode({
             disabled={!canNext}
             onClick={onNext}
           >
-            下一步：选择 Steam 账户
+            {nextLabel ?? '下一步：选择 Steam 账户'}
           </Button>
         </div>
       </div>

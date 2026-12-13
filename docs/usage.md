@@ -1,5 +1,71 @@
 # GSManager 面板使用说明
 
+## Minecraft Java：受管 JDK 与 Docker 部署
+
+- **先准备节点环境。** Windows/Linux x86_64 节点需要 Agent ≥ `0.8.0`，启用 `network.egress ≥ 0.1.0` 和 `minecraft.deployment 0.1.1`。受管 JDK 路径要求 `java.runtime ≥ 0.1.2`、`process.native ≥ 0.3.8` 及兼容的原生 Runner 就绪，并已在目标节点「环境管理」安装匹配主版本的 JDK。Linux x86_64 的 Docker 路径要求 `process.docker ≥ 0.2.12`，用本机安装入口准备 Engine，再到「环境管理」安装 `docker.io/xiaozhu674/game_container:minecraft-java-latest`。镜像提供 Java 8、11、16、17、21、25；Docker 部署不需要宿主 JDK 或原生 Runner。检查和部署都不会自动安装 JDK 或拉取镜像。
+- **在第 3 步选择环境。** 超级管理打开「游戏部署 → Minecraft Java」；单节点直接使用当前绑定目标，多节点先选择节点。选原版、Paper、Fabric 或 Forge 后选择版本与构建。只有能核实该构建所需 Java 主版本时才能提交，缺确切上游元数据的构建不会猜测兼容性。与所需 Java 匹配且只有一个环境时可自动选中；有多个时须明确选择。受管 JDK 在 Windows 默认原生 PTY，Linux 默认普通原生；节点同时支持两种方式时可改选。镜像只对应 Docker。
+- **按现有实例方式填写配置。** 使用独立部署目录，保留节点、JVM 内存、服务端选项和 [Minecraft EULA](https://aka.ms/MinecraftEULA)。推荐启动命令根据实际产物生成；选择自定义时只影响实例之后启动，不改变安装器命令，命令中写的 JVM 参数优先。Docker Bridge 默认将服务端 TCP 端口映射到同号宿主端口，可用节点端口池；切到 Host 前必须移除映射。部署目录固定可写挂到 `/data`，额外挂载不能覆盖它。节点和面板核实名字、停止状态及配置后才发布实例，部署不会启动服务器。如果任务提示保留了 `server.properties`，请在启动前核对实际监听端口以及其他配置。
+- **失败、升级和回退。** 「待核查」时在部署页或任务中心按原编号查，不另发请求。Linux 历史失败 `c76ba5ec-fdc7-4d62-af79-093d1f5b0f04` 是旧插件解压 Temurin JRE TAR 时拒绝合法归档内相对链接，未发出实例保存；新插件修复旧归档路径，但不重试原任务或清理原目录。升级时先核对在途操作并备份面板数据。节点用同平台增量包和同批入口，在「安装 / 更新组件」选择对应插件；独立 Panel 按[独立运行](#独立运行)替换同平台程序，保留数据目录和网络配置，不直接覆盖受管服务。确认本批任务终结后才考虑回退，旧 Panel 无法核对本批新版在途收据。回退不会撤销既有文件、实例或镜像更新。
+
+### 本批节点增量包与安装入口
+
+构建标识 `minecraft-runtime-20261213`。Windows 含 `minecraft.deployment 0.1.1`；Linux 同时含 `minecraft.deployment 0.1.1` 与 `process.docker 0.2.12`。原生 Runner、Java 和出站联网插件是所选路径的既有前置，不在本批包中。把目标平台的增量包与入口放在同一目录，不手工解包；Windows 双击入口，Linux 执行 `bash gsm-setup.sh`，选「安装 / 更新组件」。Linux 用镜像部署时选择两个新版插件，不要求补装宿主 Java。回退前先核对原任务，按同一入口恢复以前的插件制品并刷新能力。
+
+| 平台 | 本批制品 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [节点增量包](<../../GSM-agent/target/delivery/minecraft-runtime-20261213/windows/gsm-plugins-windows-x86_64.zip>) | `dd8d8daa32edca179607c7fcab7e3cbb9dd4b78237472b9964fae360d8e75105` |
+| Windows x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/minecraft-runtime-20261213/windows/gsm-setup.exe>) | `2f84a20eacc7c60fb5880b6cb19c1eca0d026735bf22fbf7f28d4f394c202768` |
+| Linux x86_64 | [节点增量包](<../../GSM-agent/target/delivery/minecraft-runtime-20261213/linux/gsm-plugins-linux-x86_64.tar.gz>) | `593c3b4d395b6297a0d6eb11dda6c65f7764f16fd4d187f4b2073b0490d7e4f2` |
+| Linux x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/minecraft-runtime-20261213/linux/gsm-setup.sh>) | `be09f3fe6c608ee9fb5be3e15b065c4eb088b899e2c7406458618db4b670a196` |
+
+### 本批独立 Panel 与验证
+
+构建标识 `minecraft-runtime-20261213`，Panel `0.1.8`、SQLite schema `1`、面板升级协议 `1`。
+
+| 平台 | 独立 Panel | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Panel EXE](<../dist/minecraft-runtime-20261213/gsm-panel-windows-amd64.exe>) | `29da078c0a8c359ca76f77d3edd3fca962d749007832fd263a60235459621d68` |
+| Linux x86_64 | [Panel ELF](<../dist/minecraft-runtime-20261213/gsm-panel-linux-amd64>) | `bcb2973a3367b499de937135f72142b48997990001eb43836e60133448b69074` |
+
+**已构建交付，未实测。**
+
+- **节点自动化：** Windows 上 Minecraft 30 项、Docker 共享逻辑 6 项通过。安装器子进程与受管 JDK 维护锁实际交错，取消并确认退出后才重新取得锁；安全链接、越界和不可信回执有局部回归。Linux 两插件编译、定向 Clippy 和测试交叉链接通过，未运行 Linux 测试二进制。核对了包格式、清单、载荷摘要、amd64 架构和配套安装入口；Clippy 仍有既有警告。
+- **面板自动化：** Minecraft 后端定向回归连续 5 轮通过，覆盖原任务对账、旧回执、端口事务竞争、镜像身份变化与实例读回。OpenAPI 检查和 `go vet` 通过。Go 全量中既有单次计划任务时序用例 `TestInstanceScheduleDueRunConsumesOnceAndCompletesOneShot` 失败，排除该用例后其余通过。Web 418 项逻辑测试、类型检查及 Host／Remote 正式构建通过。两个独立程序均逐字节核对了 49 个嵌入资源，Windows `release-info` 自检通过。
+- **未验收：** 未运行真实浏览器、单节点／多节点端到端、Docker Engine、游戏安装与启动，也未替换在役服务。强制终止 Windows Worker 不等同于任务取消；若在安装器运行时强停，先核对原任务和宿主进程，再维护 JDK，不要默认子进程已经回收。
+
+## Minecraft Java 服务端部署
+
+> 以下是首批 `minecraft.deployment 0.1.0` 的历史说明与交付记录；新版按上节使用。
+
+- **节点准备。** Windows/Linux x86_64 节点使用 Agent ≥ `0.8.0`，安装并启用 `minecraft.deployment 0.1.0`，同时要求 `network.egress ≥ 0.1.0`、`process.native ≥ 0.3.5` 且原生 Runner 能创建实例和接管输入。节点增量包不包含这些既有依赖。把同平台增量包和安装入口放在同一目录；Windows 双击配套程序，Linux 执行 `bash gsm-setup.sh`，从「安装 / 更新组件」明确选中 Minecraft 插件。只升级插件，无需改系统 Java 或部署 Docker。
+- **部署入口。** 超级管理打开「游戏部署 → Minecraft Java」。单节点模式直接使用当前绑定节点；多节点先明确选定目标。确认节点检测通过后选择原版、Paper、Fabric 或 Forge 和 Minecraft 版本，可为后三者指定构建或加载器版本。不填构建时由节点选择上游推荐项。使用空的独立目录，不能选现有世界目录；Linux 默认使用节点文件授权根视图，也可明确选择节点可写的宿主绝对路径。选择内存和服务器配置，阅读并主动同意 [Minecraft EULA](https://aka.ms/MinecraftEULA) 后才提交。
+- **Java 与实例。** 空的 Java 路径使用该插件配置的 Java 或下载、校验并复用插件私有 Temurin JRE；不是「环境管理」的受管 JDK，也不会自动选系统 Java。手填时使用节点上的 Java 可执行文件绝对路径，节点检查主版本。部署完成后由面板登记普通原生实例，保持停止，需管理员自行启动。如果节点复用了已有 `server.properties`，表单参数未覆盖原文件。版本清单可使用 [MSL 开服器](https://www.mslmc.cn) 提供的服务，节点按实际可用性回退官方来源。
+- **异常及回退。** 连接中断或任务待核查时，从本页或任务中心按原操作编号查询；受理、下载完成都不是实例已登记。确认失败后先查原任务及目录，再决定使用新的空目录，不清理存档或重发结果未知的操作。只在所有原操作核清、任务卡与终态一致后回退面板，并先备份数据目录。旧面板不能继续核对 Minecraft 部署。回退节点插件或面板不会恢复、清除或重新部署已写入的文件与实例；不要用卸载插件代替实例或目录管理。
+
+### 节点制品
+
+构建标识 `minecraft-deployment-20261213`，Agent main `6adc7704`（[PR #3](https://github.com/GSManagerXZ/GSM-agent/pull/3)，合并提交 `882d2622`），两平台均含 `minecraft.deployment 0.1.0` 以及同批 `gsm-setup 0.1.0` 安装入口。
+
+| 平台 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [节点增量包](<../../GSM-agent/target/delivery/minecraft-deployment-20261213/windows/gsm-plugins-windows-x86_64.zip>) | `3615006dda152db9055a2ecb78ac9a38dad192dc042a9b3e66377b9f3e7a6aa8` |
+| Windows x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/minecraft-deployment-20261213/windows/gsm-setup.exe>) | `e22fb866cc943e8eab40594902e0696535046989581351651e7f6e2fee7293ff` |
+| Linux x86_64 | [节点增量包](<../../GSM-agent/target/delivery/minecraft-deployment-20261213/linux/gsm-plugins-linux-x86_64.tar.gz>) | `609a54c8d259f06eec19d6dc6240fb6dc76cca8a82606b3c1a8f311f6d541e80` |
+| Linux x86_64 | [同批安装入口](<../../GSM-agent/target/delivery/minecraft-deployment-20261213/linux/gsm-setup.sh>) | `d4beac8c240da1e0e9109e707498082298aa2932d395471c5c4bd0fbf4b229cc` |
+
+**已构建交付，未实测。** Windows 插件 27 项测试及原生参数边界 1 项通过；Linux 交叉检查及双平台发行编译通过。已核对包清单、插件依赖、载荷架构与摘要、Linux Worker 可执行权限和同批入口。没有安装节点、访问真实游戏下载源、运行安装器或启动实例。
+
+### 独立 Panel 制品与验证
+
+构建标识 `minecraft-deployment-20261213`，Panel `0.1.8`、SQLite schema `1`、面板升级协议 `1`。更新独立程序前核对在途操作，停止旧独立 Panel 并备份完整数据目录，按[独立运行](#独立运行)选择同平台新版并保留原 `GSM_PANEL_DATA_DIR` 和网络配置。回退时保留数据和原任务，不要重新初始化；本批独立程序不是受管离线包，不直接覆盖已安装的系统服务。
+
+| 平台 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立 Panel](<../dist/minecraft-deployment-20261213/gsm-panel-windows-amd64.exe>) | `c2149af7308f840bdc4faf1c5a530222e34765842b91ecfb1c77be069669ce82` |
+| Linux x86_64 | [独立 Panel](<../dist/minecraft-deployment-20261213/gsm-panel-linux-amd64>) | `2983438388c5255a46f39280358beeb1c623b67b98c620ec12e8830fb740ca63` |
+
+**已构建交付，未实测。** Go 全量、`go vet`、OpenAPI 路由/字段校验通过，Minecraft 定向回归连续五轮通过，覆盖权限、目录视图、原任务键、跨连接目录竞争和实例保存回执丢失。Web 410 项逻辑测试（新增 25 项）、类型检查及 Host/Remote 正式构建通过；已逐字节核对两平台程序内嵌的最终 Web 入口，并确认 Windows `release-info`。Web 构建仍有既有大分块、第三方 `eval` 与 MDX 警告。未启动面板服务、未用真实浏览器操作、未更新任何真实节点；真实单/多节点、下载、实例创建及启动待验收。
+
 ## 节点环境：卸载 Java JDK 与 Docker 项目镜像
 
 以下入口要求支持卸载的新版 Panel 和对应节点插件。超级管理在单节点模式打开顶栏「环境管理」，或在多节点模式打开「节点管理 → 所选节点 → 环境管理」，确认页面显示的是目标节点。旧节点只保留已有的安装、核验与更新功能。

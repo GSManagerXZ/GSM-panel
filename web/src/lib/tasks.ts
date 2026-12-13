@@ -164,6 +164,7 @@ const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'instance-file.download': '下载文件',
   'environment.java': 'JDK 安装',
   'environment.docker': '项目镜像安装',
+  'minecraft.install': 'Minecraft 服务端部署',
 };
 
 /** 排队中只是等待，不需要注意；已中断没有跑完，用琥珀色提示可能需要核对 */
@@ -265,9 +266,9 @@ const STEAM_BYTE_MESSAGE = /^(正在下载游戏|正在校验游戏文件|正在
 export function taskProgressView(task: TaskSummary, formatBytes: FormatBytes): ProgressView {
   const message = task.message.trim();
   const type = task.type.trim();
-  if (type.startsWith('environment.')) {
-    // 节点环境安装（JDK、项目镜像）与 Steam 同一口径：只认面板附在说明里的字节，
-    // 没有可信总量就只显示阶段与已下载字节，不给 0% 或估算百分比。
+  // 节点侧安装任务（JDK、项目镜像、Minecraft 服务端）把阶段、可信字节和操作编号附在说明里：
+  // 没有可信总量就只显示阶段与已下载字节，不给 0% 或估算百分比。
+  if (type.startsWith('environment.') || type === 'minecraft.install') {
     return task.status === 'succeeded' ? { percent: 100, message } : environmentTaskProgressView(message, formatBytes);
   }
   if (!type.startsWith('steam.')) {

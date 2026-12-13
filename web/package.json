@@ -21,6 +21,7 @@
     "test:logs": "node --test tests/instance-logs.test.mjs",
     "test:abort": "node --test tests/request-abort.test.mjs",
     "test:deploy": "node --test tests/game-deployments.test.mjs",
+    "test:minecraft": "node --test tests/minecraft-deployments.test.mjs",
     "test:ports": "node --test tests/port-pool.test.mjs",
     "test:schedules": "node --test tests/instance-schedules.test.mjs",
     "test:file-download": "node --test tests/node-file-download.test.mjs",
