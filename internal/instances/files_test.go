@@ -21,15 +21,15 @@ import (
 type filesTestGateway struct {
 	*catalogTestWire
 	task        func(node, plugin, action, request, task string) (instancewire.TaskResult, error)
-	transfer    func(string, string, map[string]any, bool, bool, time.Time, time.Time) (instancewire.FileTicket, error)
+	transfer    func(string, string, map[string]any, bool, bool, time.Time, time.Time, uint64) (instancewire.FileTicket, error)
 	transferGet func(string, string) (*pb.TransferStatus, error)
 }
 
 func (g filesTestGateway) Task(_ context.Context, node, plugin, action, request, task string) (instancewire.TaskResult, error) {
 	return g.task(node, plugin, action, request, task)
 }
-func (g filesTestGateway) CreateFileTransfer(_ context.Context, node, p string, b map[string]any, up, secure bool, now, until time.Time) (instancewire.FileTicket, error) {
-	return g.transfer(node, p, b, up, secure, now, until)
+func (g filesTestGateway) CreateFileTransfer(_ context.Context, node, p string, b map[string]any, up, secure bool, now, until time.Time, rate uint64) (instancewire.FileTicket, error) {
+	return g.transfer(node, p, b, up, secure, now, until, rate)
 }
 func (g filesTestGateway) FileTransferStatus(_ context.Context, node, id string) (*pb.TransferStatus, error) {
 	return g.transferGet(node, id)
@@ -278,13 +278,16 @@ func testRevokedTransferCredential(t *testing.T, mcp bool) {
 		}
 		return map[string]any{}, nil
 	}
-	w.transfer = func(node, p string, scope map[string]any, upload, secure bool, now, until time.Time) (instancewire.FileTicket, error) {
+	if _, _, err := s.db.SetNodeUserFileDownloadLimit(ctx, r.NodeID, 512); err != nil {
+		t.Fatal(err)
+	}
+	w.transfer = func(node, p string, scope map[string]any, upload, secure bool, now, until time.Time, rate uint64) (instancewire.FileTicket, error) {
 		expected := now.Add(fileAPIKeyTransferLimit)
 		if r.ExpiresAt != nil {
 			expected = *r.ExpiresAt
 		}
-		if node != r.NodeID || p != "x.dat" || !upload || secure || !reflect.DeepEqual(scope, binding) || !until.Equal(expected) {
-			t.Fatal(node, p, upload, secure, scope, until, expected)
+		if node != r.NodeID || p != "x.dat" || !upload || secure || rate != 0 || !reflect.DeepEqual(scope, binding) || !until.Equal(expected) {
+			t.Fatal(node, p, upload, secure, rate, scope, until, expected)
 		}
 		return instancewire.FileTicket{ID: "direct-id", URL: "http://node.test/token", ExpiresAt: now.Add(time.Minute)}, nil
 	}

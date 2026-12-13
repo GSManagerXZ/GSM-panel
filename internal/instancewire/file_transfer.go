@@ -6,15 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-var ErrFileMixedContent = errors.New("HTTPS 面板不能向 HTTP 节点直传；请使用 HTTPS 节点端点")
+var (
+	ErrFileMixedContent            = errors.New("HTTPS 面板不能向 HTTP 节点直传；请使用 HTTPS 节点端点")
+	ErrFileDownloadRateUnsupported = errors.New("未能确认节点支持实例下载限速，未签发票据；请检查节点连接或更新文件管理组件后重试")
+)
 
 type FileTicket struct {
 	ID        string
@@ -22,7 +27,7 @@ type FileTicket struct {
 	ExpiresAt time.Time
 }
 
-func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bound map[string]any, upload, securePanel bool, now, until time.Time) (FileTicket, error) {
+func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bound map[string]any, upload, securePanel bool, now, until time.Time, bytesPerSecond uint64) (FileTicket, error) {
 	envelope, err := json.Marshal(map[string]any{"scope": bound, "path": path, "expiresAt": until.Unix()})
 	if err != nil {
 		return FileTicket{}, err
@@ -39,6 +44,13 @@ func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bou
 		}
 		ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
 		defer cancel()
+		if !upload && bytesPerSecond != 0 {
+			generation, _ := bound["generation"].(string)
+			if !supportsFileDownloadRate(ctx, c, node, generation) {
+				return ErrFileDownloadRateUnsupported
+			}
+			req.MaxBytesPerSecond = &bytesPerSecond
+		}
 		granted, err := c.Transfers.CreateTransfer(ctx, req)
 		if err != nil {
 			return err
@@ -52,6 +64,46 @@ func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bou
 		return nil
 	})
 	return ticket, err
+}
+
+func supportsFileDownloadRate(ctx context.Context, c *agentclient.Client, node, generation string) bool {
+	if generation == "" || c.Node == nil || c.Invoke == nil || c.Transfers == nil {
+		return false
+	}
+	info, err := c.Node.GetNodeInfo(ctx, &emptypb.Empty{})
+	if err != nil || info.GetNodeId() != node || info.GetApiMajor() != 1 || info.GetApiMinor() < 6 {
+		return false
+	}
+	caps, err := c.Node.ListCapabilities(ctx, &emptypb.Empty{})
+	if err != nil {
+		return false
+	}
+	const stream = "/gsm.agent.v1.FileTransferService"
+	var files *pb.Capability
+	for _, p := range caps.GetPlugins() {
+		if slices.Contains(p.GetStreamingMethods(), stream) {
+			if files != nil || p.GetPluginId() != Files || p.GetGeneration() == 0 {
+				return false
+			}
+			files = p
+		}
+	}
+	for _, name := range []string{"file.instanceCapabilities", "file.instanceTransferRenew", "file.instanceTransferRevoke"} {
+		if !slices.ContainsFunc(files.GetActions(), func(a *pb.Action) bool { return a.GetName() == name && !a.GetAsynchronous() }) {
+			return false
+		}
+	}
+	// 在即将签票的同一连接复核文件插件和目录授权代次，不能只信版本号或旧探测结果。
+	req, err := request(Files, "file.instanceCapabilities", newRequestID(), nil)
+	if err != nil {
+		return false
+	}
+	reply, err := invoke(ctx, c, req)
+	if err != nil || reply.GetTask() != nil || reply.GetGeneration() != files.GetGeneration() || reply.GetPluginVersion() != files.GetPluginVersion() {
+		return false
+	}
+	fields := reply.GetOutput().GetFields()
+	return fields["version"].GetNumberValue() == 1 && fields["generation"].GetStringValue() == generation && MatchesDirectoryNode(node, fields["nodeId"].GetStringValue())
 }
 
 func (s *Service) FileTransferStatus(ctx context.Context, node, id string) (*pb.TransferStatus, error) {

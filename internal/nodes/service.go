@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"hash/fnv"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -49,13 +50,23 @@ type Input struct {
 }
 
 type connection struct {
-	client   *agentclient.Client
-	info     *pb.NodeInfo
-	target   *pb.PluginTarget
-	reason   string
-	lastSeen time.Time
-	next     time.Time
-	backoff  time.Duration
+	client       *agentclient.Client
+	info         *pb.NodeInfo
+	target       *pb.PluginTarget
+	reason       string
+	lastSeen     time.Time
+	next         time.Time
+	backoff      time.Duration
+	registration string
+	resources    resourcePoll
+}
+
+func (c *connection) bindRegistration(registration string) {
+	if c.registration != registration {
+		c.close()
+		c.registration, c.resources = registration, resourcePoll{}
+		c.reason, c.lastSeen, c.next, c.backoff = "", time.Time{}, time.Time{}, 0
+	}
 }
 
 type Service struct {
@@ -193,6 +204,7 @@ func (s *Service) Update(ctx context.Context, id string, in Input, authorize fun
 		return View{}, err
 	}
 	state := s.state(id)
+	state.bindRegistration(n.Registration)
 	setSteamDirectory := func(c *connection) error {
 		if in.SteamCMDDirectory == nil {
 			return nil
@@ -386,6 +398,7 @@ func (s *Service) refresh(ctx context.Context, n store.Node, c *connection, chec
 	if n.Maintenance {
 		return store.ErrNodeMaintenance
 	}
+	c.bindRegistration(n.Registration)
 	if c.client == nil {
 		client, err := s.dial(n.Endpoint, n.Token, n.Fingerprint)
 		if err != nil {
@@ -462,7 +475,16 @@ func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	defer s.connections.Range(func(k, v any) bool { defer s.lock(k.(string))(); v.(*connection).close(); return true })
+	var pruned time.Time
 	for {
+		from, _ := store.NodeResourceWindow(time.Now())
+		if from.After(pruned) && ctx.Err() == nil {
+			if err := s.db.PruneNodeResourceMinutes(ctx, from); err != nil {
+				slog.Error("清理过期节点资源历史失败；稍后重试", "error", err)
+			} else {
+				pruned = from
+			}
+		}
 		if nodes, err := s.db.Nodes(ctx); err == nil {
 			var wg sync.WaitGroup
 			slots := make(chan struct{}, 8)
@@ -473,14 +495,8 @@ func (s *Service) Run(ctx context.Context) {
 				slots <- struct{}{}
 				wg.Go(func() {
 					defer func() { <-slots }()
-					defer s.lock(n.ID)()
-					fresh, err := s.db.Node(ctx, n.ID)
-					if err != nil || fresh.Maintenance {
-						return
-					}
-					if c := s.state(n.ID); !time.Now().Before(c.next) {
-						_ = s.refresh(ctx, fresh, c, true)
-					}
+					fresh, target := s.pollNode(ctx, n.ID)
+					s.collectResources(ctx, fresh, target)
 				})
 			}
 			wg.Wait()
@@ -491,6 +507,20 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (s *Service) pollNode(ctx context.Context, id string) (store.Node, resourceTarget) {
+	defer s.lock(id)()
+	n, err := s.db.Node(ctx, id)
+	if err != nil || n.Maintenance {
+		return n, resourceTarget{}
+	}
+	c := s.state(id)
+	c.bindRegistration(n.Registration)
+	if !time.Now().Before(c.next) {
+		_ = s.refresh(ctx, n, c, true)
+	}
+	return n, c.resourceTarget(time.Now())
 }
 
 func rpcFailure(err error, write bool) error {

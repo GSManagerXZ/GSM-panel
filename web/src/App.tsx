@@ -55,7 +55,7 @@ interface RenderCallbacks {
 function renderPanelPage(location: PanelLocation, role: string, callbacks: RenderCallbacks): ReactNode {
   switch (location.route) {
     case 'dashboard':
-      return <DashboardPage />;
+      return <DashboardPage onNavigate={callbacks.onNavigate} />;
     case 'tasks':
       return <TasksPage />;
     case 'instances':

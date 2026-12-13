@@ -71,9 +71,10 @@ const OPS_ENTRIES: QuickEntry[] = [
 ];
 
 /**
- * 面板设置（严格只读）：
- * 启动配置（监听地址、TLS、数据目录、可信反代）由安装入口或环境变量管理，
- * 本页绝不提供假表单、保存按钮或写接口，仅提供运维快捷入口与当前运行环境只读事实。
+ * 面板设置：
+ * 启动配置（监听地址、TLS、数据目录、可信反代）仍由安装入口或环境变量管理，只读展示；
+ * 本页只做运维入口与运行环境事实汇总，不保存业务设置。节点级设置
+ * （普通用户文件下载限速、端口池等）在各节点详情中维护，写入绑定具体节点 ID。
  */
 export function SettingsPage({ onNavigate }: SettingsPageProps) {
   const { status } = useStatus();
@@ -98,16 +99,16 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
         title="面板设置"
         badge={
           <Tag size="small" type="ghost" color="grey">
-            只读运行视图
+            运行视图与运维入口
           </Tag>
         }
-        description="汇总面板运维快捷入口与当前运行环境只读事实。监听地址、TLS 证书、数据目录与可信反向代理配置由安装程序或环境变量维护，不在此处提供在线修改。"
+        description="汇总面板运维快捷入口与当前运行环境事实。节点级设置（如普通用户文件下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
       />
 
       <InlineNotice
         type="info"
-        title="本页严格只读"
-        description="为避免把宿主部署参数伪装成 Web 表单，本面板不提供可写的系统设置项；如需调整监听端口、HTTPS 或数据目录，请通过对应部署/安装入口修改后重启面板。"
+        title="系统运行参数仍只读"
+        description="监听地址、TLS 证书、数据目录与可信反向代理由安装入口或环境变量管理，本页不提供在线修改。"
       />
 
       <section className={styles.section} aria-label="运维快捷入口">

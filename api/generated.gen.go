@@ -939,19 +939,19 @@ func (e MCPStatusStatus) Valid() bool {
 
 // Defines values for NodeStatus.
 const (
-	Maintenance NodeStatus = "maintenance"
-	Offline     NodeStatus = "offline"
-	Online      NodeStatus = "online"
+	NodeStatusMaintenance NodeStatus = "maintenance"
+	NodeStatusOffline     NodeStatus = "offline"
+	NodeStatusOnline      NodeStatus = "online"
 )
 
 // Valid indicates whether the value is a known member of the NodeStatus enum.
 func (e NodeStatus) Valid() bool {
 	switch e {
-	case Maintenance:
+	case NodeStatusMaintenance:
 		return true
-	case Offline:
+	case NodeStatusOffline:
 		return true
-	case Online:
+	case NodeStatusOnline:
 		return true
 	default:
 		return false
@@ -1024,6 +1024,60 @@ func (e NodePortRowStatus) Valid() bool {
 	case NodePortRowStatusNeedsReview:
 		return true
 	case NodePortRowStatusReserved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodeResourceHistoryStepSeconds.
+const (
+	N60 NodeResourceHistoryStepSeconds = 60
+)
+
+// Valid indicates whether the value is a known member of the NodeResourceHistoryStepSeconds enum.
+func (e NodeResourceHistoryStepSeconds) Valid() bool {
+	switch e {
+	case N60:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodeResourceViewState.
+const (
+	NodeResourceViewStateAvailable   NodeResourceViewState = "available"
+	NodeResourceViewStateFailed      NodeResourceViewState = "failed"
+	NodeResourceViewStateMaintenance NodeResourceViewState = "maintenance"
+	NodeResourceViewStateNotReady    NodeResourceViewState = "notReady"
+	NodeResourceViewStateOffline     NodeResourceViewState = "offline"
+	NodeResourceViewStatePartial     NodeResourceViewState = "partial"
+	NodeResourceViewStateStale       NodeResourceViewState = "stale"
+	NodeResourceViewStateUnsupported NodeResourceViewState = "unsupported"
+	NodeResourceViewStateWaiting     NodeResourceViewState = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the NodeResourceViewState enum.
+func (e NodeResourceViewState) Valid() bool {
+	switch e {
+	case NodeResourceViewStateAvailable:
+		return true
+	case NodeResourceViewStateFailed:
+		return true
+	case NodeResourceViewStateMaintenance:
+		return true
+	case NodeResourceViewStateNotReady:
+		return true
+	case NodeResourceViewStateOffline:
+		return true
+	case NodeResourceViewStatePartial:
+		return true
+	case NodeResourceViewStateStale:
+		return true
+	case NodeResourceViewStateUnsupported:
+		return true
+	case NodeResourceViewStateWaiting:
 		return true
 	default:
 		return false
@@ -3243,6 +3297,12 @@ type NodeChange struct {
 	Token *string `json:"token,omitempty"`
 }
 
+// NodeFileDownloadSettings defines model for NodeFileDownloadSettings.
+type NodeFileDownloadSettings struct {
+	// UserFileDownloadLimitKiBps 普通用户从该节点发起的每笔实例文件下载上限（KiB/s），0 表示不限速。
+	UserFileDownloadLimitKiBps int64 `json:"userFileDownloadLimitKiBps"`
+}
+
 // NodeInstalledPlugin defines model for NodeInstalledPlugin.
 type NodeInstalledPlugin struct {
 	// CustomReload 是否由 Worker 原位重载；否则节点可重启相应 Worker。
@@ -3366,6 +3426,24 @@ type NodeInstanceOptions struct {
 type NodeInstanceOptionsInput struct {
 	// BasePath Windows 节点宿主的目录建议起点，不是强制工作根；Linux 不接受修改。
 	BasePath string `json:"basePath"`
+}
+
+// NodeMemoryModule defines model for NodeMemoryModule.
+type NodeMemoryModule struct {
+	// CapacityBytes 十进制字节数或 B/s；null 表示未取得。
+	CapacityBytes NodeResourceBytes `json:"capacityBytes"`
+
+	// ConfiguredSpeedMTs 配置传输速率，单位 MT/s。
+	ConfiguredSpeedMTs int `json:"configuredSpeedMTs"`
+
+	// PartNumber 固件报告的内存条料号，无则为 null。
+	PartNumber string `json:"partNumber"`
+
+	// SpeedMTs 额定传输速率，单位 MT/s。
+	SpeedMTs int `json:"speedMTs"`
+
+	// Type 内存类型，如 DDR5，无则为 null。
+	Type string `json:"type"`
 }
 
 // NodeMode 正式单节点或多节点模式；零节点按登记入口呈现。
@@ -3618,6 +3696,123 @@ type NodeRegistration struct {
 	// Token 节点安装入口提供的令牌，只用于接入验证，不在响应回显。
 	Token *string `json:"token,omitempty"`
 }
+
+// NodeResourceBytes 十进制字节数或 B/s；null 表示未取得。
+type NodeResourceBytes = string
+
+// NodeResourceHistory defines model for NodeResourceHistory.
+type NodeResourceHistory struct {
+	// From 第一个可返回的 UTC 分钟起点，包含。
+	From time.Time `json:"from"`
+
+	// Points 按时间升序的分钟样本，不为未采分钟补点。
+	Points []NodeResourcePoint `json:"points"`
+
+	// StepSeconds 历史时间步长，固定为 60 秒。
+	StepSeconds NodeResourceHistoryStepSeconds `json:"stepSeconds"`
+
+	// To 当前 UTC 分钟的下一分钟起点，不包含。
+	To time.Time `json:"to"`
+}
+
+// NodeResourceHistoryStepSeconds 历史时间步长，固定为 60 秒。
+type NodeResourceHistoryStepSeconds int
+
+// NodeResourcePercent 使用率百分比；null 表示未取得。
+type NodeResourcePercent = float64
+
+// NodeResourcePoint defines model for NodeResourcePoint.
+type NodeResourcePoint struct {
+	// At 该历史点对应的 UTC 分钟起点。
+	At time.Time `json:"at"`
+
+	// CpuUsagePercent 使用率百分比；null 表示未取得。
+	CpuUsagePercent NodeResourcePercent `json:"cpuUsagePercent"`
+
+	// MemoryUsagePercent 使用率百分比；null 表示未取得。
+	MemoryUsagePercent NodeResourcePercent `json:"memoryUsagePercent"`
+
+	// ReadBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+	ReadBytesPerSecond NodeResourceBytes `json:"readBytesPerSecond"`
+
+	// ReceiveBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+	ReceiveBytesPerSecond NodeResourceBytes `json:"receiveBytesPerSecond"`
+
+	// SendBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+	SendBytesPerSecond NodeResourceBytes `json:"sendBytesPerSecond"`
+
+	// WriteBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+	WriteBytesPerSecond NodeResourceBytes `json:"writeBytesPerSecond"`
+}
+
+// NodeResourceSample 最近一次宿主样本；尚未采集时为 null。
+type NodeResourceSample struct {
+	// Cpu 宿主 CPU 型号、整机使用率和各逻辑核心读数。
+	Cpu struct {
+		// Cores 各逻辑核心及使用率，单核无法计算时仍保留编号。
+		Cores []struct {
+			// Id 操作系统提供的逻辑核心标识。
+			Id string `json:"id"`
+
+			// UsagePercent 使用率百分比；null 表示未取得。
+			UsagePercent NodeResourcePercent `json:"usagePercent"`
+		} `json:"cores"`
+
+		// Model 处理器实际型号，系统未提供时为 null。
+		Model string `json:"model"`
+
+		// UsagePercent 使用率百分比；null 表示未取得。
+		UsagePercent NodeResourcePercent `json:"usagePercent"`
+	} `json:"cpu"`
+
+	// Disk 磁盘读取和写入速率，单位 B/s。
+	Disk struct {
+		// ReadBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+		ReadBytesPerSecond NodeResourceBytes `json:"readBytesPerSecond"`
+
+		// WriteBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+		WriteBytesPerSecond NodeResourceBytes `json:"writeBytesPerSecond"`
+	} `json:"disk"`
+
+	// Memory 物理内存总量、可用量、占用量及可获取的内存条信息。
+	Memory struct {
+		// AvailableBytes 十进制字节数或 B/s；null 表示未取得。
+		AvailableBytes NodeResourceBytes `json:"availableBytes"`
+
+		// Modules 固件提供的内存条规格，不包含序列号。
+		Modules []NodeMemoryModule `json:"modules"`
+
+		// TotalBytes 十进制字节数或 B/s；null 表示未取得。
+		TotalBytes NodeResourceBytes `json:"totalBytes"`
+
+		// UsedBytes 十进制字节数或 B/s；null 表示未取得。
+		UsedBytes NodeResourceBytes `json:"usedBytes"`
+	} `json:"memory"`
+
+	// Network 网络接收和发送速率，单位 B/s。
+	Network struct {
+		// ReceiveBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+		ReceiveBytesPerSecond NodeResourceBytes `json:"receiveBytesPerSecond"`
+
+		// SendBytesPerSecond 十进制字节数或 B/s；null 表示未取得。
+		SendBytesPerSecond NodeResourceBytes `json:"sendBytesPerSecond"`
+	} `json:"network"`
+}
+
+// NodeResourceView defines model for NodeResourceView.
+type NodeResourceView struct {
+	// Sample 最近一次宿主样本；尚未采集时为 null。
+	Sample NodeResourceSample `json:"sample"`
+
+	// SampledAt 面板估算的 UTC 采样时刻，使用收到回执的时刻减去节点样本年龄。
+	SampledAt time.Time `json:"sampledAt"`
+
+	// State 实时可用状态；等待、离线、维护、不可用或过期状态中的样本只能作旧值显示。
+	State NodeResourceViewState `json:"state"`
+}
+
+// NodeResourceViewState 实时可用状态；等待、离线、维护、不可用或过期状态中的样本只能作旧值显示。
+type NodeResourceViewState string
 
 // NodeUpgradeBatch defines model for NodeUpgradeBatch.
 type NodeUpgradeBatch struct {
@@ -4792,6 +4987,9 @@ type UpdateNodeJSONRequestBody = NodeChange
 // SetNodeConnectionJSONRequestBody defines body for SetNodeConnection for application/json ContentType.
 type SetNodeConnectionJSONRequestBody SetNodeConnectionJSONBody
 
+// SetNodeFileDownloadSettingsJSONRequestBody defines body for SetNodeFileDownloadSettings for application/json ContentType.
+type SetNodeFileDownloadSettingsJSONRequestBody = NodeFileDownloadSettings
+
 // SetNodeInstanceOptionsJSONRequestBody defines body for SetNodeInstanceOptions for application/json ContentType.
 type SetNodeInstanceOptionsJSONRequestBody = NodeInstanceOptionsInput
 
@@ -5019,6 +5217,12 @@ type ServerInterface interface {
 	// SetNodeConnection 维护下线或恢复连接
 	// (PUT /api/v1/nodes/{nodeId}/connection)
 	SetNodeConnection(c *gin.Context, nodeId NodePath)
+	// GetNodeFileDownloadSettings 读取该节点的普通用户文件下载限速
+	// (GET /api/v1/nodes/{nodeId}/file-download-settings)
+	GetNodeFileDownloadSettings(c *gin.Context, nodeId NodePath)
+	// SetNodeFileDownloadSettings 保存该节点的普通用户文件下载限速
+	// (PUT /api/v1/nodes/{nodeId}/file-download-settings)
+	SetNodeFileDownloadSettings(c *gin.Context, nodeId NodePath)
 	// ListNodeInstanceDirectories 分页预览节点的目录
 	// (GET /api/v1/nodes/{nodeId}/instance-directories)
 	ListNodeInstanceDirectories(c *gin.Context, nodeId NodePath, params ListNodeInstanceDirectoriesParams)
@@ -5052,6 +5256,12 @@ type ServerInterface interface {
 	// ListNodePorts 分页读取节点端口台账
 	// (GET /api/v1/nodes/{nodeId}/ports)
 	ListNodePorts(c *gin.Context, nodeId NodePath, params ListNodePortsParams)
+	// GetNodeResources 读取节点宿主最新资源样本
+	// (GET /api/v1/nodes/{nodeId}/resources)
+	GetNodeResources(c *gin.Context, nodeId NodePath)
+	// GetNodeResourceHistory 读取节点最近 24 小时资源历史
+	// (GET /api/v1/nodes/{nodeId}/resources/history)
+	GetNodeResourceHistory(c *gin.Context, nodeId NodePath)
 	// ListSteamAccounts 读取目标节点的 Steam 账号和当前账号
 	// (GET /api/v1/nodes/{nodeId}/steam-auth)
 	ListSteamAccounts(c *gin.Context, nodeId NodePath)
@@ -6787,6 +6997,56 @@ func (siw *ServerInterfaceWrapper) SetNodeConnection(c *gin.Context) {
 	siw.Handler.SetNodeConnection(c, nodeId)
 }
 
+// GetNodeFileDownloadSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeFileDownloadSettings(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeFileDownloadSettings(c, nodeId)
+}
+
+// SetNodeFileDownloadSettings operation middleware
+func (siw *ServerInterfaceWrapper) SetNodeFileDownloadSettings(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetNodeFileDownloadSettings(c, nodeId)
+}
+
 // ListNodeInstanceDirectories operation middleware
 func (siw *ServerInterfaceWrapper) ListNodeInstanceDirectories(c *gin.Context) {
 
@@ -7125,6 +7385,56 @@ func (siw *ServerInterfaceWrapper) ListNodePorts(c *gin.Context) {
 	}
 
 	siw.Handler.ListNodePorts(c, nodeId, params)
+}
+
+// GetNodeResources operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeResources(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeResources(c, nodeId)
+}
+
+// GetNodeResourceHistory operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeResourceHistory(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeResourceHistory(c, nodeId)
 }
 
 // ListSteamAccounts operation middleware
@@ -7969,11 +8279,15 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/instances/:id/resources", wrapper.GetInstanceResources)
 	router.GET(options.BaseURL+"/api/v1/panel/node-mode", wrapper.GetPanelNodeMode)
 	router.PUT(options.BaseURL+"/api/v1/panel/node-mode", wrapper.SetPanelNodeMode)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/file-download-settings", wrapper.GetNodeFileDownloadSettings)
+	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/file-download-settings", wrapper.SetNodeFileDownloadSettings)
 	router.GET(options.BaseURL+"/api/v1/nodes", wrapper.ListNodes)
 	router.POST(options.BaseURL+"/api/v1/nodes", wrapper.AddNode)
 	router.DELETE(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.RemoveNode)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.GetNode)
 	router.PATCH(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.UpdateNode)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/resources", wrapper.GetNodeResources)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/resources/history", wrapper.GetNodeResourceHistory)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/connection", wrapper.SetNodeConnection)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/port-pool", wrapper.GetNodePortPool)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/port-pool", wrapper.SetNodePortPool)

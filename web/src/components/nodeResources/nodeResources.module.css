@@ -1,0 +1,728 @@
+/* 节点资源监控：只使用 --semi-* 语义变量，跟随宿主明暗主题。 */
+
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.statusBar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.statusMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nodeName {
+  color: var(--semi-color-text-0);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.statusLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sampleTime {
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.skeletonBlock {
+  padding: 4px 0;
+}
+
+.emptyBlock {
+  padding: 18px 12px;
+  text-align: center;
+}
+
+.specGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.specCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 9px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.specCell dt {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.specCell dd {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.historyRange {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.metricGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
+}
+
+.metricHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.metricTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.metricIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  font-size: 13px;
+}
+
+.metric[data-tone='info'] .metricIcon {
+  background-color: var(--semi-color-info-light-default);
+  color: var(--semi-color-info);
+}
+
+.metric[data-tone='success'] .metricIcon {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  color: var(--semi-color-success);
+}
+
+.metric[data-tone='warning'] .metricIcon {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 16%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.metricLabel {
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.metricValue {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-width: 0;
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.metricSub {
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.metricMuted {
+  color: var(--semi-color-text-3);
+  font-weight: 500;
+}
+
+.ioValueGroup {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.ioValueGroup > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.receiveIcon {
+  color: var(--semi-color-success);
+}
+
+.sendIcon {
+  color: var(--semi-color-primary);
+}
+
+/* 图表 */
+
+.chartBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  margin-top: auto;
+}
+
+.chartLegend {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.legendDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--semi-color-primary);
+}
+
+.legendDot[data-tone='primary'] {
+  background-color: var(--semi-color-primary);
+}
+
+.legendDot[data-tone='info'] {
+  background-color: var(--semi-color-info);
+}
+
+.legendDot[data-tone='success'] {
+  background-color: var(--semi-color-success);
+}
+
+.legendDot[data-tone='warning'] {
+  background-color: var(--semi-color-warning);
+}
+
+.chartMeta {
+  margin-left: auto;
+  color: var(--semi-color-text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.chartBody {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chartAxis {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 52px;
+  height: 126px;
+  color: var(--semi-color-text-3);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.chartPlot {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chartSvg {
+  display: block;
+  width: 100%;
+  height: 126px;
+  overflow: visible;
+}
+
+.chartGridLine {
+  stroke: var(--semi-color-border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.85;
+}
+
+.chartLine {
+  fill: none;
+  stroke: var(--semi-color-primary);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chartLine[data-tone='primary'] {
+  stroke: var(--semi-color-primary);
+}
+
+.chartLine[data-tone='info'] {
+  stroke: var(--semi-color-info);
+}
+
+.chartLine[data-tone='success'] {
+  stroke: var(--semi-color-success);
+}
+
+.chartLine[data-tone='warning'] {
+  stroke: var(--semi-color-warning);
+}
+
+.chartArea {
+  fill: var(--semi-color-primary-light-default);
+  opacity: 0.72;
+}
+
+.chartArea[data-tone='primary'] {
+  fill: var(--semi-color-primary-light-default);
+}
+
+.chartArea[data-tone='info'] {
+  fill: var(--semi-color-info-light-default);
+}
+
+.chartArea[data-tone='success'] {
+  fill: var(--semi-color-success-light-default);
+}
+
+.chartArea[data-tone='warning'] {
+  fill: var(--semi-color-warning-light-default);
+}
+
+.chartTimeAxis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--semi-color-text-3);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.chartEmpty {
+  display: grid;
+  place-items: center;
+  min-height: 126px;
+  padding: 10px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-3);
+  font-size: 11.5px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* CPU 指标上的整组核心入口 */
+
+.coreTrigger {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--semi-color-primary);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.6;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.coreTrigger:hover {
+  color: var(--semi-color-primary-hover);
+}
+
+.coresPopover {
+  min-width: 220px;
+  max-width: min(460px, calc(100vw - 32px));
+  max-height: 360px;
+  overflow: auto;
+  padding: 2px 0;
+}
+
+.coresPopoverHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--semi-color-border);
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.coresPopoverList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 3px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coresPopoverItem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background-color: var(--semi-color-fill-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.coresPopoverId {
+  color: var(--semi-color-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coresPopoverValue {
+  color: var(--semi-color-text-0);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.coresPopoverValueMuted {
+  color: var(--semi-color-text-3);
+  white-space: nowrap;
+}
+
+.coresPopoverHint {
+  margin: 8px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* 逐核心与内存条 */
+
+.subhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.subTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.subMeta {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.coreBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.coreHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.coreGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.coreCell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.coreCell:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 42%, var(--semi-color-border));
+}
+
+.coreCellActive,
+.coreCell[aria-current='true'] {
+  border-color: var(--semi-color-primary);
+  background-color: var(--semi-color-primary-light-default);
+}
+
+.coreTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.coreId {
+  color: var(--semi-color-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.corePct {
+  color: var(--semi-color-text-0);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.coreBar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: var(--semi-color-fill-2);
+}
+
+.coreFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--semi-color-primary);
+  transition: width 200ms ease;
+}
+
+.coreCell[data-unknown='true'] .coreFill {
+  background-color: var(--semi-color-text-3);
+}
+
+.coreCell[data-unknown='true'] .corePct {
+  color: var(--semi-color-text-3);
+}
+
+.coreDetail {
+  min-height: 32px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.modulesBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.moduleList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moduleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.moduleName {
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.moduleSpec {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .metricGrid {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+
+  .chartMeta {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .statusBar {
+    align-items: flex-start;
+  }
+
+  .actions {
+    width: 100%;
+  }
+
+  .metric {
+    padding: 12px;
+  }
+
+  .metricHead {
+    align-items: flex-start;
+  }
+
+  .metricValue {
+    font-size: 13px;
+  }
+
+  .chartAxis {
+    width: 44px;
+  }
+
+  .coreGrid {
+    grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+  }
+
+  .moduleRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ioValueGroup {
+    align-items: flex-start;
+  }
+
+  .chartTimeAxis {
+    font-size: 9.5px;
+  }
+}

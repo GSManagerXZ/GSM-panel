@@ -44,13 +44,14 @@ type Node struct {
 	Maintenance       bool       `json:"-"`
 	LastSeenAt        *time.Time `json:"lastSeenAt,omitempty"`
 	SteamCMDDirectory string     `json:"steamcmdDirectory,omitempty"`
+	Registration      string     `json:"-"`
 }
 
-const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns, COALESCE((SELECT directory FROM panel_node_steamcmd WHERE node_id=panel_nodes.id),'')`
+const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns, COALESCE((SELECT directory FROM panel_node_steamcmd WHERE node_id=panel_nodes.id),''), (SELECT registration FROM panel_node_registrations WHERE node_id=panel_nodes.id)`
 
 func scanNode(row interface{ Scan(...any) error }) (n Node, err error) {
 	var seen int64
-	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen, &n.SteamCMDDirectory)
+	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen, &n.SteamCMDDirectory, &n.Registration)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNodeNotFound
 	}

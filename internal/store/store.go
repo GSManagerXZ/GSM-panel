@@ -150,7 +150,7 @@ CREATE TABLE IF NOT EXISTS user_login_state (
 		return fmt.Errorf("开始 SQLite 迁移事务失败：%w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema + nodeSchema + nodeUpgradeSchema + instanceSchema + portSchema + gamePresetSchema + steamSchema); err != nil {
+	if _, err := tx.Exec(schema + nodeSchema + nodeResourcesSchema + nodeUpgradeSchema + instanceSchema + portSchema + gamePresetSchema + steamSchema); err != nil {
 		return fmt.Errorf("初始化 SQLite 表失败：%w", err)
 	}
 	var version int
@@ -164,6 +164,9 @@ CREATE TABLE IF NOT EXISTS user_login_state (
 		if _, err := tx.Exec("INSERT INTO schema_version(version) VALUES (?)", SchemaVersion); err != nil {
 			return fmt.Errorf("写入 SQLite 迁移版本失败：%w", err)
 		}
+	}
+	if err := migrateNodeFileDownloadSettings(tx); err != nil {
+		return fmt.Errorf("迁移节点文件下载限速失败：%w", err)
 	}
 	if _, err := tx.Exec("DELETE FROM schema_version WHERE rowid NOT IN (SELECT MIN(rowid) FROM schema_version)"); err != nil {
 		return fmt.Errorf("清理重复的 SQLite 迁移标记失败：%w", err)

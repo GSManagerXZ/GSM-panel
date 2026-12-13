@@ -245,7 +245,19 @@ test('源码核验：说明与持续状态使用 InlineNotice，声明式 ToastN
   assert.deepEqual(offenders, []);
 
   const settings = fs.readFileSync(path.join(SRC_ROOT, 'pages', 'SettingsPage.tsx'), 'utf8');
-  assert.match(settings, /<InlineNotice[^>]*title="本页严格只读"/s);
+  // 下载限速已移到节点详情；面板设置只剩持续只读说明，必须继续用 InlineNotice。
+  assert.match(settings, /<InlineNotice[^>]*title="系统运行参数仍只读"/s);
+  assert.doesNotMatch(settings, /FileDownloadLimitCard/);
+
+  const nodeDetail = fs.readFileSync(
+    path.join(SRC_ROOT, 'pages', 'nodes', 'NodeDetail.tsx'),
+    'utf8',
+  );
+  // 节点详情必须按当前节点 ID 挂载限速卡片，换节点时重新挂载以免草稿与回执串节点。
+  assert.match(
+    nodeDetail,
+    /<FileDownloadLimitCard\s+key=\{node\.id\}\s+nodeId=\{node\.id\}\s+nodeName=\{node\.name\}\s*\/>/,
+  );
 });
 
 test('实例详情页隐藏全局顶部加载条，其它页面保持启用', () => {

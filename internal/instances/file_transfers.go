@@ -39,7 +39,7 @@ type FileTransferView struct {
 }
 
 type fileTransferGateway interface {
-	CreateFileTransfer(context.Context, string, string, map[string]any, bool, bool, time.Time, time.Time) (instancewire.FileTicket, error)
+	CreateFileTransfer(context.Context, string, string, map[string]any, bool, bool, time.Time, time.Time, uint64) (instancewire.FileTicket, error)
 	FileTransferStatus(context.Context, string, string) (*pb.TransferStatus, error)
 }
 
@@ -74,11 +74,20 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	if deadline == nil || deadline.Unix() <= now.Unix() {
 		return FileTransferTicket{}, fileConflict("本次会话或实例授权即将到期，未签发直传票据")
 	}
+	var bytesPerSecond uint64
+	if in.Direction == "download" && a.User.Role == "user" {
+		limit, err := s.db.NodeUserFileDownloadLimit(ctx, r.NodeID)
+		if err != nil {
+			s.lifecycleDiagnosticIf(ctx, "读取节点的普通用户文件下载限速失败", err)
+			return FileTransferTicket{}, fileConflict("无法读取所属节点的普通用户文件下载限速，未签发票据；请检查节点登记或稍后重试")
+		}
+		bytesPerSecond = uint64(limit) * 1024
+	}
 	receipt := newFileReceipt(a, r, uuid.NewString(), in.Direction)
 	receipt.FilePath = in.Path
-	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, *deadline)
-	if errors.Is(err, instancewire.ErrFileMixedContent) {
-		return FileTransferTicket{}, fileConflict(instancewire.ErrFileMixedContent.Error())
+	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, *deadline, bytesPerSecond)
+	if errors.Is(err, instancewire.ErrFileMixedContent) || errors.Is(err, instancewire.ErrFileDownloadRateUnsupported) {
+		return FileTransferTicket{}, fileConflict(err.Error())
 	}
 	if err != nil {
 		return FileTransferTicket{}, err

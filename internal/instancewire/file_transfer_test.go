@@ -13,6 +13,7 @@ import (
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type fileTransferStub struct {
@@ -50,11 +51,67 @@ func TestInstanceFileTransferWireScopeAndMixedContent(t *testing.T) {
 		return run(store.Node{Endpoint: "http://node.local"}, c)
 	})
 	scope := map[string]any{"generation": "g1"}
-	if _, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end); !errors.Is(err, ErrFileMixedContent) || calls != 0 {
+	if _, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end, 0); !errors.Is(err, ErrFileMixedContent) || calls != 0 {
 		t.Fatal("不能从 HTTPS 面板降级到 HTTP 节点签票", err, calls)
 	}
-	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, false, now, end); err != nil || got.ID != id || calls != 1 {
+	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, false, now, end, 0); err != nil || got.ID != id || calls != 1 {
 		t.Fatal(got, err, calls)
+	}
+}
+
+type rateNodeStub struct {
+	nodeStub
+	info *pb.NodeInfo
+}
+
+func (s rateNodeStub) GetNodeInfo(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.NodeInfo, error) {
+	return s.info, nil
+}
+
+func TestLimitedDownloadRequiresConfirmedNodeAndSendsExactRate(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	end := now.Add(30 * time.Second)
+	id := strings.Repeat("a", 32)
+	plugin := &pb.Capability{PluginId: Files, PluginVersion: "0.2.0", Generation: 2,
+		StreamingMethods: []string{"/gsm.agent.v1.FileTransferService"}, Actions: []*pb.Action{{Name: "file.instanceCapabilities"}, {Name: "file.instanceTransferRenew"}, {Name: "file.instanceTransferRevoke"}}}
+	n := rateNodeStub{nodeStub: nodeStub{caps: []*pb.Capability{plugin}}, info: &pb.NodeInfo{NodeId: "node", ApiMajor: 1, ApiMinor: 6}}
+	probe := `{"version":1,"nodeId":"node","generation":"bound"}`
+	var sent []*pb.CreateTransferRequest
+	c := &agentclient.Client{Node: n, Invoke: pluginStub(func(req *pb.InvokeRequest) (*pb.InvokeReply, error) {
+		if req.GetPluginId() != Files || req.GetAction() != "file.instanceCapabilities" || len(req.GetInput().GetFields()) != 0 {
+			t.Fatal(req)
+		}
+		return &pb.InvokeReply{RequestId: req.RequestId, Generation: 2, PluginVersion: "0.2.0", Output: fields(t, probe)}, nil
+	}), Transfers: fileTransferStub{create: func(req *pb.CreateTransferRequest) (*pb.TransferAccess, error) {
+		sent = append(sent, req)
+		return &pb.TransferAccess{TransferId: id, HttpsUrl: "http://node.local/gsm/file-transfer/" + id + "/" + strings.Repeat("b", 32), ExpiresAtUnixSeconds: end.Unix()}, nil
+	}}}
+	s := New(func(_ context.Context, _ string, run func(store.Node, *agentclient.Client) error) error {
+		return run(store.Node{Endpoint: "http://node.local"}, c)
+	})
+	issue := func(rate uint64) error {
+		_, err := s.CreateFileTransfer(t.Context(), "node", "world.dat", map[string]any{"generation": "bound"}, false, false, now, end, rate)
+		return err
+	}
+	rate := uint64(store.MaxUserFileDownloadLimitKiBps) * 1024
+	if err := issue(rate); err != nil || len(sent) != 1 || sent[0].GetMaxBytesPerSecond() != rate {
+		t.Fatal(sent, err)
+	}
+	probe = `{"version":1,"nodeId":"node","generation":"changed"}`
+	if err := issue(rate); !errors.Is(err, ErrFileDownloadRateUnsupported) || len(sent) != 1 {
+		t.Fatal("授权代次变化须拒绝", sent, err)
+	}
+	n.info.ApiMinor = 5
+	if err := issue(rate); !errors.Is(err, ErrFileDownloadRateUnsupported) || len(sent) != 1 {
+		t.Fatal("旧 API 须拒绝", sent, err)
+	}
+	n.info.ApiMinor = 6
+	plugin.Actions = plugin.Actions[:2]
+	if err := issue(rate); !errors.Is(err, ErrFileDownloadRateUnsupported) || len(sent) != 1 {
+		t.Fatal("缺少撤销能力须拒绝", sent, err)
+	}
+	if err := issue(0); err != nil || len(sent) != 2 || sent[1].MaxBytesPerSecond != nil {
+		t.Fatal("不限速不传限速字段", sent, err)
 	}
 }
 
