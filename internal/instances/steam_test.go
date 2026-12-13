@@ -500,7 +500,7 @@ func TestSteamLaunchPresetsRunGameDirectly(t *testing.T) {
 				if platform == "windows" {
 					dir = `C:\Games\game with spaces`
 				}
-				config := steamConfig(SteamCatalog{Platform: platform}, game, preset, dir)
+				config := steamConfig(SteamCatalog{Platform: platform}, game, preset, dir, "bridge")
 				if platform == "windows" {
 					program := preset.Program
 					if strings.HasPrefix(program, `.\`) {

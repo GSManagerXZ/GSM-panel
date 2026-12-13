@@ -61,6 +61,9 @@ export interface DeployStepGamesProps {
   typeId: string;
   loginMode: SteamLoginMode;
   selectedAccountId: string;
+  /** 单节点：目标自动绑定，节点摘要不再跳到已隐藏的节点步骤 */
+  targetBound?: boolean;
+  backLabel?: string;
   onJumpStep: (step: DeployWizardStep) => void;
   onReloadAll: () => void;
   onDeploySubmitted: (
@@ -85,6 +88,8 @@ export function DeployStepGames({
   typeId,
   loginMode,
   selectedAccountId,
+  targetBound = false,
+  backLabel,
   onJumpStep,
   onReloadAll,
   onDeploySubmitted,
@@ -143,7 +148,7 @@ export function DeployStepGames({
           <button
             type="button"
             className={styles.summaryPill}
-            onClick={() => onJumpStep(1)}
+            onClick={() => onJumpStep(targetBound ? 0 : 1)}
           >
             <span className={styles.summaryPillIcon} aria-hidden="true">
               <IconServer size="small" />
@@ -157,6 +162,11 @@ export function DeployStepGames({
                 </span>
               </span>
             </span>
+            {targetBound ? (
+              <Tag size="small" type="ghost" color="grey">
+                自动绑定
+              </Tag>
+            ) : null}
             <Tag size="small" type="light" color={ready ? 'green' : 'amber'}>
               {ready ? '就绪' : '未就绪'}
             </Tag>
@@ -423,7 +433,7 @@ export function DeployStepGames({
 
       <div className={styles.stepFooter}>
         <Button icon={<IconArrowLeft />} onClick={() => onJumpStep(2)}>
-          上一步：切换 Steam 账户
+          {backLabel ?? '上一步：切换 Steam 账户'}
         </Button>
         <span className={styles.stepFooterHint}>
           首次部署完成后实例保持停止，不会自动启动；缺少内置启动命令的条目需在部署弹窗中确认命令。

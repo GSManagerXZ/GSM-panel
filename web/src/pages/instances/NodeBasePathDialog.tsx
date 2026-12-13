@@ -19,13 +19,15 @@ import styles from './instances.module.css';
 interface NodeBasePathDialogProps {
   visible: boolean;
   onClose: () => void;
+  /** 单节点工作区直接带入目标节点；省略时仍从下拉选择 */
+  initialNodeId?: string;
 }
 
 /**
- * 管理员维护节点级「建议目录起点」。这是持久设置，只从实例列表的独立入口打开，
+ * 管理员维护节点级「建议目录起点」。这是持久设置，只从实例列表或单节点工作区的独立入口打开，
  * 不放进创建向导：向导的取消/后退不能改动任何节点配置。
  */
-export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps) {
+export function NodeBasePathDialog({ visible, onClose, initialNodeId }: NodeBasePathDialogProps) {
   const loadNodes = useCallback(() => nodesApi.list(), []);
   const nodesResource = useApiResource(loadNodes, 'instance-base-path-nodes');
   const [nodeId, setNodeId] = useState('');
@@ -41,11 +43,11 @@ export function NodeBasePathDialog({ visible, onClose }: NodeBasePathDialogProps
       setFailure(null);
       setSuccess(null);
       setSaving(false);
-      setNodeId('');
+      setNodeId((initialNodeId ?? '').trim());
       setValue('');
       appliedRef.current = '';
     }
-  }, [visible]);
+  }, [visible, initialNodeId]);
 
   useEffect(() => {
     const data = optionsResource.data;

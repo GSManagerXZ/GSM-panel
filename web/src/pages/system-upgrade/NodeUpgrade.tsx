@@ -37,6 +37,17 @@ interface NodeUpgradeProps {
   /** 提交中时告知页面锁住其他批次切换 */
   onBusyChange?: (busy: boolean) => void;
   onReset: () => void;
+  /**
+   * 单节点/预览：目标已由共享上下文绑定，不再列出独立节点选择；
+   * 仍保留组件、包摘要、兼容性与安装更新确认。
+   */
+  lockedNodeId?: string;
+  /** 目标撤销或模式读取失败时的阻断说明 */
+  lockedReason?: string;
+  /** 提交前核对节点模式/目标上下文；只用于新的提交，不影响原批次恢复 */
+  onBeforeSubmit?: (expectedSignature: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** 当前模式/目标上下文签名；用于发现确认期间的上下文变化 */
+  contextSignature?: string;
 }
 
 type TargetsPhase = 'idle' | 'loading' | 'ready' | 'error';
@@ -54,6 +65,10 @@ export function NodeUpgrade({
   onSubmissionUncertain,
   onBusyChange,
   onReset,
+  lockedNodeId,
+  lockedReason,
+  onBeforeSubmit,
+  contextSignature,
 }: NodeUpgradeProps) {
   const selectedComponentIds = useMemo(() => normalizeComponentIds(componentIds), [componentIds]);
   const selectionKey = selectedComponentIds.join('+');
@@ -72,9 +87,57 @@ export function NodeUpgrade({
   const [targetsReloadToken, setTargetsReloadToken] = useState(0);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
   const [rejectedText, setRejectedText] = useState<string | null>(null);
   const [blockedText, setBlockedText] = useState<string | null>(null);
+  /** 单节点被切换到新目标后必须显式确认，不能自动选中新目标等待提交 */
+  const [acknowledgedTarget, setAcknowledgedTarget] = useState<string | undefined>(lockedNodeId);
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
+  const [contextReview, setContextReview] = useState<string | null>(null);
+  const expectedSignatureRef = useRef(contextSignature ?? '');
+  const previousLockedRef = useRef(lockedNodeId);
   const submittingRef = useRef(false);
+
+  // 确认期间模式/目标上下文变化：先不提交，要求显式重新确认；在途提交保留回执
+  useEffect(() => {
+    if (submitting || verifyBusy) {
+      return;
+    }
+    if ((contextSignature ?? '') === expectedSignatureRef.current) {
+      return;
+    }
+    setContextReview(
+      '节点模式或目标在确认过程中发生变化。已提交的批次不受影响；本次先不提交，请复核目标、组件与包摘要后重新确认。',
+    );
+  }, [contextSignature, submitting, verifyBusy]);
+
+  useEffect(() => {
+    if (previousLockedRef.current === lockedNodeId) {
+      return;
+    }
+    const previous = previousLockedRef.current;
+    previousLockedRef.current = lockedNodeId;
+    setSelectedIds([]);
+    setRejectedText(null);
+    setBlockedText(null);
+    if (lockedNodeId !== undefined && previous !== undefined) {
+      setAcknowledgedTarget(undefined);
+      setLockedNotice(
+        `目标节点已从 ${previous} 变为 ${lockedNodeId}。已停止自动选中新目标；请复核组件、包摘要与兼容性后点「使用新目标继续」。`,
+      );
+      return;
+    }
+    setAcknowledgedTarget(lockedNodeId);
+    expectedSignatureRef.current = contextSignature ?? '';
+    setContextReview(null);
+    setLockedNotice(
+      previous !== undefined && lockedNodeId === undefined
+        ? '已退出单节点/临时预览：目标不再自动绑定，已清空已选节点，请重新选择目标后再确认。'
+        : previous === undefined && lockedNodeId !== undefined
+          ? `已进入单节点/临时预览：目标已自动绑定为 ${lockedNodeId}；请复核组件、包摘要与兼容性后再确认。`
+          : null,
+    );
+  }, [contextSignature, lockedNodeId]);
 
   useEffect(() => {
     if (!targetsEnabled) {
@@ -126,21 +189,37 @@ export function NodeUpgrade({
   }, [inspectionId, selectionKey, targets]);
 
   useEffect(() => {
-    onBusyChange?.(submitting);
+    onBusyChange?.(submitting || verifyBusy);
     return () => onBusyChange?.(false);
-  }, [onBusyChange, submitting]);
+  }, [onBusyChange, submitting, verifyBusy]);
 
   const eligibleTargets = useMemo(
     () => (targets?.targets ?? []).filter((target) => target.eligible),
     [targets],
   );
-  const selectedTargets = useMemo(
+  const lockedTarget = useMemo(
     () =>
-      (targets?.targets ?? []).filter(
-        (target) => target.eligible && selectedIds.includes(target.nodeId),
-      ),
-    [targets, selectedIds],
+      lockedNodeId === undefined
+        ? undefined
+        : (targets?.targets ?? []).find((target) => target.nodeId === lockedNodeId),
+    [lockedNodeId, targets],
   );
+  const lockedBlocked =
+    lockedNodeId !== undefined &&
+    (lockedReason !== undefined || lockedTarget === undefined || !lockedTarget.eligible);
+  const selectedTargets = useMemo(() => {
+    if (lockedNodeId !== undefined) {
+      return lockedTarget !== undefined &&
+        lockedTarget.eligible &&
+        lockedReason === undefined &&
+        acknowledgedTarget === lockedNodeId
+        ? [lockedTarget]
+        : [];
+    }
+    return (targets?.targets ?? []).filter(
+      (target) => target.eligible && selectedIds.includes(target.nodeId),
+    );
+  }, [acknowledgedTarget, lockedNodeId, lockedReason, lockedTarget, targets, selectedIds]);
   const selectedCount = selectedTargets.length;
   const allSelected = eligibleTargets.length > 0 && selectedCount === eligibleTargets.length;
   const someSelected = selectedCount > 0 && !allSelected;
@@ -214,12 +293,13 @@ export function NodeUpgrade({
     [onBatchCreated, onSubmissionUncertain],
   );
 
-  const confirmSubmit = useCallback(() => {
+  const confirmSubmit = useCallback(async () => {
     if (
       targets === undefined ||
       targetsPhase !== 'ready' ||
       submitting ||
-      submittingRef.current
+      submittingRef.current ||
+      verifyBusy
     ) {
       return;
     }
@@ -229,9 +309,33 @@ export function NodeUpgrade({
     if (!sameComponentSet(targets.componentIds, selectedComponentIds)) {
       return;
     }
+    if (lockedNodeId !== undefined && lockedBlocked) {
+      setBlockedText(lockedReason ?? '目标节点当前不可用于更新，本次没有提交。');
+      return;
+    }
+    if (contextReview !== null) {
+      setBlockedText('节点模式或目标在确认过程中发生变化，请先复核并重新确认上下文后再提交。');
+      return;
+    }
     const nodeIds = selectedTargets.map((target) => target.nodeId);
     if (nodeIds.length === 0) {
       return;
+    }
+    // 提交前核对确认开始时依据的模式/目标上下文；已受理批次与回执恢复不经过这里
+    if (onBeforeSubmit !== undefined) {
+      setVerifyBusy(true);
+      try {
+        const check = await onBeforeSubmit(expectedSignatureRef.current);
+        if (!check.ok) {
+          setBlockedText(check.reason ?? '提交前核对节点模式失败，本次没有提交。');
+          return;
+        }
+      } catch (error: unknown) {
+        setBlockedText(`提交前核对节点模式失败：${messageOf(error)}。本次没有提交。`);
+        return;
+      } finally {
+        setVerifyBusy(false);
+      }
     }
     const installs = installComponentsByNode(selectedComponentIds, selectedTargets);
     if (installs === undefined) {
@@ -262,6 +366,12 @@ export function NodeUpgrade({
     submitting,
     targets,
     targetsPhase,
+    lockedBlocked,
+    lockedNodeId,
+    lockedReason,
+    contextReview,
+    onBeforeSubmit,
+    verifyBusy,
   ]);
 
   const footerHint =
@@ -290,13 +400,21 @@ export function NodeUpgrade({
               </h3>
               {targets === undefined ? null : (
                 <span className={styles.sectionHint}>
-                  已选 <span className={pageStyles.mono}>{selectedCount}</span> /{' '}
-                  <span className={pageStyles.mono}>{eligibleTargets.length}</span> 台可用
+                  {lockedNodeId === undefined ? (
+                    <>
+                      已选 <span className={pageStyles.mono}>{selectedCount}</span> /{' '}
+                      <span className={pageStyles.mono}>{eligibleTargets.length}</span> 台可用
+                    </>
+                  ) : (
+                    <>单节点已自动绑定目标，不再列出其他节点</>
+                  )}
                 </span>
               )}
             </div>
             <div className={styles.nodeToolbarRight}>
-              {targets !== undefined && eligibleTargets.length > 0 ? (
+              {lockedNodeId === undefined &&
+              targets !== undefined &&
+              eligibleTargets.length > 0 ? (
                 <Checkbox
                   checked={allSelected}
                   indeterminate={someSelected}
@@ -332,63 +450,161 @@ export function NodeUpgrade({
                 重试
               </Button>
             </div>
-          ) : targets === undefined || targets.targets.length === 0 ? (
+          ) : targets === undefined || (lockedNodeId === undefined && targets.targets.length === 0) ? (
             <Empty title="暂无已登记节点" />
           ) : (
-            <ul className={styles.nodeList} aria-label="节点操作选择">
-              {targets.targets.map((target) => {
-                const reason = (target.reason ?? '').trim();
-                const eligible = target.eligible;
-                const operationMeta = nodeOperationMeta(target.operation);
-                const actionLabel = eligible ? operationMeta.label : '不可选';
-                const installList = normalizeComponentIds(target.installComponentIds ?? []);
-                const installText =
-                  target.operation === 'mixed' && installList.length > 0
-                    ? `首装：${installList.join('、')}`
-                    : '';
-                return (
-                  <li key={target.nodeId} className={styles.nodeItem}>
-                    <Checkbox
-                      className={styles.nodeChoice}
-                      checked={eligible && selectedIds.includes(target.nodeId)}
-                      disabled={!eligible || submitting}
-                      onChange={(event) => toggleNode(target.nodeId, event.target.checked === true)}
-                      aria-label={`选择节点 ${textOr(target.name, target.nodeId)}，${actionLabel}`}
-                      extra={
-                        reason !== '' ? (
-                          <span className={styles.nodeReason}>{reason}</span>
-                        ) : !eligible ? (
-                          <span className={styles.nodeReason}>当前不可选</span>
-                        ) : installText !== '' ? (
-                          <span className={`${styles.nodeReason} ${pageStyles.mono}`}>{installText}</span>
-                        ) : undefined
-                      }
-                    >
-                      <div className={styles.nodeChoiceContent}>
-                        <div className={styles.nodeChoiceHead}>
-                          <span className={styles.nodeName}>{textOr(target.name, '未命名节点')}</span>
-                          <Tag size="small" color={eligible ? operationMeta.tone : 'grey'}>
-                            {actionLabel}
-                          </Tag>
-                        </div>
-                        <div className={styles.nodeMeta}>
-                          <span className={pageStyles.mono}>{target.nodeId}</span>
-                          {target.os === undefined ? null : (
-                            <span>
-                              {platformLabel(target.os)}
-                              {target.arch === undefined ? '' : ` / ${target.arch}`}
-                            </span>
-                          )}
-                          {target.agentVersion === undefined ? null : (
-                            <span>Agent {target.agentVersion}</span>
-                          )}
-                        </div>
+            <>
+              {lockedNotice === null ? null : (
+                <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="status">
+                  <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+                  <div className={styles.inlineAlertBody}>
+                    <span className={styles.inlineAlertTitle}>目标已变化，需要重新确认</span>
+                    <p className={styles.inlineAlertText}>{lockedNotice}</p>
+                    {lockedNodeId !== undefined &&
+                    acknowledgedTarget !== lockedNodeId &&
+                    !lockedBlocked ? (
+                      <div className={styles.actions}>
+                        <Button
+                          size="small"
+                          type="primary"
+                          onClick={() => {
+                            setAcknowledgedTarget(lockedNodeId);
+                            expectedSignatureRef.current = contextSignature ?? '';
+                            setContextReview(null);
+                            setLockedNotice(null);
+                          }}
+                        >
+                          使用新目标继续
+                        </Button>
                       </div>
-                    </Checkbox>
-                  </li>
-                );
-              })}
-            </ul>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+
+              {contextReview === null ? null : (
+                <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="status">
+                  <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+                  <div className={styles.inlineAlertBody}>
+                    <span className={styles.inlineAlertTitle}>上下文已变化，需要重新确认</span>
+                    <p className={styles.inlineAlertText}>{contextReview}</p>
+                    <div className={styles.actions}>
+                      <Button
+                        size="small"
+                        type="primary"
+                        onClick={() => {
+                          expectedSignatureRef.current = contextSignature ?? '';
+                          setContextReview(null);
+                        }}
+                      >
+                        重新确认上下文
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {lockedNodeId !== undefined && lockedReason !== undefined ? (
+                <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="alert">
+                  <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+                  <div className={styles.inlineAlertBody}>
+                    <span className={styles.inlineAlertTitle}>目标节点暂不可提交</span>
+                    <p className={styles.inlineAlertText}>{lockedReason}</p>
+                  </div>
+                </div>
+              ) : null}
+
+              {lockedNodeId !== undefined && lockedTarget === undefined ? (
+                <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="status">
+                  <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+                  <div className={styles.inlineAlertBody}>
+                    <span className={styles.inlineAlertTitle}>目标节点不在可选列表</span>
+                    <p className={styles.inlineAlertText}>
+                      目标 <span className={pageStyles.mono}>{lockedNodeId}</span>{' '}
+                      当前不满足所选组件的要求，或已不在登记名册中；页面不会自动换目标。请按节点实际状态核对后再提交。
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              <ul
+                className={styles.nodeList}
+                aria-label={lockedNodeId === undefined ? '节点操作选择' : '自动绑定的目标节点'}
+              >
+                {(lockedNodeId === undefined
+                  ? targets.targets
+                  : lockedTarget === undefined
+                    ? []
+                    : [lockedTarget]
+                ).map((target) => {
+                  const reason = (target.reason ?? '').trim();
+                  const eligible = target.eligible;
+                  const operationMeta = nodeOperationMeta(target.operation);
+                  const actionLabel = eligible ? operationMeta.label : '不可选';
+                  const installList = normalizeComponentIds(target.installComponentIds ?? []);
+                  const installText =
+                    target.operation === 'mixed' && installList.length > 0
+                      ? `首装：${installList.join('、')}`
+                      : '';
+                  const content = (
+                    <div className={styles.nodeChoiceContent}>
+                      <div className={styles.nodeChoiceHead}>
+                        <span className={styles.nodeName}>{textOr(target.name, '未命名节点')}</span>
+                        <Tag size="small" color={eligible ? operationMeta.tone : 'grey'}>
+                          {actionLabel}
+                        </Tag>
+                        {lockedNodeId === undefined ? null : (
+                          <Tag size="small" type="ghost" color="grey">
+                            自动绑定
+                          </Tag>
+                        )}
+                      </div>
+                      <div className={styles.nodeMeta}>
+                        <span className={pageStyles.mono}>{target.nodeId}</span>
+                        {target.os === undefined ? null : (
+                          <span>
+                            {platformLabel(target.os)}
+                            {target.arch === undefined ? '' : ` / ${target.arch}`}
+                          </span>
+                        )}
+                        {target.agentVersion === undefined ? null : (
+                          <span>Agent {target.agentVersion}</span>
+                        )}
+                      </div>
+                      {reason !== '' ? (
+                        <span className={styles.nodeReason}>{reason}</span>
+                      ) : !eligible ? (
+                        <span className={styles.nodeReason}>当前不可选</span>
+                      ) : installText !== '' ? (
+                        <span className={`${styles.nodeReason} ${pageStyles.mono}`}>{installText}</span>
+                      ) : null}
+                    </div>
+                  );
+                  return (
+                    <li key={target.nodeId} className={styles.nodeItem}>
+                      {lockedNodeId === undefined ? (
+                        <Checkbox
+                          className={styles.nodeChoice}
+                          checked={eligible && selectedIds.includes(target.nodeId)}
+                          disabled={!eligible || submitting}
+                          onChange={(event) => toggleNode(target.nodeId, event.target.checked === true)}
+                          aria-label={`选择节点 ${textOr(target.name, target.nodeId)}，${actionLabel}`}
+                        >
+                          {content}
+                        </Checkbox>
+                      ) : (
+                        <div
+                          className={styles.nodeChoice}
+                          aria-label={`自动绑定目标 ${textOr(target.name, target.nodeId)}，${actionLabel}`}
+                        >
+                          {content}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
 
           {blockedText === null ? null : (
@@ -418,16 +634,34 @@ export function NodeUpgrade({
           重新上传
         </Button>
         <div className={styles.footerRight}>
-          {targetsEnabled ? <span className={styles.footerHint}>{footerHint}</span> : null}
+          {targetsEnabled ? (
+            <span className={styles.footerHint}>
+              {lockedNodeId === undefined
+                ? footerHint
+                : '单节点已绑定目标；确认后浏览器会把压缩包直接上传至该节点，不自动升级'}
+            </span>
+          ) : null}
           <Button
             type="primary"
             theme="solid"
             icon={<IconSend />}
-            loading={submitting}
-            disabled={!targetsEnabled || targetsPhase !== 'ready' || selectedCount === 0 || submitting}
-            onClick={confirmSubmit}
+            loading={submitting || verifyBusy}
+            disabled={
+              !targetsEnabled ||
+              targetsPhase !== 'ready' ||
+              selectedCount === 0 ||
+              submitting ||
+              verifyBusy ||
+              contextReview !== null ||
+              lockedBlocked
+            }
+            onClick={() => void confirmSubmit()}
           >
-            {selectedCount > 0 ? `确认更新（${selectedCount} 台）` : '确认更新'}
+            {selectedCount > 0
+              ? lockedNodeId === undefined
+                ? `确认更新（${selectedCount} 台）`
+                : '确认更新（目标节点）'
+              : '确认更新'}
           </Button>
         </div>
       </div>

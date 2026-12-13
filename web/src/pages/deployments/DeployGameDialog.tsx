@@ -12,10 +12,16 @@ import {
 } from '../../api/gameDeployments';
 import type { SteamAccounts } from '../../api/steamAuth';
 import { messageOf } from '../../lib/format';
+import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
 import {
+  BRIDGE_NETWORK_NOTICE,
+  HOST_NETWORK_NOTICE,
+  LEGACY_BRIDGE_NOTICE,
+  NO_BRIDGE_NOTICE,
   activeAccountOf,
   buildDeploymentInput,
   createRequestId,
+  deployNetworkModeDecision,
   deploymentFingerprint,
   gameLoginText,
   gameModeText,
@@ -23,8 +29,11 @@ import {
   isUncertainSubmitStatus,
   launchCommandState,
   launchPresetOf,
+  networkModeLabel,
   validateDeploymentDraft,
   validateLaunchCommand,
+  validateNetworkMode,
+  type DeployNetworkMode,
 } from './model';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -74,18 +83,30 @@ export function DeployGameDialog({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [loginMode, setLoginMode] = useState<'anonymous' | 'account'>('anonymous');
   const [accountId, setAccountId] = useState('');
+  const [networkMode, setNetworkMode] = useState<DeployNetworkMode | ''>('');
   const [startCommand, setStartCommand] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const requestRef = useRef<{ id: string; fingerprint: string } | null>(null);
+  const openContextRef = useRef<string | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const initialLoginRef = useRef({ mode: initialLoginMode, accountId: initialAccountId });
   initialLoginRef.current = { mode: initialLoginMode, accountId: initialAccountId };
 
+  const nodeMode = useNodeMode();
   const activeAccount = activeAccountOf(accounts);
   const accountList = accounts?.accounts ?? [];
+  const deploymentMode = nodeMode.view?.mode;
+  const previewActive = nodeMode.preview.active;
+  const networkDecision = deployNetworkModeDecision(game, {
+    mode: deploymentMode,
+    preview: previewActive,
+  });
+  const networkIssue = validateNetworkMode(networkDecision, networkMode);
+  const dockerNetwork = networkDecision.options.length > 0;
+  const targetBlockers = nodeMode.targetBlockers;
 
   useEffect(() => {
     if (!visible) {
@@ -101,11 +122,19 @@ export function DeployGameDialog({
     setPickerOpen(false);
     setLoginMode(preferred.mode);
     setAccountId(preferred.mode === 'account' ? preferred.accountId : '');
+    // 网络类型按打开时的正式模式/预览语境取默认；打开后不因后台刷新偷偷改写已选值
+    const networkDefaults = deployNetworkModeDecision(game, {
+      mode: nodeMode.view?.mode,
+      preview: nodeMode.preview.active,
+    });
+    setNetworkMode(networkDefaults.defaultMode ?? '');
     setStartCommand(game.startCommand ?? '');
     setError(null);
     setUncertain(false);
     setSubmitting(false);
     requestRef.current = null;
+    // 记住打开时依据的模式/目标上下文；提交时比较它，而不是点击时的新上下文
+    openContextRef.current = nodeMode.contextSignature();
   }, [visible, game.marketGameId, game.name, node.id, catalog.platform]);
 
   const launchPreset = launchPresetOf(game);
@@ -136,6 +165,16 @@ export function DeployGameDialog({
     if (submitting) {
       return;
     }
+    if (targetBlockers.length > 0) {
+      setError(targetBlockers.join(' '));
+      return;
+    }
+    if (nodeMode.target.source !== undefined && nodeMode.target.nodeId !== node.id) {
+      setError(
+        '目标节点已变化：本弹窗保留原目标，不会自动改用其他节点；请关闭后从当前目标重新打开部署弹窗。',
+      );
+      return;
+    }
     const draft = {
       nodeId: node.id,
       game,
@@ -147,6 +186,9 @@ export function DeployGameDialog({
       loginMode,
       accountId,
       startCommand,
+      networkMode: dockerNetwork ? networkMode : undefined,
+      deploymentMode,
+      preview: previewActive,
       nodeOs: (catalog.platform ?? '').trim() === '' ? node.os : catalog.platform,
     };
     const invalid = validateDeploymentDraft(draft);
@@ -167,6 +209,19 @@ export function DeployGameDialog({
     setSubmitting(true);
     setError(null);
     setUncertain(false);
+    // 比较弹窗打开时依据的模式/目标上下文；打开后变化则不提交，避免用点击时的新上下文接受旧草稿
+    const expected = openContextRef.current;
+    if (expected === null) {
+      setSubmitting(false);
+      setError('弹窗没有记录打开时的模式/目标上下文；本次没有提交，请关闭后重新打开。');
+      return;
+    }
+    const check = await nodeMode.verifyTargetContext(expected);
+    if (!check.ok) {
+      setSubmitting(false);
+      setError(check.reason ?? '提交前核对节点模式失败，本次没有提交。');
+      return;
+    }
     try {
       const accepted = await gameDeploymentsApi.create(built.payload);
       if (!visibleRef.current) {
@@ -218,7 +273,13 @@ export function DeployGameDialog({
             type="primary"
             theme="solid"
             loading={submitting}
-            disabled={submitting || uncertain || (!linux && (catalog.basePath ?? '').trim() === '')}
+            disabled={
+              submitting ||
+              uncertain ||
+              networkIssue !== undefined ||
+              targetBlockers.length > 0 ||
+              (!linux && (catalog.basePath ?? '').trim() === '')
+            }
             onClick={() => void submit()}
           >
             {uncertain ? '结果未确认' : '开始部署'}
@@ -248,9 +309,20 @@ export function DeployGameDialog({
           </dd>
         </div>
         <div>
-          <dt>端口</dt>
-          <dd>{gamePortsText(game.ports)}</dd>
+          <dt>{networkMode === 'host' ? '端口（说明）' : '端口映射'}</dt>
+          <dd>
+            {gamePortsText(game.ports)}
+            {networkMode === 'host' ? (
+              <span className={styles.metaMuted}> · host 直连宿主，不生成端口映射</span>
+            ) : null}
+          </dd>
         </div>
+        {dockerNetwork ? (
+          <div>
+            <dt>网络类型</dt>
+            <dd>{networkModeLabel(networkMode)}</dd>
+          </div>
+        ) : null}
       </dl>
 
       {(game.hint ?? '').trim() === '' ? null : <p className={styles.dialogHint}>{game.hint}</p>}
@@ -317,6 +389,57 @@ export function DeployGameDialog({
           </p>
         ) : null}
       </div>
+
+      {dockerNetwork ? (
+        <div className={styles.field}>
+          <span className={styles.fieldLabel}>Docker 网络类型</span>
+          <RadioGroup
+            type="button"
+            value={networkMode === '' ? undefined : networkMode}
+            aria-label="选择 Docker 网络类型"
+            disabled={submitting}
+            onChange={(event) => {
+              const value = String(event.target.value);
+              if (value === 'bridge' || value === 'host') {
+                setNetworkMode(value);
+                setError(null);
+              }
+            }}
+          >
+            {networkDecision.options.includes('bridge') ? (
+              <Radio value="bridge">桥接（bridge）</Radio>
+            ) : null}
+            {networkDecision.options.includes('host') ? (
+              <Radio value="host">主机（host）</Radio>
+            ) : null}
+          </RadioGroup>
+
+          {networkDecision.legacyBridgeOnly ? (
+            <InlineNotice type="info" description={LEGACY_BRIDGE_NOTICE} />
+          ) : null}
+
+          {networkDecision.requiresExplicitChoice && !networkDecision.legacyBridgeOnly ? (
+            <InlineNotice type="warning" description={NO_BRIDGE_NOTICE} />
+          ) : null}
+
+          {networkMode === 'host' ? (
+            <p className={pageStyles.fieldDesc}>{HOST_NETWORK_NOTICE}</p>
+          ) : networkMode === 'bridge' ? (
+            <p className={pageStyles.fieldDesc}>{BRIDGE_NETWORK_NOTICE}</p>
+          ) : null}
+
+          {networkIssue === undefined ? null : (
+            <p className={styles.fieldError} role="alert">
+              {networkIssue}
+            </p>
+          )}
+
+          <p className={pageStyles.fieldDesc}>
+            只对本次 Docker 首次部署生效；Windows 原生运行不显示也不提交该字段。网络类型参与请求指纹，
+            同一请求号重试时保持原配置。
+          </p>
+        </div>
+      ) : null}
 
       <div className={styles.field}>
         <span className={styles.fieldLabel}>Steam 登录方式</span>
@@ -421,6 +544,14 @@ export function DeployGameDialog({
           ，只影响之后新建的实例；已创建实例请在实例详情中修改。
         </p>
       </div>
+
+      {targetBlockers.length > 0 ? (
+        <InlineNotice
+          type="warning"
+          title="目标节点暂不可提交"
+          description={targetBlockers.join(' ')}
+        />
+      ) : null}
 
       {uncertain ? (
         <InlineNotice

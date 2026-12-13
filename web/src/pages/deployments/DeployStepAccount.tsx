@@ -32,6 +32,9 @@ export interface DeployStepAccountProps {
   onNotice: (tone: 'success' | 'warning' | 'danger', text: string) => void;
   onBack: () => void;
   onNext: () => void;
+  /** 单节点时可见步骤更少，由页面换算步骤序号与返回目标 */
+  stepText?: string;
+  backLabel?: string;
 }
 
 /**
@@ -53,6 +56,8 @@ export function DeployStepAccount({
   onNotice,
   onBack,
   onNext,
+  stepText,
+  backLabel,
 }: DeployStepAccountProps) {
   const accountList = accounts?.accounts ?? [];
   const selectedAccount = accountList.find((item) => item.accountId === selectedAccountId);
@@ -85,7 +90,7 @@ export function DeployStepAccount({
           </p>
         </div>
         <Tag size="small" type="light" color="blue">
-          第 3 步 / 共 4 步
+          {stepText ?? '第 3 步 / 共 4 步'}
         </Tag>
       </div>
 
@@ -193,7 +198,7 @@ export function DeployStepAccount({
 
       <div className={styles.stepFooter}>
         <Button icon={<IconArrowLeft />} onClick={onBack}>
-          上一步：目标节点与环境
+          {backLabel ?? '上一步：目标节点与环境'}
         </Button>
         <div className={styles.stepFooterRight}>
           <span className={styles.stepFooterHint}>

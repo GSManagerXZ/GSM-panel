@@ -20,7 +20,14 @@ CREATE TABLE IF NOT EXISTS panel_nodes (
 CREATE TABLE IF NOT EXISTS panel_node_steamcmd (
  node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,
  directory TEXT NOT NULL
-);`
+);
+CREATE TABLE IF NOT EXISTS panel_node_mode (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ multi INTEGER NOT NULL CHECK(multi IN (0,1)),
+ local_node_id TEXT REFERENCES panel_nodes(id) ON DELETE SET NULL
+);
+INSERT OR IGNORE INTO panel_node_mode(id,multi) VALUES(1,0);
+UPDATE panel_node_mode SET multi=1 WHERE id=1 AND multi=0 AND (SELECT COUNT(*) FROM panel_nodes)>1;`
 
 var (
 	ErrNodeNotFound    = errors.New("节点未登记")
@@ -76,8 +83,38 @@ func (s *Store) Node(ctx context.Context, id string) (Node, error) {
 }
 
 func (s *Store) AddNode(ctx context.Context, n Node, seen time.Time) error {
-	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_nodes(id,name,endpoint,token,fingerprint,last_seen_ns) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, n.ID, n.Name, n.Endpoint, n.Token, n.Fingerprint, seen.UnixNano())
-	return nodeChanged(r, err, ErrNodeExists)
+	_, err := s.RegisterNode(ctx, n, seen, false)
+	return err
+}
+
+// verifiedLocal 仅由已通过身份核对的本机安装路径传入。
+func (s *Store) RegisterNode(ctx context.Context, n Node, seen time.Time, verifiedLocal bool) (switchedToMulti bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `INSERT INTO panel_nodes(id,name,endpoint,token,fingerprint,last_seen_ns) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, n.ID, n.Name, n.Endpoint, n.Token, n.Fingerprint, seen.UnixNano())
+	if err := nodeChanged(r, err, ErrNodeExists); err != nil {
+		return false, err
+	}
+	if verifiedLocal {
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_node_mode SET local_node_id=? WHERE id=1`, n.ID); err != nil {
+			return false, err
+		}
+	}
+	r, err = tx.ExecContext(ctx, `UPDATE panel_node_mode SET multi=1 WHERE id=1 AND multi=0 AND (SELECT COUNT(*) FROM panel_nodes)>1`)
+	if err != nil {
+		return false, err
+	}
+	changed, err := r.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return changed > 0, nil
 }
 
 func (s *Store) UpdateNode(ctx context.Context, n Node) error {

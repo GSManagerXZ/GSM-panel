@@ -229,6 +229,11 @@
   outline: none;
 }
 
+/* 临时预览状态条：无内容时不占位 */
+.previewSlot:not(:empty) {
+  margin-bottom: 16px;
+}
+
 /* 克制切页淡入上移动效（210ms），reduced-motion 下自动关闭 */
 
 .pageEnter {

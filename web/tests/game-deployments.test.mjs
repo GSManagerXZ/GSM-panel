@@ -312,6 +312,8 @@ test('首次部署载荷显式带上匿名或账号登录', () => {
     directory: '/srv/gsm/terraria',
     startCommand: 'bash run.sh',
     login: { mode: 'anonymous' },
+    // 旧插件未声明网络能力：仍显式提交 bridge，由后端转换为隐式桥接
+    networkMode: 'bridge',
   });
   const account = buildDeploymentInput({ ...input, loginMode: 'account', accountId: ' acc-9 ' });
   assert.deepEqual(account.payload?.login, { mode: 'account', accountId: 'acc-9' });
@@ -702,9 +704,9 @@ test('部署弹窗不因建议目录后台刷新而重置已编辑草稿', () =>
   assert.match(resetDeps[1], /node\.id/);
   assert.match(resetDeps[1], /catalog\.platform/);
   assert.doesNotMatch(resetDeps[1], /startCommand/);
-  // 编辑命令后清掉旧错误提示，提交草稿里带当前命令
+  // 编辑命令后清掉旧错误提示，提交草稿里带当前命令、网络类型与平台
   assert.match(source, /setStartCommand\(value\);[\s\S]*?setError\(null\);/);
-  assert.match(source, /startCommand,\n\s+nodeOs:/);
+  assert.match(source, /startCommand,\n\s+networkMode:[\s\S]*?\n\s+nodeOs:/);
   // 预设状态只说明来源，不声称已验证；文件位置指向 Panel 数据目录
   assert.match(source, /来自游戏预设/);
   assert.match(source, /steam-launch-presets\.json/);

@@ -29,14 +29,15 @@ const rpcTimeout = 6 * time.Second
 
 type View struct {
 	store.Node
-	Status       string  `json:"status"`
-	Reason       string  `json:"reason,omitempty"`
-	BootID       string  `json:"bootId,omitempty"`
-	AgentVersion string  `json:"agentVersion,omitempty"`
-	APIMajor     uint32  `json:"apiMajor,omitempty"`
-	APIMinor     *uint32 `json:"apiMinor,omitempty"`
-	OS           string  `json:"os,omitempty"`
-	Arch         string  `json:"arch,omitempty"`
+	Status          string  `json:"status"`
+	Reason          string  `json:"reason,omitempty"`
+	BootID          string  `json:"bootId,omitempty"`
+	AgentVersion    string  `json:"agentVersion,omitempty"`
+	APIMajor        uint32  `json:"apiMajor,omitempty"`
+	APIMinor        *uint32 `json:"apiMinor,omitempty"`
+	OS              string  `json:"os,omitempty"`
+	Arch            string  `json:"arch,omitempty"`
+	SwitchedToMulti bool    `json:"-"`
 }
 
 type Input struct {
@@ -119,20 +120,20 @@ func (s *Service) Add(ctx context.Context, in Input, authorize func() error) (Vi
 }
 
 // AddLocal 由本机安装入口调用。重复登记同一节点时保留管理员的设置。
-func (s *Service) AddLocal(ctx context.Context, id string, in Input) (store.Node, bool, error) {
+func (s *Service) AddLocal(ctx context.Context, id string, in Input) (View, bool, error) {
 	if !nodeKey(id) {
-		return store.Node{}, false, ErrInvalid
+		return View{}, false, ErrInvalid
 	}
 	if n, err := s.db.Node(ctx, id); !errors.Is(err, store.ErrNodeNotFound) {
-		return n, false, err
+		return View{Node: n}, false, err
 	}
 	in.Name = "本机节点"
 	v, err := s.add(ctx, in, id, func() error { return nil })
 	if errors.Is(err, store.ErrNodeExists) {
 		n, err := s.db.Node(ctx, id)
-		return n, false, err
+		return View{Node: n}, false, err
 	}
-	return v.Node, err == nil, err
+	return v, err == nil, err
 }
 
 func (s *Service) add(ctx context.Context, in Input, expectedID string, authorize func() error) (View, error) {
@@ -163,19 +164,22 @@ func (s *Service) add(ctx context.Context, in Input, expectedID string, authoriz
 		return View{}, err
 	}
 	now := time.Now().UTC()
-	if err = s.db.AddNode(ctx, n, now); err != nil {
+	switched, err := s.db.RegisterNode(ctx, n, now, expectedID != "")
+	if err != nil {
 		return View{}, err
 	}
 	n.LastSeenAt = &now
 	if expectedID != "" {
-		return View{Node: n}, nil
+		return View{Node: n, SwitchedToMulti: switched}, nil
 	}
 	state := s.state(n.ID)
 	state.close()
 	state.client, state.info = c, info
 	state.lastSeen, state.next, state.reason, state.backoff = now, now, "", 0
 	keep = true
-	return view(n, state), nil
+	out := view(n, state)
+	out.SwitchedToMulti = switched
+	return out, nil
 }
 
 func (s *Service) Update(ctx context.Context, id string, in Input, authorize func() error) (View, error) {

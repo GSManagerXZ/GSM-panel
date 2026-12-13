@@ -47,6 +47,16 @@ export interface SteamMarketGame {
   docsUrl?: string;
   hint?: string;
   /**
+   * Docker 实例可选的网络类型；仅 Docker 条目返回。
+   * 旧节点插件未声明 Host 时缺省，Web 按可桥接处理并在确认窗说明。
+   */
+  networkModes?: ('bridge' | 'host')[];
+  /**
+   * 正式模式下确认窗的默认网络类型；由 Panel 按正式模式推导，可能因没有可用桥接而空。
+   * 预览与单节点偏好由 Web 按本轮规则处理，不覆盖服务端给出的可用集合。
+   */
+  defaultNetworkMode?: 'bridge' | 'host';
+  /**
    * 该游戏在当前平台的内置启动预设，部署弹窗的编辑框以它为初始值。
    * 可空字符串：空值表示清单没有可信命令，必须由用户填写后才能部署；
    * 不从 AppID、镜像或其它游戏推断。
@@ -93,6 +103,12 @@ export interface SteamDeploymentInput {
   /** 文件视图授权代次；与 directoryView=file 一起提交，手填路径时清除 */
   directoryGeneration?: string;
   login?: SteamDeploymentLogin;
+  /**
+   * Docker 首次部署的网络类型，Web 按确认窗的实际选择显式提交。
+   * 省略字段的旧客户端仍按正式模式求默认；旧节点提交 bridge 由后端转换为隐式桥接。
+   * 仅 Docker 接受；Windows 原生运行不显示也不提交该字段。
+   */
+  networkMode?: 'bridge' | 'host';
   /**
    * 部署完成后实例的启动命令，页面必须提交用户确认后的非空值。
    * 面板按空白和单双引号拆分程序与参数，不隐式经过 Shell；只影响最终实例，

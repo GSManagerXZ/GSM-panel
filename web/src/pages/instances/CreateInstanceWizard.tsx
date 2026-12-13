@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -32,6 +32,13 @@ import {
 } from '../../api/instances';
 import { useApiResource } from '../../hooks/useApiResource';
 import { messageOf } from '../../lib/format';
+import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
+import {
+  createWizardSteps,
+  shiftVisibleStep,
+  targetDisplayName,
+  visibleStepIndex,
+} from '../../state/nodeMode/model';
 import { useAssignableUsers } from './useAssignableUsers';
 import { useInstanceOptions } from './useInstanceOptions';
 import { AssignmentStep } from './AssignmentStep';
@@ -86,6 +93,14 @@ const STEP_KEYS = ['node', 'mode', 'workdir', 'config', 'assignment'] as const;
 
 type SubmitState = 'idle' | 'submitting' | 'polling' | 'failed' | 'uncertain';
 
+/** 节点模式/预览上下文快照：用于判断目标或语境是否变化 */
+interface WizardContextSnapshot {
+  key: string;
+  bound: boolean;
+  nodeId: string;
+  preview: boolean;
+}
+
 interface SummaryRowProps {
   label: string;
   children: ReactNode;
@@ -127,13 +142,30 @@ function wait(ms: number): Promise<void> {
  * 回执不明时保留草稿并给核对入口，不自动换请求编号重放。
  */
 export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: CreateInstanceWizardProps) {
-  const [draft, setDraft] = useState<WizardDraft>(() => newWizardDraft());
+  const nodeMode = useNodeMode();
+  const boundTarget = nodeMode.target.source !== undefined;
+  const boundNodeId = (nodeMode.target.nodeId ?? '').trim();
+  const boundNode = nodeMode.target.node;
+  const targetName = targetDisplayName(nodeMode.target);
+  const stepNumbers = useMemo(() => createWizardSteps(boundTarget), [boundTarget]);
+  const [draft, setDraft] = useState<WizardDraft>(() => {
+    const initial = newWizardDraft();
+    const bound = (nodeMode.target.nodeId ?? '').trim();
+    if (bound !== '') {
+      initial.nodeId = bound;
+    }
+    return initial;
+  });
   const [step, setStep] = useState(1);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [errorSummary, setErrorSummary] = useState<string[] | null>(null);
   const [dirOpen, setDirOpen] = useState(false);
   const [submitState, setSubmitState] = useState<SubmitState>('idle');
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [targetNotice, setTargetNotice] = useState<string | null>(null);
+  const [contextBlock, setContextBlock] = useState<string | null>(null);
+  const [contextReview, setContextReview] = useState<{ key: string; message: string } | null>(null);
+  const [submittedTarget, setSubmittedTarget] = useState<{ nodeId: string; name: string } | null>(null);
   const [operation, setOperation] = useState<InstanceOperationView | null>(null);
   const [requestId, setRequestIdState] = useState('');
   const requestIdRef = useRef('');
@@ -141,7 +173,16 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   const errorRef = useRef<HTMLDivElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const appliedNodeRef = useRef('');
+  const appliedContextRef = useRef<WizardContextSnapshot | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const submitStateRef = useRef(submitState);
+  submitStateRef.current = submitState;
   const wasMounted = useRef(false);
+
+  const contextKey = nodeMode.contextSignature();
+  const submissionInFlight =
+    submitState === 'submitting' || submitState === 'polling' || submitState === 'uncertain';
 
   const loadNodes = useCallback(() => nodesApi.list(), []);
   const nodesResource = useApiResource(loadNodes, 'instance-wizard-nodes');
@@ -166,6 +207,120 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     requestIdRef.current = value;
     setRequestIdState(value);
   }, []);
+
+  /**
+   * 统一处理模式/目标变化：在途（submitting/polling/uncertain）时保留原提交快照、编号与回执，
+   * 回到 idle 后再决定重置草稿或要求显式复核；同 ID 的单节点↔预览切换也会提示复核。
+   */
+  const applyContextChange = (
+    next: WizardContextSnapshot,
+    previous: WizardContextSnapshot | null,
+  ) => {
+    appliedContextRef.current = next;
+    if (submitStateRef.current === 'failed') {
+      setSubmitState('idle');
+      setSubmitError(null);
+    }
+    const currentDraft = draftRef.current;
+    if (next.bound && next.nodeId !== '') {
+      if (currentDraft.nodeId !== next.nodeId) {
+        appliedNodeRef.current = '';
+        setRequestId('');
+        setDraft((previousDraft) => ({ ...draftWithNode(previousDraft), nodeId: next.nodeId }));
+        setErrors({});
+        setErrorSummary(null);
+        setContextBlock(null);
+        setContextReview(null);
+        setStep(2);
+        setTargetNotice(
+          previous?.bound === true && previous.nodeId !== ''
+            ? `目标节点已变为「${targetName}」。已重置运行方式、工作目录、节点级参数与请求编号，请复核后再提交。`
+            : '已切换到单节点/临时预览：已按新目标重置节点相关草稿，请重新填写并复核后再提交。',
+        );
+        return;
+      }
+      // 同一目标 ID，但正式单节点↔预览、登记状态等上下文变化：保留草稿并要求显式复核
+      setContextReview({
+        key: next.key,
+        message: `节点模式或临时预览上下文已变化（目标仍为「${targetName}」${
+          previous?.preview !== next.preview ? '，临时预览状态发生变化' : ''
+        }）。草稿与请求编号已保留；请复核目标与草稿后再决定是否提交。`,
+      });
+      setTargetNotice(null);
+      return;
+    }
+    if (currentDraft.nodeId !== '') {
+      appliedNodeRef.current = '';
+      setRequestId('');
+      setDraft((previousDraft) => draftWithNode(previousDraft));
+      setErrors({});
+      setErrorSummary(null);
+      setContextBlock(null);
+      setContextReview(null);
+      setStep(1);
+      setTargetNotice(
+        '已退出单节点/临时预览：草稿中与节点相关的选择已重置，请重新选择目标并复核后再提交。',
+      );
+      return;
+    }
+    setContextReview({
+      key: next.key,
+      message: '节点模式已切换为多节点：目标不再自动绑定，请选择目标并重新核对草稿后再提交。',
+    });
+  };
+
+  // 上下文首次读取：单节点直接补上目标，不当作草稿变化；读取期间的变化留给在途/复核逻辑
+  useEffect(() => {
+    if (
+      nodeMode.view === undefined ||
+      nodeMode.nodesPhase === 'loading' ||
+      nodeMode.nodesPhase === 'idle'
+    ) {
+      return;
+    }
+    const next: WizardContextSnapshot = {
+      key: contextKey,
+      bound: boundTarget,
+      nodeId: boundNodeId,
+      preview: nodeMode.preview.active,
+    };
+    // 提交/轮询/回执未确认期间不动草稿与请求编号；回到 idle 时本 effect 会因依赖变化
+    // 用最新的 next 与已应用快照比较，既不丢回执，也不会把忙时经过的旧上下文（如 A→B→A）当成待应用目标
+    if (submissionInFlight) {
+      return;
+    }
+    const previous = appliedContextRef.current;
+    if (previous === null) {
+      appliedContextRef.current = next;
+      // 初次绑定只补空目标，不触碰原请求编号；已有草稿留给提交换目标校验
+      if (boundTarget && boundNodeId !== '' && draftRef.current.nodeId === '') {
+        appliedNodeRef.current = '';
+        setDraft((previousDraft) => ({ ...draftWithNode(previousDraft), nodeId: boundNodeId }));
+        setStep(2);
+      }
+      return;
+    }
+    if (previous.key === next.key) {
+      return;
+    }
+    applyContextChange(next, previous);
+  }, [
+    boundNodeId,
+    boundTarget,
+    contextKey,
+    nodeMode.nodesPhase,
+    nodeMode.preview.active,
+    nodeMode.view,
+    submissionInFlight,
+    targetName,
+  ]);
+
+  // 单节点语境从「运行方式」开始，节点步骤不再出现在可见步骤里
+  useEffect(() => {
+    if (boundTarget && step === 1) {
+      setStep(2);
+    }
+  }, [boundTarget, step]);
 
   useEffect(() => {
     return () => {
@@ -244,6 +399,13 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   const ctx = { options: nodeOptions, nodeOs: nodeOptions?.os, now: new Date() };
   const modeFeatures = featuresForMode(nodeOptions, draft.mode);
   const modes = availableModes(nodeOptions);
+  const targetMeta = boundNode === undefined ? undefined : nodeChoiceMeta(boundNode);
+  const submitBlockers = [
+    ...nodeMode.targetBlockers,
+    ...(targetMeta !== undefined && !targetMeta.selectable
+      ? [`目标节点当前不可用于创建：${targetMeta.reason ?? targetMeta.label}`]
+      : []),
+  ];
 
   const showErrors = (next: FieldErrors) => {
     setErrors(next);
@@ -252,7 +414,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   };
 
   const goToStep = (target: number) => {
-    if (busy || target < 1 || target > STEP_TITLES.length) {
+    if (busy || !stepNumbers.includes(target)) {
       return;
     }
     if (target < step) {
@@ -261,7 +423,9 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       setErrorSummary(null);
       return;
     }
-    for (let cursor = step; cursor < target; cursor += 1) {
+    // 单节点语境没有节点步骤，校验从运行方式开始
+    const first = boundTarget ? Math.max(2, step) : step;
+    for (let cursor = first; cursor < target; cursor += 1) {
       const stepErrors = validateWizardStep(cursor, draft, ctx);
       if (hasErrors(stepErrors)) {
         setStep(cursor);
@@ -296,14 +460,14 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     }
     setErrors({});
     setErrorSummary(null);
-    setStep((previous) => Math.min(previous + 1, STEP_TITLES.length));
+    setStep(shiftVisibleStep(stepNumbers, step, 1));
   };
 
   const handleBack = () => {
     if (busy) {
       return;
     }
-    setStep((previous) => Math.max(previous - 1, 1));
+    setStep(shiftVisibleStep(stepNumbers, step, -1));
     setErrors({});
     setErrorSummary(null);
   };
@@ -364,7 +528,20 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     if (busy) {
       return;
     }
-    for (let cursor = 1; cursor <= STEP_TITLES.length; cursor += 1) {
+    if (contextReview !== null) {
+      setContextBlock('节点模式或预览上下文已变化，请先确认已复核后再提交。');
+      return;
+    }
+    if (submitBlockers.length > 0) {
+      setContextBlock(submitBlockers.join(' '));
+      return;
+    }
+    if (boundTarget && draft.nodeId !== boundNodeId) {
+      setContextBlock('草稿目标与当前绑定的目标节点不一致，已停止提交；请刷新并复核草稿后重试。');
+      return;
+    }
+    const stepsToValidate = boundTarget ? [2, 3, 4, 5] : [1, 2, 3, 4, 5];
+    for (const cursor of stepsToValidate) {
       const stepErrors = validateWizardStep(cursor, draft, ctx);
       if (hasErrors(stepErrors)) {
         setStep(cursor);
@@ -376,13 +553,24 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     setRequestId(id);
     const build = buildCreatePayload(draft, id, ctx);
     if (!build.ok) {
-      setStep(1);
+      setStep(boundTarget ? 2 : 1);
       showErrors(build.errors);
       return;
     }
     setSubmitState('submitting');
     setSubmitError(null);
     setOperation(null);
+    setContextBlock(null);
+    setTargetNotice(null);
+    // 提交前经共享上下文刷新并比较草稿所依据的模式/目标，而非点击时的新上下文
+    const expectedContext = appliedContextRef.current?.key ?? contextKey;
+    const check = await nodeMode.verifyTargetContext(expectedContext);
+    if (!check.ok) {
+      setSubmitState('idle');
+      setContextBlock(check.reason ?? '提交前核对节点模式失败，本次没有提交。');
+      return;
+    }
+    setSubmittedTarget({ nodeId: build.payload.nodeId, name: draft.name.trim() });
     try {
       const accepted = await instancesApi.create(build.payload);
       const operationId = (accepted.id ?? '').trim() === '' ? id : accepted.id;
@@ -958,6 +1146,9 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           </div>
           <p className={styles.operationText}>
             {operation === null ? '正在读取原操作…' : `操作编号 ${operation.id}。`}
+            {submittedTarget === null
+              ? null
+              : ` 目标节点：${submittedTarget.name}（${submittedTarget.nodeId}），结果只属于本次提交。`}
             只有取得可信实例 ID 才算创建成功；页面只读取原操作，不会重新创建。
           </p>
           {operation?.steps === undefined || operation.steps.length === 0 ? null : (
@@ -1018,16 +1209,63 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             创建实例
           </Typography.Title>
           <p className={styles.wizardLede}>
-            前四步只维护草稿；最后一步提交。成功创建后实例为已停止状态，不自动启动游戏。取消不产生实例，
-            也不会创建目录。
+            各步骤只维护草稿，最后一步提交。单节点模式从运行方式开始并自动绑定目标；成功创建后实例为已停止状态，
+            不自动启动游戏。取消不产生实例，也不会创建目录。
           </p>
         </div>
       </div>
 
+      {boundTarget ? (
+        <section className={styles.targetStrip} aria-label="已绑定目标节点">
+          <div className={styles.targetStripMain}>
+            <span className={styles.fieldLabel}>目标节点</span>
+            <strong className={styles.targetName}>{targetName}</strong>
+            <span className={styles.mono}>{boundNodeId === '' ? '未返回节点 ID' : boundNodeId}</span>
+            <Tag size="small" type="light" color={nodeMode.preview.active ? 'amber' : 'blue'}>
+              {nodeMode.preview.active ? '临时预览目标' : '单节点目标'}
+            </Tag>
+            {targetMeta === undefined ? null : (
+              <Tag size="small" type="light" color={targetMeta.tone}>
+                {targetMeta.label}
+              </Tag>
+            )}
+          </div>
+          <p className={styles.fieldHelp}>
+            单节点模式已自动绑定目标，不再显示独立节点步骤；所有提交仍显式携带该节点 ID，绝不自动换目标。
+          </p>
+          {submitBlockers.length > 0 ? (
+            <InlineNotice
+              type="warning"
+              title="目标节点暂不可提交"
+              description={submitBlockers.join(' ')}
+            />
+          ) : null}
+        </section>
+      ) : null}
+
+      {targetNotice === null ? null : (
+        <InlineNotice
+          type="warning"
+          title="目标已变化，请复核草稿"
+          description={targetNotice}
+          onClose={() => setTargetNotice(null)}
+        />
+      )}
+
       <div className={styles.stepsBar}>
-        <Steps type="basic" size="small" current={step - 1} onChange={(index) => goToStep(index + 1)}>
-          {STEP_TITLES.map((title, index) => (
-            <Steps.Step key={STEP_KEYS[index]} title={title} />
+        <Steps
+          type="basic"
+          size="small"
+          current={visibleStepIndex(stepNumbers, step)}
+          onChange={(index) => {
+            const internal = stepNumbers[index];
+            if (internal !== undefined) {
+              goToStep(internal);
+            }
+          }}
+        >
+          {stepNumbers.map((internal) => (
+            <Steps.Step key={STEP_KEYS[internal - 1]} title={STEP_TITLES[internal - 1]} />
           ))}
         </Steps>
       </div>
@@ -1060,10 +1298,10 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                 {STEP_TITLES[step - 1]}
               </h2>
               <Tag size="small" type="light" color="grey">
-                步骤 {step} / {STEP_TITLES.length}
+                步骤 {visibleStepIndex(stepNumbers, step) + 1} / {stepNumbers.length}
               </Tag>
             </div>
-            {step === 1
+            {step === 1 && !boundTarget
               ? renderNodeStep()
               : step === 2
                 ? renderModeStep()
@@ -1075,6 +1313,35 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           </section>
 
           {renderOperation()}
+
+          {contextBlock === null ? null : (
+            <InlineNotice
+              type="warning"
+              title="本次没有提交"
+              description={contextBlock}
+              onClose={() => setContextBlock(null)}
+            />
+          )}
+
+          {contextReview === null ? null : (
+            <>
+              <InlineNotice
+                type="warning"
+                title="模式或目标上下文已变化，需要复核"
+                description={contextReview.message}
+              />
+              <div className={styles.rowActions}>
+                <Button
+                  onClick={() => {
+                    setContextReview(null);
+                    setContextBlock(null);
+                  }}
+                >
+                  已复核，继续提交
+                </Button>
+              </div>
+            </>
+          )}
 
           {submitState === 'uncertain' || submitState === 'failed' ? (
             <div className={styles.rowActions}>
@@ -1100,12 +1367,12 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                 : '取消不会产生实例或目录；离开后草稿不保存。'}
             </span>
             <div className={styles.footerActions}>
-              {step > 1 ? (
+              {step !== stepNumbers[0] ? (
                 <Button disabled={busy} onClick={handleBack}>
                   返回上一步
                 </Button>
               ) : null}
-              {step < STEP_TITLES.length ? (
+              {step !== stepNumbers[stepNumbers.length - 1] ? (
                 <Button theme="solid" type="primary" disabled={busy} onClick={handleNext}>
                   下一步
                 </Button>
@@ -1114,7 +1381,13 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                   theme="solid"
                   type="primary"
                   loading={busy}
-                  disabled={busy || submitState === 'failed' || submitState === 'uncertain'}
+                  disabled={
+                    busy ||
+                    submitState === 'failed' ||
+                    submitState === 'uncertain' ||
+                    submitBlockers.length > 0 ||
+                    contextReview !== null
+                  }
                   onClick={() => void handleSubmit()}
                 >
                   创建实例
@@ -1127,10 +1400,18 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         <aside className={styles.summary} aria-label="创建草稿摘要">
           <h2 className={styles.summaryTitle}>本次创建</h2>
           <dl className={styles.summaryList}>
-            <SummaryRow label="节点" step={1} disabled={busy} onJump={goToStep}>
+            <SummaryRow
+              label="节点"
+              step={boundTarget ? undefined : 1}
+              disabled={busy}
+              onJump={goToStep}
+            >
               {draft.nodeId === '' ? '未选择' : nodeName}
               {draft.nodeId === '' ? null : (
-                <span className={styles.summaryMeta}>{draft.nodeId}</span>
+                <span className={styles.summaryMeta}>
+                  {boundTarget ? `${nodeMode.preview.active ? '临时预览' : '单节点'} · ` : ''}
+                  {draft.nodeId}
+                </span>
               )}
             </SummaryRow>
             <SummaryRow label="方式" step={2} disabled={busy} onJump={goToStep}>

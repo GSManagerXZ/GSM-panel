@@ -167,7 +167,20 @@ func TestRegisteredIdentityMaintenanceAndPluginGuards(t *testing.T) {
 	if v, err = restarted.SetMaintenance(ctx, "node-a", false, permit); err != nil || v.Status != "online" {
 		t.Fatalf("恢复: %+v %v", v, err)
 	}
+	if mode, err := db.PanelNodeMode(ctx); err != nil || mode.LocalNodeID != "" {
+		t.Fatal("手工登记不能被当成本机", mode, err)
+	}
 	if _, err = restarted.Remove(ctx, "node-a", permit); err != nil {
 		t.Fatal(err)
+	}
+	local := Input{Endpoint: endpoint, Token: &replacement}
+	if _, added, err := restarted.AddLocal(ctx, "wrong-node", local); !errors.Is(err, ErrIdentity) || added {
+		t.Fatal("安装器报告的身份与 Agent 不符，不能登记", added, err)
+	}
+	if got, added, err := restarted.AddLocal(ctx, "node-a", local); err != nil || !added || got.ID != "node-a" {
+		t.Fatal(got, added, err)
+	}
+	if mode, err := db.PanelNodeMode(ctx); err != nil || mode.LocalNodeID != "node-a" || mode.SingleNodeID != "node-a" {
+		t.Fatal("已核实的本机节点未持久登记", mode, err)
 	}
 }

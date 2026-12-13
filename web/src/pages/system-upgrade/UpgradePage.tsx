@@ -33,6 +33,7 @@ import { InlineNotice } from '../../components/InlineNotice';
 import { useAsyncTasks } from '../../tasks/AsyncTasksProvider';
 import { useInspectionPolling } from '../../hooks/useInspectionPolling';
 import { formatBytes, messageOf } from '../../lib/format';
+import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
 import {
   INSPECTION_STORED_EVENT,
   PENDING_CLEARED_EVENT,
@@ -135,6 +136,10 @@ function initialActiveResult(): ActiveResult | null {
  */
 export function UpgradePage() {
   const { openDrawer: openAsyncTasks } = useAsyncTasks();
+  const nodeMode = useNodeMode();
+  const lockedNodeId = nodeMode.target.source !== undefined ? nodeMode.target.nodeId : undefined;
+  const lockedReason =
+    nodeMode.targetBlockers.length > 0 ? nodeMode.targetBlockers.join(' ') : undefined;
   const [selected, setSelected] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -645,7 +650,11 @@ export function UpgradePage() {
     <div className={pageStyles.page}>
       <PageHeader
         title="升级/安装插件"
-        description="上传发行包预检后分别确认面板或节点组件；本页也列出服务端保存的本人节点在途批次，可回到原批次继续或核对。"
+        description={
+          lockedNodeId === undefined
+            ? '上传发行包预检后分别确认面板或节点组件；本页也列出服务端保存的本人节点在途批次，可回到原批次继续或核对。'
+            : '单节点模式已自动绑定目标节点：节点组件不再单独选节点，但保留组件、包摘要、兼容性与安装更新确认；纯面板升级不需要目标节点。本页也列出在途批次，可回到原批次继续或核对。'
+        }
       />
 
       {staleNotice === null ? null : (
@@ -920,6 +929,10 @@ export function UpgradePage() {
                   inspectionId={inspection.inspectionId}
                   result={inspectionResult}
                   componentIds={selectedTarget?.kind === 'node' ? selectedTarget.componentIds : []}
+                  lockedNodeId={lockedNodeId}
+                  lockedReason={lockedReason}
+                  contextSignature={nodeMode.contextSignature()}
+                  onBeforeSubmit={async (expected) => nodeMode.verifyTargetContext(expected)}
                   onBatchCreated={handleNodeBatchCreated}
                   onSubmissionUncertain={handleNodeSubmissionUncertain}
                   onBusyChange={handleActionBusy}

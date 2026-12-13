@@ -7,6 +7,7 @@ import { ROUTE_TITLES, type PanelRoute } from '../routes';
 import { roleLabel } from '../status/labels';
 import { useAsyncTasks } from '../tasks/AsyncTasksProvider';
 import { ThemeMenu } from '../components/ThemeMenu';
+import { NodePreviewBanner } from '../components/NodePreviewBanner';
 import { TopNav } from './TopNav';
 import styles from './AppShell.module.css';
 
@@ -179,6 +180,9 @@ export function AppShell({
 
       <Layout.Content className={styles.content}>
         <div className={styles.inner} id="panel-main" tabIndex={-1}>
+          <div className={styles.previewSlot}>
+            <NodePreviewBanner />
+          </div>
           <div key={transitionKey ?? route} className={styles.pageEnter}>
             {children}
           </div>

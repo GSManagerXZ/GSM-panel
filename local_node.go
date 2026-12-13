@@ -47,12 +47,16 @@ func registerLocalNode(cfg config.Config, input io.Reader, output, diagnostics i
 		return err
 	}
 
+	label := "登记节点：「" + n.Name + "」"
+	if n.SwitchedToMulti {
+		label += "（自动切换到多节点模式）"
+	}
 	history, err := audit.Open(filepath.Join(cfg.DataDir, "audit.sqlite"), time.Duration(cfg.AuditRetentionDays)*24*time.Hour)
 	if err == nil {
 		defer history.Close()
 		err = history.Record(ctx, audit.Entry{
 			OccurredAt: started, Username: "本机安装器", Transport: "internal",
-			Operation: "addNode", OperationLabel: "登记节点：「" + n.Name + "」",
+			Operation: "addNode", OperationLabel: label,
 			TargetID: n.ID, Outcome: "success", DurationMS: time.Since(started).Milliseconds(),
 		})
 	}

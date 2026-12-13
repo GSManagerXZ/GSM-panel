@@ -47,6 +47,8 @@ export interface NodeWorkspaceProps {
   onNavigate: (route: PanelRoute) => void;
   onNotice: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
   onProbeSubmitted: (operation: SteamOperation) => void;
+  /** 提交前核对节点模式/目标上下文；只在新的探测提交前调用 */
+  onBeforeSubmit?: () => Promise<{ ok: boolean; reason?: string }>;
 }
 
 /**
@@ -66,6 +68,7 @@ export function NodeWorkspace({
   onNavigate,
   onNotice,
   onProbeSubmitted,
+  onBeforeSubmit,
 }: NodeWorkspaceProps) {
   const [basePathDraft, setBasePathDraft] = useState('');
   const [savingBasePath, setSavingBasePath] = useState(false);
@@ -132,6 +135,16 @@ export function NodeWorkspace({
     }
     setProbing(true);
     try {
+      if (onBeforeSubmit !== undefined) {
+        const check = await onBeforeSubmit();
+        if (!check.ok) {
+          onNotice(
+            'warning',
+            check.reason ?? '提交前核对节点模式失败，本次没有提交环境探测。',
+          );
+          return;
+        }
+      }
       const accepted = await gameDeploymentsApi.probeSteam({
         requestId: createRequestId(),
         nodeId: node.id,

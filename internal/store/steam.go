@@ -25,7 +25,10 @@ END;
 
 const steamActive = `status NOT IN ('succeeded','failed','cancelled')`
 
-var ErrSteamBusy = errors.New("原 Steam 操作或同目录操作尚未结束，请先核查原任务")
+var (
+	ErrSteamBusy            = errors.New("原 Steam 操作或同目录操作尚未结束，请先核查原任务")
+	ErrSteamNodeModeChanged = errors.New("面板节点模式已变更，未开始下载；请刷新并确认网络后重试")
+)
 
 type SteamRow struct {
 	ID, NodeID, InstanceID, DirectoryKey, Status string
@@ -73,7 +76,7 @@ func (s *Store) FinishSteamGame(ctx context.Context, row SteamRow, provider, rem
 	return tx.Commit()
 }
 
-func (s *Store) InsertSteamOperation(ctx context.Context, row SteamRow, steamcmd *string) error {
+func (s *Store) InsertSteamOperation(ctx context.Context, row SteamRow, steamcmd *string, defaultPanelMode string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -85,6 +88,15 @@ func (s *Store) InsertSteamOperation(ctx context.Context, row SteamRow, steamcmd
 	}
 	if exists {
 		return ErrSteamBusy
+	}
+	if defaultPanelMode != "" {
+		current, _, err := readPanelNodeMode(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if current.Mode != defaultPanelMode {
+			return ErrSteamNodeModeChanged
+		}
 	}
 	var maintenance bool
 	var currentDirectory string

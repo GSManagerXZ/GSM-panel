@@ -958,6 +958,24 @@ func (e NodeStatus) Valid() bool {
 	}
 }
 
+// Defines values for NodeMode.
+const (
+	Multi  NodeMode = "multi"
+	Single NodeMode = "single"
+)
+
+// Valid indicates whether the value is a known member of the NodeMode enum.
+func (e NodeMode) Valid() bool {
+	switch e {
+	case Multi:
+		return true
+	case Single:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NodePluginActionAction.
 const (
 	NodePluginActionActionDisable   NodePluginActionAction = "disable"
@@ -1237,6 +1255,24 @@ func (e SteamMarketGamePortsProtocol) Valid() bool {
 	case SteamMarketGamePortsProtocolTcp:
 		return true
 	case SteamMarketGamePortsProtocolUdp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamNetworkMode.
+const (
+	SteamNetworkModeBridge SteamNetworkMode = "bridge"
+	SteamNetworkModeHost   SteamNetworkMode = "host"
+)
+
+// Valid indicates whether the value is a known member of the SteamNetworkMode enum.
+func (e SteamNetworkMode) Valid() bool {
+	switch e {
+	case SteamNetworkModeBridge:
+		return true
+	case SteamNetworkModeHost:
 		return true
 	default:
 		return false
@@ -3332,6 +3368,9 @@ type NodeInstanceOptionsInput struct {
 	BasePath string `json:"basePath"`
 }
 
+// NodeMode 正式单节点或多节点模式；零节点按登记入口呈现。
+type NodeMode string
+
 // NodePluginAction defines model for NodePluginAction.
 type NodePluginAction struct {
 	// Action 要执行的插件生命周期动作。
@@ -3739,6 +3778,27 @@ type PanelLogPage struct {
 	Items []PanelLogEntry `json:"items"`
 }
 
+// PanelNodeMode defines model for PanelNodeMode.
+type PanelNodeMode struct {
+	// LocalNodeId 本机安装器已核实且仍登记的节点编号；无可信记录时省略。
+	LocalNodeId *string `json:"localNodeId,omitempty"`
+
+	// Mode 正式单节点或多节点模式；零节点按登记入口呈现。
+	Mode NodeMode `json:"mode"`
+
+	// NodeCount 登记节点总数，含离线和维护节点。
+	NodeCount int `json:"nodeCount"`
+
+	// SingleNodeId 仅正式单节点时提供的登记编号。
+	SingleNodeId *string `json:"singleNodeId,omitempty"`
+}
+
+// PanelNodeModeInput defines model for PanelNodeModeInput.
+type PanelNodeModeInput struct {
+	// Mode 正式单节点或多节点模式；零节点按登记入口呈现。
+	Mode NodeMode `json:"mode"`
+}
+
 // PanelUpgradeApplication defines model for PanelUpgradeApplication.
 type PanelUpgradeApplication struct {
 	// ArchiveSha256 已确认的整包 SHA-256。
@@ -3961,6 +4021,9 @@ type SteamDeploymentInput struct {
 	// Name 游戏或待创建实例的名称。
 	Name string `json:"name"`
 
+	// NetworkMode Linux 最终 Docker 游戏实例的网络模式，与 SteamCMD helper 无关。
+	NetworkMode *SteamNetworkMode `json:"networkMode,omitempty"`
+
 	// NodeId 已选目标节点的稳定编号。
 	NodeId string `json:"nodeId"`
 
@@ -4000,6 +4063,9 @@ type SteamMarketGame struct {
 	// AppId SteamCMD 服务端应用编号。
 	AppId string `json:"appId"`
 
+	// DefaultNetworkMode 正式模式下可自动选定的网络；须手动选择或 Windows 时省略。
+	DefaultNetworkMode *SteamNetworkMode `json:"defaultNetworkMode,omitempty"`
+
 	// DocsUrl 游戏文档链接。
 	DocsUrl *string `json:"docsUrl,omitempty"`
 
@@ -4020,6 +4086,9 @@ type SteamMarketGame struct {
 
 	// Name 游戏或待创建实例的名称。
 	Name string `json:"name"`
+
+	// NetworkModes 该游戏当前 Docker 配置实际支持的模式；Windows 省略。
+	NetworkModes *[]SteamNetworkMode `json:"networkModes,omitempty"`
 
 	// Platforms 清单归一化后的候选操作系统。
 	Platforms []string `json:"platforms"`
@@ -4048,6 +4117,9 @@ type SteamMarketGameMode string
 
 // SteamMarketGamePortsProtocol 传输协议。
 type SteamMarketGamePortsProtocol string
+
+// SteamNetworkMode Linux 最终 Docker 游戏实例的网络模式，与 SteamCMD helper 无关。
+type SteamNetworkMode string
 
 // SteamOperation defines model for SteamOperation.
 type SteamOperation struct {
@@ -4741,6 +4813,9 @@ type AddSteamAccountJSONRequestBody = SteamAuthInput
 // RespondSteamAuthJSONRequestBody defines body for RespondSteamAuth for application/json ContentType.
 type RespondSteamAuthJSONRequestBody = SteamAuthResponseInput
 
+// SetPanelNodeModeJSONRequestBody defines body for SetPanelNodeMode for application/json ContentType.
+type SetPanelNodeModeJSONRequestBody = PanelNodeModeInput
+
 // SubmitSystemUpgradeInspectionMultipartRequestBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
 type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspectionMultipartBody
 
@@ -5001,6 +5076,12 @@ type ServerInterface interface {
 	// GetOpenAPIDocument 读取当前版本的 API 文档
 	// (GET /api/v1/openapi.json)
 	GetOpenAPIDocument(c *gin.Context)
+	// GetPanelNodeMode 读取面板正式节点模式
+	// (GET /api/v1/panel/node-mode)
+	GetPanelNodeMode(c *gin.Context)
+	// SetPanelNodeMode 保存面板正式节点模式
+	// (PUT /api/v1/panel/node-mode)
+	SetPanelNodeMode(c *gin.Context)
 	// GetStatus 读取面板框架状态
 	// (GET /api/v1/status)
 	GetStatus(c *gin.Context)
@@ -7290,6 +7371,32 @@ func (siw *ServerInterfaceWrapper) GetOpenAPIDocument(c *gin.Context) {
 	siw.Handler.GetOpenAPIDocument(c)
 }
 
+// GetPanelNodeMode operation middleware
+func (siw *ServerInterfaceWrapper) GetPanelNodeMode(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetPanelNodeMode(c)
+}
+
+// SetPanelNodeMode operation middleware
+func (siw *ServerInterfaceWrapper) SetPanelNodeMode(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetPanelNodeMode(c)
+}
+
 // GetStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetStatus(c *gin.Context) {
 
@@ -7860,6 +7967,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-directories", wrapper.ListNodeInstanceDirectories)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/terminal", wrapper.GetInstanceTerminal)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/resources", wrapper.GetInstanceResources)
+	router.GET(options.BaseURL+"/api/v1/panel/node-mode", wrapper.GetPanelNodeMode)
+	router.PUT(options.BaseURL+"/api/v1/panel/node-mode", wrapper.SetPanelNodeMode)
 	router.GET(options.BaseURL+"/api/v1/nodes", wrapper.ListNodes)
 	router.POST(options.BaseURL+"/api/v1/nodes", wrapper.AddNode)
 	router.DELETE(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.RemoveNode)

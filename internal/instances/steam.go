@@ -22,6 +22,7 @@ type SteamRequest struct {
 	RequestID, NodeID, Action, InstanceID, MarketGameID, Name, Directory, LoginName, AccountID, LoginMode string
 	ConfirmReinstall                                                                                      bool
 	StartCommand                                                                                          *string `json:",omitempty"`
+	NetworkMode                                                                                           *string `json:",omitempty"`
 }
 
 type SteamView struct {
@@ -120,6 +121,10 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if v, err := replay(); !errors.Is(err, sql.ErrNoRows) {
 		return v, err
 	}
+	if in.NetworkMode != nil && (in.Action != "install" || *in.NetworkMode != "host" && *in.NetworkMode != "bridge") {
+		return SteamView{}, catalogInvalid("仅首次 Docker 游戏部署可选择 Host 或桥接网络")
+	}
+	var defaultPanelMode string
 	var existing Record
 	maintenance := in.Action == "update" || in.Action == "validate" || in.Action == "reinstall"
 	if maintenance {
@@ -258,12 +263,36 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			if in.LoginMode != "" && in.LoginMode != "anonymous" && in.LoginMode != "account" || (in.LoginMode == "account") != (op.AccountID != "") {
 				return SteamView{}, catalogInvalid("匿名登录不需要账号；账号登录必须指定节点账号")
 			}
+			var network string
+			if p.ProcessType == "docker" {
+				modes := steamDockerNetworks(c, g, p, op.Directory)
+				if in.NetworkMode == nil {
+					mode, err := s.db.PanelNodeMode(ctx)
+					if err != nil {
+						return SteamView{}, err
+					}
+					defaultPanelMode = mode.Mode
+					network = steamDefaultNetwork(defaultPanelMode, modes)
+					if network == "" && len(modes) > 0 {
+						return SteamView{}, catalogInvalid("该游戏的桥接端口映射不可用；请在部署确认中明确选择支持的网络方式")
+					}
+				} else {
+					network = *in.NetworkMode
+				}
+				if !slices.Contains(modes, network) {
+					return SteamView{}, catalogInvalid("该游戏在目标节点不支持所选网络或所需端口映射；未开始下载，请重新校验后改选")
+				}
+			} else if in.NetworkMode != nil {
+				return SteamView{}, catalogInvalid("Windows 原生游戏实例不支持 Docker 网络选择；请移除网络选项后重试")
+			}
 			op.RemoteID = operationID()
 			row.InstanceID = op.RemoteID
 			op.Ports = g.Ports
-			op.Config = steamConfig(c, g, p, op.Directory)
-			if err := instancewire.ValidateConfig(p.ProcessType, op.Config, c.caps); err != nil {
-				return SteamView{}, catalogInvalid(err.Error())
+			op.Config = steamConfig(c, g, p, op.Directory, network)
+			if p.ProcessType != "docker" {
+				if err := instancewire.ValidateConfig(p.ProcessType, op.Config, c.caps); err != nil {
+					return SteamView{}, catalogInvalid(err.Error())
+				}
 			}
 		} else {
 			if existing.Provider != op.Provider || existing.SteamAppID != op.AppID || catalogPathKey(c.Platform, existing.WorkDir) != row.DirectoryKey {
@@ -306,7 +335,10 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if c.Platform == "windows" {
 		tool = &c.node.SteamCMDDirectory
 	}
-	if err = s.db.InsertSteamOperation(ctx, row, tool); err != nil {
+	if err = s.db.InsertSteamOperation(ctx, row, tool, defaultPanelMode); err != nil {
+		if errors.Is(err, store.ErrSteamNodeModeChanged) {
+			return SteamView{}, fmt.Errorf("%w：%s", ErrConflict, err)
+		}
 		if errors.Is(err, store.ErrSteamBusy) {
 			if v, re := replay(); !errors.Is(re, sql.ErrNoRows) {
 				return v, re

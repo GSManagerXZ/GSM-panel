@@ -5,6 +5,7 @@ import {
   IconBox,
   IconCheckList,
   IconChevronDown,
+  IconComponent,
   IconFile,
   IconHistory,
   IconHome,
@@ -15,6 +16,7 @@ import {
   IconVersionStroked,
 } from '@douyinfe/semi-icons';
 import type { PanelRoute } from '../routes';
+import { useNodeMode } from '../state/nodeMode/NodeModeProvider';
 import styles from './TopNav.module.css';
 
 interface NavLeaf {
@@ -35,12 +37,6 @@ const USERS: NavLeaf = { key: 'users', label: '用户', icon: <IconUserGroup /> 
 
 const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
   {
-    title: '运维与资源',
-    items: [
-      { key: 'nodes', label: '节点管理', icon: <IconServer /> },
-    ],
-  },
-  {
     title: '系统与审计',
     items: [
       { key: 'settings', label: '面板设置', icon: <IconSetting /> },
@@ -57,6 +53,8 @@ const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
     ],
   },
 ];
+
+const NODE_SECTION_TITLE = '运维与资源';
 
 const USER_SETTINGS_SECTIONS: MenuSection[] = [
   {
@@ -77,14 +75,25 @@ interface TopNavProps {
 /**
  * 顶栏主导航（无全局侧栏）：
  * 严格按「概览 / 实例 / 游戏部署 / 用户 / 设置 ▾」排序（普通用户隐藏游戏部署与用户）；
- * 游戏部署仅超级管理可见，进入后第一步选择目标节点；
+ * 游戏部署仅超级管理可见，进入后选择目标节点（单节点模式下由共享上下文自动绑定）；
  * 节点管理、面板设置、升级/安装插件、操作审计、面板日志及框架验证按角色分组收纳在「设置 ▾」中；
+ * 单节点（含临时预览）时「节点管理」改称「插件」，直接落到目标节点的插件区；
  * 异步任务由顶栏左上角按钮打开右侧抽屉，不放在设置下拉内；
  * API 接口页（#/api）不放入顶栏，仅从个人中心对应卡片一键跳转进入。
  */
 export function TopNav({ route, role, onNavigate }: TopNavProps) {
   const isAdmin = role === 'admin';
-  const sections = isAdmin ? ADMIN_SETTINGS_SECTIONS : USER_SETTINGS_SECTIONS;
+  const { view, preview } = useNodeMode();
+  const singleNodeView = isAdmin && (preview.active || view?.mode === 'single');
+  const nodeSection: MenuSection = {
+    title: NODE_SECTION_TITLE,
+    items: [
+      singleNodeView
+        ? { key: 'nodes', label: '插件', icon: <IconComponent /> }
+        : { key: 'nodes', label: '节点管理', icon: <IconServer /> },
+    ],
+  };
+  const sections = isAdmin ? [nodeSection, ...ADMIN_SETTINGS_SECTIONS] : USER_SETTINGS_SECTIONS;
   const settingsActive = sections.some((section) =>
     section.items.some((item) => item.key === route),
   );

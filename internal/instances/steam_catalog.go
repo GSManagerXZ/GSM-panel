@@ -134,9 +134,15 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		c.Ready = false
 		return c, catalogInvalid(err.Error())
 	}
-	sampleDir := "/data"
+	sampleDir, panelMode := "/data", ""
 	if c.Platform == "windows" {
 		sampleDir = c.node.SteamCMDDirectory
+	} else {
+		mode, err := s.db.PanelNodeMode(ctx)
+		if err != nil {
+			return c, err
+		}
+		panelMode = mode.Mode
 	}
 	for _, g := range games {
 		p, ok := g.LaunchPresets[c.Platform]
@@ -152,19 +158,49 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 			// 空命令不影响目录收录；这里只检查节点运行能力和默认端口。
 			p.Program = "gsm-launch-command-required"
 		}
-		if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir), c.caps) != nil {
+		item := map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint, "startCommand": command}
+		if p.ProcessType == "docker" {
+			modes := steamDockerNetworks(c, g, p, sampleDir)
+			if len(modes) == 0 {
+				continue
+			}
+			item["networkModes"] = modes
+			if selected := steamDefaultNetwork(panelMode, modes); selected != "" {
+				item["defaultNetworkMode"] = selected
+			}
+		} else if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir, ""), c.caps) != nil {
 			continue
 		}
 		if c.Platform == "linux" && g.LinuxNonRoot {
 			warning = strings.TrimSpace(warning + " 游戏以非 root 启动，请确认节点已导入含降权启动器的新版 steam-games-latest 镜像；游戏工作目录和 HOME 均在宿主机持久挂载内。")
 		}
-		warning = strings.TrimSpace(warning + " 未做实际游戏运行测试，请核对启动参数与运行依赖。")
-		c.Games = append(c.Games, map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint, "startCommand": command, "launchWarning": warning})
+		item["launchWarning"] = strings.TrimSpace(warning + " 未做实际游戏运行测试，请核对启动参数与运行依赖。")
+		c.Games = append(c.Games, item)
 	}
 	return c, a.check(true)
 }
 
-func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir string) map[string]any {
+func steamDockerNetworks(c SteamCatalog, g market.Game, p market.Preset, dir string) []string {
+	var modes []string
+	for _, network := range []string{"bridge", "host"} {
+		if instancewire.ValidateConfig("docker", steamConfig(c, g, p, dir, network), c.caps) == nil {
+			modes = append(modes, network)
+		}
+	}
+	return modes
+}
+
+func steamDefaultNetwork(panelMode string, modes []string) string {
+	if panelMode == store.SingleNode && slices.Contains(modes, "host") {
+		return "host"
+	}
+	if slices.Contains(modes, "bridge") {
+		return "bridge"
+	}
+	return ""
+}
+
+func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir, network string) map[string]any {
 	if c.Platform == "windows" {
 		program := p.Program
 		if strings.HasPrefix(program, `.\`) {
@@ -176,9 +212,16 @@ func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir string) map
 	if g.LinuxNonRoot {
 		args = append([]string{steamRunNonRoot}, args...)
 	}
+	config := map[string]any{"mode": "docker", "image": steamImage, "args": args, "workingDir": "/data/server", "mounts": []any{map[string]any{"source": dir, "target": "/data"}}}
+	if network == "host" {
+		config["networkMode"] = network
+		return config
+	}
+	// 省略 networkMode 表示桥接，兼容未声明此字段的旧 Docker 插件。
 	ports := []any{}
 	for _, port := range g.Ports {
 		ports = append(ports, map[string]any{"hostPort": port.Port, "containerPort": port.Port, "protocol": port.Protocol})
 	}
-	return map[string]any{"mode": "docker", "image": steamImage, "args": args, "workingDir": "/data/server", "mounts": []any{map[string]any{"source": dir, "target": "/data"}}, "ports": ports}
+	config["ports"] = ports
+	return config
 }

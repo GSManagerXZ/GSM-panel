@@ -196,7 +196,7 @@ func TestSteamDeploymentRejectsInvalidCommandsBeforeDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := steamConfig(SteamCatalog{Platform: "windows"}, market.Game{}, p, `C:\Games\chosen path`)
+	cfg := steamConfig(SteamCatalog{Platform: "windows"}, market.Game{}, p, `C:\Games\chosen path`, "")
 	if cfg["program"] != `C:\Games\chosen path\server name.exe` || !reflect.DeepEqual(cfg["args"], []string{"--world", "My World"}) {
 		t.Fatal("Windows 命令或目录边界丢失", cfg)
 	}

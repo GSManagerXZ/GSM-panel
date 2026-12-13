@@ -32,6 +32,8 @@ export interface DeployStepNodeProps {
   onNavigate: (route: PanelRoute) => void;
   onNotice: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
   onProbeSubmitted: (operation: SteamOperation) => void;
+  /** 提交前核对节点模式/目标上下文（仅新的探测提交） */
+  onBeforeProbe?: () => Promise<{ ok: boolean; reason?: string }>;
   onBack: () => void;
   onNext: () => void;
 }
@@ -59,6 +61,7 @@ export function DeployStepNode({
   onNavigate,
   onNotice,
   onProbeSubmitted,
+  onBeforeProbe,
   onBack,
   onNext,
 }: DeployStepNodeProps) {
@@ -216,6 +219,7 @@ export function DeployStepNode({
           onNavigate={onNavigate}
           onNotice={onNotice}
           onProbeSubmitted={onProbeSubmitted}
+          onBeforeSubmit={onBeforeProbe}
         />
       )}
 

@@ -3,6 +3,7 @@ import { Spin } from '@douyinfe/semi-ui';
 import { SessionProvider, useSession } from './auth/SessionProvider';
 import { StatusProvider } from './status/StatusProvider';
 import { AsyncTasksProvider } from './tasks/AsyncTasksProvider';
+import { NodeModeProvider } from './state/nodeMode/NodeModeProvider';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { TopLoadingBar } from './components/TopLoadingBar';
 import { AppShell } from './layout/AppShell';
@@ -187,24 +188,26 @@ function SessionGate() {
     content = (
       <StatusProvider>
         <AsyncTasksProvider onNavigate={handleNavigate}>
-          <AppShell
-            route={location.route}
-            transitionKey={transitionKey}
-            title={title}
-            role={user.role}
-            onNavigate={handleNavigate}
-          >
-            {renderPanelPage(location, user.role, {
-              onOpenInstance: handleOpenInstance,
-              onInstanceDeleted: (name) => {
-                setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
-                navigate({ route: 'instances' });
-              },
-              onNavigate: handleNavigate,
-              instanceNotice,
-              onInstanceNoticeHandled: () => setInstanceNotice(null),
-            })}
-          </AppShell>
+          <NodeModeProvider role={user.role}>
+            <AppShell
+              route={location.route}
+              transitionKey={transitionKey}
+              title={title}
+              role={user.role}
+              onNavigate={handleNavigate}
+            >
+              {renderPanelPage(location, user.role, {
+                onOpenInstance: handleOpenInstance,
+                onInstanceDeleted: (name) => {
+                  setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
+                  navigate({ route: 'instances' });
+                },
+                onNavigate: handleNavigate,
+                instanceNotice,
+                onInstanceNoticeHandled: () => setInstanceNotice(null),
+              })}
+            </AppShell>
+          </NodeModeProvider>
         </AsyncTasksProvider>
       </StatusProvider>
     );

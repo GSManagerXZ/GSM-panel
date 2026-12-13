@@ -1,7 +1,16 @@
 import { Button, Skeleton, Tag } from '@douyinfe/semi-ui';
-import { IconArrowRight, IconApps, IconRefresh, IconTickCircle } from '@douyinfe/semi-icons';
+import { IconArrowRight, IconApps, IconRefresh, IconServer, IconTickCircle } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
-import type { GameDeploymentType } from '../../api/gameDeployments';
+import type { NodeRecord } from '../../api/nodes';
+import type {
+  GameDeploymentType,
+  SteamDeploymentCatalog,
+  SteamOperation,
+} from '../../api/gameDeployments';
+import type { InstanceNodeOptions } from '../../api/instances';
+import type { PanelRoute } from '../../routes';
+import type { NodeResourcePhase } from './useNodeDeployData';
+import { NodeWorkspace } from './NodeWorkspace';
 import { SteamLogo } from './SteamLogo';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -15,6 +24,23 @@ export interface DeployStepTypeProps {
   onSelectType: (typeId: string) => void;
   onRetryTypes: () => void;
   onNext: () => void;
+  /** 步骤序号文案：单节点时可见步骤更少，由页面按实际 children 换算 */
+  stepText?: string;
+  nextLabel?: string;
+  /** 单节点语境：目标已自动绑定，类型步骤同时完成原节点步骤的环境预检与重检 */
+  targetBound?: boolean;
+  targetNode?: NodeRecord;
+  targetBlockers?: string[];
+  steamSupported?: boolean;
+  catalog?: SteamDeploymentCatalog;
+  catalogPhase?: NodeResourcePhase;
+  catalogError?: string;
+  options?: InstanceNodeOptions;
+  onReloadCatalog?: () => void;
+  onNavigate?: (route: PanelRoute) => void;
+  onNotice?: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
+  onProbeSubmitted?: (operation: SteamOperation) => void;
+  onBeforeProbe?: () => Promise<{ ok: boolean; reason?: string }>;
 }
 
 const STEAM_FEATURES = ['SteamCMD 驱动', '支持匿名与绑定账号', 'Linux Docker · Windows PTY'];
@@ -31,6 +57,21 @@ export function DeployStepType({
   onSelectType,
   onRetryTypes,
   onNext,
+  stepText,
+  nextLabel,
+  targetBound = false,
+  targetNode,
+  targetBlockers = [],
+  steamSupported = false,
+  catalog,
+  catalogPhase,
+  catalogError,
+  options,
+  onReloadCatalog,
+  onNavigate,
+  onNotice,
+  onProbeSubmitted,
+  onBeforeProbe,
 }: DeployStepTypeProps) {
   // 读取类型接口报错时按既有口径允许沿用默认 Steam 类型继续（最终仍由后端预检校验）
   const displayedTypes: GameDeploymentType[] =
@@ -52,7 +93,7 @@ export function DeployStepType({
           </p>
         </div>
         <Tag size="small" type="light" color="blue">
-          第 1 步 / 共 4 步
+          {stepText ?? '第 1 步 / 共 4 步'}
         </Tag>
       </div>
 
@@ -134,9 +175,65 @@ export function DeployStepType({
         </div>
       )}
 
+      {targetBound ? (
+        targetNode === undefined ? (
+          <InlineNotice
+            type="warning"
+            title="目标节点尚不可用"
+            description={
+              targetBlockers.length > 0
+                ? targetBlockers.join(' ')
+                : '正在读取目标节点信息；本页不会自动改用其他节点。'
+            }
+          />
+        ) : (
+          <div className={styles.targetPanel}>
+            <div className={styles.targetPanelHead}>
+              <span className={styles.contextBadge}>
+                <IconServer size="small" aria-hidden="true" />
+                <span>{targetNode.name}</span>
+                <span className={`${pageStyles.mono} ${styles.contextMeta}`}>{targetNode.id}</span>
+              </span>
+              <Tag size="small" type="light" color="amber">
+                已自动绑定目标
+              </Tag>
+            </div>
+            <p className={pageStyles.fieldDesc}>
+              单节点模式在这里完成原本的目标节点与环境预检；切换目标不会自动发生，提交仍显式携带该节点 ID。
+            </p>
+            {targetBlockers.length > 0 ? (
+              <InlineNotice
+                type="warning"
+                title="目标节点暂不可提交"
+                description={targetBlockers.join(' ')}
+              />
+            ) : null}
+            <NodeWorkspace
+              key={targetNode.id}
+              node={targetNode}
+              catalog={catalog}
+              catalogPhase={catalogPhase ?? 'idle'}
+              catalogError={catalogError}
+              options={options}
+              steamSupported={steamSupported}
+              typesLoading={typesLoading}
+              onReload={onReloadCatalog ?? (() => undefined)}
+              onNavigate={onNavigate ?? (() => undefined)}
+              onNotice={onNotice ?? (() => undefined)}
+              onProbeSubmitted={onProbeSubmitted ?? (() => undefined)}
+              onBeforeSubmit={onBeforeProbe}
+            />
+          </div>
+        )
+      ) : null}
+
       <div className={styles.stepFooter}>
         <span className={styles.stepFooterHint}>
-          确认部署类型后，下一步将选择目标节点并执行实时环境检测。
+          {targetBound
+            ? canNext
+              ? '目标环境已就绪，可继续选择 Steam 账户'
+              : '需要目标节点环境检测就绪后才能继续'
+            : '确认部署类型后，下一步将选择目标节点并执行实时环境检测。'}
         </span>
         <div className={styles.stepFooterActions}>
           <Button
@@ -147,7 +244,7 @@ export function DeployStepType({
             disabled={!canNext}
             onClick={onNext}
           >
-            下一步：选择目标节点
+            {nextLabel ?? (targetBound ? '下一步：选择 Steam 账户' : '下一步：选择目标节点')}
           </Button>
         </div>
       </div>

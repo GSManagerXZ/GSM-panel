@@ -578,6 +578,26 @@
   color: var(--semi-color-text-3);
 }
 
+/* 单节点：类型步骤内自动绑定目标与环境预检（不嵌套卡片） */
+
+.targetPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.targetPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .accountModeGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

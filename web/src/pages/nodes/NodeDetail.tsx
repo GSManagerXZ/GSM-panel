@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Card, Descriptions, Empty, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
+import { Button, Card, Descriptions, Empty, Radio, RadioGroup, Skeleton, Tag, Typography } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
 import {
   IconArrowLeft,
   IconDelete,
   IconEdit,
+  IconFolderOpen,
   IconLink,
   IconRefresh,
   IconUnlink,
@@ -16,6 +17,7 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { formatUtc, messageOf } from '../../lib/format';
 import { ROUTE_TITLES } from '../../routes';
 import { ConfirmDialog } from './ConfirmDialog';
+import { NodeBasePathDialog } from '../instances/NodeBasePathDialog';
 import { NodeFormDialog } from './NodeFormDialog';
 import { PluginSection } from './PluginSection';
 import { PortPoolSection } from './PortPoolSection';
@@ -45,16 +47,23 @@ interface NodeDetailProps {
   nodeId: string;
   /** 名册里的快照，用于首屏立即显示，随后以最新读取为准 */
   initialNode: NodeRecord;
-  onBack: () => void;
+  /** 名册列表返回；单节点工作区没有可返回的名册，可不传 */
+  onBack?: () => void;
   /** 名册需要同步（名称、状态、移除）时调用 */
   onChanged: () => void;
   onRemoved: (name: string) => void;
   onRemoveUncertain: (message: string) => void;
+  /** 单节点工作区：同一页用标签切换「插件」与「节点设置」，不进入节点名册 */
+  single?: boolean;
+  initialTab?: NodeDetailTab;
 }
+
+export type NodeDetailTab = 'plugins' | 'settings';
 
 /**
  * 节点详情：接入事实、维护下线/恢复与插件维护。
  * 详情不进入 URL；返回名册会重新读取状态。插件清单为空不代表节点离线。
+ * 单节点模式（含临时预览）下同一页用标签切换插件区与节点设置，插件区为默认目标。
  */
 export function NodeDetail({
   nodeId,
@@ -63,6 +72,8 @@ export function NodeDetail({
   onChanged,
   onRemoved,
   onRemoveUncertain,
+  single = false,
+  initialTab = 'plugins',
 }: NodeDetailProps) {
   const loadNode = useCallback(() => nodesApi.get(nodeId), [nodeId]);
   const nodeResource = useApiResource(loadNode, nodeId);
@@ -78,6 +89,8 @@ export function NodeDetail({
   const [confirm, setConfirm] = useState<'disconnect' | 'remove' | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmFailure, setConfirmFailure] = useState<string | null>(null);
+  const [tab, setTab] = useState<NodeDetailTab>(initialTab);
+  const [basePathOpen, setBasePathOpen] = useState(false);
   const headingRef = useRef<HTMLDivElement>(null);
 
   const refreshNode = nodeResource.reload;
@@ -184,14 +197,16 @@ export function NodeDetail({
 
   return (
     <div className={styles.page}>
-      <Button
-        theme="borderless"
-        icon={<IconArrowLeft />}
-        className={local.backButton}
-        onClick={onBack}
-      >
-        返回节点列表
-      </Button>
+      {onBack === undefined ? null : (
+        <Button
+          theme="borderless"
+          icon={<IconArrowLeft />}
+          className={local.backButton}
+          onClick={onBack}
+        >
+          返回节点列表
+        </Button>
+      )}
 
       <div className={local.heroCard}>
         <div className={local.viewHeadText}>
@@ -238,6 +253,11 @@ export function NodeDetail({
           <Button icon={<IconEdit />} onClick={() => setEditing(true)}>
             编辑接入信息
           </Button>
+          {single ? (
+            <Button icon={<IconFolderOpen />} onClick={() => setBasePathOpen(true)}>
+              节点目录起点
+            </Button>
+          ) : null}
           {node.status === 'maintenance' ? (
             <Button
               theme="solid"
@@ -309,6 +329,21 @@ export function NodeDetail({
         />
       ) : null}
 
+      {single ? (
+        <RadioGroup
+          type="button"
+          buttonSize="middle"
+          value={tab}
+          className={local.viewSwitch}
+          aria-label="节点工作区视图"
+          onChange={(event) => setTab(String(event.target.value) === 'settings' ? 'settings' : 'plugins')}
+        >
+          <Radio value="plugins">插件</Radio>
+          <Radio value="settings">节点设置</Radio>
+        </RadioGroup>
+      ) : null}
+
+      <div hidden={single && tab !== 'settings'} className={local.viewGroup}>
       <Card className={styles.card} title="节点信息">
         <Descriptions
           align="left"
@@ -374,7 +409,9 @@ export function NodeDetail({
           onNotice={(tone, text) => setNotice({ tone, text })}
         />
       </Card>
+      </div>
 
+      <div hidden={single && tab !== 'plugins'} className={local.viewGroup}>
       <Card
         className={styles.card}
         title="插件"
@@ -481,6 +518,15 @@ export function NodeDetail({
           </div>
         )}
       </Card>
+      </div>
+
+      {single ? (
+        <NodeBasePathDialog
+          visible={basePathOpen}
+          initialNodeId={node.id}
+          onClose={() => setBasePathOpen(false)}
+        />
+      ) : null}
 
       <NodeFormDialog
         visible={editing}

@@ -52,6 +52,54 @@ func (s *Server) nodeError(c *gin.Context, err error) {
 	}
 }
 
+func (s *Server) GetPanelNodeMode(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	if _, ok := s.admin(c); !ok {
+		return
+	}
+	out, err := s.Store.PanelNodeMode(c.Request.Context())
+	if err != nil {
+		writeError(c, 500, "读取面板节点模式失败，请刷新后重试")
+		return
+	}
+	c.JSON(200, out)
+}
+
+func (s *Server) SetPanelNodeMode(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	if !sameOrigin(c, s.HTTPS) {
+		return
+	}
+	actor, ok := s.admin(c)
+	var input api.PanelNodeModeInput
+	if !ok || !bindJSON(c, &input) {
+		return
+	}
+	started := time.Now()
+	if err := s.recheckActor(c, actor)(); err != nil {
+		s.nodeError(c, err)
+		return
+	}
+	out, changed, err := s.Store.SetPanelNodeMode(c.Request.Context(), string(input.Mode))
+	switch {
+	case errors.Is(err, store.ErrInvalidNodeMode):
+		writeError(c, 400, err.Error())
+	case errors.Is(err, store.ErrSingleNodeCount):
+		writeError(c, 409, err.Error())
+	case err != nil:
+		writeError(c, 500, "保存面板节点模式失败，请重新读取当前模式再重试")
+	default:
+		if changed {
+			label := "切换面板为多节点模式"
+			if out.Mode == store.SingleNode {
+				label = "切换面板为单节点模式"
+			}
+			s.recordOperation(c, actor, started, "setPanelNodeMode", label, "panel", "success")
+		}
+		c.JSON(200, out)
+	}
+}
+
 func (s *Server) ListNodes(c *gin.Context) {
 	if _, ok := s.nodeAdmin(c, false); !ok {
 		return
@@ -90,7 +138,11 @@ func (s *Server) AddNode(c *gin.Context) {
 		return
 	}
 	c.Status(201)
-	s.recordOperation(c, u, started, "addNode", "登记节点：「"+n.Name+"」", n.ID, "success")
+	label := "登记节点：「" + n.Name + "」"
+	if n.SwitchedToMulti {
+		label += "（自动切换到多节点模式）"
+	}
+	s.recordOperation(c, u, started, "addNode", label, n.ID, "success")
 	c.JSON(201, n)
 }
 func (s *Server) UpdateNode(c *gin.Context, id api.NodePath) {

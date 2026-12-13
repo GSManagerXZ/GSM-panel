@@ -18,6 +18,7 @@ import type {
 } from '../../api/gameDeployments';
 import type { SteamAccount, SteamAccounts } from '../../api/steamAuth';
 import type { InstanceSummary } from '../../api/instances';
+import type { PanelNodeMode } from '../../api/nodeMode';
 
 /** 开发文档与 Agent 说明中的准确镜像；只在目录确实缺镜像时展示为人工命令 */
 export const STEAM_GAMES_IMAGE = 'docker.io/xiaozhu674/game_container:steam-games-latest';
@@ -211,6 +212,139 @@ export function gameModeText(mode: string | undefined): string {
   return value === '' ? '未返回运行方式' : value;
 }
 
+/* ------------------------------------------------------------------ *
+ * Docker 网络类型（仅 Steam 首次部署，仅 Docker 条目）
+ * ------------------------------------------------------------------ */
+
+export type DeployNetworkMode = 'bridge' | 'host';
+
+export interface DeployNetworkModeDecision {
+  /** 当前条目可提交的网络类型；非 Docker 或 Windows 为空 */
+  options: DeployNetworkMode[];
+  /** 确认窗默认选中的网络；空表示必须由用户显式选择 */
+  defaultMode?: DeployNetworkMode;
+  /** 正式多节点只有 Host 时没有可用桥接，不自动替用户选 */
+  requiresExplicitChoice: boolean;
+  /** 旧节点插件未声明网络能力：按可用桥接处理并明确提示 */
+  legacyBridgeOnly: boolean;
+}
+
+type NetworkGameInput = Pick<SteamMarketGame, 'mode'> &
+  Partial<Pick<SteamMarketGame, 'networkModes' | 'defaultNetworkMode'>>;
+
+function normalizeNetworkMode(value: unknown): DeployNetworkMode | undefined {
+  return value === 'bridge' || value === 'host' ? value : undefined;
+}
+
+/** 条目可用网络类型：非 Docker 为空；旧插件缺省按 bridge 兼容，并标记 legacy */
+export function gameNetworkModes(game: NetworkGameInput): DeployNetworkMode[] {
+  if (game.mode !== 'docker') {
+    return [];
+  }
+  const raw = Array.isArray(game.networkModes) ? game.networkModes : [];
+  const list: DeployNetworkMode[] = [];
+  for (const item of raw) {
+    const mode = normalizeNetworkMode(item);
+    if (mode !== undefined && !list.includes(mode)) {
+      list.push(mode);
+    }
+  }
+  return list.length === 0 ? ['bridge'] : list;
+}
+
+export function isLegacyBridgeNetwork(game: NetworkGameInput): boolean {
+  if (game.mode !== 'docker') {
+    return false;
+  }
+  return !Array.isArray(game.networkModes) || game.networkModes.length === 0;
+}
+
+/**
+ * 确认窗的默认网络：
+ * - 预览（含目标撤销前打开）首选 Host，其次 bridge；
+ * - 已知正式单节点同样优先 Host（不信任清单读取时的旧 default）；
+ * - 已知正式多节点只用可用桥接（旧清单的 Host 默认不能把多节点自动带成 Host）；
+ * - 只有正式模式未知时才使用服务端 default 或安全回退桥接；
+ * - 只有 Host 且没有可用默认时不自动选，要求用户明确选择。
+ */
+export function deployNetworkModeDecision(
+  game: NetworkGameInput,
+  context: { mode?: PanelNodeMode; preview: boolean },
+): DeployNetworkModeDecision {
+  const options = gameNetworkModes(game);
+  if (options.length === 0) {
+    return { options, requiresExplicitChoice: false, legacyBridgeOnly: false };
+  }
+  const legacyBridgeOnly = isLegacyBridgeNetwork(game);
+  const host = options.includes('host');
+  const bridge = options.includes('bridge');
+  const serverDefault = normalizeNetworkMode(game.defaultNetworkMode);
+  let defaultMode: DeployNetworkMode | undefined;
+  if (context.preview) {
+    defaultMode = host ? 'host' : bridge ? 'bridge' : options[0];
+  } else if (context.mode === 'single') {
+    // 正式单节点：按最新正式模式推导，忽略清单读取时的旧 default
+    defaultMode = host ? 'host' : bridge ? 'bridge' : options[0];
+  } else if (context.mode === 'multi') {
+    // 正式多节点：只有桥接可作为默认，避免旧清单的 Host 默认自动选中
+    defaultMode = bridge ? 'bridge' : undefined;
+  } else {
+    // 正式模式尚未读取：只有此时才使用服务端清单默认，否则安全回退桥接
+    defaultMode =
+      serverDefault !== undefined && options.includes(serverDefault)
+        ? serverDefault
+        : bridge
+          ? 'bridge'
+          : undefined;
+  }
+  return {
+    options,
+    ...(defaultMode === undefined ? {} : { defaultMode }),
+    requiresExplicitChoice: defaultMode === undefined,
+    legacyBridgeOnly,
+  };
+}
+
+export function networkModeLabel(mode: DeployNetworkMode | '' | undefined): string {
+  if (mode === 'host') {
+    return '主机网络（host）';
+  }
+  if (mode === 'bridge') {
+    return '桥接网络（bridge）';
+  }
+  return '未选择网络类型';
+}
+
+export const HOST_NETWORK_NOTICE =
+  'Host 主机网络让容器直接使用宿主网络栈：游戏监听宿主端口，下面列出的端口是游戏需要的说明，不再生成 Docker 端口映射。请确认与宿主上其他服务没有端口冲突，并按需在防火墙放通；该设置只属于本次首次部署，之后启动沿用已保存配置。';
+
+export const BRIDGE_NETWORK_NOTICE =
+  '桥接网络会按端口列表生成宿主到容器的 TCP/UDP 映射；只有标记为映射的端口才会从宿主访问。';
+
+export const LEGACY_BRIDGE_NOTICE =
+  '当前节点插件未声明 Host 主机网络能力，本次按桥接网络（bridge）提交；需要 Host 时请先升级节点插件。';
+
+export const NO_BRIDGE_NOTICE =
+  '该节点当前没有可用的桥接网络；正式多节点下不自动替你选择，请显式选择可用的 Host 主机网络，或先恢复桥接能力。';
+
+/** 网络选择校验：非 Docker 或无选项不校验；有服务端/语境默认时允许省略，否则必须显式选择 */
+export function validateNetworkMode(
+  decision: DeployNetworkModeDecision,
+  selected: DeployNetworkMode | '' | undefined,
+): string | undefined {
+  if (decision.options.length === 0) {
+    return undefined;
+  }
+  if (selected === undefined || selected === '') {
+    return decision.defaultMode === undefined
+      ? '请选择网络类型：没有可用桥接时不会自动替你选择 Host。'
+      : undefined;
+  }
+  return decision.options.includes(selected)
+    ? undefined
+    : `当前节点不支持 ${networkModeLabel(selected)}，请选择可用类型。`;
+}
+
 /** 清单里的启动预设原文；缺失或只有空白都按“没有可信命令”处理 */
 export function launchPresetOf(game: Pick<SteamMarketGame, 'startCommand'>): string {
   return (game.startCommand ?? '').trim();
@@ -295,7 +429,10 @@ export function validateDeploymentDirectory(directory: string, os: string | unde
 
 export interface DeploymentDraftInput {
   nodeId: string;
-  game: Pick<SteamMarketGame, 'marketGameId' | 'name' | 'anonymous'>;
+  game: Pick<
+    SteamMarketGame,
+    'marketGameId' | 'name' | 'anonymous' | 'mode' | 'networkModes' | 'defaultNetworkMode'
+  >;
   name: string;
   directory: string;
   /** 目录来自节点文件视图选择；手填宿主路径时省略 */
@@ -306,6 +443,11 @@ export interface DeploymentDraftInput {
   basePath?: string;
   loginMode: 'anonymous' | 'account';
   accountId: string;
+  /** Docker 确认窗选择的网络类型；Windows/非 Docker 省略 */
+  networkMode?: DeployNetworkMode | '';
+  /** 提交时的正式模式与预览语境，只用于网络默认与校验 */
+  deploymentMode?: PanelNodeMode;
+  preview?: boolean;
   /** 部署后游戏实例的启动命令；必填非空，默认取所选游戏的内置预设 */
   startCommand: string;
   /** 节点平台，仅用于目录路径规则 */
@@ -330,6 +472,16 @@ export function validateDeploymentDraft(input: DeploymentDraftInput): string | u
   }
   if (input.loginMode === 'account' && input.accountId.trim() === '') {
     return '已选择使用节点 Steam 账号，请选择一个账号，或改为匿名登录';
+  }
+  if (input.game.mode === 'docker') {
+    const decision = deployNetworkModeDecision(input.game, {
+      mode: input.deploymentMode,
+      preview: input.preview === true,
+    });
+    const networkError = validateNetworkMode(decision, input.networkMode);
+    if (networkError !== undefined) {
+      return networkError;
+    }
   }
   return validateLaunchCommand(input.startCommand);
 }
@@ -361,6 +513,20 @@ export function buildDeploymentInput(
     startCommand: input.startCommand.trim(),
     login,
   };
+  // Docker 必须显式提交网络类型：优先用户选择，其次该语境默认；旧节点提交 bridge 由后端转为隐式桥接
+  if (input.game.mode === 'docker') {
+    const decision = deployNetworkModeDecision(input.game, {
+      mode: input.deploymentMode,
+      preview: input.preview === true,
+    });
+    const chosen =
+      input.networkMode === 'bridge' || input.networkMode === 'host'
+        ? input.networkMode
+        : decision.defaultMode;
+    if (chosen !== undefined) {
+      payload.networkMode = chosen;
+    }
+  }
   // 文件视图选择必须成对提交，由后端解析为真实宿主目录；手填路径不携带
   if (input.directoryView === 'file' && (input.directoryGeneration ?? '').trim() !== '') {
     payload.directoryView = 'file';
@@ -381,6 +547,8 @@ export function deploymentFingerprint(payload: SteamDeploymentInput): string {
     payload.login?.mode ?? 'anonymous',
     payload.login?.accountId ?? '',
     payload.startCommand ?? '',
+    // 网络类型参与指纹：重试必须沿用同一原配置，不因默认值变化偷偷换网络
+    payload.networkMode ?? '',
   ]);
 }
 

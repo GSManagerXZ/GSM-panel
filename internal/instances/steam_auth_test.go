@@ -52,7 +52,7 @@ func steamAuthFixture(t *testing.T) (*Service, *steamAuthTestWire, Actor, SteamV
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.InsertSteamOperation(t.Context(), store.SteamRow{ID: v.OperationID, NodeID: v.NodeID, OwnerID: a.User.ID, Status: v.Phase, Data: data}, nil); err != nil {
+	if err := s.db.InsertSteamOperation(t.Context(), store.SteamRow{ID: v.OperationID, NodeID: v.NodeID, OwnerID: a.User.ID, Status: v.Phase, Data: data}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	return s, w, a, v
@@ -241,7 +241,7 @@ func TestSteamAuthDeleteStatusStaysReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	if err := s.db.InsertSteamOperation(ctx, store.SteamRow{ID: v.OperationID, NodeID: v.NodeID, OwnerID: a.User.ID, Status: v.Phase, Data: data}, nil); err != nil {
+	if err := s.db.InsertSteamOperation(ctx, store.SteamRow{ID: v.OperationID, NodeID: v.NodeID, OwnerID: a.User.ID, Status: v.Phase, Data: data}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	view, err := s.SteamAuthStatus(ctx, a, v.NodeID, v.OperationID)

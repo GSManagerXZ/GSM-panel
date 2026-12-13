@@ -629,6 +629,34 @@ button.powerIconBtn:global(.semi-button):disabled {
   box-shadow: 0 1px 2px color-mix(in srgb, var(--semi-color-black) 3%, transparent);
 }
 
+/* 单节点/预览自动绑定的目标条：说明目标与写入仍显式携带节点 ID */
+
+.targetStrip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-primary) 30%, var(--semi-color-border));
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 38%, var(--semi-color-bg-1));
+}
+
+.targetStripMain {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.targetName {
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
 .wizardBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 312px;
