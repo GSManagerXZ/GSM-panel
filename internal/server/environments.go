@@ -11,6 +11,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 func (s *Server) environmentAdmin(c *gin.Context, write bool) (store.User, bool) {
@@ -35,6 +36,8 @@ func (s *Server) environmentError(c *gin.Context, err error) {
 		writeError(c, 400, err.Error())
 	case errors.Is(err, environments.ErrUnavailable):
 		writeError(c, 503, err.Error())
+	case errors.Is(err, environments.ErrOperationNotFound):
+		writeError(c, 404, err.Error())
 	case errors.Is(err, store.ErrEnvironmentClaim), errors.Is(err, instancewire.ErrRegistrationChanged):
 		writeError(c, 409, err.Error())
 	default:
@@ -84,12 +87,29 @@ func (s *Server) InstallNodeJava(c *gin.Context, id api.NodePath) {
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.Environments.InstallJava(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, environments.Target{Provider: string(in.Target.Provider), Major: in.Target.Major, Channel: string(in.Target.Channel)}, s.recheckActor(c, u))
+	_, viaMCP := mcpPrincipal(c.Request.Context())
+	out, err := s.Environments.InstallJava(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, environments.Target{Provider: string(in.Target.Provider), Major: in.Target.Major, Channel: string(in.Target.Channel)}, viaMCP, s.recheckActor(c, u))
 	if err != nil {
 		s.environmentError(c, err)
 		return
 	}
 	c.JSON(http.StatusAccepted, out)
+}
+
+func (s *Server) GetNodeJavaInstallOperation(c *gin.Context, id api.NodePath, operationID openapi_types.UUID) {
+	u, ok := s.environmentAdmin(c, false)
+	if !ok {
+		return
+	}
+	out, err := s.Environments.JavaInstallStatus(c.Request.Context(), u, id, operationID.String())
+	if err == nil {
+		err = s.recheckActor(c, u)()
+	}
+	if err != nil {
+		s.environmentError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 func (s *Server) UninstallNodeJava(c *gin.Context, id api.NodePath) {

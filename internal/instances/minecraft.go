@@ -74,6 +74,7 @@ type minecraftOperation struct {
 	StopInput                 string            `json:",omitempty"`
 	Ports                     *ports.Saved      `json:",omitempty"`
 	ServerPropertiesPreserved bool              `json:",omitempty"`
+	ViaMCP                    bool              `json:",omitempty"`
 }
 
 func (op steamOperation) minecraftView() MinecraftView {
@@ -244,7 +245,8 @@ func (s *Service) StartMinecraft(ctx context.Context, a Actor, in MinecraftReque
 		Digest:    digest, User: a.User, IP: a.IP, NodeName: node.Name, Platform: env.Platform,
 		Provider: catalogProvider(mode), RemoteID: operationID(), Name: in.InstanceName, Directory: directory, GameName: "Minecraft Java " + in.MinecraftVersion,
 		Minecraft: &minecraftOperation{Registration: node.Registration, Core: in.Core, Version: in.MinecraftVersion, Build: catalog.ResolvedBuild, Memory: in.Memory,
-			Runtime: in.Runtime, JavaMajor: catalog.JavaMajor, CustomCommand: in.Instance.StartCommand != "", StopInput: in.Instance.StopInput},
+			Runtime: in.Runtime, JavaMajor: catalog.JavaMajor, CustomCommand: in.Instance.StartCommand != "", StopInput: in.Instance.StopInput,
+			ViaMCP: store.IsInstanceAPIKeyID(a.SessionID)},
 	}
 	_, refs := catalogReferences(env.Platform, config, &Directory{Path: directory})
 	if len(refs) > 1 {

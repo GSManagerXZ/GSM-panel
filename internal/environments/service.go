@@ -18,8 +18,9 @@ import (
 )
 
 var (
-	ErrInvalid     = errors.New("环境管理参数无效")
-	ErrUnavailable = errors.New("节点环境当前不可用")
+	ErrInvalid           = errors.New("环境管理参数无效")
+	ErrUnavailable       = errors.New("节点环境当前不可用")
+	ErrOperationNotFound = errors.New("未找到本账号在该节点当前登记下的原 JDK 安装操作")
 )
 
 type publicError struct {
@@ -68,6 +69,7 @@ type operation struct {
 	Operation
 	NodeName, Username, IP, Platform, Engine, Mode, ImageID string
 	ExpectedImageID                                         string `json:",omitempty"`
+	ViaMCP                                                  bool   `json:",omitempty"`
 	JDK                                                     Target
 	Digests                                                 []string `json:",omitempty"`
 	ChallengeTried                                          bool     `json:",omitempty"`
@@ -92,11 +94,35 @@ func (op operation) action() (plugin, action string) {
 	return instancewire.Docker, "image.pull"
 }
 
-func (s *Service) InstallJava(ctx context.Context, actor store.User, ip, node, id string, target Target, recheck func() error) (Operation, error) {
+func (s *Service) InstallJava(ctx context.Context, actor store.User, ip, node, id string, target Target, viaMCP bool, recheck func() error) (Operation, error) {
 	if !target.valid() {
 		return Operation{}, invalid("请选择有效的 JDK 发行源、主版本和通道")
 	}
-	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "java", Target: target.label()}, JDK: target}, recheck)
+	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "java", Target: target.label()}, JDK: target, ViaMCP: viaMCP}, recheck)
+}
+
+func (s *Service) JavaInstallStatus(ctx context.Context, actor store.User, node, id string) (Operation, error) {
+	if actor.Role != "admin" {
+		return Operation{}, store.ErrSessionNotFound
+	}
+	if !isUUID(id) {
+		return Operation{}, ErrOperationNotFound
+	}
+	row, err := s.db.OwnedCurrentEnvironmentOperation(ctx, node, id, actor.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Operation{}, ErrOperationNotFound
+	}
+	if err != nil {
+		return Operation{}, err
+	}
+	op, err := readOperation(row)
+	if err != nil {
+		return Operation{}, err
+	}
+	if op.Kind != "java" || op.Action != "" {
+		return Operation{}, ErrOperationNotFound
+	}
+	return op.Operation, nil
 }
 
 func (s *Service) UninstallJava(ctx context.Context, actor store.User, ip, node, id, environmentID string, recheck func() error) (Operation, error) {

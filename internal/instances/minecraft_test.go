@@ -148,12 +148,14 @@ func TestMinecraftDeployAndSaveRecoverWithoutReplay(t *testing.T) {
 		t.Run(os, func(t *testing.T) {
 			ctx := t.Context()
 			s, w, a, req := minecraftFixture(t, os)
-			program := "java"
+			program, transport := "java", "rest"
 			if os == "windows" {
 				// 多节点时在另一登记上有其他节点；所有请求仍只应进入已选登记。
 				if err := s.db.AddNode(ctx, store.Node{ID: operationID(), Name: "其他节点"}, s.now()); err != nil {
 					t.Fatal(err)
 				}
+			} else {
+				a.SessionID, transport = "key:fixture", "mcp"
 			}
 			v, err := s.StartMinecraft(ctx, a, req)
 			if err != nil || v.Phase != "needsReview" || v.InstanceID != "" || w.submits != 1 || w.payload["runtime"] != req.Runtime || w.payload["javaPath"] != nil || w.payload["acceptEula"] != true || w.payload["directory"] != req.Directory {
@@ -223,7 +225,7 @@ func TestMinecraftDeployAndSaveRecoverWithoutReplay(t *testing.T) {
 			}
 			entries, err := s.history.List(ctx, 0, 0, 10)
 			jsonEntries, _ := json.Marshal(entries)
-			if err != nil || len(entries) != 1 || entries[0].Operation != "deployMinecraftServer" || strings.Contains(string(jsonEntries), req.Directory) {
+			if err != nil || len(entries) != 1 || entries[0].Operation != "deployMinecraftServer" || entries[0].Transport != transport || strings.Contains(string(jsonEntries), req.Directory) {
 				t.Fatal(entries, err)
 			}
 		})

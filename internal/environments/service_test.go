@@ -154,7 +154,7 @@ func TestEnvironmentConcurrentSubmissionLostReplyAndRestart(t *testing.T) {
 	}
 	target := Target{"sponsor", 21, "ga"}
 	go func() {
-		v, err := s.InstallJava(ctx, actor, "", a.node, req, target, approved)
+		v, err := s.InstallJava(ctx, actor, "", a.node, req, target, true, approved)
 		if err == nil && v.Phase != "needsReview" {
 			err = errors.New("未保留回执未知")
 		}
@@ -167,14 +167,17 @@ func TestEnvironmentConcurrentSubmissionLostReplyAndRestart(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no dispatch")
 	}
-	v, err := other.InstallJava(ctx, actor, "", a.node, req, target, approved)
+	v, err := other.JavaInstallStatus(ctx, actor, a.node, req)
 	if err != nil || v.ID != req || v.Phase != "pending" {
+		t.Errorf("原号只读查询未取得在途回执: %#v %v", v, err)
+	}
+	if v, err := other.InstallJava(ctx, actor, "", a.node, req, target, false, approved); err != nil || v.ID != req || v.Phase != "pending" {
 		t.Errorf("same-key replay: %#v %v", v, err)
 	}
-	if _, err := other.InstallJava(ctx, actor, "", a.node, uuid.NewString(), target, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+	if _, err := other.InstallJava(ctx, actor, "", a.node, uuid.NewString(), target, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 		t.Errorf("target lock: %v", err)
 	}
-	if _, err := other.InstallJava(ctx, actor, "", a.node, req, Target{"azul", 21, "ga"}, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+	if _, err := other.InstallJava(ctx, actor, "", a.node, req, Target{"azul", 21, "ga"}, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 		t.Errorf("changed payload: %v", err)
 	}
 	close(release)
@@ -202,7 +205,7 @@ func TestEnvironmentConcurrentSubmissionLostReplyAndRestart(t *testing.T) {
 	if err := <-writes; err != nil {
 		t.Fatal(err)
 	}
-	v, err = s.InstallJava(ctx, actor, "", a.node, req, target, approved)
+	v, err = s.JavaInstallStatus(ctx, actor, a.node, req)
 	if err != nil || v.Phase != "succeeded" || v.TaskID != task || v.DownloadChannel != "public" || v.FallbackReason != "noKey" || submissions.Load() != 1 {
 		t.Fatalf("replay result: %#v / %v", v, err)
 	}
@@ -220,8 +223,22 @@ func TestEnvironmentConcurrentSubmissionLostReplyAndRestart(t *testing.T) {
 		t.Fatalf("cards: %#v %v", cards, err)
 	}
 	entries, err := s.audit.List(ctx, actor.ID, 0, 5)
-	if err != nil || len(entries) != 1 || entries[0].Operation != "installJavaJdk" || entries[0].Outcome != "success" || !strings.Contains(entries[0].OperationLabel, "sponsor:21:ga") {
+	if err != nil || len(entries) != 1 || entries[0].Operation != "installJavaJdk" || entries[0].Transport != "mcp" || entries[0].Outcome != "success" || !strings.Contains(entries[0].OperationLabel, "sponsor:21:ga") {
 		t.Fatalf("终态只审计一次：%v %v", entries, err)
+	}
+	otherAdmin := actor
+	otherAdmin.ID++
+	if _, err := s.JavaInstallStatus(ctx, otherAdmin, a.node, req); !errors.Is(err, ErrOperationNotFound) {
+		t.Fatalf("不能读取其他超级管理的安装回执：%v", err)
+	}
+	if err := s.db.RemoveNode(ctx, a.node); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.AddNode(ctx, store.Node{ID: a.node, Name: "重新登记的节点"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.JavaInstallStatus(ctx, actor, a.node, req); !errors.Is(err, ErrOperationNotFound) {
+		t.Fatalf("不能把旧登记的回执认作当前节点的任务：%v", err)
 	}
 }
 
@@ -288,7 +305,7 @@ func TestEnvironmentStarResponseBoundToTLSAndOriginalTask(t *testing.T) {
 				}
 				return &pb.TaskStatus{TaskId: task, RequestId: req, PluginId: instancewire.Java, Action: "java.install", State: pb.TaskState_TASK_STATE_RUNNING, Progress: &pb.TaskProgress{Phase: "awaitingKey"}}, nil
 			}
-			if _, err := s.InstallJava(ctx, actor, "", a.node, req, Target{"sponsor", 21, "ga"}, approved); err != nil {
+			if _, err := s.InstallJava(ctx, actor, "", a.node, req, Target{"sponsor", 21, "ga"}, false, approved); err != nil {
 				t.Fatal(err)
 			}
 			for i := 0; i < 2; i++ {

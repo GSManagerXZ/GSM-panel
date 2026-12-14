@@ -20,6 +20,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/environments"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
@@ -82,6 +83,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	app.Instances = instances.New(data, nil, auditStore, app.Logger)
+	app.Environments = environments.New(data, nil, auditStore, app.Logger, t.TempDir())
 	app.GamePresets = gamepresets.New(data)
 	static := fstest.MapFS{
 		"index.html":            {Data: []byte("host")},
@@ -179,6 +181,47 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(branches), "httpStatus:400") {
 		t.Fatalf("管理员经 MCP 查询 Steam 分支时应校验游戏参数：status=%d response=%v", status, branches)
 	}
+	const jdkOp = "50000000-0000-4000-8000-000000000001"
+	const mcOp = "50000000-0000-4000-8000-000000000002"
+	node, err := data.Node(t.Context(), nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jdkReceipt, err := json.Marshal(environments.Operation{ID: jdkOp, NodeID: nodeID, Kind: "java", Target: "adoptium:21:ga", Phase: "needsReview"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.ClaimEnvironment(t.Context(), store.EnvironmentOperation{ID: jdkOp, NodeID: nodeID, Registration: node.Registration, OwnerID: admin.ID, Target: "java:adoptium:21:ga", Data: jdkReceipt}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	jdkArgs := map[string]any{"pathParams": map[string]any{"nodeId": nodeID, "operationId": jdkOp}}
+	jdkSubmit := map[string]any{"pathParams": map[string]any{"nodeId": nodeID}, "body": map[string]any{"requestId": jdkOp, "target": map[string]any{"provider": "adoptium", "major": 21, "channel": "ga"}}}
+	mcSubmit := map[string]any{"body": map[string]any{
+		"requestId": mcOp, "nodeId": nodeID, "core": "vanilla", "minecraftVersion": "1.21.4", "instanceName": "Minecraft", "directory": "/srv/mc", "acceptEula": false,
+		"memory": map[string]any{"minMb": 1024, "maxMb": 2048}, "runtime": map[string]any{"kind": "managedJdk", "environmentId": jdkOp}, "instance": map[string]any{"mode": "native"},
+	}}
+	for i, tc := range []struct {
+		tool, key, want string
+		args            map[string]any
+	}{
+		{"getMinecraftEnvironment", ordinaryKey.Key, "httpStatus:403", map[string]any{"query": map[string]any{"nodeId": nodeID}}},
+		{"getMinecraftCatalog", adminKey.Key, "httpStatus:404", map[string]any{"query": map[string]any{"nodeId": "missing", "core": "vanilla"}}},
+		{"deployMinecraftGame", ordinaryKey.Key, "httpStatus:403", mcSubmit},
+		{"deployMinecraftGame", adminKey.Key, "请先阅读并明确同意 Minecraft EULA", mcSubmit},
+		{"getMinecraftOperation", adminKey.Key, "httpStatus:404", map[string]any{"pathParams": map[string]any{"operationId": mcOp}}},
+		{"getNodeEnvironments", ordinaryKey.Key, "httpStatus:403", map[string]any{"pathParams": map[string]any{"nodeId": nodeID}}},
+		{"resolveNodeJavaCatalog", ordinaryKey.Key, "httpStatus:403", map[string]any{"pathParams": map[string]any{"nodeId": nodeID}, "query": map[string]any{"provider": "adoptium", "major": 21, "channel": "ga"}}},
+		{"installNodeJava", ordinaryKey.Key, "httpStatus:403", jdkSubmit},
+		{"installNodeJava", adminKey.Key, "httpStatus:202", jdkSubmit},
+		{"getNodeJavaInstallOperation", ordinaryKey.Key, "httpStatus:403", jdkArgs},
+		{"getNodeJavaInstallOperation", adminKey.Key, "phase:needsReview", jdkArgs},
+		{"getNodeJavaInstallOperation", adminKey.Key, "httpStatus:404", map[string]any{"pathParams": map[string]any{"nodeId": "other-node", "operationId": jdkOp}}},
+	} {
+		status, response := call(tc.key, 50+i, tc.tool, tc.args)
+		if status != http.StatusOK || !strings.Contains(fmt.Sprint(response), tc.want) {
+			t.Errorf("%s 应复用原业务权限、校验和回执：want=%s status=%d response=%v", tc.tool, tc.want, status, response)
+		}
+	}
 	entries, err := auditStore.List(context.Background(), admin.ID, 0, 10)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("MCP 只读调用不应产生业务审计：entries=%+v err=%v", entries, err)
@@ -227,15 +270,16 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		"listGameDeploymentTypes", "getSteamDeploymentCatalog", "probeSteamDeployment", "deploySteamGame", "maintainSteamGame",
 		"getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount", "deleteSteamAccount",
 		"getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs", "getInstanceTerminalOutput", "sendInstanceConsoleCommand",
+		"getMinecraftEnvironment", "getMinecraftCatalog", "deployMinecraftGame", "getMinecraftOperation",
+		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "getNodeJavaInstallOperation",
 	} {
 		if !slices.Contains(tools, tool) {
-			t.Fatalf("Steam 部署与实例日志工具缺失：%s", tool)
+			t.Fatalf("游戏部署或实例日志工具缺失：%s", tool)
 		}
 	}
 	for _, tool := range []string{
 		"login", "logout", "listAPIKeys", "createAPIKey", "revokeAPIKey", "getInstanceTerminal", "getInstanceResources", "streamTasks", "submitSystemUpgradeInspection",
-		"getMinecraftEnvironment", "getMinecraftCatalog", "deployMinecraftGame", "getMinecraftOperation",
-		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "uninstallNodeJava", "installNodeDockerImage", "removeNodeDockerImage",
+		"uninstallNodeJava", "installNodeDockerImage", "removeNodeDockerImage",
 		"getStarDownloadKeyStatus", "setStarDownloadKey", "clearStarDownloadKey",
 		"getPanelNodeMode", "setPanelNodeMode", "getNodeResources", "getNodeResourceHistory",
 	} {

@@ -263,6 +263,10 @@
       "parameters":[{"$ref":"#/components/parameters/NodePath"}],
       "post":{"operationId":"installNodeJava","summary":"提交节点 JDK 安装","description":"仅超级管理同源提交。相同请求号按原操作查证，不重复派发。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/JavaInstallInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
     },
+    "/api/v1/nodes/{nodeId}/environments/java/install/operations/{operationId}": {
+      "parameters":[{"$ref":"#/components/parameters/NodePath"},{"name":"operationId","in":"path","required":true,"schema":{"type":"string","format":"uuid"},"description":"安装 JDK 时使用的原 requestId。"}],
+      "get":{"operationId":"getNodeJavaInstallOperation","summary":"读取原 JDK 安装操作","description":"仅原发起超级管理可按当前节点登记查询持久回执；不探测节点、不重发安装。查询到 succeeded 后重新读取 Minecraft 部署环境选择匹配的 JDK。","security":[{"sessionCookie":[]}],"responses":{"200":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
+    },
     "/api/v1/nodes/{nodeId}/environments/java/uninstall": {
       "parameters":[{"$ref":"#/components/parameters/NodePath"}],
       "post":{"operationId":"uninstallNodeJava","summary":"提交卸载节点受管 JDK","description":"仅超级管理同源提交。节点核对受管归属、实例绑定和运行代次；不卸载系统 Java。相同请求号只对账。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/JavaUninstallInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}

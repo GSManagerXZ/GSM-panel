@@ -410,6 +410,10 @@ func (s *Service) auditTerminal(ctx context.Context, row store.EnvironmentOperat
 	case "cancelled":
 		outcome = "cancelled"
 	}
+	transport := "rest"
+	if op.ViaMCP {
+		transport = "mcp"
+	}
 	return s.audit.RecordOnce(ctx, audit.Entry{OccurredAt: time.Now().UTC(), UserID: row.OwnerID, Username: op.Username, RequesterIP: op.IP,
-		Operation: code, OperationLabel: label, TargetID: op.NodeID + "/" + op.Target + "/" + row.ID, Outcome: outcome, Transport: "rest", DurationMS: time.Since(op.StartedAt).Milliseconds()})
+		Operation: code, OperationLabel: label, TargetID: op.NodeID + "/" + op.Target + "/" + row.ID, Outcome: outcome, Transport: transport, DurationMS: time.Since(op.StartedAt).Milliseconds()})
 }

@@ -336,7 +336,7 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 				outcome = "cancelled"
 			}
 			target := strings.Join([]string{op.NodeID, row.InstanceID, op.MarketID, op.AccountID, op.OperationID}, "/")
-			s.record(persist, Actor{User: op.User, IP: op.IP}, spec.code, spec.label+"："+strings.TrimSpace(op.NodeName+" "+op.GameName+" "+op.Name), target, outcome)
+			s.record(persist, Actor{User: op.User, IP: op.IP, ViaMCP: op.Minecraft != nil && op.Minecraft.ViaMCP}, spec.code, spec.label+"："+strings.TrimSpace(op.NodeName+" "+op.GameName+" "+op.Name), target, outcome)
 			s.changed()
 		}
 	}

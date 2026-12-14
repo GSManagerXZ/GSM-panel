@@ -1,5 +1,23 @@
 # GSManager 面板使用说明
 
+## MCP 部署原生 Minecraft Java
+
+1. 超级管理从 DSH 加载 `gsm-manager-mcp`，调用同一个 GSManager MCP 连接的 `readMCPGuide`。技能可从下表下载，将其中的 `gsm-manager-mcp` 目录放到 DSH 用户技能目录 `~/.dsh/skills/`；指南随面板提供，覆盖此构建的全部 100 个 MCP 工具。每个新会话或切换面板时先读目标版本的指南。
+2. 核对部署节点、核心版本要求的 Java 主版本与已安装的受管 JDK。缺少匹配版本时，通过 MCP 查询并安装，按原节点与原请求 UUID 调用 `getNodeJavaInstallOperation` 查证；不依赖最近任务列表，不重复派发。节点须已有兼容 Minecraft 部署、Java、联网插件和原生 Runner，本包不会安装这些插件。
+3. 管理员明确同意 [Minecraft EULA](https://aka.ms/MinecraftEULA) 后，使用 `deployMinecraftGame`，选 `managedJdk` 和 `native` 或 `pty`。按原号用 `getMinecraftOperation` 核实停止态实例已经登记；仅在要求启动时另发电源操作，完成后读取同代次的日志或终端输出确认游戏就绪。原生路径不安装镜像或运行容器。
+
+**更新与回退。** Panel `0.1.8`、SQLite schema `1`，构建标识 `mcp-minecraft-20261214`。更新前核对面板在途任务并备份原数据目录。Linux x86_64 启用网页升级的受管面板，从「设置 → 升级/安装插件」上传签名归档，核对预检和可信发行者后选择升级面板。标准部署或本机离线升级：将同栏归档和配套入口原样放在同一目录，执行 `bash ./gsm-setup.sh`，从离线包仅选择 `gsm-panel` 更新。回退用上一批兼容签名包，保留数据库和节点数据；独立程序只用于[独立运行](#独立运行)，不直接覆盖受管安装。升级并重新连接 MCP 后再检查新工具是否可见。
+
+| 制品 | SHA-256 |
+| --- | --- |
+| [Linux x86_64 签名面板升级包](<../../dist/mcp-minecraft-20261214/linux-x86_64/gsmanager-linux-x86_64.tar.gz>) | `e7d27573e80cd749aee5947d0894c27c3cc66f8eac68343e337f1c364309819c` |
+| [Linux 配套离线安装入口](<../../dist/mcp-minecraft-20261214/linux-x86_64/gsm-setup.sh>) | `ee00d106192d49a06730231b95ab3e3a45c4fd4ef6558d9928ceb8b74ddf097f` |
+| [DSH MCP 技能](<../../dist/mcp-minecraft-20261214/gsm-manager-mcp.skill>) | `e41d2ad3b6f382bfe94b04a13c3121ad339beeb1ab0e8a2835633aad8c190678` |
+| [Linux x86_64 独立 Panel](<../dist/mcp-minecraft-20261214/gsm-panel-linux-amd64>) | `724614368bc795db1e097191d2cd07bed8faedd36177a249ed1ee3fa5ec709e7` |
+| [Windows x86_64 独立 Panel](<../dist/mcp-minecraft-20261214/gsm-panel-windows-amd64.exe>) | `3e5a89654d33616571ddcff67b8a8e416cb68c10bee2c0404fbdcb447f511332` |
+
+**已构建交付，未实测。** MCP JSON-RPC 权限、EULA、指南与工具清单一致、原编号查询的测试及受影响 Go 包测试和静态检查通过；自动化覆盖原请求断线、节点重新登记及 MCP 终态审计。DSH 已发现并成功加载本技能。签名工具和面板预检均核对归档；Linux 包只含同平台、同 schema 的面板程序，不含 Agent 或插件。没有升级在役面板、连接节点执行新流程、实际下载或启动游戏。
+
 ## 环境管理按节点默认配置拉取 Docker 镜像
 
 - 单节点从顶栏「环境管理」、多节点从「节点管理 → 所选节点 → 环境管理」打开目标节点。安装或更新 Steam Games、Minecraft Java 镜像时，面板只传 `xiaozhu674/game_container:steam-games-latest` 或 `xiaozhu674/game_container:minecraft-java-latest`，不加 `docker.io/`。仓库解析和拉取由目标节点 Docker Engine 按自身配置执行；未配置镜像加速时，标准 Docker 默认仍解析至 Docker Hub。

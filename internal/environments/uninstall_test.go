@@ -81,7 +81,7 @@ func TestEnvironmentUninstallJavaRequiresGuardAndConfirmsAbsence(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("未派发 Java 卸载")
 	}
-	if _, err := other.InstallJava(ctx, actor, "", a.node, uuid.NewString(), target, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+	if _, err := other.InstallJava(ctx, actor, "", a.node, uuid.NewString(), target, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 		t.Errorf("同一发行项安装和卸载应互斥: %v", err)
 	}
 	if _, err := other.UninstallJava(ctx, actor, "", a.node, req, uuid.NewString(), approved); !errors.Is(err, store.ErrEnvironmentClaim) {

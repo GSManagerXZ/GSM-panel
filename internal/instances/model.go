@@ -31,6 +31,7 @@ type Actor struct {
 	IP        string       `json:"-"`
 	SessionID string       `json:"-"`
 	Scheduled bool         `json:"-"`
+	ViaMCP    bool         `json:"-"` // 持久任务的原发起渠道，无需保存 API Key 标识。
 }
 
 func (a Actor) check(admin bool) error {
@@ -290,7 +291,7 @@ func (s *Service) record(ctx context.Context, a Actor, code, label, target, outc
 		a.User.Username = "系统调度"
 	} else if code == "useInstanceTerminal" {
 		transport = "ws"
-	} else if store.IsInstanceAPIKeyID(a.SessionID) {
+	} else if a.ViaMCP || store.IsInstanceAPIKeyID(a.SessionID) {
 		transport = "mcp"
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)

@@ -6780,6 +6780,9 @@ type ServerInterface interface {
 	// InstallNodeJava 提交节点 JDK 安装
 	// (POST /api/v1/nodes/{nodeId}/environments/java/install)
 	InstallNodeJava(c *gin.Context, nodeId NodePath)
+	// GetNodeJavaInstallOperation 读取原 JDK 安装操作
+	// (GET /api/v1/nodes/{nodeId}/environments/java/install/operations/{operationId})
+	GetNodeJavaInstallOperation(c *gin.Context, nodeId NodePath, operationId openapi_types.UUID)
 	// UninstallNodeJava 提交卸载节点受管 JDK
 	// (POST /api/v1/nodes/{nodeId}/environments/java/uninstall)
 	UninstallNodeJava(c *gin.Context, nodeId NodePath)
@@ -9073,6 +9076,40 @@ func (siw *ServerInterfaceWrapper) InstallNodeJava(c *gin.Context) {
 	siw.Handler.InstallNodeJava(c, nodeId)
 }
 
+// GetNodeJavaInstallOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeJavaInstallOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeJavaInstallOperation(c, nodeId, operationId)
+}
+
 // UninstallNodeJava operation middleware
 func (siw *ServerInterfaceWrapper) UninstallNodeJava(c *gin.Context) {
 
@@ -10599,6 +10636,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments", wrapper.GetNodeEnvironments)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/catalog", wrapper.ResolveNodeJavaCatalog)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/install", wrapper.InstallNodeJava)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/install/operations/:operationId", wrapper.GetNodeJavaInstallOperation)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/uninstall", wrapper.UninstallNodeJava)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/install", wrapper.InstallNodeDockerImage)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/remove", wrapper.RemoveNodeDockerImage)

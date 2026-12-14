@@ -45,6 +45,12 @@ func (s *Store) EnvironmentOperation(ctx context.Context, id string) (Environmen
 	return scanEnvironment(s.db.QueryRowContext(ctx, `SELECT `+environmentColumns+` FROM panel_environment_ops WHERE id=?`, id))
 }
 
+func (s *Store) OwnedCurrentEnvironmentOperation(ctx context.Context, nodeID, id string, ownerID int64) (EnvironmentOperation, error) {
+	return scanEnvironment(s.db.QueryRowContext(ctx, `SELECT `+environmentColumns+` FROM panel_environment_ops
+	 WHERE id=? AND node_id=? AND owner_id=? AND EXISTS(SELECT 1 FROM panel_node_registrations r
+	  WHERE r.node_id=panel_environment_ops.node_id AND r.registration=panel_environment_ops.registration)`, id, nodeID, ownerID))
+}
+
 func (s *Store) ClaimEnvironment(ctx context.Context, op EnvironmentOperation, next time.Time) error {
 	// 检查当前登记及写入唯一占用在同一个 SQLite 写语句完成。
 	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_environment_ops(id,node_id,registration,target,owner_id,next_ns,data)

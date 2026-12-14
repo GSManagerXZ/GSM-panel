@@ -262,6 +262,20 @@ func TestMCPServerReturnsInstructionsAndGuide(t *testing.T) {
 		t.Fatalf("tools/list 与登记的工具数不一致：%d %d", len(listed.Tools), len(names))
 	}
 	var guide *mcp.Tool
+	var indexed []string
+	for _, line := range strings.Split(mcpGuide, "\n") {
+		columns := strings.Split(line, "|")
+		if len(columns) != 5 {
+			continue
+		}
+		spans := strings.Split(columns[2], "`")
+		for i := 1; i+1 < len(spans); i += 2 {
+			indexed = append(indexed, spans[i])
+		}
+	}
+	if want := slices.Sorted(slices.Values(names)); !slices.Equal(slices.Sorted(slices.Values(indexed)), want) {
+		t.Fatalf("必读指南的索引必须列出且只列出每个已登记工具一次：索引=%v，登记=%v", indexed, want)
+	}
 	for _, tool := range listed.Tools {
 		if tool.Name == "getInstanceTerminalOutput" || tool.Name == "sendInstanceConsoleCommand" {
 			if tool.Annotations == nil || tool.Annotations.ReadOnlyHint != (tool.Name == "getInstanceTerminalOutput") {
@@ -272,7 +286,7 @@ func TestMCPServerReturnsInstructionsAndGuide(t *testing.T) {
 			guide = tool
 			continue
 		}
-		if tool.Name != "get_panel_version" && !strings.Contains(tool.Description, mcpGuideTool) {
+		if !strings.Contains(tool.Description, mcpGuideTool) {
 			t.Fatalf("%s 的描述应指向使用必读", tool.Name)
 		}
 	}
