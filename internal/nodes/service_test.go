@@ -28,6 +28,7 @@ type mockNode struct {
 	identityCalls atomic.Int32
 	writes        atomic.Int32
 	linux         atomic.Bool
+	offlineOnly   atomic.Bool
 }
 
 func (m *mockNode) GetNodeInfo(ctx context.Context, _ *emptypb.Empty) (*pb.NodeInfo, error) {
@@ -47,9 +48,16 @@ func (m *mockNode) ListPlugins(context.Context, *emptypb.Empty) (*pb.PluginInven
 		return &pb.PluginInventory{BootId: "boot-a", NodeTarget: &pb.PluginTarget{Os: "linux", Arch: "x86_64"}}, nil
 	}
 	g := uint64(9007199254740999)
-	return &pb.PluginInventory{BootId: "boot-a", NodeTarget: &pb.PluginTarget{Os: "windows", Arch: "x86_64"}, SupportsReload: true, SupportsConfigEdit: true, Installed: []*pb.InstalledPlugin{{Metadata: &pb.PluginMetadata{PluginId: "fake.plugin", Name: "示例插件"}, WorkerGeneration: &g, HasEditableConfig: true}}}, nil
+	return &pb.PluginInventory{BootId: "boot-a", NodeTarget: &pb.PluginTarget{Os: "windows", Arch: "x86_64"}, SupportsReload: true, SupportsConfigEdit: true, OfflineOnly: m.offlineOnly.Load(), Installed: []*pb.InstalledPlugin{{Metadata: &pb.PluginMetadata{PluginId: "fake.plugin", Name: "示例插件"}, WorkerGeneration: &g, HasEditableConfig: true}}}, nil
 }
 func (m *mockNode) ForceStopPlugin(_ context.Context, r *pb.ForceStopPluginRequest) (*pb.PluginMutationReply, error) {
+	m.writes.Add(1)
+	return &pb.PluginMutationReply{RequestId: r.RequestId, Applied: true}, nil
+}
+func (m *mockNode) SetPluginEnabled(_ context.Context, r *pb.SetPluginEnabledRequest) (*pb.PluginMutationReply, error) {
+	if r.Enabled == nil {
+		return nil, status.Error(codes.InvalidArgument, "缺少启用状态")
+	}
 	m.writes.Add(1)
 	return &pb.PluginMutationReply{RequestId: r.RequestId, Applied: true}, nil
 }
@@ -128,6 +136,19 @@ func TestRegisteredIdentityMaintenanceAndPluginGuards(t *testing.T) {
 		t.Fatalf("身份变化未拦截: %v", err)
 	}
 	m.id.Store("node-a")
+	m.offlineOnly.Store(true)
+	list, err = s.Plugins(ctx, "node-a")
+	if err != nil || !strings.Contains(string(list), `"offlineOnly":true`) {
+		t.Fatalf("标准节点仍须返回安装清单：%s %v", list, err)
+	}
+	if _, op, err := s.Mutate(ctx, "node-a", "fake.plugin", Action{Action: "uninstall"}, permit); !errors.Is(err, ErrPluginOfflineOnly) || op.Attempted {
+		t.Fatalf("标准节点不得独立卸载：%v", err)
+	}
+	for _, action := range []string{"enable", "disable"} {
+		if _, op, err := s.Mutate(ctx, "node-a", "fake.plugin", Action{Action: action}, permit); err != nil || op.Result != "success" {
+			t.Fatalf("标准节点仍须允许 %s：%v", action, err)
+		}
+	}
 	replacement := "test-token-rotated"
 	dir := `D:\steamcmd`
 	change := Input{Name: "原节点", Endpoint: endpoint, SteamCMDDirectory: &dir}

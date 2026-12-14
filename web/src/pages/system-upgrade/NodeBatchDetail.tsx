@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { nodesApi } from '../../api/nodes';
+import { checkBatchPolicies } from '../../lib/deploymentMode';
+import { useUpgradeBlockReason } from '../../status/StatusProvider';
 import { Button, Empty, Progress, Skeleton, Tag } from '@douyinfe/semi-ui';
 import {
   IconAlertCircle,
@@ -211,6 +214,24 @@ interface PendingSubmissionReconcileProps {
   onFinish: () => void;
 }
 
+// 仅在待写目标集合变化时查询，轮询原批次不重复读取插件库存。
+function useBatchPolicies(ids: string[]) {
+  const readOnly = useUpgradeBlockReason() !== undefined;
+  const key = readOnly || ids.length === 0 ? '' : JSON.stringify(ids);
+  const [checked, setChecked] = useState<{ key: string; reasons: Map<string, string | undefined> }>();
+  useEffect(() => {
+    setChecked(undefined);
+    if (!key) return;
+    let current = true;
+    void checkBatchPolicies(JSON.parse(key), nodesApi.listPlugins).then((reasons) => {
+      if (current) setChecked({ key, reasons });
+    });
+    return () => { current = false; };
+  }, [key]);
+  const reasons = checked?.key === key ? checked.reasons : undefined;
+  return { readOnly, reasons, loading: !!key && reasons === undefined };
+}
+
 function PendingSubmissionReconcile({
   submission,
   reason,
@@ -225,6 +246,9 @@ function PendingSubmissionReconcile({
   const [retrying, setRetrying] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(reason ?? null);
   const busyRef = useRef(false);
+  const { readOnly, reasons, loading } = useBatchPolicies(submission.nodeIds);
+  const blocked = reasons && [...reasons.values()].find(Boolean);
+  const canRetry = !readOnly && reasons !== undefined && !blocked;
 
   useEffect(() => {
     onStatusChange?.('warning');
@@ -259,7 +283,7 @@ function PendingSubmissionReconcile({
         adoptBatch(matched);
         return;
       }
-      setErrorText('暂未查到该确认编号对应的批次，可继续核对或按原编号重试。');
+      setErrorText('暂未查到该确认编号对应的批次，可刷新核对。');
     } catch (error: unknown) {
       setErrorText(messageOf(error));
     } finally {
@@ -273,7 +297,7 @@ function PendingSubmissionReconcile({
   }, [checkServer]);
 
   const retrySameConfirmation = useCallback(async () => {
-    if (busyRef.current) {
+    if (!canRetry || busyRef.current) {
       return;
     }
     busyRef.current = true;
@@ -299,7 +323,7 @@ function PendingSubmissionReconcile({
       busyRef.current = false;
       setRetrying(false);
     }
-  }, [adoptBatch, onSubmissionCleared, submission]);
+  }, [adoptBatch, canRetry, onSubmissionCleared, submission]);
 
   const handleDiscard = useCallback(() => {
     clearNodeSubmission();
@@ -352,22 +376,29 @@ function PendingSubmissionReconcile({
         </div>
       </div>
 
-      <div className={styles.stepFooter}>
-        <Button theme="borderless" disabled={checking || retrying} onClick={handleDiscard}>
-          {canBackToConfirm ? '返回确认' : '上传新压缩包'}
-        </Button>
-        <div className={styles.footerRight}>
-          <Button
-            type="primary"
-            theme="solid"
-            loading={retrying}
-            disabled={checking || retrying}
-            onClick={retrySameConfirmation}
-          >
-            按原编号重试
+      {loading || blocked ? (
+        <p className={styles.footerHint} role="status">
+          {loading ? '正在核实原批次节点的部署策略…' : `原目标不能按原编号重试。${blocked}`}
+        </p>
+      ) : null}
+      {readOnly ? null : (
+        <div className={styles.stepFooter}>
+          <Button theme="borderless" disabled={checking || retrying} onClick={handleDiscard}>
+            {canBackToConfirm ? '返回确认' : '上传新压缩包'}
           </Button>
+          <div className={styles.footerRight}>
+            <Button
+              type="primary"
+              theme="solid"
+              loading={retrying}
+              disabled={!canRetry || checking || retrying}
+              onClick={retrySameConfirmation}
+            >
+              按原编号重试
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }
@@ -492,7 +523,15 @@ function ActiveNodeBatchView({
       !sameComponentSet(polling.data.componentIds, expectedComponentIds)) ||
       (batch !== undefined && !sameNodeBatch(batch, polling.data)));
   const targets = batch?.targets ?? [];
-  const pendingUnsigned = batch === undefined ? [] : pendingUploadNodes(batch);
+  const pending = batch === undefined ? [] : pendingUploadNodes(batch);
+  const { readOnly, reasons, loading } = useBatchPolicies(pending.map((node) => node.nodeId));
+  const pendingUnsigned = pending.filter(({ nodeId }) => reasons?.has(nodeId) && !reasons.get(nodeId));
+  useLayoutEffect(() => {
+    if (!readOnly) return;
+    // 已发出的请求仍按原编号轮询；不再签票、直传或通知推进。
+    runTokenRef.current += 1;
+    autoStartDoneRef.current = true;
+  }, [readOnly]);
   const pendingTicketed = targets.filter(
     (target) => target.status === 'pending' && (target.uploadId ?? '').trim() !== '',
   );
@@ -641,6 +680,7 @@ function ActiveNodeBatchView({
 
   const startUploads = useCallback(async () => {
     if (
+      readOnly || !waitingUpload ||
       batch === undefined ||
       resolvedFile === null ||
       receiptMismatch ||
@@ -716,6 +756,7 @@ function ActiveNodeBatchView({
           (target) =>
             target.status === 'pending' &&
             (target.uploadId ?? '').trim() === '' &&
+            reasons?.has(target.nodeId) && !reasons.get(target.nodeId) &&
             !attempted.has(target.nodeId),
         );
         if (next === undefined) {
@@ -787,6 +828,7 @@ function ActiveNodeBatchView({
         try {
           await putArchiveToNode(ticket.url, resolvedFile, controller.signal);
         } catch (error) {
+          if (token !== runTokenRef.current) break;
           putFailed = true;
           failure = withNodeIssue(
             putIssue(error, {
@@ -859,10 +901,10 @@ function ActiveNodeBatchView({
         reloadPolling();
       }
     }
-  }, [batch, batchId, expectedComponentIds, receiptMismatch, reloadPolling, resolvedFile]);
+  }, [batch, batchId, expectedComponentIds, receiptMismatch, reloadPolling, resolvedFile, readOnly, reasons, waitingUpload]);
 
   useEffect(() => {
-    if (!autoStart || autoStartDoneRef.current) {
+    if (!autoStart || autoStartDoneRef.current || loading || readOnly) {
       return;
     }
     if (batch === undefined || resolvedFile === null || fileState === 'hashing') {
@@ -876,6 +918,8 @@ function ActiveNodeBatchView({
     void startUploads();
   }, [
     autoStart,
+    loading,
+    readOnly,
     batch,
     fileState,
     onAutoStartHandled,
@@ -1026,6 +1070,8 @@ function ActiveNodeBatchView({
           </div>
           <Progress indeterminate aria-label="节点直传中" />
         </div>
+      ) : loading ? (
+        <p className={styles.footerHint} role="status">正在核实待上传节点的部署策略…</p>
       ) : waitingUpload && batch !== undefined && !receiptMismatch ? (
         <div className={styles.fileResumeBox}>
           {resolvedFile === null ? (
@@ -1156,6 +1202,9 @@ function ActiveNodeBatchView({
                     </Tag>
                   </div>
                 </div>
+                {reasons?.get(target.nodeId) ? (
+                  <p className={styles.targetMessage}>{reasons.get(target.nodeId)}</p>
+                ) : null}
                 {showMessage ? (
                   <p
                     className={[
@@ -1185,9 +1234,11 @@ function ActiveNodeBatchView({
               更新包内其他组件
             </Button>
           ) : null}
-          <Button theme="borderless" disabled={runActive} onClick={handleFinish}>
-            上传新压缩包
-          </Button>
+          {readOnly ? null : (
+            <Button theme="borderless" disabled={runActive} onClick={handleFinish}>
+              上传新压缩包
+            </Button>
+          )}
         </div>
         {runActive ? <span className={styles.footerHint}>直传进行中，请保持页面打开</span> : null}
       </div>

@@ -1562,6 +1562,7 @@ func (e PanelUpgradeApplicationStatus) Valid() bool {
 // Defines values for PluginSigningPolicyDisabledReason.
 const (
 	PluginSigningPolicyDisabledReasonDeploymentPolicy  PluginSigningPolicyDisabledReason = "deploymentPolicy"
+	PluginSigningPolicyDisabledReasonOfflineOnly       PluginSigningPolicyDisabledReason = "offlineOnly"
 	PluginSigningPolicyDisabledReasonPolicyUnavailable PluginSigningPolicyDisabledReason = "policyUnavailable"
 	PluginSigningPolicyDisabledReasonTrustUnavailable  PluginSigningPolicyDisabledReason = "trustUnavailable"
 )
@@ -1570,6 +1571,8 @@ const (
 func (e PluginSigningPolicyDisabledReason) Valid() bool {
 	switch e {
 	case PluginSigningPolicyDisabledReasonDeploymentPolicy:
+		return true
+	case PluginSigningPolicyDisabledReasonOfflineOnly:
 		return true
 	case PluginSigningPolicyDisabledReasonPolicyUnavailable:
 		return true
@@ -1631,6 +1634,27 @@ func (e SessionResponseRole) Valid() bool {
 	case SessionResponseRoleAdmin:
 		return true
 	case SessionResponseRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StatusResponseDeploymentMode.
+const (
+	StatusResponseDeploymentModePlugins     StatusResponseDeploymentMode = "plugins"
+	StatusResponseDeploymentModeStandard    StatusResponseDeploymentMode = "standard"
+	StatusResponseDeploymentModeUnavailable StatusResponseDeploymentMode = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the StatusResponseDeploymentMode enum.
+func (e StatusResponseDeploymentMode) Valid() bool {
+	switch e {
+	case StatusResponseDeploymentModePlugins:
+		return true
+	case StatusResponseDeploymentModeStandard:
+		return true
+	case StatusResponseDeploymentModeUnavailable:
 		return true
 	default:
 		return false
@@ -4570,6 +4594,9 @@ type NodePlugins struct {
 	// Installed 已安装插件及当前生命周期状态。
 	Installed []NodeInstalledPlugin `json:"installed"`
 
+	// OfflineOnly 节点禁止通过独立插件或在线包维护入口更改载荷，不影响已安装插件的运行、启停与配置。
+	OfflineOnly bool `json:"offlineOnly"`
+
 	// SupportsConfigEdit 目标节点是否支持读取和保存已有配置。
 	SupportsConfigEdit bool `json:"supportsConfigEdit"`
 
@@ -5023,20 +5050,20 @@ type PluginSigningChallenge struct {
 
 // PluginSigningPolicy defines model for PluginSigningPolicy.
 type PluginSigningPolicy struct {
-	// AllowUnsigned 面板的普通未签名插件例外是否生效；节点仍需独立授权。
+	// AllowUnsigned 面板的普通未签名例外状态；不表示允许突破部署模式，节点仍需独立授权。
 	AllowUnsigned bool `json:"allowUnsigned"`
 
 	// CanEnableUnsigned 部署是否允许开启面板例外。
 	CanEnableUnsigned bool `json:"canEnableUnsigned"`
 
-	// DisabledReason 禁止开启的稳定原因：部署锁定、策略不可读取、缺有效发行公钥。
+	// DisabledReason 禁止开启的稳定原因：未签名部署锁定、策略不可读取、缺有效公钥或只支持离线覆盖。
 	DisabledReason *PluginSigningPolicyDisabledReason `json:"disabledReason,omitempty"`
 
 	// TrustedKeyId 当前受信发行者原始公钥的 SHA-256。
 	TrustedKeyId *string `json:"trustedKeyId,omitempty"`
 }
 
-// PluginSigningPolicyDisabledReason 禁止开启的稳定原因：部署锁定、策略不可读取、缺有效发行公钥。
+// PluginSigningPolicyDisabledReason 禁止开启的稳定原因：未签名部署锁定、策略不可读取、缺有效公钥或只支持离线覆盖。
 type PluginSigningPolicyDisabledReason string
 
 // PluginSigningPolicyRequest defines model for PluginSigningPolicyRequest.
@@ -5156,6 +5183,9 @@ type StatusResponse struct {
 	// Components 面板各组件的状态。
 	Components StatusComponents `json:"components"`
 
+	// DeploymentMode 产品更新部署策略。plugins 为普通模式，standard 仅允许本机离线覆盖，unavailable 为无法核实策略；不表示插件、面板或联邦 Remote 的运行状态。
+	DeploymentMode StatusResponseDeploymentMode `json:"deploymentMode"`
+
 	// Ready 管理员已初始化且前端资源就绪。
 	Ready bool `json:"ready"`
 
@@ -5165,6 +5195,9 @@ type StatusResponse struct {
 	// Version 正在运行的面板版本。
 	Version string `json:"version"`
 }
+
+// StatusResponseDeploymentMode 产品更新部署策略。plugins 为普通模式，standard 仅允许本机离线覆盖，unavailable 为无法核实策略；不表示插件、面板或联邦 Remote 的运行状态。
+type StatusResponseDeploymentMode string
 
 // SteamAccounts defines model for SteamAccounts.
 type SteamAccounts struct {

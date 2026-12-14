@@ -83,6 +83,8 @@ import {
   type NodeSubmissionRecord,
 } from '../../lib/systemUpgradeNode';
 import { InspectionPreview } from './InspectionPreview';
+import { OFFLINE_UPDATE } from '../../lib/deploymentMode';
+import { useStatus, useUpgradeBlockReason } from '../../status/StatusProvider';
 import { NodeBatchDetail } from './NodeBatchDetail';
 import { NodeBatchList } from './NodeBatchList';
 import { NodeUpgrade } from './NodeUpgrade';
@@ -219,6 +221,9 @@ function initialActiveResult(): ActiveResult | null {
  */
 export function UpgradePage() {
   const { openDrawer: openAsyncTasks } = useAsyncTasks();
+  const blockReason = useUpgradeBlockReason();
+  const readOnly = blockReason !== undefined;
+  const { reload: reloadStatus } = useStatus();
   const nodeMode = useNodeMode();
   const lockedNodeId = nodeMode.target.source !== undefined ? nodeMode.target.nodeId : undefined;
   const lockedReason =
@@ -250,6 +255,9 @@ export function UpgradePage() {
   const bumpBatchList = useCallback(() => setBatchListToken((value) => value + 1), []);
 
   const [signingPolicy, setSigningPolicy] = useState<PluginSigningPolicy | undefined>(undefined);
+  useEffect(() => {
+    if (signingPolicy?.disabledReason === 'offlineOnly' && blockReason !== OFFLINE_UPDATE) reloadStatus();
+  }, [signingPolicy, reloadStatus]);
   const [signingPhase, setSigningPhase] = useState<PluginSigningPolicyPhase>('loading');
   const [signingLoading, setSigningLoading] = useState(true);
   const [signingError, setSigningError] = useState<string | undefined>(undefined);
@@ -447,6 +455,7 @@ export function UpgradePage() {
   }, []);
 
   const requestSigningEnable = useCallback(async () => {
+    if (readOnly) return;
     let policy = signingPolicy;
     if (policy === undefined || signingPhase !== 'ready') {
       policy = await loadSigningPolicy();
@@ -506,7 +515,7 @@ export function UpgradePage() {
       setSigningChallengePhase('error');
       setSigningChallengeError(messageOf(error));
     }
-  }, [loadSigningPolicy, signingPhase, signingPolicy]);
+  }, [loadSigningPolicy, signingPhase, signingPolicy, readOnly]);
 
   const closeSigningRisk = useCallback(() => {
     if (signingSubmitting) {
@@ -525,7 +534,14 @@ export function UpgradePage() {
     setSigningSubmitError(undefined);
   }, [signingSubmitting]);
 
+  useEffect(() => {
+    if (!readOnly) return;
+    setAutoStartBatchId(undefined);
+    if (signingRiskOpen) closeSigningRisk();
+  }, [readOnly, signingRiskOpen, closeSigningRisk, autoStartBatchId]);
+
   const confirmSigningEnable = useCallback(async () => {
+    if (readOnly) return;
     const current = signingChallengeRef.current;
     if (current === undefined || signingSubmitting) {
       return;
@@ -575,7 +591,7 @@ export function UpgradePage() {
     } finally {
       setSigningSubmitting(false);
     }
-  }, [finishSigningEnable, loadSigningPolicy, signingSubmitting]);
+  }, [finishSigningEnable, loadSigningPolicy, signingSubmitting, readOnly]);
 
   const disableSigning = useCallback(async () => {
     if (signingBusy || signingPolicy === undefined || !signingPolicy.allowUnsigned) {
@@ -755,7 +771,7 @@ export function UpgradePage() {
 
   const startUpload = useCallback(
     (selected: File) => {
-      if (uploadingRef.current || pendingUpload) {
+      if (readOnly || uploadingRef.current || pendingUpload) {
         return;
       }
       const stored = readStoredInspectionId();
@@ -830,7 +846,7 @@ export function UpgradePage() {
           });
         });
     },
-    [pendingUpload],
+    [pendingUpload, readOnly],
   );
 
   const handlePickedFile = useCallback(
@@ -1037,7 +1053,7 @@ export function UpgradePage() {
           : null;
 
   const canBackToConfirm =
-    inspectionResult !== undefined &&
+    !readOnly && inspectionResult !== undefined &&
     (activeResult?.kind === 'panel'
       ? true
       : hasOtherActionableTarget(componentItems, activeResultSelection));
@@ -1053,13 +1069,14 @@ export function UpgradePage() {
       <PageHeader
         title="升级/安装插件"
         description={
-          lockedNodeId === undefined
+          readOnly ? '可查看预检结果、在途批次和原任务回执。' : lockedNodeId === undefined
             ? '上传发行包预检后分别确认面板或节点组件；本页也列出服务端保存的本人节点在途批次，可回到原批次继续或核对。'
             : '单节点模式已自动绑定目标节点：节点组件不再单独选节点，但保留组件、包摘要、兼容性与安装更新确认；纯面板升级不需要目标节点。本页也列出在途批次，可回到原批次继续或核对。'
         }
       />
 
-      {staleNotice === null ? null : (
+      {readOnly ? <InlineNotice description={blockReason} /> : null}
+      {staleNotice === null || readOnly ? null : (
         <InlineNotice
           type="warning"
           title="预检已失效"
@@ -1071,6 +1088,7 @@ export function UpgradePage() {
       <div className={styles.wizardWrap}>
         <PluginSigningPolicyCard
           policy={signingPolicy}
+          blockEnable={readOnly}
           phase={signingPhase}
           error={signingError}
           busy={signingBusy || signingLoading}
@@ -1085,7 +1103,7 @@ export function UpgradePage() {
           }}
         />
 
-        <div className={styles.stepsBar}>
+        <div className={styles.stepsBar} hidden={readOnly}>
           <Steps
             type="basic"
             size="small"
@@ -1102,11 +1120,17 @@ export function UpgradePage() {
         <NodeBatchList
           onOpen={handleOpenNodeBatch}
           refreshToken={batchListToken}
-          busy={uploading || pendingUpload || actionBusy}
+          busy={uploading || (!readOnly && pendingUpload) || actionBusy}
+          readOnly={readOnly}
         />
 
         <section className={styles.stepCard} aria-live="polite">
-          {currentStep === 0 ? (
+          {currentStep === 0 && readOnly && !uploading && !analyzing ? (
+            <div className={styles.actions}>
+              {pendingUpload ? <span>上次上传结果未确认，请核对原任务。</span> : null}
+              <Button onClick={openAsyncTasks}>查看异步任务</Button>
+            </div>
+          ) : currentStep === 0 ? (
             <>
               <input
                 ref={fileInputRef}
@@ -1329,17 +1353,18 @@ export function UpgradePage() {
               <InspectionPreview
                 result={inspectionResult}
                 items={componentItems}
-                selected={selectedTarget}
+                selected={readOnly ? null : selectedTarget}
+                disabled={readOnly}
                 onSelect={handleSelectTarget}
               />
 
               <NodeSigningNotice
                 gate={nodeGate}
-                present={nodeComponentsPresent}
+                present={!readOnly && nodeComponentsPresent}
                 blockedReason={nodeBlockReason}
               />
 
-              {selectedTarget?.kind === 'panel' ? (
+              {readOnly ? null : selectedTarget?.kind === 'panel' ? (
                 <PanelApply
                   mode="confirm"
                   inspectionId={inspection.inspectionId}

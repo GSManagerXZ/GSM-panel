@@ -120,7 +120,7 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		}
 		i := Inspection{ArchiveSha256: b.ArchiveSHA256, Size: b.Size, TargetOS: b.TargetOS, TargetArch: b.TargetArch, SigningKeyID: b.SigningKeyID, SignatureStatus: b.SignatureStatus}
 		var selected TargetOption
-		reason := s.batchSigningReason(call, b)
+		reason := s.batchPolicyReason(call, b)
 		if reason == "" {
 			reason = s.checkPolicy(call, c, i, effectiveComponent(b.PluginID), &selected)
 		}
@@ -142,7 +142,7 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		if err := s.claimDispatch(call, b, &t); err != nil {
 			return err
 		}
-		if ok, err := s.checkClaimedPolicy(call, b, t); !ok {
+		if ok, err := s.checkClaimedPolicy(call, c, b, t); !ok {
 			if err != nil {
 				return err
 			}
@@ -161,7 +161,7 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 			s.notify()
 			return fmt.Errorf("%w：%s", ErrConflict, label)
 		}
-		if ok, err := s.checkClaimedPolicy(persist, b, t); !ok {
+		if ok, err := s.checkClaimedPolicy(persist, c, b, t); !ok {
 			if err != nil {
 				return err
 			}

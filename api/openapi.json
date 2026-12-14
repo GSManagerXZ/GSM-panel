@@ -620,12 +620,12 @@
           "202": { "description": "完整归档已接收并进入面板任务队列", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SystemUpgradeInspectionAccepted" } } } },
           "400": { "$ref": "#/components/responses/Error", "description": "请求不是单个 archive 文件，或 multipart 格式无效" },
           "401": { "$ref": "#/components/responses/SessionRequired" },
-          "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可上传，或 Origin 缺失/不同源；拒绝发生在读取归档之前" },
+          "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可同源上传；标准部署拒绝读取新归档，请使用本机安装入口" },
           "408": { "$ref": "#/components/responses/Error", "description": "归档上传超时，未入队；可重新选择文件提交" },
           "409": { "$ref": "#/components/responses/Error", "description": "已有归档接收或分析正在进行" },
           "413": { "$ref": "#/components/responses/Error", "description": "请求或压缩包超过 1 GiB 上限" },
           "415": { "$ref": "#/components/responses/Error", "description": "请求必须使用 multipart/form-data" },
-          "503": { "$ref": "#/components/responses/Error", "description": "面板任务队列不可用；归档未入队" },
+          "503": { "$ref": "#/components/responses/Error", "description": "面板任务队列不可用或无法核实部署策略；归档未入队" },
           "507": { "$ref": "#/components/responses/Error", "description": "私有暂存或磁盘空间不足；归档未入队" },
           "default": { "$ref": "#/components/responses/Error" }
         }
@@ -651,7 +651,7 @@
       "post": {
         "operationId": "applyPanelUpgrade",
         "summary": "确认应用已预检的面板升级",
-        "description": "仅发起预检的超级管理可同源确认，无需请求体。确认绑定原包和当前构建，仅切换受管面板。短时断开时查询原编号，不要自动重发。",
+        "description": "仅发起预检的超级管理可同源确认，无需请求体。确认绑定原包和当前构建，仅切换受管面板。标准部署拒绝新确认；短时断开时查询原编号，不要自动重发。",
         "security": [{ "sessionCookie": [] }],
         "parameters": [{ "name": "inspectionID", "in": "path", "required": true, "description": "原预检编号，亦为升级应用编号。", "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" } }],
         "responses": {
@@ -1014,7 +1014,7 @@
       "NodeInstalledPlugin": {"type":"object","required":["metadata","packageDigest","enabled","uninstallPending","customReload","hasEditableConfig"],"properties":{"metadata":{"$ref":"#/components/schemas/NodePluginMetadata"},"packageDigest":{"type":"string","description":"节点原插件候选的组件 SHA-256，防止候选变更。"},"generation":{"type":"string","description":"节点报告的代次，十进制字符串以保留完整精度。"},"workerGeneration":{"type":"string","description":"可强停的 Worker 代次，十进制字符串。"},"stoppingGenerations":{"type":"array","items":{"type":"string"},"description":"正在停止的 Worker 代次列表。"},"enabled":{"type":"boolean","description":"插件是否已启用，不等同于已就绪。"},"uninstallPending":{"type":"boolean","description":"当前插件是否正在等待卸载收尾。"},"customReload":{"type":"boolean","description":"是否由 Worker 原位重载；否则节点可重启相应 Worker。"},"hasEditableConfig":{"type":"boolean","description":"节点是否发现已有可编辑配置。"},"problem":{"$ref":"#/components/schemas/NodePluginProblem"}}},
       "NodePluginCandidate": {"type":"object","required":["metadata","archiveSha256","packageDigest","selectable"],"properties":{"metadata":{"$ref":"#/components/schemas/NodePluginMetadata"},"archiveSha256":{"type":"string","description":"预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。"},"packageDigest":{"type":"string","description":"节点原插件候选的组件 SHA-256，防止候选变更。"},"selectable":{"type":"boolean","description":"节点上该候选是否可安装。"},"problem":{"$ref":"#/components/schemas/NodePluginProblem"}}},
       "NodeCapability": {"type":"object","required":["pluginId","pluginVersion","generation","actions","streamingMethods"],"properties":{"pluginId":{"type":"string","description":"节点清单中的稳定插件编号。"},"pluginVersion":{"type":"string","description":"发布就绪能力的插件版本。"},"generation":{"type":"string","description":"节点报告的代次，十进制字符串以保留完整精度。"},"streamingMethods":{"type":"array","items":{"type":"string"},"description":"该就绪插件公开的流方法名称。"},"actions":{"type":"array","items":{"type":"object","required":["name","asynchronous","cooperativeCancel"],"properties":{"name":{"type":"string","description":"在面板核实的节点或插件显示名称。"},"asynchronous":{"type":"boolean","description":"是否提交持久异步任务。"},"cooperativeCancel":{"type":"boolean","description":"运行中是否支持协作取消。"}}},"description":"该插件当前公开的可调用动作。"}}},
-      "NodePlugins": {"type":"object","required":["bootId","supportsReload","supportsConfigEdit","installed","candidates","catalogProblems","capabilities"],"properties":{"bootId":{"type":"string","description":"本次 Agent 启动编号，固定强停的 Worker 所属启动。"},"supportsReload":{"type":"boolean","description":"目标节点是否支持手动重载插件。"},"supportsConfigEdit":{"type":"boolean","description":"目标节点是否支持读取和保存已有配置。"},"installed":{"type":"array","items":{"$ref":"#/components/schemas/NodeInstalledPlugin"},"description":"已安装插件及当前生命周期状态。"},"candidates":{"type":"array","items":{"$ref":"#/components/schemas/NodePluginCandidate"},"description":"节点本地发现的候选包，不接收浏览器上传。"},"catalogProblems":{"type":"array","items":{"$ref":"#/components/schemas/NodePluginProblem"},"description":"节点发现本地候选时产生的问题。"},"capabilities":{"type":"array","items":{"$ref":"#/components/schemas/NodeCapability"},"description":"节点实际就绪的插件能力，不表示已安装的全部插件。"}}},
+      "NodePlugins": {"type":"object","required":["bootId","supportsReload","supportsConfigEdit","installed","candidates","catalogProblems","capabilities","offlineOnly"],"properties":{"offlineOnly":{"type":"boolean","description":"节点禁止通过独立插件或在线包维护入口更改载荷，不影响已安装插件的运行、启停与配置。"},"bootId":{"type":"string","description":"本次 Agent 启动编号，固定强停的 Worker 所属启动。"},"supportsReload":{"type":"boolean","description":"目标节点是否支持手动重载插件。"},"supportsConfigEdit":{"type":"boolean","description":"目标节点是否支持读取和保存已有配置。"},"installed":{"type":"array","items":{"$ref":"#/components/schemas/NodeInstalledPlugin"},"description":"已安装插件及当前生命周期状态。"},"candidates":{"type":"array","items":{"$ref":"#/components/schemas/NodePluginCandidate"},"description":"节点本地发现的候选包，不接收浏览器上传。"},"catalogProblems":{"type":"array","items":{"$ref":"#/components/schemas/NodePluginProblem"},"description":"节点发现本地候选时产生的问题。"},"capabilities":{"type":"array","items":{"$ref":"#/components/schemas/NodeCapability"},"description":"节点实际就绪的插件能力，不表示已安装的全部插件。"}}},
       "NodePluginConfig": {"type":"object","required":["revision","jsonText","mode","formAvailable"],"properties":{"revision":{"type":"string","description":"读取时取得的配置版本；保存时用于并发检查。"},"jsonText":{"type":"string","description":"完整插件 JSON 原文，不写入审计。"},"mode":{"type":"string","description":"节点支持的配置保存或重载方式。"},"formAvailable":{"type":"boolean","description":"是否可按结构化字段编辑此配置。"},"fields":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string","description":"配置字段键。"},"jsonValue":{"type":"string","description":"字段原有的 JSON 值文本。"}}},"description":"Agent 提供的可编辑字段及各字段 JSON 原值。"}}},
       "NodeUpgradeOptions": {"type":"object","required":["archiveSha256","size","targets","componentId"],"properties":{"componentId":{"type":"string","description":"单个组件 ID 或排序后以 + 连接的组合标识。"},"componentIds":{"type":"array","items":{"type":"string"},"description":"仅多插件初筛返回排序后的组件 ID。"},"archiveSha256":{"type":"string","description":"预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。"},"size":{"type":"integer","format":"int64","description":"经面板预检记录的归档压缩字节数。"},"targets":{"type":"array","items":{"type":"object","required":["nodeId","name","eligible"],"properties":{"nodeId":{"type":"string","description":"登记时校验绑定的稳定节点编号。"},"name":{"type":"string","description":"在面板核实的节点或插件显示名称。"},"eligible":{"type":"boolean","description":"是否通过面板初筛；仍须由节点最终预检。"},"operation":{"type":"string","enum":["install","upgrade","mixed"],"description":"节点的安装、升级或混合意图；不合格时省略。"},"installComponentIds":{"type":"array","items":{"type":"string"},"description":"多插件批次中计划首装的插件子集。"},"reason":{"type":"string","description":"离线、维护或不满足选点条件的原因。"},"os":{"type":"string","description":"节点实际报告的操作系统。"},"arch":{"type":"string","description":"节点实际报告的处理器架构。"},"agentVersion":{"type":"string","description":"节点当前报告的 Agent 版本。"}}},"description":"逐节点的资格初筛或原批次状态。"}}},
       "NodeUpgradeConfirmation": {"type":"object","required":["confirmationId","archiveSha256","nodeIds"],"properties":{"componentId":{"type":"string","minLength":1,"description":"明确选择的更新项；省略时为 gsm-agent。file.manager+gsm-file-executor 表示将 Linux 文件插件与执行器作为一个事务确认，应用时会短暂重启原 Agent 管理服务。"},"componentIds":{"type":"array","minItems":2,"maxItems":64,"uniqueItems":true,"items":{"type":"string"},"description":"批量确认的独立插件。与 componentId 和 installNodeIds 互斥。"},"installComponentsByNode":{"type":"object","additionalProperties":{"type":"array","uniqueItems":true,"items":{"type":"string"}},"description":"每个所选节点明确确认首装的插件子集。其余所选插件按升级处理。"},"confirmationId":{"type":"string","description":"客户端生成的原确认编号；核对原提交时必须保持原摘要、组件、目标集合及安装子集。"},"archiveSha256":{"type":"string","description":"预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。"},"nodeIds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"},"description":"本次明确勾选的节点编号集合。"},"installNodeIds":{"type":"array","uniqueItems":true,"items":{"type":"string"},"description":"其中确认为首次安装的节点编号，仅用于独立插件包；省略时所有所选节点只升级。"}}},
@@ -1073,10 +1073,11 @@
       },
       "StatusResponse": {
         "type": "object",
-        "required": ["version", "ready", "components", "transport"],
+        "required": ["version", "ready", "components", "transport", "deploymentMode"],
         "properties": {
           "version": { "type": "string", "description": "正在运行的面板版本。" },
           "ready": { "type": "boolean", "description": "管理员已初始化且前端资源就绪。" },
+          "deploymentMode": { "type": "string", "enum": ["plugins", "standard", "unavailable"], "description": "产品更新部署策略。plugins 为普通模式，standard 仅允许本机离线覆盖，unavailable 为无法核实策略；不表示插件、面板或联邦 Remote 的运行状态。" },
           "components": { "$ref": "#/components/schemas/StatusComponents", "description": "面板各组件的状态。" },
           "transport": { "$ref": "#/components/schemas/TransportStatus", "description": "当前传输配置。" }
         },
@@ -1245,9 +1246,9 @@
       "PluginSigningPolicy": {
         "type": "object", "required": ["allowUnsigned", "canEnableUnsigned"],
         "properties": {
-          "allowUnsigned": { "type": "boolean", "description": "面板的普通未签名插件例外是否生效；节点仍需独立授权。" },
+          "allowUnsigned": { "type": "boolean", "description": "面板的普通未签名例外状态；不表示允许突破部署模式，节点仍需独立授权。" },
           "canEnableUnsigned": { "type": "boolean", "description": "部署是否允许开启面板例外。" },
-          "disabledReason": { "type": "string", "enum": ["deploymentPolicy", "policyUnavailable", "trustUnavailable"], "description": "禁止开启的稳定原因：部署锁定、策略不可读取、缺有效发行公钥。" },
+          "disabledReason": { "type": "string", "enum": ["deploymentPolicy", "policyUnavailable", "trustUnavailable", "offlineOnly"], "description": "禁止开启的稳定原因：未签名部署锁定、策略不可读取、缺有效公钥或只支持离线覆盖。" },
           "trustedKeyId": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "当前受信发行者原始公钥的 SHA-256。" }
         }, "additionalProperties": false
       },

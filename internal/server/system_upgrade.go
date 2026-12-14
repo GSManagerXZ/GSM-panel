@@ -22,12 +22,25 @@ const (
 	multipartOverheadLimit     = 1 << 20
 )
 
+func (s *Server) allowUpgradeWrite(c *gin.Context) bool {
+	mode := s.Deployment.Mode()
+	if reason := mode.UpgradeBlockReason(); reason != "" {
+		code := http.StatusForbidden
+		if mode == systemupgrade.DeploymentUnavailable {
+			code = http.StatusServiceUnavailable
+		}
+		writeError(c, code, reason)
+		return false
+	}
+	return true
+}
+
 func (s *Server) SubmitSystemUpgradeInspection(c *gin.Context) {
 	if !sameOrigin(c, s.HTTPS) {
 		return
 	}
 	actor, ok := s.admin(c)
-	if !ok {
+	if !ok || !s.allowUpgradeWrite(c) {
 		return
 	}
 	if s.SystemUpgrade == nil || s.Tasks == nil {
@@ -149,6 +162,9 @@ func (s *Server) SubmitSystemUpgradeInspection(c *gin.Context) {
 		writeError(c, http.StatusUnauthorized, "上传结束时浏览器会话已失效或账号状态已变化，归档未入队；请重新登录后重试")
 		return
 	}
+	if !s.allowUpgradeWrite(c) {
+		return
+	}
 	if err := s.SystemUpgrade.Create(inspectionID, actor.ID); err != nil {
 		writeError(c, http.StatusServiceUnavailable, err.Error())
 		return
@@ -263,6 +279,10 @@ func (s *Server) GetSystemUpgradeInspection(c *gin.Context, inspectionID string)
 	}
 	if item.Result != nil {
 		response.Result = toAPIUpgradeResult(*item.Result)
+		if reason := s.Deployment.Mode().UpgradeBlockReason(); reason != "" {
+			response.Result.ApplyAvailable = false
+			response.Result.ApplyUnavailableReason = &reason
+		}
 	}
 	c.JSON(http.StatusOK, response)
 }

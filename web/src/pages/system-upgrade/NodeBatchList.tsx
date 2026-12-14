@@ -20,13 +20,14 @@ interface NodeBatchListProps {
   /** 页面发生确认、返回或重置时递增，让列表跟上服务端状态 */
   refreshToken?: number;
   busy?: boolean;
+  readOnly: boolean;
 }
 
 /**
  * 本人确认的节点在途批次：只从服务端读取，不依赖浏览器缓存。
  * 页面重新进入、换标签页或换浏览器后，都能从这里回到原批次继续或核对。
  */
-export function NodeBatchList({ onOpen, refreshToken = 0, busy = false }: NodeBatchListProps) {
+export function NodeBatchList({ onOpen, refreshToken = 0, busy = false, readOnly }: NodeBatchListProps) {
   const [batches, setBatches] = useState<NodeApplicationBatch[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -98,7 +99,7 @@ export function NodeBatchList({ onOpen, refreshToken = 0, busy = false }: NodeBa
             我的在途批次
           </h2>
           <span className={styles.sectionHint}>
-            服务端保存，关闭页面或换浏览器后仍可从原批次继续
+            批次由服务端保存，关闭页面或换浏览器后仍可核对
           </span>
         </div>
         <div className={styles.sectionHeadActions}>
@@ -120,7 +121,7 @@ export function NodeBatchList({ onOpen, refreshToken = 0, busy = false }: NodeBa
       <ul className={styles.batchList} aria-label="我的在途批次列表">
         {batches.map((batch) => {
           const summary = nodeBatchSummary(batch.targets);
-          const pending = pendingUploadNodes(batch).length;
+          const pending = readOnly ? 0 : pendingUploadNodes(batch).length;
           const counts = nodeBatchCountsText(batch.targets);
           const label = nodeSelectionLabel(batch.componentIds);
           return (

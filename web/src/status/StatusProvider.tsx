@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, api } from '../api/http';
 import type { PanelStatus } from '../federation/contract';
+import { upgradeBlockReason } from '../lib/deploymentMode';
 
 export type StatusPhase = 'loading' | 'ready' | 'error';
 
@@ -79,4 +80,9 @@ export function useStatus(): StatusContextValue {
     throw new Error('useStatus 必须在 StatusProvider 内使用');
   }
   return context;
+}
+
+export function useUpgradeBlockReason(offlineOnly?: boolean) {
+  const { phase, status } = useStatus();
+  return upgradeBlockReason(phase, status?.deploymentMode, offlineOnly);
 }

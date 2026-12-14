@@ -26,7 +26,7 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 	if !ok {
 		return
 	}
-	if s.replyPanelUpgrade(c, inspectionID, actor.ID, http.StatusAccepted) {
+	if s.replyPanelUpgrade(c, inspectionID, actor.ID, http.StatusAccepted) || !s.allowUpgradeWrite(c) {
 		return
 	}
 	if s.PanelUpdater == nil || s.SystemUpgrade == nil {
@@ -38,7 +38,7 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 		return
 	}
 	defer s.upgradeApplyMu.Unlock()
-	if s.replyPanelUpgrade(c, inspectionID, actor.ID, http.StatusAccepted) {
+	if s.replyPanelUpgrade(c, inspectionID, actor.ID, http.StatusAccepted) || !s.allowUpgradeWrite(c) {
 		return
 	}
 	item, err := s.SystemUpgrade.ClaimArchive(inspectionID, actor.ID)
@@ -95,6 +95,10 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 	}
 	if err := s.recheckActor(c, actor)(); err != nil {
 		writeError(c, http.StatusUnauthorized, "交接前凭据已失效，未应用升级；请用有效凭据核对原编号")
+		return
+	}
+	if !s.allowUpgradeWrite(c) {
+		// 未发布的草稿由对账器收尾，不能被执行器当作已交接请求。
 		return
 	}
 	published, err := s.PanelUpdater.Publish(inspectionID)

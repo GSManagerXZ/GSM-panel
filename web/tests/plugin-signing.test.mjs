@@ -64,6 +64,16 @@ test('签名策略解析：只接受固定字段与稳定原因', () => {
   );
 });
 
+test('标准部署保留未签名例外原值，只能关闭不能新开', () => {
+  for (const allowUnsigned of [true, false]) {
+    const policy = parsePluginSigningPolicy({ allowUnsigned, canEnableUnsigned: false, disabledReason: 'offlineOnly' });
+    assert.equal(policy.allowUnsigned, allowUnsigned);
+    assert.equal(pluginSigningPolicyEditable(policy, 'ready', false), allowUnsigned);
+    assert.equal(pluginSigningPolicyEditable(policy, 'ready', true), false);
+    assert.match(pluginSigningPolicyMeta(policy).note, /离线更新/);
+  }
+});
+
 test('一次性挑战解析：等待时间与有效期缺一不可', () => {
   assert.deepEqual(
     parsePluginSigningChallenge({
@@ -319,6 +329,7 @@ test('真实契约：策略路径、字段与节点签名枚举与前端类型�
     'deploymentPolicy',
     'policyUnavailable',
     'trustUnavailable',
+    'offlineOnly',
   ]);
 
   const challenge = source.components.schemas.PluginSigningChallenge;

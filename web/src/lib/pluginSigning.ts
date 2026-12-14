@@ -44,6 +44,7 @@ export function parsePluginSigningPolicy(value: unknown): PluginSigningPolicy | 
   if (record.disabledReason !== undefined) {
     const reason = nonEmptyText(record.disabledReason);
     if (
+      reason !== 'offlineOnly' &&
       reason !== 'deploymentPolicy' &&
       reason !== 'policyUnavailable' &&
       reason !== 'trustUnavailable'
@@ -119,6 +120,7 @@ export function pluginSigningPolicyEditable(
   phase: PluginSigningPolicyPhase,
   busy: boolean,
 ): boolean {
+  if (policy?.disabledReason === 'offlineOnly') return !busy && phase === 'ready' && policy.allowUnsigned;
   if (busy || policy === undefined || policy.disabledReason !== undefined) {
     return false;
   }
@@ -138,6 +140,14 @@ export interface PluginSigningPolicyMeta {
 const DEPLOYMENT_LOCK_NOTE = '由于环境安全因素，此部署已禁用未签名插件安装。';
 
 export function pluginSigningPolicyMeta(policy: PluginSigningPolicy): PluginSigningPolicyMeta {
+  if (policy.disabledReason === 'offlineOnly') {
+    return {
+      label: policy.allowUnsigned ? '例外未生效' : '仅离线更新',
+      tone: 'grey',
+      note: policy.allowUnsigned ? '已保存的例外不适用于离线更新，可关闭但不能重新开启。' : '离线更新不支持未签名例外。',
+      locked: !policy.allowUnsigned,
+    };
+  }
   if (policy.disabledReason === 'deploymentPolicy') {
     return {
       label: '部署已锁定',

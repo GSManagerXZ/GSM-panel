@@ -20,6 +20,7 @@ var (
 	ErrStale              = errors.New("节点或插件状态已变化；请刷新后重试，未确认的操作先核对实际结果")
 	ErrPluginNotFound     = errors.New("节点上没有对应插件或配置")
 	ErrPluginInstallEntry = errors.New("此入口不再安装节点插件；请从「设置 → 升级/安装插件」上传发行包")
+	ErrPluginOfflineOnly  = errors.New("目标节点不允许单独卸载插件；可禁用已装插件，产品更新请使用节点本机安装入口")
 )
 
 const mutationTimeout = 30 * time.Second
@@ -142,6 +143,9 @@ func (s *Service) Mutate(ctx context.Context, id, pid string, in Action, authori
 		case "enable", "disable", "reload", "forceStop", "uninstall":
 			if p == nil {
 				return ErrPluginNotFound
+			}
+			if in.Action == "uninstall" && i.GetOfflineOnly() {
+				return ErrPluginOfflineOnly
 			}
 			if in.Action == "reload" && !i.GetSupportsReload() {
 				return ErrStale

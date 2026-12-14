@@ -144,7 +144,9 @@ export function InspectionPreview({
           <h2 id="upgrade-components-title" className={styles.sectionTitle}>
             更新组件
           </h2>
-          {pluginIds.length > 1 ? (
+          {disabled ? (
+            <span className={styles.sectionHint}>仅查看原预检结果</span>
+          ) : pluginIds.length > 1 ? (
             <div className={styles.sectionHeadActions}>
               <span className={styles.sectionHint}>
                 已选 <span className={pageStyles.mono}>{selectedPluginCount}</span> /{' '}
@@ -177,7 +179,7 @@ export function InspectionPreview({
               const componentId =
                 itemSelection?.kind === 'node' ? itemSelection.componentIds[0] : undefined;
               const isMultiPlugin =
-                item.kind === 'plugin' &&
+                !disabled && item.kind === 'plugin' &&
                 item.selectable &&
                 item.actionable &&
                 componentId !== undefined;

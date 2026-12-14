@@ -54,7 +54,7 @@ func TestNodePluginUpgradeRoutesBindInspectedComponent(t *testing.T) {
 			return err
 		}
 		return run(n, &agentclient.Client{Plugins: fake, Packages: fake, Tasks: fake})
-	}, f.app.PluginSigning)
+	}, f.app.PluginSigning, f.app.Deployment)
 	if err := f.app.Store.AddNode(t.Context(), store.Node{ID: "node-fixture", Name: "测试节点", Endpoint: "https://node.test", Token: "fixture-token"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

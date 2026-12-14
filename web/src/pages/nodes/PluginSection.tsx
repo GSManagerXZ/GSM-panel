@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useUpgradeBlockReason } from '../../status/StatusProvider';
 import { Button, Empty, Tag } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../components/InlineNotice';
 import {
@@ -47,6 +48,7 @@ type NoticeTone = 'success' | 'warning' | 'danger';
 interface PluginSectionProps {
   node: NodeRecord;
   inventory: NodePluginInventory;
+  inventoryPhase: 'loading' | 'ready' | 'error';
   onNotice: (tone: NoticeTone, text: string) => void;
   /** 任何写操作后刷新节点与插件清单，按真实状态展示 */
   onChanged: () => void;
@@ -85,12 +87,21 @@ const ACTION_TYPES: Record<PluginActionName, 'primary' | 'tertiary' | 'danger'> 
  * 节点内的插件维护：安装、启用/禁用、重载、强停、卸载与既有配置。
  * 候选只来自节点本地目录，本页不收发包；所有写操作都按 applied/problem 或真实清单核对。
  */
-export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSectionProps) {
+export function PluginSection({ node, inventory, inventoryPhase, onNotice, onChanged }: PluginSectionProps) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmFailure, setConfirmFailure] = useState<string | null>(null);
   const [configTarget, setConfigTarget] = useState<InstalledPlugin | null>(null);
+
+  const blockReason = useUpgradeBlockReason(inventory.offlineOnly) ?? (
+    inventoryPhase === 'ready' ? undefined : inventoryPhase === 'loading'
+      ? '正在核实节点插件清单…' : '无法核实节点部署策略，请刷新插件清单。'
+  );
+  const upgradeBlocked = blockReason !== undefined;
+  useEffect(() => {
+    if (upgradeBlocked && confirm?.kind === 'uninstall' && !confirmBusy) setConfirm(null);
+  }, [upgradeBlocked, confirm, confirmBusy]);
 
   const interactive = nodeInteractive(node.status);
   const offlineHint = interactive
@@ -190,6 +201,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
         return;
       }
     } else {
+      if (upgradeBlocked || !interactive) return;
       payload = { action: 'uninstall' };
       label = '卸载';
     }
@@ -246,6 +258,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
         />
       )}
 
+      {upgradeBlocked ? <InlineNotice title="不提供网页安装、更新或卸载" description={blockReason} /> : null}
       <div className={local.pluginSummaryBar} aria-live="polite">
         <span className={local.summaryChip}>
           节点启动标识：<span className={styles.mono}>{inventory.bootId.trim() === '' ? '未提供' : inventory.bootId}</span>
@@ -281,7 +294,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
             <div className={local.emptyBox}>
               <Empty
                 title="没有已安装插件"
-                description="网页安装统一从「设置 → 升级/安装插件」上传发行包；本页不接收上传，也不提供重启 Agent。"
+                description={upgradeBlocked ? '当前节点尚无可管理的已装插件。' : '网页安装统一从「设置 → 升级/安装插件」上传发行包。'}
               />
             </div>
           </div>
@@ -290,7 +303,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
             {inventory.installed.map((installed) => {
               const pluginId = installed.metadata.pluginId;
               const name = pluginDisplayName(installed.metadata);
-              const descriptors = pluginActionDescriptors(installed, inventory);
+              const descriptors = pluginActionDescriptors(installed, inventory, upgradeBlocked);
               const configAccess = pluginConfigDescriptor(inventory, installed);
               const blockers = descriptors
                 .filter((item) => item.visible && item.blockedReason !== undefined)
@@ -456,18 +469,17 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
           <span className={styles.countBadge}>{inventory.candidates.length} 个</span>
         </div>
         <p className={local.subMeta}>
-          候选来自节点本地离线包目录；网页安装统一从{' '}
-          <a className={local.candidateLink} href="#/upgrade">
-            「设置 → 升级/安装插件」
-          </a>{' '}
-          上传发行包。旧候选安装入口已停用，避免绕过插件签名策略；本页只保留核对。节点平台：{locationText(node)}。
+          候选来自节点本地离线包目录，仅供核对。节点平台：{locationText(node)}。
+          {upgradeBlocked ? null : (
+            <>网页安装统一从<a className={local.candidateLink} href="#/upgrade">「设置 → 升级/安装插件」</a>上传发行包。</>
+          )}
         </p>
         {inventory.candidates.length === 0 ? (
           <div className={local.list}>
             <div className={local.emptyBox}>
               <Empty
                 title="节点没有本地候选"
-                description="把插件包放到节点离线包目录后刷新；本页不接收上传，也不改动节点目录。"
+                description="本页不接收上传，也不改动节点目录。"
               />
             </div>
           </div>

@@ -74,6 +74,7 @@ export type NodeSignatureStatus =
 
 /** 面板级插件签名策略；节点锁与节点例外仍由目标列表的 reason 说明。 */
 export type PluginSigningDisabledReason =
+  | 'offlineOnly'
   | 'deploymentPolicy'
   | 'policyUnavailable'
   | 'trustUnavailable';

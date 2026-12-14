@@ -97,7 +97,7 @@ func (s *Service) reconcile(ctx context.Context) {
 func (s *Service) advance(ctx context.Context, r store.NodeUpgradeRow) error {
 	t, b := r.Target, r.Batch
 	if t.ApplyKey == "" {
-		if reason := s.batchSigningReason(ctx, b); reason != "" {
+		if reason := s.batchPolicyReason(ctx, b); reason != "" {
 			return s.finish(ctx, t, "notSubmitted", reason)
 		}
 	}
@@ -205,7 +205,7 @@ func (s *Service) afterUpload(ctx context.Context, c *agentclient.Client, b stor
 	if err := s.claimDispatch(ctx, b, &t); err != nil {
 		return err
 	}
-	if ok, err := s.checkClaimedPolicy(ctx, b, t); !ok {
+	if ok, err := s.checkClaimedPolicy(ctx, c, b, t); !ok {
 		return err
 	}
 	reply, err := c.Packages.Prepare(ctx, &agentv1.PreparePackageRequest{RequestId: t.PrepareKey, UploadId: t.UploadID})
@@ -297,7 +297,7 @@ func (s *Service) canDispatch(ctx context.Context, c *agentclient.Client, b stor
 	if err != nil {
 		return false, err
 	}
-	reason, err := s.dispatchSigningReason(ctx, c, b)
+	reason, err := s.dispatchPolicyReason(ctx, c, b)
 	if err != nil {
 		return false, s.unconfirmed(ctx, t, expired)
 	}
@@ -354,7 +354,7 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 	if err := s.claimDispatch(ctx, b, &t); err != nil {
 		return err
 	}
-	if ok, err := s.checkClaimedPolicy(ctx, b, t); !ok {
+	if ok, err := s.checkClaimedPolicy(ctx, c, b, t); !ok {
 		return err
 	}
 	ids := multiplePlugins(b.PluginID)

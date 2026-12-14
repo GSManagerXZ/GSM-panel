@@ -199,6 +199,18 @@ test('强停绑定 Worker 代次与 bootId，不用普通 generation 猜测', ()
   assert.equal(forceStopPayload('  ', installed), undefined);
 });
 
+test('标准面板或标准节点仅去掉独立卸载，不改变启停、重载与按代次强停', () => {
+  for (const enabled of [false, true]) {
+    const installed = { ...installedBase, enabled };
+    const normal = pluginActionDescriptors(installed, inventoryBase).filter((item) => item.visible);
+    assert.ok(normal.some((item) => item.action === 'uninstall'));
+    for (const [offlineOnly, panelBlocked] of [[true, false], [false, true], [true, true]]) {
+      const actual = pluginActionDescriptors(installed, { ...inventoryBase, offlineOnly }, panelBlocked);
+      assert.deepEqual(actual.filter((item) => item.visible), normal.filter((item) => item.action !== 'uninstall'));
+    }
+  }
+});
+
 test('插件动作前置条件：重载只看节点 supportsReload，customReload 只影响重载方式', () => {
   const descriptors = pluginActionDescriptors(installedBase, inventoryBase);
   const byAction = Object.fromEntries(descriptors.map((item) => [item.action, item]));

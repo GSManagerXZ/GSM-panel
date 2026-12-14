@@ -27,15 +27,26 @@ func (s *Server) pluginSigningAdmin(c *gin.Context, write bool) (store.User, str
 	return u, session, true
 }
 
+func (s *Server) pluginSigningPolicy(c *gin.Context) systemupgrade.PluginPolicy {
+	p := s.PluginSigning.Policy(c.Request.Context())
+	switch s.Deployment.Mode() {
+	case systemupgrade.DeploymentStandard:
+		p.CanEnableUnsigned, p.DisabledReason = false, "offlineOnly"
+	case systemupgrade.DeploymentUnavailable:
+		p.CanEnableUnsigned, p.DisabledReason = false, "policyUnavailable"
+	}
+	return p
+}
+
 func (s *Server) GetPluginSigningPolicy(c *gin.Context) {
 	if _, _, ok := s.pluginSigningAdmin(c, false); ok {
-		c.JSON(http.StatusOK, s.PluginSigning.Policy(c.Request.Context()))
+		c.JSON(http.StatusOK, s.pluginSigningPolicy(c))
 	}
 }
 
 func (s *Server) CreatePluginSigningChallenge(c *gin.Context) {
 	_, session, ok := s.pluginSigningAdmin(c, true)
-	if !ok {
+	if !ok || !s.allowUpgradeWrite(c) {
 		return
 	}
 	if s.PluginSigning == nil {
@@ -76,6 +87,9 @@ func (s *Server) SetPluginSigningPolicy(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "请明确指定是否允许未签名插件；只有开启时才使用确认编号")
 		return
 	}
+	if *request.AllowUnsigned && !s.allowUpgradeWrite(c) {
+		return
+	}
 	if s.PluginSigning == nil {
 		s.pluginSigningError(c, systemupgrade.ErrPluginEnableUnavailable)
 		return
@@ -84,6 +98,9 @@ func (s *Server) SetPluginSigningPolicy(c *gin.Context) {
 	if err != nil {
 		s.pluginSigningError(c, err)
 		return
+	}
+	if s.Deployment.Mode() != systemupgrade.DeploymentPlugins {
+		policy = s.pluginSigningPolicy(c)
 	}
 	c.JSON(http.StatusOK, policy)
 	if changed {

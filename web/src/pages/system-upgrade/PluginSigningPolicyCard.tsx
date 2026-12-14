@@ -17,6 +17,7 @@ interface PluginSigningPolicyCardProps {
   error?: string;
   /** 开关或读取进行中；不影响错误说明的显示。 */
   busy: boolean;
+  blockEnable: boolean;
   onRefresh: () => void;
   onEnable: () => void;
   onDisable: () => void;
@@ -31,12 +32,13 @@ export function PluginSigningPolicyCard({
   phase,
   error,
   busy,
+  blockEnable,
   onRefresh,
   onEnable,
   onDisable,
 }: PluginSigningPolicyCardProps) {
   const meta = policy === undefined ? undefined : pluginSigningPolicyMeta(policy);
-  const switchDisabled = !pluginSigningPolicyEditable(policy, phase, busy);
+  const switchDisabled = (blockEnable && !policy?.allowUnsigned) || !pluginSigningPolicyEditable(policy, phase, busy);
   const noteId = 'plugin-signing-policy-note';
 
   return (

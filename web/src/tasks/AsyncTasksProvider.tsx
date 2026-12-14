@@ -21,6 +21,7 @@ import {
 } from '../api/tasks';
 import { useSession } from '../auth/SessionProvider';
 import type { PanelRoute } from '../routes';
+import { useUpgradeBlockReason } from '../status/StatusProvider';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { messageOf } from '../lib/format';
 import { showToastNotice } from '../lib/notify';
@@ -423,6 +424,7 @@ export function AsyncTasksProvider({
     [selectedTaskId, selectedTaskFallback, tasks],
   );
 
+  const upgradeBlockReason = useUpgradeBlockReason();
   const resumeUpgrade =
     isAdmin &&
     onNavigate !== undefined &&
@@ -481,7 +483,12 @@ export function AsyncTasksProvider({
     <AsyncTasksContext.Provider value={value}>
       {children}
       <AsyncTasksDrawer />
-      <TaskDetailModal task={selectedTask} onClose={closeTaskDetail} onResumeUpgrade={resumeUpgrade} />
+      <TaskDetailModal
+        task={selectedTask}
+        onClose={closeTaskDetail}
+        onResumeUpgrade={resumeUpgrade}
+        upgradeBlockReason={upgradeBlockReason}
+      />
     </AsyncTasksContext.Provider>
   );
 }

@@ -289,6 +289,7 @@ export interface PluginActionDescriptor {
 export function pluginActionDescriptors(
   installed: InstalledPlugin,
   inventory: NodePluginInventory,
+  upgradeBlocked = false,
 ): PluginActionDescriptor[] {
   const pending = installed.uninstallPending
     ? '卸载未完成，先刷新确认 Worker 已退出'
@@ -332,7 +333,7 @@ export function pluginActionDescriptors(
     {
       action: 'uninstall',
       label: '卸载',
-      visible: true,
+      visible: !upgradeBlocked && !inventory.offlineOnly,
       blockedReason: pending,
     },
   ];

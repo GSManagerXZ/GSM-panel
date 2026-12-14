@@ -39,6 +39,7 @@ type Server struct {
 	SystemUpgrade  *systemupgrade.Manager
 	PanelUpdater   *systemupgrade.Updater
 	PluginSigning  *systemupgrade.PluginSigning
+	Deployment     systemupgrade.DeploymentPolicy
 	Instances      *instances.Service
 	Environments   *environments.Service
 	GamePresets    *gamepresets.Service
@@ -155,8 +156,9 @@ func (s *Server) GetStatus(c *gin.Context) {
 		tools = []string{}
 	}
 	c.JSON(http.StatusOK, api.StatusResponse{
-		Version: s.Version,
-		Ready:   initialized && s.WebReady,
+		Version:        s.Version,
+		Ready:          initialized && s.WebReady,
+		DeploymentMode: api.StatusResponseDeploymentMode(s.Deployment.Mode()),
 		Components: api.StatusComponents{
 			Panel:    api.VersionComponent{Status: api.VersionComponentStatusReady, Version: s.Version},
 			Database: api.ComponentStatus{Status: componentStatus(initialized)},

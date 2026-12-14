@@ -176,6 +176,8 @@ message PluginInventory {
   repeated PluginProblem catalog_problems = 6;
   bool supports_reload = 7;
   bool supports_config_edit = 8;
+  // 禁止独立载荷写入，包括无法确认保护标记的情况；已安装状态仍可读取。
+  bool offline_only = 9;
 }
 message InstallPluginRequest {
   string request_id = 1;
@@ -365,6 +367,7 @@ message PackagePolicy {
   // 本机安装器已授信且当前节点可维护的 Linux 文件组件组合包的整包 SHA-256。
   repeated string trusted_file_bundle_sha256 = 5;
   PluginSigningPolicy plugin_signing = 6;
+  bool offline_only = 7;
 }
 message PluginSigningPolicy {
   uint32 version = 1;

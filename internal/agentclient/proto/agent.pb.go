@@ -1686,8 +1686,10 @@ type PluginInventory struct {
 	CatalogProblems    []*PluginProblem       `protobuf:"bytes,6,rep,name=catalog_problems,json=catalogProblems,proto3" json:"catalog_problems,omitempty"`
 	SupportsReload     bool                   `protobuf:"varint,7,opt,name=supports_reload,json=supportsReload,proto3" json:"supports_reload,omitempty"`
 	SupportsConfigEdit bool                   `protobuf:"varint,8,opt,name=supports_config_edit,json=supportsConfigEdit,proto3" json:"supports_config_edit,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// 禁止独立载荷写入，包括无法确认保护标记的情况；已安装状态仍可读取。
+	OfflineOnly   bool `protobuf:"varint,9,opt,name=offline_only,json=offlineOnly,proto3" json:"offline_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PluginInventory) Reset() {
@@ -1772,6 +1774,13 @@ func (x *PluginInventory) GetSupportsReload() bool {
 func (x *PluginInventory) GetSupportsConfigEdit() bool {
 	if x != nil {
 		return x.SupportsConfigEdit
+	}
+	return false
+}
+
+func (x *PluginInventory) GetOfflineOnly() bool {
+	if x != nil {
+		return x.OfflineOnly
 	}
 	return false
 }
@@ -3810,6 +3819,7 @@ type PackagePolicy struct {
 	// 本机安装器已授信且当前节点可维护的 Linux 文件组件组合包的整包 SHA-256。
 	TrustedFileBundleSha256 []string             `protobuf:"bytes,5,rep,name=trusted_file_bundle_sha256,json=trustedFileBundleSha256,proto3" json:"trusted_file_bundle_sha256,omitempty"`
 	PluginSigning           *PluginSigningPolicy `protobuf:"bytes,6,opt,name=plugin_signing,json=pluginSigning,proto3" json:"plugin_signing,omitempty"`
+	OfflineOnly             bool                 `protobuf:"varint,7,opt,name=offline_only,json=offlineOnly,proto3" json:"offline_only,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -3885,6 +3895,13 @@ func (x *PackagePolicy) GetPluginSigning() *PluginSigningPolicy {
 		return x.PluginSigning
 	}
 	return nil
+}
+
+func (x *PackagePolicy) GetOfflineOnly() bool {
+	if x != nil {
+		return x.OfflineOnly
+	}
+	return false
 }
 
 type PluginSigningPolicy struct {
@@ -4330,7 +4347,7 @@ const file_gsm_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"selectable\x18\x04 \x01(\bR\n" +
 	"selectable\x125\n" +
-	"\aproblem\x18\x05 \x01(\v2\x1b.gsm.agent.v1.PluginProblemR\aproblem\"\xab\x03\n" +
+	"\aproblem\x18\x05 \x01(\v2\x1b.gsm.agent.v1.PluginProblemR\aproblem\"\xce\x03\n" +
 	"\x0fPluginInventory\x12\x17\n" +
 	"\aboot_id\x18\x01 \x01(\tR\x06bootId\x12#\n" +
 	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x12;\n" +
@@ -4342,7 +4359,8 @@ const file_gsm_agent_v1_agent_proto_rawDesc = "" +
 	"candidates\x12F\n" +
 	"\x10catalog_problems\x18\x06 \x03(\v2\x1b.gsm.agent.v1.PluginProblemR\x0fcatalogProblems\x12'\n" +
 	"\x0fsupports_reload\x18\a \x01(\bR\x0esupportsReload\x120\n" +
-	"\x14supports_config_edit\x18\b \x01(\bR\x12supportsConfigEdit\"\xa0\x01\n" +
+	"\x14supports_config_edit\x18\b \x01(\bR\x12supportsConfigEdit\x12!\n" +
+	"\foffline_only\x18\t \x01(\bR\vofflineOnly\"\xa0\x01\n" +
 	"\x14InstallPluginRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
@@ -4528,14 +4546,15 @@ const file_gsm_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"total_size\x18\x04 \x01(\x04H\x00R\ttotalSize\x88\x01\x01\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05errorB\r\n" +
-	"\v_total_size\"\xde\x02\n" +
+	"\v_total_size\"\x81\x03\n" +
 	"\rPackagePolicy\x12*\n" +
 	"\x11max_archive_bytes\x18\x01 \x01(\x04R\x0fmaxArchiveBytes\x122\n" +
 	"\x15supports_agent_update\x18\x02 \x01(\bR\x13supportsAgentUpdate\x12*\n" +
 	"\x0ftrusted_key_ids\x18\x03 \x03(\tB\x02\x18\x01R\rtrustedKeyIds\x12:\n" +
 	"\x19accepts_unsigned_archives\x18\x04 \x01(\bR\x17acceptsUnsignedArchives\x12;\n" +
 	"\x1atrusted_file_bundle_sha256\x18\x05 \x03(\tR\x17trustedFileBundleSha256\x12H\n" +
-	"\x0eplugin_signing\x18\x06 \x01(\v2!.gsm.agent.v1.PluginSigningPolicyR\rpluginSigning\"\xd9\x01\n" +
+	"\x0eplugin_signing\x18\x06 \x01(\v2!.gsm.agent.v1.PluginSigningPolicyR\rpluginSigning\x12!\n" +
+	"\foffline_only\x18\a \x01(\bR\vofflineOnly\"\xd9\x01\n" +
 	"\x13PluginSigningPolicy\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12$\n" +
 	"\x0etrusted_key_id\x18\x02 \x01(\tR\ftrustedKeyId\x12%\n" +

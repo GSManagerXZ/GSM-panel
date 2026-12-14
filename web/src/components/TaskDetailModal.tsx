@@ -116,6 +116,7 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
 }
 
 interface TaskDetailModalProps {
+  upgradeBlockReason?: string;
   task: TaskSummary | null;
   onClose: () => void;
   /** 节点升级/插件批次：前往「升级/安装插件」页继续上传或核对原批次 */
@@ -123,7 +124,7 @@ interface TaskDetailModalProps {
 }
 
 /** 详情直接用列表已经读到的记录渲染，不额外请求接口，也不在弹层里缓存别处数据 */
-export function TaskDetailModal({ task, onClose, onResumeUpgrade }: TaskDetailModalProps) {
+export function TaskDetailModal({ task, onClose, onResumeUpgrade, upgradeBlockReason }: TaskDetailModalProps) {
   return (
     <Modal
       visible={task !== null}
@@ -136,7 +137,7 @@ export function TaskDetailModal({ task, onClose, onResumeUpgrade }: TaskDetailMo
           <Button onClick={onClose}>关闭</Button>
           {task !== null && onResumeUpgrade !== undefined ? (
             <Button type="primary" theme="solid" onClick={onResumeUpgrade}>
-              前往升级页续传
+              {upgradeBlockReason ? '前往升级页核对' : '前往升级页续传或核对'}
             </Button>
           ) : null}
         </div>
@@ -145,7 +146,9 @@ export function TaskDetailModal({ task, onClose, onResumeUpgrade }: TaskDetailMo
       {task === null ? null : (
         <>
           <TaskDetailFacts task={task} />
-          {onResumeUpgrade === undefined ? null : (
+          {onResumeUpgrade === undefined ? null : upgradeBlockReason ? (
+            <p className={styles.note}>{upgradeBlockReason} 本页仅核对原任务。</p>
+          ) : (
             <p className={styles.note}>
               这张卡对应单台节点的一次应用，页面不会自动重传。尚未上传的节点需要到「设置 →
               升级/安装插件」页重新选择原压缩包校验后继续；已领票或已提交的节点只核对原任务。

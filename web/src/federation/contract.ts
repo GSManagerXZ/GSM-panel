@@ -65,6 +65,7 @@ export interface PanelTransport {
 
 /** 后端 /api/v1/status 的响应（真实版本与框架状态） */
 export interface PanelStatus {
+  deploymentMode?: 'plugins' | 'standard' | 'unavailable';
   version?: string;
   ready?: boolean;
   components?: PanelComponents;

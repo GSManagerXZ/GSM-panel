@@ -63,12 +63,13 @@ func run() error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(struct {
-			Version               string `json:"version"`
-			Schema                int    `json:"schema"`
-			PanelUpgradeProtocol  int    `json:"panelUpgradeProtocol"`
-			PluginSigningProtocol int    `json:"pluginSigningProtocol"`
-			PluginSigningKeyID    string `json:"pluginSigningKeyId,omitempty"`
-		}{config.Version, store.SchemaVersion, 1, systemupgrade.PluginSigningProtocol, systemupgrade.BuiltPluginSigningKeyID()})
+			Version                    string `json:"version"`
+			Schema                     int    `json:"schema"`
+			PanelUpgradeProtocol       int    `json:"panelUpgradeProtocol"`
+			PluginSigningProtocol      int    `json:"pluginSigningProtocol"`
+			PluginSigningKeyID         string `json:"pluginSigningKeyId,omitempty"`
+			StandardDeploymentProtocol int    `json:"standardDeploymentProtocol"`
+		}{config.Version, store.SchemaVersion, 1, systemupgrade.PluginSigningProtocol, systemupgrade.BuiltPluginSigningKeyID(), systemupgrade.StandardDeploymentProtocol})
 	}
 	init := len(args) > 0 && args[0] == "init-admin"
 	ifNeeded := init && len(args) == 2 && args[1] == "--if-needed"
@@ -165,9 +166,14 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	if err != nil {
 		logger.Warn("面板更新执行器不可用，仍支持离线包只读预检", "error", err)
 	}
-	signing := systemupgrade.NewPluginSigning(data, systemupgrade.ReleasePublicKeyHex, os.Getenv(systemupgrade.PluginPolicyPathEnv))
+	policyPath := os.Getenv(systemupgrade.PluginPolicyPathEnv)
+	signing := systemupgrade.NewPluginSigning(data, systemupgrade.ReleasePublicKeyHex, policyPath)
+	deployment := systemupgrade.NewDeploymentPolicy(policyPath)
+	if deployment.Mode() == systemupgrade.DeploymentUnavailable {
+		logger.Warn("无法核实部署策略，产品在线安装和更新不可用")
+	}
 	nodeService := nodes.New(data)
-	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access, signing)
+	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access, signing, deployment)
 	agentWire := instancewire.New(nodeService.Access)
 	instanceService := instances.New(data, agentWire, history, logger)
 	environmentService := environments.New(data, agentWire, history, logger, cfg.DataDir)
@@ -175,7 +181,7 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		logger.Warn("Steam 启动预设不可用，修复文件后可继续部署新游戏", "error", err)
 	}
 	presetService := gamepresets.New(data)
-	app := &server.Server{Instances: instanceService, Environments: environmentService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, PluginSigning: signing, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	app := &server.Server{Instances: instanceService, Environments: environmentService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, PluginSigning: signing, Deployment: deployment, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
 	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(nodesDone); nodeService.Run(ctx) }()
 	go func() { defer close(nodeUpdatesDone); nodeUpdates.Run(ctx) }()

@@ -18,7 +18,7 @@ import (
 
 func (s *Server) nodeUpgradeAdmin(c *gin.Context, write bool) (store.User, bool) {
 	u, ok := s.nodeAdmin(c, write)
-	if !ok {
+	if !ok || (write && !s.allowUpgradeWrite(c)) {
 		return u, false
 	}
 	if s.NodeUpgrade == nil || s.SystemUpgrade == nil {

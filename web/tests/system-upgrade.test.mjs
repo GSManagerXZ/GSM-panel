@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { OFFLINE_UPDATE, checkBatchPolicies, upgradeBlockReason } from '../src/lib/deploymentMode.ts';
 import { readFileSync } from 'node:fs';
 import {
   APPLICATIONS_PATH,
@@ -1577,11 +1578,57 @@ test('任务中心只导航：仅本人未结束的节点任务提供升级页�
   assert.match(app, /<AsyncTasksProvider onNavigate=\{handleNavigate\}>/);
 });
 
+test('只有最新成功读取的普通部署可进入网页更新；单节点仍按实际目标限制', () => {
+  assert.equal(upgradeBlockReason('ready', 'plugins'), undefined);
+  assert.equal(upgradeBlockReason('ready', 'plugins', false), undefined);
+  assert.equal(upgradeBlockReason('ready', 'plugins', true), OFFLINE_UPDATE);
+  assert.equal(upgradeBlockReason('ready', 'standard', false), OFFLINE_UPDATE);
+  for (const mode of [undefined, 'unavailable', 'other']) assert.ok(upgradeBlockReason('ready', mode));
+  for (const phase of ['loading', 'error']) assert.ok(upgradeBlockReason(phase, 'plugins'));
+  assert.ok(upgradeBlockReason('ready', 'plugins', null));
+});
+
+test('旧混合批次按节点核实，交错返回不串目标，库存不可用不能当成普通节点', async () => {
+  let finish;
+  const late = new Promise((resolve) => { finish = resolve; });
+  const inventory = { bootId: 'boot', installed: [] };
+  const seen = [];
+  const checks = checkBatchPolicies(['locked', 'normal', 'broken', 'legacy', 'invalid'], async (id) => {
+    seen.push(id);
+    if (id === 'locked') return late;
+    if (id === 'normal') return { ...inventory, offlineOnly: false };
+    if (id === 'legacy') return inventory;
+    if (id === 'invalid') return {};
+    throw new Error('读取失败');
+  });
+  assert.equal(seen.length, 5);
+  finish({ ...inventory, offlineOnly: true });
+  const policies = await checks;
+  assert.equal(policies.get('locked'), OFFLINE_UPDATE);
+  assert.match(policies.get('broken'), /无法核实/);
+  assert.match(policies.get('invalid'), /无法核实/);
+  assert.deepEqual([...policies].filter(([, reason]) => !reason).map(([id]) => id), ['normal', 'legacy']);
+});
+
+test('标准部署保留只读回执，并拦截新归档、旧预检、原确认重试和自动直传', () => {
+  const source = (name) => readFileSync(new URL(`../src/pages/system-upgrade/${name}.tsx`, import.meta.url), 'utf8');
+  const page = source('UpgradePage');
+  assert.match(page, /if \(readOnly \|\| uploadingRef.current/);
+  assert.match(page, /readOnly \? null : selectedTarget\?\.kind === 'panel'/);
+  assert.match(page, /mode="result"/);
+  assert.match(source('PanelApply'), /useUpgradeBlockReason\(\) === undefined && result.applyAvailable/);
+  const detail = source('NodeBatchDetail');
+  assert.match(detail, /if \(!canRetry \|\| busyRef.current\)/);
+  assert.match(detail, /autoStartDoneRef.current \|\| loading \|\| readOnly/);
+  assert.match(detail, /reasons\?\.has\(target.nodeId\) && !reasons.get\(target.nodeId\)/);
+  assert.match(detail, /useNodeApplicationPolling\(batchId/);
+});
+
 test('升级页结构：在途批次列表全页共享，直传时锁住批次切换，可复用同摘要文件', () => {
   const page = readFileSync(new URL('../src/pages/system-upgrade/UpgradePage.tsx', import.meta.url), 'utf8');
   assert.match(page, /<NodeBatchList/);
   assert.doesNotMatch(page, /currentStep === 2 \? null/, '结果视图也要保留在途批次入口');
-  assert.match(page, /busy=\{uploading \|\| pendingUpload \|\| actionBusy\}/);
+  assert.match(page, /busy=\{uploading \|\| \(!readOnly && pendingUpload\) \|\| actionBusy\}/);
   assert.match(page, /onBusyChange=\{handleActionBusy\}/);
 
   const list = readFileSync(new URL('../src/pages/system-upgrade/NodeBatchList.tsx', import.meta.url), 'utf8');

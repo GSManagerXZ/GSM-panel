@@ -17,7 +17,7 @@ import (
 func TestNodeRESTAuthorizationAndAudit(t *testing.T) {
 	f := newDownloadFixture(t)
 	f.app.Nodes = nodes.New(f.app.Store)
-	f.app.NodeUpgrade = nodeupgrade.New(f.app.Store, f.app.Audit, f.app.Nodes.Access, nil)
+	f.app.NodeUpgrade = nodeupgrade.New(f.app.Store, f.app.Audit, f.app.Nodes.Access, nil, f.app.Deployment)
 	m, err := systemupgrade.OpenManager(filepath.Join(t.TempDir(), "inspection"))
 	if err != nil {
 		t.Fatal(err)

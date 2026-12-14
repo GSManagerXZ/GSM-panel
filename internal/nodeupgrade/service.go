@@ -106,16 +106,17 @@ type Ticket struct {
 }
 
 type Service struct {
-	db      *store.Store
-	audit   *audit.Store
-	access  Access
-	signing *systemupgrade.PluginSigning
-	now     func() time.Time
-	wake    chan struct{}
+	db         *store.Store
+	audit      *audit.Store
+	access     Access
+	signing    *systemupgrade.PluginSigning
+	deployment systemupgrade.DeploymentPolicy
+	now        func() time.Time
+	wake       chan struct{}
 }
 
-func New(db *store.Store, auditLog *audit.Store, access Access, signing *systemupgrade.PluginSigning) *Service {
-	return &Service{db: db, audit: auditLog, access: access, signing: signing, now: time.Now, wake: make(chan struct{}, 1)}
+func New(db *store.Store, auditLog *audit.Store, access Access, signing *systemupgrade.PluginSigning, deployment systemupgrade.DeploymentPolicy) *Service {
+	return &Service{db: db, audit: auditLog, access: access, signing: signing, deployment: deployment, now: time.Now, wake: make(chan struct{}, 1)}
 }
 
 func (s *Service) admin(id int64) error {
@@ -138,7 +139,7 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 		return TargetOptions{}, err
 	}
 	out := TargetOptions{ComponentID: componentID, ComponentIDs: multiplePlugins(componentID), ArchiveSha256: inspection.ArchiveSha256, Size: inspection.Size, Targets: []TargetOption{}}
-	_, panelReason := s.panelSigning(ctx, inspection.SignatureStatus, inspection.SigningKeyID, componentID)
+	_, panelReason := s.panelPolicy(ctx, inspection.SignatureStatus, inspection.SigningKeyID, componentID)
 	for _, n := range nodes {
 		if err := ctx.Err(); err != nil {
 			return TargetOptions{}, err
@@ -197,7 +198,7 @@ func (s *Service) checkPolicy(ctx context.Context, c *agentclient.Client, i Insp
 	if err != nil || p == nil {
 		return "无法读取节点包维护策略"
 	}
-	if reason := nodeSigningReason(p, s.signing.TrustedKeyID(), i.SignatureStatus, componentID); reason != "" {
+	if reason := nodePolicyReason(p, s.signing.TrustedKeyID(), i.SignatureStatus, componentID); reason != "" {
 		return reason
 	}
 	operation := operationUpgrade
@@ -413,7 +414,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 				return ErrConflict
 			}
 		}
-		revision, reason := s.panelSigning(ctx, i.SignatureStatus, i.SigningKeyID, componentID)
+		revision, reason := s.panelPolicy(ctx, i.SignatureStatus, i.SigningKeyID, componentID)
 		if reason != "" {
 			return fmt.Errorf("%w：%s", ErrConflict, reason)
 		}

@@ -237,7 +237,7 @@ func (f *fixture) restart() {
 			return status.Error(codes.Unavailable, secret)
 		}
 		return run(n, &agentclient.Client{Plugins: fake, Packages: fake, Tasks: fake})
-	}, systemupgrade.NewPluginSigning(f.db, testReleasePub, ""))
+	}, systemupgrade.NewPluginSigning(f.db, testReleasePub, ""), nil)
 	f.s.now = func() time.Time { return f.now }
 }
 func inspection() Inspection {
@@ -838,6 +838,94 @@ func TestUnsignedPluginPolicyGatesTargetsAndRacingApply(t *testing.T) {
 	f.target(t, freshBatch, "A", "updated")
 	if a.prepares != 2 || a.applies != 1 {
 		t.Fatal("双方授权后新确认应只成功提交一次")
+	}
+}
+
+func TestStandardNodeGatesOnlyItsOwnTarget(t *testing.T) {
+	f := setup(t)
+	const batch = "standard-node-confirmation"
+	if _, err := f.create(batch, "A", "B"); err != nil {
+		t.Fatal(err)
+	}
+	f.nodes["A"].policy.OfflineOnly = true
+	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "离线覆盖") {
+		t.Fatalf("旧批次不得为标准节点签票：%v", err)
+	}
+	f.target(t, batch, "A", "notSubmitted")
+	if f.nodes["A"].tickets != 0 {
+		t.Fatal("标准节点不应收到签票 RPC")
+	}
+	f.ticket(t, batch, "B")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "B", "updated")
+
+	ns, err := f.db.Nodes(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.s.Targets(f.ctx, inspection(), ns, false, "")
+	if err != nil || len(out.Targets) != 2 || out.Targets[0].Eligible || !strings.Contains(out.Targets[0].Reason, "离线覆盖") || !out.Targets[1].Eligible {
+		t.Fatal(out, err)
+	}
+	out, err = f.s.Targets(f.ctx, inspection(), ns[:1], false, "")
+	if err != nil || len(out.Targets) != 1 || out.Targets[0].Eligible {
+		t.Fatal(out, err)
+	}
+}
+
+func TestStandardPanelActivationAfterClaimPreservesOriginalReceipt(t *testing.T) {
+	f := setup(t)
+	mode := systemupgrade.DeploymentPlugins
+	f.s.deployment = func() systemupgrade.DeploymentMode { return mode }
+	const batch = "standard-racing-confirmation"
+	if _, err := f.create(batch, "A", "B"); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.ticket(t, batch, "B")
+	f.s.reconcile(f.ctx)
+	b, err := f.s.target(f.ctx, f.actor.ID, batch, "B")
+	if err != nil || f.s.advance(f.ctx, b) != nil {
+		t.Fatal("无法交接 B 的原应用请求", err)
+	}
+	a, err := f.s.target(f.ctx, f.actor.ID, batch, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	polled, resume, result := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	reads := 0
+	f.nodes["A"].onPolicy = func() {
+		reads++
+		if reads == 2 {
+			close(polled)
+			<-resume
+		}
+	}
+	go func() { result <- f.s.advance(f.ctx, a) }()
+	select {
+	case <-polled:
+	case err := <-result:
+		t.Fatalf("未到达认领后的策略核对：%v", err)
+	case <-time.After(rpcTimeout):
+		close(resume)
+		t.Fatal("等待认领后的策略核对超时")
+	}
+	claimed, err := f.s.target(f.ctx, f.actor.ID, batch, "A")
+	mode = systemupgrade.DeploymentStandard
+	close(resume)
+	if advanceErr := <-result; !errors.Is(advanceErr, ErrConflict) || err != nil || claimed.Target.Status != "applying" {
+		t.Fatal(claimed, err, advanceErr)
+	}
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "notSubmitted")
+	f.target(t, batch, "B", "updated")
+	if f.nodes["A"].applies != 0 || f.nodes["B"].applies != 1 {
+		t.Fatal("A 不得新派发，B 只可按原回执核对")
+	}
+	if _, err := f.create("standard-new-confirmation", "A"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("标准面板应阻止新批次：%v", err)
 	}
 }
 

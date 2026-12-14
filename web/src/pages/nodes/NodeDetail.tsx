@@ -516,6 +516,7 @@ export function NodeDetail({
           <PluginSection
             node={node}
             inventory={inventory}
+            inventoryPhase={inventoryResource.phase}
             onNotice={(tone, text) => setNotice({ tone, text })}
             onChanged={() => {
               refreshAll();

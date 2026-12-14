@@ -43,6 +43,8 @@ func (s *Server) nodeError(c *gin.Context, err error) {
 		writeError(c, 404, err.Error())
 	case errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, store.ErrNodeExists), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale), errors.Is(err, nodes.ErrPluginInstallEntry):
 		writeError(c, 409, err.Error())
+	case errors.Is(err, nodes.ErrPluginOfflineOnly):
+		writeError(c, 403, err.Error())
 	case errors.Is(err, nodes.ErrUnverified):
 		writeError(c, 502, err.Error())
 	case errors.Is(err, nodes.ErrOffline):
@@ -248,6 +250,9 @@ func (s *Server) ActOnNodePlugin(c *gin.Context, id api.NodePath, pid api.Plugin
 	}
 	var in nodes.Action
 	if !bindJSON(c, &in) {
+		return
+	}
+	if (in.Action == "install" || in.Action == "uninstall") && !s.allowUpgradeWrite(c) {
 		return
 	}
 	started := time.Now()

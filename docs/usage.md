@@ -1,5 +1,32 @@
 # GSManager 面板使用说明
 
+## 标准部署模式：只允许离线覆盖更新
+
+1. 将本平台的**已签名离线套件**与**同批安装入口**放在同一目录，不必解压。Windows 在该目录运行 `.\gsm-setup.exe --disable-plugin-mode`；Linux 运行 `bash ./gsm-setup.sh --disable-plugin-mode`。
+2. 首装时仍按正常流程选择 Agent、Panel 或两者，并勾选需要的兼容插件。旧版可以在本次离线覆盖时切换；已经运行支持本模式的版本，也可以用同一个参数打开安装入口，在「更新运行环境」选择 Agent、Panel 或两者。按提示确认和授予宿主权限。只切换模式时，Agent 和已运行插件不重启；所选面板若在运行会短暂重启，原已停止则保持停止。标准模式只对明确选择的组件生效，独立于未签名插件锁。
+3. 后续更新把新签名压缩包与它自己的安装入口放在同一目录，打开安装入口选择「安装/更新组件」。必须保留本次要更新的 Agent 或 Panel 核心勾选，即使版本号没变；可以明确选择包内所需的新插件。未选择或包内未提供的组件保持原状，已装插件的启用状态和配置按存量规则保留。不再传该参数也不会取消标准模式；程序内无解锁开关。
+
+网页仍可查看原更新回执及已装插件，已装插件可以启用、禁用和按原权限管理配置；插件、前端 Remote 和游戏功能不因此停止。标准部署不接收新的网页升级包、产品更新/升级或独立插件安装、替换和卸载。只有个别 Agent 使用标准模式时，普通面板仍可更新其他合格节点。发生断连先按原编号核对，不重传；如果覆盖中断、提示无法核实部署策略，用同一安装入口检查或恢复。要回退时使用受信且支持本模式的离线制品，不用旧入口手工覆写，不把数据恢复当作解锁。
+
+该模式不自动检测 Docker，不改变 Docker、系统服务或游戏进程的既有部署要求。它限制 GSManager 产品载荷的受支持更新入口，不是宿主机或容器权限隔离机制。
+
+### 本批制品与验证
+
+构建标识 `standard-deployment-20261214`：Agent `0.8.0`、Panel `0.1.8`、数据库 schema `1`、标准部署协议 `1`，沿用既有所有者发行身份。下面两个独立 Panel 与各自套件内的 Panel 完全相同；受管安装只用套件和配套入口，不直接用独立程序覆写。
+
+| 制品 | 平台 / 架构 | SHA-256 |
+| --- | --- | --- |
+| [签名离线套件 ZIP](<../../GSM-agent/target/delivery/standard-deployment-20261214/windows/gsmanager-windows-x86_64.zip>) | Windows x86_64 | `f73925d8324865576cfbe3bdba7970f5634eb409bf88775db2bdc8e9144b55b5` |
+| [配套安装入口 EXE](<../../GSM-agent/target/delivery/standard-deployment-20261214/windows/gsm-setup.exe>) | Windows x86_64 | `9559f54ba09844a705686a8342a225eb787ec3048996f98d8523ee40d30bdf79` |
+| [签名离线套件 TAR.GZ](<../../GSM-agent/target/delivery/standard-deployment-20261214/linux/gsmanager-linux-x86_64.tar.gz>) | Linux x86_64 / glibc ≥ 2.28 | `87c55d5e041f376bad8e55498611b367314483460a6022be901d0ed7598ca640` |
+| [配套安装入口 SH](<../../GSM-agent/target/delivery/standard-deployment-20261214/linux/gsm-setup.sh>) | Linux x86_64 / glibc ≥ 2.28 | `d4b362697b19f82d458020b5d3cac2510236601cd1b868e3189867e195a8c100` |
+| [独立 Panel EXE](<../dist/standard-deployment-20261214/gsm-panel-windows-amd64.exe>) | Windows x86_64 | `e274c34abd27fa208b141bff2085152853de173c38a19ebfdab264a3e12ebdaa` |
+| [独立 Panel ELF](<../dist/standard-deployment-20261214/gsm-panel-linux-amd64>) | Linux x86_64 | `fdb240896c04a3091b2e7aaf0930d4e581f8f6b680736f6b774f03444f7eceb8` |
+
+- **构建核对：** 双平台归档通过所有者签名、清单和载荷摘要核对。安装入口帮助、Agent 与 Panel 静态协议元数据核对通过；Linux 另核对脚本语法、ELF 的 glibc 符号版本上限和特权文件执行器的静态链接。本机离线签署 Linux 制品，未把私钥发送至 Linux 构建机。
+- **自动化：** Windows Rust 126 项通过、3 项既有用例忽略；Linux Rust 定向覆盖文件锁交错、可信签名及核心必选、启用状态和授权保留。Go 全量测试、`go vet`、Linux 受影响路径的 `-race`、443 项前端逻辑测试、类型检查及双平台前端构建通过。覆盖标准/普通/未知模式、单/多节点、旧批次只按原请求对账以及切换期间不放行新写入。
+- **已构建交付，未做部署实测。** 未在现有节点安装、更新或启停服务。Windows UAC/HKLM、Linux systemd 与文件授权保留、实际中断恢复、真实网页和 Docker 部署未验收。
+
 ## Agent 插件签名与部署锁定
 
 - **正常安装。** 超级管理打开「设置 → 升级/安装插件」，选择目标平台的发行归档。单节点仍绑定已核实的唯一目标；多节点须逐个选择，不能把一个节点的安装资格用于另一个节点。面板预检显示节点组件的发行来源；最终由目标 Agent 用同一发布者公钥重新校验签名、清单和实际载荷。未签名、其他作者的签名、损坏的签名或被改动的载荷默认不安装。节点详情的本地候选仍可查看，网页安装统一从升级页发起。已有插件不会仅因加入验签就自动停用或重签。

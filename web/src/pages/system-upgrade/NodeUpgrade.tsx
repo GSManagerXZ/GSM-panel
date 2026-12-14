@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Empty, Skeleton, Tag } from '@douyinfe/semi-ui';
 import { IconAlertCircle, IconAlertTriangle, IconRefresh, IconSend } from '@douyinfe/semi-icons';
 import {
@@ -101,6 +101,12 @@ export function NodeUpgrade({
   const previousLockedRef = useRef(lockedNodeId);
   const previousPolicyTokenRef = useRef(policyToken);
   const submittingRef = useRef(false);
+  // 部署改为只读时确认区会卸载；迟到的模式核对不能再触发新提交。
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   // 确认期间模式/目标上下文变化：先不提交，要求显式重新确认；在途提交保留回执
   useEffect(() => {
@@ -291,7 +297,7 @@ export function NodeUpgrade({
           startedAt: Date.now(),
         });
         clearNodeSubmission();
-        onBatchCreated(batch);
+        if (active.current) onBatchCreated(batch);
       } catch (error: unknown) {
         const outcome = error instanceof NodeApplicationError ? error.outcome : 'uncertain';
         const text = messageOf(error);
@@ -343,6 +349,7 @@ export function NodeUpgrade({
       setVerifyBusy(true);
       try {
         const check = await onBeforeSubmit(expectedSignatureRef.current);
+        if (!active.current) return;
         if (!check.ok) {
           setBlockedText(check.reason ?? '提交前核对节点模式失败，本次没有提交。');
           return;

@@ -127,6 +127,7 @@ export interface PluginCapability {
 }
 
 export interface NodePluginInventory {
+  offlineOnly?: boolean;
   bootId: string;
   supportsReload: boolean;
   supportsConfigEdit: boolean;

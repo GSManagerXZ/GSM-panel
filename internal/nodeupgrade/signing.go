@@ -2,6 +2,7 @@ package nodeupgrade
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	agentv1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
@@ -10,7 +11,10 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-func (s *Service) panelSigning(ctx context.Context, verdict, key, componentID string) (int64, string) {
+func (s *Service) panelPolicy(ctx context.Context, verdict, key, componentID string) (int64, string) {
+	if reason := s.deployment.Mode().UpgradeBlockReason(); reason != "" {
+		return 0, reason
+	}
 	trusted := s.signing.TrustedKeyID()
 	switch verdict {
 	case "verified":
@@ -38,7 +42,10 @@ func (s *Service) panelSigning(ctx context.Context, verdict, key, componentID st
 	return 0, ""
 }
 
-func nodeSigningReason(p *agentv1.PackagePolicy, expectedKey, verdict, componentID string) string {
+func nodePolicyReason(p *agentv1.PackagePolicy, expectedKey, verdict, componentID string) string {
+	if p.GetOfflineOnly() {
+		return "目标节点仅支持离线覆盖更新，请使用该节点本机安装入口。"
+	}
 	plugin := p.GetPluginSigning()
 	if plugin.GetVersion() != systemupgrade.PluginSigningProtocol {
 		return "节点未报告插件签名强制能力，请从节点本机安装入口更新"
@@ -64,24 +71,27 @@ func nodeSigningReason(p *agentv1.PackagePolicy, expectedKey, verdict, component
 	return ""
 }
 
-func (s *Service) batchSigningReason(ctx context.Context, b store.NodeUpgradeBatch) string {
-	r, reason := s.panelSigning(ctx, b.SignatureStatus, b.SigningKeyID, effectiveComponent(b.PluginID))
+func (s *Service) batchPolicyReason(ctx context.Context, b store.NodeUpgradeBatch) string {
+	r, reason := s.panelPolicy(ctx, b.SignatureStatus, b.SigningKeyID, effectiveComponent(b.PluginID))
 	if reason == "" && r != b.PolicyRevision {
 		return "未签名插件授权已变化，请重新上传预检并确认"
 	}
 	return reason
 }
 
-func (s *Service) dispatchSigningReason(ctx context.Context, c *agentclient.Client, b store.NodeUpgradeBatch) (string, error) {
-	if reason := s.batchSigningReason(ctx, b); reason != "" {
+func (s *Service) dispatchPolicyReason(ctx context.Context, c *agentclient.Client, b store.NodeUpgradeBatch) (string, error) {
+	if reason := s.batchPolicyReason(ctx, b); reason != "" {
 		return reason, nil
 	}
 	p, err := c.Packages.GetPolicy(ctx, &emptypb.Empty{})
 	if err != nil {
 		return "", err
 	}
+	if reason := s.batchPolicyReason(ctx, b); reason != "" {
+		return reason, nil
+	}
 	componentID := effectiveComponent(b.PluginID)
-	if reason := nodeSigningReason(p, s.signing.TrustedKeyID(), b.SignatureStatus, componentID); reason != "" {
+	if reason := nodePolicyReason(p, s.signing.TrustedKeyID(), b.SignatureStatus, componentID); reason != "" {
 		return reason, nil
 	}
 	if componentID == FileBundleID {
@@ -96,8 +106,8 @@ func (s *Service) dispatchSigningReason(ctx context.Context, c *agentclient.Clie
 }
 
 func (s *Service) claimDispatch(ctx context.Context, b store.NodeUpgradeBatch, t *store.NodeUpgradeTarget) error {
-	if s.batchSigningReason(ctx, b) != "" {
-		return ErrConflict
+	if reason := s.batchPolicyReason(ctx, b); reason != "" {
+		return fmt.Errorf("%w：%s", ErrConflict, reason)
 	}
 	ok, err := s.db.ClaimNodeUpgradeDispatch(ctx, *t)
 	if err != nil {
@@ -110,9 +120,19 @@ func (s *Service) claimDispatch(ctx context.Context, b store.NodeUpgradeBatch, t
 	return nil
 }
 
-func (s *Service) checkClaimedPolicy(ctx context.Context, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) (bool, error) {
-	if reason := s.batchSigningReason(ctx, b); reason != "" {
-		return false, s.finish(ctx, t, "notSubmitted", reason)
+// 认领后才做最后一次网络核对，避免在 SQLite 写事务中等待 RPC。
+func (s *Service) checkClaimedPolicy(ctx context.Context, c *agentclient.Client, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) (bool, error) {
+	reason, err := s.dispatchPolicyReason(ctx, c, b)
+	if err != nil {
+		reason = "无法核实节点当前包维护策略，未向下一阶段交付；请核对原批次。"
 	}
-	return true, nil
+	if reason == "" {
+		return true, nil
+	}
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcTimeout)
+	defer cancel()
+	if err := s.finish(persist, t, "notSubmitted", reason); err != nil {
+		return false, err
+	}
+	return false, fmt.Errorf("%w：%s", ErrConflict, reason)
 }

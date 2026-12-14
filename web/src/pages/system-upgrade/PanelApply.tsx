@@ -26,6 +26,7 @@ import {
   type ApplyReconciliation,
 } from '../../lib/systemUpgrade';
 import type { UpgradeStepBarStatus } from '../../lib/systemUpgradeFlow';
+import { useUpgradeBlockReason } from '../../status/StatusProvider';
 import { shortId } from '../../lib/systemUpgradeNode';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
@@ -73,7 +74,7 @@ export function PanelApply(props: PanelApplyProps) {
 }
 
 function PanelConfirmAction({ inspectionId, result, onStarted, onReset }: PanelConfirmProps) {
-  const applyAvailable = result.applyAvailable === true;
+  const applyAvailable = useUpgradeBlockReason() === undefined && result.applyAvailable === true;
   const targetVersion = (result.panel?.version ?? '').trim();
   const archiveSha256 = (result.archiveSha256 ?? '').trim();
   const [submitting, setSubmitting] = useState(false);
@@ -155,6 +156,7 @@ function PanelResultView({
   onBackToConfirm,
   onFinish,
 }: PanelResultProps) {
+  const readOnly = useUpgradeBlockReason() !== undefined;
   const record = stored ?? readApplyReconciliationFor(inspectionId);
   const polling = useApplicationPolling(inspectionId, true);
   const application = polling.data ?? initialApplication;
@@ -340,9 +342,11 @@ function PanelResultView({
           {missing && canBackToConfirm && onBackToConfirm !== undefined ? (
             <Button onClick={handleAllowReconfirm}>返回确认</Button>
           ) : null}
-          <Button theme="borderless" disabled={pending && !polling.exhausted} onClick={handleFinish}>
-            上传新压缩包
-          </Button>
+          {readOnly ? null : (
+            <Button theme="borderless" disabled={pending && !polling.exhausted} onClick={handleFinish}>
+              上传新压缩包
+            </Button>
+          )}
         </div>
         <div className={styles.footerRight}>
           {application?.status === 'succeeded' ? (
