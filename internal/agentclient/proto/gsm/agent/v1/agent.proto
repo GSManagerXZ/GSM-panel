@@ -359,11 +359,19 @@ service PackageService {
 message PackagePolicy {
   uint64 max_archive_bytes = 1;
   bool supports_agent_update = 2;
-  // 旧节点返回的发行信任提示；新节点不再要求发行签名。
+  // 旧客户端兼容字段；新客户端以 plugin_signing 为准。
   repeated string trusted_key_ids = 3 [deprecated = true];
   bool accepts_unsigned_archives = 4;
   // 本机安装器已授信且当前节点可维护的 Linux 文件组件组合包的整包 SHA-256。
   repeated string trusted_file_bundle_sha256 = 5;
+  PluginSigningPolicy plugin_signing = 6;
+}
+message PluginSigningPolicy {
+  uint32 version = 1;
+  string trusted_key_id = 2;
+  bool allow_unsigned = 3;
+  bool unsigned_locked = 4;
+  bool core_update_supported = 5;
 }
 message BeginPackageUploadRequest {
   string request_id = 1;

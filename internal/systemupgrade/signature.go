@@ -21,16 +21,33 @@ func keyID(key []byte) string {
 }
 
 func verifySignature(manifest, envelope, key []byte) bool {
-	if len(key) != ed25519.PublicKeySize || len(manifest) == 0 || len(envelope) == 0 {
-		return false
+	status, _ := releaseSignatureStatus(manifest, envelope, key)
+	return status == "verified"
+}
+
+func releaseSignatureStatus(manifest, envelope, key []byte) (string, string) {
+	if len(envelope) == 0 {
+		if len(key) != ed25519.PublicKeySize {
+			return "trust_unavailable", ""
+		}
+		return "absent", ""
 	}
 	var sig signatureEnvelope
-	if !strictJSON(envelope, &sig) || sig.FormatVersion != 1 || sig.KeyID != keyID(key) {
-		return false
+	if len(manifest) == 0 || !strictJSON(envelope, &sig) || sig.FormatVersion != 1 || !validDigest(sig.KeyID) {
+		return "invalid", ""
 	}
 	raw, err := base64.StdEncoding.Strict().DecodeString(sig.Signature)
 	if err != nil || len(raw) != ed25519.SignatureSize || base64.StdEncoding.EncodeToString(raw) != sig.Signature {
-		return false
+		return "invalid", ""
 	}
-	return ed25519.Verify(ed25519.PublicKey(key), append([]byte(releaseSignatureDomain), manifest...), raw)
+	if len(key) != ed25519.PublicKeySize {
+		return "trust_unavailable", ""
+	}
+	if sig.KeyID != keyID(key) {
+		return "untrusted", ""
+	}
+	if !ed25519.Verify(ed25519.PublicKey(key), append([]byte(releaseSignatureDomain), manifest...), raw) {
+		return "invalid", ""
+	}
+	return "verified", sig.KeyID
 }

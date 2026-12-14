@@ -2,9 +2,12 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
@@ -44,7 +47,7 @@ func (s *Server) nodeUpgradeError(c *gin.Context, err error) {
 }
 func nodeInspection(i systemupgrade.Inspection) nodeupgrade.Inspection {
 	r := i.Result
-	out := nodeupgrade.Inspection{ArchiveSha256: r.ArchiveSHA256, Size: r.ArchiveSize, TargetOS: r.TargetOS, TargetArch: r.TargetArch, SignatureStatus: r.SignatureStatus, SigningKeyID: r.VerifiedSigningKeyID()}
+	out := nodeupgrade.Inspection{ArchiveSha256: r.ArchiveSHA256, Size: r.ArchiveSize, TargetOS: r.TargetOS, TargetArch: r.TargetArch, SignatureStatus: r.NodeSignatureStatus, SigningKeyID: r.NodeSigningKeyID}
 	for _, n := range r.NodeComponents {
 		if n.Kind == "agent" && n.ID == "gsm-agent" {
 			out.HasAgent = true
@@ -97,6 +100,7 @@ func (s *Server) ListNodeUpgradeTargets(c *gin.Context, id api.NodeInspectionPat
 	c.JSON(200, out)
 }
 func (s *Server) SubmitNodeUpgrade(c *gin.Context, id api.NodeInspectionPath) {
+	started := time.Now()
 	u, ok := s.nodeUpgradeAdmin(c, true)
 	if !ok {
 		return
@@ -106,20 +110,59 @@ func (s *Server) SubmitNodeUpgrade(c *gin.Context, id api.NodeInspectionPath) {
 	if !bindJSON(c, &in) {
 		return
 	}
+	var rejectedSignature string
 	out, err := s.NodeUpgrade.Create(ctx, u, id, in, func(commit func(nodeupgrade.Inspection, []store.Node) error) error {
+		var preview nodeupgrade.Inspection
+		if err := s.SystemUpgrade.WithNodeInspection(id, u.ID, func(i systemupgrade.Inspection) error { preview = nodeInspection(i); return nil }); err != nil {
+			return err
+		}
+		if preview.ArchiveSha256 != in.ArchiveSha256 {
+			return nodeupgrade.ErrInvalid
+		}
+		ns, err := s.Store.Nodes(ctx)
+		if err != nil {
+			return err
+		}
+		selected := slices.DeleteFunc(ns, func(n store.Node) bool { return !slices.Contains(in.NodeIDs, n.ID) })
+		if len(selected) != len(in.NodeIDs) {
+			return nodeupgrade.ErrConflict
+		}
+		options, err := s.NodeUpgrade.Targets(ctx, preview, selected, s.HTTPS, in.ComponentID, in.ComponentIDs...)
+		if err != nil {
+			return err
+		}
+		for _, target := range options.Targets {
+			install := slices.Contains(in.InstallNodeIDs, target.NodeID)
+			components := slices.Clone(in.InstallComponentsByNode[target.NodeID])
+			slices.Sort(components)
+			if !target.Eligible {
+				switch preview.SignatureStatus {
+				case "invalid":
+					rejectedSignature = "发行签名无效"
+				case "untrusted":
+					rejectedSignature = "发行签名者不受信"
+				case "trust_unavailable":
+					rejectedSignature = "发行信任不可用"
+				}
+				return fmt.Errorf("%w：%s", nodeupgrade.ErrConflict, target.Reason)
+			}
+			if !slices.Equal(components, target.InstallComponentIDs) || (len(in.ComponentIDs) == 0 && (target.Operation == "install") != install) {
+				return fmt.Errorf("%w：插件安装状态与确认不符，请刷新节点选择", nodeupgrade.ErrConflict)
+			}
+		}
+		// 网络探测不持有预检锁；写入前确认当前仍是同一份服务端预检。
 		return s.SystemUpgrade.WithNodeInspection(id, u.ID, func(i systemupgrade.Inspection) error {
 			if err := s.nodeAuthorization(c, u)(); err != nil {
 				return err
 			}
-			ns, err := s.Store.Nodes(ctx)
-			if err != nil {
-				return err
-			}
-			return commit(nodeInspection(i), ns)
+			return commit(nodeInspection(i), selected)
 		})
 	})
 	if err != nil {
 		s.nodeUpgradeError(c, err)
+		if rejectedSignature != "" && errors.Is(err, nodeupgrade.ErrConflict) {
+			s.recordOperation(c, u, started, "rejectNodeUpgradeSignature", "拒绝节点组件确认："+rejectedSignature, id, "rejected")
+		}
 		return
 	}
 	c.JSON(http.StatusAccepted, out)

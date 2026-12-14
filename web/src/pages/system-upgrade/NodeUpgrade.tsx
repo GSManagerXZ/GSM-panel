@@ -48,6 +48,8 @@ interface NodeUpgradeProps {
   onBeforeSubmit?: (expectedSignature: string) => Promise<{ ok: boolean; reason?: string }>;
   /** 当前模式/目标上下文签名；用于发现确认期间的上下文变化 */
   contextSignature?: string;
+  /** 面板签名策略变化时递增，刷新目标资格；已受理批次不受影响 */
+  policyToken?: number;
 }
 
 type TargetsPhase = 'idle' | 'loading' | 'ready' | 'error';
@@ -69,6 +71,7 @@ export function NodeUpgrade({
   lockedReason,
   onBeforeSubmit,
   contextSignature,
+  policyToken,
 }: NodeUpgradeProps) {
   const selectedComponentIds = useMemo(() => normalizeComponentIds(componentIds), [componentIds]);
   const selectionKey = selectedComponentIds.join('+');
@@ -96,6 +99,7 @@ export function NodeUpgrade({
   const [contextReview, setContextReview] = useState<string | null>(null);
   const expectedSignatureRef = useRef(contextSignature ?? '');
   const previousLockedRef = useRef(lockedNodeId);
+  const previousPolicyTokenRef = useRef(policyToken);
   const submittingRef = useRef(false);
 
   // 确认期间模式/目标上下文变化：先不提交，要求显式重新确认；在途提交保留回执
@@ -248,6 +252,19 @@ export function NodeUpgrade({
     setTargetsPhase('loading');
     setTargetsReloadToken((value) => value + 1);
   }, []);
+
+  // 面板签名策略变化后，目标资格可能从不可选变为可选；刷新并清空旧选择。
+  // 提交中的批次保留原确认，不因策略刷新而取消。
+  useEffect(() => {
+    if (previousPolicyTokenRef.current === policyToken) {
+      return;
+    }
+    previousPolicyTokenRef.current = policyToken;
+    if (submitting || verifyBusy) {
+      return;
+    }
+    refreshTargets();
+  }, [policyToken, refreshTargets, submitting, verifyBusy]);
 
   const runSubmit = useCallback(
     async (record: NodeSubmissionRecord) => {

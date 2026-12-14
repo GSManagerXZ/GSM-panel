@@ -8,6 +8,7 @@ import {
 } from '@douyinfe/semi-icons';
 import type { InspectionResult } from '../../api/systemUpgrade';
 import { platformLabel, signatureMeta, textOr } from '../../lib/systemUpgrade';
+import { nodeSignatureMeta } from '../../lib/pluginSigning';
 import {
   isNodeComponentSelected,
   selectablePluginIds,
@@ -55,7 +56,10 @@ export function InspectionPreview({
   disabled = false,
   onSelect,
 }: InspectionPreviewProps) {
-  const signature = signatureMeta(result.signatureStatus ?? '');
+  const panelSignature = signatureMeta(result.signatureStatus ?? '');
+  const hasPanelComponent = result.panel != null;
+  const hasNodeComponents = (result.nodeComponents ?? []).length > 0;
+  const nodeSignature = nodeSignatureMeta(result.nodeSignatureStatus, result.nodeSigningKeyId);
   const sha256 = (result.archiveSha256 ?? '').trim();
   const selectableCount = items.filter((item) => item.selectable && item.selection !== undefined).length;
   const actionableCount = items.filter((item) => item.actionable).length;
@@ -101,9 +105,32 @@ export function InspectionPreview({
             {platformLabel(result.targetOS ?? '')} /{' '}
             <span className={pageStyles.mono}>{textOr(result.targetArch)}</span>
           </span>
-          <Tag size="small" color={signature.tone}>
-            {signature.label}
-          </Tag>
+          {hasPanelComponent ? (
+            <span className={styles.signatureTagGroup}>
+              面板签名
+              <Tag size="small" color={panelSignature.tone}>
+                {panelSignature.label}
+              </Tag>
+            </span>
+          ) : null}
+          {hasNodeComponents ? (
+            <span className={styles.signatureTagGroup}>
+              节点签名
+              <Tag size="small" color={nodeSignature.tone}>
+                {nodeSignature.label}
+              </Tag>
+            </span>
+          ) : null}
+          {!hasPanelComponent && !hasNodeComponents ? (
+            <Tag size="small" color={panelSignature.tone}>
+              {panelSignature.label}
+            </Tag>
+          ) : null}
+          {hasNodeComponents && nodeSignature.keyId !== undefined ? (
+            <span className={styles.signatureKey} title={nodeSignature.keyId}>
+              节点 Key <span className={pageStyles.mono}>{shortId(nodeSignature.keyId, 16)}</span>
+            </span>
+          ) : null}
         </div>
         {sha256 === '' ? null : (
           <span className={`${styles.sectionHint} ${pageStyles.mono}`} title={sha256}>

@@ -1,7 +1,7 @@
 /**
- * 节点管理页的纯逻辑与契约测试：npm run test:nodes 或
- * `node --test tests/nodes.test.mjs`。覆盖状态映射、插件动作前置条件、
- * 强停/安装绑定、配置编辑（大整数原样保留）与接入表单校验。
+ * 节点管理页的纯逻辑与契约测试：`node --test tests/nodes.test.mjs`。
+ * 覆盖状态映射、插件动作前置条件、本地候选只读核对、强停绑定、
+ * 配置编辑（大整数原样保留）与接入表单校验。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,6 @@ import {
   forceStopPayload,
   forceStopTarget,
   generationText,
-  installPayload,
   installedStateTags,
   isUncertainNodeStatus,
   isWindowsNodeOs,
@@ -165,7 +164,7 @@ test('问题码：已知枚举给中文名，未知码原样；原因文本保�
   assert.equal(problemSummary(undefined), '');
 });
 
-test('候选安装：不可选或摘要缺失都不发安装请求', () => {
+test('本地候选只读：不可选或摘要缺失只用于展示原因', () => {
   const ok = {
     metadata: { pluginId: 'p', name: '插件', description: '', version: '1' },
     archiveSha256: 'b'.repeat(64),
@@ -173,11 +172,6 @@ test('候选安装：不可选或摘要缺失都不发安装请求', () => {
     selectable: true,
   };
   assert.deepEqual(candidateInstallState(ok), { ok: true });
-  assert.deepEqual(installPayload(ok), {
-    action: 'install',
-    archiveSha256: 'b'.repeat(64),
-    packageDigest: 'c'.repeat(64),
-  });
 
   const notSelectable = candidateInstallState({
     ...ok,
@@ -186,7 +180,6 @@ test('候选安装：不可选或摘要缺失都不发安装请求', () => {
   });
   assert.equal(notSelectable.ok, false);
   assert.match(notSelectable.reason, /目标平台不符/);
-  assert.equal(installPayload({ ...ok, selectable: false }), undefined);
 
   const missingDigest = candidateInstallState({ ...ok, packageDigest: ' ' });
   assert.equal(missingDigest.ok, false);

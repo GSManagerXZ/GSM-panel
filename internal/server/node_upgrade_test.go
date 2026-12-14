@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -10,23 +11,53 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
+	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
+
+type signingRouteAgent struct {
+	pb.PluginManagementServiceClient
+	pb.PackageServiceClient
+	pb.TaskServiceClient
+	os, trustedKey, digest string
+}
+
+func (a *signingRouteAgent) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.PluginInventory, error) {
+	out := &pb.PluginInventory{NodeTarget: &pb.PluginTarget{Os: a.os, Arch: "x86_64"}}
+	if a.os == "linux" {
+		out.Installed = []*pb.InstalledPlugin{{Metadata: &pb.PluginMetadata{PluginId: "file.manager"}, PackageDigest: a.digest}}
+	}
+	return out, nil
+}
+
+func (a *signingRouteAgent) GetPolicy(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.PackagePolicy, error) {
+	return &pb.PackagePolicy{MaxArchiveBytes: 100, TrustedFileBundleSha256: []string{a.digest}, PluginSigning: &pb.PluginSigningPolicy{Version: 1, TrustedKeyId: a.trustedKey}}, nil
+}
 
 func TestNodePluginUpgradeRoutesBindInspectedComponent(t *testing.T) {
 	f := newDownloadFixture(t)
 	defer enableSystemUpgrade(t, &f)()
 	f.app.Nodes = nodes.New(f.app.Store)
-	f.app.NodeUpgrade = nodeupgrade.New(f.app.Store, f.app.Audit, nil)
+	f.app.PluginSigning = systemupgrade.NewPluginSigning(f.app.Store, fixtureReleasePublic, "")
+	const plugin = "file.manager"
+	digest := strings.Repeat("e", 64)
+	fake := &signingRouteAgent{trustedKey: f.app.PluginSigning.TrustedKeyID(), digest: digest}
+	f.app.NodeUpgrade = nodeupgrade.New(f.app.Store, f.app.Audit, func(ctx context.Context, id string, run func(store.Node, *agentclient.Client) error) error {
+		n, err := f.app.Store.Node(ctx, id)
+		if err != nil {
+			return err
+		}
+		return run(n, &agentclient.Client{Plugins: fake, Packages: fake, Tasks: fake})
+	}, f.app.PluginSigning)
 	if err := f.app.Store.AddNode(t.Context(), store.Node{ID: "node-fixture", Name: "测试节点", Endpoint: "https://node.test", Token: "fixture-token"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// 本用例只验证面板路由及权限；没有连接节点或签发上传票据。
-	const plugin = "file.manager"
-	digest := strings.Repeat("e", 64)
 	for _, tc := range []struct {
 		id, os, choice string
 		rejected       bool
@@ -49,7 +80,9 @@ func TestNodePluginUpgradeRoutesBindInspectedComponent(t *testing.T) {
 		if tc.os == "linux" {
 			auxiliary = []systemupgrade.Component{{ID: "gsm-file-executor", Kind: "fileExecutor"}}
 		}
-		result := &systemupgrade.Result{ArchiveSHA256: digest, ArchiveSize: 42, TargetOS: tc.os, TargetArch: "x86_64", ManifestVersion: 2, NodeComponents: []systemupgrade.Component{{ID: plugin, Kind: "plugin"}}, AuxiliaryComponents: auxiliary}
+		fake.os = tc.os
+		result := &systemupgrade.Result{ArchiveSHA256: digest, ArchiveSize: 42, TargetOS: tc.os, TargetArch: "x86_64", ManifestVersion: 2, NodeComponents: []systemupgrade.Component{{ID: plugin, Kind: "plugin"}}, AuxiliaryComponents: auxiliary,
+			NodeSignatureStatus: "verified", NodeSigningKeyID: fake.trustedKey}
 		if err := f.app.SystemUpgrade.Finish(id, "succeeded", "", "", result); err != nil {
 			t.Fatal(err)
 		}

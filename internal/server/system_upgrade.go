@@ -197,7 +197,7 @@ func (s *Server) SubmitSystemUpgradeInspection(c *gin.Context) {
 			safeAnalysisError = "任务进度更新失败；请查询预检状态后再决定是否重试"
 			return err
 		}
-		result, err := s.PanelUpdater.Inspect(ctx, input, info.Size(), currentPanelTarget(s.Version))
+		result, err := s.PanelUpdater.InspectWithPluginSigning(ctx, input, info.Size(), currentPanelTarget(s.Version), s.PluginSigning)
 		if err != nil {
 			safeAnalysisError = "离线包校验失败：" + err.Error()
 			return err
@@ -274,6 +274,13 @@ func toAPIUpgradeResult(result systemupgrade.Result) *api.SystemUpgradeInspectio
 		ApplyAvailable: result.ApplyAvailable,
 		Upgradeable:    result.Upgradeable, NodeComponents: toAPIUpgradeComponents(result.NodeComponents),
 		AuxiliaryComponents: toAPIUpgradeComponents(result.AuxiliaryComponents),
+	}
+	if result.NodeSignatureStatus != "" {
+		value := api.SystemUpgradeInspectionResultNodeSignatureStatus(result.NodeSignatureStatus)
+		converted.NodeSignatureStatus = &value
+	}
+	if result.NodeSigningKeyID != "" {
+		converted.NodeSigningKeyId = &result.NodeSigningKeyID
 	}
 	if result.ApplyUnavailableReason != "" {
 		converted.ApplyUnavailableReason = &result.ApplyUnavailableReason

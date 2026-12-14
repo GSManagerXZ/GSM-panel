@@ -17,7 +17,7 @@ import (
 func TestNodeRESTAuthorizationAndAudit(t *testing.T) {
 	f := newDownloadFixture(t)
 	f.app.Nodes = nodes.New(f.app.Store)
-	f.app.NodeUpgrade = nodeupgrade.New(f.app.Store, f.app.Audit, f.app.Nodes.Access)
+	f.app.NodeUpgrade = nodeupgrade.New(f.app.Store, f.app.Audit, f.app.Nodes.Access, nil)
 	m, err := systemupgrade.OpenManager(filepath.Join(t.TempDir(), "inspection"))
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +56,10 @@ func TestNodeRESTAuthorizationAndAudit(t *testing.T) {
 		t.Fatal("名册未正确脱敏")
 	}
 	send("GET", upgrades, f.adminSession, "", "", 200)
+	legacy := send("POST", nodesPath+"/node-a/plugins/demo.echo/actions", f.adminSession, origin, `{"action":"install"}`, 409)
+	if !strings.Contains(legacy.Body.String(), "升级/安装插件") {
+		t.Fatal("旧安装入口必须给出新入口提示")
+	}
 	send("PUT", nodesPath+"/node-a/connection", f.adminSession, origin, `{"maintenance":true}`, 200)
 	got := send("GET", nodesPath+"/node-a", f.adminSession, "", "", 200)
 	if !strings.Contains(got.Body.String(), `"status":"maintenance"`) {

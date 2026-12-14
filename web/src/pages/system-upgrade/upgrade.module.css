@@ -325,6 +325,17 @@
   font-size: 12.5px;
 }
 
+.signatureTagGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.signatureKey {
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+}
+
 .sectionBlock {
   display: flex;
   flex-direction: column;
@@ -793,7 +804,199 @@
   border: 0;
 }
 
+/* 面板级插件签名策略：轻量常驻卡片，错误与锁定状态不抢主流程 */
+
+.signingPolicyCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
+}
+
+.signingPolicyHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+
+.signingPolicyMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 420px;
+}
+
+.signingPolicyIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-top: 1px;
+  border-radius: 8px;
+  border: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+}
+
+.signingPolicyText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.signingPolicyTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.signingPolicyTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.signingPolicyDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.signingPolicySide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.signingPolicySwitchLabel {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.signingPolicyMeta {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.signingPolicySkeleton {
+  min-height: 48px;
+}
+
+.signingPolicyErrorBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.signingPolicyErrorBody p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 未签名例外风险确认 */
+
+.signingRiskStack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.signingRiskList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.signingRiskScope {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.signingRiskCountdown {
+  margin: 0;
+  min-height: 20px;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.signingRiskCountdownReady {
+  color: var(--semi-color-text-0);
+  font-weight: 600;
+}
+
+.signingRiskLoading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+}
+
+.signingRiskFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 640px) {
+  .signingPolicyHead {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .signingPolicyMain {
+    flex: 1 1 auto;
+  }
+
+  .signingPolicySide {
+    justify-content: flex-end;
+  }
+
+  .signingRiskFooter {
+    justify-content: flex-end;
+  }
+
   .stepsBar {
     padding: 12px 14px;
   }

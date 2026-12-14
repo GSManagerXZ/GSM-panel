@@ -66,8 +66,8 @@ var ErrNodeUpgradeConflict = errors.New("确认编号已被使用，或节点已
 type NodeUpgradeBatch struct {
 	ID, Username, InspectionID, ArchiveSHA256 string
 	TargetOS, TargetArch, SigningKeyID        string
-	PluginID                                  string
-	OwnerID, Size                             int64
+	PluginID, SignatureStatus                 string
+	PolicyRevision, OwnerID, Size             int64
 	CreatedAt                                 time.Time
 }
 
@@ -104,6 +104,14 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 	if err := nodeChanged(result, err, ErrNodeUpgradeConflict); err != nil {
 		return err
 	}
+	if b.SignatureStatus != "" {
+		result, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_signatures(batch_id,status,policy_revision)
+ SELECT ?,?,? WHERE ?='verified' OR EXISTS(SELECT 1 FROM panel_plugin_signing_policy WHERE id=1 AND allow_unsigned=1 AND revision=?)`,
+			b.ID, b.SignatureStatus, b.PolicyRevision, b.SignatureStatus, b.PolicyRevision)
+		if err := nodeChanged(result, err, ErrPluginSigningPolicyChanged); err != nil {
+			return err
+		}
+	}
 	if b.PluginID != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_plugins(batch_id,plugin_id) VALUES (?,?)`, b.ID, b.PluginID); err != nil {
 			return err
@@ -129,10 +137,11 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 	return tx.Commit()
 }
 
-const nodeUpgradeSelect = `SELECT b.id,b.owner_id,b.username,b.inspection_id,b.archive_sha256,b.archive_size,b.target_os,b.target_arch,b.signing_key_id,b.created_at_ns,COALESCE(p.plugin_id,''),
+const nodeUpgradeSelect = `SELECT b.id,b.owner_id,b.username,b.inspection_id,b.archive_sha256,b.archive_size,b.target_os,b.target_arch,b.signing_key_id,b.created_at_ns,COALESCE(p.plugin_id,''),COALESCE(sig.status,''),COALESCE(sig.policy_revision,0),
  t.node_id,t.name,t.status,t.message,t.upload_id,t.upload_key,t.prepare_task_id,t.prepare_key,t.apply_task_id,t.apply_key,t.deadline_ns,t.revision,i.node_id IS NOT NULL,COALESCE(ic.component_ids,'')
  FROM panel_node_upgrade_batches b JOIN panel_node_upgrade_targets t ON b.id=t.batch_id
  LEFT JOIN panel_node_upgrade_plugins p ON b.id=p.batch_id
+ LEFT JOIN panel_node_upgrade_signatures sig ON b.id=sig.batch_id
  LEFT JOIN panel_node_plugin_installs i ON t.batch_id=i.batch_id AND t.node_id=i.node_id
  LEFT JOIN panel_node_upgrade_install_components ic ON t.batch_id=ic.batch_id AND t.node_id=ic.node_id WHERE `
 
@@ -148,7 +157,7 @@ func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) 
 		var created, deadline int64
 		var installComponents string
 		b, t := &row.Batch, &row.Target
-		err := rows.Scan(&b.ID, &b.OwnerID, &b.Username, &b.InspectionID, &b.ArchiveSHA256, &b.Size, &b.TargetOS, &b.TargetArch, &b.SigningKeyID, &created, &b.PluginID,
+		err := rows.Scan(&b.ID, &b.OwnerID, &b.Username, &b.InspectionID, &b.ArchiveSHA256, &b.Size, &b.TargetOS, &b.TargetArch, &b.SigningKeyID, &created, &b.PluginID, &b.SignatureStatus, &b.PolicyRevision,
 			&t.NodeID, &t.Name, &t.Status, &t.Message, &t.UploadID, &t.UploadKey, &t.PrepareTaskID, &t.PrepareKey, &t.ApplyTaskID, &t.ApplyKey, &deadline, &t.Revision, &t.Install, &installComponents)
 		if err != nil {
 			return nil, err
@@ -179,11 +188,11 @@ func (s *Store) NodeUpgradeTargetRow(ctx context.Context, batchID, nodeID string
 }
 
 func (s *Store) ActiveNodeUpgrades(ctx context.Context) ([]NodeUpgradeRow, error) {
-	return s.nodeUpgradeRows(ctx, activeNodeUpgrade+` ORDER BY b.created_at_ns,t.node_id`)
+	return s.nodeUpgradeRows(ctx, `t.`+activeNodeUpgrade+` ORDER BY b.created_at_ns,t.node_id`)
 }
 
 func (s *Store) UnloggedNodeUpgrades(ctx context.Context) ([]NodeUpgradeRow, error) {
-	return s.nodeUpgradeRows(ctx, `t.terminal_audited=0 AND NOT (`+activeNodeUpgrade+`) ORDER BY b.created_at_ns,t.node_id LIMIT 100`)
+	return s.nodeUpgradeRows(ctx, `t.terminal_audited=0 AND NOT (t.`+activeNodeUpgrade+`) ORDER BY b.created_at_ns,t.node_id LIMIT 100`)
 }
 
 func (s *Store) MarkNodeUpgradeLogged(ctx context.Context, t NodeUpgradeTarget) error {
@@ -192,8 +201,24 @@ func (s *Store) MarkNodeUpgradeLogged(ctx context.Context, t NodeUpgradeTarget) 
 }
 
 func (s *Store) SaveNodeUpgradeTarget(ctx context.Context, t NodeUpgradeTarget) (bool, error) {
+	return s.saveNodeUpgradeTarget(ctx, t, false)
+}
+
+// ClaimNodeUpgradeDispatch 把派发认领和持久策略放在同一 SQL 写入中，不锁住数据库等待网络。
+func (s *Store) ClaimNodeUpgradeDispatch(ctx context.Context, t NodeUpgradeTarget) (bool, error) {
+	return s.saveNodeUpgradeTarget(ctx, t, true)
+}
+
+func (s *Store) saveNodeUpgradeTarget(ctx context.Context, t NodeUpgradeTarget, dispatch bool) (bool, error) {
+	where := activeNodeUpgrade
+	if dispatch {
+		where += ` AND EXISTS(SELECT 1 FROM panel_node_upgrade_signatures sig JOIN panel_node_upgrade_batches b ON b.id=sig.batch_id
+ JOIN users u ON u.id=b.owner_id WHERE sig.batch_id=panel_node_upgrade_targets.batch_id AND u.role='admin'
+ AND NOT EXISTS(SELECT 1 FROM user_login_state st WHERE st.user_id=u.id AND st.locked_password_hash IS NOT NULL)
+ AND (sig.status='verified' OR EXISTS(SELECT 1 FROM panel_plugin_signing_policy p WHERE p.id=1 AND p.allow_unsigned=1 AND p.revision=sig.policy_revision)))`
+	}
 	result, err := s.db.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET status=?,message=?,upload_id=?,upload_key=?,prepare_task_id=?,prepare_key=?,apply_task_id=?,apply_key=?,deadline_ns=?,revision=revision+1
- WHERE batch_id=? AND node_id=? AND revision=? AND `+activeNodeUpgrade,
+ WHERE batch_id=? AND node_id=? AND revision=? AND `+where,
 		t.Status, t.Message, t.UploadID, t.UploadKey, t.PrepareTaskID, t.PrepareKey, t.ApplyTaskID, t.ApplyKey, t.Deadline.UnixNano(), t.BatchID, t.NodeID, t.Revision)
 	if err != nil {
 		return false, err

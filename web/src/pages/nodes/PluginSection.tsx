@@ -15,7 +15,6 @@ import {
   type InstalledPlugin,
   type NodePluginActionRequest,
   type NodePluginInventory,
-  type PluginCandidate,
 } from '../../api/nodes';
 import { messageOf } from '../../lib/format';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -26,7 +25,6 @@ import {
   forceStopPayload,
   forceStopTarget,
   generationText,
-  installPayload,
   installedStateTags,
   isUncertainNodeStatus,
   locationText,
@@ -207,19 +205,6 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
     }
   };
 
-  const handleInstall = async (candidate: PluginCandidate) => {
-    const payload = installPayload(candidate);
-    const name = pluginDisplayName(candidate.metadata);
-    if (payload === undefined) {
-      onNotice('danger', `${name} 不可安装：${candidateInstallState(candidate).reason ?? '候选不完整'}。`);
-      return;
-    }
-    const result = await runAction(candidate.metadata.pluginId, name, payload, '安装');
-    if (!result.settled) {
-      onNotice('danger', result.failure ?? '安装失败。');
-    }
-  };
-
   const confirmContent = useMemo(() => {
     if (confirm === null) {
       return null;
@@ -296,7 +281,7 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
             <div className={local.emptyBox}>
               <Empty
                 title="没有已安装插件"
-                description="可从下方节点本地候选中安装；本页不接收上传，也不提供重启 Agent。"
+                description="网页安装统一从「设置 → 升级/安装插件」上传发行包；本页不接收上传，也不提供重启 Agent。"
               />
             </div>
           </div>
@@ -467,11 +452,15 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
 
       <div className={local.subSection}>
         <div className={local.subHeadRow}>
-          <h3 className={local.subTitle}>本地候选</h3>
+          <h3 className={local.subTitle}>本地候选（只读）</h3>
           <span className={styles.countBadge}>{inventory.candidates.length} 个</span>
         </div>
         <p className={local.subMeta}>
-          候选来自节点本地离线包目录；安装会绑定插件 ID 与归档、组件双摘要，不下载也不上传包。节点平台：{locationText(node)}。
+          候选来自节点本地离线包目录；网页安装统一从{' '}
+          <a className={local.candidateLink} href="#/upgrade">
+            「设置 → 升级/安装插件」
+          </a>{' '}
+          上传发行包。旧候选安装入口已停用，避免绕过插件签名策略；本页只保留核对。节点平台：{locationText(node)}。
         </p>
         {inventory.candidates.length === 0 ? (
           <div className={local.list}>
@@ -488,7 +477,6 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
               const state = candidateInstallState(candidate);
               const name = pluginDisplayName(candidate.metadata);
               const target = targetText(candidate.metadata.packageTarget);
-              const key = `${candidate.metadata.pluginId}:install`;
               return (
                 <article className={local.pluginCard} key={`${candidate.metadata.pluginId}:${candidate.archiveSha256}:${candidate.packageDigest}`}>
                   <div className={local.pluginHead}>
@@ -499,21 +487,8 @@ export function PluginSection({ node, inventory, onNotice, onChanged }: PluginSe
                         {candidate.metadata.pluginId}@{candidate.metadata.version}
                       </span>
                       <Tag size="small" type="light" color={state.ok ? 'blue' : 'amber'}>
-                        {state.ok ? '可安装' : '不可选'}
+                        {state.ok ? '候选可用' : '不可用'}
                       </Tag>
-                    </div>
-                    <div className={local.pluginActions}>
-                      <Button
-                        size="small"
-                        theme="solid"
-                        type="primary"
-                        disabled={!state.ok || !interactive || busyKey !== null}
-                        loading={busyKey === key}
-                        aria-label={`从节点本地候选安装 ${name}`}
-                        onClick={() => void handleInstall(candidate)}
-                      >
-                        安装
-                      </Button>
                     </div>
                   </div>
 

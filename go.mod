@@ -3,6 +3,7 @@ module github.com/GSManagerXZ/GSM-panel
 go 1.27.4
 
 require (
+	filippo.io/edwards25519 v1.2.0
 	github.com/coder/websocket v1.8.15
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/gin-gonic/gin v1.12.0

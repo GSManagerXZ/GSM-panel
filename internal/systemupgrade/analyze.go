@@ -35,6 +35,8 @@ type Result struct {
 	TargetArch             string `json:"targetArch"`
 	ManifestVersion        uint32 `json:"manifestVersion"`
 	SignatureStatus        string `json:"signatureStatus"`
+	NodeSignatureStatus    string `json:"nodeSignatureStatus,omitempty"`
+	NodeSigningKeyID       string `json:"nodeSigningKeyId,omitempty"`
 	ApplyAvailable         bool   `json:"applyAvailable"`
 	ApplyUnavailableReason string `json:"applyUnavailableReason,omitempty"`
 	keyID                  string
@@ -72,10 +74,10 @@ type Panel struct {
 
 // Analyze 校验封存的归档；r 的内容必须在调用期间保持不变，size 为实际压缩大小。
 func Analyze(ctx context.Context, r io.ReaderAt, size int64, current Target) (Result, error) {
-	return analyzeWithKey(ctx, r, size, current, nil)
+	return analyzeWithKeys(ctx, r, size, current, nil, nil)
 }
 
-func analyzeWithKey(ctx context.Context, r io.ReaderAt, size int64, current Target, key []byte) (result Result, err error) {
+func analyzeWithKeys(ctx context.Context, r io.ReaderAt, size int64, current Target, panelKey, nodeKey []byte) (result Result, err error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -125,10 +127,13 @@ func analyzeWithKey(ctx context.Context, r io.ReaderAt, size int64, current Targ
 	result, err = c.result(hex.EncodeToString(h.Sum(nil)), targetOS, current)
 	if err == nil {
 		result.ArchiveSize = size
-	}
-	if err == nil && verifySignature(c.manifest, c.signature, key) {
-		result.SignatureStatus = "verified"
-		result.keyID = keyID(key)
+		if verifySignature(c.manifest, c.signature, panelKey) {
+			result.SignatureStatus = "verified"
+			result.keyID = keyID(panelKey)
+		}
+		if len(result.NodeComponents) != 0 {
+			result.NodeSignatureStatus, result.NodeSigningKeyID = releaseSignatureStatus(c.manifest, c.signature, nodeKey)
+		}
 	}
 	return result, err
 }

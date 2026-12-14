@@ -182,6 +182,21 @@
   line-height: 1.65;
 }
 
+.candidateLink {
+  color: var(--semi-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.candidateLink:hover {
+  color: var(--semi-color-primary-hover);
+}
+
+.candidateLink:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
 .cardList {
   display: flex;
   flex-direction: column;

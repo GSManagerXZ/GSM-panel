@@ -113,8 +113,16 @@ func (u *Updater) available() bool {
 }
 
 func (u *Updater) Inspect(ctx context.Context, file io.ReaderAt, size int64, target Target) (Result, error) {
+	return u.InspectWithPluginSigning(ctx, file, size, target, nil)
+}
+
+func (u *Updater) InspectWithPluginSigning(ctx context.Context, file io.ReaderAt, size int64, target Target, signing *PluginSigning) (Result, error) {
 	trusted := u.trust()
-	result, err := analyzeWithKey(ctx, file, size, target, trusted)
+	var nodeKey []byte
+	if signing != nil {
+		nodeKey = signing.key
+	}
+	result, err := analyzeWithKeys(ctx, file, size, target, trusted, nodeKey)
 	if err != nil {
 		return Result{}, err
 	}

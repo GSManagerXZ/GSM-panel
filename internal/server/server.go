@@ -38,6 +38,7 @@ type Server struct {
 	Tasks          *tasks.Runner
 	SystemUpgrade  *systemupgrade.Manager
 	PanelUpdater   *systemupgrade.Updater
+	PluginSigning  *systemupgrade.PluginSigning
 	Instances      *instances.Service
 	Environments   *environments.Service
 	GamePresets    *gamepresets.Service

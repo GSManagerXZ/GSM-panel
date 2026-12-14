@@ -31,11 +31,19 @@ import {
   parseNodeUploadTicket,
   type NodeSubmissionRecord,
 } from '../lib/systemUpgradeNode';
+import {
+  PLUGIN_SIGNING_CHALLENGE_PATH,
+  PLUGIN_SIGNING_POLICY_PATH,
+  parsePluginSigningChallenge,
+  parsePluginSigningPolicy,
+  pluginSigningChallengeDeletePath,
+} from '../lib/pluginSigning';
 
 export {
   APPLICATIONS_PATH,
   INSPECTION_PATH,
   NODE_APPLICATIONS_PATH,
+  PLUGIN_SIGNING_POLICY_PATH,
   applicationPath,
   applyPath,
   nodeApplicationPath,
@@ -52,6 +60,43 @@ export const MAX_ARCHIVE_LABEL = '1 GiB';
 export type InspectionStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'interrupted';
 
 export type SignatureStatus = 'absent' | 'present_unverified' | 'verified';
+
+/**
+ * 节点侧独立签名判定。与 Panel 自更新用的 signatureStatus 分开：
+ * 只有 verified，或面板已开启未签名例外时的 absent，才允许继续判断节点资格。
+ */
+export type NodeSignatureStatus =
+  | 'verified'
+  | 'absent'
+  | 'untrusted'
+  | 'invalid'
+  | 'trust_unavailable';
+
+/** 面板级插件签名策略；节点锁与节点例外仍由目标列表的 reason 说明。 */
+export type PluginSigningDisabledReason =
+  | 'deploymentPolicy'
+  | 'policyUnavailable'
+  | 'trustUnavailable';
+
+export interface PluginSigningPolicy {
+  allowUnsigned: boolean;
+  canEnableUnsigned: boolean;
+  disabledReason?: PluginSigningDisabledReason;
+  trustedKeyId?: string;
+}
+
+export interface PluginSigningChallenge {
+  challengeId: string;
+  /** 服务端要求的最短等待毫秒数；页面只能按它保守等待，不能提前写入。 */
+  waitMs: number;
+  /** 一次性确认的过期时刻，UTC。 */
+  expiresAt: string;
+}
+
+export interface PluginSigningPolicyUpdate {
+  allowUnsigned: boolean;
+  challengeId?: string;
+}
 
 export type NodeComponentKind = 'agent' | 'plugin';
 
@@ -94,7 +139,12 @@ export interface InspectionResult {
   targetOS: string;
   targetArch: string;
   manifestVersion: number;
+  /** Panel 自更新使用的签名判定；节点侧另看 nodeSignatureStatus。 */
   signatureStatus: SignatureStatus;
+  /** 节点组件使用的独立签名判定；接口可能省略，省略时以目标节点资格为准。 */
+  nodeSignatureStatus?: NodeSignatureStatus;
+  /** 节点签名验证通过时的作者 Key ID；不是公钥正文。 */
+  nodeSigningKeyId?: string;
   /** 只有为 true 时才允许确认应用；拒绝原因见 applyUnavailableReason */
   applyAvailable: boolean;
   applyUnavailableReason?: string;
@@ -698,6 +748,68 @@ export async function putArchiveToNode(
   });
 }
 
+/**
+ * 读取面板级插件签名策略。节点锁与节点例外不在这里展开，
+ * 由预检的 nodeSignatureStatus 和目标列表的 reason 分别说明。
+ */
+export async function getPluginSigningPolicy(): Promise<PluginSigningPolicy> {
+  const parsed = parsePluginSigningPolicy(await requestJson<unknown>(PLUGIN_SIGNING_POLICY_PATH));
+  if (parsed === undefined) {
+    throw new Error(
+      `读取插件签名策略失败：${PLUGIN_SIGNING_POLICY_PATH} 的响应缺少 allowUnsigned 或 canEnableUnsigned`,
+    );
+  }
+  return parsed;
+}
+
+/**
+ * 申请一次性开启确认。服务端返回保守 waitMs；页面只按它倒计时，
+ * 不能在拿不到挑战时自行放行，也不能自动提交开启。
+ */
+export async function createPluginSigningChallenge(): Promise<PluginSigningChallenge> {
+  const parsed = parsePluginSigningChallenge(
+    await requestJson<unknown>(PLUGIN_SIGNING_CHALLENGE_PATH, { method: 'POST' }),
+  );
+  if (parsed === undefined) {
+    throw new Error(
+      `申请未签名插件开启确认失败：${PLUGIN_SIGNING_CHALLENGE_PATH} 的响应缺少挑战编号、等待时间或有效期`,
+    );
+  }
+  return parsed;
+}
+
+/** 取消一次性确认；调用方按尽力而为处理，失败不改变策略状态。 */
+export async function cancelPluginSigningChallenge(challengeId: string): Promise<void> {
+  await requestJson<void>(pluginSigningChallengeDeletePath(challengeId), { method: 'DELETE' });
+}
+
+/** 页面关闭时尽力撤销挑战；keepalive 不保证成功，失败不影响服务端过期。 */
+export function revokePluginSigningChallengeOnPageHide(challengeId: string): void {
+  try {
+    void fetch(pluginSigningChallengeDeletePath(challengeId), {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // 页面正在卸载，撤销失败由服务端过期兜底。
+  }
+}
+
+/**
+ * 写入面板签名策略。关闭不需要挑战；开启必须带原挑战编号。
+ * 响应可能是空体或畸形，调用方必须重新读取策略，不能按成功乐观显示。
+ */
+export async function setPluginSigningPolicy(
+  input: PluginSigningPolicyUpdate,
+): Promise<PluginSigningPolicy | undefined> {
+  const raw = await requestJson<unknown>(PLUGIN_SIGNING_POLICY_PATH, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+  return parsePluginSigningPolicy(raw);
+}
+
 export const systemUpgradeApi = {
   getInspection: (inspectionID: string) =>
     requestJson<Inspection>(`${INSPECTION_PATH}/${encodeURIComponent(inspectionID)}`),
@@ -709,4 +821,8 @@ export const systemUpgradeApi = {
   getNodeApplication,
   createNodeUploadTicket,
   markNodeUploaded,
+  getPluginSigningPolicy,
+  createPluginSigningChallenge,
+  cancelPluginSigningChallenge,
+  setPluginSigningPolicy,
 };

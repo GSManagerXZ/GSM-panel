@@ -96,6 +96,11 @@ func (s *Service) reconcile(ctx context.Context) {
 
 func (s *Service) advance(ctx context.Context, r store.NodeUpgradeRow) error {
 	t, b := r.Target, r.Batch
+	if t.ApplyKey == "" {
+		if reason := s.batchSigningReason(ctx, b); reason != "" {
+			return s.finish(ctx, t, "notSubmitted", reason)
+		}
+	}
 	expired := !s.now().Before(t.Deadline)
 	if t.Status == "pending" || (t.Status == "uploading" && t.UploadID == "") {
 		if expired {
@@ -192,12 +197,15 @@ func (s *Service) afterUpload(ctx context.Context, c *agentclient.Client, b stor
 	default:
 		return s.unconfirmed(ctx, t, expired)
 	}
-	ok, err := s.canDispatch(ctx, b, t)
+	ok, err := s.canDispatch(ctx, c, b, t, expired)
 	if !ok {
 		return err
 	}
 	t.Status, t.PrepareKey, t.Deadline = "preparing", randomKey(), s.now().Add(unsubmittedWindow)
-	if err := s.save(ctx, &t); err != nil {
+	if err := s.claimDispatch(ctx, b, &t); err != nil {
+		return err
+	}
+	if ok, err := s.checkClaimedPolicy(ctx, b, t); !ok {
 		return err
 	}
 	reply, err := c.Packages.Prepare(ctx, &agentv1.PreparePackageRequest{RequestId: t.PrepareKey, UploadId: t.UploadID})
@@ -232,7 +240,8 @@ var errTaskMismatch = errors.New("任务回执不属于原升级请求")
 
 func validPreview(r *agentv1.TaskStatus, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) bool {
 	fields := r.GetOutput().GetFields()
-	if fields["uploadId"].GetStringValue() != t.UploadID || fields["archiveSha256"].GetStringValue() != b.ArchiveSHA256 {
+	if fields["uploadId"].GetStringValue() != t.UploadID || fields["archiveSha256"].GetStringValue() != b.ArchiveSHA256 ||
+		b.SignatureStatus == "" || fields["signatureStatus"].GetStringValue() != b.SignatureStatus || fields["publisherKeyId"].GetStringValue() != b.SigningKeyID {
 		return false
 	}
 	rows := fields["components"].GetListValue().GetValues()
@@ -280,12 +289,22 @@ func readyComponent(item map[string]*structpb.Value, id, kind string) bool {
 		item["selectable"].GetBoolValue() && isDigest(item["currentDigest"].GetStringValue())
 }
 
-func (s *Service) canDispatch(ctx context.Context, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) (bool, error) {
+func (s *Service) canDispatch(ctx context.Context, c *agentclient.Client, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget, expired bool) (bool, error) {
 	err := s.admin(b.OwnerID)
 	if errors.Is(err, ErrForbidden) {
 		return false, s.finish(ctx, t, "notSubmitted", "发起账号已不具备超级管理权限，未提交下一阶段")
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	reason, err := s.dispatchSigningReason(ctx, c, b)
+	if err != nil {
+		return false, s.unconfirmed(ctx, t, expired)
+	}
+	if reason != "" {
+		return false, s.finish(ctx, t, "notSubmitted", reason)
+	}
+	return true, nil
 }
 
 func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget, expired bool) error {
@@ -327,12 +346,15 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 	default:
 		return s.unconfirmed(ctx, t, expired)
 	}
-	ok, err := s.canDispatch(ctx, b, t)
+	ok, err := s.canDispatch(ctx, c, b, t, expired)
 	if !ok {
 		return err
 	}
 	t.Status, t.ApplyKey, t.Deadline = "applying", randomKey(), s.now().Add(applyReviewWindow)
-	if err := s.save(ctx, &t); err != nil {
+	if err := s.claimDispatch(ctx, b, &t); err != nil {
+		return err
+	}
+	if ok, err := s.checkClaimedPolicy(ctx, b, t); !ok {
 		return err
 	}
 	ids := multiplePlugins(b.PluginID)

@@ -108,8 +108,8 @@ func TestRegisteredIdentityMaintenanceAndPluginGuards(t *testing.T) {
 	if _, _, err = s.SaveConfig(ctx, "node-a", "fake.plugin", SaveConfig{ExpectedRevision: "old", JSONText: &config}, permit); !errors.Is(err, ErrStale) {
 		t.Fatalf("旧配置: %v", err)
 	}
-	if _, _, err = s.Mutate(ctx, "node-a", "fake.plugin", Action{Action: "install", ArchiveSHA256: strings.Repeat("a", 64), PackageDigest: strings.Repeat("b", 64)}, permit); !errors.Is(err, ErrStale) {
-		t.Fatalf("旧候选: %v", err)
+	if _, op, err := s.Mutate(ctx, "node-a", "fake.plugin", Action{Action: "install", ArchiveSHA256: strings.Repeat("a", 64), PackageDigest: strings.Repeat("b", 64)}, permit); !errors.Is(err, ErrPluginInstallEntry) || op.Attempted {
+		t.Fatalf("旧候选写入口未被拦截: %v", err)
 	}
 	if _, _, err = s.Mutate(ctx, "node-a", "fake.plugin", Action{Action: "forceStop", BootID: "old-boot", Generation: "9007199254740999"}, permit); !errors.Is(err, ErrStale) || m.writes.Load() != 0 {
 		t.Fatalf("旧代次执行了写操作: %v", err)

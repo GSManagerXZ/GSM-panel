@@ -14,6 +14,7 @@ import (
 	v1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -23,6 +24,8 @@ import (
 
 var hash = strings.Repeat("a", 64)
 
+const testReleasePub = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+const testReleaseID = "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9"
 const secret = "1234567890abcdef1234567890abcdef"
 const uploadID = "0123456789abcdef0123456789abcdef"
 
@@ -37,6 +40,8 @@ type fakeNode struct {
 	fileBundle                                  bool
 	pluginAbsent, uninstallPending, badDigest   bool
 	policy                                      *v1.PackagePolicy
+	onPolicy                                    func()
+	unsigned                                    bool
 	upload                                      *v1.PackageUpload
 	prepare, apply                              *v1.TaskStatus
 	losePrepare, loseApply, loseTicket, offline bool
@@ -62,6 +67,9 @@ func (n *fakeNode) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOpti
 	return inv, nil
 }
 func (n *fakeNode) GetPolicy(context.Context, *emptypb.Empty, ...grpc.CallOption) (*v1.PackagePolicy, error) {
+	if n.onPolicy != nil {
+		n.onPolicy()
+	}
 	return n.policy, nil
 }
 func (n *fakeNode) BeginUpload(_ context.Context, r *v1.BeginPackageUploadRequest, _ ...grpc.CallOption) (*v1.TransferAccess, error) {
@@ -102,7 +110,11 @@ func (n *fakeNode) Prepare(_ context.Context, r *v1.PreparePackageRequest, _ ...
 		}
 		components = append(components, second)
 	}
-	n.prepare = &v1.TaskStatus{TaskId: "prepare-1", PluginId: taskOwner, Action: prepareAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"uploadId": uploadID, "archiveSha256": hash, "components": components})}
+	verdict, publisher := "verified", testReleaseID
+	if n.unsigned {
+		verdict, publisher = "absent", ""
+	}
+	n.prepare = &v1.TaskStatus{TaskId: "prepare-1", PluginId: taskOwner, Action: prepareAction, RequestId: r.GetRequestId(), State: v1.TaskState_TASK_STATE_SUCCEEDED, Output: object(map[string]any{"uploadId": uploadID, "archiveSha256": hash, "components": components, "signatureStatus": verdict, "publisherKeyId": publisher})}
 	if n.losePrepare {
 		return nil, status.Error(codes.Unavailable, secret)
 	}
@@ -198,7 +210,7 @@ func setup(t *testing.T) *fixture {
 	}
 	for _, id := range []string{"A", "B"} {
 		host := strings.ToLower(id) + ".example.test"
-		f.nodes[id] = &fakeNode{now: func() time.Time { return f.now }, host: host, policy: &v1.PackagePolicy{MaxArchiveBytes: 100, SupportsAgentUpdate: true, AcceptsUnsignedArchives: true}, upload: sealed(hash, v1.TransferState_TRANSFER_STATE_COMPLETE)}
+		f.nodes[id] = &fakeNode{now: func() time.Time { return f.now }, host: host, policy: &v1.PackagePolicy{MaxArchiveBytes: 100, SupportsAgentUpdate: true, PluginSigning: &v1.PluginSigningPolicy{Version: 1, TrustedKeyId: testReleaseID, CoreUpdateSupported: true}}, upload: sealed(hash, v1.TransferState_TRANSFER_STATE_COMPLETE)}
 		f.locks[id] = &sync.Mutex{}
 		if err := db.AddNode(f.ctx, store.Node{ID: id, Name: "节点 " + id, Endpoint: "https://" + host, Token: "hidden-token"}, f.now); err != nil {
 			t.Fatal(err)
@@ -225,11 +237,11 @@ func (f *fixture) restart() {
 			return status.Error(codes.Unavailable, secret)
 		}
 		return run(n, &agentclient.Client{Plugins: fake, Packages: fake, Tasks: fake})
-	})
+	}, systemupgrade.NewPluginSigning(f.db, testReleasePub, ""))
 	f.s.now = func() time.Time { return f.now }
 }
 func inspection() Inspection {
-	return Inspection{ArchiveSha256: hash, Size: 42, TargetOS: "linux", TargetArch: "x86_64", SignatureStatus: "absent", HasAgent: true}
+	return Inspection{ArchiveSha256: hash, Size: 42, TargetOS: "linux", TargetArch: "x86_64", SignatureStatus: "verified", SigningKeyID: testReleaseID, HasAgent: true}
 }
 func (f *fixture) create(id string, nodes ...string) (Batch, error) {
 	return f.s.Create(f.ctx, f.actor, "original", CreateRequest{ConfirmationID: id, ArchiveSha256: hash, NodeIDs: nodes}, func(commit func(Inspection, []store.Node) error) error {
@@ -559,7 +571,7 @@ func TestNodePluginUpgradeRejectsLocalOrUnselectedComponents(t *testing.T) {
 
 func TestPluginUpgradeRejectsNonmatchingReceipts(t *testing.T) {
 	const plugin = "demo.echo"
-	b := store.NodeUpgradeBatch{ArchiveSHA256: hash, PluginID: plugin}
+	b := store.NodeUpgradeBatch{ArchiveSHA256: hash, PluginID: plugin, SignatureStatus: "verified", SigningKeyID: testReleaseID}
 	target := store.NodeUpgradeTarget{UploadID: uploadID}
 	selected := map[string]any{"id": plugin, "kind": "plugin", "selectable": true, "currentDigest": hash}
 	for _, tc := range []struct {
@@ -573,7 +585,7 @@ func TestPluginUpgradeRejectsNonmatchingReceipts(t *testing.T) {
 		{"节点预检仍包含 Agent", []any{selected, map[string]any{"id": agentComponentID, "kind": "agent"}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &v1.TaskStatus{Output: object(map[string]any{"archiveSha256": hash, "uploadId": uploadID, "components": tc.components})}
+			r := &v1.TaskStatus{Output: object(map[string]any{"archiveSha256": hash, "uploadId": uploadID, "signatureStatus": "verified", "publisherKeyId": testReleaseID, "components": tc.components})}
 			if validPreview(r, b, target) != tc.valid {
 				t.Fatalf("接受性应为 %t", tc.valid)
 			}
@@ -591,7 +603,7 @@ func TestPluginUpgradeRejectsNonmatchingReceipts(t *testing.T) {
 		{"不可应用", map[string]any{"id": plugin, "kind": "plugin", "selectable": false, "currentVersion": nil}, false},
 		{"摘要不明", map[string]any{"id": plugin, "kind": "plugin", "selectable": true, "currentVersion": nil, "currentDigest": ""}, false},
 	} {
-		r := &v1.TaskStatus{Output: object(map[string]any{"archiveSha256": hash, "uploadId": uploadID, "components": []any{tc.preview}})}
+		r := &v1.TaskStatus{Output: object(map[string]any{"archiveSha256": hash, "uploadId": uploadID, "signatureStatus": "verified", "publisherKeyId": testReleaseID, "components": []any{tc.preview}})}
 		if validPreview(r, b, target) != tc.want {
 			t.Fatalf("%s 的接受性应为 %t", tc.name, tc.want)
 		}
@@ -693,15 +705,20 @@ func TestNodeUpgradePolicyMaintenanceAndUnsubmitted(t *testing.T) {
 		t.Fatal(options, err)
 	}
 	b.policy.SupportsAgentUpdate = true
-	b.policy.AcceptsUnsignedArchives = false
-	b.policy.TrustedKeyIds = []string{"key-b"}
-	exact := inspection()
-	exact.SignatureStatus, exact.SigningKeyID = "verified", "key-a"
-	if options, err := f.s.Targets(f.ctx, exact, nodes, false, ""); err != nil || options.Targets[1].Eligible {
+	current := b.policy.PluginSigning
+	b.policy.PluginSigning = nil
+	b.policy.AcceptsUnsignedArchives = true
+	b.policy.TrustedKeyIds = []string{testReleaseID}
+	if options, err := f.s.Targets(f.ctx, inspection(), nodes, false, ""); err != nil || options.Targets[1].Eligible || !strings.Contains(options.Targets[1].Reason, "强制能力") {
 		t.Fatal(options, err)
 	}
-	exact.SigningKeyID = "key-b"
-	if options, err := f.s.Targets(f.ctx, exact, nodes, false, ""); err != nil || !options.Targets[1].Eligible {
+	b.policy.PluginSigning = current
+	current.TrustedKeyId = hash
+	if options, err := f.s.Targets(f.ctx, inspection(), nodes, false, ""); err != nil || options.Targets[1].Eligible || !strings.Contains(options.Targets[1].Reason, "不一致") {
+		t.Fatal(options, err)
+	}
+	current.TrustedKeyId = testReleaseID
+	if options, err := f.s.Targets(f.ctx, inspection(), nodes, false, ""); err != nil || !options.Targets[1].Eligible {
 		t.Fatal(options, err)
 	}
 	noAgent := inspection()
@@ -747,6 +764,112 @@ func TestNodeUpgradePolicyMaintenanceAndUnsubmitted(t *testing.T) {
 	f.now = f.now.Add(unsubmittedWindow + time.Second)
 	f.s.reconcile(f.ctx)
 	f.target(t, untouched, "A", "notSubmitted")
+}
+
+func TestUnsignedPluginPolicyGatesTargetsAndRacingApply(t *testing.T) {
+	f := setup(t)
+	const plugin = "demo.echo"
+	i := inspection()
+	i.HasAgent, i.PluginIDs, i.SignatureStatus, i.SigningKeyID = false, []string{plugin}, "absent", ""
+	a, b := f.nodes["A"], f.nodes["B"]
+	a.pluginID, b.pluginID, a.unsigned = plugin, plugin, true
+	a.policy.PluginSigning.AllowUnsigned = true
+	b.policy.PluginSigning.AllowUnsigned, b.policy.PluginSigning.UnsignedLocked = true, true
+	ns, err := f.db.Nodes(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.s.Targets(f.ctx, i, ns, false, plugin); err != nil || out.Targets[0].Eligible || out.Targets[1].Eligible {
+		t.Fatal(out, err)
+	}
+	_, session, err := f.db.Login(f.actor.Username, "test-password-123", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.db.SetPluginSigningPolicy(f.ctx, f.actor.ID, session, true, 0, testReleaseID); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.s.Targets(f.ctx, i, ns, false, plugin); err != nil || !out.Targets[0].Eligible || out.Targets[1].Eligible || !strings.Contains(out.Targets[1].Reason, "环境安全") {
+		t.Fatal(out, err)
+	}
+	bad := i
+	bad.SignatureStatus = "invalid"
+	if out, err := f.s.Targets(f.ctx, bad, ns, false, plugin); err != nil || out.Targets[0].Eligible || !strings.Contains(out.Targets[0].Reason, "签名无效") {
+		t.Fatal(out, err)
+	}
+	const batch = "unsigned-confirmation"
+	if _, err := f.s.Create(f.ctx, f.actor, "preview", CreateRequest{ConfirmationID: batch, ArchiveSha256: hash, ComponentID: plugin, NodeIDs: []string{"A"}}, func(commit func(Inspection, []store.Node) error) error { return commit(i, ns) }); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "preparing")
+	polled, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	a.onPolicy = func() { close(polled); <-resume }
+	go func() { defer close(done); f.s.reconcile(f.ctx) }()
+	<-polled
+	_, _, closeErr := f.db.SetPluginSigningPolicy(f.ctx, f.actor.ID, session, false, 0, testReleaseID)
+	close(resume)
+	<-done
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	a.onPolicy = nil
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "notSubmitted")
+	if a.prepares != 1 || a.applies != 0 {
+		t.Fatal("关闭发生在策略探测与任务派发之间，必须拦截应用且不重发准备")
+	}
+	p, err := f.db.PluginSigningPolicy(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.db.SetPluginSigningPolicy(f.ctx, f.actor.ID, session, true, p.Revision, testReleaseID); err != nil {
+		t.Fatal(err)
+	}
+	const freshBatch = "unsigned-confirmation-new"
+	if _, err := f.s.Create(f.ctx, f.actor, "new-preview", CreateRequest{ConfirmationID: freshBatch, ArchiveSha256: hash, ComponentID: plugin, NodeIDs: []string{"A"}}, func(commit func(Inspection, []store.Node) error) error { return commit(i, ns) }); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, freshBatch, "A")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	f.target(t, freshBatch, "A", "updated")
+	if a.prepares != 2 || a.applies != 1 {
+		t.Fatal("双方授权后新确认应只成功提交一次")
+	}
+}
+
+func TestOldBatchKeepsReceiptsWithoutAuthorizingNewWrites(t *testing.T) {
+	f := setup(t)
+	const batch = "legacy-confirmation"
+	old := store.NodeUpgradeBatch{ID: batch, OwnerID: f.actor.ID, InspectionID: "old", ArchiveSHA256: hash, Size: 42,
+		TargetOS: "linux", TargetArch: "x86_64", SigningKeyID: testReleaseID, CreatedAt: f.now}
+	if err := f.db.InsertNodeUpgrade(f.ctx, old, []string{"A", "B"}, nil, nil, f.now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := f.db.NodeUpgradeBatches(f.ctx, f.actor.ID, batch)
+	if err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+	alreadySent := rows[1].Target
+	alreadySent.Status, alreadySent.ApplyKey, alreadySent.ApplyTaskID = "applying", "original-dispatch", "original-task"
+	if ok, err := f.db.SaveNodeUpgradeTarget(f.ctx, alreadySent); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	f.nodes["B"].apply = &v1.TaskStatus{TaskId: alreadySent.ApplyTaskID, PluginId: taskOwner, Action: applyAction,
+		RequestId: alreadySent.ApplyKey, State: v1.TaskState_TASK_STATE_SUCCEEDED,
+		Output: object(map[string]any{"archiveSha256": hash, "applied": []any{agentComponentID}, "agentRestarted": true})}
+	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "notSubmitted")
+	f.target(t, batch, "B", "updated")
+	if f.nodes["A"].tickets != 0 || f.nodes["B"].applies != 0 {
+		t.Fatal("历史批次发起了新写入")
+	}
 }
 
 func TestNodeUpgradeSameBuildAndUntrustedTicket(t *testing.T) {

@@ -41,7 +41,7 @@ func (s *Server) nodeError(c *gin.Context, err error) {
 		writeError(c, 400, err.Error())
 	case errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrPluginNotFound):
 		writeError(c, 404, err.Error())
-	case errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, store.ErrNodeExists), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale):
+	case errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, store.ErrNodeExists), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale), errors.Is(err, nodes.ErrPluginInstallEntry):
 		writeError(c, 409, err.Error())
 	case errors.Is(err, nodes.ErrUnverified):
 		writeError(c, 502, err.Error())
@@ -259,7 +259,6 @@ func (s *Server) ActOnNodePlugin(c *gin.Context, id api.NodePath, pid api.Plugin
 	}
 	if op.Attempted {
 		actions := map[string][3]string{
-			"install":   {"installNodePlugin", "安装插件", "node-plugin.install"},
 			"enable":    {"enableNodePlugin", "启用插件", "node-plugin.enable"},
 			"disable":   {"disableNodePlugin", "禁用插件", "node-plugin.disable"},
 			"reload":    {"reloadNodePlugin", "重载插件", "node-plugin.reload"},

@@ -292,7 +292,7 @@
     },
     "/api/v1/nodes/{nodeId}/plugins/{pluginId}/actions": {
       "parameters":[{"$ref":"#/components/parameters/NodePath"},{"$ref":"#/components/parameters/PluginPath"}],
-      "post": {"operationId":"actOnNodePlugin","summary":"执行一项插件生命周期操作","description":"安装须提供双摘要；强停指定 bootId 和 Worker generation。未确认的写请求不自动重发。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/NodePluginAction"}}}},"responses":{"200":{"description":"Agent 业务回执，须查看 applied 与 problem","content":{"application/json":{"schema":{"type":"object","required":["applied"],"properties":{"applied":{"type":"boolean","description":"Agent 是否确认已执行所选插件操作。"},"problem":{"$ref":"#/components/schemas/NodePluginProblem"}}}}}},"default":{"$ref":"#/components/responses/Error"}}}
+      "post": {"operationId":"actOnNodePlugin","summary":"执行一项插件生命周期操作","description":"旧 install 请求返回 409；安装请从「设置 → 升级/安装插件」上传归档。强停指定 bootId 和 Worker generation。未确认的写请求不自动重发。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/NodePluginAction"}}}},"responses":{"200":{"description":"Agent 业务回执，须查看 applied 与 problem","content":{"application/json":{"schema":{"type":"object","required":["applied"],"properties":{"applied":{"type":"boolean","description":"Agent 是否确认已执行所选插件操作。"},"problem":{"$ref":"#/components/schemas/NodePluginProblem"}}}}}},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/nodes/{nodeId}/plugins/{pluginId}/config": {
       "parameters":[{"$ref":"#/components/parameters/NodePath"},{"$ref":"#/components/parameters/PluginPath"}],
@@ -553,6 +553,47 @@
           "404": { "$ref": "#/components/responses/Error", "description": "不存在、已撤销或不属于当前用户" },
           "default": { "$ref": "#/components/responses/Error" }
         }
+      }
+    },
+    "/api/v1/system-upgrade/plugin-signing-policy": {
+      "get": {
+        "operationId": "getPluginSigningPolicy", "summary": "读取面板的插件来源策略",
+        "description": "仅超级管理浏览器会话可读取当前生效值、部署禁用原因和已配置的发行者指纹；不返回节点本机设置，不产生审计记录。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "当前生效策略", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PluginSigningPolicy" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "operationId": "setPluginSigningPolicy", "summary": "开启或关闭面板的未签名插件例外",
+        "description": "仅允许同源的超级管理浏览器会话。开启须使用同一会话签发并已等待至少 10 秒的一次性挑战；关闭不需要挑战。锁定的部署拒绝开启。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PluginSigningPolicyRequest" } } } },
+        "responses": {
+          "200": { "description": "保存后的生效策略", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PluginSigningPolicy" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/system-upgrade/plugin-signing-policy/enable-challenge": {
+      "post": {
+        "operationId": "createPluginSigningChallenge", "summary": "发起允许未签名插件的风险确认",
+        "description": "同源请求，同一会话仅保留最新挑战。等待结束后必须显式确认，挑战两分钟后过期。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "201": { "description": "确认挑战", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PluginSigningChallenge" } } } },
+          "401": { "$ref": "#/components/responses/SessionRequired" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/system-upgrade/plugin-signing-policy/enable-challenge/{challengeID}": {
+      "delete": {
+        "operationId": "cancelPluginSigningChallenge", "summary": "取消当前会话的风险确认",
+        "description": "同源请求，仅撤销本次浏览器会话尚未消费的指定挑战；不改变已生效的策略。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "challengeID", "in": "path", "required": true, "description": "本会话获取的确认挑战编号。", "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" } }],
+        "responses": { "204": { "description": "不存在或已撤销" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "default": { "$ref": "#/components/responses/Error" } }
       }
     },
     "/api/v1/system-upgrade/inspections": {
@@ -1201,6 +1242,30 @@
         },
         "additionalProperties": false
       },
+      "PluginSigningPolicy": {
+        "type": "object", "required": ["allowUnsigned", "canEnableUnsigned"],
+        "properties": {
+          "allowUnsigned": { "type": "boolean", "description": "面板的普通未签名插件例外是否生效；节点仍需独立授权。" },
+          "canEnableUnsigned": { "type": "boolean", "description": "部署是否允许开启面板例外。" },
+          "disabledReason": { "type": "string", "enum": ["deploymentPolicy", "policyUnavailable", "trustUnavailable"], "description": "禁止开启的稳定原因：部署锁定、策略不可读取、缺有效发行公钥。" },
+          "trustedKeyId": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "当前受信发行者原始公钥的 SHA-256。" }
+        }, "additionalProperties": false
+      },
+      "PluginSigningPolicyRequest": {
+        "type": "object", "required": ["allowUnsigned"],
+        "properties": {
+          "allowUnsigned": { "type": "boolean", "description": "开启时必须同时提供本会话的确认挑战。" },
+          "challengeId": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "开启时提供当前会话的未消费挑战；关闭时省略。" }
+        }, "additionalProperties": false
+      },
+      "PluginSigningChallenge": {
+        "type": "object", "required": ["challengeId", "waitMs", "expiresAt"],
+        "properties": {
+          "challengeId": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "只属于当前会话的单次确认编号。" },
+          "waitMs": { "type": "integer", "minimum": 10000, "description": "操作人须等待的最短毫秒数，服务端独立计时。" },
+          "expiresAt": { "type": "string", "format": "date-time", "description": "挑战失效时间；过期后须再次发起。" }
+        }, "additionalProperties": false
+      },
       "SystemUpgradeInspectionResult": {
         "type": "object", "required": ["archiveSha256", "targetOS", "targetArch", "manifestVersion", "signatureStatus", "applyAvailable", "upgradeable", "nodeComponents", "auxiliaryComponents"],
         "properties": {
@@ -1208,12 +1273,14 @@
           "targetOS": { "type": "string", "description": "清单声明的发行目标操作系统。" },
           "targetArch": { "type": "string", "description": "清单声明的发行目标架构。" },
           "manifestVersion": { "type": "integer", "minimum": 1, "maximum": 3, "description": "release-manifest.json 的格式版本。" },
-          "signatureStatus": { "type": "string", "enum": ["absent", "present_unverified", "verified"], "description": "发行签名不存在、未通过本机信任验证或已验证。" },
+          "signatureStatus": { "type": "string", "enum": ["absent", "present_unverified", "verified"], "description": "用于面板自身更新的本机发行信任结果。" },
+          "nodeSignatureStatus": { "type": "string", "enum": ["verified", "absent", "untrusted", "invalid", "trust_unavailable"], "description": "节点组件使用面板内置所有者公钥独立验证的结果；不是部署例外的授权。" },
+          "nodeSigningKeyId": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "已经验明的节点组件发行者公钥 SHA-256。" },
           "applyAvailable": { "type": "boolean", "description": "是否可为此预检另行确认应用面板自升级。" },
           "applyUnavailableReason": { "type": "string", "description": "不可应用时的中文原因。" },
           "upgradeable": { "type": "boolean", "description": "是否至少声明一个面板、Agent 或插件候选项，不代表兼容、可信或允许执行。" },
           "panel": { "$ref": "#/components/schemas/SystemUpgradePanelComponent", "description": "清单声明的面板候选项；包内没有面板时省略。" },
-          "nodeComponents": { "type": "array", "description": "Agent 与插件候选项；节点管理尚未开放，本轮不验证实际节点兼容性。", "items": { "$ref": "#/components/schemas/SystemUpgradeComponent" } },
+          "nodeComponents": { "type": "array", "description": "Agent 与插件候选项；安装前须另行核对目标节点的实际签名策略、平台与组件状态。", "items": { "$ref": "#/components/schemas/SystemUpgradeComponent" } },
           "auxiliaryComponents": { "type": "array", "description": "调试客户端及 Linux 文件执行器等辅助载荷，不作为独立远程升级目标。", "items": { "$ref": "#/components/schemas/SystemUpgradeComponent" } }
         },
         "additionalProperties": false

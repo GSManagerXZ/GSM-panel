@@ -8,7 +8,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
-import { Button, Progress, Steps } from '@douyinfe/semi-ui';
+import { Button, Progress, Steps, Toast } from '@douyinfe/semi-ui';
 import {
   IconAlertCircle,
   IconAlertTriangle,
@@ -21,12 +21,26 @@ import {
   InspectionUploadError,
   MAX_ARCHIVE_BYTES,
   MAX_ARCHIVE_LABEL,
+  cancelPluginSigningChallenge,
+  createPluginSigningChallenge,
+  getPluginSigningPolicy,
+  revokePluginSigningChallengeOnPageHide,
+  setPluginSigningPolicy,
   uploadInspection,
   type Inspection,
   type NodeApplicationBatch,
   type PanelUpgradeApplication,
+  type PluginSigningChallenge,
+  type PluginSigningPolicy,
   type UploadProgress,
 } from '../../api/systemUpgrade';
+import {
+  applyNodeSigningState,
+  nodeSigningBlockReason,
+  nodeSigningGate,
+  type NodeSigningGate,
+  type PluginSigningPolicyPhase,
+} from '../../lib/pluginSigning';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
 import { InlineNotice } from '../../components/InlineNotice';
@@ -73,6 +87,11 @@ import { NodeBatchDetail } from './NodeBatchDetail';
 import { NodeBatchList } from './NodeBatchList';
 import { NodeUpgrade } from './NodeUpgrade';
 import { PanelApply } from './PanelApply';
+import { PluginSigningPolicyCard } from './PluginSigningPolicyCard';
+import {
+  PluginSigningRiskDialog,
+  type PluginSigningChallengePhase,
+} from './PluginSigningRiskDialog';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
 
@@ -100,6 +119,70 @@ type ActiveResult =
       pendingSubmission?: NodeSubmissionRecord;
       pendingReason?: string;
     };
+
+interface NodeSigningNoticeProps {
+  gate: NodeSigningGate;
+  present: boolean;
+  blockedReason?: string;
+}
+
+/** 步骤二的节点签名提示：只解释当前包与目标资格，不替代插件卡片中的操作。 */
+function NodeSigningNotice({ gate, present, blockedReason }: NodeSigningNoticeProps) {
+  if (!present || gate.status === 'verified') {
+    return null;
+  }
+  if (blockedReason !== undefined) {
+    return (
+      <div className={`${styles.inlineAlert} ${styles.inlineAlertDanger}`} role="alert">
+        <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+        <div className={styles.inlineAlertBody}>
+          <span className={styles.inlineAlertTitle}>节点组件不能安装</span>
+          <p className={styles.inlineAlertText}>{blockedReason}</p>
+        </div>
+      </div>
+    );
+  }
+  if (gate.waivable) {
+    return (
+      <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="status">
+        <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+        <div className={styles.inlineAlertBody}>
+          <span className={styles.inlineAlertTitle}>未签名插件例外尚未开启</span>
+          <p className={styles.inlineAlertText}>
+            {gate.reason ?? '请先开启面板未签名例外。'}
+            请在上方「插件安装签名策略」中开启；目标节点也必须在本机允许，网页安装才会放行。
+            此例外只适用于普通插件，Agent 本体和 Linux 特权文件组件仍必须有受信签名。
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (gate.allowedUnsigned) {
+    return (
+      <div className={`${styles.inlineAlert} ${styles.inlineAlertWarning}`} role="status">
+        <IconAlertTriangle className={styles.inlineAlertIcon} aria-hidden="true" />
+        <div className={styles.inlineAlertBody}>
+          <span className={styles.inlineAlertTitle}>此包未签名，面板已允许</span>
+          <p className={styles.inlineAlertText}>
+            目标节点仍须在本机允许未签名例外；安装不会再次弹出风险确认，但签名无效或作者不受信仍会拒绝。
+            此例外只适用于普通插件，Agent 本体和 Linux 特权文件组件仍必须有受信签名。
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.inlineAlert} role="status">
+      <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+      <div className={styles.inlineAlertBody}>
+        <span className={styles.inlineAlertTitle}>节点签名状态未返回</span>
+        <p className={styles.inlineAlertText}>
+          {gate.reason ?? '以目标节点资格为准；服务端仍会独立复核签名。'}
+        </p>
+      </div>
+    </div>
+  );
+}
 
 function initialActiveResult(): ActiveResult | null {
   const apply = readApplyReconciliation();
@@ -166,9 +249,27 @@ export function UpgradePage() {
   const [batchListToken, setBatchListToken] = useState(0);
   const bumpBatchList = useCallback(() => setBatchListToken((value) => value + 1), []);
 
+  const [signingPolicy, setSigningPolicy] = useState<PluginSigningPolicy | undefined>(undefined);
+  const [signingPhase, setSigningPhase] = useState<PluginSigningPolicyPhase>('loading');
+  const [signingLoading, setSigningLoading] = useState(true);
+  const [signingError, setSigningError] = useState<string | undefined>(undefined);
+  const [signingBusy, setSigningBusy] = useState(false);
+  /** 面板签名策略变化后让节点目标重新读取资格 */
+  const [signingPolicyToken, setSigningPolicyToken] = useState(0);
+  const [signingRiskOpen, setSigningRiskOpen] = useState(false);
+  const [signingChallenge, setSigningChallenge] = useState<PluginSigningChallenge | undefined>(undefined);
+  const [signingChallengePhase, setSigningChallengePhase] =
+    useState<PluginSigningChallengePhase>('idle');
+  const [signingChallengeError, setSigningChallengeError] = useState<string | undefined>(undefined);
+  const [signingSubmitError, setSigningSubmitError] = useState<string | undefined>(undefined);
+  const [signingSubmitting, setSigningSubmitting] = useState(false);
+
   const mountedRef = useRef(true);
   const uploadingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const signingGenerationRef = useRef(0);
+  const challengeGenerationRef = useRef(0);
+  const signingChallengeRef = useRef<PluginSigningChallenge | undefined>(undefined);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -176,6 +277,77 @@ export function UpgradePage() {
       mountedRef.current = false;
     };
   }, []);
+
+  const loadSigningPolicy = useCallback(async (): Promise<PluginSigningPolicy | undefined> => {
+    const generation = ++signingGenerationRef.current;
+    setSigningLoading(true);
+    // 已读到的策略在刷新期间保持可用；只有首次读取或错误重试才回到 loading。
+    setSigningPhase((current) => (current === 'error' ? 'loading' : current));
+    setSigningError(undefined);
+    try {
+      const next = await getPluginSigningPolicy();
+      if (!mountedRef.current || generation !== signingGenerationRef.current) {
+        return undefined;
+      }
+      setSigningPolicy(next);
+      setSigningPhase('ready');
+      return next;
+    } catch (error: unknown) {
+      if (!mountedRef.current || generation !== signingGenerationRef.current) {
+        return undefined;
+      }
+      setSigningPhase('error');
+      setSigningError(messageOf(error));
+      return undefined;
+    } finally {
+      if (mountedRef.current && generation === signingGenerationRef.current) {
+        setSigningLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSigningPolicy();
+  }, [loadSigningPolicy]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        !signingRiskOpen &&
+        !signingSubmitting &&
+        !signingBusy
+      ) {
+        void loadSigningPolicy();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [loadSigningPolicy, signingBusy, signingRiskOpen, signingSubmitting]);
+
+  useEffect(() => {
+    const onPageHide = () => {
+      const current = signingChallengeRef.current;
+      if (current !== undefined) {
+        revokePluginSigningChallengeOnPageHide(current.challengeId);
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, []);
+
+  // 单页内离开时尽力撤销未消费的挑战；失败由服务端过期兜底。
+  useEffect(
+    () => () => {
+      signingGenerationRef.current += 1;
+      challengeGenerationRef.current += 1;
+      const current = signingChallengeRef.current;
+      if (current !== undefined) {
+        void cancelPluginSigningChallenge(current.challengeId).catch(() => {});
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const syncRecoveryState = () => {
@@ -256,6 +428,202 @@ export function UpgradePage() {
     }
   }, []);
 
+  const finishSigningEnable = useCallback((next: PluginSigningPolicy) => {
+    challengeGenerationRef.current += 1;
+    signingChallengeRef.current = undefined;
+    setSigningPolicy(next);
+    setSigningPhase('ready');
+    setSigningError(undefined);
+    setSigningLoading(false);
+    setSigningRiskOpen(false);
+    setSigningChallenge(undefined);
+    setSigningChallengePhase('idle');
+    setSigningChallengeError(undefined);
+    setSigningSubmitError(undefined);
+    setSigningPolicyToken((value) => value + 1);
+    Toast.success(
+      '已允许安装未签名插件。目标节点仍须在本机允许未签名例外；签名无效或作者不受信仍会拒绝。',
+    );
+  }, []);
+
+  const requestSigningEnable = useCallback(async () => {
+    let policy = signingPolicy;
+    if (policy === undefined || signingPhase !== 'ready') {
+      policy = await loadSigningPolicy();
+    }
+    if (!mountedRef.current) {
+      return;
+    }
+    if (policy === undefined || !policy.canEnableUnsigned) {
+      setSigningRiskOpen(true);
+      setSigningSubmitError(undefined);
+      setSigningChallengePhase('error');
+      setSigningChallengeError(
+        policy === undefined
+          ? '签名策略尚未读取成功；请先重新读取策略后再确认。'
+          : '当前签名策略不允许开启未签名例外；请先重新读取并核对策略。',
+      );
+      return;
+    }
+    if (policy.allowUnsigned) {
+      setSigningRiskOpen(false);
+      setSigningChallengePhase('idle');
+      setSigningChallengeError(undefined);
+      setSigningPolicyToken((value) => value + 1);
+      Toast.info('未签名插件例外已开启；无需再次确认。');
+      return;
+    }
+    const generation = ++challengeGenerationRef.current;
+    signingChallengeRef.current = undefined;
+    setSigningChallenge(undefined);
+    setSigningChallengeError(undefined);
+    setSigningSubmitError(undefined);
+    setSigningError(undefined);
+    setSigningChallengePhase('requesting');
+    setSigningRiskOpen(true);
+    try {
+      const next = await createPluginSigningChallenge();
+      if (generation !== challengeGenerationRef.current) {
+        void cancelPluginSigningChallenge(next.challengeId).catch(() => {});
+        return;
+      }
+      signingChallengeRef.current = next;
+      setSigningChallenge(next);
+      setSigningChallengePhase('ready');
+    } catch (error: unknown) {
+      if (generation !== challengeGenerationRef.current) {
+        return;
+      }
+      const latest = await loadSigningPolicy();
+      if (latest?.allowUnsigned === true) {
+        setSigningRiskOpen(false);
+        setSigningChallengePhase('idle');
+        setSigningChallengeError(undefined);
+        setSigningPolicyToken((value) => value + 1);
+        Toast.info('未签名插件例外已开启（按重新读取的策略核对）。');
+        return;
+      }
+      setSigningChallengePhase('error');
+      setSigningChallengeError(messageOf(error));
+    }
+  }, [loadSigningPolicy, signingPhase, signingPolicy]);
+
+  const closeSigningRisk = useCallback(() => {
+    if (signingSubmitting) {
+      return;
+    }
+    challengeGenerationRef.current += 1;
+    const current = signingChallengeRef.current;
+    signingChallengeRef.current = undefined;
+    if (current !== undefined) {
+      void cancelPluginSigningChallenge(current.challengeId).catch(() => {});
+    }
+    setSigningRiskOpen(false);
+    setSigningChallenge(undefined);
+    setSigningChallengePhase('idle');
+    setSigningChallengeError(undefined);
+    setSigningSubmitError(undefined);
+  }, [signingSubmitting]);
+
+  const confirmSigningEnable = useCallback(async () => {
+    const current = signingChallengeRef.current;
+    if (current === undefined || signingSubmitting) {
+      return;
+    }
+    setSigningSubmitting(true);
+    setSigningSubmitError(undefined);
+    try {
+      const updated = await setPluginSigningPolicy({
+        allowUnsigned: true,
+        challengeId: current.challengeId,
+      });
+      signingChallengeRef.current = undefined;
+      setSigningChallenge(undefined);
+      if (!mountedRef.current) {
+        return;
+      }
+      if (updated !== undefined && updated.allowUnsigned === true) {
+        finishSigningEnable(updated);
+        return;
+      }
+      const latest = await loadSigningPolicy();
+      if (latest?.allowUnsigned === true) {
+        finishSigningEnable(latest);
+        return;
+      }
+      setSigningChallengePhase('error');
+      setSigningChallengeError(undefined);
+      setSigningSubmitError(
+        '写入回执未确认开启；已重新读取，当前仍未开启。请重新获取一次性确认。',
+      );
+    } catch (error: unknown) {
+      signingChallengeRef.current = undefined;
+      setSigningChallenge(undefined);
+      if (!mountedRef.current) {
+        return;
+      }
+      const latest = await loadSigningPolicy();
+      if (latest?.allowUnsigned === true) {
+        finishSigningEnable(latest);
+        return;
+      }
+      setSigningChallengePhase('error');
+      setSigningChallengeError(undefined);
+      setSigningSubmitError(
+        `开启失败：${messageOf(error)}。未做乐观写入；已重新读取策略，请重新获取一次性确认。`,
+      );
+    } finally {
+      setSigningSubmitting(false);
+    }
+  }, [finishSigningEnable, loadSigningPolicy, signingSubmitting]);
+
+  const disableSigning = useCallback(async () => {
+    if (signingBusy || signingPolicy === undefined || !signingPolicy.allowUnsigned) {
+      return;
+    }
+    setSigningBusy(true);
+    setSigningError(undefined);
+    try {
+      const updated = await setPluginSigningPolicy({ allowUnsigned: false });
+      if (!mountedRef.current) {
+        return;
+      }
+      if (updated !== undefined && updated.allowUnsigned === false) {
+        setSigningPolicy(updated);
+        setSigningPhase('ready');
+        setSigningPolicyToken((value) => value + 1);
+        Toast.success('已关闭未签名插件例外。');
+        return;
+      }
+      const latest = await loadSigningPolicy();
+      if (latest?.allowUnsigned === false) {
+        setSigningPolicyToken((value) => value + 1);
+        Toast.success('未签名插件例外已关闭（按重新读取的策略核对）。');
+        return;
+      }
+      setSigningError(
+        '关闭请求已提交，但重新读取仍显示未签名例外开启；本次没有自动重试，请刷新核对。',
+      );
+    } catch (error: unknown) {
+      if (!mountedRef.current) {
+        return;
+      }
+      const latest = await loadSigningPolicy();
+      if (latest?.allowUnsigned === false) {
+        setSigningPolicyToken((value) => value + 1);
+        Toast.success('未签名插件例外已关闭（按重新读取的策略核对）。');
+        return;
+      }
+      setSigningError(
+        latest === undefined
+          ? `关闭未签名插件例外失败：${messageOf(error)}。重新读取策略也失败，请稍后刷新。`
+          : `关闭未签名插件例外失败：${messageOf(error)}。未做乐观写入；当前仍显示开启，请刷新核对。`,
+      );
+    } finally {
+      setSigningBusy(false);
+    }
+  }, [loadSigningPolicy, signingBusy, signingPolicy]);
+
   const handleNotFound = useCallback(() => {
     clearStoredInspectionId();
     setInspectionId(undefined);
@@ -302,10 +670,44 @@ export function UpgradePage() {
       (inspection.status === 'succeeded' && inspection.result === undefined));
   const taskId = inspection?.taskId ?? receiptTaskId;
 
-  const componentItems = useMemo(
+  const signingPolicyKnown = signingPhase === 'ready' && signingPolicy !== undefined;
+  const nodeGate = useMemo(
+    () =>
+      nodeSigningGate(
+        inspectionResult?.nodeSignatureStatus,
+        signingPolicy?.allowUnsigned ?? false,
+        signingPolicy?.canEnableUnsigned ?? true,
+        signingPolicyKnown,
+      ),
+    [
+      inspectionResult?.nodeSignatureStatus,
+      signingPolicy?.allowUnsigned,
+      signingPolicy?.canEnableUnsigned,
+      signingPolicyKnown,
+    ],
+  );
+  const nodeComponentsPresent = (inspectionResult?.nodeComponents ?? []).length > 0;
+  const baseComponentItems = useMemo(
     () => (inspectionResult === undefined ? [] : buildUpgradeComponents(inspectionResult)),
     [inspectionResult],
   );
+  const nodeBlockReason = useMemo(
+    () => nodeSigningBlockReason(baseComponentItems, nodeGate),
+    [baseComponentItems, nodeGate],
+  );
+  const componentItems = useMemo(
+    () => applyNodeSigningState(baseComponentItems, nodeGate),
+    [baseComponentItems, nodeGate],
+  );
+  const nodeInstallBlocked = nodeComponentsPresent && nodeBlockReason !== undefined;
+
+  // 节点签名被拦后，清掉旧节点选择；Panel 组件选择不受影响。
+  useEffect(() => {
+    if (nodeBlockReason === undefined) {
+      return;
+    }
+    setTargetPick((current) => (current?.selection.kind === 'node' ? null : current));
+  }, [nodeBlockReason]);
   const defaultSelection = useMemo(
     () => resolveDefaultSelection(componentItems),
     [componentItems],
@@ -667,6 +1069,22 @@ export function UpgradePage() {
       )}
 
       <div className={styles.wizardWrap}>
+        <PluginSigningPolicyCard
+          policy={signingPolicy}
+          phase={signingPhase}
+          error={signingError}
+          busy={signingBusy || signingLoading}
+          onRefresh={() => {
+            void loadSigningPolicy();
+          }}
+          onEnable={() => {
+            void requestSigningEnable();
+          }}
+          onDisable={() => {
+            void disableSigning();
+          }}
+        />
+
         <div className={styles.stepsBar}>
           <Steps
             type="basic"
@@ -915,6 +1333,12 @@ export function UpgradePage() {
                 onSelect={handleSelectTarget}
               />
 
+              <NodeSigningNotice
+                gate={nodeGate}
+                present={nodeComponentsPresent}
+                blockedReason={nodeBlockReason}
+              />
+
               {selectedTarget?.kind === 'panel' ? (
                 <PanelApply
                   mode="confirm"
@@ -923,6 +1347,15 @@ export function UpgradePage() {
                   onStarted={handlePanelApplyStarted}
                   onReset={resetToPicker}
                 />
+              ) : nodeInstallBlocked ? (
+                <div className={styles.stepFooter}>
+                  <p className={styles.footerHint}>
+                    节点组件签名不可用；请重新上传受信签名包，或先处理上方策略说明。
+                  </p>
+                  <Button type="primary" onClick={resetToPicker}>
+                    重新上传
+                  </Button>
+                </div>
               ) : selectedTarget?.kind === 'node' ||
                 componentItems.some((item) => item.actionable && item.selection?.kind === 'node') ? (
                 <NodeUpgrade
@@ -932,6 +1365,7 @@ export function UpgradePage() {
                   lockedNodeId={lockedNodeId}
                   lockedReason={lockedReason}
                   contextSignature={nodeMode.contextSignature()}
+                  policyToken={signingPolicyToken}
                   onBeforeSubmit={async (expected) => nodeMode.verifyTargetContext(expected)}
                   onBatchCreated={handleNodeBatchCreated}
                   onSubmissionUncertain={handleNodeSubmissionUncertain}
@@ -984,6 +1418,22 @@ export function UpgradePage() {
           ) : null}
         </section>
       </div>
+
+      <PluginSigningRiskDialog
+        visible={signingRiskOpen}
+        challenge={signingChallenge}
+        challengePhase={signingChallengePhase}
+        challengeError={signingChallengeError}
+        submitting={signingSubmitting}
+        submitError={signingSubmitError}
+        onCancel={closeSigningRisk}
+        onRetryChallenge={() => {
+          void requestSigningEnable();
+        }}
+        onConfirm={() => {
+          void confirmSigningEnable();
+        }}
+      />
     </div>
   );
 }

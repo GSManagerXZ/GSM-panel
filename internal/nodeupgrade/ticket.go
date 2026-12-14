@@ -118,12 +118,12 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		if securePanel && endpointScheme(node.Endpoint) == "http" {
 			return fmt.Errorf("%w：%s", ErrConflict, mixedContentReason)
 		}
-		i := Inspection{ArchiveSha256: b.ArchiveSHA256, Size: b.Size, TargetOS: b.TargetOS, TargetArch: b.TargetArch, SigningKeyID: b.SigningKeyID}
-		if b.SigningKeyID != "" {
-			i.SignatureStatus = "verified"
-		}
+		i := Inspection{ArchiveSha256: b.ArchiveSHA256, Size: b.Size, TargetOS: b.TargetOS, TargetArch: b.TargetArch, SigningKeyID: b.SigningKeyID, SignatureStatus: b.SignatureStatus}
 		var selected TargetOption
-		reason := checkPolicy(call, c, i, effectiveComponent(b.PluginID), &selected)
+		reason := s.batchSigningReason(call, b)
+		if reason == "" {
+			reason = s.checkPolicy(call, c, i, effectiveComponent(b.PluginID), &selected)
+		}
 		if reason == "" && (!slices.Equal(selected.InstallComponentIDs, t.InstallComponentIDs) ||
 			(len(multiplePlugins(b.PluginID)) == 0 && (selected.Operation == operationInstall) != t.Install)) {
 			reason = "插件安装状态与原确认不符，未提交。请刷新节点选择后重新确认"
@@ -139,8 +139,14 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 			return err
 		}
 		t.Status, t.UploadKey, t.Deadline = "uploading", randomKey(), s.now().Add(unsubmittedWindow)
-		if err := s.save(call, &t); err != nil {
+		if err := s.claimDispatch(call, b, &t); err != nil {
 			return err
+		}
+		if ok, err := s.checkClaimedPolicy(call, b, t); !ok {
+			if err != nil {
+				return err
+			}
+			return ErrConflict
 		}
 		dst, err := c.Packages.BeginUpload(call, &agentv1.BeginPackageUploadRequest{RequestId: t.UploadKey, Size: uint64(b.Size), ArchiveSha256: &b.ArchiveSHA256})
 		persist, done := context.WithTimeout(context.WithoutCancel(call), rpcTimeout)
@@ -154,6 +160,12 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 			s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发上传票据 / "+targetOperationLabel(b, t), auditTarget(b, t), "failed", 409)
 			s.notify()
 			return fmt.Errorf("%w：%s", ErrConflict, label)
+		}
+		if ok, err := s.checkClaimedPolicy(persist, b, t); !ok {
+			if err != nil {
+				return err
+			}
+			return ErrConflict
 		}
 		var ok bool
 		ticket, ok = ticketFrom(node.Endpoint, dst, s.now())

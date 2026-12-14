@@ -13,6 +13,7 @@ import (
 	agentv1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -105,15 +106,16 @@ type Ticket struct {
 }
 
 type Service struct {
-	db     *store.Store
-	audit  *audit.Store
-	access Access
-	now    func() time.Time
-	wake   chan struct{}
+	db      *store.Store
+	audit   *audit.Store
+	access  Access
+	signing *systemupgrade.PluginSigning
+	now     func() time.Time
+	wake    chan struct{}
 }
 
-func New(db *store.Store, auditLog *audit.Store, access Access) *Service {
-	return &Service{db: db, audit: auditLog, access: access, now: time.Now, wake: make(chan struct{}, 1)}
+func New(db *store.Store, auditLog *audit.Store, access Access, signing *systemupgrade.PluginSigning) *Service {
+	return &Service{db: db, audit: auditLog, access: access, signing: signing, now: time.Now, wake: make(chan struct{}, 1)}
 }
 
 func (s *Service) admin(id int64) error {
@@ -136,6 +138,7 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 		return TargetOptions{}, err
 	}
 	out := TargetOptions{ComponentID: componentID, ComponentIDs: multiplePlugins(componentID), ArchiveSha256: inspection.ArchiveSha256, Size: inspection.Size, Targets: []TargetOption{}}
+	_, panelReason := s.panelSigning(ctx, inspection.SignatureStatus, inspection.SigningKeyID, componentID)
 	for _, n := range nodes {
 		if err := ctx.Err(); err != nil {
 			return TargetOptions{}, err
@@ -146,6 +149,8 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 			return TargetOptions{}, err
 		}
 		switch {
+		case panelReason != "":
+			t.Reason = panelReason
 		case n.Maintenance:
 			t.Reason = "节点已维护下线"
 		case busy:
@@ -158,7 +163,7 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 					t.Reason = mixedContentReason
 					return nil
 				}
-				if reason := checkPolicy(call, c, inspection, componentID, &t); reason != "" {
+				if reason := s.checkPolicy(call, c, inspection, componentID, &t); reason != "" {
 					t.Reason = reason
 					return nil
 				}
@@ -176,7 +181,7 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 	return out, nil
 }
 
-func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, componentID string, t *TargetOption) string {
+func (s *Service) checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, componentID string, t *TargetOption) string {
 	if c.Plugins == nil || c.Packages == nil || c.Tasks == nil {
 		return "节点未提供包维护或任务查询接口"
 	}
@@ -192,13 +197,12 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, compo
 	if err != nil || p == nil {
 		return "无法读取节点包维护策略"
 	}
+	if reason := nodeSigningReason(p, s.signing.TrustedKeyID(), i.SignatureStatus, componentID); reason != "" {
+		return reason
+	}
 	operation := operationUpgrade
 	var installIDs []string
-	if componentID == agentComponentID {
-		if !p.GetSupportsAgentUpdate() {
-			return "节点缺少独立更新执行器，请从节点的本机安装入口补齐"
-		}
-	} else {
+	if componentID != agentComponentID {
 		ids := multiplePlugins(componentID)
 		if componentID == FileBundleID {
 			ids = []string{filePluginID}
@@ -235,9 +239,6 @@ func checkPolicy(ctx context.Context, c *agentclient.Client, i Inspection, compo
 	}
 	if p.GetMaxArchiveBytes() < uint64(i.Size) {
 		return "发行包超过节点允许的大小"
-	}
-	if !p.GetAcceptsUnsignedArchives() && (i.SignatureStatus != "verified" || i.SigningKeyID == "" || !slices.Contains(p.GetTrustedKeyIds(), i.SigningKeyID)) {
-		return "节点要求受信发行签名，当前预检无法确认符合节点策略"
 	}
 	t.Operation = operation
 	if len(multiplePlugins(componentID)) != 0 {
@@ -395,6 +396,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		return Batch{}, ErrNotFound
 	}
 	created := false
+	source := ""
 	err = load(func(i Inspection, nodes []store.Node) error {
 		if err := validateInspection(i, componentID); err != nil {
 			return err
@@ -411,17 +413,24 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 				return ErrConflict
 			}
 		}
-		now := s.now().UTC()
-		signingKeyID := ""
-		if i.SignatureStatus == "verified" {
-			signingKeyID = i.SigningKeyID
+		revision, reason := s.panelSigning(ctx, i.SignatureStatus, i.SigningKeyID, componentID)
+		if reason != "" {
+			return fmt.Errorf("%w：%s", ErrConflict, reason)
 		}
-		b := store.NodeUpgradeBatch{ID: req.ConfirmationID, OwnerID: actor.ID, InspectionID: inspectionID, ArchiveSHA256: i.ArchiveSha256, Size: i.Size, TargetOS: i.TargetOS, TargetArch: i.TargetArch, SigningKeyID: signingKeyID, CreatedAt: now}
+		now := s.now().UTC()
+		b := store.NodeUpgradeBatch{ID: req.ConfirmationID, OwnerID: actor.ID, InspectionID: inspectionID,
+			ArchiveSHA256: i.ArchiveSha256, Size: i.Size, TargetOS: i.TargetOS, TargetArch: i.TargetArch,
+			SigningKeyID: i.SigningKeyID, SignatureStatus: i.SignatureStatus, PolicyRevision: revision, CreatedAt: now}
 		if componentID != agentComponentID {
 			b.PluginID = componentID
 		}
 		err := s.db.InsertNodeUpgrade(ctx, b, ids, installNodes, installComponents, now.Add(unsubmittedWindow))
 		created = err == nil
+		if i.SignatureStatus == "verified" {
+			source = "（发行签名已核验）"
+		} else {
+			source = "（未签名例外）"
+		}
 		return err
 	})
 	if created {
@@ -440,7 +449,7 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 					label = fmt.Sprintf("确认节点插件批次：%s（安装 %d 台，升级 %d 台）", componentID, len(installNodes), len(ids)-len(installNodes))
 				}
 			}
-			s.record(persist, actor.ID, actor.Username, "submitNodeUpgrade", label, b.ID, "accepted", 202)
+			s.record(persist, actor.ID, actor.Username, "submitNodeUpgrade", label+source, b.ID, "accepted", 202)
 			s.syncBatchTasks(persist, actor.ID, b.ID)
 		}
 		return b, readErr
@@ -451,6 +460,9 @@ func (s *Service) Create(ctx context.Context, actor store.User, inspectionID str
 		}
 		if errors.Is(err, store.ErrNodeUpgradeConflict) {
 			return Batch{}, ErrConflict
+		}
+		if errors.Is(err, store.ErrPluginSigningPolicyChanged) {
+			return Batch{}, fmt.Errorf("%w：%s", ErrConflict, err)
 		}
 		return Batch{}, err
 	}

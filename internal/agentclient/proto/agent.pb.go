@@ -3802,13 +3802,14 @@ type PackagePolicy struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	MaxArchiveBytes     uint64                 `protobuf:"varint,1,opt,name=max_archive_bytes,json=maxArchiveBytes,proto3" json:"max_archive_bytes,omitempty"`
 	SupportsAgentUpdate bool                   `protobuf:"varint,2,opt,name=supports_agent_update,json=supportsAgentUpdate,proto3" json:"supports_agent_update,omitempty"`
-	// 旧节点返回的发行信任提示；新节点不再要求发行签名。
+	// 旧客户端兼容字段；新客户端以 plugin_signing 为准。
 	//
 	// Deprecated: Marked as deprecated in gsm/agent/v1/agent.proto.
 	TrustedKeyIds           []string `protobuf:"bytes,3,rep,name=trusted_key_ids,json=trustedKeyIds,proto3" json:"trusted_key_ids,omitempty"`
 	AcceptsUnsignedArchives bool     `protobuf:"varint,4,opt,name=accepts_unsigned_archives,json=acceptsUnsignedArchives,proto3" json:"accepts_unsigned_archives,omitempty"`
 	// 本机安装器已授信且当前节点可维护的 Linux 文件组件组合包的整包 SHA-256。
-	TrustedFileBundleSha256 []string `protobuf:"bytes,5,rep,name=trusted_file_bundle_sha256,json=trustedFileBundleSha256,proto3" json:"trusted_file_bundle_sha256,omitempty"`
+	TrustedFileBundleSha256 []string             `protobuf:"bytes,5,rep,name=trusted_file_bundle_sha256,json=trustedFileBundleSha256,proto3" json:"trusted_file_bundle_sha256,omitempty"`
+	PluginSigning           *PluginSigningPolicy `protobuf:"bytes,6,opt,name=plugin_signing,json=pluginSigning,proto3" json:"plugin_signing,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -3879,6 +3880,89 @@ func (x *PackagePolicy) GetTrustedFileBundleSha256() []string {
 	return nil
 }
 
+func (x *PackagePolicy) GetPluginSigning() *PluginSigningPolicy {
+	if x != nil {
+		return x.PluginSigning
+	}
+	return nil
+}
+
+type PluginSigningPolicy struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Version             uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	TrustedKeyId        string                 `protobuf:"bytes,2,opt,name=trusted_key_id,json=trustedKeyId,proto3" json:"trusted_key_id,omitempty"`
+	AllowUnsigned       bool                   `protobuf:"varint,3,opt,name=allow_unsigned,json=allowUnsigned,proto3" json:"allow_unsigned,omitempty"`
+	UnsignedLocked      bool                   `protobuf:"varint,4,opt,name=unsigned_locked,json=unsignedLocked,proto3" json:"unsigned_locked,omitempty"`
+	CoreUpdateSupported bool                   `protobuf:"varint,5,opt,name=core_update_supported,json=coreUpdateSupported,proto3" json:"core_update_supported,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *PluginSigningPolicy) Reset() {
+	*x = PluginSigningPolicy{}
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginSigningPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginSigningPolicy) ProtoMessage() {}
+
+func (x *PluginSigningPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginSigningPolicy.ProtoReflect.Descriptor instead.
+func (*PluginSigningPolicy) Descriptor() ([]byte, []int) {
+	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *PluginSigningPolicy) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *PluginSigningPolicy) GetTrustedKeyId() string {
+	if x != nil {
+		return x.TrustedKeyId
+	}
+	return ""
+}
+
+func (x *PluginSigningPolicy) GetAllowUnsigned() bool {
+	if x != nil {
+		return x.AllowUnsigned
+	}
+	return false
+}
+
+func (x *PluginSigningPolicy) GetUnsignedLocked() bool {
+	if x != nil {
+		return x.UnsignedLocked
+	}
+	return false
+}
+
+func (x *PluginSigningPolicy) GetCoreUpdateSupported() bool {
+	if x != nil {
+		return x.CoreUpdateSupported
+	}
+	return false
+}
+
 type BeginPackageUploadRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -3890,7 +3974,7 @@ type BeginPackageUploadRequest struct {
 
 func (x *BeginPackageUploadRequest) Reset() {
 	*x = BeginPackageUploadRequest{}
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[49]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3902,7 +3986,7 @@ func (x *BeginPackageUploadRequest) String() string {
 func (*BeginPackageUploadRequest) ProtoMessage() {}
 
 func (x *BeginPackageUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[49]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3915,7 +3999,7 @@ func (x *BeginPackageUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginPackageUploadRequest.ProtoReflect.Descriptor instead.
 func (*BeginPackageUploadRequest) Descriptor() ([]byte, []int) {
-	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{49}
+	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *BeginPackageUploadRequest) GetRequestId() string {
@@ -3949,7 +4033,7 @@ type PackageUpload struct {
 
 func (x *PackageUpload) Reset() {
 	*x = PackageUpload{}
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[50]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3961,7 +4045,7 @@ func (x *PackageUpload) String() string {
 func (*PackageUpload) ProtoMessage() {}
 
 func (x *PackageUpload) ProtoReflect() protoreflect.Message {
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[50]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3974,7 +4058,7 @@ func (x *PackageUpload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackageUpload.ProtoReflect.Descriptor instead.
 func (*PackageUpload) Descriptor() ([]byte, []int) {
-	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{50}
+	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PackageUpload) GetTransfer() *TransferStatus {
@@ -4001,7 +4085,7 @@ type PreparePackageRequest struct {
 
 func (x *PreparePackageRequest) Reset() {
 	*x = PreparePackageRequest{}
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[51]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4013,7 +4097,7 @@ func (x *PreparePackageRequest) String() string {
 func (*PreparePackageRequest) ProtoMessage() {}
 
 func (x *PreparePackageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[51]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4026,7 +4110,7 @@ func (x *PreparePackageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreparePackageRequest.ProtoReflect.Descriptor instead.
 func (*PreparePackageRequest) Descriptor() ([]byte, []int) {
-	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{51}
+	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *PreparePackageRequest) GetRequestId() string {
@@ -4055,7 +4139,7 @@ type ApplyPackageRequest struct {
 
 func (x *ApplyPackageRequest) Reset() {
 	*x = ApplyPackageRequest{}
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[52]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4067,7 +4151,7 @@ func (x *ApplyPackageRequest) String() string {
 func (*ApplyPackageRequest) ProtoMessage() {}
 
 func (x *ApplyPackageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gsm_agent_v1_agent_proto_msgTypes[52]
+	mi := &file_gsm_agent_v1_agent_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4080,7 +4164,7 @@ func (x *ApplyPackageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyPackageRequest.ProtoReflect.Descriptor instead.
 func (*ApplyPackageRequest) Descriptor() ([]byte, []int) {
-	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{52}
+	return file_gsm_agent_v1_agent_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ApplyPackageRequest) GetRequestId() string {
@@ -4444,13 +4528,20 @@ const file_gsm_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"total_size\x18\x04 \x01(\x04H\x00R\ttotalSize\x88\x01\x01\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05errorB\r\n" +
-	"\v_total_size\"\x94\x02\n" +
+	"\v_total_size\"\xde\x02\n" +
 	"\rPackagePolicy\x12*\n" +
 	"\x11max_archive_bytes\x18\x01 \x01(\x04R\x0fmaxArchiveBytes\x122\n" +
 	"\x15supports_agent_update\x18\x02 \x01(\bR\x13supportsAgentUpdate\x12*\n" +
 	"\x0ftrusted_key_ids\x18\x03 \x03(\tB\x02\x18\x01R\rtrustedKeyIds\x12:\n" +
 	"\x19accepts_unsigned_archives\x18\x04 \x01(\bR\x17acceptsUnsignedArchives\x12;\n" +
-	"\x1atrusted_file_bundle_sha256\x18\x05 \x03(\tR\x17trustedFileBundleSha256\"\x8d\x01\n" +
+	"\x1atrusted_file_bundle_sha256\x18\x05 \x03(\tR\x17trustedFileBundleSha256\x12H\n" +
+	"\x0eplugin_signing\x18\x06 \x01(\v2!.gsm.agent.v1.PluginSigningPolicyR\rpluginSigning\"\xd9\x01\n" +
+	"\x13PluginSigningPolicy\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12$\n" +
+	"\x0etrusted_key_id\x18\x02 \x01(\tR\ftrustedKeyId\x12%\n" +
+	"\x0eallow_unsigned\x18\x03 \x01(\bR\rallowUnsigned\x12'\n" +
+	"\x0funsigned_locked\x18\x04 \x01(\bR\x0eunsignedLocked\x122\n" +
+	"\x15core_update_supported\x18\x05 \x01(\bR\x13coreUpdateSupported\"\x8d\x01\n" +
 	"\x19BeginPackageUploadRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x12\n" +
@@ -4563,7 +4654,7 @@ func file_gsm_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_gsm_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_gsm_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
+var file_gsm_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
 var file_gsm_agent_v1_agent_proto_goTypes = []any{
 	(TaskState)(0),                    // 0: gsm.agent.v1.TaskState
 	(PluginProblemCode)(0),            // 1: gsm.agent.v1.PluginProblemCode
@@ -4620,24 +4711,25 @@ var file_gsm_agent_v1_agent_proto_goTypes = []any{
 	(*TransferQuery)(nil),             // 52: gsm.agent.v1.TransferQuery
 	(*TransferStatus)(nil),            // 53: gsm.agent.v1.TransferStatus
 	(*PackagePolicy)(nil),             // 54: gsm.agent.v1.PackagePolicy
-	(*BeginPackageUploadRequest)(nil), // 55: gsm.agent.v1.BeginPackageUploadRequest
-	(*PackageUpload)(nil),             // 56: gsm.agent.v1.PackageUpload
-	(*PreparePackageRequest)(nil),     // 57: gsm.agent.v1.PreparePackageRequest
-	(*ApplyPackageRequest)(nil),       // 58: gsm.agent.v1.ApplyPackageRequest
-	(*structpb.Struct)(nil),           // 59: google.protobuf.Struct
-	(*emptypb.Empty)(nil),             // 60: google.protobuf.Empty
+	(*PluginSigningPolicy)(nil),       // 55: gsm.agent.v1.PluginSigningPolicy
+	(*BeginPackageUploadRequest)(nil), // 56: gsm.agent.v1.BeginPackageUploadRequest
+	(*PackageUpload)(nil),             // 57: gsm.agent.v1.PackageUpload
+	(*PreparePackageRequest)(nil),     // 58: gsm.agent.v1.PreparePackageRequest
+	(*ApplyPackageRequest)(nil),       // 59: gsm.agent.v1.ApplyPackageRequest
+	(*structpb.Struct)(nil),           // 60: google.protobuf.Struct
+	(*emptypb.Empty)(nil),             // 61: google.protobuf.Empty
 }
 var file_gsm_agent_v1_agent_proto_depIdxs = []int32{
-	59, // 0: gsm.agent.v1.Action.input_schema:type_name -> google.protobuf.Struct
-	59, // 1: gsm.agent.v1.Action.output_schema:type_name -> google.protobuf.Struct
+	60, // 0: gsm.agent.v1.Action.input_schema:type_name -> google.protobuf.Struct
+	60, // 1: gsm.agent.v1.Action.output_schema:type_name -> google.protobuf.Struct
 	7,  // 2: gsm.agent.v1.Capability.actions:type_name -> gsm.agent.v1.Action
 	8,  // 3: gsm.agent.v1.CapabilityList.plugins:type_name -> gsm.agent.v1.Capability
-	59, // 4: gsm.agent.v1.InvokeRequest.input:type_name -> google.protobuf.Struct
-	59, // 5: gsm.agent.v1.InvokeReply.output:type_name -> google.protobuf.Struct
+	60, // 4: gsm.agent.v1.InvokeRequest.input:type_name -> google.protobuf.Struct
+	60, // 5: gsm.agent.v1.InvokeReply.output:type_name -> google.protobuf.Struct
 	15, // 6: gsm.agent.v1.InvokeReply.task:type_name -> gsm.agent.v1.TaskStatus
 	13, // 7: gsm.agent.v1.GetTaskRequest.submission_key:type_name -> gsm.agent.v1.TaskSubmissionKey
 	0,  // 8: gsm.agent.v1.TaskStatus.state:type_name -> gsm.agent.v1.TaskState
-	59, // 9: gsm.agent.v1.TaskStatus.output:type_name -> google.protobuf.Struct
+	60, // 9: gsm.agent.v1.TaskStatus.output:type_name -> google.protobuf.Struct
 	16, // 10: gsm.agent.v1.TaskStatus.progress:type_name -> gsm.agent.v1.TaskProgress
 	17, // 11: gsm.agent.v1.PluginMetadata.package_target:type_name -> gsm.agent.v1.PluginTarget
 	17, // 12: gsm.agent.v1.PluginMetadata.supported_targets:type_name -> gsm.agent.v1.PluginTarget
@@ -4675,58 +4767,59 @@ var file_gsm_agent_v1_agent_proto_depIdxs = []int32{
 	48, // 44: gsm.agent.v1.ResourceReading.limits:type_name -> gsm.agent.v1.ResourceLimits
 	4,  // 45: gsm.agent.v1.CreateTransferRequest.direction:type_name -> gsm.agent.v1.TransferDirection
 	5,  // 46: gsm.agent.v1.TransferStatus.state:type_name -> gsm.agent.v1.TransferState
-	53, // 47: gsm.agent.v1.PackageUpload.transfer:type_name -> gsm.agent.v1.TransferStatus
-	60, // 48: gsm.agent.v1.NodeService.GetNodeInfo:input_type -> google.protobuf.Empty
-	60, // 49: gsm.agent.v1.NodeService.ListCapabilities:input_type -> google.protobuf.Empty
-	10, // 50: gsm.agent.v1.PluginService.Invoke:input_type -> gsm.agent.v1.InvokeRequest
-	12, // 51: gsm.agent.v1.TaskService.GetTask:input_type -> gsm.agent.v1.GetTaskRequest
-	14, // 52: gsm.agent.v1.TaskService.CancelTask:input_type -> gsm.agent.v1.CancelTaskRequest
-	60, // 53: gsm.agent.v1.PluginManagementService.ListPlugins:input_type -> google.protobuf.Empty
-	24, // 54: gsm.agent.v1.PluginManagementService.InstallPlugin:input_type -> gsm.agent.v1.InstallPluginRequest
-	25, // 55: gsm.agent.v1.PluginManagementService.SetPluginEnabled:input_type -> gsm.agent.v1.SetPluginEnabledRequest
-	26, // 56: gsm.agent.v1.PluginManagementService.ForceStopPlugin:input_type -> gsm.agent.v1.ForceStopPluginRequest
-	27, // 57: gsm.agent.v1.PluginManagementService.UninstallPlugin:input_type -> gsm.agent.v1.UninstallPluginRequest
-	28, // 58: gsm.agent.v1.PluginManagementService.ReloadPlugin:input_type -> gsm.agent.v1.ReloadPluginRequest
-	30, // 59: gsm.agent.v1.PluginManagementService.GetPluginConfig:input_type -> gsm.agent.v1.GetPluginConfigRequest
-	33, // 60: gsm.agent.v1.PluginManagementService.SavePluginConfig:input_type -> gsm.agent.v1.SavePluginConfigRequest
-	39, // 61: gsm.agent.v1.TerminalService.Attach:input_type -> gsm.agent.v1.TerminalRequest
-	45, // 62: gsm.agent.v1.LogService.FollowLogs:input_type -> gsm.agent.v1.LogSubscription
-	47, // 63: gsm.agent.v1.ResourceService.Watch:input_type -> gsm.agent.v1.ResourceWatchRequest
-	50, // 64: gsm.agent.v1.FileTransferService.CreateTransfer:input_type -> gsm.agent.v1.CreateTransferRequest
-	52, // 65: gsm.agent.v1.FileTransferService.GetTransferStatus:input_type -> gsm.agent.v1.TransferQuery
-	60, // 66: gsm.agent.v1.PackageService.GetPolicy:input_type -> google.protobuf.Empty
-	55, // 67: gsm.agent.v1.PackageService.BeginUpload:input_type -> gsm.agent.v1.BeginPackageUploadRequest
-	52, // 68: gsm.agent.v1.PackageService.GetUpload:input_type -> gsm.agent.v1.TransferQuery
-	57, // 69: gsm.agent.v1.PackageService.Prepare:input_type -> gsm.agent.v1.PreparePackageRequest
-	58, // 70: gsm.agent.v1.PackageService.Apply:input_type -> gsm.agent.v1.ApplyPackageRequest
-	6,  // 71: gsm.agent.v1.NodeService.GetNodeInfo:output_type -> gsm.agent.v1.NodeInfo
-	9,  // 72: gsm.agent.v1.NodeService.ListCapabilities:output_type -> gsm.agent.v1.CapabilityList
-	11, // 73: gsm.agent.v1.PluginService.Invoke:output_type -> gsm.agent.v1.InvokeReply
-	15, // 74: gsm.agent.v1.TaskService.GetTask:output_type -> gsm.agent.v1.TaskStatus
-	15, // 75: gsm.agent.v1.TaskService.CancelTask:output_type -> gsm.agent.v1.TaskStatus
-	23, // 76: gsm.agent.v1.PluginManagementService.ListPlugins:output_type -> gsm.agent.v1.PluginInventory
-	29, // 77: gsm.agent.v1.PluginManagementService.InstallPlugin:output_type -> gsm.agent.v1.PluginMutationReply
-	29, // 78: gsm.agent.v1.PluginManagementService.SetPluginEnabled:output_type -> gsm.agent.v1.PluginMutationReply
-	29, // 79: gsm.agent.v1.PluginManagementService.ForceStopPlugin:output_type -> gsm.agent.v1.PluginMutationReply
-	29, // 80: gsm.agent.v1.PluginManagementService.UninstallPlugin:output_type -> gsm.agent.v1.PluginMutationReply
-	29, // 81: gsm.agent.v1.PluginManagementService.ReloadPlugin:output_type -> gsm.agent.v1.PluginMutationReply
-	32, // 82: gsm.agent.v1.PluginManagementService.GetPluginConfig:output_type -> gsm.agent.v1.GetPluginConfigReply
-	34, // 83: gsm.agent.v1.PluginManagementService.SavePluginConfig:output_type -> gsm.agent.v1.SavePluginConfigReply
-	44, // 84: gsm.agent.v1.TerminalService.Attach:output_type -> gsm.agent.v1.TerminalEvent
-	46, // 85: gsm.agent.v1.LogService.FollowLogs:output_type -> gsm.agent.v1.LogEvent
-	49, // 86: gsm.agent.v1.ResourceService.Watch:output_type -> gsm.agent.v1.ResourceReading
-	51, // 87: gsm.agent.v1.FileTransferService.CreateTransfer:output_type -> gsm.agent.v1.TransferAccess
-	53, // 88: gsm.agent.v1.FileTransferService.GetTransferStatus:output_type -> gsm.agent.v1.TransferStatus
-	54, // 89: gsm.agent.v1.PackageService.GetPolicy:output_type -> gsm.agent.v1.PackagePolicy
-	51, // 90: gsm.agent.v1.PackageService.BeginUpload:output_type -> gsm.agent.v1.TransferAccess
-	56, // 91: gsm.agent.v1.PackageService.GetUpload:output_type -> gsm.agent.v1.PackageUpload
-	15, // 92: gsm.agent.v1.PackageService.Prepare:output_type -> gsm.agent.v1.TaskStatus
-	15, // 93: gsm.agent.v1.PackageService.Apply:output_type -> gsm.agent.v1.TaskStatus
-	71, // [71:94] is the sub-list for method output_type
-	48, // [48:71] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	55, // 47: gsm.agent.v1.PackagePolicy.plugin_signing:type_name -> gsm.agent.v1.PluginSigningPolicy
+	53, // 48: gsm.agent.v1.PackageUpload.transfer:type_name -> gsm.agent.v1.TransferStatus
+	61, // 49: gsm.agent.v1.NodeService.GetNodeInfo:input_type -> google.protobuf.Empty
+	61, // 50: gsm.agent.v1.NodeService.ListCapabilities:input_type -> google.protobuf.Empty
+	10, // 51: gsm.agent.v1.PluginService.Invoke:input_type -> gsm.agent.v1.InvokeRequest
+	12, // 52: gsm.agent.v1.TaskService.GetTask:input_type -> gsm.agent.v1.GetTaskRequest
+	14, // 53: gsm.agent.v1.TaskService.CancelTask:input_type -> gsm.agent.v1.CancelTaskRequest
+	61, // 54: gsm.agent.v1.PluginManagementService.ListPlugins:input_type -> google.protobuf.Empty
+	24, // 55: gsm.agent.v1.PluginManagementService.InstallPlugin:input_type -> gsm.agent.v1.InstallPluginRequest
+	25, // 56: gsm.agent.v1.PluginManagementService.SetPluginEnabled:input_type -> gsm.agent.v1.SetPluginEnabledRequest
+	26, // 57: gsm.agent.v1.PluginManagementService.ForceStopPlugin:input_type -> gsm.agent.v1.ForceStopPluginRequest
+	27, // 58: gsm.agent.v1.PluginManagementService.UninstallPlugin:input_type -> gsm.agent.v1.UninstallPluginRequest
+	28, // 59: gsm.agent.v1.PluginManagementService.ReloadPlugin:input_type -> gsm.agent.v1.ReloadPluginRequest
+	30, // 60: gsm.agent.v1.PluginManagementService.GetPluginConfig:input_type -> gsm.agent.v1.GetPluginConfigRequest
+	33, // 61: gsm.agent.v1.PluginManagementService.SavePluginConfig:input_type -> gsm.agent.v1.SavePluginConfigRequest
+	39, // 62: gsm.agent.v1.TerminalService.Attach:input_type -> gsm.agent.v1.TerminalRequest
+	45, // 63: gsm.agent.v1.LogService.FollowLogs:input_type -> gsm.agent.v1.LogSubscription
+	47, // 64: gsm.agent.v1.ResourceService.Watch:input_type -> gsm.agent.v1.ResourceWatchRequest
+	50, // 65: gsm.agent.v1.FileTransferService.CreateTransfer:input_type -> gsm.agent.v1.CreateTransferRequest
+	52, // 66: gsm.agent.v1.FileTransferService.GetTransferStatus:input_type -> gsm.agent.v1.TransferQuery
+	61, // 67: gsm.agent.v1.PackageService.GetPolicy:input_type -> google.protobuf.Empty
+	56, // 68: gsm.agent.v1.PackageService.BeginUpload:input_type -> gsm.agent.v1.BeginPackageUploadRequest
+	52, // 69: gsm.agent.v1.PackageService.GetUpload:input_type -> gsm.agent.v1.TransferQuery
+	58, // 70: gsm.agent.v1.PackageService.Prepare:input_type -> gsm.agent.v1.PreparePackageRequest
+	59, // 71: gsm.agent.v1.PackageService.Apply:input_type -> gsm.agent.v1.ApplyPackageRequest
+	6,  // 72: gsm.agent.v1.NodeService.GetNodeInfo:output_type -> gsm.agent.v1.NodeInfo
+	9,  // 73: gsm.agent.v1.NodeService.ListCapabilities:output_type -> gsm.agent.v1.CapabilityList
+	11, // 74: gsm.agent.v1.PluginService.Invoke:output_type -> gsm.agent.v1.InvokeReply
+	15, // 75: gsm.agent.v1.TaskService.GetTask:output_type -> gsm.agent.v1.TaskStatus
+	15, // 76: gsm.agent.v1.TaskService.CancelTask:output_type -> gsm.agent.v1.TaskStatus
+	23, // 77: gsm.agent.v1.PluginManagementService.ListPlugins:output_type -> gsm.agent.v1.PluginInventory
+	29, // 78: gsm.agent.v1.PluginManagementService.InstallPlugin:output_type -> gsm.agent.v1.PluginMutationReply
+	29, // 79: gsm.agent.v1.PluginManagementService.SetPluginEnabled:output_type -> gsm.agent.v1.PluginMutationReply
+	29, // 80: gsm.agent.v1.PluginManagementService.ForceStopPlugin:output_type -> gsm.agent.v1.PluginMutationReply
+	29, // 81: gsm.agent.v1.PluginManagementService.UninstallPlugin:output_type -> gsm.agent.v1.PluginMutationReply
+	29, // 82: gsm.agent.v1.PluginManagementService.ReloadPlugin:output_type -> gsm.agent.v1.PluginMutationReply
+	32, // 83: gsm.agent.v1.PluginManagementService.GetPluginConfig:output_type -> gsm.agent.v1.GetPluginConfigReply
+	34, // 84: gsm.agent.v1.PluginManagementService.SavePluginConfig:output_type -> gsm.agent.v1.SavePluginConfigReply
+	44, // 85: gsm.agent.v1.TerminalService.Attach:output_type -> gsm.agent.v1.TerminalEvent
+	46, // 86: gsm.agent.v1.LogService.FollowLogs:output_type -> gsm.agent.v1.LogEvent
+	49, // 87: gsm.agent.v1.ResourceService.Watch:output_type -> gsm.agent.v1.ResourceReading
+	51, // 88: gsm.agent.v1.FileTransferService.CreateTransfer:output_type -> gsm.agent.v1.TransferAccess
+	53, // 89: gsm.agent.v1.FileTransferService.GetTransferStatus:output_type -> gsm.agent.v1.TransferStatus
+	54, // 90: gsm.agent.v1.PackageService.GetPolicy:output_type -> gsm.agent.v1.PackagePolicy
+	51, // 91: gsm.agent.v1.PackageService.BeginUpload:output_type -> gsm.agent.v1.TransferAccess
+	57, // 92: gsm.agent.v1.PackageService.GetUpload:output_type -> gsm.agent.v1.PackageUpload
+	15, // 93: gsm.agent.v1.PackageService.Prepare:output_type -> gsm.agent.v1.TaskStatus
+	15, // 94: gsm.agent.v1.PackageService.Apply:output_type -> gsm.agent.v1.TaskStatus
+	72, // [72:95] is the sub-list for method output_type
+	49, // [49:72] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_gsm_agent_v1_agent_proto_init() }
@@ -4772,15 +4865,15 @@ func file_gsm_agent_v1_agent_proto_init() {
 	file_gsm_agent_v1_agent_proto_msgTypes[43].OneofWrappers = []any{}
 	file_gsm_agent_v1_agent_proto_msgTypes[44].OneofWrappers = []any{}
 	file_gsm_agent_v1_agent_proto_msgTypes[47].OneofWrappers = []any{}
-	file_gsm_agent_v1_agent_proto_msgTypes[49].OneofWrappers = []any{}
 	file_gsm_agent_v1_agent_proto_msgTypes[50].OneofWrappers = []any{}
+	file_gsm_agent_v1_agent_proto_msgTypes[51].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gsm_agent_v1_agent_proto_rawDesc), len(file_gsm_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   53,
+			NumMessages:   54,
 			NumExtensions: 0,
 			NumServices:   9,
 		},

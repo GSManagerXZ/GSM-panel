@@ -255,18 +255,6 @@ export function candidateInstallState(candidate: PluginCandidate): CandidateInst
   return { ok: true };
 }
 
-/** 安装必须绑定列表给出的双摘要；缺任一摘要就不发请求 */
-export function installPayload(candidate: PluginCandidate): NodePluginActionRequest | undefined {
-  if (!candidateInstallState(candidate).ok) {
-    return undefined;
-  }
-  return {
-    action: 'install',
-    archiveSha256: candidate.archiveSha256.trim(),
-    packageDigest: candidate.packageDigest.trim(),
-  };
-}
-
 /**
  * 强停目标是当前存活 Worker 的代次。stoppingGenerations 是已退役代次，
  * 不拿来猜测；没有 Worker 代次时不提供强停。

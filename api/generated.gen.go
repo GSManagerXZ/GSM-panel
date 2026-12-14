@@ -1559,6 +1559,27 @@ func (e PanelUpgradeApplicationStatus) Valid() bool {
 	}
 }
 
+// Defines values for PluginSigningPolicyDisabledReason.
+const (
+	PluginSigningPolicyDisabledReasonDeploymentPolicy  PluginSigningPolicyDisabledReason = "deploymentPolicy"
+	PluginSigningPolicyDisabledReasonPolicyUnavailable PluginSigningPolicyDisabledReason = "policyUnavailable"
+	PluginSigningPolicyDisabledReasonTrustUnavailable  PluginSigningPolicyDisabledReason = "trustUnavailable"
+)
+
+// Valid indicates whether the value is a known member of the PluginSigningPolicyDisabledReason enum.
+func (e PluginSigningPolicyDisabledReason) Valid() bool {
+	switch e {
+	case PluginSigningPolicyDisabledReasonDeploymentPolicy:
+		return true
+	case PluginSigningPolicyDisabledReasonPolicyUnavailable:
+		return true
+	case PluginSigningPolicyDisabledReasonTrustUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectDockerImageId.
 const (
 	ProjectDockerImageIdMinecraftJava ProjectDockerImageId = "minecraft-java"
@@ -1826,21 +1847,48 @@ func (e SystemUpgradeComponentKind) Valid() bool {
 	}
 }
 
+// Defines values for SystemUpgradeInspectionResultNodeSignatureStatus.
+const (
+	SystemUpgradeInspectionResultNodeSignatureStatusAbsent           SystemUpgradeInspectionResultNodeSignatureStatus = "absent"
+	SystemUpgradeInspectionResultNodeSignatureStatusInvalid          SystemUpgradeInspectionResultNodeSignatureStatus = "invalid"
+	SystemUpgradeInspectionResultNodeSignatureStatusTrustUnavailable SystemUpgradeInspectionResultNodeSignatureStatus = "trust_unavailable"
+	SystemUpgradeInspectionResultNodeSignatureStatusUntrusted        SystemUpgradeInspectionResultNodeSignatureStatus = "untrusted"
+	SystemUpgradeInspectionResultNodeSignatureStatusVerified         SystemUpgradeInspectionResultNodeSignatureStatus = "verified"
+)
+
+// Valid indicates whether the value is a known member of the SystemUpgradeInspectionResultNodeSignatureStatus enum.
+func (e SystemUpgradeInspectionResultNodeSignatureStatus) Valid() bool {
+	switch e {
+	case SystemUpgradeInspectionResultNodeSignatureStatusAbsent:
+		return true
+	case SystemUpgradeInspectionResultNodeSignatureStatusInvalid:
+		return true
+	case SystemUpgradeInspectionResultNodeSignatureStatusTrustUnavailable:
+		return true
+	case SystemUpgradeInspectionResultNodeSignatureStatusUntrusted:
+		return true
+	case SystemUpgradeInspectionResultNodeSignatureStatusVerified:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SystemUpgradeInspectionResultSignatureStatus.
 const (
-	Absent            SystemUpgradeInspectionResultSignatureStatus = "absent"
-	PresentUnverified SystemUpgradeInspectionResultSignatureStatus = "present_unverified"
-	Verified          SystemUpgradeInspectionResultSignatureStatus = "verified"
+	SystemUpgradeInspectionResultSignatureStatusAbsent            SystemUpgradeInspectionResultSignatureStatus = "absent"
+	SystemUpgradeInspectionResultSignatureStatusPresentUnverified SystemUpgradeInspectionResultSignatureStatus = "present_unverified"
+	SystemUpgradeInspectionResultSignatureStatusVerified          SystemUpgradeInspectionResultSignatureStatus = "verified"
 )
 
 // Valid indicates whether the value is a known member of the SystemUpgradeInspectionResultSignatureStatus enum.
 func (e SystemUpgradeInspectionResultSignatureStatus) Valid() bool {
 	switch e {
-	case Absent:
+	case SystemUpgradeInspectionResultSignatureStatusAbsent:
 		return true
-	case PresentUnverified:
+	case SystemUpgradeInspectionResultSignatureStatusPresentUnverified:
 		return true
-	case Verified:
+	case SystemUpgradeInspectionResultSignatureStatusVerified:
 		return true
 	default:
 		return false
@@ -4961,6 +5009,45 @@ type PasswordRequest struct {
 	Password *string `json:"password,omitempty"`
 }
 
+// PluginSigningChallenge defines model for PluginSigningChallenge.
+type PluginSigningChallenge struct {
+	// ChallengeId 只属于当前会话的单次确认编号。
+	ChallengeId string `json:"challengeId"`
+
+	// ExpiresAt 挑战失效时间；过期后须再次发起。
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// WaitMs 操作人须等待的最短毫秒数，服务端独立计时。
+	WaitMs int `json:"waitMs"`
+}
+
+// PluginSigningPolicy defines model for PluginSigningPolicy.
+type PluginSigningPolicy struct {
+	// AllowUnsigned 面板的普通未签名插件例外是否生效；节点仍需独立授权。
+	AllowUnsigned bool `json:"allowUnsigned"`
+
+	// CanEnableUnsigned 部署是否允许开启面板例外。
+	CanEnableUnsigned bool `json:"canEnableUnsigned"`
+
+	// DisabledReason 禁止开启的稳定原因：部署锁定、策略不可读取、缺有效发行公钥。
+	DisabledReason *PluginSigningPolicyDisabledReason `json:"disabledReason,omitempty"`
+
+	// TrustedKeyId 当前受信发行者原始公钥的 SHA-256。
+	TrustedKeyId *string `json:"trustedKeyId,omitempty"`
+}
+
+// PluginSigningPolicyDisabledReason 禁止开启的稳定原因：部署锁定、策略不可读取、缺有效发行公钥。
+type PluginSigningPolicyDisabledReason string
+
+// PluginSigningPolicyRequest defines model for PluginSigningPolicyRequest.
+type PluginSigningPolicyRequest struct {
+	// AllowUnsigned 开启时必须同时提供本会话的确认挑战。
+	AllowUnsigned bool `json:"allowUnsigned"`
+
+	// ChallengeId 开启时提供当前会话的未消费挑战；关闭时省略。
+	ChallengeId *string `json:"challengeId,omitempty"`
+}
+
 // PortAssignment defines model for PortAssignment.
 type PortAssignment struct {
 	// Port 实例占用的宿主端口。
@@ -5434,13 +5521,19 @@ type SystemUpgradeInspectionResult struct {
 	// ManifestVersion release-manifest.json 的格式版本。
 	ManifestVersion int `json:"manifestVersion"`
 
-	// NodeComponents Agent 与插件候选项；节点管理尚未开放，本轮不验证实际节点兼容性。
+	// NodeComponents Agent 与插件候选项；安装前须另行核对目标节点的实际签名策略、平台与组件状态。
 	NodeComponents []SystemUpgradeComponent `json:"nodeComponents"`
+
+	// NodeSignatureStatus 节点组件使用面板内置所有者公钥独立验证的结果；不是部署例外的授权。
+	NodeSignatureStatus *SystemUpgradeInspectionResultNodeSignatureStatus `json:"nodeSignatureStatus,omitempty"`
+
+	// NodeSigningKeyId 已经验明的节点组件发行者公钥 SHA-256。
+	NodeSigningKeyId *string `json:"nodeSigningKeyId,omitempty"`
 
 	// Panel 清单声明的面板候选项；包内没有面板时省略。
 	Panel *SystemUpgradePanelComponent `json:"panel,omitempty"`
 
-	// SignatureStatus 发行签名不存在、未通过本机信任验证或已验证。
+	// SignatureStatus 用于面板自身更新的本机发行信任结果。
 	SignatureStatus SystemUpgradeInspectionResultSignatureStatus `json:"signatureStatus"`
 
 	// TargetArch 清单声明的发行目标架构。
@@ -5453,7 +5546,10 @@ type SystemUpgradeInspectionResult struct {
 	Upgradeable bool `json:"upgradeable"`
 }
 
-// SystemUpgradeInspectionResultSignatureStatus 发行签名不存在、未通过本机信任验证或已验证。
+// SystemUpgradeInspectionResultNodeSignatureStatus 节点组件使用面板内置所有者公钥独立验证的结果；不是部署例外的授权。
+type SystemUpgradeInspectionResultNodeSignatureStatus string
+
+// SystemUpgradeInspectionResultSignatureStatus 用于面板自身更新的本机发行信任结果。
 type SystemUpgradeInspectionResultSignatureStatus string
 
 // SystemUpgradePanelComponent defines model for SystemUpgradePanelComponent.
@@ -6059,6 +6155,9 @@ type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspec
 // SubmitNodeUpgradeJSONRequestBody defines body for SubmitNodeUpgrade for application/json ContentType.
 type SubmitNodeUpgradeJSONRequestBody = NodeUpgradeConfirmation
 
+// SetPluginSigningPolicyJSONRequestBody defines body for SetPluginSigningPolicy for application/json ContentType.
+type SetPluginSigningPolicyJSONRequestBody = PluginSigningPolicyRequest
+
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequest
 
@@ -6477,6 +6576,18 @@ type ServerInterface interface {
 	// CheckNodeUpgradeUpload 核对一次已签票的直传
 	// (POST /api/v1/system-upgrade/node-applications/{batchId}/nodes/{nodeId}/uploaded)
 	CheckNodeUpgradeUpload(c *gin.Context, batchId NodeBatchPath, nodeId NodePath)
+	// GetPluginSigningPolicy 读取面板的插件来源策略
+	// (GET /api/v1/system-upgrade/plugin-signing-policy)
+	GetPluginSigningPolicy(c *gin.Context)
+	// SetPluginSigningPolicy 开启或关闭面板的未签名插件例外
+	// (PUT /api/v1/system-upgrade/plugin-signing-policy)
+	SetPluginSigningPolicy(c *gin.Context)
+	// CreatePluginSigningChallenge 发起允许未签名插件的风险确认
+	// (POST /api/v1/system-upgrade/plugin-signing-policy/enable-challenge)
+	CreatePluginSigningChallenge(c *gin.Context)
+	// CancelPluginSigningChallenge 取消当前会话的风险确认
+	// (DELETE /api/v1/system-upgrade/plugin-signing-policy/enable-challenge/{challengeID})
+	CancelPluginSigningChallenge(c *gin.Context, challengeID string)
 	// ListTasks 分页读取面板异步任务
 	// (GET /api/v1/tasks)
 	ListTasks(c *gin.Context, params ListTasksParams)
@@ -9601,6 +9712,70 @@ func (siw *ServerInterfaceWrapper) CheckNodeUpgradeUpload(c *gin.Context) {
 	siw.Handler.CheckNodeUpgradeUpload(c, batchId, nodeId)
 }
 
+// GetPluginSigningPolicy operation middleware
+func (siw *ServerInterfaceWrapper) GetPluginSigningPolicy(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetPluginSigningPolicy(c)
+}
+
+// SetPluginSigningPolicy operation middleware
+func (siw *ServerInterfaceWrapper) SetPluginSigningPolicy(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetPluginSigningPolicy(c)
+}
+
+// CreatePluginSigningChallenge operation middleware
+func (siw *ServerInterfaceWrapper) CreatePluginSigningChallenge(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreatePluginSigningChallenge(c)
+}
+
+// CancelPluginSigningChallenge operation middleware
+func (siw *ServerInterfaceWrapper) CancelPluginSigningChallenge(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeID" -------------
+	var challengeID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeID", c.Param("challengeID"), &challengeID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CancelPluginSigningChallenge(c, challengeID)
+}
+
 // ListTasks operation middleware
 func (siw *ServerInterfaceWrapper) ListTasks(c *gin.Context) {
 
@@ -9953,6 +10128,10 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/keys", wrapper.ListAPIKeys)
 	router.POST(options.BaseURL+"/api/v1/keys", wrapper.CreateAPIKey)
 	router.DELETE(options.BaseURL+"/api/v1/keys/:keyID", wrapper.RevokeAPIKey)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/plugin-signing-policy", wrapper.GetPluginSigningPolicy)
+	router.PUT(options.BaseURL+"/api/v1/system-upgrade/plugin-signing-policy", wrapper.SetPluginSigningPolicy)
+	router.POST(options.BaseURL+"/api/v1/system-upgrade/plugin-signing-policy/enable-challenge", wrapper.CreatePluginSigningChallenge)
+	router.DELETE(options.BaseURL+"/api/v1/system-upgrade/plugin-signing-policy/enable-challenge/:challengeID", wrapper.CancelPluginSigningChallenge)
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections", wrapper.SubmitSystemUpgradeInspection)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID", wrapper.GetSystemUpgradeInspection)
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/apply", wrapper.ApplyPanelUpgrade)

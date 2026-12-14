@@ -2,11 +2,9 @@ package nodes
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strconv"
-	"strings"
 	"time"
 
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
@@ -19,8 +17,9 @@ import (
 )
 
 var (
-	ErrStale          = errors.New("节点或插件状态已变化；请刷新后重试，未确认的操作先核对实际结果")
-	ErrPluginNotFound = errors.New("节点上没有对应插件或配置")
+	ErrStale              = errors.New("节点或插件状态已变化；请刷新后重试，未确认的操作先核对实际结果")
+	ErrPluginNotFound     = errors.New("节点上没有对应插件或配置")
+	ErrPluginInstallEntry = errors.New("此入口不再安装节点插件；请从「设置 → 升级/安装插件」上传发行包")
 )
 
 const mutationTimeout = 30 * time.Second
@@ -120,16 +119,15 @@ func installedByID(i *pb.PluginInventory, id string) *pb.InstalledPlugin {
 	}
 	return nil
 }
-func digest(s string) bool {
-	_, err := hex.DecodeString(s)
-	return len(s) == 64 && strings.ToLower(s) == s && err == nil
-}
 
 func (s *Service) Mutate(ctx context.Context, id, pid string, in Action, authorize func() error) ([]byte, Operation, error) {
 	var out []byte
 	var op Operation
 	if !nodeKey(pid) {
 		return nil, op, ErrInvalid
+	}
+	if in.Action == "install" {
+		return nil, op, ErrPluginInstallEntry
 	}
 	err := s.access(ctx, id, func(n store.Node, c *connection) error {
 		i, err := readInventory(ctx, c)
@@ -141,21 +139,6 @@ func (s *Service) Mutate(ctx context.Context, id, pid string, in Action, authori
 		op.Plugin = p.GetMetadata().GetName()
 		var generation uint64
 		switch in.Action {
-		case "install":
-			if !digest(in.ArchiveSHA256) || !digest(in.PackageDigest) {
-				return ErrInvalid
-			}
-			found := false
-			for _, candidate := range i.GetCandidates() {
-				if candidate.GetMetadata().GetPluginId() == pid && candidate.GetArchiveSha256() == in.ArchiveSHA256 && candidate.GetPackageDigest() == in.PackageDigest && candidate.GetSelectable() {
-					op.Plugin = candidate.GetMetadata().GetName()
-					found = true
-					break
-				}
-			}
-			if !found {
-				return ErrStale
-			}
 		case "enable", "disable", "reload", "forceStop", "uninstall":
 			if p == nil {
 				return ErrPluginNotFound
@@ -186,8 +169,6 @@ func (s *Service) Mutate(ctx context.Context, id, pid string, in Action, authori
 		op.Attempted = true
 		op.Result = "unknown"
 		switch in.Action {
-		case "install":
-			reply, err = api.InstallPlugin(call, &pb.InstallPluginRequest{RequestId: key, PluginId: pid, ArchiveSha256: in.ArchiveSHA256, PackageDigest: in.PackageDigest})
 		case "enable", "disable":
 			enabled := in.Action == "enable"
 			reply, err = api.SetPluginEnabled(call, &pb.SetPluginEnabledRequest{RequestId: key, PluginId: pid, Enabled: &enabled})

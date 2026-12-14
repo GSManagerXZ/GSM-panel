@@ -1,5 +1,37 @@
 # GSManager 面板使用说明
 
+## Agent 插件签名与部署锁定
+
+- **正常安装。** 超级管理打开「设置 → 升级/安装插件」，选择目标平台的发行归档。单节点仍绑定已核实的唯一目标；多节点须逐个选择，不能把一个节点的安装资格用于另一个节点。面板预检显示节点组件的发行来源；最终由目标 Agent 用同一发布者公钥重新校验签名、清单和实际载荷。未签名、其他作者的签名、损坏的签名或被改动的载荷默认不安装。节点详情的本地候选仍可查看，网页安装统一从升级页发起。已有插件不会仅因加入验签就自动停用或重签。
+- **仅在确有需要时允许无签名。** 用超级管理浏览器会话开启面板开关，读完风险说明，等待至少 10 秒再主动确认。在每台需要放行的节点本机，用统一安装入口的「更新运行环境」独立开启该节点例外，同样先等待再主动确认。网页安装普通未签名插件要求两边都已开启；直连及本机安装仅使用节点自己的授权。开启后保持到明确关闭或部署锁定，不逐包追加风险确认，仍须确认组件与实际目标。例外无法分辨「原本没签」和「签名已被移除」；只应用于自己完全信任的字节。坏签名、未知作者和载荷损坏始终拒绝，Agent 本体、面板本体、Linux 特权文件组件不能使用该例外。
+- **禁止开启。** 将同平台离线包和安装入口放在同一目录。Windows 运行 `gsm-setup.exe --disable-unsigned-plugins`，Linux 运行 `bash gsm-setup.sh --disable-unsigned-plugins`。新部署在所选组件上配置；现有部署用「更新运行环境」选择 Panel、Agent 或两者。Windows 写入系统保护记录时按统一入口的管理员授权提示操作。锁定立即压过以前开启的开关，不因重启、无参数更新或恢复面板业务数据库而解除，不提供程序内解锁。仅锁一个 Agent 不会禁用其他节点；锁住 Panel 后网页开关灰显，并提示「由于环境安全因素，此部署已禁用未签名插件安装。」仍可安装通过验证的发行包。
+- **迁移与回退。** 先核对在途任务、备份面板数据，再用同批可信安装入口更新所选 Panel、Agent 与受管执行器。节点还不报告强制验签能力时，先从节点本机更新，不在面板上尝试旧接口。升版前已受理而结果不明的操作只查原编号；不自动补发。普通插件回退使用通过验签的兼容发行包与受管事务恢复；不降级到不执行签名锁的旧核心、旧面板或旧执行器。独立面板按[独立运行](#独立运行)沿用现有数据与网络配置，不直接覆盖受管安装。
+- **作者密钥和备份。** 所有者身份为 Ed25519；公钥指纹是原始 32 字节公钥的 SHA-256。本机交付的 `owner-release.pk8` 是可移植的 PKCS#8 DER 私钥，`trust.hex` 为原始公钥十六进制编码。把两者另备份到加密离线介质或受保护的密码库，空白机器恢复时导入原文件并核对公开指纹；不再生成一把新钥冒充原作者。谁拿到私钥都能发行同一身份的软件；禁止上传聊天、仓库、节点、构建日志或公开制品。私钥丢失且无备份不能恢复；疑似泄露应停止以旧钥发布，从可信渠道给整套平台部署新公钥。
+- **正式出包。** `GSM_RELEASE_PUBLIC_KEY_HEX` 是编译时的公开信任根，Panel、Agent、安装器与执行器使用同一个值；独立 Go Panel 构建使用链接参数 `-X github.com/GSManagerXZ/GSM-panel/internal/systemupgrade.ReleasePublicKeyHex=<64 位十六进制公钥>`。`GSM_RELEASE_SIGNING_KEY` 只指向私钥文件，不把密钥明文写入变量或参数。受保护 CI 可挂载 Secret File，运行 `gsm-dev-run --workspace <Agent 源码目录> --with-panel --package-only <输出目录> both --require-signature`，无私钥、密钥不匹配或归档自验失败都不会发布。构建本批前端使用 npm 11.6.1 和原锁文件；不因其他 npm 版本重算依赖。
+- **无私钥构建机。** 仅传公开公钥，使用相同出包命令但不传 `--require-signature` 和 `GSM_RELEASE_SIGNING_KEY`，保存构建回执的原压缩包 SHA-256。将待签 ZIP/TAR.GZ 下载到可信的所有者电脑，设置两个变量，执行 `gsm-dev-run --sign-package <原归档> <新归档> <构建回执的原归档 SHA-256>`；工具拒绝覆盖或为已签名的包换签，验证清单和全部载荷，不运行包内程序。正式发布用新归档与同批安装入口，归档保持统一安装器识别的原文件名，不发布待签中间件。
+
+本批为 `plugin-signing-20261214`（Agent `0.8.0`、Panel `0.1.8`、SQLite schema `1`、插件签名协议 `1`）。完整套件从同批统一入口安装；网页更新普通插件时请选择相应组件的独立已签发行包。本批未预先登记 Linux 远程特权文件组合包的摘要；该远程入口仍要求既有宿主目录授权，并用 `GSM_TRUSTED_FILE_BUNDLE_SHA256` 在受管更新器构建中登记**签完之后**的精确组合归档摘要。通用本机 CLI 恢复允许由已提交、摘要可核实的受管版本组成的历史快照，不接受未登记载荷；正式安装器和特权更新器按各自原事务盘据恢复。
+
+发行者公钥指纹（SHA-256）：`572b5c821632d050485c123ba8deb18d109445d033fb90cc7804e7024b645e64`。实际私钥保存在本机 `%LOCALAPPDATA%\GSManager-Owner-Signing\owner-release.pk8`，目录及文件访问控制已核对，仅当前 Windows 用户有访问规则；没有作为附件、源码、构建输入上传到 Linux 或写入制品。下面的公开文件和工具**不含私钥**。Linux 直接运行签名工具前按需要以 `chmod +x` 赋予执行权限。
+
+| 制品 | 平台 / 架构 | SHA-256 |
+| --- | --- | --- |
+| [签名离线套件 ZIP](<../../GSM-agent/target/delivery/plugin-signing-20261214/windows-release/gsmanager-windows-x86_64.zip>) | Windows x86_64 | `99716af535383a1640247b5bea1207ef148ddf256aff31c67b6f69deb15de8a9` |
+| [配套安装入口 EXE](<../../GSM-agent/target/delivery/plugin-signing-20261214/windows-release/gsm-setup.exe>) | Windows x86_64 | `dcd46bfd1c7aef574df6e20d554b716a42a5274e6626331d5210102d7b80fbc1` |
+| [签名离线套件 TAR.GZ](<../../GSM-agent/target/delivery/plugin-signing-20261214/linux-release/gsmanager-linux-x86_64.tar.gz>) | Linux x86_64 / glibc ≥ 2.28 | `e6bd4dcb2c2c4ddfccc603b1af93cf157670d94a0ed236fd61fddb50f78aa832` |
+| [配套安装入口 SH](<../../GSM-agent/target/delivery/plugin-signing-20261214/linux-release/gsm-setup.sh>) | Linux x86_64 / glibc ≥ 2.28 | `2002253a94161a374e5b09809c4b1f1b9f0aa40e32085e0bd994eaec288d844a` |
+| [独立 Panel EXE](<../dist/plugin-signing-20261214-release/gsm-panel-windows-amd64.exe>) | Windows x86_64 | `991f6ceb1d286b1223c9bdb332705f5c3e082212098bec0c61a10acfe774b909` |
+| [独立 Panel ELF](<../dist/plugin-signing-20261214-release/gsm-panel-linux-amd64>) | Linux x86_64 | `ebb2595c78f030d3e609f55c53540e79bb916ee025cc7b0a6b1cff3754ed240b` |
+| [离线签名工具 EXE](<../../GSM-agent/target/delivery/plugin-signing-20261214/signing-tools/gsm-dev-run-windows-x86_64.exe>) | Windows x86_64 | `3d41204c27d793da1a1530e67bf2d908f67754b0ee0d83789f7dc0135285f51c` |
+| [离线签名工具 ELF](<../../GSM-agent/target/delivery/plugin-signing-20261214/signing-tools/gsm-dev-run-linux-x86_64>) | Linux x86_64 / glibc ≥ 2.28 | `04fb672f1a2807ec75d5b4e824c149d1df01dc7799128c187aa6665394e4a116` |
+| [公开发行公钥](<../../GSM-agent/target/delivery/plugin-signing-20261214/signing-tools/trust.hex>) | 跨平台 | `c3087519928f144a2f75a973d56d656231beea0819f7411e1da7a971928e3f7f` |
+
+**已构建交付，未做部署实测。** 两个平台的最终归档由 Rust 和 Go 独立核对发行者签名、清单和全部载荷；Windows 核对 x86_64 PE、同批入口帮助和面板元数据，Linux 核对 x86_64 ELF、特权执行器静态链接、脚本语法及内嵌 ELF 与同批编译文件一致。同一个**公开测试密钥**在 Windows/Linux 对同一清单产生了完全相同的签名封套；真实密钥只用于最终出包。
+
+- **Agent 自动化：** Windows Rust 124 项通过、10 项既有隔离或真节点用例忽略；调试客户端 JS 7 项通过，包括旧预览任务仍可按原编号查看、但不能使用缺失签名判定的回执应用归档。Linux Rust 相关测试目标交叉链接通过，未运行这些 Linux Rust 测试二进制。
+- **面板自动化：** Go 全量测试、`go vet`、Linux 授权与派发 `-race`、前端逻辑测试、类型检查和 Host/Remote 构建通过。覆盖错误作者、损坏或篡改、未签名授权、跨会话与 10 秒边界、关闭时阻止新派发、旧批次只对账、单/多节点的目标资格。
+- **未实测：** 没有安装到现有环境或启停服务，未做真实网页/节点端到端、Windows UAC/HKLM、Linux systemd 首装或存量环境锁定验收。请在隔离节点验证后再部署到在役环境。
+
 ## 节点文件传输代理与两段下载限速
 
 - **入口：** 用超级管理账号打开顶栏「设置」。单节点选「插件 → 节点设置」；多节点选「节点管理 → 目标节点详情」。在「文件传输设置」中保存「启用面板代理」和「面板下载限速」；原「节点下载限速」独立保存。两种模式都只修改当前节点。保存结果不明时点「刷新核对」，不自动重复提交。
