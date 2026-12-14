@@ -5,14 +5,18 @@
 - **首次部署：** 超级管理打开「游戏部署」，选择目标节点（单节点自动绑定已登记目标）与 Steam 游戏。支持查询的节点会自动加载公开分支，可手动刷新。首次部署留空沿用原默认流程；如果列表没有 `public`，不会自动选中测试分支。若节点支持部署分支但查询不可用，可手动输入公开分支名；不支持分支部署的旧节点仍可按原方式部署。
 - **已有实例：** 从实例详情打开「游戏维护」，留空保留当前分支；要明确切回默认分支，选择或输入 `public`。切换分支时，「更新」会执行完整性校验；不会自动启动游戏或清除实例数据。仅超级管理可查看已确认的分支和使用 MCP 只读查询 `getSteamBranches`。不支持私有分支或分支密码。
 - **升级与回退：** Panel `0.1.8`（数据库 schema `1`），Agent `0.8.0`，节点需要 `steam.deployment 0.1.8`，Linux 还需要 `process.docker 0.2.13`。备份面板数据并核对在途操作；Windows x86_64 将签名 ZIP 与同批 `gsm-setup.exe` 放在同目录双击入口，Linux x86_64 将签名 TAR.GZ 与同批 `gsm-setup.sh` 放在同目录并运行 `bash gsm-setup.sh`，从「安装/更新组件」选择相应核心与插件。标准部署沿用原有可信签名及兼容核心要求。回退前先核实原任务终态，通过同一入口使用上一批兼容签名包；回退程序不会恢复已经写入的游戏文件或切回分支。结果未知时查原任务，不重复提交。
-- **下载与校验：** 从 [GSManager 4 打包工作流](https://github.com/GSManagerXZ/GSManager4/actions/workflows/package-release.yml) 选择包含本轮两项 PR 的主仓提交，分别下载 `gsmanager-windows-x86_64` 或 `gsmanager-linux-x86_64` 并按各自附带的 SHA-256 清单核对。独立 Panel 的构建标识为 `steam-public-branches-20261214`，仅用于[独立运行](#独立运行)；不要直接替换受管服务。
+- **下载与校验：** [签名构建 49242012542](https://github.com/GSManagerXZ/GSManager4/actions/runs/49242012542) 锁定主仓 `a0d5ac6`，产出 Windows、Linux 两平台 x86_64 完整套件和各自插件包。分别下载 `gsmanager-windows-x86_64` 或 `gsmanager-linux-x86_64` 并按附带的 SHA-256 清单核对。独立 Panel 的构建标识为 `steam-public-branches-20261214`，仅用于[独立运行](#独立运行)；不要直接替换受管服务。
 
-| 独立 Panel | SHA-256 |
+| 制品（x86_64） | SHA-256 |
 | --- | --- |
-| [Windows x86_64 EXE](../dist/steam-public-branches-20261214/gsm-panel-windows-amd64.exe) | `66db496cb97e5f4bef4e21ba347bcfc7794372308353ea2b1fc34198adfdcf9b` |
-| [Linux x86_64 ELF](../dist/steam-public-branches-20261214/gsm-panel-linux-amd64) | `8063b2d5a79e47169d93913e49b25bcaeddb23aa0e8f4ccc76484e103adf053e` |
+| [Windows 签名 ZIP](../../GSM-agent/target/delivery/steam-public-branches-20261214/gsmanager-windows-x86_64/gsmanager-windows-x86_64.zip) | `381c20339323381a1318a26d0d9d2bf6eee9dcb72a5daf79dbf7a526daa380fb` |
+| [Windows 同批安装入口](../../GSM-agent/target/delivery/steam-public-branches-20261214/gsmanager-windows-x86_64/gsm-setup.exe) | `d6fd9039f1523f6107bcd1197ff97d7b03a2a1a73316af9c034e2f7ce783037d` |
+| [Linux 签名 TAR.GZ](../../GSM-agent/target/delivery/steam-public-branches-20261214/gsmanager-linux-x86_64/gsmanager-linux-x86_64.tar.gz) | `53007cbfe39861d439cf4d864940e9e9f2920ca5385c6b26eba7abe61be8b5c6` |
+| [Linux 同批安装入口](../../GSM-agent/target/delivery/steam-public-branches-20261214/gsmanager-linux-x86_64/gsm-setup.sh) | `ee00d106192d49a06730231b95ab3e3a45c4fd4ef6558d9928ceb8b74ddf097f` |
+| [Windows 独立 Panel EXE](../dist/steam-public-branches-20261214/gsm-panel-windows-amd64.exe) | `66db496cb97e5f4bef4e21ba347bcfc7794372308353ea2b1fc34198adfdcf9b` |
+| [Linux 独立 Panel ELF](../dist/steam-public-branches-20261214/gsm-panel-linux-amd64) | `8063b2d5a79e47169d93913e49b25bcaeddb23aa0e8f4ccc76484e103adf053e` |
 
-**验证：** Go 全量、OpenAPI 绑定再生成、`go vet`、节点重新登记交错回归、448 项前端逻辑测试、类型检查及正式 Host/Remote 构建均通过。未使用真实 SteamCMD、Docker 节点或浏览器实测。
+**已构建交付，未实测。** 双平台签名构建成功，下载后重核全部文件 SHA-256，并用发行公钥独立验证 23 份归档的签名和目标组件版本。Go 全量、OpenAPI 绑定再生成、`go vet`、Linux 分支专项 `-race` 三轮、448 项前端逻辑测试、类型检查及正式 Host/Remote 构建均通过；Steam 节点相关 Rust 测试和 Linux Docker helper 专项通过。未实际安装、连接节点或使用真实 SteamCMD、Docker 与浏览器实测；本次未发布 GitHub Release。
 
 ## 标准部署模式：只允许离线覆盖更新
 
