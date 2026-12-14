@@ -55,6 +55,27 @@
 
 ## Steam 公开分支：查询、部署与维护
 
+### 本次更新：分支快速查询与节点依赖检查
+
+- **查询和切换是两种能力。** 超级管理仍从「游戏部署」或实例详情的「游戏维护」操作；单节点沿用已核实的唯一目标，多节点重新选择并核对目标。Panel 优先通过 Steam CM 匿名读取按 AppID 缓存的公开分支，不发送节点或 Steam 账号凭据；无可用结果时按目标节点的能力回退到 SteamCMD。节点重新登记或进入维护时复核原目标，不将原任务交给新登记。MCP `getSteamBranches` 保持只读，查到分支不代表节点能切换。
+- **旧节点与安装依赖。** 界面会提示缺少指定分支所需的插件能力，不阻断默认流程；节点支持指定分支但列表不可用时可手填已知公开分支。首次部署留空走默认流程，维护留空保留当前分支，维护显式 `public` 切回主线。Linux 安装处于启用态的 `steam.deployment` 时，新入口会核对 `process.docker >= 0.2.13` 且同样启用；若已装 Docker 插件被禁用，先用「管理插件」核对授权并启用，再重开更新菜单。Windows 不要求 Docker 插件。安装清单关键键不可信时只报告结果未知，核对原任务，不重发。
+- **安装、更新与回退。** 本批 Panel `0.1.8`／SQLite schema `1`、Agent `0.8.0`，组件版本未提升，按构建提交与摘要区分。安装或升级受管服务前备份面板数据并核对在途任务；把同平台离线归档原样与同批安装入口放在同一目录，Windows 双击 `gsm-setup.exe`，Linux 执行 `bash ./gsm-setup.sh`，在「从离线包安装 / 更新」选择目标组件，Linux 节点同时核对 Steam 与 Docker 插件。需要关闭 Panel 快速查询时，在正式启动环境设置 `GSM_STEAM_CM_DISABLE=1` 后按原入口重启面板，仅保留现有节点查询。需要回退程序时用上一批受信且兼容的离线包和配套入口；保留原数据目录，并先核对原任务，回退不会撤销已下载文件或分支切换。独立 Panel 按[独立运行](#独立运行)更新，不直接覆盖受管安装。从源码构建先在 Web 目录执行完整 `npm run build`，通过嵌入资源指纹测试再发布。
+
+独立 Panel 构建标识 `steam-pr8-10-20261214`（Panel `9cbd744`）；[签名离线套件构建 49314124133](https://github.com/GSManagerXZ/GSManager4/actions/runs/49314124133) 锁定主仓 `cedebfe`、Panel `9cbd744`、Agent `ce795d3`。可登录 GitHub 下载 [Windows 套件](https://github.com/GSManagerXZ/GSManager4/actions/runs/49314124133/artifacts/16766702462) 或 [Linux 套件](https://github.com/GSManagerXZ/GSManager4/actions/runs/49314124133/artifacts/16765168609) 的外层制品；解开外层后不要再解内部离线安装归档。各平台另有独立插件包和完整摘要清单：[Windows SHA-256](<../../dist/steam-pr8-10-20261214/gsmanager-windows-x86_64/SHA256SUMS-windows-x86_64.txt>)、[Linux SHA-256](<../../dist/steam-pr8-10-20261214/gsmanager-linux-x86_64/SHA256SUMS-linux-x86_64.txt>)。独立 Panel 不等于 CI 套件内的可执行文件，不混用摘要。
+
+| 制品（x86_64） | SHA-256 |
+| --- | --- |
+| [Windows 签名完整离线包](<../../dist/steam-pr8-10-20261214/gsmanager-windows-x86_64/gsmanager-windows-x86_64.zip>) | `d540c2eff0c89ec6de8698506fcdfc40e5f5eafcc757c71f4d5d13d1ba1825d9` |
+| [Windows 同批安装入口](<../../dist/steam-pr8-10-20261214/gsmanager-windows-x86_64/gsm-setup.exe>) | `65c0885719f299986a88c6d2044ac4e4eba5240b543694ca90477e1e6b20575a` |
+| [Linux 签名完整离线包](<../../dist/steam-pr8-10-20261214/gsmanager-linux-x86_64/gsmanager-linux-x86_64.tar.gz>) | `47faf050a70b087073893c05afadedbffc6124c2e2fd6d96cc2a9c867cd51d5c` |
+| [Linux 同批安装入口](<../../dist/steam-pr8-10-20261214/gsmanager-linux-x86_64/gsm-setup.sh>) | `a5aaef4bb799d06f999020469fb50476fce4a98a1061c7e0f5273f52fdef1bc8` |
+| [Windows 独立 Panel](<../dist/steam-pr8-10-20261214/gsm-panel-windows-amd64.exe>) | `a8eee53d287edd4766cf46fd87084f84422af5c8ee753b370f4126d7083a32ac` |
+| [Linux 独立 Panel](<../dist/steam-pr8-10-20261214/gsm-panel-linux-amd64>) | `54777de44b25303d488c64ae031581c78d63a969eb2941ca2e16ff1a4823d38d` |
+
+**已构建交付，未实测。** 双平台 23 份归档用既有所有者公钥独立验签并核对全部载荷；25 项文件摘要、同批安装入口架构和包内的平台依赖均核对通过。独立 Panel 的 `release-info` 和摘要已核对。Panel 的 Go 全量测试、`go vet`、OpenAPI 再生成、452 项前端测试及 Host/Remote 正式构建通过。Linux 的公开分支查询和 Steam CM 专项竞态检测通过；扩大范围后，既有目录占用测试夹具的通道变量竞态在合并前基线也能复现，不属于本次改动。Agent 在 Windows 的定向测试 174 项通过、3 项既有忽略；Linux 交叉编译通过，在隔离环境实际执行 6 项离线新增回归并通过。未实测浏览器、真实部署或 Steam 网络；未安装到节点，未发布 GitHub Release。
+
+### 初版交付记录
+
 - **首次部署：** 超级管理打开「游戏部署」，选择目标节点（单节点自动绑定已登记目标）与 Steam 游戏。支持查询的节点会自动加载公开分支，可手动刷新。首次部署留空沿用原默认流程；如果列表没有 `public`，不会自动选中测试分支。若节点支持部署分支但查询不可用，可手动输入公开分支名；不支持分支部署的旧节点仍可按原方式部署。
 - **已有实例：** 从实例详情打开「游戏维护」，留空保留当前分支；要明确切回默认分支，选择或输入 `public`。切换分支时，「更新」会执行完整性校验；不会自动启动游戏或清除实例数据。仅超级管理可查看已确认的分支和使用 MCP 只读查询 `getSteamBranches`。不支持私有分支或分支密码。
 - **升级与回退：** Panel `0.1.8`（数据库 schema `1`），Agent `0.8.0`，节点需要 `steam.deployment 0.1.8`，Linux 还需要 `process.docker 0.2.13`。备份面板数据并核对在途操作；Windows x86_64 将签名 ZIP 与同批 `gsm-setup.exe` 放在同目录双击入口，Linux x86_64 将签名 TAR.GZ 与同批 `gsm-setup.sh` 放在同目录并运行 `bash gsm-setup.sh`，从「安装/更新组件」选择相应核心与插件。标准部署沿用原有可信签名及兼容核心要求。回退前先核实原任务终态，通过同一入口使用上一批兼容签名包；回退程序不会恢复已经写入的游戏文件或切回分支。结果未知时查原任务，不重复提交。
