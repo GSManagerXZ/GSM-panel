@@ -75,9 +75,10 @@ type projectImage struct {
 	Digests   []string `json:"digests,omitempty"`
 }
 
+// 镜像引用不指定仓库域名，由节点 Docker Engine 按自身配置解析。
 var images = []projectImage{
-	{ID: "steam-games", Name: "Steam Games", Reference: "docker.io/xiaozhu674/game_container:steam-games-latest", Status: "missing"},
-	{ID: "minecraft-java", Name: "Minecraft Java", Reference: instancewire.MinecraftImage, Status: "missing"},
+	{ID: "steam-games", Name: "Steam Games", Reference: "xiaozhu674/game_container:steam-games-latest", Status: "missing"},
+	{ID: "minecraft-java", Name: "Minecraft Java", Reference: strings.TrimPrefix(instancewire.MinecraftImage, "docker.io/"), Status: "missing"},
 }
 
 type dockerView struct {

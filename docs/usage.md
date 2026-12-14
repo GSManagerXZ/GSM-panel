@@ -1,5 +1,26 @@
 # GSManager 面板使用说明
 
+## 环境管理按节点默认配置拉取 Docker 镜像
+
+- 单节点从顶栏「环境管理」、多节点从「节点管理 → 所选节点 → 环境管理」打开目标节点。安装或更新 Steam Games、Minecraft Java 镜像时，面板只传 `xiaozhu674/game_container:steam-games-latest` 或 `xiaozhu674/game_container:minecraft-java-latest`，不加 `docker.io/`。仓库解析和拉取由目标节点 Docker Engine 按自身配置执行；未配置镜像加速时，标准 Docker 默认仍解析至 Docker Hub。
+- 不改已有镜像标签、容器、实例配置或节点 Docker 设置。旧任务继续按原编号查询，不要为切换拉取方式重发待核查的任务。只更新 Panel，不需更新 Agent 或 Docker 插件。
+- Panel `0.1.8`、SQLite schema `1`，构建标识 `environment-docker-default-20261214`。更新或回退前核对在途任务、备份数据目录，保留原数据目录和网络配置，不重新初始化。独立面板按[独立运行](#独立运行)换用对应程序，不用独立程序直接覆盖受管服务。
+- **Linux x86_64 受管升级：** 在「设置 → 升级/安装插件」上传下列签名归档，确认预检后选择升级面板。标准部署或需要本机更新时，将归档与配套入口放在同一目录，不解压，运行 `bash ./gsm-setup.sh`，选择「从离线包安装 / 更新」中的 `gsm-panel`。本包仅更新面板，不含 Agent 或插件；回退使用上一批兼容签名包。
+
+| Linux x86_64 受管升级制品 | SHA-256 |
+| --- | --- |
+| [所有者签名面板升级包](<../../dist/environment-docker-default-20261214/linux-x86_64/gsmanager-linux-x86_64.tar.gz>) | `dc37bcfe8c5d67a29b634826eb0e224bbdb7bd443d9b5515ea7024f39b4767e5` |
+| [配套离线安装入口](<../../dist/environment-docker-default-20261214/linux-x86_64/gsm-setup.sh>) | `ee00d106192d49a06730231b95ab3e3a45c4fd4ef6558d9928ceb8b74ddf097f` |
+
+升级包使用与[前一批 Linux 离线包](#节点升级包经面板代理上传)相同的发行身份和安装入口，归档内面板 SHA-256 为 `81f0ea9a78926ab7568b2ed99f93a49c6c8292897de7b0415014ab18069308fd`。签名工具和面板预检分别验证签名及载荷，并确认仅含同平台、同 schema 面板组件；未实际应用升级。
+
+| 平台 | 独立 Panel | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Windows 面板](<../dist/environment-docker-default-20261214/gsm-panel-windows-amd64.exe>) | `8b19fb06ebc457382ff8cb2e902121d561ece6229eed19995247df58bb4fddc0` |
+| Linux x86_64 | [Linux 面板](<../dist/environment-docker-default-20261214/gsm-panel-linux-amd64>) | `0fc7b4ef3f669b91bec6240e810897cffa38d0867a16462d4c7f9f7fa7d264e0` |
+
+**已构建交付，未实测。** Go 环境管理定向测试通过三轮，覆盖安装与更新下发无域名引用、旧回执兼容和不同仓库拒绝；REST 权限与 Minecraft Docker 部署定向测试、42 项环境页面逻辑测试及正式网页构建通过。Windows 核对版本，Linux 核对交叉构建元数据。未安装制品，未在真实节点上拉取镜像。
+
 ## 节点升级包经面板代理上传
 
 - **公网单机部署：** 浏览器通过面板 HTTPS 地址访问；Agent 可以继续使用服务器上的 `http://127.0.0.1:4941`，不开放 `4941` 公网入站。面板「节点设置 → 文件传输设置 → 启用面板代理」同时适用于实例文件和节点升级包。回环与内网地址默认启用；若曾显式关闭，手动开启。多节点逐台使用各自的代理设置；未开启的节点仍由浏览器直传，HTTPS 面板不会直接上传到 HTTP 节点。

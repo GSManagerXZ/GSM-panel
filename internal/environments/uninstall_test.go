@@ -188,7 +188,7 @@ func TestEnvironmentRemoveImageBindsConfirmedIDAndRequiresCompleteList(t *testin
 	}{
 		{otherTag, true, "needsReview"},
 		{listed, false, "needsReview"},
-		{[]any{map[string]any{"id": expected, "tags": []any{"index." + image.Reference}}}, false, "needsReview"},
+		{[]any{map[string]any{"id": expected, "tags": []any{"index.docker.io/" + image.Reference}}}, false, "needsReview"},
 		{[]any{map[string]any{"id": expected}}, false, "needsReview"},
 		{otherTag, false, "succeeded"},
 	} {

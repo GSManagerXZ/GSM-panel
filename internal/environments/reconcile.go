@@ -185,7 +185,8 @@ func (s *Service) acceptResult(ctx context.Context, wire *instancewire.Service, 
 		return false
 	}
 	reference, id := text(out, "reference"), text(out, "id")
-	if reference != images[ix].Reference || !imageDigest.MatchString(id) {
+	// 旧任务可能回报带域名的同一标签；仍拒绝不同仓库或标签的回执。
+	if !sameDockerTag(reference, images[ix].Reference) || !imageDigest.MatchString(id) {
 		return false
 	}
 	if op.Action == "remove" {

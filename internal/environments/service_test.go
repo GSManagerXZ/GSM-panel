@@ -338,6 +338,7 @@ func TestEnvironmentDockerStatusAndExactReceipt(t *testing.T) {
 	s, a, _, actor := environmentFixture(t)
 	ctx := t.Context()
 	image := images[1]
+	const pullReference = "xiaozhu674/game_container:minecraft-java-latest"
 	iid := "sha256:" + strings.Repeat("a", 64)
 	task, req := uuid.NewString(), uuid.NewString()
 	local := false
@@ -355,30 +356,34 @@ func TestEnvironmentDockerStatusAndExactReceipt(t *testing.T) {
 		case "image.list":
 			values := []any{}
 			if local {
-				values = append(values, map[string]any{"id": iid, "tags": []any{strings.TrimPrefix(image.Reference, "docker.io/")}})
+				values = append(values, map[string]any{"id": iid, "tags": []any{pullReference}})
 			}
 			return syncReply(r, map[string]any{"images": values}), nil
 		case "image.pull":
-			if r.Input.AsMap()["reference"] != image.Reference {
-				t.Fatal("unexpected reference")
+			if got := r.Input.AsMap()["reference"]; got != pullReference {
+				t.Errorf("安装必须下发不指定仓库域名的引用，得到 %v", got)
+				return nil, status.Error(codes.InvalidArgument, "镜像引用错误")
 			}
 			return taskReply(r, task), nil
 		}
 		t.Fatalf("unexpected action: %s", r.Action)
 		return nil, nil
 	}
-	if v, err := s.Read(ctx, a.node); err != nil || v.Docker == nil || !slices.Equal(v.Docker.Mirrors, []string{"https://mirror.test"}) || v.Docker.Images[1].Status != "missing" || len(v.Java.Installations) != 1 {
+	if v, err := s.Read(ctx, a.node); err != nil || v.Docker == nil || !slices.Equal(v.Docker.Mirrors, []string{"https://mirror.test"}) || v.Docker.Images[1].Reference != pullReference || v.Docker.Images[1].Status != "missing" || len(v.Java.Installations) != 1 {
 		t.Fatalf("initial: %#v %v", v, err)
 	}
 	if _, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, false, approved); err != nil {
 		t.Fatal(err)
 	}
 	local = true
-	platform := "linux/arm64"
-	a.onTask = func(_ *pb.GetTaskRequest) (*pb.TaskStatus, error) {
-		return &pb.TaskStatus{TaskId: task, RequestId: req, PluginId: instancewire.Docker, Action: "image.pull", State: pb.TaskState_TASK_STATE_SUCCEEDED, Output: fields(map[string]any{"reference": image.Reference, "id": iid, "platform": platform, "alreadyInstalled": false, "digests": []any{}})}, nil
-	}
-	for _, expect := range []string{"tagPresent", "installed"} {
+	for _, tc := range []struct{ reference, platform, expected string }{
+		{"other-registry.test/" + pullReference, "linux/amd64", "tagPresent"},
+		{pullReference, "linux/arm64", "tagPresent"},
+		{"docker.io/" + pullReference, "linux/amd64", "installed"},
+	} {
+		a.onTask = func(_ *pb.GetTaskRequest) (*pb.TaskStatus, error) {
+			return &pb.TaskStatus{TaskId: task, RequestId: req, PluginId: instancewire.Docker, Action: "image.pull", State: pb.TaskState_TASK_STATE_SUCCEEDED, Output: fields(map[string]any{"reference": tc.reference, "id": iid, "platform": tc.platform, "alreadyInstalled": false, "digests": []any{}})}, nil
+		}
 		row, err := s.db.EnvironmentOperation(ctx, req)
 		if err != nil {
 			t.Fatal(err)
@@ -387,10 +392,9 @@ func TestEnvironmentDockerStatusAndExactReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		v, err := s.Read(ctx, a.node)
-		if err != nil || v.Docker.Images[1].Status != expect {
+		if err != nil || v.Docker.Images[1].Status != tc.expected {
 			t.Fatalf("receipt state: %#v %v", v.Docker, err)
 		}
-		platform = "linux/amd64"
 	}
 }
 
@@ -404,6 +408,7 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 	defer otherDB.Close()
 	other := New(otherDB, s.wire, s.audit, nil, filepath.Dir(path))
 	image := images[0]
+	const pullReference = "xiaozhu674/game_container:steam-games-latest"
 	iid := "sha256:" + strings.Repeat("a", 64)
 	engine := "engine-1"
 	local := false
@@ -422,7 +427,7 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 			return syncReply(r, map[string]any{"images": rows}), nil
 		case "image.pull":
 			in := r.Input.AsMap()
-			if submissions.Add(1) != 1 || r.RequestId != req || in["reference"] != image.Reference || in["update"] != true || in["engineId"] != engine {
+			if submissions.Add(1) != 1 || r.RequestId != req || in["reference"] != pullReference || in["update"] != true || in["engineId"] != engine {
 				t.Errorf("invalid or duplicate dispatch: %v", in)
 				return nil, status.Error(codes.InvalidArgument, "invalid update")
 			}
@@ -469,7 +474,7 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]any{"reference": image.Reference, "id": iid, "platform": "linux/amd64", "alreadyInstalled": true, "digests": []any{}}
+	out := map[string]any{"reference": pullReference, "id": iid, "platform": "linux/amd64", "alreadyInstalled": true, "digests": []any{}}
 	a.onTask = func(_ *pb.GetTaskRequest) (*pb.TaskStatus, error) {
 		return &pb.TaskStatus{TaskId: task, RequestId: req, PluginId: instancewire.Docker, Action: "image.pull", State: pb.TaskState_TASK_STATE_SUCCEEDED, Output: fields(out)}, nil
 	}
