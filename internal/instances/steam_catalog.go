@@ -18,19 +18,20 @@ const (
 )
 
 type SteamCatalog struct {
-	NodeID               string              `json:"nodeId"`
-	Platform             string              `json:"platform"`
-	Architecture         string              `json:"architecture"`
-	BasePath             string              `json:"basePath"`
-	Ready                bool                `json:"ready"`
-	ProbeRequired        bool                `json:"probeRequired"`
-	SupportsBetaBranch   bool                `json:"supportsBetaBranch"`
-	SupportsBranchLookup bool                `json:"supportsBranchLookup"`
-	PullCommand          string              `json:"pullCommand,omitempty"`
-	Blockers             []map[string]string `json:"blockers"`
-	Games                []map[string]any    `json:"games"`
-	node                 store.Node
-	caps                 instancewire.Caps
+	NodeID                  string              `json:"nodeId"`
+	Platform                string              `json:"platform"`
+	Architecture            string              `json:"architecture"`
+	BasePath                string              `json:"basePath"`
+	Ready                   bool                `json:"ready"`
+	ProbeRequired           bool                `json:"probeRequired"`
+	SupportsBetaBranch      bool                `json:"supportsBetaBranch"`
+	BranchUnavailableReason string              `json:"branchUnavailableReason,omitempty"`
+	SupportsBranchLookup    bool                `json:"supportsBranchLookup"`
+	PullCommand             string              `json:"pullCommand,omitempty"`
+	Blockers                []map[string]string `json:"blockers"`
+	Games                   []map[string]any    `json:"games"`
+	node                    store.Node
+	caps                    instancewire.Caps
 }
 
 func steamHasImage(images []string, ref string) bool {
@@ -128,6 +129,13 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 	}
 	c.SupportsBetaBranch = c.caps.SteamBranch && (c.Platform == "windows" || env["betaBranch"] == true)
 	c.SupportsBranchLookup = c.caps.SteamBranchesQuery && (c.Platform == "windows" || env["inspectAppInfo"] == true)
+	if !c.SupportsBetaBranch {
+		if !c.caps.SteamBranch {
+			c.BranchUnavailableReason = "当前节点 steam.deployment 插件版本较低（需 >= 0.1.8），更新后即可选择 Steam 分支；当前仍可按默认主线部署。"
+		} else {
+			c.BranchUnavailableReason = "当前 Linux 节点的 process.docker 插件版本较低（需 >= 0.2.13），更新后即可选择 Steam 分支；当前仍可按默认主线部署。"
+		}
+	}
 	c.Ready = true
 	return c, a.check(true)
 }

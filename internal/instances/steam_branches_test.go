@@ -366,8 +366,13 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 		t.Fatalf("旧节点 SteamCatalog 不得被阻断：%+v err=%v", catalog, err)
 	}
 
+	if !strings.Contains(catalog.BranchUnavailableReason, "steam.deployment 插件版本较低（需 >= 0.1.8）") {
+		t.Fatalf("缺少 Steam 插件升级提示：%+v", catalog)
+	}
+
 	// Linux 旧 Docker Helper 没有 inspectAppInfo：200 降级 unsupportedDockerHelper。
 	w.c.SteamBranchesQuery = true
+	w.c.SteamBranch = true
 	w.call = func(action, _ string, _ map[string]any) (map[string]any, error) {
 		if action != "environment.get" {
 			return nil, errors.New("意外的同步调用：" + action)
@@ -383,8 +388,11 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 		t.Fatalf("旧 Docker Helper 目录能力位不符：%+v err=%v", catalog, err)
 	}
 
+	if !strings.Contains(catalog.BranchUnavailableReason, "process.docker 插件版本较低（需 >= 0.2.13）") {
+		t.Fatalf("缺少 Docker 插件升级提示：%+v", catalog)
+	}
+
 	// 升级后支持查询，但匿名登录读不到该应用的分支：available=false，并缓存 10 分钟。
-	w.c.SteamBranch = true
 	w.call = steamBranchEnvironment(&w.c.OS)
 	w.submit = func(_ string, _ string, _ map[string]any) (string, error) {
 		id := operationID()
@@ -406,7 +414,7 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 		t.Fatalf("anonymousAppInfoDenied 应缓存 10 分钟：%+v err=%v submits=%d", cached, err, w.submits)
 	}
 	catalog, err = s.SteamCatalog(ctx, a, nodeID)
-	if err != nil || !catalog.Ready || !catalog.SupportsBetaBranch || !catalog.SupportsBranchLookup {
+	if err != nil || !catalog.Ready || !catalog.SupportsBetaBranch || !catalog.SupportsBranchLookup || catalog.BranchUnavailableReason != "" {
 		t.Fatalf("新 Linux 节点目录能力位不符：%+v err=%v", catalog, err)
 	}
 

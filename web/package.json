@@ -11,7 +11,7 @@
     "build:remote": "vite build -c vite.remote.config.ts",
     "build:host": "vite build",
     "check:remote": "node scripts/check-remote-output.mjs",
-    "build": "npm run clean && npm run build:remote && npm run check:remote && npm run build:host",
+    "build": "npm run clean && npm run build:remote && npm run check:remote && npm run build:host && node scripts/write-build-meta.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test:openapi": "node --test tests/openapi.test.mjs",
