@@ -79,6 +79,8 @@ API Key 沿用签发账号的角色和权限。Steam 部署及节点管理类工
    - `body.ready` 为 `false` 时不要部署，按 `body.blockers[]` 说明缺项。Linux 缺少项目镜像时，请管理员到目标节点的「环境管理」准备镜像；Windows 仅在清单提示 `probeRequired` 时才提交 `probeSteamDeployment`，核对原操作后重新读清单。
    - `body.basePath` 是宿主路径的建议起点，不是权限范围。部署目录须由用户确认。
    - `body.games[]` 每项有 `marketGameId`、`name`、`appId`、`anonymous`、`startCommand`、`ports`、`launchWarning`、`hint`。预设 `startCommand` 为空时须先向用户确认实际命令；默认命令有依赖或未实测时，按 `launchWarning` 说明。
+   - 选定节点和游戏后，可调用 `getSteamBranches`，在 `query` 中传 `nodeId` 和 `appId`，只读查询公开分支。旧节点可能提示需手动输入分支名。
+   - `deploySteamGame` 省略 `branch` 时使用默认分支。`maintainSteamGame` 省略 `branch` 时保留当前分支，显式传 `"public"` 可切回默认分支。
 3. **提交前确认**：确认游戏、实例名称和安装目录。`anonymous` 为 `false` 时通过 `listSteamAccounts` 核对目标节点的账号，并显式传 `login: {"mode":"account","accountId":"<该节点的账号编号>"}`；没有可用账号时请用户先在面板中认证。Linux Docker 读取该游戏的 `networkModes` 和 `defaultNetworkMode`，无默认项时请用户选择并显式传 `networkMode`。单节点优先采用可用的 Host，多节点默认 Bridge（可用时）；不为多节点静默选择 Host。Windows 不传 Docker 网络字段。
 4. **提交部署**：`deploySteamGame` 的 `body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory` 和上一步确认的可选项。返回 202 的 `body.operationId` 对应原 `requestId`。
    - 省略 `directoryView` 时按节点宿主绝对路径解释，游戏文件放在该目录下的 `server` 子目录。

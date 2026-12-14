@@ -3065,3 +3065,85 @@ func TestSteamBranchesTerminalUnknownPendingReconcile(t *testing.T) {
 		}
 	})
 }
+
+func TestSteamBranchesStaleRegistrationPreservesNewPending(t *testing.T) {
+	s, w, a, nodeID, _ := steamBranchFixture(t)
+	ctx := t.Context()
+	node, err := s.db.Node(ctx, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 旧登记已查到环境，在返回结果、申请节点名额前暂停。
+	ready, resume := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(resume) })
+	defer unblock()
+	environment := w.call
+	var first atomic.Bool
+	w.call = func(action, key string, in map[string]any) (map[string]any, error) {
+		env, err := environment(action, key, in)
+		if first.CompareAndSwap(false, true) {
+			close(ready)
+			<-resume
+		}
+		return env, err
+	}
+	taskID := operationID()
+	w.submit = func(string, string, map[string]any) (string, error) {
+		return taskID, nil
+	}
+	var reconciles atomic.Int32
+	w.submitAction = func(_ context.Context, _, _, action, _ string, in map[string]any) (string, error) {
+		if action != "operation.reconcile" || in["taskId"] != taskID {
+			t.Errorf("应核查新登记的原任务，实际 %s %v", action, in)
+		}
+		reconciles.Add(1)
+		return operationID(), nil
+	}
+	w.read = func(id string, _ int) (instancewire.TaskResult, error) {
+		return instancewire.TaskResult{TaskID: id, State: "unknown", TerminalUnknown: true}, nil
+	}
+
+	old := make(chan error, 1)
+	go func() {
+		_, err := s.SteamBranches(ctx, a, nodeID, "105600", "", true)
+		old <- err
+	}()
+	select {
+	case <-ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("旧登记未完成环境查询")
+	}
+	if err := s.db.RemoveNode(ctx, nodeID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.AddNode(ctx, node, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.db.Node(ctx, nodeID)
+	if err != nil || current.Registration == node.Registration {
+		t.Fatalf("重新登记失败：%v", err)
+	}
+	if _, err := s.SteamBranches(ctx, a, nodeID, "105600", "", true); !errors.Is(err, ErrConflict) {
+		t.Fatalf("新登记任务终态未知应返回冲突：%v", err)
+	}
+	s.steamBranchCleanupWG.Wait()
+	pending, ok := s.getSteamBranchPending(nodeID)
+	if !ok || pending.registration != current.Registration || pending.taskID != taskID || !pending.terminalUnknown || reconciles.Load() != 1 {
+		t.Fatalf("新登记未留下待核查任务：%+v", pending)
+	}
+
+	unblock()
+	if err := <-old; !errors.Is(err, instancewire.ErrRegistrationChanged) || !errors.Is(err, ErrConflict) {
+		t.Fatalf("旧查询应报告登记变化：%v", err)
+	}
+	if got, ok := s.getSteamBranchPending(nodeID); !ok || got != pending || w.submits != 1 {
+		t.Fatalf("旧查询不得提交或修改新登记记录：submits=%d pending=%+v", w.submits, got)
+	}
+	if _, err := s.SteamBranches(ctx, a, nodeID, "2394010", "", true); !isSteamBranchPendingError(err) {
+		t.Fatalf("清理未确认时应拦截新查询：%v", err)
+	}
+	if reconciles.Load() != 2 || w.submits != 1 {
+		t.Fatalf("应重试原任务核查且不提交新任务：reconciles=%d submits=%d", reconciles.Load(), w.submits)
+	}
+}
