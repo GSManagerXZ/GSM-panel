@@ -341,3 +341,79 @@ func TestInstanceRESTListPaginationAndSearch(t *testing.T) {
 		t.Fatalf("实例列表查询、分页与搜索不应产生业务审计：%+v %v", entries, err)
 	}
 }
+
+type consoleTestGateway struct {
+	instances.Gateway
+	sent []string
+	wait time.Duration
+}
+
+func (*consoleTestGateway) Get(_ context.Context, _, _, remote string) (instancewire.Snapshot, error) {
+	return instancewire.Snapshot{ID: remote, State: "running", RunID: "run", RunMode: "docker", Terminal: true}, nil
+}
+func (*consoleTestGateway) Capabilities(context.Context, string) (instancewire.Caps, error) {
+	return instancewire.Caps{ByMode: map[string]instancewire.ModeCaps{"docker": {SendCommand: true}}}, nil
+}
+func (g *consoleTestGateway) SendTerminalCommandWithOutput(_ context.Context, _, _, _, _, text string, wait time.Duration) (instancewire.TerminalCommandCapture, error) {
+	g.sent = append(g.sent, text)
+	g.wait = wait
+	code := int32(0)
+	return instancewire.TerminalCommandCapture{AcceptedInputID: 1, Chunks: []instancewire.TerminalOutputChunk{{Sequence: "8", Data: []byte("private output")}}, NextAfterSequence: "8", Exited: true, ExitCode: &code}, nil
+}
+func (g *consoleTestGateway) ReadTerminalOutput(_ context.Context, _, _, _, _ string, _ uint64, wait time.Duration) (instancewire.TerminalOutputPage, error) {
+	g.wait = wait
+	return instancewire.TerminalOutputPage{}, nil
+}
+func TestConsoleUnicodeAndTerminalWait(t *testing.T) {
+	f := newDownloadFixture(t)
+	g := &consoleTestGateway{}
+	f.app.Instances = instances.New(f.app.Store, g, f.app.Audit, f.app.Logger)
+	n := store.Node{ID: "node-a", Name: "节点甲", Endpoint: "http://node.test"}
+	if err := f.app.Store.AddNode(t.Context(), n, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r := instances.Record{ID: "instance-a", NodeID: n.ID, Provider: instancewire.Docker, RemoteID: "remote", Mode: "docker", Name: "游戏"}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.Store.SaveInstance(t.Context(), r.ID, n.ID, r.Provider, r.RemoteID, raw); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/instances/instance-a"
+	for _, tc := range []struct{ body, want string }{
+		{`{"text":"say \ud800"}`, ""},
+		{`{"text":"say \udc00"}`, ""},
+		{`{"text":"say \ud800\ud800"}`, ""},
+		{`{"text":"say \ud83d\ude00"}`, "say 😀"},
+		{`{"text":"say \ufffd"}`, "say �"},
+		{`{"text":"say �"}`, "say �"},
+		{`{"text":"say \\uD800 \"\uD83D\uDE00\""}`, "say \\uD800 \"😀\""},
+	} {
+		g.sent = nil
+		req := httptest.NewRequest("POST", path+"/console-input", strings.NewReader(tc.body))
+		req.Header.Set("Origin", "http://example.com")
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: f.adminSession})
+		w := httptest.NewRecorder()
+		f.router.ServeHTTP(w, req)
+		if tc.want == "" {
+			if w.Code != 400 || len(g.sent) != 0 {
+				t.Fatal(tc.body, w.Code, g.sent)
+			}
+			continue
+		}
+		var out instances.ConsoleInputResult
+		if w.Code != 200 || len(g.sent) != 1 || g.sent[0] != tc.want || g.wait != 600*time.Millisecond || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Delivery != "accepted" || out.NextAfterSequence != "8" || !out.Exited || out.ExitCode == nil || len(out.Chunks) != 1 || string(out.Chunks[0].Data) != "private output" {
+			t.Fatal(tc.body, w.Code, g.sent, w.Body)
+		}
+	}
+	for _, q := range []string{"", "0", "99", "4001", "abc", "100&waitMs=200", "-1", "100.5"} {
+		f.get(t, path+"/terminal-output?waitMs="+q, f.adminSession, 400)
+	}
+	for _, ms := range []int{100, 2000, 4000} {
+		f.get(t, fmt.Sprintf("%s/terminal-output?waitMs=%d", path, ms), f.adminSession, 200)
+		if g.wait != time.Duration(ms)*time.Millisecond {
+			t.Fatal(g.wait)
+		}
+	}
+}

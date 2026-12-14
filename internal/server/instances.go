@@ -1,8 +1,11 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
+	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
@@ -190,6 +193,94 @@ func (s *Server) GetInstanceLogs(c *gin.Context, id string, params api.GetInstan
 		writeError(c, http.StatusServiceUnavailable, err.Error())
 		return
 	}
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) GetInstanceTerminalOutput(c *gin.Context, id string, params api.GetInstanceTerminalOutputParams) {
+	a, ok := s.instanceActor(c, false, false)
+	if !ok {
+		return
+	}
+	var runID, after string
+	if params.RunId != nil {
+		runID = params.RunId.String()
+	}
+	if params.AfterSeq != nil {
+		after = *params.AfterSeq
+	}
+	q := c.Request.URL.Query()
+	if len(q["afterSeq"]) > 1 || len(q["runId"]) > 1 || q.Has("afterSeq") && after == "" || q.Has("runId") && runID == "" {
+		writeError(c, http.StatusBadRequest, "运行代次或终端游标无效")
+		return
+	}
+	var waitMs int
+	if values, present := q["waitMs"]; present {
+		if len(values) != 1 || values[0] == "" || params.WaitMs == nil || *params.WaitMs < 100 || *params.WaitMs > 4000 {
+			writeError(c, http.StatusBadRequest, "waitMs 须为 100 到 4000 的整数")
+			return
+		}
+		waitMs = *params.WaitMs
+	}
+	out, err := s.Instances.GetTerminalOutput(c.Request.Context(), a, id, runID, after, waitMs)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+// JSON 默认会把无效 UTF-8 替换为 U+FFFD。控制台输入须原样发送，显式 null 也不能当作省略代次。
+type consoleField struct{ value *string }
+
+func (f *consoleField) UnmarshalJSON(raw []byte) error {
+	if !utf8.Valid(raw) || len(raw) == 0 || raw[0] != '"' {
+		return instances.ErrInvalid
+	}
+	// 普通转义消耗两个字节，避免把字面量 \\u 当作 Unicode 转义。
+	for i := 1; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		i++
+		if i >= len(raw) || raw[i] != 'u' {
+			continue
+		}
+		unit, ok := consoleUnicodeEscape(raw[i-1:])
+		if !ok || unit >= 0xdc00 && unit <= 0xdfff {
+			return instances.ErrInvalid
+		}
+		i += 4
+		if unit >= 0xd800 && unit <= 0xdbff {
+			low, ok := consoleUnicodeEscape(raw[i+1:])
+			if !ok || low < 0xdc00 || low > 0xdfff {
+				return instances.ErrInvalid
+			}
+			i += 6
+		}
+	}
+	return json.Unmarshal(raw, &f.value)
+}
+
+func consoleUnicodeEscape(raw []byte) (uint64, bool) {
+	if len(raw) < 6 || raw[0] != '\\' || raw[1] != 'u' {
+		return 0, false
+	}
+	unit, err := strconv.ParseUint(string(raw[2:6]), 16, 16)
+	return unit, err == nil
+}
+
+func (s *Server) SendInstanceConsoleCommand(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, false, true)
+	var body struct {
+		Text      consoleField `json:"text"`
+		RunID     consoleField `json:"runId"`
+		RequestID consoleField `json:"requestId"`
+	}
+	if !ok || !bindJSONLimit(c, &body, 32<<10, "控制台命令请求超过 32 KiB") {
+		return
+	}
+	if body.Text.value == nil {
+		writeError(c, http.StatusBadRequest, "须提供控制台命令 text")
+		return
+	}
+	in := instances.ConsoleInput{Text: *body.Text.value, RunID: body.RunID.value, RequestID: body.RequestID.value}
+	out, err := s.Instances.SendConsoleCommand(c.Request.Context(), a, id, in)
 	s.instanceResponse(c, http.StatusOK, out, err)
 }
 

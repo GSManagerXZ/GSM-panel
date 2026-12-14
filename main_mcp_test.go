@@ -81,24 +81,37 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 		t.Fatalf("入参结构合计 %d 字节，超过给调用方保留上下文的上限", total)
 	}
 
-	logs := schemaOf(t, "getInstanceLogs")
-	path := property(t, property(t, logs, "properties"), "pathParams")
-	if fmt.Sprint(path["required"]) != "[id]" || fmt.Sprint(logs["required"]) != "[pathParams]" {
-		t.Fatalf("getInstanceLogs 的路径参数应只有必填的 id：%v", logs)
+	for _, name := range []string{"getInstanceLogs", "getInstanceTerminalOutput"} {
+		logs := schemaOf(t, name)
+		path := property(t, property(t, logs, "properties"), "pathParams")
+		if fmt.Sprint(path["required"]) != "[id]" || fmt.Sprint(logs["required"]) != "[pathParams]" {
+			t.Fatalf("输出工具的路径参数应只有必填的 id：%v", logs)
+		}
+		query := property(t, property(t, logs, "properties"), "query")
+		for _, name := range []string{"runId", "afterSeq"} {
+			if _, ok := property(t, query, "properties")[name]; !ok {
+				t.Fatalf("输出工具缺少已声明的查询参数 %s：%v", name, query)
+			}
+		}
+		if _, ok := property(t, logs, "properties")["body"]; ok {
+			t.Fatal("没有请求体的操作不应列出 body")
+		}
+		if _, ok := query["required"]; ok {
+			t.Fatalf("没有必填查询参数的操作不应把 query 标为必填：%v", query)
+		}
+
 	}
-	query := property(t, property(t, logs, "properties"), "query")
-	for _, name := range []string{"runId", "afterSeq"} {
-		if _, ok := property(t, query, "properties")[name]; !ok {
-			t.Fatalf("getInstanceLogs 缺少已声明的查询参数 %s：%v", name, query)
+	command := schemaOf(t, "sendInstanceConsoleCommand")
+	fields := property(t, command, "properties")
+	input := property(t, fields, "body")
+	if fmt.Sprint(property(t, fields, "pathParams")["required"]) != "[id]" || !member(command["required"], "body") || fmt.Sprint(input["required"]) != "[text]" || input["additionalProperties"] != false {
+		t.Fatal(command)
+	}
+	for _, key := range []string{"text", "runId", "requestId"} {
+		if property(t, property(t, input, "properties"), key)["type"] != "string" {
+			t.Fatal(input)
 		}
 	}
-	if _, ok := property(t, logs, "properties")["body"]; ok {
-		t.Fatal("没有请求体的操作不应列出 body")
-	}
-	if _, ok := query["required"]; ok {
-		t.Fatalf("没有必填查询参数的操作不应把 query 标为必填：%v", query)
-	}
-
 	catalog := schemaOf(t, "getSteamDeploymentCatalog")
 	if fmt.Sprint(catalog["required"]) != "[query]" {
 		t.Fatalf("getSteamDeploymentCatalog 存在必填查询参数时顶层 required 应只含 query：%v", catalog["required"])
@@ -250,6 +263,11 @@ func TestMCPServerReturnsInstructionsAndGuide(t *testing.T) {
 	}
 	var guide *mcp.Tool
 	for _, tool := range listed.Tools {
+		if tool.Name == "getInstanceTerminalOutput" || tool.Name == "sendInstanceConsoleCommand" {
+			if tool.Annotations == nil || tool.Annotations.ReadOnlyHint != (tool.Name == "getInstanceTerminalOutput") {
+				t.Fatalf("错误的读写声明 %s", tool.Name)
+			}
+		}
 		if tool.Name == mcpGuideTool {
 			guide = tool
 			continue
@@ -420,4 +438,34 @@ func readOnlyKeyword(node any) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func TestMCPTerminalOutputDecodesAcrossChunks(t *testing.T) {
+	raw := json.RawMessage(`{"runId":"r","mode":"pty","complete":true,"gap":false,"hasMore":false,"nextAfterSequence":"2","exitCode":0,"chunks":[{"sequence":"1","dataBase64":"5A=="},{"sequence":"2","dataBase64":"vaA="}]}`)
+	result := mcpAPIResult{HTTPStatus: 200, Body: raw}
+	decodeInstanceLogPage(&result)
+	var fields map[string]any
+	if err := json.Unmarshal(result.Body, &fields); err != nil || result.Text != "你" || len(fields) != 7 || fields["chunks"] != nil || fields["exitCode"] != float64(0) {
+		t.Fatal(result.Text, string(result.Body), err)
+	}
+	failed := mcpAPIResult{HTTPStatus: 409, Body: raw}
+	decodeInstanceLogPage(&failed)
+	if failed.Text != "" || string(failed.Body) != string(raw) {
+		t.Fatal(failed)
+	}
+}
+
+func TestMCPConsoleCommandOutput(t *testing.T) {
+	result := mcpAPIResult{HTTPStatus: 200, Body: json.RawMessage(`{"delivery":"accepted","nextAfterSequence":"3","outputTruncated":true,"exited":true,"exitCode":0,"chunks":[{"sequence":"2","dataBase64":"5A=="},{"sequence":"3","dataBase64":"vaA="}]}`)}
+	decodeInstanceLogPage(&result)
+	var body map[string]any
+	if err := json.Unmarshal(result.Body, &body); err != nil || result.Text != "你" || len(body) != 5 || body["nextAfterSequence"] != "3" || body["outputTruncated"] != true || body["exited"] != true || body["exitCode"] != float64(0) || body["delivery"] != "accepted" {
+		t.Fatal(result, err)
+	}
+	const silent = `{"delivery":"accepted","mode":"native"}`
+	result = mcpAPIResult{HTTPStatus: 200, Body: json.RawMessage(silent)}
+	decodeInstanceLogPage(&result)
+	if string(result.Body) != silent || result.Text != "" {
+		t.Fatal(result)
+	}
 }
