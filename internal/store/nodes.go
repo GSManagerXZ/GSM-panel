@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS panel_nodes (
  maintenance INTEGER NOT NULL DEFAULT 0 CHECK (maintenance IN (0, 1)),
  last_seen_ns INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS panel_node_file_transfer (
+ node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,
+ proxy_enabled INTEGER NOT NULL CHECK (proxy_enabled IN (0,1)),
+ panel_download_limit_kibps INTEGER NOT NULL CHECK(typeof(panel_download_limit_kibps)='integer' AND panel_download_limit_kibps BETWEEN 0 AND 2147483647)
+);
 CREATE TABLE IF NOT EXISTS panel_node_steamcmd (
  node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,
  directory TEXT NOT NULL
@@ -36,22 +41,24 @@ var (
 )
 
 type Node struct {
-	ID                string     `json:"id"`
-	Name              string     `json:"name"`
-	Endpoint          string     `json:"endpoint"`
-	Token             string     `json:"-"`
-	Fingerprint       string     `json:"fingerprint,omitempty"`
-	Maintenance       bool       `json:"-"`
-	LastSeenAt        *time.Time `json:"lastSeenAt,omitempty"`
-	SteamCMDDirectory string     `json:"steamcmdDirectory,omitempty"`
-	Registration      string     `json:"-"`
+	ID                      string     `json:"id"`
+	Name                    string     `json:"name"`
+	Endpoint                string     `json:"endpoint"`
+	Token                   string     `json:"-"`
+	Fingerprint             string     `json:"fingerprint,omitempty"`
+	Maintenance             bool       `json:"-"`
+	LastSeenAt              *time.Time `json:"lastSeenAt,omitempty"`
+	SteamCMDDirectory       string     `json:"steamcmdDirectory,omitempty"`
+	Registration            string     `json:"-"`
+	fileProxyOverride       sql.NullBool
+	PanelDownloadLimitKiBps int64 `json:"-"`
 }
 
-const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns, COALESCE((SELECT directory FROM panel_node_steamcmd WHERE node_id=panel_nodes.id),''), (SELECT registration FROM panel_node_registrations WHERE node_id=panel_nodes.id)`
+const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns, COALESCE((SELECT directory FROM panel_node_steamcmd WHERE node_id=panel_nodes.id),''), (SELECT registration FROM panel_node_registrations WHERE node_id=panel_nodes.id), (SELECT proxy_enabled FROM panel_node_file_transfer WHERE node_id=panel_nodes.id), COALESCE((SELECT panel_download_limit_kibps FROM panel_node_file_transfer WHERE node_id=panel_nodes.id),0)`
 
 func scanNode(row interface{ Scan(...any) error }) (n Node, err error) {
 	var seen int64
-	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen, &n.SteamCMDDirectory, &n.Registration)
+	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen, &n.SteamCMDDirectory, &n.Registration, &n.fileProxyOverride, &n.PanelDownloadLimitKiBps)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNodeNotFound
 	}

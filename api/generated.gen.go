@@ -2982,7 +2982,7 @@ type InstanceFileTicket struct {
 	// Id 用于查询原传输状态的面板编号。
 	Id string `json:"id"`
 
-	// Url 短时凭据，只向已验证节点发起本次正文传输，不跟随跳转。
+	// Url 节点直连的短时绝对 URL，或同一面板的相对代理 URL；只用于本次正文传输，不跟随跳转。
 	Url string `json:"url"`
 }
 
@@ -4223,6 +4223,15 @@ type NodeEnvironments struct {
 type NodeFileDownloadSettings struct {
 	// UserFileDownloadLimitKiBps 普通用户从该节点发起的每笔实例文件下载上限（KiB/s），0 表示不限速。
 	UserFileDownloadLimitKiBps int64 `json:"userFileDownloadLimitKiBps"`
+}
+
+// NodeFileTransferSettings defines model for NodeFileTransferSettings.
+type NodeFileTransferSettings struct {
+	// PanelDownloadLimitKiBps 普通用户每笔代理下载从面板发出的限速（KiB/s），0 不限；节点限速另设。
+	PanelDownloadLimitKiBps int64 `json:"panelDownloadLimitKiBps"`
+
+	// PanelProxyEnabled 启用面板代理实例文件上传和下载。
+	PanelProxyEnabled bool `json:"panelProxyEnabled"`
 }
 
 // NodeInstalledPlugin defines model for NodeInstalledPlugin.
@@ -6014,6 +6023,9 @@ type UninstallNodeJavaJSONRequestBody = JavaUninstallInput
 // SetNodeFileDownloadSettingsJSONRequestBody defines body for SetNodeFileDownloadSettings for application/json ContentType.
 type SetNodeFileDownloadSettingsJSONRequestBody = NodeFileDownloadSettings
 
+// SetNodeFileTransferSettingsJSONRequestBody defines body for SetNodeFileTransferSettings for application/json ContentType.
+type SetNodeFileTransferSettingsJSONRequestBody = NodeFileTransferSettings
+
 // SetNodeInstanceOptionsJSONRequestBody defines body for SetNodeInstanceOptions for application/json ContentType.
 type SetNodeInstanceOptionsJSONRequestBody = NodeInstanceOptionsInput
 
@@ -6231,12 +6243,18 @@ type ServerInterface interface {
 	// ReadInstanceFileText 读取实例 UTF-8 文本和当前版本
 	// (GET /api/v1/instances/{id}/files/text)
 	ReadInstanceFileText(c *gin.Context, id InstancePath, params ReadInstanceFileTextParams)
-	// IssueInstanceFileTransfer 签发节点文件直传票据
+	// IssueInstanceFileTransfer 签发文件传输票据
 	// (POST /api/v1/instances/{id}/files/transfers)
 	IssueInstanceFileTransfer(c *gin.Context, id InstancePath)
-	// GetInstanceFileTransfer 核对本人原直传状态
+	// GetInstanceFileTransfer 核对本人原传输状态
 	// (GET /api/v1/instances/{id}/files/transfers/{op})
 	GetInstanceFileTransfer(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
+	// DownloadInstanceFileViaPanel 使用本会话单次代理票据下载文件
+	// (GET /api/v1/instances/{id}/files/transfers/{op}/content)
+	DownloadInstanceFileViaPanel(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
+	// UploadInstanceFileViaPanel 使用本会话单次代理票据上传文件
+	// (PUT /api/v1/instances/{id}/files/transfers/{op}/content)
+	UploadInstanceFileViaPanel(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
 	// GetInstanceGameConfigs 读取实例游戏配置列表
 	// (GET /api/v1/instances/{id}/game-configs)
 	GetInstanceGameConfigs(c *gin.Context, id InstancePath)
@@ -6342,6 +6360,12 @@ type ServerInterface interface {
 	// SetNodeFileDownloadSettings 保存该节点的普通用户文件下载限速
 	// (PUT /api/v1/nodes/{nodeId}/file-download-settings)
 	SetNodeFileDownloadSettings(c *gin.Context, nodeId NodePath)
+	// GetNodeFileTransferSettings 读取节点的面板代理和面板下载限速
+	// (GET /api/v1/nodes/{nodeId}/file-transfer-settings)
+	GetNodeFileTransferSettings(c *gin.Context, nodeId NodePath)
+	// SetNodeFileTransferSettings 保存节点的面板代理和面板下载限速
+	// (PUT /api/v1/nodes/{nodeId}/file-transfer-settings)
+	SetNodeFileTransferSettings(c *gin.Context, nodeId NodePath)
 	// ListNodeInstanceDirectories 分页预览节点的目录
 	// (GET /api/v1/nodes/{nodeId}/instance-directories)
 	ListNodeInstanceDirectories(c *gin.Context, nodeId NodePath, params ListNodeInstanceDirectoriesParams)
@@ -7538,6 +7562,74 @@ func (siw *ServerInterfaceWrapper) GetInstanceFileTransfer(c *gin.Context) {
 	siw.Handler.GetInstanceFileTransfer(c, id, op)
 }
 
+// DownloadInstanceFileViaPanel operation middleware
+func (siw *ServerInterfaceWrapper) DownloadInstanceFileViaPanel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DownloadInstanceFileViaPanel(c, id, op)
+}
+
+// UploadInstanceFileViaPanel operation middleware
+func (siw *ServerInterfaceWrapper) UploadInstanceFileViaPanel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UploadInstanceFileViaPanel(c, id, op)
+}
+
 // GetInstanceGameConfigs operation middleware
 func (siw *ServerInterfaceWrapper) GetInstanceGameConfigs(c *gin.Context) {
 
@@ -8482,6 +8574,56 @@ func (siw *ServerInterfaceWrapper) SetNodeFileDownloadSettings(c *gin.Context) {
 	}
 
 	siw.Handler.SetNodeFileDownloadSettings(c, nodeId)
+}
+
+// GetNodeFileTransferSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeFileTransferSettings(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeFileTransferSettings(c, nodeId)
+}
+
+// SetNodeFileTransferSettings operation middleware
+func (siw *ServerInterfaceWrapper) SetNodeFileTransferSettings(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetNodeFileTransferSettings(c, nodeId)
 }
 
 // ListNodeInstanceDirectories operation middleware
@@ -9751,6 +9893,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/operations/:op", wrapper.GetInstanceFileOperation)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/files/transfers", wrapper.IssueInstanceFileTransfer)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op", wrapper.GetInstanceFileTransfer)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op/content", wrapper.DownloadInstanceFileViaPanel)
+	router.PUT(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op/content", wrapper.UploadInstanceFileViaPanel)
 	router.GET(options.BaseURL+"/api/v1/instance-operations/:op", wrapper.GetInstanceOperation)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.GetNodeInstanceOptions)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.SetNodeInstanceOptions)
@@ -9761,6 +9905,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PUT(options.BaseURL+"/api/v1/panel/node-mode", wrapper.SetPanelNodeMode)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/file-download-settings", wrapper.GetNodeFileDownloadSettings)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/file-download-settings", wrapper.SetNodeFileDownloadSettings)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/file-transfer-settings", wrapper.GetNodeFileTransferSettings)
+	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/file-transfer-settings", wrapper.SetNodeFileTransferSettings)
 	router.GET(options.BaseURL+"/api/v1/nodes", wrapper.ListNodes)
 	router.POST(options.BaseURL+"/api/v1/nodes", wrapper.AddNode)
 	router.DELETE(options.BaseURL+"/api/v1/nodes/:nodeId", wrapper.RemoveNode)

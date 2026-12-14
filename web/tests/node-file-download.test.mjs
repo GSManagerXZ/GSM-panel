@@ -67,10 +67,14 @@ test('显示与影响文案：0 明确为不限速，非零带千分位，只作
   assert.match(fileDownloadLimitEffectText(0), /不限速/);
   assert.match(fileDownloadLimitEffectText(0), /本节点/);
   assert.match(fileDownloadLimitEffectText(0), /MCP/);
+  assert.match(fileDownloadLimitEffectText(0), /面板代理/);
+  assert.match(fileDownloadLimitEffectText(0), /节点→面板/);
+  assert.match(fileDownloadLimitEffectText(0), /节点→用户/);
   assert.match(fileDownloadLimitEffectText(0), /已签发/);
   assert.match(fileDownloadLimitEffectText(0), /超级管理/);
   assert.match(fileDownloadLimitEffectText(2048), /2,048 KiB\/s/);
   assert.match(fileDownloadLimitEffectText(2048), /本节点/);
+  assert.match(fileDownloadLimitEffectText(2048), /面板代理/);
   assert.match(fileDownloadLimitEffectText(2048), /上传/);
 });
 

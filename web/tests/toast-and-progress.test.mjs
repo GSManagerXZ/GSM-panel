@@ -253,10 +253,15 @@ test('源码核验：说明与持续状态使用 InlineNotice，声明式 ToastN
     path.join(SRC_ROOT, 'pages', 'nodes', 'NodeDetail.tsx'),
     'utf8',
   );
-  // 节点详情必须按当前节点 ID 挂载限速卡片，换节点时重新挂载以免草稿与回执串节点。
+  // 节点详情必须按当前节点 ID 挂载文件传输设置与限速卡片；两张卡片 key 唯一但都随节点重挂载，
+  // 避免换节点时草稿与回执串节点，也避免同 fragment 内重复 key。
   assert.match(
     nodeDetail,
-    /<FileDownloadLimitCard\s+key=\{node\.id\}\s+nodeId=\{node\.id\}\s+nodeName=\{node\.name\}\s*\/>/,
+    /<FileTransferProxyCard\s+key=\{`file-transfer-\$\{node\.id\}`\}\s+nodeId=\{node\.id\}\s+nodeName=\{node\.name\}\s*\/>/,
+  );
+  assert.match(
+    nodeDetail,
+    /<FileDownloadLimitCard\s+key=\{`download-limit-\$\{node\.id\}`\}\s+nodeId=\{node\.id\}\s+nodeName=\{node\.name\}\s*\/>/,
   );
 });
 

@@ -174,10 +174,10 @@ func (s *Service) syncFileTransferTask(ctx context.Context, r fileReceipt) {
 	switch state.Status {
 	case "ready":
 		status = "queued"
-		msg = "等待直传开始"
+		msg = "等待文件传输开始"
 	case opRunning:
 		status = "running"
-		msg = "正在与节点直传文件"
+		msg = "正在传输文件"
 	case opCompleted:
 		status = "succeeded"
 		progress = 100

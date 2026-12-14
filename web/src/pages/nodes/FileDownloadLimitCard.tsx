@@ -33,9 +33,10 @@ interface FileDownloadLimitCardProps {
 }
 
 /**
- * 节点详情里的「普通用户文件下载限速」：按节点保存普通用户新签发实例文件下载的每笔上限。
- * 0 表示不限速；超级管理与已发票据不受影响。离线或维护节点同样可读可写（只改面板主库）。
- * 保存回执未知时只 GET 读回核对，不重发 PUT；读取失败不用 0 或默认值冒充已配置状态。
+ * 节点详情里的「节点下载限速」：按节点保存普通用户新签发实例文件下载的每笔上限。
+ * 0 表示不限速；面板代理开启时作用于节点→面板，关闭时直接作用于节点→用户；超级管理始终不限速。
+ * 离线或维护节点同样可读可写（只改面板主库）。保存回执未知时只 GET 读回核对，不重发 PUT；
+ * 读取失败不用 0 或默认值冒充已配置状态。
  */
 export function FileDownloadLimitCard({ nodeId, nodeName }: FileDownloadLimitCardProps) {
   const [saved, setSaved] = useState<number | undefined>(undefined);
@@ -275,9 +276,9 @@ export function FileDownloadLimitCard({ nodeId, nodeName }: FileDownloadLimitCar
   return (
     <Card
       className={pageStyles.card}
-      title="普通用户文件下载限速"
+      title="节点下载限速"
       headerExtraContent={currentTag}
-      aria-label={`普通用户文件下载限速：${nodeName}`}
+      aria-label={`节点下载限速：${nodeName}`}
     >
       {phase === 'loading' ? (
         <div className={styles.loadingBlock} role="status" aria-live="polite" aria-busy="true">
@@ -301,7 +302,8 @@ export function FileDownloadLimitCard({ nodeId, nodeName }: FileDownloadLimitCar
           <p className={styles.description}>
             仅限制普通用户从节点「{nodeName}」发起的新实例文件下载：浏览器与 MCP
             共用签票，按每笔下载独立计算，不是节点总带宽。单位 KiB/s，填写 0
-            表示不限速。超级管理下载始终不限速；已签发下载、上传、文本预览与离线下载不受影响。
+            表示不限速。面板代理开启时，本上限作用于节点→面板这一段；关闭时代理不参与，直接作用于节点→用户。
+            超级管理下载始终不限速；已签发下载、上传、文本预览与离线下载不受影响。
             保存只写面板主库，节点离线或维护时也能修改。
           </p>
 

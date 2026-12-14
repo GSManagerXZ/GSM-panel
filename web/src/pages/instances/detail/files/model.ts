@@ -540,9 +540,15 @@ export function languageForPath(path: string): string {
   const languages: Record<string, string> = { json: 'javascript', jsonc: 'javascript', js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', ini: 'ini', cfg: 'ini', conf: 'ini', properties: 'ini', yml: 'yaml', yaml: 'yaml', sh: 'shell', bash: 'shell', py: 'python', lua: 'lua', java: 'java', xml: 'xml', html: 'html', css: 'css', md: 'markdown', go: 'go' };
   return languages[extension] ?? 'plaintext';
 }
-export function transferUrl(value: string): string {
+/** 节点直连票据地址：只接受明确的 HTTP(S)，HTTPS 页面不降级访问 HTTP。 */
+export function directTransferUrl(value: string): string {
   if (!/^https?:\/\//i.test(value) || /[\s\\\u0000-\u001f\u007f]/u.test(value)) throw new Error('节点传输地址格式无效。');
-  const url = new URL(value);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('节点传输地址格式无效。');
+  }
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.hash) {
     throw new Error('节点传输地址格式无效，仅支持不含账户信息或片段的 HTTP(S) 地址。');
   }
@@ -550,4 +556,85 @@ export function transferUrl(value: string): string {
     throw new Error('当前页面为 HTTPS，浏览器不能安全访问 HTTP 节点地址。');
   }
   return url.href;
+}
+
+export interface TransferTicketBinding {
+  /** 当前文件对话框绑定的实例编号 */
+  instanceId: string;
+  /** 本次签发票据/操作编号 */
+  transferId: string;
+}
+
+export type TransferTargetMode = 'direct' | 'proxy';
+
+export interface TransferTarget {
+  mode: TransferTargetMode;
+  /** 直连为节点绝对 URL；代理为原样保留的同源相对路径 */
+  url: string;
+}
+
+/** 只接受可安全放进单个路径段的编号；编码后必须与原文一致，避免编码歧义。 */
+function safeTransferPathId(value: string): boolean {
+  if (value === '' || value === '.' || value === '..' || /[\/\\?#]/.test(value)) return false;
+  try {
+    return encodeURIComponent(value) === value;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 面板代理票据地址必须是严格的同源相对路径：
+ * /api/v1/instances/{当前实例}/files/transfers/{本次票据}/content
+ * 不接受其他同源路径、查询、片段、额外层级、协议相对地址或转义后的路径分隔符。
+ */
+export function proxyTransferUrl(value: string, binding: TransferTicketBinding): string {
+  const { instanceId, transferId } = binding;
+  if (!safeTransferPathId(instanceId) || !safeTransferPathId(transferId)) {
+    throw new Error('面板代理传输地址缺少可核对的实例或操作编号。');
+  }
+  if (
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    /[\s\\\u0000-\u001f\u007f?#]/u.test(value)
+  ) {
+    throw new Error('面板代理传输地址格式无效。');
+  }
+  const expected = [
+    '',
+    'api',
+    'v1',
+    'instances',
+    instanceId,
+    'files',
+    'transfers',
+    transferId,
+    'content',
+  ];
+  const segments = value.split('/');
+  if (segments.length !== expected.length || segments.some((segment, index) => segment !== expected[index])) {
+    throw new Error('面板代理传输地址与当前实例或本次传输编号不匹配，不能使用。');
+  }
+  return value;
+}
+
+/**
+ * 解析票据地址：绝对 HTTP(S) URL 走节点直连，严格同源相对路径走面板代理。
+ * 代理路径必须绑定当前实例与本次票据编号；失败时抛出中文原因，不回退到另一条链路。
+ */
+export function resolveTransferUrl(value: string, binding: TransferTicketBinding): TransferTarget {
+  if (value.startsWith('/')) {
+    return { mode: 'proxy', url: proxyTransferUrl(value, binding) };
+  }
+  return { mode: 'direct', url: directTransferUrl(value) };
+}
+
+/**
+ * 上传请求参数：代理必须携带同源会话 Cookie 且只允许同源；直连沿用不带凭据的跨源 PUT。
+ * 两条链路都禁止重定向，不因失败自动改用另一种方式。
+ */
+export function transferUploadInit(target: TransferTarget): RequestInit {
+  return target.mode === 'proxy'
+    ? { method: 'PUT', credentials: 'same-origin', mode: 'same-origin', redirect: 'error' }
+    : { method: 'PUT', credentials: 'omit', mode: 'cors', redirect: 'error', referrerPolicy: 'no-referrer' };
 }

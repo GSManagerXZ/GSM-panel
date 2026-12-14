@@ -76,9 +76,10 @@ import {
   parentPath,
   preserveTextFormat,
   requestId,
+  resolveTransferUrl,
   scopeChanged,
   textFormat,
-  transferUrl,
+  transferUploadInit,
   validName,
   type FileEntry,
   type FileOperation,
@@ -730,12 +731,12 @@ export function FilesDialog({
     setBusy(true);
     setError('');
     setNotice('正在申请节点传输…');
+    let targetMode: 'direct' | 'proxy' | undefined;
     try {
       const version = scope.current;
       if (!version) throw new Error('尚未取得工作目录版本，请刷新根目录后重试。');
       const ticket = await api.transfer(direction, filePath, version);
       if (!live.current || scope.current !== version) return;
-      const url = transferUrl(ticket.url);
       if (
         !ticket.id ||
         !Number.isFinite(Date.parse(ticket.expiresAt)) ||
@@ -743,6 +744,9 @@ export function FilesDialog({
       ) {
         throw new Error('节点票据缺少编号或已过期，请重新申请。');
       }
+      // 代理路径必须与本实例、本次票据编号同时匹配；不匹配时抛错，不退回另一条链路。
+      const target = resolveTransferUrl(ticket.url, { instanceId, transferId: ticket.id });
+      targetMode = target.mode;
       transferContext.current = {
         id: ticket.id,
         direction,
@@ -752,37 +756,51 @@ export function FilesDialog({
       };
       setTransfer({ id: ticket.id });
       if (direction === 'download') {
+        // 直接把浏览器交给票据地址：代理下载是同源相对路径，面板路由返回 200/错误而非 3xx；
+        // 上游重定向由后端拒绝，前端不设 download 属性，保留服务端的附件响应。
         const anchor = document.createElement('a');
-        anchor.href = url;
+        anchor.href = target.url;
         anchor.referrerPolicy = 'no-referrer';
         anchor.rel = 'noreferrer';
         anchor.click();
         setNotice(
-          `已交给浏览器下载。节点传输 ${ticket.id} 的完成状态只表示节点已发送，不代表浏览器已保存到磁盘。`,
+          `已交给浏览器下载（${target.mode === 'proxy' ? '经面板代理，占用面板带宽' : '节点直连'}）。节点传输 ${ticket.id} 的完成状态只表示节点已发送，不代表浏览器已保存到磁盘。`,
         );
       } else if (file) {
-        setNotice(`正在向节点发送文件（${ticket.id}）；发送不等于节点已提交。`);
+        setNotice(
+          `正在向${target.mode === 'proxy' ? '面板代理' : '节点'}发送文件（${ticket.id}）；发送不等于节点已提交。`,
+        );
         const controller = new AbortController();
         upload.current = controller;
         const response = await trackRequestProgress(() =>
-          fetch(url, {
-            method: 'PUT',
+          fetch(target.url, {
+            ...transferUploadInit(target),
             body: file,
-            credentials: 'omit',
-            redirect: 'error',
-            referrerPolicy: 'no-referrer',
             signal: controller.signal,
           }),
         );
         upload.current = null;
         if (!response.ok) {
-          throw new Error(`节点返回 HTTP ${response.status}；请先核对传输 ${ticket.id}，不要直接重传。`);
+          const route = target.mode === 'proxy' ? '面板代理' : '节点';
+          const loginHint =
+            response.status === 401 && target.mode === 'proxy'
+              ? '；登录状态可能已失效，请重新登录后核对'
+              : '';
+          throw new Error(
+            `${route}返回 HTTP ${response.status}${loginHint}；请先核对传输 ${ticket.id}，不会改用另一种链路或自动重传。`,
+          );
         }
         setNotice(`文件字节已发送，正在核对节点提交状态（${ticket.id}）。`);
       }
       await readTransfer(ticket.id);
     } catch (reason) {
-      handleError(reason, '传输未确认完成；请先核对原传输状态');
+      const route =
+        targetMode === undefined
+          ? '传输'
+          : targetMode === 'proxy'
+            ? '面板代理传输'
+            : '节点直连传输';
+      handleError(reason, `${route}未确认完成；请先核对原传输状态，不会改用另一种链路或重传`);
     } finally {
       busyRef.current = false;
       if (live.current) setBusy(false);

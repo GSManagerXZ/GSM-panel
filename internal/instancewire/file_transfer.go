@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	ErrFileMixedContent            = errors.New("HTTPS 面板不能向 HTTP 节点直传；请使用 HTTPS 节点端点")
+	ErrFileMixedContent            = errors.New("HTTPS 面板不能向 HTTP 节点直传；请在节点设置启用面板代理，或使用 HTTPS 节点端点")
 	ErrFileDownloadRateUnsupported = errors.New("未能确认节点支持实例下载限速，未签发票据；请检查节点连接或更新文件管理组件后重试")
 )
 
@@ -25,6 +25,13 @@ type FileTicket struct {
 	ID        string
 	URL       string
 	ExpiresAt time.Time
+	Proxy     *FileProxyTarget
+}
+
+// FileProxyTarget 保留签票时已经核实的登记和 TLS 身份，不持有节点令牌。
+type FileProxyTarget struct {
+	Registration, Endpoint, Fingerprint string
+	PanelDownloadLimitKiBps             int64
 }
 
 func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bound map[string]any, upload, securePanel bool, now, until time.Time, bytesPerSecond uint64) (FileTicket, error) {
@@ -39,7 +46,8 @@ func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bou
 	req := &pb.CreateTransferRequest{RequestId: newRequestID(), Direction: direction, Path: "./gsm-instance-v1:" + base64.RawURLEncoding.EncodeToString(envelope)}
 	var ticket FileTicket
 	err = s.onNode(ctx, node, func(n store.Node, c *agentclient.Client) error {
-		if securePanel && strings.HasPrefix(n.Endpoint, "http://") {
+		proxy := n.FileProxyEnabled()
+		if securePanel && !proxy && strings.HasPrefix(n.Endpoint, "http://") {
 			return ErrFileMixedContent
 		}
 		ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
@@ -61,6 +69,9 @@ func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bou
 			return errors.New("节点签发的直传票据不属于已认证端点或期限异常，未交付票据")
 		}
 		ticket = FileTicket{ID: id, URL: granted.GetHttpsUrl(), ExpiresAt: expires}
+		if proxy {
+			ticket.Proxy = &FileProxyTarget{Registration: n.Registration, Endpoint: n.Endpoint, Fingerprint: n.Fingerprint, PanelDownloadLimitKiBps: n.PanelDownloadLimitKiBps}
+		}
 		return nil
 	})
 	return ticket, err

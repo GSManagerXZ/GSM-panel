@@ -75,7 +75,7 @@ const OPS_ENTRIES: QuickEntry[] = [
  * 面板设置：
  * 启动配置（监听地址、TLS、数据目录、可信反代）仍由安装入口或环境变量管理，只读展示；
  * 本页只做运维入口与运行环境事实汇总，不保存业务设置。节点级设置
- * （普通用户文件下载限速、端口池等）在各节点详情中维护，写入绑定具体节点 ID。
+ * （文件传输代理、节点与面板下载限速、端口池等）在各节点详情中维护，写入绑定具体节点 ID。
  */
 export function SettingsPage({ onNavigate }: SettingsPageProps) {
   const { status } = useStatus();
@@ -103,7 +103,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
             运行视图与运维入口
           </Tag>
         }
-        description="汇总面板运维快捷入口与当前运行环境事实。星辰加速源是唯一的在线可写设置（只写保存/替换/清除）；节点级设置（如普通用户文件下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
+        description="汇总面板运维快捷入口与当前运行环境事实。星辰加速源是唯一的在线可写设置（只写保存/替换/清除）；节点级设置（如文件传输代理、节点与面板下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
       />
 
       <InlineNotice

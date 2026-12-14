@@ -29,6 +29,7 @@ func TestInstanceFileTransferWireScopeAndMixedContent(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	end := now.Add(30 * time.Second)
 	id := strings.Repeat("a", 32)
+	endpoint := "http://node.example.com"
 	calls := 0
 	c := &agentclient.Client{Transfers: fileTransferStub{create: func(req *pb.CreateTransferRequest) (*pb.TransferAccess, error) {
 		calls++
@@ -45,17 +46,21 @@ func TestInstanceFileTransferWireScopeAndMixedContent(t *testing.T) {
 		if !found || err != nil || json.Unmarshal(data, &envelope) != nil || envelope.Scope["generation"] != "g1" || envelope.Path != "地图/world.dat" || envelope.ExpiresAt != end.Unix() {
 			t.Fatalf("节点收到的直传作用域不完整：%+v", envelope)
 		}
-		return &pb.TransferAccess{TransferId: id, HttpsUrl: "http://node.local/gsm/file-transfer/" + id + "/" + strings.Repeat("b", 32), ExpiresAtUnixSeconds: end.Unix()}, nil
+		return &pb.TransferAccess{TransferId: id, HttpsUrl: endpoint + "/gsm/file-transfer/" + id + "/" + strings.Repeat("b", 32), ExpiresAtUnixSeconds: end.Unix()}, nil
 	}}}
 	s := New(func(_ context.Context, _ string, run func(store.Node, *agentclient.Client) error) error {
-		return run(store.Node{Endpoint: "http://node.local"}, c)
+		return run(store.Node{Endpoint: endpoint, Registration: "test-registration", PanelDownloadLimitKiBps: 128}, c)
 	})
 	scope := map[string]any{"generation": "g1"}
 	if _, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end, 0); !errors.Is(err, ErrFileMixedContent) || calls != 0 {
 		t.Fatal("不能从 HTTPS 面板降级到 HTTP 节点签票", err, calls)
 	}
-	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, false, now, end, 0); err != nil || got.ID != id || calls != 1 {
+	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, false, now, end, 0); err != nil || got.ID != id || got.Proxy != nil || calls != 1 {
 		t.Fatal(got, err, calls)
+	}
+	endpoint = "http://node.local"
+	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end, 0); err != nil || got.ID != id || got.Proxy == nil || got.Proxy.Registration != "test-registration" || got.Proxy.PanelDownloadLimitKiBps != 128 || calls != 2 {
+		t.Fatal("HTTPS 浏览器只访问面板，面板可经明确配置的 HTTP 访问内网节点", got, err, calls)
 	}
 }
 

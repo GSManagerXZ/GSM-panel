@@ -328,8 +328,8 @@ export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: N
   const singleBlocked = singleView && !singleTargetReady;
   const pageTitle = singleView ? (preview.active ? '插件 · 临时预览' : '插件') : '节点管理';
   const pageDescription = singleView
-    ? '单节点模式直接进入目标节点：默认显示插件区，同页可切到资源监控或节点设置维护接入信息、普通用户文件下载限速、端口池与目录起点。写入仍绑定该节点；切换正式模式在页面底部的「节点模式」中完成。'
-    : '实时查看各节点硬件负载、连接状态与接入信息，支持维护下线/恢复、插件管理与节点级文件下载限速。下线只断开本面板连接，不停止 Agent、插件或游戏；升级或安装新插件从「设置 → 升级/安装插件」发起。';
+    ? '单节点模式直接进入目标节点：默认显示「插件」标签，同页可切到「资源监控」或「节点设置」标签维护接入信息、文件传输代理、节点与面板下载限速、端口池与目录起点。写入仍绑定该节点；切换正式模式在页面底部的「节点模式」中完成。'
+    : '实时查看各节点硬件负载、连接状态与接入信息，支持维护下线/恢复、插件管理、文件传输代理与节点级下载限速。下线只断开本面板连接，不停止 Agent、插件或游戏；升级或安装新插件从「设置 → 升级/安装插件」发起。';
 
   const renderRoster = () => (
     <>

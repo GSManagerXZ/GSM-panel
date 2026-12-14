@@ -132,6 +132,7 @@ type Service struct {
 	signal            chan struct{}
 	deleteMu          sync.Mutex
 	deletePreviews    map[string]deleteConfirmation
+	fileProxyTickets  sync.Map // Panel 操作编号 → *fileProxyTicket，只保存未消费的短期票据
 	scheduleStartedAt time.Time
 	scheduleMu        sync.Mutex
 	scheduleWorkers   map[string]struct{}

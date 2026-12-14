@@ -22,6 +22,7 @@ import { NodeFormDialog } from './NodeFormDialog';
 import { PluginSection } from './PluginSection';
 import { PortPoolSection } from './PortPoolSection';
 import { FileDownloadLimitCard } from './FileDownloadLimitCard';
+import { FileTransferProxyCard } from './FileTransferProxyCard';
 import { StatusDot } from '../../components/StatusDot';
 import { NodeResourceOverview } from '../../components/nodeResources/NodeResourceOverview';
 import {
@@ -64,10 +65,11 @@ interface NodeDetailProps {
 export type NodeDetailTab = 'plugins' | 'resources' | 'settings';
 
 /**
- * 节点详情：接入事实、维护下线/恢复、插件维护，以及该节点的普通用户下载限速。
+ * 节点详情：接入事实、维护下线/恢复、插件维护，以及该节点的文件传输代理与下载限速。
  * 详情不进入 URL；返回名册会重新读取状态。插件清单为空不代表节点离线。
  * 单节点模式（含临时预览）下同一页用标签切换插件区与节点设置，插件区为默认目标；
- * 下载限速属于节点设置区，多节点从名册打开详情后同样在该区域维护，写入始终绑定本节点 ID。
+ * 文件传输设置与下载限速属于节点设置区，多节点从名册打开详情后同样在该区域维护，
+ * 写入始终绑定本节点 ID。
  */
 export function NodeDetail({
   nodeId,
@@ -96,7 +98,7 @@ export function NodeDetail({
   const [confirmFailure, setConfirmFailure] = useState<string | null>(null);
   const [tab, setTab] = useState<NodeDetailTab>(initialTab);
   /**
-   * 限速卡在单节点默认的插件标签下不初始化，首次打开「节点设置」后才挂载；
+   * 文件传输设置与限速卡在单节点默认的插件标签下不初始化，首次打开「节点设置」后才挂载；
    * 之后切回插件只隐藏、不卸载，草稿与保存核对状态不会被标签切换清掉。
    * 多节点详情没有标签，进入即挂载。
    */
@@ -444,7 +446,10 @@ export function NodeDetail({
       </Card>
 
       {settingsVisited ? (
-        <FileDownloadLimitCard key={node.id} nodeId={node.id} nodeName={node.name} />
+        <>
+          <FileTransferProxyCard key={`file-transfer-${node.id}`} nodeId={node.id} nodeName={node.name} />
+          <FileDownloadLimitCard key={`download-limit-${node.id}`} nodeId={node.id} nodeName={node.name} />
+        </>
       ) : null}
 
       <Card className={styles.card} title="端口池与实例连接地址">

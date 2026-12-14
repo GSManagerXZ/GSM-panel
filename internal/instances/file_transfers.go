@@ -49,7 +49,7 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	}
 	gateway, ok := s.wire.(fileTransferGateway)
 	if !ok {
-		return FileTransferTicket{}, fileConflict("面板未配置节点文件直传")
+		return FileTransferTicket{}, fileConflict("面板未配置节点文件传输")
 	}
 	defer s.lock(id)()
 	r, bound, err := s.fileRoot(ctx, a, id)
@@ -72,7 +72,7 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 		}
 	}
 	if deadline == nil || deadline.Unix() <= now.Unix() {
-		return FileTransferTicket{}, fileConflict("本次会话或实例授权即将到期，未签发直传票据")
+		return FileTransferTicket{}, fileConflict("本次会话或实例授权即将到期，未签发传输票据")
 	}
 	var bytesPerSecond uint64
 	if in.Direction == "download" && a.User.Role == "user" {
@@ -104,13 +104,18 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	}
 	if inserted, err := s.addFileReceipt(persist, receipt, deadline.Add(15*time.Minute), new(now.Add(fileRenewInterval))); err != nil || !inserted {
 		abandon()
-		return FileTransferTicket{}, fileConflict("无法保存原直传编号，未交付票据")
+		return FileTransferTicket{}, fileConflict("无法保存原传输编号，未交付票据")
 	}
 	s.syncFileTransferTask(persist, receipt)
 	if in.Direction == "upload" {
 		s.fileAudit(persist, receipt, "issueUpload", "issued")
 	}
-	return FileTransferTicket{ID: receipt.ID, URL: granted.URL, ExpiresAt: granted.ExpiresAt}, nil
+	url := granted.URL
+	if granted.Proxy != nil {
+		s.rememberFileProxyTicket(receipt.ID, granted)
+		url = "/api/v1/instances/" + id + "/files/transfers/" + receipt.ID + "/content"
+	}
+	return FileTransferTicket{ID: receipt.ID, URL: url, ExpiresAt: granted.ExpiresAt}, nil
 }
 
 func (s *Service) TransferStatus(ctx context.Context, a Actor, id, operation string) (FileTransferView, error) {
@@ -129,7 +134,7 @@ func (s *Service) TransferStatus(ctx context.Context, a Actor, id, operation str
 		var ok bool
 		r, ok = s.observeFileTransfer(ctx, r)
 		if !ok {
-			return FileTransferView{Status: opReview, BytesTransferred: r.TransferState.BytesTransferred, Message: "直传结果未核实；请查询原编号，不要另行上传"}, s.CheckAccess(ctx, a, id)
+			return FileTransferView{Status: opReview, BytesTransferred: r.TransferState.BytesTransferred, Message: "传输结果未核实；请查询原编号，不要另行上传"}, s.CheckAccess(ctx, a, id)
 		}
 	}
 	return *r.TransferState, s.CheckAccess(ctx, a, id)
@@ -145,7 +150,7 @@ func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt) (fileR
 	node, err := gateway.FileTransferStatus(ctx, r.Node, r.TransferID)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			s.finishFileTransfer(ctx, &r, opReview, "节点已无原直传回执，请在文件列表核对目标")
+			s.finishFileTransfer(ctx, &r, opReview, "节点已无原传输回执，请在文件列表核对目标")
 			return r, true
 		}
 		return r, false
@@ -165,15 +170,15 @@ func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt) (fileR
 	case pb.TransferState_TRANSFER_STATE_COMPLETE:
 		s.finishFileTransfer(ctx, &r, opCompleted, "节点已确认传输完成")
 	case pb.TransferState_TRANSFER_STATE_FAILED:
-		message := "节点未完成直传；请检查网络、目录权限和是否已有同名文件"
+		message := "节点未完成传输；请检查网络、目录权限和是否已有同名文件"
 		if node.GetError() == "实例传输已撤销" {
-			message = "会话、实例授权或节点连接状态已变化，直传已撤销；请核对目标"
+			message = "会话、实例授权或节点连接状态已变化，传输已撤销；请核对目标"
 		}
 		s.finishFileTransfer(ctx, &r, opFailed, message)
 	case pb.TransferState_TRANSFER_STATE_EXPIRED:
-		s.finishFileTransfer(ctx, &r, "expired", "直传票据已过期或已撤销，未确认传输")
+		s.finishFileTransfer(ctx, &r, "expired", "传输票据已过期或已撤销，未确认传输")
 	default:
-		s.finishFileTransfer(ctx, &r, opReview, "节点无法确认直传结果；请刷新列表核对原目标，不要重复提交")
+		s.finishFileTransfer(ctx, &r, opReview, "节点无法确认传输结果；请刷新列表核对原目标，不要重复提交")
 	}
 	return r, true
 }
@@ -183,7 +188,7 @@ func (s *Service) finishFileTransfer(ctx context.Context, r *fileReceipt, outcom
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
 	if err := s.saveFileReceipt(persist, *r, nil); err != nil {
-		s.lifecycleDiagnosticIf(persist, "保存直传状态失败", err)
+		s.lifecycleDiagnosticIf(persist, "保存传输状态失败", err)
 		return
 	}
 	s.syncFileTransferTask(persist, *r)
@@ -222,13 +227,14 @@ func (s *Service) renewFileTransfer(ctx context.Context, id string) {
 	}
 	if !s.fileTransferAuthorized(ctx, r) {
 		// 原实例登记已解除时不联系节点；即使节点重新登记，旧票也只等短租约到期。
+		s.fileProxyTickets.Delete(id)
 		if fresh, err := s.load(ctx, r.Instance); err == nil && fresh.NodeID == r.Node {
 			_ = s.controlFileTransfer(ctx, r, "Revoke")
 			if checked, ok := s.observeFileTransfer(ctx, r); ok && transferFinished(checked.TransferState.Status) {
 				return
 			}
 		}
-		s.finishFileTransfer(ctx, &r, opReview, "直传已停止续租；发布结果未确认，请核对文件")
+		s.finishFileTransfer(ctx, &r, opReview, "传输已停止续租；发布结果未确认，请核对文件")
 		return
 	}
 	r, known := s.observeFileTransfer(ctx, r)
@@ -238,10 +244,10 @@ func (s *Service) renewFileTransfer(ctx context.Context, id string) {
 	if known && s.fileTransferAuthorized(ctx, r) {
 		_ = s.controlFileTransfer(ctx, r, "Renew")
 	}
-	s.lifecycleDiagnosticIf(ctx, "保存直传续租计划失败", s.saveFileReceipt(ctx, r, new(s.now().Add(fileRenewInterval))))
+	s.lifecycleDiagnosticIf(ctx, "保存传输续租计划失败", s.saveFileReceipt(ctx, r, new(s.now().Add(fileRenewInterval))))
 }
 
-// 与实例生命周期独立运行，避免节点游戏查询变慢时堵住文件直传的续租。
+// 与实例生命周期独立运行，避免节点游戏查询变慢时堵住文件传输的续租。
 func (s *Service) runFileReceipts(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -276,7 +282,7 @@ func (s *Service) runFileReceipts(ctx context.Context) {
 			}
 			group.Wait()
 		} else {
-			s.lifecycleDiagnosticIf(ctx, "读取待续租文件直传失败", err)
+			s.lifecycleDiagnosticIf(ctx, "读取待续租文件传输失败", err)
 		}
 		select {
 		case <-ctx.Done():

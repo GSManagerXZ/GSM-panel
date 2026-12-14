@@ -153,25 +153,34 @@ func asciiAlnum(ch rune) bool {
 }
 
 func tlsConfig(fingerprint string) *tls.Config {
-	pin, _ := hex.DecodeString(fingerprint) // 已校验格式。
+	cfg := nodeTLSConfig(fingerprint, "h2")
+	verify := cfg.VerifyConnection
+	cfg.VerifyConnection = func(state tls.ConnectionState) error {
+		if state.NegotiatedProtocol != "h2" {
+			return errors.New("节点 TLS 未协商 HTTP/2")
+		}
+		return verify(state)
+	}
+	return cfg
+}
+
+func nodeTLSConfig(fingerprint, protocol string) *tls.Config {
 	return &tls.Config{
-		MinVersion: tls.VersionTLS12, NextProtos: []string{"h2"},
+		MinVersion: tls.VersionTLS12, NextProtos: []string{protocol},
 		// 仅指纹模式替换系统证书链及主机名校验；crypto/tls 仍校验握手签名。
-		InsecureSkipVerify: len(pin) != 0,
+		InsecureSkipVerify: fingerprint != "",
 		VerifyConnection: func(state tls.ConnectionState) error {
-			if state.NegotiatedProtocol != "h2" {
-				return errors.New("节点 TLS 未协商 HTTP/2")
+			if fingerprint == "" {
+				return nil
 			}
-			if len(pin) != 0 {
-				if len(state.PeerCertificates) != 0 {
-					leaf := sha256.Sum256(state.PeerCertificates[0].Raw)
-					if subtle.ConstantTimeCompare(leaf[:], pin) == 1 {
-						return nil
-					}
+			pin, err := hex.DecodeString(fingerprint)
+			if err == nil && len(state.PeerCertificates) != 0 {
+				leaf := sha256.Sum256(state.PeerCertificates[0].Raw)
+				if subtle.ConstantTimeCompare(leaf[:], pin) == 1 {
+					return nil
 				}
-				return errors.New("节点 TLS 证书与配置的 SHA-256 指纹不匹配")
 			}
-			return nil
+			return errors.New("节点 TLS 证书与配置的 SHA-256 指纹不匹配")
 		},
 	}
 }

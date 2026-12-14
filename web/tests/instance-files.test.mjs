@@ -8,6 +8,7 @@ import {
   clampWindowRect,
   defaultWindowRect,
   describeFileEntry,
+  directTransferUrl,
   filterAndSortEntries,
   formatExactBytes,
   formatFileSize,
@@ -20,9 +21,10 @@ import {
   preserveTextFormat,
   requestId,
   resizeWindowRect,
+  resolveTransferUrl,
   scopeChanged,
   textFormat,
-  transferUrl,
+  transferUploadInit,
   validName,
 } from '../src/pages/instances/detail/files/model.ts';
 
@@ -70,15 +72,74 @@ test('操作编号是独立的 UUID v4', () => {
 
 test('节点票据仅接受明确的 HTTP(S)，HTTPS 页面不降级', () => {
   globalThis.location = { protocol: 'http:' };
-  assert.equal(transferUrl('http://node.example:8000/file?ticket=abc'), 'http://node.example:8000/file?ticket=abc');
-  assert.throws(() => transferUrl('javascript:alert(1)'));
-  assert.throws(() => transferUrl('http://user:pass@node.example/'));
-  assert.throws(() => transferUrl('http://node.example/#secret'));
-  assert.throws(() => transferUrl('http://node.example/ bad'));
-  assert.throws(() => transferUrl('http:\\node.example/path'));
+  assert.equal(directTransferUrl('http://node.example:8000/file?ticket=abc'), 'http://node.example:8000/file?ticket=abc');
+  assert.throws(() => directTransferUrl('javascript:alert(1)'));
+  assert.throws(() => directTransferUrl('http://user:pass@node.example/'));
+  assert.throws(() => directTransferUrl('http://node.example/#secret'));
+  assert.throws(() => directTransferUrl('http://node.example/ bad'));
+  assert.throws(() => directTransferUrl('http:\\node.example/path'));
+  assert.throws(() => directTransferUrl('http://['));
   globalThis.location = { protocol: 'https:' };
-  assert.throws(() => transferUrl('http://node.example/'));
-  assert.equal(transferUrl('https://node.example/file'), 'https://node.example/file');
+  assert.throws(() => directTransferUrl('http://node.example/'));
+  assert.equal(directTransferUrl('https://node.example/file'), 'https://node.example/file');
+});
+
+test('面板代理票据只接受绑定当前实例与本次编号的严格同源路径', () => {
+  const binding = { instanceId: 'inst-1', transferId: 'op-2' };
+  const path = '/api/v1/instances/inst-1/files/transfers/op-2/content';
+  assert.deepEqual(resolveTransferUrl(path, binding), { mode: 'proxy', url: path });
+
+  globalThis.location = { protocol: 'http:' };
+  assert.deepEqual(resolveTransferUrl('http://node.example/ticket?ticket=abc', binding), {
+    mode: 'direct',
+    url: 'http://node.example/ticket?ticket=abc',
+  });
+
+  for (const bad of [
+    '/api/v1/instances/inst-2/files/transfers/op-2/content',
+    '/api/v1/instances/inst-1/files/transfers/op-3/content',
+    '/api/v1/instances/inst-1/files/transfers/op-2/content/',
+    '/api/v1/instances/inst-1/files/transfers/op-2/content?download=1',
+    '/api/v1/instances/inst-1/files/transfers/op-2/content#frag',
+    '//api/v1/instances/inst-1/files/transfers/op-2/content',
+    '/api/v1/instances/inst-1/files/transfers/op-2/content/../content',
+    '/api/v1/instances/inst-1/files/transfers/op-2/content%2F',
+    '/API/v1/instances/inst-1/files/transfers/op-2/content',
+    '/api/v1/instances/inst-1/files/other/op-2/content',
+    '/api/v1/instances/inst-1/files/transfers/op-2/content\t',
+    '/api/v1/instances/inst-1/files/transfers/op-2/content\\x',
+    '/api/v1/instances/inst-1/files/transfers/%6fp-2/content',
+  ]) {
+    assert.throws(() => resolveTransferUrl(bad, binding), /编号|不匹配|无效/);
+  }
+
+  assert.throws(() => resolveTransferUrl(path, { instanceId: '', transferId: 'op-2' }), /编号/);
+  assert.throws(() => resolveTransferUrl(path, { instanceId: 'inst-1', transferId: 'op/2' }), /编号/);
+  assert.throws(() => resolveTransferUrl(path, { instanceId: 'inst-1', transferId: 'op?2' }), /编号/);
+  assert.throws(
+    () =>
+      resolveTransferUrl('/api/v1/instances/../files/transfers/op-2/content', {
+        instanceId: '..',
+        transferId: 'op-2',
+      }),
+    /编号/,
+  );
+});
+
+test('代理上传携带同源会话 Cookie，直连上传仍不带凭据且禁止重定向', () => {
+  assert.deepEqual(transferUploadInit({ mode: 'proxy', url: '/api/v1/instances/inst-1/files/transfers/op-2/content' }), {
+    method: 'PUT',
+    credentials: 'same-origin',
+    mode: 'same-origin',
+    redirect: 'error',
+  });
+  assert.deepEqual(transferUploadInit({ mode: 'direct', url: 'http://node.example/ticket' }), {
+    method: 'PUT',
+    credentials: 'omit',
+    mode: 'cors',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+  });
 });
 
 test('文件大小解析与人类可读格式化处理非法值和单位边界', () => {

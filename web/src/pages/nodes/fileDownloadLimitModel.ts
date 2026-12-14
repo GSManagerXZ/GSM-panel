@@ -1,7 +1,8 @@
 /**
- * 节点详情中「普通用户文件下载限速」的纯逻辑。
+ * 节点详情中「节点下载限速」的纯逻辑。
  * 契约固定为按节点保存的 0..2147483647 整数 KiB/s，0 表示不限速；这里不发起请求，便于直接单测。
- * 设置只影响该节点普通用户新签发的实例文件下载（浏览器与 MCP 共用签票），按每笔计算。
+ * 设置只影响该节点普通用户新签发的实例文件下载（浏览器与 MCP 共用签票），按每笔计算；
+ * 面板代理开启时限制节点→面板，关闭时直接限制节点→用户。
  */
 
 export const USER_FILE_DOWNLOAD_LIMIT_KIBPS_MAX = 2_147_483_647;
@@ -68,12 +69,14 @@ export function formatFileDownloadLimit(value: number): string {
   return `${String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} KiB/s`;
 }
 
-/** 说明本次设置实际影响什么：只限本节点新签发的普通用户下载，不涉及管理员或已发票据。 */
+/** 说明本次设置实际影响什么：只限本节点新签发的普通用户下载；面板代理决定限制的是哪一段链路。 */
 export function fileDownloadLimitEffectText(value: number): string {
+  const scope =
+    '面板代理开启时，本上限作用于节点→面板的普通用户下载；关闭时代理不参与，直接作用于节点→用户。';
   if (value === 0) {
-    return '本节点新签发的普通用户实例文件下载不限速（含 MCP）；已签发下载、超级管理下载、上传与 Steam 下载不受影响。';
+    return `本节点新签发的普通用户实例文件下载不限速（含 MCP）；${scope}已签发下载、超级管理下载、上传与 Steam 下载不受影响。`;
   }
-  return `本节点新签发的普通用户实例文件下载（含 MCP）每笔限制为 ${formatFileDownloadLimit(value)}；已签发下载、超级管理下载、上传与 Steam 下载不受影响。`;
+  return `本节点新签发的普通用户实例文件下载（含 MCP）每笔限制为 ${formatFileDownloadLimit(value)}；${scope}已签发下载、超级管理下载、上传与 Steam 下载不受影响。`;
 }
 
 export function isFileDownloadLimitDirty(
