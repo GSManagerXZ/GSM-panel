@@ -209,7 +209,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	for _, tool := range []string{
 		"listGameDeploymentTypes", "getSteamDeploymentCatalog", "probeSteamDeployment", "deploySteamGame", "maintainSteamGame",
 		"getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount", "deleteSteamAccount",
-		"getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs",
+		"getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs", "getInstanceTerminalOutput", "sendInstanceConsoleCommand",
 	} {
 		if !slices.Contains(tools, tool) {
 			t.Fatalf("Steam 部署与实例日志工具缺失：%s", tool)
@@ -333,7 +333,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 			t.Fatal("本轮未给配置文件新增 MCP 权限", tool)
 		}
 	}
-	presetCall := func(key, tool string, args map[string]any, want int) map[string]any {
+	toolCall := func(key, tool string, args map[string]any, want int) map[string]any {
 		t.Helper()
 		code, out := call(key, 25, tool, args)
 		result, _ := out["result"].(map[string]any)
@@ -344,33 +344,33 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		body, _ := structured["body"].(map[string]any)
 		return body
 	}
-	presetCall(ordinaryKey.Key, "listGamePresets", map[string]any{}, 200)
+	toolCall(ordinaryKey.Key, "listGamePresets", map[string]any{}, 200)
 	presetBody := map[string]any{"requestId": batchID, "typeName": "测试游戏", "displayName": "局部测试", "version": "1", "files": []map[string]any{{"id": "settings", "path": "settings.json", "parser": "json", "description": "不进入审计的正文样本"}}}
 	presetArgs := map[string]any{"body": presetBody}
-	presetCall(ordinaryKey.Key, "createLocalGamePreset", presetArgs, 403)
-	preset := presetCall(adminKey.Key, "createLocalGamePreset", presetArgs, 201)
+	toolCall(ordinaryKey.Key, "createLocalGamePreset", presetArgs, 403)
+	preset := toolCall(adminKey.Key, "createLocalGamePreset", presetArgs, 201)
 	presetID, _ := preset["id"].(string)
-	if !strings.HasPrefix(presetID, "local:") || presetCall(adminKey.Key, "createLocalGamePreset", presetArgs, 201)["id"] != presetID {
+	if !strings.HasPrefix(presetID, "local:") || toolCall(adminKey.Key, "createLocalGamePreset", presetArgs, 201)["id"] != presetID {
 		t.Fatal("本地预设未按原请求幂等")
 	}
 	pathParams := map[string]any{"id": presetID}
 	read := map[string]any{"pathParams": pathParams}
-	presetCall(ordinaryKey.Key, "getGamePreset", read, 200)
+	toolCall(ordinaryKey.Key, "getGamePreset", read, 200)
 	delete(presetBody, "requestId")
 	presetBody["expectedVersion"] = 1
 	presetBody["version"] = "2"
 	edit := map[string]any{"pathParams": pathParams, "body": presetBody}
-	presetCall(ordinaryKey.Key, "updateLocalGamePreset", edit, 403)
-	presetCall(adminKey.Key, "updateLocalGamePreset", edit, 200)
-	if got := presetCall(adminKey.Key, "updateLocalGamePreset", edit, 409); got["currentVersion"] != float64(2) {
+	toolCall(ordinaryKey.Key, "updateLocalGamePreset", edit, 403)
+	toolCall(adminKey.Key, "updateLocalGamePreset", edit, 200)
+	if got := toolCall(adminKey.Key, "updateLocalGamePreset", edit, 409); got["currentVersion"] != float64(2) {
 		t.Fatal(got)
 	}
 	archive := map[string]any{"pathParams": pathParams, "body": map[string]any{"expectedVersion": 2}}
-	presetCall(ordinaryKey.Key, "archiveLocalGamePreset", archive, 403)
-	if got := presetCall(adminKey.Key, "archiveLocalGamePreset", archive, 200); got["archived"] != true {
+	toolCall(ordinaryKey.Key, "archiveLocalGamePreset", archive, 403)
+	if got := toolCall(adminKey.Key, "archiveLocalGamePreset", archive, 200); got["archived"] != true {
 		t.Fatal(got)
 	}
-	if got := presetCall(ordinaryKey.Key, "getGamePreset", read, 200); got["archived"] != true {
+	if got := toolCall(ordinaryKey.Key, "getGamePreset", read, 200); got["archived"] != true {
 		t.Fatal(got)
 	}
 	entries, err = auditStore.List(t.Context(), admin.ID, 0, 10)
@@ -383,6 +383,39 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 			t.Fatal(entry, err)
 		}
 	}
+	// 无节点的受配实例仍能通过 MCP 鉴权。撤销分配后读写均不可见。
+	for _, test := range []struct {
+		body, origin string
+		want         int
+	}{
+		{`{"text":"test"}`, "", 403},
+		{`{"text":"test","runId":null}`, "https://example.com", 400},
+		{`{"text":"test","unexpected":true}`, "https://example.com", 400},
+		{"{\"text\":\"\xff\"}", "https://example.com", 400},
+		{`{"text":"test"}`, "https://example.com", 503},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "https://example.com/api/v1/instances/"+instance.ID+"/console-input", strings.NewReader(test.body))
+		req.AddCookie(&http.Cookie{Name: "gsm_session", Value: ordinarySession})
+		req.Header.Set("Origin", test.origin)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		if response.Code != test.want {
+			t.Fatalf("console-input: %d %s", response.Code, response.Body)
+		}
+	}
+	commandArgs := map[string]any{"pathParams": logArgs["pathParams"], "body": map[string]any{"text": "say test"}}
+	toolCall(ordinaryKey.Key, "getInstanceTerminalOutput", logArgs, 400)
+	toolCall(ordinaryKey.Key, "sendInstanceConsoleCommand", commandArgs, 503)
+	instance.MemberIDs = nil
+	encoded, err = json.Marshal(instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.SaveInstance(t.Context(), instance.ID, instance.NodeID, instance.Provider, instance.RemoteID, encoded); err != nil {
+		t.Fatal(err)
+	}
+	toolCall(ordinaryKey.Key, "getInstanceTerminalOutput", logArgs, 404)
+	toolCall(ordinaryKey.Key, "sendInstanceConsoleCommand", commandArgs, 404)
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}

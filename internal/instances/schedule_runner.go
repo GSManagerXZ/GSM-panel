@@ -516,9 +516,7 @@ func (s *Service) dispatchScheduleCommand(ctx context.Context, plan store.Instan
 	}
 	mode := caps.ByMode[snapshot.RunMode]
 	terminal := snapshot.RunMode == "pty" || snapshot.RunMode == "docker"
-	gateway, terminalGateway := s.wire.(interface {
-		SendTerminalCommand(context.Context, string, string, string, string, string) (uint64, error)
-	})
+	gateway, terminalGateway := s.wire.(terminalSender)
 	if terminal {
 		if !mode.SendCommand || !snapshot.Terminal || !terminalGateway {
 			return s.cancelScheduleTail(ctx, plan, row, run, "当前运行未提供可核实的终端输入通道，命令未发送")
@@ -805,7 +803,7 @@ func (s *Service) completeScheduleCommand(ctx context.Context, plan store.Instan
 	if result.State == "unknown" && !result.TerminalUnknown {
 		return s.settleScheduleRun(ctx, plan, row, run, "needsReview", "输入任务结果未知；继续查询原编号，不会重发")
 	}
-	delivery := scheduleCommandDelivery(result.Result, run.RemoteID, run.RunID, run.Actions[run.Cursor].Text)
+	delivery := nativeCommandDelivery(result.Result, run.RemoteID, run.RunID, run.Actions[run.Cursor].Text)
 	var saved error
 	switch {
 	case result.State == "succeeded" && delivery == "written":
@@ -838,7 +836,7 @@ func (s *Service) completeScheduleStep(ctx context.Context, plan store.InstanceS
 	return s.saveScheduleRun(ctx, row, run)
 }
 
-func scheduleCommandDelivery(result map[string]any, instanceID, runID, text string) string {
+func nativeCommandDelivery(result map[string]any, instanceID, runID, text string) string {
 	if result == nil || result["instanceId"] != instanceID || result["runId"] != runID {
 		return "unknown"
 	}

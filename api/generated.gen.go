@@ -284,6 +284,45 @@ func (e InstanceConfigNetworkMode) Valid() bool {
 	}
 }
 
+// Defines values for InstanceConsoleInputResultDelivery.
+const (
+	InstanceConsoleInputResultDeliveryAccepted    InstanceConsoleInputResultDelivery = "accepted"
+	InstanceConsoleInputResultDeliveryNeedsReview InstanceConsoleInputResultDelivery = "needsReview"
+)
+
+// Valid indicates whether the value is a known member of the InstanceConsoleInputResultDelivery enum.
+func (e InstanceConsoleInputResultDelivery) Valid() bool {
+	switch e {
+	case InstanceConsoleInputResultDeliveryAccepted:
+		return true
+	case InstanceConsoleInputResultDeliveryNeedsReview:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceConsoleInputResultMode.
+const (
+	InstanceConsoleInputResultModeDocker InstanceConsoleInputResultMode = "docker"
+	InstanceConsoleInputResultModeNative InstanceConsoleInputResultMode = "native"
+	InstanceConsoleInputResultModePty    InstanceConsoleInputResultMode = "pty"
+)
+
+// Valid indicates whether the value is a known member of the InstanceConsoleInputResultMode enum.
+func (e InstanceConsoleInputResultMode) Valid() bool {
+	switch e {
+	case InstanceConsoleInputResultModeDocker:
+		return true
+	case InstanceConsoleInputResultModeNative:
+		return true
+	case InstanceConsoleInputResultModePty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceCreateInputDirectoryView.
 const (
 	InstanceCreateInputDirectoryViewFile InstanceCreateInputDirectoryView = "file"
@@ -1019,6 +1058,24 @@ func (e InstanceScheduleStepType) Valid() bool {
 	case InstanceScheduleStepTypeStart:
 		return true
 	case InstanceScheduleStepTypeStop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceTerminalOutputPageMode.
+const (
+	InstanceTerminalOutputPageModeDocker InstanceTerminalOutputPageMode = "docker"
+	InstanceTerminalOutputPageModePty    InstanceTerminalOutputPageMode = "pty"
+)
+
+// Valid indicates whether the value is a known member of the InstanceTerminalOutputPageMode enum.
+func (e InstanceTerminalOutputPageMode) Valid() bool {
+	switch e {
+	case InstanceTerminalOutputPageModeDocker:
+		return true
+	case InstanceTerminalOutputPageModePty:
 		return true
 	default:
 		return false
@@ -2700,6 +2757,57 @@ type InstanceConnection struct {
 	Split *bool `json:"split,omitempty"`
 }
 
+// InstanceConsoleInput defines model for InstanceConsoleInput.
+type InstanceConsoleInput struct {
+	// RequestId 省略时自动生成。仅原生受管输入任务支持按此编号幂等。
+	RequestId *openapi_types.UUID `json:"requestId,omitempty"`
+
+	// RunId 须与正在运行的代次相同，省略时绑定当前代次。
+	RunId *openapi_types.UUID `json:"runId,omitempty"`
+
+	// Text 单行 UTF-8，1 到 4095 字节，禁止 NUL、CR、LF。
+	Text string `json:"text"`
+}
+
+// InstanceConsoleInputResult defines model for InstanceConsoleInputResult.
+type InstanceConsoleInputResult struct {
+	// BytesWritten 节点确认接收的字节数，含自动补入的行尾。结果不明时省略。
+	BytesWritten *int `json:"bytesWritten,omitempty"`
+
+	// Chunks 确认接收后短时采集的终端输出，最多 32 KiB。
+	Chunks *[]InstanceTerminalOutputChunk `json:"chunks,omitempty"`
+
+	// Delivery accepted 表示节点已接收，needsReview 表示结果未确认，禁止自动重发。
+	Delivery InstanceConsoleInputResultDelivery `json:"delivery"`
+
+	// ExitCode 退出帧提供的退出码。
+	ExitCode *int32 `json:"exitCode,omitempty"`
+
+	// Exited 采集期间收到退出帧。
+	Exited *bool `json:"exited,omitempty"`
+
+	// Mode 该代次的实际运行方式。
+	Mode InstanceConsoleInputResultMode `json:"mode"`
+
+	// NextAfterSequence 与 runId 一起用于续读终端输出。
+	NextAfterSequence *string `json:"nextAfterSequence,omitempty"`
+
+	// OutputTruncated 下一块超出采集字节上限。
+	OutputTruncated *bool `json:"outputTruncated,omitempty"`
+
+	// RequestId 本次输入的请求 UUID。
+	RequestId openapi_types.UUID `json:"requestId"`
+
+	// RunId 本次操作绑定的运行代次 UUID。
+	RunId openapi_types.UUID `json:"runId"`
+}
+
+// InstanceConsoleInputResultDelivery accepted 表示节点已接收，needsReview 表示结果未确认，禁止自动重发。
+type InstanceConsoleInputResultDelivery string
+
+// InstanceConsoleInputResultMode 该代次的实际运行方式。
+type InstanceConsoleInputResultMode string
+
 // InstanceCreateInput defines model for InstanceCreateInput.
 type InstanceCreateInput struct {
 	Assignment InstanceInitialAssignment `json:"assignment"`
@@ -3665,6 +3773,45 @@ type InstanceScheduleUpdateInput struct {
 	// Version 当前任务版本；冲突时不会覆盖新规则。
 	Version int64 `json:"version"`
 }
+
+// InstanceTerminalOutputChunk defines model for InstanceTerminalOutputChunk.
+type InstanceTerminalOutputChunk struct {
+	// DataBase64 按原始终端字节编码的 Base64 数据。
+	DataBase64 []byte `json:"dataBase64"`
+
+	// Sequence 本块输出序号，按无符号十进制字符串传递。
+	Sequence string `json:"sequence"`
+}
+
+// InstanceTerminalOutputPage defines model for InstanceTerminalOutputPage.
+type InstanceTerminalOutputPage struct {
+	// Chunks 按序号递增的输出块，无输出时为空数组。
+	Chunks []InstanceTerminalOutputChunk `json:"chunks"`
+
+	// Complete 是否已读到该代次的退出帧。
+	Complete bool `json:"complete"`
+
+	// ExitCode 节点退出帧提供的退出码，未知时省略。
+	ExitCode *int32 `json:"exitCode,omitempty"`
+
+	// Gap 是否有历史输出已从缓冲中移除。
+	Gap bool `json:"gap"`
+
+	// HasMore 尚未读到退出帧，空页也可能有后续输出。
+	HasMore bool `json:"hasMore"`
+
+	// Mode 该代次的实际运行方式。
+	Mode InstanceTerminalOutputPageMode `json:"mode"`
+
+	// NextAfterSequence 下页的 afterSeq，与本页 runId 一起使用。
+	NextAfterSequence string `json:"nextAfterSequence"`
+
+	// RunId 本次操作绑定的运行代次 UUID。
+	RunId openapi_types.UUID `json:"runId"`
+}
+
+// InstanceTerminalOutputPageMode 该代次的实际运行方式。
+type InstanceTerminalOutputPageMode string
 
 // InstanceView defines model for InstanceView.
 type InstanceView struct {
@@ -5939,6 +6086,18 @@ type GetInstanceTerminalParams struct {
 	RunId InstanceRunQuery `form:"runId" json:"runId"`
 }
 
+// GetInstanceTerminalOutputParams defines parameters for GetInstanceTerminalOutput.
+type GetInstanceTerminalOutputParams struct {
+	// RunId 指定运行代次 UUID，省略时读取当前或最近一代。
+	RunId *openapi_types.UUID `form:"runId,omitempty" json:"runId,omitempty"`
+
+	// AfterSeq 须同时提供 runId，省略从 0 开始。
+	AfterSeq *string `form:"afterSeq,omitempty" json:"afterSeq,omitempty"`
+
+	// WaitMs 等待首块输出的毫秒数，默认 500。
+	WaitMs *int `form:"waitMs,omitempty" json:"waitMs,omitempty"`
+}
+
 // ListMyAuditParams defines parameters for ListMyAudit.
 type ListMyAuditParams struct {
 	// Before 使用上一页的 nextBefore 查询编号小于该值的记录；首屏省略。
@@ -6088,6 +6247,9 @@ type EditInstanceJSONRequestBody = InstanceEditInput
 
 // SetInstanceAssignmentJSONRequestBody defines body for SetInstanceAssignment for application/json ContentType.
 type SetInstanceAssignmentJSONRequestBody = InstanceAssignmentInput
+
+// SendInstanceConsoleCommandJSONRequestBody defines body for SendInstanceConsoleCommand for application/json ContentType.
+type SendInstanceConsoleCommandJSONRequestBody = InstanceConsoleInput
 
 // DeleteInstanceJSONRequestBody defines body for DeleteInstance for application/json ContentType.
 type DeleteInstanceJSONRequestBody = InstanceDeleteInput
@@ -6348,6 +6510,9 @@ type ServerInterface interface {
 	// SetInstanceAssignment 保存实例分配和到期策略
 	// (PUT /api/v1/instances/{id}/assignment)
 	SetInstanceAssignment(c *gin.Context, id InstancePath)
+	// SendInstanceConsoleCommand 向运行中实例发送控制台命令
+	// (POST /api/v1/instances/{id}/console-input)
+	SendInstanceConsoleCommand(c *gin.Context, id InstancePath)
 	// DeleteInstance 确认删除实例
 	// (POST /api/v1/instances/{id}/delete)
 	DeleteInstance(c *gin.Context, id InstancePath)
@@ -6429,6 +6594,9 @@ type ServerInterface interface {
 	// GetInstanceTerminal 接回当前运行的网页终端
 	// (GET /api/v1/instances/{id}/terminal)
 	GetInstanceTerminal(c *gin.Context, id InstancePath, params GetInstanceTerminalParams)
+	// GetInstanceTerminalOutput 分页读取 Docker 或 PTY 终端输出
+	// (GET /api/v1/instances/{id}/terminal-output)
+	GetInstanceTerminalOutput(c *gin.Context, id InstancePath, params GetInstanceTerminalOutputParams)
 	// ListAPIKeys 读取当前用户的 API Key 元数据
 	// (GET /api/v1/keys)
 	ListAPIKeys(c *gin.Context)
@@ -7367,6 +7535,31 @@ func (siw *ServerInterfaceWrapper) SetInstanceAssignment(c *gin.Context) {
 	siw.Handler.SetInstanceAssignment(c, id)
 }
 
+// SendInstanceConsoleCommand operation middleware
+func (siw *ServerInterfaceWrapper) SendInstanceConsoleCommand(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SendInstanceConsoleCommand(c, id)
+}
+
 // DeleteInstance operation middleware
 func (siw *ServerInterfaceWrapper) DeleteInstance(c *gin.Context) {
 
@@ -8216,6 +8409,58 @@ func (siw *ServerInterfaceWrapper) GetInstanceTerminal(c *gin.Context) {
 	}
 
 	siw.Handler.GetInstanceTerminal(c, id, params)
+}
+
+// GetInstanceTerminalOutput operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceTerminalOutput(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetInstanceTerminalOutputParams
+
+	// ------------- Optional query parameter "runId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runId", c.Request.URL.Query(), &params.RunId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "afterSeq" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "afterSeq", c.Request.URL.Query(), &params.AfterSeq, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter afterSeq: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "waitMs" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "waitMs", c.Request.URL.Query(), &params.WaitMs, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter waitMs: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceTerminalOutput(c, id, params)
 }
 
 // ListAPIKeys operation middleware
@@ -10107,6 +10352,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.GetNodeInstanceOptions)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.SetNodeInstanceOptions)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-directories", wrapper.ListNodeInstanceDirectories)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/terminal-output", wrapper.GetInstanceTerminalOutput)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/console-input", wrapper.SendInstanceConsoleCommand)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/terminal", wrapper.GetInstanceTerminal)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/resources", wrapper.GetInstanceResources)
 	router.GET(options.BaseURL+"/api/v1/panel/node-mode", wrapper.GetPanelNodeMode)
