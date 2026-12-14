@@ -49,11 +49,11 @@
 ## 4. Steam 部署与维护
 
 1. 确认目标节点、游戏和实例名称。`getSteamDeploymentCatalog` 的 `query.nodeId` 必须是该节点；`ready: false` 则读 `blockers`。Windows 仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取清单。Linux 缺少 Steam 项目镜像时请管理员在目标节点「环境管理」准备；MCP 不拉取镜像。
-2. 用清单的 `marketGameId`、`anonymous`、`startCommand`、`launchWarning`、`networkModes` 和 `defaultNetworkMode` 确认可运行配置及风险。默认启动命令为空时确认实际命令，不猜参数；命令只用于最终实例，不经隐式 Shell，不改变 SteamCMD。匿名不适用则用 `listSteamAccounts` 核实目标节点可用账号，显式传 `login: {mode: "account", accountId}`。需要公开分支时用 `getSteamBranches` 按同节点和游戏 ID/AppID 查询；旧能力可返回 `fallback: "manual"`，仅在确认节点支持指定分支时手填已知公开分支；不传私有分支密码。省略 `branch` 使用默认主线，显式 `public` 切回或锁定主线。
+2. 用清单的 `marketGameId`、`anonymous`、`startCommand`、`launchWarning`、`networkModes` 和 `defaultNetworkMode` 确认可运行配置及风险。默认启动命令为空时确认实际命令，不猜参数；命令只用于最终实例，不经隐式 Shell，不改变 SteamCMD。匿名不适用则用 `listSteamAccounts` 核实目标节点可用账号，显式传 `login: {mode: "account", accountId}`。需要公开分支时用 `getSteamBranches`，在 `query` 传同一 `nodeId` 和 `appId` 只读查询；可能返回 `fallback: "manual"`，仅在确认节点支持指定分支时手填已知公开分支。不传私有分支密码。`deploySteamGame` 省略 `branch` 时使用默认主线。
 3. 用户确认目标独立目录和启动配置后调用 `deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory` 及适用选项。按目录约定使用宿主路径或文件视图，Steam 游戏文件在该目录的 `server` 子目录。Linux 依清单默认（单节点优先可用 Host，多节点有 Bridge 时默认 Bridge）；没有默认时显式选 `networkMode`，不可自动改成 Host。Windows 不传 Docker 网络字段。
 4. 用 `getSteamDeploymentOperation` 的 `pathParams.operationId` 查原 `requestId`。读 `progress.phase` 及可信字节数；Linux 首装下载后可能另行校验，不能把下载完或节点任务结束当成实例已创建。`pending` / `running` / `savingInstance` 继续查，`failed` / `cancelled` 报告原因，`needsReview` 不重发。仅在 `phase: "succeeded"` 并取得 `instanceId` 后确认停止态实例已登记。
 5. 仅在用户要求开服时，按第 6 节启动、查电源操作与同代次游戏输出。Linux Host 使用宿主端口；Bridge 核对实际保存的端口映射。只有看到对应游戏明确就绪的输出或其他可靠游戏级证据才报告已开服。
-6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、原新操作 UUID 和 `update` / `validate` / `reinstall`。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行，省略分支保持原值。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
+6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、原新操作 UUID 和 `update` / `validate` / `reinstall`。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行。省略 `branch` 保持原值，显式传 `"public"` 切回默认主线。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
 
 ## 5. Minecraft Java：原生部署（非 Docker）
 

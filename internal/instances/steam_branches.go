@@ -254,15 +254,8 @@ func (s *Service) SteamBranches(ctx context.Context, a Actor, nodeID, appID, mar
 		if err := a.check(true); err != nil {
 			return SteamBranchesView{}, err
 		}
-		current, err := s.db.Node(ctx, node.ID)
-		if err != nil {
+		if err := s.checkSteamBranchNode(ctx, node); err != nil {
 			return SteamBranchesView{}, err
-		}
-		if current.Registration != node.Registration {
-			return SteamBranchesView{}, fmt.Errorf("%w：%w", ErrConflict, instancewire.ErrRegistrationChanged)
-		}
-		if current.Maintenance {
-			return SteamBranchesView{}, store.ErrNodeMaintenance
 		}
 		if flight.err != nil {
 			return SteamBranchesView{}, flight.err
@@ -272,6 +265,20 @@ func (s *Service) SteamBranches(ctx context.Context, a Actor, nodeID, appID, mar
 		s.detachSteamBranchFlight(key, flight)
 		return SteamBranchesView{}, ctx.Err()
 	}
+}
+
+func (s *Service) checkSteamBranchNode(ctx context.Context, node store.Node) error {
+	current, err := s.db.Node(ctx, node.ID)
+	if err != nil {
+		return err
+	}
+	if current.Registration != node.Registration {
+		return fmt.Errorf("%w：%w", ErrConflict, instancewire.ErrRegistrationChanged)
+	}
+	if current.Maintenance {
+		return store.ErrNodeMaintenance
+	}
+	return nil
 }
 
 // detachSteamBranchFlight 在调用方离开时退出在途查询；无人等待时取消节点查询，释放节点名额。
@@ -841,6 +848,11 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 			return SteamBranchesView{}, ctx.Err()
 		}
 		return SteamBranchesView{}, fmt.Errorf("%w：查询 Steam 公开分支超时，请稍后重试或手动输入分支名称", ErrConflict)
+	}
+	// 环境检查和排队期间节点可能重新登记。取得名额后先复核登记，再处理 pending。
+	// 同节点的所有 pending 写入（包括后台清理）都在释放名额前完成。
+	if err := s.checkSteamBranchNode(queryCtx, node); err != nil {
+		return SteamBranchesView{}, err
 	}
 	if err := s.verifyPendingSteamBranch(ctx, queryCtx, gw, node, canReconcile); err != nil {
 		return SteamBranchesView{}, err
