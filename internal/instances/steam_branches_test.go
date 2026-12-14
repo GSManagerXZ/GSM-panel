@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/steampics"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -3064,4 +3066,292 @@ func TestSteamBranchesTerminalUnknownPendingReconcile(t *testing.T) {
 			})
 		}
 	})
+}
+
+type fastFetcherFunc func(context.Context, []uint32) (map[uint32]steampics.AppBranches, error)
+
+func (f fastFetcherFunc) FetchApps(ctx context.Context, ids []uint32) (map[uint32]steampics.AppBranches, error) {
+	return f(ctx, ids)
+}
+
+func TestSteamCMSharedCacheAndRefresh(t *testing.T) {
+	s, w, a, node, advance := steamBranchFixture(t)
+	ctx := t.Context()
+	other := store.Node{ID: "another", Name: "second", Endpoint: "localhost:14945", Token: "test"}
+	if err := s.db.AddNode(ctx, other, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	release := make(chan struct{})
+	started := make(chan struct{})
+	s.SetSteamBranchFastFetcher(fastFetcherFunc(func(ctx context.Context, ids []uint32) (map[uint32]steampics.AppBranches, error) {
+		n := calls.Add(1)
+		if n == 2 {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		build := []string{"", "old", "new", "forced"}[n]
+		return map[uint32]steampics.AppBranches{90: {PublicBuildID: build, Branches: []steampics.Branch{{Name: "public", BuildID: build}}}}, nil
+	}))
+	check := func(id, build string, refresh, cached bool) {
+		t.Helper()
+		v, err := s.SteamBranches(ctx, a, id, "90", "", refresh)
+		if err != nil || v.NodeID != id || v.Cached != cached || !v.Supported || !v.Available || v.PublicBuildID != build || v.Branches[0].Name != "public" {
+			t.Fatalf("%+v %v", v, err)
+		}
+		v.Branches[0].Name = "changed"
+	}
+	check(node, "old", false, false)
+	check(other.ID, "old", false, true)
+	advance(11 * time.Minute)
+	check(node, "old", false, true)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("no SWR")
+	}
+	check(other.ID, "old", false, true)
+	f := s.steamBranchFast
+	f.mu.Lock()
+	flight := f.flights[90]
+	f.mu.Unlock()
+	close(release)
+	<-flight.done
+	check(node, "new", false, true)
+	check(node, "forced", true, false)
+	if calls.Load() != 3 || w.calls.Load() != 0 {
+		t.Fatal("unexpected fetch count")
+	}
+	if err := s.db.SetNodeMaintenance(ctx, node, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SteamBranches(ctx, a, node, "90", "", false); !errors.Is(err, store.ErrNodeMaintenance) {
+		t.Fatal(err)
+	}
+}
+
+func TestSteamBranchesCMFallback(t *testing.T) {
+	for _, mode := range []string{"network", "malformed", "unknown", "denied", "bothDenied"} {
+		t.Run(mode, func(t *testing.T) {
+			s, w, a, node, advance := steamBranchFixture(t)
+			var calls atomic.Int32
+			s.SetSteamBranchFastFetcher(fastFetcherFunc(func(context.Context, []uint32) (map[uint32]steampics.AppBranches, error) {
+				calls.Add(1)
+				if mode == "malformed" {
+					return map[uint32]steampics.AppBranches{}, errors.New("invalid Steam CM payload")
+				}
+				if mode == "network" {
+					return nil, errors.New("offline")
+				}
+				return map[uint32]steampics.AppBranches{90: {Unknown: mode == "unknown", AnonymousDenied: mode == "denied" || mode == "bothDenied"}}, nil
+			}))
+			if mode == "bothDenied" {
+				w.read = func(id string, _ int) (instancewire.TaskResult, error) {
+					return instancewire.TaskResult{TaskID: id, State: "succeeded", Result: map[string]any{"appId": "90", "available": false, "reason": "anonymousAppInfoDenied"}}, nil
+				}
+			}
+			for i := range 3 {
+				if i == 2 {
+					advance(31 * time.Second)
+				}
+				v, err := s.SteamBranches(t.Context(), a, node, "90", "", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == "bothDenied" {
+					if v.Available || v.Fallback != "manual" || v.Reason != "anonymousAppInfoDenied" || w.calls.Load() != 1 {
+						t.Fatal(v)
+					}
+				} else if !v.Available || v.PublicBuildID != "15000001" || w.calls.Load() != 1 {
+					t.Fatal(v)
+				}
+			}
+			if calls.Load() != 2 {
+				t.Fatal(calls.Load())
+			}
+		})
+	}
+}
+
+func TestSteamCMCatalogPrefetch(t *testing.T) {
+	s, w, a, node, _ := steamBranchFixture(t)
+	w.c.SteamBranchesQuery = false
+	w.c.Architecture = "x86_64"
+	var calls atomic.Int32
+	started := make(chan []uint32, 1)
+	release := make(chan struct{})
+	s.SetSteamBranchFastFetcher(fastFetcherFunc(func(ctx context.Context, ids []uint32) (map[uint32]steampics.AppBranches, error) {
+		calls.Add(1)
+		started <- ids
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		out := map[uint32]steampics.AppBranches{}
+		for _, id := range ids {
+			out[id] = steampics.AppBranches{PublicBuildID: "warm"}
+		}
+		return out, nil
+	}))
+	for range 2 {
+		c, err := s.SteamCatalog(t.Context(), a, node)
+		if err != nil || !c.Ready || !c.SupportsBranchLookup {
+			t.Fatalf("%v %+v", err, c.Blockers)
+		}
+	}
+	select {
+	case ids := <-started:
+		seen := map[uint32]bool{}
+		for _, id := range ids {
+			if seen[id] {
+				t.Fatal("duplicate", id)
+			}
+			seen[id] = true
+		}
+		if len(seen) < 2 {
+			t.Fatal(ids)
+		}
+		f := s.steamBranchFast
+		f.mu.Lock()
+		flight := f.flights[ids[0]]
+		f.mu.Unlock()
+		close(release)
+		<-flight.done
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if calls.Load() != 1 || len(f.entries) != len(ids) || f.entries[ids[0]].app.PublicBuildID != "warm" {
+			t.Fatal("prefetch failed")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing prefetch")
+	}
+}
+
+func TestSteamBranchesCMNodeRefreshInvalidatesOldBuild(t *testing.T) {
+	s, w, a, node, _ := steamBranchFixture(t)
+	var calls atomic.Int32
+	s.SetSteamBranchFastFetcher(fastFetcherFunc(func(context.Context, []uint32) (map[uint32]steampics.AppBranches, error) {
+		if calls.Add(1) == 1 {
+			return map[uint32]steampics.AppBranches{90: {PublicBuildID: "old"}}, nil
+		}
+		return nil, context.DeadlineExceeded
+	}))
+	for i, want := range []string{"old", "15000001", "15000001"} {
+		v, err := s.SteamBranches(t.Context(), a, node, "90", "", i == 1)
+		if err != nil || v.PublicBuildID != want || v.Cached != (i == 2) {
+			t.Fatalf("query %d: %+v err=%v", i, v, err)
+		}
+	}
+	if calls.Load() != 2 || w.calls.Load() != 1 {
+		t.Fatalf("CM=%d node=%d", calls.Load(), w.calls.Load())
+	}
+}
+
+func TestSteamBranchesCMRechecksNode(t *testing.T) {
+	for _, mode := range []string{"registration", "maintenance"} {
+		for _, hit := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/hit=%t", mode, hit), func(t *testing.T) {
+				s, w, a, id, _ := steamBranchFixture(t)
+				ctx := t.Context()
+				node, err := s.db.Node(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.SteamBranches(ctx, a, id, "90", "", false); err != nil {
+					t.Fatal(err)
+				}
+				started, release := make(chan struct{}), make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				s.SetSteamBranchFastFetcher(fastFetcherFunc(func(ctx context.Context, _ []uint32) (map[uint32]steampics.AppBranches, error) {
+					close(started)
+					select {
+					case <-release:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					return map[uint32]steampics.AppBranches{90: {Unknown: !hit}}, nil
+				}))
+				result := make(chan error, 1)
+				go func() { _, err := s.SteamBranches(ctx, a, id, "90", "", false); result <- err }()
+				select {
+				case <-started:
+				case <-time.After(2 * time.Second):
+					t.Fatal("CM did not start")
+				}
+				if mode == "maintenance" {
+					if err := s.db.SetNodeMaintenance(ctx, id, true); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if err := s.db.RemoveNode(ctx, id); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.db.AddNode(ctx, node, time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				unblock()
+				err = <-result
+				if mode == "maintenance" {
+					if !errors.Is(err, store.ErrNodeMaintenance) {
+						t.Fatal(err)
+					}
+				} else if !errors.Is(err, ErrConflict) || !errors.Is(err, instancewire.ErrRegistrationChanged) {
+					t.Fatal(err)
+				}
+				if w.calls.Load() != 1 {
+					t.Fatal(w.calls.Load())
+				}
+			})
+		}
+	}
+}
+
+func TestSteamBranchesCMLateResponseAfterNodeRefresh(t *testing.T) {
+	s, _, _, _, _ := steamBranchFixture(t)
+	s.SetSteamBranchFastFetcher(fastFetcherFunc(func(context.Context, []uint32) (map[uint32]steampics.AppBranches, error) {
+		return map[uint32]steampics.AppBranches{90: {PublicBuildID: "old"}}, nil
+	}))
+	f := s.steamBranchFast
+	f.mu.Lock()
+	flight, _ := f.reserve(90)
+	f.mu.Unlock()
+	f.invalidate("90", s.now())
+	s.fetchFast([]uint32{90}, fastBudget)
+	if !flight.app.Unknown || f.entries[90].app.PublicBuildID != "" || !s.now().Before(f.entries[90].retryAfter) {
+		t.Fatalf("late CM response: %+v entry=%+v", flight.app, f.entries[90])
+	}
+}
+
+func TestSteamBranchesCMAnonymousDeniedRefreshInvalidatesOldBuild(t *testing.T) {
+	s, w, a, node, _ := steamBranchFixture(t)
+	var calls atomic.Int32
+	s.SetSteamBranchFastFetcher(fastFetcherFunc(func(context.Context, []uint32) (map[uint32]steampics.AppBranches, error) {
+		if calls.Add(1) == 1 {
+			return map[uint32]steampics.AppBranches{90: {PublicBuildID: "old"}}, nil
+		}
+		return map[uint32]steampics.AppBranches{90: {AnonymousDenied: true}}, nil
+	}))
+	w.read = func(id string, _ int) (instancewire.TaskResult, error) {
+		return instancewire.TaskResult{TaskID: id, State: "succeeded", Result: map[string]any{"appId": "90", "available": false, "reason": "anonymousAppInfoDenied"}}, nil
+	}
+	v, err := s.SteamBranches(t.Context(), a, node, "90", "", false)
+	if err != nil || !v.Available || v.PublicBuildID != "old" {
+		t.Fatalf("initial CM result: %+v err=%v", v, err)
+	}
+	for _, refresh := range []bool{true, false} {
+		v, err := s.SteamBranches(t.Context(), a, node, "90", "", refresh)
+		if err != nil || v.Cached != !refresh || v.Available || v.Fallback != "manual" || v.Reason != "anonymousAppInfoDenied" || v.PublicBuildID != "" {
+			t.Fatalf("refresh=%t: %+v err=%v", refresh, v, err)
+		}
+	}
+	if calls.Load() != 2 || w.calls.Load() != 1 {
+		t.Fatalf("CM=%d node=%d", calls.Load(), w.calls.Load())
+	}
 }

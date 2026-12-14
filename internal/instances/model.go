@@ -140,6 +140,7 @@ type Service struct {
 	scheduleStopping        bool
 	scheduleWG              sync.WaitGroup
 	steamPresetsPath        string
+	steamBranchFast         *fastBranches
 	steamBranchMu           sync.Mutex
 	steamBranchCache        map[string]steamBranchCacheEntry
 	steamBranchCachePruned  time.Time

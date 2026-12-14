@@ -32,6 +32,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
+	"github.com/GSManagerXZ/GSM-panel/internal/steampics"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/tasks"
@@ -176,6 +177,11 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access, signing, deployment)
 	agentWire := instancewire.New(nodeService.Access)
 	instanceService := instances.New(data, agentWire, history, logger)
+	if os.Getenv("GSM_STEAM_CM_DISABLE") != "1" {
+		cm := steampics.NewClient(steampics.Options{})
+		defer cm.Close()
+		instanceService.SetSteamBranchFastFetcher(cm)
+	}
 	environmentService := environments.New(data, agentWire, history, logger, cfg.DataDir)
 	if err := instanceService.ConfigureSteamPresets(filepath.Join(cfg.DataDir, instances.SteamPresetsFilename)); err != nil {
 		logger.Warn("Steam 启动预设不可用，修复文件后可继续部署新游戏", "error", err)

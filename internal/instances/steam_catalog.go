@@ -185,7 +185,14 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		item["launchWarning"] = strings.TrimSpace(warning + " 未做实际游戏运行测试，请核对启动参数与运行依赖。")
 		c.Games = append(c.Games, item)
 	}
-	return c, a.check(true)
+	if err := a.check(true); err != nil {
+		return c, err
+	}
+	if s.steamBranchFast != nil {
+		c.SupportsBranchLookup = c.SupportsBranchLookup || c.SupportsBetaBranch
+		s.prefetchSteamCatalogBranches(games)
+	}
+	return c, nil
 }
 
 func steamDockerNetworks(c SteamCatalog, g market.Game, p market.Preset, dir string) []string {
