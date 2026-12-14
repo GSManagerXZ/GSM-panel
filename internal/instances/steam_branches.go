@@ -214,6 +214,21 @@ func (s *Service) SteamBranches(ctx context.Context, a Actor, nodeID, appID, mar
 		return SteamBranchesView{}, err
 	}
 
+	if s.steamBranchFast != nil {
+		view, ok := s.fastSteamBranches(ctx, node.ID, resolvedAppID, refresh)
+		if err := ctx.Err(); err != nil {
+			return SteamBranchesView{}, err
+		}
+		if err := a.check(true); err != nil {
+			return SteamBranchesView{}, err
+		}
+		if err := s.checkSteamBranchNode(ctx, node); err != nil {
+			return SteamBranchesView{}, err
+		}
+		if ok {
+			return view, nil
+		}
+	}
 	key := steamBranchKey(node, resolvedAppID)
 	now := s.now()
 	s.steamBranchMu.Lock()
@@ -315,6 +330,10 @@ func (s *Service) runSteamBranchFlight(ctx context.Context, key string, node sto
 		cached := cloneSteamBranchesView(view)
 		cached.Cached = false
 		s.steamBranchCache[key] = steamBranchCacheEntry{view: cached, validUntil: now.Add(steamBranchesCacheTTL)}
+		// 在唤醒所有等待者前统一失效旧 CM 结果，保留失败退避窗口。
+		if s.steamBranchFast != nil {
+			s.steamBranchFast.invalidate(appID, now)
+		}
 		s.pruneSteamBranchCacheLocked(now, key)
 	case err != nil && !detached && !isSteamBranchPendingError(err):
 		// 临时错误最多短缓存 30 秒，且绝不覆盖仍有效的成功缓存；节点级待核查拒绝不写入单个游戏错误缓存。

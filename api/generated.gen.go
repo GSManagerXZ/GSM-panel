@@ -6118,7 +6118,7 @@ type GetSteamBranchesParams struct {
 	// AppId Steam 服务端正整数 AppID；与 marketGameId 至少提供一个。
 	AppId *string `form:"appId,omitempty" json:"appId,omitempty"`
 
-	// Refresh 为 true 时绕过面板缓存强制向节点重新查询公开分支。
+	// Refresh 为 true 时绕过已有缓存，重新查询公开分支。
 	Refresh *bool `form:"refresh,omitempty" json:"refresh,omitempty"`
 }
 
@@ -6588,7 +6588,7 @@ type ServerInterface interface {
 	// GetMinecraftOperation 读取原 Minecraft 部署操作
 	// (GET /api/v1/game-deployments/minecraft/operations/{operationId})
 	GetMinecraftOperation(c *gin.Context, operationId string)
-	// GetSteamBranches 查询节点上指定 Steam 游戏的公开分支列表
+	// GetSteamBranches 查询指定 Steam 游戏的公开分支列表
 	// (GET /api/v1/game-deployments/steam/branches)
 	GetSteamBranches(c *gin.Context, params GetSteamBranchesParams)
 	// GetSteamDeploymentCatalog 核实选定节点并读取 Steam 清单
