@@ -18,17 +18,19 @@ const (
 )
 
 type SteamCatalog struct {
-	NodeID        string              `json:"nodeId"`
-	Platform      string              `json:"platform"`
-	Architecture  string              `json:"architecture"`
-	BasePath      string              `json:"basePath"`
-	Ready         bool                `json:"ready"`
-	ProbeRequired bool                `json:"probeRequired"`
-	PullCommand   string              `json:"pullCommand,omitempty"`
-	Blockers      []map[string]string `json:"blockers"`
-	Games         []map[string]any    `json:"games"`
-	node          store.Node
-	caps          instancewire.Caps
+	NodeID               string              `json:"nodeId"`
+	Platform             string              `json:"platform"`
+	Architecture         string              `json:"architecture"`
+	BasePath             string              `json:"basePath"`
+	Ready                bool                `json:"ready"`
+	ProbeRequired        bool                `json:"probeRequired"`
+	SupportsBetaBranch   bool                `json:"supportsBetaBranch"`
+	SupportsBranchLookup bool                `json:"supportsBranchLookup"`
+	PullCommand          string              `json:"pullCommand,omitempty"`
+	Blockers             []map[string]string `json:"blockers"`
+	Games                []map[string]any    `json:"games"`
+	node                 store.Node
+	caps                 instancewire.Caps
 }
 
 func steamHasImage(images []string, ref string) bool {
@@ -38,11 +40,15 @@ func steamHasImage(images []string, ref string) bool {
 	})
 }
 
-func (c SteamCatalog) environment() map[string]any {
-	if c.Platform == "windows" {
-		return map[string]any{"steamcmdDirectory": c.node.SteamCMDDirectory}
+func steamEnvironmentInput(platform string, node store.Node) map[string]any {
+	if platform == "windows" {
+		return map[string]any{"steamcmdDirectory": node.SteamCMDDirectory}
 	}
 	return map[string]any{}
+}
+
+func (c SteamCatalog) environment() map[string]any {
+	return steamEnvironmentInput(c.Platform, c.node)
 }
 
 func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (SteamCatalog, error) {
@@ -120,6 +126,8 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 	if env["ready"] != true || c.Platform == "linux" && catalogString(env, "imageId") == "" {
 		return block("environment", "SteamCMD 环境尚未就绪，请检查节点工具或镜像版本后重试")
 	}
+	c.SupportsBetaBranch = c.caps.SteamBranch && (c.Platform == "windows" || env["betaBranch"] == true)
+	c.SupportsBranchLookup = c.caps.SteamBranchesQuery && (c.Platform == "windows" || env["inspectAppInfo"] == true)
 	c.Ready = true
 	return c, a.check(true)
 }

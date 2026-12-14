@@ -138,7 +138,21 @@ func steamReceipt(op *steamOperation, out map[string]any) bool {
 		return out["deleted"] == true && out["accountId"] == op.AccountID
 	default:
 		account, ok := out["accountId"]
-		return ok && (account == nil && op.AccountID == "" || account == op.AccountID) && out["completed"] == true && out["appId"] == op.AppID && catalogPathKey(op.Platform, catalogString(out, "directory")) == catalogPathKey(op.Platform, op.Directory)
+		if !(ok && (account == nil && op.AccountID == "" || account == op.AccountID) && out["completed"] == true && out["appId"] == op.AppID && catalogPathKey(op.Platform, catalogString(out, "directory")) == catalogPathKey(op.Platform, op.Directory)) {
+			return false
+		}
+		// 分支是可选回执：旧节点不返回时沿用请求值；本次带了分支且回执有值时必须一致，
+		// 否则目录里的文件可能不是所选分支。本次未带分支时只采纳合法的回执值。
+		if branch, ok := out["branch"].(string); ok && branch != "" {
+			if op.Branch != "" {
+				if branch != op.Branch {
+					return false
+				}
+			} else if validSteamBranch(branch) {
+				op.Branch = branch
+			}
+		}
+		return true
 	}
 }
 
@@ -229,6 +243,8 @@ func steamFailure(action, message string) string {
 		return "原生进程插件未确认目标目录可用。请核查插件、实例停止状态和目录占用后重试"
 	case strings.HasPrefix(message, "[STEAM_DOCKER_CHECK_FAILED]"):
 		return "Docker 插件未确认目标目录可用。请核查插件、容器状态和挂载占用后重试"
+	case strings.HasPrefix(message, "[STEAM_BRANCH_MISMATCH]"):
+		return "目标 Steam 分支未生效（所选分支不存在或当前账号无权访问）"
 	case strings.HasPrefix(message, "[STEAM_MISSING_CONFIGURATION]"):
 		return steamExitMessage("SteamCMD 报告游戏配置缺失（Missing configuration），未完成下载或校验；已下载文件保留。请稍后重试，若仍失败请核查该游戏的 Steam 服务端配置", message)
 	case strings.HasPrefix(message, "[STEAM_INSTALL_FAILED]") || strings.Contains(message, "SteamCMD 下载或校验失败（退出码"):
@@ -291,14 +307,14 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 					}
 				} else {
 					rec.MarketGameID, rec.MarketGameName = op.MarketID, op.GameName
-					rec.SteamAccountID, rec.SteamDirectory, rec.SteamAppID, rec.SteamPorts = op.AccountID, op.Directory, op.AppID, op.Ports
+					rec.SteamAccountID, rec.SteamBranch, rec.SteamDirectory, rec.SteamAppID, rec.SteamPorts = op.AccountID, op.Branch, op.Directory, op.AppID, op.Ports
 				}
 				creation, err = json.Marshal(rec)
 				if err != nil {
 					return err
 				}
 			}
-			if err := s.db.FinishSteamGame(persist, *row, op.Provider, op.RemoteID, creation, op.AccountID, port); err != nil {
+			if err := s.db.FinishSteamGame(persist, *row, op.Provider, op.RemoteID, creation, op.AccountID, op.Branch, port); err != nil {
 				return err
 			}
 		} else {

@@ -237,6 +237,8 @@ export interface InstanceSummary {
   marketGameName?: string;
   /** 本次部署绑定的节点 Steam 账号；切换节点当前账号不改写它 */
   steamAccountId?: string;
+  /** 实例当前核实的 Steam 分支；仅超级管理可见，缺省表示默认主线（public） */
+  steamBranch?: string;
   /** 最近一次部署/维护失败原因；仅超级管理可读取 */
   deploymentError?: string;
 }

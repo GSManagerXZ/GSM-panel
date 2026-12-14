@@ -1,5 +1,19 @@
 # GSManager 面板使用说明
 
+## Steam 公开分支：查询、部署与维护
+
+- **首次部署：** 超级管理打开「游戏部署」，选择目标节点（单节点自动绑定已登记目标）与 Steam 游戏。支持查询的节点会自动加载公开分支，可手动刷新。首次部署留空沿用原默认流程；如果列表没有 `public`，不会自动选中测试分支。若节点支持部署分支但查询不可用，可手动输入公开分支名；不支持分支部署的旧节点仍可按原方式部署。
+- **已有实例：** 从实例详情打开「游戏维护」，留空保留当前分支；要明确切回默认分支，选择或输入 `public`。切换分支时，「更新」会执行完整性校验；不会自动启动游戏或清除实例数据。仅超级管理可查看已确认的分支和使用 MCP 只读查询 `getSteamBranches`。不支持私有分支或分支密码。
+- **升级与回退：** Panel `0.1.8`（数据库 schema `1`），Agent `0.8.0`，节点需要 `steam.deployment 0.1.8`，Linux 还需要 `process.docker 0.2.13`。备份面板数据并核对在途操作；Windows x86_64 将签名 ZIP 与同批 `gsm-setup.exe` 放在同目录双击入口，Linux x86_64 将签名 TAR.GZ 与同批 `gsm-setup.sh` 放在同目录并运行 `bash gsm-setup.sh`，从「安装/更新组件」选择相应核心与插件。标准部署沿用原有可信签名及兼容核心要求。回退前先核实原任务终态，通过同一入口使用上一批兼容签名包；回退程序不会恢复已经写入的游戏文件或切回分支。结果未知时查原任务，不重复提交。
+- **下载与校验：** 从 [GSManager 4 打包工作流](https://github.com/GSManagerXZ/GSManager4/actions/workflows/package-release.yml) 选择包含本轮两项 PR 的主仓提交，分别下载 `gsmanager-windows-x86_64` 或 `gsmanager-linux-x86_64` 并按各自附带的 SHA-256 清单核对。独立 Panel 的构建标识为 `steam-public-branches-20261214`，仅用于[独立运行](#独立运行)；不要直接替换受管服务。
+
+| 独立 Panel | SHA-256 |
+| --- | --- |
+| [Windows x86_64 EXE](../dist/steam-public-branches-20261214/gsm-panel-windows-amd64.exe) | `66db496cb97e5f4bef4e21ba347bcfc7794372308353ea2b1fc34198adfdcf9b` |
+| [Linux x86_64 ELF](../dist/steam-public-branches-20261214/gsm-panel-linux-amd64) | `8063b2d5a79e47169d93913e49b25bcaeddb23aa0e8f4ccc76484e103adf053e` |
+
+**验证：** Go 全量、OpenAPI 绑定再生成、`go vet`、节点重新登记交错回归、448 项前端逻辑测试、类型检查及正式 Host/Remote 构建均通过。未使用真实 SteamCMD、Docker 节点或浏览器实测。
+
 ## 标准部署模式：只允许离线覆盖更新
 
 1. 将本平台的**已签名离线套件**与**同批安装入口**放在同一目录，不必解压。Windows 在该目录运行 `.\gsm-setup.exe --disable-plugin-mode`；Linux 运行 `bash ./gsm-setup.sh --disable-plugin-mode`。

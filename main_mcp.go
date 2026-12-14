@@ -215,6 +215,7 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 		"actOnInstancePower", "actOnInstancePowerBatch", "getInstancePowerBatch",
 		"previewInstanceDeletion", "deleteInstance", "getInstanceOperation",
 		"getNodeInstanceOptions", "setNodeInstanceOptions", "listNodeInstanceDirectories",
+		"getSteamBranches",
 		"checkInstanceFileAccess", "listInstanceFiles", "readInstanceFileText", "submitInstanceFileOperation",
 		"getInstanceFileOperation", "issueInstanceFileTransfer", "getInstanceFileTransfer",
 		"listNodes", "getNode", "addNode", "updateNode", "removeNode", "setNodeConnection",

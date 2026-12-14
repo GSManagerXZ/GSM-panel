@@ -1,16 +1,30 @@
 package server
 
 import (
+	"context"
+	"net/http"
+	"time"
+
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/gin-gonic/gin"
 )
 
-func steamAccountID(id *string) string {
-	if id == nil {
+func steamOptionalString(value *string) string {
+	if value == nil {
 		return ""
 	}
-	return *id
+	return *value
+}
+
+func steamAccountID(id *string) string {
+	return steamOptionalString(id)
+}
+
+func steamBranchesContext(c *gin.Context) (context.Context, context.CancelFunc) {
+	deadline := time.Now().Add(instances.SteamBranchesBudget + instances.SteamBranchesWaitBudget)
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(deadline.Add(5 * time.Second))
+	return context.WithDeadline(c.Request.Context(), deadline)
 }
 
 func (s *Server) ListGameDeploymentTypes(c *gin.Context) {
@@ -21,6 +35,21 @@ func (s *Server) ListGameDeploymentTypes(c *gin.Context) {
 func (s *Server) GetSteamDeploymentCatalog(c *gin.Context, p api.GetSteamDeploymentCatalogParams) {
 	if a, ok := s.instanceActor(c, true, false); ok {
 		out, err := s.Instances.SteamCatalog(c.Request.Context(), a, p.NodeId)
+		s.instanceResponse(c, 200, out, err)
+	}
+}
+func (s *Server) GetSteamBranches(c *gin.Context, p api.GetSteamBranchesParams) {
+	if a, ok := s.instanceActor(c, true, false); ok {
+		ctx, cancel := steamBranchesContext(c)
+		defer cancel()
+		out, err := s.Instances.SteamBranches(
+			ctx,
+			a,
+			p.NodeId,
+			steamOptionalString(p.AppId),
+			steamOptionalString(p.MarketGameId),
+			p.Refresh != nil && *p.Refresh,
+		)
 		s.instanceResponse(c, 200, out, err)
 	}
 }
@@ -43,7 +72,7 @@ func (s *Server) DeploySteamGame(c *gin.Context) {
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory, StartCommand: in.StartCommand}
+	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory, Branch: steamOptionalString(in.Branch), StartCommand: in.StartCommand}
 	if in.NetworkMode != nil {
 		network := string(*in.NetworkMode)
 		r.NetworkMode = &network
@@ -74,7 +103,7 @@ func (s *Server) MaintainSteamGame(c *gin.Context, id string) {
 		writeError(c, 400, "请选择更新、校验完整性或重装")
 		return
 	}
-	s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: string(in.Action), InstanceID: id, AccountID: steamAccountID(in.SteamAccountId), ConfirmReinstall: in.ConfirmReinstall != nil && *in.ConfirmReinstall})
+	s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: string(in.Action), InstanceID: id, AccountID: steamAccountID(in.SteamAccountId), Branch: steamOptionalString(in.Branch), ConfirmReinstall: in.ConfirmReinstall != nil && *in.ConfirmReinstall})
 }
 func (s *Server) GetSteamDeploymentOperation(c *gin.Context, id string) {
 	if a, ok := s.instanceActor(c, true, false); ok {

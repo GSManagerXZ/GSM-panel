@@ -3915,6 +3915,9 @@ type InstanceView struct {
 	// SteamAccountId 仅超级管理可读取。
 	SteamAccountId *string `json:"steamAccountId,omitempty"`
 
+	// SteamBranch 仅超级管理可读取；实例当前核实的 Steam 分支名称，未记录时省略表示默认主线。
+	SteamBranch *string `json:"steamBranch,omitempty"`
+
 	// StopInput 仅超级管理：保存的原生 PTY 或 Docker 停止命令。
 	StopInput *string `json:"stopInput,omitempty"`
 
@@ -5385,6 +5388,54 @@ type SteamAuthResponseInput struct {
 	Value *string `json:"value,omitempty"`
 }
 
+// SteamBranchItem defines model for SteamBranchItem.
+type SteamBranchItem struct {
+	// BuildId 该分支对应的 Steam 构建编号。
+	BuildId string `json:"buildId"`
+
+	// Description 分支说明文字，缺省为空字符串。
+	Description string `json:"description"`
+
+	// LicenseRequired 该分支是否需要对应账号许可。
+	LicenseRequired bool `json:"licenseRequired"`
+
+	// Name Steam 公开分支名称（默认主线为 public）。
+	Name string `json:"name"`
+
+	// TimeUpdated 分支最近更新的 Unix 时间戳（秒），未知时省略。
+	TimeUpdated *int64 `json:"timeUpdated,omitempty"`
+}
+
+// SteamBranchesResponse defines model for SteamBranchesResponse.
+type SteamBranchesResponse struct {
+	// AppId 本次查询对应的 Steam 服务端应用编号。
+	AppId string `json:"appId"`
+
+	// Available 本次是否成功获取公开分支列表。
+	Available bool `json:"available"`
+
+	// Branches 可选择的 Steam 公开分支列表；降级或不可用时为空数组。
+	Branches []SteamBranchItem `json:"branches"`
+
+	// Cached 本次结果是否命中面板进程内缓存。
+	Cached bool `json:"cached"`
+
+	// Fallback 自动查询不可用时的降级方式，手填分支时为 manual。
+	Fallback *string `json:"fallback,omitempty"`
+
+	// NodeId 已选目标节点的稳定编号。
+	NodeId string `json:"nodeId"`
+
+	// PublicBuildId 默认 public 分支的构建编号，未知时省略。
+	PublicBuildId *string `json:"publicBuildId,omitempty"`
+
+	// Reason 降级或不可用原因码，例如 unsupportedNode、unsupportedDockerHelper 或 anonymousAppInfoDenied。
+	Reason *string `json:"reason,omitempty"`
+
+	// Supported 目标节点及运行环境是否支持自动查询公开分支。
+	Supported bool `json:"supported"`
+}
+
 // SteamChallenge defines model for SteamChallenge.
 type SteamChallenge struct {
 	// ExpiresInMs 收到时剩余的有效毫秒数。
@@ -5434,10 +5485,19 @@ type SteamDeploymentCatalog struct {
 
 	// Ready 已核实目标环境可用。
 	Ready bool `json:"ready"`
+
+	// SupportsBetaBranch 目标节点插件及运行环境是否支持指定 Steam 分支部署与维护。
+	SupportsBetaBranch *bool `json:"supportsBetaBranch,omitempty"`
+
+	// SupportsBranchLookup 目标节点插件及运行环境是否支持自动查询游戏公开分支列表。
+	SupportsBranchLookup *bool `json:"supportsBranchLookup,omitempty"`
 }
 
 // SteamDeploymentInput defines model for SteamDeploymentInput.
 type SteamDeploymentInput struct {
+	// Branch 可选 Steam 公开分支名称（1–64 字节 ASCII 字母、数字、点、下划线或连字符，且不能以 - 开头）；省略使用默认主线并兼容旧节点，显式传 public 可切回或锁定默认分支。
+	Branch *string `json:"branch,omitempty"`
+
 	// Directory 管理员确认的绝对路径；默认宿主视图。
 	Directory string `json:"directory"`
 
@@ -5482,6 +5542,9 @@ type SteamDeploymentInputLoginMode string
 type SteamMaintenanceInput struct {
 	// Action 本次原操作的固定动作，校验会覆盖修改过的原版文件。
 	Action SteamMaintenanceInputAction `json:"action"`
+
+	// Branch 可选 Steam 分支名称；省略时保持实例当前分支（无记录则按默认主线），显式传 public 切回默认分支；切换分支执行更新时会自动升级为文件校验（validate）。
+	Branch *string `json:"branch,omitempty"`
 
 	// ConfirmReinstall 只有重装传 true，确认删除原目录全部内容。
 	ConfirmReinstall *bool `json:"confirmReinstall,omitempty"`
@@ -5993,6 +6056,21 @@ type GetMinecraftEnvironmentParams struct {
 	NodeId string `form:"nodeId" json:"nodeId"`
 }
 
+// GetSteamBranchesParams defines parameters for GetSteamBranches.
+type GetSteamBranchesParams struct {
+	// NodeId 已选目标节点的稳定编号。
+	NodeId string `form:"nodeId" json:"nodeId"`
+
+	// MarketGameId 内置清单的 steam: 稳定键；与 appId 至少提供一个，同时提供时须与清单一致。
+	MarketGameId *string `form:"marketGameId,omitempty" json:"marketGameId,omitempty"`
+
+	// AppId Steam 服务端正整数 AppID；与 marketGameId 至少提供一个。
+	AppId *string `form:"appId,omitempty" json:"appId,omitempty"`
+
+	// Refresh 为 true 时绕过面板缓存强制向节点重新查询公开分支。
+	Refresh *bool `form:"refresh,omitempty" json:"refresh,omitempty"`
+}
+
 // GetSteamDeploymentCatalogParams defines parameters for GetSteamDeploymentCatalog.
 type GetSteamDeploymentCatalogParams struct {
 	// NodeId 已选目标节点的稳定编号。
@@ -6459,6 +6537,9 @@ type ServerInterface interface {
 	// GetMinecraftOperation 读取原 Minecraft 部署操作
 	// (GET /api/v1/game-deployments/minecraft/operations/{operationId})
 	GetMinecraftOperation(c *gin.Context, operationId string)
+	// GetSteamBranches 查询节点上指定 Steam 游戏的公开分支列表
+	// (GET /api/v1/game-deployments/steam/branches)
+	GetSteamBranches(c *gin.Context, params GetSteamBranchesParams)
 	// GetSteamDeploymentCatalog 核实选定节点并读取 Steam 清单
 	// (GET /api/v1/game-deployments/steam/catalog)
 	GetSteamDeploymentCatalog(c *gin.Context, params GetSteamDeploymentCatalogParams)
@@ -7142,6 +7223,57 @@ func (siw *ServerInterfaceWrapper) GetMinecraftOperation(c *gin.Context) {
 	}
 
 	siw.Handler.GetMinecraftOperation(c, operationId)
+}
+
+// GetSteamBranches operation middleware
+func (siw *ServerInterfaceWrapper) GetSteamBranches(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSteamBranchesParams
+
+	// ------------- Required query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "marketGameId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "marketGameId", c.Request.URL.Query(), &params.MarketGameId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter marketGameId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "appId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "appId", c.Request.URL.Query(), &params.AppId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter appId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "refresh" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "refresh", c.Request.URL.Query(), &params.Refresh, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter refresh: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSteamBranches(c, params)
 }
 
 // GetSteamDeploymentCatalog operation middleware
@@ -10301,6 +10433,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/game-deployments/minecraft", wrapper.DeployMinecraftGame)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/operations/:operationId", wrapper.GetMinecraftOperation)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/catalog", wrapper.GetSteamDeploymentCatalog)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/branches", wrapper.GetSteamBranches)
 	router.POST(options.BaseURL+"/api/v1/game-deployments/steam/probe", wrapper.ProbeSteamDeployment)
 	router.POST(options.BaseURL+"/api/v1/game-deployments", wrapper.DeploySteamGame)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/game-deployment", wrapper.MaintainSteamGame)

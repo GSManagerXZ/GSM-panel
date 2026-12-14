@@ -207,6 +207,25 @@ func (s *Service) CancelSteamAuth(ctx context.Context, node, taskID, requestID s
 	})
 }
 
+func (s *Service) CancelTask(ctx context.Context, node, plugin, action, requestID, taskID string) (TaskResult, error) {
+	action = taskAction(plugin, action)
+	if !validID(taskID) {
+		return TaskResult{}, errors.New("取消任务需要有效的原任务编号")
+	}
+	var task *pb.TaskStatus
+	err := s.onNode(ctx, node, func(_ store.Node, c *agentclient.Client) error {
+		call, cancel := context.WithTimeout(ctx, rpcTimeout)
+		defer cancel()
+		var err error
+		task, err = c.Tasks.CancelTask(call, &pb.CancelTaskRequest{TaskId: taskID})
+		return err
+	})
+	if err != nil {
+		return TaskResult{}, err
+	}
+	return decodeTaskStatus(task, plugin, action, requestID, taskID)
+}
+
 func taskAction(plugin, action string) string {
 	if plugin == Steam {
 		switch action {
@@ -218,6 +237,8 @@ func taskAction(plugin, action string) string {
 			return "deployment.run"
 		case "environment.probe.submit":
 			return "environment.probe"
+		case "branches.submit":
+			return "branches.list"
 		}
 	}
 	if plugin == Files && action == boundSubmit {
@@ -259,6 +280,10 @@ func (s *Service) Task(ctx context.Context, node, plugin, action, requestID, tas
 	if err != nil {
 		return TaskResult{}, err
 	}
+	return decodeTaskStatus(task, plugin, action, requestID, taskID)
+}
+
+func decodeTaskStatus(task *pb.TaskStatus, plugin, action, requestID, taskID string) (TaskResult, error) {
 	if task.GetTaskId() == "" || taskID != "" && task.GetTaskId() != taskID ||
 		plugin != "" && task.GetPluginId() != plugin || action != "" && task.GetAction() != action || requestID != "" && task.GetRequestId() != requestID {
 		return TaskResult{}, errors.New("Agent 任务回执与原任务标识不符，无法确认结果")

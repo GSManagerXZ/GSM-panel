@@ -48,11 +48,16 @@ func (stub pluginStub) Invoke(_ context.Context, req *pb.InvokeRequest, _ ...grp
 
 type tasksStub struct {
 	pb.TaskServiceClient
-	get func(*pb.GetTaskRequest) (*pb.TaskStatus, error)
+	get    func(*pb.GetTaskRequest) (*pb.TaskStatus, error)
+	cancel func(*pb.CancelTaskRequest) (*pb.TaskStatus, error)
 }
 
 func (stub tasksStub) GetTask(_ context.Context, req *pb.GetTaskRequest, _ ...grpc.CallOption) (*pb.TaskStatus, error) {
 	return stub.get(req)
+}
+
+func (stub tasksStub) CancelTask(_ context.Context, req *pb.CancelTaskRequest, _ ...grpc.CallOption) (*pb.TaskStatus, error) {
+	return stub.cancel(req)
 }
 
 type nodeStub struct {

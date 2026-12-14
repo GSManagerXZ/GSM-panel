@@ -64,7 +64,7 @@ type DeployPortResult struct {
 }
 
 // 只有持有原操作版本的一方可以写实例；失败时连同终态和端口发布一起回滚。
-func (s *Store) FinishSteamGame(ctx context.Context, row SteamRow, provider, remote string, creation []byte, account string, port *DeployPortResult) error {
+func (s *Store) FinishSteamGame(ctx context.Context, row SteamRow, provider, remote string, creation []byte, account, branch string, port *DeployPortResult) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -76,6 +76,9 @@ func (s *Store) FinishSteamGame(ctx context.Context, row SteamRow, provider, rem
 	}
 	if creation != nil {
 		_, err = tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?)`, row.InstanceID, row.NodeID, provider, remote, creation)
+	} else if branch != "" {
+		res, err = tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.steamAccountId',?,'$.steamBranch',?) AS BLOB) WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, account, branch, row.InstanceID, row.NodeID, provider, remote)
+		err = nodeChanged(res, err, ErrSteamBusy)
 	} else {
 		res, err = tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.steamAccountId',?) AS BLOB) WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, account, row.InstanceID, row.NodeID, provider, remote)
 		err = nodeChanged(res, err, ErrSteamBusy)

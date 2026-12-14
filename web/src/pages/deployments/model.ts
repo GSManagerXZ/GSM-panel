@@ -5,6 +5,8 @@
  */
 import type {
   GameDeploymentType,
+  SteamBranchItem,
+  SteamBranchesResponse,
   SteamCatalogBlocker,
   SteamChallenge,
   SteamDeploymentCatalog,
@@ -354,6 +356,140 @@ export function validateNetworkMode(
     : `当前节点不支持 ${networkModeLabel(selected)}，请选择可用类型。`;
 }
 
+/* ------------------------------------------------------------------ *
+ * Steam 公开分支：名称校验、选项格式化、降级文案与切换自动校验判定
+ * ------------------------------------------------------------------ */
+
+/** 与后端 validSteamBranch 完全一致：1–64 字节 ASCII [A-Za-z0-9._-]，不以 - 开头 */
+export const STEAM_BRANCH_PATTERN = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$/;
+
+export const BRANCH_SWITCH_VALIDATE_NOTICE =
+  '切换分支将自动执行文件校验以清理旧分支残留。';
+
+export function isValidSteamBranch(branch: string): boolean {
+  return STEAM_BRANCH_PATTERN.test(branch);
+}
+
+/** 校验可选 Steam 分支名称；空串表示默认/保持当前，非空时须满足字符与长度规则 */
+export function validateSteamBranch(branch: string | undefined): string | undefined {
+  const value = (branch ?? '').trim();
+  if (value === '') {
+    return undefined;
+  }
+  return isValidSteamBranch(value)
+    ? undefined
+    : 'Steam 分支名称无效：仅支持 1–64 个 ASCII 字母、数字、点、下划线或连字符，且不能以 - 开头。';
+}
+
+export function normalizeSteamBranch(branch: string | undefined): string {
+  const value = (branch ?? '').trim();
+  return value === '' ? 'public' : value;
+}
+
+export function steamBranchDisplayLabel(branch: string | undefined): string {
+  const value = (branch ?? '').trim();
+  return value === '' || value === 'public' ? '默认（public）' : value;
+}
+
+/**
+ * 首次部署自动加载公开分支后的默认选项：
+ * 列表含 public 时选中 public；缺 public 时留空（提交时省略 branch，沿用 Steam 默认主线），
+ * 绝不把首个非 public 分支当成默认目标。
+ */
+export function defaultDeploySteamBranch(
+  branches: readonly Pick<SteamBranchItem, 'name'>[],
+): string {
+  return branches.find((item) => item.name === 'public')?.name ?? '';
+}
+
+/**
+ * 首次部署从手填切回公开分支列表时解析目标分支：
+ * 当前输入已在列表中则保留用户主动选择；否则仅在列表含 public 时选中 public，缺 public 时留空。
+ */
+export function resolveDeploySteamBranchForSelect(
+  branches: readonly Pick<SteamBranchItem, 'name'>[],
+  currentBranch: string | undefined,
+): string {
+  const trimmed = (currentBranch ?? '').trim();
+  if (trimmed !== '' && branches.some((item) => item.name === trimmed)) {
+    return trimmed;
+  }
+  return defaultDeploySteamBranch(branches);
+}
+
+export interface SteamBranchSelectOption {
+  value: string;
+  label: string;
+  meta: string;
+}
+
+/** 将后端返回的公开分支格式化为下拉选项：public 标为「默认（public）」，附 buildId 与 description */
+export function formatSteamBranchOption(item: SteamBranchItem): SteamBranchSelectOption {
+  const name = item.name === 'public' ? '默认（public）' : item.name;
+  const details: string[] = [];
+  if ((item.buildId ?? '').trim() !== '') {
+    details.push(`Build ${item.buildId.trim()}`);
+  }
+  if ((item.description ?? '').trim() !== '') {
+    details.push(item.description.trim());
+  }
+  if (item.licenseRequired) {
+    details.push('需账号许可');
+  }
+  const meta = details.join(' · ');
+  return {
+    value: item.name,
+    label: meta === '' ? name : `${name} · ${meta}`,
+    meta,
+  };
+}
+
+/** 公开分支自动查询降级或失败时的友好提示；正常拿到列表时返回 undefined */
+export function steamBranchFallbackNotice(
+  response: Pick<SteamBranchesResponse, 'supported' | 'available' | 'reason' | 'branches'> | undefined,
+  error?: string | null,
+): string | undefined {
+  const failure = (error ?? '').trim();
+  if (failure !== '') {
+    return `自动获取公开分支失败（${failure}），可刷新重试或手动输入分支名称。`;
+  }
+  if (response === undefined) {
+    return undefined;
+  }
+  if (!response.supported) {
+    if (response.reason === 'unsupportedDockerHelper') {
+      return '当前节点 Linux Docker Helper 镜像暂不支持自动查询公开分支，已降级为手动输入；更新镜像后可自动读取。';
+    }
+    return '当前节点插件暂不支持自动查询公开分支，已降级为手动输入；升级节点 steam.deployment 插件后可自动读取。';
+  }
+  if (!response.available) {
+    if (response.reason === 'anonymousAppInfoDenied') {
+      return '该游戏限制匿名读取公开分支信息，可手动输入分支名称。';
+    }
+    return '未能自动获取公开分支列表，可刷新重试或手动输入分支名称。';
+  }
+  if ((response.branches ?? []).length === 0) {
+    return '节点未返回可选的公开分支条目，可手动输入分支名称。';
+  }
+  return undefined;
+}
+
+/** 仅当维护动作为 update 且显式切换到了不同分支时，后端会自动升级为 validate 校验 */
+export function branchSwitchTriggersValidate(
+  action: SteamMaintenanceAction,
+  currentBranch: string | undefined,
+  targetBranch: string | undefined,
+): boolean {
+  if (action !== 'update') {
+    return false;
+  }
+  const target = (targetBranch ?? '').trim();
+  if (target === '') {
+    return false;
+  }
+  return normalizeSteamBranch(target) !== normalizeSteamBranch(currentBranch);
+}
+
 /** 清单里的启动预设原文；缺失或只有空白都按“没有可信命令”处理 */
 export function launchPresetOf(game: Pick<SteamMarketGame, 'startCommand'>): string {
   return (game.startCommand ?? '').trim();
@@ -509,6 +645,8 @@ export interface DeploymentDraftInput {
   preview?: boolean;
   /** 部署后游戏实例的启动命令；必填非空，默认取所选游戏的内置预设 */
   startCommand: string;
+  /** 可选 Steam 公开分支名称；省略表示默认主线并兼容旧节点 */
+  branch?: string;
   /** 节点平台，仅用于目录路径规则 */
   nodeOs?: string;
 }
@@ -547,6 +685,10 @@ export function validateDeploymentDraft(input: DeploymentDraftInput): string | u
     if (networkError !== undefined) {
       return networkError;
     }
+  }
+  const branchError = validateSteamBranch(input.branch);
+  if (branchError !== undefined) {
+    return branchError;
   }
   return validateLaunchCommand(input.startCommand);
 }
@@ -601,6 +743,10 @@ export function buildDeploymentInput(
     payload.directoryView = 'file';
     payload.directoryGeneration = (input.directoryGeneration ?? '').trim();
   }
+  const branch = (input.branch ?? '').trim();
+  if (branch !== '') {
+    payload.branch = branch;
+  }
   return { payload };
 }
 
@@ -616,17 +762,19 @@ export function deploymentFingerprint(payload: SteamDeploymentInput): string {
     payload.login?.mode ?? 'anonymous',
     payload.login?.accountId ?? '',
     payload.startCommand ?? '',
-    // 网络类型参与指纹：重试必须沿用同一原配置，不因默认值变化偷偷换网络
+    // 网络类型与分支参与指纹：重试必须沿用同一原配置，修改时刷新 requestId
     payload.networkMode ?? '',
+    payload.branch ?? '',
   ]);
 }
 
-/** 实例维护载荷指纹：动作、重装确认与账号都参与比较 */
+/** 实例维护载荷指纹：动作、重装确认、账号与分支都参与比较 */
 export function maintenanceFingerprint(input: SteamMaintenanceInput): string {
   return JSON.stringify([
     input.action,
     input.confirmReinstall === true,
     input.steamAccountId ?? '',
+    input.branch ?? '',
   ]);
 }
 

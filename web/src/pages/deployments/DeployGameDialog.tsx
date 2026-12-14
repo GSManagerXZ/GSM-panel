@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal, Radio, RadioGroup, Select, Tag, TextArea } from '@douyinfe/semi-ui';
-import { IconFolderOpen } from '@douyinfe/semi-icons';
+import { IconFolderOpen, IconRefresh } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ApiError } from '../../api/http';
 import type { NodeRecord } from '../../api/nodes';
 import {
   gameDeploymentsApi,
+  getSteamBranches,
+  type SteamBranchesResponse,
   type SteamDeploymentCatalog,
   type SteamMarketGame,
   type SteamOperation,
@@ -22,9 +24,11 @@ import {
   activeAccountOf,
   buildDeploymentInput,
   createRequestId,
+  defaultDeploySteamBranch,
   deployNetworkModeDecision,
   deploymentFingerprint,
   deploymentGenerationStale,
+  formatSteamBranchOption,
   gameLoginText,
   gameModeText,
   gamePortsText,
@@ -32,9 +36,13 @@ import {
   launchCommandState,
   launchPresetOf,
   networkModeLabel,
+  resolveDeploySteamBranchForSelect,
+  steamBranchDisplayLabel,
+  steamBranchFallbackNotice,
   validateDeploymentDraft,
   validateLaunchCommand,
   validateNetworkMode,
+  validateSteamBranch,
   type DeployNetworkMode,
   type DeploymentDirectorySuggestion,
 } from './model';
@@ -100,6 +108,11 @@ export function DeployGameDialog({
   const [loginMode, setLoginMode] = useState<'anonymous' | 'account'>('anonymous');
   const [accountId, setAccountId] = useState('');
   const [networkMode, setNetworkMode] = useState<DeployNetworkMode | ''>('');
+  const [branch, setBranch] = useState('');
+  const [branchMode, setBranchMode] = useState<'select' | 'manual'>('select');
+  const [branchesLoading, setBranchesLoading] = useState(false);
+  const [branchesResponse, setBranchesResponse] = useState<SteamBranchesResponse | null>(null);
+  const [branchesError, setBranchesError] = useState<string | null>(null);
   const [startCommand, setStartCommand] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -107,6 +120,9 @@ export function DeployGameDialog({
   const requestRef = useRef<{ id: string; fingerprint: string } | null>(null);
   const openContextRef = useRef<string | null>(null);
   const dirDirtyRef = useRef(false);
+  const branchDirtyRef = useRef(false);
+  const branchReqSeqRef = useRef(0);
+  const branchAbortRef = useRef<AbortController | null>(null);
   const suggestionRef = useRef('');
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -149,6 +165,12 @@ export function DeployGameDialog({
       preview: nodeMode.preview.active,
     });
     setNetworkMode(networkDefaults.defaultMode ?? '');
+    setBranch('');
+    setBranchMode('select');
+    setBranchesLoading(false);
+    setBranchesResponse(null);
+    setBranchesError(null);
+    branchDirtyRef.current = false;
     setStartCommand(game.startCommand ?? '');
     setError(null);
     setUncertain(false);
@@ -157,6 +179,74 @@ export function DeployGameDialog({
     // 记住打开时依据的模式/目标上下文；提交时比较它，而不是点击时的新上下文
     openContextRef.current = nodeMode.contextSignature();
   }, [visible, game.marketGameId, game.name, node.id, catalog.platform]);
+
+  const supportsBetaBranch = catalog.supportsBetaBranch === true;
+  const supportsBranchLookup = supportsBetaBranch && catalog.supportsBranchLookup === true;
+
+  const loadBranches = useCallback(
+    (refresh: boolean) => {
+      branchAbortRef.current?.abort();
+      if (!visible || !supportsBranchLookup) {
+        setBranchesLoading(false);
+        return;
+      }
+      const controller = new AbortController();
+      branchAbortRef.current = controller;
+      const seq = branchReqSeqRef.current + 1;
+      branchReqSeqRef.current = seq;
+      setBranchesLoading(true);
+      setBranchesError(null);
+      getSteamBranches(
+        node.id,
+        { marketGameId: game.marketGameId, appId: game.appId, refresh },
+        controller.signal,
+      )
+        .then((response) => {
+          if (!visibleRef.current || branchReqSeqRef.current !== seq || controller.signal.aborted) {
+            return;
+          }
+          setBranchesResponse(response);
+          setBranchesError(null);
+          const list = response.branches ?? [];
+          if (response.supported && response.available && list.length > 0) {
+            setBranchMode((current) => (branchDirtyRef.current ? current : 'select'));
+            if (!branchDirtyRef.current) {
+              setBranch(defaultDeploySteamBranch(list));
+            }
+          } else {
+            setBranchMode('manual');
+          }
+        })
+        .catch((fetchError: unknown) => {
+          if (!visibleRef.current || branchReqSeqRef.current !== seq || controller.signal.aborted) {
+            return;
+          }
+          setBranchesError(messageOf(fetchError));
+          setBranchMode('manual');
+        })
+        .finally(() => {
+          if (branchReqSeqRef.current === seq) {
+            setBranchesLoading(false);
+          }
+        });
+    },
+    [visible, supportsBranchLookup, node.id, game.marketGameId, game.appId],
+  );
+
+  useEffect(() => {
+    if (!visible || !supportsBranchLookup) {
+      branchAbortRef.current?.abort();
+      setBranchesLoading(false);
+      if (visible && supportsBetaBranch && !supportsBranchLookup) {
+        setBranchMode('manual');
+      }
+      return;
+    }
+    loadBranches(false);
+    return () => {
+      branchAbortRef.current?.abort();
+    };
+  }, [visible, supportsBetaBranch, supportsBranchLookup, loadBranches]);
 
   // 目录能力晚到时补上默认视图；用户已改过目录时不再覆盖，避免吃掉草稿
   useEffect(() => {
@@ -176,6 +266,21 @@ export function DeployGameDialog({
   const launchPreset = launchPresetOf(game);
   const commandState = launchCommandState(launchPreset, startCommand);
   const commandIssue = validateLaunchCommand(startCommand);
+  const branchIssue = supportsBetaBranch ? validateSteamBranch(branch) : undefined;
+  const branchList =
+    branchesResponse?.supported === true && branchesResponse.available === true
+      ? (branchesResponse.branches ?? [])
+      : [];
+  const hasBranchSelect = supportsBranchLookup && branchList.length > 0;
+  const branchOptions = branchList.map((item) => {
+    const formatted = formatSteamBranchOption(item);
+    return { value: formatted.value, label: formatted.label };
+  });
+  const branchFallbackText = supportsBetaBranch
+    ? !supportsBranchLookup
+      ? '当前节点暂不支持自动获取公开分支列表，可直接手动输入分支名称，或留空使用默认主线。'
+      : steamBranchFallbackNotice(branchesResponse ?? undefined, branchesError)
+    : undefined;
   // 空命令是必填未填，用警告色说明；含空字符等无法提交的内容才按错误处理
   const commandTone =
     commandIssue === undefined ? 'default' : startCommand.trim() === '' ? 'warning' : 'error';
@@ -261,6 +366,7 @@ export function DeployGameDialog({
       accountId,
       startCommand,
       networkMode: dockerNetwork ? networkMode : undefined,
+      branch: supportsBetaBranch ? branch : undefined,
       deploymentMode,
       preview: previewActive,
       nodeOs: (catalog.platform ?? '').trim() === '' ? node.os : catalog.platform,
@@ -351,6 +457,7 @@ export function DeployGameDialog({
               submitting ||
               uncertain ||
               networkIssue !== undefined ||
+              branchIssue !== undefined ||
               generationStale ||
               targetBlockers.length > 0 ||
               (!linux && (catalog.basePath ?? '').trim() === '')
@@ -396,6 +503,12 @@ export function DeployGameDialog({
           <div>
             <dt>网络类型</dt>
             <dd>{networkModeLabel(networkMode)}</dd>
+          </div>
+        ) : null}
+        {supportsBetaBranch ? (
+          <div>
+            <dt>Steam 分支</dt>
+            <dd className={pageStyles.mono}>{steamBranchDisplayLabel(branch)}</dd>
           </div>
         ) : null}
       </dl>
@@ -605,6 +718,119 @@ export function DeployGameDialog({
           <p className={pageStyles.fieldDesc}>
             只对本次 Docker 首次部署生效；Windows 原生运行不显示也不提交该字段。网络类型参与请求指纹，
             同一请求号重试时保持原配置。
+          </p>
+        </div>
+      ) : null}
+
+      {supportsBetaBranch ? (
+        <div className={styles.field}>
+          <div className={styles.branchHead}>
+            <div className={styles.branchHeadMeta}>
+              <label className={styles.fieldLabel} htmlFor="steam-deploy-branch">
+                Steam 分支
+              </label>
+              {branchesLoading ? (
+                <Tag size="small" type="light" color="blue">
+                  正在获取公开分支
+                </Tag>
+              ) : hasBranchSelect ? (
+                <Tag size="small" type="light" color={branchesResponse?.cached ? 'grey' : 'green'}>
+                  {branchesResponse?.cached
+                    ? `已加载 ${branchList.length} 个分支（缓存）`
+                    : `已加载 ${branchList.length} 个分支`}
+                </Tag>
+              ) : null}
+            </div>
+            {supportsBranchLookup ? (
+              <Button
+                size="small"
+                icon={<IconRefresh />}
+                loading={branchesLoading}
+                disabled={submitting || branchesLoading}
+                onClick={() => loadBranches(true)}
+              >
+                刷新分支
+              </Button>
+            ) : null}
+          </div>
+
+          {hasBranchSelect ? (
+            <RadioGroup
+              type="button"
+              buttonSize="small"
+              value={branchMode}
+              aria-label="选择 Steam 分支输入方式"
+              disabled={submitting}
+              onChange={(event) => {
+                const next = String(event.target.value) === 'manual' ? 'manual' : 'select';
+                branchDirtyRef.current = true;
+                setBranchMode(next);
+                if (next === 'select') {
+                  setBranch(resolveDeploySteamBranchForSelect(branchList, branch));
+                }
+                setError(null);
+              }}
+            >
+              <Radio value="select">公开分支列表</Radio>
+              <Radio value="manual">手动输入其他分支</Radio>
+            </RadioGroup>
+          ) : null}
+
+          {hasBranchSelect && branchMode === 'select' ? (
+            <Select
+              id="steam-deploy-branch"
+              value={branch === '' ? undefined : branch}
+              disabled={submitting}
+              filter
+              showClear
+              placeholder="选择 Steam 公开分支（默认 public）"
+              style={{ width: '100%' }}
+              optionList={branchOptions}
+              onChange={(value) => {
+                branchDirtyRef.current = true;
+                setBranch(value === undefined ? '' : String(value));
+                setError(null);
+              }}
+            />
+          ) : (
+            <Input
+              id="steam-deploy-branch"
+              value={branch}
+              disabled={submitting}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={64}
+              className={pageStyles.mono}
+              placeholder="留空使用默认主线（public），例如 staging"
+              validateStatus={branchIssue === undefined ? 'default' : 'error'}
+              aria-invalid={branchIssue !== undefined}
+              onChange={(value: string) => {
+                branchDirtyRef.current = true;
+                setBranchMode('manual');
+                setBranch(value);
+                setError(null);
+              }}
+            />
+          )}
+
+          {branchIssue === undefined ? null : (
+            <p className={styles.fieldError} role="alert">
+              {branchIssue}
+            </p>
+          )}
+
+          {branchesLoading && !hasBranchSelect ? (
+            <p className={pageStyles.fieldDesc}>
+              正在向目标节点查询该游戏的公开分支列表；等待期间仍可直接留空按默认主线部署，或先手动输入分支名。
+            </p>
+          ) : null}
+
+          {branchFallbackText === undefined || branchesLoading ? null : (
+            <InlineNotice type="info" description={branchFallbackText} />
+          )}
+
+          <p className={pageStyles.fieldDesc}>
+            默认使用 <span className={pageStyles.mono}>public</span> 主线；仅支持 1–64 字节 ASCII 字母、数字、点、下划线或连字符（不以 - 开头）。修改分支会刷新本次请求号。
           </p>
         </div>
       ) : null}

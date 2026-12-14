@@ -7,11 +7,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  BRANCH_SWITCH_VALIDATE_NOTICE,
   DEFAULT_PULL_COMMAND,
   activeAccountOf,
   activeAccountText,
   authOperationNote,
   basePathText,
+  branchSwitchTriggersValidate,
   buildDeploymentInput,
   canProceedFromAccountStep,
   canProceedFromNodeStep,
@@ -23,6 +25,7 @@ import {
   challengeExpired,
   challengeKindMeta,
   challengeRemainingText,
+  defaultDeploySteamBranch,
   deploymentDirectorySuggestion,
   deploymentFingerprint,
   deploymentGenerationStale,
@@ -30,6 +33,7 @@ import {
   environmentCheckView,
   filterMarketGames,
   filterMarketGamesByLogin,
+  formatSteamBranchOption,
   gameLoginText,
   gameModeText,
   gamePlatformsText,
@@ -37,6 +41,7 @@ import {
   instanceMarketTag,
   isSteamTypeSupported,
   isUncertainSubmitStatus,
+  isValidSteamBranch,
   launchCommandPreview,
   launchCommandState,
   launchPresetOf,
@@ -45,19 +50,24 @@ import {
   maintenanceConfirmError,
   maintenanceFingerprint,
   maxReachableDeployStep,
+  normalizeSteamBranch,
   operationActionLabel,
   operationPhaseMeta,
   operationTaskNote,
   pollRetryDelayMs,
   pullCommandOf,
+  resolveDeploySteamBranchForSelect,
   resolveSelectedAccountId,
   sanitizeDirectoryName,
   steamAnswerStillApplies,
+  steamBranchDisplayLabel,
+  steamBranchFallbackNotice,
   steamReadApplies,
   suggestGameDirectory,
   validateDeploymentDirectory,
   validateDeploymentDraft,
   validateLaunchCommand,
+  validateSteamBranch,
 } from '../src/pages/deployments/model.ts';
 import { steamOperationProgressView } from '../src/lib/tasks.ts';
 import {
@@ -859,7 +869,7 @@ test('部署弹窗不因建议目录后台刷新而重置已编辑草稿', () =>
   assert.doesNotMatch(resetDeps[1], /startCommand/);
   // 编辑命令后清掉旧错误提示，提交草稿里带当前命令、网络类型与平台
   assert.match(source, /setStartCommand\(value\);[\s\S]*?setError\(null\);/);
-  assert.match(source, /startCommand,\n\s+networkMode:[\s\S]*?\n\s+nodeOs:/);
+  assert.match(source, /startCommand,\r?\n\s+networkMode:[\s\S]*?\r?\n\s+nodeOs:/);
   // 预设状态只说明来源，不声称已验证；文件位置指向 Panel 数据目录
   assert.match(source, /来自游戏预设/);
   assert.match(source, /steam-launch-presets\.json/);
@@ -1048,4 +1058,273 @@ test('游戏清单按登录方式与关键词组合筛选', () => {
     ['steam:palworld'],
   );
   assert.deepEqual(filterMarketGamesByLogin(games, 'pal', 'account'), []);
+});
+
+test('Steam 公开分支校验、选项格式化与降级文案', () => {
+  for (const valid of ['public', 'staging', 'aux01', 'v1.2_beta-1', 'a'.repeat(64)]) {
+    assert.equal(isValidSteamBranch(valid), true, valid);
+    assert.equal(validateSteamBranch(valid), undefined, valid);
+  }
+  assert.equal(validateSteamBranch(''), undefined);
+  assert.equal(validateSteamBranch('   '), undefined);
+  assert.equal(validateSteamBranch(undefined), undefined);
+
+  for (const invalid of ['', '-beta', 'a'.repeat(65), 'beta branch', '中文分支', 'a/b']) {
+    assert.equal(isValidSteamBranch(invalid), false, invalid);
+    if (invalid !== '') {
+      assert.match(validateSteamBranch(invalid) ?? '', /Steam 分支名称无效/);
+    }
+  }
+
+  assert.equal(normalizeSteamBranch(undefined), 'public');
+  assert.equal(normalizeSteamBranch(''), 'public');
+  assert.equal(normalizeSteamBranch('staging'), 'staging');
+  assert.equal(steamBranchDisplayLabel(undefined), '默认（public）');
+  assert.equal(steamBranchDisplayLabel(''), '默认（public）');
+  assert.equal(steamBranchDisplayLabel('public'), '默认（public）');
+  assert.equal(steamBranchDisplayLabel('staging'), 'staging');
+
+  const pubOpt = formatSteamBranchOption({
+    name: 'public',
+    buildId: '15000001',
+    description: 'Stable build',
+    licenseRequired: false,
+  });
+  assert.equal(pubOpt.value, 'public');
+  assert.equal(pubOpt.label, '默认（public） · Build 15000001 · Stable build');
+
+  const betaOpt = formatSteamBranchOption({
+    name: 'staging',
+    buildId: '15000099',
+    description: '',
+    licenseRequired: true,
+  });
+  assert.equal(betaOpt.value, 'staging');
+  assert.equal(betaOpt.label, 'staging · Build 15000099 · 需账号许可');
+
+  assert.match(
+    steamBranchFallbackNotice({ supported: false, available: false, reason: 'unsupportedNode', branches: [] }) ?? '',
+    /升级节点 steam\.deployment 插件/,
+  );
+  assert.match(
+    steamBranchFallbackNotice({ supported: false, available: false, reason: 'unsupportedDockerHelper', branches: [] }) ?? '',
+    /Docker Helper 镜像/,
+  );
+  assert.match(
+    steamBranchFallbackNotice({ supported: true, available: false, reason: 'anonymousAppInfoDenied', branches: [] }) ?? '',
+    /限制匿名读取/,
+  );
+  assert.match(
+    steamBranchFallbackNotice(undefined, '连接超时') ?? '',
+    /自动获取公开分支失败（连接超时）/,
+  );
+  assert.equal(
+    steamBranchFallbackNotice({
+      supported: true,
+      available: true,
+      branches: [{ name: 'public', buildId: '1', description: '', licenseRequired: false }],
+    }),
+    undefined,
+  );
+});
+
+test('部署和维护共用的分支降级提示不把留空解释为切回主线', () => {
+  for (const notice of [
+    steamBranchFallbackNotice(undefined, '连接超时'),
+    steamBranchFallbackNotice({ supported: true, available: false, reason: 'anonymousAppInfoDenied', branches: [] }),
+    steamBranchFallbackNotice({ supported: true, available: false, branches: [] }),
+    steamBranchFallbackNotice({ supported: true, available: true, branches: [] }),
+  ]) {
+    assert.match(notice, /手动输入/);
+    assert.doesNotMatch(notice, /留空|默认分支|主线/);
+  }
+});
+
+test('Steam 分支载荷、幂等指纹与切换自动校验判定', () => {
+  const baseDraft = {
+    requestId: 'req-1',
+    nodeId: 'node-1',
+    game: GAME,
+    name: 'Terraria',
+    directory: '/srv/terraria',
+    basePath: '/srv',
+    loginMode: 'anonymous',
+    accountId: '',
+    startCommand: 'bash start-server.sh',
+    nodeOs: 'linux',
+  };
+
+  // 空分支不携带 branch 字段，保持兼容旧节点。
+  const withoutBranch = buildDeploymentInput({ ...baseDraft, branch: '' });
+  assert.equal(withoutBranch.error, undefined);
+  assert.equal('branch' in (withoutBranch.payload ?? {}), false);
+
+  // 非法分支拒绝提交。
+  const invalidBranch = buildDeploymentInput({ ...baseDraft, branch: '-invalid' });
+  assert.equal(invalidBranch.payload, undefined);
+  assert.match(invalidBranch.error ?? '', /Steam 分支名称无效/);
+
+  // 显式分支写入载荷并纳入部署指纹。
+  const staging = buildDeploymentInput({ ...baseDraft, branch: 'staging' });
+  const pub = buildDeploymentInput({ ...baseDraft, branch: 'public' });
+  assert.equal(staging.payload?.branch, 'staging');
+  assert.equal(pub.payload?.branch, 'public');
+  assert.notEqual(deploymentFingerprint(withoutBranch.payload), deploymentFingerprint(staging.payload));
+  assert.notEqual(deploymentFingerprint(staging.payload), deploymentFingerprint(pub.payload));
+
+  // 维护指纹纳入 branch：切换目标分支会刷新 requestId。
+  const fpKeep = maintenanceFingerprint({ requestId: 'r1', action: 'update' });
+  const fpStaging = maintenanceFingerprint({ requestId: 'r1', action: 'update', branch: 'staging' });
+  const fpPublic = maintenanceFingerprint({ requestId: 'r1', action: 'update', branch: 'public' });
+  assert.notEqual(fpKeep, fpStaging);
+  assert.notEqual(fpStaging, fpPublic);
+
+  // 切换分支触发自动校验规则（仅 update 且目标分支规范化后不同于当前分支）。
+  assert.equal(BRANCH_SWITCH_VALIDATE_NOTICE, '切换分支将自动执行文件校验以清理旧分支残留。');
+  assert.equal(branchSwitchTriggersValidate('update', undefined, ''), false);
+  assert.equal(branchSwitchTriggersValidate('update', '', 'public'), false);
+  assert.equal(branchSwitchTriggersValidate('update', 'public', 'public'), false);
+  assert.equal(branchSwitchTriggersValidate('update', '', 'staging'), true);
+  assert.equal(branchSwitchTriggersValidate('update', 'staging', ''), false);
+  assert.equal(branchSwitchTriggersValidate('update', 'staging', 'staging'), false);
+  assert.equal(branchSwitchTriggersValidate('update', 'staging', 'public'), true);
+  assert.equal(branchSwitchTriggersValidate('update', 'staging', 'experimental'), true);
+  assert.equal(branchSwitchTriggersValidate('validate', 'staging', 'public'), false);
+  assert.equal(branchSwitchTriggersValidate('reinstall', 'staging', 'public'), false);
+});
+
+test('首次部署公开分支缺 public（仅 staging）时默认留空并省略 branch，保留用户主动选择', () => {
+  const stagingOnly = [{ name: 'staging' }];
+  const withPublicSecond = [{ name: 'staging' }, { name: 'public' }];
+  const baseDraft = {
+    requestId: 'req-staging-only',
+    nodeId: 'node-1',
+    game: GAME,
+    name: 'Terraria',
+    directory: '/srv/terraria',
+    basePath: '/srv',
+    loginMode: 'anonymous',
+    accountId: '',
+    startCommand: 'bash start-server.sh',
+    nodeOs: 'linux',
+  };
+
+  // 自动加载仅 staging 列表：不得默认选 staging，必须留空，提交载荷省略 branch。
+  const autoLoaded = defaultDeploySteamBranch(stagingOnly);
+  assert.equal(autoLoaded, '');
+  const autoPayload = buildDeploymentInput({ ...baseDraft, branch: autoLoaded });
+  assert.equal(autoPayload.error, undefined);
+  assert.equal('branch' in (autoPayload.payload ?? {}), false);
+
+  // 从手填切回列表（无明确选择或手填项不在列表中）：缺 public 时仍留空并省略 branch。
+  for (const manual of ['', '   ', 'unlisted-beta']) {
+    const switched = resolveDeploySteamBranchForSelect(stagingOnly, manual);
+    assert.equal(switched, '');
+    const payload = buildDeploymentInput({ ...baseDraft, branch: switched });
+    assert.equal(payload.error, undefined);
+    assert.equal('branch' in (payload.payload ?? {}), false);
+  }
+
+  // 用户主动选择/输入 staging：切回列表保留主动选择，提交载荷携带 branch="staging"。
+  assert.equal(resolveDeploySteamBranchForSelect(stagingOnly, 'staging'), 'staging');
+  assert.equal(resolveDeploySteamBranchForSelect(stagingOnly, '  staging  '), 'staging');
+  const explicitPayload = buildDeploymentInput({
+    ...baseDraft,
+    branch: resolveDeploySteamBranchForSelect(stagingOnly, 'staging'),
+  });
+  assert.equal(explicitPayload.error, undefined);
+  assert.equal(explicitPayload.payload?.branch, 'staging');
+
+  // 列表含 public（即使不在首位）时默认选 public，但仍保留用户主动选择的 staging。
+  assert.equal(defaultDeploySteamBranch(withPublicSecond), 'public');
+  assert.equal(resolveDeploySteamBranchForSelect(withPublicSecond, ''), 'public');
+  assert.equal(resolveDeploySteamBranchForSelect(withPublicSecond, 'unlisted'), 'public');
+  assert.equal(resolveDeploySteamBranchForSelect(withPublicSecond, 'staging'), 'staging');
+  assert.equal(defaultDeploySteamBranch([]), '');
+  assert.equal(resolveDeploySteamBranchForSelect([], 'staging'), '');
+
+  // 核对 DeployGameDialog 自动加载与手填切回列表均走统一解析函数，不再回落到首个非 public 分支。
+  const deploySource = readFileSync(
+    new URL('../src/pages/deployments/DeployGameDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(deploySource, /setBranch\(defaultDeploySteamBranch\(list\)\)/);
+  assert.match(deploySource, /setBranch\(resolveDeploySteamBranchForSelect\(branchList, branch\)\)/);
+  assert.doesNotMatch(deploySource, /list\[0\]\.name/);
+  assert.doesNotMatch(deploySource, /branchList\[0\]\.name/);
+});
+
+test('真实契约：Steam 公开分支端点、能力位与字段和 api/openapi.json 一致', () => {
+  const openapi = JSON.parse(
+    readFileSync(new URL('../../api/openapi.json', import.meta.url), 'utf8'),
+  );
+  const branchesOp = openapi.paths['/api/v1/game-deployments/steam/branches']?.get;
+  assert.ok(branchesOp !== undefined, '缺少 GET /api/v1/game-deployments/steam/branches');
+  assert.equal(branchesOp.operationId, 'getSteamBranches');
+  const queryParams = new Map(branchesOp.parameters.map((param) => [param.name, param]));
+  assert.equal(queryParams.get('nodeId')?.required, true);
+  assert.equal(queryParams.get('marketGameId')?.required, false);
+  assert.equal(queryParams.get('appId')?.required, false);
+  assert.equal(queryParams.get('refresh')?.required, false);
+  assert.equal(
+    branchesOp.responses['200']?.content?.['application/json']?.schema?.$ref,
+    '#/components/schemas/SteamBranchesResponse',
+  );
+
+  const schemas = openapi.components.schemas;
+  assert.deepEqual(schemas.SteamBranchesResponse.required, [
+    'nodeId',
+    'appId',
+    'supported',
+    'available',
+    'branches',
+    'cached',
+  ]);
+  for (const field of ['fallback', 'reason', 'publicBuildId']) {
+    assert.ok(schemas.SteamBranchesResponse.properties[field] !== undefined, `缺少 ${field}`);
+  }
+  assert.deepEqual(schemas.SteamBranchItem.required, [
+    'name',
+    'buildId',
+    'description',
+    'licenseRequired',
+  ]);
+  assert.ok(schemas.SteamBranchItem.properties.timeUpdated !== undefined);
+
+  assert.equal(schemas.SteamDeploymentCatalog.properties.supportsBetaBranch?.type, 'boolean');
+  assert.equal(schemas.SteamDeploymentCatalog.properties.supportsBranchLookup?.type, 'boolean');
+  assert.equal(schemas.SteamDeploymentInput.properties.branch?.type, 'string');
+  assert.equal(schemas.SteamMaintenanceInput.properties.branch?.type, 'string');
+  assert.equal(schemas.InstanceView.properties.steamBranch?.type, 'string');
+
+  // 校验部署与维护弹窗接入自动查询取消控制、刷新按钮及切换校验提示。
+  const deploySource = readFileSync(
+    new URL('../src/pages/deployments/DeployGameDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(deploySource, /catalog\.supportsBetaBranch/);
+  assert.match(deploySource, /catalog\.supportsBranchLookup/);
+  assert.match(deploySource, /new AbortController\(\)/);
+  assert.match(deploySource, /刷新分支/);
+
+  const maintainSource = readFileSync(
+    new URL('../src/pages/instances/detail/dialogs/GameDeploymentDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(maintainSource, /instance\.steamBranch/);
+  assert.match(maintainSource, /BRANCH_SWITCH_VALIDATE_NOTICE/);
+  assert.match(maintainSource, /branchSwitchTriggersValidate/);
+  assert.match(maintainSource, /new AbortController\(\)/);
+  // 查询期间手输即锁定输入模式，迟到的列表不能替换正在编辑的输入框。
+  for (const dialog of [deploySource, maintainSource]) {
+    assert.match(dialog, /branchDirtyRef\.current = true;\s+setBranchMode\('manual'\);\s+set(?:Selected)?Branch\(value\)/);
+    assert.match(dialog, /branchDirtyRef\.current \? current : 'select'/);
+  }
+
+  const detailSource = readFileSync(
+    new URL('../src/pages/instances/detail/InstanceDetailPage.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(detailSource, /Steam 分支/);
+  assert.match(detailSource, /steamBranchDisplayLabel\(instance\.steamBranch\)/);
 });
