@@ -5468,6 +5468,9 @@ type SteamDeploymentCatalog struct {
 		Message string `json:"message"`
 	} `json:"blockers"`
 
+	// BranchUnavailableReason 不支持指定 Steam 分支时的原因与升级建议，不阻断默认部署。
+	BranchUnavailableReason *string `json:"branchUnavailableReason,omitempty"`
+
 	// Games 列出清单支持目标平台且节点运行能力匹配的全部游戏；缺默认命令时需在部署前手填，导入不代表实际运行已验证。
 	Games []SteamMarketGame `json:"games"`
 

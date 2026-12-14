@@ -76,6 +76,7 @@ export function GameDeploymentDialog({
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountOverride, setAccountOverride] = useState('');
   const [supportsBetaBranch, setSupportsBetaBranch] = useState(false);
+  const [branchUnavailableReason, setBranchUnavailableReason] = useState('');
   const [supportsBranchLookup, setSupportsBranchLookup] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState('');
   const [branchMode, setBranchMode] = useState<'select' | 'manual'>('select');
@@ -138,6 +139,7 @@ export function GameDeploymentDialog({
 
   // 检测节点分支能力；旧节点不阻塞原有更新/校验/重装流程
   useEffect(() => {
+    setBranchUnavailableReason('');
     if (!visible || (instance.marketGameId ?? '').trim() === '') {
       setSupportsBetaBranch(false);
       setSupportsBranchLookup(false);
@@ -153,6 +155,7 @@ export function GameDeploymentDialog({
         const canBranch = catalog.supportsBetaBranch === true;
         const canLookup = canBranch && catalog.supportsBranchLookup === true;
         setSupportsBetaBranch(canBranch);
+        setBranchUnavailableReason((catalog.branchUnavailableReason ?? '').trim());
         setSupportsBranchLookup(canLookup);
         if (!canLookup) {
           setBranchMode('manual');
@@ -644,6 +647,8 @@ export function GameDeploymentDialog({
                 留空将沿用实例当前分支（<span className={styles.mono}>{currentBranchLabel}</span>）；选择 <span className={styles.mono}>public</span> 可显式切回主线分支。
               </p>
             </div>
+          ) : branchUnavailableReason !== '' ? (
+            <InlineNotice type="info" title="Steam 分支切换暂不可用" description={branchUnavailableReason} />
           ) : null}
 
           <div className={styles.field}>

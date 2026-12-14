@@ -833,6 +833,8 @@ export function DeployGameDialog({
             默认使用 <span className={pageStyles.mono}>public</span> 主线；仅支持 1–64 字节 ASCII 字母、数字、点、下划线或连字符（不以 - 开头）。修改分支会刷新本次请求号。
           </p>
         </div>
+      ) : (catalog.branchUnavailableReason ?? '').trim() !== '' ? (
+        <InlineNotice type="info" title="Steam 分支暂不可用" description={catalog.branchUnavailableReason} />
       ) : null}
 
       <div className={styles.field}>

@@ -1293,6 +1293,8 @@ test('真实契约：Steam 公开分支端点、能力位与字段和 api/openap
 
   assert.equal(schemas.SteamDeploymentCatalog.properties.supportsBetaBranch?.type, 'boolean');
   assert.equal(schemas.SteamDeploymentCatalog.properties.supportsBranchLookup?.type, 'boolean');
+  assert.equal(schemas.SteamDeploymentCatalog.properties.branchUnavailableReason?.type, 'string');
+  assert.ok(!schemas.SteamDeploymentCatalog.required.includes('branchUnavailableReason'));
   assert.equal(schemas.SteamDeploymentInput.properties.branch?.type, 'string');
   assert.equal(schemas.SteamMaintenanceInput.properties.branch?.type, 'string');
   assert.equal(schemas.InstanceView.properties.steamBranch?.type, 'string');
@@ -1306,6 +1308,8 @@ test('真实契约：Steam 公开分支端点、能力位与字段和 api/openap
   assert.match(deploySource, /catalog\.supportsBranchLookup/);
   assert.match(deploySource, /new AbortController\(\)/);
   assert.match(deploySource, /刷新分支/);
+  assert.match(deploySource, /\(catalog\.branchUnavailableReason \?\? ''\)\.trim\(\) !== ''/);
+  assert.match(deploySource, /type="info" title="Steam 分支暂不可用" description=\{catalog\.branchUnavailableReason\}/);
 
   const maintainSource = readFileSync(
     new URL('../src/pages/instances/detail/dialogs/GameDeploymentDialog.tsx', import.meta.url),
@@ -1313,6 +1317,9 @@ test('真实契约：Steam 公开分支端点、能力位与字段和 api/openap
   );
   assert.match(maintainSource, /instance\.steamBranch/);
   assert.match(maintainSource, /BRANCH_SWITCH_VALIDATE_NOTICE/);
+  assert.match(maintainSource, /setBranchUnavailableReason\(''\)/);
+  assert.match(maintainSource, /setBranchUnavailableReason\(\(catalog\.branchUnavailableReason \?\? ''\)\.trim\(\)\)/);
+  assert.match(maintainSource, /branchUnavailableReason !== '' \? \(\s*<InlineNotice type="info" title="Steam 分支切换暂不可用" description=\{branchUnavailableReason\}/);
   assert.match(maintainSource, /branchSwitchTriggersValidate/);
   assert.match(maintainSource, /new AbortController\(\)/);
   // 查询期间手输即锁定输入模式，迟到的列表不能替换正在编辑的输入框。

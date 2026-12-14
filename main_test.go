@@ -3,20 +3,24 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
@@ -445,21 +449,220 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}
 }
 
-func TestCheckWebRequiresBothEntrypoints(t *testing.T) {
+func TestCheckWebFS(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	metadata := func(version int, sha string) *fstest.MapFile {
+		return &fstest.MapFile{Data: []byte(fmt.Sprintf(`{"uiContractVersion":%d,"srcSha256":%q}`, version, sha))}
+	}
 	files := fstest.MapFS{
-		"index.html": {Data: []byte("host")},
+		"index.html":            {Data: []byte("host")},
+		"remote/remoteEntry.js": {Data: []byte("remote")},
+		"build-meta.json":       metadata(requiredUIContractVersion, hash),
 	}
-	if err := checkWeb(files); err == nil {
-		t.Fatal("缺少 Remote 时不能报告就绪")
-	}
-	files["remote/remoteEntry.js"] = &fstest.MapFile{Data: []byte("remote")}
-	if err := checkWeb(files); err != nil {
+	if _, err := checkWebFS(files); err != nil {
 		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, path string
+		file       *fstest.MapFile
+		want       string
+	}{
+		{"missing host", "index.html", nil, "index.html"},
+		{"missing remote", "remote/remoteEntry.js", nil, "remoteEntry.js"},
+		{"missing meta", "build-meta.json", nil, "build-meta.json"},
+		{"invalid JSON", "build-meta.json", &fstest.MapFile{Data: []byte("{")}, "解析"},
+		{"short hash", "build-meta.json", metadata(requiredUIContractVersion, hash[:63]), "srcSha256"},
+		{"uppercase hash", "build-meta.json", metadata(requiredUIContractVersion, strings.ToUpper(hash)), "srcSha256"},
+		{"old contract", "build-meta.json", metadata(requiredUIContractVersion-1, hash), "uiContractVersion"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := maps.Clone(files)
+			if tc.file == nil {
+				delete(bad, tc.path)
+			} else {
+				bad[tc.path] = tc.file
+			}
+			if _, err := checkWebFS(bad); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("期望错误包含 %q，实际为 %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestEmbeddedWebDistMatchesSource(t *testing.T) {
+	for _, name := range []string{"src", "index.html", "package.json"} {
+		if _, err := os.Lstat(filepath.Join("web", name)); os.IsNotExist(err) {
+			t.Skipf("缺少 web/%s，跳过前端源码比对", name)
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, meta, err := embeddedWeb()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := hashWebSourceTree("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != meta.SrcSHA256 {
+		t.Fatalf("嵌入的 web/dist 落后于 web/src，请先运行 cd web && npm run build（嵌入 %s，源码 %s）", meta.SrcSHA256, got)
+	}
+}
+
+// 与 web/scripts/write-build-meta.mjs 共用同一套路径排序和字节长度编码。
+func hashWebSourceTree(root string) (string, error) {
+	files := []string{"index.html", "package.json"}
+	for _, name := range files {
+		info, err := os.Lstat(filepath.Join(root, name))
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("不是普通文件: %s", name)
+		}
+	}
+	src, err := os.Lstat(filepath.Join(root, "src"))
+	if err != nil {
+		return "", err
+	}
+	if !src.IsDir() {
+		return "", fmt.Errorf("不是目录: src")
+	}
+	web := os.DirFS(root)
+	err = fs.WalkDir(web, "src", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("不是普通文件: %s", name)
+		}
+		if entry.Name() != ".DS_Store" {
+			files = append(files, name)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(files)
+	hash := sha256.New()
+	for _, name := range files {
+		data, err := fs.ReadFile(web, name)
+		if err != nil {
+			return "", err
+		}
+		if utf8.Valid(data) && bytes.IndexByte(data, 0) < 0 {
+			data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+		}
+		fmt.Fprintf(hash, "%d:%s%d:", len(name), name, len(data))
+		hash.Write(data)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func TestEmbeddedWebSourceHash(t *testing.T) {
+	script, err := os.ReadFile("web/scripts/write-build-meta.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := func(t *testing.T) string {
+		t.Helper()
+		root := t.TempDir()
+		for _, dir := range []string{"src", "scripts", "dist"} {
+			if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, data := range map[string][]byte{
+			"scripts/write-build-meta.mjs": script,
+			"index.html":                   []byte("首页"),
+			"package.json":                 []byte("{}"),
+		} {
+			if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	runNode := func(t *testing.T, root string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		return exec.CommandContext(ctx, "node", filepath.Join(root, "scripts/write-build-meta.mjs")).CombinedOutput()
+	}
+
+	for _, tc := range []struct {
+		name, crlf, lf string
+		equal          bool
+	}{
+		{"binary", "\x00\r\n\xff", "\x00\n\xff", false},
+		{"nul", "\x00\r\n", "\x00\n", false},
+		{"invalidUTF8", "\r\n\xff", "\n\xff", false},
+		{"text", "文本\r\n", "文本\n", true},
+		{"bom", "\ufeff文本\r\n", "\ufeff文本\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := fixture(t)
+			hash := func(data string) string {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, "src/sample"), []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+				got, err := hashWebSourceTree(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if out, err := runNode(t, root); err != nil {
+					t.Fatalf("node: %v\n%s", err, out)
+				}
+				raw, err := os.ReadFile(filepath.Join(root, "dist/build-meta.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var meta embeddedWebBuildMeta
+				if err := json.Unmarshal(raw, &meta); err != nil {
+					t.Fatal(err)
+				}
+				if got != meta.SrcSHA256 {
+					t.Fatalf("Go=%s Node=%s", got, meta.SrcSHA256)
+				}
+				return got
+			}
+			if (hash(tc.crlf) == hash(tc.lf)) != tc.equal {
+				t.Fatalf("CRLF 与 LF 指纹相同的预期为 %t", tc.equal)
+			}
+		})
+	}
+	for _, name := range []string{"src/link", "src/.DS_Store", "index.html", "package.json"} {
+		t.Run("symlink/"+name, func(t *testing.T) {
+			root := fixture(t)
+			path := filepath.Join(root, name)
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			target := filepath.Join(root, "target")
+			if err := os.WriteFile(target, []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, path); err != nil {
+				t.Skipf("无法创建符号链接: %v", err)
+			}
+			want := "不是普通文件: " + name
+			if _, err := hashWebSourceTree(root); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Go 未明确拒绝 %s: %v", name, err)
+			}
+			if out, err := runNode(t, root); err == nil || !strings.Contains(string(out), want) {
+				t.Errorf("Node 未明确拒绝 %s: %v\n%s", name, err, out)
+			}
+		})
 	}
 }
 
 func TestEmbeddedWebIncludesBuiltAssets(t *testing.T) {
-	files, err := embeddedWeb()
+	files, _, err := embeddedWeb()
 	if err != nil {
 		t.Fatal(err)
 	}

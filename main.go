@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -59,7 +60,7 @@ func run() error {
 		return nil
 	}
 	if len(args) == 1 && args[0] == "release-info" {
-		if _, err := embeddedWeb(); err != nil {
+		if _, _, err := embeddedWeb(); err != nil {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(struct {
@@ -131,7 +132,7 @@ func run() error {
 }
 
 func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) error {
-	static, err := embeddedWeb()
+	static, webBuildMeta, err := embeddedWeb()
 	if err != nil {
 		return err
 	}
@@ -245,7 +246,8 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		defer cancel()
 		shutdownDone <- httpServer.Shutdown(shutdownCtx)
 	}()
-	logger.Info("启动面板监听", "version", cfg.Version, "scheme", scheme(cfg.NativeHTTPS()), "listen", cfg.Listen)
+	logger.Info("启动面板监听", "version", cfg.Version, "scheme", scheme(cfg.NativeHTTPS()), "listen", cfg.Listen,
+		"webContract", webBuildMeta.UIContractVersion, "webSrcSha", webBuildMeta.SrcSHA256[:12], "webBuiltAt", webBuildMeta.BuiltAt)
 	var serveErr error
 	if cfg.NativeHTTPS() {
 		serveErr = httpServer.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
@@ -322,28 +324,51 @@ func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.En
 	return router, nil
 }
 
-func embeddedWeb() (fs.FS, error) {
-	static, err := fs.Sub(webFiles, "web/dist")
-	if err != nil {
-		return nil, fmt.Errorf("读取前端资源失败：%w", err)
-	}
-	if err := checkWeb(static); err != nil {
-		return nil, err
-	}
-	return static, nil
+const requiredUIContractVersion = 2
+
+type embeddedWebBuildMeta struct {
+	UIContractVersion int    `json:"uiContractVersion"`
+	SrcSHA256         string `json:"srcSha256"`
+	BuiltAt           string `json:"builtAt"`
 }
 
-func checkWeb(static fs.FS) error {
+func embeddedWeb() (fs.FS, embeddedWebBuildMeta, error) {
+	static, err := fs.Sub(webFiles, "web/dist")
+	if err != nil {
+		return nil, embeddedWebBuildMeta{}, fmt.Errorf("读取前端资源失败：%w", err)
+	}
+	meta, err := checkWebFS(static)
+	if err != nil {
+		return nil, meta, fmt.Errorf("%w，请先在 web/ 执行 npm run build 再重新编译面板", err)
+	}
+	return static, meta, nil
+}
+
+func checkWebFS(static fs.FS) (embeddedWebBuildMeta, error) {
+	var meta embeddedWebBuildMeta
 	for _, name := range []string{"index.html", "remote/remoteEntry.js"} {
 		info, err := fs.Stat(static, name)
 		if err != nil {
-			return fmt.Errorf("缺少前端启动资源 %s：%w", name, err)
+			return meta, fmt.Errorf("缺少前端启动资源 %s：%w", name, err)
 		}
 		if !info.Mode().IsRegular() || info.Size() == 0 {
-			return fmt.Errorf("前端启动资源 %s 不是有效文件", name)
+			return meta, fmt.Errorf("前端启动资源 %s 不是有效文件", name)
 		}
 	}
-	return nil
+	data, err := fs.ReadFile(static, "build-meta.json")
+	if err != nil {
+		return meta, fmt.Errorf("读取前端 build-meta.json 失败：%w", err)
+	}
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return meta, fmt.Errorf("解析前端 build-meta.json 失败：%w", err)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(meta.SrcSHA256) {
+		return meta, errors.New("前端 build-meta.json 的 srcSha256 必须为 64 位小写十六进制")
+	}
+	if meta.UIContractVersion < requiredUIContractVersion {
+		return meta, fmt.Errorf("前端 uiContractVersion 为 %d，最低要求为 %d", meta.UIContractVersion, requiredUIContractVersion)
+	}
+	return meta, nil
 }
 
 func initAdmin(cfg config.Config, ifNeeded bool) error {

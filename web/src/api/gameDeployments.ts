@@ -123,6 +123,7 @@ export interface SteamDeploymentCatalog {
   probeRequired: boolean;
   /** 目标节点插件及运行环境是否支持指定 Steam 分支部署与维护 */
   supportsBetaBranch?: boolean;
+  branchUnavailableReason?: string;
   /** 目标节点插件及运行环境是否支持自动查询游戏公开分支列表 */
   supportsBranchLookup?: boolean;
   pullCommand?: string;
