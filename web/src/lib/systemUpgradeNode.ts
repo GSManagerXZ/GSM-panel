@@ -1,6 +1,6 @@
 /**
  * 节点 Agent 升级的纯逻辑：路径、状态词、契约解析、本地恢复记录、
- * 直传地址检查与失败文案。页面只使用这里翻译过的契约，不在组件里猜状态。
+ * 上传地址检查与失败文案。页面只使用这里翻译过的契约，不在组件里猜状态。
  */
 import type {
   InspectionResult,
@@ -186,11 +186,11 @@ export function nodeTargetStatusMeta(
         tone: 'grey',
         active: true,
         terminal: false,
-        description: '等待浏览器领取上传票据并直接传输。',
+        description: '等待浏览器领取票据并上传压缩包。',
       };
     case 'uploading':
       return {
-        label: '直传中',
+        label: '上传中',
         tone: 'blue',
         active: true,
         terminal: false,
@@ -329,7 +329,7 @@ const KNOWN_TARGET_STATUSES = [
 
 const STATUS_COUNT_LABELS: Record<(typeof KNOWN_TARGET_STATUSES)[number], string> = {
   pending: '等待上传',
-  uploading: '直传中',
+  uploading: '上传中',
   preparing: '准备中',
   applying: '应用中',
   updated: '已更新',
@@ -528,6 +528,10 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
   if (installComponentIds === null) {
     return undefined;
   }
+  const { uploadTransport } = record;
+  if (uploadTransport !== undefined && uploadTransport !== 'proxy' && uploadTransport !== 'direct') {
+    return undefined;
+  }
   const reason = optionalTextField(record, 'reason');
   const os = optionalTextField(record, 'os');
   const arch = optionalTextField(record, 'arch');
@@ -536,6 +540,7 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
     nodeId,
     name: name.trim(),
     eligible,
+    ...(uploadTransport === undefined ? {} : { uploadTransport }),
     ...(operation === undefined ? {} : { operation }),
     ...(installComponentIds === undefined
       ? {}
@@ -702,8 +707,16 @@ export function parseNodeUploadTicket(raw: unknown): NodeUploadTicket | undefine
   if (record === undefined) {
     return undefined;
   }
+  const { transport } = record;
+  if (transport !== undefined && transport !== 'proxy' && transport !== 'direct') {
+    return undefined;
+  }
   const uploadId = textField(record, 'uploadId');
   const url = textField(record, 'url');
+  // 代理路径须逐字匹配，不能先去掉空白再校验。
+  if (transport === 'proxy' && (record.url !== url || record.uploadId !== uploadId)) {
+    return undefined;
+  }
   const expiresAt = textField(record, 'expiresAt');
   if (
     uploadId === undefined ||
@@ -715,7 +728,7 @@ export function parseNodeUploadTicket(raw: unknown): NodeUploadTicket | undefine
   ) {
     return undefined;
   }
-  return { uploadId, url, expiresAt };
+  return { uploadId, url, expiresAt, ...(transport === undefined ? {} : { transport }) };
 }
 
 export interface NodeSubmissionRecord {
@@ -1250,11 +1263,74 @@ export interface NodeUploadIssue {
 
 export const NODE_UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 
+export interface NodeUploadTarget {
+  url: string;
+  mode: 'proxy' | 'direct';
+  plaintext: boolean;
+  init: RequestInit;
+}
+
+/** 预检只作提示；每台节点按本次签票选择唯一链路，不尝试另一条。 */
+export function resolveNodeUpload(
+  ticket: NodeUploadTicket,
+  batchId: string,
+  nodeId: string,
+  pageProtocol: string,
+): NodeUploadTarget | { issue: NodeUploadIssue } {
+  const { url, uploadId, transport = 'direct' } = ticket;
+  const reject = (message: string) => ({
+    issue: { title: '上传地址不可用', message, uncertain: false, tone: 'danger' as const },
+  });
+  if (transport === 'proxy') {
+    if (
+      !/^[A-Za-z0-9_-]{16,128}$/.test(batchId) ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(nodeId) ||
+      !/^[a-f0-9]{32}$/.test(uploadId) ||
+      url !== `${NODE_APPLICATIONS_PATH}/${batchId}/nodes/${nodeId}/upload-content/${uploadId}`
+    ) {
+      return reject('面板代理地址与本次批次、节点或上传编号不符，未上传。请刷新原批次核对。');
+    }
+    return {
+      mode: transport, url, plaintext: pageProtocol === 'http:',
+      init: {
+        method: 'PUT', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+        headers: { 'Content-Type': 'application/octet-stream' },
+      },
+    };
+  }
+  if (transport !== 'direct') {
+    return reject('无法识别上传方式，未上传。请刷新原批次核对。');
+  }
+  const direct = inspectTicketTransport(url, pageProtocol);
+  if ('error' in direct) return reject(direct.error);
+  if (direct.mixedContent) return { issue: uploadMixedContentIssue() };
+  return {
+    mode: transport, url, plaintext: direct.plaintext,
+    init: { method: 'PUT', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' },
+  };
+}
+
+export function proxyUploadIssue(failure: number | 'timeout' | 'aborted' | 'network', reason = ''): NodeUploadIssue {
+  const detail = typeof failure === 'number'
+    ? `面板返回 HTTP ${failure}${reason ? `（${reason}）` : ''}。`
+    : failure === 'timeout'
+      ? `上传超过 ${NODE_UPLOAD_TIMEOUT_MS / 60000} 分钟，已超时。`
+      : failure === 'aborted'
+        ? '浏览器已停止上传。'
+        : '浏览器未收到面板响应，请检查面板连接和反向代理设置。';
+  return {
+    title: '面板代理上传结果待核对',
+    message: `${detail}请刷新原批次核对节点接收情况。页面不会自动重传、重新签票或改为直连。`,
+    tone: 'warning',
+    uncertain: true,
+  };
+}
+
 export function uploadMixedContentIssue(): NodeUploadIssue {
   return {
     title: '浏览器会拦截混合内容直传',
     message:
-      '当前页面使用 HTTPS，而节点返回的直传地址是 HTTP，浏览器会按混合内容拦截这次 PUT。页面不会降级协议、不会经面板代理，也不会自动重新签票。请改用节点的 HTTPS 地址，或从 HTTP 面板地址进入后重试。',
+      'HTTPS 面板不能直传到 HTTP 节点（混合内容）。请刷新原批次核对；后续可在节点文件传输设置中启用面板代理，或配置可访问的 HTTPS 节点地址。本次不会自动改走代理或重新签票。',
     uncertain: false,
     tone: 'danger',
   };
@@ -1341,9 +1417,9 @@ export function uploadTimeoutIssue(): NodeUploadIssue {
 
 export function uploadAbortedIssue(sent = true): NodeUploadIssue {
   return {
-    title: '已停止本次直传',
+    title: '已停止本次上传',
     message: sent
-      ? '已停止本次直传。本次已经发送过文件时，页面会尝试让面板核对一次已收到的内容，但不会自动重传或重新签票；请刷新批次查看节点实际状态。'
+      ? '已停止本次上传。本次已经发送过文件时，页面会尝试让面板核对一次已收到的内容，但不会自动重传或重新签票；请刷新批次查看节点实际状态。'
       : '本次还没有开始发送文件。页面不会自动重传或重新签票；请刷新批次核对节点状态。',
     uncertain: true,
     tone: 'warning',

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -191,18 +192,82 @@ func (s *Server) GetNodeUpgrade(c *gin.Context, id api.NodeBatchPath) {
 	}
 	c.JSON(200, out)
 }
+func (s *Server) upgradeBrowserSession(c *gin.Context, actor store.User) (string, error) {
+	if _, ok := mcpPrincipal(c.Request.Context()); ok {
+		return "", store.ErrSessionNotFound
+	}
+	token, _ := c.Cookie(sessionCookie)
+	return s.Store.InstanceSessionID(c.Request.Context(), token, actor.ID)
+}
+
 func (s *Server) IssueNodeUpgradeTicket(c *gin.Context, id api.NodeBatchPath, node api.NodePath) {
 	u, ok := s.nodeUpgradeAdmin(c, true)
 	if !ok {
 		return
 	}
-	out, err := s.NodeUpgrade.Ticket(c.Request.Context(), u, id, node, s.HTTPS)
+	session, err := s.upgradeBrowserSession(c, u)
 	if err != nil {
 		s.nodeUpgradeError(c, err)
 		return
 	}
+	out, err := s.NodeUpgrade.Ticket(c.Request.Context(), u, session, id, node, s.HTTPS)
+	if err != nil {
+		s.nodeUpgradeError(c, err)
+		return
+	}
+	c.Header("Referrer-Policy", "no-referrer")
 	c.JSON(200, out)
 }
+
+func (s *Server) UploadNodeUpgradeViaPanel(c *gin.Context, id api.NodeBatchPath, node api.NodePath, upload string) {
+	u, ok := s.nodeUpgradeAdmin(c, true)
+	if !ok {
+		return
+	}
+	r := c.Request
+	if r.URL.ForceQuery || r.URL.RawQuery != "" || r.ContentLength <= 0 || r.Body == nil || len(r.TransferEncoding) != 0 ||
+		r.Header.Get("Content-Type") != "application/octet-stream" || len(r.Header.Values("Content-Encoding")) != 0 ||
+		len(r.Header.Values("Content-Range")) != 0 || len(r.Header.Values("Range")) != 0 {
+		writeError(c, http.StatusBadRequest, "代理仅接受指定长度的原始归档，不接受查询、编码或分段，未消费本次票据")
+		return
+	}
+	session, err := s.upgradeBrowserSession(c, u)
+	if err != nil {
+		s.nodeUpgradeError(c, err)
+		return
+	}
+	claim, err := s.NodeUpgrade.ClaimUploadProxy(r.Context(), u, session, id, node, upload, r.ContentLength)
+	if err != nil {
+		s.nodeUpgradeError(c, err)
+		return
+	}
+	ctx, cancel := context.WithDeadline(r.Context(), claim.Deadline)
+	defer cancel()
+	controller := http.NewResponseController(c.Writer)
+	for _, set := range []func(time.Time) error{controller.SetReadDeadline, controller.SetWriteDeadline} {
+		if err := set(claim.Deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			writeError(c, http.StatusServiceUnavailable, "无法设置升级包代理传输时限，请核对原批次")
+			return
+		}
+	}
+	body := http.MaxBytesReader(c.Writer, r.Body, r.ContentLength)
+	resp, err := claim.Open(ctx, body, r.ContentLength)
+	if err != nil {
+		writeError(c, http.StatusBadGateway, "面板未收到节点的升级包上传回执；请核对原批次，不要直接重传")
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		code := resp.StatusCode
+		if code < 400 || code >= 600 {
+			code = http.StatusBadGateway
+		}
+		writeError(c, code, fmt.Sprintf("节点未确认收到升级包（HTTP %d）；请核对原批次，不要直接重传", resp.StatusCode))
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 func (s *Server) CheckNodeUpgradeUpload(c *gin.Context, id api.NodeBatchPath, node api.NodePath) {
 	u, ok := s.nodeUpgradeAdmin(c, true)
 	if !ok {

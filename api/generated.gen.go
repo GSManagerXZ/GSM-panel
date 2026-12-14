@@ -1589,6 +1589,42 @@ func (e NodeUpgradeOptionsTargetsOperation) Valid() bool {
 	}
 }
 
+// Defines values for NodeUpgradeOptionsTargetsUploadTransport.
+const (
+	NodeUpgradeOptionsTargetsUploadTransportDirect NodeUpgradeOptionsTargetsUploadTransport = "direct"
+	NodeUpgradeOptionsTargetsUploadTransportProxy  NodeUpgradeOptionsTargetsUploadTransport = "proxy"
+)
+
+// Valid indicates whether the value is a known member of the NodeUpgradeOptionsTargetsUploadTransport enum.
+func (e NodeUpgradeOptionsTargetsUploadTransport) Valid() bool {
+	switch e {
+	case NodeUpgradeOptionsTargetsUploadTransportDirect:
+		return true
+	case NodeUpgradeOptionsTargetsUploadTransportProxy:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NodeUploadTicketTransport.
+const (
+	NodeUploadTicketTransportDirect NodeUploadTicketTransport = "direct"
+	NodeUploadTicketTransportProxy  NodeUploadTicketTransport = "proxy"
+)
+
+// Valid indicates whether the value is a known member of the NodeUploadTicketTransport enum.
+func (e NodeUploadTicketTransport) Valid() bool {
+	switch e {
+	case NodeUploadTicketTransportDirect:
+		return true
+	case NodeUploadTicketTransportProxy:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PanelUpgradeApplicationStatus.
 const (
 	PanelUpgradeApplicationStatusFailed           PanelUpgradeApplicationStatus = "failed"
@@ -5105,23 +5141,35 @@ type NodeUpgradeOptions struct {
 
 		// Reason 离线、维护或不满足选点条件的原因。
 		Reason *string `json:"reason,omitempty"`
+
+		// UploadTransport 该节点预检时的传输方式；签票时按实时设置核对。
+		UploadTransport *NodeUpgradeOptionsTargetsUploadTransport `json:"uploadTransport,omitempty"`
 	} `json:"targets"`
 }
 
 // NodeUpgradeOptionsTargetsOperation 节点的安装、升级或混合意图；不合格时省略。
 type NodeUpgradeOptionsTargetsOperation string
 
+// NodeUpgradeOptionsTargetsUploadTransport 该节点预检时的传输方式；签票时按实时设置核对。
+type NodeUpgradeOptionsTargetsUploadTransport string
+
 // NodeUploadTicket defines model for NodeUploadTicket.
 type NodeUploadTicket struct {
 	// ExpiresAt 该单次票据失效的 UTC 时间。
 	ExpiresAt time.Time `json:"expiresAt"`
 
+	// Transport proxy 仅使用原面板会话，direct 不带浏览器凭据。旧服务缺省为 direct。
+	Transport *NodeUploadTicketTransport `json:"transport,omitempty"`
+
 	// UploadId Agent 返回的原上传编号。
 	UploadId string `json:"uploadId"`
 
-	// Url 单次传输权限，不应记录或缓存。
+	// Url 同源代理相对路径或节点直传绝对地址，不应记录或缓存。
 	Url string `json:"url"`
 }
+
+// NodeUploadTicketTransport proxy 仅使用原面板会话，direct 不带浏览器凭据。旧服务缺省为 direct。
+type NodeUploadTicketTransport string
 
 // PanelLogEntry defines model for PanelLogEntry.
 type PanelLogEntry struct {
@@ -6852,10 +6900,13 @@ type ServerInterface interface {
 	// GetNodeUpgrade 查询本人节点升级原批次
 	// (GET /api/v1/system-upgrade/node-applications/{batchId})
 	GetNodeUpgrade(c *gin.Context, batchId NodeBatchPath)
-	// IssueNodeUpgradeTicket 为确认批次的单个节点领取一次性直传票据
+	// IssueNodeUpgradeTicket 为确认批次的单个节点领取一次性上传票据
 	// (POST /api/v1/system-upgrade/node-applications/{batchId}/nodes/{nodeId}/ticket)
 	IssueNodeUpgradeTicket(c *gin.Context, batchId NodeBatchPath, nodeId NodePath)
-	// CheckNodeUpgradeUpload 核对一次已签票的直传
+	// UploadNodeUpgradeViaPanel 通过面板流式上传原节点归档
+	// (PUT /api/v1/system-upgrade/node-applications/{batchId}/nodes/{nodeId}/upload-content/{uploadId})
+	UploadNodeUpgradeViaPanel(c *gin.Context, batchId NodeBatchPath, nodeId NodePath, uploadId string)
+	// CheckNodeUpgradeUpload 核对一次已签票的上传
 	// (POST /api/v1/system-upgrade/node-applications/{batchId}/nodes/{nodeId}/uploaded)
 	CheckNodeUpgradeUpload(c *gin.Context, batchId NodeBatchPath, nodeId NodePath)
 	// GetPluginSigningPolicy 读取面板的插件来源策略
@@ -10088,6 +10139,49 @@ func (siw *ServerInterfaceWrapper) IssueNodeUpgradeTicket(c *gin.Context) {
 	siw.Handler.IssueNodeUpgradeTicket(c, batchId, nodeId)
 }
 
+// UploadNodeUpgradeViaPanel operation middleware
+func (siw *ServerInterfaceWrapper) UploadNodeUpgradeViaPanel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "batchId" -------------
+	var batchId NodeBatchPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "batchId", c.Param("batchId"), &batchId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter batchId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "uploadId" -------------
+	var uploadId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uploadId", c.Param("uploadId"), &uploadId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter uploadId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UploadNodeUpgradeViaPanel(c, batchId, nodeId, uploadId)
+}
+
 // CheckNodeUpgradeUpload operation middleware
 func (siw *ServerInterfaceWrapper) CheckNodeUpgradeUpload(c *gin.Context) {
 
@@ -10525,6 +10619,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/node-applications", wrapper.ListNodeUpgrades)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId", wrapper.GetNodeUpgrade)
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId/nodes/:nodeId/ticket", wrapper.IssueNodeUpgradeTicket)
+	router.PUT(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId/nodes/:nodeId/upload-content/:uploadId", wrapper.UploadNodeUpgradeViaPanel)
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId/nodes/:nodeId/uploaded", wrapper.CheckNodeUpgradeUpload)
 	router.GET(options.BaseURL+"/api/v1/health", wrapper.GetHealth)
 	router.POST(options.BaseURL+"/api/v1/auth/login", wrapper.Login)

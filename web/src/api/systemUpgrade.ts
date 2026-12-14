@@ -1,9 +1,8 @@
 /**
  * 系统升级的只读预检接口，以及预检之后的面板自升级、节点 Agent 升级接口。
  * 上传由面板后台分析；确认只提交一次，之后一律按原预检编号或批次编号读取持久回执。
- * 节点直传由浏览器把原 File 直接 PUT 到节点票据地址，面板不转发包字节。
+ * 浏览器按节点票据将原 File 直传到节点或通过面板代理上传。
  * 独立插件支持多选：目标查询用 componentIds 逗号拼接，确认只提交组件数组与逐节点首装组件。
- * 这里没有替换文件、执行包内程序、重启服务或代理直传的调用。
  */
 import { ApiError, SESSION_EXPIRED_EVENT, extractErrorReason, requestJson } from './http';
 import { beginRequestProgress, trackRequestProgress } from '../lib/requestProgress';
@@ -30,6 +29,7 @@ import {
   parseNodeTargets,
   parseNodeUploadTicket,
   type NodeSubmissionRecord,
+  type NodeUploadTarget,
 } from '../lib/systemUpgradeNode';
 import {
   PLUGIN_SIGNING_CHALLENGE_PATH,
@@ -188,6 +188,7 @@ export interface NodeTarget {
   nodeId: string;
   name: string;
   eligible: boolean;
+  uploadTransport?: NodeUploadTarget['mode'];
   operation?: NodeTargetOperation;
   /** 本次首次安装的组件；单选且只升级时可省略 */
   installComponentIds?: string[];
@@ -236,7 +237,8 @@ export interface NodeApplicationBatch {
 
 export interface NodeUploadTicket {
   uploadId: string;
-  /** 短期、单次直传地址；页面只在本轮 PUT 内使用，不保存、不展示、不打印 */
+  transport?: NodeUploadTarget['mode'];
+  /** 单次上传地址；页面只在本轮 PUT 内使用，不保存、不展示、不打印 */
   url: string;
   expiresAt: string;
 }
@@ -285,7 +287,7 @@ export class NodeApplicationError extends Error {
   }
 }
 
-/** 领取节点直传票据失败；票据可能已经签发，因此 uncertain 时不能自动重签。 */
+/** 领取节点上传票据失败；票据可能已经签发，因此 uncertain 时不能自动重签。 */
 export class NodeUploadTicketError extends Error {
   readonly status: number;
   readonly outcome: 'rejected' | 'uncertain';
@@ -298,13 +300,13 @@ export class NodeUploadTicketError extends Error {
   }
 }
 
-/** 节点直传返回非 2xx；reason 已去掉响应正文里的多余内容。 */
+/** 节点上传返回非 2xx；reason 已去掉响应正文里的多余内容。 */
 export class NodeUploadHttpError extends Error {
   readonly status: number;
   readonly reason: string;
 
   constructor(status: number, reason: string) {
-    super(`节点直传返回 ${status}${reason.trim() === '' ? '' : `（${reason.trim()}）`}`);
+    super(`节点上传返回 ${status}${reason.trim() === '' ? '' : `（${reason.trim()}）`}`);
     this.name = 'NodeUploadHttpError';
     this.status = status;
     this.reason = reason.trim();
@@ -673,13 +675,13 @@ export async function getNodeApplication(batchID: string): Promise<NodeApplicati
 function toNodeTicketError(error: ApiError): NodeUploadTicketError {
   const reason = error.reason.trim();
   return new NodeUploadTicketError(
-    `领取节点直传票据失败：${error.path} 返回 ${error.status}${reason === '' ? '' : `（${reason}）`}`,
+    `领取节点上传票据失败：${error.path} 返回 ${error.status}${reason === '' ? '' : `（${reason}）`}`,
     { status: error.status, outcome: classifyNodeApplicationSubmitStatus(error.status) },
   );
 }
 
 /**
- * 为指定节点领取一次性直传票据。只对用户选择且尚未领票的节点调用；
+ * 为指定节点领取一次性上传票据。只对用户选择且尚未领票的节点调用；
  * 失败后不自动重试，避免在票据状态不明时重复签发。
  */
 export async function createNodeUploadTicket(
@@ -691,7 +693,7 @@ export async function createNodeUploadTicket(
     const parsed = parseNodeUploadTicket(await requestJson<unknown>(path, { method: 'POST' }));
     if (parsed === undefined) {
       throw new NodeUploadTicketError(
-        '面板返回了上传票据，但缺少上传编号、直传地址或有效期，无法安全开始传输。请刷新批次核对，不会自动重新签票。',
+        '面板返回的上传票据不完整或上传方式无法识别，未开始传输。请刷新批次核对，不会自动重新签票。',
         { status: 200, outcome: 'uncertain' },
       );
     }
@@ -704,7 +706,7 @@ export async function createNodeUploadTicket(
       throw toNodeTicketError(error);
     }
     throw new NodeUploadTicketError(
-      `领取节点直传票据失败：${error instanceof Error ? error.message : String(error)}。票据可能已经签发，请刷新批次核对，不会自动重新签票。`,
+      `领取节点上传票据失败：${error instanceof Error ? error.message : String(error)}。票据可能已经签发，请刷新批次核对，不会自动重新签票。`,
       { status: 0, outcome: 'uncertain' },
     );
   }
@@ -723,25 +725,14 @@ export async function markNodeUploaded(batchID: string, nodeID: string): Promise
   return parsed;
 }
 
-/**
- * 浏览器把原 File 直接 PUT 到节点票据地址。
- * 不带 Cookie/管理令牌、不跟随重定向、不发送 Referer，也不经过面板代理。
- * 返回的 URL 只由调用方短暂持有，本函数不记录、不打印。
- */
+/** 仅向校验过的票据地址发送一次原文件；失败时由调用方按原批次核对。 */
 export async function putArchiveToNode(
-  ticketURL: string,
+  target: NodeUploadTarget,
   file: File,
   signal?: AbortSignal,
 ): Promise<void> {
   await trackRequestProgress(async () => {
-    const response = await fetch(ticketURL, {
-      method: 'PUT',
-      body: file,
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      signal,
-    });
+    const response = await fetch(target.url, { ...target.init, body: file, signal });
     if (!response.ok) {
       const body = await response.text().catch(() => '');
       throw new NodeUploadHttpError(response.status, extractErrorReason(body));

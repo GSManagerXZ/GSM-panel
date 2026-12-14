@@ -57,7 +57,7 @@ type TargetsPhase = 'idle' | 'loading' | 'ready' | 'error';
 /**
  * 步骤二节点目标选择与确认提交：
  * 只读取所选组件共同适用的可选节点，默认不选任何节点；
- * 提交前先写本地确认记录，受理后直接进入步骤三开始直传并展示结果。
+ * 提交前先写本地确认记录，受理后直接进入步骤三开始上传并展示结果。
  */
 export function NodeUpgrade({
   inspectionId,
@@ -400,10 +400,10 @@ export function NodeUpgrade({
 
   const footerHint =
     selectedComponentIds.length > 1
-      ? '浏览器每台节点只直传一次压缩包，节点一次准备并应用所选插件'
+      ? '每台节点只上传一次压缩包，一并准备和应用所选插件'
       : selectedComponentIds[0] === FILE_COMPONENTS_ID
         ? '应用时将短暂重启节点管理服务，不停止游戏实例'
-        : '浏览器将直接上传压缩包至所选节点';
+        : '确认后按各节点的代理设置上传压缩包';
 
   return (
     <>
@@ -563,6 +563,9 @@ export function NodeUpgrade({
                 ).map((target) => {
                   const reason = (target.reason ?? '').trim();
                   const eligible = target.eligible;
+                  const uploadLabel = target.uploadTransport === 'proxy'
+                    ? '面板代理上传'
+                    : target.uploadTransport === 'direct' ? '浏览器直传' : '';
                   const operationMeta = nodeOperationMeta(target.operation);
                   const actionLabel = eligible ? operationMeta.label : '不可选';
                   const installList = normalizeComponentIds(target.installComponentIds ?? []);
@@ -584,6 +587,7 @@ export function NodeUpgrade({
                         )}
                       </div>
                       <div className={styles.nodeMeta}>
+                        {uploadLabel ? <span>{uploadLabel}</span> : null}
                         <span className={pageStyles.mono}>{target.nodeId}</span>
                         {target.os === undefined ? null : (
                           <span>
@@ -612,14 +616,14 @@ export function NodeUpgrade({
                           checked={eligible && selectedIds.includes(target.nodeId)}
                           disabled={!eligible || submitting}
                           onChange={(event) => toggleNode(target.nodeId, event.target.checked === true)}
-                          aria-label={`选择节点 ${textOr(target.name, target.nodeId)}，${actionLabel}`}
+                          aria-label={`选择节点 ${textOr(target.name, target.nodeId)}，${actionLabel}${uploadLabel ? `，${uploadLabel}` : ''}`}
                         >
                           {content}
                         </Checkbox>
                       ) : (
                         <div
                           className={styles.nodeChoice}
-                          aria-label={`自动绑定目标 ${textOr(target.name, target.nodeId)}，${actionLabel}`}
+                          aria-label={`自动绑定目标 ${textOr(target.name, target.nodeId)}，${actionLabel}${uploadLabel ? `，${uploadLabel}` : ''}`}
                         >
                           {content}
                         </div>
@@ -662,7 +666,7 @@ export function NodeUpgrade({
             <span className={styles.footerHint}>
               {lockedNodeId === undefined
                 ? footerHint
-                : '单节点已绑定目标；确认后浏览器会把压缩包直接上传至该节点，不自动升级'}
+                : '单节点已绑定目标；确认后才会按该节点的代理设置上传压缩包'}
             </span>
           ) : null}
           <Button

@@ -36,7 +36,6 @@ import {
   clearNodeBatch,
   clearNodeSubmission,
   findBatchForSubmission,
-  inspectTicketTransport,
   nodeBatchCountsText,
   nodeBatchSummary,
   nodeOperationMeta,
@@ -50,7 +49,8 @@ import {
   storeNodeBatch,
   uploadAbortedIssue,
   uploadHttpIssue,
-  uploadMixedContentIssue,
+  proxyUploadIssue,
+  resolveNodeUpload,
   uploadNetworkIssue,
   uploadTimeoutIssue,
   type NodeSubmissionRecord,
@@ -59,7 +59,7 @@ import {
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
 
-type RunPhase = 'idle' | 'checking' | 'ticket' | 'uploading' | 'notifying' | 'stopping';
+type RunPhase = 'idle' | 'checking' | 'ticket' | 'uploading' | 'proxyUploading' | 'notifying' | 'stopping';
 
 interface NodeBatchDetailProps {
   batchId?: string;
@@ -74,7 +74,7 @@ interface NodeBatchDetailProps {
   canBackToConfirm?: boolean;
   onBatchResolved?: (batch: NodeApplicationBatch) => void;
   onSubmissionCleared?: () => void;
-  /** 直传或本地校验进行中时告知页面锁住其他批次切换 */
+  /** 上传或本地校验进行中时告知页面锁住其他批次切换 */
   onBusyChange?: (busy: boolean) => void;
   onStatusChange?: (status: UpgradeStepBarStatus) => void;
   onBackToConfirm?: () => void;
@@ -82,7 +82,7 @@ interface NodeBatchDetailProps {
   onAutoStartHandled: () => void;
 }
 
-/** 同一文档内同一批次只允许一个直传循环，避免 StrictMode 或重挂载重复签票 */
+/** 同一文档内同一批次只允许一个上传循环，避免 StrictMode 或重挂载重复签票 */
 const ACTIVE_RUNS = new Set<string>();
 
 function withoutPeriod(value: string): string {
@@ -109,21 +109,21 @@ function ticketIssue(error: unknown): NodeUploadIssue {
     }
     if (error.outcome === 'uncertain') {
       return {
-        title: '领取直传票据结果未确认',
+        title: '领取上传票据结果未确认',
         message: error.message,
         uncertain: true,
         tone: 'warning',
       };
     }
     return {
-      title: '领取直传票据失败',
+      title: '领取上传票据失败',
       message: error.message,
       uncertain: false,
       tone: 'danger',
     };
   }
   return {
-    title: '领取直传票据失败',
+    title: '领取上传票据失败',
     message: messageOf(error),
     uncertain: true,
     tone: 'warning',
@@ -132,18 +132,20 @@ function ticketIssue(error: unknown): NodeUploadIssue {
 
 function putIssue(
   error: unknown,
-  context: { timedOut: boolean; aborted: boolean; plaintext: boolean },
+  context: { timedOut: boolean; aborted: boolean; plaintext: boolean; proxy: boolean },
 ): NodeUploadIssue {
   if (error instanceof NodeUploadHttpError) {
-    return uploadHttpIssue(error.status, error.reason, context.plaintext);
+    return context.proxy
+      ? proxyUploadIssue(error.status, error.reason)
+      : uploadHttpIssue(error.status, error.reason, context.plaintext);
   }
   if (context.timedOut) {
-    return uploadTimeoutIssue();
+    return context.proxy ? proxyUploadIssue('timeout') : uploadTimeoutIssue();
   }
   if (context.aborted || (error instanceof Error && error.name === 'AbortError')) {
-    return uploadAbortedIssue();
+    return context.proxy ? proxyUploadIssue('aborted') : uploadAbortedIssue();
   }
-  return uploadNetworkIssue(context.plaintext);
+  return context.proxy ? proxyUploadIssue('network') : uploadNetworkIssue(context.plaintext);
 }
 
 function withNodeIssue(
@@ -168,9 +170,11 @@ function runPhaseText(phase: RunPhase, nodeLabel: string | undefined): string {
     case 'checking':
       return '正在核对批次…';
     case 'ticket':
-      return `正在为 ${nodeLabel ?? '节点'} 领取直传票据…`;
+      return `正在为 ${nodeLabel ?? '节点'} 领取上传票据…`;
+    case 'proxyUploading':
+      return `正在通过面板代理上传到 ${nodeLabel ?? '节点'}…`;
     case 'uploading':
-      return `正在上传到 ${nodeLabel ?? '节点'}…`;
+      return `正在直传到 ${nodeLabel ?? '节点'}…`;
     case 'notifying':
       return '正在核对节点存档…';
     case 'stopping':
@@ -181,8 +185,8 @@ function runPhaseText(phase: RunPhase, nodeLabel: string | undefined): string {
 }
 
 /**
- * 步骤三节点更新结果与浏览器直传：
- * - 正常模式：按批次编号轮询回执，自动复用步骤一原文件直传，刷新后支持本地 SHA-256 校验续传。
+ * 步骤三节点更新结果与浏览器上传：
+ * - 正常模式：按批次编号轮询回执，自动复用步骤一原文件上传，刷新后支持本地 SHA-256 校验续传。
  * - 对账模式：当确认请求丢回执时，按原确认编号核对或幂等重试，不产生重复批次。
  */
 export function NodeBatchDetail(props: NodeBatchDetailProps) {
@@ -528,7 +532,7 @@ function ActiveNodeBatchView({
   const pendingUnsigned = pending.filter(({ nodeId }) => reasons?.has(nodeId) && !reasons.get(nodeId));
   useLayoutEffect(() => {
     if (!readOnly) return;
-    // 已发出的请求仍按原编号轮询；不再签票、直传或通知推进。
+    // 已发出的请求仍按原编号轮询；不再签票、上传或通知推进。
     runTokenRef.current += 1;
     autoStartDoneRef.current = true;
   }, [readOnly]);
@@ -787,32 +791,17 @@ function ActiveNodeBatchView({
           break;
         }
 
-        const transport = inspectTicketTransport(ticket.url, window.location.protocol);
-        if ('error' in transport) {
+        const transport = resolveNodeUpload(ticket, batchId, next.nodeId, window.location.protocol);
+        if ('issue' in transport) {
           if (mountedRef.current) {
-            setRunIssue(
-              withNodeIssue(
-                {
-                  title: '直传地址不可用',
-                  message: transport.error,
-                  uncertain: false,
-                  tone: 'danger',
-                },
-                next,
-              ),
-            );
+            setRunIssue(withNodeIssue(transport.issue, next));
           }
           break;
         }
-        if (transport.mixedContent) {
-          if (mountedRef.current) {
-            setRunIssue(withNodeIssue(uploadMixedContentIssue(), next));
-          }
-          break;
-        }
+        const proxy = transport.mode === 'proxy';
         if (mountedRef.current) {
           setPlaintext(transport.plaintext);
-          setRunPhase('uploading');
+          setRunPhase(proxy ? 'proxyUploading' : 'uploading');
         }
 
         const controller = new AbortController();
@@ -826,7 +815,7 @@ function ActiveNodeBatchView({
         let failure: NodeUploadIssue | null = null;
         sentAny = true;
         try {
-          await putArchiveToNode(ticket.url, resolvedFile, controller.signal);
+          await putArchiveToNode(transport, resolvedFile, controller.signal);
         } catch (error) {
           if (token !== runTokenRef.current) break;
           putFailed = true;
@@ -834,6 +823,7 @@ function ActiveNodeBatchView({
             putIssue(error, {
               timedOut,
               aborted: stopRequestedRef.current,
+              proxy,
               plaintext: transport.plaintext,
             }),
             next,
@@ -1053,9 +1043,9 @@ function ActiveNodeBatchView({
           <div className={styles.progressMeta}>
             <span aria-live="polite">{phaseText}</span>
             <div className={styles.actions}>
-              {plaintext ? (
+              {plaintext && (runPhase === 'uploading' || runPhase === 'proxyUploading') ? (
                 <Tag size="small" color="amber">
-                  HTTP 明文直传
+                  HTTP 明文上传
                 </Tag>
               ) : null}
               <Button
@@ -1068,7 +1058,7 @@ function ActiveNodeBatchView({
               </Button>
             </div>
           </div>
-          <Progress indeterminate aria-label="节点直传中" />
+          <Progress indeterminate aria-label={phaseText || '正在上传节点升级包'} />
         </div>
       ) : loading ? (
         <p className={styles.footerHint} role="status">正在核实待上传节点的部署策略…</p>
@@ -1083,7 +1073,7 @@ function ActiveNodeBatchView({
                   name="node-archive"
                   hidden
                   tabIndex={-1}
-                  aria-label="选择原压缩包继续直传"
+                  aria-label="选择原压缩包继续上传"
                   onChange={handleFileChange}
                   disabled={fileState === 'hashing'}
                 />
@@ -1240,7 +1230,7 @@ function ActiveNodeBatchView({
             </Button>
           )}
         </div>
-        {runActive ? <span className={styles.footerHint}>直传进行中，请保持页面打开</span> : null}
+        {runActive ? <span className={styles.footerHint}>上传进行中，请保持页面打开</span> : null}
       </div>
     </>
   );

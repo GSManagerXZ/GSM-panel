@@ -35,6 +35,7 @@ type fakeNode struct {
 	v1.TaskServiceClient
 	now                                         func() time.Time
 	host, pluginID, os                          string
+	uploadBase                                  string
 	secondPluginID                              string
 	secondPluginInstalled                       bool
 	fileBundle                                  bool
@@ -80,7 +81,11 @@ func (n *fakeNode) BeginUpload(_ context.Context, r *v1.BeginPackageUploadReques
 	if n.loseTicket {
 		return nil, status.Error(codes.Unavailable, secret)
 	}
-	return &v1.TransferAccess{TransferId: uploadID, HttpsUrl: "https://" + n.host + ":443/gsm/package-upload/" + uploadID + "/" + secret, ExpiresAtUnixSeconds: n.now().Add(time.Minute).Unix()}, nil
+	base := n.uploadBase
+	if base == "" {
+		base = "https://" + n.host + ":443"
+	}
+	return &v1.TransferAccess{TransferId: uploadID, HttpsUrl: base + "/gsm/package-upload/" + uploadID + "/" + secret, ExpiresAtUnixSeconds: n.now().Add(time.Minute).Unix()}, nil
 }
 func (n *fakeNode) GetUpload(context.Context, *v1.TransferQuery, ...grpc.CallOption) (*v1.PackageUpload, error) {
 	return n.upload, nil
@@ -254,7 +259,7 @@ func (f *fixture) create(id string, nodes ...string) (Batch, error) {
 }
 func (f *fixture) ticket(t *testing.T, batch, node string) {
 	t.Helper()
-	got, err := f.s.Ticket(f.ctx, f.actor, batch, node, false)
+	got, err := f.s.Ticket(f.ctx, f.actor, "", batch, node, false)
 	if err != nil || got.UploadID != uploadID || !strings.Contains(got.URL, secret) {
 		t.Fatalf("签票失败：%+v %v", got, err)
 	}
@@ -284,7 +289,7 @@ func TestNodeUpgradeOnlySelectedAndLostReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := f.nodes["A"], f.nodes["B"]
-	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "B", false); !errors.Is(err, ErrNotFound) {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "B", false); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	if _, err := f.s.Get(f.ctx, f.other, batch); !errors.Is(err, ErrNotFound) {
@@ -304,7 +309,7 @@ func TestNodeUpgradeOnlySelectedAndLostReplies(t *testing.T) {
 	}
 	a.losePrepare, a.loseApply = true, true
 	f.ticket(t, batch, "A")
-	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "A", false); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
 	f.s.reconcile(f.ctx)
@@ -364,7 +369,7 @@ func TestNodePluginUpgradePinsComponentAndReconcilesOriginal(t *testing.T) {
 	if _, err := f.s.Create(f.ctx, f.actor, "original", req, load); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "B", false); !errors.Is(err, ErrNotFound) {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "B", false); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	a.loseApply = true
@@ -492,7 +497,7 @@ func TestNodePluginIntentCannotChangeBeforeApplication(t *testing.T) {
 				}
 				if beforeTicket {
 					n.pluginAbsent = !install
-					if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) || n.tickets != 0 {
+					if _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "A", false); !errors.Is(err, ErrConflict) || n.tickets != 0 {
 						t.Fatal("安装状态已变化，不应签票", err)
 					}
 					f.target(t, batch, "A", "notSubmitted")
@@ -749,7 +754,7 @@ func TestNodeUpgradePolicyMaintenanceAndUnsubmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.loseTicket = true
-	if _, err := f.s.Ticket(f.ctx, f.actor, noTicket, "A", false); !errors.Is(err, ErrConflict) || strings.Contains(err.Error(), secret) {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", noTicket, "A", false); !errors.Is(err, ErrConflict) || strings.Contains(err.Error(), secret) {
 		t.Fatal(err)
 	}
 	f.s.reconcile(f.ctx)
@@ -848,7 +853,7 @@ func TestStandardNodeGatesOnlyItsOwnTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.nodes["A"].policy.OfflineOnly = true
-	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "离线覆盖") {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "A", false); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "离线覆盖") {
 		t.Fatalf("旧批次不得为标准节点签票：%v", err)
 	}
 	f.target(t, batch, "A", "notSubmitted")
@@ -949,7 +954,7 @@ func TestOldBatchKeepsReceiptsWithoutAuthorizingNewWrites(t *testing.T) {
 	f.nodes["B"].apply = &v1.TaskStatus{TaskId: alreadySent.ApplyTaskID, PluginId: taskOwner, Action: applyAction,
 		RequestId: alreadySent.ApplyKey, State: v1.TaskState_TASK_STATE_SUCCEEDED,
 		Output: object(map[string]any{"archiveSha256": hash, "applied": []any{agentComponentID}, "agentRestarted": true})}
-	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); !errors.Is(err, ErrConflict) {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "A", false); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
 	f.s.reconcile(f.ctx)
@@ -1013,7 +1018,7 @@ func TestNodeUpgradeMixedTransportDoesNotSign(t *testing.T) {
 	if _, err := f.create(batch, "A"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", true); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), mixedContentReason) {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "A", true); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), mixedContentReason) {
 		t.Fatal(err)
 	}
 	f.target(t, batch, "A", "pending")
@@ -1058,7 +1063,7 @@ func TestNodeUpgradeConcurrentTicketAndMismatchedTask(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
 	for range 2 {
-		wg.Go(func() { _, err := f.s.Ticket(f.ctx, f.actor, batch, "A", false); results <- err })
+		wg.Go(func() { _, err := f.s.Ticket(f.ctx, f.actor, "", batch, "A", false); results <- err })
 	}
 	wg.Wait()
 	close(results)

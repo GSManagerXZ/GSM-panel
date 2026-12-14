@@ -324,7 +324,7 @@ export function FileTransferProxyCard({ nodeId, nodeName }: FileTransferProxyCar
       ) : (
         <div className={styles.stack}>
           <p className={styles.description}>
-            控制普通用户的实例文件上传与下载走哪条链路。默认值由服务端按该节点的登记地址判定：局域网地址默认开启面板代理，其他地址默认直连；本页不自行推断，可在这里手动修改。保存只影响之后新签发的传输，不改变已发票据。
+            实例文件上传、下载和节点升级包上传共用此设置。服务端按节点登记地址决定默认方式：回环和局域网地址默认开启面板代理，其他地址默认直连。保存后仅对新签发的票据生效。
           </p>
 
           <div className={styles.proxyRow}>
@@ -333,7 +333,7 @@ export function FileTransferProxyCard({ nodeId, nodeName }: FileTransferProxyCar
                 启用面板代理
               </span>
               <p className={styles.hint}>
-                开启后浏览器与面板同源传输，面板转发并占用面板带宽；关闭后客户端必须能直接访问 Agent 地址。管理员下载始终不限速。
+                开启后由面板转发，占用面板带宽；关闭后浏览器必须能直连节点。管理员下载和升级包上传均不受实例文件下载限速影响。
               </p>
             </div>
             <div className={styles.switchWrap}>

@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { registerHooks } from 'node:module';
 import { OFFLINE_UPDATE, checkBatchPolicies, upgradeBlockReason } from '../src/lib/deploymentMode.ts';
 import { readFileSync } from 'node:fs';
 import {
@@ -66,6 +67,8 @@ import {
   parseNodeApplicationList,
   parseNodeTargets,
   parseNodeUploadTicket,
+  proxyUploadIssue,
+  resolveNodeUpload,
   readNodeBatch,
   readNodeSubmission,
   storeNodeBatch,
@@ -392,7 +395,7 @@ const batchSample = {
 test('节点回执状态：十类状态的中文名、配色、活动与终态', () => {
   const cases = [
     ['pending', '等待上传', 'grey', true, false],
-    ['uploading', '直传中', 'blue', true, false],
+    ['uploading', '上传中', 'blue', true, false],
     ['preparing', '准备中', 'blue', true, false],
     ['applying', '应用中', 'blue', true, false],
     ['updated', '已更新', 'green', false, true],
@@ -582,7 +585,7 @@ test('组合目标和回执保留组件身份、节点原因与原批次核对',
   }
 });
 
-test('节点升级路径：预检/批次/票据/通知都按编号编码，且不生成直传代理路径', () => {
+test('节点升级路径：预检/批次/票据/通知都按编号编码', () => {
   assert.equal(NODE_APPLICATIONS_PATH, '/api/v1/system-upgrade/node-applications');
   assert.equal(
     nodeTargetsPath('a/b'),
@@ -1066,6 +1069,98 @@ test('确认编号：32 位小写十六进制，可重复生成且不撞车', ()
   assert.match(first, /^[0-9a-f]{32}$/);
   assert.match(second, /^[0-9a-f]{32}$/);
   assert.notEqual(first, second);
+});
+
+const batchId = 'Batch_ID-1234567';
+const nodeId = 'Node_1';
+const uploadId = 'c'.repeat(32);
+const proxyPath = (batch, node, upload) =>
+  `/api/v1/system-upgrade/node-applications/${batch}/nodes/${node}/upload-content/${upload}`;
+const proxyTicket = {
+  transport: 'proxy', uploadId, url: proxyPath(batchId, nodeId, uploadId), expiresAt: '2026-12-15T00:00:00Z',
+};
+const legacyTicket = { uploadId, url: 'https://node.example/upload', expiresAt: proxyTicket.expiresAt };
+
+test('同批目标可分别预检代理、直连和旧版；未知方式不按直连处理', () => {
+  const targets = ['proxy', 'direct', undefined].map((uploadTransport, index) => ({
+    ...targetsSample.targets[0], nodeId: `node-${index}`, uploadTransport,
+  }));
+  const result = parseNodeTargets({ ...targetsSample, targets });
+  assert.deepEqual(result.targets.map(t => t.uploadTransport), ['proxy', 'direct', undefined]);
+  assert.ok(!('uploadTransport' in result.targets[2]));
+  for (const transport of ['unknown', '', null, ' proxy', false]) {
+    assert.equal(parseNodeTargets({ ...targetsSample, targets: [{ ...targets[0], uploadTransport: transport }] }), undefined);
+    assert.equal(parseNodeUploadTicket({ ...legacyTicket, transport }), undefined);
+    assert.ok(resolveNodeUpload({ ...legacyTicket, transport }, batchId, nodeId, 'https:').issue);
+  }
+});
+
+test('代理上传只允许原始同源路径，批次、节点、上传号逐个绑定，不归一化或拼接额外参数', () => {
+  const { url } = proxyTicket;
+  const resolve = (ticket, batch = batchId, node = nodeId) => resolveNodeUpload(ticket, batch, node, 'https:');
+  assert.equal(resolve(parseNodeUploadTicket(proxyTicket)).url, url);
+  assert.equal(resolveNodeUpload(proxyTicket, batchId, nodeId, 'http:').plaintext, true);
+  for (const bad of [
+    `https://panel.example${url}`, `//panel.example${url}`, `/${url}`, `${url}/`, `${url}?`, `${url}#`,
+    `${url}?x=1`, `${url}#frag`, `${url}/extra`, `/../${url}`, url.replace('/nodes/', '/x/../nodes/'),
+    url.replace('/nodes/', '/%2e%2e/nodes/'), url.replace('/nodes/', '/nodes%2f'), url.replace('/', '\\'),
+    url.replace(batchId, 'a'.repeat(32)), url.replace(nodeId, 'Node_2'), url.replace(uploadId, 'a'.repeat(32)),
+    ` ${url}`, `${url}\n`,
+  ]) {
+    assert.match(resolve({ ...proxyTicket, url: bad }).issue.message, /面板代理/);
+  }
+  for (const [batch, node, upload] of [
+    ['a'.repeat(15), nodeId, uploadId], ['a'.repeat(129), nodeId, uploadId], [batchId, 'n'.repeat(129), uploadId],
+    [batchId, '..', uploadId], [batchId, 'a/b', uploadId], [batchId, nodeId, 'C'.repeat(32)],
+    [batchId, nodeId, 'c'.repeat(31)], [batchId, nodeId, '../x'],
+  ]) {
+    assert.ok(resolve({ ...proxyTicket, url: proxyPath(batch, node, upload), uploadId: upload }, batch, node).issue);
+  }
+  assert.equal(parseNodeUploadTicket({ ...proxyTicket, url: ` ${url}` }), undefined);
+  assert.equal(parseNodeUploadTicket({ ...proxyTicket, uploadId: `${uploadId} ` }), undefined);
+  assert.ok(resolve({ ...legacyTicket, url }).issue);
+  assert.match(resolve({ ...legacyTicket, url: 'http://127.0.0.1/upload' }).issue.message, /混合内容/);
+});
+
+test('混合批次按票据 PUT 原文件：只有代理带同源凭据，失败不回退、不重试', async t => {
+  // Node 直跑请求层时为无扩展名的相对导入补齐 .ts。
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      return next(specifier.startsWith('.') && !specifier.endsWith('.ts') ? `${specifier}.ts` : specifier, context);
+    },
+  });
+  const { putArchiveToNode } = await import('../src/api/systemUpgrade.ts').finally(() => hook.deregister());
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response('传输中断', { status: 502 }));
+  const file = new File(['abc'], 'package.zip', { type: 'application/zip' });
+  const tickets = [proxyTicket, { ...legacyTicket, transport: 'direct' }, legacyTicket];
+  for (const [index, ticket] of tickets.entries()) {
+    const target = resolveNodeUpload(parseNodeUploadTicket(ticket), batchId, index ? `Node_${index + 1}` : nodeId, 'https:');
+    await assert.rejects(putArchiveToNode(target, file), { status: 502, reason: '传输中断' });
+    assert.equal(request.mock.callCount(), index + 1);
+    const [url, init] = request.mock.calls[index].arguments;
+    assert.equal(url, ticket.url);
+    assert.equal(init.body, file);
+    assert.equal(init.method, 'PUT');
+    assert.equal(init.redirect, 'error');
+    if (ticket.transport === 'proxy') {
+      assert.equal(init.credentials, 'same-origin');
+      assert.equal(init.mode, 'same-origin');
+      assert.equal(new Headers(init.headers).get('Content-Type'), 'application/octet-stream');
+    } else {
+      assert.equal(init.credentials, 'omit');
+      assert.equal(init.referrerPolicy, 'no-referrer');
+    }
+  }
+});
+
+test('代理上传失败提示核对原批次，不误导为浏览器信任节点证书问题', () => {
+  for (const cause of ['network', 'aborted', 'timeout', 403, 502]) {
+    const issue = proxyUploadIssue(cause);
+    assert.match(issue.title, /面板代理/);
+    assert.match(issue.message, /刷新原批次.*不会自动重传、重新签票/);
+    assert.doesNotMatch(issue.message, /证书|跨域|TLS/);
+    assert.equal(issue.uncertain, true);
+  }
 });
 
 test('直传地址检查：只接受绝对 HTTP(S)，HTTPS 页面不降级到 HTTP', () => {

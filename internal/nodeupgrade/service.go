@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
@@ -66,6 +67,7 @@ type TargetOption struct {
 	AgentVersion        string   `json:"agentVersion,omitempty"`
 	Operation           string   `json:"operation,omitempty"`
 	InstallComponentIDs []string `json:"installComponentIds,omitempty"`
+	UploadTransport     string   `json:"uploadTransport,omitempty"`
 }
 
 type TargetOptions struct {
@@ -103,16 +105,18 @@ type Ticket struct {
 	UploadID  string    `json:"uploadId"`
 	URL       string    `json:"url"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	Transport string    `json:"transport,omitempty"`
 }
 
 type Service struct {
-	db         *store.Store
-	audit      *audit.Store
-	access     Access
-	signing    *systemupgrade.PluginSigning
-	deployment systemupgrade.DeploymentPolicy
-	now        func() time.Time
-	wake       chan struct{}
+	db           *store.Store
+	audit        *audit.Store
+	access       Access
+	signing      *systemupgrade.PluginSigning
+	deployment   systemupgrade.DeploymentPolicy
+	now          func() time.Time
+	wake         chan struct{}
+	proxyTickets sync.Map
 }
 
 func New(db *store.Store, auditLog *audit.Store, access Access, signing *systemupgrade.PluginSigning, deployment systemupgrade.DeploymentPolicy) *Service {
@@ -160,15 +164,16 @@ func (s *Service) Targets(ctx context.Context, inspection Inspection, nodes []st
 			call, cancel := context.WithTimeout(ctx, rpcTimeout)
 			err := s.access(call, n.ID, func(current store.Node, c *agentclient.Client) error {
 				t.Name = current.Name
-				if securePanel && endpointScheme(current.Endpoint) == "http" {
-					t.Reason = mixedContentReason
+				transport, reason := uploadTransport(current, securePanel)
+				if reason != "" {
+					t.Reason = reason
 					return nil
 				}
 				if reason := s.checkPolicy(call, c, inspection, componentID, &t); reason != "" {
 					t.Reason = reason
 					return nil
 				}
-				t.Eligible = true
+				t.UploadTransport, t.Eligible = transport, true
 				return nil
 			})
 			cancel()

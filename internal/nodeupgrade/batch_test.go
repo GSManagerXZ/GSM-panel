@@ -75,7 +75,7 @@ func TestPluginBatchResumesOriginalAndAppliesSelectionOnce(t *testing.T) {
 		t.Fatalf("同确认号修改安装意图：%v", err)
 	}
 	f.ticket(t, req.ConfirmationID, "A")
-	if _, err := f.s.Ticket(f.ctx, f.actor, req.ConfirmationID, "A", false); !errors.Is(err, ErrConflict) {
+	if _, err := f.s.Ticket(f.ctx, f.actor, "", req.ConfirmationID, "A", false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("已领票目标允许重新上传：%v", err)
 	}
 	f.s.reconcile(f.ctx)
@@ -122,7 +122,7 @@ func TestPluginBatchRejectsChangedPreparationAndPartialReceipt(t *testing.T) {
 		}
 		if step == "ticket" {
 			a.secondPluginInstalled = true
-			if _, err := f.s.Ticket(f.ctx, f.actor, b.ID, "A", false); !errors.Is(err, ErrConflict) || a.tickets != 0 {
+			if _, err := f.s.Ticket(f.ctx, f.actor, "", b.ID, "A", false); !errors.Is(err, ErrConflict) || a.tickets != 0 {
 				t.Fatalf("安装意图变化后仍签票：%d %v", a.tickets, err)
 			}
 			f.target(t, b.ID, "A", "notSubmitted")

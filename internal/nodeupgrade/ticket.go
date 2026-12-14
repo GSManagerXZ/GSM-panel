@@ -19,8 +19,20 @@ const (
 	rpcTimeout         = 8 * time.Second
 	unsubmittedWindow  = 30 * time.Minute
 	applyReviewWindow  = 15 * time.Minute
-	mixedContentReason = "HTTPS 面板不能向 HTTP 节点直传；请使用 HTTPS 节点端点"
+	mixedContentReason = "HTTPS 面板不能向 HTTP 节点直传；请启用面板代理或使用 HTTPS 节点端点"
+	transportProxy     = "proxy"
+	transportDirect    = "direct"
 )
+
+func uploadTransport(n store.Node, securePanel bool) (string, string) {
+	if n.FileProxyEnabled() {
+		return transportProxy, ""
+	}
+	if securePanel && endpointScheme(n.Endpoint) == "http" {
+		return "", mixedContentReason
+	}
+	return transportDirect, ""
+}
 
 func keySegment(s string) bool {
 	if len(s) == 0 || len(s) > 128 {
@@ -87,7 +99,7 @@ func ticketFrom(endpoint string, r *agentv1.TransferAccess, now time.Time) (Tick
 	return Ticket{UploadID: r.GetTransferId(), URL: raw, ExpiresAt: expires}, true
 }
 
-func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID string, securePanel bool) (Ticket, error) {
+func (s *Service) Ticket(ctx context.Context, actor store.User, session, batchID, nodeID string, securePanel bool) (Ticket, error) {
 	if err := s.admin(actor.ID); err != nil {
 		return Ticket{}, err
 	}
@@ -115,12 +127,13 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		if t.Status != "pending" || !s.now().Before(t.Deadline) {
 			return ErrConflict
 		}
-		if securePanel && endpointScheme(node.Endpoint) == "http" {
-			return fmt.Errorf("%w：%s", ErrConflict, mixedContentReason)
+		transport, reason := uploadTransport(node, securePanel)
+		if reason != "" {
+			return fmt.Errorf("%w：%s", ErrConflict, reason)
 		}
 		i := Inspection{ArchiveSha256: b.ArchiveSHA256, Size: b.Size, TargetOS: b.TargetOS, TargetArch: b.TargetArch, SigningKeyID: b.SigningKeyID, SignatureStatus: b.SignatureStatus}
 		var selected TargetOption
-		reason := s.batchPolicyReason(call, b)
+		reason = s.batchPolicyReason(call, b)
 		if reason == "" {
 			reason = s.checkPolicy(call, c, i, effectiveComponent(b.PluginID), &selected)
 		}
@@ -137,6 +150,11 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		}
 		if err := s.admin(actor.ID); err != nil {
 			return err
+		}
+		if transport == transportProxy {
+			if err := s.checkProxySession(call, actor.ID, session); err != nil {
+				return err
+			}
 		}
 		t.Status, t.UploadKey, t.Deadline = "uploading", randomKey(), s.now().Add(unsubmittedWindow)
 		if err := s.claimDispatch(call, b, &t); err != nil {
@@ -178,6 +196,14 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, batchID, nodeID 
 		t.UploadID, t.Deadline = ticket.UploadID, ticket.ExpiresAt.Add(15*time.Minute)
 		if err := s.save(persist, &t); err != nil {
 			return err
+		}
+		ticket.Transport = transport
+		if transport == transportProxy {
+			if err := s.checkProxySession(persist, actor.ID, session); err != nil {
+				return err
+			}
+			s.rememberUploadProxy(node, session, b.ID, ticket)
+			ticket.URL = uploadProxyPath(b.ID, node.ID, ticket.UploadID)
 		}
 		s.record(persist, b.OwnerID, b.Username, "issueNodeUpgradeTicket", "签发上传票据 / "+targetOperationLabel(b, t), auditTarget(b, t), "issued", 200)
 		return nil
