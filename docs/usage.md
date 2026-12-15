@@ -574,6 +574,17 @@ docker load -i steam-games-latest-linux-amd64.tar.gz
 
 ### Steam 游戏清单、启动命令与预置文件（2026-12-12）
 
+**2026-12-15 商店和封面修正。** 在「游戏部署 → Steam」中，地狱已满指向初代，叛乱2指向 2014 年版，半条命2对应死亡竞赛版，SCP 使用多人版封面。原来与伤害世界重名的 `steam:Outworlder` 显示为 Farworld Pioneers。通用 HLDS 工具没有独立商店页，隐藏商店按钮并显示默认占位图。半条命游戏卡片仍可打开商店。
+
+本次仅更新面板展示资料，保留原市场键、SteamCMD 下载编号、启动命令和实例绑定。升级或回退独立面板请按下方说明操作，无需重装游戏、改写预置文件或升级节点。
+
+本地构建 `steam-metadata-20261215`（Panel 0.1.8）已核对 74 条记录的商店、封面和服务端编号，未进行浏览器或实服验收。独立开发版未注入发行公钥，仅供[隔离运行](#独立运行)，不要覆盖受管安装。
+
+| 平台 | 本地文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板](../dist/steam-metadata-20261215/gsm-panel-windows-amd64.exe) | `cbfb6f982425705b91d99abd93a4eac5f4851b568a5412b162b9b9af272405e0` |
+| Linux x86_64 | [独立面板](../dist/steam-metadata-20261215/gsm-panel-linux-amd64) | `027e3ad6196407250a59ce9ac9cb1a983b44c604b1a65a58ba61c5ae9ffdb7d5` |
+
 Steam 部署清单及默认启动命令由当前仓库的 [Steam 清单](<../internal/gamedeployments/catalog_data.json>) 维护，编译时嵌入面板。[本地命令快照](<../internal/gamedeployments/source_snapshot.json>) 保留导入原文和映射，仅供核对。运行时不访问旧仓库或远端命令表；游戏封面、商店和说明链接只用于展示，不参与命令读取。
 
 共收录 74 款游戏，Windows 清单有 72 款、Linux 有 46 款，分别内置 25 份和 28 份启动命令。进入「游戏部署」→ 选择节点 → Steam → 选择游戏，部署弹窗会显示当前平台的启动命令，可直接编辑。没有可靠默认命令时留空，由管理员填写后再提交。启动命令只用于最终实例，不改变 SteamCMD 安装或认证参数。部署完成后实例保持停止。命令按空白及单双引号拆分，不隐式经过 Shell。使用管道、重定向或 `&&` 时请显式写 `bash -lc`、`cmd.exe /c` 等解释器。不要将密码或令牌写入预设命令。

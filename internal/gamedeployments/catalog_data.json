@@ -1232,12 +1232,12 @@
       "key": "Insurgency_2014",
       "name": "叛乱2",
       "appId": "237410",
-      "storeAppId": "237410",
+      "storeAppId": "222880",
       "anonymous": true,
-      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/581320/header_alt_assets_3_schinese.jpg",
-      "storeUrl": "https://store.steampowered.com/app/237410/Insurgency_2014/",
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/222880/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/222880/Insurgency/",
       "docsUrl": "",
-      "hint": "旧封面指向另一款《叛乱》；旧提示 27015 TCP/UDP。",
+      "hint": "Insurgency（2014 年版），旧提示 27015 TCP/UDP。",
       "system": [
         "windows",
         "linux"
@@ -1269,7 +1269,12 @@
       "marketRows": {
         "linux": 6
       },
-      "evidence": {},
+      "evidence": {
+        "identity": {
+          "basis": "237410 是 Insurgency 专用服务器，商店和封面使用 222880。旧封面 581320 属于《叛乱：沙漠风暴》。",
+          "urls": ["https://steamdb.info/app/237410/", "https://store.steampowered.com/app/222880/"]
+        }
+      },
       "sourceCommands": {
         "windows": "",
         "linux": "./srcds_run"
@@ -1665,12 +1670,12 @@
       "key": "No_More_Room_in_Hell",
       "name": "地狱已满",
       "appId": "317670",
-      "storeAppId": "292000",
+      "storeAppId": "224260",
       "anonymous": true,
       "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/224260/header.jpg",
-      "storeUrl": "https://store.steampowered.com/app/292000/No_More_Room_in_Hell/",
+      "storeUrl": "https://store.steampowered.com/app/224260/No_More_Room_in_Hell/",
       "docsUrl": "",
-      "hint": "旧商店链接可能误指；配置在 nmrih/cfg，旧提示 27015 TCP/UDP、27020 UDP。",
+      "hint": "配置在 nmrih/cfg，旧提示 27015 TCP/UDP、27020 UDP。",
       "system": [
         "windows",
         "linux"
@@ -1711,14 +1716,19 @@
       "marketRows": {
         "linux": 10
       },
-      "evidence": {},
+      "evidence": {
+        "identity": {
+          "basis": "服务端 317670 对应初代 224260。旧商店编号 292000 属于续作。",
+          "urls": ["https://steamdb.info/app/317670/", "https://store.steampowered.com/app/224260/"]
+        }
+      },
       "sourceCommands": {
         "windows": "",
         "linux": "./srcds_run -game nmrih -console -maxplayers 8 +map nmrih_derailed"
       },
       "launchWarnings": {
         "windows": "本地导入资料未提供可确认的该平台启动命令，请手填。",
-        "linux": "本轮未实测该启动预设。请核对 SRCDS 入口、地图与 32 位运行库；本地导入清单商店链接与封面标识不一致。"
+        "linux": "本轮未实测该启动预设。请核对 SRCDS 入口、地图与 32 位运行库。"
       }
     },
     {
@@ -1834,14 +1844,14 @@
     },
     {
       "key": "Half_Life2",
-      "name": "半条命2",
+      "name": "半条命2：死亡竞赛",
       "appId": "232370",
-      "storeAppId": "220",
+      "storeAppId": "320",
       "anonymous": true,
-      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/220/header.jpg",
-      "storeUrl": "https://store.steampowered.com/app/220/HalfLife_2/",
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/320/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/320/HalfLife_2_Deathmatch/",
       "docsUrl": "",
-      "hint": "本条是《半条命2：死亡竞赛》服务器，商店链接保留本体；配置在 hl2mp/cfg。",
+      "hint": "配置在 hl2mp/cfg。",
       "system": [
         "windows",
         "linux"
@@ -1871,7 +1881,12 @@
       "marketRows": {
         "linux": 14
       },
-      "evidence": {},
+      "evidence": {
+        "identity": {
+          "basis": "服务端 232370 对应独立的 Half-Life 2: Deathmatch，商店编号为 320。",
+          "urls": ["https://steamdb.info/app/232370/", "https://store.steampowered.com/app/320/"]
+        }
+      },
       "sourceCommands": {
         "windows": "",
         "linux": "./steamcmd.sh +login anonymous +app_update 232330 validate +quit"
@@ -1929,7 +1944,7 @@
       "appId": "1801280",
       "storeAppId": "1782380",
       "anonymous": true,
-      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1801280/header.jpg",
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1782380/header.jpg",
       "storeUrl": "https://store.steampowered.com/app/1782380/SCP_Containment_Breach_Multiplayer/",
       "docsUrl": "",
       "hint": "旧来源提醒服务端版本较早。",
@@ -1953,7 +1968,12 @@
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {},
+      "evidence": {
+        "identity": {
+          "basis": "1801280 是多人版专用服务器，封面使用商店游戏 1782380。",
+          "urls": ["https://steamdb.info/app/1801280/", "https://store.steampowered.com/app/1782380/"]
+        }
+      },
       "sourceCommands": {
         "windows": "",
         "linux": ""
@@ -2512,14 +2532,14 @@
     },
     {
       "key": "Outworlder",
-      "name": "伤害世界",
+      "name": "Farworld Pioneers",
       "appId": "1738800",
-      "storeAppId": "3501850",
+      "storeAppId": "1363900",
       "anonymous": true,
-      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/3501850/d8556334690d2d49812b16fd6c12a013392cd252/header.jpg",
-      "storeUrl": "https://store.steampowered.com/app/3501850/Echoes_of_the_Outworlder/",
+      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/1363900/header.jpg",
+      "storeUrl": "https://store.steampowered.com/app/1363900/Farworld_Pioneers/",
       "docsUrl": "",
-      "hint": "不要凭旧中文名匹配；旧提示需要 Steam 账号。",
+      "hint": "服务端名称为 Outworlder Server，旧提示需要 Steam 账号。",
       "system": [
         "windows"
       ],
@@ -2540,7 +2560,12 @@
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       },
       "marketRows": {},
-      "evidence": {},
+      "evidence": {
+        "identity": {
+          "basis": "Outworlder Server 1738800 的父应用是 Farworld Pioneers 1363900。保留原市场键。",
+          "urls": ["https://steamdb.info/app/1738800/info/", "https://store.steampowered.com/app/1363900/"]
+        }
+      },
       "sourceCommands": {
         "windows": "",
         "linux": ""
@@ -3484,14 +3509,14 @@
     },
     {
       "key": "Half-Life Dedicated Server",
-      "name": "半条命 dedicated server",
+      "name": "半条命专用服务器（HLDS）",
       "appId": "90",
-      "storeAppId": "90",
+      "storeAppId": "",
       "anonymous": true,
-      "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/90/header.jpg",
-      "storeUrl": "https://store.steampowered.com/app/90/Half-Life_Dedicated_Server/",
+      "imageUrl": "",
+      "storeUrl": "",
       "docsUrl": "",
-      "hint": "与 Half_Life 共用 HLDS，但模块不可互换。",
+      "hint": "通用 HLDS 工具，部署前请确认所需的游戏模块。",
       "system": [
         "windows",
         "linux"
@@ -3514,7 +3539,12 @@
         "linux": "本地导入资料未提供可确认的该平台启动命令，请手填。"
       },
       "marketRows": {},
-      "evidence": {},
+      "evidence": {
+        "identity": {
+          "basis": "90 是通用服务端工具，没有独立游戏商店页。具体的半条命游戏由 Half_Life 条目展示。",
+          "urls": ["https://steamdb.info/app/90/info/"]
+        }
+      },
       "sourceCommands": {
         "windows": "",
         "linux": ""
