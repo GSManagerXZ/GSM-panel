@@ -8,13 +8,14 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
-// 只用于已核实的原代次停机状态：拒绝新连接和控制，但允许现有终端接完尾部。
+// 只用于已核实的原代次停机状态：不转发终端控制，输出继续回放。
 var ErrTerminalRunReadOnly = errors.New("原终端运行正在停止或已结束，不能发送终端控制")
 
 // 客户端只能提交面板实例编号和期望代次，节点、插件及远端 ID 全部由本地关联解出。
 type StreamTarget struct {
 	NodeID, Provider, RemoteID, RunID, Name string
 	ExpiresAt                               *time.Time
+	TerminalReadOnly                        bool
 }
 
 func (s *Service) CheckAccess(ctx context.Context, a Actor, id string) error {
@@ -82,12 +83,9 @@ func (s *Service) StreamTarget(ctx context.Context, a Actor, id, runID, kind str
 	if fresh.Deleting || fresh.NodeID != r.NodeID || fresh.Provider != r.Provider || fresh.RemoteID != r.RemoteID {
 		return t, ErrConflict
 	}
-	t = StreamTarget{NodeID: fresh.NodeID, Provider: fresh.Provider, RemoteID: fresh.RemoteID, RunID: snap.RunID, Name: fresh.Name}
+	t = StreamTarget{NodeID: fresh.NodeID, Provider: fresh.Provider, RemoteID: fresh.RemoteID, RunID: snap.RunID, Name: fresh.Name, TerminalReadOnly: terminalReadOnly}
 	if a.User.Role != "admin" {
 		t.ExpiresAt = fresh.ExpiresAt
-	}
-	if terminalReadOnly {
-		return t, errors.Join(ErrConflict, ErrTerminalRunReadOnly)
 	}
 	return t, nil
 }

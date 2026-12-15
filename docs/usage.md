@@ -1,5 +1,43 @@
 # GSManager 面板使用说明
 
+## 实例秒退后的控制台输出
+
+- 在「实例 → 控制台」查看最近一代。即使进程在网页连上前已经退出，已保留的输出仍可只读回放；支持在同一代次按输出序号接回，不重发输入。收到退出帧后显示退出码（节点未提供时不猜测）。启动操作成功不表示游戏初始化完成，也不保证进程持续运行。普通原生进程继续从原日志视图查看。
+- **保留范围：** 原生 PTY 只回放仍在节点 Runner 缓冲中的输出，不找回旧 Runner 已丢失的内容；Docker 只回放同代次已采集的内容。Docker 在开始采集前已退出、监视不连续或缓冲淘汰时可能出现缺口。Minecraft 还可从实例文件查看仍由游戏保存的 `logs/latest.log` 或 `crash-reports/`，具体文件以该次实际生成情况为准。
+- **原生 PTY 节点：** 配合 `process.native` 0.3.10 使用。热更新或仅重启 Agent 可能接回旧 Runner。需要换代时，先在维护窗口保存所需输出，正常停止节点上的原生运行与独立终端并核对在途任务；经同平台离线安装入口更新 `process.native` 后，从「启动 / 停止 / 重启」进入 Agent 节点服务管理，成功执行「停止所有 GSM 进程」后再启动 Agent。该操作会短时中断节点管理，不卸载插件或删除实例；有未核实运行或在途任务时先核实，不强停或手删状态。回退使用上一批兼容节点包与配套入口，保留实例和游戏数据，旧缓冲不随 Runner 换代迁移。
+- **面板：** 下列为独立 Panel 0.1.8（SQLite schema 1，构建 `terminal-retained-20261215`），不是受管安装的更新包。更新、回退均按[独立运行](#独立运行)核对在途任务、备份数据后替换对应程序并沿用原数据目录和网络配置；本批独立程序不直接覆盖受管服务。
+
+| 独立 Panel 0.1.8 | SHA-256 |
+| --- | --- |
+| [Windows x86_64](<../dist/terminal-retained-20261215/gsm-panel-windows-amd64.exe>) | `ab22bf04a34e6cf8023b4a8627fe69b20e6ea76834d42f1b87157601f1ce4668` |
+| [Linux x86_64](<../dist/terminal-retained-20261215/gsm-panel-linux-amd64>) | `6765d1cddadbb6f63c451c1421af072fa1d71ff1f87fc5619f6059304eddf50c` |
+
+| `process.native` 0.3.10（Agent ≥ 0.8.0，IPC 1） | SHA-256 |
+| --- | --- |
+| [Windows x86_64 节点签名增量包](<../../GSM-agent/target/delivery/terminal-retained-20261215/windows/gsm-agent-windows-x86_64.zip>) | `58ec0fe416188b886dfaec72da6bf085b6c3186919b3ed7c57ff49e1e5ad0ced` |
+| [Windows 同批安装入口](<../../GSM-agent/target/delivery/terminal-retained-20261215/windows/gsm-setup.exe>) | `3e92341eb437ea13d4fd14652f520b4cc68179d6ed438639ba1fd84d7629c371` |
+| [Linux x86_64 节点签名增量包](<../../GSM-agent/target/delivery/terminal-retained-20261215/linux/gsm-agent-linux-x86_64.tar.gz>) | `96f0dc7d02d2d3b3ad75ff6df22e2f04cb4d7b662cb25cb86ef7fee5ac839d8f` |
+| [Linux 同批安装入口](<../../GSM-agent/target/delivery/terminal-retained-20261215/linux/gsm-setup.sh>) | `5d40b97bce281db92e34a709fa998fd8c2608798bc6142aeed8b1f670234e7d4` |
+
+**节点验证：已构建交付，未实测。** 本机构建并核验双平台签名增量包。Windows 私有 ConPTY 隔离测试覆盖立即退出后首次订阅、运行中并发读至退出、精确代次、拒绝终态控制、游标续读、末尾内容仅一次和退出码；两项新增回归重复 30 轮通过。Windows PTY 运行库、普通原生日志局部测试通过。Linux PTY 相关测试仅编译检查，未运行 Linux 节点、独立 Runner 生产入口或真实游戏。
+
+**面板验证：已构建交付，未实测。** Go 定向用例覆盖单节点及多节点原目标绑定、撤权、只读连接不转发控制、同代次尾部在退出帧之前到达及原 MCP 终端输出回归；定向用例重复 5 轮通过，局部 `go vet` 通过。前端类型检查、473 项纯逻辑用例、正式 Web 构建及嵌入资源核对通过；Windows 独立程序通过 `release-info` 自检，Linux 为本机交叉构建。未部署、未验收浏览器，也未访问用户报告的实例。
+
+### Docker 实例首次打开控制台前已退出（`process.docker` 0.2.18）
+
+- 已更新面板的节点只需更新 Linux `process.docker`，不需要重建容器或重新登记实例。节点在**下一次由 GSManager 发起的启动或重启**时尝试先接好只读输出；退出后从原实例「控制台」查看，或者继续用现有 MCP 工具 `getInstanceTerminalOutput`。需要此项修复时请升级绑定了该实例的节点，多节点无需更新不运行 Docker 实例的节点。
+- 把同批签名包和配套脚本放在同一目录，执行 `bash ./gsm-setup.sh`，从离线更新入口只选择 `process.docker`；支持网页升级的环境，也可从「设置 → 升级/安装插件」上传原签名包并选中目标节点。升级或回退前先核对在途任务，不重复发送结果不明的启动。回退使用已信任且与节点兼容的上一版本包及其配套入口，保留容器、实例和数据。
+- 只保留经确认属于该次运行的有界尾部，每代最多 128 条、每条最多 8 KiB；这不是节点历史总额，仍沿用既有日志清理策略。Docker 事件无法确认归属、输出超出缓冲、没有可确认的输出或采集因插件重载、断连而中断时，控制台可能提示缺口；这不表示节点重做了原启动，也不能据此判断游戏是否就绪。升级前未采集到的历史不会补回；仍需要排查时，可查看游戏目录实际生成的日志或崩溃报告。
+
+| Linux x86_64（Agent ≥ 0.8.0，IPC 1） | SHA-256 |
+| --- | --- |
+| [节点签名增量包](<../../GSM-agent/target/delivery/docker-retained-final-20261215/linux/gsm-agent-linux-x86_64.tar.gz>) | `b0c6650d2fc8bb3b846043b9eca1a516bc0f03999908d1ed9a25a2319a014d78` |
+| [同批安装入口](<../../GSM-agent/target/delivery/docker-retained-final-20261215/linux/gsm-setup.sh>) | `eef4c442b3bd6005ec754fa551cca5779d6c712be032da20a5e993e36ece00e7` |
+
+**Docker 隔离验收通过。** 以表中同摘要的签名包，经独立 Agent 0.8.0 的正常签名插件应用路径安装，在 Linux x86_64 的独立 Docker 29.9.0、containerd 2.4.1 和 runc 1.5.2 上通过正式 gRPC 测试。同一隔离节点完成了从 0.2.17 更新到 0.2.18，测试结束后回退到 0.2.17 并核对就绪。旧版 0.2.17 在退出后首次订阅只返回缺口；新版同一容器两次运行（立即退出、延迟 4 秒再报错）都在从未订阅的情况下保留了各自的首尾内容，随后回放退出码 17，无缺口、重复或串代。另验证了运行中输入和缩放、按游标续读、尾部淘汰、同容器换代，以及 Worker 重载后接回原运行。用代理让外部在同一测试容器抢先完成一次启动退出，真实事件为 `start → die → start → die`，本方只收到缺口与原退出码，未读到外部字节；注入预附着 HTTP 503 后只见一次 `start → die`，节点未重发启动。已确认各隔离 Engine 的容器列表为空，临时节点、Engine、挂载、进程及专用 cgroup 都已清理。
+
+**其他验证与边界。** Linux Docker 插件回归 91 项通过，既有直接终止竞争用例 `direct_kill_does_not_target_a_replaced_run` 已有失败记录，本轮排除、未验证；Windows 可运行的共享逻辑 8 项通过。面板沿用现有路由，单节点和多节点同远端编号分别绑定原登记节点、授权、只读桥接和终端读取的局部用例通过。核对了最终包签名、载荷及配套入口摘要；配套入口通过脚本语法检查，未在系统服务模式执行安装、升级或回退，未实测浏览器、真实多节点面板或游戏，也未访问或操作报告中的实例。
+
 ## Steam 实例目录与 Minecraft 部署停机
 
 - **Steam：** 从「游戏部署 → Steam」选择目标节点和独立宿主目录。新 Linux 部署把服务端文件和 Steam 安装清单直接写进这个目录，不再创建额外的 `server/`；容器内工作目录仍是 `/data/server`，无需更改原有游戏启动预设或镜像。Windows 仍直接部署到选择的目录。已登记的旧 Linux 实例维持原 `server/` 布局，原任务按原编号查证；不要手动移动目录或用重装来迁移存档。两种布局仍受同一重装保护：目录含链接或子挂载时拒绝清空，包括降权启动器可能生成的 Steam SDK 符号链接；这不等于安装位置错误，不要为绕过保护递归删除数据。

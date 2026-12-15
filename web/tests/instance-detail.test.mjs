@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import {
   allowTerminalKey,
   canSendInput,
-  canOpenTerminal,
   showTerminal,
   consoleViewOf,
   MAX_PENDING_INPUT_FRAMES,
@@ -21,12 +20,20 @@ import {
   encodeResizeFrame,
   isU64,
   MAX_INPUT_BYTES,
+  nextTerminalIdentity,
   parseResourceEvent,
   parseTerminalEvent,
   readResourceSample,
   resourceSocketUrl,
   splitInputBytes,
+  terminalAttachBlock,
+  terminalAttachedMismatch,
+  terminalFailureKind,
+  terminalGapText,
+  terminalOutputVerdict,
+  terminalPlaceholder,
   terminalSocketUrl,
+  terminalWritable,
 } from '../src/pages/instances/detail/streams.ts';
 import {
   activeRunGeneration,
@@ -158,18 +165,146 @@ test('输入准入：重复键等待回执，整次粘贴不发送前缀', () =>
   assert.equal(canSendInput(3, 0, MAX_INPUT_BYTES * 2 + 1), false);
 });
 
-test('终端显示与连接：停机保留，未测量或无授权不能新开流', () => {
+test('终端显示：停机保留视图，未测量或无授权不能新开流', () => {
   assert.equal(showTerminal(true, 'running', 'pty', 'pty', false), true);
   assert.equal(showTerminal(false, 'stopping', 'pty', 'pty', true), true);
   assert.equal(showTerminal(false, 'stopped', 'pty', undefined, true), true);
   assert.equal(showTerminal(false, 'stopped', 'native', undefined, false), false);
   assert.equal(showTerminal(false, 'running', 'pty', 'native', true), false);
-  assert.equal(canOpenTerminal(true, false, true, 'r1', false, false), false);
-  assert.equal(canOpenTerminal(true, true, false, 'r1', false, false), false);
-  assert.equal(canOpenTerminal(true, true, true, 'r1', true, false), false);
-  assert.equal(canOpenTerminal(true, true, true, 'r1', false, true), false);
-  assert.equal(canOpenTerminal(true, true, true, '', false, false), false);
-  assert.equal(canOpenTerminal(true, true, true, 'r1', false, false), true);
+});
+
+test('终端附着：第一次看到就是 exited 代次可只读连接；无代次、未知方式、撤权依然拒绝', () => {
+  const exited = {
+    ready: true,
+    measured: true,
+    state: 'exited',
+    capable: false,
+    runId: 'r1',
+    runMode: 'pty',
+    exited: false,
+    accessLost: false,
+  };
+  // 没有理由（null）即可以附着：第一次看到就是已退出代次，按已核实代次与实际方式只读回放，
+  // 不因终态 terminal=false 拒绝
+  assert.equal(terminalAttachBlock(exited), null);
+  assert.equal(terminalAttachBlock({ ...exited, state: 'stopped' }), null);
+  assert.equal(terminalAttachBlock({ ...exited, state: 'stopping' }), null);
+  assert.equal(terminalAttachBlock({ ...exited, state: 'stopped', runMode: 'docker' }), null);
+  assert.equal(terminalAttachBlock({ ...exited, runMode: ' Docker ' }), null);
+  // 运行中仍只认节点核实的终端位
+  assert.equal(terminalAttachBlock({ ...exited, state: 'running', capable: true }), null);
+  assert.match(terminalAttachBlock({ ...exited, state: 'running', capable: false }), /网页终端/);
+  // 没有代次不做无代次查询；未知方式与普通进程不猜
+  assert.match(terminalAttachBlock({ ...exited, runId: undefined }), /运行代次/);
+  assert.match(terminalAttachBlock({ ...exited, runId: '' }), /运行代次/);
+  assert.match(terminalAttachBlock({ ...exited, runMode: undefined }), /运行方式/);
+  assert.match(terminalAttachBlock({ ...exited, runMode: '' }), /运行方式/);
+  assert.match(terminalAttachBlock({ ...exited, runMode: 'native' }), /运行方式/);
+  // 撤权、本页已读过退出帧、启动中与未知状态一律不连，并给出可读理由
+  assert.match(terminalAttachBlock({ ...exited, accessLost: true }), /访问已失效/);
+  assert.match(terminalAttachBlock({ ...exited, exited: true }), /已退出/);
+  assert.match(terminalAttachBlock({ ...exited, state: 'starting' }), /状态未确认/);
+  assert.match(terminalAttachBlock({ ...exited, state: 'unknown' }), /状态未确认/);
+  assert.match(terminalAttachBlock({ ...exited, ready: false }), /尚未就绪/);
+  assert.match(terminalAttachBlock({ ...exited, measured: false }), /尚未量到尺寸/);
+});
+
+test('同代次 running→exited 不拆流：代次身份不变，不重挂也不换缓冲', () => {
+  const running = nextTerminalIdentity({ instanceId: 'p-1', runId: '', runMode: '' }, 'p-1', 'r1', 'pty');
+  assert.deepEqual(running, { instanceId: 'p-1', runId: 'r1', runMode: 'pty' });
+  // 同一代次从 running 变成 exited：身份对象不变（面板 key 不变），连接不重开、不换缓冲
+  assert.equal(nextTerminalIdentity(running, 'p-1', 'r1', 'pty'), running);
+  // 快照暂时没有代次：保留已核实的那一代，不退回无代次
+  assert.equal(nextTerminalIdentity(running, 'p-1', undefined, undefined), running);
+  // 同一代次后续补上方式才更新身份
+  assert.deepEqual(
+    nextTerminalIdentity({ instanceId: 'p-1', runId: 'r1', runMode: '' }, 'p-1', 'r1', 'pty'),
+    { instanceId: 'p-1', runId: 'r1', runMode: 'pty' },
+  );
+});
+
+test('切换不串输出：换代次或切实例换一份缓冲，附着到的代次不符即断开，序号不重复写', () => {
+  const first = { instanceId: 'p-1', runId: 'r1', runMode: 'pty' };
+  assert.deepEqual(nextTerminalIdentity(first, 'p-1', 'r2', 'docker'), { instanceId: 'p-1', runId: 'r2', runMode: 'docker' });
+  assert.deepEqual(nextTerminalIdentity(first, 'p-2', 'r9', 'pty'), { instanceId: 'p-2', runId: 'r9', runMode: 'pty' });
+  // 换实例时不再沿用上一个实例的代次
+  assert.deepEqual(nextTerminalIdentity(first, 'p-2', undefined, undefined), { instanceId: 'p-2', runId: '', runMode: '' });
+
+  assert.equal(terminalAttachedMismatch(first, { instanceId: 'p-1', runId: 'r1' }), 'none');
+  assert.equal(terminalAttachedMismatch(first, { instanceId: '', runId: 'r1' }), 'none');
+  assert.equal(terminalAttachedMismatch(first, { instanceId: 'p-1', runId: 'r2' }), 'run');
+  assert.equal(terminalAttachedMismatch(first, { instanceId: 'p-2', runId: 'r1' }), 'instance');
+
+  assert.equal(terminalOutputVerdict(null, '1'), 'write');
+  assert.equal(terminalOutputVerdict('10', '11'), 'write');
+  assert.equal(terminalOutputVerdict('10', '10'), 'duplicate');
+  assert.equal(terminalOutputVerdict('10', '9'), 'duplicate');
+  assert.equal(terminalOutputVerdict('10', 'x'), 'invalid');
+  assert.equal(terminalOutputVerdict('10', '18446744073709551616'), 'invalid');
+});
+
+test('停止与退出只读：不发输入与尺寸；缺口与无缓冲如实说明', () => {
+  assert.equal(terminalWritable('running', true), true);
+  assert.equal(terminalWritable('running', false), false);
+  assert.equal(terminalWritable('stopping', true), false);
+  assert.equal(terminalWritable('stopped', true), false);
+  assert.equal(terminalWritable('exited', false), false);
+  assert.equal(terminalWritable(undefined, true), false);
+
+  // 缺口既可能是节点丢弃缓冲，也可能从未采集；不把两者都说成缓冲滚动
+  const gap = terminalGapText('200');
+  assert.match(gap, /#200/);
+  assert.match(gap, /从未采集/);
+  assert.match(gap, /没有补发/);
+
+  const base = {
+    ready: true,
+    measured: true,
+    state: 'exited',
+    capable: false,
+    runId: 'r1',
+    runMode: 'pty',
+    exited: false,
+    accessLost: false,
+  };
+  // 没有缓冲：退出后如实说明，不留空白画布
+  const empty = terminalPlaceholder({ ...base, phase: 'exited', hasOutput: false, exited: true });
+  assert.match(empty, /没有可显示的输出/);
+  // 不断言节点丢弃：进程本身也可能没有输出，缺口由缺口提示单独说明
+  assert.doesNotMatch(empty, /已丢弃/);
+  // 已有输出：画布不遮挡
+  assert.equal(terminalPlaceholder({ ...base, phase: 'exited', hasOutput: true, exited: true }), null);
+  // 连接中、已附着与失败：交给状态行与提示，不写死空态
+  assert.equal(terminalPlaceholder({ ...base, phase: 'connecting', hasOutput: false }), null);
+  assert.equal(terminalPlaceholder({ ...base, phase: 'attached', hasOutput: false }), null);
+  assert.equal(terminalPlaceholder({ ...base, phase: 'error', hasOutput: false }), null);
+  // 没有代次：沿用原有提示
+  assert.match(terminalPlaceholder({ ...base, runId: '', phase: 'idle', hasOutput: false }), /程序未运行/);
+  // 方式未知：不猜终端，也不当普通进程
+  assert.match(terminalPlaceholder({ ...base, runMode: '', phase: 'idle', hasOutput: false }), /运行方式/);
+});
+
+test('失败分类：撤权仍拒绝并清空，staleRun 触发刷新后按核实代次回接', () => {
+  assert.equal(terminalFailureKind('accessDenied'), 'accessLost');
+  assert.equal(terminalFailureKind('sessionExpired'), 'accessLost');
+  assert.equal(terminalFailureKind('staleRun'), 'stale');
+  assert.equal(terminalFailureKind('unsupported'), 'other');
+  assert.equal(terminalFailureKind(''), 'other');
+  assert.equal(terminalFailureKind(undefined), 'other');
+
+  const base = {
+    ready: true,
+    measured: true,
+    state: 'exited',
+    capable: false,
+    runId: 'r1',
+    runMode: 'pty',
+    exited: false,
+    accessLost: false,
+  };
+  // 撤权后不再附着；误判失败（staleRun）之后同代次仍可点「接回」
+  assert.match(terminalAttachBlock({ ...base, accessLost: true }), /访问已失效/);
+  assert.equal(terminalAttachBlock(base), null);
 });
 
 test('运行视图按活动代次 runMode：退出快照的旧 runMode 回退已保存方式', () => {

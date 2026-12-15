@@ -111,7 +111,7 @@ func bridgeInstanceTerminal(ctx context.Context, cancel context.CancelCauseFunc,
 	if err := writeInstanceProto(first, write); err != nil {
 		return err
 	}
-	go sendInstanceControls(ctx, cancel, stream.Send, incoming, check, use)
+	go sendInstanceControls(ctx, cancel, stream.Send, incoming, target.TerminalReadOnly, check, use)
 	for {
 		event, err := stream.Recv()
 		if err != nil {
@@ -138,7 +138,7 @@ func bridgeInstanceTerminal(ctx context.Context, cancel context.CancelCauseFunc,
 	}
 }
 
-func sendInstanceControls(ctx context.Context, cancel context.CancelCauseFunc, send func(*agentv1.TerminalRequest) error, incoming <-chan []byte, check func(context.Context) error, use *instanceTerminalUse) {
+func sendInstanceControls(ctx context.Context, cancel context.CancelCauseFunc, send func(*agentv1.TerminalRequest) error, incoming <-chan []byte, readOnly bool, check func(context.Context) error, use *instanceTerminalUse) {
 	var previous uint64
 	for {
 		var data []byte
@@ -153,6 +153,10 @@ func sendInstanceControls(ctx context.Context, cancel context.CancelCauseFunc, s
 			return
 		}
 		previous = id
+		if readOnly {
+			// 握手时已确认只读的连接，不能随状态变化升级成可写。
+			continue
+		}
 		if err := check(ctx); err != nil {
 			if errors.Is(err, instances.ErrTerminalRunReadOnly) {
 				// 停机途中已在途的控制不转发；只读侧仍接收原代次的尾部和退出确认。

@@ -26,8 +26,132 @@ export function allowTerminalKey(event: { type: string; repeat: boolean; isCompo
   return event.type !== 'keydown' || !event.repeat || event.isComposing || pending === 0;
 }
 
-export function canOpenTerminal(ready: boolean, measured: boolean, capable: boolean, runId: string | undefined, exited: boolean, accessLost: boolean): boolean {
-  return ready && measured && capable && Boolean(runId) && !exited && !accessLost;
+/** 只有运行中且节点确认终端能力时才可写；停止中、已停止、已退出或能力位缺失一律只读，不发输入与尺寸 */
+export function terminalWritable(state: string | undefined, capable: boolean): boolean {
+  return (state ?? '').trim().toLowerCase() === 'running' && capable;
+}
+
+export interface TerminalAttachInput {
+  /** xterm 已加载完成 */
+  ready: boolean;
+  /** 已量到可显示的画布尺寸 */
+  measured: boolean;
+  state: string;
+  /** 节点核实的活跃终端位；运行中仍只认它 */
+  capable: boolean;
+  /** 已核实的运行代次；没有代次就不连，不做无代次查询 */
+  runId?: string;
+  /** 该代次的实际运行方式；未知不猜 */
+  runMode?: string;
+  /** 本页已读到该代次的退出帧：同代次不再重开 */
+  exited: boolean;
+  accessLost: boolean;
+}
+
+/**
+ * 不能附着的理由；null 表示可以附着。
+ * 停机态（stopped / exited / stopping）按已核实的代次与实际方式放行只读回放，
+ * 不因终态 terminal=false 拒绝；运行中仍只认节点核实的终端位，未知方式与无代次一律不连。
+ */
+export function terminalAttachBlock(input: TerminalAttachInput): string | null {
+  if (input.accessLost) return '终端访问已失效。';
+  if (input.exited) return '该代次已退出并已读完，不再重连。';
+  if (!input.ready) return '终端组件尚未就绪。';
+  if (!input.measured) return '终端画布尚未量到尺寸。';
+  if ((input.runId ?? '') === '') return '没有可核实的运行代次，不能连接。';
+  // 只认该代次实际运行方式恰为 PTY / Docker；未知方式与普通进程都不猜
+  const runMode = (input.runMode ?? '').trim().toLowerCase();
+  if (runMode !== 'pty' && runMode !== 'docker') return '没有核实到该代次的运行方式（PTY / Docker），不能连接。';
+  const state = (input.state ?? '').trim().toLowerCase();
+  if (state === 'running') return input.capable ? null : '节点没有确认当前代次提供网页终端，不能连接。';
+  if (state === 'stopping' || state === 'stopped' || state === 'exited') return null;
+  return '当前运行状态未确认，不能连接。';
+}
+
+export interface TerminalIdentity {
+  instanceId: string;
+  runId: string;
+  runMode: string;
+}
+
+/**
+ * 终端代次身份：换实例或换代次时整体替换；同一代次内后续缺失的字段沿用已核实值，
+ * 这样同代次 running→exited 不会换 key 拆流，快照暂时没有代次时也不会退回无代次。
+ */
+export function nextTerminalIdentity(
+  previous: TerminalIdentity,
+  instanceId: string,
+  runId?: string,
+  runMode?: string,
+): TerminalIdentity {
+  const nextRun = (runId ?? '').trim();
+  const nextMode = (runMode ?? '').trim();
+  if (previous.instanceId !== instanceId) {
+    return { instanceId, runId: nextRun, runMode: nextRun === '' ? '' : nextMode };
+  }
+  if (nextRun === '') return previous;
+  if (nextRun !== previous.runId) return { instanceId, runId: nextRun, runMode: nextMode };
+  return nextMode === '' || nextMode === previous.runMode ? previous : { instanceId, runId: nextRun, runMode: nextMode };
+}
+
+export type TerminalFailureKind = 'accessLost' | 'stale' | 'other';
+
+/** 撤权仍拒绝；staleRun 说明原运行或能力已变化，刷新详情后按核实代次回接 */
+export function terminalFailureKind(code: string | undefined): TerminalFailureKind {
+  const raw = (code ?? '').trim();
+  if (raw === 'accessDenied' || raw === 'sessionExpired') return 'accessLost';
+  if (raw === 'staleRun') return 'stale';
+  return 'other';
+}
+
+export type TerminalAttachedMismatch = 'none' | 'run' | 'instance';
+
+/** 附着到的代次或实例与本页不一致即断开，绝不把两代输出拼在一起 */
+export function terminalAttachedMismatch(
+  expected: { instanceId: string; runId: string },
+  event: { instanceId: string; runId: string },
+): TerminalAttachedMismatch {
+  if (event.runId !== expected.runId) return 'run';
+  if (event.instanceId !== '' && event.instanceId !== expected.instanceId) return 'instance';
+  return 'none';
+}
+
+export type TerminalOutputVerdict = 'write' | 'duplicate' | 'invalid';
+
+/** 接回时服务端可能从 afterSeq 起回放：序号不大于已消费序号的一律丢弃 */
+export function terminalOutputVerdict(lastSeq: string | null, seq: string): TerminalOutputVerdict {
+  if (!isU64(seq)) return 'invalid';
+  if (lastSeq === null) return 'write';
+  const order = compareU64(seq, lastSeq);
+  if (order === null) return 'invalid';
+  return order > 0 ? 'write' : 'duplicate';
+}
+
+/** 缺口既可能是节点丢弃了更早的缓冲，也可能从未采集；不把两者都说成缓冲滚动 */
+export function terminalGapText(firstAvailableSeq: string): string {
+  return `历史输出有缺口：节点只保留从 #${firstAvailableSeq} 起的输出。缺口之前的内容可能已被节点丢弃，也可能从未采集；没有补发，也不会伪造。`;
+}
+
+export interface TerminalPlaceholderInput extends TerminalAttachInput {
+  phase: string;
+  hasOutput: boolean;
+}
+
+/**
+ * 画布中央的说明：没有可显示的输出时如实说明，不留空白；有输出、连接中或失败时由状态行与提示负责。
+ * 退出但没有数据既可能是进程本身没有输出，也可能是节点没有保留；缺口由上面的缺口提示单独说明，这里不断言原因。
+ */
+export function terminalPlaceholder(input: TerminalPlaceholderInput): string | null {
+  if (input.hasOutput) return null;
+  if (input.phase === 'loading' || input.phase === 'connecting' || input.phase === 'attached' || input.phase === 'error') {
+    return null;
+  }
+  if (input.exited) return '该代次没有可显示的输出：进程本身可能没有产生输出，节点也可能没有保留这部分内容；不会补发，也不会伪造。';
+  if (!input.ready || !input.measured) return null;
+  const blocked = terminalAttachBlock(input);
+  if (blocked === null) return null;
+  if ((input.runId ?? '') === '') return '程序未运行，没有可附着的终端。启动后这里会显示实时输出。';
+  return `${blocked}请刷新实例后重试。`;
 }
 
 export function showTerminal(available: boolean, state: string, mode: string, runMode: string | undefined, retained: boolean): boolean {

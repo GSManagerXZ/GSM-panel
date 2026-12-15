@@ -7054,7 +7054,7 @@ type ServerInterface interface {
 	// ListInstanceScheduleRuns 读取定时任务执行记录
 	// (GET /api/v1/instances/{id}/schedules/{scheduleId}/runs)
 	ListInstanceScheduleRuns(c *gin.Context, id InstancePath, scheduleId openapi_types.UUID)
-	// GetInstanceTerminal 接回当前运行的网页终端
+	// GetInstanceTerminal 接回当前或最近一代的网页终端
 	// (GET /api/v1/instances/{id}/terminal)
 	GetInstanceTerminal(c *gin.Context, id InstancePath, params GetInstanceTerminalParams)
 	// GetInstanceTerminalOutput 分页读取 Docker 或 PTY 终端输出

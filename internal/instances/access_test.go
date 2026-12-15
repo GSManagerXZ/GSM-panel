@@ -14,9 +14,11 @@ import (
 type accessWire struct {
 	Gateway
 	snapshot instancewire.Snapshot
+	node     string
 }
 
-func (w *accessWire) Get(_ context.Context, _, _, _ string) (instancewire.Snapshot, error) {
+func (w *accessWire) Get(_ context.Context, node, _, _ string) (instancewire.Snapshot, error) {
+	w.node = node
 	return w.snapshot, nil
 }
 func TestStreamEndsAtEarlierSessionOrAssignment(t *testing.T) {
@@ -96,7 +98,7 @@ func TestStreamMembershipExpiryAndBoundRun(t *testing.T) {
 	c := a
 	c.User.ID = 3
 	target, err := s.StreamTarget(ctx, a, "p", "r1", "terminal")
-	if err != nil || target.RemoteID != "uuid" || target.RunID != "r1" {
+	if err != nil || target.RemoteID != "uuid" || target.RunID != "r1" || target.TerminalReadOnly {
 		t.Fatal("应使用已核实的运行而非旧观测", target, err)
 	}
 	if _, err = s.StreamTarget(ctx, a, "p", "r1", "resources"); !errors.Is(err, ErrConflict) {
@@ -109,15 +111,26 @@ func TestStreamMembershipExpiryAndBoundRun(t *testing.T) {
 	for _, state := range []string{"stopping", "stopped", "exited"} {
 		w.snapshot.State = state
 		readOnly, err := s.StreamTarget(ctx, a, "p", "r1", "terminal")
-		if !errors.Is(err, ErrConflict) || !errors.Is(err, ErrTerminalRunReadOnly) || readOnly.RemoteID != "uuid" || readOnly.RunID != "r1" {
-			t.Fatalf("%s：只能保留已开启的原代次输出，不能打开新连接或控制：%v %v", state, readOnly, err)
+		if err != nil || !readOnly.TerminalReadOnly || readOnly.NodeID != "node" || readOnly.RemoteID != "uuid" || readOnly.RunID != "r1" {
+			t.Fatalf("%s：允许按原节点和代次回放，但不能控制：%v %v", state, readOnly, err)
 		}
-		if _, err := s.StreamTarget(ctx, a, "p", "old", "terminal"); !errors.Is(err, ErrConflict) || errors.Is(err, ErrTerminalRunReadOnly) {
+		if _, err := s.StreamTarget(ctx, a, "p", "old", "terminal"); !errors.Is(err, ErrConflict) {
 			t.Fatalf("%s：不同运行代次不得进入只读收尾：%v", state, err)
 		}
 		if _, err := s.StreamTarget(ctx, c, "p", "r1", "terminal"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("%s：未授权用户不得接收只读终端：%v", state, err)
 		}
+	}
+	if err = db.AddNode(ctx, store.Node{ID: "other", Name: "另一节点"}, now); err != nil {
+		t.Fatal(err)
+	}
+	other := r
+	other.ID, other.NodeID = "other-instance", "other"
+	if err = s.put(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := s.StreamTarget(ctx, a, "other-instance", "r1", "terminal"); err != nil || target.NodeID != "other" || w.node != "other" || !target.TerminalReadOnly {
+		t.Fatalf("多节点中相同远端编号仍须单独绑定登记节点：%v %v", target, err)
 	}
 	if err = s.CheckAccess(ctx, c, "p"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("其他用户不能访问", err)

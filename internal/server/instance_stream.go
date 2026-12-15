@@ -131,7 +131,7 @@ func (s *Server) openInstanceStream(c *gin.Context, id, runID, kind, protocol st
 			probe, stop := context.WithTimeout(ctx, 8*time.Second)
 			defer stop()
 			fresh, err := s.Instances.StreamTarget(probe, actor, id, target.RunID, kind)
-			if err != nil && !errors.Is(err, instances.ErrTerminalRunReadOnly) {
+			if err != nil {
 				return err
 			}
 			if !sameInstanceStreamTarget(fresh, target) {
@@ -140,7 +140,10 @@ func (s *Server) openInstanceStream(c *gin.Context, id, runID, kind, protocol st
 			if accessErr := s.Instances.CheckAccess(probe, actor, id); accessErr != nil {
 				return accessErr
 			}
-			return err
+			if fresh.TerminalReadOnly {
+				return instances.ErrTerminalRunReadOnly
+			}
+			return nil
 		}, &use, func() {
 			s.Instances.RecordTerminal(ctx, actor, id, target.Name, "success")
 		})

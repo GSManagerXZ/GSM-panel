@@ -15,20 +15,25 @@ import { InfoHint } from '../InfoHint';
 import {
   allowTerminalKey,
   canSendInput,
-  canOpenTerminal,
   clampTerminalSize,
-  compareU64,
   decodeBase64,
   encodeBase64,
   encodeInputFrame,
   encodeResizeFrame,
   parseTerminalEvent,
   splitInputBytes,
+  terminalAttachBlock,
+  terminalAttachedMismatch,
+  terminalFailureKind,
+  terminalGapText,
+  terminalOutputVerdict,
+  terminalPlaceholder,
+  terminalWritable,
   TERMINAL_SUBPROTOCOL,
   terminalSocketUrl,
+  type TerminalAttachInput,
   type TerminalEvent,
 } from '../streams';
-import { isRunningState, isStoppingState } from '../model';
 import {
   clampTerminalHeight,
   DEFAULT_TERMINAL_HEIGHT,
@@ -53,11 +58,16 @@ interface TerminalPanelProps {
   instanceId: string;
   instanceName: string;
   state: string;
+  /** 已核实的运行代次；没有代次时不连接 */
   runId?: string;
+  /** 该代次的实际运行方式；未知时不连接，也不按已保存方式猜 */
+  runMode?: string;
   capable: boolean;
   onAccessLost: () => void;
   /** 程序退出后通知页面刷新详情（只通知一次） */
   onExited: () => void;
+  /** 节点说原运行或能力已变化：通知页面刷新详情，按核实后的代次回接 */
+  onStale?: () => void;
 }
 
 interface AppliedSize {
@@ -76,9 +86,11 @@ export function TerminalPanel({
   instanceName,
   state,
   runId,
+  runMode,
   capable,
   onAccessLost,
   onExited,
+  onStale,
 }: TerminalPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -92,6 +104,13 @@ export function TerminalPanel({
   const pendingIdsRef = useRef<Set<string>>(new Set());
   const sentSizeRef = useRef<(AppliedSize & { id: string }) | null>(null);
   const exitNotifiedRef = useRef(false);
+  // 父级回调只当事件用：换身份不能重挂连接，否则会拆掉正在回放的流
+  const onAccessLostRef = useRef(onAccessLost);
+  onAccessLostRef.current = onAccessLost;
+  const onExitedRef = useRef(onExited);
+  onExitedRef.current = onExited;
+  const onStaleRef = useRef(onStale);
+  onStaleRef.current = onStale;
 
   const [ready, setReady] = useState(false);
   const [measured, setMeasured] = useState(false);
@@ -121,28 +140,39 @@ export function TerminalPanel({
     latestHeight: number;
   } | null>(null);
 
-  // 停止中也保持附着：需要看到关服过程；只有真正没有代次时才不连
-  const running = isRunningState(state) || isStoppingState(state);
+  // 只读连接不发输入与尺寸；停机态按已核实的代次与实际方式回放节点保留的输出
+  const writable = terminalWritable(state, capable);
   const writableRef = useRef(false);
-  writableRef.current = isRunningState(state) && capable;
-  const runningRef = useRef(running && capable);
-  runningRef.current = running && capable;
+  writableRef.current = writable;
   const [accessLost, setAccessLost] = useState(false);
-  const retainedRunRef = useRef(runId);
-  if (runId) retainedRunRef.current = runId;
-  const connectionRun = retainedRunRef.current;
+  const attachInput: TerminalAttachInput = {
+    ready,
+    measured,
+    state,
+    capable,
+    runId,
+    runMode,
+    exited: exitedRef.current,
+    accessLost,
+  };
+  const attachBlock = terminalAttachBlock(attachInput);
+  const attachable = attachBlock === null;
+  const attachRef = useRef(false);
+  attachRef.current = attachable;
 
   /** 向当前连接发字节；未附着时只提示，不排队、不重放 */
   const sendBytes = useCallback((bytes: Uint8Array) => {
     const socket = socketRef.current;
-    if (
-      socket === null ||
-      socket.readyState !== WebSocket.OPEN ||
-      !attachedRef.current ||
-      exitedRef.current ||
-      !writableRef.current
-    ) {
+    if (socket === null || socket.readyState !== WebSocket.OPEN || !attachedRef.current) {
       setStatusNotice('当前终端未附着，这次输入没有发送。请等附着完成或点「接回」。');
+      return;
+    }
+    if (exitedRef.current) {
+      setStatusNotice('该代次已退出，终端只读：这次输入没有发送。');
+      return;
+    }
+    if (!writableRef.current) {
+      setStatusNotice('该代次已停止或正在停止，终端只读：这次输入没有发送。');
       return;
     }
     if (bytes.length === 0) return;
@@ -349,41 +379,43 @@ export function TerminalPanel({
   }, [ready, fitAndSend]);
 
   useEffect(() => {
-    if (!running && pendingIdsRef.current.size > 0) {
+    if (!writable && pendingIdsRef.current.size > 0) {
       pendingIdsRef.current.clear();
       setOutstanding(0);
       setStatusNotice('程序已停止，部分输入未收到回执，执行结果未知；不会自动重发。');
     }
-  }, [running]);
+  }, [writable]);
 
-  // 能力稍后到达时才补开连接；已有连接不因能力位变化而销毁。
+  // 建立并维持当前代次的连接；依赖里没有状态与能力位，已开的连接不因停止或能力位变化而重开
   useEffect(() => {
-    if (capable && running && runId && socketRef.current === null && !exitedRef.current && !accessLost) {
-      setReconnectNonce((value) => value + 1);
-    }
-  }, [capable, running, runId, accessLost]);
-
-  // 建立并维持当前代次的连接
-  useEffect(() => {
-    const runId = connectionRun;
-    if (!canOpenTerminal(ready, measured, runningRef.current, runId, exitedRef.current, accessLost) || !runId) {
+    if (runId === undefined || runId === '' || !attachRef.current) {
       return;
     }
     let cancelled = false;
     let socket: WebSocket | null = null;
     let retryTimer = 0;
     let autoRetried = false;
+    let staleNotified = false;
+
+    const notifyStale = () => {
+      if (staleNotified) {
+        return;
+      }
+      staleNotified = true;
+      onStaleRef.current?.();
+    };
 
     const handleEvent = (event: TerminalEvent) => {
       switch (event.kind) {
         case 'attached': {
-          if (event.runId !== runId) {
+          const mismatch = terminalAttachedMismatch({ instanceId, runId }, event);
+          if (mismatch === 'run') {
             setPhase('error');
             setFailure(`附着到的是${event.runId}，与当前运行代次不一致；已断开，避免把输入发给别的代次。`);
             socket?.close();
             return;
           }
-          if (event.instanceId !== '' && event.instanceId !== instanceId) {
+          if (mismatch === 'instance') {
             setPhase('error');
             setFailure('附着到的实例与当前页面不一致；已断开。');
             socket?.close();
@@ -399,17 +431,13 @@ export function TerminalPanel({
           if (!attachedRef.current) {
             return;
           }
-          // 接回时服务端可能从 afterSeq 起回放：按 seq 去重，避免重复写屏
-          const last = lastSeqRef.current;
-          if (last !== null) {
-            const order = compareU64(event.seq, last);
-            if (order === null) {
-              setFailure('节点发来的输出序号不是十进制 uint64，已忽略这一帧。');
-              return;
-            }
-            if (order <= 0) {
-              return;
-            }
+          const verdict = terminalOutputVerdict(lastSeqRef.current, event.seq);
+          if (verdict === 'invalid') {
+            setFailure('节点发来的输出序号不是十进制 uint64，已忽略这一帧。');
+            return;
+          }
+          if (verdict === 'duplicate') {
+            return;
           }
           const bytes = decodeBase64(event.data);
           if (bytes === null) {
@@ -451,23 +479,29 @@ export function TerminalPanel({
           attachedRef.current = false;
           if (!exitNotifiedRef.current) {
             exitNotifiedRef.current = true;
-            onExited();
+            onExitedRef.current();
           }
           return;
         }
         case 'error': {
-          if (event.code === 'accessDenied' || event.code === 'sessionExpired') {
+          const kind = terminalFailureKind(event.code);
+          if (kind === 'accessLost') {
             setAccessLost(true);
             termRef.current?.reset();
             lastSeqRef.current = null;
             setLastSeqText(null);
             pendingIdsRef.current.clear();
             setOutstanding(0);
-            onAccessLost();
+            onAccessLostRef.current();
+          }
+          if (kind === 'stale') {
+            notifyStale();
           }
           setPhase('error');
           setFailure(
-            `终端连接被拒绝${event.code === '' ? '' : `（${event.code}）`}：${event.message === '' ? '节点未给出原因' : event.message}`,
+            `终端连接被拒绝${event.code === '' ? '' : `（${event.code}）`}：${event.message === '' ? '节点未给出原因' : event.message}${
+              kind === 'stale' ? '。已请求刷新实例详情，核对代次后可点「接回」。' : ''
+            }`,
           );
           return;
         }
@@ -478,8 +512,8 @@ export function TerminalPanel({
 
     const connect = () => {
       if (cancelled || exitedRef.current || accessLost) return;
-      if (!runningRef.current) {
-        setPhase('closed');
+      if (!attachRef.current) {
+        setPhase('idle');
         return;
       }
       let url = '';
@@ -523,20 +557,26 @@ export function TerminalPanel({
       };
       currentSocket.onclose = (event) => {
         if (cancelled || socketRef.current !== currentSocket) return;
-        if (event.reason === 'accessDenied' || event.reason === 'sessionExpired') {
-          handleEvent({ kind: 'error', code: event.reason, message: '实例访问或会话已失效' });
-          socketRef.current = null;
-          attachedRef.current = false;
-          return;
-        }
         socketRef.current = null;
         attachedRef.current = false;
         sentSizeRef.current = null;
         if (pendingIdsRef.current.size > 0) setStatusNotice('连接已结束，部分输入未收到回执，执行结果未知；不会自动重发。');
         pendingIdsRef.current.clear();
         setOutstanding(0);
+        const kind = terminalFailureKind(event.reason);
+        if (kind === 'accessLost') {
+          handleEvent({ kind: 'error', code: event.reason, message: '实例访问或会话已失效' });
+          return;
+        }
+        if (kind === 'stale') {
+          notifyStale();
+          setPhase('error');
+          setFailure('终端连接已关闭：原运行或能力已变化（staleRun）。已请求刷新实例详情，核对代次后可点「接回」。');
+          return;
+        }
         if (exitedRef.current) return;
-        if (!autoRetried && runningRef.current) {
+        // 重连有界：每次连接最多自动重试一次，之后停在「连接已断开」，由用户点「接回」
+        if (!autoRetried && !staleNotified && attachRef.current) {
           autoRetried = true;
           setPhase('connecting');
           retryTimer = window.setTimeout(connect, 700);
@@ -561,7 +601,14 @@ export function TerminalPanel({
       setOutstanding(0);
       socket?.close();
     };
-  }, [ready, measured, connectionRun, instanceId, reconnectNonce, fitAndSend, onExited, onAccessLost, accessLost]);
+  }, [ready, measured, runId, instanceId, reconnectNonce, fitAndSend, accessLost]);
+
+  // 没有连接且已核实可附着时才补开一次；已开的连接不因停止或能力位变化而重开
+  useEffect(() => {
+    if (socketRef.current === null && attachable) {
+      setReconnectNonce((value) => value + 1);
+    }
+  }, [attachable]);
 
   const handleReconnect = () => {
     setFailure(null);
@@ -738,31 +785,26 @@ export function TerminalPanel({
     if (failure !== null) {
       return '终端连接失败';
     }
-    if (!isRunningState(state) && phase !== 'loading' && phase !== 'error') {
-      return '只读：保留本页已收到的输出';
-    }
+    const readOnly = !writable;
     switch (phase) {
       case 'loading':
         return '正在加载终端组件';
       case 'idle':
-        return running ? '等待附着' : '程序未运行';
+        return attachable ? (readOnly ? '等待读取已结束代次的保留输出' : '等待附着') : '没有可附着的终端';
       case 'connecting':
-        return '正在附着当前运行代次';
+        return readOnly ? '正在读取该代次的保留输出' : '正在附着当前运行代次';
       case 'attached':
-        return '已附着';
+        return readOnly ? '只读：已附着，正在回放保留输出' : '已附着';
       case 'closed':
         return '连接已断开';
       case 'exited':
-        return '程序已退出';
+        return readOnly ? '只读：程序已退出' : '程序已退出';
       case 'error':
         return '连接失败';
     }
   })();
 
-  const overlay =
-    !running && !exitedRef.current && lastSeqRef.current === null
-      ? '程序未运行，没有可附着的终端。启动后这里会显示实时输出。'
-      : null;
+  const overlay = terminalPlaceholder({ ...attachInput, phase, hasOutput: lastSeqText !== null });
 
   if (accessLost) {
     return <InlineNotice type="warning" description="终端访问已失效，已清除本页输出。请刷新实例详情核对权限。" />;
@@ -782,6 +824,11 @@ export function TerminalPanel({
             {phaseText}
           </span>
         </span>
+        {runId === undefined || runId === '' ? null : (
+          <Tooltip content={`终端运行代次 ${runId}`} trigger="hover">
+            <span className={`${styles.terminalBadge} ${styles.mono}`}>{runId.slice(0, 8)}</span>
+          </Tooltip>
+        )}
         {size === null ? null : (
           <Tooltip content="当前节点回执的终端列×行尺寸" trigger="hover">
             <span className={`${styles.terminalBadge} ${styles.mono}`}>
@@ -804,8 +851,8 @@ export function TerminalPanel({
             content={
               <div className={styles.infoList}>
                 <p>运行时键盘输入直接发送到实例：Ctrl+C 发送中断，复制请先拖选再按 Ctrl+Shift+C 或点复制按钮。</p>
-                <p>停止后保留本页已收到输出，刷新不可恢复；尺寸以节点回执为准。拖动底部、右侧或右下角边缘可自由调整终端高度与宽度（双击恢复默认），自动保存在浏览器中。</p>
-                <p>打开终端不创建进程，离开只退订；审计至多记录一次「使用实例终端」，不记录按键或输出。</p>
+                <p>停止或退出后可以只读回放节点保留的该代次输出：不发送输入与尺寸，节点没有保留的部分不会补发。拖动底部、右侧或右下角边缘可自由调整终端高度与宽度（双击恢复默认），自动保存在浏览器中。</p>
+                <p>打开终端不创建进程、不补发启动，离开只退订；审计至多记录一次「使用实例终端」，不记录按键或输出。</p>
               </div>
             }
           />
@@ -837,13 +884,13 @@ export function TerminalPanel({
               onClick={() => setFullscreen((previous) => !previous)}
             />
           </Tooltip>
-          <Tooltip content="重新接回终端" trigger="hover">
+          <Tooltip content={attachBlock ?? '重新接回终端'} trigger="hover">
             <Button
               theme="borderless"
               size="small"
               icon={<IconRefresh />}
               aria-label="重新接回终端"
-              disabled={!running || !capable || !runId || exitedRef.current || accessLost}
+              disabled={!attachable}
               onClick={handleReconnect}
             />
           </Tooltip>
@@ -853,7 +900,7 @@ export function TerminalPanel({
       {gap === null ? null : (
         <InlineNotice
           type="warning"
-          description={`历史输出有缺口：节点只保留从 #${gap} 起的输出。缺口前的内容没有补发，也不会伪造。`}
+          description={terminalGapText(gap)}
           onClose={() => setGap(null)}
         />
       )}

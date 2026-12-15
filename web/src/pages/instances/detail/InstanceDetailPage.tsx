@@ -46,7 +46,7 @@ import {
 import { InfoHint } from './InfoHint';
 import { TerminalPanel } from './terminal/TerminalPanel';
 import { LogsPanel } from './logs/LogsPanel';
-import { showTerminal, consoleViewOf } from './streams';
+import { showTerminal, consoleViewOf, nextTerminalIdentity, type TerminalIdentity } from './streams';
 import { ResourcePanel } from './resources/ResourcePanel';
 import { PowerBar } from './PowerBar';
 import { ConnectionAddresses } from './ConnectionAddresses';
@@ -173,11 +173,18 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const workDirRef = useRef<HTMLElement>(null);
   const cancelledRef = useRef(false);
   const previousIdRef = useRef(instanceId);
-  const terminalIdentityRef = useRef({ instanceId, runId: '' });
-  if (terminalIdentityRef.current.instanceId !== instanceId) {
-    terminalIdentityRef.current = { instanceId, runId: '' };
-  }
-  if (instance?.runId) terminalIdentityRef.current.runId = instance.runId;
+  /**
+   * 终端代次身份：只认真实核实的代次与运行方式。同代次 running→exited 不换 key（不拆流），
+   * 换代次或切实例才换一份缓冲；快照暂时没有代次时保留已核实的那一代，不退回无代次。
+   */
+  const terminalIdentityRef = useRef<TerminalIdentity>({ instanceId, runId: '', runMode: '' });
+  terminalIdentityRef.current = nextTerminalIdentity(
+    terminalIdentityRef.current,
+    instanceId,
+    instance?.runId,
+    instance?.runMode,
+  );
+  const terminalIdentity = terminalIdentityRef.current;
   /** 换实例时递增：旧的异步回调凭代次号丢弃，不把上一实例的结果写进新页面 */
   const generationRef = useRef(0);
 
@@ -249,7 +256,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   if (terminalAvailable) retainedTerminalRef.current.visible = true;
   if (instance?.state === 'running' && !terminalAvailable) retainedTerminalRef.current.visible = false;
   const terminalView = instance !== undefined && showTerminal(
-    terminalAvailable, instance.state, instance.mode, instance.runMode, retainedTerminalRef.current.visible,
+    terminalAvailable,
+    instance.state,
+    instance.mode,
+    terminalIdentity.runMode === '' ? undefined : terminalIdentity.runMode,
+    retainedTerminalRef.current.visible,
   );
   const showResources = resourceCapable({ resources: instance?.resources });
 
@@ -636,9 +647,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const consoleDecision = consoleViewOf({
     terminalAvailable,
     terminalView,
-    runMode: instance.runMode,
+    runMode: terminalIdentity.runMode,
     savedMode: instance.mode,
-    runId: terminalIdentityRef.current.runId,
+    runId: terminalIdentity.runId,
   });
   const uptime = formatUptime(instance.run?.startedAt, now);
   const stateNote = instanceStateNote({
@@ -1072,14 +1083,16 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               <ConnectionAddresses connections={instance.connections} state={instance.state} />
               {consoleDecision.view === 'terminal' ? (
                 <TerminalPanel
-                  key={`${instance.id}:${terminalIdentityRef.current.runId}`}
+                  key={`${terminalIdentity.instanceId}:${terminalIdentity.runId}`}
                   instanceId={instance.id}
                   instanceName={instance.name}
                   state={instance.state}
-                  runId={instance.runId}
+                  runId={terminalIdentity.runId === '' ? undefined : terminalIdentity.runId}
+                  runMode={terminalIdentity.runMode === '' ? undefined : terminalIdentity.runMode}
                   capable={terminalAvailable}
                   onAccessLost={reload}
                   onExited={reload}
+                  onStale={reload}
                 />
               ) : consoleDecision.view === 'logs' ? (
                 /* 活动代次是普通进程：终端区域换成只读日志；同代次运行→停止不重挂，换代次才换 key */

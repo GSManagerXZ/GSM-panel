@@ -212,6 +212,50 @@ func TestInstanceStreamTerminalBridge(t *testing.T) {
 	}
 }
 
+func TestInstanceStreamReplaysExitedRunWithoutForwardingControls(t *testing.T) {
+	limit, stop := context.WithTimeout(t.Context(), 3*time.Second)
+	defer stop()
+	ctx, cancel := context.WithCancelCause(limit)
+	defer cancel(nil)
+	fixture := &instanceTerminalFixture{recv: make(chan *agentv1.TerminalEvent, 3), sent: make(chan *agentv1.TerminalRequest, 3)}
+	incoming := make(chan []byte)
+	out := make(chan []byte, 3)
+	result := make(chan error, 1)
+	var use instanceTerminalUse
+	target := instances.StreamTarget{Provider: "process.native", RemoteID: "remote", RunID: "exited", TerminalReadOnly: true}
+	go func() {
+		result <- bridgeInstanceTerminal(ctx, cancel, fixture, target, "panel", nil, incoming, func() {}, func(data []byte) error {
+			out <- data
+			return nil
+		}, func(context.Context) error { return nil }, &use, func() { t.Error("回放产生了输入审计") })
+	}()
+	open := awaitInstanceStream(t, ctx, fixture.sent).GetOpen()
+	if open.GetRun().GetRunId() != "exited" {
+		t.Fatalf("未附着到原代次：%v", open)
+	}
+	fixture.recv <- &agentv1.TerminalEvent{Frame: &agentv1.TerminalEvent_Attached{Attached: open.GetRun()}}
+	awaitInstanceStream(t, ctx, out)
+	// 无缓冲通道让输入和缩放实际进入控制循环，再释放节点的末尾输出。
+	for _, frame := range []string{`{"input":{"id":"1","data":"Gw=="}}`, `{"resize":{"id":"2","cols":80,"rows":24}}`, `{"input":{"id":"3","data":"Gw=="}}`} {
+		select {
+		case incoming <- []byte(frame):
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	fixture.recv <- &agentv1.TerminalEvent{Frame: &agentv1.TerminalEvent_Output{Output: &agentv1.Output{Seq: 1, Data: []byte("crash")}}}
+	fixture.recv <- &agentv1.TerminalEvent{Frame: &agentv1.TerminalEvent_Exited{Exited: &agentv1.RunExit{ExitCode: proto.Int32(1)}}}
+	if b := awaitInstanceStream(t, ctx, out); !strings.Contains(string(b), `"Y3Jhc2g="`) {
+		t.Fatalf("预期先读到崩溃输出：%s", b)
+	}
+	if b := awaitInstanceStream(t, ctx, out); !strings.Contains(string(b), `"exitCode":1`) {
+		t.Fatalf("预期随后读到退出码：%s", b)
+	}
+	if err := awaitInstanceStream(t, ctx, result); err != nil || len(fixture.sent) != 0 || use.finish() {
+		t.Fatalf("只读回放不得发送控制或产生输入审计：%v", err)
+	}
+}
+
 func TestInstanceStreamAuditUnknown(t *testing.T) {
 	var use instanceTerminalUse
 	if !use.dispatch(t.Context(), 100) || use.ack(99) || !use.finish() || use.finish() || use.dispatch(t.Context(), 101) {
