@@ -199,7 +199,7 @@ func steamBranchEnvironment(os *string) func(string, string, map[string]any) (ma
 			}
 			return map[string]any{"ready": true, "platform": "windows"}, nil
 		}
-		return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:local", "betaBranch": true, "inspectAppInfo": true}, nil
+		return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:local", "rootLayout": true, "betaBranch": true, "inspectAppInfo": true}, nil
 	}
 }
 
@@ -386,7 +386,7 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 		t.Fatalf("旧 Docker Helper 降级字段不符：%+v err=%v", helper, err)
 	}
 	catalog, err = s.SteamCatalog(ctx, a, nodeID)
-	if err != nil || !catalog.Ready || catalog.SupportsBetaBranch || catalog.SupportsBranchLookup {
+	if err != nil || catalog.Ready || catalog.SupportsBetaBranch || catalog.SupportsBranchLookup || len(catalog.Blockers) != 1 || catalog.Blockers[0]["code"] != "steamRootLayout" {
 		t.Fatalf("旧 Docker Helper 目录能力位不符：%+v err=%v", catalog, err)
 	}
 

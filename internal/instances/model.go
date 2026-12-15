@@ -95,6 +95,7 @@ type Record struct {
 	SteamBranch                                                                                     string        `json:"steamBranch,omitempty"`
 	SteamAppID                                                                                      string        `json:"steamAppId,omitempty"`
 	SteamDirectory                                                                                  string        `json:"steamDirectory,omitempty"`
+	SteamDirectoryLayout                                                                            string        `json:"steamDirectoryLayout,omitempty"`
 	SteamPorts                                                                                      []market.Port `json:"steamPorts,omitempty"`
 	ID, NodeID, NodeName, Provider, RemoteID, Name, Mode, WorkDir, StopInput, State, RunID, RunMode string
 	GamePresetID                                                                                    string `json:"gamePresetId,omitempty"`

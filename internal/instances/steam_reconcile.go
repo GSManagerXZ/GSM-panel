@@ -141,6 +141,10 @@ func steamReceipt(op *steamOperation, out map[string]any) bool {
 		if !(ok && (account == nil && op.AccountID == "" || account == op.AccountID) && out["completed"] == true && out["appId"] == op.AppID && catalogPathKey(op.Platform, catalogString(out, "directory")) == catalogPathKey(op.Platform, op.Directory)) {
 			return false
 		}
+		layout, present := out["directoryLayout"]
+		if present != (op.DirectoryLayout != "") || present && layout != op.DirectoryLayout {
+			return false
+		}
 		// 分支是可选回执：旧节点不返回时沿用请求值；本次带了分支且回执有值时必须一致，
 		// 否则目录里的文件可能不是所选分支。本次未带分支时只采纳合法的回执值。
 		if branch, ok := out["branch"].(string); ok && branch != "" {
@@ -243,6 +247,8 @@ func steamFailure(action, message string) string {
 		return "原生进程插件未确认目标目录可用。请核查插件、实例停止状态和目录占用后重试"
 	case strings.HasPrefix(message, "[STEAM_DOCKER_CHECK_FAILED]"):
 		return "Docker 插件未确认目标目录可用。请核查插件、容器状态和挂载占用后重试"
+	case strings.HasPrefix(message, "[STEAM_LAYOUT_MISMATCH]"):
+		return "部署目录布局与原实例不符，未清理或写入文件；请核对面板和节点插件版本，不要手动移动目录"
 	case strings.HasPrefix(message, "[STEAM_BRANCH_MISMATCH]"):
 		return "目标 Steam 分支未生效（所选分支不存在或当前账号无权访问）"
 	case strings.HasPrefix(message, "[STEAM_MISSING_CONFIGURATION]"):
@@ -291,7 +297,7 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 			if op.Action == "install" || op.Action == minecraftInstall {
 				rec := Record{ID: row.InstanceID, RemoteID: op.RemoteID, NodeID: op.NodeID, NodeName: op.NodeName, Name: op.Name, Provider: op.Provider, Mode: catalogString(op.Config, "mode"), State: "stopped", Version: 1, Revision: 1, WorkDir: op.Directory, Directories: []Directory{{Path: op.Directory}}}
 				if op.Action == minecraftInstall {
-					rec.GamePresetID, rec.StopInput = "builtin:"+minecraftPreset(op.Minecraft.Core), "stop"
+					rec.GamePresetID, rec.StopInput = "builtin:"+minecraftPreset(op.Minecraft.Core), minecraftStopInput
 					if op.Minecraft.Runtime != nil {
 						rec.StopInput, rec.Ports = op.Minecraft.StopInput, op.Minecraft.Ports
 						_, rec.Directories = catalogReferences(op.Platform, op.Config, &Directory{Path: op.Directory})
@@ -308,6 +314,7 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 				} else {
 					rec.MarketGameID, rec.MarketGameName = op.MarketID, op.GameName
 					rec.SteamAccountID, rec.SteamBranch, rec.SteamDirectory, rec.SteamAppID, rec.SteamPorts = op.AccountID, op.Branch, op.Directory, op.AppID, op.Ports
+					rec.SteamDirectoryLayout = op.DirectoryLayout
 				}
 				creation, err = json.Marshal(rec)
 				if err != nil {

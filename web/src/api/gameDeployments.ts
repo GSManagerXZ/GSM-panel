@@ -263,7 +263,7 @@ export interface DeployOperationView {
 
 export type MinecraftCore = 'vanilla' | 'paper' | 'fabric' | 'forge';
 
-/** 实例运行方式：原生、原生 PTY、Docker；由所选运行环境实际声明的 modes 决定 */
+/** 实例运行方式：原生、原生 PTY、Docker；Minecraft 新部署固定受管 JDK 为 pty、项目镜像为 docker */
 export type MinecraftInstanceMode = 'native' | 'pty' | 'docker';
 
 /** 节点阻塞项：code 是后端稳定码，message 是后端给出的原因；都原样展示 */
@@ -285,7 +285,7 @@ export interface MinecraftManagedJdkRuntime {
   /** 发行方标识；节点未返回时省略 */
   provider?: string;
   javaMajors: number[];
-  /** 该 JDK 实际可用的实例方式（native 与/或 pty） */
+  /** 该 JDK 可用于 Minecraft 新部署的实例方式；新服务端只报 pty，未声明 pty 时不可部署 */
   modes: MinecraftInstanceMode[];
 }
 
@@ -352,14 +352,14 @@ export type MinecraftRuntimeSelection =
 
 /**
  * 实例运行参数：面板决定程序、参数、镜像与主数据挂载，这里只装用户可选的运行参数。
- * startCommand 省略表示由部署结果生成推荐命令；stopInput 省略表示不设置自定义停止输入。
+ * startCommand 省略表示由部署结果生成推荐命令；正常停止命令不进入请求，由后端固定为
+ * Minecraft stop 并回车（受管 JDK 为 pty，项目镜像为 docker）。
  * config 只含 recordLogs/managedStdin/limits/cpuCores（原生、PTY）或
  * ports/mounts/env/limits/cpuCores/networkMode（Docker）等可选字段。
  */
 export interface MinecraftInstanceInput {
   mode: MinecraftInstanceMode;
   startCommand?: string;
-  stopInput?: string;
   config?: Record<string, unknown>;
 }
 

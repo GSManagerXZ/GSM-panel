@@ -65,7 +65,7 @@ func steamFixture(t *testing.T) (*Service, *steamWire, Actor, SteamRequest) {
 	w.task = instancewire.TaskResult{TaskID: operationID(), State: "running"}
 	w.call = func(action, key string, in map[string]any) (map[string]any, error) {
 		if action == "environment.get" {
-			return map[string]any{"ready": true, "platform": w.c.OS, "imageId": "sha256:local"}, nil
+			return map[string]any{"ready": true, "platform": w.c.OS, "imageId": "sha256:local", "rootLayout": w.c.OS == "linux"}, nil
 		}
 		if action != "instance.save" {
 			t.Fatalf("意外的同步调用：%s", action)
@@ -173,6 +173,14 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 	}
 	w.task.State = "succeeded"
 	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	if v = poll(v.OperationID); v.Phase != "needsReview" || w.saves != 0 || w.submits != 1 {
+		t.Fatal("布局缺失的回执不得保存或重发", v, w.saves, w.submits)
+	}
+	w.task.Result["directoryLayout"] = "legacy"
+	if v = poll(v.OperationID); v.Phase != "needsReview" || w.saves != 0 {
+		t.Fatal("布局不符的回执不得保存", v, w.saves)
+	}
+	w.task.Result["directoryLayout"] = steamRootLayout
 	if v = poll(v.OperationID); v.Phase != "needsReview" || v.InstanceID != "" || w.saves != 1 {
 		t.Fatal(v, w.saves)
 	}
@@ -183,8 +191,11 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 	if v = poll(v.OperationID); v.Phase != "succeeded" || v.InstanceID != w.snap.ID || w.saves != 1 || w.submits != 1 {
 		t.Fatal(v)
 	}
+	if !reflect.DeepEqual(w.snap.Config["mounts"], []any{map[string]any{"source": req.Directory, "target": steamGameDir}}) {
+		t.Fatal("宿主实例根未绑定到游戏工作目录", w.snap.Config["mounts"])
+	}
 	r, e := s.load(ctx, v.InstanceID)
-	if e != nil || r.MarketGameID != req.MarketGameID || r.State != "stopped" || r.Mode != "docker" || r.GamePresetID != "" || len(r.SteamPorts) == 0 {
+	if e != nil || r.MarketGameID != req.MarketGameID || r.State != "stopped" || r.Mode != "docker" || r.GamePresetID != "" || len(r.SteamPorts) == 0 || r.SteamDirectoryLayout != steamRootLayout {
 		t.Fatal(r, e)
 	}
 	r.MemberIDs = []int64{7}
@@ -218,7 +229,7 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 		w.task.TaskID = operationID()
 		w.submit = func(act, key string, input map[string]any) (string, error) {
 			game := input["game"].(map[string]any)
-			if act != "deployment.submit" || game["action"] != action || game["instanceId"] != w.snap.ID || game["revision"] != "1" || game["appId"] != "258550" || (game["confirmReinstall"] == true) != (action == "reinstall") {
+			if act != "deployment.submit" || game["action"] != action || game["instanceId"] != w.snap.ID || game["revision"] != "1" || game["appId"] != "258550" || game["directoryLayout"] != steamRootLayout || (game["confirmReinstall"] == true) != (action == "reinstall") {
 				t.Fatal(input)
 			}
 			return w.task.TaskID, nil
@@ -256,6 +267,55 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 	audits, e := s.history.List(ctx, 0, 0, 10)
 	if e != nil || len(audits) != 4 || audits[1].Operation != "validateSteamGame" {
 		t.Fatal(audits, e)
+	}
+}
+
+func TestSteamRootLayoutRequiresCapabilityButKeepsLegacyMaintenance(t *testing.T) {
+	s, w, a, req := steamFixture(t)
+	ctx := t.Context()
+	w.call = func(action, _ string, _ map[string]any) (map[string]any, error) {
+		if action != "environment.get" {
+			t.Fatal(action)
+		}
+		return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:old"}, nil
+	}
+	if _, err := s.StartSteam(ctx, a, req); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), steamRootUpdate) || w.submits != 0 {
+		t.Fatal(err, w.submits)
+	}
+	if _, err := s.db.SteamOperation(ctx, req.RequestID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("不兼容节点未提交原任务，不应预留目录", err)
+	}
+	r := Record{ID: operationID(), NodeID: req.NodeID, RemoteID: operationID(), Provider: instancewire.Docker, Revision: 1,
+		Name: req.Name, MarketGameID: req.MarketGameID, SteamAppID: "258550", WorkDir: req.Directory, SteamDirectory: req.Directory, SteamDirectoryLayout: steamRootLayout}
+	w.snap = instancewire.Snapshot{ID: r.RemoteID, Mode: "docker", Revision: 1, State: "stopped"}
+	if err := s.put(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	maintain := SteamRequest{RequestID: operationID(), InstanceID: r.ID, Action: "reinstall", ConfirmReinstall: true}
+	if _, err := s.StartSteam(ctx, a, maintain); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), steamRootUpdate) || w.submits != 0 {
+		t.Fatal("旧节点不应维护根布局实例", err, w.submits)
+	}
+	r.SteamDirectoryLayout = ""
+	if err := s.update(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	w.submit = func(action, key string, in map[string]any) (string, error) {
+		game := in["game"].(map[string]any)
+		if _, present := game["directoryLayout"]; present || game["instanceId"] != r.RemoteID || game["directory"] != req.Directory {
+			t.Fatal("旧实例维护必须保持原布局和身份", game)
+		}
+		return w.task.TaskID, nil
+	}
+	if _, err := s.StartSteam(ctx, a, maintain); err != nil || w.submits != 1 {
+		t.Fatal(err, w.submits)
+	}
+	w.task.State = "succeeded"
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	if err := s.reconcileSteam(ctx, maintain.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SteamStatus(ctx, a, maintain.RequestID); err != nil || got.Phase != "succeeded" || got.InstanceID != r.ID {
+		t.Fatal(got, err)
 	}
 }
 
@@ -515,7 +575,7 @@ func TestSteamLaunchPresetsRunGameDirectly(t *testing.T) {
 				if game.LinuxNonRoot {
 					want = append([]string{steamRunNonRoot}, want...)
 				}
-				mounts := []any{map[string]any{"source": dir, "target": "/data"}}
+				mounts := []any{map[string]any{"source": dir, "target": "/data/server"}}
 				if !reflect.DeepEqual(config["args"], want) || config["image"] != steamImage || config["workingDir"] != "/data/server" || !reflect.DeepEqual(config["mounts"], mounts) {
 					t.Fatal("Linux 游戏的命令、镜像或持久目录不符", config)
 				}
@@ -558,7 +618,7 @@ func TestSteamNonRootDeploymentUsesSharedImageAndKeepsEditedCommand(t *testing.T
 		t.Fatal("清单缺少目标游戏")
 	}
 	w.submit = func(_, _ string, in map[string]any) (string, error) {
-		want := map[string]any{"appId": "2394010", "directory": req.Directory, "action": "install"}
+		want := map[string]any{"appId": "2394010", "directory": req.Directory, "action": "install", "directoryLayout": steamRootLayout}
 		if !reflect.DeepEqual(in["game"], want) || len(in) != 3 {
 			t.Fatal("SteamCMD 下载参数不应包含降权命令或镜像覆盖", in)
 		}
@@ -746,7 +806,7 @@ func TestSteamAuthenticationAndDeletionReceipt(t *testing.T) {
 	if _, e := s.StartSteam(ctx, a, remove); !errors.Is(e, ErrConflict) {
 		t.Fatal("下载期间不能清除原缓存", e)
 	}
-	w.task.Result = map[string]any{"completed": true, "accountId": account, "appId": "258550", "directory": in.Directory}
+	w.task.Result = map[string]any{"completed": true, "accountId": account, "appId": "258550", "directory": in.Directory, "directoryLayout": steamRootLayout}
 	for range 2 {
 		if e := s.reconcileSteam(ctx, in.RequestID); e != nil {
 			t.Fatal(e)
@@ -794,7 +854,7 @@ func TestLinuxSteamAndInstanceDefaultsFollowAuthorizedRoot(t *testing.T) {
 				"proof": map[string]any{"identity": root}, "canRemove": false,
 			}}, nil
 		case "environment.get":
-			return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:local"}, nil
+			return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:local", "rootLayout": true}, nil
 		default:
 			t.Fatal("意外的调用", action)
 			return nil, nil
@@ -853,7 +913,7 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 		return v
 	}
 
-	// 2. 旧节点（无 SteamBranch）拒绝带 branch 部署，且不阻断空分支部署。
+	// 2. 支持目录布局但不支持分支的节点仍拒绝带 branch 的部署。
 	badReq := req
 	badReq.RequestID = operationID()
 	badReq.Branch = "-invalid"
@@ -874,7 +934,7 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 	baseCall := w.call
 	w.call = func(action, key string, in map[string]any) (map[string]any, error) {
 		if action == "environment.get" {
-			return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:new", "betaBranch": true, "inspectAppInfo": true}, nil
+			return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:new", "rootLayout": true, "betaBranch": true, "inspectAppInfo": true}, nil
 		}
 		return baseCall(action, key, in)
 	}
@@ -899,13 +959,13 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 
 	// 回执中分支与请求不符时必须进入 needsReview，不创建实例。
 	w.task.State = "succeeded"
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public"}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public", "directoryLayout": steamRootLayout}
 	if statusView := poll(req.RequestID); statusView.Phase != "needsReview" || w.saves != 0 {
 		t.Fatalf("分支回执不符应进入 needsReview：%+v saves=%d", statusView, w.saves)
 	}
 
 	// 修正回执为 staging，推进至保存并完成，核对 Record.SteamBranch 与权限隔离。
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "staging"}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "staging", "directoryLayout": steamRootLayout}
 	// 第一次 reconcile 触发 instance.save（模拟回执超时进入 needsReview），第二次 Get 核实并写库。
 	if statusView := poll(req.RequestID); statusView.Phase != "needsReview" || w.saves != 1 {
 		t.Fatalf("首次保存预期 needsReview：%+v saves=%d", statusView, w.saves)
@@ -927,7 +987,7 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 	// 4. 维护省略 branch：实例当前为 staging 时保持下发 game.branch="staging"，动作仍为 update。
 	keepReq := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update"}
 	w.task.TaskID = operationID()
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "staging"}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "staging", "directoryLayout": steamRootLayout}
 	if _, err := s.StartSteam(ctx, a, keepReq); err != nil {
 		t.Fatal(err)
 	}
@@ -944,7 +1004,7 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 	// 5. 维护显式传 public 且动作是 update：下发 game.branch="public" 且自动升级为 validate，完成后写回 steamBranch="public"。
 	switchToPublic := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update", Branch: "public"}
 	w.task.TaskID = operationID()
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public"}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public", "directoryLayout": steamRootLayout}
 	accepted, err := s.StartSteam(ctx, a, switchToPublic)
 	if err != nil {
 		t.Fatal(err)
@@ -967,7 +1027,7 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 	w.c.SteamBranch = false
 	legacyKeep := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update"}
 	w.task.TaskID = operationID()
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "directoryLayout": steamRootLayout}
 	if _, err := s.StartSteam(ctx, a, legacyKeep); err != nil {
 		t.Fatalf("public 实例在旧节点省略分支维护应兼容：%v", err)
 	}
@@ -985,7 +1045,7 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 	w.c.SteamBranch = true
 	samePublic := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update", Branch: "public"}
 	w.task.TaskID = operationID()
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public"}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "public", "directoryLayout": steamRootLayout}
 	if _, err := s.StartSteam(ctx, a, samePublic); err != nil {
 		t.Fatal(err)
 	}
@@ -998,7 +1058,7 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 
 	toExp := SteamRequest{RequestID: operationID(), InstanceID: rec.ID, Action: "update", Branch: "experimental"}
 	w.task.TaskID = operationID()
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "directoryLayout": steamRootLayout}
 	if _, err := s.StartSteam(ctx, a, toExp); err != nil {
 		t.Fatal(err)
 	}

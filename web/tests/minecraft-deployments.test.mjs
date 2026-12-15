@@ -18,7 +18,7 @@ import {
   MINECRAFT_DEFAULT_MEMORY_MIN_MB,
   MINECRAFT_DEFAULT_NAME,
   MINECRAFT_DEFAULT_SERVER,
-  MINECRAFT_DEFAULT_STOP_INPUT,
+  MINECRAFT_FIXED_STOP_NOTICE,
   MINECRAFT_HOME,
   MINECRAFT_RESERVED_MOUNT_ROOT,
   MINECRAFT_TYPE_ID,
@@ -34,7 +34,6 @@ import {
   minecraftDefaultDockerPort,
   minecraftDefaultMode,
   minecraftDirectorySuggestion,
-  minecraftDraftWithMode,
   minecraftDraftWithRuntime,
   minecraftDraftWithServerPort,
   minecraftEnvironmentTrusted,
@@ -48,6 +47,7 @@ import {
   minecraftPlatformText,
   minecraftPreservedNote,
   minecraftRuntimeCandidates,
+  minecraftRuntimeDeployModeText,
   minecraftRuntimeDetail,
   minecraftRuntimeKeyOf,
   minecraftRuntimeModes,
@@ -89,14 +89,14 @@ const NODE_OPTIONS = {
 
 const IMAGE_ID = `sha256:${'a'.repeat(64)}`;
 
-/** 受管 JDK：声明可原生与 PTY */
+/** 受管 JDK：新服务端只为 Minecraft 部署声明固定 PTY */
 const RUNTIME_JDK = {
   kind: 'managedJdk',
   environmentId: 'env-jdk-21',
   version: '21.0.5+11',
   provider: 'temurin',
   javaMajors: [21],
-  modes: ['native', 'pty'],
+  modes: ['pty'],
 };
 
 /** 官方 Java 多 JDK 镜像：只有 Docker */
@@ -116,7 +116,21 @@ const RUNTIME_JDK17 = {
   version: '17.0.13+11',
   provider: 'temurin',
   javaMajors: [17],
+  modes: ['pty'],
+};
+
+/** 旧节点/旧服务端只声明普通原生：新部署不可用，也不回退 */
+const RUNTIME_JDK_NATIVE_ONLY = {
+  ...RUNTIME_JDK,
+  environmentId: 'env-jdk-21-native-only',
   modes: ['native'],
+};
+
+/** 旧服务端同时返回两种方式：新部署只取固定 PTY，不提供普通原生 */
+const RUNTIME_JDK_LEGACY_MODES = {
+  ...RUNTIME_JDK,
+  environmentId: 'env-jdk-21-legacy-modes',
+  modes: ['native', 'pty'],
 };
 
 function nativeFeatures(overrides = {}) {
@@ -163,7 +177,7 @@ function draft(overrides = {}) {
 
 /**
  * 组一份可提交的完整输入：按平台/所需 Java 解析运行环境，实例参数默认与解析出的方式一致。
- * 默认 Linux + 受管 JDK（普通原生）。
+ * 默认 Linux + 受管 JDK（固定原生 PTY）。
  */
 function buildDraft(overrides = {}) {
   const base = draft(overrides);
@@ -174,12 +188,10 @@ function buildDraft(overrides = {}) {
   const state = resolveMinecraftRuntime({
     runtimes,
     javaMajor,
-    platform,
     key: overrides.runtimeKey ?? base.runtimeKey,
     explicit: runtimeExplicit,
-    mode: overrides.modeChoice ?? base.modeChoice,
   });
-  const mode = overrides.mode ?? state.mode ?? 'native';
+  const mode = overrides.mode ?? state.mode ?? 'pty';
   return {
     ...base,
     requestId: overrides.requestId ?? 'req-1',
@@ -280,13 +292,14 @@ test('默认草稿：名称、内存与服务端选项取契约默认值，EULA 
   assert.equal(fresh.server.motd, 'A Minecraft Server');
   assert.equal(fresh.server.levelName, 'world');
   assert.equal(fresh.acceptEula, false);
-  // 运行环境默认未选择；实例参数默认与普通原生一致，启动命令交给部署结果生成
+  // 运行环境默认未选择；实例参数默认按固定原生 PTY，启动命令交给部署结果生成
   assert.equal(fresh.runtimeKey, '');
   assert.equal(fresh.runtimeExplicit, false);
-  assert.equal(fresh.config.mode, 'native');
+  assert.equal(fresh.config.mode, 'pty');
   assert.equal(fresh.commandCustom, false);
   assert.equal(fresh.startCommand, '');
-  assert.equal(fresh.stopInput, '');
+  assert.equal('stopInput' in fresh, false);
+  assert.equal('modeChoice' in fresh, false);
   assert.equal(fresh.cpuCoresText, '');
   assert.equal('javaPath' in fresh, false);
   // 每次返回新的 server 对象，避免共享引用
@@ -374,14 +387,24 @@ test('运行环境：只按所需 Java 主版本精确筛选，不从别的主�
   // 未读取到所需 Java、或没有匹配项时不给候选
   assert.deepEqual(minecraftRuntimeCandidates([RUNTIME_JDK], undefined), []);
   assert.deepEqual(minecraftRuntimeCandidates([RUNTIME_JDK17], 21), []);
-  // 没有可用实例方式的条目不作为候选
+  // 没有声明固定运行方式的条目不作为候选，也不回退到普通原生
   assert.deepEqual(
     minecraftRuntimeCandidates([{ ...RUNTIME_JDK, modes: [] }], 21),
     [],
   );
+  assert.deepEqual(minecraftRuntimeCandidates([RUNTIME_JDK_NATIVE_ONLY], 21), []);
+  assert.deepEqual(
+    minecraftRuntimeCandidates([{ ...RUNTIME_IMAGE, modes: ['native', 'pty'] }], 21),
+    [],
+  );
+  // 旧服务端同时声明 native 与 pty 时仍作为候选，但固定方式只取 pty
+  assert.deepEqual(
+    minecraftRuntimeCandidates([RUNTIME_JDK_LEGACY_MODES], 21).map((item) => item.environmentId),
+    ['env-jdk-21-legacy-modes'],
+  );
   // 重复项按稳定键去重
   assert.equal(minecraftRuntimeCandidates([RUNTIME_JDK, { ...RUNTIME_JDK }], 21).length, 1);
-  assert.deepEqual(minecraftRuntimeModes(RUNTIME_JDK), ['native', 'pty']);
+  assert.deepEqual(minecraftRuntimeModes(RUNTIME_JDK), ['pty']);
   assert.deepEqual(minecraftRuntimeModes({ ...RUNTIME_IMAGE, modes: ['docker', 'weird'] }), ['docker']);
   assert.equal(minecraftInstanceModeLabel('pty'), '原生 PTY');
   assert.equal(minecraftInstanceModeLabel(''), '未确定');
@@ -391,50 +414,84 @@ test('运行环境：只按所需 Java 主版本精确筛选，不从别的主�
   assert.match(minecraftRuntimeDetail(RUNTIME_JDK), /21\.0\.5\+11 · temurin/);
   assert.match(minecraftRuntimeDetail(RUNTIME_IMAGE), /minecraft-java-latest/);
   assert.match(
-    minecraftRuntimeDetail({ kind: 'managedJdk', environmentId: 'env-x', javaMajors: [21], modes: ['native'] }),
+    minecraftRuntimeDetail({ kind: 'managedJdk', environmentId: 'env-x', javaMajors: [21], modes: ['pty'] }),
     /版本未返回 · 来源未返回/,
   );
+  assert.equal(minecraftRuntimeDeployModeText(RUNTIME_JDK), '原生 PTY（固定）');
+  assert.equal(minecraftRuntimeDeployModeText(RUNTIME_IMAGE), 'Docker 容器（固定）');
+  assert.match(minecraftRuntimeDeployModeText(RUNTIME_JDK_NATIVE_ONLY), /不可部署/);
   const both = minecraftRuntimeSummary([RUNTIME_JDK, RUNTIME_IMAGE]);
-  assert.deepEqual(both.modes, ['native', 'pty', 'docker']);
+  assert.deepEqual(both.modes, ['pty', 'docker']);
   assert.match(both.text, /2 项（受管 JDK 1 · 官方 Java 镜像 1）/);
+  assert.deepEqual(minecraftRuntimeSummary([RUNTIME_JDK_NATIVE_ONLY]).modes, []);
   assert.match(minecraftRuntimeSummary(undefined).text, /未返回可用运行环境/);
 });
 
-test('运行环境：唯一候选自动选中，多个候选必须显式选择，平台决定默认方式', () => {
-  // 唯一候选：自动选中，Linux 默认普通原生、Windows 默认 PTY
+test('运行环境：唯一候选自动选中，多个候选必须显式选择，默认固定 PTY/Docker', () => {
+  // 唯一候选：自动选中；受管 JDK 在 Linux 与 Windows 都默认固定 PTY，不接受普通原生
   const linux = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK],
     javaMajor: 21,
-    platform: 'linux',
     key: '',
   });
   assert.equal(linux.runtime?.environmentId, 'env-jdk-21');
-  assert.equal(linux.mode, 'native');
+  assert.equal(linux.mode, 'pty');
   assert.equal(linux.key, 'managedJdk:env-jdk-21');
   assert.equal(linux.requirement, undefined);
 
   const windows = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK],
     javaMajor: 21,
-    platform: 'windows',
     key: '',
   });
   assert.equal(windows.mode, 'pty');
+  assert.equal(minecraftDefaultMode(RUNTIME_JDK, 'linux'), 'pty');
+  assert.equal(minecraftDefaultMode(RUNTIME_JDK, 'windows'), 'pty');
+  assert.equal(minecraftDefaultMode(RUNTIME_JDK_NATIVE_ONLY, 'linux'), undefined);
+  assert.equal(minecraftDefaultMode(RUNTIME_JDK_NATIVE_ONLY, 'windows'), undefined);
+  // 旧服务端同时报 native/pty 也只取固定 PTY，不存在改选普通原生的入口
+  assert.equal(minecraftDefaultMode(RUNTIME_JDK_LEGACY_MODES, 'linux'), 'pty');
+  assert.equal(
+    resolveMinecraftRuntime({ runtimes: [RUNTIME_JDK_LEGACY_MODES], javaMajor: 21 }).mode,
+    'pty',
+  );
 
   const windowsImage = resolveMinecraftRuntime({
     runtimes: [RUNTIME_IMAGE],
     javaMajor: 21,
-    platform: 'windows',
     key: '',
   });
   assert.equal(windowsImage.mode, 'docker');
-  assert.equal(minecraftDefaultMode({ ...RUNTIME_JDK, modes: ['native'] }, 'windows'), 'native');
+  assert.equal(minecraftDefaultMode(RUNTIME_IMAGE, 'linux'), 'docker');
+  assert.equal(minecraftDefaultMode({ ...RUNTIME_IMAGE, modes: ['pty', 'native'] }, 'linux'), undefined);
+
+  // 没有匹配 PTY 的受管 JDK：明确不可部署，不从 native 回落
+  const noPty = resolveMinecraftRuntime({
+    runtimes: [RUNTIME_JDK_NATIVE_ONLY],
+    javaMajor: 21,
+    key: '',
+  });
+  assert.equal(noPty.runtime, undefined);
+  assert.equal(noPty.mode, undefined);
+  assert.equal(noPty.candidates.length, 0);
+  assert.match(noPty.requirement ?? '', /不可部署/);
+  assert.match(noPty.requirement ?? '', /不会回退到普通原生/);
+  assert.match(noPty.requirement ?? '', /原生 PTY 正常停机/);
+  // 没有 Docker 能力的项目镜像同样不回落
+  const noDocker = resolveMinecraftRuntime({
+    runtimes: [{ ...RUNTIME_IMAGE, modes: ['pty'] }],
+    javaMajor: 21,
+    key: '',
+  });
+  assert.equal(noDocker.runtime, undefined);
+  assert.equal(noDocker.mode, undefined);
+  assert.match(noDocker.requirement ?? '', /不可部署/);
+  assert.match(noDocker.requirement ?? '', /Docker 正常停机/);
 
   // 多个候选：不自动选择，必须显式
   const multiple = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK, RUNTIME_IMAGE],
     javaMajor: 21,
-    platform: 'linux',
     key: '',
   });
   assert.equal(multiple.runtime, undefined);
@@ -446,7 +503,6 @@ test('运行环境：唯一候选自动选中，多个候选必须显式选择�
   const explicit = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK, RUNTIME_IMAGE],
     javaMajor: 21,
-    platform: 'linux',
     key: minecraftRuntimeKeyOf(RUNTIME_IMAGE),
     explicit: true,
   });
@@ -458,54 +514,22 @@ test('运行环境：唯一候选自动选中，多个候选必须显式选择�
   const stale = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK17],
     javaMajor: 21,
-    platform: 'linux',
     key: minecraftRuntimeKeyOf(RUNTIME_JDK),
     explicit: true,
   });
   assert.equal(stale.runtime, undefined);
   assert.match(stale.requirement ?? '', /没有与 Java 21 匹配/);
+  assert.match(stale.requirement ?? '', /不可部署/);
 
   // 尚未解析出 Java 前不展示候选，避免误读唯一环境
   const beforeVersion = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK],
     javaMajor: undefined,
-    platform: 'linux',
     key: '',
   });
   assert.equal(beforeVersion.runtime, undefined);
   assert.match(beforeVersion.requirement ?? '', /先选择 Minecraft 版本/);
 
-  // 同一运行环境声明两种方式时可显式改选；不属于该环境的方式回落到平台默认
-  assert.equal(
-    resolveMinecraftRuntime({
-      runtimes: [RUNTIME_JDK],
-      javaMajor: 21,
-      platform: 'linux',
-      key: '',
-      mode: 'pty',
-    }).mode,
-    'pty',
-  );
-  assert.equal(
-    resolveMinecraftRuntime({
-      runtimes: [RUNTIME_JDK],
-      javaMajor: 21,
-      platform: 'linux',
-      key: '',
-      mode: 'docker',
-    }).mode,
-    'native',
-  );
-  assert.equal(
-    resolveMinecraftRuntime({
-      runtimes: [RUNTIME_IMAGE],
-      javaMajor: 21,
-      platform: 'linux',
-      key: '',
-      mode: 'pty',
-    }).mode,
-    'docker',
-  );
   // 唯一候选是自动推荐，不是用户显式确认
   assert.equal(linux.explicit, false);
 });
@@ -514,24 +538,23 @@ test('运行环境：自动唯一候选不算显式选择，出现多个候选�
   const unique = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK],
     javaMajor: 21,
-    platform: 'linux',
     key: '',
     explicit: false,
   });
   assert.equal(unique.explicit, false);
-  assert.equal(unique.mode, 'native');
+  assert.equal(unique.mode, 'pty');
 
   // 自动推荐会写入草稿供提交与字段推荐使用，但不算用户确认
-  const auto = minecraftDraftWithRuntime(draft(), unique.runtime, unique.mode, unique.explicit);
+  const auto = minecraftDraftWithRuntime(draft(), unique.runtime, unique.explicit);
   assert.equal(auto.runtimeKey, minecraftRuntimeKeyOf(RUNTIME_JDK));
   assert.equal(auto.runtimeExplicit, false);
+  assert.equal(auto.config.mode, 'pty');
   assert.ok(buildMinecraftInput(buildDraft({ runtimes: [RUNTIME_JDK] })).input !== undefined);
 
   // 同页刷新环境/版本后出现第二个候选：旧 key 不再被当成用户选择
   const two = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK, RUNTIME_IMAGE],
     javaMajor: 21,
-    platform: 'linux',
     key: auto.runtimeKey,
     explicit: auto.runtimeExplicit,
   });
@@ -539,20 +562,19 @@ test('运行环境：自动唯一候选不算显式选择，出现多个候选�
   assert.equal(two.key, '');
   assert.match(two.requirement ?? '', /请显式选择/);
 
-  // 只切运行方式不等于确认运行环境：explicit 位保持原值，字段照常换算
-  const modeOnly = minecraftDraftWithMode(auto, unique.runtime, 'pty', false);
-  assert.equal(modeOnly.modeChoice, 'pty');
-  assert.equal(modeOnly.config.mode, 'pty');
-  assert.equal(modeOnly.runtimeExplicit, false);
+  // 再次写回同一运行环境且未确认：固定方式不变，explicit 仍为 false
+  const repeated = minecraftDraftWithRuntime(auto, unique.runtime, false);
+  assert.equal(repeated.config.mode, 'pty');
+  assert.equal(repeated.runtimeExplicit, false);
 
   // 点确认（或点已有默认项）即视为明确选择，之后多候选中仍保持
-  const confirmed = minecraftDraftWithMode(auto, unique.runtime, unique.mode, true);
+  const confirmed = minecraftDraftWithRuntime(auto, unique.runtime, true);
   assert.equal(confirmed.runtimeExplicit, true);
   assert.equal(confirmed.runtimeKey, minecraftRuntimeKeyOf(RUNTIME_JDK));
+  assert.equal(confirmed.config.mode, 'pty');
   const kept = resolveMinecraftRuntime({
     runtimes: [RUNTIME_JDK, RUNTIME_IMAGE],
     javaMajor: 21,
-    platform: 'linux',
     key: confirmed.runtimeKey,
     explicit: confirmed.runtimeExplicit,
   });
@@ -569,16 +591,16 @@ test('运行环境：自动唯一候选不算显式选择，出现多个候选�
   );
 });
 
-test('版本详情返回的首帧：原生草稿切到唯一 Docker 环境，不等副作用写回', () => {
+test('版本详情返回的首帧：PTY 草稿切到唯一 Docker 环境，不等副作用写回', () => {
   const base = minecraftDraftWithServerPort(draft(), 25566);
-  assert.equal(base.config.mode, 'native');
+  assert.equal(base.config.mode, 'pty');
   for (const [runtimes, javaMajor] of [[[RUNTIME_IMAGE], undefined], [undefined, 21], [null, 21], [[], 21]]) {
-    const state = resolveMinecraftRuntime({ runtimes, javaMajor, platform: 'linux' });
+    const state = resolveMinecraftRuntime({ runtimes, javaMajor });
     assert.equal(state.mode, undefined);
-    assert.equal(minecraftDraftWithRuntime(base, state.runtime, state.mode), base);
+    assert.equal(minecraftDraftWithRuntime(base, state.runtime, state.explicit), base);
   }
-  const state = resolveMinecraftRuntime({ runtimes: [RUNTIME_IMAGE], javaMajor: 21, platform: 'linux' });
-  const current = minecraftDraftWithRuntime(base, state.runtime, state.mode, state.explicit);
+  const state = resolveMinecraftRuntime({ runtimes: [RUNTIME_IMAGE], javaMajor: 21 });
+  const current = minecraftDraftWithRuntime(base, state.runtime, state.explicit);
   assert.equal(current.config.mode, 'docker');
   assert.deepEqual(current.config.mounts, []);
   assert.deepEqual(current.config.ports, [{ hostPort: 25566, containerPort: 25566, protocol: 'tcp' }]);
@@ -589,48 +611,47 @@ test('版本详情返回的首帧：原生草稿切到唯一 Docker 环境，不
   assert.deepEqual(built.input?.instance.config.ports, [{ hostPort: 25566, containerPort: 25566 }], built.error);
 
   const step = readFileSync(new URL('../src/pages/deployments/MinecraftServerStep.tsx', import.meta.url), 'utf8');
-  assert.match(step, /const runtimeDraft = minecraftDraftWithRuntime\(draft, runtime, mode, runtimeState.explicit\)/);
+  assert.match(step, /const runtimeDraft = minecraftDraftWithRuntime\(draft, runtime, runtimeState.explicit\)/);
   assert.match(step, /<InstanceConfigFields\s+mode=\{mode\}\s+value=\{runtimeDraft.config\}/);
   assert.doesNotMatch(step, /\bdraft\.(config|stopInput)\b/);
   assert.match(step, /buildMinecraftInput\(\{\s*\.\.\.runtimeDraft,/);
 });
 
-test('运行方式：切换运行环境时换算实例参数并补推荐停止输入', () => {
+test('运行方式固定：换算实例参数但不写入任意停止命令，也不回退普通原生', () => {
   const base = draft();
-  const toDocker = minecraftDraftWithRuntime(base, RUNTIME_IMAGE, 'docker');
+  const toDocker = minecraftDraftWithRuntime(base, RUNTIME_IMAGE);
   assert.equal(toDocker.runtimeKey, minecraftRuntimeKeyOf(RUNTIME_IMAGE));
   assert.equal(toDocker.config.mode, 'docker');
   assert.deepEqual(
     (toDocker.config.ports ?? []).map((port) => [port.hostPort, port.containerPort, port.protocol]),
     [[25565, 25565, 'tcp']],
   );
-  assert.equal(toDocker.stopInput, MINECRAFT_DEFAULT_STOP_INPUT);
+  assert.equal('stopInput' in toDocker, false);
 
-  const toPty = minecraftDraftWithRuntime(base, RUNTIME_JDK, 'pty');
+  const toPty = minecraftDraftWithRuntime(base, RUNTIME_JDK);
   assert.equal(toPty.config.mode, 'pty');
-  assert.equal(toPty.stopInput, MINECRAFT_DEFAULT_STOP_INPUT);
-  // 已填写的停止输入不被覆盖
-  const kept = minecraftDraftWithRuntime({ ...base, stopInput: 'save-all\nstop' }, RUNTIME_JDK, 'pty');
-  assert.equal(kept.stopInput, 'save-all\nstop');
-  // 普通原生不补推荐停止输入
-  const native = minecraftDraftWithRuntime(base, RUNTIME_JDK, 'native');
-  assert.equal(native.stopInput, '');
+  assert.equal('stopInput' in toPty, false);
+  // 旧服务端同时声明 native 与 pty：草稿仍只换算为固定 PTY
+  const legacy = minecraftDraftWithRuntime(base, RUNTIME_JDK_LEGACY_MODES);
+  assert.equal(legacy.config.mode, 'pty');
+  // 没有声明固定方式的运行环境不改变草稿，不回退到普通原生
+  assert.equal(minecraftDraftWithRuntime(base, RUNTIME_JDK_NATIVE_ONLY), base);
+  const fromPty = draft({ config: minecraftDefaultInstanceConfig('pty', 25565) });
+  assert.equal(minecraftDraftWithRuntime(fromPty, RUNTIME_JDK_NATIVE_ONLY).config.mode, 'pty');
+  assert.equal(fromPty.config.mode, 'pty');
   // 未解析出运行环境时不改动草稿
-  assert.equal(minecraftDraftWithRuntime(base, undefined, undefined), base);
+  assert.equal(minecraftDraftWithRuntime(base, undefined), base);
 
-  // 显式改选方式：记下选择并按方式换算字段；换到另一个运行环境时清回平台默认
-  const ptyChoice = minecraftDraftWithMode(base, RUNTIME_JDK, 'pty', true);
-  assert.equal(ptyChoice.modeChoice, 'pty');
+  // 显式确认运行环境：记下确认位，换到另一个受管 JDK 仍固定 PTY
+  const ptyChoice = minecraftDraftWithRuntime(base, RUNTIME_JDK, true);
   assert.equal(ptyChoice.runtimeExplicit, true);
   assert.equal(ptyChoice.config.mode, 'pty');
-  assert.equal(ptyChoice.stopInput, MINECRAFT_DEFAULT_STOP_INPUT);
   const otherJdk = minecraftDraftWithRuntime(
     ptyChoice,
     { ...RUNTIME_JDK, environmentId: 'env-jdk-21-other' },
-    'pty',
   );
-  assert.equal(otherJdk.modeChoice, '');
   assert.equal(otherJdk.config.mode, 'pty');
+  assert.equal(otherJdk.runtimeKey, 'managedJdk:env-jdk-21-other');
 
   const nativeConfig = minecraftInstanceConfigForMode(
     { mode: 'native', startCommand: '', recordLogs: false, managedStdin: true, limits: { taskLimit: 2 } },
@@ -659,7 +680,7 @@ test('运行方式：切换运行环境时换算实例参数并补推荐停止�
 });
 
 test('Docker 端口：改服务端端口只同步未改动的单条默认 Bridge 映射', () => {
-  const docker = minecraftDraftWithRuntime(draft(), RUNTIME_IMAGE, 'docker');
+  const docker = minecraftDraftWithRuntime(draft(), RUNTIME_IMAGE);
   const synced = minecraftDraftWithServerPort(docker, 25566);
   assert.equal(synced.server.port, 25566);
   assert.deepEqual(synced.config.ports, [
@@ -685,10 +706,18 @@ test('Docker 端口：改服务端端口只同步未改动的单条默认 Bridge
   keep({ networkMode: 'host' });
   keep({ ports: [] });
 
-  // 普通原生没有端口行，只改服务端端口
-  const native = minecraftDraftWithServerPort(draft(), 25566);
+  // 非 Docker 草稿没有端口行，只改服务端端口：默认的固定 PTY 与残留的普通原生草稿都一样
+  const pty = minecraftDraftWithServerPort(draft(), 25566);
+  assert.equal(pty.server.port, 25566);
+  assert.equal(pty.config.mode, 'pty');
+  assert.equal('ports' in pty.config, false);
+  const native = minecraftDraftWithServerPort(
+    draft({ config: minecraftDefaultInstanceConfig('native', 25565) }),
+    25566,
+  );
   assert.equal(native.server.port, 25566);
   assert.equal(native.config.mode, 'native');
+  assert.equal('ports' in native.config, false);
 });
 
 test('实例参数：额外挂载不能覆盖 /data 及其祖先或子路径', () => {
@@ -752,8 +781,6 @@ test('载荷：服务端五字段齐全、EULA 显式同意、运行环境与实
     buildDraft({
       requestId: 'req-1',
       server: { port: 25566, onlineMode: false, maxPlayers: 30, motd: '测试服', levelName: 'world2' },
-      config: { mode: 'native', startCommand: '', recordLogs: false, managedStdin: true, limits: { taskLimit: 2 } },
-      cpuCoresText: '0 2',
     }),
   );
   assert.deepEqual(hostBuilt.input, {
@@ -767,16 +794,36 @@ test('载荷：服务端五字段齐全、EULA 显式同意、运行环境与实
     memory: { minMb: 1024, maxMb: 4096 },
     server: { port: 25566, onlineMode: false, maxPlayers: 30, motd: '测试服', levelName: 'world2' },
     runtime: { kind: 'managedJdk', environmentId: 'env-jdk-21' },
-    instance: {
-      mode: 'native',
-      config: { recordLogs: false, managedStdin: true, limits: { taskLimit: 2 }, cpuCores: [0, 2] },
-    },
+    // 受管 JDK 固定原生 PTY：没有可选运行参数，也不提交停止命令
+    instance: { mode: 'pty' },
   });
   // 宿主路径不携带 directoryView / directoryGeneration；不再提交任意 Java 路径
   assert.equal('directoryView' in (hostBuilt.input ?? {}), false);
   assert.equal('directoryGeneration' in (hostBuilt.input ?? {}), false);
   assert.equal('build' in (hostBuilt.input ?? {}), false);
   assert.equal('javaPath' in (hostBuilt.input ?? {}), false);
+
+  // 本地草稿不等于选定运行环境：残留的普通原生参数与停止命令不会混进固定 PTY 的载荷
+  const staleNative = buildMinecraftInput(
+    buildDraft({
+      requestId: 'req-1b',
+      config: {
+        mode: 'native',
+        startCommand: '',
+        recordLogs: false,
+        managedStdin: true,
+        limits: { taskLimit: 2 },
+      },
+      cpuCoresText: '0 2',
+      stopInput: 'stop',
+    }),
+  );
+  assert.deepEqual(staleNative.input?.instance, { mode: 'pty' });
+  // 旧草稿里的普通原生方式本身不可提交
+  assert.match(
+    buildMinecraftInput(buildDraft({ requestId: 'req-1c', mode: 'native' })).error ?? '',
+    /固定为原生 PTY/,
+  );
 
   const fileBuilt = buildMinecraftInput(
     buildDraft({
@@ -840,7 +887,7 @@ test('载荷：服务端五字段齐全、EULA 显式同意、运行环境与实
   );
   assert.deepEqual(noPorts.input?.instance.config?.ports, []);
 
-  // 自定义命令去空白后提交；PTY 会带上停止输入，普通原生不传该字段
+  // 自定义命令去空白后提交；受管 JDK 固定 PTY，页面不提交任何停止命令
   const command = '  java -Xms1G -Xmx2G -jar server.jar nogui  ';
   const ptyBuilt = buildMinecraftInput(
     buildDraft({
@@ -855,13 +902,22 @@ test('载荷：服务端五字段齐全、EULA 显式同意、运行环境与实
   );
   assert.equal(ptyBuilt.input?.instance.mode, 'pty');
   assert.equal(ptyBuilt.input?.instance.startCommand, 'java -Xms1G -Xmx2G -jar server.jar nogui');
-  assert.equal(ptyBuilt.input?.instance.stopInput, 'stop');
+  assert.equal('stopInput' in (ptyBuilt.input?.instance ?? {}), false);
   assert.equal('config' in (ptyBuilt.input?.instance ?? {}), false);
 
-  const nativeStop = buildMinecraftInput(
-    buildDraft({ requestId: 'req-8', features: nativeFeatures({ stopInput: true }), stopInput: 'stop' }),
+  // Docker 即使节点声明停止输入能力、草稿又残留 stopInput，也不提交停止命令
+  const dockerStop = buildMinecraftInput(
+    buildDraft({
+      runtimes: [RUNTIME_IMAGE],
+      requestId: 'req-8',
+      features: dockerFeatures({ stopInput: true }),
+      stopInput: 'stop',
+    }),
   );
-  assert.equal('stopInput' in (nativeStop.input?.instance ?? {}), false);
+  assert.equal(dockerStop.input?.instance.mode, 'docker');
+  assert.equal('stopInput' in (dockerStop.input?.instance ?? {}), false);
+  // 正常停机固定由后端发送 stop 并回车，页面只展示说明
+  assert.match(MINECRAFT_FIXED_STOP_NOTICE, /stop/);
 });
 
 test('构建：非原版只提交本次已解析的构建，原版省略', () => {
@@ -906,7 +962,6 @@ test('实例参数：禁用能力时只提交显式端口，不写未声明的�
     },
     features: dockerFeatures({ networkMode: false, limits: false, cpuCores: false, env: false }),
     cpuCoresText: '',
-    stopInput: '',
     commandCustom: false,
     startCommand: '',
   });
@@ -914,7 +969,7 @@ test('实例参数：禁用能力时只提交显式端口，不写未声明的�
   assert.deepEqual(docker.instance, { mode: 'docker', config: { ports: [] } });
 });
 
-test('实例参数校验：host 端口冲突、/data 挂载保护、CPU 文本、停止输入与启动命令', () => {
+test('实例参数校验：host 端口冲突、/data 挂载保护、CPU 文本与启动命令；停止命令不再校验或提交', () => {
   const base = {
     mode: 'docker',
     config: {
@@ -931,7 +986,6 @@ test('实例参数校验：host 端口冲突、/data 挂载保护、CPU 文本�
     },
     features: dockerFeatures(),
     cpuCoresText: 'x',
-    stopInput: 'a\u0000b',
     commandCustom: true,
     startCommand: '  ',
   };
@@ -940,8 +994,31 @@ test('实例参数校验：host 端口冲突、/data 挂载保护、CPU 文本�
   assert.match(errors['mounts.0.target'] ?? '', /主数据挂载/);
   assert.match(errors['mounts.1.target'] ?? '', /不能为空/);
   assert.match(errors.cpuCores ?? '', /核心/);
-  assert.match(errors.stopInput ?? '', /空字符/);
   assert.match(errors.startCommand ?? '', /请填写自定义启动命令/);
+  // 停止命令不再由页面校验：夹带的 stopInput 不产生错误
+  assert.equal(errors.stopInput, undefined);
+  assert.equal(minecraftInstanceFieldErrors({ ...base, stopInput: 'a\u0000b' }).stopInput, undefined);
+
+  // 停止命令也不进入载荷：Docker 声明该能力且夹带 stopInput 时仍只提交运行参数
+  const stray = buildMinecraftInstance({
+    mode: 'docker',
+    config: {
+      mode: 'docker',
+      image: '',
+      startCommand: '',
+      ports: [{ hostPort: 25565, containerPort: 25565, protocol: 'tcp' }],
+      mounts: [],
+      env: {},
+      networkMode: 'bridge',
+    },
+    features: dockerFeatures(),
+    cpuCoresText: '',
+    commandCustom: false,
+    startCommand: '',
+    stopInput: 'stop',
+  });
+  assert.equal(stray.error, undefined);
+  assert.equal('stopInput' in (stray.instance ?? {}), false);
 
   // 节点未声明 UDP 时拒绝 udp 映射；取值本身（宿主端口等）由后端复核
   const udp = minecraftInstanceFieldErrors({
@@ -954,18 +1031,34 @@ test('实例参数校验：host 端口冲突、/data 挂载保护、CPU 文本�
   });
   assert.match(udp['ports.0.protocol'] ?? '', /UDP/);
 
-  // 运行参数与运行方式不一致时直接阻止
+  // 运行参数与运行方式不一致时直接阻止：Docker 参数不能配给固定 PTY
   const mismatch = buildMinecraftInstance({
-    mode: 'native',
+    mode: 'pty',
     config: base.config,
     features: nativeFeatures(),
     cpuCoresText: '',
-    stopInput: '',
     commandCustom: false,
     startCommand: '',
   });
   assert.equal(mismatch.instance, undefined);
   assert.match(mismatch.error ?? '', /不一致/);
+
+  // 本地草稿里的普通原生参数配固定 PTY：不提交任何原生字段
+  const staleNative = buildMinecraftInstance({
+    mode: 'pty',
+    config: {
+      mode: 'native',
+      startCommand: '',
+      recordLogs: false,
+      managedStdin: true,
+      limits: { taskLimit: 2 },
+    },
+    features: nativeFeatures(),
+    cpuCoresText: '0 2',
+    commandCustom: false,
+    startCommand: '',
+  });
+  assert.deepEqual(staleNative.instance, { mode: 'pty' });
 });
 
 test('载荷：缺少 EULA、版本、节点、运行环境或目录时不生成请求体', () => {
@@ -1045,9 +1138,15 @@ test('请求指纹：忽略请求编号；构建/版本/运行环境/实例参�
     fingerprint,
     minecraftFingerprint({ ...input, instance: { ...input.instance, startCommand: 'java -jar x.jar' } }),
   );
-  assert.notEqual(
+  // 停止命令不再进入请求：即使误带 stopInput 也不换新请求编号
+  assert.equal(
     fingerprint,
     minecraftFingerprint({ ...input, instance: { ...input.instance, stopInput: 'stop' } }),
+  );
+  // 运行方式变化仍要换号
+  assert.notEqual(
+    fingerprint,
+    minecraftFingerprint({ ...input, instance: { ...input.instance, mode: 'docker' } }),
   );
   assert.notEqual(
     fingerprint,
@@ -1433,9 +1532,13 @@ test('源码约定：Minecraft 与 Steam 互不触发对方探测，迟到查询
   assert.match(step, /resolveMinecraftRuntime\(\{/);
   assert.match(step, /minecraftInstanceFieldErrors\(/);
   assert.match(step, /minecraftDraftWithRuntime\(/);
-  // 同一运行环境声明多种方式时允许显式改选，默认仍按平台
-  assert.match(step, /minecraftDraftWithMode\(/);
-  assert.match(step, /mc-mode-label/);
+  // 运行方式固定：不再提供普通原生/原生 PTY 的改选入口，也不提交或校验停止命令
+  assert.doesNotMatch(step, /minecraftDraftWithMode\(|mc-mode-label|stopInput/);
+  assert.match(step, /MINECRAFT_FIXED_STOP_NOTICE/);
+  // 平台不再影响运行方式：解析运行环境时不传平台，Windows 与 Linux 都是固定 PTY/Docker
+  const resolveCall = step.match(/resolveMinecraftRuntime\(\{[\s\S]*?\}\)/)?.[0] ?? '';
+  assert.notEqual(resolveCall, '');
+  assert.doesNotMatch(resolveCall, /platform/);
   assert.match(step, /resolvedBuild:/);
   assert.match(step, /runtime,\s*mode,\s*features: instanceFeatures,/);
   // 实例表单由部署显式接管镜像、命令、容器内工作目录与运行环境
@@ -1453,6 +1556,9 @@ test('源码约定：Minecraft 与 Steam 互不触发对方探测，迟到查询
   assert.match(panel, /minecraftRuntimeSummary\(/);
   assert.doesNotMatch(panel, /Temurin/);
   assert.doesNotMatch(model, /Temurin|validateMinecraftJavaPath|javaPath/);
+  // 正常停机由后端固定，模型不再校验或组装停止命令
+  assert.doesNotMatch(model, /validateStopInput/);
+  assert.match(model, /MINECRAFT_FIXED_STOP_NOTICE/);
   assert.match(model, /minecraftRuntimeCandidates\(/);
   assert.match(model, /MINECRAFT_RESERVED_MOUNT_ROOT/);
 

@@ -102,7 +102,7 @@ func TestSteamEditedCommandPersistsAcrossRecovery(t *testing.T) {
 	req.StartCommand = &command
 	w.submit = func(action, id string, payload map[string]any) (string, error) {
 		game := payload["game"].(map[string]any)
-		if game["appId"] != "258550" || game["directory"] != req.Directory || len(game) != 3 || strings.Contains(string(mustSteamJSON(t, payload)), "my-server") {
+		if game["appId"] != "258550" || game["directory"] != req.Directory || game["directoryLayout"] != steamRootLayout || len(game) != 4 || strings.Contains(string(mustSteamJSON(t, payload)), "my-server") {
 			t.Fatal("游戏命令污染了 SteamCMD 安装参数", payload)
 		}
 		return w.task.TaskID, nil
@@ -131,7 +131,7 @@ func TestSteamEditedCommandPersistsAcrossRecovery(t *testing.T) {
 		return catalogReply(catalogString(payload, "createId"), 1, payload), nil
 	}
 	w.task.State = "succeeded"
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "directoryLayout": steamRootLayout}
 	restarted := New(s.db, w, s.history, nil)
 	if err := restarted.reconcileSteam(t.Context(), v.OperationID); err != nil {
 		t.Fatal(err)

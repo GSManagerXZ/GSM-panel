@@ -134,7 +134,7 @@ func TestSteamHostRecoveryKeepsAcceptedConfig(t *testing.T) {
 		t.Fatal("正式模式变更不能重算原操作", again, err)
 	}
 	w.task.State = "succeeded"
-	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true}
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "directoryLayout": steamRootLayout}
 	w.c.ByMode["docker"] = instancewire.ModeCaps{WorkingDir: true, UDP: true}
 	poll := func(want string, saves int) SteamView {
 		t.Helper()

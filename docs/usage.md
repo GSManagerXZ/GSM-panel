@@ -1,5 +1,32 @@
 # GSManager 面板使用说明
 
+## Steam 实例目录与 Minecraft 部署停机
+
+- **Steam：** 从「游戏部署 → Steam」选择目标节点和独立宿主目录。新 Linux 部署把服务端文件和 Steam 安装清单直接写进这个目录，不再创建额外的 `server/`；容器内工作目录仍是 `/data/server`，无需更改原有游戏启动预设或镜像。Windows 仍直接部署到选择的目录。已登记的旧 Linux 实例维持原 `server/` 布局，原任务按原编号查证；不要手动移动目录或用重装来迁移存档。两种布局仍受同一重装保护：目录含链接或子挂载时拒绝清空，包括降权启动器可能生成的 Steam SDK 符号链接；这不等于安装位置错误，不要为绕过保护递归删除数据。
+- **Minecraft Java：** 选受管 JDK 时，Linux 和 Windows 都固定使用原生 PTY；选 Linux 项目镜像时使用 Docker。节点须支持在对应控制台发送正常停机命令，不满足时先更新相应插件，不降级到普通进程或信号停机。新部署固定保存 `stop`，正常停止（包括计划、重启等共用的正常停机阶段）向当前运行代次发送 `stop` 加一次回车，无需在表单或 MCP 另填。Linux Docker 建议同时更新 `process.docker` 0.2.17：本批节点保留同一终端连接等候原进程退出，不因超时重发命令或自动强停。显式「立即终止」是强制操作；已有实例的配置和在途请求不自动改写。
+- **更新与回退：** Linux Steam 新部署需要同时升级 `steam.deployment` 0.1.9 和 `process.docker` 0.2.17；节点安装入口中选择更新这两个插件，确认均就绪后再部署。Windows 本轮不需要节点插件更新。受管面板使用对应平台的 Panel 签名单包，只选择更新面板。每套签名包与它自己的安装入口放在同一目录；Windows 双击入口，Linux 执行 `bash ./gsm-setup.sh`，**不要混放或混用 Linux 节点与面板的两个同名入口**。允许网页升级的部署也可从「设置 → 升级/安装插件」上传对应原签名包。独立面板按[独立运行](#独立运行)保留数据目录和配置后更新，独立文件不用于覆盖受管服务。回退前核对在途操作；已创建根布局 Steam 实例的节点保留兼容面板与插件，不用不支持该布局的旧版本做维护或重建容器。旧游戏目录不会由升级、回退或查询自动迁移。
+
+| Linux x86_64 节点制品 | SHA-256 |
+| --- | --- |
+| [Steam 与 Docker 签名增量包](<../../GSM-agent/target/delivery/steam-layout-stopfix-20261215/linux/gsm-agent-linux-x86_64.tar.gz>) | `ce093cb37320a98a9739fdb61ecd6e371b3d6a6c20d112357ae127ee46447e8f` |
+| [节点同批安装入口](<../../GSM-agent/target/delivery/steam-layout-stopfix-20261215/linux/gsm-setup.sh>) | `eef4c442b3bd6005ec754fa551cca5779d6c712be032da20a5e993e36ece00e7` |
+
+| 受管 Panel 0.1.8（x86_64） | SHA-256 |
+| --- | --- |
+| [Windows 面板签名单包](<../../GSM-agent/target/delivery/steam-layout-panel-20261215/windows/gsmanager-windows-x86_64.zip>) | `ee5c2522f794f66d686f43bb71900e34abccd9a87f88a1efb63f9dc76709687c` |
+| [Windows 面板同批安装入口](<../../GSM-agent/target/delivery/steam-layout-panel-20261215/windows/gsm-setup.exe>) | `e6ef59391a18ac2b96cde0229cd25eea212bd903d807e94e3318c8e6813dfe08` |
+| [Linux 面板签名单包](<../../GSM-agent/target/delivery/steam-layout-panel-20261215/linux/gsmanager-linux-x86_64.tar.gz>) | `711c36059ea0d5b3fa4ee6d7133ed11370ccb9f93d2237b53aecf97e0b76cac8` |
+| [Linux 面板同批安装入口](<../../GSM-agent/target/delivery/steam-layout-panel-20261215/linux/gsm-setup.sh>) | `518064d09b97162dc31d5c675c7a3b59fa83141c6d65ee7ac28e433c15ba3719` |
+
+| 独立 Panel 0.1.8（schema 1，构建 `steam-root-minecraft-pty-20261215`） | SHA-256 |
+| --- | --- |
+| [Windows x86_64 独立面板](<../dist/steam-root-minecraft-pty-20261215/gsm-panel-windows-amd64.exe>) | `80f0ce313ae2ded0c7550a5ec1c875c43d7a3e39a6886fb7961950f592f3f1ba` |
+| [Linux x86_64 独立面板](<../dist/steam-root-minecraft-pty-20261215/gsm-panel-linux-amd64>) | `0870bff696f189e4aa6fa89277fd97f4784dff9ac1df63fcb1ce3e63cf26412d` |
+
+**隔离验收。** 在独立 Docker 29.9.0、containerd 和 runc 1.5.2 上，以最终签名包中的两个 Worker、真实镜像的降权启动器和离线 SteamCMD／游戏夹具运行两轮：新布局宿主不产生 `server/`，旧布局仍落原子目录；两者下载、校验、实际绑定对象与 UID/GID、单次 `stop` 加回车退出均吻合。错布局、含链接和不可写 `root:root 0755` 目录均拒绝，不误清理；在夹具中核对并移除两条已知测试链接后验证了同布局重装。故意让辅助容器创建后无法启动，按原任务号回收并释放占用，重复查证不重放；隔离 Engine 容器列表为空，临时目录、挂载和 Engine 已清理，在役 Docker 及原镜像未改变。
+
+**其他验证与边界。** 面板 Go 全量、`go vet`、OpenAPI 绑定生成、前端 462 项逻辑测试、类型检查及正式构建通过。节点 Steam 单测 76 项、Docker 专项 26 项和新旧插件混搭桥接用例通过；已知旧用例 `direct_kill_does_not_target_a_replaced_run` 仍失败，未计入专项通过数。未在役升级、未迁移存量实例、未访问 Steam 或实际下载和启动游戏；Minecraft 验证了部署模式与停机载荷，未实际启动 Minecraft 或验收浏览器和受管安装流程。
+
 ## 独立 PTY：重载恢复和故障核对
 
 **Windows x86_64：** `terminal.pty` 0.1.2（Agent ≥ 0.4.0、IPC 1）处理旧独立 Runner 已退出却留下记录、导致 Worker 重载无法就绪的情况。仅在原进程确实已退出或不存在、命名管道明确缺失、旧锁可独占且无待确认启动时，归档旧记录并允许启动新 Runner。活动 Runner 照常接回；忙管道、权限拒绝、身份变化或不能确定进程已退出时继续报错。不会恢复已丢失的独立终端会话。实例控制台由实例插件提供，不依赖此项。
@@ -292,6 +319,8 @@ Panel `0.1.8`、SQLite schema `1`、升级协议 `1`，构建标识 `node-file-t
 **已构建交付，未实测。** Go 全量测试、`go vet`、并发消费及流式代理定向回归、前端 427 项逻辑测试、类型检查及 Host／Remote 正式构建通过。自动化验证分别检查传给 Agent 的节点限速值和面板实际写出节流，以及同会话单次票据、错误 TLS 指纹、上游重定向和断连。Windows `release-info` 自检通过，Linux 为交叉构建。Windows 环境缺少 GCC，未运行 Go `-race` 检测（普通并发回归已执行）。未部署、未连接真实节点，未做公网浏览器、真实大文件或实际带宽验收。
 
 ## Minecraft Java：受管 JDK 与 Docker 部署
+
+此节保留早期双环境交付记录。新部署的运行方式和停机行为以[Steam 实例目录与 Minecraft 部署停机](#steam-实例目录与-minecraft-部署停机)为准。
 
 - **先准备节点环境。** Windows/Linux x86_64 节点需要 Agent ≥ `0.8.0`，启用 `network.egress ≥ 0.1.0` 和 `minecraft.deployment 0.1.1`。受管 JDK 路径要求 `java.runtime ≥ 0.1.2`、`process.native ≥ 0.3.8` 及兼容的原生 Runner 就绪，并已在目标节点「环境管理」安装匹配主版本的 JDK。Linux x86_64 的 Docker 路径要求 `process.docker ≥ 0.2.12`，用本机安装入口准备 Engine，再到「环境管理」安装 `docker.io/xiaozhu674/game_container:minecraft-java-latest`。镜像提供 Java 8、11、16、17、21、25；Docker 部署不需要宿主 JDK 或原生 Runner。检查和部署都不会自动安装 JDK 或拉取镜像。
 - **在第 3 步选择环境。** 超级管理打开「游戏部署 → Minecraft Java」；单节点直接使用当前绑定目标，多节点先选择节点。选原版、Paper、Fabric 或 Forge 后选择版本与构建。只有能核实该构建所需 Java 主版本时才能提交，缺确切上游元数据的构建不会猜测兼容性。与所需 Java 匹配且只有一个环境时可自动选中；有多个时须明确选择。受管 JDK 在 Windows 默认原生 PTY，Linux 默认普通原生；节点同时支持两种方式时可改选。镜像只对应 Docker。

@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"maps"
 	"path"
-	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 )
+
+const minecraftStopInput = "stop"
 
 type MinecraftInstance struct {
 	Mode         string         `json:"mode"`
@@ -21,14 +21,10 @@ type MinecraftInstance struct {
 func minecraftConfig(in MinecraftRequest, directory string, caps instancewire.Caps) (map[string]any, error) {
 	v := in.Instance
 	mode := v.Mode
-	m := caps.ByMode[mode]
-	if v.StopInput != "" {
-		if !(mode == "pty" && m.GracefulStop || mode == "docker" && m.StopInput) {
-			return nil, catalogInvalid("当前运行方式不支持停止输入，请清空停止命令或更新节点能力")
-		}
-		if !utf8.ValidString(v.StopInput) || strings.ContainsRune(v.StopInput, 0) || len(v.StopInput) > maxPTYStopInput || len(ptyStopInput(v.StopInput)) > maxPTYStopInput {
-			return nil, catalogInvalid("停止输入和加回车后的命令均须为不含空字符的 UTF-8 文本，不超过 4096 字节")
-		}
+	switch v.StopInput {
+	case "", minecraftStopInput, minecraftStopInput + "\r", minecraftStopInput + "\n", minecraftStopInput + "\r\n":
+	default:
+		return nil, catalogInvalid("Minecraft 正常停止固定为 stop 后回车，请省略停止命令或只填写 stop")
 	}
 	cfg := make(map[string]any, len(v.Config)+5)
 	for key, value := range v.Config {
@@ -68,9 +64,6 @@ func minecraftConfig(in MinecraftRequest, directory string, caps instancewire.Ca
 		cfg["environmentId"] = in.Runtime.EnvironmentID
 		if _, present := cfg["recordLogs"]; !present {
 			cfg["recordLogs"] = true
-		}
-		if _, present := cfg["managedStdin"]; !present && mode == "native" && m.ManagedStdin {
-			cfg["managedStdin"] = true
 		}
 	}
 	var err error
@@ -113,5 +106,5 @@ func minecraftInstanceForAgent(mode string, config map[string]any, c instancewir
 }
 
 func minecraftModeCompatible(r MinecraftRuntime, mode string) bool {
-	return r.Kind == "managedJdk" && slices.Contains([]string{"native", "pty"}, mode) || r.Kind == "image" && mode == "docker"
+	return r.Kind == "managedJdk" && mode == "pty" || r.Kind == "image" && mode == "docker"
 }

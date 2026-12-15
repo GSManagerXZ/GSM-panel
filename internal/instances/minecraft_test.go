@@ -108,10 +108,10 @@ func minecraftFixture(t *testing.T, os string) (*Service, *minecraftTestWire, Ac
 		}
 	}
 	dir := "/games/我的世界"
-	instance := &MinecraftInstance{Mode: "native"}
+	instance := &MinecraftInstance{Mode: "pty"}
 	if os == "windows" {
 		dir = `D:\Game Servers\Minecraft`
-		instance = &MinecraftInstance{Mode: "pty", StopInput: "stop"}
+		instance.StopInput = "stop\r\n"
 	}
 	return s, w, a, MinecraftRequest{RequestID: old.RequestID, NodeID: old.NodeID, Core: "fabric", MinecraftVersion: "1.21.4", Build: "0.16.9", InstanceName: "我的世界", Directory: dir, AcceptEULA: true, Memory: MinecraftMemory{1024, 2048}, Runtime: &MinecraftRuntime{Kind: "managedJdk", EnvironmentID: jdk}, Instance: instance}
 }
@@ -212,10 +212,10 @@ func TestMinecraftDeployAndSaveRecoverWithoutReplay(t *testing.T) {
 			got := poll("succeeded")
 			rec, err := s.load(ctx, got.InstanceID)
 			cfg := w.save["config"].(map[string]any)
-			if cfg["environmentId"] != req.Runtime.EnvironmentID || cfg["program"] != "java" || os == "windows" && cfg["managedStdin"] != nil || os == "linux" && cfg["managedStdin"] != true {
+			if cfg["environmentId"] != req.Runtime.EnvironmentID || cfg["program"] != "java" || cfg["managedStdin"] != nil {
 				t.Fatal("实例未绑定受管 JDK 或 PTY 误传受管输入", cfg)
 			}
-			if err != nil || rec.Mode != req.Instance.Mode || rec.StopInput != req.Instance.StopInput || rec.State != "stopped" || rec.Provider != instancewire.Native || rec.GamePresetID != "builtin:fabric" || rec.WorkDir != req.Directory || rec.SteamDirectory != "" || w.saves != 1 || w.submits != 1 || !got.ServerPropertiesPreserved {
+			if err != nil || rec.Mode != "pty" || rec.StopInput != "stop" || rec.State != "stopped" || rec.Provider != instancewire.Native || rec.GamePresetID != "builtin:fabric" || rec.WorkDir != req.Directory || rec.SteamDirectory != "" || w.saves != 1 || w.submits != 1 || !got.ServerPropertiesPreserved {
 				t.Fatal(rec, got, err, w.saves, w.submits)
 			}
 			poll("succeeded")
@@ -255,6 +255,46 @@ func TestMinecraftPreflightRequiresPermissionCapabilitiesAndEULA(t *testing.T) {
 	}
 	if entries, err := s.history.List(ctx, 0, 0, 10); err != nil || len(entries) != 0 {
 		t.Fatal("只读和未受理操作不产生审计", entries, err)
+	}
+}
+
+func TestMinecraftDeploymentRequiresCommandStop(t *testing.T) {
+	for _, mode := range []string{"pty", "docker"} {
+		t.Run(mode, func(t *testing.T) {
+			s, w, a, req := minecraftFixture(t, "linux")
+			if mode == "docker" {
+				minecraftDockerFixture(w, &req)
+			}
+			ctx := t.Context()
+			env, err := s.MinecraftEnvironment(ctx, a, req.NodeID)
+			if err != nil || !env.Ready || !reflect.DeepEqual(env.Runtimes[0].Modes, []string{"pty"}) {
+				t.Fatal(env, err)
+			}
+			for _, text := range []string{"say 已关服\nstop", "^C", "stop\r\r", "stop "} {
+				req.Instance.StopInput = text
+				if _, err := s.StartMinecraft(ctx, a, req); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "固定为 stop") || w.submits != 0 {
+					t.Fatal(text, err, w.submits)
+				}
+			}
+			req.Instance.StopInput = ""
+			if mode == "pty" {
+				req.Instance.Mode = "native"
+				if _, err := s.StartMinecraft(ctx, a, req); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "必须用 PTY") || w.submits != 0 {
+					t.Fatal(err, w.submits)
+				}
+				req.Instance.Mode = "pty"
+			}
+			caps := w.c.ByMode[mode]
+			caps.GracefulStop, caps.StopInput = false, false
+			w.c.ByMode[mode] = caps
+			env, err = s.MinecraftEnvironment(ctx, a, req.NodeID)
+			if err != nil || !strings.Contains(fmt.Sprint(env.Blockers), "命令停机") {
+				t.Fatal(env, err)
+			}
+			if _, err := s.StartMinecraft(ctx, a, req); !errors.Is(err, ErrInvalid) || w.submits != 0 {
+				t.Fatal(err, w.submits)
+			}
+		})
 	}
 }
 
@@ -344,7 +384,7 @@ func minecraftDockerFixture(w *minecraftTestWire, in *MinecraftRequest) {
 	w.c.Modes = append(w.c.Modes, "docker")
 	w.c.ByMode["docker"] = instancewire.ModeCaps{WorkingDir: true, StopInput: true, Env: true, Limits: true, NetworkMode: true}
 	in.Runtime = &MinecraftRuntime{Kind: "image", EngineID: "engine-1", ExpectedImageID: "sha256:" + strings.Repeat("b", 64)}
-	in.Instance = &MinecraftInstance{Mode: "docker", StopInput: "stop"}
+	in.Instance = &MinecraftInstance{Mode: "docker"}
 	w.environment["image"] = map[string]any{"ready": true, "reference": instancewire.MinecraftImage, "engineId": in.Runtime.EngineID, "expectedImageId": in.Runtime.ExpectedImageID, "javaMajors": []any{float64(17), float64(21), float64(25)}}
 }
 

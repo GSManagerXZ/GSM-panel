@@ -74,6 +74,7 @@ type steamOperation struct {
 	User                                                                                   store.User
 	IP, NodeName, Platform, Provider, RemoteID, Name, Directory, AppID, MarketID, GameName string
 	Branch                                                                                 string         `json:",omitempty"`
+	DirectoryLayout                                                                        string         `json:",omitempty"`
 	Config                                                                                 map[string]any `json:",omitempty"`
 	Ports                                                                                  []market.Port  `json:",omitempty"`
 	SaveSent                                                                               bool
@@ -224,6 +225,14 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			return SteamView{}, catalogInvalid(c.Blockers[0]["message"])
 		}
 	}
+	if c.Platform == "linux" && in.Action == "install" {
+		op.DirectoryLayout = steamRootLayout
+	} else if maintenance {
+		op.DirectoryLayout = existing.SteamDirectoryLayout
+	}
+	if op.DirectoryLayout != "" && (!c.rootLayout || op.DirectoryLayout != steamRootLayout) {
+		return SteamView{}, catalogInvalid(steamRootUpdate)
+	}
 	op.Platform, op.NodeName = c.Platform, c.node.Name
 	if op.AccountID != "" || in.Action == "deleteAccount" {
 		if !catalogRemoteID(op.AccountID) {
@@ -314,6 +323,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		}
 		payload["login"] = login
 		game := map[string]any{"action": in.Action, "appId": g.AppID, "directory": in.Directory}
+		if op.DirectoryLayout != "" {
+			game["directoryLayout"] = op.DirectoryLayout
+		}
 		payload["game"] = game
 		if !maintenance {
 			if in.Branch != "" {

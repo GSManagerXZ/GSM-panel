@@ -30,7 +30,6 @@ import {
   isAbsoluteUnixPath,
   parseCpuCoresText,
   validateCpuCoresText,
-  validateStopInput,
   type FieldErrors,
 } from '../instances/model.ts';
 import { submissionConfig, validateDockerPorts } from '../instances/portModel.ts';
@@ -384,10 +383,6 @@ export function validateMinecraftBuild(core: MinecraftCore, build: string): stri
     : 'Fabric/Forge 版本最多 32 个版本字符；留空使用上游推荐版本。';
 }
 
-function isWindowsPlatform(platform: string | undefined): boolean {
-  return /^win/i.test((platform ?? '').trim());
-}
-
 export function validateMinecraftDirectory(
   directory: string,
   view: DirectoryViewMode,
@@ -503,14 +498,17 @@ export function minecraftRuntimeDetail(runtime: MinecraftRuntime): string {
   return `${reference} · 镜像 ${shortRuntimeId(runtime.expectedImageId)}`;
 }
 
-export function minecraftRuntimeModesText(runtime: MinecraftRuntime): string {
-  const modes = minecraftRuntimeModes(runtime);
-  return modes.length === 0 ? '未声明实例方式' : modes.map(minecraftInstanceModeLabel).join(' / ');
+/** 卡片与摘要展示的固定部署方式；未声明所需方式时明确标为不可部署 */
+export function minecraftRuntimeDeployModeText(runtime: MinecraftRuntime): string {
+  const mode = minecraftDefaultMode(runtime);
+  return mode === undefined
+    ? '未声明固定运行方式（不可部署）'
+    : `${minecraftInstanceModeLabel(mode)}（固定）`;
 }
 
 /**
  * 按当前版本所需 javaMajor 精确筛选可用运行环境：只认同一声明的具体主版本，
- * 不从别的主版本推断可运行；没有可用实例方式的条目不算可用。
+ * 不从别的主版本推断可运行；未声明部署所需固定方式的条目不算可用，也不回退到其它方式。
  */
 export function minecraftRuntimeCandidates(
   runtimes: readonly MinecraftRuntime[] | undefined,
@@ -529,7 +527,7 @@ export function minecraftRuntimeCandidates(
     if (!minecraftRuntimeMajors(runtime).includes(major)) {
       continue;
     }
-    if (minecraftRuntimeModes(runtime).length === 0) {
+    if (minecraftDefaultMode(runtime) === undefined) {
       continue;
     }
     const key = minecraftRuntimeKeyOf(runtime);
@@ -542,17 +540,21 @@ export function minecraftRuntimeCandidates(
   return result;
 }
 
-/** Windows 默认 PTY、其他平台默认普通原生；默认方式未被声明时退回声明里的第一项 */
+/**
+ * Minecraft 部署固定运行方式：受管 JDK 只能使用原生 PTY，项目镜像只能使用 Docker；
+ * Linux 与 Windows 相同，不按平台切换，也不回退到普通原生或其他方式。
+ * 运行环境没有声明所需的固定方式时返回 undefined（不可部署）。
+ */
 export function minecraftDefaultMode(
   runtime: MinecraftRuntime,
-  platform: string | undefined,
+  _platform?: string,
 ): MinecraftInstanceMode | undefined {
-  const modes = minecraftRuntimeModes(runtime);
-  if (modes.length === 0) {
+  const required: MinecraftInstanceMode | undefined =
+    runtime.kind === 'managedJdk' ? 'pty' : runtime.kind === 'image' ? 'docker' : undefined;
+  if (required === undefined || !minecraftRuntimeModes(runtime).includes(required)) {
     return undefined;
   }
-  const preferred: MinecraftInstanceMode = isWindowsPlatform(platform) ? 'pty' : 'native';
-  return modes.includes(preferred) ? preferred : modes[0];
+  return required;
 }
 
 export interface MinecraftRuntimeState {
@@ -573,17 +575,15 @@ export interface MinecraftRuntimeState {
  * 运行环境解析：只按当前版本所需 javaMajor 精确筛选；唯一候选才自动推荐，
  * 多个候选一律要求显式选择。只有 explicit=true 的 key 才算用户确认，
  * 自动推荐写在草稿里也不会在候选变多时被当成用户选择。
- * 运行方式默认按平台（Windows PTY、其余普通原生），用户显式选过的 mode 仍在声明内时优先。
+ * 运行方式固定由运行环境类型决定：受管 JDK 为原生 PTY、项目镜像为 Docker，用户不能改选。
+ * 未声明所需固定方式的环境不会进入候选，也不会回退到普通原生。
  */
 export function resolveMinecraftRuntime(input: {
   runtimes: readonly MinecraftRuntime[] | undefined;
   javaMajor: number | undefined;
-  platform?: string;
   key?: string;
   /** key 是否来自用户显式确认 */
   explicit?: boolean;
-  /** 用户显式选择的运行方式；未选或不再可用时按平台默认 */
-  mode?: MinecraftInstanceMode | '';
 }): MinecraftRuntimeState {
   const javaMajor = positiveMajor(input.javaMajor);
   if (javaMajor === undefined) {
@@ -596,12 +596,20 @@ export function resolveMinecraftRuntime(input: {
   }
   const candidates = minecraftRuntimeCandidates(input.runtimes, javaMajor);
   if (candidates.length === 0) {
+    const matchesJava = (input.runtimes ?? []).some(
+      (runtime) =>
+        runtime !== undefined &&
+        runtime !== null &&
+        minecraftRuntimeMajors(runtime).includes(javaMajor),
+    );
     return {
       javaMajor,
       candidates,
       key: '',
       explicit: false,
-      requirement: `该节点没有与 Java ${javaMajor} 匹配的已装运行环境；请先在「环境管理」安装对应 JDK 或官方 Java 多 JDK 镜像，或改选其他版本。`,
+      requirement: matchesJava
+        ? `该节点与 Java ${javaMajor} 匹配的运行环境均未声明 Minecraft 部署所需的固定运行方式（受管 JDK 需支持原生 PTY 正常停机，项目镜像需支持 Docker 正常停机），本次不可部署；面板不会回退到普通原生。请更新节点插件或安装可用环境，或改选其他版本。`
+        : `该节点没有与 Java ${javaMajor} 匹配的已装运行环境，本次不可部署；请先在「环境管理」安装对应 JDK 或官方 Java 多 JDK 镜像，或改选其他版本。`,
     };
   }
   const explicitKey = input.explicit === true ? (input.key ?? '').trim() : '';
@@ -617,12 +625,7 @@ export function resolveMinecraftRuntime(input: {
       requirement: `该节点有 ${candidates.length} 个可用于 Java ${javaMajor} 的运行环境；请显式选择其中一个，面板不会自动挑选。`,
     };
   }
-  const modes = minecraftRuntimeModes(chosen);
-  const preferred = knownMode(input.mode);
-  const mode =
-    preferred !== undefined && modes.includes(preferred)
-      ? preferred
-      : minecraftDefaultMode(chosen, input.platform);
+  const mode = minecraftDefaultMode(chosen);
   const key = minecraftRuntimeKeyOf(chosen);
   if (mode === undefined || key.trim() === '') {
     return {
@@ -630,7 +633,8 @@ export function resolveMinecraftRuntime(input: {
       candidates,
       key: '',
       explicit: false,
-      requirement: '所选运行环境没有声明可用的实例方式；请核对节点插件版本后重新检测。',
+      requirement:
+        '所选运行环境没有声明 Minecraft 部署所需的固定运行方式（受管 JDK 需支持原生 PTY 正常停机，项目镜像需支持 Docker 正常停机），本次不可部署；请核对节点插件版本后重新检测。',
     };
   }
   return { javaMajor, candidates, runtime: chosen, mode, key, explicit: matched !== undefined };
@@ -638,7 +642,7 @@ export function resolveMinecraftRuntime(input: {
 
 export interface MinecraftRuntimeSummary {
   total: number;
-  /** 节点实际声明可用的实例方式（并集，按固定顺序） */
+  /** 节点已装运行环境可用于 Minecraft 部署的固定方式（并集，按固定顺序） */
   modes: MinecraftInstanceMode[];
   /** 面板与表单里的一行摘要 */
   text: string;
@@ -651,10 +655,9 @@ export function minecraftRuntimeSummary(
   const list = runtimes ?? [];
   const modes: MinecraftInstanceMode[] = [];
   for (const runtime of list) {
-    for (const mode of minecraftRuntimeModes(runtime)) {
-      if (!modes.includes(mode)) {
-        modes.push(mode);
-      }
+    const mode = minecraftDefaultMode(runtime);
+    if (mode !== undefined && !modes.includes(mode)) {
+      modes.push(mode);
     }
   }
   modes.sort(
@@ -669,9 +672,6 @@ export function minecraftRuntimeSummary(
 }
 
 /* ------------------------------ 实例运行参数（复用实例表单） ------------------------------ */
-
-/** Minecraft 控制台推荐的正常停止命令；PTY 与支持该能力的 Docker 默认填它 */
-export const MINECRAFT_DEFAULT_STOP_INPUT = 'stop';
 
 /** 未被节点确认的实例能力：不显示假字段，也不提交任何可选参数 */
 const NO_INSTANCE_FEATURES: InstanceFeatures = {
@@ -745,8 +745,8 @@ export function minecraftInstanceConfigForMode(
 }
 
 /**
- * 写入选定运行环境与运行方式后的草稿：换算实例参数；切到 PTY 或 Docker 时若停止输入
- * 仍为空则按控制台惯例填 stop，已填写的内容保持不变。
+ * 写入选定运行环境与固定运行方式后的草稿：换算实例参数。
+ * 正常停止命令不进入草稿或请求，由后端固定为 stop 并回车。
  */
 function withRuntimeAndMode(
   draft: MinecraftDraft,
@@ -754,26 +754,25 @@ function withRuntimeAndMode(
   mode: MinecraftInstanceMode,
 ): MinecraftDraft {
   const nextConfig = minecraftInstanceConfigForMode(draft.config, mode, draft.server.port);
-  const changingMode = nextConfig.mode !== draft.config.mode;
-  const stopInput =
-    changingMode && mode !== 'native' && draft.stopInput.trim() === ''
-      ? MINECRAFT_DEFAULT_STOP_INPUT
-      : draft.stopInput;
-  return { ...draft, runtimeKey: minecraftRuntimeKeyOf(runtime), config: nextConfig, stopInput };
+  return { ...draft, runtimeKey: minecraftRuntimeKeyOf(runtime), config: nextConfig };
 }
 
 /**
- * 解析结果写回草稿：换到另一个运行环境时清掉显式方式，按新环境的平台默认重算。
+ * 解析结果写回草稿：运行方式由运行环境类型固定（受管 JDK 原生 PTY、项目镜像 Docker），
+ * 未声明固定方式的运行环境不改动草稿。
  * 自动推荐的唯一候选也会写入 key 供确定与提交使用，但 explicit=false，
  * 候选变多时不会被当成用户选择；只有用户确认后 explicit 才为 true。
  */
 export function minecraftDraftWithRuntime(
   draft: MinecraftDraft,
   runtime: MinecraftRuntime | undefined,
-  mode: MinecraftInstanceMode | undefined,
   explicit = false,
 ): MinecraftDraft {
-  if (runtime === undefined || mode === undefined) {
+  if (runtime === undefined) {
+    return draft;
+  }
+  const mode = minecraftDefaultMode(runtime);
+  if (mode === undefined) {
     return draft;
   }
   const key = minecraftRuntimeKeyOf(runtime);
@@ -782,28 +781,6 @@ export function minecraftDraftWithRuntime(
     ...next,
     runtimeKey: key,
     runtimeExplicit: explicit,
-    modeChoice: key === draft.runtimeKey ? draft.modeChoice : '',
-  };
-}
-
-/**
- * 选定运行环境与运行方式：`confirmRuntime=true` 表示用户点选卡片/确认按钮，算显式确认；
- * 只改 PTY/native 时传 false，保留原有的 explicit 位——换方式不等于确认运行环境。
- */
-export function minecraftDraftWithMode(
-  draft: MinecraftDraft,
-  runtime: MinecraftRuntime | undefined,
-  mode: MinecraftInstanceMode | undefined,
-  confirmRuntime: boolean,
-): MinecraftDraft {
-  if (runtime === undefined || mode === undefined) {
-    return draft;
-  }
-  return {
-    ...withRuntimeAndMode(draft, runtime, mode),
-    runtimeKey: minecraftRuntimeKeyOf(runtime),
-    runtimeExplicit: confirmRuntime ? true : draft.runtimeExplicit,
-    modeChoice: mode,
   };
 }
 
@@ -863,14 +840,14 @@ export interface MinecraftInstanceCheckInput {
   features: InstanceFeatures;
   /** CPU 核心绑定原文；沿用实例表单，留空表示不绑定 */
   cpuCoresText: string;
-  stopInput: string;
   commandCustom: boolean;
   startCommand: string;
 }
 
 /**
  * 可选运行参数的字段级校验：只挡本页独有的产品规则（自定义命令、保留挂载、host 端口、
- * CPU 文本无法解析）与停止输入；端口、挂载、环境变量与限额的取值由后端按实例契约复核。
+ * CPU 文本无法解析）；端口、挂载、环境变量与限额的取值由后端按实例契约复核。
+ * Minecraft 部署的正常停机固定为 stop 并回车，不接受页面传入的停止命令。
  */
 export function minecraftInstanceFieldErrors(input: MinecraftInstanceCheckInput): FieldErrors {
   const errors: FieldErrors = {};
@@ -911,12 +888,6 @@ export function minecraftInstanceFieldErrors(input: MinecraftInstanceCheckInput)
         errors.cpuCores = issue;
       }
     }
-    if (features.stopInput) {
-      const issue = validateStopInput(input.stopInput);
-      if (issue !== undefined) {
-        errors.stopInput = issue;
-      }
-    }
     return errors;
   }
   if (config.mode === 'docker') {
@@ -927,12 +898,6 @@ export function minecraftInstanceFieldErrors(input: MinecraftInstanceCheckInput)
     const issue = validateCpuCoresText(input.cpuCoresText, true);
     if (issue !== undefined) {
       errors.cpuCores = issue;
-    }
-  }
-  if (mode === 'pty' && features.stopInput) {
-    const issue = validateStopInput(input.stopInput);
-    if (issue !== undefined) {
-      errors.stopInput = issue;
     }
   }
   return errors;
@@ -966,11 +931,6 @@ export function buildMinecraftInstance(input: MinecraftInstanceCheckInput): Mine
   const instance: MinecraftInstanceInput = { mode };
   if (input.commandCustom) {
     instance.startCommand = (input.startCommand ?? '').trim();
-  }
-  if (mode !== 'native' && features.stopInput && (input.stopInput ?? '').trim() !== '') {
-    // 停止输入按原文提交：单独一行的 ^C 与换行转换由节点按既有语义处理。
-    // 普通原生不使用控制台停止输入，一律不传。
-    instance.stopInput = input.stopInput;
   }
   const payload: Record<string, unknown> = {};
   if (mode === 'docker' && config.mode === 'docker') {
@@ -1057,8 +1017,6 @@ export interface MinecraftDraft {
   runtimeKey: string;
   /** runtimeKey 是否来自用户显式确认；唯一候选的自动推荐为 false */
   runtimeExplicit: boolean;
-  /** 用户显式选择的运行方式；空串表示按平台默认（Windows PTY、其余普通原生） */
-  modeChoice: MinecraftInstanceMode | '';
   /** 可选运行参数；mode 始终与解析出的运行方式一致 */
   config: InstanceConfig;
   /** CPU 核心绑定原文：沿用实例表单，文本由页面持有 */
@@ -1066,8 +1024,6 @@ export interface MinecraftDraft {
   /** 是否改写启动命令；false 时由部署结果生成推荐命令 */
   commandCustom: boolean;
   startCommand: string;
-  /** 停止输入原文；只有 PTY 与声明该能力的 Docker 会提交 */
-  stopInput: string;
 }
 
 export function defaultMinecraftDraft(): MinecraftDraft {
@@ -1086,12 +1042,10 @@ export function defaultMinecraftDraft(): MinecraftDraft {
     acceptEula: false,
     runtimeKey: '',
     runtimeExplicit: false,
-    modeChoice: '',
-    config: minecraftDefaultInstanceConfig('native', MINECRAFT_DEFAULT_SERVER.port),
+    config: minecraftDefaultInstanceConfig('pty', MINECRAFT_DEFAULT_SERVER.port),
     cpuCoresText: '',
     commandCustom: false,
     startCommand: '',
-    stopInput: '',
   };
 }
 
@@ -1176,15 +1130,23 @@ export function buildMinecraftInput(input: MinecraftBuildInput): MinecraftBuildR
   if (javaMajor !== undefined && !minecraftRuntimeMajors(input.runtime).includes(javaMajor)) {
     return { error: `所选运行环境不支持该版本所需的 Java ${javaMajor}；请重新选择运行环境。` };
   }
-  if (!minecraftRuntimeModes(input.runtime).includes(input.mode)) {
-    return { error: '所选运行方式未被该运行环境声明；请重新选择运行环境。' };
+  const fixedMode = minecraftDefaultMode(input.runtime);
+  if (fixedMode === undefined) {
+    return {
+      error:
+        '所选运行环境未声明 Minecraft 部署所需的固定运行方式（受管 JDK 需支持原生 PTY 正常停机，项目镜像需支持 Docker 正常停机），本次不可部署；请重新选择运行环境或更新节点插件。',
+    };
+  }
+  if (input.mode !== fixedMode) {
+    return {
+      error: `Minecraft 部署的运行方式固定为${minecraftInstanceModeLabel(fixedMode)}，不能改选其他方式；请重新确认运行环境后再提交。`,
+    };
   }
   const builtInstance = buildMinecraftInstance({
     mode: input.mode,
     config: input.config,
     features: input.features ?? NO_INSTANCE_FEATURES,
     cpuCoresText: input.cpuCoresText,
-    stopInput: input.stopInput,
     commandCustom: input.commandCustom,
     startCommand: input.startCommand,
   });
@@ -1264,7 +1226,6 @@ export function minecraftFingerprint(input: MinecraftDeploymentInput): string {
     runtime,
     input.instance.mode,
     input.instance.startCommand ?? '',
-    input.instance.stopInput ?? '',
     // env 键已排序、其余键按固定顺序组装，直接序列化即可保持幂等
     input.instance.config ?? null,
   ]);
@@ -1353,15 +1314,15 @@ export const MINECRAFT_SERVER_PROPERTIES_NOTICE =
 
 /** 运行环境说明：只列节点已装且与当前版本所需 Java 匹配的项 */
 export const MINECRAFT_RUNTIME_NOTICE =
-  '只列出目标节点已安装、且声明可运行当前版本所需 Java 的项：受管 JDK（环境管理的 UUID）或官方 Java 多 JDK 镜像。面板不探测任意镜像或宿主路径，也不在多个可用项之间替你选择。';
+  '只列出目标节点已安装、且声明可运行当前版本所需 Java 与固定运行方式的项：受管 JDK（环境管理的 UUID，固定原生 PTY）或官方 Java 多 JDK 镜像（固定 Docker）。面板不探测任意镜像或宿主路径，也不在多个可用项之间替你选择；未声明所需固定方式的环境不可部署，不会回退到普通原生。';
 
 /** 启动命令说明：留空=部署结果生成推荐命令，自定义命令不参与安装阶段 */
 export const MINECRAFT_COMMAND_NOTICE =
   '留空由部署结果按核心、版本与构建生成推荐启动命令；Forge 也按实际产物生成，面板不写猜测命令，部署完成前显示为「部署后生成」。自定义命令只作为实例启动命令，安装阶段不执行；它会覆盖推荐的 JVM 内存参数，但上面的服务端选项与 EULA 仍然生效。';
 
-/** 停止输入说明：PTY 与声明该能力的 Docker 才提交，普通原生不传 */
-export const MINECRAFT_STOP_INPUT_NOTICE =
-  '单独一行的 ^C 会转成 Ctrl+C 控制码（不补回车），其余行按回车处理，原文与发送内容都最多 4096 字节。留空表示不设置自定义停止输入：PTY 手动停止会强制结束，Docker 使用镜像原本的停止方式；普通原生不提交该字段。';
+/** 正常停机说明：两条部署路径都由后端固定为 stop 并回车，不接受页面自定义停止命令 */
+export const MINECRAFT_FIXED_STOP_NOTICE =
+  '正常停机固定为向服务端控制台发送 stop 并回车（等价于输入 stop 后按回车键）：受管 JDK（原生 PTY）与项目镜像（Docker）一致。部署表单不提供停止命令输入，也不能修改；强制终止仍使用实例的立即终止操作。';
 
 /** 端口映射说明：Bridge 默认按服务端端口同口 TCP，删除后即显式不发布 */
 export const MINECRAFT_DOCKER_PORT_NOTICE =

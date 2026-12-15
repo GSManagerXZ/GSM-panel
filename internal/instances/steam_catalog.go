@@ -15,6 +15,9 @@ import (
 const (
 	steamImage      = "docker.io/xiaozhu674/game_container:steam-games-latest"
 	steamRunNonRoot = "/usr/local/bin/gsm-run-game"
+	steamRootLayout = "root"
+	steamGameDir    = "/data/server"
+	steamRootUpdate = "节点不支持将 Steam 服务端安装到实例目录本身，请升级 Steam 部署与 Docker 实例插件后重试"
 )
 
 type SteamCatalog struct {
@@ -32,6 +35,7 @@ type SteamCatalog struct {
 	Games                   []map[string]any    `json:"games"`
 	node                    store.Node
 	caps                    instancewire.Caps
+	rootLayout              bool
 }
 
 func steamHasImage(images []string, ref string) bool {
@@ -128,10 +132,11 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 		return block("environment", "SteamCMD 环境尚未就绪，请检查节点工具或镜像版本后重试")
 	}
 	c.SupportsBetaBranch = c.caps.SteamBranch && (c.Platform == "windows" || env["betaBranch"] == true)
+	c.rootLayout = c.Platform == "linux" && env["rootLayout"] == true
 	c.SupportsBranchLookup = c.caps.SteamBranchesQuery && (c.Platform == "windows" || env["inspectAppInfo"] == true)
 	if !c.SupportsBetaBranch {
 		if !c.caps.SteamBranch {
-			c.BranchUnavailableReason = "当前节点 steam.deployment 插件版本较低（需 >= 0.1.8），更新后即可选择 Steam 分支；当前仍可按默认主线部署。"
+			c.BranchUnavailableReason = "当前节点 steam.deployment 插件版本较低（需 >= 0.1.8），更新后即可选择 Steam 分支。"
 		} else {
 			c.BranchUnavailableReason = "当前 Linux 节点的 process.docker 插件版本较低（需 >= 0.2.13），更新后即可选择 Steam 分支；当前仍可按默认主线部署。"
 		}
@@ -144,6 +149,11 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 	c, err := s.steamEnvironment(ctx, a, node)
 	if err != nil || !c.Ready {
 		return c, err
+	}
+	if c.Platform == "linux" && !c.rootLayout {
+		c.Ready = false
+		c.Blockers = append(c.Blockers, map[string]string{"code": "steamRootLayout", "message": steamRootUpdate})
+		return c, nil
 	}
 	games, err := loadSteamGames(s.steamPresetsPath)
 	if err != nil {
@@ -235,7 +245,8 @@ func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir, network st
 	if g.LinuxNonRoot {
 		args = append([]string{steamRunNonRoot}, args...)
 	}
-	config := map[string]any{"mode": "docker", "image": steamImage, "args": args, "workingDir": "/data/server", "mounts": []any{map[string]any{"source": dir, "target": "/data"}}}
+	// 宿主不再多一层 server；保留容器内工作目录、启动参数和降权启动器约定。
+	config := map[string]any{"mode": "docker", "image": steamImage, "args": args, "workingDir": steamGameDir, "mounts": []any{map[string]any{"source": dir, "target": steamGameDir}}}
 	if network == "host" {
 		config["networkMode"] = network
 		return config

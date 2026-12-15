@@ -4375,7 +4375,7 @@ type MinecraftInstanceInput struct {
 	// StartCommand 省略或空字符串为部署后生成推荐命令；非空按实例命令的参数语义解析，仅供之后启动。
 	StartCommand *string `json:"startCommand,omitempty"`
 
-	// StopInput 支持停止输入的实例可设置停止命令。
+	// StopInput 兼容旧客户端，建议省略。新部署正常停机固定发送 stop 后回车；显式填写时只接受同义值。
 	StopInput *string `json:"stopInput,omitempty"`
 }
 

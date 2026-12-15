@@ -139,13 +139,13 @@ export function MinecraftEnvironmentPanel({
           <div className={styles.envCheckItem}>
             <div className={styles.envCheckItemHead}>
               <StatusDot tone={environment === undefined ? 'grey' : 'blue'} />
-              <span className={styles.envCheckItemLabel}>可用实例方式</span>
+              <span className={styles.envCheckItemLabel}>可部署运行方式</span>
             </div>
             <span className={styles.envCheckItemValue}>
               {environment === undefined
                 ? '未读取'
                 : runtimeSummary.modes.length === 0
-                  ? '未声明实例方式'
+                  ? '未声明可部署方式'
                   : runtimeSummary.modes.map(minecraftInstanceModeLabel).join(' / ')}
             </span>
           </div>
@@ -211,8 +211,9 @@ export function MinecraftEnvironmentPanel({
       ) : null}
 
       <p className={pageStyles.fieldDesc}>
-        Minecraft 部署不使用 Steam；实例可跑在受管 JDK（普通原生 / 原生 PTY）或节点已装的官方 Java
-        多 JDK 镜像（Docker）上，具体由运行环境声明的实例方式决定。打开页面不会下载任何文件；未就绪时仍可核对阻塞项与节点登记。
+        Minecraft 部署不使用 Steam；受管 JDK 固定使用原生 PTY（Linux 与 Windows 相同，不支持普通原生），
+        节点已装的官方 Java 多 JDK 镜像固定使用 Docker。运行环境未声明所需的固定方式时不可部署，也不会回退；
+        打开页面不会下载任何文件，未就绪时仍可核对阻塞项与节点登记。
       </p>
 
       <div className={styles.attributionRow}>

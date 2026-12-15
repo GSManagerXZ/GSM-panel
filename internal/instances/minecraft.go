@@ -197,7 +197,7 @@ func (s *Service) StartMinecraft(ctx context.Context, a Actor, in MinecraftReque
 		return v, err
 	}
 	if in.JavaPath != "" || in.Runtime == nil || !in.Runtime.valid() || in.Instance == nil || !minecraftModeCompatible(*in.Runtime, in.Instance.Mode) {
-		return MinecraftView{}, catalogInvalid("请选择本节点已装的受管 JDK 或项目镜像，以及对应的实例运行方式")
+		return MinecraftView{}, catalogInvalid("请选择本节点的受管 JDK（必须用 PTY）或项目镜像（必须用 Docker）")
 	}
 	wire := s.deploymentWire(node.Registration)
 	env, caps, err := minecraftEnvironment(ctx, a, node, wire)
@@ -245,7 +245,7 @@ func (s *Service) StartMinecraft(ctx context.Context, a Actor, in MinecraftReque
 		Digest:    digest, User: a.User, IP: a.IP, NodeName: node.Name, Platform: env.Platform,
 		Provider: catalogProvider(mode), RemoteID: operationID(), Name: in.InstanceName, Directory: directory, GameName: "Minecraft Java " + in.MinecraftVersion,
 		Minecraft: &minecraftOperation{Registration: node.Registration, Core: in.Core, Version: in.MinecraftVersion, Build: catalog.ResolvedBuild, Memory: in.Memory,
-			Runtime: in.Runtime, JavaMajor: catalog.JavaMajor, CustomCommand: in.Instance.StartCommand != "", StopInput: in.Instance.StopInput,
+			Runtime: in.Runtime, JavaMajor: catalog.JavaMajor, CustomCommand: in.Instance.StartCommand != "", StopInput: minecraftStopInput,
 			ViaMCP: store.IsInstanceAPIKeyID(a.SessionID)},
 	}
 	_, refs := catalogReferences(env.Platform, config, &Directory{Path: directory})

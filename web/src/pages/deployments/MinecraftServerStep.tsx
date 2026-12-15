@@ -25,7 +25,6 @@ import {
   type MinecraftCatalog,
   type MinecraftCore,
   type MinecraftEnvironment,
-  type MinecraftInstanceMode,
   type MinecraftOperation,
 } from '../../api/gameDeployments';
 import type { InstanceConfig, InstanceFeatures, InstanceNodeOptions } from '../../api/instances';
@@ -45,22 +44,19 @@ import {
 import {
   MINECRAFT_CORES,
   MINECRAFT_COMMAND_NOTICE,
-  MINECRAFT_DEFAULT_STOP_INPUT,
   MINECRAFT_DOCKER_PORT_NOTICE,
   MINECRAFT_EULA_URL,
+  MINECRAFT_FIXED_STOP_NOTICE,
   MINECRAFT_MEMORY_MAX_MB,
   MINECRAFT_MEMORY_MIN_MB,
   MINECRAFT_RUNTIME_NOTICE,
   MINECRAFT_SERVER_PROPERTIES_NOTICE,
-  MINECRAFT_STOP_INPUT_NOTICE,
   buildMinecraftInput,
   defaultMinecraftDraft,
   minecraftAttributionOf,
   minecraftBuildSummary,
   minecraftCoreMeta,
-  minecraftDefaultMode,
   minecraftDirectorySuggestion,
-  minecraftDraftWithMode,
   minecraftDraftWithRuntime,
   minecraftDraftWithServerPort,
   minecraftEnvironmentTrusted,
@@ -70,9 +66,8 @@ import {
   minecraftInstanceModeLabel,
   minecraftJavaMajorText,
   minecraftRuntimeDetail,
+  minecraftRuntimeDeployModeText,
   minecraftRuntimeKeyOf,
-  minecraftRuntimeModes,
-  minecraftRuntimeModesText,
   minecraftRuntimeTitle,
   minecraftSourceText,
   minecraftSubmitNotice,
@@ -375,30 +370,25 @@ export function MinecraftServerStep({
   const runtimeState: MinecraftRuntimeState = resolveMinecraftRuntime({
     runtimes: environment?.runtimes,
     javaMajor,
-    platform,
     key: draft.runtimeKey,
     explicit: draft.runtimeExplicit,
-    mode: draft.modeChoice,
   });
   const runtime = runtimeState.runtime;
   const mode = runtimeState.mode;
   // 版本详情刚返回时，草稿还没写回；本次渲染和提交必须立即使用新方式的参数。
-  const runtimeDraft = minecraftDraftWithRuntime(draft, runtime, mode, runtimeState.explicit);
+  const runtimeDraft = minecraftDraftWithRuntime(draft, runtime, runtimeState.explicit);
   /** 节点声明的可选参数能力；未读取到时按不支持处理，只提交基础参数 */
   const instanceFeatures: InstanceFeatures = featuresForMode(options, mode ?? '');
   const instanceCheckInput = {
-    mode: mode ?? 'native',
+    mode: mode ?? 'pty',
     config: runtimeDraft.config,
     features: instanceFeatures,
     cpuCoresText: draft.cpuCoresText,
-    stopInput: runtimeDraft.stopInput,
     commandCustom: draft.commandCustom,
     startCommand: draft.startCommand,
   };
   const instanceErrors = mode === undefined ? {} : minecraftInstanceFieldErrors(instanceCheckInput);
   const instanceError = minecraftFirstFieldError(instanceErrors);
-  /** 平台默认方式：Windows 用 PTY，其余用普通原生；被运行环境改选时在页面里说明 */
-  const preferredMode: MinecraftInstanceMode = windows ? 'pty' : 'native';
   /** 端口预览只读模拟：镜像与命令按本次草稿合成，不占用端口也不发任务 */
   const dockerPreviewConfig: InstanceConfig | undefined =
     runtimeDraft.config.mode === 'docker'
@@ -416,29 +406,21 @@ export function MinecraftServerStep({
     setDraft((previous) => {
       if (javaMajor !== undefined && runtime === undefined) {
         return previous.runtimeKey === '' &&
-          !previous.runtimeExplicit &&
-          previous.modeChoice === ''
+          !previous.runtimeExplicit
           ? previous
-          : { ...previous, runtimeKey: '', runtimeExplicit: false, modeChoice: '' };
+          : { ...previous, runtimeKey: '', runtimeExplicit: false };
       }
-      const next = minecraftDraftWithRuntime(
-        previous,
-        runtime,
-        mode,
-        runtimeState.explicit,
-      );
+      const next = minecraftDraftWithRuntime(previous, runtime, runtimeState.explicit);
       if (
         next.runtimeKey === previous.runtimeKey &&
         next.runtimeExplicit === previous.runtimeExplicit &&
-        next.modeChoice === previous.modeChoice &&
-        next.config === previous.config &&
-        next.stopInput === previous.stopInput
+        next.config === previous.config
       ) {
         return previous;
       }
       return next;
     });
-  }, [javaMajor, runtime, mode, runtimeState.explicit]);
+  }, [javaMajor, runtime, runtimeState.explicit]);
 
   const changeDirectoryView = (next: DirectoryViewMode) => {
     if (next === draft.directoryView) {
@@ -869,14 +851,7 @@ export function MinecraftServerStep({
               if (picked === undefined) {
                 return;
               }
-              setDraft((previous) =>
-                minecraftDraftWithMode(
-                  previous,
-                  picked,
-                  minecraftDefaultMode(picked, platform),
-                  true,
-                ),
-              );
+              setDraft((previous) => minecraftDraftWithRuntime(previous, picked, true));
               setSubmitError(null);
             }}
           >
@@ -889,7 +864,7 @@ export function MinecraftServerStep({
                     {minecraftRuntimeDetail(item)}
                     <span className={styles.metaMuted}>
                       {' '}
-                      · 可用方式：{minecraftRuntimeModesText(item)}
+                      · 固定方式：{minecraftRuntimeDeployModeText(item)}
                     </span>
                   </span>
                 }
@@ -913,7 +888,7 @@ export function MinecraftServerStep({
               size="small"
               disabled={submitting}
               onClick={() => {
-                setDraft((previous) => minecraftDraftWithMode(previous, runtime, mode, true));
+                setDraft((previous) => minecraftDraftWithRuntime(previous, runtime, true));
                 setSubmitError(null);
               }}
             >
@@ -925,50 +900,16 @@ export function MinecraftServerStep({
           </div>
         )}
 
-        {runtime === undefined || mode === undefined ? null : minecraftRuntimeModes(runtime).length >
-          1 ? (
+        {runtime === undefined || mode === undefined ? null : (
           <div className={styles.field}>
-            <span className={styles.fieldLabel} id="mc-mode-label">
-              运行方式
-            </span>
-            <RadioGroup
-              type="button"
-              buttonSize="small"
-              aria-labelledby="mc-mode-label"
-              value={mode}
-              disabled={submitting}
-              onChange={(event) => {
-                const picked =
-                  event.target.value === 'pty'
-                    ? 'pty'
-                    : event.target.value === 'native'
-                      ? 'native'
-                      : undefined;
-                if (picked === undefined) {
-                  return;
-                }
-                // 只换运行方式不等于确认运行环境：保留原来的 explicit 位
-                setDraft((previous) => minecraftDraftWithMode(previous, runtime, picked, false));
-                setSubmitError(null);
-              }}
-            >
-              {minecraftRuntimeModes(runtime).includes('native') ? (
-                <Radio value="native">普通原生</Radio>
-              ) : null}
-              {minecraftRuntimeModes(runtime).includes('pty') ? (
-                <Radio value="pty">原生 PTY</Radio>
-              ) : null}
-            </RadioGroup>
+            <span className={styles.fieldLabel}>运行方式</span>
             <p className={pageStyles.fieldDesc}>
-              默认 {minecraftInstanceModeLabel(preferredMode)}（{windows ? 'Windows' : '该平台'}）；
-              可在这里显式改选，下方字段、停止输入与提交参数会按所选方式重新校验。只列出该运行环境声明的方式。
+              本次运行方式：<strong>{minecraftInstanceModeLabel(mode)}</strong>（固定）。
+              {runtime.kind === 'managedJdk'
+                ? '受管 JDK 只能使用原生 PTY，Linux 与 Windows 相同，不能改选普通原生。'
+                : '项目镜像只能使用 Docker 容器，不能改选其他运行方式。'}
             </p>
           </div>
-        ) : (
-          <p className={pageStyles.fieldDesc}>
-            本次运行方式：<strong>{minecraftInstanceModeLabel(mode)}</strong>
-            （该运行环境只声明这一种方式）
-          </p>
         )}
       </div>
 
@@ -1028,34 +969,17 @@ export function MinecraftServerStep({
         )}
       </div>
 
-      {mode === undefined || !instanceFeatures.stopInput ? null : (
+      {mode === undefined ? null : (
         <div className={styles.field}>
-          <label className={styles.fieldLabel} htmlFor="mc-stop-input">
-            停止输入（可选）
-          </label>
-          <TextArea
-            id="mc-stop-input"
-            value={runtimeDraft.stopInput}
-            disabled={submitting}
-            rows={2}
-            autosize={{ minRows: 1, maxRows: 4 }}
-            autoComplete="off"
-            spellCheck={false}
-            className={styles.commandInput}
-            placeholder={MINECRAFT_DEFAULT_STOP_INPUT}
-            validateStatus={instanceErrors.stopInput === undefined ? 'default' : 'error'}
-            aria-invalid={instanceErrors.stopInput !== undefined}
-            aria-describedby="mc-stop-input-help"
-            onChange={(value: string) => patch({ stopInput: value })}
-          />
-          <p className={pageStyles.fieldDesc} id="mc-stop-input-help">
-            {MINECRAFT_STOP_INPUT_NOTICE}
-          </p>
-          {instanceErrors.stopInput === undefined ? null : (
-            <p className={styles.fieldError} role="alert">
-              {instanceErrors.stopInput}
-            </p>
-          )}
+          <div className={styles.commandHead}>
+            <span className={styles.fieldLabel}>正常停机</span>
+            <Tag size="small" type="light" color="grey">
+              固定 stop 并回车
+            </Tag>
+          </div>
+          <div className={styles.commandBlock}>
+            <p className={pageStyles.fieldDesc}>{MINECRAFT_FIXED_STOP_NOTICE}</p>
+          </div>
         </div>
       )}
 

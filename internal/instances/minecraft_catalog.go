@@ -120,14 +120,10 @@ func minecraftEnvironment(ctx context.Context, a Actor, node store.Node, wire Ga
 		return block("networkEgress", "目标节点未通过版本清单联网探测，请检查出站联网插件及节点网络")
 	}
 	managed, _ := out["managedJdk"].(map[string]any)
-	var modes []string
-	for _, mode := range []string{"native", "pty"} {
-		if slices.Contains(caps.Modes, mode) {
-			modes = append(modes, mode)
-		}
-	}
-	if !caps.NativeCreate || !caps.JavaHome || len(modes) == 0 || managed["ready"] != true {
+	if !caps.NativeCreate || !caps.JavaHome || managed["ready"] != true {
 		addBlocker("managedJdk", "未能核实受管 JDK 和原生 Runner，请检查 Java、原生进程插件和 Runner 是否已就绪")
+	} else if !slices.Contains(caps.Modes, "pty") || !caps.ByMode["pty"].GracefulStop {
+		addBlocker("managedJdk", "受管 JDK 部署需要支持命令停机的 PTY，请检查或更新原生进程插件和 Runner 后重新检测")
 	} else {
 		if err := a.check(true); err != nil {
 			return env, caps, err
@@ -144,7 +140,7 @@ func minecraftEnvironment(ctx context.Context, a Actor, node store.Node, wire Ga
 				major := minecraftNumber(row["major"], 65535)
 				if !seen[id] && catalogRemoteID(id) && row["state"] == "ready" && row["os"] == caps.OS && minecraftAMD64(catalogString(row, "arch")) &&
 					major != 0 && minecraftJDKVersion.MatchString(version) && (provider == "sponsor" || provider == "adoptium" || provider == "azul") {
-					env.Runtimes = append(env.Runtimes, minecraftRuntimeOption{MinecraftRuntime: MinecraftRuntime{Kind: "managedJdk", EnvironmentID: id}, Version: version, Provider: provider, JavaMajors: []int{major}, Modes: modes})
+					env.Runtimes = append(env.Runtimes, minecraftRuntimeOption{MinecraftRuntime: MinecraftRuntime{Kind: "managedJdk", EnvironmentID: id}, Version: version, Provider: provider, JavaMajors: []int{major}, Modes: []string{"pty"}})
 					seen[id] = true
 				}
 			}
@@ -165,6 +161,8 @@ func minecraftEnvironment(ctx context.Context, a Actor, node store.Node, wire Ga
 		}
 		if !caps.MinecraftDockerCreate || !slices.Contains(caps.Modes, "docker") || !caps.ByMode["docker"].WorkingDir {
 			addBlocker("image", "Docker 实例提供方未就绪或不支持镜像身份核验，请检查 Engine 和 Docker 插件")
+		} else if !caps.ByMode["docker"].StopInput {
+			addBlocker("image", "Docker 部署需要支持命令停机，请更新 Docker 实例插件后重新检测")
 		} else if image["ready"] != true || image["reference"] != instancewire.MinecraftImage || !runtime.valid() || len(majors) == 0 {
 			addBlocker("image", "未核实本机的 Minecraft Java 项目镜像，请在环境管理检查 Engine、镜像安装及平台后刷新")
 		} else {
