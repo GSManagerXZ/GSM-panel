@@ -115,7 +115,7 @@ func TestInstanceScheduleCRUDAndVersionGuard(t *testing.T) {
 	if _, err := s.GetSchedule(t.Context(), actor, instance.ID, created.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("已删除计划仍可读：%v", err)
 	}
-	if rows, err := db.InstanceSchedules(t.Context(), instance.ID); err != nil || len(rows) != 0 {
+	if rows, err := db.InstanceScheduleSummaries(t.Context(), instance.ID, nil); err != nil || len(rows) != 0 {
 		t.Fatalf("已删除计划仍进入列表：%+v %v", rows, err)
 	}
 }

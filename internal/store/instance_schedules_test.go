@@ -406,9 +406,6 @@ func TestInstanceScheduleExhaustedRunStillCountsUntilTerminal(t *testing.T) {
 			if err := s.UpdateInstanceScheduleRun(ctx, r); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.CompleteInstanceSchedule(ctx, r); err != nil {
-				t.Fatal(err)
-			}
 			if err := s.CompleteExhaustedInstanceSchedules(ctx, now); err != nil {
 				t.Fatal(err)
 			}
@@ -423,19 +420,149 @@ func TestInstanceScheduleExhaustedRunStillCountsUntilTerminal(t *testing.T) {
 			if err := s.UpdateInstanceScheduleRun(ctx, r); err != nil {
 				t.Fatal(err)
 			}
-			if once {
-				// 模拟写终态之后、单计划收尾之前中断。
-				err = s.CompleteExhaustedInstanceSchedules(ctx, now)
-			} else {
-				err = s.CompleteInstanceSchedule(ctx, r)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
 			if got, err := s.InstanceSchedule(ctx, p.InstanceID, p.ID); err != nil || got.Status != "completed" {
 				t.Fatalf("终态后才标记计划结束：%+v %v", got, err)
 			}
 			mustCreateSchedule(t, s, newPlan)
+		})
+	}
+}
+
+func TestInstanceScheduleFinishRollback(t *testing.T) {
+	s, _, now := scheduleStoreFixture(t)
+	ctx := t.Context()
+	p := mustCreateSchedule(t, s, storeScheduleRule("atomic", now))
+	in := storeScheduleClaim(p, "last", now)
+	in.NextAt = nil
+	r, err := s.ClaimInstanceSchedule(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 让第二次写入失败，验证执行状态与 revision 都不能提前提交。
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER reject_finish BEFORE UPDATE OF status ON panel_instance_schedules
+ WHEN NEW.status='completed' BEGIN SELECT RAISE(ABORT, 'reject finish'); END`); err != nil {
+		t.Fatal(err)
+	}
+	r.Status = "completed"
+	if err := s.UpdateInstanceScheduleRun(ctx, r); err == nil {
+		t.Fatal("计划收尾失败却提交了执行终态")
+	}
+	if got, err := s.InstanceScheduleRun(ctx, r.ID); err != nil || got.Status != "running" || got.Revision != r.Revision {
+		t.Fatalf("执行记录没有回滚：%+v %v", got, err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DROP TRIGGER reject_finish"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateInstanceScheduleRun(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstanceScheduleConcurrentFinish(t *testing.T) {
+	s, path, now := scheduleStoreFixture(t)
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	ctx := t.Context()
+	p := mustCreateSchedule(t, s, storeScheduleRule("race", now))
+	in := storeScheduleClaim(p, "race", now)
+	in.NextAt = nil
+	r, err := s.ClaimInstanceSchedule(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 暂时占住写锁，让两个恢复任务争用同一 revision。此时只读快照仍应能读取原状态。
+	writer, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	r.Status = "completed"
+	ready := make(chan struct{}, 2)
+	results := make(chan error, 2)
+	for _, db := range []*Store{s, other} {
+		go func() {
+			ready <- struct{}{}
+			results <- db.UpdateInstanceScheduleRun(ctx, r)
+		}()
+	}
+	<-ready
+	<-ready
+	rows, err := other.InstanceScheduleSummaries(ctx, p.InstanceID, nil)
+	if err != nil || len(rows) != 1 || rows[0].Plan.Status != "active" || rows[0].LastRun == nil || rows[0].LastRun.Status != "running" {
+		t.Fatalf("提交前应能读取原计划与执行：%+v %v", rows, err)
+	}
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	first, second := <-results, <-results
+	if !(first == nil && errors.Is(second, ErrInstanceScheduleConflict) || second == nil && errors.Is(first, ErrInstanceScheduleConflict)) {
+		t.Fatalf("终态只能提交一次：%v / %v", first, second)
+	}
+	rows, err = other.InstanceScheduleSummaries(ctx, p.InstanceID, &p.ID)
+	if err != nil || len(rows) != 1 || rows[0].LastRun == nil {
+		t.Fatal(rows, err)
+	}
+	plan, run := rows[0].Plan, rows[0].LastRun
+	if run.Status != "completed" || run.Revision != r.Revision+1 || plan.Status != "completed" || plan.Remaining == nil || *plan.Remaining != 1 {
+		t.Fatalf("执行与计划应同时结束且只扣一次：%+v %+v", plan, run)
+	}
+}
+
+func TestInstanceScheduleFinishBoundaries(t *testing.T) {
+	for _, tc := range []struct{ name, status, want string }{
+		{"skip", "skipped", "completed"},
+		{"review", "needsReview", "completed"},
+		{"edited", "completed", "active"},
+		{"recurring", "completed", "active"},
+		{"legacy", "completed", "completed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, now := scheduleStoreFixture(t)
+			ctx := t.Context()
+			p := mustCreateSchedule(t, s, storeScheduleRule("last", now))
+			in := storeScheduleClaim(p, tc.name, now)
+			in.Offline = tc.name == "skip"
+			if tc.name != "recurring" {
+				in.NextAt = nil
+			}
+			r, err := s.ClaimInstanceSchedule(ctx, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tc.name {
+			case "skip":
+				if r.Status != "skipped" {
+					t.Fatal(r)
+				}
+			case "legacy":
+				// 旧版本可能在写回执行终态后退出，保留启动恢复路径。
+				if _, err := s.db.ExecContext(ctx, "UPDATE panel_instance_schedule_runs SET status='completed' WHERE id=?", r.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.CompleteExhaustedInstanceSchedules(ctx, now); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if tc.name == "edited" {
+					p.NextAt = nil
+					if err := s.UpdateInstanceSchedule(ctx, p); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.Status = tc.status
+				if r.Status == "needsReview" {
+					r.Data = []byte(`{"finishedAt":"2300-01-01T00:00:00Z"}`)
+				}
+				if err := s.UpdateInstanceScheduleRun(ctx, r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := s.InstanceSchedule(ctx, p.InstanceID, p.ID); err != nil || got.Status != tc.want {
+				t.Fatal(got, err)
+			}
 		})
 	}
 }
@@ -485,6 +612,10 @@ func TestInstanceScheduleTerminalRetention(t *testing.T) {
 	runs, err := s.InstanceScheduleRuns(ctx, p.InstanceID, p.ID)
 	if err != nil || len(runs) != 101 || runs[0].ID != "skip-104" || runs[99].ID != "skip-5" || runs[100].ID != "run-0" {
 		t.Fatalf("正常只保留 100 条终态及全部在途：共 %d，%v", len(runs), err)
+	}
+	rows, err := s.InstanceScheduleSummaries(ctx, p.InstanceID, &p.ID)
+	if err != nil || len(rows) != 1 || rows[0].LastRun == nil || rows[0].LastRun.ID != runs[0].ID {
+		t.Fatalf("摘要与执行记录的最新一项应一致：%+v %v", rows, err)
 	}
 	r := runs[100]
 	r.Status = "needsReview"
