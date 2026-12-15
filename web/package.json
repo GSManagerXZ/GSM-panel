@@ -29,7 +29,8 @@
     "test:file-transfer": "node --test tests/node-file-transfer.test.mjs",
     "test:node-resources": "node --test tests/node-resources.test.mjs",
     "test:environments": "node --test tests/environments.test.mjs",
-    "test:dashboard": "node --test tests/dashboard.test.mjs"
+    "test:dashboard": "node --test tests/dashboard.test.mjs",
+    "test:about": "node --test tests/about-project.test.mjs"
   },
   "dependencies": {
     "@douyinfe/semi-icons": "2.105.2",

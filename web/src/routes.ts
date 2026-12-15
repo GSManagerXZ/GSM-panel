@@ -16,6 +16,7 @@ export type PanelRoute =
   | 'audit'
   | 'logs'
   | 'settings'
+  | 'about'
   | 'upgrade'
   | 'me'
   | 'api';
@@ -33,6 +34,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
   audit: '操作审计',
   logs: '面板日志',
   settings: '面板设置',
+  about: '关于项目',
   upgrade: '升级/安装插件',
   me: '个人中心',
   api: 'API 接口',
@@ -51,6 +53,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
   audit: '#/audit',
   logs: '#/logs',
   settings: '#/settings',
+  about: '#/about',
   upgrade: '#/upgrade',
   me: '#/me',
   api: '#/api',

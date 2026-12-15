@@ -21,6 +21,7 @@ import { UsersPage } from './pages/users/UsersPage';
 import { AuditPage } from './pages/AuditPage';
 import { LogsPage } from './pages/LogsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { AboutPage } from './pages/AboutPage';
 import { UpgradePage } from './pages/system-upgrade/UpgradePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ApiDocsPage } from './pages/ApiDocsPage';
@@ -133,6 +134,8 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
       return role === 'admin' ? <LogsPage /> : <DashboardPage />;
     case 'settings':
       return role === 'admin' ? <SettingsPage onNavigate={callbacks.onNavigate} /> : <DashboardPage />;
+    case 'about':
+      return <AboutPage />;
     case 'upgrade':
       return role === 'admin' ? <UpgradePage /> : <DashboardPage />;
     case 'me':

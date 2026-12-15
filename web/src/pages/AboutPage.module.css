@@ -1,0 +1,265 @@
+.linkGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.linkCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--semi-color-black) 4%, transparent),
+    0 4px 12px color-mix(in srgb, var(--semi-color-black) 2%, transparent);
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.linkCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 45%, var(--semi-color-border));
+  background-color: var(--semi-color-fill-0);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--semi-color-black) 5%, transparent);
+}
+
+.linkCard:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.linkHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.linkIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  font-size: 16px;
+  flex: none;
+}
+
+.linkIconWarm {
+  background-color: var(--semi-color-danger-light-default);
+  color: var(--semi-color-danger);
+}
+
+.linkTitle {
+  margin: 10px 0 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.linkDesc {
+  margin: 4px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.linkUrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--semi-color-link);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.licenseGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.licenseBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.licenseMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.licenseText {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.licenseNotice {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-warning) 35%, var(--semi-color-border));
+  border-radius: 8px;
+  background-color: var(--semi-color-warning-light-default);
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.stackGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.stackSub {
+  margin: 0 0 12px;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.stackList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stackItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.stackName {
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.stackDetail {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.refList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.refItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.refHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.refName {
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.refLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--semi-color-link);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.refLink:hover {
+  color: var(--semi-color-link-hover);
+  text-decoration: underline;
+}
+
+.refDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.copyrightBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.copyrightText {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 1120px) {
+  .linkGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stackGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .linkGrid,
+  .licenseGrid,
+  .refList {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linkCard {
+    transition: none;
+  }
+
+  .linkCard:hover {
+    transform: none;
+  }
+}

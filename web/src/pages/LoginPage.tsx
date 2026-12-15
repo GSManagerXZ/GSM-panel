@@ -8,6 +8,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { statusText } from '../status/labels';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { InlineNotice } from '../components/InlineNotice';
+import { CopyrightFooter } from '../components/CopyrightFooter';
 import { LoginDotRippleCanvas } from './LoginDotRippleCanvas';
 import styles from './LoginPage.module.css';
 
@@ -236,7 +237,7 @@ export function LoginPage({ initialError }: LoginPageProps) {
         </section>
       </main>
 
-      <footer className={styles.footer}>GSManager 4.0 · 面板身份验证 · Semi Design</footer>
+      <CopyrightFooter variant="login" />
     </div>
   );
 }

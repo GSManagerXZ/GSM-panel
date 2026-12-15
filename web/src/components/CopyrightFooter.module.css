@@ -1,0 +1,120 @@
+.shellFooter {
+  flex: none;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.shellInner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  max-width: 1296px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+}
+
+.statement {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.brandMark {
+  color: var(--semi-color-text-1);
+  font-weight: 600;
+}
+
+.sep {
+  color: var(--semi-color-text-3);
+  user-select: none;
+}
+
+.repoLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--semi-color-link);
+  text-decoration: none;
+  font-weight: 500;
+  border-radius: 4px;
+  transition: color 140ms ease, opacity 140ms ease;
+}
+
+.repoLink:hover {
+  color: var(--semi-color-link-hover);
+  text-decoration: underline;
+}
+
+.repoLink:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.aboutBtn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+}
+
+.aboutBtn:hover {
+  color: var(--semi-color-text-0);
+}
+
+.loginFooter {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--semi-color-text-3);
+  text-align: center;
+}
+
+.loginLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--semi-color-text-2);
+  text-decoration: none;
+  font-weight: 500;
+  border-radius: 4px;
+  transition: color 140ms ease;
+}
+
+.loginLink:hover {
+  color: var(--semi-color-primary);
+  text-decoration: underline;
+}
+
+.loginLink:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .shellInner {
+    padding: 10px 14px;
+  }
+}

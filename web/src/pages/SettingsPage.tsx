@@ -4,6 +4,7 @@ import {
   IconArrowRight,
   IconFile,
   IconHistory,
+  IconInfoCircle,
   IconOrderedList,
   IconServer,
   IconUserGroup,
@@ -68,6 +69,12 @@ const OPS_ENTRIES: QuickEntry[] = [
     title: '用户管理',
     description: '创建超级管理与普通用户，重置密码及封禁/解禁账号。',
     icon: <IconUserGroup />,
+  },
+  {
+    route: 'about',
+    title: '关于项目',
+    description: '查看项目技术栈、参考开源组件、Panel/Agent 开源协议与官方链接。',
+    icon: <IconInfoCircle />,
   },
 ];
 

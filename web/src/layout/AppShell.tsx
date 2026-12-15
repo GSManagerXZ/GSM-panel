@@ -8,6 +8,8 @@ import { roleLabel } from '../status/labels';
 import { useAsyncTasks } from '../tasks/AsyncTasksProvider';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { NodePreviewBanner } from '../components/NodePreviewBanner';
+import { CopyrightFooter } from '../components/CopyrightFooter';
+import { GlobalSponsorModal } from '../components/GlobalSponsorModal';
 import { TopNav } from './TopNav';
 import styles from './AppShell.module.css';
 
@@ -188,6 +190,9 @@ export function AppShell({
           </div>
         </div>
       </Layout.Content>
+
+      <CopyrightFooter onOpenAbout={() => onNavigate('about')} />
+      <GlobalSponsorModal role={user.role} />
     </Layout>
   );
 }

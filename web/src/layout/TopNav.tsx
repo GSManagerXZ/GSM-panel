@@ -9,6 +9,7 @@ import {
   IconFile,
   IconHistory,
   IconHome,
+  IconInfoCircle,
   IconListView,
   IconServer,
   IconSetting,
@@ -53,6 +54,10 @@ const ADMIN_SETTINGS_SECTIONS: MenuSection[] = [
       { key: 'page', label: '页面渲染', icon: <IconListView /> },
     ],
   },
+  {
+    title: '项目信息',
+    items: [{ key: 'about', label: '关于项目', icon: <IconInfoCircle /> }],
+  },
 ];
 
 const NODE_SECTION_TITLE = '运维与资源';
@@ -64,6 +69,10 @@ const USER_SETTINGS_SECTIONS: MenuSection[] = [
       { key: 'config', label: '配置验证', icon: <IconCheckList /> },
       { key: 'page', label: '页面渲染', icon: <IconListView /> },
     ],
+  },
+  {
+    title: '项目信息',
+    items: [{ key: 'about', label: '关于项目', icon: <IconInfoCircle /> }],
   },
 ];
 
