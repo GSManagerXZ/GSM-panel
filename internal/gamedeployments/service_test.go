@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -30,6 +31,58 @@ func TestSteamCatalog(t *testing.T) {
 	}
 	if _, _, err := Find("steam:Rust", "linux"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSteamStoreMetadata(t *testing.T) {
+	games, err := Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 仅核对内嵌清单，不发网络请求。商店链接和封面应指向同一游戏。
+	store := regexp.MustCompile(`^https://store\.steampowered\.com/app/([1-9][0-9]*)(/|$)`)
+	cover := regexp.MustCompile(`^https://[^/]+/store_item_assets/steam/apps/([1-9][0-9]*)/`)
+	for _, g := range games {
+		if g.StoreAppID == "" {
+			if g.StoreURL != "" || g.ImageURL != "" {
+				t.Errorf("%s 缺少商店编号却提供了商店链接或封面", g.Key)
+			}
+			continue
+		}
+		if m := store.FindStringSubmatch(g.StoreURL); m == nil || m[1] != g.StoreAppID {
+			t.Errorf("%s 商店编号 %s 与链接不符：%s", g.Key, g.StoreAppID, g.StoreURL)
+		}
+		if m := cover.FindStringSubmatch(g.ImageURL); m == nil || m[1] != g.StoreAppID {
+			t.Errorf("%s 商店编号 %s 与封面不符：%s", g.Key, g.StoreAppID, g.ImageURL)
+		}
+	}
+}
+
+func TestSteamServerAndStoreIDs(t *testing.T) {
+	games, err := Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := make(map[string]Game, len(games))
+	for _, g := range games {
+		byKey[g.Key] = g
+	}
+	// 即使链接、封面和商店编号一起错指续作或同名游戏，也要能发现。
+	for _, tc := range []struct{ key, server, store, name string }{
+		{"No_More_Room_in_Hell", "317670", "224260", "地狱已满"},
+		{"Insurgency_2014", "237410", "222880", "叛乱2"},
+		{"Insurgency_Sandstorm", "581330", "581320", "叛乱：沙漠风暴"},
+		{"SCP: Containment Breach Multiplayer", "1801280", "1782380", "SCP:收容失效"},
+		{"Outworlder", "1738800", "1363900", "Farworld Pioneers"},
+		{"Hurtworld", "405100", "393420", "伤害世界"},
+		{"Half_Life2", "232370", "320", "半条命2：死亡竞赛"},
+		{"Half_Life", "90", "70", "半条命"},
+		{"Half-Life Dedicated Server", "90", "", "半条命专用服务器（HLDS）"},
+	} {
+		g := byKey[tc.key]
+		if g.AppID != tc.server || g.StoreAppID != tc.store || g.Name != tc.name {
+			t.Errorf("%s 服务端、商店或名称不符：%s / %s / %s", tc.key, g.AppID, g.StoreAppID, g.Name)
+		}
 	}
 }
 
