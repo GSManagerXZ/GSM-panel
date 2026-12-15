@@ -253,6 +253,8 @@ export interface InstanceRun {
 
 /** 管理员读取的实例详情；普通用户按后端裁剪 */
 export interface InstanceDetail extends InstanceSummary {
+  /** 仅用于显示维护入口，安装资格仍由节点预检核实。 */
+  minecraftCore?: 'paper' | 'fabric' | 'forge';
   version: number;
   workDir: string;
   createDirectory?: boolean;

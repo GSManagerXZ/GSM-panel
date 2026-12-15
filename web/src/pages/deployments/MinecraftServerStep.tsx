@@ -382,14 +382,16 @@ export function MinecraftServerStep({
   });
   const runtime = runtimeState.runtime;
   const mode = runtimeState.mode;
+  // 版本详情刚返回时，草稿还没写回；本次渲染和提交必须立即使用新方式的参数。
+  const runtimeDraft = minecraftDraftWithRuntime(draft, runtime, mode, runtimeState.explicit);
   /** 节点声明的可选参数能力；未读取到时按不支持处理，只提交基础参数 */
   const instanceFeatures: InstanceFeatures = featuresForMode(options, mode ?? '');
   const instanceCheckInput = {
     mode: mode ?? 'native',
-    config: draft.config,
+    config: runtimeDraft.config,
     features: instanceFeatures,
     cpuCoresText: draft.cpuCoresText,
-    stopInput: draft.stopInput,
+    stopInput: runtimeDraft.stopInput,
     commandCustom: draft.commandCustom,
     startCommand: draft.startCommand,
   };
@@ -399,10 +401,10 @@ export function MinecraftServerStep({
   const preferredMode: MinecraftInstanceMode = windows ? 'pty' : 'native';
   /** 端口预览只读模拟：镜像与命令按本次草稿合成，不占用端口也不发任务 */
   const dockerPreviewConfig: InstanceConfig | undefined =
-    draft.config.mode === 'docker'
+    runtimeDraft.config.mode === 'docker'
       ? {
-          ...draft.config,
-          image: runtime?.kind === 'image' ? runtime.reference : draft.config.image,
+          ...runtimeDraft.config,
+          image: runtime?.kind === 'image' ? runtime.reference : runtimeDraft.config.image,
           startCommand: draft.commandCustom ? draft.startCommand : '',
         }
       : undefined;
@@ -499,7 +501,7 @@ export function MinecraftServerStep({
         return;
       }
       const built = buildMinecraftInput({
-        ...draft,
+        ...runtimeDraft,
         nodeId: node.id,
         platform,
         requestId: '',
@@ -1033,7 +1035,7 @@ export function MinecraftServerStep({
           </label>
           <TextArea
             id="mc-stop-input"
-            value={draft.stopInput}
+            value={runtimeDraft.stopInput}
             disabled={submitting}
             rows={2}
             autosize={{ minRows: 1, maxRows: 4 }}
@@ -1075,7 +1077,7 @@ export function MinecraftServerStep({
           ) : null}
           <InstanceConfigFields
             mode={mode}
-            value={draft.config}
+            value={runtimeDraft.config}
             features={instanceFeatures}
             errors={instanceErrors}
             disabled={submitting}

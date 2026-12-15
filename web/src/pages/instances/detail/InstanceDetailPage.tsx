@@ -58,6 +58,7 @@ import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
 import { GameDeploymentDialog } from './dialogs/GameDeploymentDialog';
 import { SchedulesDialog } from './schedules/SchedulesDialog';
+import { MinecraftModsAction } from './mods/MinecraftModsAction';
 import { instanceMarketTag, steamBranchDisplayLabel } from '../../deployments/model';
 import { GameConfigDialog } from '../gameConfigs/GameConfigDialog';
 import {
@@ -650,6 +651,14 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const presetBound = hasPresetBound;
   const presetText = presetBindingText(instance);
   const showingConfigs = activeView === 'configs' && presetBound;
+  const modsAction = sessionState.user && !extras.deleting && (
+    <MinecraftModsAction
+      key={JSON.stringify([sessionState.user.username, sessionState.user.role, instance.nodeId, instance.id])}
+      instance={instance}
+      username={sessionState.user.username}
+      detailError={detail.error}
+    />
+  );
 
   return (
     <div className={styles.page}>
@@ -728,9 +737,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             >
               定时任务 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
+            {!isAdmin && modsAction}
           </div>
           {isAdmin ? (
             <div className={styles.railActions}>
+              {modsAction}
               {marketTag === undefined ? null : (
                 <Button
                   theme="borderless"

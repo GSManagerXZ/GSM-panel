@@ -165,6 +165,7 @@ const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'environment.java': 'JDK 安装',
   'environment.docker': '项目镜像安装',
   'minecraft.install': 'Minecraft 服务端部署',
+  'minecraft.mod.install': 'Minecraft 模组与插件安装',
 };
 
 /** 排队中只是等待，不需要注意；已中断没有跑完，用琥珀色提示可能需要核对 */

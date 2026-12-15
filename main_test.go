@@ -204,6 +204,30 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		"requestId": mcOp, "nodeId": nodeID, "core": "vanilla", "minecraftVersion": "1.21.4", "instanceName": "Minecraft", "directory": "/srv/mc", "acceptEula": false,
 		"memory": map[string]any{"minMb": 1024, "maxMb": 2048}, "runtime": map[string]any{"kind": "managedJdk", "environmentId": jdkOp}, "instance": map[string]any{"mode": "native"},
 	}}
+	const modInstance = "50000000-0000-4000-8000-000000000003"
+	const modOp = "50000000-0000-4000-8000-000000000004"
+	record := instances.Record{ID: modInstance, Name: "模组查证夹具", NodeID: nodeID, Provider: "process.native", RemoteID: "remote-minecraft", Version: 1}
+	modRecord, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.SaveInstance(t.Context(), record.ID, nodeID, record.Provider, record.RemoteID, modRecord); err != nil {
+		t.Fatal(err)
+	}
+	modReceipt, err := json.Marshal(map[string]any{"operationId": modOp, "requestId": modOp, "instanceId": modInstance,
+		"nodeId": nodeID, "source": "modrinth", "projectId": "project", "versionId": "version", "fileId": "file", "status": "needsReview"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.ClaimMinecraftMod(t.Context(), store.MinecraftModRow{ID: modOp, NodeID: nodeID, Registration: node.Registration, InstanceID: modInstance,
+		OwnerID: admin.ID, Status: "needsReview", Data: modReceipt}, record.Provider, record.RemoteID, 1); err != nil {
+		t.Fatal(err)
+	}
+	modTarget := map[string]any{"id": modInstance}
+	modArgs := map[string]any{"pathParams": map[string]any{"id": modInstance, "operationId": modOp}}
+	modSubmit := map[string]any{"pathParams": modTarget, "body": map[string]any{
+		"requestId": modOp, "source": "modrinth", "projectId": "project", "versionId": "version", "fileId": "file",
+	}}
 	for i, tc := range []struct {
 		tool, key, want string
 		args            map[string]any
@@ -213,6 +237,17 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		{"deployMinecraftGame", ordinaryKey.Key, "httpStatus:403", mcSubmit},
 		{"deployMinecraftGame", adminKey.Key, "请先阅读并明确同意 Minecraft EULA", mcSubmit},
 		{"getMinecraftOperation", adminKey.Key, "httpStatus:404", map[string]any{"pathParams": map[string]any{"operationId": mcOp}}},
+		{"getMinecraftMaintenance", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget}},
+		{"getMinecraftMaintenance", adminKey.Key, "eligible:false", map[string]any{"pathParams": modTarget}},
+		{"searchMinecraftMods", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget}},
+		{"getMinecraftModVersions", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget, "query": map[string]any{"projectId": "project"}}},
+		{"installMinecraftMod", ordinaryKey.Key, "httpStatus:404", modSubmit},
+		{"installMinecraftMod", adminKey.Key, "httpStatus:202", modSubmit},
+		{"getMinecraftMaintenanceOperation", ordinaryKey.Key, "httpStatus:404", modArgs},
+		{"getMinecraftMaintenanceOperation", adminKey.Key, "status:needsReview", modArgs},
+		{"getMinecraftMaintenanceOperation", adminKey.Key, "httpStatus:404", map[string]any{"pathParams": map[string]any{"id": "wrong", "operationId": modOp}}},
+		{"cancelMinecraftMaintenanceOperation", ordinaryKey.Key, "httpStatus:404", modArgs},
+		{"cancelMinecraftMaintenanceOperation", adminKey.Key, "httpStatus:400", modArgs},
 		{"getNodeEnvironments", ordinaryKey.Key, "httpStatus:403", map[string]any{"pathParams": map[string]any{"nodeId": nodeID}}},
 		{"resolveNodeJavaCatalog", ordinaryKey.Key, "httpStatus:403", map[string]any{"pathParams": map[string]any{"nodeId": nodeID}, "query": map[string]any{"provider": "adoptium", "major": 21, "channel": "ga"}}},
 		{"installNodeJava", ordinaryKey.Key, "httpStatus:403", jdkSubmit},
@@ -224,6 +259,31 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		status, response := call(tc.key, 50+i, tc.tool, tc.args)
 		if status != http.StatusOK || !strings.Contains(fmt.Sprint(response), tc.want) {
 			t.Errorf("%s 应复用原业务权限、校验和回执：want=%s status=%d response=%v", tc.tool, tc.want, status, response)
+		}
+	}
+	record.MemberIDs = []int64{ordinaryUser.ID}
+	record.Version++
+	modRecord, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.UpdateInstance(t.Context(), record.ID, nodeID, record.Provider, record.RemoteID, modRecord); err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range []struct {
+		tool, want string
+		args       map[string]any
+	}{
+		{"getMinecraftMaintenance", "httpStatus:200", map[string]any{"pathParams": modTarget}},
+		{"searchMinecraftMods", "httpStatus:400", map[string]any{"pathParams": modTarget}},
+		{"getMinecraftModVersions", "httpStatus:400", map[string]any{"pathParams": modTarget, "query": map[string]any{"projectId": "project"}}},
+		{"installMinecraftMod", "httpStatus:409", modSubmit},
+		{"getMinecraftMaintenanceOperation", "status:needsReview", modArgs},
+		{"cancelMinecraftMaintenanceOperation", "httpStatus:403", modArgs},
+	} {
+		status, response := call(ordinaryKey.Key, 90+i, tc.tool, tc.args)
+		if status != http.StatusOK || !strings.Contains(fmt.Sprint(response), tc.want) {
+			t.Errorf("受配用户调用 %s：want=%s status=%d response=%v", tc.tool, tc.want, status, response)
 		}
 	}
 	entries, err := auditStore.List(context.Background(), admin.ID, 0, 10)
@@ -275,6 +335,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		"getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount", "deleteSteamAccount",
 		"getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs", "getInstanceTerminalOutput", "sendInstanceConsoleCommand",
 		"getMinecraftEnvironment", "getMinecraftCatalog", "deployMinecraftGame", "getMinecraftOperation",
+		"getMinecraftMaintenance", "searchMinecraftMods", "getMinecraftModVersions", "installMinecraftMod", "getMinecraftMaintenanceOperation", "cancelMinecraftMaintenanceOperation",
 		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "getNodeJavaInstallOperation",
 	} {
 		if !slices.Contains(tools, tool) {

@@ -226,6 +226,8 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 		"listMyAudit", "getMyAudit", "exportAudit", "listPanelLogs", "downloadPanelLog",
 		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "getNodeJavaInstallOperation",
 		"getMinecraftEnvironment", "getMinecraftCatalog", "deployMinecraftGame", "getMinecraftOperation",
+		"getMinecraftMaintenance", "searchMinecraftMods", "getMinecraftModVersions", "installMinecraftMod",
+		"getMinecraftMaintenanceOperation", "cancelMinecraftMaintenanceOperation",
 		"listGameDeploymentTypes", "getSteamDeploymentCatalog", "probeSteamDeployment", "deploySteamGame",
 		"maintainSteamGame", "getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount",
 		"deleteSteamAccount", "getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs", "getInstanceTerminalOutput", "sendInstanceConsoleCommand":

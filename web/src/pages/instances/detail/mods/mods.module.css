@@ -1,0 +1,97 @@
+.dialog :global(.semi-modal-content-animate-show),
+.dialog :global(.semi-modal-mask-animate-show) {
+  animation-duration: 250ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dialog :global(.semi-modal-content-animate-hide),
+.dialog :global(.semi-modal-mask-animate-hide) {
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dialog :global(.semi-modal-content-animate-show) {
+  animation-name: dialogEnter;
+}
+
+.dialog :global(.semi-modal-content-animate-hide) {
+  animation-name: dialogLeave;
+}
+
+@keyframes dialogEnter {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes dialogLeave {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.96); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog :global(.semi-modal-content) {
+    transform: none !important;
+  }
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.stack > dl {
+  margin: 0;
+}
+
+.stack code {
+  user-select: all;
+  font-variant-numeric: tabular-nums;
+}
+
+.line,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.line {
+  min-height: 32px;
+}
+
+.row {
+  border-top: 1px solid var(--semi-color-border);
+  padding-block: 12px;
+}
+
+.heading {
+  margin: 4px 0 8px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.grow {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.note {
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+}
+
+.stack :focus-visible {
+  outline: 2px solid var(--semi-color-primary);
+  outline-offset: -2px;
+}
+
+@media (max-width: 480px) {
+  .row > .grow {
+    flex-basis: 100%;
+  }
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/minecraftmarket"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
@@ -153,10 +154,15 @@ type Service struct {
 	steamBranchCancel       time.Duration
 	steamBranchPoll         time.Duration
 	steamBranchCleanupWG    sync.WaitGroup
+	minecraftMarket         minecraftModMarket
 }
 
 func New(db *store.Store, wire Gateway, history *audit.Store, logger *slog.Logger) *Service {
-	return &Service{db: db, wire: wire, history: history, logger: logger, now: time.Now}
+	return &Service{db: db, wire: wire, history: history, logger: logger, now: time.Now, minecraftMarket: minecraftmarket.New("")}
+}
+
+func (s *Service) ConfigureMinecraftMarket(curseForgeKey string) {
+	s.minecraftMarket = minecraftmarket.New(curseForgeKey)
 }
 func (s *Service) lock(key string) func() {
 	s.lockMu.Lock()

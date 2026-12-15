@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
@@ -157,6 +158,22 @@ func (s *Service) Call(ctx context.Context, node, plugin, action, requestID stri
 		return nil, errors.New("Agent 将预期的同步动作受理为任务，请按原请求编号核查")
 	}
 	return reply.GetOutput().AsMap(), nil
+}
+
+// 可能含临时凭据的发行地址仅发给本次实际取得的 TLS 连接。
+func (s *Service) PrepareMinecraftMod(ctx context.Context, node, requestID string, input map[string]any, private bool) (map[string]any, error) {
+	if !private {
+		return s.Call(ctx, node, Minecraft, MinecraftModsPrepare, requestID, input)
+	}
+	wire := New(func(ctx context.Context, id string, run func(store.Node, *agentclient.Client) error) error {
+		return s.access(ctx, id, func(n store.Node, c *agentclient.Client) error {
+			if !strings.HasPrefix(n.Endpoint, "https://") {
+				return errors.New("所选文件地址可能含临时凭据，不能发送到明文节点")
+			}
+			return run(n, c)
+		})
+	})
+	return wire.Call(ctx, node, Minecraft, MinecraftModsPrepare, requestID, input)
 }
 
 func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID string, input map[string]any) (string, error) {

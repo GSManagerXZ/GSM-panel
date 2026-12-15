@@ -168,6 +168,21 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 	if _, ok := property(t, deploy, "properties")["pathParams"]; ok {
 		t.Fatal("路径里没有模板参数的操作不应列出 pathParams")
 	}
+	mods := schemaOf(t, "installMinecraftMod")
+	fieldsMod := property(t, mods, "properties")
+	modBody := property(t, fieldsMod, "body")
+	if !member(mods["required"], "body") || !member(property(t, fieldsMod, "pathParams")["required"], "id") || modBody["additionalProperties"] != false {
+		t.Fatal(mods)
+	}
+	modFields := property(t, modBody, "properties")
+	if len(modFields) != 5 {
+		t.Fatal("安装只应接收原号、来源与发行标识，不能有下载 URL 或节点参数", modFields)
+	}
+	for _, name := range []string{"requestId", "source", "projectId", "versionId", "fileId"} {
+		if !member(modBody["required"], name) || property(t, modFields, name)["type"] != "string" {
+			t.Fatal(name, modFields)
+		}
+	}
 
 	power := schemaOf(t, "actOnInstancePower")
 	action := property(t, property(t, property(t, property(t, power, "properties"), "body"), "properties"), "action")

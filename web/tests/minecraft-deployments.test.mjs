@@ -258,6 +258,10 @@ test('向导步骤：Minecraft 没有 Steam 账户步骤，单节点隐藏目标
   assert.equal(visibleStepIndex(minecraftWizardSteps(true), 3), 1);
   assert.equal(visibleStepIndex(minecraftWizardSteps(false), 3), 2);
   assert.equal(visibleStepIndex(minecraftWizardSteps(true), 2), 0);
+  const page = readFileSync(new URL('../src/pages/deployments/GameDeployPage.tsx', import.meta.url), 'utf8');
+  // Semi 对每个直接子元素注入 stepNumber；Fragment 不能接收，也不能合并两步。
+  const steps = page.match(/<Steps\s[\s\S]*?<\/Steps>/)?.[0];
+  assert.doesNotMatch(steps, /<>|<([\w.]+\.)?Fragment\b/);
 });
 
 test('默认草稿：名称、内存与服务端选项取契约默认值，EULA 默认未勾选', () => {
@@ -563,6 +567,32 @@ test('运行环境：自动唯一候选不算显式选择，出现多个候选�
       '',
     /运行环境选择已变化/,
   );
+});
+
+test('版本详情返回的首帧：原生草稿切到唯一 Docker 环境，不等副作用写回', () => {
+  const base = minecraftDraftWithServerPort(draft(), 25566);
+  assert.equal(base.config.mode, 'native');
+  for (const [runtimes, javaMajor] of [[[RUNTIME_IMAGE], undefined], [undefined, 21], [null, 21], [[], 21]]) {
+    const state = resolveMinecraftRuntime({ runtimes, javaMajor, platform: 'linux' });
+    assert.equal(state.mode, undefined);
+    assert.equal(minecraftDraftWithRuntime(base, state.runtime, state.mode), base);
+  }
+  const state = resolveMinecraftRuntime({ runtimes: [RUNTIME_IMAGE], javaMajor: 21, platform: 'linux' });
+  const current = minecraftDraftWithRuntime(base, state.runtime, state.mode, state.explicit);
+  assert.equal(current.config.mode, 'docker');
+  assert.deepEqual(current.config.mounts, []);
+  assert.deepEqual(current.config.ports, [{ hostPort: 25566, containerPort: 25566, protocol: 'tcp' }]);
+  const built = buildMinecraftInput({
+    ...current, ...state, requestId: 'req-1', platform: 'linux', features: dockerFeatures(),
+  });
+  // TCP 为提交协议默认值，不重复发送。
+  assert.deepEqual(built.input?.instance.config.ports, [{ hostPort: 25566, containerPort: 25566 }], built.error);
+
+  const step = readFileSync(new URL('../src/pages/deployments/MinecraftServerStep.tsx', import.meta.url), 'utf8');
+  assert.match(step, /const runtimeDraft = minecraftDraftWithRuntime\(draft, runtime, mode, runtimeState.explicit\)/);
+  assert.match(step, /<InstanceConfigFields\s+mode=\{mode\}\s+value=\{runtimeDraft.config\}/);
+  assert.doesNotMatch(step, /\bdraft\.(config|stopInput)\b/);
+  assert.match(step, /buildMinecraftInput\(\{\s*\.\.\.runtimeDraft,/);
 });
 
 test('运行方式：切换运行环境时换算实例参数并补推荐停止输入', () => {
@@ -1204,7 +1234,8 @@ test('提交回执提示：HTTP 受理不等于节点已开始，按阶段区分
   assert.match(minecraftSubmitNotice(op(), '  ').text, /本次部署/);
 });
 
-test('任务中心：minecraft.install 显示正确中文分类', () => {
+test('任务中心：区分 Minecraft 服务端部署与模组插件安装', () => {
+  assert.equal(taskTypeLabel('minecraft.mod.install'), 'Minecraft 模组与插件安装');
   assert.equal(taskTypeLabel('minecraft.install'), 'Minecraft 服务端部署');
   assert.equal(taskTypeLabel(' minecraft.install '), 'Minecraft 服务端部署');
   // 既有 Steam 与未知类型不受影响

@@ -626,29 +626,20 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
               className={visibleStepIndex(stepNumbers, 1) > maxReachableIndex ? styles.stepLocked : undefined}
             />
           )}
-          {isMinecraft ? (
+          {isMinecraft ? null : (
             <Steps.Step
-              title="Minecraft 服务器与目录"
-              description={minecraftStepDesc}
-              status={step === 3 ? 'process' : 'wait'}
-              className={visibleStepIndex(stepNumbers, 3) > maxReachableIndex ? styles.stepLocked : undefined}
+              title="选择 Steam 账户"
+              description={accountStepDesc}
+              status={step > 2 && canNextFromAccount ? 'finish' : step === 2 ? 'process' : 'wait'}
+              className={visibleStepIndex(stepNumbers, 2) > maxReachableIndex ? styles.stepLocked : undefined}
             />
-          ) : (
-            <>
-              <Steps.Step
-                title="选择 Steam 账户"
-                description={accountStepDesc}
-                status={step > 2 && canNextFromAccount ? 'finish' : step === 2 ? 'process' : 'wait'}
-                className={visibleStepIndex(stepNumbers, 2) > maxReachableIndex ? styles.stepLocked : undefined}
-              />
-              <Steps.Step
-                title="可部署游戏"
-                description={gamesStepDesc}
-                status={step === 3 ? 'process' : 'wait'}
-                className={visibleStepIndex(stepNumbers, 3) > maxReachableIndex ? styles.stepLocked : undefined}
-              />
-            </>
           )}
+          <Steps.Step
+            title={isMinecraft ? 'Minecraft 服务器与目录' : '可部署游戏'}
+            description={isMinecraft ? minecraftStepDesc : gamesStepDesc}
+            status={step === 3 ? 'process' : 'wait'}
+            className={visibleStepIndex(stepNumbers, 3) > maxReachableIndex ? styles.stepLocked : undefined}
+          />
         </Steps>
       </nav>
 

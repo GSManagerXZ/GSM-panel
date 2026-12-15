@@ -72,6 +72,7 @@ type InstanceCapabilitiesView struct {
 }
 
 type View struct {
+	MinecraftCore   string                   `json:"minecraftCore,omitempty"`
 	MarketGameID    string                   `json:"marketGameId,omitempty"`
 	MarketGameName  string                   `json:"marketGameName,omitempty"`
 	SteamAccountID  string                   `json:"steamAccountId,omitempty"`
@@ -559,6 +560,11 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		return View{}, err
 	}
 	view := s.catalogView(r, admin, config, caps[r.NodeID])
+	if deployment, err := s.minecraftModDeployment(ctx, r); err == nil {
+		view.MinecraftCore = deployment.Minecraft.Core
+	} else if !errors.Is(err, ErrNotFound) {
+		return View{}, err
+	}
 	if err := s.steamProjection(ctx, &view, admin); err != nil {
 		return View{}, err
 	}

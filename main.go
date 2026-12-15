@@ -178,6 +178,7 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	nodeUpdates := nodeupgrade.New(data, history, nodeService.Access, signing, deployment)
 	agentWire := instancewire.New(nodeService.Access)
 	instanceService := instances.New(data, agentWire, history, logger)
+	instanceService.ConfigureMinecraftMarket(os.Getenv("GSM_PANEL_CURSEFORGE_API_KEY"))
 	if os.Getenv("GSM_STEAM_CM_DISABLE") != "1" {
 		cm := steampics.NewClient(steampics.Options{})
 		defer cm.Close()

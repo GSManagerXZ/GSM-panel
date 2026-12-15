@@ -120,6 +120,46 @@ func TestInstanceHTTPAssignmentBoundary(t *testing.T) {
 	if err := json.Unmarshal([]byte(do("GET", detail, "admin", "", "", 200)), &adminView); err != nil || adminView.Config["startCommand"] != secret || adminView.Config["program"] != nil {
 		t.Fatal("管理员详情未将已有原生程序回显为启动命令", adminView.Config, err)
 	}
+	const modOp = "50000000-0000-4000-8000-000000000004"
+	const maintenance = detail + "/minecraft/maintenance"
+	const receiptPath = detail + "/minecraft/operations/" + modOp
+	const bodyMod = `{"requestId":"50000000-0000-4000-8000-000000000005","source":"modrinth","projectId":"project","versionId":"version","fileId":"file"}`
+	node, err := db.Node(ctx, r.NodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modData, err := json.Marshal(instances.MinecraftModOperation{InstanceID: r.ID, NodeID: r.NodeID, OperationID: modOp, Status: "queued", TaskID: remote})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ClaimMinecraftMod(ctx, store.MinecraftModRow{ID: modOp, NodeID: r.NodeID, Registration: node.Registration, InstanceID: r.ID,
+		OwnerID: users["admin"].actor.ID, Status: "queued", Data: modData}, r.Provider, r.RemoteID, r.Version); err != nil {
+		t.Fatal(err)
+	}
+	do("GET", maintenance, "", "", "", 401)
+	do("GET", maintenance, "other", "", "", 404)
+	do("GET", maintenance, "assigned", "", "", 200)
+	do("GET", receiptPath, "other", "", "", 404)
+	if got := do("GET", receiptPath, "assigned", "", "", 200); strings.Contains(got, `"canCancel":true`) {
+		t.Fatal("同实例的他人任务不应具备取消能力", got)
+	}
+	do("POST", receiptPath+"/cancel", "assigned", "", origin, 403)
+	do("POST", detail+"/minecraft/mods", "assigned", bodyMod, "http://foreign.test", 403)
+	do("POST", detail+"/minecraft/mods", "assigned", bodyMod, origin, 400)
+	// 用本地夹具固定在已过期且仍含同一成员的状态，区分到期和撤销成员。
+	r.ExpiresAt = new(time.Now().Add(-time.Minute))
+	bExpired, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SaveInstance(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, bExpired); err != nil {
+		t.Fatal(err)
+	}
+	do("GET", maintenance, "assigned", "", "", 404)
+	do("POST", detail+"/minecraft/mods", "assigned", bodyMod, origin, 404)
+	if err = db.SaveInstance(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, b); err != nil {
+		t.Fatal(err)
+	}
 	entries, err := history.List(ctx, 0, 0, 100)
 	if err != nil || len(entries) != 0 {
 		t.Fatal("读取实例不应产生审计", err, len(entries))
@@ -129,6 +169,7 @@ func TestInstanceHTTPAssignmentBoundary(t *testing.T) {
 	do("PUT", detail+"/assignment", "admin", body, "http://foreign.test", 403)
 	do("PUT", detail+"/assignment", "admin", body, origin, 200)
 	do("GET", detail, "assigned", "", "", 404)
+	do("GET", receiptPath, "assigned", "", "", 404)
 	entries, err = history.List(ctx, 0, 0, 100)
 	if err != nil || len(entries) != 1 || entries[0].Operation != "setInstanceMembers" || entries[0].UserID != users["admin"].actor.ID {
 		t.Fatalf("实际分配变更没有且仅有一条管理员审计：%+v %v", entries, err)

@@ -20,6 +20,7 @@ func (s *Service) Run(ctx context.Context) {
 	files.Go(func() { s.runFileReceipts(ctx) })
 	files.Go(func() { s.runSchedules(ctx) })
 	files.Go(func() { s.runSteam(ctx) })
+	files.Go(func() { s.runMinecraftMods(ctx) })
 	defer files.Wait()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()

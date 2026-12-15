@@ -1307,6 +1307,99 @@ func (e MinecraftJdkSelectionKind) Valid() bool {
 	}
 }
 
+// Defines values for MinecraftMaintenanceFolder.
+const (
+	MinecraftMaintenanceFolderMods    MinecraftMaintenanceFolder = "mods"
+	MinecraftMaintenanceFolderPlugins MinecraftMaintenanceFolder = "plugins"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftMaintenanceFolder enum.
+func (e MinecraftMaintenanceFolder) Valid() bool {
+	switch e {
+	case MinecraftMaintenanceFolderMods:
+		return true
+	case MinecraftMaintenanceFolderPlugins:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftModCore.
+const (
+	MinecraftModCoreFabric MinecraftModCore = "fabric"
+	MinecraftModCoreForge  MinecraftModCore = "forge"
+	MinecraftModCorePaper  MinecraftModCore = "paper"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftModCore enum.
+func (e MinecraftModCore) Valid() bool {
+	switch e {
+	case MinecraftModCoreFabric:
+		return true
+	case MinecraftModCoreForge:
+		return true
+	case MinecraftModCorePaper:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftModOperationStatus.
+const (
+	MinecraftModOperationStatusCanceled     MinecraftModOperationStatus = "canceled"
+	MinecraftModOperationStatusFailed       MinecraftModOperationStatus = "failed"
+	MinecraftModOperationStatusInstalled    MinecraftModOperationStatus = "installed"
+	MinecraftModOperationStatusNeedsReview  MinecraftModOperationStatus = "needsReview"
+	MinecraftModOperationStatusNotPublished MinecraftModOperationStatus = "notPublished"
+	MinecraftModOperationStatusPreparing    MinecraftModOperationStatus = "preparing"
+	MinecraftModOperationStatusQueued       MinecraftModOperationStatus = "queued"
+	MinecraftModOperationStatusRunning      MinecraftModOperationStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftModOperationStatus enum.
+func (e MinecraftModOperationStatus) Valid() bool {
+	switch e {
+	case MinecraftModOperationStatusCanceled:
+		return true
+	case MinecraftModOperationStatusFailed:
+		return true
+	case MinecraftModOperationStatusInstalled:
+		return true
+	case MinecraftModOperationStatusNeedsReview:
+		return true
+	case MinecraftModOperationStatusNotPublished:
+		return true
+	case MinecraftModOperationStatusPreparing:
+		return true
+	case MinecraftModOperationStatusQueued:
+		return true
+	case MinecraftModOperationStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftModSource.
+const (
+	Curseforge MinecraftModSource = "curseforge"
+	Modrinth   MinecraftModSource = "modrinth"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftModSource enum.
+func (e MinecraftModSource) Valid() bool {
+	switch e {
+	case Curseforge:
+		return true
+	case Modrinth:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MinecraftOperationPhase.
 const (
 	MinecraftOperationPhaseCancelled      MinecraftOperationPhase = "cancelled"
@@ -1696,19 +1789,19 @@ func (e ProjectDockerImageId) Valid() bool {
 
 // Defines values for ProjectDockerImageStatus.
 const (
-	Installed  ProjectDockerImageStatus = "installed"
-	Missing    ProjectDockerImageStatus = "missing"
-	TagPresent ProjectDockerImageStatus = "tagPresent"
+	ProjectDockerImageStatusInstalled  ProjectDockerImageStatus = "installed"
+	ProjectDockerImageStatusMissing    ProjectDockerImageStatus = "missing"
+	ProjectDockerImageStatusTagPresent ProjectDockerImageStatus = "tagPresent"
 )
 
 // Valid indicates whether the value is a known member of the ProjectDockerImageStatus enum.
 func (e ProjectDockerImageStatus) Valid() bool {
 	switch e {
-	case Installed:
+	case ProjectDockerImageStatusInstalled:
 		return true
-	case Missing:
+	case ProjectDockerImageStatusMissing:
 		return true
-	case TagPresent:
+	case ProjectDockerImageStatusTagPresent:
 		return true
 	default:
 		return false
@@ -3903,6 +3996,9 @@ type InstanceView struct {
 	// MemberIds 仅超级管理：受配账号编号。
 	MemberIds *[]int64 `json:"memberIds,omitempty"`
 
+	// MinecraftCore 依据原部署绑定在已授权的实例详情显示入口；不是实时安装许可。
+	MinecraftCore *MinecraftModCore `json:"minecraftCore,omitempty"`
+
 	// Mode 保存配置的运行方式；未知值不能当作任一已知方式。
 	Mode string `json:"mode"`
 
@@ -4294,6 +4390,202 @@ type MinecraftJdkSelection struct {
 
 // MinecraftJdkSelectionKind 使用受管 JDK。
 type MinecraftJdkSelectionKind string
+
+// MinecraftMaintenance defines model for MinecraftMaintenance.
+type MinecraftMaintenance struct {
+	// Build 原部署的核心或加载器构建。
+	Build *string `json:"build,omitempty"`
+
+	// CanInstall 当前可请求安装；实际派发仍重新检查。
+	CanInstall bool              `json:"canInstall"`
+	Core       *MinecraftModCore `json:"core,omitempty"`
+
+	// Eligible 是否核实原部署及当前清单。
+	Eligible bool `json:"eligible"`
+
+	// Entries null 表示未核实；空数组表示已核实无 JAR。
+	Entries []struct {
+		// Installed 无法核实来源或文件身份时为 null。
+		Installed MinecraftModInstalled `json:"installed"`
+
+		// Name 目标目录中的 JAR 文件名。
+		Name string `json:"name"`
+
+		// Sha256 未核实时为空。
+		Sha256 string `json:"sha256"`
+	} `json:"entries"`
+
+	// Folder 由实际核心决定的目标子目录。
+	Folder *MinecraftMaintenanceFolder `json:"folder,omitempty"`
+
+	// InstanceId 面板实例编号。
+	InstanceId string `json:"instanceId"`
+
+	// InstanceName 目标实例的显示名称。
+	InstanceName *string `json:"instanceName,omitempty"`
+
+	// MinecraftVersion 原部署的 Minecraft Java 版本。
+	MinecraftVersion *string `json:"minecraftVersion,omitempty"`
+
+	// NodeId 实例绑定的实际节点编号。
+	NodeId string `json:"nodeId"`
+
+	// NodeName 目标节点的显示名称。
+	NodeName *string `json:"nodeName,omitempty"`
+
+	// Operations 此实例最近安装原操作，先列尚待查证的操作。
+	Operations []MinecraftModOperation `json:"operations"`
+
+	// Reason 不能安装时的可见原因。
+	Reason *string `json:"reason,omitempty"`
+
+	// RunningState 当前节点运行事实；无法读取时为 unknown。
+	RunningState string `json:"runningState"`
+
+	// Sources 面板可查询的官方来源，不代表每种来源均能安装。
+	Sources []MinecraftModSource `json:"sources"`
+}
+
+// MinecraftMaintenanceFolder 由实际核心决定的目标子目录。
+type MinecraftMaintenanceFolder string
+
+// MinecraftModCore defines model for MinecraftModCore.
+type MinecraftModCore string
+
+// MinecraftModDependency defines model for MinecraftModDependency.
+type MinecraftModDependency struct {
+	ProjectId MinecraftModIdentifier  `json:"projectId"`
+	VersionId *MinecraftModIdentifier `json:"versionId,omitempty"`
+}
+
+// MinecraftModFile defines model for MinecraftModFile.
+type MinecraftModFile struct {
+	// Blockers 安装阻塞原因；清空并不替代提交前节点核验。
+	Blockers []string `json:"blockers"`
+
+	// Conflicts 上游明确列出的不兼容项目或版本。
+	Conflicts []MinecraftModDependency `json:"conflicts"`
+	FileId    MinecraftModIdentifier   `json:"fileId"`
+
+	// Name 上游发行文件名称，不作为浏览器提供的安装路径。
+	Name string `json:"name"`
+
+	// Required 需逐个核实为已安装的必需依赖。
+	Required []MinecraftModDependency `json:"required"`
+
+	// Size 上游声明的文件大小，以字节计。
+	Size int64 `json:"size"`
+}
+
+// MinecraftModIdentifier defines model for MinecraftModIdentifier.
+type MinecraftModIdentifier = string
+
+// MinecraftModInstallInput defines model for MinecraftModInstallInput.
+type MinecraftModInstallInput struct {
+	FileId    MinecraftModIdentifier `json:"fileId"`
+	ProjectId MinecraftModIdentifier `json:"projectId"`
+
+	// RequestId 调用前生成并保存规范 UUID；也是原操作编号。
+	RequestId openapi_types.UUID `json:"requestId"`
+
+	// Source 默认 Modrinth；CurseForge 需授权官方 Key 和可核实的发行元数据。
+	Source    MinecraftModSource     `json:"source"`
+	VersionId MinecraftModIdentifier `json:"versionId"`
+}
+
+// MinecraftModInstalled defines model for MinecraftModInstalled.
+type MinecraftModInstalled struct {
+	FileId MinecraftModIdentifier `json:"fileId"`
+
+	// Name 已核实落盘的 JAR 文件名。
+	Name      string                 `json:"name"`
+	ProjectId MinecraftModIdentifier `json:"projectId"`
+
+	// Sha256 节点读回成品计算的 SHA-256；不证明代码可信。
+	Sha256 string `json:"sha256"`
+
+	// Source 默认 Modrinth；CurseForge 需授权官方 Key 和可核实的发行元数据。
+	Source MinecraftModSource `json:"source"`
+
+	// TaskId 首次确认该文件落盘的节点任务编号。
+	TaskId    string                 `json:"taskId"`
+	VersionId MinecraftModIdentifier `json:"versionId"`
+}
+
+// MinecraftModOperation defines model for MinecraftModOperation.
+type MinecraftModOperation struct {
+	// AlreadyInstalled 是否复用了身份和摘要均匹配的原有文件。
+	AlreadyInstalled *bool `json:"alreadyInstalled,omitempty"`
+
+	// CanCancel 为 true 才表示当前调用者可以请求取消；提交时仍按原任务与当前权限复核。
+	CanCancel *bool `json:"canCancel,omitempty"`
+
+	// CancelRequested 已记录取消意图，不等同于节点确认取消。
+	CancelRequested *bool                  `json:"cancelRequested,omitempty"`
+	FileId          MinecraftModIdentifier `json:"fileId"`
+	Installed       *MinecraftModInstalled `json:"installed,omitempty"`
+
+	// InstanceId 与原操作绑定的面板实例编号。
+	InstanceId string `json:"instanceId"`
+
+	// Message 已脱敏的当前状态、失败原因或查证说明。
+	Message *string `json:"message,omitempty"`
+
+	// NodeId 与原操作绑定的节点编号。
+	NodeId string `json:"nodeId"`
+
+	// OperationId 持久操作编号，与首次提交的 requestId 相同。
+	OperationId string `json:"operationId"`
+
+	// Phase 节点已确认的执行阶段，尚未取得时省略。
+	Phase     *string                `json:"phase,omitempty"`
+	ProjectId MinecraftModIdentifier `json:"projectId"`
+
+	// RequestId 原提交请求 UUID。
+	RequestId string `json:"requestId"`
+
+	// RestartRequired 已确认落盘，须在下一代启动才会尝试加载，不会自动启动。
+	RestartRequired *bool `json:"restartRequired,omitempty"`
+
+	// Source 默认 Modrinth；CurseForge 需授权官方 Key 和可核实的发行元数据。
+	Source MinecraftModSource `json:"source"`
+
+	// Status 安装操作状态；待核实不意味着允许重发。
+	Status MinecraftModOperationStatus `json:"status"`
+
+	// TaskId 原节点持久任务编号，尚未确认时省略。
+	TaskId    *string                `json:"taskId,omitempty"`
+	VersionId MinecraftModIdentifier `json:"versionId"`
+}
+
+// MinecraftModOperationStatus 安装操作状态；待核实不意味着允许重发。
+type MinecraftModOperationStatus string
+
+// MinecraftModProject defines model for MinecraftModProject.
+type MinecraftModProject struct {
+	// Description 官方市场的纯文本摘要。
+	Description string                 `json:"description"`
+	ProjectId   MinecraftModIdentifier `json:"projectId"`
+
+	// Source 默认 Modrinth；CurseForge 需授权官方 Key 和可核实的发行元数据。
+	Source MinecraftModSource `json:"source"`
+
+	// Title 官方市场显示的项目名称。
+	Title string `json:"title"`
+}
+
+// MinecraftModSource 默认 Modrinth；CurseForge 需授权官方 Key 和可核实的发行元数据。
+type MinecraftModSource string
+
+// MinecraftModVersion defines model for MinecraftModVersion.
+type MinecraftModVersion struct {
+	// Files 此版本的发行文件及各自安装条件。
+	Files []MinecraftModFile `json:"files"`
+
+	// Name 上游发行版本的显示名称。
+	Name      string                 `json:"name"`
+	VersionId MinecraftModIdentifier `json:"versionId"`
+}
 
 // MinecraftOperation defines model for MinecraftOperation.
 type MinecraftOperation struct {
@@ -6200,6 +6492,24 @@ type GetInstanceLogsParams struct {
 	AfterSeq *string `form:"afterSeq,omitempty" json:"afterSeq,omitempty"`
 }
 
+// SearchMinecraftModsParams defines parameters for SearchMinecraftMods.
+type SearchMinecraftModsParams struct {
+	// Source 要查询的官方市场；省略时使用 Modrinth。
+	Source *MinecraftModSource `form:"source,omitempty" json:"source,omitempty"`
+
+	// Query 按项目名称或关键词搜索，最多 256 个 UTF-8 字节；省略时浏览推荐结果。
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+}
+
+// GetMinecraftModVersionsParams defines parameters for GetMinecraftModVersions.
+type GetMinecraftModVersionsParams struct {
+	// Source 原搜索结果的官方来源；省略时使用 Modrinth。
+	Source *MinecraftModSource `form:"source,omitempty" json:"source,omitempty"`
+
+	// ProjectId 原搜索结果的官方项目编号，不用名称替代。
+	ProjectId MinecraftModIdentifier `form:"projectId" json:"projectId"`
+}
+
 // GetInstanceResourcesParams defines parameters for GetInstanceResources.
 type GetInstanceResourcesParams struct {
 	// RunId 详情返回的当前运行代次；服务端重新核对，不接受过期代次。
@@ -6403,6 +6713,9 @@ type MaintainSteamGameJSONRequestBody = SteamMaintenanceInput
 
 // SetInstanceGamePresetJSONRequestBody defines body for SetInstanceGamePreset for application/json ContentType.
 type SetInstanceGamePresetJSONRequestBody SetInstanceGamePresetJSONBody
+
+// InstallMinecraftModJSONRequestBody defines body for InstallMinecraftMod for application/json ContentType.
+type InstallMinecraftModJSONRequestBody = MinecraftModInstallInput
 
 // ActOnInstancePowerJSONRequestBody defines body for ActOnInstancePower for application/json ContentType.
 type ActOnInstancePowerJSONRequestBody = InstancePowerInput
@@ -6699,6 +7012,24 @@ type ServerInterface interface {
 	// GetInstanceLogs 读取普通进程日志
 	// (GET /api/v1/instances/{id}/logs)
 	GetInstanceLogs(c *gin.Context, id InstancePath, params GetInstanceLogsParams)
+	// GetMinecraftMaintenance 检查 Minecraft 模组安装条件与已装清单
+	// (GET /api/v1/instances/{id}/minecraft/maintenance)
+	GetMinecraftMaintenance(c *gin.Context, id InstancePath)
+	// InstallMinecraftMod 提交已停止 Minecraft 实例的单个 JAR 安装
+	// (POST /api/v1/instances/{id}/minecraft/mods)
+	InstallMinecraftMod(c *gin.Context, id InstancePath)
+	// SearchMinecraftMods 搜索实例适用的官方模组项目
+	// (GET /api/v1/instances/{id}/minecraft/mods/catalog)
+	SearchMinecraftMods(c *gin.Context, id InstancePath, params SearchMinecraftModsParams)
+	// GetMinecraftModVersions 读取指定 Minecraft 项目的发行文件
+	// (GET /api/v1/instances/{id}/minecraft/mods/versions)
+	GetMinecraftModVersions(c *gin.Context, id InstancePath, params GetMinecraftModVersionsParams)
+	// GetMinecraftMaintenanceOperation 按原编号核对 Minecraft 安装操作
+	// (GET /api/v1/instances/{id}/minecraft/operations/{operationId})
+	GetMinecraftMaintenanceOperation(c *gin.Context, id InstancePath, operationId string)
+	// CancelMinecraftMaintenanceOperation 请求取消原 Minecraft 安装
+	// (POST /api/v1/instances/{id}/minecraft/operations/{operationId}/cancel)
+	CancelMinecraftMaintenanceOperation(c *gin.Context, id InstancePath, operationId string)
 	// ActOnInstancePower 提交实例电源操作
 	// (POST /api/v1/instances/{id}/power)
 	ActOnInstancePower(c *gin.Context, id InstancePath)
@@ -8307,6 +8638,212 @@ func (siw *ServerInterfaceWrapper) GetInstanceLogs(c *gin.Context) {
 	}
 
 	siw.Handler.GetInstanceLogs(c, id, params)
+}
+
+// GetMinecraftMaintenance operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftMaintenance(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftMaintenance(c, id)
+}
+
+// InstallMinecraftMod operation middleware
+func (siw *ServerInterfaceWrapper) InstallMinecraftMod(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.InstallMinecraftMod(c, id)
+}
+
+// SearchMinecraftMods operation middleware
+func (siw *ServerInterfaceWrapper) SearchMinecraftMods(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchMinecraftModsParams
+
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", c.Request.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter source: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", c.Request.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter query: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SearchMinecraftMods(c, id, params)
+}
+
+// GetMinecraftModVersions operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftModVersions(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMinecraftModVersionsParams
+
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", c.Request.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter source: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "projectId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "projectId", c.Request.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftModVersions(c, id, params)
+}
+
+// GetMinecraftMaintenanceOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftMaintenanceOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftMaintenanceOperation(c, id, operationId)
+}
+
+// CancelMinecraftMaintenanceOperation operation middleware
+func (siw *ServerInterfaceWrapper) CancelMinecraftMaintenanceOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CancelMinecraftMaintenanceOperation(c, id, operationId)
 }
 
 // ActOnInstancePower operation middleware
@@ -10570,6 +11107,12 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/branches", wrapper.GetSteamBranches)
 	router.POST(options.BaseURL+"/api/v1/game-deployments/steam/probe", wrapper.ProbeSteamDeployment)
 	router.POST(options.BaseURL+"/api/v1/game-deployments", wrapper.DeploySteamGame)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/maintenance", wrapper.GetMinecraftMaintenance)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/mods/catalog", wrapper.SearchMinecraftMods)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/mods/versions", wrapper.GetMinecraftModVersions)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/mods", wrapper.InstallMinecraftMod)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/operations/:operationId", wrapper.GetMinecraftMaintenanceOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/operations/:operationId/cancel", wrapper.CancelMinecraftMaintenanceOperation)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/game-deployment", wrapper.MaintainSteamGame)
 	router.GET(options.BaseURL+"/api/v1/game-deployment-operations/:operationId", wrapper.GetSteamDeploymentOperation)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/steam-auth", wrapper.ListSteamAccounts)

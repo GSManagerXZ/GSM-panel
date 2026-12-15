@@ -1,5 +1,106 @@
 # GSManager 面板使用说明
 
+## 模组与插件：实例权限、原生方式切换和失败原因
+
+- **入口与权限：** 超级管理分配实例后，仍在有效分配期内的普通用户可从「实例详情 → 模组与插件」查询清单、搜索和安装适用的发行文件，按原编号核对同一实例的脱敏回执；只能取消本人发起且回执标有 `canCancel: true` 的任务。网页和 MCP 使用同一权限，没有额外开关。撤权或到期后不补派，不自动取消已下发的任务；由仍有权限的操作者按原号查证。游戏部署、节点插件管理和任意文件下发不在此权限内。
+- **普通原生 ↔ 原生 PTY：** 同一已登记实例、同一原生提供方及原工作目录可以换运行方式后使用模组。安装时仍需停服，节点会核对原程序、参数、JDK、目录身份及独占情况。原生与 Docker 互换、改到其他目录或实际数据挂载不一致不会放行。不需要为安装模组把同目录的 PTY 实例改回普通原生。弹窗打开和关闭有短过渡，尊重系统减弱动态效果设置。
+- **原操作查证：** `289e1b11-76d3-4f01-b571-6bb9fe6a497c` 已确认未发布并清理。`32b519da-b2d1-4568-9e43-1ae5fe645655` 是 Fractal Lightning 1.0.1（Minecraft 1.21.1/Fabric），不是原先的 Fairylights；公开发行文件的 SHA-512 与原请求一致，JAR 的 Fabric 描述标明 `environment: client`，不能安装到专用服务端。请选择支持服务端的 Fabric 发行文件，不要重投同一文件。本版给之后的同类失败显示明确原因，不重写保存的历史任务。
+
+**更新和回退。** 本批只更新独立 Panel（`0.1.8`／SQLite schema `1`，构建 `minecraft-mod-access-20261215`），不要求重装 Agent 插件。按[独立运行](#独立运行)保留原数据和配置，核对在途任务并正常停止旧 Panel 后更新；回退时同样保留数据，恢复上一批兼容程序。独立二进制不用于覆盖受管服务。
+
+| 本轮独立 Panel | SHA-256 |
+| --- | --- |
+| [Windows x86_64](<../dist/minecraft-mod-access-20261215/gsm-panel-windows-amd64.exe>) | `6526b543f901397c02f071972b6ac8f6a2e59f4b91f9e78bdc65023c74900c26` |
+| [Linux x86_64](<../dist/minecraft-mod-access-20261215/gsm-panel-linux-amd64>) | `e12fe319a67adc8d004f5efa06b7d6f18da593ce3b1a3334f8d09726855d466c` |
+
+**已构建交付，未做真实安装或浏览器验收。** Go 全量测试、`go vet`、撤权交错／原号恢复／普通原生与 PTY 切换回归 10 轮、前端 462 项逻辑测试、两套类型检查、正式 Host/Remote 构建和产物检查通过。真实环境只读核对原回执、节点实际运行方式及公开发行 JAR 描述，未执行 JAR、重发安装、改实例配置或部署本批 Panel。Windows 已核对 `release-info`，Linux 本机交叉构建并核对目标架构与摘要。
+
+## Linux Docker 模组发布和原任务恢复
+
+这个版本处理旧版在 Docker 辅助容器启动时被拒绝挂载、面板一直显示「原节点仍未能核实成品身份或清理结果」的情况。**要恢复已封存的旧操作，节点和 Panel 都要更新。** 节点使用 Linux x86_64 `minecraft.deployment 0.2.2` 与 `process.docker 0.2.16`，Panel 使用本节对应构建（`0.1.8`／SQLite schema `1`；与旧版本号相同，通过制品摘要区分）。更新前核对其他在途业务，不修改挂载目录权限、旧任务记录或租约，不手工移除辅助容器。
+
+更新就绪后，按原操作编号刷新任务。面板约每分钟检查一次，只对原安装和原查证均确认命中旧版未清理错误的记录发起一次补充查证；不会重新下载或派发安装。只有在原节点核实辅助容器未启动、未批准发布，且已确认清理后，原操作才显示为未发布。此时可在已停服的同一实例显式发起新的安装；结果仍待核实时不要重发。已落盘的其他 JAR 不受影响。挂载或目录身份被替换、文件同名时拒绝发布，不改目录权限。
+
+**更新入口。** Linux x86_64 受管部署将每套归档与各自同批入口放在同一目录，执行 `bash ./gsm-setup.sh`：Agent 选择更新两个插件（保留核心和已有网络/原生插件），Panel 包只更新面板。允许网页升级的受管面板也可通过「设置 → 升级/安装插件」上传同一签名面板包并核对预检。已有独立 Panel 按[独立运行](#独立运行)备份数据、核对在途操作，再以本批程序和原数据目录启动；不要用独立程序覆盖受管服务。
+
+| 本轮制品 | SHA-256 |
+| --- | --- |
+| [Linux Agent 签名增量](<../../GSM-agent/target/delivery/minecraft-mod-bind-20261215/linux/gsm-agent-linux-x86_64.tar.gz>) | `d373e99e1c4f4f62c4fe2ed138bb22bc7bfd53bbfa9edc13d0af3cfb8f0c0921` |
+| [Agent 同批入口](<../../GSM-agent/target/delivery/minecraft-mod-bind-20261215/linux/gsm-setup.sh>) | `eef4c442b3bd6005ec754fa551cca5779d6c712be032da20a5e993e36ece00e7` |
+| [Linux 受管 Panel 签名包](<../../GSM-agent/target/delivery/minecraft-mod-panel-recovery-20261215/linux/gsmanager-linux-x86_64.tar.gz>) | `36549ffe710199969ec46a909dc096367017919c37c3df9a609923291797de93` |
+| [Panel 同批入口](<../../GSM-agent/target/delivery/minecraft-mod-panel-recovery-20261215/linux/gsm-setup.sh>) | `eef4c442b3bd6005ec754fa551cca5779d6c712be032da20a5e993e36ece00e7` |
+| [Windows x86_64 独立 Panel](<../dist/minecraft-mod-docker-recover-20261215/gsm-panel-windows-amd64.exe>) | `564460d6af0cb2dadc5cb8113763871d7657f60ff7f96ccb77b8989d9899932b` |
+| [Linux x86_64 独立 Panel](<../dist/minecraft-mod-docker-recover-20261215/gsm-panel-linux-amd64>) | `3d95260412a71c7e9a04653694a47d0e71f80af6906811bd21c5c55d2467909d` |
+
+节点或面板需回退时，先核对原任务和临时容器，不能通过降级绕开仍未完成的发布。不要回退到本节替换的 `0.2.1`／`0.2.15` 组合来处理本故障；如需退回先前版本，应核实所有新路径的在途任务均已查清，以及原生或原本可写路径的适用范围。
+
+**隔离验收。** Linux x86_64 在 `192.168.10.66` 的独立目录，以专用 Docker 29.9.0、containerd 和 runc 1.5.2、与原镜像一致的根文件层运行离线夹具。用上述最终签名包解出的真实插件、UID/GID `65534:65534` 和 `root:root 0755` 的测试目录，复现旧版 runc FD 挂载 `invalid argument` 与 `Created` 零启动时间；切换新版后按原号得到 `notPublished` 并清理，同时验证目录替换被拒绝、同名文件不被覆盖、合法 JAR 落盘及原号摘要读回。用例 31.28 秒通过；独立引擎的容器列表为空，测试引擎、运行时、容器、临时挂载及目录均已清理；在役服务与原辅助容器状态未改。
+
+**其他验证与边界。** 本机 Agent 8 项模组单测、1 项 Worker 桥接测试和 Perl 语法检查通过；Panel 的原号恢复竞争回归连续 12 轮通过，Go 全量与 `go vet` 通过。签名、载荷及入口摘要已核对；受管 Panel 包内同摘要 Linux 二进制在隔离目录验证 `release-info`。离线夹具模拟任务宿主与下载字节，Docker 执行真实；未实际升级在役服务、未重发原操作、未实测浏览器、市场下载或游戏加载。
+
+## Linux Docker Minecraft 模组写入兼容性修复
+
+**历史制品：** 下列 Linux `0.2.1`／`0.2.15` 组合在 Docker 29.9.0 / runc 1.5.2 的真实节点上发现目录描述符源挂载不被接受，可能留下未启动容器和目录占用；处理此错误应使用[新版配套](#linux-docker-模组发布和原任务恢复)，不要重复安装下列历史包。
+
+Panel `0.1.8` / SQLite schema `1`（构建 `minecraft-mods-docker-write-20261215`）把无法写入模组目录、Docker 写入能力不可用与普通下载失败分开提示；已保存的历史任务不重写。**只换 Panel 不会修复节点写入权限。** 安装回执不明确时继续按原编号核对，不要直接重发。
+
+**节点更新。** 适用于已有 Agent ≥0.8.0 的 Linux x86_64 插件模式。先核对在途任务，将签名归档和同批入口置于同一目录，执行 `bash ./gsm-setup.sh`，成对更新 `minecraft.deployment 0.2.1` 和 `process.docker 0.2.15`。保留 Agent 核心、原有 `process.native`、`network.egress` 和 Docker 授权。无需改现有目录属主或权限，也无需迁移实例或换镜像。原生、PTY 和 Agent 本来可写的目录沿用原路径。核对两插件就绪后，保持实例停止，在「模组与插件」重新核对。确认原任务失败且未发布后，可显式发起新的安装；旧任务不自动重跑。
+
+**适用边界。** 仅在已有 Docker `mods/` 或 `plugins/` 目录拒绝 Agent 创建文件时才走替代写入，并再次核对原 Engine 和镜像 ID、现存停止容器及实际 `/data` 绑定。只挂载目标子目录与本任务只读 JAR，无网络、不运行 JAR、不覆盖已有文件。依赖本机 Docker 支持经目录描述符绑定，Linux 内核与目标文件系统支持相关目录核验、匿名暂存和原子硬链接，项目镜像提供 `/usr/bin/perl` 和 `/usr/bin/sha256sum`。无法核实挂载／用户映射或缺运行条件时明确失败，不扩大写入权限；发布结果不明时按原号查证。**回退**前须核对原任务并确认 helper 已清理、目录占用已解除，再用[前一批签名包和同批入口](#minecraft-java-模组与插件agent-交接)恢复这两个插件，不移除已落盘的 JAR。
+
+| Linux x86_64 节点制品（仅两个插件） | SHA-256 |
+| --- | --- |
+| [所有者签名增量包](<../../GSM-agent/target/delivery/minecraft-mod-writer-20261215/linux/gsm-agent-linux-x86_64.tar.gz>) | `424c0064b99068fa088d50c21ccc4073a84e46f77898c1f0396880556e432884` |
+| [同批安装入口](<../../GSM-agent/target/delivery/minecraft-mod-writer-20261215/linux/gsm-setup.sh>) | `eef4c442b3bd6005ec754fa551cca5779d6c712be032da20a5e993e36ece00e7` |
+
+**节点已构建交付，未实测。** 本机交叉构建，核对所有者签名、插件版本、ELF 目标、载荷及安装入口；Windows 本机运行的 8 项模组单测和 1 项 Worker 桥接测试通过，固定 Perl 程序语法检查通过。Linux 两插件单测与桥接测试仅交叉链接，未执行；其中包含用不同 UID 验证 `root:root 0755` 目录拒写后走受管发布的夹具，以及原子发布、不覆盖、取消和断线查证回归。未安装到在役节点，也未实测 Docker 描述符挂载、实际用户映射、真实市场下载或游戏加载。
+
+| 独立 Panel（仅更新失败提示） | SHA-256 |
+| --- | --- |
+| [Windows x86_64](<../dist/minecraft-mods-docker-write-20261215/gsm-panel-windows-amd64.exe>) | `01607db5b683344b154acca8e46388aa397ec15c3814675270c5f496946fb5a2` |
+| [Linux x86_64](<../dist/minecraft-mods-docker-write-20261215/gsm-panel-linux-amd64>) | `658226ae5249468368f87c812ea7076737155ec6196653dde3d967776c5d1888` |
+
+**面板已构建交付，未实测。** 复用上一批正式网页资源；Go 定向和全量测试、`go vet` 通过，回归覆盖新旧权限错误、Docker 写入能力缺失、普通下载失败不误判、原编号不重发和不回传原始错误。Windows 通过 `release-info` 核对，Linux 为本机交叉构建。已有独立部署按[独立运行](#独立运行)备份数据并核对在途任务后，用本批文件和原数据目录启动；回退可恢复上一批独立程序。不要直接覆盖受管服务。本批面板未部署；未启动服务或操作真实浏览器。
+
+## Minecraft Java 模组与插件安装
+
+1. 核对目标节点已更新并启用[本轮兼容插件](#minecraft-java-模组与插件agent-交接)。超级管理或有效受配用户打开「实例列表 → Minecraft Java 实例详情 → 模组与插件」；普通用户请使用[支持实例分配权限的 Panel](#模组与插件实例权限原生方式切换和失败原因)。单节点使用面板当前唯一登记；多节点使用实例原所属节点，不另选安装节点。支持本面板部署且能核实原任务与当前启动产物的 Fabric、Forge 服务端模组和 Paper 插件；原版、Bedrock、未核实的手工导入实例不开放安装。
+2. 核对节点、游戏版本、核心构建、运行状态和已安装清单。停服后点击「重新核对」，在 Modrinth 搜索并选中明确的项目、版本和单个 JAR。缺必需依赖时先逐个安装；已有冲突或同名文件不会覆盖。项目和发行元数据不是第三方代码安全证明，确认信任后才提交。配置授权官方 `GSM_PANEL_CURSEFORGE_API_KEY` 可查询 CurseForge；官方接口缺单个 JAR 的服务端兼容证据，本批不允许从该源安装，不使用代理或猜测下载地址。
+3. 在原实例内或任务中心保留操作编号，按原号查证。收到 202、进入队列或请求取消都不是终态；`installed` 和成品 SHA-256 只确认文件已落盘。Fabric/Forge 写入 `mods/`，Paper 写入 `plugins/`；不会执行 JAR 或自动开服。刷新、断开重连或回执未知时不要换号再发；`notPublished` 确认未发布后，可在排除原因后显式发起新操作。重新登记不会迁移原任务。存档备份和恢复不在本轮范围内。
+4. MCP 客户端先加载更新后的 `gsm-manager-mcp`，再读同一个面板的 `readMCPGuide` 第 5.1 节。用 `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions` 核对，确认后通过 `installMinecraftMod` 只提交一次；用 `getMinecraftMaintenanceOperation` 查询原 `requestId`。只有用户要求取消时才调用 `cancelMinecraftMaintenanceOperation`，继续以原号终态为准。
+
+**更新与回退。** Panel `0.1.8`、SQLite schema `1`、构建标识 `minecraft-mods-20261215`。独立面板以[独立运行](#独立运行)方式使用；已有独立部署先核对在途安装，再正常停止旧进程，用本批对应程序、原数据目录和原配置启动，不重新初始化。回退前核对原任务，再用上一批兼容面板程序；回退不会撤销节点已装的 JAR 或已提交的节点任务。本轮交付独立面板，不用它直接覆盖受管服务。节点按下节用已有原平台签名增量包和同批安装入口；本轮接入未重编 Agent。
+
+| 独立制品 | SHA-256 |
+| --- | --- |
+| [Windows x86_64 Panel](<../dist/minecraft-mods-20261215/gsm-panel-windows-amd64.exe>) | `e61d83f1535d7e7224bbd6aa13cc55ed03cd65ca4a38bf95dffb6f884d0d047f` |
+| [Linux x86_64 Panel](<../dist/minecraft-mods-20261215/gsm-panel-linux-amd64>) | `8eff05e3787fea3f491c9b8252f667955c3403831c858873eeb6de3dab8919ef` |
+| [DSH MCP 技能](<../dist/minecraft-mods-20261215/gsm-manager-mcp.skill>) | `9aa641cbbad7e996dff4f03ad63d4e906958190478cfffb9819ed7548d936596` |
+
+**已构建交付，未实测。** Windows 本机构建并核对制品版本和 schema，Linux 由本机交叉构建并核对目标元数据。全量 Go 测试与 `go vet`、前端 456 项逻辑测试、类型检查和正式 Host/Remote 构建通过。自动化夹具覆盖 Paper/PTY、Fabric/原生和 Forge/Docker 的原号查证、单/多节点绑定、旧插件降级、换登记不转交、权限、依赖与同名保护、取消、并发认领、一条任务卡和真实 MCP JSON-RPC 权限与回执。未访问真实市场、下载 JAR、连接在役节点、安装制品或打开真实浏览器运行流程；最终 Windows/Linux 的浏览器、节点下载和游戏加载验收由负责人安排。
+
+## Minecraft Java 模组与插件：Agent 交接
+
+本节为兼容节点制品与内部契约。本批 `minecraft-mods-20261215` 适用于已有 Agent ≥0.8.0 的 Windows/Linux x86_64 插件模式。归档和入口同目录，Windows 双击 `gsm-setup.exe`，Linux 执行 `bash ./gsm-setup.sh`。先结束在途部署和维护，用现有安装的离线组件更新/补装并启用 `network.egress 0.1.1`、`process.native 0.3.9`、Linux 的 `process.docker 0.2.14` 和 `minecraft.deployment 0.2.0`。Minecraft 仍为选装。核对实际就绪版本；旧 Runner 正持有游戏时不要强停，待排空后重载。Linux 的安装任务需两种提供方都能排除目录重叠；仅原生目标不要求手动创建 Docker 容器。此插件增量包不含核心，不用于首装或标准部署模式的离线整套覆盖。回退前先核清原任务及占用，再回退 Minecraft、最后按依赖关系回退其余插件；不删除游戏、已装 JAR、部署及查证记录。
+
+**交接给 Panel 后端的节点动作（不是浏览器或 MCP 参数）。** 用 `ListCapabilities` 确认上述版本和动作，`PluginService/Invoke` 调用 `minecraft.deployment`。单节点锁定唯一登记，多节点锁定实例原登记。Panel 负责超级管理授权、成功部署操作和已创建实例 ID 的归属、当前 `instance.get` 状态、上游授权与兼容元数据；不把任意导入的定义、同名实例或预设当部署证据。换登记不移交任务。以下异步动作分别用独立 `request_id`，返回任务号后由 `TaskService/GetTask` 查终态，不能当作业务成功。
+
+1. **异步 `mods.list {target}`**。`target` 为 `{instanceId,revision,deploymentTaskId,mode,directory,core,minecraftVersion,build}`；两个 ID 是节点实例及原成功 `deployment.run` 的 UUID，`revision` 为当前正整数十进制字符串，`mode` 为 `native/pty/docker`，目录为原宿主绝对路径，`core` 为 `paper/fabric/forge`，版本和构建用原回执非空字符串。该动作核对节点部署记录、原任务与启动产物摘要，返回 `{target,folder,snapshot,entries}`；它不证明实例已停止。`entries[]` 包含 `name,sha256,installed`，非受管或身份、摘要未匹配时 `installed:null`，链接或超限文件不跟随、摘要为空。清单不截断，超过 1024 个 JAR 或任务回执上限时明确失败。
+2. **同步 `mods.prepare {target,snapshot,requestId,file,url}`**。提交前由后端重新查官方 API，确认允许下载、依赖和已知冲突；只交付最终 HTTPS 文件地址，不带供应商 API Key、Cookie 或额外请求头，含临时凭据的地址仅经已核验 TLS 发送。`requestId` 是稍后安装的节点请求号；`file` 必填 `source`（`modrinth/curseforge`）、`projectId,versionId,fileId`（1–128 位字母数字或 `._+-`；无独立上游文件 ID 可用该文件 SHA-512 十六进制）、`name`（单个 JAR 文件名）、`size`（字节，1–268435456）、`algorithm`（按上游最强可用选 `sha512/sha256/sha1`）、`digest`（十六进制）、`minecraftVersion,loader`（与目标版本和核心一致）、`serverSide:true`、`required,conflicts`（同源 `[{projectId,versionId?}]`，各至多 128，空也要传）。不清楚兼容性时不能填 true；必需依赖按已核实项目及可选版本匹配，未知文件不能充当满足证据。地址只在 Worker 内存中使用，返回 `{ticketId,expiresInSeconds:120}`；过期、已消费或 Worker 换代后不可用。
+3. **异步 `mods.install {ticketId}`**，外层 `request_id` 必须等于准备时的 `requestId`，持久入参不传 URL。面板先记原操作与请求键，再派发一次。阶段 `checking/downloading/verifying/publishing`。在本节点部署锁及跨进程实例/目录占用下，核对原修订、停止态、实际启动定义、受管 JDK 或 Engine、`/data` 绑定与现有容器 Inspect；不能核实与部署启动定义一致的自定义命令不安装。安装期间不要用外部工具改目录或启动容器。出站按每跳公网 HTTPS 实际拨号核对，超时 180 秒；检查大小、上游摘要、JAR 结构与加载器描述。仅同目录暂存、硬链接原子不覆盖发布并读回，要求文件系统支持硬链接；Linux 需要通常的 `/proc/self/fd`。Paper 写 `plugins`，Fabric/Forge 写 `mods`。同名同实体复用，不覆盖或升级。成功回执 `status:installed,taskId,requestId,target,folder,installed,alreadyInstalled,restartRequired`；`installed` 为 `{taskId,source,projectId,versionId,fileId,name,sha256,identity}`，复用时内层任务号可为原安装号。核对外层原号、实例、文件与本地 SHA-256；**只证明文件已落盘**，不会执行 JAR 或自动开服。摘要不代表第三方代码可信。
+4. **取消与恢复**。`CancelTask` 仅为请求，提交前确认未发布且清理完成才算取消。断线先按原 `(minecraft.deployment,mods.install,request_id)` 或 `taskId` 查询，不重发安装。原任务已终态但丢失回执、结果未知或需核对成品时，另起异步 `mods.reconcile {taskId,requestId}`，两个字段均指原安装。只查原节点私有日志、目录与成品身份和摘要，清理可证明归属的暂存并释放原占用，不下载、不补写、不改框架原任务。核实 `installed` 才确认落盘，`notPublished` 且清理完成才允许显式新操作；`needsReview`、`[MC_MOD_REVIEW]` 或无法核对时保留待查。`[MC_MOD_INPUT]` 是准备参数错误，`[MC_MOD_CHECK]` 需核实原任务及具体检查原因后再操作。任务查询、清单和普通回执不需要 URL，禁止把原始地址记入日志、审计或任务卡。
+
+**节点制品 `minecraft-mods-20261215`（x86_64，仅插件增量）。**
+
+| 制品 | SHA-256 |
+| --- | --- |
+| [Windows 签名增量包](<../../GSM-agent/target/delivery/minecraft-mods-20261215/windows/gsm-agent-windows-x86_64.zip>) | `b92cef9b277263bc2e62bf2495254a035ecb95f83a8d81da3e6a656ad6a86dce` |
+| [Windows 同批入口](<../../GSM-agent/target/delivery/minecraft-mods-20261215/windows/gsm-setup.exe>) | `5238ea31ebbb2fbf100b86c25b26b2f2182114b1f2bb191f4dbbd50bdf7a9cea` |
+| [Linux 签名增量包](<../../GSM-agent/target/delivery/minecraft-mods-20261215/linux/gsm-agent-linux-x86_64.tar.gz>) | `9c57489c998720b012c94a6791425949b42c79c313ee9c9c0573ca63cae5b7e9` |
+| [Linux 同批入口](<../../GSM-agent/target/delivery/minecraft-mods-20261215/linux/gsm-setup.sh>) | `5d40b97bce281db92e34a709fa998fd8c2608798bc6142aeed8b1f670234e7d4` |
+
+**节点交接已构建交付，未实测。** 交接时已在本机核对两包的所有者签名、组件版本、载荷、PE/ELF 架构及入口内的安装程序；本次 Panel 接入复核了四个交接文件的 SHA-256。交接时 Windows 受影响的 Rust 测试 194 项通过、7 项原标记忽略，含 SDK 帧隔离 Worker 安装、再装不重下、丢失回执后原号核对、三种核心文件发布、目录替换与链接、摘要与依赖、写入失败、提交前取消、原生及 PTY 启动与维护争用。出站插件 Go 测试和 `go vet` 通过。Linux 插件及 Docker Engine 夹具已交叉编译链接，未运行。未连接在役节点、实装更新、访问真实市场、运行游戏或做实际单/多节点与浏览器验收。
+
 ## MCP 部署原生 Minecraft Java
 
 1. 超级管理从 DSH 加载 `gsm-manager-mcp`，调用同一个 GSManager MCP 连接的 `readMCPGuide`。技能可从下表下载，将其中的 `gsm-manager-mcp` 目录放到 DSH 用户技能目录 `~/.dsh/skills/`；指南随面板提供，覆盖此构建的全部 100 个 MCP 工具。每个新会话或切换面板时先读目标版本的指南。
@@ -181,6 +282,20 @@ Panel `0.1.8`、SQLite schema `1`、升级协议 `1`，构建标识 `node-file-t
 - **在第 3 步选择环境。** 超级管理打开「游戏部署 → Minecraft Java」；单节点直接使用当前绑定目标，多节点先选择节点。选原版、Paper、Fabric 或 Forge 后选择版本与构建。只有能核实该构建所需 Java 主版本时才能提交，缺确切上游元数据的构建不会猜测兼容性。与所需 Java 匹配且只有一个环境时可自动选中；有多个时须明确选择。受管 JDK 在 Windows 默认原生 PTY，Linux 默认普通原生；节点同时支持两种方式时可改选。镜像只对应 Docker。
 - **按现有实例方式填写配置。** 使用独立部署目录，保留节点、JVM 内存、服务端选项和 [Minecraft EULA](https://aka.ms/MinecraftEULA)。推荐启动命令根据实际产物生成；选择自定义时只影响实例之后启动，不改变安装器命令，命令中写的 JVM 参数优先。Docker Bridge 默认将服务端 TCP 端口映射到同号宿主端口，可用节点端口池；切到 Host 前必须移除映射。部署目录固定可写挂到 `/data`，额外挂载不能覆盖它。节点和面板核实名字、停止状态及配置后才发布实例，部署不会启动服务器。如果任务提示保留了 `server.properties`，请在启动前核对实际监听端口以及其他配置。
 - **失败、升级和回退。** 「待核查」时在部署页或任务中心按原编号查，不另发请求。Linux 历史失败 `c76ba5ec-fdc7-4d62-af79-093d1f5b0f04` 是旧插件解压 Temurin JRE TAR 时拒绝合法归档内相对链接，未发出实例保存；新插件修复旧归档路径，但不重试原任务或清理原目录。升级时先核对在途操作并备份面板数据。节点用同平台增量包和同批入口，在「安装 / 更新组件」选择对应插件；独立 Panel 按[独立运行](#独立运行)替换同平台程序，保留数据目录和网络配置，不直接覆盖受管服务。确认本批任务终结后才考虑回退，旧 Panel 无法核对本批新版在途收据。回退不会撤销既有文件、实例或镜像更新。
+
+### 选版本时的页面崩溃修复
+
+- 从「游戏部署 → Minecraft Java」重开向导。单节点沿用自动绑定的目标，多节点先选择节点。版本详情返回并自动选中唯一 Docker 镜像时，运行参数、端口预览和提交立即使用同一份 Docker 配置，不再把原生配置交给 Docker 表单。默认桥接 TCP 端口和显式空映射的语义不变；同时修复共享部署步骤条给 Fragment 注入 `stepNumber` 的警告。
+- 修复仅需更新 Panel，不需要更新 Agent、插件、JDK 或镜像。开发模式刷新原 Vite 页面并重开向导。独立版先核对在途任务、正常停止旧 Panel 并备份数据目录，再按[独立运行](#独立运行)使用同平台新版和原数据目录、原网络配置，不重新初始化。需回退时按同样方式恢复上一批兼容 Panel；独立程序不是受管离线更新包，不直接覆盖系统服务。
+
+构建标识 `minecraft-version-render-20261215`，Panel `0.1.8`、SQLite schema `1`。
+
+| 平台 | 独立 Panel | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Panel EXE](<../dist/minecraft-version-render-20261215/gsm-panel-windows-amd64.exe>) | `cdcfef2dfca960539b538d016a0f98e42f67d4d704b514cf6bda4f15a73bc322` |
+| Linux x86_64 | [Panel ELF](<../dist/minecraft-version-render-20261215/gsm-panel-linux-amd64>) | `a02db89d30bbbed83c99b5b5a6e2c60ada009c33830eeb7987c198a55597b408` |
+
+**已构建交付，未实测。** 前端 167 项定向测试、类型检查和 Host/Remote 正式构建通过。夹具在不等待副作用的首帧复现旧错误并核对修复，覆盖版本详情未就绪、无候选、唯一 Docker 镜像与对应的默认端口。后端目录与环境既有契约回归、嵌入资源源码指纹检查通过；核对了两平台构建元数据、SHA-256 和 Windows `release-info`。未启动面板或浏览器、未连接节点部署；任务中心 WebSocket 清理逻辑未改动。
 
 ### 本批节点增量包与安装入口
 
@@ -1412,6 +1527,7 @@ chmod +x ./gsm-panel-linux-amd64
 | `GSM_PANEL_TRUSTED_PROXIES` | 未设置 | 逗号分隔的明确代理 IP 或网段，供审计识别请求 IP；不影响登录、同源校验或授权。 |
 | `GSM_PANEL_AUDIT_RETENTION_DAYS` | `7` | 操作审计保留期，按连续 24 小时计；接受 1 至 3650 天。 |
 | `GSM_PANEL_LOG_RETENTION_DAYS` | `30` | 后端日志保留的 UTC 自然日数量（含当天）；接受 1 至 3650 天。 |
+| `GSM_PANEL_CURSEFORGE_API_KEY` | 未设置 | 可选授权官方 Key，仅供面板后端查询 CurseForge；不会发送给节点，本批不支持从该源安装。 |
 
 例如在 PowerShell 中指定独立数据目录：
 

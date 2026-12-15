@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
@@ -65,6 +67,7 @@ type Caps struct {
 	ByMode                map[string]ModeCaps `json:"byMode"`
 	DirectoryGeneration   string              `json:"-"`
 	actions               map[string]map[string]*pb.Action
+	pluginVersions        map[string]string
 	inventory             *pb.PluginInventory
 }
 
@@ -132,9 +135,91 @@ func (c Caps) SupportsAction(plugin, action string, asynchronous bool) bool {
 }
 
 const (
-	Minecraft       = "minecraft.deployment"
-	MinecraftDeploy = "deployment.run"
+	Minecraft              = "minecraft.deployment"
+	MinecraftDeploy        = "deployment.run"
+	MinecraftModsList      = "mods.list"
+	MinecraftModsPrepare   = "mods.prepare"
+	MinecraftModsInstall   = "mods.install"
+	MinecraftModsReconcile = "mods.reconcile"
 )
+
+func stableVersionAtLeast(version string, minimum [3]uint64) bool {
+	version, _, _ = strings.Cut(version, "+")
+	parts := strings.Split(version, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	var parsed [3]uint64
+	for i, part := range parts {
+		v, err := strconv.ParseUint(part, 10, 64)
+		if err != nil || strconv.FormatUint(v, 10) != part {
+			return false
+		}
+		parsed[i] = v
+	}
+	return slices.Compare(parsed[:], minimum[:]) >= 0
+}
+
+func (c Caps) SupportsMinecraftUnstartedWriterRecovery() bool {
+	return c.OS == "linux" && stableVersionAtLeast(c.pluginVersions[Minecraft], [3]uint64{0, 2, 2}) &&
+		stableVersionAtLeast(c.pluginVersions[Docker], [3]uint64{0, 2, 16}) && c.SupportsAction(Minecraft, MinecraftModsReconcile, true)
+}
+
+func (c Caps) MinecraftModsProblem() string {
+	if !stableVersionAtLeast(c.inventory.GetAgentVersion(), [3]uint64{0, 8, 0}) {
+		return "未核实节点 Agent 至少为 0.8.0，请检查或更新节点"
+	}
+	plugins := []struct {
+		id      string
+		minimum [3]uint64
+	}{
+		{Minecraft, [3]uint64{0, 2, 0}}, {Native, [3]uint64{0, 3, 9}},
+	}
+	if c.OS == "linux" {
+		plugins = append(plugins, struct {
+			id      string
+			minimum [3]uint64
+		}{Docker, [3]uint64{0, 2, 14}})
+	}
+	for _, plugin := range plugins {
+		if _, ready := c.actions[plugin.id]; !ready {
+			return c.unavailable(plugin.id)
+		}
+		if !stableVersionAtLeast(c.pluginVersions[plugin.id], plugin.minimum) {
+			return plugin.id + " 版本不兼容，请更新节点插件"
+		}
+	}
+	// network.egress 是桥接插件，不一定发布外部动作。
+	const network = "network.egress"
+	ready := false
+	for _, item := range c.inventory.GetInstalled() {
+		if item.GetMetadata().GetPluginId() != network {
+			continue
+		}
+		if reason := pluginProblem(item.GetProblem()); reason != "" {
+			return network + "：" + reason
+		}
+		if !item.GetEnabled() {
+			return network + " 已安装但未启用"
+		}
+		if !stableVersionAtLeast(item.GetMetadata().GetVersion(), [3]uint64{0, 1, 1}) {
+			return network + " 版本不兼容，请更新节点插件"
+		}
+		if item.GetWorkerGeneration() == 0 {
+			return network + " 已启用但未就绪"
+		}
+		ready = true
+		break
+	}
+	if !ready {
+		return c.unavailable(network)
+	}
+	if !c.SupportsAction(Minecraft, MinecraftModsList, true) || !c.SupportsAction(Minecraft, MinecraftModsPrepare, false) ||
+		!c.SupportsAction(Minecraft, MinecraftModsInstall, true) || !c.SupportsAction(Minecraft, MinecraftModsReconcile, true) {
+		return "Minecraft 模组动作不兼容，请更新节点插件"
+	}
+	return ""
+}
 
 func (c Caps) canCreateWithID(provider string) bool {
 	id := property(c.actions[provider]["instance.save"].GetInputSchema().AsMap(), "createId")
@@ -229,10 +314,11 @@ func declaredCapabilities(ctx context.Context, client *agentclient.Client) (Caps
 		return Caps{}, nil, errors.New("Agent 未返回实例能力清单")
 	}
 	c := Caps{Modes: []string{}, Limits: []string{}, Images: []string{}, Reasons: []string{},
-		ByMode: map[string]ModeCaps{}, actions: map[string]map[string]*pb.Action{}}
+		ByMode: map[string]ModeCaps{}, actions: map[string]map[string]*pb.Action{}, pluginVersions: map[string]string{}}
 	streams := map[string][]string{}
 	for _, plugin := range list.GetPlugins() {
 		id := plugin.GetPluginId()
+		c.pluginVersions[id] = plugin.GetPluginVersion()
 		streams[id] = plugin.GetStreamingMethods()
 		c.actions[id] = map[string]*pb.Action{}
 		for _, action := range plugin.GetActions() {

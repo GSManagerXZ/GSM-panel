@@ -20,13 +20,93 @@
 
 **唯一 Web 升级入口**：面板和节点都从「设置 → 升级/安装插件」进入，按同一发行包清单识别目标。后续节点页面与任务中心不另设上传或升级操作。现有统一安装入口仍负责本机首装、离线更新和故障恢复，不另做安装器。
 
-## 本轮：MCP 部署 Minecraft Java 与必读技能
+## 本轮：Minecraft 模组权限、原生方式切换和校验提示
 
-- 超级管理通过 `/mcp` 以 API Key 调用已有 Minecraft 环境、目录、部署与回执，及节点 JDK 清单/发行项/安装。单节点使用已核实的唯一目标，多节点显式指定，切换后重新查环境和版本。原生以匹配 Java 主版本的受管 JDK 绑定 `native` 或 `pty`，明确同意 EULA 并核对独立目录；部署成功只登记停止态，开服复用电源、原回执和日志/终端工具。不给浏览器新增入口，MCP 不新增卸载、镜像安装或星辰密钥工具。
-- 复用 Panel REST、权限、现有 Agent 插件及持久任务，不改 Agent/Runner、公共协议、数据库 schema 或下载方式。新增同源体系下的只读 JDK 原安装回执查找，按发起人、节点、当前登记、原请求号与安装类型核对；不依赖最近 25 条历史列表，不派发任务。断线只按原号查询；保留 `needsReview`，不重试不明写入。
-- 审计沿用 `installJavaJdk`、`deployMinecraftServer` 和实例电源动作，记录原操作者、确认的目标和真实结果，MCP 写入标注来源；不存凭据、命令、原始响应，读取不审计。技能 `gsm-manager-mcp` 和工具描述明确要求模型先读 `readMCPGuide`，在线指南覆盖所有 MCP 能力；不把模型遵从当作认证或权限机制。
-- 验证真实 MCP JSON-RPC 转发的权限、输入、原号回执和审计，以及单节点与不同节点隔离、既有部署/安装并发回归和指南覆盖；交付 Windows/Linux x86_64 独立 Panel、目标 Linux x86_64 的签名面板升级包与配套入口及技能。不更新在役面板、不执行真实下载或启动游戏。
-- **已构建交付，未实测。** 制品、摘要、更新/回退和验证边界见[使用说明](usage.md#mcp-部署原生-minecraft-java)。后续新增面板业务必须同步适配 MCP，见[面板项目规则](../AGENTS.md#架构与安全边界)。
+**已核实。** 旧操作 `289e1b11-76d3-4f01-b571-6bb9fe6a497c` 已由新版插件按原号回收，Panel 保存 `notPublished`。新操作 `32b519da-b2d1-4568-9e43-1ae5fe645655` 是不同的发行文件：Fractal Lightning 1.0.1（Minecraft 1.21.1 / Fabric），公开发行标注客户端必需、服务端可选，但与原请求 SHA-512 相符的 JAR 声明 `environment: client`，已有模组 ID。节点在发布前拒绝，是预期校验；Panel 通用故障提示误指向目录、网络、权限等不相关原因。
+
+**原生方式切换。** 实例 `c1bb365d-6b44-4b06-bdeb-9124280336d4` 首装 `native`，当前 `pty`；原部署回执与节点实时定义的目录、程序、参数和受管 JDK 配置一致。Panel 将两种方式误作不同提供方，在清单请求前给出挂载通用错误。允许同一原生提供方、同一原实例的 `native` 与 `pty` 双向切换，传实际模式和当前修订；Agent 原有停服、程序/参数/JDK、目录身份和独占核对照常进行。目录或运行提供方变化仍拒绝，分别给出明确原因；不把 Docker 与原生互换视为等价。
+
+**权限与入口。** 负责人明确允许普通用户在仍有分配权限且未过期的实例使用既有「模组与插件」入口。单/多节点都绑定实例原登记、默认原有市场，不能自选节点或目录。Web、REST、MCP 共用 `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions`、`installMinecraftMod`、`getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation`。普通用户可看受配实例脱敏回执并取消本人符合条件的在途安装；超级管理可取消该实例任一符合条件的操作。用响应的 `canCancel` 呈现，不暴露操作者标识或节点名册。只放开此业务，普通用户仍不能部署游戏、装节点插件或指定任意 JAR/URL。模组可能在下次开服以游戏进程身份执行；保留停服、匹配官方发行、依赖、摘要、JAR、同名和目录核验，不绕过任何 Agent 边界。
+
+**边界与回归。** 复用已有分配、到期、会话和实例版本核对；准备、派发及取消前重新授权。被收回前已派发的任务继续按原号核实，不因撤权自动重跑、取消或移除成品。复用 `installMinecraftMod`、`cancelMinecraftMaintenanceOperation` 审计码、原操作者/实例/目标和结果，不把只读请求记为业务操作。测试普通用户受配/未分配/到期、他人任务取消、准备期间撤权交错、原号去重、单/多节点和 REST/MCP 边界。只映射已有 Fabric 校验原因，用固定中文提示失败阶段及如何换选；不猜测客户端专用还是缺少 ID、不回传底层原文、不重写历史任务。源码和配套 Web 随本机 Windows/Linux x86_64 独立 Panel 交付，不更新在役服务或重发真实安装。
+
+**弹窗与交付。** 复用该处现有 Semi Modal 的开关和焦点处理，加短过渡；退出时保留画面但停止轮询，不允许迟到的核对触发安装，减弱动态效果时取消缩放。已构建交付，真实安装和浏览器观感未验收，制品与证据见[使用说明](usage.md#模组与插件实例权限原生方式切换和失败原因)。
+
+## 既有状态：Linux Docker 模组发布挂载兼容与原任务恢复
+
+**状态：已构建，隔离 Docker 离线验收通过。** 节点最终签名包、Panel 配套、验收边界和回退统一见[使用说明](usage.md#linux-docker-模组发布和原任务恢复)。未更新在役服务，也未操作原任务。
+
+**故障证据。** `289e1b11-76d3-4f01-b571-6bb9fe6a497c` 的节点安装 `b631c151-85b7-4acb-bd39-5799c01ff872` 已下载并验证 JAR，发布记录停在 `prepared`，没有成品。原 helper 有准确 ID、属于原 Engine 且一直为 `Created`，`StartedAt` 为零；实际 Docker/runc 在启动时拒绝将 `/proc/<pid>/fd/<fd>` 绑定到 `/data`，返回 `invalid argument`。旧恢复错误地要求先取得启动代次，导致未运行的 helper、暂存及目录租约残留；面板把第一次查证失败封存。不要重发安装、手改记录、清理在役目标或伪报回退。
+
+**实施边界。** 纯业务插件适配：在已核实原实例、镜像、停止状态与维护租约的前提下，改用 Engine 支持的规范路径、关闭递归和宿主挂载传播，保留打开的句柄用于门禁；原隔离 helper 在任何写入前核对实际挂载的设备/索引节点、目录 UID/GID 与输入 JAR 身份，提交许可前宿主再次核对原目录、挂载和占用。只映射目标子目录和一个只读输入，保持原子不覆盖、无网络、无新增能力、不执行 JAR、不变更目录权限。拒绝替换、符号链接、额外挂载、身份映射不符；不改框架、SDK、公共 Protobuf、宿主权限或游戏镜像。代价是引擎与文件系统仍须支持最小绑定及匿名暂存；不满足时明确失败，不退回粗放写入。
+
+**旧任务恢复。** 只在同一 Engine、准确容器 ID/镜像/标签/任务归属、未运行且无启动代次和未批准发布均可核实时，清理原 `Created` helper、确认删除，原任务收敛为未发布并解除占用。不能核实的旧或已可能提交的任务保持待查，不允许清理其他对象。单/多节点均保持原登记与既有授权；面板每分钟检查已封存的 Docker 操作，只有原登记两插件分别达到 `minecraft.deployment 0.2.2`、`process.docker 0.2.16` 且原安装和原查证均报告旧版未清理错误时，才持久化补充查证任务号并至多派发一次 `mods.reconcile`。沿用原操作和公开只读查证接口，不重发 `mods.install`、不清除历史、不为新节点执行、不改变普通用户权限。SQLite 版本比较防止多面板重复派发，后续查证丢回执只按补充任务号读取。
+
+**本轮必做验收。** 最终签名制品本机优先构建。Linux 在 `192.168.10.66:/root/Code/GSManager4` 下用独立测试目录、临时身份/夹具及仅属于本轮的 helper 测试真实 Engine，验证旧 FD 挂载拒绝、正常路径发布、root:root `0755` 下原身份不可写而受管写入成功、同名不覆盖、身份变化拒绝、旧 `Created` 安装按原号回收且不重发。涉及 Agent 或 Panel 服务时只跑隔离实例，不安装到现有服务；不启动实际游戏、不访问市场、不接触在役目标和原操作。清理临时对象并核对基线；如果无法运行，用「待验收」说明原因，不用交叉编译代替。
+
+## 既有状态：修复 Linux Docker Minecraft 模组目录不可写
+
+**状态：已构建交付，未实测。** 最终配套、适用边界、验证和回退见[使用说明](usage.md#linux-docker-minecraft-模组写入兼容性修复)。
+
+**故障证据。** Linux 原操作 `656e12ad-9ee9-4a83-9c56-413b27118b12`、节点任务 `5cec9390-95be-42f4-991a-f4a5b14808e8` 在安装 Fabric 模组时，目标宿主 `mods/` 已存在且为 `root:root`、`0755`；`_gsm_agent` 可进入但不能创建同目录暂存文件。原任务在下载前失败，无暂存或发布凭据。不改旧任务、不重发、不修改现有节点权限或数据。
+
+**纯插件修复。** 在现有 `minecraft.deployment` 安装路径内适配 Linux Docker 写入，优先复用 `process.docker` 的受管 Engine/helper 和原任务对账。保持原生、PTY、Agent 已可写的目录及外部 REST/MCP/gRPC 行为；仅处理已核实、可读但 Worker 无法写入的实际 Docker `mods/` 或 `plugins/` 目录。不要求用户手动改权限，不提权 Agent，不新增宿主服务或改内核、SDK、公共 Protobuf、游戏镜像。首选由已授权 Engine 的隔离 helper 以目录所属身份仅发布本任务已校验的一个 JAR，保持目录属主与权限，复用现有插件 IPC 与 helper 生命周期。若现有扩展点不能在此边界完成，先给出阻塞、兼容影响与最小替代方案，不用通用 chmod/chown、宽泛挂载、Shell 上送任意命令或有权对宿主任意写入的替代方案。
+
+**安全、兼容与验收。** 单节点和多节点沿用原实例及登记、身份、角色、挂载和停止态核验，保持原号追踪、目录占用、原子不覆盖发布、读回摘要、取消和断连恢复。新路径必须约束输入只读、目标仅原实例真实绑定的具体目录，不挂载 Engine 套接字或私有状态、不给额外能力、不运行第三方 JAR；对路径或目录身份变化、同名文件、未认领任务、事后无法证明发布的场景拒绝覆盖或重发。自动化覆盖非 Agent 属主且不可写的存量目录与相邻可写路径，以及对账和不覆盖。节点新路径使用成对更新的插件版本；面板既有最低插件要求不变，旧节点可写目录仍走原路径。面板把确定未发布的 `[MC_MOD_DIR_DENIED]` 和 `[MC_MOD_DOCKER_WRITER_UNAVAILABLE]` 映射为具体中文提示，原错误不进回执、审计或任务卡；未知仍按原号查证。按受影响平台本机打包签名增量与匹配入口，重建有提示改动的独立 Panel。未经负责人另行安排，不升级在役节点、不做真实浏览器、市场下载或开服验收。
+
+## 既有状态：Minecraft Java 模组与插件安装
+
+**状态：Agent 已构建交接；Panel、Web、MCP 已实现。** 安装、制品和验证状态统一见[使用说明](usage.md#minecraft-java-模组与插件安装)。本轮只做 Minecraft Java 服务端模组与插件安装，存档备份及恢复暂不做。不改变原有部署、启动方式或 EULA 流程。首期为 Windows/Linux x86_64 普通原生、原生 PTY，以及 Linux x86_64 使用 `/data` 宿主绑定的 Docker 实例。支持可由本项目部署记录和当前节点事实核实的 Paper、Fabric、Forge；不向原版、Bedrock 或未经核实的手工导入实例开放 JAR 安装。
+
+**Agent → Panel。** 以[节点安装动作、字段、查证与制品](usage.md#minecraft-java-模组与插件agent-交接)为准。最低组合：Agent 0.8.0、`minecraft.deployment 0.2.0`、`network.egress 0.1.1`、`process.native 0.3.9`，Linux 另需 `process.docker 0.2.14`。Panel 核对成功部署与实例绑定、当前节点登记、原节点任务回执及当前定义；`mods.list` 只证明部署和清单，不是停服证明。安装前后端核实市场文件、依赖和冲突，用 `mods.prepare` 换 120 秒内存票据，仅将 `ticketId` 交给异步 `mods.install`。原号未知按原键查 `GetTask`，必要时另起 `mods.reconcile`，不重发。Linux 节点端 Docker 夹具只完成交叉链接，最终制品的隔离实测仍由负责人安排。
+
+**Agent 实施选择。** 纯业务插件可完成，内核、通用插件 SDK、公共 Protobuf 和宿主授权无改动。`mods.list`、`mods.install`、`mods.reconcile` 使用框架任务，`mods.prepare` 只短时保存服务端解析的地址并绑定请求号；换代失效不重投。复用部署锁与跨提供方目录占用，原生 Runner 和 Docker 在既有 check 桥内核对实际启动定义、环境及挂载，出站插件按需使用只连公网的 HTTPS 下载模式，不改变其他请求。代价是需要兼容插件和可核实的启动产物，不能用仅查一次停止状态、普通下载或 Panel 代写替代。单/多节点都只在原登记执行、按原号查证，权限和上游兼容解析归 Panel。节点交接后仍保留后续工作。
+
+### 1. MCSManager 对照与移植边界
+
+| 本地参考仓 `da1cb82` 的实际行为 | GSM 采用方式 |
+| --- | --- |
+| [模组规格](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/openspec/specs/instance-mods/spec.md)、[前端搜索、版本与安装](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/frontend/src/widgets/instance/mod-manager/useModSearch.ts#L172-L359)：支持目录筛选、本地 JAR 列表及选择单个版本文件；版本/加载器主要用于排序提示，不是安装校验，没有依赖解析或整合包清单安装。 | 移植「搜索 → 选版本 → 确认文件 → 安装 → 查结果」的行为及必要的测试用例思路；不复制 Vue 界面、权限或目录重定向，也不把分类筛选当作兼容证明。 |
+| [市场适配](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/panel/src/app/service/mod_manager_service.ts#L304-L412)使用 Modrinth、[Curse.Tools 代理](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/panel/src/app/service/mod_manager_service.ts#L511-L568)和 [Spiget](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/panel/src/app/service/mod_manager_service.ts#L735-L800)；[Panel 安装接口](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/panel/src/app/routers/mod_manager_router.ts#L181-L224)转发浏览器给的 URL，[Daemon 安装](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/daemon/src/service/mod_service.ts#L388-L481)在替换时先下暂存文件，再转正和清理旧版。 | 保留源适配与节点落盘分工、暂存后提交的思路。不接收浏览器下载地址，不复用代理、内置凭据、即时成功回执、按文件名取消或直接覆盖旧版。 |
+
+MCSManager 根[许可证](https://github.com/MCSManager/MCSManager/blob/da1cb82382750bbceed0783e54269cdf994042a6/LICENSE#L89-L128)是 Apache-2.0；本轮默认按行为重写到 Go/Rust/React，不引入 MCSManager 运行时。确需移植源码时逐文件核对许可证、固定来源版本，保留版权及适用 NOTICE，标明修改并随源码与制品交付；不得把根授权套到第三方二进制、模组文件或市场 API。模组由节点向已授权的源下载，不进入发行包或面板镜像。
+
+### 2. 用户入口、权限与行为
+
+- 从「实例列表 → Minecraft Java 实例详情 → 模组与插件」进入，不增全站入口。前端由专属角色按现有 Semi Design 与项目风格接入，MCSManager 只作功能参考，无外部视觉稿。首期提供已安装列表、搜索、选版本和安装，不做模组卸载、启停、自动升级、整合包或在线热装。
+- 首期新入口和 MCP 操作仅超级管理可用：JAR 在下次启动会以游戏进程身份执行。沿用现有角色和实例权限判断，不改变普通用户原有的文件、电源或实例权限，不增加 Agent 的用户审批。单节点使用共享上下文中已核实的唯一节点；多节点以所选实例固定的节点登记为目标，不再另选接收端。始终展示实际实例、节点和运行状态。换实例、换节点、解绑重登或失权即重新核对能力和数据；迟到响应不覆盖当前视图，已提交任务仍属原节点。分别说明插件缺失、未启用、版本不兼容、离线或状态未知，不用缓存冒充可写。
+- **模组安装。** 从成功部署回执核对已部署的游戏版本、核心和加载器构建，并用节点当前目录/配置与可信产物核实；历史回执与现状不符时说明无法核对，不从实例名、镜像标签或可编辑配置预设推断。Fabric/Forge 服务端模组安装到 `mods/`；Paper 只安装明确兼容 Paper 的服务端插件到 `plugins/`。按实例版本、类型和服务端兼容性查列表，再选择确定的源、项目、版本、文件。默认 Modrinth；CurseForge 只走获授权的官方接口，面板后端持有凭据，未配置或发行者不允许第三方下载时如实说明，不用公共代理或猜 CDN 地址。首期不接 Spiget。提交时重新核对上游文件、目标版本/加载器/服务端元数据；已知不兼容、客户端专用、必需依赖未安装或已知冲突时列明原因，依赖逐个显式安装，不自动替换。元数据缺失不冒称已验证。只在确认实例停止后安装，不执行 JAR；文件落盘并读回核对后提示下次启动时加载，不替用户开服，也不提前宣称加载成功。
+
+### 3. 组件职责、协议和恢复
+
+- **Agent 先交接。** 现有 [Minecraft 部署 Worker](../../GSM-agent/plugins/minecraft-deployment/src/worker.rs)只有环境、目录和部署动作；[部署发布](../internal/instances/steam_reconcile.go#L279-L307)的配置预设不是可靠的安装版本证据。拟在可独立安装、更新和重载的 `minecraft.deployment` 内补业务动作，复用 `network.egress`、现有持久任务与[部署下载校验](../../GSM-agent/plugins/minecraft-deployment/src/net.rs#L89-L135)。按实际职责分开安装目标与校验、任务回执与外部 I/O。可由业务插件完成，不另加服务、镜像、宿主权限或协议，也不让 Panel 用通用文件下载模拟安装。组件卸载或回退不移除游戏或已装 JAR，游戏仍由原 Runner/Engine 持有。
+- **并发与停服保证。** 优先复用节点[目录占用](../../GSM-agent/crates/steam-maintenance/src/lib.rs#L133-L159)和已有[原生](../../GSM-agent/plugins/process-native/src/service/steam.rs#L19-L75)/[Docker](../../GSM-agent/plugins/process-docker/src/reconcile/steam.rs#L10-L104)停止态、目录版本核验；Docker 用实际 `/data` 宿主绑定及 Engine 状态，不写容器可写层。按实例及解析后的目录身份认领，在占用保护下核对停止态与原定义；写入和发布与启动、实例编辑/删除和重叠目录维护互斥，覆盖直接节点调用和 Panel 计划触发。明确取消或崩溃后的对账和占用释放。代价是安装需要停止窗口与暂存空间，不用通用 Shell 绕开这些条件。内核、通用 SDK 协议和公共 Protobuf 预期不变；若既有扩展点不能维持占用，先提交最小改造、旧版本影响、升级/回退与替代方案。新 Agent 业务能力由负责人指派专门模型，不能由 Panel 模拟或交给既有改造角色新做；已确定为既有能力适配的部分才按项目规则派工。
+- **下载与安全。** 目录适配在 Panel；仅服务端解析可信来源的文件描述（源、项目、版本、文件、大小及上游摘要），目标节点通过现有出站能力下载 HTTPS 正文，检查重定向及实际连接、超时与大小，不把凭据转给 CDN，不把 URL、令牌带入审计或普通回执，也不持久化带令牌的 URL。优先校验上游强摘要（兼容来源实际提供的算法）、文件大小和有界 JAR 格式并记录本地 SHA-256；摘要只证明内容一致，不代表第三方代码可信。JAR 单文件名只写入已核实目标的 `mods` 或 `plugins`；拒绝会绕出目标的名称、目录身份变化、跨边界链接或重解析点，不加通用路径限制，不拼 Shell。校验后在同目录原子不覆盖发布，按文件身份和摘要查证；同一实体已安装返回原事实，冲突不擅自覆盖或删除。失败或提交前取消只清本任务暂存，不改变已装文件。
+- **任务与幂等。** 控制走 `ListCapabilities`、`PluginService/Invoke` 与 `TaskService/GetTask`，安装声明为持久异步动作；取消只在真实支持且未提交时生效，复用 `CancelTask`。Panel 在短写事务中认领 `requestId`，绑定操作者、节点登记、实例版本与规范化输入，先落原操作编号再派发；同键同输入返回原操作，异输入冲突。节点在发布前持久记录原任务键、预期目标身份及内容摘要，使发布后回执丢失可以核对，而非凭同名文件猜测。Task Center 同一操作一张卡；断线、重启、插件换代及任务卡同步失败，均按原 `(plugin_id, action, request_id)` 或 `taskId` 与实际成品对账，不重发、不改绑。无法查证标 `needsReview`，确认未生效且清理完成才允许显式新操作。SQLite 写操作先取得写锁，不在事务内等待 RPC 或外部 I/O；节点 Task SQLite 只由框架维护。
+
+### 4. Panel / MCP 接口与审计
+
+Panel 通过 OpenAPI `operationId` 显式注册；REST 与 MCP 共用服务、权限、输入校验、审计和 Task Center，`readMCPGuide` 与 `gsm-manager-mcp` 已登记。表中路径相对 `/api/v1/instances/{id}/minecraft`；安装客户端不提交节点令牌、供应商凭据、下载 URL 或模组落点。目前从 Modrinth 安装；CurseForge 配置授权后只查询，官方字段不足以证明单个 JAR 的服务端兼容性，不作推断。
+
+| 用途 | 接口 / MCP `operationId` | 回执要点 |
+| --- | --- | --- |
+| 预检与已安装清单 | `GET /maintenance` → `getMinecraftMaintenance` | 实际节点/实例、版本、运行事实、能力/阻塞原因；列出已核实的已装 JAR 或无法识别的条目。 |
+| 搜索和查询发行文件 | `GET /mods/catalog`、`GET /mods/versions` → `searchMinecraftMods`、`getMinecraftModVersions` | 按实例限定类型、版本与加载器；返回来源、项目/版本/文件 ID、依赖及兼容判断。 |
+| 安装版本文件 | `POST /mods` → `installMinecraftMod` | `requestId`、来源与项目/版本/文件 ID；先返原 `operationId`，非安装成功。 |
+| 查证/取消 | `GET /operations/{operationId}`、`POST /operations/{operationId}/cancel` → `getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation` | 校验当前权限与原目标、返回任务真实阶段、原编号及已核对的业务结果；取消受理不等于已撤销。 |
+
+审计在业务执行节点记录 `installMinecraftMod`（安装 Minecraft 模组/插件）和 `cancelMinecraftMaintenanceOperation`（取消 Minecraft 安装任务）；记录已认证操作者（REST/MCP）、已核实节点与实例名、对象标识、原操作号和真实结果。普通读取、列表和状态轮询不记业务操作。审计不保存密钥、正文、命令或原始 URL；写失败只记脱敏诊断，不改变业务终态、不重放。
+
+### 5. 实施顺序、验收和交付
+
+1. 先由负责人指派 Agent 能力开发，固定停止态占用、目录/文件身份、上下游输入、版本与回执；节点安装动作和原号恢复经局部自动化后交接。Panel 后端接权限、OpenAPI、MCP、审计和任务，再由专属前端消费契约。缺可靠停止态/锁或旧插件不支持时明确不可用，不能仅靠前端占位。
+2. **自动化必测。** Fabric/Forge 模组与 Paper 插件正常发布，原版无安装入口；错版本、客户端专用、未满足依赖、同名不同内容、无合法上游文件、重定向指向内网服务及摘要不符不发布。放行合法单文件、正常 CDN 跳转与正确摘要；拒绝会写出安装目录的命名或链接，放行普通实例目录及其他合法盘符。覆盖目标目录替换、磁盘满、下载中断、提交前取消和原有文件保留。
+3. **并发和权限必测。** 用真实交错的自动化测试覆盖启动/定时启动与安装争用、重复安装或同目录竞争、节点发布后回执丢失、SQLite 另一连接并发写及任务镜像重试，确保不出现重复作业或错误成功。真实 MCP JSON-RPC 接口验证普通用户、参数、同源授权/审计、按原编号查证；覆盖单节点唯一目标与两节点同名实例、重新登记、迟到回执和旧能力降级。分别用原生、PTY、Linux Docker 夹具验证；最终制品的真实下载、浏览器与游戏加载，由负责人按隔离验收规则安排，不连接在役节点。
+4. **实现轮交付。** 按 Windows/Linux x86_64 本机优先构建独立 Panel 和本轮所需签名节点增量包及同批统一安装入口；既有发布流程不触发未授权的 Actions。更新[唯一使用说明](usage.md)，写明安装、更新/回退、版本与 SHA-256、实际验证与未测范围。仅更新已实现部分的使用步骤。
+
+## 既有状态：MCP 部署 Minecraft Java 与必读技能
+
+**已构建交付，未实测。** 原生 MCP 部署、节点 JDK 安装与原编号核对、必读指南及既有验证、制品和更新/回退记录见[使用说明](usage.md#mcp-部署原生-minecraft-java)；未在役升级、未连接真实节点执行下载和开服，不纳入本轮派工。
 
 ## 既有状态：环境管理按节点默认配置拉取 Docker 镜像
 
