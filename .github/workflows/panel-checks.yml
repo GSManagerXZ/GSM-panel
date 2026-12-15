@@ -1,0 +1,71 @@
+name: Panel 拉取请求检查
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panel-checks-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.runner }} / ${{ matrix.checks }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            autocrlf: 'true'
+            checks: Web 测试（CRLF）
+          - runner: ubuntu-22.04
+            autocrlf: 'false'
+            checks: Web 测试（LF）、构建与 Go 检查
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        env:
+          # 显式覆盖两种检出方式，避免依赖托管机器的 Git 默认值。
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: ${{ matrix.autocrlf }}
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: 运行全部 Web 逻辑测试
+        working-directory: web
+        run: node --test "tests/*.test.mjs"
+
+      # Web 测试只用 Node 内置模块。完整构建只跑一次，Go 测试需嵌入本次的 web/dist。
+      - name: 检查类型并构建 Web
+        if: runner.os == 'Linux'
+        working-directory: web
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/gsm-npm" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund npm@11.6.1
+          export PATH="$RUNNER_TEMP/gsm-npm/node_modules/.bin:$PATH"
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: runner.os == 'Linux'
+        with:
+          go-version-file: go.mod
+
+      - name: 运行 Go 测试和静态检查
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          go test -mod=readonly -count=1 ./...
+          go vet -mod=readonly ./...
