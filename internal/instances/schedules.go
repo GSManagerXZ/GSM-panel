@@ -354,24 +354,17 @@ func (s *Service) ListSchedules(ctx context.Context, actor Actor, instanceID str
 		return ScheduleListView{}, err
 	}
 	observation := s.scheduleObservation(ctx, record)
-	rows, err := s.db.InstanceSchedules(ctx, instanceID)
+	rows, err := s.db.InstanceScheduleSummaries(ctx, instanceID, nil)
 	if err != nil {
 		return ScheduleListView{}, err
 	}
 	views := make([]ScheduleView, 0, len(rows))
 	for _, row := range rows {
-		plan, err := scheduleViewFromRow(row)
+		view, err := scheduleSummaryView(row)
 		if err != nil {
 			return ScheduleListView{}, err
 		}
-		runs, err := s.db.InstanceScheduleRuns(ctx, instanceID, row.ID)
-		if err != nil {
-			return ScheduleListView{}, err
-		}
-		if err := fillScheduleResult(&plan, runs); err != nil {
-			return ScheduleListView{}, err
-		}
-		views = append(views, plan.ScheduleView)
+		views = append(views, view)
 	}
 	if _, err := s.authorized(ctx, actor, instanceID, false); err != nil {
 		return ScheduleListView{}, err
@@ -384,35 +377,32 @@ func (s *Service) GetSchedule(ctx context.Context, actor Actor, instanceID, sche
 	if _, err := s.authorized(ctx, actor, instanceID, false); err != nil {
 		return ScheduleView{}, err
 	}
-	row, err := s.db.InstanceSchedule(ctx, instanceID, scheduleID)
-	if errors.Is(err, store.ErrInstanceScheduleNotFound) || err == nil && (row.Status == "deleted" || row.Status == "detached") {
+	rows, err := s.db.InstanceScheduleSummaries(ctx, instanceID, &scheduleID)
+	if err != nil {
+		return ScheduleView{}, err
+	}
+	if len(rows) == 0 {
 		return ScheduleView{}, ErrNotFound
 	}
+	view, err := scheduleSummaryView(rows[0])
 	if err != nil {
-		return ScheduleView{}, err
-	}
-	record, err := scheduleViewFromRow(row)
-	if err != nil {
-		return ScheduleView{}, err
-	}
-	runs, err := s.db.InstanceScheduleRuns(ctx, instanceID, scheduleID)
-	if err != nil {
-		return ScheduleView{}, err
-	}
-	if err := fillScheduleResult(&record, runs); err != nil {
 		return ScheduleView{}, err
 	}
 	if _, err := s.authorized(ctx, actor, instanceID, false); err != nil {
 		return ScheduleView{}, err
 	}
-	return record.ScheduleView, nil
+	return view, nil
 }
 
-func fillScheduleResult(plan *scheduleRecord, rows []store.InstanceScheduleRun) error {
-	if len(rows) != 0 {
-		run, err := scheduleRunFromRow(rows[0])
+func scheduleSummaryView(row store.InstanceScheduleSummary) (ScheduleView, error) {
+	plan, err := scheduleViewFromRow(row.Plan)
+	if err != nil {
+		return ScheduleView{}, err
+	}
+	if row.LastRun != nil {
+		run, err := scheduleRunFromRow(*row.LastRun)
 		if err != nil {
-			return err
+			return ScheduleView{}, err
 		}
 		view := scheduleRunView(run)
 		plan.LastRun = &view
@@ -420,7 +410,7 @@ func fillScheduleResult(plan *scheduleRecord, rows []store.InstanceScheduleRun) 
 	if plan.Status == "paused" {
 		plan.PauseReason = "原授权已失效或实例已到期；请由仍有权的用户核对并重新保存计划"
 	}
-	return nil
+	return plan.ScheduleView, nil
 }
 
 func (s *Service) schedulePayload(ctx context.Context, record Record, payload SchedulePayload, now time.Time) (SchedulePayload, ScheduleCapabilities, error) {

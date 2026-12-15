@@ -129,10 +129,45 @@ func (s *Store) InstanceScheduleByRequest(ctx context.Context, instanceID, reque
 	return p, err
 }
 
-func (s *Store) InstanceSchedules(ctx context.Context, instanceID string) ([]InstanceSchedule, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules
- WHERE instance_id=? AND status NOT IN ('deleted','detached') ORDER BY created_sec,created_nano,id`, instanceID)
-	return scheduleRows(rows, err, scanInstanceSchedule)
+type InstanceScheduleSummary struct {
+	Plan    InstanceSchedule
+	LastRun *InstanceScheduleRun
+}
+
+// 列表和详情在同一只读快照中读取计划与最近一次执行，避免两次查询跨过收尾提交。
+// id 为 nil 时返回实例的全部可见计划。
+func (s *Store) InstanceScheduleSummaries(ctx context.Context, instanceID string, id *string) ([]InstanceScheduleSummary, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	query := `SELECT ` + scheduleColumns + ` FROM panel_instance_schedules
+ WHERE instance_id=? AND status NOT IN ('deleted','detached')`
+	args := []any{instanceID}
+	if id != nil {
+		query += " AND id=?"
+		args = append(args, *id)
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY created_sec,created_nano,id", args...)
+	plans, err := scheduleRows(rows, err, scanInstanceSchedule)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InstanceScheduleSummary, len(plans))
+	for i, plan := range plans {
+		out[i].Plan = plan
+		last, err := scanInstanceScheduleRun(tx.QueryRowContext(ctx, `SELECT `+scheduleRunColumns+` FROM panel_instance_schedule_runs
+ WHERE instance_id=? AND schedule_id=? ORDER BY trigger_sec DESC,trigger_nano DESC,id DESC LIMIT 1`, instanceID, plan.ID))
+		if errors.Is(err, ErrInstanceScheduleNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[i].LastRun = &last
+	}
+	return out, tx.Commit()
 }
 
 func (s *Store) DueInstanceSchedules(ctx context.Context, now time.Time, limit int) ([]InstanceSchedule, error) {
@@ -362,8 +397,8 @@ func (s *Store) ClaimInstanceSchedule(ctx context.Context, in InstanceScheduleCl
 	if err != nil {
 		return InstanceScheduleRun{}, err
 	}
-	if !seen && !scheduleRunIsLive(r.Status) {
-		if err := trimInstanceScheduleRuns(ctx, tx, p.ID); err != nil {
+	if !seen {
+		if err := finishInstanceScheduleRun(ctx, tx, r); err != nil {
 			return InstanceScheduleRun{}, err
 		}
 	}
@@ -405,14 +440,20 @@ func (s *Store) UpdateInstanceScheduleRun(ctx context.Context, run InstanceSched
 const exhaustedSchedule = `p.status='active' AND p.next_sec IS NULL AND NOT EXISTS(
  SELECT 1 FROM panel_instance_schedule_runs r WHERE r.instance_id=p.instance_id AND r.schedule_id=p.id AND ` + scheduleRunInFlight + `)`
 
-// CompleteInstanceSchedule 在执行终态已落库后，收尾仍为同版本且没有下一时点的计划。
-// 重复调用、新版计划或仍有待核查执行时均不改动原记录。
-func (s *Store) CompleteInstanceSchedule(ctx context.Context, run InstanceScheduleRun) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_instance_schedules AS p SET status='completed',updated_sec=?,updated_nano=?
- WHERE p.id=? AND p.instance_id=? AND p.node_id=? AND p.version=? AND `+exhaustedSchedule+` AND EXISTS(
- SELECT 1 FROM panel_instance_schedule_runs r WHERE r.id=? AND r.schedule_id=p.id AND r.schedule_version=p.version AND NOT (`+scheduleRunInFlight+`))`,
-		run.UpdatedAt.Unix(), run.UpdatedAt.Nanosecond(), run.ScheduleID, run.InstanceID, run.NodeID, run.ScheduleVersion, run.ID)
-	return err
+// 在插入或按 revision 更新执行记录的同一事务中收尾，避免终态可见后计划仍占用名称与配额。
+// needsReview 是否还在途由 exhaustedSchedule 按 finishedAt 判断，待核查记录始终保留。
+func finishInstanceScheduleRun(ctx context.Context, tx *sql.Tx, run InstanceScheduleRun) error {
+	live := scheduleRunIsLive(run.Status)
+	if live && run.Status != "needsReview" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedules AS p SET status='completed',updated_sec=?,updated_nano=?
+ WHERE p.id=? AND p.instance_id=? AND p.node_id=? AND p.version=? AND `+exhaustedSchedule,
+		run.UpdatedAt.Unix(), run.UpdatedAt.Nanosecond(), run.ScheduleID, run.InstanceID, run.NodeID, run.ScheduleVersion)
+	if err != nil || live {
+		return err
+	}
+	return trimInstanceScheduleRuns(ctx, tx, run.ScheduleID)
 }
 
 // CompleteExhaustedInstanceSchedules 恢复执行终态已持久、但面板来不及标记计划结束的记录。
@@ -627,10 +668,8 @@ func (s *Store) saveInstanceScheduleRun(ctx context.Context, run InstanceSchedul
 	if err = nodeChanged(res, err, ErrInstanceScheduleConflict); err != nil {
 		return err
 	}
-	if !scheduleRunIsLive(run.Status) {
-		if err := trimInstanceScheduleRuns(ctx, tx, run.ScheduleID); err != nil {
-			return err
-		}
+	if err := finishInstanceScheduleRun(ctx, tx, run); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

@@ -224,7 +224,7 @@ func (s *Service) claimSchedule(ctx context.Context, row store.InstanceSchedule,
 	target := row.InstanceID + "/" + row.ID + "/" + actual.ID
 	s.record(ctx, scheduleAuditActor, "runInstanceSchedule", "执行实例定时任务：「"+record.Name+" / "+plan.Name+"」", target, actual.Status)
 	if !scheduleRunIsLive(actual.Status) {
-		s.finishScheduleRun(ctx, row, claimed, actual, "")
+		s.recordScheduleRunFinish(ctx, actual)
 		return nil
 	}
 	s.startScheduleWorker(ctx, claimed.ID, startedAt)
@@ -247,18 +247,13 @@ func (s *Service) saveScheduleRun(ctx context.Context, row store.InstanceSchedul
 	return nil
 }
 
-func (s *Service) finishScheduleRun(ctx context.Context, plan store.InstanceSchedule, row store.InstanceScheduleRun, run scheduleRunRecord, outcome string) {
-	if !scheduleRunIsLive(run.Status) || run.FinishedAt != nil {
-		if err := s.db.CompleteInstanceSchedule(ctx, row); err != nil && !errors.Is(err, store.ErrInstanceScheduleConflict) && !errors.Is(err, store.ErrInstanceScheduleNotFound) {
-			s.lifecycleDiagnostic(ctx, "结束已耗尽的实例定时任务失败", err)
-		}
-		actor := s.scheduleOwnerForRun(ctx, run)
-		target := run.InstanceID + "/" + run.ScheduleID + "/" + run.ID
-		if outcome == "" {
-			outcome = run.Status
-		}
-		s.record(ctx, actor, "finishInstanceSchedule", "完成实例定时任务：「"+run.Name+" / "+run.ScheduleID+"」", target, outcome)
+func (s *Service) recordScheduleRunFinish(ctx context.Context, run scheduleRunRecord) {
+	if scheduleRunIsLive(run.Status) && run.FinishedAt == nil {
+		return
 	}
+	actor := s.scheduleOwnerForRun(ctx, run)
+	target := run.InstanceID + "/" + run.ScheduleID + "/" + run.ID
+	s.record(ctx, actor, "finishInstanceSchedule", "完成实例定时任务：「"+run.Name+" / "+run.ScheduleID+"」", target, run.Status)
 }
 
 func (s *Service) advanceScheduleRun(ctx context.Context, runID string, startedAt time.Time) {
@@ -397,9 +392,7 @@ func (s *Service) settleScheduleRun(ctx context.Context, plan store.InstanceSche
 	if err := s.saveScheduleRun(ctx, row, run); err != nil {
 		return err
 	}
-	row.Revision++
-	row.Status, row.UpdatedAt = status, now
-	s.finishScheduleRun(ctx, plan, row, run, status)
+	s.recordScheduleRunFinish(ctx, run)
 	if status == "needsReview" {
 		return errScheduleAdvanceWait
 	}
