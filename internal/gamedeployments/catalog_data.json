@@ -5,8 +5,8 @@
     "commandSnapshotPath": "GSM-panel/internal/gamedeployments/source_snapshot.json",
     "recordCount": 74,
     "commandSources": {
-      "windows": { "sourceRecords": 26, "defaultPresets": 24, "snapshot": "source_snapshot.json#instanceMarkets.windows" },
-      "linux": { "sourceRecords": 30, "defaultPresets": 27, "snapshot": "source_snapshot.json#instanceMarkets.linux" }
+      "windows": { "sourceRecords": 26, "defaultPresets": 25, "snapshot": "source_snapshot.json#instanceMarkets.windows" },
+      "linux": { "sourceRecords": 30, "defaultPresets": 28, "snapshot": "source_snapshot.json#instanceMarkets.linux" }
     },
     "image": {
       "name": "docker.io/xiaozhu674/game_container:steam-games-latest",
@@ -2808,19 +2808,24 @@
     {
       "key": "Garry's Mod",
       "name": "盖瑞模组",
-      "appId": "1026340",
+      "appId": "4020",
       "storeAppId": "4000",
       "anonymous": true,
       "imageUrl": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/4000/header.jpg",
       "storeUrl": "https://store.steampowered.com/app/4000/Garrys_Mod/",
-      "docsUrl": "",
-      "hint": "盖瑞模组官方服务端号 4020；保留旧值但禁用。",
+      "docsUrl": "https://wiki.facepunch.com/gmod/Downloading_a_Dedicated_Server",
+      "hint": "服务端 4020，游戏端口 UDP 27015。开服前请按官方文档为每个服务器单独配置 GSLT，勿将令牌写进共享预设。",
       "system": [
         "windows",
         "linux"
       ],
       "systemInfo": null,
-      "ports": [],
+      "ports": [
+        {
+          "port": 27015,
+          "protocol": "udp"
+        }
+      ],
       "source": {
         "appid": "1026340",
         "game_nameCN": "盖瑞模组",
@@ -2831,20 +2836,31 @@
         "image": "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/4000/header.jpg",
         "url": "https://store.steampowered.com/app/4000/Garrys_Mod/"
       },
-      "launchPresets": {},
-      "unavailable": {
-        "windows": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。",
-        "linux": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。"
+      "launchPresets": {
+        "windows": {
+          "program": ".\\srcds.exe",
+          "args": ["-console", "+maxplayers", "20", "+gamemode", "sandbox", "+map", "gm_construct"],
+          "processType": "pty",
+          "architectures": ["amd64"]
+        },
+        "linux": {
+          "program": "./srcds_run",
+          "args": ["-game", "garrysmod", "+maxplayers", "20", "+gamemode", "sandbox", "+map", "gm_construct"],
+          "processType": "docker",
+          "architectures": ["amd64"]
+        }
       },
+      "unavailable": {},
       "marketRows": {
         "windows": 9,
         "linux": 18
       },
       "evidence": {
         "identity": {
-          "basis": "Facepunch 指定 AppID 4020；源 1026340 属于 Barotrauma。",
+          "basis": "按 Facepunch 的服务端编号 4020 和 SRCDS 入口生成双平台预设。导入的 1026340 与 DedicatedServer 命令属于潜渊症，仅保留来源记录。",
           "urls": [
             "https://wiki.facepunch.com/gmod/Downloading_a_Dedicated_Server",
+            "https://linuxgsm.com/servers/gmodserver/",
             "https://steamdb.info/app/1026340/depots"
           ]
         }
@@ -2854,9 +2870,10 @@
         "linux": "./DedicatedServer"
       },
       "launchWarnings": {
-        "windows": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。",
-        "linux": "本地导入清单 AppID 1026340 和市场入口实际对应潜渊症，不是盖瑞模组；原文仅供核对，请勿按原数据部署盖瑞模组。"
-      }
+        "windows": "旧预设如使用 DedicatedServer.exe，请改用 srcds.exe 并选择独立目录。",
+        "linux": "旧预设如使用 DedicatedServer，请改用 ./srcds_run 并选择独立目录。"
+      },
+      "linuxNonRoot": true
     },
     {
       "key": "Risk of Rain 2",

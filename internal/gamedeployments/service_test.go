@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -50,7 +51,7 @@ func TestImportedSteamCommandsRetainSources(t *testing.T) {
 			}
 		}
 	}
-	if commands["windows"] != 26 || commands["linux"] != 30 || defaults["windows"] != 24 || defaults["linux"] != 27 {
+	if commands["windows"] != 26 || commands["linux"] != 30 || defaults["windows"] != 25 || defaults["linux"] != 28 {
 		t.Fatal("导入的原始命令或默认预设遗漏", commands, defaults)
 	}
 	data, err := os.ReadFile("source_snapshot.json")
@@ -101,10 +102,34 @@ func TestImportedSteamCommandsRetainSources(t *testing.T) {
 			}
 		}
 	}
-	for _, target := range []struct{ id, platform string }{{"steam:Garry's Mod", "windows"}, {"steam:Garry's Mod", "linux"}, {"steam:Half_Life2", "linux"}} {
-		g, p, err := Find(target.id, target.platform)
-		if err != nil || p.Program != "" || g.SourceCommands[target.platform] == "" || g.LaunchWarnings[target.platform] == "" {
-			t.Fatal("错配或安装命令只能保留证据并提示手填", target, err)
+	g, p, err := Find("steam:Half_Life2", "linux")
+	if err != nil || p.Program != "" || g.SourceCommands["linux"] == "" || g.LaunchWarnings["linux"] == "" {
+		t.Fatal("安装命令只能保留证据并提示手填", err)
+	}
+}
+
+func TestGarrysModAndBarotraumaPresets(t *testing.T) {
+	for _, tc := range []struct{ platform, program, barotrauma string }{
+		{"windows", `.\srcds.exe`, `.\DedicatedServer.exe`},
+		{"linux", "./srcds_run", "./DedicatedServer"},
+	} {
+		g, p, err := Find("steam:Garry's Mod", tc.platform)
+		if err != nil || g.AppID != "4020" || g.StoreAppID != "4000" || !g.Anonymous {
+			t.Fatal(tc.platform, g.AppID, g.StoreAppID, err)
+		}
+		if p.Program != tc.program || g.SourceCommands[tc.platform] != tc.barotrauma {
+			t.Fatal("旧导入命令应保留在快照中，运行时使用 SRCDS", tc.platform, p)
+		}
+		if !slices.Contains(g.Ports, Port{Port: 27015, Protocol: "udp"}) {
+			t.Fatal("缺少游戏端口", tc.platform, g.Ports)
+		}
+		if !slices.Contains(p.Args, "gm_construct") || slices.Contains(p.Args, "+sv_setsteamaccount") {
+			t.Fatal("核对默认地图和令牌参数", tc.platform, p.Args)
+		}
+		b, bp, err := Find("steam:Barotrauma", tc.platform)
+		usesDedicatedServer := bp.Program == tc.barotrauma || slices.Contains(bp.Args, "exec "+tc.barotrauma)
+		if err != nil || b.AppID != "1026340" || b.StoreAppID != "602960" || !usesDedicatedServer {
+			t.Fatal("潜渊症的下载目标和入口应保持不变", tc.platform, b.AppID, bp, err)
 		}
 	}
 }

@@ -548,7 +548,7 @@ await window.gsmNodePreview.enter()
 
 **唯一标签：** 镜像构建、归档、SteamCMD 和 Linux 游戏运行均使用 `docker.io/xiaozhu674/game_container:steam-games-latest`。除非负责人明确要求改版本，不再为非 root 或其他运行方式创建标签；用镜像 ID 或归档 SHA-256 区分构建。
 
-新部署的 **幻兽帕鲁、幸福工厂、灵魂面甲 Linux、静脉、小小世界：原野求生、符文世界：龙之荒野、夜莺传说** 保存实例时才在原游戏命令前加 `/usr/local/bin/gsm-run-game`，表单仍只填游戏命令。其他游戏不加启动器；启动游戏不运行 SteamCMD，Windows 与 SteamCMD 维护链路不变，无需升级 Agent。
+新部署的 **幻兽帕鲁、幸福工厂、灵魂面甲 Linux、静脉、小小世界：原野求生、符文世界：龙之荒野、夜莺传说、盖瑞模组** 保存实例时才在原游戏命令前加 `/usr/local/bin/gsm-run-game`，表单仍只填游戏命令。其他游戏不加启动器；启动游戏不运行 SteamCMD，Windows 与 SteamCMD 维护链路不变，无需升级 Agent。
 
 **部署。** 更新运行面板的独立程序（先核对在途操作、备份、停止旧程序，沿用原数据目录）。未更新镜像的 Linux x86_64 节点先导入下方归档，再在「游戏部署」重新校验：
 
@@ -576,7 +576,20 @@ docker load -i steam-games-latest-linux-amd64.tar.gz
 
 Steam 部署清单及默认启动命令由当前仓库的 [Steam 清单](<../internal/gamedeployments/catalog_data.json>) 维护，编译时嵌入面板。[本地命令快照](<../internal/gamedeployments/source_snapshot.json>) 保留导入原文和映射，仅供核对。运行时不访问旧仓库或远端命令表；游戏封面、商店和说明链接只用于展示，不参与命令读取。
 
-共收录 74 款游戏；节点预检通过后，Windows 清单有 72 款、Linux 有 46 款，分别预填 24 份和 27 份启动命令。进入「游戏部署」→ 选择节点 → Steam → 选择游戏，部署弹窗会显示当前平台的启动命令，可直接编辑。没有可靠默认命令时留空，由管理员填写后再提交；存在 AppID 或入口错配的条目请先核对提示，不要照用原始命令。启动命令只用于最终实例，不改变 SteamCMD 安装或认证参数；部署完成后实例保持停止。命令按空白及单双引号拆分，不隐式经过 Shell；使用管道、重定向或 `&&` 时请显式写 `bash -lc`、`cmd.exe /c` 等解释器。不要将密码或令牌写入预设命令。
+共收录 74 款游戏，Windows 清单有 72 款、Linux 有 46 款，分别内置 25 份和 28 份启动命令。进入「游戏部署」→ 选择节点 → Steam → 选择游戏，部署弹窗会显示当前平台的启动命令，可直接编辑。没有可靠默认命令时留空，由管理员填写后再提交。启动命令只用于最终实例，不改变 SteamCMD 安装或认证参数。部署完成后实例保持停止。命令按空白及单双引号拆分，不隐式经过 Shell。使用管道、重定向或 `&&` 时请显式写 `bash -lc`、`cmd.exe /c` 等解释器。不要将密码或令牌写入预设命令。
+
+**盖瑞模组（Garry's Mod）。** 新部署和分支查询使用服务端 AppID `4020`，商店编号为 `4000`。Windows 使用 `srcds.exe`，Linux 使用 `./srcds_run` 和上文的非 root 启动器。默认使用沙盒模式、地图 `gm_construct`、20 人和 UDP 27015。开服前请按 [Facepunch 指南](https://wiki.facepunch.com/gmod/Steam_Game_Server_Accounts) 为每个服务器单独配置 GSLT。双平台预设尚未实服验证。
+
+升级后若仍显示空命令或旧的 `DedicatedServer`，先备份下方预置文件，再移除 `games` 中 `steam:Garry's Mod` 对应平台的覆盖项，重新进入部署页即可使用内置值。留空字符串仍表示手填。旧实例若绑定了潜渊症的 `1026340`，请保留原目录并备份存档，另选空目录重新部署盖瑞模组。面板不会自动改绑，编号不匹配时会拒绝更新、校验和重装。
+
+**盖瑞模组修正的本地构建（2026-12-15，Panel 0.1.8，未实测）。** 独立开发版未注入发行公钥，仅供隔离验证。按[独立运行](#独立运行)使用单独数据目录，回退时换回原程序和备份。不要用它覆盖受管安装。以下文件仅在本地交付目录中提供。
+
+| 平台 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板](../dist/gmod-20261215/gsm-panel-windows-amd64.exe) | `33cb13897eba39b4b239f6d72a1f7ad8de38f3104d7422872238089ac3fe853f` |
+| Linux x86_64 | [独立面板](../dist/gmod-20261215/gsm-panel-linux-amd64) | `bec77f51e9096c467ab6a26527200a21232279c499039abf16e6ced62e7efade` |
+
+已验证两端的服务端编号、启动预设和原始快照，使用模拟节点验证分支查询编号、下载请求及旧实例维护拒绝。未连接真实节点、下载游戏或验证玩家连接。
 
 **预置文件位置。** 新版 Panel 启动时在数据目录创建 `steam-launch-presets.json`，已有同名文件不会覆盖。若设置 `GSM_PANEL_DATA_DIR`，文件就在该目录；独立运行未指定数据目录时，Windows 通常为 `%APPDATA%\GSManager\panel\steam-launch-presets.json`，Linux 通常为 `${XDG_CONFIG_HOME:-$HOME/.config}/GSManager/panel/steam-launch-presets.json`。示例：
 

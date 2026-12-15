@@ -488,7 +488,7 @@ func TestSteamLaunchPresetsRunGameDirectly(t *testing.T) {
 		t.Fatal(err)
 	}
 	nonRoot := map[string]bool{"Palworld": true, "Satisfactory": true, "Soulmask_Linux": true, "VEIN": true,
-		"Smalland: Survive the Wilds": true, "RuneScape": true, "Nightingale": true}
+		"Smalland: Survive the Wilds": true, "RuneScape": true, "Nightingale": true, "Garry's Mod": true}
 	for _, game := range games {
 		if game.LinuxNonRoot != nonRoot[game.Key] {
 			t.Fatal("非 root 标记不符", game.Key)
@@ -578,6 +578,44 @@ func TestSteamNonRootDeploymentUsesSharedImageAndKeepsEditedCommand(t *testing.T
 	want := []any{steamRunNonRoot, "/bin/bash", "-lc", `exec ./server --name "two words"`}
 	if op.Config["image"] != steamImage || !reflect.DeepEqual(op.Config["args"], want) {
 		t.Fatal("在途部署必须保留封装后的最终命令和镜像", op.Config)
+	}
+}
+
+func TestSteamGarrysModDeploymentAndLegacyBinding(t *testing.T) {
+	const marketID = "steam:Garry's Mod"
+	ctx := t.Context()
+	s, w, a, req := steamFixture(t)
+	req.MarketGameID = marketID
+	if id, err := resolveSteamBranchAppID("", marketID); err != nil || id != "4020" {
+		t.Fatal("分支查询应使用盖瑞模组服务端编号", id, err)
+	}
+	if _, err := resolveSteamBranchAppID("1026340", marketID); !errors.Is(err, ErrInvalid) {
+		t.Fatal("旧编号与当前游戏不符", err)
+	}
+
+	// 旧面板允许手填命令后安装潜渊症。不能用新编号在原目录执行维护。
+	old := Record{
+		ID: operationID(), NodeID: req.NodeID, RemoteID: operationID(), Provider: catalogProvider("docker"),
+		MarketGameID: marketID, SteamAppID: "1026340", WorkDir: "/srv/legacy", SteamDirectory: "/srv/legacy",
+	}
+	if err := s.put(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"update", "validate", "reinstall"} {
+		in := SteamRequest{RequestID: operationID(), InstanceID: old.ID, Action: action, ConfirmReinstall: action == "reinstall"}
+		if _, err := s.StartSteam(ctx, a, in); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "与原部署不符") || w.submits != 0 {
+			t.Fatal(action, err, w.submits)
+		}
+	}
+	w.submit = func(action, _ string, in map[string]any) (string, error) {
+		game, _ := in["game"].(map[string]any)
+		if action != "deployment.submit" || game["appId"] != "4020" {
+			t.Fatal("SteamCMD 下载目标错误", action, in)
+		}
+		return w.task.TaskID, nil
+	}
+	if _, err := s.StartSteam(ctx, a, req); err != nil || w.submits != 1 {
+		t.Fatal(err, w.submits)
 	}
 }
 
