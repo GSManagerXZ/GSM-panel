@@ -22,7 +22,7 @@ jobs:
         include:
           - runner: windows-2022
             autocrlf: 'true'
-            checks: Web 测试（CRLF）
+            checks: Web 测试（CRLF）、构建与 Go 检查
           - runner: ubuntu-22.04
             autocrlf: 'false'
             checks: Web 测试（LF）、构建与 Go 检查
@@ -46,25 +46,24 @@ jobs:
         working-directory: web
         run: node --test "tests/*.test.mjs"
 
-      # Web 测试只用 Node 内置模块。完整构建只跑一次，Go 测试需嵌入本次的 web/dist。
+      # Go 测试需嵌入同一平台构建的 web/dist。
       - name: 检查类型并构建 Web
-        if: runner.os == 'Linux'
         working-directory: web
-        shell: bash
+        shell: pwsh
         run: |
-          npm install --prefix "$RUNNER_TEMP/gsm-npm" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund npm@11.6.1
-          export PATH="$RUNNER_TEMP/gsm-npm/node_modules/.bin:$PATH"
-          npm ci --no-audit --no-fund
-          npm run typecheck
-          npm run build
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = Join-Path $env:RUNNER_TEMP 'gsm-npm'
+          npm install --prefix $tools --no-save --no-package-lock --ignore-scripts --no-audit --no-fund npm@11.6.1
+          $npmCli = Join-Path $tools 'node_modules/npm/bin/npm-cli.js'
+          node $npmCli ci --no-audit --no-fund
+          node $npmCli run typecheck
+          node $npmCli run build
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        if: runner.os == 'Linux'
         with:
           go-version-file: go.mod
 
       - name: 运行 Go 测试和静态检查
-        if: runner.os == 'Linux'
         shell: bash
         run: |
           go test -mod=readonly -count=1 ./...
