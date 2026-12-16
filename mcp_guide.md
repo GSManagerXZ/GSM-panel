@@ -33,6 +33,7 @@
 | 日志、审计与任务中心 | `listPanelLogs`、`downloadPanelLog`、`listAudit`、`getAudit`、`exportAudit`、`listMyAudit`、`getMyAudit`、`listTasks` | 日志/导出仅超级管理；日志按 UTC 日期，审计按日期或操作者筛选，用原 `nextBefore` 续页。普通用户只查自己的审计；任务默认 `mine`，`all` 仅超管。`listTasks` 已注册，由 MCP 认证身份调用；浏览器 REST 仍需网页会话，不用任务卡代替领域原回执。日志和导出为文本；MCP 返回有大小上限，截断时缩小范围或在网页下载。 |
 | 升级与插件安装 | `getSystemUpgradeInspection`、`applyPanelUpgrade`、`getPanelUpgradeApplication`、`listNodeUpgradeTargets`、`submitNodeUpgrade`、`listNodeUpgrades`、`getNodeUpgrade`、`issueNodeUpgradeTicket`、`checkNodeUpgradeUpload` | 超管本人先在面板「设置 → 升级/安装插件」上传原归档；MCP 不上传预检包。预检短期有效，只校验不执行。面板升级须是绑定原包和当前构建的可信受管候选；确认后可能重启，按同一 `inspectionID` 查持久回执，只有 `status: succeeded` 才算升级成功。节点升级先筛选合资格的组件/节点，绑定原摘要和明确的安装子集确认批次；`issueNodeUpgradeTicket` 虽已注册，领票仍要求本人浏览器会话，须在网页逐节点领单次票据和 PUT 原归档。`checkNodeUpgradeUpload` 核对原上传，受理或客户端通知不等于安装成功；按 `batchId` 查逐节点终态（`updated` 为成功，`alreadyCurrent` 表示原本已是目标版本），不自动重传。标准部署只允许本机可信离线覆盖，不能通过此流程绕过。 |
 | Steam 游戏 | `listGameDeploymentTypes`、`getSteamDeploymentCatalog`、`getSteamBranches`、`probeSteamDeployment`、`deploySteamGame`、`getSteamDeploymentOperation`、`maintainSteamGame` | 超级管理，按第 4 节操作。 |
+| Steam 清单更新 | `getSteamDeploymentCatalogStatus`、`updateSteamDeploymentCatalog` | 超级管理；查当前摘要后手动更新，只影响新部署，不绑定节点或自动开服。断线先查摘要和审计。 |
 | Steam 账号 | `listSteamAccounts`、`addSteamAccount`、`getSteamAuthOperation`、`respondSteamAuth`、`cancelSteamAuth`、`switchSteamAccount`、`deleteSteamAccount` | 超级管理，只用目标节点的账号编号。`addSteamAccount` 只交登录名与可选原账号，按原 `nodeId` + `operationId` 查挑战。密码、验证码请用户在网页提交；`respondSteamAuth` 仅适用于原任务当前一次性挑战的非持久凭据通道，普通 MCP 会话可能记录参数，不用它收集秘密。设备批准只在官方 App 完成，再查原操作。取消查同一原任务的终态；切换默认账号不改已部署实例；删除只清目标节点账号缓存，按原认证操作核对。 |
 | 节点环境 / 受管 JDK | `getNodeEnvironments`、`resolveNodeJavaCatalog`、`installNodeJava`、`getNodeJavaInstallOperation` | 超级管理，按第 3 节操作。 |
 | Minecraft Java | `getMinecraftEnvironment`、`getMinecraftCatalog`、`deployMinecraftGame`、`getMinecraftOperation` | 超级管理，原生部署按第 5 节操作。 |
@@ -49,12 +50,14 @@
 
 ## 4. Steam 部署与维护
 
+**仅在用户要求更新清单时：** 调用 `getSteamDeploymentCatalogStatus` 核对当前 `sha256`、`gameCount` 和 `onlineAllowed`。联系用户确认替换本地默认命令后，用 `updateSteamDeploymentCatalog` 提交 `body: {expectedSha256: <原 sha256>}`，不能传下载地址。新摘要表示清单已切换，相同表示内容不变。断线或 409 先重新读取状态，并用 `listAudit` / `getAudit` 核对 `updateSteamDeploymentCatalog` 的结果及目标内的原摘要和已发布摘要，不自动重发。失败保留原清单；如需回退，由面板管理员通过本机数据目录恢复上一份。清单更新不下载游戏、不改现有实例。
+
 1. 确认目标节点、游戏和实例名称。`getSteamDeploymentCatalog` 的 `query.nodeId` 必须是该节点；`ready: false` 则读 `blockers`。Windows 仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取清单。Linux 缺少 Steam 项目镜像时请管理员在目标节点「环境管理」准备；MCP 不拉取镜像。
 2. 用清单的 `marketGameId`、`anonymous`、`startCommand`、`launchWarning`、`networkModes` 和 `defaultNetworkMode` 确认可运行配置及风险。默认启动命令为空时确认实际命令，不猜参数；命令只用于最终实例，不经隐式 Shell，不改变 SteamCMD。匿名不适用则用 `listSteamAccounts` 核实目标节点可用账号，显式传 `login: {mode: "account", accountId}`。需要公开分支时用 `getSteamBranches`，在 `query` 传同一 `nodeId` 和 `appId` 只读查询。面板优先匿名读取 Steam 公开元数据，不可用时按节点能力回退到 SteamCMD；能查到分支不代表节点可切换，以 `supportsBetaBranch` 为准。收到 `fallback: "manual"` 时，只有确认节点支持指定分支才手填已知公开分支。不传私有分支密码。`deploySteamGame` 省略 `branch` 时使用默认主线。
-3. 用户确认目标独立目录和启动配置后调用 `deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory` 及适用选项。按目录约定使用宿主路径或文件视图；新部署的 Steam 游戏文件直接存入所选实例目录，旧实例保持原布局。Linux 依清单默认（单节点优先可用 Host，多节点有 Bridge 时默认 Bridge）；没有默认时显式选 `networkMode`，不可自动改成 Host。Windows 不传 Docker 网络字段。
+3. 用户确认目标独立目录和启动配置后调用 `deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory`、节点清单返回的 `catalogSha256` 及适用选项。HTTP 412 表示清单变化，刷新并重新核对，不能沿用旧启动命令；其他冲突沿用原操作回执核对流程。按目录约定使用宿主路径或文件视图；新部署的 Steam 游戏文件直接存入所选实例目录，旧实例保持原布局。Linux 依清单默认（单节点优先可用 Host，多节点有 Bridge 时默认 Bridge）；没有默认时显式选 `networkMode`，不可自动改成 Host。Windows 不传 Docker 网络字段。
 4. 用 `getSteamDeploymentOperation` 的 `pathParams.operationId` 查原 `requestId`。读 `progress.phase` 及可信字节数；Linux 首装下载后可能另行校验，不能把下载完或节点任务结束当成实例已创建。`pending` / `running` / `savingInstance` 继续查，`failed` / `cancelled` 报告原因，`needsReview` 不重发。仅在 `phase: "succeeded"` 并取得 `instanceId` 后确认停止态实例已登记。
 5. 仅在用户要求开服时，按第 6 节启动、查电源操作与同代次游戏输出。Linux Host 使用宿主端口；Bridge 核对实际保存的端口映射。只有看到对应游戏明确就绪的输出或其他可靠游戏级证据才报告已开服。
-6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、原新操作 UUID 和 `update` / `validate` / `reinstall`。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行。省略 `branch` 保持原值，显式传 `"public"` 切回默认主线。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
+6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、原新操作 UUID 和 `update` / `validate` / `reinstall`。查询原实例的分支，用 `getInstance` 返回的 `steamAppId` 作为 `getSteamBranches.query.appId`，不使用可能变更的当前市场条目。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行。省略 `branch` 保持原值，显式传 `"public"` 切回默认主线。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
 
 ## 5. Minecraft Java：原生部署（非 Docker）
 

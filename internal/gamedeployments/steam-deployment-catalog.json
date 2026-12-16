@@ -1,12 +1,12 @@
 {
   "source": {
     "formatVersion": 1,
-    "catalogPath": "GSM-panel/internal/gamedeployments/catalog_data.json",
-    "commandSnapshotPath": "GSM-panel/internal/gamedeployments/source_snapshot.json",
+    "catalogPath": "GSM-panel/internal/gamedeployments/steam-deployment-catalog.json",
+    "commandSnapshotPath": "#commandSnapshot",
     "recordCount": 74,
     "commandSources": {
-      "windows": { "sourceRecords": 26, "defaultPresets": 25, "snapshot": "source_snapshot.json#instanceMarkets.windows" },
-      "linux": { "sourceRecords": 30, "defaultPresets": 28, "snapshot": "source_snapshot.json#instanceMarkets.linux" }
+      "windows": { "sourceRecords": 26, "defaultPresets": 25, "snapshot": "#commandSnapshot.instanceMarkets.windows" },
+      "linux": { "sourceRecords": 30, "defaultPresets": 28, "snapshot": "#commandSnapshot.instanceMarkets.linux" }
     },
     "image": {
       "name": "docker.io/xiaozhu674/game_container:steam-games-latest",
@@ -18,9 +18,9 @@
       "sourcePath": "Game_container/Steam_Games/Dockerfile",
       "localCommit": "4bfdd11c289e3dbc53beacd9beb93a2a9fb22373",
       "dockerfileSha256": "3215bf697328c67496d752084816d70b09186aa8beed6ca33328e8fd6a8b315c",
-      "note": "这里的提交及摘要记录导入时的基础镜像证据。linuxNonRoot 标记的游戏另用含降权启动器的游戏镜像；面板不拉取镜像，也不从外部仓库读取启动命令。"
+      "note": "这里的提交及摘要记录导入时的基础镜像证据。linuxNonRoot 标记的游戏另用含降权启动器的游戏镜像；面板不拉取镜像，也不从外部仓库单独读取启动命令。"
     },
-    "normalizationNote": "启动命令和来源证据全部随当前仓库固定在本地 JSON；sourceCommands 保留导入原文，空字符串表示没有可用默认命令。launchPresets 用于安装目录直接运行（Windows PTY、Linux Docker /data/server），缺预设可在部署表单手填。launchWarnings 描述未实测、依赖及原文问题，不作为平台门禁。anonymous 是清单默认值，不保证订阅授权；ports 只拆分原结构化 tcp/udp。"
+    "normalizationNote": "本文件同时包含部署清单与来源证据；commandSnapshot 保存导入原文、映射和来源信息，仅供核对。sourceCommands 为空表示未导入该平台命令，不代表没有可用预设。实际启动命令见 launchPresets 中的 program 和 args，适用于安装目录（Windows PTY、Linux Docker /data/server）；缺预设的平台可在部署表单手填。launchWarnings 描述未实测、依赖及原文问题，不作为平台门禁。anonymous 是清单默认值，不保证订阅授权；ports 只拆分原结构化 tcp/udp。"
   },
   "games": [
     {
@@ -730,7 +730,7 @@
         "windows": {
           "basis": "固定 3.0 源提供此 Windows 程序及参数；官方 Wiki 确认可独立启动。",
           "urls": [
-            "catalog_data.json#games.Terraria.source.start_command",
+            "steam-deployment-catalog.json#games.Terraria.source.start_command",
             "https://terraria.wiki.gg/wiki/Server"
           ],
           "risk": "登录有游戏权限的账号；配置缺失或未设世界时会进入交互流程。"
@@ -4207,5 +4207,124 @@
         "linux": "源清单仅声明 Windows，不提供此平台部署预设。"
       }
     }
-  ]
+  ],
+  "commandSnapshot": {
+    "description": "本清单内的 Steam 启动命令导入快照，仅供核对，不用于运行时匹配，也不单独从上游读取。marketRows 是下方 instances 的零基下标；gameKeysByIndex 是固定的稳定键关联，null 表示该行不属于当前 Steam 清单。命令原文可能是占位示例、错配或非启动命令，不应直接执行。",
+    "formatVersion": 1,
+    "catalog": {
+      "path": "steam-deployment-catalog.json",
+      "recordCount": 74,
+      "commandSources": { "windows": 26, "linux": 30 },
+      "defaultPresets": { "windows": 25, "linux": 28 }
+    },
+    "importedExamples": {
+      "sourceCommit": "b63d018689baecc806dfc45829cf6eb93aaa0fb4",
+      "sourceBlob": "d41da46975b72eeb55068c9b0b63abda220c2566",
+      "sourceLicense": "GPL-3.0",
+      "windows": {
+        "Terraria": ".\\TerrariaServer.exe -config serverconfig.txt",
+        "SCUM": "\\SCUM\\Binaries\\Win64\\SCUMServer.exe -Port=7777 -QueryPort=27015 -MaxPlayers=32 -log",
+        "Unturned": "<路径>\\Unturned.exe  -batchmode -nographics",
+        "Killing_Floor_2": "Binaries\\win64\\KFServer.exe kf-bioticslab?GamePassword=?adminpassword=123?port=12345?PeerPort=7778",
+        "MORDHAU": "\\MordhauServer.exe /Game/Mordhau/Maps/ThePit/FFA_ThePit?MultiHome=0.0.0.0 QueryPort=27015 MaxPlayers=16 -port=7777 -PeerPort=7778 -game -server -log -servergamelog",
+        "NoOneSurvived": "\\WRSHServer.exe -Port=27015 -MaxPlayers=10 -Log",
+        "Abiotic Factor": "\\AbioticFactorServer.exe -Port=27015 -MaxPlayers=6 -Log",
+        "The Isle": "\\TheIsleServer.exe 'TheIsland?listen?SessionName=MyServer?ServerPassword=123456?ServerAdminPassword=admin123' -server -log",
+        "Icarus": "\\IcarusServer.exe -dedicated -port=17777 -maxplayers=8 -log",
+        "Night of the Dead": "\\LFServer.exe -Port=25000 -MaxPlayers=16 -Log",
+        "Operation: Harsh Doorstop": "\\HarshDoorstop\\Binaries\\Win64\\HarshDoorstopServer-Win64-Shipping.exe AAS-TestMap?MaxPlayers=16 -log -SteamServerName='Harsh Doorstop Dedicated Server'"
+      },
+      "linux": {
+        "Terraria": "./TerrariaServer.bin.x86_64 -config serverconfig.txt"
+      }
+    },
+    "instanceMarkets": {
+      "localOnly": true,
+      "digestNote": "sha256 记录导入时的原始字节摘要，不用于校验重新排版后的 JSON；原始市场数据未单独声明许可。",
+      "windows": {
+        "fetchedAt": "2026-12-12T03:07:35.7205963Z",
+        "sha256": "becb3bf510370c711792e1320c31aa9259c1f60e754815d85c3bccb371126ad8",
+        "etag": "25f5421b87e9b64cd6891d20804121e9",
+        "lastModified": "2026-10-02T14:10:23Z",
+        "bytes": 1915,
+        "recordCount": 16,
+        "gameKeysByIndex": ["Euro_Truck_Simulator_2", "Project_Zomboid", "Valheim", "American_Truck_Simulator", "ECO", "Enshrouded", "Sons Of The Forest", "V Rising", "Necesse", "Garry's Mod", "Barotrauma", "Craftopia", "FOUNDRY", "Avorion", null, "Windrose"],
+        "mappingNotes": {
+          "9": "名称正好匹配盖瑞模组，但入口与潜渊症一模一样，安装清单也使用潜渊症 AppID 1026340；只保留关联原文，不作为启动预设。",
+          "14": "非 Steam 清单条目：我的世界基岩版。"
+        },
+        "instances": [
+          { "name": "欧洲卡车模拟2", "command": ".\\bin\\win_x64\\eurotrucks2_server.exe", "stopcommand": "^C" },
+          { "name": "僵尸毁灭工程", "command": ".\\StartServer64.bat", "stopcommand": "^C" },
+          { "name": "英灵神殿", "command": ".\\valheim_server.exe -nographics -batchmode -name \"服务器名称\" -port 2456 -world \"世界名称\" -password \"密码\" -public 0", "stopcommand": "^C" },
+          { "name": "美国卡车模拟", "command": ".\\bin\\win_x64\\amtrucks_server.exe", "stopcommand": "^C" },
+          { "name": "生态生存", "command": ".\\EcoServer.exe", "stopcommand": "^C" },
+          { "name": "雾锁王国", "command": ".\\enshrouded_server.exe", "stopcommand": "^C" },
+          { "name": "森林之子", "command": ".\\SonsOfTheForestDS.exe", "stopcommand": "^C" },
+          { "name": "夜族崛起", "command": ".\\VRisingServer.exe", "stopcommand": "^C" },
+          { "name": "奈斯启示录", "command": "jre\\bin\\java.exe -jar Server.jar -nogui", "stopcommand": "^C" },
+          { "name": "盖瑞模组", "command": ".\\DedicatedServer.exe", "stopcommand": "^C" },
+          { "name": "潜渊症", "command": ".\\DedicatedServer.exe", "stopcommand": "^C" },
+          { "name": "创世理想乡", "command": ".\\Craftopia.exe", "stopcommand": "^C" },
+          { "name": "铸造厂", "command": ".\\FoundryDedicatedServer.exe", "stopcommand": "^C" },
+          { "name": "猎户座", "command": ".\\bin\\AvorionServer.exe --galaxy-name avorion_galaxy --admin avorion_admin", "stopcommand": "^C" },
+          { "name": "我的世界基岩版", "command": ".\\bedrock_server.exe", "stopcommand": "stop" },
+          { "name": "风启之旅", "command": ".\\StartServerForeground.bat", "stopcommand": "^C" }
+        ]
+      },
+      "linux": {
+        "fetchedAt": "2026-12-12T03:07:35.8777065Z",
+        "sha256": "2776fb9c111b9344e42e23696df4022645e4b312fa7538612857065a4107d569",
+        "etag": "4ee567f742d1a90c9a616ba06ceae9c1",
+        "lastModified": "2026-10-02T14:10:23Z",
+        "bytes": 4216,
+        "recordCount": 31,
+        "gameKeysByIndex": ["Palworld", "Rust", "L4D2", "Team_Fortress_2", "Killing_Floor_2", "ARK", "Insurgency_2014", "Euro_Truck_Simulator_2", "American_Truck_Simulator", "ECO", "No_More_Room_in_Hell", "Hurtworld", null, "Half_Life", "Half_Life2", "Necesse", "Barotrauma", "Operation: Harsh Doorstop", "Garry's Mod", "Black Mesa", null, "7_Days_to_Die", "Satisfactory", "Project_Zomboid", "Soulmask_Linux", "VEIN", "Valheim", "Smalland: Survive the Wilds", "RuneScape", "Nightingale", "Quake_Live"],
+        "mappingNotes": {
+          "11": "和另一条也叫伤害世界的 Outworlder 不同；入口名 Hurtworld 精确指向 Hurtworld 405100，不给 Outworlder 1738800 配命令。",
+          "12": "非本地 Steam 清单条目：Fistful of Frags。",
+          "13": "入口明确指定 valve 模块，归 Half_Life；不复制给同为 AppID 90 但提示 CS 1.6 的 Half-Life Dedicated Server。",
+          "14": "名称匹配半条命2，但内容是用 SteamCMD 安装 Counter-Strike: Source 的 AppID 232330，而非启动该行关联的 Half_Life2（232370）；只保留原文。",
+          "18": "与 Windows 同名项一样，入口与潜渊症一致且安装清单 AppID 1026340 错配；只保留关联原文。",
+          "20": "非 Steam 清单条目：我的世界基岩版。",
+          "24": "灵魂面甲 Linux 与 Windows 条目各有独立 AppID。此 Linux 脚本只关联 Soulmask_Linux 3017300。",
+          "26": "市场名英魂神殿与本地导入清单英灵神殿有一字不同；路径 Valheim 和可执行名 valheim_server.x86_64 明确对应 Valheim 896660。原命令硬编码宿主目录与口令占位。",
+          "30": "本地导入清单显示名同为雷神之锤，清单唯一对应 Quake_Live 349090；仅关联该条，不衍生到其它雷神之锤游戏。"
+        },
+        "instances": [
+          { "name": "幻兽帕鲁", "command": "./PalServer.sh -useperfthreads -NoAsyncLoadingThread -UseMultithreadForDS -port=8211 -players=32", "stopcommand": "^C" },
+          { "name": "腐蚀", "command": "./RustDedicated -batchmode +server.hostname \"My Rust Server\" +server.identity \"my_server\" +server.port 28015 +server.maxplayers 50 +server.worldsize 3000 +server.seed 12345 +server.saveinterval 300", "stopcommand": "^C" },
+          { "name": "求生之路2", "command": "./srcds_run -game left4dead2 -console -port 27015 +exec server.cfg +map c1m1_hotel", "stopcommand": "^C" },
+          { "name": "军团要塞2", "command": "./srcds_run -game tf +map ctf_2fort.bsp", "stopcommand": "^C" },
+          { "name": "杀戮空间2", "command": "./Binaries/Win64/KFGameSteamServer.bin.x86_64 kf-outpost", "stopcommand": "^C" },
+          { "name": "方舟：生存进化", "command": "./ShooterGame/Binaries/Linux/ShooterGameServer Ragnarok?listen?Port=7777?QueryPort=27015?MaxPlayers=120?bRawSockets?AllowCrateSpawnsOnTopOfStructures=True -UseBattlEye -nosteamclient -game -server -log", "stopcommand": "^C" },
+          { "name": "叛乱2", "command": "./srcds_run", "stopcommand": "^C" },
+          { "name": "欧洲卡车模拟2", "command": "./bin/linux_x64/eurotrucks2_server", "stopcommand": "^C" },
+          { "name": "美国卡车模拟", "command": "./bin/linux_x64/amtrucks_server", "stopcommand": "^C" },
+          { "name": "生态生存", "command": "./EcoServer -offline", "stopcommand": "^C" },
+          { "name": "地狱已满", "command": "./srcds_run -game nmrih -console -maxplayers 8 +map nmrih_derailed", "stopcommand": "^C" },
+          { "name": "伤害世界", "command": "./Hurtworld.x86_64 -batchmode -nographics -exec \"host 12871;queryport 12881;servername My Server;maxplayers 50;save\"", "stopcommand": "^C" },
+          { "name": "Fistful of Frags", "command": "./srcds_run -game fof +maxplayers 32 +map fof_depot", "stopcommand": "^C" },
+          { "name": "半条命", "command": "./hlds_run -game valve +map c1a0 +maxplayers 16", "stopcommand": "^C" },
+          { "name": "半条命2", "command": "./steamcmd.sh +login anonymous +app_update 232330 validate +quit", "stopcommand": "^C" },
+          { "name": "奈斯启示录", "command": "java -jar Server.jar -nogui -localdir", "stopcommand": "^C" },
+          { "name": "潜渊症", "command": "./DedicatedServer", "stopcommand": "^C" },
+          { "name": "行动严峻考验", "command": "./HarshDoorstopServer.sh", "stopcommand": "^C" },
+          { "name": "盖瑞模组", "command": "./DedicatedServer", "stopcommand": "^C" },
+          { "name": "黑山基地", "command": "./srcds_run", "stopcommand": "^C" },
+          { "name": "我的世界基岩", "command": "./bedrock_server", "stopcommand": "stop" },
+          { "name": "七日杀", "command": "./startserver.sh -configfile=serverconfig.xml", "stopcommand": "^C" },
+          { "name": "幸福工厂", "command": "./FactoryServer.sh", "stopcommand": "^C" },
+          { "name": "僵尸毁灭工程", "command": "./start-server.sh", "stopcommand": "^C" },
+          { "name": "灵魂面甲", "command": "./StartServer.sh -nullrhi -backup=900 -adminpsw=123", "stopcommand": "^C" },
+          { "name": "静脉", "command": "./VeinServer.sh", "stopcommand": "^C" },
+          { "name": "英魂神殿", "command": "cd /home/steam/games/Valheim && ./valheim_server.x86_64 -name \"服务器名称\" -port 2456 -world \"世界名称\" -password \"设置密码\" -public 1", "stopcommand": "^C" },
+          { "name": "小小世界: 原野求生", "command": "bash start-server.sh", "stopcommand": "^C" },
+          { "name": "符文世界：龙之荒野", "command": "bash RSDragonwildsServer.sh", "stopcommand": "^C" },
+          { "name": "夜莺传说", "command": "bash NWXServer.sh", "stopcommand": "^C" },
+          { "name": "雷神之锤", "command": "bash run_server_x64.sh", "stopcommand": "^C" }
+        ]
+      }
+    }
+  }
 }

@@ -26,6 +26,7 @@ type SteamRequest struct {
 	ConfirmReinstall                                                                                      bool
 	StartCommand                                                                                          *string `json:",omitempty"`
 	NetworkMode                                                                                           *string `json:",omitempty"`
+	CatalogSHA256                                                                                         string  `json:",omitempty"`
 }
 
 func validSteamBranch(name string) bool {
@@ -75,6 +76,7 @@ type steamOperation struct {
 	IP, NodeName, Platform, Provider, RemoteID, Name, Directory, AppID, MarketID, GameName string
 	Branch                                                                                 string         `json:",omitempty"`
 	DirectoryLayout                                                                        string         `json:",omitempty"`
+	CatalogSHA256                                                                          string         `json:",omitempty"`
 	Config                                                                                 map[string]any `json:",omitempty"`
 	Ports                                                                                  []market.Port  `json:",omitempty"`
 	SaveSent                                                                               bool
@@ -172,6 +174,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	}
 	if in.NetworkMode != nil && (in.Action != "install" || *in.NetworkMode != "host" && *in.NetworkMode != "bridge") {
 		return SteamView{}, catalogInvalid("仅首次 Docker 游戏部署可选择 Host 或桥接网络")
+	}
+	if in.CatalogSHA256 != "" && (in.Action != "install" || !validSteamManifestSHA(in.CatalogSHA256)) {
+		return SteamView{}, catalogInvalid("仅首次 Steam 部署可提交有效的清单 SHA-256，请刷新游戏清单后重试")
 	}
 	var defaultPanelMode string
 	var existing Record
@@ -299,30 +304,50 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		if row.DirectoryKey == "/" || c.Platform == "windows" && strings.HasSuffix(row.DirectoryKey, ":") {
 			return SteamView{}, catalogInvalid("不可将卷根目录用作游戏目录")
 		}
-		presetPath := s.steamPresetsPath
-		if maintenance {
-			// 维护按原实例与内置 AppID 核对，不读取只影响新实例的命令覆盖文件。
-			presetPath = ""
+		var g market.Game
+		var p market.Preset
+		if maintenance && existing.SteamCatalogSHA256 != "" {
+			// 新实例已经绑定部署时的清单与 AppID；之后更新或移除条目不能改写原目标。
+			if !validSteamAppID(existing.SteamAppID) {
+				return SteamView{}, catalogInvalid("原实例登记的 Steam AppID 无效，请先核查原部署")
+			}
+			op.MarketID, op.GameName, op.AppID = existing.MarketGameID, existing.MarketGameName, existing.SteamAppID
+			mode := "pty"
+			if c.Platform == "linux" {
+				mode = "docker"
+			}
+			op.Provider = catalogProvider(mode)
+		} else {
+			if maintenance {
+				// 旧实例继续核对内置基线，防止历史错配被网络清单变更放行。
+				g, p, err = market.Find(in.MarketGameID, c.Platform)
+			} else {
+				manifest, readErr := s.steamDeploymentManifest()
+				if readErr != nil {
+					return SteamView{}, readErr
+				}
+				if in.CatalogSHA256 != "" && in.CatalogSHA256 != manifest.SHA256 {
+					return SteamView{}, ErrSteamCatalogStale
+				}
+				g, p, err = market.FindIn(manifest.games, in.MarketGameID, c.Platform)
+				op.CatalogSHA256 = manifest.SHA256
+			}
+			if err != nil {
+				return SteamView{}, catalogInvalid(err.Error())
+			}
+			op.MarketID, op.GameName, op.AppID = g.ID(), g.Name, g.AppID
+			op.Provider = catalogProvider(p.ProcessType)
+			if op.AccountID == "" && !g.Anonymous {
+				return SteamView{}, catalogInvalid("该游戏需要选择已认证的节点 Steam 账号")
+			}
 		}
-		games, err := loadSteamGames(presetPath)
-		if err != nil {
-			return SteamView{}, catalogInvalid(err.Error())
-		}
-		g, p, err := market.FindIn(games, in.MarketGameID, c.Platform)
-		if err != nil {
-			return SteamView{}, catalogInvalid(err.Error())
-		}
-		op.MarketID, op.GameName, op.AppID, op.Name, op.Directory = g.ID(), g.Name, g.AppID, strings.TrimSpace(in.Name), in.Directory
-		op.Provider = catalogProvider(p.ProcessType)
-		if op.AccountID == "" && !g.Anonymous {
-			return SteamView{}, catalogInvalid("该游戏需要选择已认证的节点 Steam 账号")
-		}
+		op.Name, op.Directory = strings.TrimSpace(in.Name), in.Directory
 		login := map[string]any{"mode": "anonymous"}
 		if op.AccountID != "" {
 			login = map[string]any{"mode": "account", "accountId": op.AccountID}
 		}
 		payload["login"] = login
-		game := map[string]any{"action": in.Action, "appId": g.AppID, "directory": in.Directory}
+		game := map[string]any{"action": in.Action, "appId": op.AppID, "directory": in.Directory}
 		if op.DirectoryLayout != "" {
 			game["directoryLayout"] = op.DirectoryLayout
 		}

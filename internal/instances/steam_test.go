@@ -195,18 +195,19 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 		t.Fatal("宿主实例根未绑定到游戏工作目录", w.snap.Config["mounts"])
 	}
 	r, e := s.load(ctx, v.InstanceID)
-	if e != nil || r.MarketGameID != req.MarketGameID || r.State != "stopped" || r.Mode != "docker" || r.GamePresetID != "" || len(r.SteamPorts) == 0 || r.SteamDirectoryLayout != steamRootLayout {
+	if e != nil || r.MarketGameID != req.MarketGameID || r.SteamCatalogSHA256 != steamManifestSHA(market.BuiltinData()) || r.State != "stopped" || r.Mode != "docker" || r.GamePresetID != "" || len(r.SteamPorts) == 0 || r.SteamDirectoryLayout != steamRootLayout {
 		t.Fatal(r, e)
 	}
 	r.MemberIDs = []int64{7}
 	if e := s.update(ctx, r); e != nil {
 		t.Fatal(e)
 	}
-	presetFile := filepath.Join(t.TempDir(), SteamPresetsFilename)
-	if err := os.WriteFile(presetFile, []byte(`{"version":`), 0o600); err != nil {
+	dataDir := t.TempDir()
+	presetFile := filepath.Join(dataDir, market.Filename)
+	if err := os.WriteFile(presetFile, []byte(`{"source":`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ConfigureSteamPresets(presetFile); err == nil {
+	if err := s.ConfigureSteamCatalog(dataDir); err == nil {
 		t.Fatal("现有预设文件无效时必须报告错误")
 	}
 	if _, err := s.SteamCatalog(ctx, a, req.NodeID); !errors.Is(err, ErrInvalid) {
@@ -646,10 +647,10 @@ func TestSteamGarrysModDeploymentAndLegacyBinding(t *testing.T) {
 	ctx := t.Context()
 	s, w, a, req := steamFixture(t)
 	req.MarketGameID = marketID
-	if id, err := resolveSteamBranchAppID("", marketID); err != nil || id != "4020" {
+	if id, err := s.resolveSteamBranchAppID("", marketID); err != nil || id != "4020" {
 		t.Fatal("分支查询应使用盖瑞模组服务端编号", id, err)
 	}
-	if _, err := resolveSteamBranchAppID("1026340", marketID); !errors.Is(err, ErrInvalid) {
+	if _, err := s.resolveSteamBranchAppID("1026340", marketID); !errors.Is(err, ErrInvalid) {
 		t.Fatal("旧编号与当前游戏不符", err)
 	}
 

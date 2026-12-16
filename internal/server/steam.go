@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,6 +40,41 @@ func (s *Server) GetSteamDeploymentCatalog(c *gin.Context, p api.GetSteamDeploym
 		s.instanceResponse(c, 200, out, err)
 	}
 }
+func (s *Server) steamCatalogOnlineBlock() string {
+	switch s.Deployment.Mode() {
+	case systemupgrade.DeploymentPlugins:
+		return ""
+	case systemupgrade.DeploymentStandard:
+		return "当前为标准离线部署，不能联网更新 Steam 部署清单；仍可使用本地或内置清单。"
+	default:
+		return "无法核实部署策略，不能联网更新 Steam 部署清单；请从本机安装入口检查后重试。"
+	}
+}
+func (s *Server) GetSteamDeploymentCatalogStatus(c *gin.Context) {
+	if a, ok := s.instanceActor(c, true, false); ok {
+		out, err := s.Instances.SteamCatalogStatus(a, s.steamCatalogOnlineBlock())
+		s.instanceResponse(c, 200, out, err)
+	}
+}
+func (s *Server) UpdateSteamDeploymentCatalog(c *gin.Context) {
+	a, ok := s.instanceActor(c, true, true)
+	var in api.UpdateSteamDeploymentCatalogJSONRequestBody
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.UpdateSteamCatalog(c.Request.Context(), a, in.ExpectedSha256, s.steamCatalogOnlineBlock)
+	switch {
+	case errors.Is(err, instances.ErrSteamCatalogDownload):
+		writeError(c, http.StatusBadGateway, err.Error())
+	case errors.Is(err, instances.ErrSteamCatalogWrite):
+		if s.Logger != nil {
+			s.Logger.Error("保存 Steam 部署清单失败", "error", err)
+		}
+		writeError(c, http.StatusInternalServerError, instances.ErrSteamCatalogWrite.Error())
+	default:
+		s.instanceResponse(c, 200, out, err)
+	}
+}
 func (s *Server) GetSteamBranches(c *gin.Context, p api.GetSteamBranchesParams) {
 	if a, ok := s.instanceActor(c, true, false); ok {
 		ctx, cancel := steamBranchesContext(c)
@@ -57,6 +94,10 @@ func (s *Server) startSteam(c *gin.Context, a instances.Actor, in instances.Stea
 	ctx, cancel := nodeMutationContext(c)
 	defer cancel()
 	out, err := s.Instances.StartSteam(ctx, a, in)
+	if errors.Is(err, instances.ErrSteamCatalogStale) {
+		writeError(c, http.StatusPreconditionFailed, err.Error())
+		return
+	}
 	s.instanceResponse(c, 202, out, err)
 }
 func (s *Server) ProbeSteamDeployment(c *gin.Context) {
@@ -73,6 +114,7 @@ func (s *Server) DeploySteamGame(c *gin.Context) {
 		return
 	}
 	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory, Branch: steamOptionalString(in.Branch), StartCommand: in.StartCommand}
+	r.CatalogSHA256 = steamOptionalString(in.CatalogSha256)
 	if in.NetworkMode != nil {
 		network := string(*in.NetworkMode)
 		r.NetworkMode = &network

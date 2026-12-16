@@ -66,6 +66,8 @@ export interface DeployStepGamesProps {
   backLabel?: string;
   onJumpStep: (step: DeployWizardStep) => void;
   onReloadAll: () => void;
+  /** 只重读当前节点 Steam 清单：清单在别处更新后使用，不重取目录选项 */
+  onReloadCatalog?: () => void;
   onDeploySubmitted: (
     operation: SteamOperation,
     context: { gameName: string; nodeName: string },
@@ -92,6 +94,7 @@ export function DeployStepGames({
   backLabel,
   onJumpStep,
   onReloadAll,
+  onReloadCatalog,
   onDeploySubmitted,
 }: DeployStepGamesProps) {
   const [search, setSearch] = useState('');
@@ -451,6 +454,7 @@ export function DeployStepGames({
           pickerStart={pickerStart}
           initialLoginMode={loginMode}
           initialAccountId={selectedAccountId}
+          onCatalogChanged={onReloadCatalog}
           onClose={() => setDeployGame(null)}
           onSubmitted={(operation, context) => {
             setDeployGame(null);

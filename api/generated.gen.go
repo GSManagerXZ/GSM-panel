@@ -1874,6 +1874,24 @@ func (e SteamChallengeKind) Valid() bool {
 	}
 }
 
+// Defines values for SteamDeploymentCatalogStatusSource.
+const (
+	Builtin SteamDeploymentCatalogStatusSource = "builtin"
+	Local   SteamDeploymentCatalogStatusSource = "local"
+)
+
+// Valid indicates whether the value is a known member of the SteamDeploymentCatalogStatusSource enum.
+func (e SteamDeploymentCatalogStatusSource) Valid() bool {
+	switch e {
+	case Builtin:
+		return true
+	case Local:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SteamDeploymentInputLoginMode.
 const (
 	Account   SteamDeploymentInputLoginMode = "account"
@@ -4047,6 +4065,9 @@ type InstanceView struct {
 	// SteamAccountId 仅超级管理可读取。
 	SteamAccountId *string `json:"steamAccountId,omitempty"`
 
+	// SteamAppId 仅超级管理可读的原部署 Steam 服务端 AppID。
+	SteamAppId *string `json:"steamAppId,omitempty"`
+
 	// SteamBranch 仅超级管理可读取；实例当前核实的 Steam 分支名称，未记录时省略表示默认主线。
 	SteamBranch *string `json:"steamBranch,omitempty"`
 
@@ -5811,6 +5832,9 @@ type SteamDeploymentCatalog struct {
 	// BranchUnavailableReason 不支持指定 Steam 分支时的原因与升级建议，不阻断默认部署。
 	BranchUnavailableReason *string `json:"branchUnavailableReason,omitempty"`
 
+	// CatalogSha256 ready 为真时，本次返回游戏清单的数据摘要。
+	CatalogSha256 *string `json:"catalogSha256,omitempty"`
+
 	// Games 列出清单支持目标平台且节点运行能力匹配的全部游戏；缺默认命令时需在部署前手填，导入不代表实际运行已验证。
 	Games []SteamMarketGame `json:"games"`
 
@@ -5836,10 +5860,37 @@ type SteamDeploymentCatalog struct {
 	SupportsBranchLookup *bool `json:"supportsBranchLookup,omitempty"`
 }
 
+// SteamDeploymentCatalogStatus defines model for SteamDeploymentCatalogStatus.
+type SteamDeploymentCatalogStatus struct {
+	// GameCount 当前有效清单的全部游戏数；清单无效时为 0。
+	GameCount int `json:"gameCount"`
+
+	// OnlineAllowed 面板部署策略允许手动联网更新；不代表远端当前可访问。
+	OnlineAllowed bool `json:"onlineAllowed"`
+
+	// OnlineBlockedReason 在线更新被部署策略禁用的原因。
+	OnlineBlockedReason *string `json:"onlineBlockedReason,omitempty"`
+
+	// Sha256 当前清单文件的 SHA-256，用于核对与防止覆盖新版本。
+	Sha256 string `json:"sha256"`
+
+	// Source 当前使用内置副本或面板数据目录的清单。
+	Source SteamDeploymentCatalogStatusSource `json:"source"`
+
+	// Warning 当前清单校验或旧预设迁移失败时的处理建议。
+	Warning *string `json:"warning,omitempty"`
+}
+
+// SteamDeploymentCatalogStatusSource 当前使用内置副本或面板数据目录的清单。
+type SteamDeploymentCatalogStatusSource string
+
 // SteamDeploymentInput defines model for SteamDeploymentInput.
 type SteamDeploymentInput struct {
 	// Branch 可选 Steam 公开分支名称（1–64 字节 ASCII 字母、数字、点、下划线或连字符，且不能以 - 开头）；省略使用默认主线并兼容旧节点，显式传 public 可切回或锁定默认分支。
 	Branch *string `json:"branch,omitempty"`
+
+	// CatalogSha256 从节点游戏清单读取的摘要；提供时拒绝清单已经变化的旧草稿。
+	CatalogSha256 *string `json:"catalogSha256,omitempty"`
 
 	// Directory 管理员确认的绝对路径；默认宿主视图。
 	Directory string `json:"directory"`
@@ -6404,7 +6455,7 @@ type GetSteamBranchesParams struct {
 	// NodeId 已选目标节点的稳定编号。
 	NodeId string `form:"nodeId" json:"nodeId"`
 
-	// MarketGameId 内置清单的 steam: 稳定键；与 appId 至少提供一个，同时提供时须与清单一致。
+	// MarketGameId 当前清单的 steam: 稳定键；与 appId 至少提供一个，同时提供时须与清单一致。
 	MarketGameId *string `form:"marketGameId,omitempty" json:"marketGameId,omitempty"`
 
 	// AppId Steam 服务端正整数 AppID；与 marketGameId 至少提供一个。
@@ -6418,6 +6469,12 @@ type GetSteamBranchesParams struct {
 type GetSteamDeploymentCatalogParams struct {
 	// NodeId 已选目标节点的稳定编号。
 	NodeId string `form:"nodeId" json:"nodeId"`
+}
+
+// UpdateSteamDeploymentCatalogJSONBody defines body for UpdateSteamDeploymentCatalog for application/json ContentType.
+type UpdateSteamDeploymentCatalogJSONBody struct {
+	// ExpectedSha256 由状态查询返回的清单 SHA-256。
+	ExpectedSha256 string `json:"expectedSha256"`
 }
 
 // ListGamePresetsParams defines parameters for ListGamePresets.
@@ -6663,6 +6720,9 @@ type DeploySteamGameJSONRequestBody = SteamDeploymentInput
 // DeployMinecraftGameJSONRequestBody defines body for DeployMinecraftGame for application/json ContentType.
 type DeployMinecraftGameJSONRequestBody = MinecraftDeploymentInput
 
+// UpdateSteamDeploymentCatalogJSONRequestBody defines body for UpdateSteamDeploymentCatalog for application/json ContentType.
+type UpdateSteamDeploymentCatalogJSONRequestBody UpdateSteamDeploymentCatalogJSONBody
+
 // ProbeSteamDeploymentJSONRequestBody defines body for ProbeSteamDeployment for application/json ContentType.
 type ProbeSteamDeploymentJSONRequestBody = SteamProbeInput
 
@@ -6907,6 +6967,12 @@ type ServerInterface interface {
 	// GetSteamDeploymentCatalog 核实选定节点并读取 Steam 清单
 	// (GET /api/v1/game-deployments/steam/catalog)
 	GetSteamDeploymentCatalog(c *gin.Context, params GetSteamDeploymentCatalogParams)
+	// GetSteamDeploymentCatalogStatus 读取当前 Steam 部署清单状态
+	// (GET /api/v1/game-deployments/steam/catalog/status)
+	GetSteamDeploymentCatalogStatus(c *gin.Context)
+	// UpdateSteamDeploymentCatalog 从官方地址更新 Steam 部署清单
+	// (POST /api/v1/game-deployments/steam/catalog/update)
+	UpdateSteamDeploymentCatalog(c *gin.Context)
 	// ProbeSteamDeployment 提交 Windows SteamCMD 执行探测
 	// (POST /api/v1/game-deployments/steam/probe)
 	ProbeSteamDeployment(c *gin.Context)
@@ -7689,6 +7755,32 @@ func (siw *ServerInterfaceWrapper) GetSteamDeploymentCatalog(c *gin.Context) {
 	}
 
 	siw.Handler.GetSteamDeploymentCatalog(c, params)
+}
+
+// GetSteamDeploymentCatalogStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetSteamDeploymentCatalogStatus(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetSteamDeploymentCatalogStatus(c)
+}
+
+// UpdateSteamDeploymentCatalog operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSteamDeploymentCatalog(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateSteamDeploymentCatalog(c)
 }
 
 // ProbeSteamDeployment operation middleware
@@ -11104,6 +11196,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/game-deployments/minecraft", wrapper.DeployMinecraftGame)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/operations/:operationId", wrapper.GetMinecraftOperation)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/catalog", wrapper.GetSteamDeploymentCatalog)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/catalog/status", wrapper.GetSteamDeploymentCatalogStatus)
+	router.POST(options.BaseURL+"/api/v1/game-deployments/steam/catalog/update", wrapper.UpdateSteamDeploymentCatalog)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/branches", wrapper.GetSteamBranches)
 	router.POST(options.BaseURL+"/api/v1/game-deployments/steam/probe", wrapper.ProbeSteamDeployment)
 	router.POST(options.BaseURL+"/api/v1/game-deployments", wrapper.DeploySteamGame)

@@ -16,6 +16,7 @@ import {
   branchSwitchTriggersValidate,
   buildDeploymentInput,
   canProceedFromAccountStep,
+  catalogShaOf,
   canProceedFromNodeStep,
   canProceedFromTypeStep,
   catalogBlockerViews,
@@ -26,6 +27,7 @@ import {
   challengeKindMeta,
   challengeRemainingText,
   defaultDeploySteamBranch,
+  deploymentCatalogStale,
   deploymentDirectorySuggestion,
   deploymentFingerprint,
   deploymentGenerationStale,
@@ -39,6 +41,9 @@ import {
   gamePlatformsText,
   gamePortsText,
   instanceMarketTag,
+  instanceBranchQuery,
+  isCatalogConflictStatus,
+  isCatalogMismatchStatus,
   isSteamTypeSupported,
   isUncertainSubmitStatus,
   isValidSteamBranch,
@@ -59,9 +64,14 @@ import {
   resolveDeploySteamBranchForSelect,
   resolveSelectedAccountId,
   sanitizeDirectoryName,
+  shortShaText,
   steamAnswerStillApplies,
   steamBranchDisplayLabel,
   steamBranchFallbackNotice,
+  steamCatalogShaChanged,
+  steamCatalogSourceText,
+  steamCatalogUpdateBlockReason,
+  steamCatalogUpdateOutcome,
   steamReadApplies,
   suggestGameDirectory,
   validateDeploymentDirectory,
@@ -870,9 +880,12 @@ test('部署弹窗不因建议目录后台刷新而重置已编辑草稿', () =>
   // 编辑命令后清掉旧错误提示，提交草稿里带当前命令、网络类型与平台
   assert.match(source, /setStartCommand\(value\);[\s\S]*?setError\(null\);/);
   assert.match(source, /startCommand,\r?\n\s+networkMode:[\s\S]*?\r?\n\s+nodeOs:/);
-  // 预设状态只说明来源，不声称已验证；文件位置指向 Panel 数据目录
+  // 预设状态只说明来源，不声称已验证；指向当前清单面板与实例详情，不再指向已废弃的预设文件
   assert.match(source, /来自游戏预设/);
-  assert.match(source, /steam-launch-presets\.json/);
+  assert.doesNotMatch(source, /steam-launch-presets\.json/);
+  assert.match(source, /「Steam 部署清单」/);
+  assert.match(source, /「更新部署清单」/);
+  assert.match(source, /已创建实例请在实例详情的「游戏维护」或编辑入口修改启动命令/);
   // 部署校验沿用目录页确认过的平台，避免节点 OS 缺失时把 Linux 当 Windows 拦下
   assert.match(
     source,
@@ -1334,4 +1347,232 @@ test('真实契约：Steam 公开分支端点、能力位与字段和 api/openap
   );
   assert.match(detailSource, /Steam 分支/);
   assert.match(detailSource, /steamBranchDisplayLabel\(instance\.steamBranch\)/);
+});
+
+test('面板级清单状态：来源、摘要缩写与在线更新前置', () => {
+  assert.equal(catalogShaOf(undefined), '');
+  assert.equal(catalogShaOf({ catalogSha256: '  abc  ' }), 'abc');
+  assert.equal(catalogShaOf({}), '');
+
+  assert.equal(steamCatalogSourceText('builtin'), '内置清单');
+  assert.equal(steamCatalogSourceText('local'), '本地清单');
+  assert.equal(steamCatalogSourceText('  '), '未返回来源');
+  // 未识别来源原样展示，不猜语义
+  assert.equal(steamCatalogSourceText('mirror'), 'mirror');
+
+  assert.equal(shortShaText(''), '未返回摘要');
+  assert.equal(shortShaText('   '), '未返回摘要');
+  assert.equal(shortShaText('abc'), 'abc');
+  assert.equal(shortShaText('0123456789abcdef0123'), '0123456789ab…');
+
+  // 未读取状态时不能提交：必须先读到摘要
+  assert.match(steamCatalogUpdateBlockReason(undefined) ?? '', /尚未读取清单状态/);
+  assert.equal(steamCatalogUpdateBlockReason({ onlineAllowed: true }), undefined);
+  assert.match(
+    steamCatalogUpdateBlockReason({ onlineAllowed: false, onlineBlockedReason: '当前为离线模式' }) ?? '',
+    /当前为离线模式/,
+  );
+  assert.match(steamCatalogUpdateBlockReason({ onlineAllowed: false }) ?? '', /不允许在线更新/);
+  // 两个 409 语义分开：更新接口的争用是 409，部署草稿的清单过期是 412
+  assert.equal(isCatalogConflictStatus(409), true);
+  assert.equal(isCatalogConflictStatus(412), false);
+  assert.equal(isCatalogMismatchStatus(412), true);
+  assert.equal(isCatalogMismatchStatus(409), false);
+});
+
+test('清单更新结果：摘要不变但有修复写入时不能宣称没有写入', () => {
+  const previous = { sha256: 'sha-a', source: 'builtin' };
+  // 摘要变化：确实替换了清单
+  assert.equal(steamCatalogUpdateOutcome(previous, { sha256: 'sha-b', source: 'local' }), 'updated');
+  // 摘要、来源都没变且没有提示：官方内容与本地一致，没有写入
+  assert.equal(steamCatalogUpdateOutcome(previous, { sha256: 'sha-a', source: 'builtin' }), 'latest');
+  // 摘要相同但来源从 builtin 变 local：确实写入了一份有效本地清单
+  assert.equal(steamCatalogUpdateOutcome(previous, { sha256: 'sha-a', source: 'local' }), 'repaired');
+  // 摘要相同但服务端给出 warning（旧预设迁移失败后的修复写入）：同样不是「没有写入」
+  assert.equal(
+    steamCatalogUpdateOutcome(previous, { sha256: 'sha-a', source: 'builtin', warning: '旧预设迁移失败' }),
+    'repaired',
+  );
+  // 之前没有摘要（理论上不提交）：任何结果都按已更新处理
+  assert.equal(steamCatalogUpdateOutcome({ sha256: '', source: 'builtin' }, { sha256: 'sha-a', source: 'local' }), 'updated');
+
+  // 读回状态是否值得刷新节点清单：只有真的变了才刷新
+  assert.equal(steamCatalogShaChanged('sha-a', 'sha-b'), true);
+  assert.equal(steamCatalogShaChanged('sha-a', 'sha-a'), false);
+  assert.equal(steamCatalogShaChanged('', 'sha-a'), true);
+  assert.equal(steamCatalogShaChanged('sha-a', ''), false);
+});
+
+test('部署草稿绑定清单摘要：随请求回送、旧摘要可判定过期', () => {
+  const draft = {
+    requestId: 'req-sha',
+    nodeId: 'node-1',
+    game: GAME,
+    name: 'Terraria',
+    directory: '/srv/terraria',
+    basePath: '/srv',
+    loginMode: 'anonymous',
+    accountId: '',
+    startCommand: 'bash start-server.sh',
+    nodeOs: 'linux',
+  };
+
+  // 旧后端不返回摘要时不提交该字段，行为与此前一致
+  const withoutSha = buildDeploymentInput({ ...draft, catalogSha256: '' });
+  assert.equal(withoutSha.error, undefined);
+  assert.equal('catalogSha256' in (withoutSha.payload ?? {}), false);
+
+  const withSha = buildDeploymentInput({ ...draft, catalogSha256: '  sha-a  ' });
+  assert.equal(withSha.error, undefined);
+  assert.equal(withSha.payload?.catalogSha256, 'sha-a');
+  // 摘要参与请求指纹：换清单后同一 requestId 不能复用，必须重新确认草稿
+  assert.notEqual(deploymentFingerprint(withSha.payload), deploymentFingerprint(withoutSha.payload));
+  const otherSha = buildDeploymentInput({ ...draft, catalogSha256: 'sha-b' });
+  assert.notEqual(deploymentFingerprint(withSha.payload), deploymentFingerprint(otherSha.payload));
+
+  // 草稿摘要与当前读取结果不同即视为过期提示（不改写草稿，是否接受仍由后端判定）
+  assert.equal(deploymentCatalogStale('sha-a', 'sha-b'), true);
+  assert.equal(deploymentCatalogStale('sha-a', 'sha-a'), false);
+  assert.equal(deploymentCatalogStale('', 'sha-b'), false);
+  assert.equal(deploymentCatalogStale('sha-a', ''), false);
+});
+
+test('实例维护分支查询优先使用已登记真实 AppID', () => {
+  // 有真实 AppID：只传 appId，不带 marketGameId，避免清单变化后按旧映射查错游戏
+  assert.deepEqual(instanceBranchQuery({ steamAppId: ' 105600 ', marketGameId: 'steam:terraria' }), {
+    appId: '105600',
+  });
+  // 旧后端没有该字段：沿用原已登记的市场键
+  assert.deepEqual(instanceBranchQuery({ marketGameId: 'steam:terraria' }), {
+    marketGameId: 'steam:terraria',
+  });
+  assert.deepEqual(instanceBranchQuery({ steamAppId: '', marketGameId: ' steam:terraria ' }), {
+    marketGameId: 'steam:terraria',
+  });
+  assert.equal(instanceBranchQuery({}), undefined);
+  assert.equal(instanceBranchQuery({ steamAppId: '  ', marketGameId: '  ' }), undefined);
+});
+
+test('清单面板与部署弹窗按新契约接线，不改写已打开草稿', () => {
+  const panel = readFileSync(
+    new URL('../src/pages/deployments/SteamCatalogPanel.tsx', import.meta.url),
+    'utf8',
+  );
+  // 只经面板接口读取与更新：不选节点、不轮询
+  assert.match(panel, /gameDeploymentsApi\.catalogStatus\(\)/);
+  assert.match(panel, /gameDeploymentsApi\.updateCatalog\(\{ expectedSha256: expected \}\)/);
+  assert.doesNotMatch(panel, /setInterval/);
+  // 一次只允许一项提交：更新中冻结按钮
+  assert.match(panel, /if \(updating \|\| statusLoading\) \{\s+return;/);
+  // 读取失败后不再用缓存摘要提交
+  assert.match(panel, /const statusUnreadable = statusError !== undefined;/);
+  assert.match(panel, /!statusUnreadable &&/);
+  // 409 / 结果不明：读回状态，按摘要变化刷新当前节点清单，不自动重发
+  assert.match(panel, /isCatalogConflictStatus\(apiStatus\)/);
+  assert.match(panel, /syncNodeCatalog\(expected, next\)/);
+  assert.doesNotMatch(panel, /updateCatalog\([^)]*\)[\s\S]{0,200}catch[\s\S]{0,400}updateCatalog\(/);
+
+  const dialog = readFileSync(
+    new URL('../src/pages/deployments/DeployGameDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  // 草稿按打开时读到的摘要提交；不留后台刷新改写草稿的依赖
+  assert.match(dialog, /openCatalogShaRef\.current = catalogShaOf\(catalog\);/);
+  assert.match(dialog, /catalogSha256: openCatalogShaRef\.current,/);
+  assert.match(dialog, /if \(catalogStale\) \{\s+setError\(/);
+  // 只有 412 视为清单过期；原有 409 仍按后端原因走通用失败提示
+  assert.match(dialog, /isCatalogMismatchStatus\(status\)/);
+  assert.doesNotMatch(dialog, /isCatalogConflictStatus/);
+  assert.match(dialog, /setError\(`提交部署失败：\$\{messageOf\(submitError\)\}`\)/);
+  assert.match(dialog, /catalogStale \|\|/);
+  assert.doesNotMatch(dialog, /setStartCommand\(catalogShaOf/);
+
+  const page = readFileSync(
+    new URL('../src/pages/deployments/GameDeployPage.tsx', import.meta.url),
+    'utf8',
+  );
+  // 面板级清单不依赖节点可用：不放在节点就绪分支里
+  assert.match(page, /<SteamCatalogPanel onCatalogChanged=\{nodeData\.reloadCatalog\} \/>/);
+
+  // 异步完成通知必须调用最新渲染的回调，不能沿用开始提交时的旧闭包
+  assert.match(panel, /onCatalogChangedRef\.current = onCatalogChanged;/);
+  assert.match(panel, /onCatalogChangedRef\.current\(\);/);
+  assert.doesNotMatch(panel, /syncNodeCatalog\(before: string, next: SteamCatalogStatus \| undefined\) \{\s+if \(next !== undefined && steamCatalogShaChanged\(before, next\.sha256\)\) \{\s+onCatalogChanged\(\);/);
+});
+
+test('刷新入口读最新节点：更新完成后切节点不会去读旧节点或打断新预检', () => {
+  const source = readFileSync(
+    new URL('../src/pages/deployments/useNodeDeployData.ts', import.meta.url),
+    'utf8',
+  );
+  // 刷新回调不再把 nodeId/steamEnabled 放进闭包依赖，而是每次读最新渲染值
+  assert.match(source, /const nodeIdRef = useRef\(nodeId\);\s+nodeIdRef\.current = nodeId;/);
+  assert.match(source, /const steamEnabledRef = useRef\(steamEnabled\);\s+steamEnabledRef\.current = steamEnabled;/);
+  const reloadCatalog = source.match(
+    /const reloadCatalog = useCallback\(\(\) => \{[\s\S]*?\}, \[([^\]]*)\]\);/,
+  );
+  assert.ok(reloadCatalog !== null, '应存在只刷新清单的 reloadCatalog');
+  assert.doesNotMatch(reloadCatalog[1], /nodeId/);
+  assert.doesNotMatch(reloadCatalog[1], /steamEnabled/);
+  assert.match(reloadCatalog[0], /nodeIdRef\.current/);
+  // 清单更新回调在无目标或非 Steam 语境下直接返回，不发起任何读取
+  assert.match(reloadCatalog[0], /if \(target === ''\) \{\s+return;/);
+  assert.match(reloadCatalog[0], /if \(!steamEnabledRef\.current\) \{\s+return;/);
+
+  const fullReload = source.match(
+    /const reloadAll = useCallback\(\(\) => \{[\s\S]*?\}, \[([^\]]*)\]\);/,
+  );
+  assert.ok(fullReload !== null, '应存在 reloadAll');
+  assert.doesNotMatch(fullReload[1], /nodeId/);
+  assert.match(fullReload[0], /nodeIdRef\.current/);
+});
+
+test('真实契约：面板级清单状态/更新端点与摘要字段和 api/openapi.json 一致', () => {
+  const openapi = JSON.parse(
+    readFileSync(new URL('../../api/openapi.json', import.meta.url), 'utf8'),
+  );
+  const statusOp = openapi.paths['/api/v1/game-deployments/steam/catalog/status']?.get;
+  assert.ok(statusOp !== undefined, '缺少 GET /api/v1/game-deployments/steam/catalog/status');
+  assert.equal(statusOp.operationId, 'getSteamDeploymentCatalogStatus');
+  assert.equal(
+    statusOp.responses['200']?.content?.['application/json']?.schema?.$ref,
+    '#/components/schemas/SteamDeploymentCatalogStatus',
+  );
+
+  const updateOp = openapi.paths['/api/v1/game-deployments/steam/catalog/update']?.post;
+  assert.ok(updateOp !== undefined, '缺少 POST /api/v1/game-deployments/steam/catalog/update');
+  assert.equal(updateOp.operationId, 'updateSteamDeploymentCatalog');
+  const body = updateOp.requestBody?.content?.['application/json']?.schema;
+  assert.deepEqual(body?.required, ['expectedSha256']);
+  assert.equal(body?.properties?.expectedSha256?.type, 'string');
+  // 清单已变化或并发更新返回 409：页面需重新读状态，不自动重发
+  assert.ok(updateOp.responses['409'] !== undefined, '更新接口应声明 409');
+  assert.equal(
+    updateOp.responses['200']?.content?.['application/json']?.schema?.$ref,
+    '#/components/schemas/SteamDeploymentCatalogStatus',
+  );
+
+  const statusSchema = openapi.components.schemas.SteamDeploymentCatalogStatus;
+  assert.deepEqual(statusSchema.required, ['sha256', 'gameCount', 'source', 'onlineAllowed']);
+  for (const field of ['onlineBlockedReason', 'warning']) {
+    assert.equal(statusSchema.properties[field]?.type, 'string', `缺少 ${field}`);
+  }
+  assert.deepEqual(statusSchema.properties.source.enum, ['builtin', 'local']);
+
+  // 节点预检带回本次清单摘要；新部署可选回送同一摘要
+  assert.equal(openapi.components.schemas.SteamDeploymentCatalog.properties.catalogSha256?.type, 'string');
+  assert.equal(openapi.components.schemas.SteamDeploymentInput.properties.catalogSha256?.type, 'string');
+  assert.ok(
+    !openapi.components.schemas.SteamDeploymentInput.required.includes('catalogSha256'),
+    'catalogSha256 必须是可选字段，兼容旧客户端',
+  );
+  // 实例详情暴露已登记的真实 Steam AppID，供维护时按原 AppID 查询分支
+  assert.equal(openapi.components.schemas.InstanceView.properties.steamAppId?.type, 'string');
+
+  // 部署提交：412 专用于清单摘要过期，原 409（原请求/目录冲突、节点模式变化）保持独立
+  const deployPost = openapi.paths['/api/v1/game-deployments']?.post;
+  assert.ok(deployPost !== undefined, '缺少 POST /api/v1/game-deployments');
+  assert.match(String(deployPost.responses['412']?.description ?? ''), /清单摘要已变化/);
+  assert.match(String(deployPost.responses['409']?.description ?? ''), /冲突|模式/);
+  assert.equal(isCatalogMismatchStatus(412), true);
 });

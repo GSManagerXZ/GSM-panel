@@ -19,6 +19,13 @@ export const DEPLOYMENT_READ_TIMEOUT_MS = 30_000;
 export const DEPLOYMENT_SUBMIT_TIMEOUT_MS = 60_000;
 /** 公开分支查询可能需拉起 SteamCMD 容器，与后端 90 秒任务预算对齐 */
 export const BRANCH_LOOKUP_TIMEOUT_MS = 95_000;
+/** 面板级清单状态：纯面板数据，不经过节点 */
+export const CATALOG_STATUS_TIMEOUT_MS = 30_000;
+/**
+ * 面板级清单更新：后端从固定官方地址限时限量下载并校验后替换。
+ * 本地等待放宽到三分钟；超时按「结果不确定」处理，只回读状态，不自动重发。
+ */
+export const CATALOG_UPDATE_TIMEOUT_MS = 180_000;
 
 export {
   MINECRAFT_DEPLOYMENT_PATH,
@@ -121,6 +128,12 @@ export interface SteamDeploymentCatalog {
   basePath: string;
   ready: boolean;
   probeRequired: boolean;
+  /**
+   * 本次读取所依据的面板级清单摘要（ready=true 时返回）。
+   * 部署草稿按打开时读到的摘要随请求回送，清单变化后由后端以 409 拒绝旧草稿。
+   * 旧后端不返回时前端不提交该字段，由后端按当前清单处理。
+   */
+  catalogSha256?: string;
   /** 目标节点插件及运行环境是否支持指定 Steam 分支部署与维护 */
   supportsBetaBranch?: boolean;
   branchUnavailableReason?: string;
@@ -171,6 +184,11 @@ export interface SteamDeploymentInput {
   startCommand?: string;
   /** 可选 Steam 公开分支名称；省略使用默认分支并兼容旧节点 */
   branch?: string;
+  /**
+   * 草稿所依据的面板级清单摘要；正常 UI 随请求原样回送。
+   * 后端发现当前清单已变化时返回 409，页面须重新读取清单并重新选择。
+   */
+  catalogSha256?: string;
 }
 
 export type DeploySteamGameInput = SteamDeploymentInput;
@@ -391,6 +409,33 @@ export function steamCatalogPath(nodeId: string): string {
   return `${GAME_DEPLOYMENTS_PATH}/steam/catalog?nodeId=${encodeURIComponent(nodeId)}`;
 }
 
+/**
+ * 面板级 Steam 部署清单状态：所有节点共用同一份，不选节点、不等待 Agent。
+ * `source` 为 builtin（面板内置离线清单）或 local（本地已更新清单）；
+ * `onlineAllowed=false` 时按 onlineBlockedReason 说明原因，页面不得提交更新。
+ */
+export interface SteamCatalogStatus {
+  sha256: string;
+  gameCount: number;
+  source: 'builtin' | 'local' | string;
+  onlineAllowed: boolean;
+  onlineBlockedReason?: string;
+  warning?: string;
+}
+
+/** 手动更新请求：携带页面读到的当前摘要，旧摘要不能覆盖新清单 */
+export interface SteamCatalogUpdateInput {
+  expectedSha256: string;
+}
+
+export function steamCatalogStatusPath(): string {
+  return `${GAME_DEPLOYMENTS_PATH}/steam/catalog/status`;
+}
+
+export function steamCatalogUpdatePath(): string {
+  return `${GAME_DEPLOYMENTS_PATH}/steam/catalog/update`;
+}
+
 export function steamBranchesPath(nodeId: string, params: SteamBranchesQuery = {}): string {
   const query = new URLSearchParams();
   query.set('nodeId', nodeId);
@@ -438,6 +483,25 @@ export const gameDeploymentsApi = {
   catalog: (nodeId: string) =>
     requestJson<SteamDeploymentCatalog>(steamCatalogPath(nodeId), {
       timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+    }),
+
+  /** 面板级清单状态：不需要节点；页面只在打开与手动刷新时读取，不轮询 */
+  catalogStatus: (signal?: AbortSignal) =>
+    requestJson<SteamCatalogStatus>(steamCatalogStatusPath(), {
+      timeoutMs: CATALOG_STATUS_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    }),
+
+  /**
+   * 手动更新面板级清单：200 返回更新后的状态（摘要未变表示已是最新）；
+   * 409 表示清单已变化或有并发更新，须重新读取状态；失败时后端保留原清单。
+   * 结果不确定时页面只回读状态，不自动重发。
+   */
+  updateCatalog: (input: SteamCatalogUpdateInput) =>
+    requestJson<SteamCatalogStatus>(steamCatalogUpdatePath(), {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: CATALOG_UPDATE_TIMEOUT_MS,
     }),
 
   /** 查询节点上指定游戏的 Steam 公开分支；不支持时后端返回 200 降级视图 */

@@ -23,6 +23,7 @@ import {
   NO_BRIDGE_NOTICE,
   activeAccountOf,
   buildDeploymentInput,
+  catalogShaOf,
   createRequestId,
   defaultDeploySteamBranch,
   deployNetworkModeDecision,
@@ -32,6 +33,7 @@ import {
   gameLoginText,
   gameModeText,
   gamePortsText,
+  isCatalogMismatchStatus,
   isUncertainSubmitStatus,
   launchCommandState,
   launchPresetOf,
@@ -74,6 +76,8 @@ interface DeployGameDialogProps {
   initialLoginMode?: 'anonymous' | 'account';
   /** 向导第三步选择的绑定账号 ID；仅 initialLoginMode='account' 时生效 */
   initialAccountId?: string;
+  /** 清单已在别处更新时刷新当前节点清单；不在此改写或代提交已打开的草稿 */
+  onCatalogChanged?: () => void;
   onClose: () => void;
   onSubmitted: (operation: SteamOperation, context: { gameName: string; nodeName: string }) => void;
 }
@@ -95,6 +99,7 @@ export function DeployGameDialog({
   pickerStart,
   initialLoginMode = 'anonymous',
   initialAccountId = '',
+  onCatalogChanged,
   onClose,
   onSubmitted,
 }: DeployGameDialogProps) {
@@ -117,6 +122,10 @@ export function DeployGameDialog({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  /** 后端判定草稿依据的清单已变化：冻结提交，只提示重新读取，不改写草稿 */
+  const [catalogStale, setCatalogStale] = useState(false);
+  /** 打开弹窗时读到的面板级清单摘要：草稿始终按它提交，不随后台刷新改写 */
+  const openCatalogShaRef = useRef('');
   const requestRef = useRef<{ id: string; fingerprint: string } | null>(null);
   const openContextRef = useRef<string | null>(null);
   const dirDirtyRef = useRef(false);
@@ -174,8 +183,11 @@ export function DeployGameDialog({
     setStartCommand(game.startCommand ?? '');
     setError(null);
     setUncertain(false);
+    setCatalogStale(false);
     setSubmitting(false);
     requestRef.current = null;
+    // 清单摘要只在打开时取一次：之后清单被更新也不改写本草稿，提交时由后端按原摘要判定
+    openCatalogShaRef.current = catalogShaOf(catalog);
     // 记住打开时依据的模式/目标上下文；提交时比较它，而不是点击时的新上下文
     openContextRef.current = nodeMode.contextSignature();
   }, [visible, game.marketGameId, game.name, node.id, catalog.platform]);
@@ -338,6 +350,12 @@ export function DeployGameDialog({
     if (submitting) {
       return;
     }
+    if (catalogStale) {
+      setError(
+        '部署清单已在打开弹窗后更新：本次没有提交。请关闭弹窗，从当前清单重新选择游戏与启动命令后再提交。',
+      );
+      return;
+    }
     if (generationStale) {
       setError(
         '节点文件授权代次已变化，不能提交旧代次；请先回到「环境与目录」重新检测并重新选择目录，或改用宿主绝对路径。',
@@ -367,6 +385,8 @@ export function DeployGameDialog({
       startCommand,
       networkMode: dockerNetwork ? networkMode : undefined,
       branch: supportsBetaBranch ? branch : undefined,
+      // 草稿依据的面板级清单摘要；旧后端不返回时不提交该字段
+      catalogSha256: openCatalogShaRef.current,
       deploymentMode,
       preview: previewActive,
       nodeOs: (catalog.platform ?? '').trim() === '' ? node.os : catalog.platform,
@@ -412,7 +432,14 @@ export function DeployGameDialog({
       if (!visibleRef.current) {
         return;
       }
-      if (submitError instanceof ApiError && isUncertainSubmitStatus(submitError.status)) {
+      const status = submitError instanceof ApiError ? submitError.status : null;
+      if (status !== null && isCatalogMismatchStatus(status)) {
+        // 仅 412 表示草稿依据的清单已过期：不换请求号、不改写草稿，交给用户重新选择。
+        // 其他 409（重复请求、目录被占用、节点模式冲突）仍按后端原因原样提示。
+        setCatalogStale(true);
+        setError(null);
+        onCatalogChanged?.();
+      } else if (submitError instanceof ApiError && isUncertainSubmitStatus(submitError.status)) {
         setUncertain(true);
       } else {
         setError(`提交部署失败：${messageOf(submitError)}`);
@@ -456,6 +483,7 @@ export function DeployGameDialog({
             disabled={
               submitting ||
               uncertain ||
+              catalogStale ||
               networkIssue !== undefined ||
               branchIssue !== undefined ||
               generationStale ||
@@ -935,9 +963,8 @@ export function DeployGameDialog({
           命令只用于部署完成后实例的启动，SteamCMD 的下载参数不受影响。
         </p>
         <p className={pageStyles.fieldDesc}>
-          预设来自 Panel 数据目录下的{' '}
-          <span className={pageStyles.mono}>steam-launch-presets.json</span>
-          ，只影响之后新建的实例；已创建实例请在实例详情中修改。
+          预设来自本页「Steam 部署清单」中该游戏的启动命令；需要整体更新清单时在面板手动执行「更新部署清单」，
+          只影响之后新建的实例。已创建实例请在实例详情的「游戏维护」或编辑入口修改启动命令。
         </p>
       </div>
 
@@ -959,6 +986,26 @@ export function DeployGameDialog({
               <span className={pageStyles.mono}>{requestRef.current?.id ?? '未生成'}</span>{' '}
               在输入不变时沿用。请先在「异步任务」和实例列表核对，再决定是否用同一请求号重试。
             </span>
+          }
+        />
+      ) : null}
+
+      {catalogStale ? (
+        <InlineNotice
+          type="warning"
+          title="部署清单已更新，请重新选择"
+          description={
+            <div>
+              <p style={{ margin: 0 }}>
+                当前草稿按打开弹窗时的清单生成，本次没有提交，也没有被改写。请重新读取清单后关闭本弹窗，
+                从新的游戏清单重新确认启动命令再提交；已创建的实例与进行中的任务不受影响。
+              </p>
+              <div className={pageStyles.actions} style={{ marginTop: 8 }}>
+                <Button size="small" onClick={() => onCatalogChanged?.()}>
+                  重新读取清单
+                </Button>
+              </div>
+            </div>
           }
         />
       ) : null}

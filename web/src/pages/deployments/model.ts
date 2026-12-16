@@ -6,8 +6,10 @@
 import type {
   GameDeploymentType,
   SteamBranchItem,
+  SteamBranchesQuery,
   SteamBranchesResponse,
   SteamCatalogBlocker,
+  SteamCatalogStatus,
   SteamChallenge,
   SteamDeploymentCatalog,
   SteamDeploymentInput,
@@ -495,6 +497,127 @@ export function launchPresetOf(game: Pick<SteamMarketGame, 'startCommand'>): str
   return (game.startCommand ?? '').trim();
 }
 
+/* ------------------------------------------------------------------ *
+ * 面板级 Steam 部署清单：状态展示、手动更新结果与草稿绑定摘要
+ * ------------------------------------------------------------------ */
+
+/** 节点预检给出的面板级清单摘要；旧后端或未就绪时为空串 */
+export function catalogShaOf(
+  catalog: Pick<SteamDeploymentCatalog, 'catalogSha256'> | undefined,
+): string {
+  return (catalog?.catalogSha256 ?? '').trim();
+}
+
+/** 清单来源文案：builtin/local 译成中文，未识别值原样展示，不猜语义 */
+export function steamCatalogSourceText(source: string | undefined): string {
+  const value = (source ?? '').trim();
+  if (value === 'builtin') {
+    return '内置清单';
+  }
+  if (value === 'local') {
+    return '本地清单';
+  }
+  return value === '' ? '未返回来源' : value;
+}
+
+/** 摘要缩写：完整值放进 title，长摘要不在窄屏撑破布局 */
+export function shortShaText(sha256: string | undefined): string {
+  const value = (sha256 ?? '').trim();
+  if (value === '') {
+    return '未返回摘要';
+  }
+  return value.length <= 16 ? value : `${value.slice(0, 12)}…`;
+}
+
+/** 不允许在线更新时的原因；允许或尚未读取时返回 undefined */
+export function steamCatalogUpdateBlockReason(
+  status: Pick<SteamCatalogStatus, 'onlineAllowed' | 'onlineBlockedReason'> | undefined,
+): string | undefined {
+  if (status === undefined) {
+    return '尚未读取清单状态，请先刷新状态。';
+  }
+  if (status.onlineAllowed === true) {
+    return undefined;
+  }
+  const reason = (status.onlineBlockedReason ?? '').trim();
+  return reason === '' ? '面板当前不允许在线更新部署清单。' : reason;
+}
+
+/**
+ * 清单更新接口的争用：读取状态之后清单已被改，或另一个更新仍在进行。
+ * 与部署提交的 409 不同义，须重新读取状态后再手动决定。
+ */
+export function isCatalogConflictStatus(status: number): boolean {
+  return status === 409;
+}
+
+/**
+ * 部署提交时草稿依据的清单摘要已过期：后端单列 412，与原有的 409（重复请求、目录被占用、
+ * 节点模式冲突等）分开。只有 412 说明草稿要按新清单重新选择，不能改写后自动重发。
+ */
+export function isCatalogMismatchStatus(status: number): boolean {
+  return status === 412;
+}
+
+export type SteamCatalogUpdateOutcome = 'updated' | 'latest' | 'repaired';
+
+/**
+ * 更新结果的分类：
+ * - `latest`：摘要与来源都没变，也没有修复提示 → 官方内容与本地一致，后端没有写入；
+ * - `repaired`：摘要没变，但来源变化或后端给出 warning（例如旧预设迁移失败后的修复）
+ *   → 确实写入了一份有效本地清单，不能宣称「没有写入」；
+ * - `updated`：摘要变化 → 已用官方清单替换本地清单。
+ */
+export function steamCatalogUpdateOutcome(
+  previous: Pick<SteamCatalogStatus, 'sha256' | 'source'>,
+  next: Pick<SteamCatalogStatus, 'sha256' | 'source' | 'warning'>,
+): SteamCatalogUpdateOutcome {
+  const beforeSha = (previous.sha256 ?? '').trim();
+  const afterSha = (next?.sha256 ?? '').trim();
+  const sourceChanged =
+    (previous.source ?? '').trim() !== (next?.source ?? '').trim();
+  const hasWarning = (next?.warning ?? '').trim() !== '';
+  if (beforeSha !== '' && beforeSha === afterSha) {
+    return sourceChanged || hasWarning ? 'repaired' : 'latest';
+  }
+  return 'updated';
+}
+
+/** 读回状态后是否需要刷新当前节点清单：摘要确实变了（旧的为空也算学到了新事实） */
+export function steamCatalogShaChanged(
+  before: string | undefined,
+  after: string | undefined,
+): boolean {
+  const from = (before ?? '').trim();
+  const to = (after ?? '').trim();
+  return to !== '' && from !== to;
+}
+
+/**
+ * 草稿所依据的清单摘要是否已被当前读取结果取代。
+ * 只用于提示，不改写草稿；是否接受仍由后端按随请求回送的摘要判定。
+ */
+export function deploymentCatalogStale(draftSha256: string, liveSha256: string): boolean {
+  const draft = (draftSha256 ?? '').trim();
+  const live = (liveSha256 ?? '').trim();
+  return draft !== '' && live !== '' && draft !== live;
+}
+
+/**
+ * 实例维护的公开分支查询参数：优先用已登记的真实 Steam AppID（不带 marketGameId），
+ * 避免清单更新后 marketGameId 指向别的 AppID；旧后端没有该字段时沿用 marketGameId。
+ */
+export function instanceBranchQuery(
+  instance: { steamAppId?: string; marketGameId?: string },
+): SteamBranchesQuery | undefined {
+  const appId = (instance.steamAppId ?? '').trim();
+  if (appId !== '') {
+    return { appId };
+  }
+  const marketGameId = (instance.marketGameId ?? '').trim();
+  return marketGameId === '' ? undefined : { marketGameId };
+}
+
 export type LaunchCommandState = 'preset' | 'edited' | 'empty';
 
 /**
@@ -647,6 +770,8 @@ export interface DeploymentDraftInput {
   startCommand: string;
   /** 可选 Steam 公开分支名称；省略表示默认主线并兼容旧节点 */
   branch?: string;
+  /** 草稿打开时读到的面板级清单摘要；随请求原样回送，旧摘要由后端以 409 拒绝 */
+  catalogSha256?: string;
   /** 节点平台，仅用于目录路径规则 */
   nodeOs?: string;
 }
@@ -747,6 +872,11 @@ export function buildDeploymentInput(
   if (branch !== '') {
     payload.branch = branch;
   }
+  // 草稿依据的清单摘要原样回送：后端据此拒绝跨清单的旧草稿，前端不自行判断是否最新
+  const catalogSha256 = (input.catalogSha256 ?? '').trim();
+  if (catalogSha256 !== '') {
+    payload.catalogSha256 = catalogSha256;
+  }
   return { payload };
 }
 
@@ -765,6 +895,8 @@ export function deploymentFingerprint(payload: SteamDeploymentInput): string {
     // 网络类型与分支参与指纹：重试必须沿用同一原配置，修改时刷新 requestId
     payload.networkMode ?? '',
     payload.branch ?? '',
+    // 清单摘要参与指纹：同一草稿重试沿用原摘要，换清单后必须重新选择而不是沿用旧请求号
+    payload.catalogSha256 ?? '',
   ]);
 }
 

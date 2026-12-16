@@ -255,6 +255,11 @@ export interface InstanceRun {
 export interface InstanceDetail extends InstanceSummary {
   /** 仅用于显示维护入口，安装资格仍由节点预检核实。 */
   minecraftCore?: 'paper' | 'fabric' | 'forge';
+  /**
+   * 该实例已登记的真实 Steam AppID（可选）：公开分支查询优先用它，
+   * 不依赖当前部署清单里 marketGameId 到 AppID 的映射；旧后端不返回时回退 marketGameId。
+   */
+  steamAppId?: string;
   version: number;
   workDir: string;
   createDirectory?: boolean;

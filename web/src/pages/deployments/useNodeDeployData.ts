@@ -23,6 +23,8 @@ export interface NodeDeployData {
   accountsPhase: NodeResourcePhase;
   accountsError: string | undefined;
   reloadCatalogAndOptions: () => void;
+  /** 只重读当前节点的 Steam 预检与游戏清单；目录选项不动，避免影响已打开草稿的授权代次 */
+  reloadCatalog: () => void;
   reloadAccounts: () => void;
   reloadAll: () => void;
 }
@@ -49,6 +51,11 @@ export function useNodeDeployData(
   const optionsGenRef = useRef(0);
   const accountsGenRef = useRef(0);
   const lastSignalRef = useRef(reloadSignal);
+  // 供刷新入口读取最新目标：异步回调在换节点后才执行时不会去读旧节点
+  const nodeIdRef = useRef(nodeId);
+  nodeIdRef.current = nodeId;
+  const steamEnabledRef = useRef(steamEnabled);
+  steamEnabledRef.current = steamEnabled;
 
   const loadCatalog = useCallback((targetNodeId: string) => {
     const gen = ++catalogGenRef.current;
@@ -178,27 +185,43 @@ export function useNodeDeployData(
     }
   }, [reloadSignal, nodeId, steamEnabled, loadCatalog, loadOptions]);
 
+  // 刷新入口一律读最新渲染的 nodeId/steamEnabled：清单更新、探测完成等异步回调可能
+  // 在换节点之后才执行，若沿用旧闭包会去读旧节点，还会让当前节点正在进行的预检换代失效。
   const reloadCatalogAndOptions = useCallback(() => {
-    if (steamEnabled) {
-      loadCatalog(nodeId);
+    const target = nodeIdRef.current;
+    if (steamEnabledRef.current) {
+      loadCatalog(target);
     }
-    loadOptions(nodeId);
-  }, [nodeId, steamEnabled, loadCatalog, loadOptions]);
+    loadOptions(target);
+  }, [loadCatalog, loadOptions]);
 
-  const reloadAccounts = useCallback(() => {
-    if (!steamEnabled) {
+  // 面板级清单更新后只刷新当前节点的清单；迟到的旧节点响应仍由各资源代次丢弃
+  const reloadCatalog = useCallback(() => {
+    if (!steamEnabledRef.current) {
       return;
     }
-    loadAccounts(nodeId);
-  }, [nodeId, steamEnabled, loadAccounts]);
+    const target = nodeIdRef.current;
+    if (target === '') {
+      return;
+    }
+    loadCatalog(target);
+  }, [loadCatalog]);
+
+  const reloadAccounts = useCallback(() => {
+    if (!steamEnabledRef.current) {
+      return;
+    }
+    loadAccounts(nodeIdRef.current);
+  }, [loadAccounts]);
 
   const reloadAll = useCallback(() => {
-    if (steamEnabled) {
-      loadCatalog(nodeId);
-      loadAccounts(nodeId);
+    const target = nodeIdRef.current;
+    if (steamEnabledRef.current) {
+      loadCatalog(target);
+      loadAccounts(target);
     }
-    loadOptions(nodeId);
-  }, [nodeId, steamEnabled, loadCatalog, loadOptions, loadAccounts]);
+    loadOptions(target);
+  }, [loadCatalog, loadOptions, loadAccounts]);
 
   const catalog = steamEnabled && nodeId !== '' && catalogState.dataKey === nodeId ? catalogState.data : undefined;
   const options = nodeId !== '' && optionsState.dataKey === nodeId ? optionsState.data : undefined;
@@ -214,6 +237,7 @@ export function useNodeDeployData(
     accountsPhase: steamEnabled && nodeId !== '' ? accountsState.phase : 'idle',
     accountsError: steamEnabled && nodeId !== '' ? accountsState.error : undefined,
     reloadCatalogAndOptions,
+    reloadCatalog,
     reloadAccounts,
     reloadAll,
   };

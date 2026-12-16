@@ -14,69 +14,47 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 )
 
-func TestSteamPresetsFileReloadAndIsolation(t *testing.T) {
+func TestSteamPresetsMigrationAndIsolation(t *testing.T) {
 	s := New(nil, nil, nil, nil)
-	path := filepath.Join(t.TempDir(), SteamPresetsFilename)
-	if err := s.ConfigureSteamPresets(path); err != nil {
+	dir := t.TempDir()
+	legacy := filepath.Join(dir, legacySteamPresetsFilename)
+	path := filepath.Join(dir, market.Filename)
+	const custom = `{"version":1,"games":{"steam:Rust":{"linux":"/bin/bash -lc 'echo ready\nexec ./server --name \"my game\"'"},"steam:Terraria":{"windows":""},"steam:Valheim":{"linux":"./valheim_server.x86_64 -port 2456"}}}`
+	if err := os.WriteFile(legacy, []byte(custom), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if err := s.ConfigureSteamCatalog(dir); err != nil {
 		t.Fatal(err)
 	}
-	var defaults steamPresetsFile
-	if err := json.Unmarshal(data, &defaults); err != nil || len(defaults.Games) != 74 {
-		t.Fatal(len(defaults.Games), err)
+	manifest, err := s.steamDeploymentManifest()
+	if err != nil || manifest.Source != "local" || len(manifest.games) != 74 {
+		t.Fatal(manifest.SteamCatalogStatus, err)
 	}
-	loadedDefaults, err := loadSteamGames(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	builtins, _ := market.Catalog()
-	for i, game := range loadedDefaults {
-		for platform, preset := range game.LaunchPresets {
-			if !reflect.DeepEqual(preset, builtins[i].LaunchPresets[platform]) {
-				t.Fatal("生成的配置未无损保留启动参数", game.Key, platform, preset)
-			}
-		}
-	}
-	_, original, err := market.Find("steam:Rust", "linux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	custom := `{"version":1,"games":{"steam:Rust":{"linux":"/bin/bash -lc 'exec ./server --name \"my game\"'"}}}`
-	if err := os.WriteFile(path, []byte(custom), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.ConfigureSteamPresets(path); err != nil {
-		t.Fatal(err)
-	}
-	games, err := loadSteamGames(s.steamPresetsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, p, err := market.FindIn(games, "steam:Rust", "linux")
-	if err != nil || p.Program != "/bin/bash" || !reflect.DeepEqual(p.Args, []string{"-lc", `exec ./server --name "my game"`}) {
+	_, p, err := market.FindIn(manifest.games, "steam:Rust", "linux")
+	if err != nil || p.Program != "/bin/bash" || !reflect.DeepEqual(p.Args, []string{"-lc", "echo ready\n" + `exec ./server --name "my game"`}) {
 		t.Fatal(p, err)
 	}
-	_, unchanged, _ := market.Find("steam:Rust", "linux")
-	if !reflect.DeepEqual(unchanged, original) {
-		t.Fatal("加载配置污染了共享内置清单")
+	if _, builtin, _ := market.Find("steam:Rust", "linux"); reflect.DeepEqual(p, builtin) {
+		t.Fatal("迁移污染了共享内置清单")
 	}
-	after, _ := os.ReadFile(path)
-	if string(after) != custom {
-		t.Fatal("既有配置被启动过程覆盖")
+	if _, p, err := market.FindIn(manifest.games, "steam:Terraria", "windows"); err != nil || p.Program != "" {
+		t.Fatal("显式清空预设应要求手填", err)
 	}
-	if err := os.WriteFile(path, []byte(`{"version":1,"games":{"steam:Rust":{"linux":""}}}`), 0o600); err != nil {
+	if _, p, err := market.FindIn(manifest.games, "steam:Valheim", "linux"); err != nil || p.Program != "./valheim_server.x86_64" {
+		t.Fatal("原本要手填的平台应可迁入自定义命令", err)
+	}
+	if original, err := os.ReadFile(legacy); err != nil || string(original) != custom {
+		t.Fatal("旧预设原件不应被覆盖", err)
+	}
+	if err := os.WriteFile(legacy, []byte(`{"version":1,"games":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	games, err = loadSteamGames(path)
-	if err != nil {
+	restarted := New(nil, nil, nil, nil)
+	if err := restarted.ConfigureSteamCatalog(dir); err != nil {
 		t.Fatal(err)
 	}
-	_, p, _ = market.FindIn(games, "steam:Rust", "linux")
-	if p.Program != "" {
-		t.Fatal("显式清空配置应要求部署时手填")
+	if after, err := os.ReadFile(path); err != nil || steamManifestSHA(after) != manifest.SHA256 {
+		t.Fatal("已有统一清单不再读取或迁移旧预设", err)
 	}
 	for _, invalid := range []string{
 		`{"version":2,"games":{}}`,
@@ -87,10 +65,7 @@ func TestSteamPresetsFileReloadAndIsolation(t *testing.T) {
 		`{"version":1,"games":{},"unknown":true}`,
 		`{"version":1,"games":{}} {}`,
 	} {
-		if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := loadSteamGames(path); err == nil {
+		if _, err := migrateSteamPresets([]byte(invalid)); err == nil {
 			t.Fatalf("错误配置未拒绝：%s", invalid)
 		}
 	}

@@ -3,7 +3,6 @@ package gamedeployments
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"regexp"
 	"slices"
 	"testing"
@@ -107,23 +106,30 @@ func TestImportedSteamCommandsRetainSources(t *testing.T) {
 	if commands["windows"] != 26 || commands["linux"] != 30 || defaults["windows"] != 25 || defaults["linux"] != 28 {
 		t.Fatal("导入的原始命令或默认预设遗漏", commands, defaults)
 	}
-	data, err := os.ReadFile("source_snapshot.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, ref := range []string{"github.com/GSManagerXZ/GameServerManager/", "web.files.xiaozhuhouses.asia", "GameServerManager/Instance/"} {
-		if bytes.Contains(catalogData, []byte(ref)) || bytes.Contains(data, []byte(ref)) {
-			t.Fatalf("本地清单或快照仍引用旧命令地址：%s", ref)
+	for _, ref := range []string{"github.com/GSManagerXZ/GameServerManager/", "web.files.xiaozhuhouses.asia", "GameServerManager/Instance/", "catalog_data.json", "source_snapshot.json"} {
+		if bytes.Contains(catalogData, []byte(ref)) {
+			t.Fatalf("统一清单仍引用旧命令地址或文件：%s", ref)
 		}
 	}
-	var snapshot struct {
-		InstanceMarkets  map[string]json.RawMessage `json:"instanceMarkets"`
-		ImportedExamples struct {
-			Windows, Linux map[string]string
-		} `json:"importedExamples"`
+	var catalog struct {
+		CommandSnapshot struct {
+			Catalog struct {
+				RecordCount                    int
+				CommandSources, DefaultPresets map[string]int
+			} `json:"catalog"`
+			InstanceMarkets  map[string]json.RawMessage `json:"instanceMarkets"`
+			ImportedExamples struct {
+				SourceLicense  string
+				Windows, Linux map[string]string
+			} `json:"importedExamples"`
+		} `json:"commandSnapshot"`
 	}
-	if err := json.Unmarshal(data, &snapshot); err != nil {
+	if err := json.Unmarshal(catalogData, &catalog); err != nil {
 		t.Fatal(err)
+	}
+	snapshot := catalog.CommandSnapshot
+	if snapshot.Catalog.RecordCount != len(games) || snapshot.ImportedExamples.SourceLicense != "GPL-3.0" {
+		t.Fatal("统一清单中的来源快照缺少游戏计数或来源许可证")
 	}
 	for platform, examples := range map[string]map[string]string{"windows": snapshot.ImportedExamples.Windows, "linux": snapshot.ImportedExamples.Linux} {
 		for key, command := range examples {
@@ -134,6 +140,9 @@ func TestImportedSteamCommandsRetainSources(t *testing.T) {
 		}
 	}
 	for platform, count := range map[string]int{"windows": 16, "linux": 31} {
+		if snapshot.Catalog.CommandSources[platform] != commands[platform] || snapshot.Catalog.DefaultPresets[platform] != defaults[platform] {
+			t.Fatal("来源快照中的命令或默认预设计数与实际清单不符", platform)
+		}
 		var rows struct {
 			Instances       []struct{ Command string } `json:"instances"`
 			GameKeysByIndex []*string                  `json:"gameKeysByIndex"`

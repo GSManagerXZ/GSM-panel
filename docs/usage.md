@@ -769,7 +769,28 @@ docker load -i steam-games-latest-linux-amd64.tar.gz
 
 加载后的镜像 ID：`sha256:81501a902f485a851ae7bd84dfe472ab950be5456c7b007661b92cf69818a722`。
 
-### Steam 游戏清单、启动命令与预置文件（2026-12-12）
+### 更新 Steam 部署清单
+
+超级管理在「游戏部署 → Steam」选择「更新部署清单」，核对说明并确认。单节点和多节点使用同一份面板清单，无需选择或连接节点才能更新。面板只在你确认后读取[官方清单地址](https://web.files.xiaozhuhouses.asia/files/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE/GSManager4/steam-deployment-catalog.json)，成功后刷新游戏列表；当前清单有效且内容相同时不会覆盖，下载、校验或写入失败保留原清单。更新会替换本地清单内的自定义默认命令，但不会改动已有实例、下载游戏、启动服务或重新提交在途任务。标准离线部署不联网；使用内置或本地清单。
+
+[统一 Steam 清单](../internal/gamedeployments/steam-deployment-catalog.json)内含 74 款游戏；Windows/Linux 各收录 72/46 款，其中各有 25/28 套默认启动命令。`games[].launchPresets` 的 `program` 和 `args` 用于部署表单；`sourceCommands` 和 `commandSnapshot` 仅用于核对来源，不执行。没有可靠默认命令时仍必须手填；启动命令不用于 SteamCMD。面板初次使用内置清单；若原数据目录仍有旧的 `steam-launch-presets.json`，新版首次启动将其启动命令迁入统一 JSON，保留原件，不再读取旧文件。不要发布含私人配置、密码或令牌的本地版本。
+
+**更新、覆盖与回退。** 在线更新后的有效清单保存至 `GSM_PANEL_DATA_DIR`（或现有面板数据目录）的 `steam-deployment-catalog.json`，上一份有效清单保存在同目录的 `steam-deployment-catalog.json.bak`。手工更新或回退时先停面板、备份现有文件，再将核对过的官方 JSON 或上一份有效备份复制为 `steam-deployment-catalog.json`；不同面板进程请使用独立数据目录。启动后核对游戏清单及启动命令。旧部署草稿应刷新后重新选游戏；已经提交但未取得回执时先查原部署操作。已建实例的启动命令在实例详情编辑。标准离线部署也可按上述步骤手工更新清单，不改安装器或节点。
+
+**MCP。** 先调用 `getSteamDeploymentCatalogStatus` 得到 `sha256`，经用户确认后用 `updateSteamDeploymentCatalog` 的 `body.expectedSha256` 提交。成功回执为当前摘要和条数；断线或冲突先查询当前摘要与 `updateSteamDeploymentCatalog` 审计记录，不自动重发。首次部署传节点清单中的 `catalogSha256`，旧部署及维护仍按原实例与操作核对。
+
+**发布清单。** 静态站目录中已放置同一份 JSON，本批清单 SHA-256 为 `1cdd35dc46402bf8c932dc92df1b1038b6aecc2b803fc2af271af1ff9d9b53f1`。本轮未向静态站推送或部署，公开地址检查返回 HTTP 404；发布后应核对公开文件的 SHA-256，再验证面板在线更新。
+
+**独立面板更新。** 按[独立运行](#独立运行)使用对应平台的独立程序，先核对在途任务、备份数据目录，再停止原独立面板并用新程序指向原数据目录。回退使用上一兼容程序和数据备份，不重新部署游戏。独立程序未注入发行公钥，不直接覆盖受管安装；受管部署仍通过同批签名包与安装入口更新，本轮没有生成该套件。
+
+**已构建交付，未实测。** Panel `0.1.8` / SQLite schema `1`，构建标识 `steam-catalog-20261216`。Windows x86_64 本机构建并核对 `release-info`；Linux x86_64 在本机交叉构建并核对目标架构。Go 全量测试与静态检查、前端类型检查与 480 项逻辑测试、正式 Web Host/Remote 构建通过。验证包含旧预设迁移、内容校验、失败保留、并发更新、单/多节点清单共享、部署草稿校验及 REST/MCP 权限。未运行浏览器、游戏或真实节点，未验证发布后的在线更新。
+
+| 平台 | 独立面板 | SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [独立面板 EXE](../dist/steam-catalog-20261216/gsm-panel-windows-amd64.exe) | `58733001c2d048c991669f71af3e571354b7e16f0b36c7c06b981b2627234f33` |
+| Linux x86_64 | [独立面板](../dist/steam-catalog-20261216/gsm-panel-linux-amd64) | `2b2952d8888b2cfb8343eaf34855c65a37d85a555ff1baca82f42d3c427c49e4` |
+
+### 历史：Steam 游戏清单、启动命令与预置文件（2026-12-12）
 
 **2026-12-15 商店和封面修正。** 在「游戏部署 → Steam」中，地狱已满指向初代，叛乱2指向 2014 年版，半条命2对应死亡竞赛版，SCP 使用多人版封面。原来与伤害世界重名的 `steam:Outworlder` 显示为 Farworld Pioneers。通用 HLDS 工具没有独立商店页，隐藏商店按钮并显示默认占位图。半条命游戏卡片仍可打开商店。
 
@@ -782,7 +803,7 @@ docker load -i steam-games-latest-linux-amd64.tar.gz
 | Windows x86_64 | [独立面板](../dist/steam-metadata-20261215/gsm-panel-windows-amd64.exe) | `cbfb6f982425705b91d99abd93a4eac5f4851b568a5412b162b9b9af272405e0` |
 | Linux x86_64 | [独立面板](../dist/steam-metadata-20261215/gsm-panel-linux-amd64) | `027e3ad6196407250a59ce9ac9cb1a983b44c604b1a65a58ba61c5ae9ffdb7d5` |
 
-Steam 部署清单及默认启动命令由当前仓库的 [Steam 清单](<../internal/gamedeployments/catalog_data.json>) 维护，编译时嵌入面板。[本地命令快照](<../internal/gamedeployments/source_snapshot.json>) 保留导入原文和映射，仅供核对。运行时不访问旧仓库或远端命令表；游戏封面、商店和说明链接只用于展示，不参与命令读取。
+当时的 Steam 部署清单和命令来源分别保存在两份 JSON 中，现已归入上文的[统一 Steam 清单](../internal/gamedeployments/steam-deployment-catalog.json)。以下预置文件操作适用于对应的旧构建，新版按上文更新。
 
 共收录 74 款游戏，Windows 清单有 72 款、Linux 有 46 款，分别内置 25 份和 28 份启动命令。进入「游戏部署」→ 选择节点 → Steam → 选择游戏，部署弹窗会显示当前平台的启动命令，可直接编辑。没有可靠默认命令时留空，由管理员填写后再提交。启动命令只用于最终实例，不改变 SteamCMD 安装或认证参数。部署完成后实例保持停止。命令按空白及单双引号拆分，不隐式经过 Shell。使用管道、重定向或 `&&` 时请显式写 `bash -lc`、`cmd.exe /c` 等解释器。不要将密码或令牌写入预设命令。
 
@@ -1006,7 +1027,7 @@ Steam 下载错误只呈现可确定的固定分类及可信退出码，不保�
 
 以下为本轮修复前的历史交付记录。
 
-该历史版本为面板 `0.1.8`，构建标识 `steam-deployment-20261212`，SQLite schema `1`，仅超级管理可部署、认证和维护。部署入口为顶栏「游戏部署」（`#/deployments`）。当时只显示通过静态审核的启动预设，未做真实游戏兼容性验收。当前版本请以 [Steam 游戏清单、启动命令与预置文件](#steam-游戏清单启动命令与预置文件2026-12-12) 一节为准。
+该历史版本为面板 `0.1.8`，构建标识 `steam-deployment-20261212`，SQLite schema `1`，仅超级管理可部署、认证和维护。部署入口为顶栏「游戏部署」（`#/deployments`）。当时只显示通过静态审核的启动预设，未做真实游戏兼容性验收。当前版本请以 [更新 Steam 部署清单](#更新-steam-部署清单)一节为准。
 
 | 目标节点 | 通过静态审核的预设 |
 | --- | --- |

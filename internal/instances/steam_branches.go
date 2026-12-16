@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
@@ -209,7 +208,7 @@ func (s *Service) SteamBranches(ctx context.Context, a Actor, nodeID, appID, mar
 	if node.Maintenance {
 		return SteamBranchesView{}, store.ErrNodeMaintenance
 	}
-	resolvedAppID, err := resolveSteamBranchAppID(appID, marketGameID)
+	resolvedAppID, err := s.resolveSteamBranchAppID(appID, marketGameID)
 	if err != nil {
 		return SteamBranchesView{}, err
 	}
@@ -362,8 +361,8 @@ func (s *Service) pruneSteamBranchCacheLocked(now time.Time, keepKey string) {
 	s.steamBranchCachePruned = now
 }
 
-// resolveSteamBranchAppID 以内置清单核对市场游戏与 AppID；两者都缺或互相矛盾时拒绝。
-func resolveSteamBranchAppID(appID, marketGameID string) (string, error) {
+// resolveSteamBranchAppID 以当前清单核对市场游戏；已有实例可只交原登记的 AppID。
+func (s *Service) resolveSteamBranchAppID(appID, marketGameID string) (string, error) {
 	if marketGameID == "" && appID == "" {
 		return "", catalogInvalid("请提供市场游戏编号或 Steam AppID")
 	}
@@ -373,11 +372,11 @@ func resolveSteamBranchAppID(appID, marketGameID string) (string, error) {
 		}
 		return appID, nil
 	}
-	games, err := market.Catalog()
+	manifest, err := s.steamDeploymentManifest()
 	if err != nil {
-		return "", catalogInvalid(err.Error())
+		return "", err
 	}
-	for _, g := range games {
+	for _, g := range manifest.games {
 		if g.ID() != marketGameID {
 			continue
 		}

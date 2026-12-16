@@ -332,6 +332,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}
 	for _, tool := range []string{
 		"listGameDeploymentTypes", "getSteamDeploymentCatalog", "probeSteamDeployment", "deploySteamGame", "maintainSteamGame",
+		"getSteamDeploymentCatalogStatus", "updateSteamDeploymentCatalog",
 		"getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount", "deleteSteamAccount",
 		"getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs", "getInstanceTerminalOutput", "sendInstanceConsoleCommand",
 		"getMinecraftEnvironment", "getMinecraftCatalog", "deployMinecraftGame", "getMinecraftOperation",
@@ -469,6 +470,20 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		}
 		body, _ := structured["body"].(map[string]any)
 		return body
+	}
+	if err := app.Instances.ConfigureSteamCatalog(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	toolCall(ordinaryKey.Key, "getSteamDeploymentCatalogStatus", nil, 403)
+	steamCatalog := toolCall(adminKey.Key, "getSteamDeploymentCatalogStatus", nil, 200)
+	if sha, _ := steamCatalog["sha256"].(string); len(sha) != 64 || steamCatalog["gameCount"] != float64(74) {
+		t.Fatal("MCP 清单源状态未返回有效摘要和条数", steamCatalog)
+	}
+	steamUpdate := map[string]any{"body": map[string]any{"expectedSha256": strings.Repeat("0", 64)}}
+	toolCall(ordinaryKey.Key, "updateSteamDeploymentCatalog", steamUpdate, 403)
+	toolCall(adminKey.Key, "updateSteamDeploymentCatalog", steamUpdate, 409)
+	if after := toolCall(adminKey.Key, "getSteamDeploymentCatalogStatus", nil, 200); after["sha256"] != steamCatalog["sha256"] {
+		t.Fatal("清单回执不能在更新失败后改变", after)
 	}
 	toolCall(ordinaryKey.Key, "listGamePresets", map[string]any{}, 200)
 	presetBody := map[string]any{"requestId": batchID, "typeName": "测试游戏", "displayName": "局部测试", "version": "1", "files": []map[string]any{{"id": "settings", "path": "settings.json", "parser": "json", "description": "不进入审计的正文样本"}}}

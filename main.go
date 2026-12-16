@@ -185,8 +185,8 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		instanceService.SetSteamBranchFastFetcher(cm)
 	}
 	environmentService := environments.New(data, agentWire, history, logger, cfg.DataDir)
-	if err := instanceService.ConfigureSteamPresets(filepath.Join(cfg.DataDir, instances.SteamPresetsFilename)); err != nil {
-		logger.Warn("Steam 启动预设不可用，修复文件后可继续部署新游戏", "error", err)
+	if err := instanceService.ConfigureSteamCatalog(cfg.DataDir); err != nil {
+		logger.Warn("Steam 部署清单不可用，修复文件后可继续部署新游戏", "error", err)
 	}
 	presetService := gamepresets.New(data)
 	app := &server.Server{Instances: instanceService, Environments: environmentService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, PluginSigning: signing, Deployment: deployment, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}

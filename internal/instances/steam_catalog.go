@@ -31,6 +31,7 @@ type SteamCatalog struct {
 	BranchUnavailableReason string              `json:"branchUnavailableReason,omitempty"`
 	SupportsBranchLookup    bool                `json:"supportsBranchLookup"`
 	PullCommand             string              `json:"pullCommand,omitempty"`
+	CatalogSHA256           string              `json:"catalogSha256,omitempty"`
 	Blockers                []map[string]string `json:"blockers"`
 	Games                   []map[string]any    `json:"games"`
 	node                    store.Node
@@ -155,11 +156,13 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		c.Blockers = append(c.Blockers, map[string]string{"code": "steamRootLayout", "message": steamRootUpdate})
 		return c, nil
 	}
-	games, err := loadSteamGames(s.steamPresetsPath)
+	manifest, err := s.steamDeploymentManifest()
 	if err != nil {
 		c.Ready = false
-		return c, catalogInvalid(err.Error())
+		return c, err
 	}
+	c.CatalogSHA256 = manifest.SHA256
+	games := manifest.games
 	sampleDir, panelMode := "/data", ""
 	if c.Platform == "windows" {
 		sampleDir = c.node.SteamCMDDirectory

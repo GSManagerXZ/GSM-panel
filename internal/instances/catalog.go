@@ -75,6 +75,7 @@ type View struct {
 	MinecraftCore   string                   `json:"minecraftCore,omitempty"`
 	MarketGameID    string                   `json:"marketGameId,omitempty"`
 	MarketGameName  string                   `json:"marketGameName,omitempty"`
+	SteamAppID      string                   `json:"steamAppId,omitempty"`
 	SteamAccountID  string                   `json:"steamAccountId,omitempty"`
 	SteamBranch     string                   `json:"steamBranch,omitempty"`
 	DeploymentError string                   `json:"deploymentError,omitempty"`
@@ -121,6 +122,7 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
 	v.MarketGameID, v.MarketGameName = r.MarketGameID, r.MarketGameName
 	if admin {
+		v.SteamAppID = r.SteamAppID
 		v.SteamAccountID = r.SteamAccountID
 		v.SteamBranch = r.SteamBranch
 	}

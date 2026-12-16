@@ -34,6 +34,7 @@ import {
   directoryOwnerText,
   formatSteamBranchOption,
   instanceMarketTag,
+  instanceBranchQuery,
   isUncertainSubmitStatus,
   maintenanceActionMeta,
   maintenanceBlockers,
@@ -98,6 +99,11 @@ export function GameDeploymentDialog({
   const branchDirtyRef = useRef(false);
 
   const marketTag = instanceMarketTag(instance);
+  // 公开分支查询按实例已登记的真实 AppID（不带市场键）：清单更新或本地清单变化后，
+  // marketGameId 对应的 AppID 可能不再是这个实例安装的那款；旧后端没有 steamAppId 时才回退。
+  const branchAppId = (instance.steamAppId ?? '').trim();
+  const branchMarketId = (instance.marketGameId ?? '').trim();
+  const branchQueryReady = branchAppId !== '' || branchMarketId !== '';
   const blockers = maintenanceBlockers({
     status: instance.status,
     state: instance.state,
@@ -140,7 +146,7 @@ export function GameDeploymentDialog({
   // 检测节点分支能力；旧节点不阻塞原有更新/校验/重装流程
   useEffect(() => {
     setBranchUnavailableReason('');
-    if (!visible || (instance.marketGameId ?? '').trim() === '') {
+    if (!visible || !branchQueryReady) {
       setSupportsBetaBranch(false);
       setSupportsBranchLookup(false);
       return;
@@ -170,13 +176,13 @@ export function GameDeploymentDialog({
     return () => {
       cancelled = true;
     };
-  }, [visible, instance.nodeId, instance.marketGameId]);
+  }, [visible, instance.nodeId, branchQueryReady]);
 
   const loadBranches = useCallback(
     (refresh: boolean) => {
       branchAbortRef.current?.abort();
-      const marketGameId = (instance.marketGameId ?? '').trim();
-      if (!visible || !supportsBranchLookup || marketGameId === '') {
+      const query = instanceBranchQuery({ steamAppId: branchAppId, marketGameId: branchMarketId });
+      if (!visible || !supportsBranchLookup || query === undefined) {
         setBranchesLoading(false);
         return;
       }
@@ -186,7 +192,7 @@ export function GameDeploymentDialog({
       branchReqSeqRef.current = seq;
       setBranchesLoading(true);
       setBranchesError(null);
-      getSteamBranches(instance.nodeId, { marketGameId, refresh }, controller.signal)
+      getSteamBranches(instance.nodeId, { ...query, refresh }, controller.signal)
         .then((response) => {
           if (!visibleRef.current || branchReqSeqRef.current !== seq || controller.signal.aborted) {
             return;
@@ -213,7 +219,7 @@ export function GameDeploymentDialog({
           }
         });
     },
-    [visible, supportsBranchLookup, instance.nodeId, instance.marketGameId],
+    [visible, supportsBranchLookup, instance.nodeId, branchAppId, branchMarketId],
   );
 
   useEffect(() => {

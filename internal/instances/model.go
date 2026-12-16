@@ -94,6 +94,7 @@ type Record struct {
 	SteamAccountID                                                                                  string        `json:"steamAccountId,omitempty"`
 	SteamBranch                                                                                     string        `json:"steamBranch,omitempty"`
 	SteamAppID                                                                                      string        `json:"steamAppId,omitempty"`
+	SteamCatalogSHA256                                                                              string        `json:"steamCatalogSha256,omitempty"`
 	SteamDirectory                                                                                  string        `json:"steamDirectory,omitempty"`
 	SteamDirectoryLayout                                                                            string        `json:"steamDirectoryLayout,omitempty"`
 	SteamPorts                                                                                      []market.Port `json:"steamPorts,omitempty"`
@@ -142,7 +143,7 @@ type Service struct {
 	scheduleWorkers         map[string]struct{}
 	scheduleStopping        bool
 	scheduleWG              sync.WaitGroup
-	steamPresetsPath        string
+	steamManifest           steamManifestState
 	steamBranchFast         *fastBranches
 	steamBranchMu           sync.Mutex
 	steamBranchCache        map[string]steamBranchCacheEntry

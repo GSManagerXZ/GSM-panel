@@ -315,6 +315,7 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 					rec.MarketGameID, rec.MarketGameName = op.MarketID, op.GameName
 					rec.SteamAccountID, rec.SteamBranch, rec.SteamDirectory, rec.SteamAppID, rec.SteamPorts = op.AccountID, op.Branch, op.Directory, op.AppID, op.Ports
 					rec.SteamDirectoryLayout = op.DirectoryLayout
+					rec.SteamCatalogSHA256 = op.CatalogSHA256
 				}
 				creation, err = json.Marshal(rec)
 				if err != nil {

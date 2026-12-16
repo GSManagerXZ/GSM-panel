@@ -26,6 +26,7 @@ import { useSteamOperation } from './useSteamOperation';
 import { useNodeDeployData } from './useNodeDeployData';
 import { useMinecraftEnvironment } from './useMinecraftEnvironment';
 import { OperationCard } from './OperationCard';
+import { SteamCatalogPanel } from './SteamCatalogPanel';
 import { DeployStepType } from './DeployStepType';
 import { DeployStepNode } from './DeployStepNode';
 import { DeployStepAccount } from './DeployStepAccount';
@@ -604,6 +605,11 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         />
       ) : null}
 
+      {!isMinecraft && steamSupported ? (
+        // 面板级清单：不依赖节点可用，更新后只刷新当前节点的 Steam 清单与预检
+        <SteamCatalogPanel onCatalogChanged={nodeData.reloadCatalog} />
+      ) : null}
+
       <nav className={`${pageStyles.surfaceCard} ${styles.stepperCard}`} aria-label="游戏部署向导步骤">
         <Steps
           type="basic"
@@ -770,6 +776,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             }
           }}
           onReloadAll={nodeData.reloadAll}
+          onReloadCatalog={nodeData.reloadCatalog}
           onDeploySubmitted={(operation, context) => {
             trackOperation(operation, context.gameName, context.nodeName, 'steam');
             setNotice({
