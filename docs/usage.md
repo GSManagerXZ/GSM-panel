@@ -203,6 +203,26 @@ Panel `0.1.8` / SQLite schema `1`（构建 `minecraft-mods-docker-write-20261215
 
 ## Minecraft Java 模组与插件安装
 
+### 按实例预设安装：配套节点插件增量（构建 `e8308c7`）
+
+- **适用范围。** 仅更新插件，不含 Agent 核心或 Panel。现有 Agent 须为 `0.8.0` 或更高版本；Minecraft 插件还需已启用的 `network.egress ≥ 0.1.1`。Linux x86_64 使用 glibc 2.35 构建基线，Windows x86_64 不安装 Docker 插件。手工创建或导入的实例使用按预设安装时，面板须包含 Panel #15（合并提交 `e392425`）。
+- **如何更新。** 先备份、核对在途操作并留存原兼容包。允许单插件升级时，可从「设置 → 升级/安装插件」上传对应平台的签名单包，核对实例所属节点，先更新所需进程插件，再更新 Minecraft 插件。离线更新只解开外层 ZIP，保持签名内包和同批入口在同一目录；Windows 双击 `gsm-setup.exe`，Linux 执行 `bash ./gsm-setup.sh`，从「从离线包安装 / 更新组件」选择要更新的插件，不解内包。只接受含兼容核心的完整包覆盖的标准部署不能用此增量替代整包。
+- **使用与回退。** 在「实例详情 → 模组与插件」核对实例所绑定的 Minecraft Java 预设和目标版本；没有默认版本时可先查看已安装清单，停服后按实际版本搜索和安装。原生与 PTY 需 `process.native ≥ 0.3.12`，Linux Docker 需 `process.docker ≥ 0.2.19`；两者都需 `minecraft.deployment ≥ 0.2.3`。原部署绑定的旧路径保持原兼容门槛。只在原安装操作及目录占用已核清后按原渠道回退组件；回退不删除已装 JAR，不重发结果不明的操作。
+
+| 下载 | SHA-256 |
+| --- | --- |
+| [Windows x86_64 离线增量与入口](<../../GSM-agent/target/delivery/minecraft-mod-presets-e8308c7/gsm-plugins-e8308c7-windows-x86_64-offline.zip>) | `e97bc0c0ba5cd128a3ebeb333a6335d800f5c1bb325de91ffc9b2209e9141123` |
+| [Linux x86_64 离线增量与入口](<../../GSM-agent/target/delivery/minecraft-mod-presets-e8308c7/gsm-plugins-e8308c7-linux-x86_64-offline.zip>) | `0c1d76b57b8331a7c0e98bdb4a6cbf830a40d7c3f378c532fbb58d2b874d81f7` |
+| [Windows · minecraft.deployment 0.2.3](<../../GSM-agent/target/delivery/minecraft-mod-presets-e8308c7/plugins/gsm-plugin-minecraft.deployment-0.2.3-windows-x86_64.zip>) | `cf95a7467e71735419542f31615e92552dd57b7a499b0b2da480270c33017962` |
+| [Windows · process.native 0.3.12](<../../GSM-agent/target/delivery/minecraft-mod-presets-e8308c7/plugins/gsm-plugin-process.native-0.3.12-windows-x86_64.zip>) | `e01e305a1ff8276d218249c58f4fc7284f62354a2f16c3e3ac09510c9e7fa6b9` |
+| [Linux · minecraft.deployment 0.2.3](<../../GSM-agent/target/delivery/minecraft-mod-presets-e8308c7/plugins/gsm-plugin-minecraft.deployment-0.2.3-linux-x86_64.tar.gz>) | `5dfd412ea32d48ecee53d90ab3f442ce759a7d11cef40676dc25c9f49e45ac72` |
+| [Linux · process.native 0.3.12](<../../GSM-agent/target/delivery/minecraft-mod-presets-e8308c7/plugins/gsm-plugin-process.native-0.3.12-linux-x86_64.tar.gz>) | `bfb24239139455af8537964cd12e759268af2c8e19c4a03627f3891e83bde874` |
+| [Linux · process.docker 0.2.19](<../../GSM-agent/target/delivery/minecraft-mod-presets-e8308c7/plugins/gsm-plugin-process.docker-0.2.19-linux-x86_64.tar.gz>) | `a4681c9bc91cecf3ccd71f2c61bf5a031dbcb061568aa7ffea9a4886d1415633` |
+
+**已构建交付，未实测。** 双平台共五个签名单包和两个签名增量内包均使用既有发行公钥验签，核对归档载荷、版本和二进制架构，并逐字节核对下载 ZIP 中的签名原件与入口。Windows 局部测试 64 项通过；Linux 从本机交叉编译，测试二进制仅完成链接，未运行。未执行真实安装、更新、回退或 Docker Engine 验收，未触发 Actions 或发布。
+
+### 历史交付：原部署绑定版
+
 1. 核对目标节点已更新并启用[本轮兼容插件](#minecraft-java-模组与插件agent-交接)。超级管理或有效受配用户打开「实例列表 → Minecraft Java 实例详情 → 模组与插件」；普通用户请使用[支持实例分配权限的 Panel](#模组与插件实例权限原生方式切换和失败原因)。单节点使用面板当前唯一登记；多节点使用实例原所属节点，不另选安装节点。支持本面板部署且能核实原任务与当前启动产物的 Fabric、Forge 服务端模组和 Paper 插件；原版、Bedrock、未核实的手工导入实例不开放安装。
 2. 核对节点、游戏版本、核心构建、运行状态和已安装清单。停服后点击「重新核对」，在 Modrinth 搜索并选中明确的项目、版本和单个 JAR。缺必需依赖时先逐个安装；已有冲突或同名文件不会覆盖。项目和发行元数据不是第三方代码安全证明，确认信任后才提交。配置授权官方 `GSM_PANEL_CURSEFORGE_API_KEY` 可查询 CurseForge；官方接口缺单个 JAR 的服务端兼容证据，本批不允许从该源安装，不使用代理或猜测下载地址。
 3. 在原实例内或任务中心保留操作编号，按原号查证。收到 202、进入队列或请求取消都不是终态；`installed` 和成品 SHA-256 只确认文件已落盘。Fabric/Forge 写入 `mods/`，Paper 写入 `plugins/`；不会执行 JAR 或自动开服。刷新、断开重连或回执未知时不要换号再发；`notPublished` 确认未发布后，可在排除原因后显式发起新操作。重新登记不会迁移原任务。存档备份和恢复不在本轮范围内。
