@@ -891,6 +891,11 @@
   min-width: 0;
 }
 
+/* 收起时保留节点供 aria-controls 引用；作者样式里的 display: flex 会覆盖 hidden 的默认行为 */
+.pluginList[hidden] {
+  display: none;
+}
+
 .pluginItem {
   display: flex;
   flex-direction: column;

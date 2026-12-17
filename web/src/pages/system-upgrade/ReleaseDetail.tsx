@@ -22,6 +22,7 @@ import { formatBytes, messageOf } from '../../lib/format';
 import {
   RELEASE_POLL_MS,
   canUploadStep,
+  deferReleaseUploadStart,
   isTerminalReleaseStatus,
   releaseStatusMeta,
   releaseStepKindLabel,
@@ -288,6 +289,12 @@ export function ReleaseDetail({
           }
           // 占位：同一页面内不对同一阶段发起第二次上传，失败也只按原编号核对
           attemptedRef.current.add(key);
+          // 领票前复核这次启动仍属于当前这次挂载：StrictMode 的首次 setup 或页面离开后
+          // 不能把票据领掉却不上传（那会让阶段停在「正在接收上传」，页面也无法重签）。
+          if (!mountedRef.current || token !== tokenRef.current) {
+            attemptedRef.current.delete(key);
+            break;
+          }
           setUploadState(key, {
             phase: 'claiming',
             message: `准备上传 ${stepSliceKind(step) === 'fileComponents' ? '文件组件组合' : '原签名子包'} ${formatBytes(plan.plan.size)}`,
@@ -346,6 +353,11 @@ export function ReleaseDetail({
             window.clearTimeout(timer);
             uploadAbortRef.current = null;
           }
+          // 真实离开或代次已变：只按原回执核对，不再发通知写操作；
+          // PUT 出错但页面仍挂载时保持原来的「通知一次」，由面板核对收到的内容。
+          if (!mountedRef.current || token !== tokenRef.current) {
+            break;
+          }
           // 上传是否成功由面板按收到的内容核对：浏览器通知只触发核对，不是成功证据
           try {
             await markNodeUploaded(batchId, step.nodeId);
@@ -396,7 +408,9 @@ export function ReleaseDetail({
     [record],
   );
 
-  // 有原包时自动接着上传；没有原包时由人重新选择后再触发
+  // 有原包时自动接着上传；没有原包时由人重新选择后再触发。
+  // 启动延后一拍：StrictMode 的首次 setup 会被立刻 cleanup，那次不能领票；
+  // 真正离开页面时先取消未触发的启动，在途上传仍由挂载清理 abort。
   useEffect(() => {
     if (record === undefined || file === null || readOnly || globalHaltRef.current !== null) {
       return;
@@ -404,7 +418,14 @@ export function ReleaseDetail({
     if (pendingUpload.length === 0) {
       return;
     }
-    void runUploads(record, file);
+    const deferred = deferReleaseUploadStart(
+      () => {
+        void runUploads(record, file);
+      },
+      (run) => window.setTimeout(run, 0),
+      (handle) => window.clearTimeout(handle as number),
+    );
+    return () => deferred.cancel();
   }, [file, pendingUpload.length, readOnly, record, runUploads]);
 
   const summary = record === undefined ? undefined : releaseSummary(record);

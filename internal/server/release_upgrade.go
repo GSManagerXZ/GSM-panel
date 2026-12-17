@@ -333,7 +333,11 @@ func (s *Server) SubmitReleaseUpgrade(c *gin.Context, inspectionID string) {
 		s.nodeUpgradeError(c, err)
 		return
 	}
-	s.logPanelUpgradeError(s.syncReleaseUpgrade(commit, batch, "pending", "等待节点回执或面板交接"))
+	message := releaseAwaitingBrowser
+	if phase == "panelReady" {
+		message = releasePendingMessage(phase, nil)
+	}
+	s.logPanelUpgradeError(s.syncReleaseUpgrade(commit, batch, "pending", message))
 	// 请求可能已断开；持久任务不依赖此响应，但写回时仍使用同一身份的原编号。
 	s.replyReleaseUpgrade(c, batch, http.StatusAccepted)
 }

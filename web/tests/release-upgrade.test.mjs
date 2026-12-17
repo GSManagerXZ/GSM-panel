@@ -15,6 +15,7 @@ import {
   clearReleaseSubmission,
   createReleaseConfirmationId,
   defaultReleaseSelection,
+  deferReleaseUploadStart,
   isReleaseConfirmationId,
   isReleaseSelectionEmpty,
   isTerminalReleaseStatus,
@@ -25,7 +26,13 @@ import {
   parseReleaseOptions,
   parseReleaseRecord,
   readReleaseSubmission,
+  releaseFoldIdentity,
+  releaseNodeBlockedHint,
+  releaseNodeCurrentHint,
+  releaseNodeCurrentSummary,
+  releaseNodeOpen,
   releaseNodeSelectionState,
+  releaseNodeUpdateState,
   releaseEmptyEnabledNodes,
   releaseOptionsFingerprint,
   releaseOptionsPath,
@@ -56,6 +63,7 @@ import {
   stepsAwaitingUpload,
   storeReleaseSubmission,
   ticketFailureScope,
+  toggleReleaseNodeOpen,
 } from '../src/lib/releaseUpgrade.ts';
 
 const ARCHIVE_SHA = 'a'.repeat(64);
@@ -1134,4 +1142,341 @@ test('单节点共享模式只使用已绑定节点：渲染、统计与提交�
   );
   assert.match(candidates, /releaseScopedNodes\(options, \{ lockedNodeId \}\)/);
   assert.match(candidates, /scopedNodes\.map\(/);
+});
+
+/* ---------------- 节点折叠：只折叠明确无需更新的节点 ---------------- */
+
+const CURRENT_NODE = {
+  nodeId: 'node-c',
+  name: '已是最新节点',
+  os: 'linux',
+  arch: 'x86_64',
+  agentVersion: '0.8.0',
+  plugins: [
+    {
+      id: 'process.native',
+      version: '0.3.1',
+      currentVersion: '0.3.1',
+      eligible: true,
+      operation: 'upgrade',
+      defaultSelected: false,
+      snapshot: SNAP_PROCESS,
+    },
+    {
+      id: 'terminal.pty',
+      version: '0.2.0',
+      currentVersion: '0.2.0',
+      eligible: true,
+      operation: 'upgrade',
+      defaultSelected: false,
+      snapshot: SNAP_PTY,
+    },
+  ],
+};
+
+const BLOCKED_NODE = {
+  nodeId: 'node-d',
+  name: '不可选节点',
+  os: 'linux',
+  arch: 'aarch64',
+  plugins: [
+    {
+      id: 'network.egress',
+      version: '0.2.0',
+      currentVersion: '0.2.0',
+      eligible: false,
+      reason: '发行包与节点操作系统或架构不匹配',
+      snapshot: '',
+    },
+  ],
+};
+
+const EMPTY_NODE = { nodeId: 'node-e', name: '无候选节点', plugins: [] };
+
+/** eligible 但带原因（后端「无法确认版本或依赖兼容性」）：不能算明确无需升级 */
+const UNVERIFIED_NODE = {
+  nodeId: 'node-g',
+  name: '兼容性未确认节点',
+  os: 'linux',
+  arch: 'x86_64',
+  plugins: [
+    {
+      id: 'process.native',
+      version: '0.3.1',
+      currentVersion: '0.3.1',
+      eligible: true,
+      operation: 'upgrade',
+      defaultSelected: false,
+      reason: '无法确认版本或依赖兼容性，未默认选择；节点准备时会再次校验',
+      snapshot: SNAP_PROCESS,
+    },
+  ],
+};
+
+function foldOptions() {
+  const parsed = parseReleaseOptions(
+    optionsFixture({
+      nodes: [
+        ...optionsFixture().nodes,
+        CURRENT_NODE,
+        BLOCKED_NODE,
+        EMPTY_NODE,
+        UNVERIFIED_NODE,
+      ],
+    }),
+  );
+  assert.ok(parsed, '折叠用例的候选清单应可解析');
+  return parsed;
+}
+
+test('节点更新判定：只有全部可勾选且版本一致才算无需更新', () => {
+  const options = foldOptions();
+  const byId = (id) => options.nodes.find((node) => node.nodeId === id);
+
+  assert.equal(releaseNodeUpdateState(byId('node-a')), 'blocked', '含不可选候选的节点不能算最新');
+  assert.equal(releaseNodeUpdateState(byId('node-b')), 'updates', '未安装的可选项属于需要安装');
+  assert.equal(releaseNodeUpdateState(byId('node-c')), 'current');
+  assert.equal(releaseNodeUpdateState(byId('node-d')), 'blocked');
+  assert.equal(releaseNodeUpdateState(byId('node-e')), 'empty');
+  // eligible 但预检给了原因（兼容性未确认）时不算明确无需升级
+  assert.equal(releaseNodeUpdateState(byId('node-g')), 'updates');
+  assert.notEqual(releaseNodeUpdateState(byId('node-g')), 'current');
+
+  // 同版本但被默认勾选（理论上不该出现）时不折叠，避免把默认选择藏起来
+  const sameVersionDefault = parseReleaseOptions(
+    optionsFixture({
+      nodes: [
+        {
+          nodeId: 'node-f',
+          name: '默认勾选同版本',
+          plugins: [
+            {
+              id: 'process.native',
+              version: '0.3.1',
+              currentVersion: '0.3.1',
+              eligible: true,
+              operation: 'upgrade',
+              defaultSelected: true,
+              snapshot: SNAP_PROCESS,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.equal(releaseNodeUpdateState(sameVersionDefault.nodes[0]), 'updates');
+
+  // 折叠时仍保留核对依据：插件名与已安装版本
+  assert.equal(releaseNodeCurrentSummary(byId('node-c')), 'process.native 0.3.1、terminal.pty 0.2.0');
+  assert.match(
+    releaseNodeCurrentSummary({
+      plugins: Array.from({ length: 5 }, (_, index) => ({ id: `plugin-${index}`, version: '1.0.0' })),
+    }),
+    / 等 5 个插件$/,
+  );
+});
+
+test('折叠说明只承诺版本号一致，不声称同构建，也不涉及文件执行器比较', () => {
+  const options = foldOptions();
+  const current = options.nodes.find((node) => node.nodeId === 'node-c');
+  const hint = releaseNodeCurrentHint(current);
+  assert.match(hint, /process\.native 0\.3\.1、terminal\.pty 0\.2\.0 与节点已安装版本号一致/);
+  assert.match(hint, /本次无需升级/);
+  assert.match(hint, /手动勾选同版本重建/);
+  assert.doesNotMatch(hint, /同构建/);
+  assert.doesNotMatch(hint, /执行器/);
+  // 非「版本一致」的节点不生成这段说明
+  assert.equal(releaseNodeCurrentHint(options.nodes.find((node) => node.nodeId === 'node-a')), '');
+});
+
+test('不可选说明按可勾选数量区分部分不可选与全部不可选', () => {
+  const options = foldOptions();
+  const byId = (id) => options.nodes.find((node) => node.nodeId === id);
+
+  // node-a：process.native 可升、file.manager 可勾、network.egress 不可选 → 部分不可选
+  assert.equal(
+    releaseNodeBlockedHint(byId('node-a'), true),
+    '该节点有 1 项候选不可选，原因见下方各行；可只勾选其余可用的插件。',
+  );
+  assert.equal(
+    releaseNodeBlockedHint(byId('node-a'), false),
+    '该节点有 1 项候选不可选；展开可查看原因，或只勾选其余可用的插件。',
+  );
+  // node-d：唯一候选不可选 → 全部不可选
+  assert.equal(
+    releaseNodeBlockedHint(byId('node-d'), true),
+    '该节点本次没有可勾选的插件，原因见下方各行。',
+  );
+  assert.equal(
+    releaseNodeBlockedHint(byId('node-d'), false),
+    '该节点本次没有可勾选的插件；展开可查看每个插件的原因。',
+  );
+  // 其余状态不生成这段说明
+  for (const id of ['node-b', 'node-c', 'node-e', 'node-g']) {
+    assert.equal(releaseNodeBlockedHint(byId(id), true), '', `${id} 不应出现不可选说明`);
+  }
+});
+
+test('默认开闭只看节点自身的更新判定', () => {
+  const options = foldOptions();
+  // 组件用 updateState !== 'current' 作为默认展开；范围（单节点）已由 releaseScopedNodes 过滤
+  const defaults = options.nodes.map((node) => [node.nodeId, releaseNodeUpdateState(node) !== 'current']);
+  assert.deepEqual(defaults, [
+    ['node-a', true],
+    ['node-b', true],
+    ['node-c', false],
+    ['node-d', true],
+    ['node-e', true],
+    ['node-g', true],
+  ]);
+});
+
+test('折叠状态：重读同一候选保留手动展开，换包或换目标回到默认', () => {
+  const options = foldOptions();
+  const identity = releaseFoldIdentity(options);
+  const fresh = { identity: '', open: {} };
+  // 默认：无需更新的节点折叠、需升级的节点展开
+  assert.equal(releaseNodeOpen(fresh, identity, 'node-c', false), false);
+  assert.equal(releaseNodeOpen(fresh, identity, 'node-a', true), true);
+
+  const opened = toggleReleaseNodeOpen(fresh, identity, 'node-c', false);
+  assert.equal(releaseNodeOpen(opened, identity, 'node-c', false), true);
+  // 同一份候选重新读取（身份不变）不抢手工展开/折叠
+  assert.equal(releaseNodeOpen(opened, identity, 'node-c', false), true);
+
+  // 换了新包：默认值重新生效，旧的手工状态不沿用
+  const otherArchive = releaseFoldIdentity({ ...options, archiveSha256: 'e'.repeat(64) });
+  assert.equal(releaseNodeOpen(opened, otherArchive, 'node-c', false), false);
+  // 换单节点目标：同样回到默认
+  const otherLocked = releaseFoldIdentity(options, { lockedNodeId: 'node-a' });
+  assert.equal(releaseNodeOpen(opened, otherLocked, 'node-c', false), false);
+
+  // 身份变化后第一次切换从默认出发，不继承旧覆盖
+  assert.deepEqual(toggleReleaseNodeOpen(opened, otherArchive, 'node-a', true), {
+    identity: otherArchive,
+    open: { 'node-a': false },
+  });
+});
+
+/* ---------------- 自动续传的启动时序（StrictMode / 真实离开） ---------------- */
+
+function fakeClock() {
+  const pending = new Map();
+  let seq = 0;
+  return {
+    schedule(run) {
+      seq += 1;
+      pending.set(seq, run);
+      return seq;
+    },
+    cancel(handle) {
+      pending.delete(handle);
+    },
+    flush() {
+      const runs = [...pending.values()];
+      pending.clear();
+      for (const run of runs) {
+        run();
+      }
+    },
+    get size() {
+      return pending.size;
+    },
+  };
+}
+
+test('StrictMode 双调用：首次 setup 被 cleanup 后自动续传只启动一次', () => {
+  const clock = fakeClock();
+  let starts = 0;
+  const first = deferReleaseUploadStart(
+    () => {
+      starts += 1;
+    },
+    clock.schedule,
+    clock.cancel,
+  );
+  // StrictMode 在同一轮里立刻执行首次 setup 的 cleanup
+  first.cancel();
+  const second = deferReleaseUploadStart(
+    () => {
+      starts += 1;
+    },
+    clock.schedule,
+    clock.cancel,
+  );
+  assert.equal(clock.size, 1, '只留下真正那次挂载的启动');
+  clock.flush();
+  assert.equal(starts, 1, '首次 setup 不会领票或 PUT');
+  // 已启动后再 cleanup 不重跑（在途上传由页面 abort）
+  second.cancel();
+  clock.flush();
+  assert.equal(starts, 1);
+});
+
+test('真实离开：尚未触发的自动续传被取消，不会继续领票或 PUT', () => {
+  const clock = fakeClock();
+  let starts = 0;
+  const deferred = deferReleaseUploadStart(
+    () => {
+      starts += 1;
+    },
+    clock.schedule,
+    clock.cancel,
+  );
+  assert.equal(clock.size, 1);
+  deferred.cancel();
+  assert.equal(clock.size, 0);
+  clock.flush();
+  assert.equal(starts, 0);
+  // 重复取消是幂等的
+  deferred.cancel();
+  assert.equal(clock.size, 0);
+});
+
+test('源码核验：自动续传延后启动，领票前复核挂载代次', () => {
+  const detail = readFileSync(
+    new URL('../src/pages/system-upgrade/ReleaseDetail.tsx', import.meta.url),
+    'utf8',
+  );
+  // 启动延后一拍，cleanup 时取消未触发的启动
+  assert.match(detail, /deferReleaseUploadStart\(/);
+  assert.match(detail, /return \(\) => deferred\.cancel\(\)/);
+  // 真正离开仍 abort 在途上传
+  assert.match(detail, /uploadAbortRef\.current\?\.abort\(\)/);
+  // 领票前必须先复核挂载与代次：StrictMode 或离开时不能把票据领掉却不上传
+  const addIndex = detail.indexOf('attemptedRef.current.add(key)');
+  const ticketIndex = detail.indexOf('createNodeUploadTicket(');
+  assert.ok(addIndex > 0 && ticketIndex > addIndex, '占位标记应在领票之前');
+  const between = detail.slice(addIndex, ticketIndex);
+  assert.match(between, /mountedRef\.current/);
+  assert.match(between, /token !== tokenRef\.current/);
+  assert.match(between, /attemptedRef\.current\.delete\(key\)/, '未领票时应撤回占位，允许以后重新启动');
+
+  // PUT/abort 之后、通知面板之前再复核一次：真实离开只按原回执读，不再发通知写操作
+  const putIndex = detail.indexOf('await putArchiveToNode(');
+  const notifyIndex = detail.indexOf('await markNodeUploaded(');
+  assert.ok(putIndex > 0 && notifyIndex > putIndex, '通知应在原字节上传之后');
+  const afterPut = detail.slice(putIndex, notifyIndex);
+  assert.match(afterPut, /mountedRef\.current/);
+  assert.match(afterPut, /token !== tokenRef\.current/);
+});
+
+test('源码核验：版本一致的节点默认折叠，仍保留名称与原因', () => {
+  const candidates = readFileSync(
+    new URL('../src/pages/system-upgrade/ReleaseCandidates.tsx', import.meta.url),
+    'utf8',
+  );
+  // 默认开闭直接看节点判定：只有 current 折叠
+  assert.match(candidates, /updateState !== 'current'/);
+  assert.match(candidates, /releaseNodeUpdateState\(node\)/);
+  // 说明文案走纯逻辑函数，只承诺版本一致、区分部分/全部不可选
+  assert.match(candidates, /releaseNodeCurrentHint\(node\)/);
+  assert.match(candidates, /releaseNodeBlockedHint\(node, open\)/);
+  // 展开/收起是可聚焦按钮，带展开状态与受控区域
+  assert.match(candidates, /aria-expanded=\{open\}/);
+  assert.match(candidates, /aria-controls=\{panelId\}/);
+  assert.match(candidates, /hidden=\{!open\}/);
+  // 不可选节点保持展开并说明原因，不并入「已安装同版本」
+  assert.match(candidates, /updateState === 'empty'/);
+  assert.doesNotMatch(candidates, /已是最新/);
 });

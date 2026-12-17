@@ -134,7 +134,34 @@ func (s *Server) releaseReceipt(ctx context.Context, r store.ReleaseUpgrade, pla
 			return out, err
 		}
 	}
+	if out.Status == "pending" {
+		out.Message = releasePendingMessage(r.Phase, out.Steps)
+	}
 	return out, nil
+}
+
+const releaseAwaitingBrowser = "等待浏览器在升级页为尚未领票的节点上传原签名内包"
+
+func releasePendingMessage(phase string, steps []releaseStepReceipt) string {
+	switch phase {
+	case "panelReady":
+		return "正在核对面板内包，尚未交接重启"
+	case "panelHandoff":
+		return "等待独立更新执行器回执，期间面板可能暂时断开"
+	}
+	var waiting, uploading bool
+	for _, step := range steps {
+		waiting = waiting || step.Status == "pending"
+		uploading = uploading || step.Status == "uploading"
+	}
+	switch {
+	case uploading:
+		return "节点已进入上传阶段，尚未核实完整归档；请在升级页按原确认编号查看，不要重传"
+	case waiting:
+		return releaseAwaitingBrowser
+	default:
+		return "正在核对节点的准备或应用回执"
+	}
 }
 
 func panelReleaseID(id string) string { return nodeupgrade.SnapshotHash([]string{"panel", id})[:32] }
@@ -216,11 +243,7 @@ func (s *Server) advanceRelease(ctx context.Context, r store.ReleaseUpgrade) err
 			return advance("failed", out.Panel.Message)
 		}
 	}
-	message := out.Message
-	if message == "" {
-		message = "等待节点回执或面板交接"
-	}
-	return s.syncReleaseUpgrade(ctx, r, out.Status, message)
+	return s.syncReleaseUpgrade(ctx, r, out.Status, out.Message)
 }
 
 func releaseStepsComplete(steps []releaseStepReceipt, kind string) (allDone, anyFailed bool) {

@@ -88,6 +88,35 @@ func TestSubmitReleaseUpgradeBindsOuterAndSignedInner(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Batch.ArchiveSHA256 != part.SHA256 || rows[0].Batch.Size != part.Size || !rows[0].Target.Install {
 		t.Fatal("节点回执须绑定签名内包的准确字节和原安装意图", rows, err)
 	}
+	readTask := func() store.Task {
+		t.Helper()
+		tasks, err := f.app.Store.ListTasks(ctx, f.admin.ID, 0, 10)
+		if err != nil || len(tasks) != 1 || tasks[0].Type != "release-upgrade.apply" {
+			t.Fatalf("未找到唯一的完整包任务卡：%v %v", tasks, err)
+		}
+		return tasks[0]
+	}
+	initial := readTask()
+	if initial.Message != releaseAwaitingBrowser {
+		t.Fatalf("待领票说明不符：%s", initial.Message)
+	}
+	target := rows[0].Target
+	target.Status, target.UploadID = "uploading", strings.Repeat("d", 32)
+	if ok, err := f.app.Store.SaveNodeUpgradeTarget(ctx, target); err != nil || !ok {
+		t.Fatal("无法保存已签票、未核对归档的夹具", ok, err)
+	}
+	response := f.get(t, "/api/v1/system-upgrade/releases/"+id, f.adminSession, http.StatusOK)
+	var receipt releaseReceipt
+	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil || receipt.Status != "pending" || !strings.Contains(receipt.Message, "尚未核实完整归档") || !strings.Contains(receipt.Message, "不要重传") {
+		t.Fatalf("原回执须显示等待上传核对，不得误报应用：%s (%v)", response.Body, err)
+	}
+	if task := readTask(); task.Message != initial.Message {
+		t.Fatal("GET 原回执不得改任务卡", task)
+	}
+	f.app.ReconcileReleaseUpgrades(ctx)
+	if task := readTask(); task.ID != initial.ID || task.Status != "running" || task.Progress != 20 || task.Message != receipt.Message {
+		t.Fatal("原任务卡未同步上传阶段，或把未封存的上传当作进展", task)
+	}
 }
 
 func TestReleaseNeverHandsOffPanelOnPartialOrUnknownNodeResult(t *testing.T) {

@@ -1,11 +1,22 @@
 import { Button, Checkbox, Tag } from '@douyinfe/semi-ui';
-import { IconComponent, IconDesktop, IconServer } from '@douyinfe/semi-icons';
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconComponent,
+  IconDesktop,
+  IconServer,
+} from '@douyinfe/semi-icons';
 import type { InspectionResult, ReleaseOptions } from '../../api/systemUpgrade';
 import { formatBytes } from '../../lib/format';
 import { nodeSignatureMeta } from '../../lib/pluginSigning';
 import {
   isReleaseNodeEnabled,
+  releaseFoldIdentity,
+  releaseNodeBlockedHint,
+  releaseNodeCurrentHint,
+  releaseNodeOpen,
   releaseNodeSelectionState,
+  releaseNodeUpdateState,
   releasePanelMeta,
   releasePluginMeta,
   releaseScopedNodes,
@@ -15,13 +26,15 @@ import {
   setReleaseNodeEnabled,
   setReleasePanelSelected,
   setReleasePluginSelected,
+  toggleReleaseNodeOpen,
   type ReleaseSelection,
+  type ReleaseNodeFoldState,
 } from '../../lib/releaseUpgrade';
 import { panelCompatibilityMeta, platformLabel, signatureMeta, textOr } from '../../lib/systemUpgrade';
 import { shortId } from '../../lib/systemUpgradeNode';
 import pageStyles from '../page.module.css';
 import styles from './upgrade.module.css';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 interface ReleaseCandidatesProps {
   options: ReleaseOptions;
@@ -60,6 +73,10 @@ export function ReleaseCandidates({
   // 单节点共享模式只渲染已绑定的唯一目标；后端列出的其它节点不进入本次界面
   const scopedNodes = releaseScopedNodes(options, { lockedNodeId });
   const hiddenNodeCount = options.nodes.length - scopedNodes.length;
+  // 折叠状态绑定「本次包 + 当前目标」身份：同一份候选重新读取不抢手动展开/折叠，
+  // 换新包或换节点目标时回到默认（需升级的展开，明确无需更新的折叠）。
+  const foldIdentity = releaseFoldIdentity(options, { lockedNodeId });
+  const [fold, setFold] = useState<ReleaseNodeFoldState>({ identity: '', open: {} });
   const panelReasonParts: string[] = [];
   if ((options.panel.reason ?? '').trim() !== '') {
     panelReasonParts.push((options.panel.reason ?? '').trim());
@@ -181,13 +198,19 @@ export function ReleaseCandidates({
           <p className={styles.sectionHint}>本次包内没有可在节点上安装或升级的插件。</p>
         ) : (
           <ul className={styles.candidateGroups} aria-label="逐节点插件候选">
-            {scopedNodes.map((node) => {
+            {scopedNodes.map((node, index) => {
               const selectable = selectablePlugins(node);
               const enabled = isReleaseNodeEnabled(selection, node.nodeId);
               const pluginState = releaseNodeSelectionState(selection, node);
               const selectedCount = (selection.plugins[node.nodeId] ?? []).filter((id) =>
                 node.plugins.some((plugin) => plugin.id === id),
               ).length;
+              // 只有「明确无需更新」的节点默认折叠：不可选、未预检完或需升级的都保持展开
+              const updateState = releaseNodeUpdateState(node);
+              const open = releaseNodeOpen(fold, foldIdentity, node.nodeId, updateState !== 'current');
+              const panelId = `release-node-plugins-${index}`;
+              const currentHint = releaseNodeCurrentHint(node);
+              const blockedHint = releaseNodeBlockedHint(node, open);
               return (
                 <li key={node.nodeId} className={styles.candidateGroup}>
                   <div className={styles.candidateGroupHead}>
@@ -212,6 +235,11 @@ export function ReleaseCandidates({
                         {node.nodeId === lockedNodeId ? (
                           <Tag size="small" color="light-blue">
                             共享模式目标
+                          </Tag>
+                        ) : null}
+                        {updateState === 'current' ? (
+                          <Tag size="small" color="grey">
+                            版本一致
                           </Tag>
                         ) : null}
                       </span>
@@ -252,12 +280,30 @@ export function ReleaseCandidates({
                           {pluginState === 'all' ? '清空该节点插件' : '选入该节点全部可选插件'}
                         </Button>
                       ) : null}
+                      {node.plugins.length === 0 ? null : (
+                        <Button
+                          size="small"
+                          theme="borderless"
+                          icon={open ? <IconChevronUp /> : <IconChevronDown />}
+                          aria-expanded={open}
+                          aria-controls={panelId}
+                          aria-label={`${open ? '收起' : '展开'}节点 ${node.name} 的插件候选`}
+                          onClick={() =>
+                            setFold(toggleReleaseNodeOpen(fold, foldIdentity, node.nodeId, open))
+                          }
+                        >
+                          {open ? '收起' : '展开'}
+                        </Button>
+                      )}
                     </div>
                   </div>
 
+                  {currentHint === '' ? null : (
+                    <p className={styles.candidateGroupHint}>{currentHint}</p>
+                  )}
                   {enabled && selectedCount === 0 ? (
                     <p className={styles.candidateGroupHint}>
-                      已纳入本次升级，但还没有勾选插件：请在下面选择要更新的插件，或取消纳入本节点。
+                      已纳入本次升级，但还没有勾选插件：请展开后选择要更新的插件，或取消纳入本节点。
                     </p>
                   ) : null}
                   {!enabled && selectable.length > 0 ? (
@@ -265,13 +311,19 @@ export function ReleaseCandidates({
                       勾选本行复选框才会把该节点纳入本次升级；单独勾选插件也会自动纳入本节点。
                     </p>
                   ) : null}
-                  {selectable.length === 0 ? (
-                    <p className={styles.candidateGroupHint}>
-                      该节点本次没有可勾选的插件，原因见下方各行。
-                    </p>
+                  {blockedHint === '' ? null : (
+                    <p className={styles.candidateGroupHint}>{blockedHint}</p>
+                  )}
+                  {updateState === 'empty' ? (
+                    <p className={styles.candidateGroupHint}>该节点本次没有可勾选的插件。</p>
                   ) : null}
 
-                  <ul className={styles.pluginList} aria-label={`${node.name} 的插件候选`}>
+                  <ul
+                    id={panelId}
+                    hidden={!open}
+                    className={styles.pluginList}
+                    aria-label={node.plugins.length === 0 ? undefined : `${node.name} 的插件候选`}
+                  >
                     {node.plugins.map((plugin) => {
                       const meta = releasePluginMeta(plugin);
                       const selected =

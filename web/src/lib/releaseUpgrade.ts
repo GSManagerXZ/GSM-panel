@@ -714,6 +714,121 @@ export function releaseEmptyEnabledNodes(
   return names;
 }
 
+/* ---------------- 节点折叠 ---------------- */
+
+/**
+ * 单个节点在这份预检里的更新判定：
+ * - `updates`：至少一个候选确实要装、要升（未安装，或包内版本不同），
+ *   或是预检没能确认兼容性（后端给了原因）需要人工核对；
+ * - `current`：所有候选都可勾选、都已安装且包内版本与已安装版本一致，本次无需升级；
+ * - `blocked`：存在不可勾选的候选（平台不匹配、策略、签名、断连、锚点冲突等），不能当作「无需更新」；
+ * - `empty`：包内没有该节点的插件候选。
+ * 只有 `current` 会被默认折叠；其余情况保持展开，避免把没查清的状态误报成已是最新。
+ */
+export type ReleaseNodeUpdateState = 'updates' | 'current' | 'blocked' | 'empty';
+
+function pluginAlreadyCurrent(plugin: ReleasePluginCandidate): boolean {
+  // 有原因说明预检没有排除风险（例如无法确认版本或依赖兼容性），不能算明确无需升级
+  if ((plugin.reason ?? '').trim() !== '') {
+    return false;
+  }
+  if (plugin.operation === 'install' || plugin.defaultSelected) {
+    return false;
+  }
+  const installed = (plugin.currentVersion ?? '').trim();
+  const target = plugin.version.trim();
+  return installed !== '' && target !== '' && installed === target;
+}
+
+export function releaseNodeUpdateState(node: ReleaseNodeCandidate): ReleaseNodeUpdateState {
+  if (node.plugins.length === 0) {
+    return 'empty';
+  }
+  if (node.plugins.some((plugin) => !plugin.eligible)) {
+    return 'blocked';
+  }
+  return node.plugins.every((plugin) => pluginAlreadyCurrent(plugin)) ? 'current' : 'updates';
+}
+
+/** 折叠时保留的核对依据：哪些插件、哪个版本已与节点一致（超过三项只列前三项） */
+export function releaseNodeCurrentSummary(node: ReleaseNodeCandidate): string {
+  const listed = node.plugins.slice(0, 3).map((plugin) => `${plugin.id} ${plugin.version.trim()}`);
+  const more = node.plugins.length > listed.length ? ` 等 ${node.plugins.length} 个插件` : '';
+  return `${listed.join('、')}${more}`;
+}
+
+/**
+ * 「版本一致」节点的说明。只承诺版本号一致：不说同构建，
+ * 也不暗示已经比较过 Linux 文件执行器（组合另行核对）。
+ */
+export function releaseNodeCurrentHint(node: ReleaseNodeCandidate): string {
+  if (releaseNodeUpdateState(node) !== 'current') {
+    return '';
+  }
+  return `包内 ${releaseNodeCurrentSummary(node)} 与节点已安装版本号一致，本次无需升级；默认折叠，展开可核对，或手动勾选同版本重建。`;
+}
+
+/** 有不可选候选时的说明：区分「部分不可选」和「全部不可选」，并指向具体原因 */
+export function releaseNodeBlockedHint(node: ReleaseNodeCandidate, open: boolean): string {
+  if (releaseNodeUpdateState(node) !== 'blocked') {
+    return '';
+  }
+  const unavailable = node.plugins.length - selectablePlugins(node).length;
+  if (unavailable === node.plugins.length) {
+    return open
+      ? '该节点本次没有可勾选的插件，原因见下方各行。'
+      : '该节点本次没有可勾选的插件；展开可查看每个插件的原因。';
+  }
+  return open
+    ? `该节点有 ${unavailable} 项候选不可选，原因见下方各行；可只勾选其余可用的插件。`
+    : `该节点有 ${unavailable} 项候选不可选；展开可查看原因，或只勾选其余可用的插件。`;
+}
+
+export interface ReleaseNodeFoldState {
+  /**
+   * 折叠状态所属身份：预检编号、整包摘要与单/多节点目标。
+   * 身份变化（换成新包或另一台节点）时不沿用旧的手动展开/折叠。
+   */
+  identity: string;
+  /** 只记录用户手动改过的节点：true 为展开，false 为折叠 */
+  open: Readonly<Record<string, boolean>>;
+}
+
+export function releaseFoldIdentity(
+  options: ReleaseOptions,
+  scope: ReleaseSelectionScope = {},
+): string {
+  return `${options.inspectionId}|${options.archiveSha256}|${(scope.lockedNodeId ?? '').trim()}`;
+}
+
+/**
+ * 某个节点当前是否展开：同一份候选下沿用手动状态；
+ * 重新读取候选只要身份没变就保留手工展开/折叠，换包或换目标则回到默认。
+ */
+export function releaseNodeOpen(
+  fold: ReleaseNodeFoldState,
+  identity: string,
+  nodeId: string,
+  defaultOpen: boolean,
+): boolean {
+  if (fold.identity !== identity) {
+    return defaultOpen;
+  }
+  const override = fold.open[nodeId];
+  return override === undefined ? defaultOpen : override;
+}
+
+export function toggleReleaseNodeOpen(
+  fold: ReleaseNodeFoldState,
+  identity: string,
+  nodeId: string,
+  currentOpen: boolean,
+): ReleaseNodeFoldState {
+  const open = fold.identity === identity ? { ...fold.open } : {};
+  open[nodeId] = !currentOpen;
+  return { identity, open };
+}
+
 /** 提交体里的节点清单：只含已启用且有勾选插件的节点，顺序沿用 options */
 export function releaseSubmitNodes(
   options: ReleaseOptions | undefined,
@@ -1214,6 +1329,41 @@ export function stepsAwaitingUpload(record: ReleaseRecord, now: number): Release
 /** 页面上还有要上传的阶段，但当前没有可用的原发行包文件 */
 export function needsArchiveFile(record: ReleaseRecord, now: number): boolean {
   return stepsAwaitingUpload(record, now).length > 0;
+}
+
+export interface DeferredReleaseStart {
+  /** 取消尚未触发的启动；已经触发后再调用无副作用（真正离开由页面 abort 在途上传） */
+  cancel: () => void;
+}
+
+/**
+ * 自动续传延后一拍启动。React StrictMode 会把首次 setup 的 cleanup 立刻执行一次，
+ * 立即启动会在那次「假卸载」里被作废，票据却已经被领取；
+ * 延后到 cleanup 之后再启动，只有真正留下的那次才会领票并上传。
+ * 真正离开页面时先取消这次启动，再由页面 abort 在途上传，不重发已领票的上传。
+ */
+export function deferReleaseUploadStart(
+  start: () => void,
+  schedule: (run: () => void) => unknown,
+  cancelScheduled: (handle: unknown) => void,
+): DeferredReleaseStart {
+  let settled = false;
+  const handle = schedule(() => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    start();
+  });
+  return {
+    cancel() {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cancelScheduled(handle);
+    },
+  };
 }
 
 export function stepDeadlineExpired(step: ReleaseStep, now: number): boolean {
