@@ -101,6 +101,11 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 		}
 
 	}
+	reconcile := schemaOf(t, "reconcileInstanceEdit")
+	reconcileFields := property(t, reconcile, "properties")
+	if fmt.Sprint(property(t, reconcileFields, "pathParams")["required"]) != "[op]" || reconcileFields["body"] != nil {
+		t.Fatal("保存核对只能接受原操作编号", reconcile)
+	}
 	command := schemaOf(t, "sendInstanceConsoleCommand")
 	fields := property(t, command, "properties")
 	input := property(t, fields, "body")

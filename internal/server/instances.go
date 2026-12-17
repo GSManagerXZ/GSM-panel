@@ -427,6 +427,15 @@ func (s *Server) GetInstanceOperation(c *gin.Context, op string) {
 	s.instanceResponse(c, http.StatusOK, out, err)
 }
 
+func (s *Server) ReconcileInstanceEdit(c *gin.Context, op openapi_types.UUID) {
+	a, ok := s.instanceActor(c, true, true)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.ReconcileEdit(c.Request.Context(), a, op.String())
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
 func (s *Server) GetNodeInstanceOptions(c *gin.Context, nodeID api.NodePath) {
 	a, ok := s.instanceActor(c, true, false)
 	if !ok {

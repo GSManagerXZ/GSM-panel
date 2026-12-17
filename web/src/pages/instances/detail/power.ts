@@ -98,6 +98,17 @@ export interface OperationView {
   createdAt?: string;
   updatedAt?: string;
   steps?: OperationStep[];
+  /**
+   * 是否提供「核对原保存」：后端按原单类型、实例方式与账号角色核实后才给 true。
+   * 只有原生普通进程的待核查编辑单、且调用者是超级管理时才会是 true；
+   * 前端不另算一遍权限（REST 与界面共用同一判定）。
+   */
+  canReconcileEdit?: boolean;
+  /**
+   * 核对结论的唯一明确标记：后端只在节点确实确认「原保存未应用并封存原请求」时给
+   * 'notApplied'。其他 failed 不能推断成未应用，只能按原回执说明。
+   */
+  editReconcileResult?: string;
 }
 
 /** 电源动作完成后的口径：只有终态可信时才说「已停止/已启动」 */
@@ -338,6 +349,100 @@ export function operationDetailText(operation: OperationView | undefined): strin
   }
   const head = [step.action, step.target].filter((part) => part !== undefined && part !== '').join(' ');
   return `${head === '' ? '执行步骤' : head}：${step.message ?? '节点未给出原因'}`;
+}
+
+/**
+ * 「核对原保存」入口只看后端旗标 === true：缺失、false 或非布尔值一律不显示，不另算权限。
+ */
+export function reconcileEditAvailable(operation: OperationView | undefined): boolean {
+  return operation?.canReconcileEdit === true;
+}
+
+export type ReconcileReceipt = { kind: 'operation'; operation: OperationView } | { kind: 'malformed' };
+
+/** 核对回执必须仍是同一个原操作编号：空 id、缺 status、换了操作都不当结论。 */
+export function readReconcileReceipt(value: unknown, operationId: string): ReconcileReceipt {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { kind: 'malformed' };
+  }
+  const record = value as Record<string, unknown>;
+  const id = typeof record.id === 'string' ? record.id.trim() : '';
+  const status = typeof record.status === 'string' ? record.status.trim() : '';
+  const expected = operationId.trim();
+  if (id === '' || status === '' || (expected !== '' && id !== expected)) {
+    return { kind: 'malformed' };
+  }
+  return { kind: 'operation', operation: value as unknown as OperationView };
+}
+
+export type ReconcileOutcomeKind = 'applied' | 'notApplied' | 'failedOther' | 'undetermined';
+
+export interface ReconcileOutcome {
+  kind: ReconcileOutcomeKind;
+  tone: 'success' | 'warning' | 'info';
+  title: string;
+  text: string;
+}
+
+/**
+ * 按原单现状给出核对结论，不替节点推断：
+ * completed＝原保存已应用；failed 且有 editReconcileResult='notApplied'＝核实未应用并已结束原单；
+ * 其他 failed 只说「原单以失败结束」；其余状态＝仍未确定，原单保留。
+ * 只给结论一句话，原因与步骤复用原回执的展示，不在这里重复，也不提重试。
+ */
+export function describeReconcileOutcome(operation: OperationView): ReconcileOutcome {
+  const phase = operationPhase(operation.status);
+  if (phase === 'completed') {
+    return {
+      kind: 'applied',
+      tone: 'success',
+      title: '已确认原保存生效',
+      text: '节点核实这次编辑已经写入，原单标记为已完成。',
+    };
+  }
+  if (phase === 'failed' && operation.editReconcileResult === 'notApplied') {
+    return {
+      kind: 'notApplied',
+      tone: 'warning',
+      title: '核实未应用，原单已结束',
+      text: '节点确认这次编辑没有写入并封存了原请求，旧单已按原因结束。',
+    };
+  }
+  if (phase === 'failed') {
+    return {
+      kind: 'failedOther',
+      tone: 'warning',
+      title: '原单以失败结束',
+      text: '原单现在是失败，但没有核实为「未应用」，不能据此认定配置已经保存或没有保存；请按原回执与步骤核对。',
+    };
+  }
+  return {
+    kind: 'undetermined',
+    tone: 'warning',
+    title: '仍未确定，原单保留',
+    text: '节点没有给出确定结论，原单继续待核查；界面不会重发保存或开服。',
+  };
+}
+
+/**
+ * 没有可信回执（断连、错误、畸形响应）：只说明已按原编号重读，由人再决定是否手动核对，
+ * 不断言原单没变，也不自动再次提交。
+ */
+export function reconcileUnconfirmedText(input: {
+  operationId: string;
+  reason: string;
+  /** 重读到的原单状态中文标签；读到了才有 */
+  rereadLabel?: string;
+  /** 重读也失败时的原因；没有读到才有 */
+  rereadError?: string;
+}): string {
+  const reason = input.reason.trim() === '' ? '没有返回原因' : input.reason.trim();
+  const head = `核对请求没有拿到可信回执：${reason}。`;
+  if (input.rereadLabel !== undefined && input.rereadLabel.trim() !== '') {
+    return `${head}已按原操作 #${input.operationId} 重新读取（当前状态：${input.rereadLabel.trim()}），请先核对原单再决定是否手动核对；不会自动再次提交。`;
+  }
+  const readError = (input.rereadError ?? '').trim();
+  return `${head}按原操作 #${input.operationId} 重新读取也没有成功${readError === '' ? '' : `：${readError}`}，原单需要人工核对后才能继续；本窗口不会自动再次提交。`;
 }
 
 export interface CountdownState {

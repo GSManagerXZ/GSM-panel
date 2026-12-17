@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	Native = "process.native"
-	Docker = "process.docker"
-	Files  = "file.manager"
+	Native            = "process.native"
+	Docker            = "process.docker"
+	Files             = "file.manager"
+	NativeResolveSave = "instance.resolveSave"
 
 	boundSubmit = "file.removeBoundDirectory.submit"
 	boundTask   = "file.removeBoundDirectory"
@@ -145,10 +146,10 @@ func (s *Service) invoke(ctx context.Context, node, plugin, action, requestID st
 func (s *Service) Call(ctx context.Context, node, plugin, action, requestID string, input map[string]any) (map[string]any, error) {
 	reply, err := s.invoke(ctx, node, plugin, action, requestID, input)
 	if err != nil {
-		// 原生 Worker 在进入同步保存前检查绑定；Agent 原样转发此状态和消息。
+		// 两个消息均来自 Worker 在发出 IPC 请求前的分支；派发后的传输错误另报结果未知。
 		if plugin == Native && action == "instance.save" {
 			st := status.Convert(err)
-			if st.Code() == codes.Unavailable && st.Message() == "原生 Runner 尚未确认绑定" && !NotDispatched(err) {
+			if st.Code() == codes.Unavailable && (st.Message() == "原生 Runner 尚未确认绑定" || strings.HasPrefix(st.Message(), "无法连接原生 Runner：")) && !NotDispatched(err) {
 				err = undispatched{err}
 			}
 		}

@@ -1,10 +1,12 @@
 /**
  * 实例详情页的纯逻辑与协议测试：npm run test:detail
  * 覆盖终端/资源帧解析、电源按钮换形与能力位、操作阶段、删除预览乱序与
- * 重复确认、资源换算（缺值不填 0）、版本与成员 ID 的 int64 写请求。
+ * 重复确认、资源换算（缺值不填 0）、版本与成员 ID 的 int64 写请求，
+ * 以及待核查编辑单的「核对原保存」（后端旗标、回执形状、三分支口径与防重复）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   allowTerminalKey,
@@ -46,6 +48,7 @@ import {
   chartPath,
   deleteCountdown,
   describeEditOperation,
+  describeReconcileOutcome,
   formatUptime,
   isTerminalPhase,
   memberIdsAsNumbers,
@@ -58,7 +61,10 @@ import {
   previewLists,
   previewMatches,
   rateOf,
+  readReconcileReceipt,
   readSaveReceipt,
+  reconcileEditAvailable,
+  reconcileUnconfirmedText,
   requireInstanceVersion,
   resourceCapable,
   terminalCapable,
@@ -876,4 +882,204 @@ test('运行时长：没有启动时间就不算时长', () => {
   assert.equal(formatUptime('2026-01-01T03:04:05Z', now), '1 天 00 小时');
   assert.equal(formatUptime('2026-01-02T02:04:05Z', now), '1 小时 00 分');
   assert.equal(formatUptime('2026-01-02T03:03:35Z', now), '30 秒');
+});
+
+test('核对原保存入口：只认后端旗标 === true，不按角色或状态自己算权限', () => {
+  assert.equal(reconcileEditAvailable({ id: 'op-1', status: 'needsReview', canReconcileEdit: true }), true);
+  // 旗标缺失、false、字符串或数字一律不显示按钮：旧后端与普通用户拿不到入口
+  assert.equal(reconcileEditAvailable({ id: 'op-1', status: 'needsReview' }), false);
+  assert.equal(reconcileEditAvailable({ id: 'op-1', status: 'needsReview', canReconcileEdit: false }), false);
+  assert.equal(reconcileEditAvailable({ id: 'op-1', status: 'needsReview', canReconcileEdit: 'true' }), false);
+  assert.equal(reconcileEditAvailable({ id: 'op-1', status: 'needsReview', canReconcileEdit: 1 }), false);
+  // 即使状态是待核查，没有旗标也不能开核对
+  assert.equal(reconcileEditAvailable({ id: 'op-1', status: 'needsReview', canReconcileEdit: null }), false);
+  assert.equal(reconcileEditAvailable(undefined), false);
+});
+
+test('操作详情弹窗：打开时固定原编号，详情刷新不清空，关闭或换实例才清空', () => {
+  const page = readFileSync(
+    new URL('../src/pages/instances/detail/InstanceDetailPage.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(page, /const \[operationView, setOperationView\] = useState<string \| null>\(null\)/);
+  assert.match(page, /onClick=\{\(\) => setOperationView\(extras\.operationId \?\? null\)\}/);
+  // 弹窗按固定下来的原编号挂载：核对成功后详情刷新清掉 extras.operationId 也不影响回执显示
+  assert.match(page, /\{isAdmin && operationView !== null \?/);
+  assert.match(page, /operationId=\{operationView\}/);
+  assert.match(page, /onClose=\{\(\) => setOperationView\(null\)\}/);
+  assert.doesNotMatch(page, /operationOpen/);
+  assert.doesNotMatch(page, /operationId=\{extras\.operationId\}/);
+  // 换实例与节点离线两处重置都会清空，共 3 处置空（含 onClose）
+  assert.ok(page.match(/setOperationView\(null\)/g).length >= 3);
+});
+
+test('核对回执：必须仍是同一个原操作编号，缺编号或状态不当结论', () => {
+  assert.deepEqual(readReconcileReceipt({ id: 'op-1', status: 'completed', canReconcileEdit: false }, 'op-1'), {
+    kind: 'operation',
+    operation: { id: 'op-1', status: 'completed', canReconcileEdit: false },
+  });
+  assert.equal(readReconcileReceipt({ id: ' op-1 ', status: 'failed' }, 'op-1').kind, 'operation');
+  // 换成别的操作、空编号、空状态都不能落进界面
+  assert.equal(readReconcileReceipt({ id: 'op-2', status: 'completed' }, 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt({ id: '', status: 'completed' }, 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt({ id: 'op-1', status: '' }, 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt({ id: 7, status: 'completed' }, 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt({ ...{ id: 'op-1' } }, 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt(null, 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt([], 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt('ok', 'op-1').kind, 'malformed');
+  assert.equal(readReconcileReceipt(undefined, 'op-1').kind, 'malformed');
+});
+
+test('核对结论：completed 已应用；只有 editReconcileResult=notApplied 的 failed 才算未应用', () => {
+  const applied = describeReconcileOutcome({
+    id: 'op-1',
+    status: 'completed',
+    message: '节点按当前定义核实配置已写入',
+  });
+  assert.equal(applied.kind, 'applied');
+  assert.equal(applied.tone, 'success');
+  assert.match(applied.text, /已经写入/);
+  assert.match(applied.text, /原单标记为已完成/);
+
+  // 只有后端给出的明确标记才算「核实未应用」：给警告色，并带上原回执原因
+  const notApplied = describeReconcileOutcome({
+    id: 'op-1',
+    status: 'failed',
+    editReconcileResult: 'notApplied',
+    message: '已确认原保存未生效并阻止迟到的原请求',
+  });
+  assert.equal(notApplied.kind, 'notApplied');
+  assert.equal(notApplied.tone, 'warning');
+  assert.match(notApplied.title, /未应用/);
+  assert.match(notApplied.text, /没有写入/);
+  // 原单结束不等于保存成功：不写「已经写入」；原因与步骤沿用原回执，不在提示里重抄
+  assert.doesNotMatch(notApplied.text, /已经写入/);
+  assert.doesNotMatch(notApplied.text, /已确认原保存未生效并阻止迟到的原请求/);
+
+  // 其他 failed 不能误报成未应用，也不能报成已应用
+  for (const extra of [{}, { editReconcileResult: 'somethingElse' }, { editReconcileResult: undefined }]) {
+    const failed = describeReconcileOutcome({ id: 'op-1', status: 'failed', ...extra });
+    assert.equal(failed.kind, 'failedOther');
+    assert.equal(failed.tone, 'warning');
+    assert.match(failed.text, /没有核实为「未应用」/);
+    assert.match(failed.text, /不能据此认定/);
+    // 既不当成已应用，也不当成本次按钮调用失败
+    assert.doesNotMatch(failed.text, /原单标记为已完成|核对没有完成/);
+    assert.doesNotMatch(failed.text, /核对没有完成/);
+  }
+
+  // needsReview / pending / 未识别状态：原单保留，不宣告结论
+  for (const status of ['needsReview', 'pending', 'running', 'somethingNew']) {
+    const undetermined = describeReconcileOutcome({ id: 'op-1', status });
+    assert.equal(undetermined.kind, 'undetermined', status);
+    assert.equal(undetermined.tone, 'warning', status);
+    assert.match(undetermined.text, /待核查/);
+  }
+
+  // 失败步骤的原因原样带出，不用通用文案顶替
+  const withStep = describeReconcileOutcome({
+    id: 'op-1',
+    status: 'failed',
+    editReconcileResult: 'notApplied',
+    steps: [{ action: 'save', target: 'instances/p-1', status: 'failed', message: '版本已变化，拒绝迟到写入' }],
+  });
+  assert.doesNotMatch(withStep.text, /版本已变化，拒绝迟到写入/);
+});
+
+test('回执不明：只说已按原编号重读，不断言原单没变、不直接提示重试', () => {
+  const reread = reconcileUnconfirmedText({
+    operationId: 'op-1',
+    reason: '请求被拒绝：/api/v1/instance-operations/op-1/reconcile-edit 返回 502',
+    rereadLabel: '待核查',
+  });
+  assert.match(reread, /op-1/);
+  assert.match(reread, /返回 502/);
+  assert.match(reread, /重新读取/);
+  assert.match(reread, /待核查/);
+  assert.match(reread, /再决定是否手动核对/);
+  assert.match(reread, /不会自动再次提交/);
+  // 不能断言原单没有变化，也不能把「重试」当默认动作
+  assert.doesNotMatch(reread, /没有变化|保持原样|未被改动/);
+  assert.doesNotMatch(reread, /可以重试|请重试/);
+
+  // 重读也失败：说明要人工核对，不假装有结论
+  const readFailed = reconcileUnconfirmedText({ operationId: 'op-2', reason: '网络中断', rereadError: '返回 403' });
+  assert.match(readFailed, /op-2/);
+  assert.match(readFailed, /网络中断/);
+  assert.match(readFailed, /重新读取也没有成功：返回 403/);
+  assert.match(readFailed, /人工核对/);
+  assert.doesNotMatch(readFailed, /没有变化|保持原样|可以重试/);
+
+  // 接口没给原因时也要写清是「没有返回原因」
+  assert.match(reconcileUnconfirmedText({ operationId: 'op-3', reason: '  ', rereadLabel: '失败' }), /没有返回原因/);
+});
+
+test('核对接线：POST 原编号、无 body、单层提示、防重复与旧回包隔离', () => {
+  const api = readFileSync(new URL('../src/pages/instances/detail/api.ts', import.meta.url), 'utf8');
+  const reconcileCall = api.slice(api.indexOf('reconcileEdit:'));
+  assert.match(reconcileCall, /reconcile-edit/);
+  assert.match(reconcileCall, /method: 'POST'/);
+  // 不换目标、不带新配置：请求没有 body；signal 只用于丢弃旧回包
+  assert.doesNotMatch(reconcileCall.slice(0, 320), /body:/);
+  assert.match(reconcileCall, /signal/);
+
+  const dialog = readFileSync(
+    new URL('../src/pages/instances/detail/dialogs/OperationDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  // 入口只看后端旗标，不复制角色判断
+  assert.match(dialog, /reconcileEditAvailable\(operation\)/);
+  assert.doesNotMatch(dialog, /role\s*===\s*'admin'/);
+  assert.match(dialog, /核对原保存/);
+  // 防重复：同一旧编号的同步闸门 + 按钮 loading；有结论后不再给第二次核对
+  assert.match(dialog, /reconcileInFlightRef\.current/);
+  assert.match(dialog, /if \(reconcileInFlightRef\.current\) \{\s*return;/);
+  assert.match(dialog, /loading=\{reconciling\}/);
+  assert.match(dialog, /reconcileSettled/);
+  // 切窗口/关闭取消在途核对，读取代次挡住旧回包
+  assert.match(dialog, /reconcileAbortRef\.current\?\.abort\(\)/);
+  assert.match(dialog, /scopeRef\.current !== scope/);
+  // POST resolve 之后（成功分支）也要先判取消/换代次，再写状态与刷新
+  assert.match(
+    dialog,
+    /await instanceDetailApi\.reconcileEdit\(operationId, controller\.signal\);[\s\S]{0,240}controller\.signal\.aborted \|\| scopeRef\.current !== scope/,
+  );
+  // 核对在途时不再接受另一次读取，footer 的 GET 刷新也禁用
+  assert.match(dialog, /if \(reconcileInFlightRef\.current\) \{\s*return;\s*\}\s*const scope = scopeRef\.current/);
+  assert.match(dialog, /disabled=\{reconciling\}/);
+  // 进入核对时递增读取代次并收掉读取态：先前在途的 refresh GET 回包作废，不会覆盖核对回执
+  assert.match(dialog, /const scope = \+\+scopeRef\.current;\s*setLoading\(false\);/);
+  // 只有一个提示位：不再分别维护「结论」和「请求失败」两层提示
+  assert.match(dialog, /reconcileNotice/);
+  assert.doesNotMatch(dialog, /reconcileFailure\b/);
+  assert.doesNotMatch(dialog, /reconcileFailureText/);
+  // 回执不可信时只重读原单，不自动再提交
+  const handler = dialog.slice(dialog.indexOf('const handleReconcile'), dialog.indexOf('const meta ='));
+  assert.ok(handler.length > 0);
+  assert.match(handler, /instanceDetailApi\.operation\(operationId\)/);
+  assert.equal(handler.match(/instanceDetailApi\.reconcileEdit\(/g).length, 1);
+  // 核对本身不派发电源或保存
+  assert.doesNotMatch(handler, /\.power\(|\.update\(|\.setGamePreset\(/);
+  // 成功后按既有模式刷新原实例（详情页传 reload）
+  assert.match(dialog, /onReconciled\?\.\(\)/);
+  const page = readFileSync(
+    new URL('../src/pages/instances/detail/InstanceDetailPage.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(page, /onReconciled=\{\(\) => \{[\s\S]{0,160}reload\(\);/);
+  // 界面说明收窄成一句：只核对原编辑，不换目标、不重发保存、不自动开服
+  assert.match(dialog, /不换目标、不重发保存、不自动开服/);
+
+  // 与后端契约一致：同一路径、无请求体，旗标是只读布尔字段
+  const doc = JSON.parse(readFileSync(new URL('../../api/openapi.json', import.meta.url), 'utf8'));
+  const reconcilePath = doc.paths['/api/v1/instance-operations/{op}/reconcile-edit'];
+  assert.ok(reconcilePath?.post, '核对接口须在 openapi 中声明');
+  assert.equal(reconcilePath.post.operationId, 'reconcileInstanceEdit');
+  assert.equal(reconcilePath.post.requestBody, undefined);
+  const operationSchema = doc.components.schemas.InstanceOperation;
+  assert.equal(operationSchema.properties.canReconcileEdit.type, 'boolean');
+  assert.equal(operationSchema.properties.canReconcileEdit.readOnly, true);
+  // 回执形状：核对返回的仍是原 InstanceOperation，不是新的目标或新编号
+  assert.equal(reconcilePath.post.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/InstanceOperation');
 });

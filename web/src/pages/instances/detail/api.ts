@@ -288,6 +288,18 @@ export const instanceDetailApi = {
       timeoutMs: INSTANCE_READ_TIMEOUT_MS,
     }),
 
+  /**
+   * 核对原保存：沿用原操作编号提交空 body（不发新目标、不重发保存、不启动实例），
+   * 响应仍是同一 InstanceOperation；完成口径看状态与 editReconcileResult。
+   * signal 只用于页面切走时丢弃旧回包，不改变服务端已发生的结果。
+   */
+  reconcileEdit: (operationId: string, signal?: AbortSignal) =>
+    requestJson<OperationView>(`${instanceOperationPath(operationId)}/reconcile-edit`, {
+      method: 'POST',
+      signal,
+      timeoutMs: 60_000,
+    }),
+
   deletePreview: (instanceId: string, thorough: boolean) =>
     requestJson<DeletePreview>(`${instancePath(instanceId)}/delete-preview`, {
       method: 'POST',

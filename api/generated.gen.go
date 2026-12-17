@@ -683,6 +683,21 @@ func (e InstanceMode) Valid() bool {
 	}
 }
 
+// Defines values for InstanceOperationEditReconcileResult.
+const (
+	NotApplied InstanceOperationEditReconcileResult = "notApplied"
+)
+
+// Valid indicates whether the value is a known member of the InstanceOperationEditReconcileResult enum.
+func (e InstanceOperationEditReconcileResult) Valid() bool {
+	switch e {
+	case NotApplied:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceOperationStatus.
 const (
 	InstanceOperationStatusCompleted   InstanceOperationStatus = "completed"
@@ -3609,8 +3624,14 @@ type InstanceOperation struct {
 	// Action 原操作类型。
 	Action string `json:"action"`
 
+	// CanReconcileEdit 超级管理可以核对这笔原生实例编辑；能否完成以节点实际能力及原保存核对回执为准。
+	CanReconcileEdit *bool `json:"canReconcileEdit,omitempty"`
+
 	// CreatedAt 创建操作时间。
 	CreatedAt time.Time `json:"createdAt"`
+
+	// EditReconcileResult 仅节点已证明原保存未应用且其原请求已封存时返回。其他失败不代表取得此证明。
+	EditReconcileResult *InstanceOperationEditReconcileResult `json:"editReconcileResult,omitempty"`
 
 	// GamePresetId 创建或编辑携带的面板预设 ID。
 	GamePresetId *string `json:"gamePresetId,omitempty"`
@@ -3633,6 +3654,9 @@ type InstanceOperation struct {
 	// UpdatedAt 最近持久保存状态的时间。
 	UpdatedAt time.Time `json:"updatedAt"`
 }
+
+// InstanceOperationEditReconcileResult 仅节点已证明原保存未应用且其原请求已封存时返回。其他失败不代表取得此证明。
+type InstanceOperationEditReconcileResult string
 
 // InstanceOperationStatus 待执行、执行中、待核查、完成或失败；待核查不意味可安全重试。
 type InstanceOperationStatus string
@@ -7208,6 +7232,9 @@ type ServerInterface interface {
 	// GetInstanceOperation 核对原实例操作
 	// (GET /api/v1/instance-operations/{op})
 	GetInstanceOperation(c *gin.Context, op string)
+	// ReconcileInstanceEdit 核对原生实例的原保存
+	// (POST /api/v1/instance-operations/{op}/reconcile-edit)
+	ReconcileInstanceEdit(c *gin.Context, op openapi_types.UUID)
 	// GetInstancePowerBatch 核对实例电源批次及逐项结果
 	// (GET /api/v1/instance-power-batches/{id})
 	GetInstancePowerBatch(c *gin.Context, id string)
@@ -8177,6 +8204,31 @@ func (siw *ServerInterfaceWrapper) GetInstanceOperation(c *gin.Context) {
 	}
 
 	siw.Handler.GetInstanceOperation(c, op)
+}
+
+// ReconcileInstanceEdit operation middleware
+func (siw *ServerInterfaceWrapper) ReconcileInstanceEdit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "op" -------------
+	var op openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReconcileInstanceEdit(c, op)
 }
 
 // GetInstancePowerBatch operation middleware
@@ -11545,6 +11597,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op/content", wrapper.DownloadInstanceFileViaPanel)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op/content", wrapper.UploadInstanceFileViaPanel)
 	router.GET(options.BaseURL+"/api/v1/instance-operations/:op", wrapper.GetInstanceOperation)
+	router.POST(options.BaseURL+"/api/v1/instance-operations/:op/reconcile-edit", wrapper.ReconcileInstanceEdit)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.GetNodeInstanceOptions)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/instance-options", wrapper.SetNodeInstanceOptions)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-directories", wrapper.ListNodeInstanceDirectories)

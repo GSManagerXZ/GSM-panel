@@ -129,7 +129,12 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [operationOpen, setOperationOpen] = useState(false);
+  /**
+   * 正在查看的原操作编号：打开时从 extras.operationId 固定下来。
+   * 详情刷新会清掉已结单的 extras.operationId，这里不跟着变，回执才读得完；
+   * 关闭弹窗或换实例时才清空。
+   */
+  const [operationView, setOperationView] = useState<string | null>(null);
   const [filesOpen, setFilesOpen] = useState(false);
   const [activeView, setActiveView] = useState<'console' | 'configs'>('console');
   const [eventsOpen, setEventsOpen] = useState(false);
@@ -206,7 +211,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setEditing(false);
     setAssigning(false);
     setDeleting(false);
-    setOperationOpen(false);
+    setOperationView(null);
     setFilesOpen(false);
     setActiveView('console');
     setEventsOpen(false);
@@ -308,7 +313,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setEditing(false);
     setAssigning(false);
     setDeleting(false);
-    setOperationOpen(false);
+    setOperationView(null);
     setFilesOpen(false);
     setEventsOpen(false);
     setSchedulesOpen(false);
@@ -882,7 +887,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                     type={operationOngoing ? 'primary' : 'tertiary'}
                     icon={<IconHistory />}
                     aria-label="查看操作步骤"
-                    onClick={() => setOperationOpen(true)}
+                    onClick={() => setOperationView(extras.operationId ?? null)}
                   />
                 </Tooltip>
               ) : null}
@@ -1404,11 +1409,16 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         />
       ) : null}
 
-      {isAdmin && extras.operationId !== undefined ? (
+      {isAdmin && operationView !== null ? (
         <OperationDialog
-          visible={operationOpen}
-          operationId={extras.operationId}
-          onClose={() => setOperationOpen(false)}
+          visible
+          operationId={operationView}
+          onClose={() => setOperationView(null)}
+          onReconciled={() => {
+            // 原单被核实后（已应用或已结束）在办状态变化：按既有读取刷新实例，电源组据此重算
+            setNotice(null);
+            reload();
+          }}
         />
       ) : null}
     </div>

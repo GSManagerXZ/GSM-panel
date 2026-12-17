@@ -232,6 +232,13 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(batch), "httpStatus:404") {
 		t.Fatalf("MCP 须按原编号查询批次：status=%d response=%v", status, batch)
 	}
+	editArgs := map[string]any{"pathParams": map[string]any{"op": batchID}}
+	if status, got := call(ordinaryKey.Key, 601, "reconcileInstanceEdit", editArgs); status != http.StatusOK || !strings.Contains(fmt.Sprint(got), "httpStatus:403") {
+		t.Fatalf("MCP 原保存核对必须仅限超级管理：%d %v", status, got)
+	}
+	if status, got := call(adminKey.Key, 602, "reconcileInstanceEdit", editArgs); status != http.StatusOK || !strings.Contains(fmt.Sprint(got), "httpStatus:404") {
+		t.Fatalf("MCP 原保存核对不得新建未知操作：%d %v", status, got)
+	}
 	const nodeID = "b2f77e11-637d-47a0-92e3-ace09839236a"
 	if err := data.AddNode(t.Context(), store.Node{ID: nodeID, Name: "Steam 节点"}, time.Now()); err != nil {
 		t.Fatal(err)

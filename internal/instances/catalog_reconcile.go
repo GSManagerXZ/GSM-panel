@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
@@ -82,19 +84,32 @@ func catalogConfigDigest(mode string, config map[string]any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// 仅用管理员刷新已有的可信节点清单查证，不调用 save 或重启，也不增加后台节点请求。
-// 调用方持实例锁；下游沿用实例 → 节点目录锁顺序。
-func (s *Service) catalogReconcileEdit(ctx context.Context, r Record, snap instancewire.Snapshot, c instancewire.Caps, op operationRecord) (Record, bool, error) {
-	expected := op.CatalogRecord
-	if op.Action != "edit" || op.Status != opReview || op.PayloadDigest == "" || op.RemoteRevision < 1 || !catalogRemoteID(op.RemoteID) || r.Deleting ||
-		expected == nil || len(op.Steps) == 0 || op.InstanceID != r.ID || op.NodeID != r.NodeID || op.Provider != r.Provider || op.RemoteID != r.RemoteID ||
-		expected.ID != r.ID || expected.NodeID != r.NodeID || expected.Provider != r.Provider || expected.RemoteID != r.RemoteID ||
-		snap.ID != r.RemoteID || snap.Revision != op.RemoteRevision+1 || r.Revision > snap.Revision || snap.Name != expected.Name || snap.Mode != expected.Mode || r.Provider != catalogProvider(snap.Mode) {
-		return r, false, nil
+func (op operationRecord) editRecoveryStep() int {
+	if op.Action != "edit" || op.Status != opReview || op.PayloadDigest == "" || op.RemoteRevision < 1 || !catalogRemoteID(op.RemoteID) || op.CatalogRecord == nil || len(op.Steps) == 0 {
+		return -1
 	}
 	i := len(op.Steps) - 1
-	step := &op.Steps[i]
+	step := op.Steps[i]
 	if step.Action != "instance.save" || step.Status != opReview && step.Status != opRunning || step.RequestID != op.ID {
+		return -1
+	}
+	return i
+}
+
+func (op operationRecord) editRecoveryTarget(r Record) bool {
+	expected := op.CatalogRecord
+	return !r.Deleting && op.InstanceID == r.ID && op.NodeID == r.NodeID && op.Provider == r.Provider && op.RemoteID == r.RemoteID &&
+		expected != nil && expected.ID == r.ID && expected.NodeID == r.NodeID && expected.Provider == r.Provider && expected.RemoteID == r.RemoteID
+}
+
+// 可信清单只用于确认已应用的定义；调用方持实例锁。
+func (s *Service) catalogReconcileEdit(ctx context.Context, r Record, snap instancewire.Snapshot, c instancewire.Caps, op operationRecord) (Record, bool, error) {
+	i := op.editRecoveryStep()
+	if i < 0 || !op.editRecoveryTarget(r) {
+		return r, false, nil
+	}
+	expected := op.CatalogRecord
+	if snap.ID != r.RemoteID || snap.Revision != op.RemoteRevision+1 || r.Revision > snap.Revision || snap.Name != expected.Name || snap.Mode != expected.Mode || r.Provider != catalogProvider(snap.Mode) {
 		return r, false, nil
 	}
 	digest, err := catalogConfigDigest(snap.Mode, snap.Config)
@@ -106,6 +121,7 @@ func (s *Service) catalogReconcileEdit(ctx context.Context, r Record, snap insta
 	confirmed := s.catalogObserve(*expected, snap, c)
 	op.CatalogRecord, op.Name = &confirmed, snap.Name
 	op.Message = "节点定义已匹配原编辑，正在核对面板关联"
+	step := &op.Steps[i]
 	step.Status, step.Message = opCompleted, "已核对原实例的配置版本和完整摘要"
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
@@ -120,6 +136,87 @@ func (s *Service) catalogReconcileEdit(ctx context.Context, r Record, snap insta
 	}
 	current, err := s.load(persist, r.ID)
 	return current, true, err
+}
+
+func (s *Service) ReconcileEdit(ctx context.Context, a Actor, id string) (OperationView, error) {
+	if err := a.check(true); err != nil {
+		return OperationView{}, err
+	}
+	if !catalogRemoteID(id) {
+		return OperationView{}, catalogInvalid("需要原编辑操作编号")
+	}
+	op, err := s.readOperation(ctx, id)
+	if err != nil {
+		return OperationView{}, err
+	}
+	instanceID := op.InstanceID
+	defer s.lock(instanceID)()
+	op, err = s.readOperation(ctx, id)
+	if err != nil {
+		return OperationView{}, err
+	}
+	if op.ID != id || op.InstanceID != instanceID {
+		return OperationView{}, ErrConflict
+	}
+	r, err := s.authorized(ctx, a, instanceID, true)
+	if err != nil {
+		return OperationView{}, err
+	}
+	if op.Action != "edit" || r.Provider != instancewire.Native || !op.editRecoveryTarget(r) {
+		return OperationView{}, fmt.Errorf("%w：原单不是该原生实例的编辑，未执行核对", ErrConflict)
+	}
+	if !opLive(op.Status) {
+		return op.view(a), nil
+	}
+	i := op.editRecoveryStep()
+	if i < 0 || op.Steps[i].Status != opReview || op.RemoteRevision >= 1<<53 || s.wire == nil {
+		return OperationView{}, fmt.Errorf("%w：原编辑尚不具备安全核对条件，保留待核查", ErrConflict)
+	}
+	caps, err := s.wire.Capabilities(ctx, r.NodeID)
+	if err != nil {
+		return OperationView{}, err
+	}
+	snap, err := s.freshInstance(ctx, r)
+	if err != nil {
+		if nodeUnavailable(err) {
+			return OperationView{}, err
+		}
+		return OperationView{}, nodes.ErrUnverified
+	}
+	audit := func(outcome string) {
+		s.record(ctx, a, "reconcileInstanceEdit", "核对原实例保存："+op.NodeName+" / "+op.Name, op.NodeID+"/"+op.InstanceID+"/"+id, outcome)
+	}
+	if err := a.check(true); err != nil {
+		return OperationView{}, err
+	}
+	if _, applied, err := s.catalogReconcileEdit(ctx, r, snap, caps, op); err != nil {
+		return OperationView{}, err
+	} else if applied {
+		audit("已确认原保存生效")
+		return s.Operation(ctx, a, id)
+	}
+	if snap.Revision != op.RemoteRevision || r.Revision != op.RemoteRevision || catalogProvider(snap.Mode) != r.Provider {
+		return OperationView{}, fmt.Errorf("%w：节点配置版本或方式与原编辑不符，未解除待核查", ErrConflict)
+	}
+	if !caps.SupportsAction(instancewire.Native, instancewire.NativeResolveSave, false) {
+		return OperationView{}, fmt.Errorf("%w：节点未启用支持保存核对的原生插件或 Runner，请更新并确认就绪后再核对原单", ErrConflict)
+	}
+	out, err := s.wire.Call(ctx, r.NodeID, r.Provider, instancewire.NativeResolveSave, operationID(), map[string]any{
+		"instanceId": r.RemoteID, "saveRequestId": id, "revision": op.RemoteRevision,
+	})
+	if err != nil || out["instanceId"] != r.RemoteID || out["saveRequestId"] != id || out["revision"] != float64(op.RemoteRevision) || out["unchanged"] != true {
+		audit("未核实原保存结果，保留原单")
+		return OperationView{}, nodes.ErrUnverified
+	}
+	defer s.lock("dirs:" + op.NodeID)()
+	op.EditReconcileResult = "notApplied"
+	view, err := s.catalogEnd(ctx, catalogOperationActor(op), &op, i, opFailed, "已确认原保存未生效并阻止迟到的原请求；保留现有配置和目录，未启动实例")
+	if err != nil {
+		audit("节点已封存原保存；面板尚未确认结单")
+		return OperationView{}, err
+	}
+	audit("已确认原保存未生效")
+	return view, nil
 }
 
 func catalogOperationActor(op operationRecord) Actor {

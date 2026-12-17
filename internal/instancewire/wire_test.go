@@ -219,6 +219,9 @@ func TestNativeSaveUnboundRunnerIsNotDispatched(t *testing.T) {
 		{"原生任务入口", Native, "instance.save", unbound, codes.Unavailable, true, false},
 		{"原生保存消息不同", Native, "instance.save", unbound + "：已派发", codes.Unavailable, false, false},
 		{"原生保存状态不同", Native, "instance.save", unbound, codes.Aborted, false, false},
+		{"原生保存未连到 Runner", Native, "instance.save", "无法连接原生 Runner：Connection refused (os error 111)", codes.Unavailable, false, true},
+		{"派发后丢失回执", Native, "instance.save", "请求已派发但操作结果未确认：Connection reset", codes.Aborted, false, false},
+		{"Docker 错误不能借用原生语义", Docker, "instance.save", "无法连接原生 Runner：Connection refused", codes.Unavailable, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original := status.Error(tc.code, tc.message)

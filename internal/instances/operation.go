@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
@@ -22,15 +23,17 @@ const (
 )
 
 type OperationView struct {
-	ID           string              `json:"id"`
-	InstanceID   string              `json:"instanceId"`
-	GamePresetID string              `json:"gamePresetId,omitempty"`
-	Action       string              `json:"action"`
-	Status       string              `json:"status"`
-	Message      string              `json:"message"`
-	CreatedAt    time.Time           `json:"createdAt"`
-	UpdatedAt    time.Time           `json:"updatedAt"`
-	Steps        []OperationStepView `json:"steps"`
+	ID                  string              `json:"id"`
+	InstanceID          string              `json:"instanceId"`
+	GamePresetID        string              `json:"gamePresetId,omitempty"`
+	Action              string              `json:"action"`
+	Status              string              `json:"status"`
+	Message             string              `json:"message"`
+	CreatedAt           time.Time           `json:"createdAt"`
+	UpdatedAt           time.Time           `json:"updatedAt"`
+	Steps               []OperationStepView `json:"steps"`
+	CanReconcileEdit    bool                `json:"canReconcileEdit,omitempty"`
+	EditReconcileResult string              `json:"editReconcileResult,omitempty"`
 }
 
 type OperationStepView struct {
@@ -174,6 +177,8 @@ func (s *Service) Operation(ctx context.Context, a Actor, opID string) (Operatio
 func (op operationRecord) view(a Actor) OperationView {
 	v := op.OperationView
 	if a.User.Role == "admin" {
+		i := op.editRecoveryStep()
+		v.CanReconcileEdit = op.Provider == instancewire.Native && i >= 0 && op.Steps[i].Status == opReview
 		return v
 	}
 	v.Steps = []OperationStepView{}
