@@ -106,6 +106,17 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 	if fmt.Sprint(property(t, reconcileFields, "pathParams")["required"]) != "[op]" || reconcileFields["body"] != nil {
 		t.Fatal("保存核对只能接受原操作编号", reconcile)
 	}
+	for _, tc := range []struct{ tool, path, body string }{
+		{"setInstanceGamePreset", "[id]", "[version gamePresetId]"},
+		{"getInstanceGameConfigs", "[id]", ""},
+		{"saveInstanceGameConfig", "[id fileId]", "[requestId presetId presetRevision scopeVersion revision]"},
+	} {
+		fields := property(t, schemaOf(t, tc.tool), "properties")
+		if fmt.Sprint(property(t, fields, "pathParams")["required"]) != tc.path ||
+			(tc.body == "" && fields["body"] != nil) || (tc.body != "" && fmt.Sprint(property(t, fields, "body")["required"]) != tc.body) {
+			t.Fatal(tc.tool, fields)
+		}
+	}
 	command := schemaOf(t, "sendInstanceConsoleCommand")
 	fields := property(t, command, "properties")
 	input := property(t, fields, "body")

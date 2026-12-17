@@ -1186,7 +1186,27 @@ Steam 下载错误只呈现可确定的固定分类及可信退出码，不保�
 3. 支持 Properties、YAML、TOML、JSON 和 Terraria 行式键值。结构化模式只写选中的字段值，保留其余字节，包括注释、顺序和未知字段；对象和数组可浏览并编辑有控件的现有成员，不增删键或调整数组长度。没有结构化控件、语法歧义或解析失败时，若仍可读到正文，可手动切换至「原始文本」。原文模式保存整份草稿，不提供结构保真保证。每份文件须为 UTF-8 且不超过 256 KiB；单次列表最多带回 2 MiB 原文，其余可用原文件管理器打开。
 4. 保存被版本冲突拒绝时，先重新读取预设和文件。回执不明时用「按编号核对回执」查询原请求，再读取文件核对，不直接重发写入；保存不会自动重启游戏，游戏何时加载变化由自身决定。
 
-**本地预设。** 使用账号 API Key 调用 `listGamePresets`、`getGamePreset`、`createLocalGamePreset`、`updateLocalGamePreset`、`archiveLocalGamePreset`（同样有 REST 路由，见 [OpenAPI 契约](../api/openapi.json)）。仅超级管理可维护定义；普通用户可查询。创建提交 UUID `requestId`、`typeName`、`displayName`、`version` 和 `files`；文件定义至少含 `id`、实例内相对 `path` 和 `parser`（`properties`、`yaml`、`toml`、`json`、`line-kv`）。服务端分配 `local:` 标识，选择器显示「（本地）」。更新、归档使用读取结果里的 `revision` 作为 `expectedVersion`；冲突时读取新版本再处理。归档不破坏既有绑定，恢复时传 `archived:false`；归档后不再用于新绑定。定义只接收字段说明等声明数据，不运行代码或向 MCP 开放游戏文件正文。
+**本地预设。** 使用账号 API Key 调用 `listGamePresets`、`getGamePreset`、`createLocalGamePreset`、`updateLocalGamePreset`、`archiveLocalGamePreset`（同样有 REST 路由，见 [OpenAPI 契约](../api/openapi.json)）。仅超级管理可维护定义；普通用户可查询。创建提交 UUID `requestId`、`typeName`、`displayName`、`version` 和 `files`；文件定义至少含 `id`、实例内相对 `path` 和 `parser`（`properties`、`yaml`、`toml`、`json`、`line-kv`），可选 `fields` 定义字段名称、帮助、类型及范围。不提交文件正文或可执行代码。服务端分配 `local:` 标识，选择器显示「（本地）」。更新、归档使用读取结果里的 `revision` 作为 `expectedVersion`；冲突时读取新版本再处理。归档不破坏既有绑定，恢复时传 `archived:false`；归档后不再用于新绑定。
+
+#### 从 DSH 绑定独立预设和保存配置
+
+1. 在 DSH 连接目标面板 `/mcp`，使用该账号自己的 API Key。服务器更新后重连刷新工具。先读同一服务器的 `readMCPGuide`，用 `getInstance` 核对实例 ID、节点、`version` 和当前绑定。需要独立维护时，新建一条本地预设，只绑定目标实例，避免修改共享定义。新预设仍在面板目录可选，并非只有这个实例可见或可引用的私有条目。
+2. 超级管理员调用 `setInstanceGamePreset`，传 `pathParams: {id}` 和 `body: {version, gamePresetId}`；传空字符串恢复「通用」。它不改启动配置、不调用节点，也不重启。断线或冲突先用 `getInstance` 核对实际版本和绑定；不要改用整实例编辑或重发同一草稿。
+3. 「游戏配置」按新绑定呈现。MCP 的 `getInstanceGameConfigs` 返回该实例预设、文件状态和可读的结构与原文；只读已有文件，单节点和多节点都跟随实例所在节点。含密码或其他凭据的文件请在网页处理，不把其原文送入可能记录会话的 MCP 客户端。
+4. `saveInstanceGameConfig` 传实例 `id`、预设 `fileId`、新 `requestId`、读取时的 `presetId`、`presetRevision`、`scopeVersion`、`revision`，以及 `changes: [{id: <editId>, value: <新值>}]`。数字使用字符串表达；原文模式用 `text`，不与 `changes` 同传。有效受配的普通用户可按原文件权限读写，但不能维护预设或修改绑定。按 `getInstanceFileOperation` 的 `pathParams: {id, op}` 查询，`op` 用原 `requestId`；确认 `completed` 后读回目标字段。超时或待核查不重发；版本冲突重新读取，文件保存不自动开服或重启。
+
+**本次交付：** Panel `0.1.10`、SQLite schema `1`、构建 `game-config-mcp-20261217`。只更新 Panel，不改 Agent、插件或数据库结构。独立部署按[独立运行](#独立运行)备份面板数据、核对在途操作，再停止旧程序并用新程序沿用原配置启动。回退换回原程序；不会撤销已经写到节点的文件。下列为独立二进制，不是受管安装包，不直接覆盖系统服务或上传到网页升级入口。
+
+| 平台／架构 | SHA-256 |
+| --- | --- |
+| [Windows x86_64](../dist/game-config-mcp-20261217/gsm-panel-windows-x86_64.exe) | `bb4ee344e6acf5f34e078aab3da14870a111ca852ffce0d11fe9f9e144508bb2` |
+| [Linux x86_64](../dist/game-config-mcp-20261217/gsm-panel-linux-x86_64) | `feafe1a0b7e5b585682603f1e1eb10585a21638c88b1456a58943f36303b4d0c` |
+
+**实测通过（Windows x86_64，DSH `0.3.0-rc.3`）。** 以最终面板二进制、两个独立真实 Agent 节点（既有签名发行的 `file.manager`、`process.native`）和 DSH 自带 MCP 客户端、原生工具执行器，通过回环 Streamable HTTP 实测。先完成单节点用例，再登记第二节点验证正式多节点模式。读取在线指南后，超管创建本地定义并只绑定测试实例 `dc9f2187-82da-45e1-8424-7453347f34a3`；受配用户读取真实 Properties 文件的结构、字段及缺失状态后改公告，断开重连凭原回执 `afa2d27f-6218-40f0-90c6-71d194bad86b` 读到 `completed`。多节点下再改数字字段，原号 `121a2834-33ce-49eb-89b6-53ac77fdef7f` 完成；核对原注释、换行和未编辑字段都保留，第二节点的对照实例及文件不变。旧实例版本和旧文件版本被拒绝；普通用户不能建立定义或绑定，越权及撤权后被拒绝；审计不含文件正文。清除绑定后仍是停止态；隔离进程和数据目录已清理，未改当前 DSH 配置或在役服务。
+
+Go 全量测试、`go vet`、OpenAPI 可重复生成、正式 Web 构建及 Remote 产物检查通过。Linux 为本机交叉构建，未做 Linux 节点、浏览器渲染、受管安装或回退实测；未下载或启动游戏，未发布。
+
+#### 原配置可视化功能与历史制品
 
 内置目录按 MCSManager 固定版本覆盖 23 条文件定义和 87 条类别关联，形成 21 个有文件映射的游戏/核心选项。选定的 8 组使用移植的 1,544 条字段说明，其余 15 个文件定义使用通用结构。来源、修改声明及 Apache-2.0 许可证见 [MCSManager 许可证](../web/public/licenses/MCSManager-LICENSE.txt)，正式面板随网页资源提供 `/licenses/MCSManager-LICENSE.txt`。
 

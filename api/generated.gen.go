@@ -6794,10 +6794,10 @@ type ReadInstanceFileTextParams struct {
 
 // SetInstanceGamePresetJSONBody defines body for SetInstanceGamePreset for application/json ContentType.
 type SetInstanceGamePresetJSONBody struct {
-	// GamePresetId 游戏预设 ID；空字符串表示通用。
+	// GamePresetId 现有启用的预设 ID；空字符串清除绑定，恢复通用。
 	GamePresetId string `json:"gamePresetId"`
 
-	// Version 实例版本。
+	// Version getInstance 返回的面板实例 version，不是节点 revision。
 	Version int64 `json:"version"`
 }
 

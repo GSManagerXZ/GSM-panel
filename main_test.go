@@ -523,14 +523,10 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if status, logs := call(ordinaryKey.Key, 14, "getInstanceLogs", logArgs); status != http.StatusOK || !strings.Contains(fmt.Sprint(logs), "httpStatus:503") {
 		t.Fatalf("已分配用户经 MCP 读取原生实例日志：%d %+v", status, logs)
 	}
-	for _, tool := range []string{"listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "archiveLocalGamePreset"} {
+	for _, tool := range []string{"listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "archiveLocalGamePreset",
+		"setInstanceGamePreset", "getInstanceGameConfigs", "saveInstanceGameConfig"} {
 		if !slices.Contains(tools, tool) {
 			t.Fatal("MCP 游戏预设工具缺失", tool)
-		}
-	}
-	for _, tool := range []string{"getInstanceGameConfigs", "saveInstanceGameConfig", "setInstanceGamePreset"} {
-		if slices.Contains(tools, tool) {
-			t.Fatal("本轮未给配置文件新增 MCP 权限", tool)
 		}
 	}
 	toolCall := func(key, tool string, args map[string]any, want int) map[string]any {
@@ -579,6 +575,26 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if got := toolCall(adminKey.Key, "updateLocalGamePreset", edit, 409); got["currentVersion"] != float64(2) {
 		t.Fatal(got)
 	}
+	bind := map[string]any{"pathParams": logArgs["pathParams"], "body": map[string]any{"version": instance.Version, "gamePresetId": presetID}}
+	toolCall(ordinaryKey.Key, "setInstanceGamePreset", bind, 403)
+	if got := toolCall(adminKey.Key, "setInstanceGamePreset", bind, 200); got["gamePresetId"] != presetID || got["version"] != float64(instance.Version+1) {
+		t.Fatal("绑定须只保存面板预设并推进实例版本：", got)
+	}
+	toolCall(adminKey.Key, "setInstanceGamePreset", bind, 409)
+	if got := toolCall(ordinaryKey.Key, "getInstance", logArgs, 200); got["gamePresetId"] != presetID {
+		t.Fatal("受配用户未读到已绑定预设：", got)
+	}
+	other := toolCall(adminKey.Key, "getInstance", map[string]any{"pathParams": modTarget}, 200)
+	if got, _ := other["gamePresetId"].(string); got != record.GamePresetID || other["version"] != float64(record.Version) {
+		t.Fatal("更新预设影响了另一节点的实例：", other)
+	}
+	writeConfig := map[string]any{"pathParams": map[string]any{"id": instance.ID, "fileId": "settings"}, "body": map[string]any{
+		"requestId": batchID, "presetId": presetID, "presetRevision": 2, "scopeVersion": strings.Repeat("0", 64), "revision": "v1",
+		"changes": []map[string]any{{"id": "1", "value": "42"}},
+	}}
+	// 受配用户到达原文件服务的目录校验，而不是被 MCP 另行限制角色。
+	toolCall(ordinaryKey.Key, "getInstanceGameConfigs", logArgs, 409)
+	toolCall(ordinaryKey.Key, "saveInstanceGameConfig", writeConfig, 409)
 	archive := map[string]any{"pathParams": pathParams, "body": map[string]any{"expectedVersion": 2}}
 	toolCall(ordinaryKey.Key, "archiveLocalGamePreset", archive, 403)
 	if got := toolCall(adminKey.Key, "archiveLocalGamePreset", archive, 200); got["archived"] != true {
@@ -588,12 +604,16 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		t.Fatal(got)
 	}
 	entries, err = auditStore.List(t.Context(), admin.ID, 0, 10)
-	if err != nil || len(entries) != 4 {
+	if err != nil || len(entries) != 5 {
 		t.Fatal(entries, err)
 	}
-	for i, action := range []string{"archiveLocalGamePreset", "updateLocalGamePreset", "createLocalGamePreset"} {
+	for i, action := range []string{"archiveLocalGamePreset", "editInstance", "updateLocalGamePreset", "createLocalGamePreset"} {
 		entry, err := auditStore.Get(t.Context(), entries[i].ID, admin.ID)
-		if err != nil || entry.Operation != action || entry.Transport != "mcp" || entry.TargetID != presetID || strings.Contains(fmt.Sprint(entry), "不进入审计的正文样本") {
+		wantTarget := presetID
+		if action == "editInstance" {
+			wantTarget = instance.ID
+		}
+		if err != nil || entry.Operation != action || entry.Transport != "mcp" || entry.TargetID != wantTarget || strings.Contains(fmt.Sprint(entry), "不进入审计的正文样本") {
 			t.Fatal(entry, err)
 		}
 	}
@@ -620,7 +640,8 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	commandArgs := map[string]any{"pathParams": logArgs["pathParams"], "body": map[string]any{"text": "say test"}}
 	toolCall(ordinaryKey.Key, "getInstanceTerminalOutput", logArgs, 400)
 	toolCall(ordinaryKey.Key, "sendInstanceConsoleCommand", commandArgs, 503)
-	instance.MemberIDs = nil
+	instance.MemberIDs, instance.GamePresetID = nil, presetID
+	instance.Version += 2
 	encoded, err = json.Marshal(instance)
 	if err != nil {
 		t.Fatal(err)
@@ -630,6 +651,8 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}
 	toolCall(ordinaryKey.Key, "getInstanceTerminalOutput", logArgs, 404)
 	toolCall(ordinaryKey.Key, "sendInstanceConsoleCommand", commandArgs, 404)
+	toolCall(ordinaryKey.Key, "getInstanceGameConfigs", logArgs, 404)
+	toolCall(ordinaryKey.Key, "saveInstanceGameConfig", writeConfig, 404)
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}
