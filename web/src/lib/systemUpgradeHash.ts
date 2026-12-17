@@ -169,9 +169,10 @@ export function normalizeSha256(value: string): string {
 /**
  * 按 4 MiB 分块计算文件摘要。onProgress 的 percent 在算完前最多 99；
  * signal 被取消时抛出 name 为 AbortError 的错误，调用方不应把它当成校验失败。
+ * 参数按 Blob 取，因此完整发行包里的原签名子包（File.slice 得到的区间）用同一份实现核对。
  */
 export async function hashFileSha256(
-  file: File,
+  file: Blob,
   onProgress?: (progress: HashProgress) => void,
   signal?: AbortSignal,
 ): Promise<string> {
@@ -226,7 +227,7 @@ export interface FileDigestCheck {
 }
 
 export async function verifyFileSha256(
-  file: File,
+  file: Blob,
   expected: string,
   onProgress?: (progress: HashProgress) => void,
   signal?: AbortSignal,

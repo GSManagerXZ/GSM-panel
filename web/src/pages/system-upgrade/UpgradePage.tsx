@@ -8,30 +8,36 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
-import { Button, Progress, Steps, Toast } from '@douyinfe/semi-ui';
+import { Button, Input, Progress, Steps, Toast } from '@douyinfe/semi-ui';
 import {
   IconAlertCircle,
   IconAlertTriangle,
   IconArchive,
   IconCloudUploadStroked,
   IconRefresh,
+  IconServer,
   IconUpload,
 } from '@douyinfe/semi-icons';
 import {
   InspectionUploadError,
   MAX_ARCHIVE_BYTES,
   MAX_ARCHIVE_LABEL,
+  ReleaseSubmitError,
   cancelPluginSigningChallenge,
   createPluginSigningChallenge,
+  getReleaseOptions,
   getPluginSigningPolicy,
   revokePluginSigningChallengeOnPageHide,
   setPluginSigningPolicy,
+  submitRelease,
   uploadInspection,
   type Inspection,
   type NodeApplicationBatch,
   type PanelUpgradeApplication,
   type PluginSigningChallenge,
   type PluginSigningPolicy,
+  type ReleaseOptions,
+  type ReleaseRecord,
   type UploadProgress,
 } from '../../api/systemUpgrade';
 import {
@@ -75,6 +81,24 @@ import {
   type UpgradeTargetSelection,
 } from '../../lib/systemUpgradeFlow';
 import {
+  agentUploadFile,
+  buildReleaseSubmitPayload,
+  clearReleaseSubmission,
+  createReleaseConfirmationId,
+  defaultReleaseSelection,
+  EMPTY_RELEASE_SELECTION,
+  isReleaseSelectionEmpty,
+  normalizeReleaseConfirmationId,
+  readReleaseSubmission,
+  releaseEmptyEnabledNodes,
+  releaseOptionsFingerprint,
+  releaseSelectionCounts,
+  releaseSelectionKey,
+  storeReleaseSubmission,
+  type ReleaseSelection,
+} from '../../lib/releaseUpgrade';
+import {
+  AGENT_COMPONENT_ID,
   clearNodeBatch,
   clearNodeSubmission,
   readNodeBatch,
@@ -90,6 +114,8 @@ import { NodeBatchList } from './NodeBatchList';
 import { NodeUpgrade } from './NodeUpgrade';
 import { PanelApply } from './PanelApply';
 import { PluginSigningPolicyCard } from './PluginSigningPolicyCard';
+import { ReleaseCandidates } from './ReleaseCandidates';
+import { ReleaseDetail } from './ReleaseDetail';
 import {
   PluginSigningRiskDialog,
   type PluginSigningChallengePhase,
@@ -120,6 +146,12 @@ type ActiveResult =
       expectedComponentIds?: string[];
       pendingSubmission?: NodeSubmissionRecord;
       pendingReason?: string;
+    }
+  | {
+      kind: 'release';
+      confirmationId: string;
+      initialRecord?: ReleaseRecord;
+      uncertainMessage?: string;
     };
 
 interface NodeSigningNoticeProps {
@@ -187,6 +219,10 @@ function NodeSigningNotice({ gate, present, blockedReason }: NodeSigningNoticePr
 }
 
 function initialActiveResult(): ActiveResult | null {
+  const release = readReleaseSubmission();
+  if (release !== undefined) {
+    return { kind: 'release', confirmationId: release.confirmationId };
+  }
   const apply = readApplyReconciliation();
   if (apply !== undefined) {
     return {
@@ -253,6 +289,28 @@ export function UpgradePage() {
   /** 确认、返回或重置后刷新服务端在途批次列表 */
   const [batchListToken, setBatchListToken] = useState(0);
   const bumpBatchList = useCallback(() => setBatchListToken((value) => value + 1), []);
+
+  /* 完整发行包：候选、勾选与一次提交 */
+  const [releaseOptions, setReleaseOptions] = useState<
+    { inspectionId: string; data: ReleaseOptions } | undefined
+  >(undefined);
+  const [releasePhase, setReleasePhase] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [releaseError, setReleaseError] = useState<string | undefined>(undefined);
+  const [releaseReloadToken, setReleaseReloadToken] = useState(0);
+  const [releaseSelectionState, setReleaseSelectionState] = useState<ReleaseSelection>(EMPTY_RELEASE_SELECTION);
+  const [releaseSubmitting, setReleaseSubmitting] = useState(false);
+  const [releaseSubmitError, setReleaseSubmitError] = useState<
+    { message: string; uncertain: boolean } | undefined
+  >(undefined);
+  const [releaseOptionNotice, setReleaseOptionNotice] = useState<string | null>(null);
+  const [agentOpen, setAgentOpen] = useState(false);
+  /** 按原确认编号重开回执：sessionStorage 不保证跨标签页存活时的入口 */
+  const [reopenId, setReopenId] = useState('');
+  const [reopenError, setReopenError] = useState<string | null>(null);
+  const releaseInitRef = useRef<string | undefined>(undefined);
+  /** 上一次生效的共享模式目标；用于区分「候选重读」与「目标/模式切换」两种重置原因 */
+  const releaseScopeRef = useRef<string | undefined>(undefined);
+  const releaseGenerationRef = useRef(0);
 
   const [signingPolicy, setSigningPolicy] = useState<PluginSigningPolicy | undefined>(undefined);
   useEffect(() => {
@@ -396,6 +454,9 @@ export function UpgradePage() {
     clearApplyReconciliation();
     clearNodeBatch();
     clearNodeSubmission();
+    clearReleaseSubmission();
+    releaseConfirmationRef.current = undefined;
+    releaseInitRef.current = undefined;
     setInspectionId(undefined);
     setInspectionFile(null);
     setReceiptTaskId(undefined);
@@ -410,11 +471,22 @@ export function UpgradePage() {
     setAutoStartBatchId(undefined);
     setResultStepStatus('process');
     setPendingUpload(readUploadPending());
+    setReleaseOptions(undefined);
+    setReleasePhase('idle');
+    setReleaseError(undefined);
+    setReleaseSelectionState(EMPTY_RELEASE_SELECTION);
+    setReleaseSubmitting(false);
+    setReleaseSubmitError(undefined);
+    setReleaseOptionNotice(null);
+    setAgentOpen(false);
     bumpBatchList();
   }, [bumpBatchList]);
 
   const resetToPicker = useCallback(() => {
     clearStoredInspectionId();
+    clearReleaseSubmission();
+    releaseConfirmationRef.current = undefined;
+    releaseInitRef.current = undefined;
     setInspectionId(undefined);
     setInspectionFile(null);
     setReceiptTaskId(undefined);
@@ -426,6 +498,14 @@ export function UpgradePage() {
     setTargetPick(null);
     setCachedInspection(undefined);
     setPendingUpload(readUploadPending());
+    setReleaseOptions(undefined);
+    setReleasePhase('idle');
+    setReleaseError(undefined);
+    setReleaseSelectionState(EMPTY_RELEASE_SELECTION);
+    setReleaseSubmitting(false);
+    setReleaseSubmitError(undefined);
+    setReleaseOptionNotice(null);
+    setAgentOpen(false);
     const resumed = readApplyReconciliation();
     if (resumed !== undefined) {
       setActiveResult({
@@ -717,6 +797,112 @@ export function UpgradePage() {
   );
   const nodeInstallBlocked = nodeComponentsPresent && nodeBlockReason !== undefined;
 
+  /** 外层完整发行包：预检结果带 distribution，面板与节点插件走一次提交 */
+  const distribution = inspectionResult?.distribution;
+  const releaseMode = distribution !== undefined;
+  const agentComponentPresent = (inspectionResult?.nodeComponents ?? []).some(
+    (component) => component.kind === 'agent' && component.id.trim() === AGENT_COMPONENT_ID,
+  );
+  const releaseOptionsData =
+    releaseOptions !== undefined && releaseOptions.inspectionId === inspectionId
+      ? releaseOptions
+      : undefined;
+
+  useEffect(() => {
+    if (!releaseMode || inspectionId === undefined) {
+      setReleasePhase('idle');
+      setReleaseError(undefined);
+      setReleaseOptions(undefined);
+      return;
+    }
+    let cancelled = false;
+    const generation = ++releaseGenerationRef.current;
+    setReleasePhase((current) => (current === 'ready' ? current : 'loading'));
+    setReleaseError(undefined);
+    getReleaseOptions(inspectionId)
+      .then((data) => {
+        if (cancelled || generation !== releaseGenerationRef.current) {
+          return;
+        }
+        setReleaseOptions({ inspectionId, data });
+        setReleasePhase('ready');
+      })
+      .catch((error: unknown) => {
+        if (cancelled || generation !== releaseGenerationRef.current) {
+          return;
+        }
+        setReleaseOptions(undefined);
+        setReleasePhase('error');
+        setReleaseError(messageOf(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inspectionId, releaseMode, releaseReloadToken]);
+
+  // 候选首次读取或重新读取时初始化勾选：多节点不启用任何节点，单节点只启用共享模式的唯一目标
+  useEffect(() => {
+    if (releaseOptionsData === undefined) {
+      return;
+    }
+    // 指纹同时绑定共享模式目标：上下文晚到或模式切换时，默认勾选依据变了，必须重算
+    const fingerprint = releaseOptionsFingerprint(releaseOptionsData.data, { lockedNodeId });
+    if (releaseInitRef.current === fingerprint) {
+      return;
+    }
+    const first = releaseInitRef.current === undefined;
+    const scopeChanged = releaseScopeRef.current !== (lockedNodeId ?? '');
+    releaseScopeRef.current = lockedNodeId ?? '';
+    releaseInitRef.current = fingerprint;
+    setReleaseSelectionState(
+      defaultReleaseSelection(releaseOptionsData.data, { lockedNodeId }),
+    );
+    setReleaseOptionNotice(
+      first
+        ? null
+        : scopeChanged
+          ? '目标节点或节点模式已变化，已按新目标重置勾选；上一个目标的勾选不会带过来，请复核后再确认。'
+          : '本次候选已重新读取，勾选按最新结果重置；请复核后再确认。',
+    );
+  }, [lockedNodeId, releaseOptionsData]);
+
+  // 单节点共享模式只统计已绑定的目标；多节点统计全部候选
+  const releaseScope = { lockedNodeId };
+  const releaseCounts = releaseSelectionCounts(
+    releaseSelectionState,
+    releaseOptionsData?.data,
+    releaseScope,
+  );
+  const releaseEmpty = isReleaseSelectionEmpty(
+    releaseSelectionState,
+    releaseOptionsData?.data,
+    releaseScope,
+  );
+  const releaseEmptyNodes = releaseEmptyEnabledNodes(
+    releaseSelectionState,
+    releaseOptionsData?.data,
+    releaseScope,
+  );
+
+  /* Agent 仍走原独立确认接口，节点收到的是外层包的 main 切片 */
+  const agentArchive = useMemo(() => {
+    if (!agentComponentPresent || inspectionFile === null || inspectionResult === undefined) {
+      return undefined;
+    }
+    if (distribution === undefined) {
+      return {
+        file: inspectionFile,
+        sha256: inspectionResult.archiveSha256,
+        reason: undefined,
+      };
+    }
+    const prepared = agentUploadFile(inspectionFile, distribution, inspectionResult.archiveSha256);
+    if ('reason' in prepared) {
+      return { file: null, sha256: distribution.main.sha256, reason: prepared.reason };
+    }
+    return { file: prepared.file, sha256: prepared.sha256, reason: undefined };
+  }, [agentComponentPresent, distribution, inspectionFile, inspectionResult]);
+
   // 节点签名被拦后，清掉旧节点选择；Panel 组件选择不受影响。
   useEffect(() => {
     if (nodeBlockReason === undefined) {
@@ -962,6 +1148,83 @@ export function UpgradePage() {
     [inspectionId],
   );
 
+  /** 同一份勾选沿用同一个确认编号；勾选变了才换号，避免把两次选择当成同一次确认 */
+  const releaseConfirmationRef = useRef<{ key: string; confirmationId: string } | undefined>(
+    undefined,
+  );
+  const releaseConfirmationFor = useCallback((key: string): string => {
+    const current = releaseConfirmationRef.current;
+    if (current !== undefined && current.key === key) {
+      return current.confirmationId;
+    }
+    const confirmationId = createReleaseConfirmationId();
+    releaseConfirmationRef.current = { key, confirmationId };
+    return confirmationId;
+  }, []);
+
+  const handleReleaseSubmit = useCallback(async () => {
+    if (readOnly || releaseSubmitting || releaseOptionsData === undefined) {
+      return;
+    }
+    const options = releaseOptionsData.data;
+    const confirmationId = releaseConfirmationFor(releaseSelectionKey(releaseSelectionState));
+    const built = buildReleaseSubmitPayload(options, releaseSelectionState, confirmationId, {
+      lockedNodeId,
+    });
+    if (!built.ok) {
+      setReleaseSubmitError({ message: built.reason, uncertain: false });
+      return;
+    }
+    // 先落盘原确认编号：即使请求失败或页面关闭，也能按原编号只读核对
+    storeReleaseSubmission({
+      confirmationId,
+      inspectionId: options.inspectionId,
+      archiveSha256: options.archiveSha256,
+      size: options.size,
+      createdAt: Date.now(),
+    });
+    setReleaseSubmitting(true);
+    setReleaseSubmitError(undefined);
+    try {
+      const record = await submitRelease(options.inspectionId, built.payload);
+      if (!mountedRef.current) {
+        return;
+      }
+      setResultStepStatus('process');
+      setActiveResult({
+        kind: 'release',
+        confirmationId: record.id.trim() === '' ? confirmationId : record.id,
+        initialRecord: record,
+      });
+    } catch (error: unknown) {
+      if (!mountedRef.current) {
+        return;
+      }
+      const uncertain = error instanceof ReleaseSubmitError && error.outcome === 'uncertain';
+      const message = messageOf(error);
+      if (uncertain) {
+        // 结果不明：保留原编号与本地记录，直接进入按原号核对，不重复提交
+        setResultStepStatus('warning');
+        setActiveResult({ kind: 'release', confirmationId, uncertainMessage: message });
+        return;
+      }
+      clearReleaseSubmission();
+      releaseConfirmationRef.current = undefined;
+      setReleaseSubmitError({ message, uncertain: false });
+    } finally {
+      if (mountedRef.current) {
+        setReleaseSubmitting(false);
+      }
+    }
+  }, [
+    lockedNodeId,
+    readOnly,
+    releaseConfirmationFor,
+    releaseOptionsData,
+    releaseSelectionState,
+    releaseSubmitting,
+  ]);
+
   const handlePanelApplyStarted = useCallback(
     (
       reconciliation: ApplyReconciliation,
@@ -1015,6 +1278,32 @@ export function UpgradePage() {
     bumpBatchList();
   }, [bumpBatchList]);
 
+  /** 原确认编号重开：只做只读查询，不重新提交、不改写原来的确认 */
+  const handleReopenSubmit = useCallback(() => {
+    const normalized = normalizeReleaseConfirmationId(reopenId);
+    if (normalized === undefined) {
+      setReopenError(
+        '确认编号应为 32 位小写十六进制（例如 0f1e2d3c4b5a69788796a5b4c3d2e1f0）。请从原回执页复制后重试。',
+      );
+      return;
+    }
+    setReopenError(null);
+    setReopenId('');
+    setResultStepStatus('process');
+    setActiveResult({ kind: 'release', confirmationId: normalized });
+  }, [reopenId]);
+
+  /** 读到回执后用服务端事实重建本地恢复记录，刷新或重开标签页仍能定位同一个确认 */
+  const handleReleaseRecordLoaded = useCallback((record: ReleaseRecord) => {
+    storeReleaseSubmission({
+      confirmationId: record.id,
+      inspectionId: record.inspectionId,
+      archiveSha256: record.archiveSha256,
+      size: record.size,
+      createdAt: Date.now(),
+    });
+  }, []);
+
   /** 从服务端在途批次进入：不自动直传，未领票节点需重新选择原压缩包校验 */
   const handleOpenNodeBatch = useCallback((batch: NodeApplicationBatch) => {
     setResultStepStatus('process');
@@ -1048,13 +1337,14 @@ export function UpgradePage() {
       ? null
       : activeResult.kind === 'panel'
         ? { kind: 'panel' }
-        : activeResult.expectedComponentIds !== undefined
+        : activeResult.kind === 'node' && activeResult.expectedComponentIds !== undefined
           ? { kind: 'node', componentIds: activeResult.expectedComponentIds }
           : null;
 
   const canBackToConfirm =
-    !readOnly && inspectionResult !== undefined &&
-    (activeResult?.kind === 'panel'
+    !readOnly &&
+    inspectionResult !== undefined &&
+    (activeResult?.kind === 'panel' || activeResult?.kind === 'release'
       ? true
       : hasOtherActionableTarget(componentItems, activeResultSelection));
 
@@ -1123,6 +1413,46 @@ export function UpgradePage() {
           busy={uploading || (!readOnly && pendingUpload) || actionBusy}
           readOnly={readOnly}
         />
+
+        {activeResult === null ? (
+          <div className={styles.reopenCard}>
+            <div className={styles.reopenMain}>
+              <span className={styles.reopenTitle}>按原确认编号查看回执</span>
+              <p className={styles.reopenHint}>
+                关闭标签页后本地记录可能不再保留。输入当时的 32 位确认编号即可只读核对原回执，
+                不会重新提交确认；没有原发行包时，未领票的阶段仍需重新选择同 SHA 的文件才能上传。
+              </p>
+            </div>
+            <form
+              className={styles.reopenForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleReopenSubmit();
+              }}
+            >
+              <Input
+                className={styles.reopenInput}
+                value={reopenId}
+                onChange={(value) => {
+                  setReopenId(value);
+                  setReopenError(null);
+                }}
+                placeholder="32 位小写十六进制确认编号"
+                aria-label="原确认编号"
+                maxLength={32}
+                showClear
+              />
+              <Button htmlType="submit" type="primary" disabled={reopenId.trim() === ''}>
+                查看回执
+              </Button>
+            </form>
+            {reopenError === null ? null : (
+              <p className={styles.reopenError} role="alert">
+                {reopenError}
+              </p>
+            )}
+          </div>
+        ) : null}
 
         <section className={styles.stepCard} aria-live="polite">
           {currentStep === 0 && readOnly && !uploading && !analyzing ? (
@@ -1349,7 +1679,157 @@ export function UpgradePage() {
               )}
             </>
           ) : currentStep === 1 && inspection !== undefined && inspectionResult !== undefined ? (
-            <>
+            releaseMode && distribution !== undefined ? (
+              <>
+                {releasePhase === 'loading' && releaseOptionsData === undefined ? (
+                  <div className={styles.stageCenter} aria-busy="true">
+                    <span className={styles.stageTitle}>正在读取逐节点升级候选…</span>
+                    <Progress indeterminate aria-label="正在读取升级候选" />
+                  </div>
+                ) : releasePhase === 'error' || releaseOptionsData === undefined ? (
+                  <div className={`${styles.inlineAlert} ${styles.inlineAlertDanger}`} role="alert">
+                    <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+                    <div className={styles.inlineAlertBody}>
+                      <span className={styles.inlineAlertTitle}>读取升级候选失败</span>
+                      <p className={styles.inlineAlertText}>{releaseError ?? '请稍后重试。'}</p>
+                      <div className={styles.actions}>
+                        <Button
+                          size="small"
+                          icon={<IconRefresh />}
+                          onClick={() => setReleaseReloadToken((value) => value + 1)}
+                        >
+                          重新读取候选
+                        </Button>
+                        <Button size="small" theme="borderless" onClick={resetToPicker}>
+                          重新上传
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {releaseOptionNotice === null ? null : (
+                      <InlineNotice
+                        type="warning"
+                        title="候选已重新读取"
+                        description={releaseOptionNotice}
+                        onClose={() => setReleaseOptionNotice(null)}
+                      />
+                    )}
+                    <ReleaseCandidates
+                      options={releaseOptionsData.data}
+                      result={inspectionResult}
+                      selection={releaseSelectionState}
+                      disabled={readOnly}
+                      onSelect={setReleaseSelectionState}
+                      lockedNodeId={lockedNodeId}
+                      agentSlot={
+                        agentComponentPresent ? (
+                          <section className={styles.sectionBlock} aria-labelledby="release-agent-title">
+                            <div className={styles.sectionHead}>
+                              <h2 id="release-agent-title" className={styles.sectionTitle}>
+                                节点程序
+                              </h2>
+                              <span className={styles.sectionHint}>
+                                Agent 本体不在本次一次提交内，仍单独确认
+                              </span>
+                            </div>
+                            <div className={styles.componentCard}>
+                              <span className={styles.componentLeft}>
+                                <span className={styles.componentIcon}>
+                                  <IconServer aria-hidden="true" />
+                                </span>
+                                <span className={styles.componentInfo}>
+                                  <span className={styles.componentHead}>
+                                    <span className={styles.componentName}>节点程序</span>
+                                    <span className={`${styles.componentCode} ${pageStyles.mono}`}>
+                                      {AGENT_COMPONENT_ID}
+                                    </span>
+                                  </span>
+                                  <p className={styles.componentReason}>
+                                    节点程序会替换节点上的 Agent 本体，单独确认、单独查证；
+                                    它使用包内 main 子包，与本页一次提交互不替代。
+                                  </p>
+                                  {agentArchive?.reason === undefined ? null : (
+                                    <p className={`${styles.componentReason} ${styles.targetMessageDanger}`}>
+                                      {agentArchive.reason}
+                                    </p>
+                                  )}
+                                </span>
+                              </span>
+                              <span className={styles.componentRight}>
+                                <Button
+                                  size="small"
+                                  onClick={() => setAgentOpen((value) => !value)}
+                                  disabled={readOnly || agentArchive?.file == null}
+                                >
+                                  {agentOpen ? '收起单独确认' : '单独确认节点程序'}
+                                </Button>
+                              </span>
+                            </div>
+                            {agentOpen && agentArchive?.file != null ? (
+                              <NodeUpgrade
+                                inspectionId={inspection.inspectionId}
+                                result={inspectionResult}
+                                componentIds={[AGENT_COMPONENT_ID]}
+                                lockedNodeId={undefined}
+                                lockedReason={lockedReason}
+                                contextSignature={nodeMode.contextSignature()}
+                                policyToken={signingPolicyToken}
+                                onBeforeSubmit={async (expected) => nodeMode.verifyTargetContext(expected)}
+                                onBatchCreated={handleNodeBatchCreated}
+                                onSubmissionUncertain={handleNodeSubmissionUncertain}
+                                onBusyChange={handleActionBusy}
+                                onReset={resetToPicker}
+                              />
+                            ) : null}
+                          </section>
+                        ) : null
+                      }
+                    />
+
+                    {releaseSubmitError === undefined ? null : (
+                      <div className={`${styles.inlineAlert} ${styles.inlineAlertDanger}`} role="alert">
+                        <IconAlertCircle className={styles.inlineAlertIcon} aria-hidden="true" />
+                        <div className={styles.inlineAlertBody}>
+                          <span className={styles.inlineAlertTitle}>本次没有提交成功</span>
+                          <p className={styles.inlineAlertText}>{releaseSubmitError.message}</p>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className={styles.stepFooter}>
+                      <span className={styles.footerHint}>
+                        已选 面板 <span className={pageStyles.mono}>{releaseCounts.panel ? 1 : 0}</span> ·{' '}
+                        <span className={pageStyles.mono}>{releaseCounts.nodes}</span> 台节点 /{' '}
+                        <span className={pageStyles.mono}>{releaseCounts.plugins}</span> 个插件
+                        {releaseEmptyNodes.length > 0
+                          ? `：${releaseEmptyNodes.join('、')} 已纳入但未勾选插件`
+                          : releaseEmpty
+                            ? '：纳入节点并勾选插件后才会提交'
+                            : ''}
+                      </span>
+                      <div className={styles.footerRight}>
+                        <Button onClick={resetToPicker} disabled={releaseSubmitting}>
+                          重新上传
+                        </Button>
+                        <Button
+                          type="primary"
+                          loading={releaseSubmitting}
+                          disabled={readOnly || releaseEmpty}
+                          onClick={() => {
+                            void handleReleaseSubmit();
+                          }}
+                        >
+                          确认升级（{releaseCounts.targets} 项）
+                        </Button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
               <InspectionPreview
                 result={inspectionResult}
                 items={componentItems}
@@ -1404,7 +1884,23 @@ export function UpgradePage() {
                   </Button>
                 </div>
               )}
-            </>
+              </>
+            )
+          ) : activeResult?.kind === 'release' ? (
+            <ReleaseDetail
+              key={activeResult.confirmationId}
+              confirmationId={activeResult.confirmationId}
+              initialRecord={activeResult.initialRecord}
+              archiveFile={inspectionFile}
+              readOnly={readOnly}
+              canBackToConfirm={canBackToConfirm}
+              notice={activeResult.uncertainMessage}
+              onRecordLoaded={handleReleaseRecordLoaded}
+              onArchiveChange={(file) => setInspectionFile(file)}
+              onStatusChange={setResultStepStatus}
+              onBackToConfirm={canBackToConfirm ? handleBackToConfirm : undefined}
+              onFinish={resetAll}
+            />
           ) : activeResult?.kind === 'panel' ? (
             <PanelApply
               mode="result"
@@ -1429,8 +1925,8 @@ export function UpgradePage() {
                 activeResult.batchId !== undefined && autoStartBatchId === activeResult.batchId
               }
               inspectionId={inspectionId}
-              inspectionFile={inspectionFile}
-              inspectionArchiveSha256={inspectionResult?.archiveSha256}
+              inspectionFile={agentArchive?.file ?? inspectionFile}
+              inspectionArchiveSha256={agentArchive?.sha256 ?? inspectionResult?.archiveSha256}
               canBackToConfirm={canBackToConfirm}
               onBatchResolved={handlePendingBatchResolved}
               onSubmissionCleared={handleClearNodeSubmission}

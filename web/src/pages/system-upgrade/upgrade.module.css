@@ -121,6 +121,65 @@
 
 /* 步骤一：固定上传压缩包 */
 
+/* 按原确认编号重开回执：常驻一行，不抢主流程 */
+
+.reopenCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.reopenMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.reopenTitle {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.reopenHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reopenForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.reopenInput {
+  width: 260px;
+  max-width: 100%;
+}
+
+.reopenError {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .dropzone {
   display: flex;
   flex-direction: column;
@@ -761,6 +820,107 @@
   font-size: 12px;
 }
 
+/* 步骤二：完整发行包的节点分组与插件行 */
+
+.candidateGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.candidateGroup {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.candidateGroupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.candidateGroupHead > label {
+  min-width: 0;
+}
+
+.candidateGroupActions {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.candidateGroupHint {
+  margin: 0;
+  padding: 8px 14px 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.candidateGroupTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--semi-color-text-0);
+}
+
+.pluginList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.pluginItem {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 8px 14px;
+  transition: background-color 140ms ease;
+}
+
+.pluginItem + .pluginItem {
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.pluginItem:hover {
+  background-color: var(--semi-color-bg-1);
+}
+
+.pluginItem > label {
+  width: 100%;
+  min-width: 0;
+}
+
+.pluginBody {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  width: 100%;
+  min-width: 0;
+}
+
 /* 步骤底栏 */
 
 .stepFooter {
@@ -1028,6 +1188,15 @@
   }
 
   .componentCardBody {
+    flex-direction: column;
+  }
+
+  .candidateGroupHead {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .pluginBody {
     flex-direction: column;
   }
 

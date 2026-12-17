@@ -38,12 +38,23 @@ import {
   parsePluginSigningPolicy,
   pluginSigningChallengeDeletePath,
 } from '../lib/pluginSigning';
+import {
+  RELEASE_PATH,
+  classifyReleaseSubmitStatus,
+  parseReleaseOptions,
+  parseReleaseRecord,
+  releaseOptionsPath,
+  releaseStatusPath,
+  releaseSubmitHint,
+  releaseSubmitPath,
+} from '../lib/releaseUpgrade';
 
 export {
   APPLICATIONS_PATH,
   INSPECTION_PATH,
   NODE_APPLICATIONS_PATH,
   PLUGIN_SIGNING_POLICY_PATH,
+  RELEASE_PATH,
   applicationPath,
   applyPath,
   nodeApplicationPath,
@@ -51,6 +62,9 @@ export {
   nodeTargetsPath,
   nodeTicketPath,
   nodeUploadedPath,
+  releaseOptionsPath,
+  releaseStatusPath,
+  releaseSubmitPath,
 };
 
 /** 与面板发行校验上限一致：压缩包 1 GiB */
@@ -153,6 +167,11 @@ export interface InspectionResult {
   panel?: PanelPreview;
   nodeComponents: NodeComponent[];
   auxiliaryComponents: AuxiliaryComponent[];
+  /**
+   * 外层完整发行包内嵌的原签名子包区间。存在即表示这次上传的是完整发行包，
+   * 面板与节点插件候选走 release-options/release，旧包没有该字段仍走原流程。
+   */
+  distribution?: ReleaseDistribution;
 }
 
 export interface Inspection {
@@ -243,6 +262,120 @@ export interface NodeUploadTicket {
   expiresAt: string;
 }
 
+/* ---------- 完整发行包：一次选择、按节点候选确认 ---------- */
+
+/** 内嵌原签名子包的字节区间；浏览器按 File.slice 取原字节，不把整包读进内存 */
+export interface DistributionSlice {
+  offset: number;
+  size: number;
+  sha256: string;
+}
+
+export interface ReleaseDistribution {
+  /** 节点程序与插件使用的原件区间 */
+  main: DistributionSlice;
+  /** Linux 文件组件组合（file.manager + 执行器）的原签名子包区间 */
+  fileComponents?: DistributionSlice;
+}
+
+export type ReleasePluginOperation = 'install' | 'upgrade';
+
+/** 逐节点插件候选；eligible=false 时只展示原因，不能勾选 */
+export interface ReleasePluginCandidate {
+  id: string;
+  version: string;
+  currentVersion?: string;
+  eligible: boolean;
+  reason?: string;
+  operation?: ReleasePluginOperation;
+  /** 由后端按「已安装、严格更低、预检通过」判定，前端只照它初始化勾选 */
+  defaultSelected: boolean;
+  /** 提交时必须原样带回的预检快照 */
+  snapshot: string;
+}
+
+export interface ReleaseNodeCandidate {
+  nodeId: string;
+  name: string;
+  os?: string;
+  arch?: string;
+  agentVersion?: string;
+  plugins: ReleasePluginCandidate[];
+}
+
+export interface ReleasePanelCandidate {
+  currentVersion: string;
+  version: string;
+  available: boolean;
+  /** 可信、兼容且版本更高时由后端置为 true */
+  defaultSelected: boolean;
+  compatible: boolean;
+  signatureStatus: string;
+  reason?: string;
+  snapshot: string;
+}
+
+export interface ReleaseOptions {
+  inspectionId: string;
+  archiveSha256: string;
+  size: number;
+  main: DistributionSlice;
+  fileComponents?: DistributionSlice;
+  panel: ReleasePanelCandidate;
+  nodes: ReleaseNodeCandidate[];
+}
+
+export type ReleaseStepKind = 'plugins' | 'fileComponents';
+export type ReleaseStatus = 'pending' | 'succeeded' | 'failed' | 'needsReview';
+
+/**
+ * 单个节点的阶段回执。status 由服务端推进：waiting 未到阶段、pending 等待浏览器上传、
+ * uploading 已认领上传，其后为执行状态；回执才是结果证据。
+ */
+export interface ReleaseStep {
+  kind: ReleaseStepKind;
+  nodeId: string;
+  name: string;
+  componentIds: string[];
+  status: string;
+  message?: string;
+  batchId?: string;
+  uploadId?: string;
+  /** 契约中为字符串形式的任务编号 */
+  prepareTaskId?: string;
+  applyTaskId?: string;
+  deadline?: string;
+}
+
+export interface ReleasePanelProgress {
+  version: string;
+  status: string;
+  message?: string;
+}
+
+/** release 回执（POST 与 GET 同形）；面板由后端在所有节点完成后自动交接 */
+export interface ReleaseRecord {
+  id: string;
+  inspectionId: string;
+  archiveSha256: string;
+  size: number;
+  status: string;
+  message?: string;
+  main: DistributionSlice;
+  fileComponents?: DistributionSlice;
+  steps: ReleaseStep[];
+  panel?: ReleasePanelProgress;
+}
+
+/** 一次提交的面板与节点插件目标；Agent 本体不在该请求内 */
+export interface ReleaseSubmitPayload {
+  confirmationId: string;
+  archiveSha256: string;
+  nodes: { nodeId: string; plugins: { id: string; snapshot: string }[] }[];
+  /** 存在即同时更新面板 */
+  panelSnapshot?: string;
+}
+
 /** 确认后的持久执行状态；只有回执能证明结果，重连不代表成功 */
 export type PanelUpgradeStatus = 'pending' | 'succeeded' | 'failed' | 'rolled_back' | 'recovery_required';
 
@@ -282,6 +415,22 @@ export class NodeApplicationError extends Error {
   constructor(message: string, detail: { status: number; outcome: 'rejected' | 'uncertain' }) {
     super(message);
     this.name = 'NodeApplicationError';
+    this.status = detail.status;
+    this.outcome = detail.outcome;
+  }
+}
+
+/**
+ * 提交完整发行包升级失败。rejected 表示后端明确没有受理，可按新编号重新确认；
+ * uncertain 表示请求可能已经记录确认，只能按原确认编号核对，绝不重复提交。
+ */
+export class ReleaseSubmitError extends Error {
+  readonly status: number;
+  readonly outcome: 'rejected' | 'uncertain';
+
+  constructor(message: string, detail: { status: number; outcome: 'rejected' | 'uncertain' }) {
+    super(message);
+    this.name = 'ReleaseSubmitError';
     this.status = detail.status;
     this.outcome = detail.outcome;
   }
@@ -725,10 +874,13 @@ export async function markNodeUploaded(batchID: string, nodeID: string): Promise
   return parsed;
 }
 
-/** 仅向校验过的票据地址发送一次原文件；失败时由调用方按原批次核对。 */
+/**
+ * 仅向校验过的票据地址发送一次原文件。参数按 Blob 取，
+ * 完整发行包可以直接送 File.slice 得到的原签名子包，不必先把整包读入内存。
+ */
 export async function putArchiveToNode(
   target: NodeUploadTarget,
-  file: File,
+  file: Blob,
   signal?: AbortSignal,
 ): Promise<void> {
   await trackRequestProgress(async () => {
@@ -738,6 +890,81 @@ export async function putArchiveToNode(
       throw new NodeUploadHttpError(response.status, extractErrorReason(body));
     }
   });
+}
+
+/** 逐节点预检会访问每个节点，节点较多时可能超过通用请求的 15 秒 */
+const RELEASE_OPTIONS_TIMEOUT_MS = 60_000;
+
+/** 读取完整发行包的候选：面板是否可更新，以及逐节点插件的实际版本与默认勾选 */
+export async function getReleaseOptions(inspectionID: string): Promise<ReleaseOptions> {
+  const path = releaseOptionsPath(inspectionID);
+  const parsed = parseReleaseOptions(
+    await requestJson<unknown>(path, { timeoutMs: RELEASE_OPTIONS_TIMEOUT_MS }),
+  );
+  if (parsed === undefined) {
+    throw new Error(
+      `读取升级候选失败：${path} 的响应缺少预检编号、整包摘要、子包区间、面板候选，或插件快照不是 64 位小写十六进制摘要，无法据此确认。`,
+    );
+  }
+  if (parsed.inspectionId !== inspectionID) {
+    throw new Error(
+      `读取升级候选失败：${path} 返回的预检编号与当前预检不一致，已停止确认。请重新上传发行包。`,
+    );
+  }
+  return parsed;
+}
+
+function toReleaseSubmitError(error: ApiError): ReleaseSubmitError {
+  const reason = error.reason.trim();
+  const hint = reason === '' ? releaseSubmitHint(error.status) : reason;
+  return new ReleaseSubmitError(
+    `确认升级失败：${error.path} 返回 ${error.status}${hint === '' ? '' : `（${hint}）`}`,
+    { status: error.status, outcome: classifyReleaseSubmitStatus(error.status) },
+  );
+}
+
+/**
+ * 提交完整发行包升级。调用方必须先落盘确认编号：同一编号再次提交会被后端当成同一次确认，
+ * 因此这里不自动重试，失败时按 outcome 区分「明确未受理」与「可能已受理」。
+ */
+export async function submitRelease(
+  inspectionID: string,
+  payload: ReleaseSubmitPayload,
+): Promise<ReleaseRecord> {
+  const path = releaseSubmitPath(inspectionID);
+  try {
+    const parsed = parseReleaseRecord(
+      await requestJson<unknown>(path, { method: 'POST', body: JSON.stringify(payload) }),
+    );
+    if (parsed === undefined) {
+      throw new ReleaseSubmitError(
+        '面板已接受确认，但回执缺少确认编号、整包摘要或节点阶段，无法据此判断结果。请按原确认编号核对，不要重复提交。',
+        { status: 202, outcome: 'uncertain' },
+      );
+    }
+    return parsed;
+  } catch (error: unknown) {
+    if (error instanceof ReleaseSubmitError) {
+      throw error;
+    }
+    if (error instanceof ApiError) {
+      throw toReleaseSubmitError(error);
+    }
+    throw new ReleaseSubmitError(
+      `确认升级失败：${error instanceof Error ? error.message : String(error)}。请求可能已经到达面板，请按原确认编号核对，不要重复提交。`,
+      { status: 0, outcome: 'uncertain' },
+    );
+  }
+}
+
+/** 按原确认编号读取持久回执；404 表示没有该编号或不属于当前账号 */
+export async function getRelease(confirmationID: string): Promise<ReleaseRecord> {
+  const path = releaseStatusPath(confirmationID);
+  const parsed = parseReleaseRecord(await requestJson<unknown>(path));
+  if (parsed === undefined) {
+    throw new Error(`读取升级回执失败：${path} 的响应缺少确认编号、整包摘要或节点阶段`);
+  }
+  return parsed;
 }
 
 /**
@@ -813,6 +1040,9 @@ export const systemUpgradeApi = {
   getNodeApplication,
   createNodeUploadTicket,
   markNodeUploaded,
+  getReleaseOptions,
+  submitRelease,
+  getRelease,
   getPluginSigningPolicy,
   createPluginSigningChallenge,
   cancelPluginSigningChallenge,
