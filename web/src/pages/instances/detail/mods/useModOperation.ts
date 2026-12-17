@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ApiError } from '../../../../api/http';
 import { messageOf } from '../../../../lib/format';
 import { createRequestId } from '../../model';
-import type { ModApi } from './api';
+import type { ModApi, ModVersionQuery } from './api';
 import {
   checkedOperation, claimInstall, installRejected, pending, release, validId,
   type Install, type Operation, type Selection, type Target,
@@ -71,13 +71,14 @@ export function useModOperation(
     }
   }, [open, busy, check, error, op, original]);
 
-  async function install(selection: Selection, verify: () => Promise<{ ok: boolean; reason?: string }>) {
+  async function install(selection: Selection & ModVersionQuery, verify: () => Promise<{ ok: boolean; reason?: string }>) {
     if (!active.current || locked.current || original) return;
     locked.current = true;
     setBusy(true);
     setError('');
     setNotice('');
-    const input = { ...selection, requestId: createRequestId() };
+    // 目标 Minecraft 版本随发行标识一起保存和提交；断线后按同一原号查证，不重发。
+    const input: Install = { requestId: createRequestId(), ...selection };
     try {
       await claimInstall(key, input, verify, () => active.current);
       if (!active.current) return;

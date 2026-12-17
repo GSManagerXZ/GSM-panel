@@ -61,8 +61,16 @@ func (s *Store) SaveInstance(ctx context.Context, id, node, provider, remote str
 	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?)`+instanceIdentityUpsert, id, node, provider, remote, data)
 	return nodeChanged(r, err, errors.New("已记录的实例身份不匹配，拒绝更换目标"))
 }
+
+// UpdateInstance 保存整条实例记录。实例记住的模组版本只由安装流程经 RememberMinecraftModVersion 更新：
+// 库内已有该字段时，任何整行回写（包括带着过期旧版本或没有该字段的旧记录）都原子保留库内现值，
+// 避免读取节点快照期间并发安装刚记下的版本被覆盖或回退。
 func (s *Store) UpdateInstance(ctx context.Context, id, node, provider, remote string, data []byte) error {
-	r, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=? WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, data, id, node, provider, remote)
+	const remembered = `json_extract(CAST(data AS TEXT),'$.minecraftModVersion')`
+	r, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CASE
+ WHEN NOT json_valid(CAST(data AS TEXT)) OR `+remembered+` IS NULL THEN ?
+ ELSE CAST(json_set(CAST(? AS TEXT),'$.minecraftModVersion',`+remembered+`) AS BLOB) END
+ WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, data, data, id, node, provider, remote)
 	return nodeChanged(r, err, sql.ErrNoRows)
 }
 
@@ -75,6 +83,14 @@ func (s *Store) PublishInstance(ctx context.Context, operation, id, node, provid
 func (s *Store) Instance(ctx context.Context, id string) (b []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instances WHERE id=?`, id).Scan(&b)
 	return
+}
+
+// RememberMinecraftModVersion 只记录实例最近一次安装所选的 Minecraft 版本；
+// 不改写实例策略版本，也不覆盖并发写入的其他实例字段。
+func (s *Store) RememberMinecraftModVersion(ctx context.Context, id, version string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.minecraftModVersion',?) AS BLOB)
+ WHERE id=? AND COALESCE(json_extract(CAST(data AS TEXT),'$.minecraftModVersion'),'')<>?`, version, id, version)
+	return err
 }
 func (s *Store) LookupInstance(ctx context.Context, node, provider, id string) (b []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instances WHERE node_id=? AND provider=? AND remote_id=? AND remote_id<>''`, node, provider, id).Scan(&b)

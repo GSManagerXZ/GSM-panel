@@ -41,13 +41,35 @@ type modrinthDependency struct {
 	Type      string `json:"dependency_type"`
 }
 
+// modrinthQueryLoader 是搜索和发行查询使用的 Modrinth 加载器标签。
+// Leaves、Pufferfish 是 Paper 分支，Modrinth 没有独立标签，按 paper 查询。
+func modrinthQueryLoader(core string) string {
+	if core == "leaves" || core == "pufferfish" {
+		return "paper"
+	}
+	return core
+}
+
+// modrinthLoaderTags 是发行版须明确声明、才可视为目标加载器的标签；
+// 不按 Bukkit、Spigot、Paper 等其他服务端分支推断兼容。
+func modrinthLoaderTags(core string) []string {
+	if loader := modrinthQueryLoader(core); loader != core {
+		return []string{core, loader}
+	}
+	return []string{core}
+}
+
+func modrinthLoaderMatched(core string, loaders []string) bool {
+	return slices.ContainsFunc(modrinthLoaderTags(core), func(tag string) bool { return slices.Contains(loaders, tag) })
+}
+
 func (c *Client) searchModrinth(ctx context.Context, t Target, query string) ([]Project, error) {
-	typ := "mod"
-	if t.Core == "paper" {
+	typ, loader := "mod", modrinthQueryLoader(t.Core)
+	if IsPluginCore(t.Core) {
 		typ = "plugin"
 	}
-	facets := [][]string{{"project_type:" + typ}, {"categories:" + t.Core}, {"versions:" + t.MinecraftVersion}}
-	if t.Core != "paper" {
+	facets := [][]string{{"project_type:" + typ}, {"categories:" + loader}, {"versions:" + t.MinecraftVersion}}
+	if typ == "mod" {
 		var environments []string
 		for _, e := range modrinthServerEnvironments {
 			environments = append(environments, "environment:"+e)
@@ -88,8 +110,8 @@ func (c *Client) checkModrinthProject(ctx context.Context, t Target, id string) 
 	if project.ID != id {
 		return invalid("Modrinth 项目编号与所选项目不一致，请刷新市场后重新选择")
 	}
-	// v2 会把 plugin 映射为 mod，因此服务端插件还须由发行版的 paper 加载器证明。
-	if project.ProjectType != "mod" && !(t.Core == "paper" && project.ProjectType == "plugin") {
+	// v2 会把 plugin 映射为 mod，因此服务端插件还须由发行版的加载器标签证明。
+	if project.ProjectType != "mod" && !(IsPluginCore(t.Core) && project.ProjectType == "plugin") {
 		return invalid("Modrinth 项目不是目标支持的服务端模组或插件")
 	}
 	if project.Status != "" && project.Status != "approved" && project.Status != "unlisted" {
@@ -103,7 +125,7 @@ func (c *Client) modrinthVersions(ctx context.Context, t Target, id string) ([]V
 		return nil, err
 	}
 	var releases []modrinthVersion
-	loaders, _ := json.Marshal([]string{t.Core})
+	loaders, _ := json.Marshal([]string{modrinthQueryLoader(t.Core)})
 	versions, _ := json.Marshal([]string{t.MinecraftVersion})
 	err := c.get(ctx, Modrinth, "查询发行版本", "/project/"+id+"/version", url.Values{
 		"loaders": {string(loaders)}, "game_versions": {string(versions)}, "include_changelog": {"false"},
@@ -173,8 +195,8 @@ func modrinthCompatibility(t Target, release modrinthVersion) []string {
 	if !slices.Contains(release.GameVersions, t.MinecraftVersion) {
 		blockers = append(blockers, "Modrinth 发行版本未明确支持目标 Minecraft 版本")
 	}
-	if !slices.Contains(release.Loaders, t.Core) {
-		blockers = append(blockers, "Modrinth 发行版本未明确支持目标加载器（Paper 不使用 Bukkit 或 Spigot 兼容性推断）")
+	if !modrinthLoaderMatched(t.Core, release.Loaders) {
+		blockers = append(blockers, "Modrinth 发行版本未明确支持目标加载器（不按其他服务端分支推断兼容）")
 	}
 	if release.Status != "" && release.Status != "listed" && release.Status != "unlisted" && release.Status != "archived" {
 		blockers = append(blockers, "Modrinth 发行版本未发布或不可用")
@@ -184,9 +206,10 @@ func modrinthCompatibility(t Target, release modrinthVersion) []string {
 	case "client_only", "singleplayer_only":
 		blockers = append(blockers, "Modrinth 发行版本仅支持客户端或单人游戏")
 	default:
-		paperPlugin := t.Core == "paper" && slices.Contains(release.Loaders, "paper") &&
+		// 插件类发行版常不填环境；声明了目标加载器即可视为服务端插件。
+		plugin := IsPluginCore(t.Core) && modrinthLoaderMatched(t.Core, release.Loaders) &&
 			(release.Environment == "" || release.Environment == "unknown")
-		if !paperPlugin && !slices.Contains(modrinthServerEnvironments, release.Environment) {
+		if !plugin && !slices.Contains(modrinthServerEnvironments, release.Environment) {
 			blockers = append(blockers, "Modrinth 发行版本未明确提供服务端兼容信息")
 		}
 	}

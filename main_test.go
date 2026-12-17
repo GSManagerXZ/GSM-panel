@@ -284,8 +284,10 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if err := data.SaveInstance(t.Context(), record.ID, nodeID, record.Provider, record.RemoteID, modRecord); err != nil {
 		t.Fatal(err)
 	}
+	// 按预设安装的原操作随请求保存目标 Minecraft 版本；同键同输入（含版本）才返回原操作。
 	modReceipt, err := json.Marshal(map[string]any{"operationId": modOp, "requestId": modOp, "instanceId": modInstance,
-		"nodeId": nodeID, "source": "modrinth", "projectId": "project", "versionId": "version", "fileId": "file", "status": "needsReview"})
+		"nodeId": nodeID, "source": "modrinth", "projectId": "project", "versionId": "version", "fileId": "file", "status": "needsReview",
+		"minecraftVersion": "1.21.1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,8 +298,9 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	modTarget := map[string]any{"id": modInstance}
 	modArgs := map[string]any{"pathParams": map[string]any{"id": modInstance, "operationId": modOp}}
 	modSubmit := map[string]any{"pathParams": modTarget, "body": map[string]any{
-		"requestId": modOp, "source": "modrinth", "projectId": "project", "versionId": "version", "fileId": "file",
+		"requestId": modOp, "source": "modrinth", "projectId": "project", "versionId": "version", "fileId": "file", "minecraftVersion": "1.21.1",
 	}}
+	modVersion := map[string]any{"minecraftVersion": "1.21.1"}
 	for i, tc := range []struct {
 		tool, key, want string
 		args            map[string]any
@@ -309,12 +312,12 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		{"getMinecraftOperation", adminKey.Key, "httpStatus:404", map[string]any{"pathParams": map[string]any{"operationId": mcOp}}},
 		{"getMinecraftMaintenance", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget}},
 		{"getMinecraftMaintenance", adminKey.Key, "eligible:false", map[string]any{"pathParams": modTarget}},
-		{"searchMinecraftMods", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget}},
-		{"getMinecraftModVersions", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget, "query": map[string]any{"projectId": "project"}}},
+		{"searchMinecraftMods", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget, "query": modVersion}},
+		{"getMinecraftModVersions", ordinaryKey.Key, "httpStatus:404", map[string]any{"pathParams": modTarget, "query": map[string]any{"projectId": "project", "minecraftVersion": "1.21.1"}}},
 		{"installMinecraftMod", ordinaryKey.Key, "httpStatus:404", modSubmit},
 		{"installMinecraftMod", adminKey.Key, "httpStatus:202", modSubmit},
 		{"getMinecraftMaintenanceOperation", ordinaryKey.Key, "httpStatus:404", modArgs},
-		{"getMinecraftMaintenanceOperation", adminKey.Key, "status:needsReview", modArgs},
+		{"getMinecraftMaintenanceOperation", adminKey.Key, "minecraftVersion:1.21.1", modArgs},
 		{"getMinecraftMaintenanceOperation", adminKey.Key, "httpStatus:404", map[string]any{"pathParams": map[string]any{"id": "wrong", "operationId": modOp}}},
 		{"cancelMinecraftMaintenanceOperation", ordinaryKey.Key, "httpStatus:404", modArgs},
 		{"cancelMinecraftMaintenanceOperation", adminKey.Key, "httpStatus:400", modArgs},
@@ -345,8 +348,8 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		args       map[string]any
 	}{
 		{"getMinecraftMaintenance", "httpStatus:200", map[string]any{"pathParams": modTarget}},
-		{"searchMinecraftMods", "httpStatus:400", map[string]any{"pathParams": modTarget}},
-		{"getMinecraftModVersions", "httpStatus:400", map[string]any{"pathParams": modTarget, "query": map[string]any{"projectId": "project"}}},
+		{"searchMinecraftMods", "httpStatus:400", map[string]any{"pathParams": modTarget, "query": modVersion}},
+		{"getMinecraftModVersions", "httpStatus:400", map[string]any{"pathParams": modTarget, "query": map[string]any{"projectId": "project", "minecraftVersion": "1.21.1"}}},
 		{"installMinecraftMod", "httpStatus:409", modSubmit},
 		{"getMinecraftMaintenanceOperation", "status:needsReview", modArgs},
 		{"cancelMinecraftMaintenanceOperation", "httpStatus:403", modArgs},

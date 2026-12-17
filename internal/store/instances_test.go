@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -183,5 +184,206 @@ func TestInstanceQueuedDispatchRequiresSameSession(t *testing.T) {
 	}
 	if err := s.CheckInstanceSession(ctx, keyID, u.ID); !errors.Is(err, ErrSessionNotFound) {
 		t.Fatal("撤销 API Key 后不应再派发", err)
+	}
+}
+
+func TestRememberMinecraftModVersionKeepsOtherInstanceFields(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	if err := s.AddNode(ctx, Node{ID: "a", Name: "a"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for id, data := range map[string]string{
+		"i": `{"ID":"i","Version":3,"Name":"手工实例","GamePresetID":"builtin:paper"}`,
+		"j": `{"ID":"j","Version":1,"Name":"另一实例","MinecraftModVersion":"1.20.1"}`,
+	} {
+		if err := s.SaveInstance(ctx, id, "a", "process.native", "remote-"+id, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RememberMinecraftModVersion(ctx, "i", "1.21.4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RememberMinecraftModVersion(ctx, "missing", "1.21.4"); err != nil {
+		t.Fatal("不存在的实例不报错", err)
+	}
+	type record struct {
+		ID, Name, GamePresetID, MinecraftModVersion string
+		Version                                     int
+	}
+	read := func(id string) record {
+		t.Helper()
+		data, err := s.Instance(ctx, id)
+		var r record
+		if err != nil || json.Unmarshal(data, &r) != nil {
+			t.Fatal(id, err)
+		}
+		if r.ID != id {
+			t.Fatalf("实例编号被改写：%+v", r)
+		}
+		return r
+	}
+	if r := read("i"); r.Name != "手工实例" || r.GamePresetID != "builtin:paper" || r.Version != 3 || r.MinecraftModVersion != "1.21.4" {
+		t.Fatalf("记住版本不应改写其他字段或策略版本：%+v", r)
+	}
+	if r := read("j"); r.Name != "另一实例" || r.GamePresetID != "" || r.Version != 1 || r.MinecraftModVersion != "1.20.1" {
+		t.Fatalf("相邻实例被改写：%+v", r)
+	}
+	// 既有整条记录写入（先读后写）继续保留已记住的版本。
+	var updated map[string]any
+	data, err := s.Instance(ctx, "i")
+	if err != nil || json.Unmarshal(data, &updated) != nil {
+		t.Fatal(err)
+	}
+	updated["Version"] = 4
+	encoded, _ := json.Marshal(updated)
+	if err := s.UpdateInstance(ctx, "i", "a", "process.native", "remote-i", encoded); err != nil {
+		t.Fatal(err)
+	}
+	if r := read("i"); r.Version != 4 || r.MinecraftModVersion != "1.21.4" {
+		t.Fatalf("整条记录写入后应保留记住的版本：%+v", r)
+	}
+}
+
+func TestUpdateInstanceKeepsRememberedMinecraftModVersionFromStaleRecords(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	if err := s.AddNode(ctx, Node{ID: "a", Name: "a"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for id, data := range map[string]string{
+		"i":   `{"ID":"i","Version":1,"GamePresetID":"builtin:paper"}`,
+		"j":   `{"ID":"j","Version":1}`,
+		"raw": `not json`,
+	} {
+		if err := s.SaveInstance(ctx, id, "a", "process.native", "remote-"+id, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RememberMinecraftModVersion(ctx, "i", "1.21.4"); err != nil {
+		t.Fatal(err)
+	}
+	type record struct {
+		ID, Name, GamePresetID, MinecraftModVersion string
+		Version                                     int
+	}
+	read := func(id string) record {
+		t.Helper()
+		data, err := s.Instance(ctx, id)
+		var r record
+		if err != nil || json.Unmarshal(data, &r) != nil {
+			t.Fatalf("%s：%v %s", id, err, data)
+		}
+		return r
+	}
+	// 读取节点快照的旧记录没有该字段：整行回写保留数据库里已记住的版本，其余字段按新记录更新。
+	if err := s.UpdateInstance(ctx, "i", "a", "process.native", "remote-i", []byte(`{"ID":"i","Version":2,"Name":"改名","GamePresetID":"builtin:paper"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if r := read("i"); r.Name != "改名" || r.Version != 2 || r.MinecraftModVersion != "1.21.4" {
+		t.Fatalf("旧记录回写不得丢失已记住的版本：%+v", r)
+	}
+	// 旧记录带着过期的非空旧版本时，同样不能覆盖或回退库内新记住的版本；其余字段照常更新。
+	if err := s.UpdateInstance(ctx, "i", "a", "process.native", "remote-i", []byte(`{"ID":"i","Version":3,"minecraftModVersion":"1.20.1","Name":"再次回写"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if r := read("i"); r.Name != "再次回写" || r.Version != 3 || r.MinecraftModVersion != "1.21.4" {
+		t.Fatalf("带着过期旧版本的整行回写不得回退已记住的版本：%+v", r)
+	}
+	// 该字段只由 RememberMinecraftModVersion 更新。
+	if err := s.RememberMinecraftModVersion(ctx, "i", "1.20.1"); err != nil {
+		t.Fatal(err)
+	}
+	if r := read("i"); r.MinecraftModVersion != "1.20.1" || r.Version != 3 {
+		t.Fatalf("仅 RememberMinecraftModVersion 更新记住的版本：%+v", r)
+	}
+	// 库内没有记忆的实例：不会被凭空写入该键，新记录自带的版本原样保存。
+	if err := s.UpdateInstance(ctx, "j", "a", "process.native", "remote-j", []byte(`{"ID":"j","Version":2}`)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := s.Instance(ctx, "j"); err != nil || string(data) != `{"ID":"j","Version":2}` {
+		t.Fatalf("没有记忆的实例不应被改写：%s %v", data, err)
+	}
+	if err := s.UpdateInstance(ctx, "j", "a", "process.native", "remote-j", []byte(`{"ID":"j","Version":3,"minecraftModVersion":"1.21.1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := s.Instance(ctx, "j"); err != nil || string(data) != `{"ID":"j","Version":3,"minecraftModVersion":"1.21.1"}` {
+		t.Fatalf("库内没有记忆时新记录自带的版本须原样保存：%s %v", data, err)
+	}
+	// 非 JSON 记录保持原样写入。
+	if err := s.UpdateInstance(ctx, "raw", "a", "process.native", "remote-raw", []byte("still not json")); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := s.Instance(ctx, "raw"); err != nil || string(data) != "still not json" {
+		t.Fatalf("非 JSON 记录保持原有写入行为：%s %v", data, err)
+	}
+	if err := s.UpdateInstance(ctx, "i", "a", "process.native", "other-remote", []byte(`{"ID":"i"}`)); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("身份不符仍须报告不存在：%v", err)
+	}
+}
+
+func TestUpdateInstanceWaitsForConcurrentMinecraftModVersionWrite(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	a, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := a.AddNode(ctx, Node{ID: "node"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// 详情连接早先读到的记录带着当时记住的版本 1.20.1。
+	if err := a.SaveInstance(ctx, "instance", "node", "process.native", "uuid", []byte(`{"ID":"instance","Version":1,"minecraftModVersion":"1.20.1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	// 连接 a 模拟安装流程：先取得写锁并把记住的版本更新为 1.21.4，尚未提交。
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.minecraftModVersion','1.21.4') AS BLOB) WHERE id=?`, "instance"); err != nil {
+		t.Fatal(err)
+	}
+	started, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		close(started)
+		// 连接 b 模拟详情整行回写：带着过期的 1.20.1。
+		done <- b.UpdateInstance(ctx, "instance", "node", "process.native", "uuid", []byte(`{"ID":"instance","Version":2,"Name":"详情回写","minecraftModVersion":"1.20.1"}`))
+	}()
+	<-started
+	select {
+	case err := <-done:
+		close(done)
+		t.Fatalf("另一写连接不应先于占用事务结束：%v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal("占用释放后整行回写须完成", err)
+	}
+	data, err := a.Instance(ctx, "instance")
+	var record struct {
+		Name, MinecraftModVersion string
+		Version                   int
+	}
+	if err != nil || json.Unmarshal(data, &record) != nil || record.MinecraftModVersion != "1.21.4" || record.Name != "详情回写" || record.Version != 2 {
+		t.Fatalf("后到且带着过期旧版本的整行回写不得回退另一连接已提交的版本记忆：%s %v", data, err)
 	}
 }

@@ -1,4 +1,4 @@
-import type { InstanceDetail } from '../../../../api/instances';
+import type { InstanceDetail, MinecraftModCore } from '../../../../api/instances';
 import type { PanelNodeModeView } from '../../../../api/nodeMode';
 
 type DialogPhase = 'closed' | 'open' | 'closing' | 'reopening';
@@ -25,6 +25,8 @@ export interface Selection {
 
 export interface Install extends Selection {
   requestId: string;
+  /** 目标 Minecraft 版本；实例有原部署或已记住的版本时可省略 */
+  minecraftVersion?: string;
 }
 
 export interface Project {
@@ -78,8 +80,11 @@ export interface Maintenance extends Target {
   reason?: string;
   nodeName?: string;
   instanceName?: string;
+  /** 按实例游戏预设匹配的加载器；被阻断时仍可能带回 */
   core?: InstanceDetail['minecraftCore'];
+  /** 默认使用的版本：原部署版本或实例最近一次安装所选版本；手工或独立实例可能没有 */
   minecraftVersion?: string;
+  /** 沿用的原部署构建；按预设匹配的实例没有，不代表不能安装 */
   build?: string;
   runningState?: string;
   folder?: string;
@@ -99,13 +104,57 @@ export function targetProblem(view: PanelNodeModeView | undefined, nodeId: strin
   return bound && bound !== nodeId ? '当前目标与实例所属节点不同，请核对节点模式或退出预览。' : '';
 }
 
-export function supported(core?: string) {
-  return core === 'paper' || core === 'fabric' || core === 'forge';
+/** 按实例预设匹配的全部加载器；安装资格仍由节点预检核实。 */
+export const MOD_CORES: readonly MinecraftModCore[] = [
+  'paper', 'spigot', 'bukkit', 'purpur', 'folia', 'leaves', 'pufferfish', 'fabric', 'forge', 'neoforge',
+];
+
+const MOD_PLUGIN_CORES: readonly string[] = ['paper', 'spigot', 'bukkit', 'purpur', 'folia', 'leaves', 'pufferfish'];
+
+const MOD_CORE_LABELS: Record<MinecraftModCore, string> = {
+  paper: 'Paper', spigot: 'Spigot', bukkit: 'Bukkit', purpur: 'Purpur', folia: 'Folia', leaves: 'Leaves', pufferfish: 'Pufferfish',
+  fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge',
+};
+
+export function supported(core?: string): core is MinecraftModCore {
+  return MOD_CORES.includes(core as MinecraftModCore);
 }
 
+export function coreLabel(core?: string) {
+  return supported(core) ? MOD_CORE_LABELS[core] : '';
+}
+
+/** 插件类核心安装到 plugins/，模组类安装到 mods/；未核实核心时为空。 */
+export function targetFolder(core?: string) {
+  if (MOD_PLUGIN_CORES.includes(core ?? '')) return 'plugins';
+  return supported(core) ? 'mods' : '';
+}
+
+/** 选择器提供的常用版本；也可手填任意合法版本号，后端按原样匹配市场。 */
+export const COMMON_MINECRAFT_VERSIONS: readonly string[] = [
+  '1.21.11', '1.21.8', '1.21.5', '1.21.4', '1.21.1', '1.20.6', '1.20.4', '1.20.1', '1.19.4', '1.19.2', '1.18.2', '1.16.5', '1.12.2',
+];
+
+export function validMinecraftVersion(value: string) {
+  return /^[A-Za-z0-9._+-]{1,128}$/.test(value);
+}
+
+/** 预检带回的默认版本：原部署版本或实例最近一次安装所选版本，手工或独立实例可能没有。 */
+export function defaultModVersion(data: Maintenance) {
+  const version = data.minecraftVersion?.trim() ?? '';
+  return validMinecraftVersion(version) ? version : '';
+}
+
+export function modVersionProblem(version: string) {
+  if (!version) return '请先选择目标 Minecraft 版本，再搜索和安装。';
+  if (!validMinecraftVersion(version)) return 'Minecraft 版本格式无效，请填写如 1.21.4 的版本号。';
+  return '';
+}
+
+/** 预检通过即可按预设安装；不要求原部署记录或加载器构建，目标版本由市场选择器提供。 */
 export function installProblem(data: Maintenance, core?: string) {
-  if (!supported(core) || data.core !== core || !data.eligible || !data.minecraftVersion || !data.build) {
-    return data.reason || '未核实当前部署、游戏版本或加载器构建，请核对实例定义。';
+  if (!supported(core) || data.core !== core || !data.eligible) {
+    return data.reason || '未核实实例预设、目标目录或节点能力，请核对实例设置。';
   }
   if (!data.canInstall) {
     return data.reason || '尚未确认可以安装，请在实例停止后重新核对。';
@@ -117,7 +166,7 @@ export function verifyAssignedTarget(previous: Maintenance, current: Maintenance
   const reason = installProblem(current, previous.core);
   if (reason) return { ok: false, reason };
   if (!sameTarget(previous, current) || current.minecraftVersion !== previous.minecraftVersion || current.build !== previous.build) {
-    return { ok: false, reason: '实例目标、游戏版本或加载器构建已变化，请重新核对后选择文件。' };
+    return { ok: false, reason: '实例目标、默认游戏版本或原部署构建已变化，请重新核对后选择文件。' };
   }
   return { ok: true };
 }
@@ -148,7 +197,9 @@ export function checkedOperation(target: Target, id: string, op: Operation, expe
   if (!sameTarget(target, op) || !id || op.operationId !== id || op.requestId !== id ||
       !Object.hasOwn(statusText, op.status) || !op.source || !op.projectId || !op.versionId || !op.fileId ||
       (expected && (expected.requestId !== id || expected.source !== op.source ||
-        expected.projectId !== op.projectId || expected.versionId !== op.versionId || expected.fileId !== op.fileId))) {
+        expected.projectId !== op.projectId || expected.versionId !== op.versionId || expected.fileId !== op.fileId ||
+        expected.minecraftVersion !== undefined && op.minecraftVersion !== undefined &&
+        expected.minecraftVersion !== op.minecraftVersion))) {
     throw new Error('操作回执与原目标、编号或所选文件不符，请核对原操作。');
   }
   if (op.status === 'installed' && (!op.installed?.name || !/^[a-f\d]{64}$/i.test(op.installed.sha256))) {

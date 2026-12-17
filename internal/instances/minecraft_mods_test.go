@@ -26,6 +26,7 @@ type modTestCaps struct {
 	compat    bool
 	minecraft string
 	docker    string
+	native    string
 }
 
 func (c *modTestCaps) ListCapabilities(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.CapabilityList, error) {
@@ -40,8 +41,12 @@ func (c *modTestCaps) ListCapabilities(context.Context, *emptypb.Empty, ...grpc.
 	if docker == "" {
 		docker = "0.2.14"
 	}
+	native := c.native
+	if native == "" {
+		native = "0.3.9" // 原部署绑定路径的既有最低版本；按预设安装另需 0.3.11。
+	}
 	return &pb.CapabilityList{Plugins: []*pb.Capability{
-		{PluginId: instancewire.Native, PluginVersion: "0.3.9", Actions: []*pb.Action{{Name: "instance.get"}}},
+		{PluginId: instancewire.Native, PluginVersion: native, Actions: []*pb.Action{{Name: "instance.get"}}},
 		{PluginId: instancewire.Docker, PluginVersion: docker, Actions: []*pb.Action{{Name: "instance.get"}}},
 		{PluginId: instancewire.Minecraft, PluginVersion: v, Actions: []*pb.Action{
 			{Name: instancewire.MinecraftModsList, Asynchronous: true}, {Name: instancewire.MinecraftModsPrepare},
@@ -66,19 +71,23 @@ type modTestMarket struct {
 	*minecraftmarket.Client
 	artifact minecraftmarket.Artifact
 	err      error
+	target   minecraftmarket.Target
 }
 
-func (m *modTestMarket) Resolve(_ context.Context, _ minecraftmarket.Target, choice minecraftmarket.Selection) (minecraftmarket.Artifact, error) {
+func (m *modTestMarket) Resolve(_ context.Context, target minecraftmarket.Target, choice minecraftmarket.Selection) (minecraftmarket.Artifact, error) {
 	a := m.artifact
+	m.target = target
 	a.Selection, a.FileID = choice, choice.FileID
 	return a, m.err
 }
 
-func (m *modTestMarket) Search(_ context.Context, _ minecraftmarket.Target, source, _ string) ([]minecraftmarket.Project, error) {
+func (m *modTestMarket) Search(_ context.Context, target minecraftmarket.Target, source, _ string) ([]minecraftmarket.Project, error) {
+	m.target = target
 	return []minecraftmarket.Project{{Source: source, ProjectID: "example"}}, m.err
 }
 
-func (m *modTestMarket) Versions(_ context.Context, _ minecraftmarket.Target, _, _ string) ([]minecraftmarket.Version, error) {
+func (m *modTestMarket) Versions(_ context.Context, target minecraftmarket.Target, _, _ string) ([]minecraftmarket.Version, error) {
+	m.target = target
 	return []minecraftmarket.Version{{VersionID: "v123", Files: []minecraftmarket.File{m.artifact.File}}}, m.err
 }
 
@@ -92,6 +101,7 @@ type modTestWire struct {
 	list           *pb.TaskStatus
 	counts         map[string]int
 	scope          minecraftModTarget
+	target         map[string]any
 	config         map[string]any
 	selection      minecraftmarket.Selection
 	entries        []MinecraftModEntry
@@ -132,6 +142,7 @@ func (w *modTestWire) invoke(ctx context.Context, req *pb.InvokeRequest) (*pb.In
 		out.Output = modTestOutput(w.t, snap)
 	case instancewire.MinecraftModsList:
 		var got minecraftModTarget
+		w.target, _ = in["target"].(map[string]any)
 		if len(in) != 1 || !minecraftModDecode(in["target"], &got) || got != w.scope {
 			w.t.Fatal("清单未绑定原部署回执和当前修订", in)
 		}
@@ -144,7 +155,7 @@ func (w *modTestWire) invoke(ctx context.Context, req *pb.InvokeRequest) (*pb.In
 		var got minecraftModTarget
 		if !catalogRemoteID(catalogString(in, "requestId")) || !minecraftModDecode(in["target"], &got) || got != w.scope ||
 			in["snapshot"] != strings.Repeat("a", 64) || file["serverSide"] != true || file["required"] == nil || file["conflicts"] == nil ||
-			file["fileId"] != w.selection.FileID || file["loader"] != w.scope.Core || file["url"] != nil {
+			file["fileId"] != w.selection.FileID || file["loader"] != w.scope.Core || file["minecraftVersion"] != w.scope.MinecraftVersion || file["url"] != nil {
 			w.t.Fatal("准备票据参数不符合交接", in)
 		}
 		out.Output = modTestOutput(w.t, map[string]any{"ticketId": operationID(), "expiresInSeconds": 120})
@@ -205,6 +216,12 @@ func (w *modTestWire) cancel(_ context.Context, q *pb.CancelTaskRequest) (*pb.Ta
 
 func modTestFixture(t *testing.T, os, mode, core string) (*Service, Actor, Record, MinecraftModRequest, *modTestWire, *modTestCaps, *modTestInventory, *modTestMarket) {
 	t.Helper()
+	return modTestScopeFixture(t, os, mode, core, true)
+}
+
+// modTestScopeFixture 建立绑定了对应内置预设的实例；deployed 为 false 时不留原部署记录，按纯预设安装。
+func modTestScopeFixture(t *testing.T, os, mode, core string, deployed bool) (*Service, Actor, Record, MinecraftModRequest, *modTestWire, *modTestCaps, *modTestInventory, *modTestMarket) {
+	t.Helper()
 	ctx := t.Context()
 	s, _, a, old := steamFixture(t)
 	node, err := s.db.Node(ctx, old.NodeID)
@@ -220,27 +237,32 @@ func modTestFixture(t *testing.T, os, mode, core string) (*Service, Actor, Recor
 		dir = `D:\Game Servers\Minecraft`
 	}
 	r := Record{ID: operationID(), NodeID: node.ID, RemoteID: operationID(), Name: "重名实例", Mode: mode,
-		Provider: catalogProvider(mode), Version: 1, Revision: 2, WorkDir: dir}
+		Provider: catalogProvider(mode), Version: 1, Revision: 2, WorkDir: dir, GamePresetID: "builtin:" + core}
 	if err := s.put(ctx, r); err != nil {
 		t.Fatal(err)
 	}
 	op := steamOperation{SteamView: SteamView{OperationID: operationID(), NodeID: node.ID, Phase: "succeeded", TaskID: operationID(), InstanceID: r.ID, Action: minecraftInstall},
 		RemoteID: r.RemoteID, Provider: r.Provider, Directory: dir, Config: map[string]any{"mode": mode},
 		Minecraft: &minecraftOperation{Registration: node.Registration, Core: core, Version: "1.21.4", Build: "123"}}
-	b, err := json.Marshal(op)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.InsertSteamOperation(ctx, store.SteamRow{ID: op.OperationID, NodeID: node.ID, InstanceID: r.ID, OwnerID: a.User.ID, Status: "succeeded", Data: b}, nil, ""); err != nil {
-		t.Fatal(err)
+	if deployed {
+		b, err := json.Marshal(op)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.InsertSteamOperation(ctx, store.SteamRow{ID: op.OperationID, NodeID: node.ID, InstanceID: r.ID, OwnerID: a.User.ID, Status: "succeeded", Data: b}, nil, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	in := MinecraftModRequest{RequestID: operationID(), Selection: minecraftmarket.Selection{Source: "modrinth", ProjectID: "example", VersionID: "v123", FileID: strings.Repeat("f", 128)}}
 	file := minecraftmarket.Artifact{File: minecraftmarket.File{Name: "Example.jar", Size: 100}, ServerSide: true,
 		Algorithm: "sha256", Digest: strings.Repeat("b", 64), URL: "https://cdn.modrinth.com/data/example/versions/v123/Example.jar?ephemeral-fixture"}
 	market := &modTestMarket{Client: minecraftmarket.New(""), artifact: file}
 	w := &modTestWire{t: t, state: "stopped", counts: map[string]int{}, selection: in.Selection, entries: []MinecraftModEntry{},
-		scope:  minecraftModTarget{InstanceID: r.RemoteID, Revision: "3", DeploymentTaskID: op.TaskID, Mode: mode, Directory: dir, Core: core, MinecraftVersion: "1.21.4", Build: "123"},
+		scope:  minecraftModTarget{InstanceID: r.RemoteID, Revision: "3", Mode: mode, Directory: dir, Core: core, MinecraftVersion: "1.21.4"},
 		config: map[string]any{"mode": mode, "cwd": dir}}
+	if deployed {
+		w.scope.DeploymentTaskID, w.scope.Build = op.TaskID, "123"
+	}
 	w.deploy = &pb.TaskStatus{PluginId: instancewire.Minecraft, Action: instancewire.MinecraftDeploy, TaskId: op.TaskID,
 		RequestId: op.OperationID, State: pb.TaskState_TASK_STATE_SUCCEEDED, Output: modTestOutput(t, map[string]any{
 			"status": "deployed", "directory": dir, "core": core, "minecraftVersion": "1.21.4", "build": "123",
@@ -298,10 +320,10 @@ func TestMinecraftModsAssignedUsersAndOwnCancellation(t *testing.T) {
 			if v, err := s.MinecraftMaintenance(ctx, owner, r.ID); err != nil || !v.CanInstall || v.NodeID != r.NodeID {
 				t.Fatal("受配用户可预检原节点", v, err)
 			}
-			if v, err := s.SearchMinecraftMods(ctx, owner, r.ID, "modrinth", "Example"); err != nil || len(v) != 1 {
+			if v, err := s.SearchMinecraftMods(ctx, owner, r.ID, "modrinth", "Example", ""); err != nil || len(v) != 1 {
 				t.Fatal("受配用户可搜索", v, err)
 			}
-			if v, err := s.MinecraftModVersions(ctx, owner, r.ID, "modrinth", "example"); err != nil || len(v) != 1 {
+			if v, err := s.MinecraftModVersions(ctx, owner, r.ID, "modrinth", "example", ""); err != nil || len(v) != 1 {
 				t.Fatal("受配用户可查版本", v, err)
 			}
 			if v, err := s.InstallMinecraftMod(ctx, owner, r.ID, in); err != nil || v.Status != "queued" || !v.CanCancel {
@@ -710,4 +732,562 @@ func TestMinecraftModLegacyWriterRecoveryDoesNotReopenOtherUnknownResults(t *tes
 	if got, err := s.GetMinecraftModOperation(ctx, a, r.ID, in.RequestID); err != nil || got.Status != "needsReview" {
 		t.Fatal(got, err)
 	}
+}
+
+// modTestPresetPlugins 把节点插件升到按预设安装所需的最低配套版本。
+func modTestPresetPlugins(caps *modTestCaps, mode string) {
+	caps.minecraft = "0.2.3"
+	if mode == "docker" {
+		caps.docker = "0.2.19"
+	} else {
+		caps.native = "0.3.11"
+	}
+}
+
+func TestMinecraftModsMatchInstancePresetWithoutDeployment(t *testing.T) {
+	for _, tc := range []struct{ os, mode, core, folder string }{
+		{"linux", "native", "paper", "plugins"}, {"windows", "pty", "purpur", "plugins"}, {"linux", "native", "spigot", "plugins"},
+		{"linux", "pty", "leaves", "plugins"}, {"windows", "native", "pufferfish", "plugins"}, {"linux", "native", "folia", "plugins"},
+		{"windows", "native", "bukkit", "plugins"}, {"linux", "docker", "neoforge", "mods"}, {"windows", "pty", "fabric", "mods"},
+	} {
+		t.Run(tc.core+"/"+tc.mode, func(t *testing.T) {
+			ctx := t.Context()
+			s, a, r, in, w, caps, _, market := modTestScopeFixture(t, tc.os, tc.mode, tc.core, false)
+			modTestPresetPlugins(caps, tc.mode)
+			w.scope.MinecraftVersion = ""
+			if v, err := s.Detail(ctx, a, r.ID); err != nil || v.MinecraftCore != tc.core {
+				t.Fatal("详情须按实例预设给出加载器", v.MinecraftCore, err)
+			}
+			before, err := s.load(ctx, r.ID)
+			if err != nil || before.MinecraftModVersion != "" {
+				t.Fatal("手工实例起初没有记住版本", before.MinecraftModVersion, err)
+			}
+			pre, err := s.MinecraftMaintenance(ctx, a, r.ID)
+			if err != nil || !pre.Eligible || !pre.CanInstall || pre.Core != tc.core || pre.Folder != tc.folder || pre.MinecraftVersion != "" || pre.Build != "" ||
+				pre.Entries == nil || w.counts[instancewire.MinecraftModsList] != 1 {
+				t.Fatal("没有原部署记录也应按预设核实并列出目录", pre, err)
+			}
+			if _, ok := w.target["deploymentTaskId"]; ok {
+				t.Fatal("按预设安装不应向节点声明原部署任务", w.target)
+			}
+			if _, ok := w.target["build"]; ok {
+				t.Fatal("没有原部署时不向节点声明构建", w.target)
+			}
+			for name, call := range map[string]func() error{
+				"search":   func() error { _, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", ""); return err },
+				"versions": func() error { _, err := s.MinecraftModVersions(ctx, a, r.ID, "modrinth", "example", ""); return err },
+				"install":  func() error { _, err := s.InstallMinecraftMod(ctx, a, r.ID, in); return err },
+			} {
+				if err := call(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "目标 Minecraft 版本") {
+					t.Fatalf("%s 没有目标版本时须提示先选版本：%v", name, err)
+				}
+			}
+			if w.counts[instancewire.MinecraftModsPrepare] != 0 {
+				t.Fatal("没有目标版本不得领取写票据", w.counts)
+			}
+			if _, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", "1.21 1/x"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "格式无效") {
+				t.Fatal("显式版本格式无效须拒绝", err)
+			}
+			const version = "1.21.1"
+			w.scope.MinecraftVersion = version
+			if v, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", version); err != nil || len(v) != 1 ||
+				market.target != (minecraftmarket.Target{Core: tc.core, MinecraftVersion: version}) {
+				t.Fatal("搜索须使用显式版本和预设核心", v, market.target, err)
+			}
+			if v, err := s.MinecraftModVersions(ctx, a, r.ID, "modrinth", "example", version); err != nil || len(v) != 1 ||
+				market.target != (minecraftmarket.Target{Core: tc.core, MinecraftVersion: version}) {
+				t.Fatal("版本查询须使用显式版本和预设核心", v, market.target, err)
+			}
+			in.MinecraftVersion = version
+			got, err := s.InstallMinecraftMod(ctx, a, r.ID, in)
+			if err != nil || got.Status != "queued" || got.MinecraftVersion != version || got.TaskID != w.install.TaskId ||
+				market.target != (minecraftmarket.Target{Core: tc.core, MinecraftVersion: version}) || !w.secretAtTicket {
+				t.Fatal("按预设安装须带目标版本派发到原节点", got, market.target, err)
+			}
+			saved, err := s.load(ctx, r.ID)
+			if err != nil || saved.MinecraftModVersion != version || saved.Version != before.Version || saved.GamePresetID != "builtin:"+tc.core {
+				t.Fatal("安装所选版本须记入实例且不改变策略版本", saved.MinecraftModVersion, saved.Version, err)
+			}
+			row, err := s.db.MinecraftModOperation(ctx, in.RequestID)
+			if err != nil || strings.Contains(string(row.Data), `"deploymentTaskId"`) || strings.Contains(string(row.Data), `"build"`) ||
+				strings.Contains(string(row.Data), "ephemeral-fixture") {
+				t.Fatal("原操作不应持久化空的部署绑定或下载地址", err)
+			}
+			op, err := decodeMinecraftMod(row)
+			if err != nil || op.Target != w.scope || op.MinecraftVersion != version {
+				t.Fatal("原操作须保存按预设解析出的目标", op.Target, err)
+			}
+			if pre, err = s.MinecraftMaintenance(ctx, a, r.ID); err != nil || pre.MinecraftVersion != version || pre.Build != "" || pre.Core != tc.core ||
+				len(pre.Operations) != 1 || pre.Operations[0].MinecraftVersion != version {
+				t.Fatal("再次预检须默认带回已记住的版本", pre.MinecraftVersion, err)
+			}
+			if v, err := s.InstallMinecraftMod(ctx, a, r.ID, in); err != nil || v.TaskID != w.install.TaskId || w.counts[instancewire.MinecraftModsInstall] != 1 {
+				t.Fatal("同输入重入须返回原操作", v, err)
+			}
+		})
+	}
+}
+
+func TestMinecraftModsPresetModeRequiresNewerNodePlugins(t *testing.T) {
+	for _, mode := range []string{"native", "pty", "docker"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			s, a, r, in, w, caps, _, _ := modTestScopeFixture(t, "linux", mode, "purpur", false)
+			w.scope.MinecraftVersion = ""
+			in.MinecraftVersion = "1.21.1"
+			if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || v.Core != "purpur" || !strings.Contains(v.Reason, "0.2.3") ||
+				w.counts[instancewire.MinecraftModsList] != 0 {
+				t.Fatal("0.2.0 节点须提示升级 minecraft.deployment", v, err)
+			}
+			if _, err := s.InstallMinecraftMod(ctx, a, r.ID, in); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "0.2.3") {
+				t.Fatal("旧节点不能按预设安装", err)
+			}
+			caps.minecraft = "0.2.3"
+			plugin, old, current := "process.docker 0.2.19", "", ""
+			if mode == "docker" {
+				old, current = "0.2.14", "0.2.19"
+			} else {
+				// 原生与 PTY 依赖 process.native 处理仅运行方式的维护检查。
+				plugin, old, current = "process.native 0.3.11", "0.3.10", "0.3.11"
+				caps.native = old
+			}
+			if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || !strings.Contains(v.Reason, plugin) ||
+				w.counts[instancewire.MinecraftModsList] != 0 {
+				t.Fatalf("%s 实例在 %s 上须提示升级 %s：%+v", mode, old, plugin, v)
+			}
+			if _, err := s.InstallMinecraftMod(ctx, a, r.ID, in); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), plugin) ||
+				w.counts[instancewire.MinecraftModsPrepare] != 0 {
+				t.Fatal("配套插件未达标时不能按预设安装", err)
+			}
+			if mode == "docker" {
+				caps.docker = current
+			} else {
+				caps.native = current
+			}
+			if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || !v.CanInstall || v.Build != "" || v.MinecraftVersion != "" {
+				t.Fatal("配套插件满足后可按预设安装", v, err)
+			}
+			w.scope.MinecraftVersion = "1.21.1"
+			if got, err := s.InstallMinecraftMod(ctx, a, r.ID, in); err != nil || got.Status != "queued" || got.MinecraftVersion != "1.21.1" {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
+
+func TestMinecraftModsRejectUnsupportedInstancePreset(t *testing.T) {
+	for _, preset := range []string{"", "builtin:minecraft-java", "builtin:sponge", "builtin:mohist", "builtin:bungeecord", "builtin:velocity",
+		"builtin:geyser", "builtin:mcdr", "builtin:minecraft-bedrock", "builtin:bds", "builtin:terraria", "builtin:hytale", "local:paper", "builtin:unknown"} {
+		t.Run(preset, func(t *testing.T) {
+			ctx := t.Context()
+			s, a, r, in, w, _, _, _ := modTestScopeFixture(t, "linux", "native", "paper", false)
+			r.GamePresetID = preset
+			if err := s.put(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if v, err := s.Detail(ctx, a, r.ID); err != nil || v.MinecraftCore != "" || v.GamePresetID != preset {
+				t.Fatal("不匹配的预设不显示模组入口核心", v.MinecraftCore, err)
+			}
+			v, err := s.MinecraftMaintenance(ctx, a, r.ID)
+			if err != nil || v.Eligible || v.CanInstall || v.Core != "" || v.Folder != "" || !strings.Contains(v.Reason, "预设") ||
+				w.counts[instancewire.MinecraftModsList] != 0 {
+				t.Fatal("不匹配的预设须说明先绑定预设且不查询目录", v, err)
+			}
+			if _, err := s.InstallMinecraftMod(ctx, a, r.ID, in); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "预设") ||
+				w.counts[instancewire.MinecraftModsPrepare] != 0 {
+				t.Fatal("不匹配的预设不能安装", err)
+			}
+			if _, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", "1.21.1"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "预设") {
+				t.Fatal("不匹配的预设不能搜索", err)
+			}
+			if _, err := s.MinecraftModVersions(ctx, a, r.ID, "modrinth", "example", "1.21.1"); !errors.Is(err, ErrInvalid) {
+				t.Fatal("不匹配的预设不能查询版本", err)
+			}
+			if w.counts[instancewire.MinecraftModsList]+w.counts[instancewire.MinecraftModsPrepare] != 0 {
+				t.Fatal("不匹配的预设不应访问节点", w.counts)
+			}
+		})
+	}
+}
+
+func TestMinecraftModsDeploymentRecordIsOnlyAReference(t *testing.T) {
+	ctx := t.Context()
+	t.Run("原部署核心与预设不同", func(t *testing.T) {
+		s, a, r, in, w, caps, _, market := modTestScopeFixture(t, "linux", "native", "paper", true)
+		r.GamePresetID = "builtin:purpur"
+		if err := s.put(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		w.scope.Core, w.scope.DeploymentTaskID, w.scope.Build, w.scope.MinecraftVersion = "purpur", "", "", ""
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || v.Core != "purpur" || v.Build != "" || !strings.Contains(v.Reason, "0.2.3") {
+			t.Fatal("原部署与预设不符时按预设运行并要求新插件", v, err)
+		}
+		modTestPresetPlugins(caps, "native")
+		w.scope.MinecraftVersion = "1.20.6"
+		in.MinecraftVersion = "1.20.6"
+		if got, err := s.InstallMinecraftMod(ctx, a, r.ID, in); err != nil || got.Status != "queued" ||
+			market.target != (minecraftmarket.Target{Core: "purpur", MinecraftVersion: "1.20.6"}) {
+			t.Fatal("不借用其他核心原部署的版本和构建", got, market.target, err)
+		}
+		if saved, err := s.load(ctx, r.ID); err != nil || saved.MinecraftModVersion != "1.20.6" {
+			t.Fatal("按预设安装后须记住所选版本", saved.MinecraftModVersion, err)
+		}
+	})
+	t.Run("原部署回执无法核实", func(t *testing.T) {
+		s, a, r, _, w, caps, _, _ := modTestScopeFixture(t, "linux", "native", "fabric", true)
+		w.deploy.State = pb.TaskState_TASK_STATE_FAILED
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || !strings.Contains(v.Reason, "0.2.3") || !strings.Contains(v.Reason, "未能核实原 Minecraft 部署回执") {
+			t.Fatal("旧节点不能沿用无法核实的原部署", v, err)
+		}
+		modTestPresetPlugins(caps, "native")
+		w.scope.DeploymentTaskID, w.scope.Build, w.scope.MinecraftVersion = "", "", ""
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || !v.CanInstall || v.Build != "" || v.MinecraftVersion != "" || v.Folder != "mods" {
+			t.Fatal("新节点不因原部署无法核实而阻断", v, err)
+		}
+		if _, ok := w.target["deploymentTaskId"]; ok {
+			t.Fatal("未沿用原部署时不得把其任务号交给节点", w.target)
+		}
+	})
+	t.Run("原部署目录与当前工作目录不符", func(t *testing.T) {
+		s, a, r, _, w, caps, _, _ := modTestScopeFixture(t, "linux", "native", "paper", true)
+		w.config["cwd"] = "/srv/moved"
+		r.WorkDir = "/srv/moved"
+		if err := s.put(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		w.scope.Directory = "/srv/moved"
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || !strings.Contains(v.Reason, "0.2.3") {
+			t.Fatal("旧节点仍要求原部署目录一致", v, err)
+		}
+		modTestPresetPlugins(caps, "native")
+		w.scope.DeploymentTaskID, w.scope.Build, w.scope.MinecraftVersion = "", "", ""
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || !v.CanInstall || v.Build != "" || w.target["directory"] != "/srv/moved" {
+			t.Fatal("新节点按实例当前工作目录运行", v, err)
+		}
+	})
+	for _, tc := range []struct{ name, workDir, cwd, reason string }{
+		{"没有工作目录", "", "/srv/game", "工作目录"},
+		{"工作目录与运行配置不符", "/srv/game", "/srv/other", "工作目录"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, a, r, _, w, caps, _, _ := modTestScopeFixture(t, "linux", "native", "paper", false)
+			modTestPresetPlugins(caps, "native")
+			r.WorkDir, w.config["cwd"] = tc.workDir, tc.cwd
+			if err := s.put(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || v.Core != "paper" || v.Folder != "plugins" ||
+				!strings.Contains(v.Reason, tc.reason) || w.counts[instancewire.MinecraftModsList] != 0 {
+				t.Fatal("没有可核实的工作目录须说明原因", v, err)
+			}
+		})
+	}
+	t.Run("Docker 数据挂载不是登记的工作目录", func(t *testing.T) {
+		s, a, r, _, w, caps, _, _ := modTestScopeFixture(t, "linux", "docker", "paper", false)
+		modTestPresetPlugins(caps, "docker")
+		w.config["mounts"] = []any{map[string]any{"source": "/srv/other", "target": "/data"}}
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || !strings.Contains(v.Reason, "工作目录") {
+			t.Fatal("Docker 须核对 /data 挂载来源", v, err)
+		}
+	})
+}
+
+func TestMinecraftModsPresetOperationRecoversCancelsAndReadsWithoutDeployment(t *testing.T) {
+	for _, mode := range []string{"native", "docker"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			s, a, r, in, w, caps, _, _ := modTestScopeFixture(t, "linux", mode, "forge", false)
+			modTestPresetPlugins(caps, mode)
+			w.scope.MinecraftVersion, in.MinecraftVersion = "1.20.1", "1.20.1"
+			a.ViaMCP = true
+			w.loseReply = true
+			view, err := s.InstallMinecraftMod(ctx, a, r.ID, in)
+			if err != nil || view.Status != "needsReview" || view.TaskID != "" || view.MinecraftVersion != "1.20.1" {
+				t.Fatal(view, err)
+			}
+			if _, err := s.InstallMinecraftMod(ctx, a, r.ID, in); err != nil || w.counts[instancewire.MinecraftModsInstall] != 1 {
+				t.Fatal("同输入应返回原操作", err)
+			}
+			w.install.State = pb.TaskState_TASK_STATE_SUCCEEDED
+			w.install.Output = modTestOutput(t, map[string]any{"status": "installed", "taskId": w.install.TaskId})
+			// 模拟面板重启：新服务按原号读取回执不足的原任务，再另行查证，不重发安装。
+			fresh := New(s.db, s.wire, s.history, nil)
+			for range 2 {
+				if err := fresh.reconcileMinecraftMod(ctx, in.RequestID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := fresh.GetMinecraftModOperation(ctx, a, r.ID, in.RequestID)
+			if err != nil || got.Status != "installed" || got.Installed == nil || got.Installed.SHA256 != strings.Repeat("b", 64) ||
+				got.MinecraftVersion != "1.20.1" || w.counts[instancewire.MinecraftModsInstall] != 1 || w.counts[instancewire.MinecraftModsReconcile] != 1 {
+				t.Fatal("没有部署绑定也能按原号查证落盘", got, err)
+			}
+			second := in
+			second.RequestID, second.FileID = operationID(), strings.Repeat("e", 128)
+			w.loseReply = false
+			w.selection = second.Selection
+			if got, err := s.InstallMinecraftMod(ctx, a, r.ID, second); err != nil || got.Status != "queued" || !got.CanCancel {
+				t.Fatal("第二次安装可按原号取消", got, err)
+			}
+			if got, err := s.CancelMinecraftMod(ctx, a, r.ID, second.RequestID); err != nil || !got.CancelRequested {
+				t.Fatal("取消须写入原节点任务", got, err)
+			}
+			w.install.State = pb.TaskState_TASK_STATE_CANCELLED
+			if err := s.reconcileMinecraftMod(ctx, second.RequestID); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.GetMinecraftModOperation(ctx, a, r.ID, second.RequestID); err != nil || got.Status != "canceled" || got.TaskID != w.install.TaskId {
+				t.Fatal("取消终态按原任务确认", got, err)
+			}
+			if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || len(v.Operations) != 2 || !v.CanInstall {
+				t.Fatal("已结操作不阻断后续安装", v.Operations, err)
+			}
+		})
+	}
+}
+
+func TestMinecraftModsExplicitOtherVersionDropsDeploymentBinding(t *testing.T) {
+	ctx := t.Context()
+	s, a, r, in, w, caps, _, market := modTestFixture(t, "linux", "native", "fabric")
+	deploymentTask := w.scope.DeploymentTaskID
+	in.MinecraftVersion = "1.20.1"
+	// 未指定或指定与原部署相同的版本时沿用原部署，0.2.2 节点照旧可用。
+	if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || !v.CanInstall || v.Build != "123" || v.MinecraftVersion != "1.21.4" {
+		t.Fatal("未指定其他版本时仍沿用原部署", v, err)
+	}
+	if _, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", "1.21.4"); err != nil || w.target["deploymentTaskId"] != deploymentTask {
+		t.Fatal("指定与原部署相同的版本仍沿用原部署绑定", w.target, err)
+	}
+	for name, call := range map[string]func() error{
+		"search": func() error {
+			_, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", in.MinecraftVersion)
+			return err
+		},
+		"versions": func() error {
+			_, err := s.MinecraftModVersions(ctx, a, r.ID, "modrinth", "example", in.MinecraftVersion)
+			return err
+		},
+		"install": func() error { _, err := s.InstallMinecraftMod(ctx, a, r.ID, in); return err },
+	} {
+		if err := call(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "0.2.3") || !strings.Contains(err.Error(), "与原部署不同") {
+			t.Fatalf("%s 指定其他版本时不得借原部署绑定绕过预设能力门：%v", name, err)
+		}
+	}
+	if w.counts[instancewire.MinecraftModsPrepare] != 0 || w.counts[instancewire.MinecraftModsInstall] != 0 {
+		t.Fatal("指定其他版本时不得带着原部署任务号领取票据", w.counts)
+	}
+	// 新节点按预设分支安装：目标不携带原部署任务号和构建，目录取实例工作目录。
+	modTestPresetPlugins(caps, "native")
+	w.scope.MinecraftVersion, w.scope.DeploymentTaskID, w.scope.Build = "1.20.1", "", ""
+	if _, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", in.MinecraftVersion); err != nil ||
+		market.target != (minecraftmarket.Target{Core: "fabric", MinecraftVersion: "1.20.1"}) {
+		t.Fatal("搜索须按预设分支使用指定版本", market.target, err)
+	}
+	if _, err := s.MinecraftModVersions(ctx, a, r.ID, "modrinth", "example", in.MinecraftVersion); err != nil ||
+		market.target != (minecraftmarket.Target{Core: "fabric", MinecraftVersion: "1.20.1"}) ||
+		w.target["deploymentTaskId"] != nil || w.target["build"] != nil || w.target["directory"] != r.WorkDir {
+		t.Fatal("版本查询须按预设分支核对实例工作目录，不携带原部署绑定", market.target, w.target, err)
+	}
+	got, err := s.InstallMinecraftMod(ctx, a, r.ID, in)
+	if err != nil || got.Status != "queued" || got.MinecraftVersion != "1.20.1" || market.target.Core != "fabric" {
+		t.Fatal("指定其他版本须按预设分支安装", got, market.target, err)
+	}
+	if saved, err := s.load(ctx, r.ID); err != nil || saved.MinecraftModVersion != "1.20.1" {
+		t.Fatal("按预设分支安装后记住所选版本", saved.MinecraftModVersion, err)
+	}
+	row, err := s.db.MinecraftModOperation(ctx, in.RequestID)
+	if err != nil || strings.Contains(string(row.Data), `"deploymentTaskId"`) || strings.Contains(string(row.Data), `"build"`) {
+		t.Fatal("原操作不得保存与指定版本矛盾的原部署绑定", err)
+	}
+}
+
+func TestMinecraftModsBlockedWhileDeletingOrWithoutRemoteInstance(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		mutate       func(*Record)
+	}{
+		{"删除中", "正在删除", func(r *Record) { r.Deleting = true }},
+		{"没有有效远端实例", "尚未关联", func(r *Record) { r.RemoteID = "not-a-uuid" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			s, a, r, in, w, _, _, _ := modTestFixture(t, "linux", "native", "fabric")
+			// 先留下一条未结的原操作：阻断安装后仍须能按原编号查证。
+			if got, err := s.InstallMinecraftMod(ctx, a, r.ID, in); err != nil || got.Status != "queued" {
+				t.Fatal(got, err)
+			}
+			current, err := s.load(ctx, r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			originalRemote := current.RemoteID
+			tc.mutate(&current)
+			data, err := json.Marshal(current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 直接改写库内记录：面板不允许经正常入口把实例改成无效的远端编号。
+			if err := s.db.UpdateInstance(ctx, current.ID, current.NodeID, current.Provider, originalRemote, data); err != nil {
+				t.Fatal(err)
+			}
+			calls := modTestCalls(w)
+			v, err := s.MinecraftMaintenance(ctx, a, r.ID)
+			if err != nil || v.Eligible || v.CanInstall || !strings.Contains(v.Reason, tc.reason) || modTestCalls(w) != calls {
+				t.Fatal("删除中或没有有效远端实例须提前阻断且不访问节点", v, err)
+			}
+			for name, call := range map[string]func() error{
+				"search": func() error {
+					_, err := s.SearchMinecraftMods(ctx, a, r.ID, "modrinth", "Example", "1.21.4")
+					return err
+				},
+				"versions": func() error {
+					_, err := s.MinecraftModVersions(ctx, a, r.ID, "modrinth", "example", "1.21.4")
+					return err
+				},
+				"install": func() error {
+					other := in
+					other.RequestID = operationID()
+					_, err := s.InstallMinecraftMod(ctx, a, r.ID, other)
+					return err
+				},
+			} {
+				if err := call(); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.reason) {
+					t.Fatalf("%s 须被阻断并说明原因：%v", name, err)
+				}
+			}
+			if modTestCalls(w) != calls {
+				t.Fatal("被阻断的实例不得访问节点或领取票据", w.counts)
+			}
+			if got, err := s.GetMinecraftModOperation(ctx, a, r.ID, in.RequestID); err != nil || got.Status != "queued" {
+				t.Fatal("既有原操作仍可按原编号查证", got, err)
+			}
+			if v, err = s.MinecraftMaintenance(ctx, a, r.ID); err != nil || len(v.Operations) != 1 || v.Operations[0].OperationID != in.RequestID {
+				t.Fatal("预检仍返回既有原操作列表", v.Operations, err)
+			}
+		})
+	}
+}
+
+func modTestCalls(w *modTestWire) int {
+	total := 0
+	for _, n := range w.counts {
+		total += n
+	}
+	return total
+}
+
+// modTestBlockSnapshot 让详情读取节点快照的那次调用停住，模拟它持有实例锁等待节点期间发生并发写入。
+func modTestBlockSnapshot(w *modTestWire) (arrived, release chan struct{}) {
+	arrived, release = make(chan struct{}, 1), make(chan struct{})
+	var first sync.Once
+	w.onInvoke = func(action string) {
+		if action != "instance.get" {
+			return
+		}
+		mine := false
+		first.Do(func() { mine = true })
+		if !mine {
+			return
+		}
+		arrived <- struct{}{}
+		<-release
+	}
+	return arrived, release
+}
+
+func TestMinecraftModsRememberedVersionSurvivesDetailWriteBack(t *testing.T) {
+	t.Run("版本记忆先于详情整行回写落库", func(t *testing.T) {
+		ctx := t.Context()
+		s, a, r, _, w, caps, _, _ := modTestScopeFixture(t, "linux", "native", "paper", false)
+		modTestPresetPlugins(caps, "native")
+		if _, err := s.Detail(ctx, a, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		arrived, release := modTestBlockSnapshot(w)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.Detail(ctx, a, r.ID)
+			done <- err
+		}()
+		<-arrived
+		// 详情已读取旧记录且尚未回写：此刻安装流程记下的版本不能被随后的旧记录覆盖。
+		if err := s.db.RememberMinecraftModVersion(ctx, r.ID, "1.21.1"); err != nil {
+			t.Fatal(err)
+		}
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := s.load(ctx, r.ID); err != nil || saved.MinecraftModVersion != "1.21.1" {
+			t.Fatal("详情整行回写不得丢失并发写入的版本记忆", saved.MinecraftModVersion, err)
+		}
+	})
+	t.Run("详情回写着过期旧版本时不回退新记住的版本", func(t *testing.T) {
+		ctx := t.Context()
+		s, a, r, _, w, caps, _, _ := modTestScopeFixture(t, "linux", "native", "paper", false)
+		modTestPresetPlugins(caps, "native")
+		if err := s.db.RememberMinecraftModVersion(ctx, r.ID, "1.20.1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Detail(ctx, a, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		arrived, release := modTestBlockSnapshot(w)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.Detail(ctx, a, r.ID)
+			done <- err
+		}()
+		<-arrived
+		// 详情读到的是 1.20.1；此刻安装流程把记住的版本更新为 1.21.1。
+		if err := s.db.RememberMinecraftModVersion(ctx, r.ID, "1.21.1"); err != nil {
+			t.Fatal(err)
+		}
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := s.load(ctx, r.ID); err != nil || saved.MinecraftModVersion != "1.21.1" {
+			t.Fatal("详情带着过期旧版本回写时不得回退新记住的版本", saved.MinecraftModVersion, err)
+		}
+		w.scope.MinecraftVersion = "1.21.1"
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.MinecraftVersion != "1.21.1" {
+			t.Fatal("再次预检须带回最新记住的版本", v.MinecraftVersion, err)
+		}
+	})
+	t.Run("安装与详情读取并发", func(t *testing.T) {
+		ctx := t.Context()
+		s, a, r, in, w, caps, _, _ := modTestScopeFixture(t, "linux", "native", "paper", false)
+		modTestPresetPlugins(caps, "native")
+		in.MinecraftVersion, w.scope.MinecraftVersion = "1.21.1", "1.21.1"
+		// 先提交一次节点观察，避免修订号变化让并发安装因版本核对失败。
+		if _, err := s.Detail(ctx, a, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		arrived, release := modTestBlockSnapshot(w)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.Detail(ctx, a, r.ID)
+			done <- err
+		}()
+		<-arrived
+		installed := make(chan error, 1)
+		go func() {
+			_, err := s.InstallMinecraftMod(ctx, a, r.ID, in)
+			installed <- err
+		}()
+		close(release)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-installed; err != nil {
+			t.Fatal("与详情并发的安装应正常受理", err)
+		}
+		if saved, err := s.load(ctx, r.ID); err != nil || saved.MinecraftModVersion != "1.21.1" || w.counts[instancewire.MinecraftModsInstall] != 1 {
+			t.Fatal("并发详情同步不得丢失安装记下的版本", saved.MinecraftModVersion, w.counts, err)
+		}
+		if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.MinecraftVersion != "1.21.1" {
+			t.Fatal("再次预检须带回已记住的版本", v.MinecraftVersion, err)
+		}
+	})
 }

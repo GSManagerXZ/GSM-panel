@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -153,13 +154,25 @@ func (c *Client) Resolve(ctx context.Context, target Target, selection Selection
 	return c.resolveModrinth(ctx, target, selection)
 }
 
+// pluginCores 与 modCores 列出可按实例预设匹配、并能从官方市场安装的加载器；
+// 插件类写入 plugins/，模组类写入 mods/。其他核心不支持市场安装。
+var (
+	pluginCores = []string{"paper", "spigot", "bukkit", "purpur", "folia", "leaves", "pufferfish"}
+	modCores    = []string{"fabric", "forge", "neoforge"}
+)
+
+func IsPluginCore(core string) bool { return slices.Contains(pluginCores, core) }
+
+func IsValidCore(core string) bool { return IsPluginCore(core) || slices.Contains(modCores, core) }
+
+// ValidMinecraftVersion 只核对市场查询接受的版本记号，不推断或补全版本。
+func ValidMinecraftVersion(version string) bool { return token(version, "._+-") }
+
 func (c *Client) validate(target Target, source string) (string, error) {
-	switch target.Core {
-	case "paper", "fabric", "forge":
-	default:
-		return "", invalid("目标核心不支持市场安装，请选择 Paper、Fabric 或 Forge 实例")
+	if !IsValidCore(target.Core) {
+		return "", invalid("目标核心不支持市场安装，请选择 Paper、Spigot、Bukkit、Purpur、Folia、Leaves、Pufferfish、Fabric、Forge 或 NeoForge 实例")
 	}
-	if !token(target.MinecraftVersion, "._+-") {
+	if !ValidMinecraftVersion(target.MinecraftVersion) {
 		return "", invalid("目标 Minecraft 版本未核实或格式无效")
 	}
 	switch strings.ToLower(strings.TrimSpace(source)) {

@@ -385,3 +385,188 @@ func TestResolveRejectsCrossProjectAndInvalidSelections(t *testing.T) {
 		t.Fatalf("跨项目版本未被拒绝：%v", err)
 	}
 }
+
+func TestMarketLoaderClassesAndPresetMapping(t *testing.T) {
+	for core, plugin := range map[string]bool{
+		"paper": true, "spigot": true, "bukkit": true, "purpur": true, "folia": true, "leaves": true, "pufferfish": true,
+		"fabric": false, "forge": false, "neoforge": false,
+	} {
+		if !IsValidCore(core) || IsPluginCore(core) != plugin {
+			t.Errorf("%s 的加载器类别错误", core)
+		}
+	}
+	for _, core := range []string{"", "vanilla", "quilt", "Paper", "mohist", "sponge", "builtin:paper"} {
+		if IsValidCore(core) || IsPluginCore(core) {
+			t.Errorf("%q 不应被当作可安装的加载器", core)
+		}
+		if _, err := New("").Search(context.Background(), Target{core, "1.21.4"}, "", "Example"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "NeoForge") {
+			t.Errorf("%s 应提示支持的全部加载器：%v", core, err)
+		}
+	}
+	for version, ok := range map[string]bool{"1.21.11": true, "1.12.2": true, "26.1": true, "1.21.x": true, "1.21 1": false, "": false, "../1": false} {
+		if ValidMinecraftVersion(version) != ok {
+			t.Errorf("版本记号 %q 的判定错误", version)
+		}
+	}
+}
+
+func TestMarketQueriesEveryPresetLoader(t *testing.T) {
+	for _, core := range []string{"paper", "spigot", "bukkit", "purpur", "folia", "leaves", "pufferfish", "fabric", "forge", "neoforge"} {
+		t.Run(core, func(t *testing.T) {
+			plugin, loader := IsPluginCore(core), core
+			if core == "leaves" || core == "pufferfish" {
+				loader = "paper"
+			}
+			cfLoader := map[string]string{"forge": "1", "fabric": "4", "neoforge": "6"}[core]
+			class := "6"
+			if plugin {
+				class = "5"
+			}
+			c := localMarket(t, testKey, func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				switch r.URL.Path {
+				case "/v2/search":
+					facets := q.Get("facets")
+					for _, facet := range []string{"versions:1.21.4", "categories:" + loader} {
+						if !strings.Contains(facets, `"`+facet+`"`) {
+							t.Errorf("%s 搜索缺少过滤条件 %s", core, facet)
+						}
+					}
+					typ := "project_type:mod"
+					if plugin {
+						typ = "project_type:plugin"
+					}
+					if !strings.Contains(facets, `"`+typ+`"`) || strings.Contains(facets, "environment:server_only") == plugin {
+						t.Errorf("%s 搜索的项目类型或环境过滤错误：%s", core, facets)
+					}
+					respondJSON(t, w, map[string]any{"hits": []any{}})
+				case "/v2/project/project1/version":
+					if q.Get("loaders") != `["`+loader+`"]` || q.Get("game_versions") != `["1.21.4"]` {
+						t.Errorf("%s 发行查询未按目标加载器限制：%s", core, q)
+					}
+					respondJSON(t, w, []modrinthVersion{})
+				case "/v1/mods/search", "/v1/mods/10/files":
+					if r.URL.Path == "/v1/mods/search" && (q.Get("classId") != class || q.Get("modLoaderType") != cfLoader) ||
+						r.URL.Path == "/v1/mods/10/files" && (q.Get("classId") != "" || q.Get("modLoaderType") != cfLoader) || q.Get("gameVersion") != "1.21.4" {
+						t.Errorf("%s 的 CurseForge 查询未限制分类或加载器：%s", core, q)
+					}
+					respondJSON(t, w, map[string]any{"data": []any{}})
+				default:
+					t.Errorf("意外请求：%s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			})
+			ctx := context.Background()
+			target := Target{core, "1.21.4"}
+			if _, err := c.Search(ctx, target, Modrinth, "Example"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.Search(ctx, target, CurseForge, "Example"); err != nil {
+				t.Fatal(err)
+			}
+			var releases []modrinthVersion
+			if err := c.get(ctx, Modrinth, "查询发行版本", "/project/project1/version", url.Values{
+				"loaders": {`["` + loader + `"]`}, "game_versions": {`["1.21.4"]`},
+			}, &releases); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestModrinthCompatibilityForPresetLoaders(t *testing.T) {
+	release := func(loaders []string, environment string) modrinthVersion {
+		return modrinthVersion{Status: "listed", Environment: environment, Loaders: loaders, GameVersions: []string{"1.21.4"}, Dependencies: []modrinthDependency{}}
+	}
+	for _, tt := range []struct {
+		name    string
+		target  Target
+		release modrinthVersion
+		ok      bool
+	}{
+		{"purpur plugin", Target{"purpur", "1.21.4"}, release([]string{"purpur"}, ""), true},
+		{"purpur unknown environment", Target{"purpur", "1.21.4"}, release([]string{"purpur"}, "unknown"), true},
+		{"purpur is not paper", Target{"purpur", "1.21.4"}, release([]string{"paper", "spigot"}, "client_and_server"), false},
+		{"spigot plugin", Target{"spigot", "1.21.4"}, release([]string{"spigot", "bukkit"}, ""), true},
+		{"bukkit plugin", Target{"bukkit", "1.21.4"}, release([]string{"bukkit"}, ""), true},
+		{"folia plugin", Target{"folia", "1.21.4"}, release([]string{"folia", "paper"}, ""), true},
+		{"folia rejects paper only", Target{"folia", "1.21.4"}, release([]string{"paper"}, ""), false},
+		{"leaves own tag", Target{"leaves", "1.21.4"}, release([]string{"leaves"}, ""), true},
+		{"leaves paper tag", Target{"leaves", "1.21.4"}, release([]string{"paper"}, ""), true},
+		{"pufferfish paper tag", Target{"pufferfish", "1.21.4"}, release([]string{"paper"}, "unknown"), true},
+		{"pufferfish rejects spigot", Target{"pufferfish", "1.21.4"}, release([]string{"spigot"}, ""), false},
+		{"leaves client only", Target{"leaves", "1.21.4"}, release([]string{"paper"}, "client_only"), false},
+		{"leaves singleplayer", Target{"leaves", "1.21.4"}, release([]string{"paper"}, "singleplayer_only"), false},
+		{"neoforge mod", Target{"neoforge", "1.21.4"}, release([]string{"neoforge"}, "server_only"), true},
+		{"neoforge is not forge", Target{"neoforge", "1.21.4"}, release([]string{"forge"}, "server_only"), false},
+		{"neoforge missing environment", Target{"neoforge", "1.21.4"}, release([]string{"neoforge"}, ""), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			blockers := modrinthCompatibility(tt.target, tt.release)
+			if tt.ok && len(blockers) != 0 || !tt.ok && len(blockers) == 0 {
+				t.Fatalf("阻塞原因 = %q", strings.Join(blockers, "，"))
+			}
+			for _, artifact := range modrinthArtifacts(tt.target, tt.release, nil) {
+				if artifact.ServerSide != tt.ok {
+					t.Fatalf("服务端可用 = %v，阻塞 = %q", artifact.ServerSide, strings.Join(artifact.Blockers, "，"))
+				}
+			}
+		})
+	}
+}
+
+func TestModrinthPluginProjectTypesForPresetLoaders(t *testing.T) {
+	for _, core := range []string{"spigot", "bukkit", "purpur", "folia", "leaves", "pufferfish", "neoforge", "fabric", "forge"} {
+		for projectType, ok := range map[string]bool{"mod": true, "plugin": IsPluginCore(core), "resourcepack": false} {
+			c := localMarket(t, "", func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v2/project/project1/version" {
+					respondJSON(t, w, []modrinthVersion{})
+					return
+				}
+				respondJSON(t, w, map[string]string{"id": "project1", "project_type": projectType, "status": "approved"})
+			})
+			_, err := c.Versions(context.Background(), Target{core, "1.21.4"}, Modrinth, "project1")
+			if got := err == nil; got != ok {
+				t.Errorf("%s 接受 %s 项目 = %v：%v", core, projectType, got, err)
+			}
+		}
+	}
+}
+
+func TestCurseForgeMetadataRecognizesPresetLoaders(t *testing.T) {
+	project := curseForgeProject{ID: 10, GameID: curseForgeMinecraft, ClassID: 6, AllowDistribution: new(true)}
+	for _, tt := range []struct {
+		core     string
+		versions []string
+		ok       bool
+	}{
+		{"neoforge", []string{"1.21.4", "NeoForge"}, true},
+		{"neoforge", []string{"1.21.4", "Forge"}, false},
+		{"forge", []string{"1.20.1", "Forge"}, true},
+		{"fabric", []string{"1.20.1", "Fabric"}, true},
+		{"purpur", []string{"1.21.4", "Purpur"}, true},
+		{"purpur", []string{"1.21.4", "Paper", "Spigot"}, false},
+		{"spigot", []string{"1.21.4", "Spigot"}, true},
+		{"bukkit", []string{"1.21.4", "Bukkit"}, true},
+		{"folia", []string{"1.21.4", "Folia"}, true},
+		{"leaves", []string{"1.21.4", "Leaves"}, true},
+		{"leaves", []string{"1.21.4", "Paper"}, true},
+		{"pufferfish", []string{"1.21.4", "Paper"}, true},
+		{"pufferfish", []string{"1.21.4", "Purpur"}, false},
+	} {
+		file := curseForgeMetadata(Target{tt.core, "1.21.4"}, project, curseForgeFile{GameVersions: tt.versions, Available: true})
+		if got := !slices.Contains(file.Blockers, "CurseForge 官方元数据未明确标记目标加载器"); got != tt.ok {
+			t.Errorf("%s 识别 %v = %v：%q", tt.core, tt.versions, got, file.Blockers)
+		}
+	}
+	for core, class := range map[string]int{"paper": 5, "spigot": 5, "bukkit": 5, "purpur": 5, "folia": 5, "leaves": 5, "pufferfish": 5, "fabric": 6, "forge": 6, "neoforge": 6} {
+		if curseForgeClass(core) != class {
+			t.Errorf("%s 的 CurseForge 分类错误", core)
+		}
+	}
+	for core, loader := range map[string]string{"forge": "1", "fabric": "4", "neoforge": "6", "paper": "", "purpur": "", "leaves": ""} {
+		if curseForgeLoader(core) != loader {
+			t.Errorf("%s 的 CurseForge 加载器过滤错误", core)
+		}
+	}
+}

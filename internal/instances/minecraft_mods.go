@@ -29,16 +29,16 @@ type minecraftModMarket interface {
 type minecraftModTarget struct {
 	InstanceID       string `json:"instanceId"`
 	Revision         string `json:"revision"`
-	DeploymentTaskID string `json:"deploymentTaskId"`
+	DeploymentTaskID string `json:"deploymentTaskId,omitempty"`
 	Mode             string `json:"mode"`
 	Directory        string `json:"directory"`
 	Core             string `json:"core"`
 	MinecraftVersion string `json:"minecraftVersion"`
-	Build            string `json:"build"`
+	Build            string `json:"build,omitempty"`
 }
 
 func (t minecraftModTarget) folder() string {
-	if t.Core == "paper" {
+	if minecraftmarket.IsPluginCore(t.Core) {
 		return "plugins"
 	}
 	return "mods"
@@ -86,7 +86,19 @@ type minecraftModScope struct {
 	wire       Gateway
 	target     minecraftModTarget
 	listDigest string
+	// deployment 为 true 表示目标沿用已核实的原部署回执；否则按实例预设和工作目录运行。
+	deployment bool
 }
+
+// minecraftModPresets 把支持安装模组或插件的内置实例预设映射到市场加载器；
+// 原版、Bedrock、代理、其他游戏及本地预设不匹配。
+var minecraftModPresets = map[string]string{
+	"builtin:paper": "paper", "builtin:spigot": "spigot", "builtin:bukkit": "bukkit", "builtin:purpur": "purpur",
+	"builtin:folia": "folia", "builtin:leaves": "leaves", "builtin:pufferfish": "pufferfish",
+	"builtin:fabric": "fabric", "builtin:forge": "forge", "builtin:neoforge": "neoforge",
+}
+
+func minecraftModCoreFromPreset(preset string) string { return minecraftModPresets[preset] }
 
 func (s *Service) minecraftModDeployment(ctx context.Context, r Record) (op steamOperation, err error) {
 	if r.External || !catalogRemoteID(r.RemoteID) || r.Deleting {
@@ -110,7 +122,10 @@ func (s *Service) minecraftModDeployment(ctx context.Context, r Record) (op stea
 	return op, nil
 }
 
-func (s *Service) minecraftModScope(ctx context.Context, a Actor, id string) (minecraftModScope, error) {
+// minecraftModScope 按实例预设确定安装目标，不要求原部署记录。原部署只是可选参考：
+// 与预设核心一致、节点登记未变、未指定其他版本且能在原节点和当前运行配置中核实时，
+// 沿用其构建、版本和规范目录；否则按预设与实例工作目录运行，由节点按自身能力核对停止状态和目录。
+func (s *Service) minecraftModScope(ctx context.Context, a Actor, id, requestedVersion string) (minecraftModScope, error) {
 	var m minecraftModScope
 	r, err := s.authorized(ctx, a, id, false)
 	if err != nil {
@@ -123,22 +138,40 @@ func (s *Service) minecraftModScope(ctx context.Context, a Actor, id string) (mi
 		m.view.Reason = reason
 		return m, s.checkMinecraftModAccess(ctx, a, id)
 	}
-	op, err := s.minecraftModDeployment(ctx, r)
-	if errors.Is(err, ErrNotFound) {
-		return block("没有可核实的 Paper、Fabric 或 Forge 原部署记录；原版和手工导入实例不开放安装")
+	// 删除中或尚未关联有效节点实例时不开放安装，与详情入口的显示条件一致；已提交的原操作仍可按原编号查证。
+	if r.Deleting || !catalogRemoteID(r.RemoteID) {
+		return block("实例正在删除或尚未关联有效节点实例，暂不可安装模组与插件")
 	}
-	if err != nil {
+	core := minecraftModCoreFromPreset(r.GamePresetID)
+	if core == "" {
+		return block("当前实例未绑定支持的 Minecraft 模组或插件预设，请先在实例设置中选择对应预设（如 Paper、Purpur、Spigot、Fabric、Forge、NeoForge）")
+	}
+	requestedVersion = strings.TrimSpace(requestedVersion)
+	if requestedVersion != "" && !minecraftmarket.ValidMinecraftVersion(requestedVersion) {
+		return block("目标 Minecraft 版本格式无效，请填写如 1.21.4 的版本号")
+	}
+	m.view.Core, m.view.Folder = core, minecraftModTarget{Core: core}.folder()
+	op, err := s.minecraftModDeployment(ctx, r)
+	deployment, fallback := err == nil && op.Minecraft.Core == core, ""
+	if deployment && requestedVersion != "" && requestedVersion != op.Minecraft.Version {
+		// 目标版本与原部署不同：原部署的任务号、构建和回执证明不了该版本，改按预设核对工作目录和节点能力。
+		deployment, fallback = false, "指定的 Minecraft 版本与原部署不同"
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return m, err
 	}
-	m.view.Core, m.view.MinecraftVersion, m.view.Build = op.Minecraft.Core, op.Minecraft.Version, op.Minecraft.Build
 	node, err := s.db.Node(ctx, r.NodeID)
-	if errors.Is(err, store.ErrNodeNotFound) || err == nil && node.Registration != op.Minecraft.Registration {
-		return block("实例原节点登记已变化，不会转交给新登记")
+	if errors.Is(err, store.ErrNodeNotFound) {
+		return block("实例所属节点已解除登记，请刷新核对")
 	}
 	if err != nil {
 		return m, err
 	}
 	m.node, m.view.NodeName = node, node.Name
+	if deployment && node.Registration != op.Minecraft.Registration {
+		// 原部署所在登记已变化：不转交原部署任务，也不阻断按预设安装。
+		deployment, fallback = false, "原部署所在节点登记已变化"
+	}
 	mode, err := s.db.PanelNodeMode(ctx)
 	if err != nil {
 		return m, err
@@ -170,19 +203,6 @@ func (s *Service) minecraftModScope(ctx context.Context, a Actor, id string) (mi
 	if err := s.checkMinecraftModAccess(ctx, a, id); err != nil {
 		return m, err
 	}
-	// 取原回执中的节点规范路径，不用面板路径拼接或对 Windows 路径猜测转换。
-	result, err := m.wire.Task(ctx, node.ID, instancewire.Minecraft, instancewire.MinecraftDeploy, op.OperationID, op.TaskID)
-	out := result.Result
-	dir := catalogString(out, "directory")
-	artifact, _ := out["artifact"].(map[string]any)
-	if err != nil || result.TaskID != op.TaskID || result.State != "succeeded" || out["status"] != "deployed" || out["core"] != op.Minecraft.Core ||
-		out["minecraftVersion"] != op.Minecraft.Version || out["build"] != op.Minecraft.Build || !catalogAbsolute(caps.OS, dir) ||
-		catalogPathKey(caps.OS, dir) != catalogPathKey(caps.OS, op.Directory) || !minecraftModHash(catalogString(artifact, "sha256"), 32) {
-		return block("未能核实原节点部署回执、规范目录或启动产物摘要；请检查原部署任务后刷新")
-	}
-	if err := s.checkMinecraftModAccess(ctx, a, id); err != nil {
-		return m, err
-	}
 	snap, err := m.wire.Get(ctx, node.ID, r.Provider, r.RemoteID)
 	if err != nil || snap.ID != r.RemoteID || snap.Revision <= 0 || snap.Name == "" {
 		return block("无法核实实例实时状态和启动定义，请检查节点后刷新")
@@ -190,16 +210,63 @@ func (s *Service) minecraftModScope(ctx context.Context, a Actor, id string) (mi
 	m.view.RunningState, m.view.InstanceName = snap.State, snap.Name
 	// 普通原生和原生 PTY 共用原生提供方；实际模式和启动定义仍由节点在持有目录占用时核对。
 	if !slices.Contains([]string{"native", "pty", "docker"}, snap.Mode) || catalogProvider(snap.Mode) != r.Provider ||
-		catalogProvider(catalogString(op.Config, "mode")) != r.Provider || snap.Mode == "docker" && caps.OS != "linux" {
-		return block("当前运行方式与原 Minecraft 部署的运行提供方不符，请核对实例配置")
+		snap.Mode == "docker" && caps.OS != "linux" {
+		return block("当前运行方式与实例登记的运行提供方不符，或 Docker 仅支持 Linux 节点，请核对实例配置")
+	}
+	dir := r.WorkDir
+	if deployment {
+		// 取原回执中的节点规范路径，不用面板路径拼接或对 Windows 路径猜测转换；
+		// 核实不了或与当前运行配置不符时不作为安装依据，改按实例工作目录核对。
+		if bound, ok := s.minecraftModBoundDirectory(ctx, &m, op, caps.OS); !ok {
+			fallback = "未能核实原 Minecraft 部署回执或规范目录"
+		} else if !minecraftModDirectory(caps.OS, snap, bound) {
+			fallback = "原 Minecraft 部署目录与实例当前工作目录不符"
+		} else {
+			dir, m.deployment = bound, true
+			m.target.DeploymentTaskID, m.target.Build, m.view.Build = op.TaskID, op.Minecraft.Build, op.Minecraft.Build
+		}
+	}
+	if !catalogAbsolute(caps.OS, dir) {
+		return block("实例没有可核实的工作目录，请先在实例设置中确认工作目录后刷新")
 	}
 	if !minecraftModDirectory(caps.OS, snap, dir) {
-		return block("当前工作目录或 Docker 数据挂载与原 Minecraft 部署目录不符，请核对实例配置")
+		return block("实例当前工作目录或 Docker 数据挂载与登记的工作目录不符，请核对实例配置后刷新")
 	}
-	m.target = minecraftModTarget{InstanceID: snap.ID, Revision: strconv.FormatInt(snap.Revision, 10), DeploymentTaskID: op.TaskID,
-		Mode: snap.Mode, Directory: dir, Core: op.Minecraft.Core, MinecraftVersion: op.Minecraft.Version, Build: op.Minecraft.Build}
-	m.view.Folder = m.target.folder()
+	if !m.deployment {
+		if problem := caps.MinecraftPresetModsProblem(snap.Mode); problem != "" {
+			if fallback != "" {
+				problem += "（" + fallback + "，无法沿用原部署绑定）"
+			}
+			return block(problem)
+		}
+	}
+	// 版本优先级：调用方显式指定、已沿用的原部署记录、实例最近一次安装所选版本；允许留空，仅用于列出目录清单。
+	m.target.InstanceID, m.target.Revision, m.target.Mode, m.target.Directory, m.target.Core = snap.ID, strconv.FormatInt(snap.Revision, 10), snap.Mode, dir, core
+	switch {
+	case requestedVersion != "":
+		m.target.MinecraftVersion = requestedVersion
+	case m.deployment:
+		m.target.MinecraftVersion = op.Minecraft.Version
+	case minecraftmarket.ValidMinecraftVersion(r.MinecraftModVersion):
+		m.target.MinecraftVersion = r.MinecraftModVersion
+	}
+	m.view.MinecraftVersion = m.target.MinecraftVersion
 	return m, s.checkMinecraftModAccess(ctx, a, id)
+}
+
+// minecraftModBoundDirectory 向原节点核实原部署回执；任何不符都返回 false，由调用方改按实例工作目录运行。
+func (s *Service) minecraftModBoundDirectory(ctx context.Context, m *minecraftModScope, op steamOperation, os string) (string, bool) {
+	result, err := m.wire.Task(ctx, m.node.ID, instancewire.Minecraft, instancewire.MinecraftDeploy, op.OperationID, op.TaskID)
+	out := result.Result
+	dir := catalogString(out, "directory")
+	artifact, _ := out["artifact"].(map[string]any)
+	if err != nil || result.TaskID != op.TaskID || result.State != "succeeded" || out["status"] != "deployed" || out["core"] != op.Minecraft.Core ||
+		out["minecraftVersion"] != op.Minecraft.Version || out["build"] != op.Minecraft.Build || !catalogAbsolute(os, dir) ||
+		catalogPathKey(os, dir) != catalogPathKey(os, op.Directory) || !minecraftModHash(catalogString(artifact, "sha256"), 32) ||
+		catalogProvider(catalogString(op.Config, "mode")) != m.record.Provider {
+		return "", false
+	}
+	return dir, true
 }
 
 func minecraftModDirectory(os string, snap instancewire.Snapshot, dir string) bool {
@@ -300,11 +367,11 @@ func (s *Service) minecraftModInventory(ctx context.Context, a Actor, m *minecra
 		case <-tick.C:
 		}
 	}
-	return catalogInvalid("未核实原部署产物及模组清单；请检查节点插件、目录及原部署任务后刷新")
+	return catalogInvalid("未核实目标目录及模组清单；请检查节点插件、实例目录和停止状态后刷新")
 }
 
 func (s *Service) MinecraftMaintenance(ctx context.Context, a Actor, id string) (MinecraftMaintenance, error) {
-	m, err := s.minecraftModScope(ctx, a, id)
+	m, err := s.minecraftModScope(ctx, a, id, "")
 	if err != nil {
 		return m.view, err
 	}
@@ -334,30 +401,36 @@ func (s *Service) MinecraftMaintenance(ctx context.Context, a Actor, id string) 
 	return m.view, s.checkMinecraftModAccess(ctx, a, id)
 }
 
-func (s *Service) SearchMinecraftMods(ctx context.Context, a Actor, id, source, query string) ([]minecraftmarket.Project, error) {
-	m, err := s.minecraftModScope(ctx, a, id)
+// SearchMinecraftMods 按实例预设核心搜索；minecraftVersion 可选，省略时用原部署或实例记住的版本。
+func (s *Service) SearchMinecraftMods(ctx context.Context, a Actor, id, source, query, minecraftVersion string) ([]minecraftmarket.Project, error) {
+	m, err := s.minecraftModScope(ctx, a, id, minecraftVersion)
 	if err != nil {
 		return nil, err
 	}
-	if m.target.InstanceID == "" {
-		return nil, catalogInvalid(m.view.Reason)
+	target, err := m.market()
+	if err != nil {
+		return nil, err
 	}
-	projects, err := s.minecraftMarket.Search(ctx, m.target.marketTarget(), source, query)
+	projects, err := s.minecraftMarket.Search(ctx, target, source, query)
 	if e := s.checkMinecraftModAccess(ctx, a, id); e != nil {
 		return nil, e
 	}
 	return projects, minecraftModMarketError(err)
 }
 
-func (s *Service) MinecraftModVersions(ctx context.Context, a Actor, id, source, project string) ([]minecraftmarket.Version, error) {
-	m, err := s.minecraftModScope(ctx, a, id)
+func (s *Service) MinecraftModVersions(ctx context.Context, a Actor, id, source, project, minecraftVersion string) ([]minecraftmarket.Version, error) {
+	m, err := s.minecraftModScope(ctx, a, id, minecraftVersion)
+	if err != nil {
+		return nil, err
+	}
+	target, err := m.market()
 	if err != nil {
 		return nil, err
 	}
 	if err := s.minecraftModInventory(ctx, a, &m); err != nil {
 		return nil, err
 	}
-	versions, err := s.minecraftMarket.Versions(ctx, m.target.marketTarget(), source, project)
+	versions, err := s.minecraftMarket.Versions(ctx, target, source, project)
 	if e := s.checkMinecraftModAccess(ctx, a, id); e != nil {
 		return nil, e
 	}
@@ -380,6 +453,17 @@ func (s *Service) MinecraftModVersions(ctx context.Context, a Actor, id, source,
 }
 
 var ErrMinecraftMarketUnavailable = errors.New("官方模组市场暂不可用，请检查面板网络和市场配置后重试")
+
+// market 给出市场搜索、版本查询和安装使用的目标；被阻断或没有目标版本时返回 Invalid。
+func (m minecraftModScope) market() (minecraftmarket.Target, error) {
+	if m.target.InstanceID == "" {
+		return minecraftmarket.Target{}, catalogInvalid(m.view.Reason)
+	}
+	if m.target.MinecraftVersion == "" {
+		return minecraftmarket.Target{}, catalogInvalid("请先选择或填写目标 Minecraft 版本")
+	}
+	return m.target.marketTarget(), nil
+}
 
 func minecraftModMarketError(err error) error {
 	if err == nil {

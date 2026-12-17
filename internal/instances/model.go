@@ -100,6 +100,7 @@ type Record struct {
 	SteamPorts                                                                                      []market.Port `json:"steamPorts,omitempty"`
 	ID, NodeID, NodeName, Provider, RemoteID, Name, Mode, WorkDir, StopInput, State, RunID, RunMode string
 	GamePresetID                                                                                    string `json:"gamePresetId,omitempty"`
+	MinecraftModVersion                                                                             string `json:"minecraftModVersion,omitempty"` // 手工或独立实例最近一次安装所选的 Minecraft 版本，只作默认预填。
 	Version, Revision                                                                               int64
 	ObservedAt, ExpiresAt                                                                           *time.Time
 	MemberIDs                                                                                       []int64

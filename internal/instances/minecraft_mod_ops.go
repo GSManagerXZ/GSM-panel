@@ -19,6 +19,8 @@ import (
 type MinecraftModRequest struct {
 	RequestID string `json:"requestId"`
 	minecraftmarket.Selection
+	// MinecraftVersion 可选：实例没有原部署版本时须提供；省略时用原部署或实例最近一次安装的版本。
+	MinecraftVersion string `json:"minecraftVersion,omitempty"`
 }
 
 type MinecraftModOperation struct {
@@ -117,7 +119,7 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 		}
 		return replay(row)
 	}
-	m, err := s.minecraftModScope(ctx, a, id)
+	m, err := s.minecraftModScope(ctx, a, id, in.MinecraftVersion)
 	if err != nil {
 		return MinecraftModOperation{}, err
 	}
@@ -127,7 +129,11 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 		}
 		return MinecraftModOperation{}, catalogInvalid(m.view.Reason)
 	}
-	art, err := s.minecraftMarket.Resolve(ctx, m.target.marketTarget(), in.Selection)
+	target, err := m.market()
+	if err != nil {
+		return MinecraftModOperation{}, err
+	}
+	art, err := s.minecraftMarket.Resolve(ctx, target, in.Selection)
 	if checkErr := check(); checkErr != nil {
 		return MinecraftModOperation{}, checkErr
 	}
@@ -174,6 +180,13 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 			return MinecraftModOperation{}, errors.Join(ErrConflict, err)
 		}
 		return MinecraftModOperation{}, err
+	}
+	if !m.deployment && m.record.MinecraftModVersion != m.target.MinecraftVersion {
+		// 没有沿用原部署时，只记住本次所选版本作为下次默认值；与详情整行回写共用实例锁，记录失败不影响已认领的安装。
+		func() {
+			defer s.lock(id)()
+			s.lifecycleDiagnosticIf(ctx, "记录实例模组版本失败", s.db.RememberMinecraftModVersion(ctx, id, m.target.MinecraftVersion))
+		}()
 	}
 	abort := func(cause error) (MinecraftModOperation, error) {
 		op.Status, op.Message = "notPublished", "派发前会话或实例授权失效，未派发安装"

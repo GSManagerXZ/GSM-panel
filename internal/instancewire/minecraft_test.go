@@ -3,6 +3,7 @@ package instancewire
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
@@ -59,5 +60,66 @@ func TestMinecraftPersistentWireAndRegistration(t *testing.T) {
 	current = "re-registered"
 	if _, err := w.Task(ctx, "one", Minecraft, MinecraftDeploy, requestID, ""); !errors.Is(err, ErrRegistrationChanged) || lookups != 1 || dispatches != 1 {
 		t.Fatal("旧登记不应与重新登记节点通信", err, lookups, dispatches)
+	}
+}
+
+func TestMinecraftPresetModsProblemRequiresNewerPlugins(t *testing.T) {
+	c := Caps{pluginVersions: map[string]string{Minecraft: "0.2.2", Docker: "0.2.19", Native: "0.3.11"}}
+	if problem := c.MinecraftPresetModsProblem("native"); !strings.Contains(problem, "minecraft.deployment 0.2.3") {
+		t.Fatal("按预设安装须要求 minecraft.deployment 0.2.3", problem)
+	}
+	c.pluginVersions[Minecraft] = "0.2.3"
+	for _, mode := range []string{"native", "pty", "docker"} {
+		if problem := c.MinecraftPresetModsProblem(mode); problem != "" {
+			t.Fatal("配套版本满足后不应阻断", mode, problem)
+		}
+	}
+	// 原生与 PTY 依赖 process.native 处理仅运行方式的维护检查；Docker 模式不依赖该版本。
+	c.pluginVersions[Native] = "0.3.10"
+	for _, mode := range []string{"native", "pty"} {
+		if problem := c.MinecraftPresetModsProblem(mode); !strings.Contains(problem, "process.native 0.3.11") {
+			t.Fatal("原生与 PTY 须要求 process.native 0.3.11", mode, problem)
+		}
+	}
+	if problem := c.MinecraftPresetModsProblem("docker"); problem != "" {
+		t.Fatal("Docker 模式不依赖 process.native 版本", problem)
+	}
+	for _, version := range []string{"", "unknown", "0.10.0-preview"} {
+		c.pluginVersions[Native] = version
+		if c.MinecraftPresetModsProblem("pty") == "" {
+			t.Fatalf("无法核实的 process.native 版本 %q 不应放行", version)
+		}
+	}
+	c.pluginVersions[Native] = "0.3.11+build.3"
+	for _, mode := range []string{"native", "pty"} {
+		if problem := c.MinecraftPresetModsProblem(mode); problem != "" {
+			t.Fatal("构建元数据不应影响版本比较", mode, problem)
+		}
+	}
+	c.pluginVersions[Docker] = "0.2.18"
+	if problem := c.MinecraftPresetModsProblem("docker"); !strings.Contains(problem, "process.docker 0.2.19") {
+		t.Fatal("Docker 须要求 process.docker 0.2.19", problem)
+	}
+	if c.MinecraftPresetModsProblem("pty") != "" {
+		t.Fatal("原生方式不依赖 Docker 插件版本")
+	}
+	c.pluginVersions[Minecraft], c.pluginVersions[Native] = "0.2.3+build.7", "0.3.11"
+	if c.MinecraftPresetModsProblem("native") != "" {
+		t.Fatal("构建元数据不应影响版本比较")
+	}
+	for _, version := range []string{"", "0.10.0-preview", "unknown"} {
+		c.pluginVersions[Minecraft] = version
+		if c.MinecraftPresetModsProblem("native") == "" {
+			t.Fatalf("无法核实的版本 %q 不应放行", version)
+		}
+	}
+	// 原部署绑定路径沿用既有能力门：process.native 仍只要求 0.3.9，不因按预设安装的新要求收紧。
+	c.pluginVersions[Minecraft], c.pluginVersions[Native] = "0.2.3", "0.3.9"
+	if problem := c.MinecraftPresetModsProblem("native"); !strings.Contains(problem, "process.native 0.3.11") {
+		t.Fatal("同一节点上按预设安装仍要求 process.native 0.3.11", problem)
+	}
+	c.pluginVersions[Minecraft] = "0.2.0"
+	if problem := c.MinecraftModsProblem(); problem == "" || strings.Contains(problem, "0.3.11") {
+		t.Fatal("原部署绑定路径的既有能力门检查保持不变", problem)
 	}
 }

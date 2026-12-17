@@ -3,6 +3,11 @@ import { instancePath } from '../../../../api/instances';
 import { withQuery } from '../../../../api/instanceListPath';
 import { modAccessDenied, sameTarget, type Install, type Maintenance, type Operation, type Project, type Release, type Target } from './model';
 
+/** 市场查询共用的可选目标版本；空值不传，由后端取原部署或实例记住的版本。 */
+export interface ModVersionQuery {
+  minecraftVersion?: string;
+}
+
 export function modApi(target: Target, onDenied: () => void) {
   const base = `${instancePath(target.instanceId)}/minecraft`;
   const operation = (id: string) => `${base}/operations/${encodeURIComponent(id)}`;
@@ -20,10 +25,10 @@ export function modApi(target: Target, onDenied: () => void) {
       if (!sameTarget(target, data)) throw new Error('预检返回的节点或实例不符，请重新读取实例详情。');
       return data;
     },
-    search: (source: string, query: string) =>
-      request<{ projects: Project[] }>(withQuery(`${base}/mods/catalog`, { source, query })),
-    versions: ({ source, projectId }: Project) =>
-      request<{ versions: Release[] }>(withQuery(`${base}/mods/versions`, { source, projectId })),
+    search: (source: string, query: string, { minecraftVersion }: ModVersionQuery = {}) =>
+      request<{ projects: Project[] }>(withQuery(`${base}/mods/catalog`, { source, query, minecraftVersion })),
+    versions: ({ source, projectId }: Project, { minecraftVersion }: ModVersionQuery = {}) =>
+      request<{ versions: Release[] }>(withQuery(`${base}/mods/versions`, { source, projectId, minecraftVersion })),
     install: (input: Install) => request<Operation>(`${base}/mods`, {
       method: 'POST', body: JSON.stringify(input),
     }),

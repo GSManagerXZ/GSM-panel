@@ -12,8 +12,8 @@ import detail from '../detail.module.css';
 import { modApi, type ModApi } from './api';
 import { ModMarket } from './ModMarket';
 import {
-  canCancelOperation, installProblem, modDialogPhase, pending, recall, sameTarget, statusText, storageKey, supported,
-  targetProblem, verifyAssignedTarget,
+  canCancelOperation, coreLabel, installProblem, modDialogPhase, pending, recall, sameTarget, statusText, storageKey, supported,
+  targetFolder, targetProblem, verifyAssignedTarget,
   type Maintenance, type Selection, type Target,
 } from './model';
 import { useModOperation } from './useModOperation';
@@ -33,8 +33,9 @@ function readSaved(key: string) {
   }
 }
 
-function selectionText(item: Selection) {
-  return `${item.source} · 项目 ${item.projectId} · 版本 ${item.versionId} · 文件 ${item.fileId}`;
+function selectionText(item: Selection & { minecraftVersion?: string }) {
+  const base = `${item.source} · 项目 ${item.projectId} · 版本 ${item.versionId} · 文件 ${item.fileId}`;
+  return item.minecraftVersion ? `${base} · Minecraft ${item.minecraftVersion}` : base;
 }
 
 function Inventory({ data }: { data: Maintenance }) {
@@ -76,6 +77,9 @@ function Workspace({ instance, username, detailError, api, target, open }: Props
   const task = useModOperation(api, target, key, saved, history, preflight.reload, open);
   const { op, original, busy } = task;
   const current = original ?? op;
+  // 预设匹配出核心后即可展示；目标目录由核心类别决定，没有原部署构建也可安装。
+  const core = data?.core || instance.minecraftCore;
+  const folder = data?.folder || targetFolder(core);
   const resultRef = useRef<HTMLElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -94,12 +98,14 @@ function Workspace({ instance, username, detailError, api, target, open }: Props
       <dl className={detail.dialogFacts}>
         <div><dt>节点</dt><dd>{data?.nodeName || instance.nodeName} <code>{target.nodeId}</code></dd></div>
         <div><dt>实例</dt><dd>{data?.instanceName || instance.name} <code>{target.instanceId}</code></dd></div>
-        <div><dt>游戏 / 加载器</dt><dd>{data?.minecraftVersion || '未核实'} · {data?.core || '未核实'} {data?.build}</dd></div>
+        <div><dt>预设 / 加载器</dt><dd>{coreLabel(core) || '未核实'}{folder && ` · ${folder}/`}</dd></div>
+        <div><dt>Minecraft 版本</dt><dd>{data?.minecraftVersion || '无默认版本，搜索和安装前须在下方选择'}{data?.build && ` · 构建 ${data.build}`}</dd></div>
         <div><dt>运行状态</dt><dd>{instanceStateMeta(data?.runningState ?? instance.state).label}</dd></div>
       </dl>
       <div className={styles.line}>
         <div className={styles.grow} role="status">
-          {preflight.phase === 'loading' ? '正在核对部署与节点清单…' : data?.core === 'paper' ? '服务端插件' : data?.eligible ? '服务端模组' : '部署核对'}
+          {preflight.phase === 'loading' ? '正在核对实例预设与节点清单…'
+            : !supported(core) ? '预设核对' : folder === 'plugins' ? '服务端插件' : data?.eligible ? '服务端模组' : '预设核对'}
         </div>
         <Button icon={<IconRefresh aria-hidden="true" />} disabled={busy || preflight.phase === 'loading'} onClick={() => {
           if (isAdmin) mode.refresh();
