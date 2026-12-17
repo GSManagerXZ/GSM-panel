@@ -64,7 +64,7 @@ func TestMinecraftPersistentWireAndRegistration(t *testing.T) {
 }
 
 func TestMinecraftPresetModsProblemRequiresNewerPlugins(t *testing.T) {
-	c := Caps{pluginVersions: map[string]string{Minecraft: "0.2.2", Docker: "0.2.19", Native: "0.3.11"}}
+	c := Caps{pluginVersions: map[string]string{Minecraft: "0.2.2", Docker: "0.2.19", Native: "0.3.12"}}
 	if problem := c.MinecraftPresetModsProblem("native"); !strings.Contains(problem, "minecraft.deployment 0.2.3") {
 		t.Fatal("按预设安装须要求 minecraft.deployment 0.2.3", problem)
 	}
@@ -75,10 +75,10 @@ func TestMinecraftPresetModsProblemRequiresNewerPlugins(t *testing.T) {
 		}
 	}
 	// 原生与 PTY 依赖 process.native 处理仅运行方式的维护检查；Docker 模式不依赖该版本。
-	c.pluginVersions[Native] = "0.3.10"
+	c.pluginVersions[Native] = "0.3.11"
 	for _, mode := range []string{"native", "pty"} {
-		if problem := c.MinecraftPresetModsProblem(mode); !strings.Contains(problem, "process.native 0.3.11") {
-			t.Fatal("原生与 PTY 须要求 process.native 0.3.11", mode, problem)
+		if problem := c.MinecraftPresetModsProblem(mode); !strings.Contains(problem, "process.native 0.3.12") {
+			t.Fatal("原生与 PTY 须要求 process.native 0.3.12", mode, problem)
 		}
 	}
 	if problem := c.MinecraftPresetModsProblem("docker"); problem != "" {
@@ -90,7 +90,7 @@ func TestMinecraftPresetModsProblemRequiresNewerPlugins(t *testing.T) {
 			t.Fatalf("无法核实的 process.native 版本 %q 不应放行", version)
 		}
 	}
-	c.pluginVersions[Native] = "0.3.11+build.3"
+	c.pluginVersions[Native] = "0.3.12+build.3"
 	for _, mode := range []string{"native", "pty"} {
 		if problem := c.MinecraftPresetModsProblem(mode); problem != "" {
 			t.Fatal("构建元数据不应影响版本比较", mode, problem)
@@ -103,7 +103,7 @@ func TestMinecraftPresetModsProblemRequiresNewerPlugins(t *testing.T) {
 	if c.MinecraftPresetModsProblem("pty") != "" {
 		t.Fatal("原生方式不依赖 Docker 插件版本")
 	}
-	c.pluginVersions[Minecraft], c.pluginVersions[Native] = "0.2.3+build.7", "0.3.11"
+	c.pluginVersions[Minecraft], c.pluginVersions[Native] = "0.2.3+build.7", "0.3.12"
 	if c.MinecraftPresetModsProblem("native") != "" {
 		t.Fatal("构建元数据不应影响版本比较")
 	}
@@ -115,11 +115,11 @@ func TestMinecraftPresetModsProblemRequiresNewerPlugins(t *testing.T) {
 	}
 	// 原部署绑定路径沿用既有能力门：process.native 仍只要求 0.3.9，不因按预设安装的新要求收紧。
 	c.pluginVersions[Minecraft], c.pluginVersions[Native] = "0.2.3", "0.3.9"
-	if problem := c.MinecraftPresetModsProblem("native"); !strings.Contains(problem, "process.native 0.3.11") {
-		t.Fatal("同一节点上按预设安装仍要求 process.native 0.3.11", problem)
+	if problem := c.MinecraftPresetModsProblem("native"); !strings.Contains(problem, "process.native 0.3.12") {
+		t.Fatal("同一节点上按预设安装仍要求 process.native 0.3.12", problem)
 	}
 	c.pluginVersions[Minecraft] = "0.2.0"
-	if problem := c.MinecraftModsProblem(); problem == "" || strings.Contains(problem, "0.3.11") {
+	if problem := c.MinecraftModsProblem(); problem == "" || strings.Contains(problem, "0.3.12") {
 		t.Fatal("原部署绑定路径的既有能力门检查保持不变", problem)
 	}
 }

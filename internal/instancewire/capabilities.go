@@ -234,8 +234,8 @@ func (c Caps) MinecraftPresetModsProblem(mode string) string {
 		}
 		return ""
 	}
-	if !stableVersionAtLeast(c.pluginVersions[Native], [3]uint64{0, 3, 11}) {
-		return "原生或 PTY 实例按预设安装模组或插件需要 process.native 0.3.11 或更高版本，请更新节点插件后刷新"
+	if !stableVersionAtLeast(c.pluginVersions[Native], [3]uint64{0, 3, 12}) {
+		return "原生或 PTY 实例按预设安装模组或插件需要 process.native 0.3.12 或更高版本，请更新节点插件后刷新"
 	}
 	return ""
 }

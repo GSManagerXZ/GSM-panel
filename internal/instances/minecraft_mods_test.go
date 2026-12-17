@@ -43,7 +43,7 @@ func (c *modTestCaps) ListCapabilities(context.Context, *emptypb.Empty, ...grpc.
 	}
 	native := c.native
 	if native == "" {
-		native = "0.3.9" // 原部署绑定路径的既有最低版本；按预设安装另需 0.3.11。
+		native = "0.3.9" // 原部署绑定路径的既有最低版本；按预设安装另需 0.3.12。
 	}
 	return &pb.CapabilityList{Plugins: []*pb.Capability{
 		{PluginId: instancewire.Native, PluginVersion: native, Actions: []*pb.Action{{Name: "instance.get"}}},
@@ -742,7 +742,7 @@ func modTestPresetPlugins(caps *modTestCaps, mode string) {
 	if mode == "docker" {
 		caps.docker = "0.2.19"
 	} else {
-		caps.native = "0.3.11"
+		caps.native = "0.3.12"
 	}
 }
 
@@ -853,7 +853,7 @@ func TestMinecraftModsPresetModeRequiresNewerNodePlugins(t *testing.T) {
 				old, current = "0.2.14", "0.2.19"
 			} else {
 				// 原生与 PTY 依赖 process.native 处理仅运行方式的维护检查。
-				plugin, old, current = "process.native 0.3.11", "0.3.10", "0.3.11"
+				plugin, old, current = "process.native 0.3.12", "0.3.11", "0.3.12"
 				caps.native = old
 			}
 			if v, err := s.MinecraftMaintenance(ctx, a, r.ID); err != nil || v.Eligible || !strings.Contains(v.Reason, plugin) ||
