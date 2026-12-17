@@ -67,6 +67,20 @@ func (s *Store) ClaimMinecraftMod(ctx context.Context, r MinecraftModRow, provid
 	return tx.Commit()
 }
 
+// QueueMinecraftMod 在同一条写语句中复核认领时的实例，票据 RPC 期间不占数据库锁。
+func (s *Store) QueueMinecraftMod(ctx context.Context, r MinecraftModRow, remoteID string, version int64, presetID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE panel_minecraft_mod_operations SET status='queued',data=?,revision=revision+1
+ WHERE id=? AND revision=? AND status='preparing' AND EXISTS (
+ SELECT 1 FROM panel_instances i JOIN panel_nodes n ON n.id=i.node_id
+ JOIN panel_node_registrations nr ON nr.node_id=n.id
+ WHERE i.id=? AND n.id=? AND nr.registration=? AND n.maintenance=0 AND i.remote_id=?
+ AND json_extract(CAST(i.data AS TEXT),'$.Version')=?
+ AND COALESCE(json_extract(CAST(i.data AS TEXT),'$.gamePresetId'),'')=?
+ AND COALESCE(json_extract(CAST(i.data AS TEXT),'$.Deleting'),0)=0)`,
+		r.Data, r.ID, r.Revision, r.InstanceID, r.NodeID, r.Registration, remoteID, version, presetID)
+	return nodeChanged(res, err, ErrMinecraftModConflict)
+}
+
 func (s *Store) UpdateMinecraftMod(ctx context.Context, r MinecraftModRow) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE panel_minecraft_mod_operations SET status=?,data=?,revision=revision+1 WHERE id=? AND revision=? AND `+minecraftModActive,
 		r.Status, r.Data, r.ID, r.Revision)

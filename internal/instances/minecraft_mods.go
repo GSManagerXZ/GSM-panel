@@ -33,7 +33,7 @@ type minecraftModTarget struct {
 	Mode             string `json:"mode"`
 	Directory        string `json:"directory"`
 	Core             string `json:"core"`
-	MinecraftVersion string `json:"minecraftVersion"`
+	MinecraftVersion string `json:"minecraftVersion,omitempty"`
 	Build            string `json:"build,omitempty"`
 }
 
@@ -219,7 +219,7 @@ func (s *Service) minecraftModScope(ctx context.Context, a Actor, id, requestedV
 		// 核实不了或与当前运行配置不符时不作为安装依据，改按实例工作目录核对。
 		if bound, ok := s.minecraftModBoundDirectory(ctx, &m, op, caps.OS); !ok {
 			fallback = "未能核实原 Minecraft 部署回执或规范目录"
-		} else if !minecraftModDirectory(caps.OS, snap, bound) {
+		} else if !minecraftModDirectory(caps.OS, snap, bound, "") {
 			fallback = "原 Minecraft 部署目录与实例当前工作目录不符"
 		} else {
 			dir, m.deployment = bound, true
@@ -229,7 +229,7 @@ func (s *Service) minecraftModScope(ctx context.Context, a Actor, id, requestedV
 	if !catalogAbsolute(caps.OS, dir) {
 		return block("实例没有可核实的工作目录，请先在实例设置中确认工作目录后刷新")
 	}
-	if !minecraftModDirectory(caps.OS, snap, dir) {
+	if !m.deployment && !minecraftModDirectory(caps.OS, snap, dir, m.view.Folder) {
 		return block("实例当前工作目录或 Docker 数据挂载与登记的工作目录不符，请核对实例配置后刷新")
 	}
 	if !m.deployment {
@@ -269,7 +269,7 @@ func (s *Service) minecraftModBoundDirectory(ctx context.Context, m *minecraftMo
 	return dir, true
 }
 
-func minecraftModDirectory(os string, snap instancewire.Snapshot, dir string) bool {
+func minecraftModDirectory(os string, snap instancewire.Snapshot, dir, folder string) bool {
 	if !catalogAbsolute(os, dir) {
 		return false
 	}
@@ -279,6 +279,11 @@ func minecraftModDirectory(os string, snap instancewire.Snapshot, dir string) bo
 	if catalogString(snap.Config, "workingDir") != "/data" {
 		return false
 	}
+	// 原部署要求整个 /data 不被覆盖，按预设匹配时只保护本次加载器目录。
+	protected := "/data"
+	if folder != "" {
+		protected += "/" + folder
+	}
 	mounts, _ := snap.Config["mounts"].([]any)
 	count := 0
 	for _, v := range mounts {
@@ -286,7 +291,7 @@ func minecraftModDirectory(os string, snap instancewire.Snapshot, dir string) bo
 		target := catalogString(mount, "target")
 		if target == "/data" && catalogPathKey(os, catalogString(mount, "source")) == catalogPathKey(os, dir) && mount["readOnly"] != true {
 			count++
-		} else if target == "" || catalogOverlap(os, "/data", target) {
+		} else if target == "" || slices.Contains(strings.Split(target, "/"), "..") || catalogOverlap(os, protected, target) {
 			return false
 		}
 	}

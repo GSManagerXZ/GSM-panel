@@ -613,6 +613,8 @@ func TestMinecraftModFailureDoesNotExposeDetailsOrRedispatch(t *testing.T) {
 		{"目录权限仍不足", "[MC_MOD_DIR_DENIED]", "没有权限写入实例"},
 		{"Docker 写入能力不可用", "[MC_MOD_DOCKER_WRITER_UNAVAILABLE]", "无法使用兼容的 Docker 模组写入能力"},
 		{"Fabric 客户端专用或缺少标识", "[MC_MOD_CHECK] Fabric 模组仅客户端可用或缺少标识；请核对后重试", "仅限客户端，或缺少模组 ID"},
+		{"原镜像缺失", "[MC_IMAGE_UNAVAILABLE] 下载失败", "核对原容器及其镜像"},
+		{"包装的原镜像缺失", "[MC_MOD_CHECK] [MC_IMAGE_UNAVAILABLE] 下载超时", "核对原容器及其镜像"},
 		{"普通下载失败不误判", "[MC_MOD_CHECK] 下载超时", "节点下载或核验超时或失败"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -766,6 +768,9 @@ func TestMinecraftModsMatchInstancePresetWithoutDeployment(t *testing.T) {
 			if err != nil || !pre.Eligible || !pre.CanInstall || pre.Core != tc.core || pre.Folder != tc.folder || pre.MinecraftVersion != "" || pre.Build != "" ||
 				pre.Entries == nil || w.counts[instancewire.MinecraftModsList] != 1 {
 				t.Fatal("没有原部署记录也应按预设核实并列出目录", pre, err)
+			}
+			if _, ok := w.target["minecraftVersion"]; ok {
+				t.Fatal("无版本清单请求必须省略 minecraftVersion", w.target)
 			}
 			if _, ok := w.target["deploymentTaskId"]; ok {
 				t.Fatal("按预设安装不应向节点声明原部署任务", w.target)
@@ -1290,4 +1295,44 @@ func TestMinecraftModsRememberedVersionSurvivesDetailWriteBack(t *testing.T) {
 			t.Fatal("再次预检须带回已记住的版本", v.MinecraftVersion, err)
 		}
 	})
+}
+
+func TestMinecraftModPresetMounts(t *testing.T) {
+	for _, tc := range []struct {
+		core, target string
+		allowed      bool
+	}{
+		{"fabric", "/data/world", true}, {"fabric", "/data/mods", false}, {"fabric", "/data/mods/extra", false},
+		{"paper", "/data/mods", true}, {"paper", "/data/plugins", false}, {"fabric", "/data", false}, {"fabric", "", false},
+	} {
+		t.Run(tc.core+tc.target, func(t *testing.T) {
+			s, a, r, _, w, caps, _, _ := modTestScopeFixture(t, "linux", "docker", tc.core, false)
+			modTestPresetPlugins(caps, "docker")
+			w.scope.MinecraftVersion = ""
+			w.config["mounts"] = append(w.config["mounts"].([]any), map[string]any{"source": "/srv/other", "target": tc.target})
+			v, err := s.MinecraftMaintenance(t.Context(), a, r.ID)
+			if err != nil || v.Eligible != tc.allowed || (w.counts[instancewire.MinecraftModsList] == 1) != tc.allowed {
+				t.Fatal(v, w.counts, err)
+			}
+		})
+	}
+}
+
+func TestMinecraftModPresetChangedDuringPrepare(t *testing.T) {
+	ctx := t.Context()
+	s, a, r, in, w, _, _, _ := modTestFixture(t, "linux", "native", "fabric")
+	w.onInvoke = func(action string) {
+		if action == instancewire.MinecraftModsPrepare {
+			preset := "builtin:paper"
+			if _, err := s.SetGamePreset(ctx, a, r.ID, SetGamePresetInput{Version: r.Version, GamePresetID: &preset}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for range 2 {
+		got, err := s.InstallMinecraftMod(ctx, a, r.ID, in)
+		if err != nil || got.Status != "notPublished" || w.counts[instancewire.MinecraftModsPrepare] != 1 || w.counts[instancewire.MinecraftModsInstall] != 0 {
+			t.Fatal(got, w.counts, err)
+		}
+	}
 }
