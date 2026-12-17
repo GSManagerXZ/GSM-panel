@@ -150,7 +150,7 @@ CREATE TABLE IF NOT EXISTS user_login_state (
 		return fmt.Errorf("开始 SQLite 迁移事务失败：%w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema + nodeSchema + nodeResourcesSchema + nodeUpgradeSchema + pluginSigningSchema + instanceSchema + portSchema + gamePresetSchema + steamSchema + environmentSchema + minecraftModsSchema); err != nil {
+	if _, err := tx.Exec(schema + nodeSchema + nodeResourcesSchema + nodeUpgradeSchema + releaseUpgradeSchema + pluginSigningSchema + instanceSchema + portSchema + gamePresetSchema + steamSchema + environmentSchema + minecraftModsSchema); err != nil {
 		return fmt.Errorf("初始化 SQLite 表失败：%w", err)
 	}
 	var version int

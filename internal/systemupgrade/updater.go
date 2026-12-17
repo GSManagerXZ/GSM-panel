@@ -23,6 +23,13 @@ type Updater struct {
 	dir, currentSHA256 string
 }
 
+func (u *Updater) CurrentBuildSHA256() string {
+	if u == nil {
+		return ""
+	}
+	return u.currentSHA256
+}
+
 type upgradeRequest struct {
 	ID                  string `json:"id"`
 	ArchiveSHA256       string `json:"archiveSha256"`
@@ -122,7 +129,7 @@ func (u *Updater) InspectWithPluginSigning(ctx context.Context, file io.ReaderAt
 	if signing != nil {
 		nodeKey = signing.key
 	}
-	result, err := analyzeWithKeys(ctx, file, size, target, trusted, nodeKey)
+	result, err := analyzeDistribution(ctx, file, size, target, trusted, nodeKey)
 	if err != nil {
 		return Result{}, err
 	}

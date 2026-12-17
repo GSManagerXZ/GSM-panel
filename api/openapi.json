@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "GSManager Panel API",
-    "version": "0.1.8",
+    "version": "0.1.9",
     "description": "GSManager 面板 REST 接口。仅标记为 API Key 的操作使用与 MCP 共用的 Authorization: Bearer <API_KEY>；会话接口不能用 API Key 代替。浏览器登录和写操作要求 Origin 与面板地址同源。JSON 请求体上限通常为 16 KiB；实例文件操作的 UTF-8 文本可达 256 KiB，包含 JSON 转义后的请求上限为 1600 KiB。"
   },
   "servers": [{ "url": "/" }],
@@ -347,6 +347,18 @@
     "/api/v1/system-upgrade/inspections/{inspectionID}/node-targets": {
       "parameters":[{"$ref":"#/components/parameters/NodeInspectionPath"}],
       "get": {"operationId":"listNodeUpgradeTargets","summary":"查询本人的预检可用节点","parameters":[{"name":"componentId","in":"query","schema":{"type":"string","minLength":1},"description":"预检中的组件 ID；省略时为 gsm-agent。Linux 文件组件专用包用 file.manager+gsm-file-executor 作为一个更新项，不单独选择执行器。"},{"name":"componentIds","in":"query","schema":{"type":"string","minLength":1},"description":"以逗号分隔的 2 至 64 个独立插件 ID。与 componentId 互斥。"}],"security":[{"sessionCookie":[]}],"responses":{"200":{"description":"归档参数与逐节点资格初筛","content":{"application/json":{"schema":{"$ref":"#/components/schemas/NodeUpgradeOptions"}}}},"default":{"$ref":"#/components/responses/Error"}},"description":"仅发起预检的超级管理可读取；按节点平台、发行信任及组件状态初筛。独立插件按节点的已安装状态标记安装或升级。Linux 文件组件组合须由节点维护器认可原包摘要，并具备组合更新能力及既有文件授权。"}
+    },
+    "/api/v1/system-upgrade/inspections/{inspectionID}/release-options": {
+      "parameters":[{"$ref":"#/components/parameters/NodeInspectionPath"}],
+      "get":{"operationId":"getReleaseUpgradeOptions","summary":"读取本人预检的完整发行包候选","description":"仅超级管理本人可读。按各节点实际版本、平台和策略预检；默认勾选不等于确认。候选快照只用于原网页确认。","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"待确认候选及经过校验的签名归档范围","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReleaseUpgradeOptions"}}}},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/system-upgrade/inspections/{inspectionID}/release": {
+      "parameters":[{"$ref":"#/components/parameters/NodeInspectionPath"}],
+      "post":{"operationId":"submitReleaseUpgrade","summary":"用原浏览器会话确认完整发行包升级","description":"仅同源浏览器超级管理可执行，不向 MCP 注册。按节点选择和快照确认；仅节点已全部完成才交接所选面板，按原编号对账。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReleaseUpgradeConfirmation"}}}},"responses":{"202":{"description":"持久确认已受理；尚未代表组件更新完成","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReleaseUpgradeReceipt"}}}},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/system-upgrade/releases/{confirmationID}": {
+      "parameters":[{"name":"confirmationID","in":"path","required":true,"schema":{"type":"string","pattern":"^[0-9a-f]{32}$"},"description":"完整发行包的原网页确认编号。"}],
+      "get":{"operationId":"getReleaseUpgrade","summary":"读取本人完整发行包升级的原回执","description":"仅原超级管理本人可读，不会重发上传或应用，浏览器断线或面板重启后仍用原编号；以子任务及独立面板更新器回执为准。","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"父确认和各阶段的原回执","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReleaseUpgradeReceipt"}}}},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/system-upgrade/inspections/{inspectionID}/node-applications": {
       "parameters":[{"$ref":"#/components/parameters/NodeInspectionPath"}],
@@ -1345,6 +1357,7 @@
           "signatureStatus": { "type": "string", "enum": ["absent", "present_unverified", "verified"], "description": "用于面板自身更新的本机发行信任结果。" },
           "nodeSignatureStatus": { "type": "string", "enum": ["verified", "absent", "untrusted", "invalid", "trust_unavailable"], "description": "节点组件使用面板内置所有者公钥独立验证的结果；不是部署例外的授权。" },
           "nodeSigningKeyId": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "已经验明的节点组件发行者公钥 SHA-256。" },
+          "distribution": { "$ref": "#/components/schemas/ReleaseDistribution" },
           "applyAvailable": { "type": "boolean", "description": "是否可为此预检另行确认应用面板自升级。" },
           "applyUnavailableReason": { "type": "string", "description": "不可应用时的中文原因。" },
           "upgradeable": { "type": "boolean", "description": "是否至少声明一个面板、Agent 或插件候选项，不代表兼容、可信或允许执行。" },
@@ -1354,6 +1367,22 @@
         },
         "additionalProperties": false
       },
+      "ReleaseArchiveSlice": {"type":"object","required":["offset","size","sha256"],"properties":{"offset":{"type":"integer","format":"int64","minimum":0,"description":"在原文件中的绝对字节偏移。"},"size":{"type":"integer","format":"int64","minimum":1,"description":"签名归档的确切字节数。"},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$","description":"仅该区间原始签名归档的 SHA-256，不是外层摘要。"}},"additionalProperties":false},
+      "ReleaseDistribution": {"type":"object","required":["main"],"properties":{"main":{"$ref":"#/components/schemas/ReleaseArchiveSlice"},"fileComponents":{"$ref":"#/components/schemas/ReleaseArchiveSlice"}},"additionalProperties":false},
+      "ReleaseUpgradeOptions": {"type":"object","required":["inspectionId","archiveSha256","size","main","panel","nodes"],"properties":{
+        "inspectionId":{"type":"string","description":"本次完成的归档预检编号。"},"archiveSha256":{"type":"string","pattern":"^[0-9a-f]{64}$","description":"上传的整个外层 ZIP 的 SHA-256。"},"size":{"type":"integer","format":"int64","description":"整个外层 ZIP 的字节数。"},"main":{"$ref":"#/components/schemas/ReleaseArchiveSlice"},"fileComponents":{"$ref":"#/components/schemas/ReleaseArchiveSlice"},
+        "panel":{"type":"object","description":"面板版本、平台兼容与本机发行信任；快照仅在可选时非空。","required":["version","currentVersion","signatureStatus","compatible","available","defaultSelected","snapshot"],"properties":{"version":{"type":"string"},"currentVersion":{"type":"string"},"signatureStatus":{"type":"string"},"compatible":{"type":"boolean"},"available":{"type":"boolean"},"defaultSelected":{"type":"boolean"},"reason":{"type":"string"},"snapshot":{"type":"string"}}},
+        "nodes":{"type":"array","description":"逐节点真实平台及安装状态；默认勾选只适用于确认目标节点后的插件选择，不会自动执行。","items":{"type":"object","required":["nodeId","name","plugins"],"properties":{"nodeId":{"type":"string"},"name":{"type":"string"},"os":{"type":"string"},"arch":{"type":"string"},"agentVersion":{"type":"string"},"plugins":{"type":"array","items":{"type":"object","required":["id","version","eligible","defaultSelected","snapshot"],"properties":{"id":{"type":"string"},"version":{"type":"string"},"currentVersion":{"type":"string"},"eligible":{"type":"boolean"},"reason":{"type":"string"},"operation":{"type":"string","enum":["install","upgrade"]},"defaultSelected":{"type":"boolean"},"snapshot":{"type":"string"}}}}}}}
+      },"additionalProperties":false},
+      "ReleaseUpgradeConfirmation": {"type":"object","required":["confirmationId","archiveSha256","nodes"],"properties":{
+        "confirmationId":{"type":"string","pattern":"^[0-9a-f]{32}$","description":"浏览器在提交前持久保存的随机确认编号；网络断开后按原编号查询。"},"archiveSha256":{"type":"string","pattern":"^[0-9a-f]{64}$","description":"原预检返回的完整发行 ZIP 摘要。"},"panelSnapshot":{"type":"string","pattern":"^[0-9a-f]{64}$","description":"明确选择面板时，回送候选中的原快照；未选则省略。"},
+        "nodes":{"type":"array","maxItems":128,"description":"显式选择的节点及每个插件的原候选快照；仅更新面板时传空数组。","items":{"type":"object","required":["nodeId","plugins"],"additionalProperties":false,"properties":{"nodeId":{"type":"string","minLength":1,"maxLength":128,"description":"原候选的节点编号。"},"plugins":{"type":"array","minItems":1,"maxItems":64,"description":"操作者在此节点确认的插件，Linux 文件组合以 file.manager 表示。","items":{"type":"object","required":["id","snapshot"],"additionalProperties":false,"properties":{"id":{"type":"string","minLength":1,"maxLength":120,"description":"原候选的插件编号。"},"snapshot":{"type":"string","pattern":"^[0-9a-f]{64}$","description":"该节点此插件的原候选快照。"}}}}}}}
+      },"additionalProperties":false},
+      "ReleaseUpgradeReceipt": {"type":"object","required":["id","inspectionId","archiveSha256","size","status","main","steps"],"properties":{
+        "id":{"type":"string","description":"持久记录的原确认编号。"},"inspectionId":{"type":"string","description":"原上传预检编号，即使预检已过期仍保留。"},"archiveSha256":{"type":"string","description":"原外层发行 ZIP 的 SHA-256。"},"size":{"type":"integer","format":"int64","description":"原外层发行 ZIP 的字节数。"},"status":{"type":"string","enum":["pending","succeeded","failed","needsReview"],"description":"完整批次状态。待核实不表示失败或可重试。"},"message":{"type":"string","description":"当前阶段或失败原因。"},"main":{"$ref":"#/components/schemas/ReleaseArchiveSlice"},"fileComponents":{"$ref":"#/components/schemas/ReleaseArchiveSlice"},
+        "steps":{"type":"array","description":"各节点原子阶段；只有尚未领票且有批次号的 pending 阶段可继续上传。","items":{"type":"object","required":["kind","nodeId","name","componentIds","status"],"properties":{"kind":{"type":"string","enum":["plugins","fileComponents"]},"nodeId":{"type":"string"},"name":{"type":"string"},"componentIds":{"type":"array","items":{"type":"string"}},"status":{"type":"string"},"message":{"type":"string"},"batchId":{"type":"string"},"uploadId":{"type":"string"},"prepareTaskId":{"type":"string"},"applyTaskId":{"type":"string"},"deadline":{"type":"string","format":"date-time"}}}},
+        "panel":{"type":"object","description":"仅选了面板才返回，成功以原独立更新器回执为准。","required":["version","status"],"properties":{"version":{"type":"string"},"status":{"type":"string"},"message":{"type":"string"}}}
+      },"additionalProperties":false},
       "SystemUpgradePanelComponent": {
         "type": "object", "required": ["version", "panelSchema", "currentVersion", "currentSchema", "currentOS", "currentArch", "compatible", "mismatches"],
         "properties": {

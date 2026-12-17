@@ -110,6 +110,9 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, session, batchID
 	if row.Target.Status != "pending" || !s.now().Before(row.Target.Deadline) {
 		return Ticket{}, ErrConflict
 	}
+	if row.Batch.ReleaseID != "" && (session != row.Batch.ReleaseSession || s.releaseSession(ctx, row.Batch) != nil) {
+		return Ticket{}, store.ErrSessionNotFound
+	}
 	call, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 	var ticket Ticket
@@ -136,6 +139,12 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, session, batchID
 		reason = s.batchPolicyReason(call, b)
 		if reason == "" {
 			reason = s.checkPolicy(call, c, i, effectiveComponent(b.PluginID), &selected)
+		}
+		if reason == "" {
+			reason, err = releaseBaselineReason(call, c, b, node.Registration)
+			if err != nil {
+				return err
+			}
 		}
 		if reason == "" && (!slices.Equal(selected.InstallComponentIDs, t.InstallComponentIDs) ||
 			(len(multiplePlugins(b.PluginID)) == 0 && (selected.Operation == operationInstall) != t.Install)) {
@@ -165,6 +174,9 @@ func (s *Service) Ticket(ctx context.Context, actor store.User, session, batchID
 				return err
 			}
 			return ErrConflict
+		}
+		if err := s.releaseSession(call, b); err != nil {
+			return err
 		}
 		dst, err := c.Packages.BeginUpload(call, &agentv1.BeginPackageUploadRequest{RequestId: t.UploadKey, Size: uint64(b.Size), ArchiveSha256: &b.ArchiveSHA256})
 		persist, done := context.WithTimeout(context.WithoutCancel(call), rpcTimeout)

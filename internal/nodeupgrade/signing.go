@@ -2,6 +2,7 @@ package nodeupgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
@@ -125,6 +126,14 @@ func (s *Service) checkClaimedPolicy(ctx context.Context, c *agentclient.Client,
 	reason, err := s.dispatchPolicyReason(ctx, c, b)
 	if err != nil {
 		reason = "无法核实节点当前包维护策略，未向下一阶段交付；请核对原批次。"
+	}
+	if reason == "" {
+		if err := s.releaseSession(ctx, b); err != nil {
+			if !errors.Is(err, store.ErrSessionNotFound) {
+				return false, err
+			}
+			reason = "原浏览器会话已失效，未提交下一阶段"
+		}
 	}
 	if reason == "" {
 		return true, nil

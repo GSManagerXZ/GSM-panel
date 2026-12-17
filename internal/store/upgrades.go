@@ -29,7 +29,8 @@ func (s *Store) PendingPanelUpgrade(ctx context.Context) (PanelUpgrade, error) {
 
 func (s *Store) ReservePanelUpgrade(ctx context.Context, item PanelUpgrade) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `INSERT INTO panel_upgrades (`+panelUpgradeColumns+`)
-	VALUES (?, ?, ?, 'pending', ?, ?, ?) ON CONFLICT DO NOTHING`, item.ID, item.ArchiveSHA256, item.Version, item.OwnerID, item.SubmittedAtNS, item.Username)
+	SELECT ?, ?, ?, 'pending', ?, ?, ? WHERE NOT EXISTS(
+ SELECT 1 FROM panel_release_upgrades WHERE panel_selected=1 AND phase NOT IN ('failed','succeeded')) ON CONFLICT DO NOTHING`, item.ID, item.ArchiveSHA256, item.Version, item.OwnerID, item.SubmittedAtNS, item.Username)
 	if err != nil {
 		return false, err
 	}

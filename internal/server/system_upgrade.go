@@ -43,6 +43,11 @@ func (s *Server) SubmitSystemUpgradeInspection(c *gin.Context) {
 	if !ok || !s.allowUpgradeWrite(c) {
 		return
 	}
+	session, err := s.upgradeBrowserSession(c, actor)
+	if err != nil {
+		s.nodeUpgradeError(c, err)
+		return
+	}
 	if s.SystemUpgrade == nil || s.Tasks == nil {
 		writeError(c, http.StatusServiceUnavailable, "提交系统升级包分析失败：分析暂存或面板任务服务不可用，可稍后重试")
 		return
@@ -153,9 +158,9 @@ func (s *Server) SubmitSystemUpgradeInspection(c *gin.Context) {
 		writeError(c, http.StatusInsufficientStorage, "封存系统升级包失败：暂存文件关闭失败，可重试")
 		return
 	}
-	cookie, _ := c.Cookie(sessionCookie)
-	confirmed, err := s.Store.Session(cookie)
-	if err != nil || confirmed.ID != actor.ID || confirmed.Role != "admin" {
+	err = s.Store.CheckInstanceSession(c.Request.Context(), session, actor.ID)
+	active, activeErr := s.Store.ActiveAdmin(actor.ID)
+	if err != nil || activeErr != nil || !active {
 		if err != nil && !errors.Is(err, store.ErrSessionNotFound) && s.Logger != nil {
 			s.Logger.Error("核对系统升级包上传结束时的会话失败", "error", err)
 		}
@@ -304,6 +309,12 @@ func toAPIUpgradeResult(result systemupgrade.Result) *api.SystemUpgradeInspectio
 	}
 	if result.ApplyUnavailableReason != "" {
 		converted.ApplyUnavailableReason = &result.ApplyUnavailableReason
+	}
+	if d := result.Distribution; d != nil {
+		converted.Distribution = &api.ReleaseDistribution{Main: api.ReleaseArchiveSlice{Offset: d.Main.Offset, Size: d.Main.Size, Sha256: d.Main.SHA256}}
+		if f := d.FileComponents; f != nil {
+			converted.Distribution.FileComponents = &api.ReleaseArchiveSlice{Offset: f.Offset, Size: f.Size, Sha256: f.SHA256}
+		}
 	}
 	if result.Panel != nil {
 		converted.Panel = &api.SystemUpgradePanelComponent{

@@ -41,13 +41,27 @@ type Result struct {
 	ApplyUnavailableReason string `json:"applyUnavailableReason,omitempty"`
 	keyID                  string
 	componentSHA256        string
-	Upgradeable            bool        `json:"upgradeable"`
-	Panel                  *Panel      `json:"panel,omitempty"`
-	NodeComponents         []Component `json:"nodeComponents"`
-	AuxiliaryComponents    []Component `json:"auxiliaryComponents"`
+	manifest               releaseManifest
+	plugins                map[string]pluginManifest
+	signature              []byte
+	Distribution           *Distribution `json:"distribution,omitempty"`
+	Upgradeable            bool          `json:"upgradeable"`
+	Panel                  *Panel        `json:"panel,omitempty"`
+	NodeComponents         []Component   `json:"nodeComponents"`
+	AuxiliaryComponents    []Component   `json:"auxiliaryComponents"`
 }
 
 func (r Result) VerifiedSigningKeyID() string { return r.keyID }
+func (r Result) PanelBuildSHA256() string     { return r.componentSHA256 }
+
+func (r Result) PluginBuildSHA256(id string) string {
+	for _, component := range r.manifest.Components {
+		if component.ID == id && component.PackageDigest != nil {
+			return *component.PackageDigest
+		}
+	}
+	return ""
+}
 
 type Component struct {
 	ID           string       `json:"id"`
@@ -74,7 +88,7 @@ type Panel struct {
 
 // Analyze 校验封存的归档；r 的内容必须在调用期间保持不变，size 为实际压缩大小。
 func Analyze(ctx context.Context, r io.ReaderAt, size int64, current Target) (Result, error) {
-	return analyzeWithKeys(ctx, r, size, current, nil, nil)
+	return analyzeDistribution(ctx, r, size, current, nil, nil)
 }
 
 func analyzeWithKeys(ctx context.Context, r io.ReaderAt, size int64, current Target, panelKey, nodeKey []byte) (result Result, err error) {
@@ -127,6 +141,7 @@ func analyzeWithKeys(ctx context.Context, r io.ReaderAt, size int64, current Tar
 	result, err = c.result(hex.EncodeToString(h.Sum(nil)), targetOS, current)
 	if err == nil {
 		result.ArchiveSize = size
+		result.signature = c.signature
 		if verifySignature(c.manifest, c.signature, panelKey) {
 			result.SignatureStatus = "verified"
 			result.keyID = keyID(panelKey)
@@ -144,15 +159,16 @@ type pathKind struct {
 }
 
 type catalog struct {
-	names     map[string]pathKind
-	files     map[string]string
-	dirs      map[string]bool
-	plugins   map[string]checkedPlugin
-	manifest  []byte
-	signature []byte
-	entries   int
-	declared  int64
-	actual    int64
+	names        map[string]pathKind
+	files        map[string]string
+	dirs         map[string]bool
+	plugins      map[string]checkedPlugin
+	manifest     []byte
+	signature    []byte
+	entries      int
+	declared     int64
+	actual       int64
+	distribution bool
 }
 
 func (c *catalog) add(name string, dir bool, size int64, r io.Reader) error {
@@ -167,7 +183,11 @@ func (c *catalog) add(name string, dir bool, size int64, r io.Reader) error {
 		return errors.New("发行清单的路径、类型或大小无效")
 	}
 	c.entries++
-	if c.entries > maxEntries || size < 0 || size > maxFile || (dir && size != 0) || size > maxPayload-c.declared {
+	limit := int64(maxFile)
+	if c.distribution && (name == windowsInnerPath || name == linuxInnerPath || name == fileBundlePath) {
+		limit = MaxCompressed
+	}
+	if c.entries > maxEntries || size < 0 || size > limit || (dir && size != 0) || size > maxPayload-c.declared {
 		return errors.New("归档条目数量、类型或声明大小超限")
 	}
 	c.declared += size

@@ -1808,6 +1808,66 @@ func (e ProjectDockerImageStatus) Valid() bool {
 	}
 }
 
+// Defines values for ReleaseUpgradeOptionsNodesPluginsOperation.
+const (
+	ReleaseUpgradeOptionsNodesPluginsOperationInstall ReleaseUpgradeOptionsNodesPluginsOperation = "install"
+	ReleaseUpgradeOptionsNodesPluginsOperationUpgrade ReleaseUpgradeOptionsNodesPluginsOperation = "upgrade"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseUpgradeOptionsNodesPluginsOperation enum.
+func (e ReleaseUpgradeOptionsNodesPluginsOperation) Valid() bool {
+	switch e {
+	case ReleaseUpgradeOptionsNodesPluginsOperationInstall:
+		return true
+	case ReleaseUpgradeOptionsNodesPluginsOperationUpgrade:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReleaseUpgradeReceiptStatus.
+const (
+	ReleaseUpgradeReceiptStatusFailed      ReleaseUpgradeReceiptStatus = "failed"
+	ReleaseUpgradeReceiptStatusNeedsReview ReleaseUpgradeReceiptStatus = "needsReview"
+	ReleaseUpgradeReceiptStatusPending     ReleaseUpgradeReceiptStatus = "pending"
+	ReleaseUpgradeReceiptStatusSucceeded   ReleaseUpgradeReceiptStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseUpgradeReceiptStatus enum.
+func (e ReleaseUpgradeReceiptStatus) Valid() bool {
+	switch e {
+	case ReleaseUpgradeReceiptStatusFailed:
+		return true
+	case ReleaseUpgradeReceiptStatusNeedsReview:
+		return true
+	case ReleaseUpgradeReceiptStatusPending:
+		return true
+	case ReleaseUpgradeReceiptStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReleaseUpgradeReceiptStepsKind.
+const (
+	ReleaseUpgradeReceiptStepsKindFileComponents ReleaseUpgradeReceiptStepsKind = "fileComponents"
+	ReleaseUpgradeReceiptStepsKindPlugins        ReleaseUpgradeReceiptStepsKind = "plugins"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseUpgradeReceiptStepsKind enum.
+func (e ReleaseUpgradeReceiptStepsKind) Valid() bool {
+	switch e {
+	case ReleaseUpgradeReceiptStepsKindFileComponents:
+		return true
+	case ReleaseUpgradeReceiptStepsKindPlugins:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SessionResponseRole.
 const (
 	SessionResponseRoleAdmin SessionResponseRole = "admin"
@@ -5647,6 +5707,150 @@ type ProjectDockerImageId string
 // ProjectDockerImageStatus 缺少准确标签、已发现但未核验平台、或已核验并安装。
 type ProjectDockerImageStatus string
 
+// ReleaseArchiveSlice defines model for ReleaseArchiveSlice.
+type ReleaseArchiveSlice struct {
+	// Offset 在原文件中的绝对字节偏移。
+	Offset int64 `json:"offset"`
+
+	// Sha256 仅该区间原始签名归档的 SHA-256，不是外层摘要。
+	Sha256 string `json:"sha256"`
+
+	// Size 签名归档的确切字节数。
+	Size int64 `json:"size"`
+}
+
+// ReleaseDistribution defines model for ReleaseDistribution.
+type ReleaseDistribution struct {
+	FileComponents *ReleaseArchiveSlice `json:"fileComponents,omitempty"`
+	Main           ReleaseArchiveSlice  `json:"main"`
+}
+
+// ReleaseUpgradeConfirmation defines model for ReleaseUpgradeConfirmation.
+type ReleaseUpgradeConfirmation struct {
+	// ArchiveSha256 原预检返回的完整发行 ZIP 摘要。
+	ArchiveSha256 string `json:"archiveSha256"`
+
+	// ConfirmationId 浏览器在提交前持久保存的随机确认编号；网络断开后按原编号查询。
+	ConfirmationId string `json:"confirmationId"`
+
+	// Nodes 显式选择的节点及每个插件的原候选快照；仅更新面板时传空数组。
+	Nodes []struct {
+		// NodeId 原候选的节点编号。
+		NodeId string `json:"nodeId"`
+
+		// Plugins 操作者在此节点确认的插件，Linux 文件组合以 file.manager 表示。
+		Plugins []struct {
+			// Id 原候选的插件编号。
+			Id string `json:"id"`
+
+			// Snapshot 该节点此插件的原候选快照。
+			Snapshot string `json:"snapshot"`
+		} `json:"plugins"`
+	} `json:"nodes"`
+
+	// PanelSnapshot 明确选择面板时，回送候选中的原快照；未选则省略。
+	PanelSnapshot *string `json:"panelSnapshot,omitempty"`
+}
+
+// ReleaseUpgradeOptions defines model for ReleaseUpgradeOptions.
+type ReleaseUpgradeOptions struct {
+	// ArchiveSha256 上传的整个外层 ZIP 的 SHA-256。
+	ArchiveSha256  string               `json:"archiveSha256"`
+	FileComponents *ReleaseArchiveSlice `json:"fileComponents,omitempty"`
+
+	// InspectionId 本次完成的归档预检编号。
+	InspectionId string              `json:"inspectionId"`
+	Main         ReleaseArchiveSlice `json:"main"`
+
+	// Nodes 逐节点真实平台及安装状态；默认勾选只适用于确认目标节点后的插件选择，不会自动执行。
+	Nodes []struct {
+		AgentVersion *string `json:"agentVersion,omitempty"`
+		Arch         *string `json:"arch,omitempty"`
+		Name         string  `json:"name"`
+		NodeId       string  `json:"nodeId"`
+		Os           *string `json:"os,omitempty"`
+		Plugins      []struct {
+			CurrentVersion  *string                                     `json:"currentVersion,omitempty"`
+			DefaultSelected bool                                        `json:"defaultSelected"`
+			Eligible        bool                                        `json:"eligible"`
+			Id              string                                      `json:"id"`
+			Operation       *ReleaseUpgradeOptionsNodesPluginsOperation `json:"operation,omitempty"`
+			Reason          *string                                     `json:"reason,omitempty"`
+			Snapshot        string                                      `json:"snapshot"`
+			Version         string                                      `json:"version"`
+		} `json:"plugins"`
+	} `json:"nodes"`
+
+	// Panel 面板版本、平台兼容与本机发行信任；快照仅在可选时非空。
+	Panel struct {
+		Available       bool    `json:"available"`
+		Compatible      bool    `json:"compatible"`
+		CurrentVersion  string  `json:"currentVersion"`
+		DefaultSelected bool    `json:"defaultSelected"`
+		Reason          *string `json:"reason,omitempty"`
+		SignatureStatus string  `json:"signatureStatus"`
+		Snapshot        string  `json:"snapshot"`
+		Version         string  `json:"version"`
+	} `json:"panel"`
+
+	// Size 整个外层 ZIP 的字节数。
+	Size int64 `json:"size"`
+}
+
+// ReleaseUpgradeOptionsNodesPluginsOperation defines model for ReleaseUpgradeOptions.Nodes.Plugins.Operation.
+type ReleaseUpgradeOptionsNodesPluginsOperation string
+
+// ReleaseUpgradeReceipt defines model for ReleaseUpgradeReceipt.
+type ReleaseUpgradeReceipt struct {
+	// ArchiveSha256 原外层发行 ZIP 的 SHA-256。
+	ArchiveSha256  string               `json:"archiveSha256"`
+	FileComponents *ReleaseArchiveSlice `json:"fileComponents,omitempty"`
+
+	// Id 持久记录的原确认编号。
+	Id string `json:"id"`
+
+	// InspectionId 原上传预检编号，即使预检已过期仍保留。
+	InspectionId string              `json:"inspectionId"`
+	Main         ReleaseArchiveSlice `json:"main"`
+
+	// Message 当前阶段或失败原因。
+	Message *string `json:"message,omitempty"`
+
+	// Panel 仅选了面板才返回，成功以原独立更新器回执为准。
+	Panel *struct {
+		Message *string `json:"message,omitempty"`
+		Status  string  `json:"status"`
+		Version string  `json:"version"`
+	} `json:"panel,omitempty"`
+
+	// Size 原外层发行 ZIP 的字节数。
+	Size int64 `json:"size"`
+
+	// Status 完整批次状态。待核实不表示失败或可重试。
+	Status ReleaseUpgradeReceiptStatus `json:"status"`
+
+	// Steps 各节点原子阶段；只有尚未领票且有批次号的 pending 阶段可继续上传。
+	Steps []struct {
+		ApplyTaskId   *string                        `json:"applyTaskId,omitempty"`
+		BatchId       *string                        `json:"batchId,omitempty"`
+		ComponentIds  []string                       `json:"componentIds"`
+		Deadline      *time.Time                     `json:"deadline,omitempty"`
+		Kind          ReleaseUpgradeReceiptStepsKind `json:"kind"`
+		Message       *string                        `json:"message,omitempty"`
+		Name          string                         `json:"name"`
+		NodeId        string                         `json:"nodeId"`
+		PrepareTaskId *string                        `json:"prepareTaskId,omitempty"`
+		Status        string                         `json:"status"`
+		UploadId      *string                        `json:"uploadId,omitempty"`
+	} `json:"steps"`
+}
+
+// ReleaseUpgradeReceiptStatus 完整批次状态。待核实不表示失败或可重试。
+type ReleaseUpgradeReceiptStatus string
+
+// ReleaseUpgradeReceiptStepsKind defines model for ReleaseUpgradeReceipt.Steps.Kind.
+type ReleaseUpgradeReceiptStepsKind string
+
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
 	// Role 账号的角色：admin 为超级管理，user 为普通用户。
@@ -6154,6 +6358,7 @@ type SystemUpgradeInspectionResult struct {
 
 	// AuxiliaryComponents 调试客户端及 Linux 文件执行器等辅助载荷，不作为独立远程升级目标。
 	AuxiliaryComponents []SystemUpgradeComponent `json:"auxiliaryComponents"`
+	Distribution        *ReleaseDistribution     `json:"distribution,omitempty"`
 
 	// ManifestVersion release-manifest.json 的格式版本。
 	ManifestVersion int `json:"manifestVersion"`
@@ -6852,6 +7057,9 @@ type SubmitSystemUpgradeInspectionMultipartRequestBody SubmitSystemUpgradeInspec
 // SubmitNodeUpgradeJSONRequestBody defines body for SubmitNodeUpgrade for application/json ContentType.
 type SubmitNodeUpgradeJSONRequestBody = NodeUpgradeConfirmation
 
+// SubmitReleaseUpgradeJSONRequestBody defines body for SubmitReleaseUpgrade for application/json ContentType.
+type SubmitReleaseUpgradeJSONRequestBody = ReleaseUpgradeConfirmation
+
 // SetPluginSigningPolicyJSONRequestBody defines body for SetPluginSigningPolicy for application/json ContentType.
 type SetPluginSigningPolicyJSONRequestBody = PluginSigningPolicyRequest
 
@@ -7297,6 +7505,12 @@ type ServerInterface interface {
 	// ListNodeUpgradeTargets 查询本人的预检可用节点
 	// (GET /api/v1/system-upgrade/inspections/{inspectionID}/node-targets)
 	ListNodeUpgradeTargets(c *gin.Context, inspectionID NodeInspectionPath, params ListNodeUpgradeTargetsParams)
+	// SubmitReleaseUpgrade 用原浏览器会话确认完整发行包升级
+	// (POST /api/v1/system-upgrade/inspections/{inspectionID}/release)
+	SubmitReleaseUpgrade(c *gin.Context, inspectionID NodeInspectionPath)
+	// GetReleaseUpgradeOptions 读取本人预检的完整发行包候选
+	// (GET /api/v1/system-upgrade/inspections/{inspectionID}/release-options)
+	GetReleaseUpgradeOptions(c *gin.Context, inspectionID NodeInspectionPath)
 	// ListNodeUpgrades 列出本人确认的节点升级批次
 	// (GET /api/v1/system-upgrade/node-applications)
 	ListNodeUpgrades(c *gin.Context)
@@ -7324,6 +7538,9 @@ type ServerInterface interface {
 	// CancelPluginSigningChallenge 取消当前会话的风险确认
 	// (DELETE /api/v1/system-upgrade/plugin-signing-policy/enable-challenge/{challengeID})
 	CancelPluginSigningChallenge(c *gin.Context, challengeID string)
+	// GetReleaseUpgrade 读取本人完整发行包升级的原回执
+	// (GET /api/v1/system-upgrade/releases/{confirmationID})
+	GetReleaseUpgrade(c *gin.Context, confirmationID string)
 	// ListTasks 分页读取面板异步任务
 	// (GET /api/v1/tasks)
 	ListTasks(c *gin.Context, params ListTasksParams)
@@ -10736,6 +10953,56 @@ func (siw *ServerInterfaceWrapper) ListNodeUpgradeTargets(c *gin.Context) {
 	siw.Handler.ListNodeUpgradeTargets(c, inspectionID, params)
 }
 
+// SubmitReleaseUpgrade operation middleware
+func (siw *ServerInterfaceWrapper) SubmitReleaseUpgrade(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inspectionID" -------------
+	var inspectionID NodeInspectionPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionID", c.Param("inspectionID"), &inspectionID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inspectionID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SubmitReleaseUpgrade(c, inspectionID)
+}
+
+// GetReleaseUpgradeOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetReleaseUpgradeOptions(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inspectionID" -------------
+	var inspectionID NodeInspectionPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inspectionID", c.Param("inspectionID"), &inspectionID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inspectionID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetReleaseUpgradeOptions(c, inspectionID)
+}
+
 // ListNodeUpgrades operation middleware
 func (siw *ServerInterfaceWrapper) ListNodeUpgrades(c *gin.Context) {
 
@@ -10947,6 +11214,31 @@ func (siw *ServerInterfaceWrapper) CancelPluginSigningChallenge(c *gin.Context) 
 	}
 
 	siw.Handler.CancelPluginSigningChallenge(c, challengeID)
+}
+
+// GetReleaseUpgrade operation middleware
+func (siw *ServerInterfaceWrapper) GetReleaseUpgrade(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "confirmationID" -------------
+	var confirmationID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "confirmationID", c.Param("confirmationID"), &confirmationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter confirmationID: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetReleaseUpgrade(c, confirmationID)
 }
 
 // ListTasks operation middleware
@@ -11293,6 +11585,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/plugins/:pluginId/config", wrapper.GetNodePluginConfig)
 	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/plugins/:pluginId/config", wrapper.SaveNodePluginConfig)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/node-targets", wrapper.ListNodeUpgradeTargets)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/release-options", wrapper.GetReleaseUpgradeOptions)
+	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/release", wrapper.SubmitReleaseUpgrade)
+	router.GET(options.BaseURL+"/api/v1/system-upgrade/releases/:confirmationID", wrapper.GetReleaseUpgrade)
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/node-applications", wrapper.SubmitNodeUpgrade)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/node-applications", wrapper.ListNodeUpgrades)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/node-applications/:batchId", wrapper.GetNodeUpgrade)

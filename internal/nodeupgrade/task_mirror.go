@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Service) syncTargetTask(ctx context.Context, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget) {
-	if s.db == nil || b.ID == "" || t.NodeID == "" {
+	if s.db == nil || b.ID == "" || t.NodeID == "" || b.ReleaseID != "" {
 		return
 	}
 	taskType := "node-upgrade.agent"

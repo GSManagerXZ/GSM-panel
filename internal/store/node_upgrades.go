@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -66,6 +67,7 @@ var ErrNodeUpgradeConflict = errors.New("确认编号已被使用，或节点已
 type NodeUpgradeBatch struct {
 	ID, Username, InspectionID, ArchiveSHA256 string
 	TargetOS, TargetArch, SigningKeyID        string
+	ReleaseID, ReleaseSession, Baseline       string
 	PluginID, SignatureStatus                 string
 	PolicyRevision, OwnerID, Size             int64
 	CreatedAt                                 time.Time
@@ -87,7 +89,7 @@ type NodeUpgradeRow struct {
 
 func (s *Store) HasActiveNodeUpgrade(nodeID string) (bool, error) {
 	var active bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM panel_node_upgrade_targets WHERE node_id=? AND `+activeNodeUpgrade+`)`, nodeID).Scan(&active)
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM panel_node_upgrade_targets WHERE node_id=? AND `+activeNodeUpgrade+`) OR EXISTS(SELECT 1 FROM panel_release_nodes WHERE node_id=?)`, nodeID, nodeID).Scan(&active)
 	return active, err
 }
 
@@ -97,6 +99,13 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 		return err
 	}
 	defer tx.Rollback()
+	if err := insertNodeUpgrade(ctx, tx, b, nodeIDs, installNodes, installComponents, deadline); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertNodeUpgrade(ctx context.Context, tx *sql.Tx, b NodeUpgradeBatch, nodeIDs []string, installNodes map[string]bool, installComponents map[string][]string, deadline time.Time) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_batches (id,owner_id,username,inspection_id,archive_sha256,archive_size,target_os,target_arch,signing_key_id,created_at_ns)
  SELECT ?,u.id,u.username,?,?,?,?,?,?,? FROM users u LEFT JOIN user_login_state st ON u.id=st.user_id
  WHERE u.id=? AND u.role='admin' AND st.locked_password_hash IS NULL ON CONFLICT DO NOTHING`,
@@ -119,7 +128,8 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 	}
 	for _, id := range nodeIDs {
 		result, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_targets (batch_id,node_id,name,status,deadline_ns)
-  SELECT ?,id,name,'pending',? FROM panel_nodes WHERE id=? AND maintenance=0 ON CONFLICT DO NOTHING`, b.ID, deadline.UnixNano(), id)
+  SELECT ?,id,name,'pending',? FROM panel_nodes WHERE id=? AND maintenance=0
+  AND NOT EXISTS(SELECT 1 FROM panel_release_nodes r WHERE r.node_id=panel_nodes.id AND r.release_id<>?) ON CONFLICT DO NOTHING`, b.ID, deadline.UnixNano(), id, b.ReleaseID)
 		if err := nodeChanged(result, err, ErrNodeUpgradeConflict); err != nil {
 			return err
 		}
@@ -134,16 +144,17 @@ func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeI
 			}
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 const nodeUpgradeSelect = `SELECT b.id,b.owner_id,b.username,b.inspection_id,b.archive_sha256,b.archive_size,b.target_os,b.target_arch,b.signing_key_id,b.created_at_ns,COALESCE(p.plugin_id,''),COALESCE(sig.status,''),COALESCE(sig.policy_revision,0),
- t.node_id,t.name,t.status,t.message,t.upload_id,t.upload_key,t.prepare_task_id,t.prepare_key,t.apply_task_id,t.apply_key,t.deadline_ns,t.revision,i.node_id IS NOT NULL,COALESCE(ic.component_ids,'')
+ t.node_id,t.name,t.status,t.message,t.upload_id,t.upload_key,t.prepare_task_id,t.prepare_key,t.apply_task_id,t.apply_key,t.deadline_ns,t.revision,i.node_id IS NOT NULL,COALESCE(ic.component_ids,''),COALESCE(r.id,''),COALESCE(r.session_id,''),COALESCE(rc.baseline,'')
  FROM panel_node_upgrade_batches b JOIN panel_node_upgrade_targets t ON b.id=t.batch_id
  LEFT JOIN panel_node_upgrade_plugins p ON b.id=p.batch_id
  LEFT JOIN panel_node_upgrade_signatures sig ON b.id=sig.batch_id
  LEFT JOIN panel_node_plugin_installs i ON t.batch_id=i.batch_id AND t.node_id=i.node_id
- LEFT JOIN panel_node_upgrade_install_components ic ON t.batch_id=ic.batch_id AND t.node_id=ic.node_id WHERE `
+ LEFT JOIN panel_node_upgrade_install_components ic ON t.batch_id=ic.batch_id AND t.node_id=ic.node_id
+ LEFT JOIN panel_release_children rc ON b.id=rc.batch_id LEFT JOIN panel_release_upgrades r ON rc.release_id=r.id WHERE `
 
 func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) ([]NodeUpgradeRow, error) {
 	rows, err := s.db.QueryContext(ctx, nodeUpgradeSelect+where, args...)
@@ -158,7 +169,7 @@ func (s *Store) nodeUpgradeRows(ctx context.Context, where string, args ...any) 
 		var installComponents string
 		b, t := &row.Batch, &row.Target
 		err := rows.Scan(&b.ID, &b.OwnerID, &b.Username, &b.InspectionID, &b.ArchiveSHA256, &b.Size, &b.TargetOS, &b.TargetArch, &b.SigningKeyID, &created, &b.PluginID, &b.SignatureStatus, &b.PolicyRevision,
-			&t.NodeID, &t.Name, &t.Status, &t.Message, &t.UploadID, &t.UploadKey, &t.PrepareTaskID, &t.PrepareKey, &t.ApplyTaskID, &t.ApplyKey, &deadline, &t.Revision, &t.Install, &installComponents)
+			&t.NodeID, &t.Name, &t.Status, &t.Message, &t.UploadID, &t.UploadKey, &t.PrepareTaskID, &t.PrepareKey, &t.ApplyTaskID, &t.ApplyKey, &deadline, &t.Revision, &t.Install, &installComponents, &b.ReleaseID, &b.ReleaseSession, &b.Baseline)
 		if err != nil {
 			return nil, err
 		}
@@ -216,6 +227,9 @@ func (s *Store) saveNodeUpgradeTarget(ctx context.Context, t NodeUpgradeTarget, 
  JOIN users u ON u.id=b.owner_id WHERE sig.batch_id=panel_node_upgrade_targets.batch_id AND u.role='admin'
  AND NOT EXISTS(SELECT 1 FROM user_login_state st WHERE st.user_id=u.id AND st.locked_password_hash IS NOT NULL)
  AND (sig.status='verified' OR EXISTS(SELECT 1 FROM panel_plugin_signing_policy p WHERE p.id=1 AND p.allow_unsigned=1 AND p.revision=sig.policy_revision)))`
+		where += ` AND NOT EXISTS(SELECT 1 FROM panel_release_children rc JOIN panel_release_upgrades r ON r.id=rc.release_id
+ WHERE rc.batch_id=panel_node_upgrade_targets.batch_id AND NOT EXISTS(SELECT 1 FROM sessions s
+ WHERE s.id=r.session_id AND s.user_id=r.owner_id AND s.revoked=0 AND s.expires_at>unixepoch()))`
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET status=?,message=?,upload_id=?,upload_key=?,prepare_task_id=?,prepare_key=?,apply_task_id=?,apply_key=?,deadline_ns=?,revision=revision+1
  WHERE batch_id=? AND node_id=? AND revision=? AND `+where,

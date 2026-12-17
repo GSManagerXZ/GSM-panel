@@ -100,6 +100,12 @@ func (s *Service) advance(ctx context.Context, r store.NodeUpgradeRow) error {
 		if reason := s.batchPolicyReason(ctx, b); reason != "" {
 			return s.finish(ctx, t, "notSubmitted", reason)
 		}
+		if err := s.releaseSession(ctx, b); err != nil {
+			if errors.Is(err, store.ErrSessionNotFound) {
+				return s.finish(ctx, t, "notSubmitted", "原浏览器会话已失效，未提交下一阶段")
+			}
+			return err
+		}
 	}
 	expired := !s.now().Before(t.Deadline)
 	if t.Status == "pending" || (t.Status == "uploading" && t.UploadID == "") {
@@ -115,6 +121,24 @@ func (s *Service) advance(ctx context.Context, r store.NodeUpgradeRow) error {
 		entered = true
 		if c.Packages == nil || c.Tasks == nil {
 			return s.unconfirmed(call, t, expired)
+		}
+		if b.ReleaseID != "" {
+			base, ok := readReleaseBaseline(b)
+			if !ok || base.Registration != n.Registration {
+				if t.ApplyKey != "" {
+					return s.unconfirmed(call, t, true)
+				}
+				return s.finish(call, t, "notSubmitted", "原确认的节点登记已变化，未派发升级")
+			}
+			if t.Status == "preparing" || t.Status == "uploading" {
+				reason, err := releaseBaselineReason(call, c, b, n.Registration)
+				if err != nil {
+					return s.unconfirmed(call, t, expired)
+				}
+				if reason != "" {
+					return s.finish(call, t, "notSubmitted", reason)
+				}
+			}
 		}
 		switch t.Status {
 		case "uploading":
@@ -245,13 +269,25 @@ func validPreview(r *agentv1.TaskStatus, b store.NodeUpgradeBatch, t store.NodeU
 		return false
 	}
 	rows := fields["components"].GetListValue().GetValues()
+	var baseline ReleaseBaseline
+	if b.ReleaseID != "" {
+		var ok bool
+		baseline, ok = readReleaseBaseline(b)
+		if !ok || b.SignatureStatus != "verified" {
+			return false
+		}
+	}
 	if b.PluginID == FileBundleID {
 		if len(rows) != 2 {
 			return false
 		}
 		first, second := rows[0].GetStructValue().GetFields(), rows[1].GetStructValue().GetFields()
-		return (readyComponent(first, filePluginID, "plugin") && readyComponent(second, fileExecutorID, "fileExecutor")) ||
-			(readyComponent(second, filePluginID, "plugin") && readyComponent(first, fileExecutorID, "fileExecutor"))
+		plugin, executor := first, second
+		if first["id"].GetStringValue() != filePluginID {
+			plugin, executor = second, first
+		}
+		return readyComponent(plugin, filePluginID, "plugin") && readyComponent(executor, fileExecutorID, "fileExecutor") &&
+			(b.ReleaseID == "" || releasePreviewMatches(plugin, baseline.Plugins))
 	}
 	selected, kind := multiplePlugins(b.PluginID), "agent"
 	if len(selected) == 0 {
@@ -264,7 +300,7 @@ func validPreview(r *agentv1.TaskStatus, b store.NodeUpgradeBatch, t store.NodeU
 	for _, v := range rows {
 		item := v.GetStructValue().GetFields()
 		id, itemKind := item["id"].GetStringValue(), item["kind"].GetStringValue()
-		if b.PluginID != "" && (id == agentComponentID || itemKind == "fileExecutor") {
+		if b.PluginID != "" && b.ReleaseID == "" && (id == agentComponentID || itemKind == "fileExecutor") {
 			return false
 		}
 		if !slices.Contains(selected, id) {
@@ -276,12 +312,21 @@ func validPreview(r *agentv1.TaskStatus, b store.NodeUpgradeBatch, t store.NodeU
 			_, absent := item["currentVersion"].GetKind().(*structpb.Value_NullValue)
 			ready = kind == "plugin" && itemKind == kind && item["selectable"].GetBoolValue() && absent && item["currentDigest"] == nil
 		}
-		if found[id] || !ready {
+		if found[id] || !ready || b.ReleaseID != "" && !releasePreviewMatches(item, baseline.Plugins) {
 			return false
 		}
 		found[id] = true
 	}
-	return len(found) == len(selected)
+	return len(found) == len(selected) && (b.ReleaseID == "" || len(baseline.Plugins) == len(selected))
+}
+
+func releasePreviewMatches(item map[string]*structpb.Value, baseline []ReleasePluginBaseline) bool {
+	for _, old := range baseline {
+		if old.ID == item["id"].GetStringValue() {
+			return old.Version == item["currentVersion"].GetStringValue() && old.Digest == item["currentDigest"].GetStringValue()
+		}
+	}
+	return false
 }
 
 func readyComponent(item map[string]*structpb.Value, id, kind string) bool {
@@ -295,6 +340,12 @@ func (s *Service) canDispatch(ctx context.Context, c *agentclient.Client, b stor
 		return false, s.finish(ctx, t, "notSubmitted", "发起账号已不具备超级管理权限，未提交下一阶段")
 	}
 	if err != nil {
+		return false, err
+	}
+	if err := s.releaseSession(ctx, b); err != nil {
+		if errors.Is(err, store.ErrSessionNotFound) {
+			return false, s.finish(ctx, t, "notSubmitted", "原浏览器会话已失效，未提交下一阶段")
+		}
 		return false, err
 	}
 	reason, err := s.dispatchPolicyReason(ctx, c, b)

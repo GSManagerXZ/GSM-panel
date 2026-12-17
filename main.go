@@ -197,7 +197,7 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 	go func() { defer close(instanceDone); instanceService.Run(ctx) }()
 	go func() { defer close(environmentsDone); environmentService.Run(ctx) }()
 	defer func() { stop(); <-environmentsDone; <-instanceDone; <-nodeUpdatesDone; <-nodesDone }()
-	if updater != nil {
+	if updater != nil || upgradeManager != nil {
 		applicationDone := make(chan struct{})
 		go func() {
 			defer close(applicationDone)
@@ -205,6 +205,7 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 			defer ticker.Stop()
 			for {
 				app.ReconcilePanelUpgrade(ctx)
+				app.ReconcileReleaseUpgrades(ctx)
 				select {
 				case <-ctx.Done():
 					return

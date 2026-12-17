@@ -44,6 +44,7 @@ type Inspection struct {
 	SignatureStatus, SigningKeyID string
 	HasAgent, HasFileExecutor     bool
 	HasFileBundle                 bool
+	FullPlugins                   bool
 	PluginIDs                     []string
 }
 
@@ -203,6 +204,10 @@ func (s *Service) checkPolicy(ctx context.Context, c *agentclient.Client, i Insp
 	if err != nil || p == nil {
 		return "无法读取节点包维护策略"
 	}
+	return s.inventoryPolicy(inv, p, i, componentID, t)
+}
+
+func (s *Service) inventoryPolicy(inv *agentv1.PluginInventory, p *agentv1.PackagePolicy, i Inspection, componentID string, t *TargetOption) string {
 	if reason := nodePolicyReason(p, s.signing.TrustedKeyID(), i.SignatureStatus, componentID); reason != "" {
 		return reason
 	}
@@ -239,7 +244,7 @@ func (s *Service) checkPolicy(ctx context.Context, c *agentclient.Client, i Insp
 				return "节点未就绪或不支持文件组件组合更新；请从节点本机安装入口检查更新能力与现有文件授权"
 			}
 			if !slices.Contains(trusted, i.ArchiveSha256) {
-				return "节点未认可此文件组件包的整包摘要；未提交更新"
+				return "节点未认可此文件组件包的整包摘要；请用同批本机安装入口更新远程文件组件维护能力，或离线更新"
 			}
 		}
 	}
@@ -322,6 +327,12 @@ func validateInspection(i Inspection, componentID string) error {
 		if !slices.Contains(i.PluginIDs, id) {
 			return fmt.Errorf("%w：预检归档不包含所选插件", ErrInvalid)
 		}
+	}
+	if i.FullPlugins && i.SignatureStatus == "verified" && i.HasAgent && !i.HasFileBundle {
+		if i.TargetOS == "linux" && slices.Contains(ids, filePluginID) {
+			return fmt.Errorf("%w：Linux 文件插件只能通过配套签名组合更新", ErrInvalid)
+		}
+		return nil
 	}
 	if i.HasFileExecutor {
 		if i.HasFileBundle {

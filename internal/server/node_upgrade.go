@@ -22,6 +22,12 @@ func (s *Server) nodeUpgradeAdmin(c *gin.Context, write bool) (store.User, bool)
 	if !ok || (write && !s.allowUpgradeWrite(c)) {
 		return u, false
 	}
+	if write {
+		if _, err := s.upgradeBrowserSession(c, u); err != nil {
+			s.nodeUpgradeError(c, err)
+			return u, false
+		}
+	}
 	if s.NodeUpgrade == nil || s.SystemUpgrade == nil {
 		writeError(c, 503, "节点包维护服务不可用，请稍后重试")
 		return u, false
@@ -47,8 +53,12 @@ func (s *Server) nodeUpgradeError(c *gin.Context, err error) {
 	}
 }
 func nodeInspection(i systemupgrade.Inspection) nodeupgrade.Inspection {
-	r := i.Result
-	out := nodeupgrade.Inspection{ArchiveSha256: r.ArchiveSHA256, Size: r.ArchiveSize, TargetOS: r.TargetOS, TargetArch: r.TargetArch, SignatureStatus: r.NodeSignatureStatus, SigningKeyID: r.NodeSigningKeyID}
+	return nodeArchive(*i.Result)
+}
+
+func nodeArchive(r systemupgrade.Result) nodeupgrade.Inspection {
+	part := r.MainArchive()
+	out := nodeupgrade.Inspection{ArchiveSha256: part.SHA256, Size: part.Size, TargetOS: r.TargetOS, TargetArch: r.TargetArch, SignatureStatus: r.NodeSignatureStatus, SigningKeyID: r.NodeSigningKeyID}
 	for _, n := range r.NodeComponents {
 		if n.Kind == "agent" && n.ID == "gsm-agent" {
 			out.HasAgent = true

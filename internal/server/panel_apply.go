@@ -26,6 +26,11 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 	if !ok {
 		return
 	}
+	session, err := s.upgradeBrowserSession(c, actor)
+	if err != nil {
+		s.nodeUpgradeError(c, err)
+		return
+	}
 	if s.replyPanelUpgrade(c, inspectionID, actor.ID, http.StatusAccepted) || !s.allowUpgradeWrite(c) {
 		return
 	}
@@ -51,6 +56,10 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 		return
 	}
 	defer s.SystemUpgrade.Release()
+	if item.Result.Distribution != nil {
+		writeError(c, http.StatusConflict, "完整发行 ZIP 请在原预检的组件确认中提交，不支持直接交接外层归档")
+		return
+	}
 	deadline := time.Now().Add(2 * time.Minute)
 	controller := http.NewResponseController(c.Writer)
 	if err := controller.SetWriteDeadline(deadline.Add(5 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
@@ -59,7 +68,7 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 	}
 	ctx, cancel := context.WithDeadline(context.WithoutCancel(c.Request.Context()), deadline)
 	defer cancel()
-	if _, err := s.Store.PendingPanelUpgrade(ctx); !errors.Is(err, sql.ErrNoRows) {
+	if reserved, err := s.Store.PanelReservedForRelease(ctx); err != nil || reserved {
 		if err != nil {
 			s.failPanelApply(c, err)
 		} else {
@@ -93,7 +102,7 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 		s.failPanelApply(c, err)
 		return
 	}
-	if err := s.recheckActor(c, actor)(); err != nil {
+	if err := s.Store.CheckInstanceSession(ctx, session, actor.ID); err != nil {
 		writeError(c, http.StatusUnauthorized, "交接前凭据已失效，未应用升级；请用有效凭据核对原编号")
 		return
 	}
@@ -233,6 +242,11 @@ func (s *Server) syncPanelUpgradeTask(ctx context.Context, item store.PanelUpgra
 	if s.Store == nil || item.ID == "" {
 		return
 	}
+	child, err := s.Store.IsReleasePanelChild(ctx, item.ID)
+	if err != nil || child {
+		s.logPanelUpgradeError(err)
+		return
+	}
 	status := "running"
 	progress := 50
 	msg := "已交接至独立更新执行器，等待重启回执"
@@ -253,7 +267,7 @@ func (s *Server) syncPanelUpgradeTask(ctx context.Context, item store.PanelUpgra
 	}
 	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, err := s.Store.SyncExternalTask(syncCtx, store.ExternalTaskUpdate{
+	_, err = s.Store.SyncExternalTask(syncCtx, store.ExternalTaskUpdate{
 		ExternalKey: "panel-upgrade:" + item.ID,
 		OwnerID:     item.OwnerID,
 		TaskType:    "panel-upgrade.apply",

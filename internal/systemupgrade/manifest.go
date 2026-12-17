@@ -52,7 +52,7 @@ func (c *catalog) result(archiveDigest, os string, current Target) (Result, erro
 		return Result{}, errors.New("发行清单未声明组件")
 	}
 	result := Result{ArchiveSHA256: archiveDigest, TargetOS: os, TargetArch: m.Arch, ManifestVersion: m.FormatVersion,
-		SignatureStatus: "absent", NodeComponents: []Component{}, AuxiliaryComponents: []Component{}}
+		SignatureStatus: "absent", NodeComponents: []Component{}, AuxiliaryComponents: []Component{}, manifest: m, plugins: map[string]pluginManifest{}}
 	expected := map[string]bool{manifestPath: true}
 	if _, signed := c.files[signaturePath]; signed {
 		expected[signaturePath] = true
@@ -105,6 +105,7 @@ func (c *catalog) result(archiveDigest, os string, current Target) (Result, erro
 			if err := c.validatePlugin(p, m); err != nil {
 				return Result{}, err
 			}
+			result.plugins[p.ID] = c.plugins[p.Path+"/plugin.json"].manifest
 		} else if !validSystemComponent(p, m) {
 			return Result{}, errors.New("系统或辅助组件类型、ID、目标平台、入口或载荷声明无效")
 		}

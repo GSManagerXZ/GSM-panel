@@ -27,8 +27,11 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/environments"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -89,6 +92,40 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	app.Instances = instances.New(data, nil, auditStore, app.Logger)
 	app.Environments = environments.New(data, nil, auditStore, app.Logger, t.TempDir())
 	app.GamePresets = gamepresets.New(data)
+	app.SystemUpgrade, err = systemupgrade.OpenManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Nodes = nodes.New(data)
+	app.NodeUpgrade = nodeupgrade.New(data, auditStore, app.Nodes.Access, nil, nil)
+	inspection, previewFile, err := app.SystemUpgrade.NewArchive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := previewFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SystemUpgrade.Create(inspection, admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SystemUpgrade.Finish(inspection, "succeeded", "", "", &systemupgrade.Result{
+		Panel: &systemupgrade.Panel{Version: "0.1.9"}, Distribution: &systemupgrade.Distribution{Main: systemupgrade.ArchiveSlice{Offset: 40, Size: 42, SHA256: strings.Repeat("f", 64)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const releaseID = "1df3112b73554d489b461bc06a137cdb"
+	rowID, err := data.InstanceSessionID(t.Context(), session, admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := json.Marshal(map[string]string{"InspectionID": inspection, "ArchiveSHA256": strings.Repeat("0", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.InsertReleaseUpgrade(t.Context(), store.ReleaseUpgrade{ID: releaseID, OwnerID: admin.ID, Username: admin.Username, Session: rowID,
+		Phase: "succeeded", Payload: plan, Message: "原回执", CreatedAtNS: time.Now().UnixNano()}, nil, nil, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
 	static := fstest.MapFS{
 		"index.html":            {Data: []byte("host")},
 		"remote/remoteEntry.js": {Data: []byte("remote")},
@@ -157,6 +194,32 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	status, versionResponse := call(ordinaryKey.Key, 3, "getPanelVersion", map[string]any{})
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(versionResponse), "httpStatus:200") {
 		t.Fatalf("普通用户无法经 MCP 调用只读 REST：status=%d response=%v", status, versionResponse)
+	}
+	if _, guide := call(adminKey.Key, 201, "readMCPGuide", map[string]any{}); !strings.Contains(fmt.Sprint(guide), "getReleaseUpgrade") {
+		t.Fatal("MCP 必读指南没有完整包只读查证流程")
+	}
+	optionsArgs := map[string]any{"pathParams": map[string]any{"inspectionID": inspection}}
+	readArgs := map[string]any{"pathParams": map[string]any{"confirmationID": releaseID}}
+	for _, check := range []struct {
+		name, key, expect string
+		args              map[string]any
+	}{
+		{"getReleaseUpgradeOptions", adminKey.Key, "httpStatus:200", optionsArgs},
+		{"getReleaseUpgradeOptions", ordinaryKey.Key, "httpStatus:403", optionsArgs},
+		{"getReleaseUpgrade", adminKey.Key, "status:succeeded", readArgs},
+		{"getReleaseUpgrade", ordinaryKey.Key, "httpStatus:403", readArgs},
+	} {
+		if status, got := call(check.key, 202, check.name, check.args); status != 200 || !strings.Contains(fmt.Sprint(got), check.expect) || strings.Contains(fmt.Sprint(got), rowID) {
+			t.Fatalf("MCP 升级查证不正确：%s %d %v", check.name, status, got)
+		}
+	}
+	for _, name := range []string{"submitReleaseUpgrade", "submitNodeUpgrade", "issueNodeUpgradeTicket", "applyPanelUpgrade"} {
+		if slices.Contains(tools, name) {
+			t.Fatalf("MCP 不应开放浏览器专属写操作：%s", name)
+		}
+		if _, got := call(adminKey.Key, 203, name, map[string]any{}); !strings.Contains(strings.ToLower(fmt.Sprint(got)), "unknown tool") {
+			t.Fatalf("MCP 必须拒绝未登记的升级写操作 %s：%v", name, got)
+		}
 	}
 	const batchID = "c2f77e11-637d-47a0-92e3-ace09839236a"
 	status, batch := call(ordinaryKey.Key, 5, "actOnInstancePowerBatch", map[string]any{

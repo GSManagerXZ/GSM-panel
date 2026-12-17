@@ -43,6 +43,7 @@ type checkedPlugin struct {
 	ipcMajor                     uint32
 	canonicalDigest              [32]byte
 	packageHash                  hash.Hash
+	manifest                     pluginManifest
 }
 
 func inspectPlugin(data []byte) (checkedPlugin, error) {
@@ -53,7 +54,22 @@ func inspectPlugin(data []byte) (checkedPlugin, error) {
 	canonical := canonicalPlugin(p)
 	h := sha256.New()
 	_, _ = h.Write(canonical)
-	return checkedPlugin{p.PluginID, p.Version, p.OS, p.Arch, p.Entry, p.IPCMajor, sha256.Sum256(canonical), h}, nil
+	return checkedPlugin{p.PluginID, p.Version, p.OS, p.Arch, p.Entry, p.IPCMajor, sha256.Sum256(canonical), h, p}, nil
+}
+
+type PluginRequirements struct {
+	IPCMajor uint32
+	Agent    *string
+	Plugins  map[string]*string
+}
+
+func (r Result) Requirements(id string) PluginRequirements {
+	p := r.plugins[id]
+	out := PluginRequirements{IPCMajor: p.IPCMajor, Agent: p.AgentVersionRequirement, Plugins: make(map[string]*string, len(p.Dependencies))}
+	for _, d := range p.Dependencies {
+		out.Plugins[d.ID] = d.VersionRequirement
+	}
+	return out
 }
 
 func (c *catalog) validatePlugin(p releaseComponent, m releaseManifest) error {
