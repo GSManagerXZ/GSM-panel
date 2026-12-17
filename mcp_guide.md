@@ -38,7 +38,7 @@
 | Steam 账号 | `listSteamAccounts`、`addSteamAccount`、`getSteamAuthOperation`、`respondSteamAuth`、`cancelSteamAuth`、`switchSteamAccount`、`deleteSteamAccount` | 超级管理，只用目标节点的账号编号。`addSteamAccount` 只交登录名与可选原账号，按原 `nodeId` + `operationId` 查挑战。密码、验证码请用户在网页提交；`respondSteamAuth` 仅适用于原任务当前一次性挑战的非持久凭据通道，普通 MCP 会话可能记录参数，不用它收集秘密。设备批准只在官方 App 完成，再查原操作。取消查同一原任务的终态；切换默认账号不改已部署实例；删除只清目标节点账号缓存，按原认证操作核对。 |
 | 节点环境 / 受管 JDK | `getNodeEnvironments`、`resolveNodeJavaCatalog`、`installNodeJava`、`getNodeJavaInstallOperation` | 超级管理，按第 3 节操作。 |
 | Minecraft Java | `getMinecraftEnvironment`、`getMinecraftCatalog`、`deployMinecraftGame`、`getMinecraftOperation` | 超级管理，原生部署按第 5 节操作。 |
-| Minecraft 模组与插件 | `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions`、`installMinecraftMod`、`getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation` | 超级管理或该实例仍有效的受配用户；按原登记查证，普通用户只可取消自己发起的安装。见第 5.1 节。 |
+| Minecraft 模组与插件 | `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions`、`installMinecraftMod`、`getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation` | 超级管理或该实例仍有效的受配用户；按实例游戏预设匹配，不要求原部署记录，没有默认版本时须传 `minecraftVersion`。按原登记查证，普通用户只可取消自己发起的安装。见第 5.1 节。 |
 
 **目录约定：** `getNodeInstanceOptions` 是能力来源，`listNodeInstanceDirectories` 可浏览可用文件视图。Linux 已核实 `fileRoot: "/"`、`directoryBinding: true` 且有当前 `directoryGeneration` 时，可选该授权根下的 `/<独立子目录>`，成对提交 `directoryView: "file"` 与 `directoryGeneration`；不能以 `"/"` 为目录，新目录在已存在的父目录下。使用节点宿主绝对路径时不传文件视图/代次；不要用面板或客户端主机路径。没有目录归属绑定时，实例 `createDirectory: true` 会被拒绝，使用已经存在且经核实的宿主目录。授权换代先重新选目录，不沿用旧草稿。目录起点不是访问白名单，Linux 文件管理仍受节点的宿主授权约束。
 
@@ -74,9 +74,9 @@
 
 ### 5.1 Minecraft Java：安装模组或插件
 
-1. 用 `getMinecraftMaintenance`，在 `pathParams.id` 填面板实例编号。普通用户须仍有实例分配且未到期；失权后不能读原实例结果或继续提交/取消，已下发任务仍归原编号核实。核对实例、节点、版本、核心、构建、`entries` 和未结 `operations`。只有已核实的 Fabric/Forge 服务端模组及 Paper 插件可装；`canInstall: false` 先看 `reason`，不自行停服。两种节点模式均使用实例原归属节点，不另选接收端。
-2. 用同一 `id` 调 `searchMinecraftMods` 和 `getMinecraftModVersions`；按实际可用源选择，默认 `modrinth`。由用户确认明确的发行与单个文件，解释第三方 JAR 会在下次开服以游戏进程身份运行。`blockers` 非空不可安装；依赖逐个显式安装，不自动替换现有版本。不要传 URL、路径或凭据，也不要用通用文件操作绕开预检。
-3. 在 `installMinecraftMod` 一次提交 `body: {requestId, source, projectId, versionId, fileId}`，调用前保存 UUID。202、`queued`、`running` 都不证明落盘。断线、重启或恢复时用 `getMinecraftMaintenanceOperation` 传同一 `pathParams.id` 和原 `operationId`（首次 `requestId`）；仅 `installed` 且有成品 `sha256` 证明落盘，不证明已加载。`needsReview`、查无原号或节点换登记时不要换号重发；`notPublished` 确认未发布，排除原因后才可显式提交新操作。
+1. 用 `getMinecraftMaintenance`，在 `pathParams.id` 填面板实例编号。普通用户须仍有实例分配且未到期；失权后不能读原实例结果或继续提交/取消，已下发任务仍归原编号核实。安装资格按实例绑定的游戏预设匹配（`getInstance` 的 `minecraftCore`），不要求原部署记录：Paper、Spigot、Bukkit、Purpur、Folia、Leaves、Pufferfish 插件写入 `plugins/`，Fabric、Forge、NeoForge 模组写入 `mods/`；原版、Bedrock、代理及其他预设不开放，`reason` 会提示先在实例设置中选择预设。核对实例、节点、`core`、`folder`、`minecraftVersion`、`build`、`entries` 和未结 `operations`。`canInstall: false` 先看 `reason`，不自行停服；按预设安装要求节点 `minecraft.deployment` 至少 0.2.3（Linux Docker 另需 `process.docker` 至少 0.2.19，原生与 PTY 另需 `process.native` 至少 0.3.12），提示升级时如实转达。两种节点模式均使用实例原归属节点和登记的工作目录，不另选接收端或目录。
+2. 先确定**目标 Minecraft 版本**：有原部署记录的实例自动带回 `minecraftVersion` 和 `build`；手工或独立实例的 `minecraftVersion` 可能为空，此时 `eligible` 仍可为 `true`，可以先读 `entries` 已装清单。版本为空时向用户确认目标版本（如 `1.21.4`），不猜测或沿用其他实例的版本；随后在 `searchMinecraftMods`、`getMinecraftModVersions` 的 `query.minecraftVersion` 和 `installMinecraftMod` 的 `body.minecraftVersion` 传入同一版本。省略且仍无默认版本时这三个接口返回 400。没有原部署绑定的实例在安装发起后会把该版本记为默认版本；指定与原部署不同的版本时同样按预设安装（要求上述插件版本，目标目录为实例工作目录），不沿用原部署的构建。按实际可用源选择，默认 `modrinth`。由用户确认明确的发行与单个文件，解释第三方 JAR 会在下次开服以游戏进程身份运行。`blockers` 非空不可安装；依赖逐个显式安装，不自动替换现有版本。不要传 URL、路径或凭据，也不要用通用文件操作绕开预检。
+3. 在 `installMinecraftMod` 一次提交 `body: {requestId, source, projectId, versionId, fileId, minecraftVersion?}`，调用前保存 UUID。202、`queued`、`running` 都不证明落盘。断线、重启或恢复时用 `getMinecraftMaintenanceOperation` 传同一 `pathParams.id` 和原 `operationId`（首次 `requestId`）；仅 `installed` 且有成品 `sha256` 证明落盘，不证明已加载。`needsReview`、查无原号或节点换登记时不要换号重发；`notPublished` 确认未发布，排除原因后才可显式提交新操作。
 4. 只有用户要求取消且原回执 `canCancel: true` 时，用相同 `id` 和 `operationId` 调 `cancelMinecraftMaintenanceOperation`；普通用户只可取消本人发起的安装。之后仍查同一原号，取消请求不回滚已发布文件。安装不会自动启动；仅在另外取得开服授权后走第 6 节，并核对同一代次的游戏输出。
 
 ## 6. 启动、日志与控制台

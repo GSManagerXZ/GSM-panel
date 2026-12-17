@@ -221,6 +221,25 @@ func (c Caps) MinecraftModsProblem() string {
 	return ""
 }
 
+// MinecraftPresetModsProblem 适用于按实例预设和工作目录安装、没有原部署绑定的目标，
+// 须在 MinecraftModsProblem 通过后调用：节点须支持全部加载器及空构建；原生与 PTY 另需 process.native
+// 配套处理仅运行方式的维护检查，Linux Docker 另需配套写入能力。
+func (c Caps) MinecraftPresetModsProblem(mode string) string {
+	if !stableVersionAtLeast(c.pluginVersions[Minecraft], [3]uint64{0, 2, 3}) {
+		return "按实例预设安装模组或插件需要 minecraft.deployment 0.2.3 或更高版本，请更新节点插件后刷新"
+	}
+	if mode == "docker" {
+		if !stableVersionAtLeast(c.pluginVersions[Docker], [3]uint64{0, 2, 19}) {
+			return "Docker 实例按预设安装模组或插件需要 process.docker 0.2.19 或更高版本，请更新节点插件后刷新"
+		}
+		return ""
+	}
+	if !stableVersionAtLeast(c.pluginVersions[Native], [3]uint64{0, 3, 12}) {
+		return "原生或 PTY 实例按预设安装模组或插件需要 process.native 0.3.12 或更高版本，请更新节点插件后刷新"
+	}
+	return ""
+}
+
 func (c Caps) canCreateWithID(provider string) bool {
 	id := property(c.actions[provider]["instance.save"].GetInputSchema().AsMap(), "createId")
 	return id["type"] == "string" && id["format"] == "uuid"

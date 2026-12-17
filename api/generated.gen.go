@@ -1342,19 +1342,40 @@ func (e MinecraftMaintenanceFolder) Valid() bool {
 
 // Defines values for MinecraftModCore.
 const (
-	MinecraftModCoreFabric MinecraftModCore = "fabric"
-	MinecraftModCoreForge  MinecraftModCore = "forge"
-	MinecraftModCorePaper  MinecraftModCore = "paper"
+	MinecraftModCoreBukkit     MinecraftModCore = "bukkit"
+	MinecraftModCoreFabric     MinecraftModCore = "fabric"
+	MinecraftModCoreFolia      MinecraftModCore = "folia"
+	MinecraftModCoreForge      MinecraftModCore = "forge"
+	MinecraftModCoreLeaves     MinecraftModCore = "leaves"
+	MinecraftModCoreNeoforge   MinecraftModCore = "neoforge"
+	MinecraftModCorePaper      MinecraftModCore = "paper"
+	MinecraftModCorePufferfish MinecraftModCore = "pufferfish"
+	MinecraftModCorePurpur     MinecraftModCore = "purpur"
+	MinecraftModCoreSpigot     MinecraftModCore = "spigot"
 )
 
 // Valid indicates whether the value is a known member of the MinecraftModCore enum.
 func (e MinecraftModCore) Valid() bool {
 	switch e {
+	case MinecraftModCoreBukkit:
+		return true
 	case MinecraftModCoreFabric:
+		return true
+	case MinecraftModCoreFolia:
 		return true
 	case MinecraftModCoreForge:
 		return true
+	case MinecraftModCoreLeaves:
+		return true
+	case MinecraftModCoreNeoforge:
+		return true
 	case MinecraftModCorePaper:
+		return true
+	case MinecraftModCorePufferfish:
+		return true
+	case MinecraftModCorePurpur:
+		return true
+	case MinecraftModCoreSpigot:
 		return true
 	default:
 		return false
@@ -4098,7 +4119,7 @@ type InstanceView struct {
 	// MemberIds 仅超级管理：受配账号编号。
 	MemberIds *[]int64 `json:"memberIds,omitempty"`
 
-	// MinecraftCore 依据原部署绑定在已授权的实例详情显示入口；不是实时安装许可。
+	// MinecraftCore 按实例游戏预设匹配的加载器，用于在已授权的实例详情显示入口；不要求原部署记录，也不是实时安装许可。
 	MinecraftCore *MinecraftModCore `json:"minecraftCore,omitempty"`
 
 	// Mode 保存配置的运行方式；未知值不能当作任一已知方式。
@@ -4498,14 +4519,16 @@ type MinecraftJdkSelectionKind string
 
 // MinecraftMaintenance defines model for MinecraftMaintenance.
 type MinecraftMaintenance struct {
-	// Build 原部署的核心或加载器构建。
+	// Build 沿用的原部署核心或加载器构建；按预设匹配且没有原部署时省略，不表示不可安装。
 	Build *string `json:"build,omitempty"`
 
-	// CanInstall 当前可请求安装；实际派发仍重新检查。
-	CanInstall bool              `json:"canInstall"`
-	Core       *MinecraftModCore `json:"core,omitempty"`
+	// CanInstall 当前可请求安装；实际派发仍重新检查。目标版本为空时须在搜索和安装时显式提供。
+	CanInstall bool `json:"canInstall"`
 
-	// Eligible 是否核实原部署及当前清单。
+	// Core 按实例游戏预设匹配的加载器：前七种为插件类（写入 plugins/），后三种为模组类（写入 mods/）；不要求原部署记录，也不是实时安装许可。
+	Core *MinecraftModCore `json:"core,omitempty"`
+
+	// Eligible 是否已按实例预设核实节点能力、目标目录及当前清单；没有默认 Minecraft 版本时也可为 true。
 	Eligible bool `json:"eligible"`
 
 	// Entries null 表示未核实；空数组表示已核实无 JAR。
@@ -4520,7 +4543,7 @@ type MinecraftMaintenance struct {
 		Sha256 string `json:"sha256"`
 	} `json:"entries"`
 
-	// Folder 由实际核心决定的目标子目录。
+	// Folder 由预设加载器类别决定的目标子目录。
 	Folder *MinecraftMaintenanceFolder `json:"folder,omitempty"`
 
 	// InstanceId 面板实例编号。
@@ -4529,7 +4552,7 @@ type MinecraftMaintenance struct {
 	// InstanceName 目标实例的显示名称。
 	InstanceName *string `json:"instanceName,omitempty"`
 
-	// MinecraftVersion 原部署的 Minecraft Java 版本。
+	// MinecraftVersion 默认使用的 Minecraft Java 版本：原部署版本或实例最近一次安装所选版本；手工或独立实例可能省略，此时搜索和安装须显式传 minecraftVersion。
 	MinecraftVersion *string `json:"minecraftVersion,omitempty"`
 
 	// NodeId 实例绑定的实际节点编号。
@@ -4551,10 +4574,10 @@ type MinecraftMaintenance struct {
 	Sources []MinecraftModSource `json:"sources"`
 }
 
-// MinecraftMaintenanceFolder 由实际核心决定的目标子目录。
+// MinecraftMaintenanceFolder 由预设加载器类别决定的目标子目录。
 type MinecraftMaintenanceFolder string
 
-// MinecraftModCore defines model for MinecraftModCore.
+// MinecraftModCore 按实例游戏预设匹配的加载器：前七种为插件类（写入 plugins/），后三种为模组类（写入 mods/）；不要求原部署记录，也不是实时安装许可。
 type MinecraftModCore string
 
 // MinecraftModDependency defines model for MinecraftModDependency.
@@ -4582,13 +4605,19 @@ type MinecraftModFile struct {
 	Size int64 `json:"size"`
 }
 
+// MinecraftModGameVersion 可选的目标 Minecraft Java 版本记号，如 1.21.4；实例没有原部署或已记住的版本时须提供，按市场原样匹配，不推断或补全。
+type MinecraftModGameVersion = string
+
 // MinecraftModIdentifier defines model for MinecraftModIdentifier.
 type MinecraftModIdentifier = string
 
 // MinecraftModInstallInput defines model for MinecraftModInstallInput.
 type MinecraftModInstallInput struct {
-	FileId    MinecraftModIdentifier `json:"fileId"`
-	ProjectId MinecraftModIdentifier `json:"projectId"`
+	FileId MinecraftModIdentifier `json:"fileId"`
+
+	// MinecraftVersion 可选的目标 Minecraft 版本；实例没有原部署版本时须提供，并与所选发行文件一致。
+	MinecraftVersion *string                `json:"minecraftVersion,omitempty"`
+	ProjectId        MinecraftModIdentifier `json:"projectId"`
 
 	// RequestId 调用前生成并保存规范 UUID；也是原操作编号。
 	RequestId openapi_types.UUID `json:"requestId"`
@@ -4635,6 +4664,9 @@ type MinecraftModOperation struct {
 
 	// Message 已脱敏的当前状态、失败原因或查证说明。
 	Message *string `json:"message,omitempty"`
+
+	// MinecraftVersion 本次安装实际使用的目标 Minecraft 版本；省略表示沿用默认版本。
+	MinecraftVersion *string `json:"minecraftVersion,omitempty"`
 
 	// NodeId 与原操作绑定的节点编号。
 	NodeId string `json:"nodeId"`
@@ -6785,6 +6817,9 @@ type SearchMinecraftModsParams struct {
 
 	// Query 按项目名称或关键词搜索，最多 256 个 UTF-8 字节；省略时浏览推荐结果。
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// MinecraftVersion 目标 Minecraft 版本；省略时用原部署或实例最近一次安装的版本。
+	MinecraftVersion *MinecraftModGameVersion `form:"minecraftVersion,omitempty" json:"minecraftVersion,omitempty"`
 }
 
 // GetMinecraftModVersionsParams defines parameters for GetMinecraftModVersions.
@@ -6794,6 +6829,9 @@ type GetMinecraftModVersionsParams struct {
 
 	// ProjectId 原搜索结果的官方项目编号，不用名称替代。
 	ProjectId MinecraftModIdentifier `form:"projectId" json:"projectId"`
+
+	// MinecraftVersion 目标 Minecraft 版本；须与搜索时一致，省略时用原部署或实例最近一次安装的版本。
+	MinecraftVersion *MinecraftModGameVersion `form:"minecraftVersion,omitempty" json:"minecraftVersion,omitempty"`
 }
 
 // GetInstanceResourcesParams defines parameters for GetInstanceResources.
@@ -9085,6 +9123,14 @@ func (siw *ServerInterfaceWrapper) SearchMinecraftMods(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "minecraftVersion" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "minecraftVersion", c.Request.URL.Query(), &params.MinecraftVersion, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter minecraftVersion: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -9126,6 +9172,14 @@ func (siw *ServerInterfaceWrapper) GetMinecraftModVersions(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, true, "projectId", c.Request.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter projectId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "minecraftVersion" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "minecraftVersion", c.Request.URL.Query(), &params.MinecraftVersion, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter minecraftVersion: %w", err), http.StatusBadRequest)
 		return
 	}
 

@@ -121,6 +121,10 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin, Limits: r.Mode == "native" && c.ByMode["native"].Limits},
 		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
 	v.MarketGameID, v.MarketGameName = r.MarketGameID, r.MarketGameName
+	// 模组与插件入口按实例预设匹配显示，不要求原部署记录；删除中或没有有效远端实例编号时不显示，安装资格仍由节点预检核实。
+	if catalogRemoteID(r.RemoteID) && !r.Deleting {
+		v.MinecraftCore = minecraftModCoreFromPreset(r.GamePresetID)
+	}
 	if admin {
 		v.SteamAppID = r.SteamAppID
 		v.SteamAccountID = r.SteamAccountID
@@ -562,11 +566,6 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		return View{}, err
 	}
 	view := s.catalogView(r, admin, config, caps[r.NodeID])
-	if deployment, err := s.minecraftModDeployment(ctx, r); err == nil {
-		view.MinecraftCore = deployment.Minecraft.Core
-	} else if !errors.Is(err, ErrNotFound) {
-		return View{}, err
-	}
 	if err := s.steamProjection(ctx, &view, admin); err != nil {
 		return View{}, err
 	}

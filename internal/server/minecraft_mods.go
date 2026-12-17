@@ -20,29 +20,35 @@ func (s *Server) GetMinecraftMaintenance(c *gin.Context, id api.InstancePath) {
 
 func (s *Server) SearchMinecraftMods(c *gin.Context, id api.InstancePath, p api.SearchMinecraftModsParams) {
 	if a, ok := s.instanceActor(c, false, false); ok {
-		var source, query string
+		var source, query, minecraftVersion string
 		if p.Source != nil {
 			source = string(*p.Source)
 		}
 		if p.Query != nil {
 			query = *p.Query
 		}
+		if p.MinecraftVersion != nil {
+			minecraftVersion = string(*p.MinecraftVersion)
+		}
 		ctx, cancel := nodeMutationContext(c)
 		defer cancel()
-		out, err := s.Instances.SearchMinecraftMods(ctx, a, id, source, query)
+		out, err := s.Instances.SearchMinecraftMods(ctx, a, id, source, query, minecraftVersion)
 		s.minecraftModResponse(c, http.StatusOK, gin.H{"projects": out}, err)
 	}
 }
 
 func (s *Server) GetMinecraftModVersions(c *gin.Context, id api.InstancePath, p api.GetMinecraftModVersionsParams) {
 	if a, ok := s.instanceActor(c, false, false); ok {
-		var source string
+		var source, minecraftVersion string
 		if p.Source != nil {
 			source = string(*p.Source)
 		}
+		if p.MinecraftVersion != nil {
+			minecraftVersion = string(*p.MinecraftVersion)
+		}
 		ctx, cancel := nodeMutationContext(c)
 		defer cancel()
-		out, err := s.Instances.MinecraftModVersions(ctx, a, id, source, string(p.ProjectId))
+		out, err := s.Instances.MinecraftModVersions(ctx, a, id, source, string(p.ProjectId), minecraftVersion)
 		s.minecraftModResponse(c, http.StatusOK, gin.H{"versions": out}, err)
 	}
 }

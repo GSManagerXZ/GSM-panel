@@ -46,8 +46,8 @@ func curseForgeID(id string) bool {
 }
 
 func curseForgeClass(core string) int {
-	if core == "paper" {
-		return 5 // Bukkit Plugins；此分类本身不是 Paper 兼容证明。
+	if IsPluginCore(core) {
+		return 5 // Bukkit Plugins；此分类本身不是具体服务端分支的兼容证明。
 	}
 	return 6 // Minecraft Mods。
 }
@@ -58,9 +58,20 @@ func curseForgeLoader(core string) string {
 		return "1"
 	case "fabric":
 		return "4"
+	case "neoforge":
+		return "6"
 	default:
 		return ""
 	}
+}
+
+// curseForgeLoaderTags 是发行文件 gameVersions 中代表目标加载器的标记；
+// Leaves、Pufferfish 是 Paper 分支，官方没有独立标记时按 Paper 核对。
+func curseForgeLoaderTags(core string) []string {
+	if core == "leaves" || core == "pufferfish" {
+		return []string{core, "paper"}
+	}
+	return []string{core}
 }
 
 func (c *Client) searchCurseForge(ctx context.Context, t Target, query string) ([]Project, error) {
@@ -170,7 +181,9 @@ func curseForgeMetadata(t Target, project curseForgeProject, release curseForgeF
 	if !slices.Contains(release.GameVersions, t.MinecraftVersion) {
 		file.Blockers = append(file.Blockers, "CurseForge 发行文件未明确支持目标 Minecraft 版本")
 	}
-	if !slices.ContainsFunc(release.GameVersions, func(version string) bool { return strings.EqualFold(version, t.Core) }) {
+	if !slices.ContainsFunc(release.GameVersions, func(version string) bool {
+		return slices.ContainsFunc(curseForgeLoaderTags(t.Core), func(tag string) bool { return strings.EqualFold(version, tag) })
+	}) {
 		file.Blockers = append(file.Blockers, "CurseForge 官方元数据未明确标记目标加载器")
 	}
 	if project.AllowDistribution == nil || !*project.AllowDistribution || !release.Available || release.URL == "" {

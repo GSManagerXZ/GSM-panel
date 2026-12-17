@@ -180,12 +180,25 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 		t.Fatal(mods)
 	}
 	modFields := property(t, modBody, "properties")
-	if len(modFields) != 5 {
-		t.Fatal("安装只应接收原号、来源与发行标识，不能有下载 URL 或节点参数", modFields)
+	if len(modFields) != 6 {
+		t.Fatal("安装只应接收原号、来源、发行标识和可选目标版本，不能有下载 URL 或节点参数", modFields)
 	}
 	for _, name := range []string{"requestId", "source", "projectId", "versionId", "fileId"} {
 		if !member(modBody["required"], name) || property(t, modFields, name)["type"] != "string" {
 			t.Fatal(name, modFields)
+		}
+	}
+	if member(modBody["required"], "minecraftVersion") {
+		t.Fatal("目标 Minecraft 版本应为可选：有原部署或已记住版本时可省略", modBody["required"])
+	}
+	if version := property(t, modFields, "minecraftVersion"); version["type"] != "string" || version["pattern"] == nil {
+		t.Fatal("目标 Minecraft 版本须按版本记号契约校验", version)
+	}
+	for _, tool := range []string{"searchMinecraftMods", "getMinecraftModVersions"} {
+		query := property(t, property(t, schemaOf(t, tool), "properties"), "query")
+		version := property(t, property(t, query, "properties"), "minecraftVersion")
+		if member(query["required"], "minecraftVersion") || version["type"] != "string" || version["pattern"] == nil {
+			t.Fatalf("%s 应提供可选的 query.minecraftVersion，不能设为必填：%v", tool, query)
 		}
 	}
 

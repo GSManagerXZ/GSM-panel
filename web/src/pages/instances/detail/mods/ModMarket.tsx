@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input } from '@douyinfe/semi-ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Input, Select } from '@douyinfe/semi-ui';
 import { IconArrowLeft, IconSearch } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { useApiResource } from '../../../../hooks/useApiResource';
 import { formatBytes } from '../../../../lib/format';
-import type { ModApi } from './api';
-import type { Dependency, Maintenance, ModFile, Project, Release, Selection } from './model';
+import type { ModApi, ModVersionQuery } from './api';
+import {
+  COMMON_MINECRAFT_VERSIONS, defaultModVersion, modVersionProblem, targetFolder,
+  type Dependency, type Maintenance, type ModFile, type Project, type Release, type Selection,
+} from './model';
 import styles from './mods.module.css';
 
 interface MarketProps {
@@ -13,15 +16,18 @@ interface MarketProps {
   api: ModApi;
   blocked: string;
   busy: boolean;
-  install: (selection: Selection) => void;
+  /** 随发行标识一起提交目标 Minecraft 版本；省略时后端取默认版本 */
+  install: (selection: Selection & ModVersionQuery) => void;
 }
 
 function dependencyText(list?: Dependency[]) {
   return list?.map(item => item.versionId ? `${item.projectId}（${item.versionId}）` : item.projectId).join('、');
 }
 
-function Releases({ api, project, data, busy, blocked, install }: MarketProps & { project: Project }) {
-  const load = useCallback(() => api.versions(project), [api, project]);
+function Releases({ api, project, data, busy, blocked, install, minecraftVersion }: MarketProps & {
+  project: Project; minecraftVersion: string;
+}) {
+  const load = useCallback(() => api.versions(project, { minecraftVersion }), [api, project, minecraftVersion]);
   const result = useApiResource(load);
   const [release, setRelease] = useState<Release>();
   const [file, setFile] = useState<ModFile>();
@@ -32,7 +38,7 @@ function Releases({ api, project, data, busy, blocked, install }: MarketProps & 
   if (result.error) return <InlineNotice type="danger" description={`读取发行失败：${result.error}。请返回项目列表重试。`} />;
   if (!release) return (
     <>
-      {versions.length === 0 && <p role="status">未找到适用于当前服务端的发行版本。</p>}
+      {versions.length === 0 && <p role="status">未找到适用于当前服务端和 Minecraft {minecraftVersion} 的发行版本。</p>}
       {versions.map(item => (
         <div key={item.versionId} className={styles.row}>
           <div className={styles.grow}><strong>{item.name}</strong><div>{item.versionId}</div></div>
@@ -64,16 +70,17 @@ function Releases({ api, project, data, busy, blocked, install }: MarketProps & 
       ))}
       {file && (
         <>
-          <InlineNotice type="warning" title={`确认安装到 ${data.folder || (data.core === 'paper' ? 'plugins' : 'mods')}/？`}
+          <InlineNotice type="warning" title={`确认安装到 ${data.folder || targetFolder(data.core) || '服务端目录'}/？`}
             description="第三方 JAR 将在下次启动时以游戏进程身份执行。请确认信任来源。仅安装所选文件，不覆盖已有文件，不自动安装依赖或开服。" />
           <div className={styles.line}>
             <div className={styles.grow}>
               <div>节点 {data.nodeName} <code>{data.nodeId}</code></div>
               <div>实例 {data.instanceName} <code>{data.instanceId}</code></div>
               <div>{project.source} / {project.projectId}</div>
+              <div>Minecraft {minecraftVersion}</div>
             </div>
             <Button theme="solid" disabled={busy || !!blocked || !!file.blockers?.length}
-              onClick={() => install({ source: project.source, projectId: project.projectId, versionId: release.versionId, fileId: file.fileId })}>
+              onClick={() => install({ source: project.source, projectId: project.projectId, versionId: release.versionId, fileId: file.fileId, minecraftVersion })}>
               确认安装
             </Button>
           </div>
@@ -83,9 +90,9 @@ function Releases({ api, project, data, busy, blocked, install }: MarketProps & 
   );
 }
 
-function Results(props: MarketProps & { source: string; query: string }) {
-  const { api, source, query, busy } = props;
-  const load = useCallback(() => api.search(source, query), [api, source, query]);
+function Results(props: MarketProps & { source: string; query: string; minecraftVersion: string }) {
+  const { api, source, query, minecraftVersion, busy } = props;
+  const load = useCallback(() => api.search(source, query, { minecraftVersion }), [api, source, query, minecraftVersion]);
   const result = useApiResource(load);
   const [project, setProject] = useState<Project>();
   const projectRef = useRef<HTMLDivElement>(null);
@@ -104,7 +111,7 @@ function Results(props: MarketProps & { source: string; query: string }) {
   );
   return (
     <>
-      {!projects.length && <div role="status">未找到适用于当前服务端的项目，请更换关键词。</div>}
+      {!projects.length && <div role="status">未找到适用于当前服务端和 Minecraft {minecraftVersion} 的项目，请更换关键词或版本。</div>}
       {projects.map(item => (
         <div key={item.projectId} className={styles.row}>
           <div className={styles.grow}>
@@ -124,6 +131,16 @@ export function ModMarket(props: MarketProps) {
   const [source, setSource] = useState(() => sources.includes('modrinth') ? 'modrinth' : sources[0]);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState(0);
+  // 预检带回的默认版本自动回填；用户的手动选择只在当时的默认版本下生效，预检刷新出新的默认版本后重新回填。
+  const fallback = defaultModVersion(data);
+  const [override, setOverride] = useState<{ fallback: string; value: string }>();
+  const version = override?.fallback === fallback ? override.value : fallback;
+  const problem = modVersionProblem(version);
+  const folder = data.folder || targetFolder(data.core);
+  const options = useMemo(() => {
+    const common = COMMON_MINECRAFT_VERSIONS.map(item => ({ value: item, label: item }));
+    return version && !common.some(item => item.value === version) ? [{ value: version, label: version }, ...common] : common;
+  }, [version]);
   if (!source) return <InlineNotice type="warning" description="没有可用的官方市场，请检查面板配置后重新核对。" />;
   return (
     <section className={styles.stack} aria-label="官方市场">
@@ -134,18 +151,29 @@ export function ModMarket(props: MarketProps) {
           onClick={() => { setSource(item); setSearch(0); }}>{item === 'modrinth' ? 'Modrinth' : 'CurseForge'}</Button>)}
         {!sources.includes('curseforge') && <span className={styles.note}>未配置 CurseForge 官方授权</span>}
       </div>
+      <div className={styles.line}>
+        <div className={styles.grow}>
+          <span className={styles.note}>目标 Minecraft 版本{folder && ` · 安装到 ${folder}/`}</span>
+          <Select aria-label="目标 Minecraft 版本" style={{ width: '100%' }} filter allowCreate showClear
+            value={version || undefined} optionList={options} disabled={busy}
+            placeholder={data.build ? '选择或输入其他 Minecraft 版本' : '选择或输入目标 Minecraft 版本'}
+            emptyContent="没有匹配的常用版本；继续输入完整版本号即可"
+            onChange={next => setOverride({ fallback, value: String(next ?? '').trim() })} />
+        </div>
+      </div>
+      {problem && <InlineNotice type="warning" description={problem} />}
       <form className={styles.line} onSubmit={event => {
         event.preventDefault();
-        if (!busy && query.trim()) setSearch(prev => prev + 1);
+        if (!busy && !problem && query.trim()) setSearch(prev => prev + 1);
       }}>
         <div className={styles.grow}>
-          <Input value={query} disabled={busy} aria-label="市场搜索关键词" name="query" autoComplete="off"
-            placeholder={data.core === 'paper' ? '搜索 Paper 插件…' : '搜索服务端模组…'}
+          <Input value={query} disabled={busy || !!problem} aria-label="市场搜索关键词" name="query" autoComplete="off"
+            placeholder={folder === 'plugins' ? '搜索服务端插件…' : '搜索服务端模组…'}
             onChange={value => { setQuery(value); setSearch(0); }} />
         </div>
-        <Button htmlType="submit" icon={<IconSearch aria-hidden="true" />} disabled={busy || !query.trim()}>搜索</Button>
+        <Button htmlType="submit" icon={<IconSearch aria-hidden="true" />} disabled={busy || !!problem || !query.trim()}>搜索</Button>
       </form>
-      {search > 0 && <Results key={search} {...props} source={source} query={query.trim()} />}
+      {search > 0 && !problem && <Results key={`${search}|${version}`} {...props} source={source} query={query.trim()} minecraftVersion={version} />}
     </section>
   );
 }

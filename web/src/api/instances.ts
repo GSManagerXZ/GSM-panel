@@ -251,10 +251,26 @@ export interface InstanceRun {
   rows?: number;
 }
 
+/**
+ * 「模组与插件」按实例游戏预设匹配的加载器，不要求原部署记录。
+ * 插件类（前七种）写入 plugins/，模组类（后三种）写入 mods/。
+ */
+export type MinecraftModCore =
+  | 'paper'
+  | 'spigot'
+  | 'bukkit'
+  | 'purpur'
+  | 'folia'
+  | 'leaves'
+  | 'pufferfish'
+  | 'fabric'
+  | 'forge'
+  | 'neoforge';
+
 /** 管理员读取的实例详情；普通用户按后端裁剪 */
 export interface InstanceDetail extends InstanceSummary {
-  /** 仅用于显示维护入口，安装资格仍由节点预检核实。 */
-  minecraftCore?: 'paper' | 'fabric' | 'forge';
+  /** 按实例游戏预设匹配的加载器；仅用于显示维护入口，安装资格仍由节点预检核实。 */
+  minecraftCore?: MinecraftModCore;
   /**
    * 该实例已登记的真实 Steam AppID（可选）：公开分支查询优先用它，
    * 不依赖当前部署清单里 marketGameId 到 AppID 的映射；旧后端不返回时回退 marketGameId。

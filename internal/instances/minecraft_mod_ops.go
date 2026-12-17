@@ -19,6 +19,8 @@ import (
 type MinecraftModRequest struct {
 	RequestID string `json:"requestId"`
 	minecraftmarket.Selection
+	// MinecraftVersion 可选：实例没有原部署版本时须提供；省略时用原部署或实例最近一次安装的版本。
+	MinecraftVersion string `json:"minecraftVersion,omitempty"`
 }
 
 type MinecraftModOperation struct {
@@ -40,6 +42,8 @@ type MinecraftModOperation struct {
 type minecraftModOperation struct {
 	MinecraftModOperation
 	Target            minecraftModTarget
+	InstanceVersion   int64  `json:",omitempty"`
+	GamePresetID      string `json:",omitempty"`
 	FileName          string
 	Algorithm         string
 	Digest            string
@@ -117,7 +121,7 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 		}
 		return replay(row)
 	}
-	m, err := s.minecraftModScope(ctx, a, id)
+	m, err := s.minecraftModScope(ctx, a, id, in.MinecraftVersion)
 	if err != nil {
 		return MinecraftModOperation{}, err
 	}
@@ -127,7 +131,11 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 		}
 		return MinecraftModOperation{}, catalogInvalid(m.view.Reason)
 	}
-	art, err := s.minecraftMarket.Resolve(ctx, m.target.marketTarget(), in.Selection)
+	target, err := m.market()
+	if err != nil {
+		return MinecraftModOperation{}, err
+	}
+	art, err := s.minecraftMarket.Resolve(ctx, target, in.Selection)
 	if checkErr := check(); checkErr != nil {
 		return MinecraftModOperation{}, checkErr
 	}
@@ -156,6 +164,7 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 	}
 	op := minecraftModOperation{MinecraftModOperation: MinecraftModOperation{MinecraftModRequest: in, OperationID: in.RequestID,
 		NodeID: m.node.ID, InstanceID: id, Status: "preparing", Message: "已认领原操作，正在核实节点文件票据"},
+		InstanceVersion: m.record.Version, GamePresetID: m.record.GamePresetID,
 		Target: m.target, FileName: art.Name, Algorithm: art.Algorithm, Digest: art.Digest, NodeName: m.view.NodeName, InstanceName: m.view.InstanceName,
 		User: a.User, IP: a.IP, ViaMCP: a.ViaMCP || store.IsInstanceAPIKeyID(a.SessionID), PrepareDeadline: s.now().Add(time.Minute)}
 	data, err := json.Marshal(op)
@@ -174,6 +183,13 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 			return MinecraftModOperation{}, errors.Join(ErrConflict, err)
 		}
 		return MinecraftModOperation{}, err
+	}
+	if !m.deployment && m.record.MinecraftModVersion != m.target.MinecraftVersion {
+		// 没有沿用原部署时，只记住本次所选版本作为下次默认值；与详情整行回写共用实例锁，记录失败不影响已认领的安装。
+		func() {
+			defer s.lock(id)()
+			s.lifecycleDiagnosticIf(ctx, "记录实例模组版本失败", s.db.RememberMinecraftModVersion(ctx, id, m.target.MinecraftVersion))
+		}()
 	}
 	abort := func(cause error) (MinecraftModOperation, error) {
 		op.Status, op.Message = "notPublished", "派发前会话或实例授权失效，未派发安装"
@@ -208,6 +224,10 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 	// 先持久化派发边界，重启后绝不根据 queued 再发一次。
 	op.Status, op.Message = "queued", "正在核对原节点安装任务是否已受理"
 	if err := s.writeMinecraftMod(ctx, &row, op); err != nil {
+		if errors.Is(err, store.ErrMinecraftModConflict) {
+			op.Status, op.Message = "notPublished", "准备期间实例、预设或节点状态已变化，未派发安装，请刷新后核对"
+			return op.MinecraftModOperation, s.writeMinecraftMod(ctx, &row, op)
+		}
 		return MinecraftModOperation{}, err
 	}
 	if err := check(); err != nil {
@@ -348,11 +368,18 @@ func (s *Service) writeMinecraftMod(ctx context.Context, row *store.MinecraftMod
 		return err
 	}
 	if !bytes.Equal(data, row.Data) {
-		row.Data, row.Status = data, op.Status
-		if err := s.db.UpdateMinecraftMod(persist, *row); err != nil {
+		next := *row
+		next.Data, next.Status = data, op.Status
+		if row.Status == "preparing" && op.Status == "queued" {
+			err = s.db.QueueMinecraftMod(persist, next, op.Target.InstanceID, op.InstanceVersion, op.GamePresetID)
+		} else {
+			err = s.db.UpdateMinecraftMod(persist, next)
+		}
+		if err != nil {
 			return err
 		}
-		row.Revision++
+		next.Revision++
+		*row = next
 		if minecraftModDone(op.Status) || op.TrackingEnded {
 			outcome := "failure"
 			switch op.Status {
@@ -632,6 +659,8 @@ func minecraftModReceipt(op *minecraftModOperation, out map[string]any) bool {
 func minecraftModFailure(message string) string {
 	// 仅映射稳定原因，不持久化错误原文、地址、路径或供应商数据。
 	switch {
+	case strings.HasPrefix(strings.TrimPrefix(message, "[MC_MOD_CHECK] "), "[MC_IMAGE_UNAVAILABLE]"):
+		return "节点无法使用原容器的镜像，未发布文件；请核对原容器及其镜像是否仍可用"
 	case strings.HasPrefix(message, "[MC_MOD_DOCKER_WRITER_UNAVAILABLE]"):
 		return "节点无法使用兼容的 Docker 模组写入能力，未发布文件；请核对节点插件和 Docker 环境后重试"
 	case strings.HasPrefix(message, "[MC_MOD_DIR_DENIED]"),
