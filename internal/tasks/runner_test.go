@@ -139,3 +139,41 @@ func TestRunnerKeepsAcceptedTaskAfterRequestCancellation(t *testing.T) {
 		t.Fatalf("停止后不能再接受任务：%v", err)
 	}
 }
+
+func TestRunnerKeepsWorkAndOriginalResultAfterTaskRemoval(t *testing.T) {
+	data, err := store.Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	actor, err := data.CreateUser("worker", "fixture-test-password", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	runner := NewRunner(ctx, data, nil, slog.New(slog.DiscardHandler))
+	defer runner.Shutdown(ctx)
+	finished := make(chan string, 1)
+	var removeErr error
+	task, err := runner.Submit(ctx, actor.User, "test.task", "待执行任务", func(_ context.Context, report Report) error {
+		return report(50, "执行中")
+	}, SubmitOption{
+		OnAccepted: func(task store.Task) { _, removeErr = data.RemoveTask(ctx, actor.User, task.ID) },
+		OnFinish:   func(status, _ string) { finished <- status },
+	})
+	if err != nil || removeErr != nil {
+		t.Fatal(err, removeErr)
+	}
+	select {
+	case status := <-finished:
+		if status != "succeeded" {
+			t.Fatalf("移除任务卡不应改变业务结果：%s", status)
+		}
+	case <-ctx.Done():
+		t.Fatal("任务未继续执行")
+	}
+	if _, err := data.GetTask(ctx, task.ID); !errors.Is(err, store.ErrTaskNotFound) {
+		t.Fatal(err)
+	}
+}

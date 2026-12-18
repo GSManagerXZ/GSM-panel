@@ -29,7 +29,10 @@ import {
   advanceTaskRetention,
   canResumeNodeUpgradeTask,
   classifyTaskNotification,
+  filterRemovedTasks,
   filterRetainedTasks,
+  forceCancelProbeQuery,
+  interpretForceCancelProbe,
   isActiveTaskStatus,
   isRetainedTask,
   mergeConcurrentTaskUpdates,
@@ -37,7 +40,9 @@ import {
   retainedTaskDetail,
   upsertTaskList,
 } from '../lib/tasks';
+import type { ForceCancelCheckResult } from '../lib/tasks';
 import { AsyncTasksDrawer } from './AsyncTasksDrawer';
+import { ForceCancelTaskModal } from './ForceCancelTaskModal';
 import toastStyles from '../components/ToastNotice.module.css';
 
 export type TaskStreamState = 'connecting' | 'live' | 'reconnecting' | 'error';
@@ -92,8 +97,11 @@ export function AsyncTasksProvider({
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
-  const [selectedTaskFallback, setSelectedTaskFallback] = useState<TaskSummary | null>(null);
+  const [forceCancelTarget, setForceCancelTarget] = useState<TaskSummary | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<{
+    id: number;
+    fallback: TaskSummary;
+  } | null>(null);
 
   const retentionRef = useRef<Map<number, number>>(new Map());
   const retentionUserRef = useRef<string | undefined>(undefined);
@@ -104,21 +112,39 @@ export function AsyncTasksProvider({
   const reconnectAttemptRef = useRef(0);
   const refreshUpdatesRef = useRef<Map<number, TaskSummary> | null>(null);
   const loadMoreRequestRef = useRef<object | null>(null);
+  /** 已通过强制取消或实时 removed 帧确认移除的任务编号，防止迟到响应重新加回 */
+  const removedTaskIdsRef = useRef<Set<number>>(new Set());
+  const removingTaskIdRef = useRef<number | null>(null);
+  /** 登录身份、角色或任务范围变化时递增；迟到的取消响应与只读核对不得修改新会话状态 */
+  const viewEpochRef = useRef(0);
 
   const openDrawer = useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const toggleDrawer = useCallback(() => setDrawerOpen((prev) => !prev), []);
 
   const openTaskDetail = useCallback((task: TaskSummary) => {
-    if (isRetainedTask(task, retentionRef.current)) {
-      setSelectedTaskId(task.id);
-      setSelectedTaskFallback(task);
+    if (removedTaskIdsRef.current.has(task.id) || !isRetainedTask(task, retentionRef.current)) {
+      return;
     }
+    setSelectedDetail({ id: task.id, fallback: task });
   }, []);
 
   const closeTaskDetail = useCallback(() => {
-    setSelectedTaskId(null);
-    setSelectedTaskFallback(null);
+    setSelectedDetail(null);
+  }, []);
+
+  const requestForceCancel = useCallback((task: TaskSummary) => {
+    if (removedTaskIdsRef.current.has(task.id) || removingTaskIdRef.current !== null) {
+      return;
+    }
+    setForceCancelTarget(task);
+  }, []);
+
+  const closeForceCancel = useCallback(() => {
+    if (removingTaskIdRef.current !== null) {
+      return;
+    }
+    setForceCancelTarget(null);
   }, []);
 
   const emitNotification = useCallback(
@@ -161,17 +187,153 @@ export function AsyncTasksProvider({
     [openTaskDetail],
   );
 
+  const applyRemovedTask = useCallback(
+    (taskId: number, source: 'self' | 'stream' | 'probe') => {
+      if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+        return;
+      }
+      const alreadyRemoved = removedTaskIdsRef.current.has(taskId);
+      const selfAction =
+        source === 'self' || (source === 'stream' && removingTaskIdRef.current === taskId);
+      setSelectedDetail((prev) => (prev !== null && prev.id === taskId ? null : prev));
+      setForceCancelTarget((prev) => (prev !== null && prev.id === taskId ? null : prev));
+      if (!alreadyRemoved) {
+        removedTaskIdsRef.current.add(taskId);
+        refreshUpdatesRef.current?.delete(taskId);
+        setTasks((current) => filterRemovedTasks(current, removedTaskIdsRef.current));
+        if (selfAction) {
+          showToastNotice({
+            id: `force-cancel-${taskId}`,
+            type: 'success',
+            theme: 'light',
+            duration: 5,
+            title: `任务 #${taskId} 已从面板移除`,
+            description: '只移除了面板任务记录，原业务操作可能仍在继续；原回执请到业务页面核对。任务卡不能恢复。',
+          });
+        } else if (source === 'probe') {
+          showToastNotice({
+            id: `task-probe-absent-${taskId}`,
+            type: 'info',
+            theme: 'light',
+            duration: 6,
+            title: `任务 #${taskId} 已不在任务中心`,
+            description:
+              '只读核对显示该任务已不在当前任务中心（可能已被移除或超出保留范围），不代表本次强制取消成功；原业务是否继续请到业务页面核对。',
+          });
+        } else {
+          showToastNotice({
+            id: `task-removed-${taskId}`,
+            type: 'info',
+            theme: 'light',
+            duration: 5,
+            title: `任务 #${taskId} 已从面板移除`,
+            description: '只移除了面板任务记录，原业务是否继续请到业务页面核对。',
+          });
+        }
+      }
+    },
+    [],
+  );
+
+  const submitForceCancel = useCallback(
+    async (task: TaskSummary) => {
+      const taskId = task.id;
+      if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+        throw new Error('任务编号无效，未提交强制取消请求');
+      }
+      if (removedTaskIdsRef.current.has(taskId)) {
+        applyRemovedTask(taskId, 'self');
+        return;
+      }
+      if (removingTaskIdRef.current !== null) {
+        throw new Error(
+          removingTaskIdRef.current === taskId
+            ? '该任务正在移除，请勿重复提交'
+            : '另一项任务正在移除，请等待结果后再操作',
+        );
+      }
+      const epoch = viewEpochRef.current;
+      removingTaskIdRef.current = taskId;
+      try {
+        await taskApi.forceCancelTask(taskId);
+        if (viewEpochRef.current !== epoch) {
+          return;
+        }
+        applyRemovedTask(taskId, 'self');
+      } catch (error: unknown) {
+        if (viewEpochRef.current !== epoch) {
+          return;
+        }
+        if (removedTaskIdsRef.current.has(taskId)) {
+          // 实时流已经确认移除：迟到的失败回执不覆盖已移除事实
+          applyRemovedTask(taskId, 'self');
+          return;
+        }
+        throw error;
+      } finally {
+        if (viewEpochRef.current === epoch && removingTaskIdRef.current === taskId) {
+          removingTaskIdRef.current = null;
+        }
+      }
+    },
+    [applyRemovedTask],
+  );
+
+  /**
+   * 结果未确认时按原编号只读核对：before=id+1&limit=1 只取编号不大于该任务的最新一条，
+   * 命中同编号即仍存在；首条编号更小或为空只说明已不在任务中心（可能已移除或超出保留范围），
+   * 不表述为本次强制取消成功；不刷新首屏、不重发移除。
+   */
+  const verifyForceCancel = useCallback(
+    async (task: TaskSummary): Promise<ForceCancelCheckResult> => {
+      const taskId = task.id;
+      const query = forceCancelProbeQuery(taskId, effectiveScope);
+      if (!authenticated || query === null) {
+        return 'unknown';
+      }
+      if (removedTaskIdsRef.current.has(taskId)) {
+        return 'removed';
+      }
+      const epoch = viewEpochRef.current;
+      try {
+        const page = await taskApi.listTasks(query);
+        if (viewEpochRef.current !== epoch) {
+          return 'unknown';
+        }
+        const verdict = interpretForceCancelProbe(taskId, page.items);
+        if (verdict === 'removed') {
+          applyRemovedTask(taskId, 'probe');
+        }
+        return verdict;
+      } catch {
+        return 'unknown';
+      }
+    },
+    [applyRemovedTask, authenticated, effectiveScope],
+  );
+
   const applyIncomingTask = useCallback(
     (incoming: TaskSummary, retainedFromId?: number) => {
+      if (removedTaskIdsRef.current.has(incoming.id)) {
+        refreshUpdatesRef.current?.delete(incoming.id);
+        return;
+      }
       advanceTaskRetention(retentionRef.current, incoming.ownerId, retainedFromId);
-      setTasks((current) => filterRetainedTasks(current, retentionRef.current));
+      setTasks((current) =>
+        filterRemovedTasks(filterRetainedTasks(current, retentionRef.current), removedTaskIdsRef.current),
+      );
       if (!isRetainedTask(incoming, retentionRef.current)) {
         return;
       }
       refreshUpdatesRef.current?.set(incoming.id, incoming);
       const prev = knownStatusRef.current.get(incoming.id);
       knownStatusRef.current.set(incoming.id, incoming.status);
-      setTasks((current) => filterRetainedTasks(upsertTaskList(current, incoming), retentionRef.current));
+      setTasks((current) =>
+        filterRemovedTasks(
+          filterRetainedTasks(upsertTaskList(current, incoming), retentionRef.current),
+          removedTaskIdsRef.current,
+        ),
+      );
       if (initializedRef.current) {
         emitNotification(incoming, prev);
       }
@@ -181,7 +343,7 @@ export function AsyncTasksProvider({
 
   const applySnapshot = useCallback(
     (items: TaskSummary[], cursor: number | undefined) => {
-      items = filterRetainedTasks(items, retentionRef.current);
+      items = filterRemovedTasks(filterRetainedTasks(items, retentionRef.current), removedTaskIdsRef.current);
       if (!initializedRef.current) {
         const nextMap = new Map<number, TaskStatus>();
         for (const item of items) {
@@ -213,16 +375,18 @@ export function AsyncTasksProvider({
       loadMoreRequestRef.current = null;
       setRefreshing(false);
       setLoadingMore(false);
+      viewEpochRef.current += 1;
+      removingTaskIdRef.current = null;
       setTasks([]);
       setNextBefore(undefined);
+      setSelectedDetail(null);
+      setForceCancelTarget(null);
       setScopeState((prev) => {
         if (prev === next) {
           return prev;
         }
         initializedRef.current = false;
         knownStatusRef.current = new Map();
-        setSelectedTaskId(null);
-        setSelectedTaskFallback(null);
         return next;
       });
     },
@@ -277,7 +441,12 @@ export function AsyncTasksProvider({
           knownStatusRef.current.set(item.id, item.status);
         }
       }
-      setTasks((prev) => filterRetainedTasks(mergeTaskPage(prev, retainedItems), retentionRef.current));
+      setTasks((prev) =>
+        filterRemovedTasks(
+          filterRetainedTasks(mergeTaskPage(prev, retainedItems), retentionRef.current),
+          removedTaskIdsRef.current,
+        ),
+      );
       setNextBefore(page.nextBefore);
       setError(null);
     } catch (err: unknown) {
@@ -294,14 +463,17 @@ export function AsyncTasksProvider({
 
   // 登录态与范围变更时建立实时 WebSocket 订阅，并在断线后指数退避重连
   useEffect(() => {
+    viewEpochRef.current += 1;
+    removingTaskIdRef.current = null;
     if (!authenticated) {
       retentionRef.current = new Map();
       retentionUserRef.current = undefined;
+      removedTaskIdsRef.current = new Set();
+      setForceCancelTarget(null);
       setTasks([]);
       setNextBefore(undefined);
       setDrawerOpen(false);
-      setSelectedTaskId(null);
-      setSelectedTaskFallback(null);
+      setSelectedDetail(null);
       initializedRef.current = false;
       knownStatusRef.current = new Map();
       notifiedRef.current = new Set();
@@ -310,6 +482,7 @@ export function AsyncTasksProvider({
 
     if (retentionUserRef.current !== user?.username) {
       retentionRef.current = new Map();
+      removedTaskIdsRef.current = new Set();
       retentionUserRef.current = user?.username;
     }
     let disposed = false;
@@ -362,6 +535,8 @@ export function AsyncTasksProvider({
           applySnapshot(frame.items, frame.nextBefore);
         } else if (frame.type === 'task') {
           applyIncomingTask(frame.task, frame.retainedFromId);
+        } else if (frame.type === 'removed') {
+          applyRemovedTask(frame.taskId, 'stream');
         } else if (frame.type === 'error') {
           setStreamState('error');
           setError(frame.message === '' ? '实时任务连接已中断' : frame.message);
@@ -412,17 +587,27 @@ export function AsyncTasksProvider({
         socket.close();
       }
     };
-  }, [authenticated, user?.username, effectiveScope, applyIncomingTask, applySnapshot]);
+  }, [
+    authenticated,
+    user?.username,
+    user?.role,
+    effectiveScope,
+    applyIncomingTask,
+    applyRemovedTask,
+    applySnapshot,
+  ]);
 
   const activeCount = useMemo(
     () => tasks.reduce((count, item) => count + (isActiveTaskStatus(item.status) ? 1 : 0), 0),
     [tasks],
   );
 
-  const selectedTask = useMemo(
-    () => retainedTaskDetail(selectedTaskId, selectedTaskFallback, tasks, retentionRef.current),
-    [selectedTaskId, selectedTaskFallback, tasks],
-  );
+  const selectedTask = useMemo(() => {
+    if (selectedDetail === null || removedTaskIdsRef.current.has(selectedDetail.id)) {
+      return null;
+    }
+    return retainedTaskDetail(selectedDetail.id, selectedDetail.fallback, tasks, retentionRef.current);
+  }, [selectedDetail, tasks]);
 
   const upgradeBlockReason = useUpgradeBlockReason();
   const resumeUpgrade =
@@ -486,8 +671,15 @@ export function AsyncTasksProvider({
       <TaskDetailModal
         task={selectedTask}
         onClose={closeTaskDetail}
+        onForceCancel={requestForceCancel}
         onResumeUpgrade={resumeUpgrade}
         upgradeBlockReason={upgradeBlockReason}
+      />
+      <ForceCancelTaskModal
+        task={forceCancelTarget}
+        onSubmit={submitForceCancel}
+        onClose={closeForceCancel}
+        onRecheck={verifyForceCancel}
       />
     </AsyncTasksContext.Provider>
   );

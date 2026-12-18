@@ -38,6 +38,7 @@ type Task struct {
 
 	// 只随实时通知携带；编号小于此值的同账号任务不再显示。
 	RetainedFromID int64
+	Removed        bool
 }
 
 func (s *Store) CreateTask(ctx context.Context, ownerID int64, taskType, title string) (Task, error) {
@@ -230,24 +231,37 @@ func (s *Store) hasTaskSubscribers() bool {
 }
 
 func (s *Store) emitTask(ctx context.Context, task Task) {
-	if task.ID < 1 || !s.hasTaskSubscribers() {
+	if task.ID < 1 {
 		return
 	}
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-	defer cancel()
-	var firstID sql.NullInt64
-	if err := s.db.QueryRowContext(readCtx, `SELECT `+taskHistoryFloor+` FROM users u WHERE u.id = ?`, taskHistoryLimit-1, task.OwnerID).Scan(&firstID); err != nil || task.ID < firstID.Int64 {
+	s.taskSubMu.Lock()
+	defer s.taskSubMu.Unlock()
+	if len(s.taskSubs) == 0 {
 		return
 	}
-	task.RetainedFromID = firstID.Int64
-	s.taskSubMu.RLock()
+	if !task.Removed {
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		var firstID sql.NullInt64
+		// 检查仍然存在，避免先提交的更新在移除通知之后到达。
+		err := s.db.QueryRowContext(readCtx, `SELECT `+taskHistoryFloor+` FROM users u WHERE u.id = ?
+ AND EXISTS (SELECT 1 FROM panel_tasks WHERE id = ? AND owner_id = u.id)`, taskHistoryLimit-1, task.OwnerID, task.ID).Scan(&firstID)
+		if err != nil || task.ID < firstID.Int64 {
+			return
+		}
+		task.RetainedFromID = firstID.Int64
+	}
 	for ch := range s.taskSubs {
 		select {
 		case ch <- task:
 		default:
+			// 移除通知不可丢弃；积压的订阅重新连接后将读取最新快照。
+			if task.Removed {
+				delete(s.taskSubs, ch)
+				close(ch)
+			}
 		}
 	}
-	s.taskSubMu.RUnlock()
 }
 
 func (s *Store) notifyTaskByID(ctx context.Context, id int64) {
@@ -273,6 +287,37 @@ FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, id)
 		return Task{}, ErrTaskNotFound
 	}
 	return task, err
+}
+
+// RemoveTask 只删除任务中心记录；外部业务仍可更新原回执。
+func (s *Store) RemoveTask(ctx context.Context, actor User, id int64) (Task, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, fmt.Errorf("开始移除面板任务事务失败：%w", err)
+	}
+	defer tx.Rollback()
+	task := Task{ID: id, Removed: true}
+	err = tx.QueryRowContext(ctx, `SELECT owner_id, title FROM panel_tasks
+ WHERE id = ? AND (owner_id = ? OR ? = 'admin')`, id, actor.ID, actor.Role).Scan(&task.OwnerID, &task.Title)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, ErrTaskNotFound
+	}
+	if err != nil {
+		return Task{}, fmt.Errorf("读取待移除任务失败：%w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_task_retired_links(external_key, owner_id)
+ SELECT external_key, ? FROM panel_task_links WHERE task_id = ?
+ ON CONFLICT(external_key) DO NOTHING`, task.OwnerID, id); err != nil {
+		return Task{}, fmt.Errorf("保存已移除任务的去重标记失败：%w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM panel_tasks WHERE id = ?`, id); err != nil {
+		return Task{}, fmt.Errorf("删除面板任务记录失败：%w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, fmt.Errorf("提交移除面板任务事务失败：%w", err)
+	}
+	s.emitTask(ctx, task)
+	return task, nil
 }
 
 // SyncExternalTask 将外部持久化异步操作幂等同步到 panel_tasks，并实时广播变更。
@@ -334,7 +379,7 @@ func (s *Store) syncExternalTask(ctx context.Context, update ExternalTaskUpdate,
 	created := errors.Is(err, sql.ErrNoRows)
 	switch {
 	case err == nil && taskID == 0:
-		// 过期的是任务中心卡片，业务回执仍须正常更新和提交。
+		// 任务卡片已清理，业务回执仍须正常更新和提交。
 		return Task{}, tx.Commit()
 	case created:
 		ownerID, ok, err := resolveTaskOwner(ctx, tx, update.OwnerID)

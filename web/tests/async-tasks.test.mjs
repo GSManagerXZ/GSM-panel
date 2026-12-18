@@ -10,8 +10,13 @@ import { fileURLToPath } from 'node:url';
 
 import {
   advanceTaskRetention,
+  canConfirmForceCancel,
   classifyTaskNotification,
+  classifyForceCancelFailure,
+  filterRemovedTasks,
   filterRetainedTasks,
+  forceCancelProbeQuery,
+  interpretForceCancelProbe,
   isActiveTaskStatus,
   isRetainedTask,
   mergeConcurrentTaskUpdates,
@@ -420,4 +425,199 @@ test('Steam 任务类型显示中文名，未知子类型有通用名', () => {
   assert.equal(taskTypeLabel('steam.somethingElse'), 'Steam 游戏部署');
   assert.equal(taskTypeLabel('instance.start'), '启动实例');
   assert.equal(taskTypeLabel(''), '异步任务');
+});
+
+test('异步任务实时帧解析：removed 帧仅接受正安全整数 taskId', () => {
+  assert.deepEqual(parseTaskStreamEvent(JSON.stringify({ type: 'removed', taskId: 123 })), {
+    type: 'removed',
+    taskId: 123,
+  });
+  for (const taskId of [undefined, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '123']) {
+    assert.equal(parseTaskStreamEvent(JSON.stringify({ type: 'removed', taskId })), null);
+  }
+  assert.equal(parseTaskStreamEvent(JSON.stringify({ type: 'removed' })), null);
+});
+
+test('空任务快照以 items:[] 正常解析，缺失 items 的旧/非法帧仍忽略', () => {
+  assert.deepEqual(parseTaskStreamEvent(JSON.stringify({ type: 'snapshot', items: [] })), {
+    type: 'snapshot',
+    items: [],
+    nextBefore: undefined,
+  });
+  assert.equal(parseTaskStreamEvent(JSON.stringify({ type: 'snapshot' })), null);
+});
+
+test('已移除任务不会被迟到的刷新、快照、实时帧或翻页结果重新加回', () => {
+  const removed = new Set([2]);
+  const t1 = sampleTask({ id: 1, ownerId: 1 });
+  const t2 = sampleTask({ id: 2, ownerId: 1, status: 'running' });
+  const t3 = sampleTask({ id: 3, ownerId: 1, status: 'succeeded' });
+
+  // 刷新请求的迟到响应与请求期间实时更新合并后仍过滤掉已移除编号
+  const refreshed = filterRemovedTasks(
+    mergeConcurrentTaskUpdates([t3, t2, t1], new Map([[2, t2]])),
+    removed,
+  );
+  assert.deepEqual(refreshed.map(({ id }) => id), [3, 1]);
+
+  // 重连快照或全量快照里若还带着旧编号，也不会重现
+  assert.deepEqual(filterRemovedTasks([t3, t2], removed).map(({ id }) => id), [3]);
+
+  // 晚到的实时 task 帧被 upsert 后再过滤，不会把已移除任务加回
+  assert.deepEqual(filterRemovedTasks(upsertTaskList([t3, t1], t2), removed).map(({ id }) => id), [3, 1]);
+
+  // 翻页（加载更多）结果包含已移除编号时仍保持移除
+  assert.deepEqual(filterRemovedTasks(mergeTaskPage([t3], [t2, t1]), removed).map(({ id }) => id), [3, 1]);
+
+  // 与保留边界组合使用
+  const boundaries = new Map([[1, 2]]);
+  assert.deepEqual(
+    filterRemovedTasks(filterRetainedTasks([t3, t2, t1], boundaries), removed).map(({ id }) => id),
+    [3],
+  );
+
+  // 没有移除记录时保持原数组
+  const original = [t3, t1];
+  assert.equal(filterRemovedTasks(original, new Set()), original);
+});
+
+test('强制取消失败分类与最终确认门禁：明确拒绝可重试，结果未知必须先核对', () => {
+  for (const status of [400, 401, 403, 422]) {
+    assert.equal(classifyForceCancelFailure(status), 'rejected');
+  }
+  for (const status of [404, 408, 429, 500, 502, 0, -1, Number.NaN]) {
+    assert.equal(classifyForceCancelFailure(status), 'uncertain');
+  }
+
+  assert.equal(canConfirmForceCancel({ confirmedBug: false, submitting: false, failureKind: null }), false);
+  assert.equal(canConfirmForceCancel({ confirmedBug: true, submitting: true, failureKind: null }), false);
+  assert.equal(canConfirmForceCancel({ confirmedBug: true, submitting: false, failureKind: 'uncertain' }), false);
+  assert.equal(canConfirmForceCancel({ confirmedBug: true, submitting: false, failureKind: 'rejected' }), true);
+  assert.equal(canConfirmForceCancel({ confirmedBug: true, submitting: false, failureKind: null }), true);
+});
+
+test('按原编号只读核对：同编号仍存在，编号更小或为空仅说明已不在当前任务中心', () => {
+  assert.deepEqual(forceCancelProbeQuery(123, 'mine'), { scope: 'mine', before: 124, limit: 1 });
+  assert.deepEqual(forceCancelProbeQuery(123, 'all'), { scope: 'all', before: 124, limit: 1 });
+  for (const bad of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER]) {
+    assert.equal(forceCancelProbeQuery(bad, 'mine'), null);
+  }
+
+  const t122 = sampleTask({ id: 122 });
+  const t123 = sampleTask({ id: 123 });
+  const t124 = sampleTask({ id: 124 });
+  assert.equal(interpretForceCancelProbe(123, [t123]), 'present');
+  assert.equal(interpretForceCancelProbe(123, [t122]), 'removed');
+  assert.equal(interpretForceCancelProbe(123, []), 'removed');
+  // 异常返回更大编号时保留未知，不误删
+  assert.equal(interpretForceCancelProbe(123, [t124]), 'unknown');
+  assert.equal(interpretForceCancelProbe(0, [t123]), 'unknown');
+});
+
+test('强制取消入口收敛到任务详情：全页与抽屉只开详情、确认只读核对与跨身份隔离', () => {
+  const read = (...parts) => fs.readFileSync(path.join(SRC_ROOT, ...parts), 'utf8');
+  const tasksPage = read('pages', 'TasksPage.tsx');
+  const drawer = read('tasks', 'AsyncTasksDrawer.tsx');
+  const drawerCss = read('tasks', 'AsyncTasksDrawer.module.css');
+  const pageCss = read('pages', 'page.module.css');
+  const modal = read('tasks', 'ForceCancelTaskModal.tsx');
+  const provider = read('tasks', 'AsyncTasksProvider.tsx');
+  const api = read('api', 'tasks.ts');
+  const detail = read('components', 'TaskDetailModal.tsx');
+
+  // 全页列表与抽屉卡片仅保留打开详情入口，不再放外部强制取消动作
+  assert.doesNotMatch(tasksPage, /强制取消|requestForceCancel/);
+  assert.match(tasksPage, /查看任务 #\$\{record\.id\} 的详情/);
+  assert.match(tasksPage, /tableMin980/);
+  assert.match(tasksPage, /tableMin880/);
+  assert.doesNotMatch(pageCss, /tableMin1000|tableMin1120/);
+  assert.doesNotMatch(drawer, /强制取消|requestForceCancel|cardMain|cardActions/);
+  assert.match(drawer, /onClick=\{\(\) => openTaskDetail\(task\)\}/);
+  assert.doesNotMatch(drawerCss, /cardMain|cardActions/);
+  assert.match(drawerCss, /\.taskCard:focus-visible/);
+
+  // 共用详情弹窗内提供强制取消，复用 Provider 确认流程
+  assert.match(detail, /onForceCancel/);
+  assert.match(detail, /aria-label=\{`强制取消任务 #\$\{task\.id\}`\}/);
+  assert.match(detail, /type="danger"/);
+  assert.match(detail, /onClick=\{\(\) => onForceCancel\(task\)\}/);
+  assert.match(detail, /进度与状态由后台任务系统更新。/);
+  assert.doesNotMatch(detail, /这里只读|请在任务中心使用「强制取消」/);
+  // Provider：确认窗叠在详情之上，取消确认只关闭确认窗并保留原详情
+  assert.match(provider, /onForceCancel=\{requestForceCancel\}/);
+  assert.match(provider, /const requestForceCancel = useCallback/);
+  const contextBlock = provider.slice(
+    provider.indexOf('export interface AsyncTasksContextValue'),
+    provider.indexOf('const AsyncTasksContext ='),
+  );
+  assert.doesNotMatch(contextBlock, /requestForceCancel/, '上下文接口不应暴露未使用的强制取消回调');
+  const valueBlock = provider.slice(
+    provider.indexOf('const value = useMemo<AsyncTasksContextValue>'),
+    provider.indexOf('<AsyncTasksContext.Provider value={value}>'),
+  );
+  assert.doesNotMatch(valueBlock, /requestForceCancel/, '上下文值及依赖不应暴露未使用的强制取消回调');
+  assert.ok(
+    provider.indexOf('<TaskDetailModal') < provider.indexOf('<ForceCancelTaskModal'),
+    '确认窗应晚于详情弹窗渲染并叠在其上',
+  );
+  const closeForceCancel = provider.slice(
+    provider.indexOf('const closeForceCancel'),
+    provider.indexOf('const emitNotification'),
+  );
+  assert.match(closeForceCancel, /setForceCancelTarget\(null\)/);
+  assert.doesNotMatch(closeForceCancel, /setSelectedDetail/);
+  // 确认窗显式高层级，详情保持 Semi 默认层级；两者均复用 Semi Modal 的 Esc 栈与焦点回归
+  assert.match(modal, /zIndex=\{1200\}/);
+  assert.doesNotMatch(detail, /zIndex=/);
+
+  // 风险确认：Bug 专用提示、单段风险正文，不再堆叠重复后果与额外说明
+  assert.match(modal, /title="仅用于已确认由 Bug 引起的问题"/);
+  assert.match(modal, /不联动原业务或 Agent/);
+  assert.match(modal, /原操作可能继续执行/);
+  assert.match(modal, /核对原回执/);
+  assert.match(modal, /我确认这是由 Bug 引起的问题/);
+  assert.doesNotMatch(modal, /正常排队/);
+  assert.doesNotMatch(modal, /\bextra=/);
+
+  // 最终危险按钮、确认门禁、提交中禁止关闭、失败与不确定反馈
+  assert.match(modal, /theme="solid"[\s\S]*type="danger"/);
+  assert.match(modal, /disabled=\{!confirmEnabled\}/);
+  assert.match(modal, /maskClosable=\{false\}/);
+  assert.match(modal, /closable=\{!submitting\}/);
+  assert.match(modal, /closeOnEsc=\{!submitting\}/);
+  assert.match(modal, /submittingRef\.current/);
+  assert.match(modal, /generationRef\.current/);
+  assert.match(modal, /移除失败，任务仍保留/);
+  assert.match(modal, /请求结果未确认/);
+  assert.match(modal, /按原编号核对/);
+  assert.match(modal, /onRecheck/);
+  // 只有最终提交处理里调用 onSubmit，确认前不会发送请求
+  assert.equal((modal.match(/\bawait onSubmit\(/g) ?? []).length, 1);
+
+  // 接口契约：POST /api/v1/tasks/{taskId}/force-cancel，JSON { confirmedBug: true }
+  assert.match(api, /method: 'POST'/);
+  assert.match(api, /\/api\/v1\/tasks\/\$\{taskId\}\/force-cancel/);
+  assert.match(api, /JSON\.stringify\(\{ confirmedBug: true \}\)/);
+  assert.match(api, /requestJson<void>/);
+
+  // Provider：处理 removed 帧、204 成功、按原编号核对、迟到响应不回填
+  assert.match(provider, /frame\.type === 'removed'/);
+  assert.match(provider, /applyRemovedTask\(frame\.taskId, 'stream'\)/);
+  assert.equal((provider.match(/taskApi\.forceCancelTask/g) ?? []).length, 1);
+  assert.match(provider, /forceCancelProbeQuery/);
+  assert.match(provider, /interpretForceCancelProbe/);
+  assert.match(provider, /任务 #\$\{taskId\} 已不在任务中心/);
+  assert.match(provider, /不代表本次强制取消成功/);
+  assert.match(provider, /filterRemovedTasks/);
+  assert.match(provider, /setForceCancelTarget/);
+  assert.match(provider, /setSelectedDetail/);
+  // 登录身份、角色或任务范围变化时递增视图代次，迟到响应不得修改新会话状态
+  assert.match(provider, /viewEpochRef\.current \+= 1/);
+  assert.match(provider, /viewEpochRef\.current !== epoch/);
+  assert.match(modal, /generationRef\.current !== generation/);
+  // 快照缺席（可能来自分页或保留线）不直接清理已打开的详情或确认目标
+  assert.doesNotMatch(provider, /items\.some\(\(item\) => item\.id ===/);
+  // 确认窗由 Provider 统一渲染，全页/抽屉/详情共享同一份任务数据
+  assert.match(provider, /<ForceCancelTaskModal/);
+  assert.match(provider, /task=\{forceCancelTarget\}/);
 });

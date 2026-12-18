@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,9 +22,10 @@ const (
 
 type taskStreamFrame struct {
 	Type           string            `json:"type"`
-	Items          []api.TaskSummary `json:"items,omitempty"`
+	Items          []api.TaskSummary `json:"items,omitzero"`
 	NextBefore     *int64            `json:"nextBefore,omitempty"`
 	Task           *api.TaskSummary  `json:"task,omitempty"`
+	TaskID         int64             `json:"taskId,omitempty"`
 	RetainedFromID int64             `json:"retainedFromId,omitempty"`
 	Code           string            `json:"code,omitempty"`
 	Message        string            `json:"message,omitempty"`
@@ -92,6 +95,41 @@ func (s *Server) ListTasks(c *gin.Context, params api.ListTasksParams) {
 		page.Items = append(page.Items, toAPITaskSummary(task))
 	}
 	c.JSON(http.StatusOK, page)
+}
+
+func (s *Server) ForceCancelTask(c *gin.Context, taskID int64) {
+	started := time.Now()
+	actor, ok := s.session(c)
+	if !ok || !sameOrigin(c, s.HTTPS) {
+		return
+	}
+	if taskID < 1 {
+		writeError(c, http.StatusBadRequest, "任务编号须为正整数，请核对后重试")
+		return
+	}
+	var body api.ForceCancelTaskJSONRequestBody
+	if !bindJSON(c, &body) {
+		return
+	}
+	if !body.ConfirmedBug {
+		writeError(c, http.StatusBadRequest, "强制取消仅用于已确认由 Bug 引起的问题，请明确确认后重试")
+		return
+	}
+	task, err := s.Store.RemoveTask(c.Request.Context(), actor, taskID)
+	targetID := strconv.FormatInt(taskID, 10)
+	switch {
+	case errors.Is(err, store.ErrTaskNotFound):
+		writeError(c, http.StatusNotFound, "任务不存在、已移除或无权操作，请刷新任务列表核对原编号")
+	case err != nil:
+		if s.Logger != nil {
+			s.Logger.Error("移除面板任务记录失败", "taskId", taskID, "error", err)
+		}
+		writeError(c, http.StatusInternalServerError, "写入面板任务移除记录失败，请刷新核对原任务状态后重试")
+		s.recordOperation(c, actor, started, "forceCancelTask", "强制取消面板任务", targetID, "failure")
+	default:
+		c.Status(http.StatusNoContent)
+		s.recordOperation(c, actor, started, "forceCancelTask", "强制取消面板任务：「"+task.Title+"」", targetID, "success")
+	}
 }
 
 func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
@@ -206,8 +244,12 @@ func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 			if ownerID != 0 && task.OwnerID != ownerID {
 				continue
 			}
-			summary := toAPITaskSummary(task)
-			if err := writeFrame(taskStreamFrame{Type: "task", Task: &summary, RetainedFromID: task.RetainedFromID}); err != nil {
+			frame := taskStreamFrame{Type: "removed", TaskID: task.ID}
+			if !task.Removed {
+				summary := toAPITaskSummary(task)
+				frame = taskStreamFrame{Type: "task", Task: &summary, RetainedFromID: task.RetainedFromID}
+			}
+			if err := writeFrame(frame); err != nil {
 				return
 			}
 		case <-sessionTicker.C:

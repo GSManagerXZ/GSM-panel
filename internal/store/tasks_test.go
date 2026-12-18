@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -286,6 +287,98 @@ func TestFileReceiptAndExternalTaskRollBackTogether(t *testing.T) {
 		}
 	default:
 		t.Fatal("事务提交后未发送终态")
+	}
+}
+
+func TestRemoveTaskRacesWithExternalReceiptAndPreventsResync(t *testing.T) {
+	data, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	actor, err := data.CreateUser("worker", "correct horse battery staple", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	now := time.Now()
+	if added, err := data.AddInstanceFileReceipt(ctx, "original", now.Add(time.Hour), &now, []byte("running")); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	update := ExternalTaskUpdate{ExternalKey: "instance-file-op:original", OwnerID: actor.ID, TaskType: "instance-file.archive", Title: "压缩文件", Status: "running", Progress: 50}
+	card, err := data.SyncExternalTask(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, stop := data.SubscribeTasks()
+	defer stop()
+	update.Status = "succeeded"
+	writing, release := make(chan struct{}), make(chan struct{})
+	synced := make(chan error, 1)
+	go func() {
+		_, err := data.syncExternalTask(ctx, update, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_file_receipts SET renew_at=NULL, data=? WHERE id='original'`, []byte("completed")); err != nil {
+				return err
+			}
+			close(writing)
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		synced <- err
+	}()
+	select {
+	case <-writing:
+	case err := <-synced:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	removed := make(chan error, 1)
+	go func() {
+		_, err := data.RemoveTask(ctx, actor.User, card.ID)
+		removed <- err
+	}()
+	select {
+	case err := <-removed:
+		t.Fatalf("原回执事务尚未提交，移除操作已返回：%v", err)
+	case <-time.After(75 * time.Millisecond):
+	}
+	close(release)
+	if err := <-synced; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-removed; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := data.InstanceFileReceipt(ctx, "original", now); err != nil || string(got) != "completed" {
+		t.Fatal(string(got), err)
+	}
+	if err := data.UpdateInstanceFileReceipt(ctx, "original", nil, []byte("verified"), &update); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := data.InstanceFileReceipt(ctx, "original", now); err != nil || string(got) != "verified" {
+		t.Fatal(string(got), err)
+	}
+	if items, err := data.ListTasks(ctx, actor.ID, 0, 10); err != nil || len(items) != 0 {
+		t.Fatal(items, err)
+	}
+	if _, err := data.GetTask(ctx, card.ID); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := data.RemoveTask(ctx, actor.User, card.ID); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatal(err)
+	}
+	var last Task
+	for len(events) > 0 {
+		last = <-events
+	}
+	if !last.Removed || last.ID != card.ID || last.OwnerID != actor.ID {
+		t.Fatalf("移除后不得再推送原任务状态：%+v", last)
 	}
 }
 

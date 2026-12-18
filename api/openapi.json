@@ -762,6 +762,29 @@
         }
       }
     },
+    "/api/v1/tasks/{taskId}/force-cancel": {
+      "post": {
+        "operationId": "forceCancelTask", "x-mcp-tool": "forceCancelTask", "summary": "强制取消面板异步任务记录",
+        "description": "仅用于处理已确认由 Bug 引起的问题，并须经用户明确确认。此操作永久移除面板任务卡，原业务操作可能继续执行。普通用户只能操作本人任务，超级管理可操作全部任务。断线后按原编号查任务列表及操作审计，原业务结果查原业务回执。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "taskId", "in": "path", "required": true, "description": "listTasks 返回的面板任务卡编号。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["confirmedBug"],
+            "properties": { "confirmedBug": { "type": "boolean", "description": "用户已确认问题由 Bug 引起，并同意永久移除该任务卡。必须为 true。" } }
+          } } }
+        },
+        "responses": {
+          "204": { "description": "任务卡已移除。" },
+          "400": { "$ref": "#/components/responses/Error", "description": "任务编号无效或缺少风险确认" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "浏览器来源无效" },
+          "404": { "$ref": "#/components/responses/Error", "description": "任务不存在、已移除或不可访问" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/tasks/stream": {
       "get": {
         "operationId": "streamTasks", "summary": "订阅面板异步任务实时状态",
@@ -771,7 +794,7 @@
           { "$ref": "#/components/parameters/TaskScope" }
         ],
         "responses": {
-          "101": { "description": "升级为异步任务 WebSocket；接收 snapshot（含 items、nextBefore）、task（含最新 TaskSummary 及可选的 retainedFromId）或 error 帧。retainedFromId 是该任务所属账号当前保留的最小任务编号；编号更小的同账号任务不再显示。" },
+          "101": { "description": "升级为异步任务 WebSocket。帧类型包括 snapshot（含 items、nextBefore）、task（含最新 TaskSummary 及可选的 retainedFromId）、removed（含已移除的 taskId）及 error。retainedFromId 是该任务所属账号当前保留的最小任务编号，编号更小的同账号任务不再显示。" },
           "400": { "$ref": "#/components/responses/Error", "description": "scope 或子协议无效" },
           "401": { "$ref": "#/components/responses/SessionRequired" },
           "403": { "$ref": "#/components/responses/Error", "description": "来源不合法或普通用户不能订阅所有账号的任务" },

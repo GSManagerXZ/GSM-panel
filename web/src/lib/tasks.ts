@@ -8,6 +8,7 @@ import type { TaskScope, TaskStatus, TaskSummary } from '../api/tasks';
 export type TaskStreamEvent =
   | { type: 'snapshot'; items: TaskSummary[]; nextBefore?: number }
   | { type: 'task'; task: TaskSummary; retainedFromId?: number }
+  | { type: 'removed'; taskId: number }
   | { type: 'error'; code: string; message: string };
 
 export const TASKS_STREAM_SUBPROTOCOL = 'gsm-tasks-v1';
@@ -95,6 +96,12 @@ export function parseTaskStreamEvent(raw: string): TaskStreamEvent | null {
     return typeof retainedFromId === 'number' && Number.isSafeInteger(retainedFromId) && retainedFromId > 0
       ? { type: 'task', task, retainedFromId }
       : { type: 'task', task };
+  }
+  if (parsed.type === 'removed') {
+    const taskId = parsed.taskId;
+    return typeof taskId === 'number' && Number.isSafeInteger(taskId) && taskId > 0
+      ? { type: 'removed', taskId }
+      : null;
   }
   if (parsed.type === 'error') {
     return {
@@ -417,6 +424,81 @@ export function filterRetainedTasks(
   boundaries: ReadonlyMap<number, number>,
 ): TaskSummary[] {
   return items.filter((task) => isRetainedTask(task, boundaries));
+}
+
+/** 强制取消移除过的任务编号不会再被迟到的 REST 响应、快照或翻页结果加回 */
+export function filterRemovedTasks(
+  items: TaskSummary[],
+  removedIds: ReadonlySet<number>,
+): TaskSummary[] {
+  if (removedIds.size === 0) {
+    return items;
+  }
+  return items.filter((task) => !removedIds.has(task.id));
+}
+
+export type ForceCancelFailureKind = 'rejected' | 'uncertain';
+
+/** 按原编号只读核对的结果：确认已移除、确认仍存在或暂时无法确认 */
+export type ForceCancelCheckResult = 'removed' | 'present' | 'unknown';
+
+/** 按原编号只读核对任务：before=id+1&limit=1 只取编号不大于该任务的最新一条 */
+export function forceCancelProbeQuery(
+  taskId: number,
+  scope: TaskScope,
+): { scope: TaskScope; before: number; limit: number } | null {
+  if (!Number.isSafeInteger(taskId) || taskId <= 0 || taskId >= Number.MAX_SAFE_INTEGER) {
+    return null;
+  }
+  return { scope, before: taskId + 1, limit: 1 };
+}
+
+/**
+ * 解释按原编号探测的列表结果：
+ * 首条同编号表示任务仍存在；首条编号更小或列表为空只说明「已不在任务中心」
+ * （可能已被移除，也可能超出保留范围，不代表本次强制取消成功）；
+ * 服务端返回更大编号或异常结构时保留未知，不误删。
+ */
+export function interpretForceCancelProbe(
+  taskId: number,
+  items: TaskSummary[],
+): ForceCancelCheckResult {
+  if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+    return 'unknown';
+  }
+  const top = items[0];
+  if (top !== undefined && top.id === taskId) {
+    return 'present';
+  }
+  if (top === undefined || top.id < taskId) {
+    return 'removed';
+  }
+  return 'unknown';
+}
+
+/**
+ * 区分「服务端明确拒绝、任务未移除」与「回执未知、可能已移除」：
+ * 400/401/403/422 等 4xx（除 404/408/429）可确定本次未生效；
+ * 404（可能已被其他会话移除）、408、429、5xx、超时或网络失败（status=0）都必须先核对结果。
+ */
+export function classifyForceCancelFailure(status: number): ForceCancelFailureKind {
+  return Number.isInteger(status) &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 404 &&
+    status !== 408 &&
+    status !== 429
+    ? 'rejected'
+    : 'uncertain';
+}
+
+/** 只有明确确认由 Bug 引起、未在提交中且不处于结果待核对时才允许最终提交 */
+export function canConfirmForceCancel(options: {
+  confirmedBug: boolean;
+  submitting: boolean;
+  failureKind: ForceCancelFailureKind | null;
+}): boolean {
+  return options.confirmedBug && !options.submitting && options.failureKind !== 'uncertain';
 }
 
 export function retainedTaskDetail(

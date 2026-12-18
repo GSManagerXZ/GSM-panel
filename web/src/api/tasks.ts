@@ -2,6 +2,7 @@
  * 异步任务的只读列表与实时推送流接口。
  * - 列表分页：GET /api/v1/tasks?scope=mine|all&before=<id>&limit=50
  * - 实时流：GET /api/v1/tasks/stream?scope=mine|all（WebSocket 子协议 gsm-tasks-v1）
+ * - 强制取消：POST /api/v1/tasks/{taskId}/force-cancel（仅移除面板任务记录）
  */
 import { requestJson } from './http';
 
@@ -63,5 +64,15 @@ export const taskApi = {
     }
     search.set('limit', String(query.limit ?? TASK_PAGE_LIMIT));
     return requestJson<TaskPage>(`/api/v1/tasks?${search.toString()}`);
+  },
+  /** 仅在用户明确确认问题由 Bug 引起后提交；成功返回 204 空正文，失败不自动重试 */
+  forceCancelTask: (taskId: number) => {
+    if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+      return Promise.reject(new Error('任务编号无效，未提交强制取消请求'));
+    }
+    return requestJson<void>(`/api/v1/tasks/${taskId}/force-cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ confirmedBug: true }),
+    });
   },
 };

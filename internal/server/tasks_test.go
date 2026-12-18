@@ -191,4 +191,100 @@ func TestTaskStreamPushesRealtimeUpdatesWithRoleIsolation(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("只读任务实时流不得新增审计：%+v，%v", entries, err)
 	}
+	// 删除不可见的任务不应向此订阅推送，删除本人任务则按原编号推送。
+	adminTasks, err := f.app.Store.ListTasks(ctx, f.admin.ID, 0, 1)
+	if err != nil || len(adminTasks) != 1 {
+		t.Fatal(adminTasks, err)
+	}
+	if _, err := f.app.Store.RemoveTask(ctx, f.admin, adminTasks[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.Store.RemoveTask(ctx, f.admin, userTask.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, raw, err = conn.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame = taskStreamFrame{}
+	if err := json.Unmarshal(raw, &frame); err != nil || frame.Type != "removed" || frame.TaskID != userTask.ID || frame.Task != nil {
+		t.Fatalf("实时移除帧错误：%s，%v", raw, err)
+	}
+
+	emptyConn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		Subprotocols: []string{tasksStreamProtocol},
+		HTTPHeader:   http.Header{"Origin": {srv.URL}, "Cookie": {sessionCookie + "=" + f.adminSession}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer emptyConn.CloseNow()
+	_, raw, err = emptyConn.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap = taskStreamFrame{}
+	if err := json.Unmarshal(raw, &snap); err != nil || snap.Type != "snapshot" || snap.Items == nil || len(snap.Items) != 0 {
+		t.Fatalf("移除最后一条任务后，重连应收到空数组快照：%s，%v", raw, err)
+	}
+}
+
+func TestForceCancelTaskChecksConfirmationAndOwnership(t *testing.T) {
+	f := newDownloadFixture(t)
+	create := func(actor store.User) store.Task {
+		t.Helper()
+		task, err := f.app.Store.CreateTask(t.Context(), actor.ID, "test.task", "待清理任务")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	adminTask, own, other := create(f.admin), create(f.user), create(f.user)
+	const origin = "http://example.com"
+	const confirmed = `{"confirmedBug":true}`
+	for _, tc := range []struct {
+		id                int64
+		session, from, in string
+		want              int
+	}{
+		{own.ID, "", origin, confirmed, 401},
+		{own.ID, f.userSession, "https://other.example", confirmed, 403},
+		{own.ID, f.userSession, origin, `{}`, 400},
+		{own.ID, f.userSession, origin, `{"confirmedBug":false}`, 400},
+		{own.ID, f.userSession, origin, `{"confirmedBug":"true"}`, 400},
+		{0, f.userSession, origin, confirmed, 400},
+		{adminTask.ID, f.userSession, origin, confirmed, 404},
+		{own.ID, f.userSession, origin, confirmed, 204},
+		{own.ID, f.userSession, origin, confirmed, 404},
+		{other.ID, f.adminSession, origin, confirmed, 204},
+	} {
+		path := fmt.Sprintf("/api/v1/tasks/%d/force-cancel", tc.id)
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.in))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Origin", tc.from)
+		if tc.session != "" {
+			request.AddCookie(&http.Cookie{Name: sessionCookie, Value: tc.session})
+		}
+		response := httptest.NewRecorder()
+		f.router.ServeHTTP(response, request)
+		if response.Code != tc.want || tc.want == 204 && response.Body.Len() != 0 {
+			t.Fatalf("任务 %d：状态=%d，期望=%d，正文=%s", tc.id, response.Code, tc.want, response.Body)
+		}
+	}
+	var page api.TaskPage
+	if err := json.Unmarshal(f.get(t, "/api/v1/tasks?scope=all", f.adminSession, 200).Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].Id != adminTask.ID {
+		t.Fatal(page, err)
+	}
+	entries, err := f.app.Audit.List(t.Context(), 0, 0, 100)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("应只审计两次成功的移除：%+v，%v", entries, err)
+	}
+	for i, want := range []struct{ actor, task int64 }{{f.admin.ID, other.ID}, {f.user.ID, own.ID}} {
+		entry, err := f.app.Audit.Get(t.Context(), entries[i].ID, want.actor)
+		if err != nil || entry.UserID != want.actor || entry.Operation != "forceCancelTask" ||
+			entry.TargetID != fmt.Sprint(want.task) || entry.Outcome != "success" || entry.Status != 204 ||
+			entry.OperationLabel != "强制取消面板任务：「待清理任务」" {
+			t.Fatal(entry, err)
+		}
+	}
 }

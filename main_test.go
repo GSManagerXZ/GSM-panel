@@ -663,6 +663,27 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	toolCall(ordinaryKey.Key, "saveInstanceGameConfig", writeConfig, 404)
 	verifyInstanceFileBatchMCP(t, app, ordinaryUser.ID, ordinaryKey.Key, nodeID, toolCall)
 	verifySteamCMDConfigMCP(t, app, admin.ID, adminKey.Key, ordinaryKey.Key, toolCall)
+	card, err := data.CreateTask(t.Context(), admin.ID, "fixture.task", "待确认的 Bug 任务")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cardID := fmt.Sprint(card.ID)
+	forceCancel := map[string]any{"pathParams": map[string]string{"taskId": cardID}, "body": map[string]bool{"confirmedBug": false}}
+	listTarget := map[string]any{"query": map[string]any{"before": card.ID + 1, "limit": 1}}
+	if page := toolCall(adminKey.Key, "listTasks", listTarget, 200); len(page["items"].([]any)) != 1 || page["items"].([]any)[0].(map[string]any)["id"] != float64(card.ID) {
+		t.Fatal("移除前无法按原编号核对：", page)
+	}
+	toolCall(adminKey.Key, "forceCancelTask", forceCancel, 400)
+	forceCancel["body"] = map[string]bool{"confirmedBug": true}
+	toolCall(ordinaryKey.Key, "forceCancelTask", forceCancel, 404)
+	toolCall(adminKey.Key, "forceCancelTask", forceCancel, 204)
+	toolCall(adminKey.Key, "forceCancelTask", forceCancel, 404)
+	if page := toolCall(adminKey.Key, "listTasks", listTarget, 200); len(page["items"].([]any)) != 0 && page["items"].([]any)[0].(map[string]any)["id"] == float64(card.ID) {
+		t.Fatal("移除的任务仍出现在原编号的查询结果中：", page)
+	}
+	if page := toolCall(adminKey.Key, "listMyAudit", map[string]any{"query": map[string]int{"limit": 1}}, 200); !strings.Contains(fmt.Sprint(page), "强制取消面板任务：「"+card.Title+"」") {
+		t.Fatal("MCP 未返回已移除任务的操作审计：", page)
+	}
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}

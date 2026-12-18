@@ -108,9 +108,7 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
         <p className={styles.note}>后台没有返回进度说明或失败原因。</p>
       ) : null}
 
-      <p className={styles.note}>
-        进度与状态由后台任务系统更新；这里只读，不提供重试、取消或修改操作。
-      </p>
+      <p className={styles.note}>进度与状态由后台任务系统更新。</p>
     </div>
   );
 }
@@ -119,12 +117,20 @@ interface TaskDetailModalProps {
   upgradeBlockReason?: string;
   task: TaskSummary | null;
   onClose: () => void;
+  /** 从详情内打开强制取消确认；取消确认后仍停留在本详情 */
+  onForceCancel?: (task: TaskSummary) => void;
   /** 节点升级/插件批次：前往「升级/安装插件」页继续上传或核对原批次 */
   onResumeUpgrade?: () => void;
 }
 
 /** 详情直接用列表已经读到的记录渲染，不额外请求接口，也不在弹层里缓存别处数据 */
-export function TaskDetailModal({ task, onClose, onResumeUpgrade, upgradeBlockReason }: TaskDetailModalProps) {
+export function TaskDetailModal({
+  task,
+  onClose,
+  onForceCancel,
+  onResumeUpgrade,
+  upgradeBlockReason,
+}: TaskDetailModalProps) {
   return (
     <Modal
       visible={task !== null}
@@ -134,6 +140,16 @@ export function TaskDetailModal({ task, onClose, onResumeUpgrade, upgradeBlockRe
       onCancel={onClose}
       footer={
         <div className={styles.actions}>
+          {task !== null && onForceCancel !== undefined ? (
+            <Button
+              type="danger"
+              theme="light"
+              aria-label={`强制取消任务 #${task.id}`}
+              onClick={() => onForceCancel(task)}
+            >
+              强制取消
+            </Button>
+          ) : null}
           <Button onClick={onClose}>关闭</Button>
           {task !== null && onResumeUpgrade !== undefined ? (
             <Button type="primary" theme="solid" onClick={onResumeUpgrade}>

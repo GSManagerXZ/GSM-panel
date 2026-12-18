@@ -23,7 +23,7 @@ func (s *Server) recordOperation(c *gin.Context, actor store.User, started time.
 	if outcome == "cancelled" && !c.Writer.Written() {
 		status = 0
 	}
-	route := strings.NewReplacer(":keyID", "{keyID}", ":userID", "{userID}", ":date", "{date}").Replace(c.FullPath())
+	route := strings.NewReplacer(":keyID", "{keyID}", ":userID", "{userID}", ":date", "{date}", ":taskId", "{taskId}").Replace(c.FullPath())
 	transport := "rest"
 	if _, ok := mcpPrincipal(c.Request.Context()); ok {
 		transport = "mcp"

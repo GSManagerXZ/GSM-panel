@@ -205,7 +205,7 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 	// 新 REST 路由不会自动扩大既有 API Key 的权限面。
 	switch operation.OperationID {
 	case "listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "archiveLocalGamePreset",
-		"setInstanceGamePreset", "getInstanceGameConfigs", "saveInstanceGameConfig", "reconcileInstanceEdit":
+		"setInstanceGamePreset", "getInstanceGameConfigs", "saveInstanceGameConfig", "reconcileInstanceEdit", "forceCancelTask":
 		name, ok := operation.Extensions["x-mcp-tool"].(string)
 		return ok && name == operation.OperationID
 	case "getHealth", "getSession", "getStatus", "getOpenAPIDocument", "getPanelVersion",

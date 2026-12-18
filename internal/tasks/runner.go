@@ -142,6 +142,10 @@ func (r *Runner) execute(task store.Task, work Work, option SubmitOption) {
 
 	var cancelled, panicked bool
 	err := r.data.StartTask(r.ctx, task.ID)
+	// 已受理的工作可继续执行，任务卡片可能在开始前就被强制移除。
+	if errors.Is(err, store.ErrTaskNotFound) {
+		err = nil
+	}
 	startFailed := err != nil
 	if startFailed {
 		cancelled = r.ctx.Err() != nil
@@ -150,7 +154,11 @@ func (r *Runner) execute(task store.Task, work Work, option SubmitOption) {
 		}
 	} else {
 		err, panicked = runWork(r.ctx, work, func(progress int, message string) error {
-			return r.data.UpdateTaskProgress(r.ctx, task.ID, progress, message)
+			err := r.data.UpdateTaskProgress(r.ctx, task.ID, progress, message)
+			if errors.Is(err, store.ErrTaskNotFound) {
+				return nil
+			}
+			return err
 		})
 		cancelled = err != nil && r.ctx.Err() != nil
 		if panicked {
@@ -177,7 +185,7 @@ func (r *Runner) execute(task store.Task, work Work, option SubmitOption) {
 	default:
 		err = r.data.CompleteTask(ctx, task.ID, "")
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrTaskNotFound) {
 		r.logger.Error("保存面板任务终态失败", "taskId", task.ID, "error", err)
 		status, outcome = "failed", "failure"
 		safeError = "任务终态保存失败；请查询任务状态后再决定是否重试"

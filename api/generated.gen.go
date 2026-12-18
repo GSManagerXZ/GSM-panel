@@ -7168,6 +7168,12 @@ type StreamTasksParams struct {
 // StreamTasksParamsScope defines parameters for StreamTasks.
 type StreamTasksParamsScope string
 
+// ForceCancelTaskJSONBody defines body for ForceCancelTask for application/json ContentType.
+type ForceCancelTaskJSONBody struct {
+	// ConfirmedBug 用户已确认问题由 Bug 引起，并同意永久移除该任务卡。必须为 true。
+	ConfirmedBug bool `json:"confirmedBug"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// Role 用户组过滤：admin 为超级管理，user 为普通用户；省略时查询两个用户组。
@@ -7329,6 +7335,9 @@ type SubmitReleaseUpgradeJSONRequestBody = ReleaseUpgradeConfirmation
 
 // SetPluginSigningPolicyJSONRequestBody defines body for SetPluginSigningPolicy for application/json ContentType.
 type SetPluginSigningPolicyJSONRequestBody = PluginSigningPolicyRequest
+
+// ForceCancelTaskJSONRequestBody defines body for ForceCancelTask for application/json ContentType.
+type ForceCancelTaskJSONRequestBody ForceCancelTaskJSONBody
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequest
@@ -8116,6 +8125,9 @@ type ServerInterface interface {
 	// StreamTasks 订阅面板异步任务实时状态
 	// (GET /api/v1/tasks/stream)
 	StreamTasks(c *gin.Context, params StreamTasksParams)
+	// ForceCancelTask 强制取消面板异步任务记录
+	// (POST /api/v1/tasks/{taskId}/force-cancel)
+	ForceCancelTask(c *gin.Context, taskId int64)
 	// ListUsers 超级管理按固定用户组与编号游标查看账号
 	// (GET /api/v1/users)
 	ListUsers(c *gin.Context, params ListUsersParams)
@@ -11921,6 +11933,31 @@ func (siw *ServerInterfaceWrapper) StreamTasks(c *gin.Context) {
 	siw.Handler.StreamTasks(c, params)
 }
 
+// ForceCancelTask operation middleware
+func (siw *ServerInterfaceWrapper) ForceCancelTask(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", c.Param("taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ForceCancelTask(c, taskId)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(c *gin.Context) {
 
@@ -12229,6 +12266,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/apply", wrapper.ApplyPanelUpgrade)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/applications/:inspectionID", wrapper.GetPanelUpgradeApplication)
 	router.GET(options.BaseURL+"/api/v1/tasks", wrapper.ListTasks)
+	router.POST(options.BaseURL+"/api/v1/tasks/:taskId/force-cancel", wrapper.ForceCancelTask)
 	router.GET(options.BaseURL+"/api/v1/tasks/stream", wrapper.StreamTasks)
 	router.GET(options.BaseURL+"/api/v1/audit", wrapper.ListAudit)
 	router.GET(options.BaseURL+"/api/v1/audit/:auditID", wrapper.GetAudit)
