@@ -186,6 +186,14 @@ func (s *Store) Initialized() (bool, error) {
 }
 
 func (s *Store) CreateAdmin(username, password string) error {
+	return s.createAdmin(username, password, false)
+}
+
+func (s *Store) CreateMultiNodeAdmin(username, password string) error {
+	return s.createAdmin(username, password, true)
+}
+
+func (s *Store) createAdmin(username, password string, pinMulti bool) error {
 	username = strings.TrimSpace(username)
 	if err := ValidateUsername(username); err != nil {
 		return err
@@ -211,6 +219,11 @@ func (s *Store) CreateAdmin(username, password string) error {
 	}
 	if _, err := tx.Exec("INSERT INTO users(username, password_hash, role, created_at) VALUES (?, ?, 'admin', ?)", username, hash, time.Now().Unix()); err != nil {
 		return fmt.Errorf("保存管理员失败：%w", err)
+	}
+	if pinMulti {
+		if _, err := tx.Exec("UPDATE panel_node_mode SET multi=1 WHERE id=1"); err != nil {
+			return fmt.Errorf("保存多节点模式失败：%w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("提交管理员初始化失败：%w", err)

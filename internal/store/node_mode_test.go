@@ -97,6 +97,79 @@ func TestPanelNodeModeLegacyMigration(t *testing.T) {
 	}
 }
 
+func TestMultiNodeAdminBootstrapRollsBack(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.db.Exec(`CREATE TRIGGER reject_pin BEFORE UPDATE OF multi ON panel_node_mode
+ BEGIN SELECT RAISE(ABORT, 'fixture'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateMultiNodeAdmin("fixture", "bootstrap-fixture-password"); err == nil {
+		t.Fatal("模式写入失败时不应报告初始化成功")
+	}
+	if initialized, err := db.Initialized(); err != nil || initialized {
+		t.Fatalf("事务未撤销管理员：%v（%v）", initialized, err)
+	}
+}
+
+func TestMultiNodeAdminBootstrapConcurrent(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	gate, err := first.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	const password = "bootstrap-fixture-password"
+	ready := make(chan struct{}, 2)
+	legacy, multi := make(chan error, 1), make(chan error, 1)
+	go func() {
+		ready <- struct{}{}
+		legacy <- first.CreateAdmin("legacy", password)
+	}()
+	go func() {
+		ready <- struct{}{}
+		multi <- second.CreateMultiNodeAdmin("multi", password)
+	}()
+	<-ready
+	<-ready
+	if err := gate.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	legacyErr, multiErr := <-legacy, <-multi
+	var wantMode, wantAdmin string
+	switch {
+	case legacyErr == nil && errors.Is(multiErr, ErrAlreadyInitialized):
+		wantMode, wantAdmin = SingleNode, "legacy"
+	case multiErr == nil && errors.Is(legacyErr, ErrAlreadyInitialized):
+		wantMode, wantAdmin = MultiNode, "multi"
+	default:
+		t.Fatalf("两路初始化必须恰有一路提交：%v / %v", legacyErr, multiErr)
+	}
+	if _, err := first.RegisterNode(ctx, Node{ID: "remote"}, time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	if mode, err := second.PanelNodeMode(ctx); err != nil || mode.Mode != wantMode {
+		t.Fatalf("节点模式必须对应真正写入的管理员：%+v（%v）", mode, err)
+	}
+	if _, _, err := first.Login(wantAdmin, password, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPanelNodeModeConcurrentEnrollment(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "shared.sqlite")

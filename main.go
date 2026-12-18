@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -57,7 +58,7 @@ func main() {
 func run() error {
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed] | reset-admin-password | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
+		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed [--multi-node]] | reset-admin-password | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
 		return nil
 	}
 	if len(args) == 1 && args[0] == "release-info" {
@@ -71,10 +72,12 @@ func run() error {
 			PluginSigningProtocol      int    `json:"pluginSigningProtocol"`
 			PluginSigningKeyID         string `json:"pluginSigningKeyId,omitempty"`
 			StandardDeploymentProtocol int    `json:"standardDeploymentProtocol"`
-		}{config.Version, store.SchemaVersion, 1, systemupgrade.PluginSigningProtocol, systemupgrade.BuiltPluginSigningKeyID(), systemupgrade.StandardDeploymentProtocol})
+			MultiNodeBootstrapProtocol int    `json:"multiNodeBootstrapProtocol"`
+		}{config.Version, store.SchemaVersion, 1, systemupgrade.PluginSigningProtocol, systemupgrade.BuiltPluginSigningKeyID(), systemupgrade.StandardDeploymentProtocol, 1})
 	}
 	init := len(args) > 0 && args[0] == "init-admin"
-	ifNeeded := init && len(args) == 2 && args[1] == "--if-needed"
+	multiNode := init && len(args) == 3 && args[1] == "--if-needed" && args[2] == "--multi-node"
+	ifNeeded := multiNode || init && len(args) == 2 && args[1] == "--if-needed"
 	checking := len(args) == 3 && args[0] == "probe"
 	validateNetwork := len(args) == 1 && args[0] == "check-network"
 	registerNode := len(args) == 1 && args[0] == "register-local-node"
@@ -87,7 +90,7 @@ func run() error {
 		return err
 	}
 	if init {
-		return initAdmin(cfg, ifNeeded)
+		return initAdmin(cfg, ifNeeded, multiNode, os.Stdin, os.Stdout)
 	}
 	if resetAdmin {
 		fd := int(os.Stdin.Fd())
@@ -379,7 +382,7 @@ func checkWebFS(static fs.FS) (embeddedWebBuildMeta, error) {
 	return meta, nil
 }
 
-func initAdmin(cfg config.Config, ifNeeded bool) error {
+func initAdmin(cfg config.Config, ifNeeded, multiNode bool, in *os.File, out io.Writer) error {
 	data, err := store.Open(cfg.DatabasePath())
 	if err != nil {
 		return err
@@ -395,35 +398,41 @@ func initAdmin(cfg config.Config, ifNeeded bool) error {
 		}
 		return store.ErrAlreadyInitialized
 	}
-	reader := bufio.NewReader(os.Stdin)
-	username, err := promptLine(reader, "管理员用户名：")
+	reader := bufio.NewReader(in)
+	fd := int(in.Fd())
+	interactive := term.IsTerminal(fd)
+	if interactive {
+		fmt.Fprint(out, "管理员用户名：")
+	}
+	username, err := reader.ReadString('\n')
 	if err != nil {
 		return fmt.Errorf("读取管理员用户名失败：%w", err)
 	}
-	fmt.Print("管理员密码：")
 	var passwordBytes []byte
-	if term.IsTerminal(int(os.Stdin.Fd())) {
-		passwordBytes, err = term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Println()
+	if interactive {
+		fmt.Fprint(out, "管理员密码：")
+		passwordBytes, err = term.ReadPassword(fd)
+		fmt.Fprintln(out)
 	} else {
-		var password string
-		password, err = reader.ReadString('\n')
-		passwordBytes = []byte(strings.TrimRight(password, "\r\n"))
+		passwordBytes, err = reader.ReadBytes('\n')
 	}
+	defer clear(passwordBytes)
 	if err != nil {
 		return fmt.Errorf("读取管理员密码失败：%w", err)
 	}
-	if err := data.CreateAdmin(username, string(passwordBytes)); err != nil {
+	password := strings.TrimRight(string(passwordBytes), "\r\n")
+	create := data.CreateAdmin
+	if multiNode {
+		create = data.CreateMultiNodeAdmin
+	}
+	if err := create(username, password); err != nil {
+		if ifNeeded && errors.Is(err, store.ErrAlreadyInitialized) {
+			return nil
+		}
 		return err
 	}
-	fmt.Println("管理员初始化完成，请启动面板后登录。")
+	fmt.Fprintln(out, "管理员初始化完成，请启动面板后登录。")
 	return nil
-}
-
-func promptLine(reader *bufio.Reader, prompt string) (string, error) {
-	fmt.Print(prompt)
-	line, err := reader.ReadString('\n')
-	return strings.TrimSpace(line), err
 }
 
 func apiKeyHandler(app *server.Server, next http.Handler) http.Handler {
