@@ -18,21 +18,26 @@ import (
 )
 
 type FileOperationInput struct {
-	RequestID    string  `json:"requestId"`
-	ScopeVersion string  `json:"scopeVersion"`
-	Action       string  `json:"action"`
-	Path         string  `json:"path"`
-	Target       string  `json:"target,omitempty"`
-	Kind         string  `json:"kind,omitempty"`
-	Text         *string `json:"text,omitempty"`
-	Revision     string  `json:"revision,omitempty"`
-	Format       string  `json:"format,omitempty"`
+	RequestID    string              `json:"requestId"`
+	ScopeVersion string              `json:"scopeVersion"`
+	Action       string              `json:"action"`
+	Path         string              `json:"path"`
+	Target       string              `json:"target,omitempty"`
+	Kind         string              `json:"kind,omitempty"`
+	Text         *string             `json:"text,omitempty"`
+	Revision     string              `json:"revision,omitempty"`
+	Format       string              `json:"format,omitempty"`
+	Items        []FileBatchItem     `json:"items,omitempty"`
+	Preview      bool                `json:"preview,omitempty"`
+	Decisions    []FileBatchDecision `json:"decisions,omitempty"`
 }
 
 type FileOperationView struct {
-	ID      string `json:"id"`
-	Status  string `json:"status"`
-	Message string `json:"message,omitempty"`
+	ID        string           `json:"id"`
+	Status    string           `json:"status"`
+	Message   string           `json:"message,omitempty"`
+	Conflicts []FileConflict   `json:"conflicts,omitempty"`
+	Results   []FileItemResult `json:"results,omitempty"`
 }
 
 type fileReceipt struct {
@@ -44,6 +49,8 @@ type fileReceipt struct {
 	FilePath                          string `json:",omitempty"`
 	CheckTask                         bool
 	TrackTask                         bool `json:",omitempty"`
+	BatchCount                        int  `json:",omitempty"`
+	Preview                           bool `json:",omitempty"`
 	RequestDigest                     [32]byte
 	WorkDir, OS, Canonical            string
 	TransferUntil                     time.Time
@@ -97,6 +104,7 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 		"move": {"moveInstanceFile", "移动或重命名实例文件"}, "copy": {"copyInstanceFile", "复制实例文件"},
 		"delete": {"deleteInstanceFile", "删除实例文件"}, "archive": {"archiveInstanceFiles", "压缩实例文件"},
 		"extract": {"extractInstanceFiles", "解压实例文件"}, "issueUpload": {"issueInstanceFileUpload", "签发实例文件上传"},
+		"upload":       {"createInstanceFile", "准备实例上传目录"},
 		"finishUpload": {"finishInstanceFileUpload", "核对实例文件上传"},
 	}
 	if op, ok := ops[operation]; ok {
@@ -105,6 +113,9 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 }
 
 func (in FileOperationInput) params() (map[string]any, bool, error) {
+	if in.Items != nil || in.Preview || in.Decisions != nil {
+		return in.batchParams()
+	}
 	invalid := func(msg string) (map[string]any, bool, error) { return nil, false, catalogInvalid(msg) }
 	if !fileUUID(in.RequestID) || !filePath(in.Path, false) {
 		return invalid("请提供 UUID v4 操作编号和实例内文件相对路径")
@@ -129,13 +140,7 @@ func (in FileOperationInput) params() (map[string]any, bool, error) {
 		params["target"] = in.Target
 		task = in.Action != "move"
 		if in.Action == "archive" || in.Action == "extract" {
-			switch in.Format {
-			case "zip", "7z", "tar", "tar.gz":
-			case "tar.xz", "tar.bz2", "gz", "rar":
-				if in.Action == "archive" {
-					return invalid("所选格式仅支持解压")
-				}
-			default:
+			if !fileArchiveFormat(in.Action, in.Format) {
 				return invalid("请选择节点支持的归档格式")
 			}
 			params["format"] = in.Format
@@ -194,8 +199,12 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	if err != nil {
 		return FileOperationView{}, err
 	}
+	if len(in.Items) != 0 && bound.batchVersion != 1 {
+		return FileOperationView{}, fileConflict("当前节点不支持批量文件操作或冲突处理；请更新文件管理组件")
+	}
 	receipt := newFileReceipt(a, r, in.RequestID, in.Action)
-	receipt.CheckTask, receipt.TrackTask, receipt.FilePath, receipt.RequestDigest = task, task, in.Path, digest
+	receipt.CheckTask, receipt.TrackTask, receipt.FilePath, receipt.RequestDigest = task, task && !in.Preview, in.Path, digest
+	receipt.BatchCount, receipt.Preview = len(in.Items), in.Preview
 	receipt.Message = "无法确认原文件操作的结果，请刷新列表核对，不要重复提交"
 	expires := s.now().Add(30 * 24 * time.Hour)
 	var inserted bool
@@ -234,7 +243,9 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
 	s.lifecycleDiagnosticIf(ctx, "保存文件操作回执及任务状态失败", s.saveFileReceipt(persist, receipt, s.nextFileTaskCheck(receipt)))
-	s.fileAudit(persist, receipt, receipt.Action, receipt.Status)
+	if !receipt.Preview {
+		s.fileAudit(persist, receipt, receipt.Action, receipt.Status)
+	}
 	return receipt.FileOperationView, nil
 }
 
@@ -279,6 +290,9 @@ func (s *Service) observeFileTask(ctx context.Context, r fileReceipt) fileReceip
 		r.TaskID, r.Status, r.Message = t.TaskID, opRunning, "节点正在处理原文件任务"
 	case t.State == "succeeded":
 		r.Status, r.Message, r.CheckTask = opCompleted, "节点已确认文件任务完成", false
+		if r.BatchCount > 0 {
+			r.readBatchResult(t.Result)
+		}
 	case t.State == "failed":
 		r.Status, r.Message, r.CheckTask = opFailed, "节点文件任务未完成；刷新目录核对目标和剩余数据", false
 		if reason := knownFileReason(t.Message); reason != "" {
@@ -292,7 +306,7 @@ func (s *Service) observeFileTask(ctx context.Context, r fileReceipt) fileReceip
 		persist, cancel := operationPersist(ctx)
 		defer cancel()
 		if err := s.saveFileReceipt(persist, r, s.nextFileTaskCheck(r)); err == nil {
-			if !r.CheckTask {
+			if !r.CheckTask && !r.Preview {
 				s.fileAudit(persist, r, r.Action, "结果："+r.Status)
 			}
 		} else {
@@ -327,6 +341,26 @@ func (s *Service) repairFileOperationTasks(ctx context.Context) error {
 
 func knownFileReason(message string) string {
 	switch {
+	case strings.HasPrefix(message, "上传目标已变化"):
+		return "上传目标已经变化，未替换；请刷新后重新核对冲突"
+	case strings.HasPrefix(message, "上传目标已存在"):
+		return "上传时目标已存在，未覆盖；请刷新后重新核对冲突"
+	case strings.HasPrefix(message, "上传发布结果未知"):
+		return "上传发布结果未知；请按原编号和目标文件核对，不要重新上传"
+	case strings.HasPrefix(message, "目标冲突"):
+		return "目标出现未确认的同名冲突，未覆盖；请刷新核对"
+	case strings.HasPrefix(message, "目标已变化"):
+		return "目标版本已变化，未覆盖；请刷新后重新选择"
+	case strings.HasPrefix(message, "源对象已变化"):
+		return "源文件或目录已变化，未按原状态继续；请刷新核对"
+	case strings.HasPrefix(message, "不支持替换"):
+		return "该类型的目标不能替换，请选择跳过或改用其他目标"
+	case strings.HasPrefix(message, "冲突超限"):
+		return "本次冲突数量或路径体积超出上限，请分批处理"
+	case strings.HasPrefix(message, "解压部分跳过"):
+		return "已解压其余内容，保留了选择跳过的目标"
+	case strings.HasPrefix(message, "可能部分完成"), strings.HasPrefix(message, "结果待核查"):
+		return "可能已完成部分操作；请核对源和目标，不要重发"
 	case strings.HasPrefix(message, "目标已存在"):
 		return "目标已存在，未覆盖；请另选名称或目录"
 	case strings.HasPrefix(message, "文件版本冲突"):
@@ -343,11 +377,11 @@ func knownFileReason(message string) string {
 
 // 不把节点系统路径、原始连接错误或来自文件的正文返回给网页。
 func fileReason(err error) string {
+	if reason := knownFileReason(status.Convert(err).Message()); reason != "" {
+		return reason
+	}
 	switch status.Code(err) {
 	case codes.InvalidArgument:
-		if reason := knownFileReason(status.Convert(err).Message()); reason != "" {
-			return reason
-		}
 		return "节点拒绝文件参数或目录、文件状态已变化；请刷新后核对路径及版本"
 	case codes.AlreadyExists:
 		return "目标已存在，未覆盖；请另选名称或目录"

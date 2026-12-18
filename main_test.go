@@ -27,6 +27,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/environments"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodeupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
@@ -653,6 +654,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	toolCall(ordinaryKey.Key, "sendInstanceConsoleCommand", commandArgs, 404)
 	toolCall(ordinaryKey.Key, "getInstanceGameConfigs", logArgs, 404)
 	toolCall(ordinaryKey.Key, "saveInstanceGameConfig", writeConfig, 404)
+	verifyInstanceFileBatchMCP(t, app, ordinaryUser.ID, ordinaryKey.Key, nodeID, toolCall)
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -663,6 +665,74 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if revoked.Code != http.StatusUnauthorized {
 		t.Fatalf("撤销 API Key 后 MCP 仍可访问：状态=%d 正文=%s", revoked.Code, revoked.Body.String())
 	}
+}
+
+func verifyInstanceFileBatchMCP(t *testing.T, app *server.Server, member int64, key, node string, call func(string, string, map[string]any, int) map[string]any) {
+	t.Helper()
+	const instance, preview, execute = "50000000-0000-4000-8000-000000000011", "50000000-0000-4000-8000-000000000012", "50000000-0000-4000-8000-000000000013"
+	const directory = "/srv/file-batch-mcp"
+	wire := &fileBatchMCPWire{t: t, node: node, directory: directory, preview: preview, execute: execute}
+	app.Instances = instances.New(app.Store, wire, app.Audit, app.Logger)
+	record := instances.Record{ID: instance, NodeID: node, NodeName: "文件测试节点", Name: "文件测试实例", Provider: instancewire.Native, RemoteID: "remote-files", WorkDir: directory, Version: 1}
+	save := func() {
+		encoded, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Store.SaveInstance(t.Context(), instance, node, record.Provider, record.RemoteID, encoded); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	path := map[string]any{"id": instance}
+	call(key, "listInstanceFiles", map[string]any{"pathParams": path}, 404)
+	record.MemberIDs = []int64{member}
+	save()
+	baseline, err := app.Audit.List(t.Context(), member, 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := call(key, "listInstanceFiles", map[string]any{"pathParams": path}, 200)
+	if page["batchVersion"] != float64(1) {
+		t.Fatal(page)
+	}
+	items := []map[string]any{{"path": "a", "target": "dest/a"}, {"path": "b", "target": "dest/b"}}
+	input := map[string]any{"requestId": preview, "scopeVersion": page["scopeVersion"], "action": "move", "items": items, "preview": true}
+	args := map[string]any{"pathParams": path, "body": input}
+	bad := maps.Clone(input)
+	bad["items"] = []map[string]any{{"path": "../outside", "target": "dest/a"}}
+	call(key, "submitInstanceFileOperation", map[string]any{"pathParams": path, "body": bad}, 400)
+	if r := call(key, "submitInstanceFileOperation", args, 202); r["id"] != preview {
+		t.Fatal(r)
+	}
+	statusArgs := func(id string) map[string]any {
+		return map[string]any{"pathParams": map[string]any{"id": instance, "op": id}}
+	}
+	if r := call(key, "getInstanceFileOperation", statusArgs(preview), 200); r["status"] != "completed" || !strings.Contains(fmt.Sprint(r["conflicts"]), "original") {
+		t.Fatal(r)
+	}
+	entries, err := app.Audit.List(t.Context(), member, 0, 20)
+	if err != nil || len(entries) != len(baseline) {
+		t.Fatal("预检和查询不记业务审计", entries, err)
+	}
+	delete(input, "preview")
+	input["requestId"], input["decisions"] = execute, []map[string]any{{"index": 0, "path": "dest/a", "revision": "original", "action": "replace"}}
+	if r := call(key, "submitInstanceFileOperation", args, 200); r["id"] != execute || r["status"] != "needsReview" {
+		t.Fatal(r)
+	}
+	if r := call(key, "getInstanceFileOperation", statusArgs(execute), 200); r["status"] != "failed" || !strings.Contains(fmt.Sprint(r["results"]), "目标版本已变化") || strings.Contains(fmt.Sprint(r), "/private") {
+		t.Fatal(r)
+	}
+	if r := call(key, "getInstanceFileOperation", statusArgs(execute), 200); r["status"] != "failed" || wire.executions != 1 || wire.lookups != 1 {
+		t.Fatal(r, wire.executions, wire.lookups)
+	}
+	entries, err = app.Audit.List(t.Context(), member, 0, 20)
+	if err != nil || len(entries) != len(baseline)+2 || entries[0].Operation != "moveInstanceFile" || entries[1].Operation != "moveInstanceFile" || entries[0].Outcome != "结果：failed" || entries[1].Transport != "mcp" {
+		t.Fatal(entries, err)
+	}
+	record.MemberIDs = nil
+	save()
+	call(key, "getInstanceFileOperation", statusArgs(execute), 404)
 }
 
 func TestCheckWebFS(t *testing.T) {

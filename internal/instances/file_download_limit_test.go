@@ -34,7 +34,7 @@ func TestNodeDownloadPolicyForBrowserMCPAndOverlappingSave(t *testing.T) {
 		t.Helper()
 		replyNode = record.NodeID
 		calls := 0
-		w.transfer = func(node, _ string, _ map[string]any, upload, _ bool, now, _ time.Time, rate uint64) (instancewire.FileTicket, error) {
+		w.transfer = func(node, _ string, _ map[string]any, upload, _ bool, now, _ time.Time, rate uint64, _ string) (instancewire.FileTicket, error) {
 			calls++
 			if node != record.NodeID || upload || rate != want {
 				t.Errorf("节点 %s 收到速率 %d，期望节点 %s 收到 %d", node, rate, record.NodeID, want)
@@ -53,7 +53,7 @@ func TestNodeDownloadPolicyForBrowserMCPAndOverlappingSave(t *testing.T) {
 	got := make(chan uint64, 1)
 	release := make(chan struct{})
 	done := make(chan error, 1)
-	w.transfer = func(_, _ string, _ map[string]any, _, _ bool, now, _ time.Time, rate uint64) (instancewire.FileTicket, error) {
+	w.transfer = func(_, _ string, _ map[string]any, _, _ bool, now, _ time.Time, rate uint64, _ string) (instancewire.FileTicket, error) {
 		got <- rate
 		<-release
 		return issued(now), nil

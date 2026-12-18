@@ -20,11 +20,77 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+type fileBatchMCPWire struct {
+	instances.Gateway
+	t                                 *testing.T
+	node, directory, preview, execute string
+	executions, lookups               int
+}
+
+func (w *fileBatchMCPWire) Get(_ context.Context, node, _, remote string) (instancewire.Snapshot, error) {
+	if node != w.node {
+		w.t.Fatal("串到其他节点", node)
+	}
+	return instancewire.Snapshot{ID: remote, Config: map[string]any{"cwd": w.directory}}, nil
+}
+
+func (w *fileBatchMCPWire) Call(_ context.Context, node, _, action, key string, in map[string]any) (map[string]any, error) {
+	if node != w.node {
+		w.t.Fatal("串到其他节点", node)
+	}
+	switch action {
+	case "file.instanceCapabilities":
+		return map[string]any{"version": float64(1), "batchVersion": float64(1), "os": "linux", "nodeId": node, "generation": "batch"}, nil
+	case "file.resolveDirectory":
+		return map[string]any{"nodeId": node, "binding": map[string]any{"hostPath": w.directory, "filePath": "/sandbox", "generation": "batch", "canRemove": false, "proof": map[string]any{"identity": "sandbox-dir", "birth": "known"}}}, nil
+	case "file.instance":
+		if in["operation"] == "list" {
+			return map[string]any{"entries": []any{}}, nil
+		}
+		if in["operation"] != "batch" || in["action"] != "move" || len(in["items"].([]any)) != 2 {
+			w.t.Fatal(in)
+		}
+		if key == w.preview && in["preview"] == true && in["decisions"] == nil {
+			return map[string]any{"taskId": "preview-task"}, nil
+		}
+		if key == w.execute && in["preview"] == nil && len(in["decisions"].([]any)) == 1 {
+			w.executions++
+			return nil, status.Error(codes.Unavailable, "模拟受理后丢失回执")
+		}
+	}
+	w.t.Fatal(action, key, in)
+	return nil, nil
+}
+
+func (w *fileBatchMCPWire) Task(_ context.Context, node, plugin, action, request, task string) (instancewire.TaskResult, error) {
+	if node != w.node || plugin != instancewire.Files || action != "file.instance.task" {
+		w.t.Fatal(node, plugin, action)
+	}
+	if request == w.preview && task == "preview-task" {
+		return instancewire.TaskResult{State: "succeeded", TaskID: task, Result: map[string]any{
+			"conflicts": []any{map[string]any{"index": float64(0), "path": "dest/a", "revision": "original", "canReplace": true}}, "results": []any{},
+		}}, nil
+	}
+	if request != w.execute || task != "" {
+		w.t.Fatal(request, task)
+	}
+	w.lookups++
+	return instancewire.TaskResult{State: "succeeded", TaskID: "execute-task", Result: map[string]any{
+		"results": []any{
+			map[string]any{"index": float64(0), "status": "failed", "message": "目标已变化：/private"},
+			map[string]any{"index": float64(1), "status": "completed"},
+		},
+	}}, nil
+}
 
 func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 	spec, err := api.GetSpec()

@@ -9,12 +9,14 @@ import {
   useState,
   type DragEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Breadcrumb,
   Button,
+  Checkbox,
   Dropdown,
   Empty,
   Input,
@@ -61,6 +63,15 @@ import { messageOf } from '../../../../lib/format';
 import { trackRequestProgress } from '../../../../lib/requestProgress';
 import { useTheme } from '../../../../theme/ThemeProvider';
 import { fileApi, type Transfer } from './api';
+import {
+  BatchPromptModal,
+  BatchResultModal,
+  ConflictModal,
+  UploadConflictModal,
+  UploadProgressModal,
+  UploadStageModal,
+} from './batchDialogs';
+import { batchCapable, clickSelection, selectableEntry, setAllVisible, toggleSelection } from './batchModel';
 import { FilePreviewPane, type PreviewState } from './FilePreviewPane';
 import { FileVisual } from './FileVisual';
 import { FloatingWindow } from './FloatingWindow';
@@ -81,17 +92,17 @@ import {
   textFormat,
   transferUploadInit,
   validName,
-  type FileEntry,
-  type FileOperation,
-  type Receipt,
   type SortDirection,
   type SortField,
 } from './model';
+import type { FileEntry, FileOperation, Receipt } from './model';
+import { uploadBatchSummary } from './uploadFlow';
+import { useFileBatches } from './useFileBatches';
+import { useFileUploads } from './useFileUploads';
 import styles from './files.module.css';
 
 const MonacoEditor = lazy(() => import('./MonacoEditor'));
 
-type Clipboard = { path: string; name: string; action: 'copy' | 'move' };
 type Prompt = {
   action: 'create' | 'rename' | 'delete' | 'archive' | 'extract';
   entry?: FileEntry;
@@ -163,7 +174,7 @@ export function FilesDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [clipboard, setClipboard] = useState<Clipboard | null>(null);
+  const [capable, setCapable] = useState(false);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [name, setName] = useState('');
   const [format, setFormat] = useState<'zip' | '7z' | 'tar' | 'tar.gz'>('zip');
@@ -209,6 +220,8 @@ export function FilesDialog({
   const loadingRef = useRef(false);
   const scope = useRef<string | undefined>(undefined);
   const [scopeReset, setScopeReset] = useState(0);
+  // 作用域换代、窗口关闭时递增：批量与上传流程据此停止提交旧决策
+  const batchGeneration = useRef(0);
   const upload = useRef<AbortController | null>(null);
   const transferContext = useRef<{
     id: string;
@@ -217,8 +230,8 @@ export function FilesDialog({
     scopeVersion: string;
     completed: boolean;
   } | null>(null);
-  const pendingCut = useRef<{ id: string; source: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
 
   const dirty = editor !== null && editor.text !== editor.original;
@@ -228,10 +241,10 @@ export function FilesDialog({
     live.current = false;
     loadGeneration.current++;
     previewGeneration.current++;
+    batchGeneration.current++;
     upload.current?.abort();
     scope.current = undefined;
     setEntries([]);
-    setClipboard(null);
     setEditor(null);
     setPrompt(null);
     setReceipt(null);
@@ -276,14 +289,13 @@ export function FilesDialog({
       ) {
         loadGeneration.current++;
         previewGeneration.current++;
+        batchGeneration.current++;
         loadingRef.current = true;
         setLoading(true);
         scope.current = undefined;
-        pendingCut.current = null;
         upload.current?.abort();
         pathRef.current = '';
         setEntries([]);
-        setClipboard(null);
         setPrompt(null);
         setCursor(undefined);
         setPath('');
@@ -293,7 +305,7 @@ export function FilesDialog({
         setEditor((current) => (current ? { ...current, stale: true } : null));
         setScopeReset((value) => value + 1);
         setError(
-          '工作目录版本已变化。旧剪贴已清除，正在重新读取根目录；编辑稿已保留为只读，请手动复制后关闭，不能向新目录保存。',
+          '工作目录版本已变化。旧选择、剪贴板与冲突决策已清除，正在重新读取根目录；编辑稿已保留为只读，请手动复制后关闭，不能向新目录保存。',
         );
         return;
       }
@@ -308,6 +320,7 @@ export function FilesDialog({
       live.current = false;
       loadGeneration.current++;
       previewGeneration.current++;
+      batchGeneration.current++;
       upload.current?.abort();
       scope.current = undefined;
     };
@@ -363,6 +376,7 @@ export function FilesDialog({
           });
         }
         scope.current = result.scopeVersion;
+        setCapable(batchCapable(result));
         setEntries((previous) => (next ? [...previous, ...result.entries] : result.entries));
         setCursor(result.nextCursor);
       } catch (reason) {
@@ -402,18 +416,55 @@ export function FilesDialog({
     setPath(next);
   };
 
+  const visibleEntries = useMemo(
+    () => filterAndSortEntries(entries, filterQuery, sortField, sortDirection),
+    [entries, filterQuery, sortField, sortDirection],
+  );
+  const visibleNames = useMemo(() => visibleEntries.map((entry) => entry.name), [visibleEntries]);
+
+  const refresh = useCallback(() => {
+    void load(pathRef.current);
+  }, [load]);
+
+  // 每次渲染重建：两个流程钩子把它存进 ref，调用时始终读到最新的目录、条目与回调
+  const host = {
+    api,
+    instanceId,
+    capable,
+    directory: path,
+    entries,
+    visible: visibleEntries,
+    scope,
+    live,
+    generation: batchGeneration,
+    epoch: scopeReset,
+    busyRef,
+    loadingRef,
+    setBusy,
+    setError,
+    setNotice,
+    onChanged: refresh,
+    onFailure: (reason: unknown, prefix: string) => handleError(reason, prefix),
+    runLegacy: (body: Omit<FileOperation, 'requestId' | 'scopeVersion'>) => run(body),
+    uploadLegacy: (target: string, file: File) => startTransfer('upload', target, file),
+  };
+  const batches = useFileBatches(host);
+  const uploads = useFileUploads(host);
+  const { selection, setSelection, clipboard, setClipboard } = batches;
+  const uploadRunning = uploads.running || uploads.submitting;
+
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !uploadRunning) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [dirty, uploadRunning]);
 
   const closeWindow = () => {
-    if (dirty) setConfirmDiscard('window');
+    if (dirty || uploadRunning) setConfirmDiscard('window');
     else onClose();
   };
 
@@ -431,13 +482,6 @@ export function FilesDialog({
       let result = initial;
       for (let count = 0; count < 30 && live.current; count++) {
         if (result && ['completed', 'failed', 'needsReview'].includes(result.status)) {
-          if (result.status === 'completed' && pendingCut.current?.id === id) {
-            const source = pendingCut.current.source;
-            setClipboard((current) =>
-              current?.action === 'move' && current.path === source ? null : current,
-            );
-            pendingCut.current = null;
-          }
           return result;
         }
         if (count) await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -496,9 +540,6 @@ export function FilesDialog({
       setError('无法生成安全操作编号，操作未提交。');
       return false;
     }
-    if (body.action === 'move' && clipboard?.action === 'move' && body.path === clipboard.path) {
-      pendingCut.current = { id, source: body.path };
-    }
     setBusy(true);
     setError('');
     setNotice('正在提交操作…');
@@ -529,7 +570,7 @@ export function FilesDialog({
       if (result?.status === 'completed') {
         setNotice(`操作已完成（${id}）。`);
         if (afterSuccess) await afterSuccess();
-        void load(path);
+        void load(pathRef.current);
         return true;
       }
       setNotice(
@@ -576,6 +617,12 @@ export function FilesDialog({
       const archiveFormat = archiveFormatForName(prompt.entry?.name ?? '');
       if (!archiveFormat) {
         setError('无法识别压缩格式，请选择支持的压缩文件。');
+        return;
+      }
+      if (capable && prompt.entry) {
+        // 支持批量能力的节点：单项解压也走预检与冲突决策
+        setPrompt(null);
+        void batches.runConflictAware('extract', [{ path: source, target: joinPath(path, name), format: archiveFormat }], '解压');
         return;
       }
       body = { action: 'extract', path: source, target: joinPath(path, name), format: archiveFormat };
@@ -807,22 +854,9 @@ export function FilesDialog({
     }
   };
 
-  const setCopyItem = (entry: FileEntry) => {
-    if (busyRef.current || loadingRef.current) return;
-    setClipboard({ path: joinPath(path, entry.name), name: entry.name, action: 'copy' });
-  };
+  const setCopyItem = (entry: FileEntry) => batches.copyEntries([entry]);
 
-  const setCutItem = (entry: FileEntry) => {
-    if (busyRef.current || loadingRef.current) return;
-    setClipboard({ path: joinPath(path, entry.name), name: entry.name, action: 'move' });
-  };
-
-  const paste = async () => {
-    if (!clipboard) return;
-    const saved = clipboard;
-    const ok = await run({ action: saved.action, path: saved.path, target: joinPath(path, saved.name) });
-    if (ok && saved.action === 'move') setClipboard((current) => (current === saved ? null : current));
-  };
+  const setCutItem = (entry: FileEntry) => batches.cutEntries([entry]);
 
   const openEntry = (entry: FileEntry) => {
     if (busyRef.current || loadingRef.current) return;
@@ -833,12 +867,32 @@ export function FilesDialog({
     }
   };
 
+  const handleItemClick = (event: MouseEvent<HTMLElement>, entry: FileEntry) => {
+    event.stopPropagation();
+    const toggle = event.ctrlKey || event.metaKey;
+    const range = event.shiftKey;
+    const selectable = capable && selectableEntry(entry);
+    if (!selectable || (!toggle && !range)) {
+      if (selectable) setSelection((current) => clickSelection(current, entry.name, { toggle: false, range: false }, visibleNames));
+      setSelectedName(entry.name);
+      return;
+    }
+    // 修饰点击只改选择：不打开条目，也不改变右侧预览对象
+    setSelection((current) => clickSelection(current, entry.name, { toggle, range }, visibleNames));
+  };
+
+  const handleItemDoubleClick = (event: MouseEvent<HTMLElement>, entry: FileEntry) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    openEntry(entry);
+  };
+
   const handleItemKeyDown = (event: KeyboardEvent<HTMLElement>, entry: FileEntry) => {
     if (event.key === 'Enter') {
       event.preventDefault();
       openEntry(entry);
     } else if (event.key === ' ') {
       event.preventDefault();
+      if (capable && selectableEntry(entry)) setSelection((current) => toggleSelection(current, entry.name));
       setSelectedName(entry.name);
     }
   };
@@ -869,19 +923,22 @@ export function FilesDialog({
     dragDepthRef.current = 0;
     setDropActive(false);
     if (busyRef.current || loadingRef.current) return;
-    const items = event.dataTransfer.items;
-    const firstEntry = items?.[0]?.webkitGetAsEntry?.();
+    if (capable) {
+      void uploads.stageDrop(event.dataTransfer);
+      return;
+    }
+    // 旧节点：逐个文件走原有不覆盖上传，不读取目录结构
+    const firstEntry = event.dataTransfer.items?.[0]?.webkitGetAsEntry?.();
     if (firstEntry?.isDirectory) {
-      setError('拖拽上传暂不支持直接上传整个目录，请先压缩或逐个上传文件。');
+      setError('当前节点不支持上传文件夹；请升级节点文件管理组件，或只拖入文件。');
       return;
     }
     const dropped = event.dataTransfer.files;
-    const file = dropped?.[0];
-    if (!file) return;
+    if (!dropped || dropped.length === 0) return;
     if (dropped.length > 1) {
-      setNotice(`已开始上传首个文件「${file.name}」（单次仅支持上传一个文件）。`);
+      setNotice(`将依次上传 ${dropped.length} 个文件（原有不覆盖规则）。`);
     }
-    void startTransfer('upload', joinPath(path, file.name), file);
+    void uploads.startLegacy(dropped);
   };
 
   const menu = (entry: FileEntry) => (
@@ -947,11 +1004,6 @@ export function FilesDialog({
     </Dropdown.Menu>
   );
 
-  const visibleEntries = useMemo(
-    () => filterAndSortEntries(entries, filterQuery, sortField, sortDirection),
-    [entries, filterQuery, sortField, sortDirection],
-  );
-
   const { directoryCount, fileCount } = useMemo(() => {
     let dirs = 0;
     let files = 0;
@@ -984,7 +1036,14 @@ export function FilesDialog({
   const showStatusStrip =
     Boolean(notice) ||
     Boolean(receipt?.id && !['completed', 'failed'].includes(receipt.status)) ||
-    Boolean(transfer);
+    Boolean(transfer) ||
+    uploads.batches.length > 0;
+
+  const visibleSelectableNames = useMemo(
+    () => visibleEntries.filter(selectableEntry).map((entry) => entry.name),
+    [visibleEntries],
+  );
+  const visibleSelectedCount = visibleSelectableNames.filter((name) => selection.selected.includes(name)).length;
 
   const hasMinimizedWindows = browserMinimized || (editor !== null && editorMinimized);
 
@@ -1002,7 +1061,7 @@ export function FilesDialog({
         headerExtra={
           clipboard ? (
             <Tag size="small" type="light" color="amber">
-              {clipboard.action === 'copy' ? '已复制' : '已剪切'}：{clipboard.name}
+              {clipboard.action === 'copy' ? '已复制' : '已剪切'} {clipboard.items.length} 项
             </Tag>
           ) : null
         }
@@ -1154,29 +1213,68 @@ export function FilesDialog({
             >
               新建目录
             </Button>
+            {capable ? (
+              <Button
+                size="small"
+                theme="light"
+                icon={<IconFolderOpen />}
+                disabled={busy || loading}
+                onClick={() => folderInput.current?.click()}
+              >
+                选择文件夹
+              </Button>
+            ) : (
+              <Tooltip content="升级节点文件管理组件后，可用多选、批量操作、同名冲突处理与文件夹上传" trigger="hover">
+                <Tag size="small" type="light" color="grey">
+                  节点不支持批量操作
+                </Tag>
+              </Tooltip>
+            )}
             <input
               ref={fileInput}
               type="file"
               hidden
+              multiple
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const picked = event.target.files ? Array.from(event.target.files) : [];
                 event.target.value = '';
-                if (file) void startTransfer('upload', joinPath(path, file.name), file);
+                if (picked.length === 0) return;
+                if (capable) uploads.stageFiles(picked);
+                else void uploads.startLegacy(picked);
+              }}
+            />
+            <input
+              ref={(node) => {
+                folderInput.current = node;
+                // 选择文件夹：浏览器按目录层级提供 webkitRelativePath
+                if (node) {
+                  node.setAttribute('webkitdirectory', '');
+                  node.setAttribute('directory', '');
+                }
+              }}
+              type="file"
+              hidden
+              multiple
+              onChange={(event) => {
+                const picked = event.target.files ? Array.from(event.target.files) : [];
+                event.target.value = '';
+                if (picked.length > 0) uploads.stageFiles(picked);
               }}
             />
 
             {clipboard ? (
               <div className={styles.clipboardPill} role="status">
-                <span className={styles.clipboardLabel}>
-                  已{clipboard.action === 'copy' ? '复制' : '剪切'}：
-                  <strong className={styles.mono}>{clipboard.path}</strong>
+                <span className={styles.clipboardLabel} title={clipboard.items.map((item) => item.path).join('\n')}>
+                  已{clipboard.action === 'copy' ? '复制' : '剪切'} {clipboard.items.length} 项：
+                  <strong className={styles.mono}>{clipboard.items[0]?.path}</strong>
+                  {clipboard.items.length > 1 ? ' 等' : ''}
                 </span>
                 <Button
                   size="small"
                   theme="solid"
                   type="primary"
                   disabled={busy || loading}
-                  onClick={() => void paste()}
+                  onClick={() => void batches.paste()}
                 >
                   粘贴到此处
                 </Button>
@@ -1212,6 +1310,82 @@ export function FilesDialog({
             </Tooltip>
           </div>
         </div>
+
+        {/* 多选与批量操作 */}
+        {capable ? (
+          <div className={styles.selectBar} role="region" aria-label="多选与批量操作">
+            <Checkbox
+              checked={visibleSelectableNames.length > 0 && visibleSelectedCount === visibleSelectableNames.length}
+              indeterminate={visibleSelectedCount > 0 && visibleSelectedCount < visibleSelectableNames.length}
+              disabled={busy || loading || visibleSelectableNames.length === 0}
+              onChange={(event) => setSelection((current) => setAllVisible(current, visibleSelectableNames, Boolean(event.target.checked)))}
+              aria-label="全选当前显示的条目"
+            >
+              全选当前显示
+            </Checkbox>
+            <span className={styles.selectCount} aria-live="polite">
+              已选 {selection.selected.length} 项
+              {batches.hiddenSelected > 0 ? `（其中 ${batches.hiddenSelected} 项被筛选隐藏）` : ''}
+            </span>
+            <div className={styles.selectActions}>
+              <Button
+                size="small"
+                theme="light"
+                icon={<IconCopy />}
+                disabled={busy || loading || batches.selectedEntries.length === 0}
+                onClick={() => batches.copyEntries(batches.selectedEntries)}
+              >
+                复制
+              </Button>
+              <Button
+                size="small"
+                theme="light"
+                icon={<IconScissors />}
+                disabled={busy || loading || batches.selectedEntries.length === 0}
+                onClick={() => batches.cutEntries(batches.selectedEntries)}
+              >
+                剪切
+              </Button>
+              <Button
+                size="small"
+                theme="light"
+                icon={<IconArchive />}
+                disabled={busy || loading || batches.selectedEntries.length === 0}
+                onClick={() => batches.openPrompt('archive')}
+              >
+                压缩
+              </Button>
+              <Button
+                size="small"
+                theme="light"
+                icon={<IconBox />}
+                disabled={busy || loading || !batches.selectedEntries.some((entry) => entry.kind === 'file' && archiveFormatForName(entry.name))}
+                onClick={() => batches.openPrompt('extract')}
+              >
+                解压
+              </Button>
+              <Button
+                size="small"
+                theme="light"
+                type="danger"
+                icon={<IconDelete />}
+                disabled={busy || loading || batches.selectedEntries.length === 0}
+                onClick={() => batches.openPrompt('delete')}
+              >
+                删除
+              </Button>
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                disabled={selection.selected.length === 0}
+                onClick={() => setSelection({ selected: [], anchor: null })}
+              >
+                取消选择
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {/* 通知、待核对操作与传输进度条 */}
         {error ? <ToastNotice type="danger" description={error} onClose={() => setError('')} /> : null}
@@ -1255,6 +1429,11 @@ export function FilesDialog({
                 </Button>
               </span>
             ) : null}
+            {uploads.batches.slice(-2).map((batch) => (
+              <Button key={batch.id} size="small" theme="light" onClick={() => uploads.setOpenId(batch.id)}>
+                {uploadBatchSummary(batch)}
+              </Button>
+            ))}
           </div>
         ) : null}
 
@@ -1264,7 +1443,10 @@ export function FilesDialog({
             className={`${styles.canvas} ${dropActive ? styles.canvasDropActive : ''}`}
             aria-busy={loading}
             onClick={(event) => {
-              if (event.target === event.currentTarget) setSelectedName(null);
+              if (event.target === event.currentTarget) {
+                setSelectedName(null);
+                setSelection({ selected: [], anchor: null });
+              }
             }}
             onDragEnter={handleCanvasDragEnter}
             onDragOver={handleCanvasDragOver}
@@ -1349,11 +1531,12 @@ export function FilesDialog({
                 )}
               </div>
             ) : viewMode === 'grid' ? (
-              <div className={styles.fileGrid} role="listbox" aria-label="目录文件预览列表">
+              <div className={styles.fileGrid} role="listbox" aria-label="目录文件预览列表" aria-multiselectable={capable || undefined}>
                 {visibleEntries.map((entry) => {
                   const entryPath = joinPath(path, entry.name);
-                  const selected = selectedName === entry.name;
-                  const isCutSource = clipboard?.action === 'move' && clipboard.path === entryPath;
+                  const checked = selection.selected.includes(entry.name);
+                  const selected = capable ? checked : selectedName === entry.name;
+                  const isCutSource = clipboard?.action === 'move' && clipboard.items.some((item) => item.path === entryPath);
                   const descriptor = describeFileEntry(entry);
 
                   const cardBody = (
@@ -1362,15 +1545,25 @@ export function FilesDialog({
                       aria-selected={selected}
                       tabIndex={0}
                       className={`${styles.fileCard} ${selected ? styles.fileCardSelected : ''} ${isCutSource ? styles.fileCardCut : ''} ${entry.kind === 'other' ? styles.fileCardMuted : ''}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedName(entry.name);
-                      }}
-                      onDoubleClick={() => openEntry(entry)}
+                      onClick={(event) => handleItemClick(event, entry)}
+                      onDoubleClick={(event) => handleItemDoubleClick(event, entry)}
                       onKeyDown={(event) => handleItemKeyDown(event, entry)}
                     >
                       <div className={styles.fileCardStage}>
                         <FileVisual entry={entry} variant="tile" />
+                        {capable && selectableEntry(entry) ? (
+                          <div
+                            className={styles.cardCheck}
+                            onClick={(event) => event.stopPropagation()}
+                            onDoubleClick={(event) => event.stopPropagation()}
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onChange={() => setSelection((current) => toggleSelection(current, entry.name))}
+                              aria-label={`选择 ${entry.name}`}
+                            />
+                          </div>
+                        ) : null}
                         {isCutSource ? (
                           <Tag size="small" type="light" color="amber" className={styles.cutBadge}>
                             剪切中
@@ -1425,8 +1618,9 @@ export function FilesDialog({
                 })}
               </div>
             ) : (
-              <div className={styles.listTable} role="listbox" aria-label="目录文件详细列表">
+              <div className={styles.listTable} role="listbox" aria-label="目录文件详细列表" aria-multiselectable={capable || undefined}>
                 <div className={styles.listHead}>
+                  <span className={styles.listCheckCell} aria-hidden="true" />
                   <button
                     type="button"
                     className={styles.listHeadBtn}
@@ -1444,7 +1638,7 @@ export function FilesDialog({
                   </button>
                   <button
                     type="button"
-                    className={`${styles.listHeadBtn} ${styles.listHeadRight}`}
+                    className={`${styles.listHeadBtn} ${styles.listHeadRight} ${styles.listHeadModified}`}
                     onClick={() => toggleColumnSort('modified')}
                   >
                     修改时间 {sortField === 'modified' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
@@ -1454,8 +1648,9 @@ export function FilesDialog({
 
                 {visibleEntries.map((entry) => {
                   const entryPath = joinPath(path, entry.name);
-                  const selected = selectedName === entry.name;
-                  const isCutSource = clipboard?.action === 'move' && clipboard.path === entryPath;
+                  const checked = selection.selected.includes(entry.name);
+                  const selected = capable ? checked : selectedName === entry.name;
+                  const isCutSource = clipboard?.action === 'move' && clipboard.items.some((item) => item.path === entryPath);
                   const descriptor = describeFileEntry(entry);
 
                   const rowBody = (
@@ -1464,13 +1659,23 @@ export function FilesDialog({
                       aria-selected={selected}
                       tabIndex={0}
                       className={`${styles.listRow} ${selected ? styles.listRowSelected : ''} ${isCutSource ? styles.fileCardCut : ''}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedName(entry.name);
-                      }}
-                      onDoubleClick={() => openEntry(entry)}
+                      onClick={(event) => handleItemClick(event, entry)}
+                      onDoubleClick={(event) => handleItemDoubleClick(event, entry)}
                       onKeyDown={(event) => handleItemKeyDown(event, entry)}
                     >
+                      <div
+                        className={styles.listCheckCell}
+                        onClick={(event) => event.stopPropagation()}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                      >
+                        {capable && selectableEntry(entry) ? (
+                          <Checkbox
+                            checked={checked}
+                            onChange={() => setSelection((current) => toggleSelection(current, entry.name))}
+                            aria-label={`选择 ${entry.name}`}
+                          />
+                        ) : null}
+                      </div>
                       <div className={styles.listNameCell}>
                         <FileVisual entry={entry} variant="list" />
                         <span className={styles.listFileName} title={entry.name}>
@@ -1568,7 +1773,9 @@ export function FilesDialog({
             {cursor ? ' · 还有未加载条目' : ''}
           </span>
           <span className={styles.statusBarRight}>
-            {selectedEntry
+            {capable && selection.selected.length > 0
+              ? `已选 ${selection.selected.length} 项${selectedEntry ? ` · 预览：${selectedEntry.name}` : ''}`
+              : selectedEntry
               ? `已选：${selectedEntry.name}${selectedEntry.kind === 'file' ? ` · ${formatFileSize(selectedEntry.size)}` : ''}`
               : '拖拽标题栏移动窗口 · 拖拽边缘缩放大小'}
           </span>
@@ -1847,11 +2054,11 @@ export function FilesDialog({
       </Modal>
 
       <Modal
-        title="放弃未保存的修改"
+        title={confirmDiscard === 'window' && !dirty ? '关闭文件管理' : '放弃未保存的修改'}
         visible={confirmDiscard !== null}
         zIndex={1200}
         maskClosable={false}
-        okText="放弃修改"
+        okText={confirmDiscard === 'window' && !dirty ? '关闭' : '放弃修改'}
         okType="danger"
         onCancel={() => setConfirmDiscard(null)}
         onOk={() => {
@@ -1865,8 +2072,65 @@ export function FilesDialog({
           }
         }}
       >
-        <p className={styles.modalText}>文本尚未保存，关闭后修改将丢失。</p>
+        <p className={styles.modalText}>
+          {confirmDiscard === 'editor'
+            ? '文本尚未保存，关闭后修改将丢失。'
+            : [
+                dirty ? '文本尚未保存，关闭后修改将丢失。' : '',
+                uploadRunning ? '上传仍在进行，关闭窗口会停止后续文件；已签票的文件只按原票据核对，不会自动重传。' : '',
+              ]
+                .filter(Boolean)
+                .join('')}
+        </p>
       </Modal>
+
+      <BatchPromptModal
+        prompt={batches.prompt}
+        directory={path}
+        submitting={false}
+        onCancel={() => batches.setPrompt(null)}
+        onSubmit={batches.submitPrompt}
+      />
+      <ConflictModal
+        state={batches.conflict}
+        submitting={batches.submitting}
+        onChoose={batches.choose}
+        onApplyRest={batches.setApplyRest}
+        onCancel={batches.cancelConflict}
+        onConfirm={() => void batches.confirmConflict()}
+      />
+      <BatchResultModal
+        result={batches.result}
+        reading={batches.submitting}
+        onRecheck={() => void batches.recheck()}
+        onRefresh={refresh}
+        onClose={() => batches.setResult(null)}
+      />
+      <UploadStageModal
+        stage={uploads.stage}
+        directory={path}
+        submitting={uploads.submitting}
+        canPickFolder
+        onPickFiles={() => fileInput.current?.click()}
+        onPickFolder={() => folderInput.current?.click()}
+        onRemove={uploads.removeStaged}
+        onClear={uploads.clearStage}
+        onCancel={() => uploads.setStage(null)}
+        onStart={() => void uploads.start()}
+      />
+      <UploadConflictModal
+        state={uploads.dialog}
+        submitting={uploads.submitting}
+        onChoose={uploads.choose}
+        onApplyRest={uploads.setApplyRest}
+        onCancel={uploads.cancelDialog}
+        onConfirm={() => void uploads.confirmDialog()}
+      />
+      <UploadProgressModal
+        batch={uploads.activeBatch}
+        onRefresh={refresh}
+        onClose={() => uploads.setOpenId(null)}
+      />
     </>
   );
 }

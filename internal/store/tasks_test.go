@@ -338,6 +338,65 @@ func TestSyncExternalTaskWaitsForConcurrentInstanceWrite(t *testing.T) {
 	}
 }
 
+func TestInstanceFileBatchReceiptAndCardWaitForConcurrentWriter(t *testing.T) {
+	data, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	now := time.Now()
+	if added, err := data.AddInstanceFileReceipt(ctx, "batch", now.Add(time.Hour), &now, []byte("original")); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	update := ExternalTaskUpdate{ExternalKey: "instance-file-op:batch", OwnerID: 1, TaskType: "instance-file.move", Title: "批量移动文件", Status: "queued"}
+	if err := data.UpdateInstanceFileReceipt(ctx, "batch", &now, []byte("queued"), &update); err != nil {
+		t.Fatal(err)
+	}
+	before, err := data.ListTasks(ctx, 1, 0, 10)
+	if err != nil || len(before) != 1 {
+		t.Fatal(before, err)
+	}
+	writer, err := data.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, `INSERT INTO panel_instance_file_receipts(id,expires_at,data) VALUES('other',?,'other')`, now.Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	update.Status = "succeeded"
+	done := make(chan error, 1)
+	go func() { done <- data.UpdateInstanceFileReceipt(ctx, "batch", nil, []byte("completed"), &update) }()
+	select {
+	case err := <-done:
+		t.Fatalf("批次回执应该等待另一连接持有的写锁：%v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if previous, err := data.InstanceFileReceipt(ctx, "batch", now); err != nil || string(previous) != "queued" {
+		t.Fatal(string(previous), err)
+	}
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if completed, err := data.InstanceFileReceipt(ctx, "batch", now); err != nil || string(completed) != "completed" {
+		t.Fatal(string(completed), err)
+	}
+	if other, err := data.InstanceFileReceipt(ctx, "other", now); err != nil || string(other) != "other" {
+		t.Fatal(string(other), err)
+	}
+	if tasks, err := data.ListTasks(ctx, 1, 0, 10); err != nil || len(tasks) != 1 || tasks[0].ID != before[0].ID || tasks[0].Status != "succeeded" {
+		t.Fatal(tasks, err)
+	}
+}
+
 func TestUnfinishedTasksAreMarkedUnknownOnPanelStartup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.sqlite")
 	data, err := Open(path)

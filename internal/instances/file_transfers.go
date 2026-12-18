@@ -23,6 +23,7 @@ type FileTransferInput struct {
 	Direction    string `json:"direction"`
 	Path         string `json:"path"`
 	ScopeVersion string `json:"scopeVersion"`
+	Revision     string `json:"revision,omitempty"`
 }
 
 type FileTransferTicket struct {
@@ -39,13 +40,16 @@ type FileTransferView struct {
 }
 
 type fileTransferGateway interface {
-	CreateFileTransfer(context.Context, string, string, map[string]any, bool, bool, time.Time, time.Time, uint64) (instancewire.FileTicket, error)
+	CreateFileTransfer(context.Context, string, string, map[string]any, bool, bool, time.Time, time.Time, uint64, string) (instancewire.FileTicket, error)
 	FileTransferStatus(context.Context, string, string) (*pb.TransferStatus, error)
 }
 
 func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in FileTransferInput, securePanel bool) (FileTransferTicket, error) {
 	if !filePath(in.Path, false) || (in.Direction != "upload" && in.Direction != "download") {
 		return FileTransferTicket{}, catalogInvalid("请选择上传或下载及实例内的相对文件路径")
+	}
+	if in.Revision != "" && (in.Direction != "upload" || !fileBatchRevision(in.Revision)) {
+		return FileTransferTicket{}, catalogInvalid("仅上传替换可携带预检取得的目标文件版本")
 	}
 	gateway, ok := s.wire.(fileTransferGateway)
 	if !ok {
@@ -58,6 +62,9 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	}
 	if err := bound.check(id, in.ScopeVersion); err != nil {
 		return FileTransferTicket{}, err
+	}
+	if in.Revision != "" && bound.batchVersion != 1 {
+		return FileTransferTicket{}, fileConflict("当前节点不支持上传替换；请更新文件管理组件")
 	}
 	deadline, err := s.StreamExpiry(ctx, a, id)
 	if err != nil {
@@ -85,7 +92,7 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	}
 	receipt := newFileReceipt(a, r, uuid.NewString(), in.Direction)
 	receipt.FilePath = in.Path
-	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, *deadline, bytesPerSecond)
+	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, *deadline, bytesPerSecond, in.Revision)
 	if errors.Is(err, instancewire.ErrFileMixedContent) || errors.Is(err, instancewire.ErrFileDownloadRateUnsupported) {
 		return FileTransferTicket{}, fileConflict(err.Error())
 	}
@@ -171,12 +178,16 @@ func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt) (fileR
 		s.finishFileTransfer(ctx, &r, opCompleted, "节点已确认传输完成")
 	case pb.TransferState_TRANSFER_STATE_FAILED:
 		message := "节点未完成传输；请检查网络、目录权限和是否已有同名文件"
-		if node.GetError() == "实例传输已撤销" {
+		if reason := knownFileReason(node.GetError()); reason != "" {
+			message = reason
+		} else if node.GetError() == "实例传输已撤销" {
 			message = "会话、实例授权或节点连接状态已变化，传输已撤销；请核对目标"
 		}
 		s.finishFileTransfer(ctx, &r, opFailed, message)
 	case pb.TransferState_TRANSFER_STATE_EXPIRED:
 		s.finishFileTransfer(ctx, &r, "expired", "传输票据已过期或已撤销，未确认传输")
+	case pb.TransferState_TRANSFER_STATE_OUTCOME_UNKNOWN:
+		s.finishFileTransfer(ctx, &r, opReview, "节点无法确认传输是否发布；请按原编号核对目标，不要重新传输")
 	default:
 		s.finishFileTransfer(ctx, &r, opReview, "节点无法确认传输结果；请刷新列表核对原目标，不要重复提交")
 	}

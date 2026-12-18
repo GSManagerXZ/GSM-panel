@@ -40,6 +40,7 @@ type FilePage struct {
 	Entries      []FileEntry `json:"entries"`
 	NextCursor   string      `json:"nextCursor,omitempty"`
 	ScopeVersion string      `json:"scopeVersion"`
+	BatchVersion int         `json:"batchVersion,omitempty"`
 }
 
 type FileText struct {
@@ -76,6 +77,7 @@ func fileRootError(err error) error {
 type fileScope struct {
 	binding       map[string]any
 	os, canonical string
+	batchVersion  int
 }
 
 func (sc fileScope) version(id string) string {
@@ -149,6 +151,9 @@ func (s *Service) fileRoot(ctx context.Context, a Actor, id string) (Record, fil
 		return r, fileScope{}, fileConflict("实例工作目录对象已被替换；请管理员重新保存工作目录")
 	}
 	scope := fileScope{binding: bound.Binding, os: os, canonical: catalogString(out, "canonicalHostPath")}
+	if probe["batchVersion"] == float64(1) {
+		scope.batchVersion = 1
+	}
 	if a.User.Role != "admin" {
 		if os == "windows" && !catalogAbsolute(os, scope.canonical) {
 			return r, fileScope{}, fileConflict("节点未确认工作目录的 Windows 实际路径，无法验证实例间的隔离")
@@ -260,6 +265,7 @@ func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version
 	}
 	page, err := filePage(out)
 	page.ScopeVersion = bound.version(id)
+	page.BatchVersion = bound.batchVersion
 	return page, err
 }
 

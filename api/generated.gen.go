@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -422,6 +423,78 @@ func (e InstanceEventsCrashRestartPolicyCondition) Valid() bool {
 	}
 }
 
+// Defines values for InstanceFileBatchItemFormat.
+const (
+	InstanceFileBatchItemFormatGz     InstanceFileBatchItemFormat = "gz"
+	InstanceFileBatchItemFormatN7z    InstanceFileBatchItemFormat = "7z"
+	InstanceFileBatchItemFormatRar    InstanceFileBatchItemFormat = "rar"
+	InstanceFileBatchItemFormatTar    InstanceFileBatchItemFormat = "tar"
+	InstanceFileBatchItemFormatTarBz2 InstanceFileBatchItemFormat = "tar.bz2"
+	InstanceFileBatchItemFormatTarGz  InstanceFileBatchItemFormat = "tar.gz"
+	InstanceFileBatchItemFormatTarXz  InstanceFileBatchItemFormat = "tar.xz"
+	InstanceFileBatchItemFormatZip    InstanceFileBatchItemFormat = "zip"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileBatchItemFormat enum.
+func (e InstanceFileBatchItemFormat) Valid() bool {
+	switch e {
+	case InstanceFileBatchItemFormatGz:
+		return true
+	case InstanceFileBatchItemFormatN7z:
+		return true
+	case InstanceFileBatchItemFormatRar:
+		return true
+	case InstanceFileBatchItemFormatTar:
+		return true
+	case InstanceFileBatchItemFormatTarBz2:
+		return true
+	case InstanceFileBatchItemFormatTarGz:
+		return true
+	case InstanceFileBatchItemFormatTarXz:
+		return true
+	case InstanceFileBatchItemFormatZip:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileBatchItemKind.
+const (
+	InstanceFileBatchItemKindDirectory InstanceFileBatchItemKind = "directory"
+	InstanceFileBatchItemKindFile      InstanceFileBatchItemKind = "file"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileBatchItemKind enum.
+func (e InstanceFileBatchItemKind) Valid() bool {
+	switch e {
+	case InstanceFileBatchItemKindDirectory:
+		return true
+	case InstanceFileBatchItemKindFile:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileDecisionAction.
+const (
+	Replace InstanceFileDecisionAction = "replace"
+	Skip    InstanceFileDecisionAction = "skip"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileDecisionAction enum.
+func (e InstanceFileDecisionAction) Valid() bool {
+	switch e {
+	case Replace:
+		return true
+	case Skip:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceFileEntryKind.
 const (
 	InstanceFileEntryKindDirectory InstanceFileEntryKind = "directory"
@@ -437,6 +510,30 @@ func (e InstanceFileEntryKind) Valid() bool {
 	case InstanceFileEntryKindFile:
 		return true
 	case InstanceFileEntryKindOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceFileItemResultStatus.
+const (
+	InstanceFileItemResultStatusCompleted   InstanceFileItemResultStatus = "completed"
+	InstanceFileItemResultStatusFailed      InstanceFileItemResultStatus = "failed"
+	InstanceFileItemResultStatusNeedsReview InstanceFileItemResultStatus = "needsReview"
+	InstanceFileItemResultStatusSkipped     InstanceFileItemResultStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileItemResultStatus enum.
+func (e InstanceFileItemResultStatus) Valid() bool {
+	switch e {
+	case InstanceFileItemResultStatusCompleted:
+		return true
+	case InstanceFileItemResultStatusFailed:
+		return true
+	case InstanceFileItemResultStatusNeedsReview:
+		return true
+	case InstanceFileItemResultStatusSkipped:
 		return true
 	default:
 		return false
@@ -472,31 +569,34 @@ func (e InstanceFileOperationStatus) Valid() bool {
 
 // Defines values for InstanceFileOperationInputAction.
 const (
-	Archive   InstanceFileOperationInputAction = "archive"
-	Copy      InstanceFileOperationInputAction = "copy"
-	Create    InstanceFileOperationInputAction = "create"
-	Delete    InstanceFileOperationInputAction = "delete"
-	Extract   InstanceFileOperationInputAction = "extract"
-	Move      InstanceFileOperationInputAction = "move"
-	WriteText InstanceFileOperationInputAction = "writeText"
+	InstanceFileOperationInputActionArchive   InstanceFileOperationInputAction = "archive"
+	InstanceFileOperationInputActionCopy      InstanceFileOperationInputAction = "copy"
+	InstanceFileOperationInputActionCreate    InstanceFileOperationInputAction = "create"
+	InstanceFileOperationInputActionDelete    InstanceFileOperationInputAction = "delete"
+	InstanceFileOperationInputActionExtract   InstanceFileOperationInputAction = "extract"
+	InstanceFileOperationInputActionMove      InstanceFileOperationInputAction = "move"
+	InstanceFileOperationInputActionUpload    InstanceFileOperationInputAction = "upload"
+	InstanceFileOperationInputActionWriteText InstanceFileOperationInputAction = "writeText"
 )
 
 // Valid indicates whether the value is a known member of the InstanceFileOperationInputAction enum.
 func (e InstanceFileOperationInputAction) Valid() bool {
 	switch e {
-	case Archive:
+	case InstanceFileOperationInputActionArchive:
 		return true
-	case Copy:
+	case InstanceFileOperationInputActionCopy:
 		return true
-	case Create:
+	case InstanceFileOperationInputActionCreate:
 		return true
-	case Delete:
+	case InstanceFileOperationInputActionDelete:
 		return true
-	case Extract:
+	case InstanceFileOperationInputActionExtract:
 		return true
-	case Move:
+	case InstanceFileOperationInputActionMove:
 		return true
-	case WriteText:
+	case InstanceFileOperationInputActionUpload:
+		return true
+	case InstanceFileOperationInputActionWriteText:
 		return true
 	default:
 		return false
@@ -505,34 +605,34 @@ func (e InstanceFileOperationInputAction) Valid() bool {
 
 // Defines values for InstanceFileOperationInputFormat.
 const (
-	Gz     InstanceFileOperationInputFormat = "gz"
-	N7z    InstanceFileOperationInputFormat = "7z"
-	Rar    InstanceFileOperationInputFormat = "rar"
-	Tar    InstanceFileOperationInputFormat = "tar"
-	TarBz2 InstanceFileOperationInputFormat = "tar.bz2"
-	TarGz  InstanceFileOperationInputFormat = "tar.gz"
-	TarXz  InstanceFileOperationInputFormat = "tar.xz"
-	Zip    InstanceFileOperationInputFormat = "zip"
+	InstanceFileOperationInputFormatGz     InstanceFileOperationInputFormat = "gz"
+	InstanceFileOperationInputFormatN7z    InstanceFileOperationInputFormat = "7z"
+	InstanceFileOperationInputFormatRar    InstanceFileOperationInputFormat = "rar"
+	InstanceFileOperationInputFormatTar    InstanceFileOperationInputFormat = "tar"
+	InstanceFileOperationInputFormatTarBz2 InstanceFileOperationInputFormat = "tar.bz2"
+	InstanceFileOperationInputFormatTarGz  InstanceFileOperationInputFormat = "tar.gz"
+	InstanceFileOperationInputFormatTarXz  InstanceFileOperationInputFormat = "tar.xz"
+	InstanceFileOperationInputFormatZip    InstanceFileOperationInputFormat = "zip"
 )
 
 // Valid indicates whether the value is a known member of the InstanceFileOperationInputFormat enum.
 func (e InstanceFileOperationInputFormat) Valid() bool {
 	switch e {
-	case Gz:
+	case InstanceFileOperationInputFormatGz:
 		return true
-	case N7z:
+	case InstanceFileOperationInputFormatN7z:
 		return true
-	case Rar:
+	case InstanceFileOperationInputFormatRar:
 		return true
-	case Tar:
+	case InstanceFileOperationInputFormatTar:
 		return true
-	case TarBz2:
+	case InstanceFileOperationInputFormatTarBz2:
 		return true
-	case TarGz:
+	case InstanceFileOperationInputFormatTarGz:
 		return true
-	case TarXz:
+	case InstanceFileOperationInputFormatTarXz:
 		return true
-	case Zip:
+	case InstanceFileOperationInputFormatZip:
 		return true
 	default:
 		return false
@@ -589,16 +689,16 @@ func (e InstanceFileTransferStatus) Valid() bool {
 
 // Defines values for InstanceFileTransferInputDirection.
 const (
-	Download InstanceFileTransferInputDirection = "download"
-	Upload   InstanceFileTransferInputDirection = "upload"
+	InstanceFileTransferInputDirectionDownload InstanceFileTransferInputDirection = "download"
+	InstanceFileTransferInputDirectionUpload   InstanceFileTransferInputDirection = "upload"
 )
 
 // Valid indicates whether the value is a known member of the InstanceFileTransferInputDirection enum.
 func (e InstanceFileTransferInputDirection) Valid() bool {
 	switch e {
-	case Download:
+	case InstanceFileTransferInputDirectionDownload:
 		return true
-	case Upload:
+	case InstanceFileTransferInputDirectionUpload:
 		return true
 	default:
 		return false
@@ -3301,6 +3401,60 @@ type InstanceEventsView struct {
 	Version int64 `json:"version"`
 }
 
+// InstanceFileBatchItem defines model for InstanceFileBatchItem.
+type InstanceFileBatchItem struct {
+	// Format 压缩及解压使用。
+	Format *InstanceFileBatchItemFormat `json:"format,omitempty"`
+
+	// Kind 删除或上传须声明条目类型。
+	Kind *InstanceFileBatchItemKind `json:"kind,omitempty"`
+
+	// Path 实例内相对源路径；upload 使用相对上传目标路径。
+	Path string `json:"path"`
+
+	// Target 相对目标路径。仅解压可用空字符串表示实例根。
+	Target *string `json:"target,omitempty"`
+}
+
+// InstanceFileBatchItemFormat 压缩及解压使用。
+type InstanceFileBatchItemFormat string
+
+// InstanceFileBatchItemKind 删除或上传须声明条目类型。
+type InstanceFileBatchItemKind string
+
+// InstanceFileConflict defines model for InstanceFileConflict.
+type InstanceFileConflict struct {
+	// CanReplace 目标允许按原版本替换。为 false 时只能跳过。
+	CanReplace bool `json:"canReplace"`
+
+	// Index 对应原 items 的零基索引。
+	Index int `json:"index"`
+
+	// Path 实例内冲突相对路径。
+	Path string `json:"path"`
+
+	// Revision 该冲突预检时的目标版本。
+	Revision string `json:"revision"`
+}
+
+// InstanceFileDecision defines model for InstanceFileDecision.
+type InstanceFileDecision struct {
+	// Action 仅在 canReplace 为 true 时可选 replace。
+	Action InstanceFileDecisionAction `json:"action"`
+
+	// Index 对应原 items 的零基索引。
+	Index int `json:"index"`
+
+	// Path 预检返回的实例内冲突相对路径。
+	Path string `json:"path"`
+
+	// Revision 预检返回的原目标版本。
+	Revision string `json:"revision"`
+}
+
+// InstanceFileDecisionAction 仅在 canReplace 为 true 时可选 replace。
+type InstanceFileDecisionAction string
+
 // InstanceFileEntry defines model for InstanceFileEntry.
 type InstanceFileEntry struct {
 	// Kind 普通文件、目录或本窗口不可操作的其他条目。
@@ -3322,34 +3476,64 @@ type InstanceFileEntry struct {
 // InstanceFileEntryKind 普通文件、目录或本窗口不可操作的其他条目。
 type InstanceFileEntryKind string
 
+// InstanceFileItemResult defines model for InstanceFileItemResult.
+type InstanceFileItemResult struct {
+	// Index 对应原 items 的零基索引。
+	Index int `json:"index"`
+
+	// Message 可用的逐项摘要。
+	Message *string `json:"message,omitempty"`
+
+	// Status 完成、跳过、未全部完成或待核查。
+	Status InstanceFileItemResultStatus `json:"status"`
+}
+
+// InstanceFileItemResultStatus 完成、跳过、未全部完成或待核查。
+type InstanceFileItemResultStatus string
+
 // InstanceFileOperation defines model for InstanceFileOperation.
 type InstanceFileOperation struct {
+	// Conflicts 预检冲突或执行时仍需处理的冲突；为空时可省略。
+	Conflicts *[]InstanceFileConflict `json:"conflicts,omitempty"`
+
 	// Id 对应提交请求的原操作编号。
 	Id string `json:"id"`
 
 	// Message 结果摘要及建议的后续动作。
 	Message *string `json:"message,omitempty"`
 
-	// Status 待执行、运行中、完成、失败或待核查。
+	// Results 批量任务逐项结果，可能部分成功；预检无失败条目时可省略。
+	Results *[]InstanceFileItemResult `json:"results,omitempty"`
+
+	// Status 待执行、运行中、完成、失败或待核查。预检完成不代表已执行。
 	Status InstanceFileOperationStatus `json:"status"`
 }
 
-// InstanceFileOperationStatus 待执行、运行中、完成、失败或待核查。
+// InstanceFileOperationStatus 待执行、运行中、完成、失败或待核查。预检完成不代表已执行。
 type InstanceFileOperationStatus string
 
 // InstanceFileOperationInput defines model for InstanceFileOperationInput.
 type InstanceFileOperationInput struct {
-	// Action 本次文件管理操作。
+	// Action upload 在预检时接受文件及目录，执行只准备目录，不能通过此操作传正文。
 	Action InstanceFileOperationInputAction `json:"action"`
+
+	// Decisions 执行复制、移动或解压时传入逐项决策。没有决定或版本已变的冲突不覆盖。
+	Decisions *[]InstanceFileDecision `json:"decisions,omitempty"`
 
 	// Format 创建支持前四种，其余仅可解压。
 	Format *InstanceFileOperationInputFormat `json:"format,omitempty"`
 
+	// Items 同一类批量操作。传 items 时不要传单项 path、target、kind、format、text 或 revision。
+	Items *[]InstanceFileBatchItem `json:"items,omitempty"`
+
 	// Kind 新建和删除时必填，用于确认条目是文件还是目录。
 	Kind *InstanceFileOperationInputKind `json:"kind,omitempty"`
 
-	// Path 实例内的非空相对路径。
-	Path string `json:"path"`
+	// Path 旧版单项操作的实例内非空相对路径。
+	Path *string `json:"path,omitempty"`
+
+	// Preview 仅核对复制、移动、解压或上传冲突，不发布内容；与 decisions 分开提交。
+	Preview *bool `json:"preview,omitempty"`
 
 	// RequestId 客户端生成的 UUID v4，供核查原操作。
 	RequestId string `json:"requestId"`
@@ -3364,10 +3548,11 @@ type InstanceFileOperationInput struct {
 	Target *string `json:"target,omitempty"`
 
 	// Text 保存时提供完整 UTF-8 文本，最多 256 KiB。
-	Text *string `json:"text,omitempty"`
+	Text  *string `json:"text,omitempty"`
+	union json.RawMessage
 }
 
-// InstanceFileOperationInputAction 本次文件管理操作。
+// InstanceFileOperationInputAction upload 在预检时接受文件及目录，执行只准备目录，不能通过此操作传正文。
 type InstanceFileOperationInputAction string
 
 // InstanceFileOperationInputFormat 创建支持前四种，其余仅可解压。
@@ -3376,8 +3561,17 @@ type InstanceFileOperationInputFormat string
 // InstanceFileOperationInputKind 新建和删除时必填，用于确认条目是文件还是目录。
 type InstanceFileOperationInputKind string
 
+// InstanceFileOperationInput0 defines model for InstanceFileOperationInput.0.
+type InstanceFileOperationInput0 = any
+
+// InstanceFileOperationInput1 defines model for InstanceFileOperationInput.1.
+type InstanceFileOperationInput1 = any
+
 // InstanceFilePage defines model for InstanceFilePage.
 type InstanceFilePage struct {
+	// BatchVersion 为 1 时节点支持文件批处理及冲突决策；旧节点不返回。
+	BatchVersion *int `json:"batchVersion,omitempty"`
+
 	// Entries 本页条目，不包含宿主路径。
 	Entries []InstanceFileEntry `json:"entries"`
 
@@ -3429,17 +3623,20 @@ type InstanceFileTransferStatus string
 
 // InstanceFileTransferInput defines model for InstanceFileTransferInput.
 type InstanceFileTransferInput struct {
-	// Direction 获取文件或新建上传文件。
+	// Direction 获取或上传文件。
 	Direction InstanceFileTransferInputDirection `json:"direction"`
 
 	// Path 实例内的非空相对路径。
 	Path string `json:"path"`
 
+	// Revision 仅上传替换时携带预检取得的原目标版本；省略则不覆盖。
+	Revision *string `json:"revision,omitempty"`
+
 	// ScopeVersion 文件窗口根目录版本。
 	ScopeVersion string `json:"scopeVersion"`
 }
 
-// InstanceFileTransferInputDirection 获取文件或新建上传文件。
+// InstanceFileTransferInputDirection 获取或上传文件。
 type InstanceFileTransferInputDirection string
 
 // InstanceInitialAssignment defines model for InstanceInitialAssignment.
@@ -7130,6 +7327,305 @@ type CreateUserJSONRequestBody = CreateUserRequest
 
 // ResetUserPasswordJSONRequestBody defines body for ResetUserPassword for application/json ContentType.
 type ResetUserPasswordJSONRequestBody = PasswordRequest
+
+// adoptUnion reconciles InstanceFileOperationInput's own fields with the union data b that From*
+// or Merge* just put in place of previous.
+// A property that MarshalJSON always writes, and that is unset or still holds the
+// value previous had for it, takes b's value; one the caller has set to something else
+// keeps it. Otherwise a zero value, or an earlier variant's value, would overwrite b's
+// when marshaling.
+func (t *InstanceFileOperationInput) adoptUnion(previous, b json.RawMessage) {
+	object := make(map[string]json.RawMessage)
+	if runtime.JSONUnmarshal(b, &object) != nil {
+		return
+	}
+	held := make(map[string]json.RawMessage)
+	_ = runtime.JSONUnmarshal(previous, &held)
+	if raw, found := object["action"]; found {
+		var old, next InstanceFileOperationInputAction
+		unchanged := runtime.JSONUnmarshal(held["action"], &old) == nil && reflect.DeepEqual(old, t.Action)
+		current := reflect.ValueOf(t.Action)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Action = next
+		}
+	}
+	if raw, found := object["requestId"]; found {
+		var old, next string
+		unchanged := runtime.JSONUnmarshal(held["requestId"], &old) == nil && reflect.DeepEqual(old, t.RequestId)
+		current := reflect.ValueOf(t.RequestId)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.RequestId = next
+		}
+	}
+	if raw, found := object["scopeVersion"]; found {
+		var old, next string
+		unchanged := runtime.JSONUnmarshal(held["scopeVersion"], &old) == nil && reflect.DeepEqual(old, t.ScopeVersion)
+		current := reflect.ValueOf(t.ScopeVersion)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.ScopeVersion = next
+		}
+	}
+}
+
+// AsInstanceFileOperationInput0 returns the union data inside the InstanceFileOperationInput as a InstanceFileOperationInput0
+func (t InstanceFileOperationInput) AsInstanceFileOperationInput0() (InstanceFileOperationInput0, error) {
+	var body InstanceFileOperationInput0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromInstanceFileOperationInput0 overwrites any union data inside the InstanceFileOperationInput as the provided InstanceFileOperationInput0
+func (t *InstanceFileOperationInput) FromInstanceFileOperationInput0(v InstanceFileOperationInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeInstanceFileOperationInput0 performs a merge with any union data inside the InstanceFileOperationInput, using the provided InstanceFileOperationInput0
+func (t *InstanceFileOperationInput) MergeInstanceFileOperationInput0(v InstanceFileOperationInput0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsInstanceFileOperationInput1 returns the union data inside the InstanceFileOperationInput as a InstanceFileOperationInput1
+func (t InstanceFileOperationInput) AsInstanceFileOperationInput1() (InstanceFileOperationInput1, error) {
+	var body InstanceFileOperationInput1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromInstanceFileOperationInput1 overwrites any union data inside the InstanceFileOperationInput as the provided InstanceFileOperationInput1
+func (t *InstanceFileOperationInput) FromInstanceFileOperationInput1(v InstanceFileOperationInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeInstanceFileOperationInput1 performs a merge with any union data inside the InstanceFileOperationInput, using the provided InstanceFileOperationInput1
+func (t *InstanceFileOperationInput) MergeInstanceFileOperationInput1(v InstanceFileOperationInput1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+func (t InstanceFileOperationInput) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	object["action"], err = runtime.JSONMarshal(t.Action)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'action': %w", err)
+	}
+
+	if t.Decisions != nil {
+		object["decisions"], err = runtime.JSONMarshal(t.Decisions)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'decisions': %w", err)
+		}
+	}
+
+	if t.Format != nil {
+		object["format"], err = runtime.JSONMarshal(t.Format)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'format': %w", err)
+		}
+	}
+
+	if t.Items != nil {
+		object["items"], err = runtime.JSONMarshal(t.Items)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'items': %w", err)
+		}
+	}
+
+	if t.Kind != nil {
+		object["kind"], err = runtime.JSONMarshal(t.Kind)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'kind': %w", err)
+		}
+	}
+
+	if t.Path != nil {
+		object["path"], err = runtime.JSONMarshal(t.Path)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'path': %w", err)
+		}
+	}
+
+	if t.Preview != nil {
+		object["preview"], err = runtime.JSONMarshal(t.Preview)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'preview': %w", err)
+		}
+	}
+
+	object["requestId"], err = runtime.JSONMarshal(t.RequestId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'requestId': %w", err)
+	}
+
+	if t.Revision != nil {
+		object["revision"], err = runtime.JSONMarshal(t.Revision)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'revision': %w", err)
+		}
+	}
+
+	object["scopeVersion"], err = runtime.JSONMarshal(t.ScopeVersion)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'scopeVersion': %w", err)
+	}
+
+	if t.Target != nil {
+		object["target"], err = runtime.JSONMarshal(t.Target)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'target': %w", err)
+		}
+	}
+
+	if t.Text != nil {
+		object["text"], err = runtime.JSONMarshal(t.Text)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'text': %w", err)
+		}
+	}
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *InstanceFileOperationInput) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["action"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Action)
+		if err != nil {
+			return fmt.Errorf("error reading 'action': %w", err)
+		}
+	}
+
+	if raw, found := object["decisions"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Decisions)
+		if err != nil {
+			return fmt.Errorf("error reading 'decisions': %w", err)
+		}
+	}
+
+	if raw, found := object["format"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Format)
+		if err != nil {
+			return fmt.Errorf("error reading 'format': %w", err)
+		}
+	}
+
+	if raw, found := object["items"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Items)
+		if err != nil {
+			return fmt.Errorf("error reading 'items': %w", err)
+		}
+	}
+
+	if raw, found := object["kind"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Kind)
+		if err != nil {
+			return fmt.Errorf("error reading 'kind': %w", err)
+		}
+	}
+
+	if raw, found := object["path"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Path)
+		if err != nil {
+			return fmt.Errorf("error reading 'path': %w", err)
+		}
+	}
+
+	if raw, found := object["preview"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Preview)
+		if err != nil {
+			return fmt.Errorf("error reading 'preview': %w", err)
+		}
+	}
+
+	if raw, found := object["requestId"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.RequestId)
+		if err != nil {
+			return fmt.Errorf("error reading 'requestId': %w", err)
+		}
+	}
+
+	if raw, found := object["revision"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Revision)
+		if err != nil {
+			return fmt.Errorf("error reading 'revision': %w", err)
+		}
+	}
+
+	if raw, found := object["scopeVersion"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.ScopeVersion)
+		if err != nil {
+			return fmt.Errorf("error reading 'scopeVersion': %w", err)
+		}
+	}
+
+	if raw, found := object["target"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Target)
+		if err != nil {
+			return fmt.Errorf("error reading 'target': %w", err)
+		}
+	}
+
+	if raw, found := object["text"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Text)
+		if err != nil {
+			return fmt.Errorf("error reading 'text': %w", err)
+		}
+	}
+
+	return err
+}
 
 // AsMinecraftJdkSelection returns the union data inside the MinecraftDeploymentInput_Runtime as a MinecraftJdkSelection
 func (t MinecraftDeploymentInput_Runtime) AsMinecraftJdkSelection() (MinecraftJdkSelection, error) {

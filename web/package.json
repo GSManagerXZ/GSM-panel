@@ -27,6 +27,8 @@
     "test:ports": "node --test tests/port-pool.test.mjs",
     "test:schedules": "node --test tests/instance-schedules.test.mjs",
     "test:file-download": "node --test tests/node-file-download.test.mjs",
+    "test:file-batch": "node --test tests/instance-file-batch.test.mjs",
+    "test:file-upload": "node --test tests/instance-file-upload.test.mjs",
     "test:file-transfer": "node --test tests/node-file-transfer.test.mjs",
     "test:node-resources": "node --test tests/node-resources.test.mjs",
     "test:environments": "node --test tests/environments.test.mjs",

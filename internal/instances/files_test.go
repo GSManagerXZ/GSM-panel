@@ -21,15 +21,15 @@ import (
 type filesTestGateway struct {
 	*catalogTestWire
 	task        func(node, plugin, action, request, task string) (instancewire.TaskResult, error)
-	transfer    func(string, string, map[string]any, bool, bool, time.Time, time.Time, uint64) (instancewire.FileTicket, error)
+	transfer    func(string, string, map[string]any, bool, bool, time.Time, time.Time, uint64, string) (instancewire.FileTicket, error)
 	transferGet func(string, string) (*pb.TransferStatus, error)
 }
 
 func (g filesTestGateway) Task(_ context.Context, node, plugin, action, request, task string) (instancewire.TaskResult, error) {
 	return g.task(node, plugin, action, request, task)
 }
-func (g filesTestGateway) CreateFileTransfer(_ context.Context, node, p string, b map[string]any, up, secure bool, now, until time.Time, rate uint64) (instancewire.FileTicket, error) {
-	return g.transfer(node, p, b, up, secure, now, until, rate)
+func (g filesTestGateway) CreateFileTransfer(_ context.Context, node, p string, b map[string]any, up, secure bool, now, until time.Time, rate uint64, revision string) (instancewire.FileTicket, error) {
+	return g.transfer(node, p, b, up, secure, now, until, rate, revision)
 }
 func (g filesTestGateway) FileTransferStatus(_ context.Context, node, id string) (*pb.TransferStatus, error) {
 	return g.transferGet(node, id)
@@ -281,7 +281,7 @@ func testRevokedTransferCredential(t *testing.T, mcp bool) {
 	if _, _, err := s.db.SetNodeUserFileDownloadLimit(ctx, r.NodeID, 512); err != nil {
 		t.Fatal(err)
 	}
-	w.transfer = func(node, p string, scope map[string]any, upload, secure bool, now, until time.Time, rate uint64) (instancewire.FileTicket, error) {
+	w.transfer = func(node, p string, scope map[string]any, upload, secure bool, now, until time.Time, rate uint64, revision string) (instancewire.FileTicket, error) {
 		expected := now.Add(fileAPIKeyTransferLimit)
 		if r.ExpiresAt != nil {
 			expected = *r.ExpiresAt

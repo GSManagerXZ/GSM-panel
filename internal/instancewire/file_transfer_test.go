@@ -31,6 +31,7 @@ func TestInstanceFileTransferWireScopeAndMixedContent(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	endpoint := "http://node.example.com"
 	calls := 0
+	wantRevision := ""
 	c := &agentclient.Client{Transfers: fileTransferStub{create: func(req *pb.CreateTransferRequest) (*pb.TransferAccess, error) {
 		calls++
 		if req.GetDirection() != pb.TransferDirection_TRANSFER_DIRECTION_UPLOAD || req.GetOverwrite() {
@@ -42,8 +43,9 @@ func TestInstanceFileTransferWireScopeAndMixedContent(t *testing.T) {
 			Scope     map[string]any `json:"scope"`
 			Path      string         `json:"path"`
 			ExpiresAt int64          `json:"expiresAt"`
+			Revision  string         `json:"revision"`
 		}
-		if !found || err != nil || json.Unmarshal(data, &envelope) != nil || envelope.Scope["generation"] != "g1" || envelope.Path != "地图/world.dat" || envelope.ExpiresAt != end.Unix() {
+		if !found || err != nil || json.Unmarshal(data, &envelope) != nil || envelope.Scope["generation"] != "g1" || envelope.Path != "地图/world.dat" || envelope.ExpiresAt != end.Unix() || envelope.Revision != wantRevision {
 			t.Fatalf("节点收到的直传作用域不完整：%+v", envelope)
 		}
 		return &pb.TransferAccess{TransferId: id, HttpsUrl: endpoint + "/gsm/file-transfer/" + id + "/" + strings.Repeat("b", 32), ExpiresAtUnixSeconds: end.Unix()}, nil
@@ -52,14 +54,15 @@ func TestInstanceFileTransferWireScopeAndMixedContent(t *testing.T) {
 		return run(store.Node{Endpoint: endpoint, Registration: "test-registration", PanelDownloadLimitKiBps: 128}, c)
 	})
 	scope := map[string]any{"generation": "g1"}
-	if _, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end, 0); !errors.Is(err, ErrFileMixedContent) || calls != 0 {
+	if _, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end, 0, ""); !errors.Is(err, ErrFileMixedContent) || calls != 0 {
 		t.Fatal("不能从 HTTPS 面板降级到 HTTP 节点签票", err, calls)
 	}
-	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, false, now, end, 0); err != nil || got.ID != id || got.Proxy != nil || calls != 1 {
+	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, false, now, end, 0, ""); err != nil || got.ID != id || got.Proxy != nil || calls != 1 {
 		t.Fatal(got, err, calls)
 	}
 	endpoint = "http://node.local"
-	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end, 0); err != nil || got.ID != id || got.Proxy == nil || got.Proxy.Registration != "test-registration" || got.Proxy.PanelDownloadLimitKiBps != 128 || calls != 2 {
+	wantRevision = "预检版本"
+	if got, err := s.CreateFileTransfer(t.Context(), "node", "地图/world.dat", scope, true, true, now, end, 0, wantRevision); err != nil || got.ID != id || got.Proxy == nil || got.Proxy.Registration != "test-registration" || got.Proxy.PanelDownloadLimitKiBps != 128 || calls != 2 {
 		t.Fatal("HTTPS 浏览器只访问面板，面板可经明确配置的 HTTP 访问内网节点", got, err, calls)
 	}
 }
@@ -95,7 +98,7 @@ func TestLimitedDownloadRequiresConfirmedNodeAndSendsExactRate(t *testing.T) {
 		return run(store.Node{Endpoint: "http://node.local"}, c)
 	})
 	issue := func(rate uint64) error {
-		_, err := s.CreateFileTransfer(t.Context(), "node", "world.dat", map[string]any{"generation": "bound"}, false, false, now, end, rate)
+		_, err := s.CreateFileTransfer(t.Context(), "node", "world.dat", map[string]any{"generation": "bound"}, false, false, now, end, rate, "")
 		return err
 	}
 	rate := uint64(store.MaxUserFileDownloadLimitKiBps) * 1024

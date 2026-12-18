@@ -101,7 +101,7 @@ func (*proxyTestGateway) Get(_ context.Context, _, _, remote string) (instancewi
 	return instancewire.Snapshot{ID: remote, Config: map[string]any{"cwd": proxyWorkDir}}, nil
 }
 
-func (g *proxyTestGateway) CreateFileTransfer(ctx context.Context, node, _ string, _ map[string]any, _, _ bool, now, until time.Time, nodeRate uint64) (instancewire.FileTicket, error) {
+func (g *proxyTestGateway) CreateFileTransfer(ctx context.Context, node, _ string, _ map[string]any, _, _ bool, now, until time.Time, nodeRate uint64, _ string) (instancewire.FileTicket, error) {
 	n, err := g.db.Node(ctx, node)
 	if err != nil {
 		return instancewire.FileTicket{}, err

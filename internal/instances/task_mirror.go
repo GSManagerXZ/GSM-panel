@@ -143,6 +143,9 @@ func fileOperationTaskUpdate(r fileReceipt) *store.ExternalTaskUpdate {
 	if taskType == "" {
 		return nil
 	}
+	if r.BatchCount > 0 && r.Action != "upload" {
+		actionLabel = "批量" + actionLabel
+	}
 	title := fileTaskTitle(actionLabel, r.Name, r.FilePath)
 	status, progress, msg, errText := fileOpStatusMapping(r.Status, r.Message)
 	return &store.ExternalTaskUpdate{
@@ -217,12 +220,16 @@ func fileOpTaskMeta(action string) (string, string) {
 	switch action {
 	case "copy":
 		return "instance-file.copy", "复制文件"
+	case "move":
+		return "instance-file.move", "移动文件"
 	case "archive":
 		return "instance-file.archive", "压缩文件"
 	case "extract":
 		return "instance-file.extract", "解压文件"
+	case "upload":
+		return "instance-file.upload-directories", "准备上传目录"
 	case "delete":
-		return "instance-file.delete", "删除目录"
+		return "instance-file.delete", "删除文件或目录"
 	default:
 		return "", ""
 	}
