@@ -7,9 +7,7 @@ import { messageOf } from '../../lib/format';
 import {
   buildNodePayload,
   isUncertainNodeStatus,
-  isWindowsNodeOs,
   transportOf,
-  validateSteamcmdDirectory,
   type NodeDraftErrors,
 } from './model';
 import styles from '../page.module.css';
@@ -60,7 +58,6 @@ export function NodeFormDialog({
   }, [visible, node]);
 
   const locked = mode === 'edit' && node?.status === 'maintenance';
-  const windowsNode = mode === 'edit' && isWindowsNodeOs(node?.os);
   const plaintext = transportOf(endpoint).plaintext;
   const hasFingerprint = mode === 'edit' && node !== null && (node.fingerprint ?? '') !== '';
 
@@ -85,8 +82,6 @@ export function NodeFormDialog({
         token: String(values.token ?? ''),
         fingerprint: String(values.fingerprint ?? ''),
         clearFingerprint,
-        windowsNode,
-        steamcmdDirectory: String(values.steamcmdDirectory ?? ''),
       },
       mode,
     );
@@ -144,7 +139,6 @@ export function NodeFormDialog({
           endpoint: node?.endpoint ?? '',
           token: '',
           fingerprint: '',
-          steamcmdDirectory: node?.steamcmdDirectory ?? '',
         }}
         onSubmit={handleSubmit}
         onSubmitFail={() => setFailure('请先按提示修正表单内容。')}
@@ -239,19 +233,6 @@ export function NodeFormDialog({
           >
             清除已有指纹（改为校验系统信任）
           </Checkbox>
-        ) : null}
-
-        {windowsNode ? (
-          <Form.Input
-            field="steamcmdDirectory"
-            label="SteamCMD 安装目录"
-            placeholder="D:\\SteamCMD"
-            disabled={locked}
-            autoComplete="off"
-            spellCheck={false}
-            validator={(value: string) => validateSteamcmdDirectory(value ?? '') ?? ''}
-            extraText="目录内应有 steamcmd.exe。这里只保存面板配置，不验证远端路径；节点在线时由「游戏部署」页的预检确认可执行。留空保存表示清除已配置目录。"
-          />
         ) : null}
 
         {failure === null ? null : (

@@ -450,6 +450,74 @@
   overflow-wrap: anywhere;
 }
 
+.steamSettings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.steamSetting {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.steamSettingTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.steamSettingHelp {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.steamLegacy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.steamActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.steamToggleRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.steamToggleRow > :last-child {
+  flex: none;
+  margin-top: 2px;
+}
+
+.steamToggleCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
 .configNote {
   margin: 0 0 8px;
   color: var(--semi-color-text-2);
@@ -1056,6 +1124,14 @@
   .pluginCard,
   .capRow {
     padding: 12px;
+  }
+
+  .steamSetting {
+    padding: 12px;
+  }
+
+  .steamToggleRow {
+    gap: 10px;
   }
 
   .poolActions {

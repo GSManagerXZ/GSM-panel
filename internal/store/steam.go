@@ -97,13 +97,13 @@ func (s *Store) FinishSteamGame(ctx context.Context, row SteamRow, provider, rem
 	return tx.Commit()
 }
 
-func (s *Store) InsertSteamOperation(ctx context.Context, row SteamRow, steamcmd *string, defaultPanelMode string) error {
+func (s *Store) InsertSteamOperation(ctx context.Context, row SteamRow, legacySteamcmd *string, defaultPanelMode string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := insertSteamOperation(ctx, tx, &row, steamcmd, defaultPanelMode, nil); err != nil {
+	if err := insertSteamOperation(ctx, tx, &row, legacySteamcmd, defaultPanelMode, nil); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -133,7 +133,7 @@ func (s *Store) ReserveSteamPorts(ctx context.Context, row *SteamRow, target Por
 	return tx.Commit()
 }
 
-func insertSteamOperation(ctx context.Context, tx *sql.Tx, row *SteamRow, steamcmd *string, defaultPanelMode string, prepare func() error) error {
+func insertSteamOperation(ctx context.Context, tx *sql.Tx, row *SteamRow, legacySteamcmd *string, defaultPanelMode string, prepare func() error) error {
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_steam_operations WHERE id=?)`, row.ID).Scan(&exists); err != nil {
 		return err
@@ -174,7 +174,8 @@ func insertSteamOperation(ctx context.Context, tx *sql.Tx, row *SteamRow, steamc
 	if busyAccount {
 		return ErrSteamBusy
 	}
-	if steamcmd != nil && *steamcmd != currentDirectory {
+	// 这里只核对曾传给节点的旧路径；插件自己的生效配置由节点任务验证。
+	if legacySteamcmd != nil && *legacySteamcmd != currentDirectory {
 		return ErrSteamBusy
 	}
 	if row.InstanceID != "" {

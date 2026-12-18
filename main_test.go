@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,12 +18,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/environments"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
@@ -35,6 +38,10 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func TestManagedStartConsumesReadyMarker(t *testing.T) {
@@ -655,6 +662,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	toolCall(ordinaryKey.Key, "getInstanceGameConfigs", logArgs, 404)
 	toolCall(ordinaryKey.Key, "saveInstanceGameConfig", writeConfig, 404)
 	verifyInstanceFileBatchMCP(t, app, ordinaryUser.ID, ordinaryKey.Key, nodeID, toolCall)
+	verifySteamCMDConfigMCP(t, app, admin.ID, adminKey.Key, ordinaryKey.Key, toolCall)
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -664,6 +672,100 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	protected.ServeHTTP(revoked, revokedRequest)
 	if revoked.Code != http.StatusUnauthorized {
 		t.Fatalf("撤销 API Key 后 MCP 仍可访问：状态=%d 正文=%s", revoked.Code, revoked.Body.String())
+	}
+}
+
+type steamConfigTestNode struct {
+	pb.UnimplementedNodeServiceServer
+	pb.UnimplementedPluginManagementServiceServer
+	id       string
+	mu       sync.Mutex
+	revision string
+	jsonText string
+}
+
+func (n *steamConfigTestNode) GetNodeInfo(context.Context, *emptypb.Empty) (*pb.NodeInfo, error) {
+	return &pb.NodeInfo{NodeId: n.id, BootId: "test-boot", ApiMajor: 1}, nil
+}
+
+func (n *steamConfigTestNode) ListPlugins(context.Context, *emptypb.Empty) (*pb.PluginInventory, error) {
+	return &pb.PluginInventory{BootId: "test-boot", SupportsConfigEdit: true, Installed: []*pb.InstalledPlugin{{
+		Metadata: &pb.PluginMetadata{PluginId: instancewire.Steam, Name: "Steam 游戏部署"}, HasEditableConfig: true,
+	}}}, nil
+}
+
+func (n *steamConfigTestNode) GetPluginConfig(_ context.Context, in *pb.GetPluginConfigRequest) (*pb.GetPluginConfigReply, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return &pb.GetPluginConfigReply{PluginId: in.PluginId, Revision: n.revision, JsonText: new(n.jsonText)}, nil
+}
+
+func (n *steamConfigTestNode) SavePluginConfig(_ context.Context, in *pb.SavePluginConfigRequest) (*pb.SavePluginConfigReply, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if in.ExpectedRevision != n.revision {
+		return nil, status.Error(codes.FailedPrecondition, "配置版本已变化")
+	}
+	n.revision, n.jsonText = "reloaded-revision", in.GetJsonText()
+	return &pb.SavePluginConfigReply{RequestId: in.RequestId, Revision: new(n.revision), Outcome: pb.PluginConfigOutcome_PLUGIN_CONFIG_OUTCOME_RELOADED}, nil
+}
+
+func verifySteamCMDConfigMCP(t *testing.T, app *server.Server, user int64, admin, ordinary string, call func(string, string, map[string]any, int) map[string]any) {
+	t.Helper()
+	const prior = `{"disableSteamcmdSelfUpdate":true}`
+	const desired = `{"disableSteamcmdSelfUpdate":false,"steamcmdDirectory":"C:\\private-mcp-test"}`
+	register := func(node string) map[string]any {
+		t.Helper()
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture := &steamConfigTestNode{id: node, revision: "original-revision", jsonText: prior}
+		grpcServer := grpc.NewServer()
+		pb.RegisterNodeServiceServer(grpcServer, fixture)
+		pb.RegisterPluginManagementServiceServer(grpcServer, fixture)
+		go grpcServer.Serve(ln)
+		t.Cleanup(grpcServer.Stop)
+		if err := app.Store.AddNode(t.Context(), store.Node{ID: node, Name: node, Endpoint: "http://" + ln.Addr().String(), Token: "fixture-token"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"pathParams": map[string]any{"nodeId": node, "pluginId": instancewire.Steam}}
+	}
+	first, other := register("steam-config-a"), register("steam-config-b")
+	before, err := app.Audit.List(t.Context(), user, 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(ordinary, "getNodePluginConfig", first, 403)
+	read := call(admin, "getNodePluginConfig", first, 200)
+	if read["jsonText"] != prior || read["revision"] != "original-revision" {
+		t.Fatal(read)
+	}
+	write := maps.Clone(first)
+	write["body"] = map[string]any{"expectedRevision": read["revision"], "jsonText": desired}
+	call(ordinary, "saveNodePluginConfig", write, 403)
+	if saved := call(admin, "saveNodePluginConfig", write, 200); saved["outcome"] != "reloaded" || saved["revision"] != "reloaded-revision" {
+		t.Fatal(saved)
+	}
+	if got := call(admin, "getNodePluginConfig", first, 200); got["jsonText"] != desired || got["revision"] != "reloaded-revision" {
+		t.Fatal(got)
+	}
+	if got := call(admin, "getNodePluginConfig", other, 200); got["jsonText"] != prior {
+		t.Fatal("配置写入另一节点", got)
+	}
+	call(admin, "saveNodePluginConfig", write, 409)
+	if got := call(admin, "getNodePluginConfig", first, 200); got["jsonText"] != desired {
+		t.Fatal("过期版本覆盖了配置", got)
+	}
+	entries, err := app.Audit.List(t.Context(), user, 0, 20)
+	if err != nil || len(entries) != len(before)+2 || entries[0].Operation != "saveNodePluginConfig" || entries[1].Operation != "saveNodePluginConfig" {
+		t.Fatal(entries, err)
+	}
+	for _, e := range entries[:2] {
+		entry, err := app.Audit.Get(t.Context(), e.ID, user)
+		if err != nil || entry.Transport != "mcp" || !strings.Contains(entry.TargetID, "steam-config-a") || strings.Contains(fmt.Sprint(entry), "private-mcp-test") {
+			t.Fatal(entry, err)
+		}
 	}
 }
 

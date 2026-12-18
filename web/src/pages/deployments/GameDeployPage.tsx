@@ -714,7 +714,6 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
               ? '需要目标节点 Minecraft 环境检测就绪后才能继续'
               : '环境检测未就绪，需检测就绪后才可进入下一步'
           }
-          showSteamcmd={!isMinecraft}
           catalog={nodeData.catalog}
           catalogPhase={nodeData.catalogPhase}
           catalogError={nodeData.catalogError}

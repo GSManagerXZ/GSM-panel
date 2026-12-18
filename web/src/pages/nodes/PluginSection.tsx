@@ -574,6 +574,8 @@ export function PluginSection({ node, inventory, inventoryPhase, onNotice, onCha
         key={configTarget?.metadata.pluginId ?? 'none'}
         visible={configTarget !== null}
         nodeId={nodeId}
+        nodeOs={node.os}
+        legacySteamcmdDirectory={node.steamcmdDirectory ?? ''}
         installed={configTarget}
         onClose={() => setConfigTarget(null)}
         onChanged={onChanged}

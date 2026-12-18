@@ -216,8 +216,26 @@ func steamExitMessage(text, message string) string {
 	return text
 }
 
+func steamToolFailure(message string) string {
+	switch {
+	case strings.HasPrefix(message, "[STEAM_CONFIG_CHANGED]"):
+		return steamToolConfigChanged
+	case strings.HasPrefix(message, "[STEAM_SELF_UPDATE_UNSUPPORTED]"):
+		return steamToolHelperOld
+	case strings.HasPrefix(message, "[STEAM_NOT_INITIALIZED]"):
+		return steamToolNotInit
+	case strings.HasPrefix(message, "[STEAM_CONFIG_CONFLICT]"):
+		return steamToolConfigClash
+	default:
+		return ""
+	}
+}
+
 // 只映射可识别的原因，SteamCMD 输出和 RPC 原文不会写入面板。
 func steamFailure(action, message string) string {
+	if reason := steamToolFailure(message); reason != "" {
+		return reason
+	}
 	switch {
 	case strings.HasPrefix(message, "[STEAM_DIRECTORY_DENIED]"):
 		return "节点服务账号无权访问或创建部署目录。请检查各级父目录的通行权限和目标位置的读写权限，或换用可写目录后重试"

@@ -20,6 +20,7 @@ import {
 import { instancesApi, type InstanceNodeOptions } from '../../api/instances';
 import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
+import { steamSelfUpdateView, steamcmdDirectoryView } from '../../lib/steamcmd';
 import { validateBasePath } from '../instances/model';
 import { directoryRootOf, suggestedFilePathOf } from '../instances/directoryModel.ts';
 import type { PanelRoute } from '../../routes';
@@ -194,11 +195,11 @@ export function NodeWorkspace({
     return <IconAlertTriangle size="large" className={styles.envIconWarning} aria-hidden="true" />;
   };
 
-  const runtimeLabel = windows ? 'SteamCMD 目录' : 'Docker 游戏镜像';
+  const steamcmdView = steamcmdDirectoryView(catalog);
+  const selfUpdateView = steamSelfUpdateView(catalog);
+  const runtimeLabel = windows ? 'SteamCMD 安装目录' : 'Docker 游戏镜像';
   const runtimeValue = windows
-    ? (node.steamcmdDirectory ?? '').trim() === ''
-      ? '未配置（请前往节点管理填写）'
-      : node.steamcmdDirectory
+    ? steamcmdView.text
     : catalog === undefined
       ? '检测中'
       : pullCommand !== ''
@@ -210,7 +211,7 @@ export function NodeWorkspace({
     catalog === undefined
       ? 'grey'
       : windows
-        ? (node.steamcmdDirectory ?? '').trim() !== '' && ready
+        ? steamcmdView.configured && ready
           ? 'green'
           : 'amber'
         : pullCommand === '' && ready
@@ -250,7 +251,7 @@ export function NodeWorkspace({
             icon={<IconSetting />}
             onClick={() => onNavigate('nodes')}
           >
-            节点管理
+            节点插件配置
           </Button>
         </div>
       </div>
@@ -342,6 +343,14 @@ export function NodeWorkspace({
                     ? `已匹配 ${gameCount} 款 Steam 游戏`
                     : '环境就绪后可用'}
             </span>
+          </div>
+
+          <div className={styles.envCheckItem}>
+            <div className={styles.envCheckItemHead}>
+              <StatusDot tone={selfUpdateView.tone} />
+              <span className={styles.envCheckItemLabel}>SteamCMD 自身更新</span>
+            </div>
+            <span className={styles.envCheckItemValue}>{selfUpdateView.text}</span>
           </div>
         </div>
       )}

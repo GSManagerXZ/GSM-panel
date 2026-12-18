@@ -1,5 +1,29 @@
 # GSManager 面板使用说明
 
+## 配置 SteamCMD 与禁用自身更新
+
+1. 用超级管理打开「节点 → 插件 → Steam 游戏部署 → 配置」。单节点使用已绑定节点；多节点先核对所选节点，逐个保存。Windows 填该节点上的 **SteamCMD 安装目录**（包含 `steamcmd.exe` 的绝对目录，也可使用有效 UNC）；Linux Docker 不填路径，仍使用原 Steam 游戏镜像。
+2. **「禁用 SteamCMD 自身更新」默认开启**，适用于 Windows 和 Linux Docker。这只影响该插件启动的 SteamCMD，不会关闭游戏安装、更新、校验，也不会改变自定义开服脚本。Windows 如果只有刚解压的裸 `steamcmd.exe`，请先在插件外初始化工具；也可明确关闭开关，允许私有工具正常初始化。Linux 如果预检报告 Docker 插件过旧，先更新 Steam 部署和 Docker 实例插件。插件不会为了继续任务而临时放开自更。
+3. Windows 的旧节点路径未删除：新版插件 JSON 未指定 `steamcmdDirectory` 时才回退到它。可在配置中采用旧值再保存；清空并保存空字符串则不回退。保存后回到「游戏部署」重新核对当前节点预检；Windows 若提示需要探测，等待原探测任务完成。保存冲突或回执未知时先读取配置和状态；已提交任务以原编号查证，不盲目重发。已运行任务不因保存立即切换设置。
+4. MCP 超级管理对目标 `steam.deployment` 先 `getNodePluginConfig`，用原 `expectedRevision` 和完整 JSON 调用 `saveNodePluginConfig`，核对 `outcome` 后读回配置和 `getSteamDeploymentCatalog`。JSON 键为 `steamcmdDirectory`（仅 Windows）和 `disableSteamcmdSelfUpdate`（布尔）；缺失的预检策略字段表示插件未报告，并非明确关闭。
+
+**回退。** 回退前先核对在途任务。如需回退到不认识此开关的节点插件，先在新版明确关闭禁自更，并用新版对曾使用禁自更的节点 Steam 账号逐一重新认证，使插件在启动私有 SteamCMD 前撤除自己写入的设置；仅保存开关不会处理闲置缓存。然后使用上一批受信离线包和配套入口，不手动删除不明归属的 `steam.cfg`。旧 Windows 插件继续使用原节点登记值；只在新插件中设置的路径不会反向同步到旧字段。
+
+**更新顺序。** 先备份面板数据并核对在途任务；Windows 节点更新 `steam.deployment 0.1.10`，Linux 节点先更新 `process.docker 0.2.20`，再更新 `steam.deployment 0.1.10`。两平台沿用 Agent `0.8.0`、`process.native 0.3.3` 或兼容新版和原运行环境，不需要更换镜像。使用同一平台的节点增量归档与安装入口，放在同一目录，不解开归档；Windows 双击 EXE，Linux 执行 `bash ./gsm-setup.sh`，从「从离线包安装 / 更新」只选择所需组件。私有 SteamCMD 运行目录须支持硬链接，以识别插件自己的配置并安全撤销；不支持时任务会明确失败，不会绕过禁更。面板独立二进制沿用原数据目录，按[独立运行](#独立运行)启动；不是网页自升级包，不直接覆盖受管服务。
+
+**制品：** 本机构建 `steam-config-20261218`，面板 `0.1.11`／SQLite schema `1`；两平台均为 x86_64。节点增量仅用于更新现有节点上的上述插件，不含 Agent 本体或面板；两份节点归档均用既有所有者信任 `572b5c821632d050485c123ba8deb18d109445d033fb90cc7804e7024b645e64` 验签，并核实载荷与同批入口。
+
+| 平台与文件 | SHA-256 |
+| --- | --- |
+| [Windows · 独立 Panel](../dist/steam-config-20261218/gsm-panel-windows-x86_64.exe) | `e1788f30cbd4e057336be03cd09bfdf951809837a9d86a10c66e4f965259d45b` |
+| [Windows · Steam 插件增量](../../GSM-agent/target/delivery/steam-config-20261218/windows/gsm-agent-windows-x86_64.zip) | `c720f2bd66cbbdd2304b2740d423d9dda4f022a843f8da8e6f8ed7198e5608f6` |
+| [Windows · 同批安装入口](../../GSM-agent/target/delivery/steam-config-20261218/windows/gsm-setup.exe) | `f7ec5e4b3601b0dde205b4413283f2b481e1178dbb9da8e2fdeeed51a53e9926` |
+| [Linux · 独立 Panel](../dist/steam-config-20261218/gsm-panel-linux-x86_64) | `754a419c11035d9b432b45e87043d4acbeb2239ad96a75f29e219eff93ebec0d` |
+| [Linux · Steam 与 Docker 插件增量](../../GSM-agent/target/delivery/steam-config-20261218/linux/gsm-agent-linux-x86_64.tar.gz) | `cd95adf35c87864281c0f1665d2ec84259c08716b11442136008f33017f147d0` |
+| [Linux · 同批安装入口](../../GSM-agent/target/delivery/steam-config-20261218/linux/gsm-setup.sh) | `1d7983918340fd32e4b0020a7b508c0b3caa7595d57c036d23754e0b1c925d4a` |
+
+**构建与验证：已构建交付，最终制品未实测。** 面板 Go 全量测试、`go vet`、Web 逻辑测试、类型检查和正式 Host/Remote 构建通过。通过临时 gRPC 节点自动化实际调用 MCP，核对权限、双节点隔离、版本冲突、回读和审计不含配置正文；另有配置保存与派发交错的回归。额外 Go `-race` 检查因本机未配置 CGO 工具链未运行。Windows Agent 局部 94 项通过，忽略 1 项联网用例；Linux 局部测试交叉编译和链接通过，使用实际 helper 引导脚本与假工具验证开关切换及配置归属，未运行 Linux 测试二进制。前期真实 SteamCMD 隔离对照确认两端两行配置均拦自更、Soldat 匿名安装正常（Windows 另一次独立校验，Linux 安装命令带 `validate`），临时对象已清理；该对照不等同于本批安装、浏览器或实际节点全链路验收。未更新在役节点，未触发 CI 或发布。
+
 ## PR 检查
 
 向 `main` 提交或更新 PR 时，[Panel 拉取请求检查](../.github/workflows/panel-checks.yml)分别以 Windows（CRLF）和 Linux（LF）检出，执行 Web 逻辑测试、类型检查和构建，然后以本次生成的 Web 资源做 Go 测试及 `go vet`。不发布、不部署，也不连接在役节点。

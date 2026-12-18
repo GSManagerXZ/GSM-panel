@@ -292,6 +292,9 @@ func (s *Service) checkSteamBranchNode(ctx context.Context, node store.Node) err
 	if current.Maintenance {
 		return store.ErrNodeMaintenance
 	}
+	if current.SteamCMDDirectory != node.SteamCMDDirectory {
+		return fmt.Errorf("%w：%s", ErrConflict, steamToolConfigChanged)
+	}
 	return nil
 }
 
@@ -817,16 +820,19 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 	if caps.OS != "linux" && caps.OS != "windows" {
 		return steamBranchesFallback(node.ID, appID, "unsupportedNode"), nil
 	}
-	if caps.OS == "windows" && !catalogAbsolute("windows", node.SteamCMDDirectory) {
-		return SteamBranchesView{}, fmt.Errorf("%w：请到节点管理填写含 steamcmd.exe 的 Windows 绝对目录", ErrConflict)
-	}
-	environment := steamEnvironmentInput(caps.OS, node)
-	env, err := gw.Call(ctx, node.ID, instancewire.Steam, "environment.get", operationID(), environment)
+	settings := SteamCatalog{Platform: caps.OS, node: node}
+	env, err := gw.Call(ctx, node.ID, instancewire.Steam, "environment.get", operationID(), settings.environment())
 	if err != nil {
+		if settings.Platform == "windows" && steamLegacyDirectoryMissing(err) {
+			return SteamBranchesView{}, fmt.Errorf("%w：%s", ErrConflict, steamToolDirectory)
+		}
 		return SteamBranchesView{}, err
 	}
 	if env["platform"] != caps.OS {
 		return SteamBranchesView{}, fmt.Errorf("%w：节点未能确认 SteamCMD 环境，请稍后重试", ErrConflict)
+	}
+	if code, message := settings.readToolSettings(env); code != "" {
+		return SteamBranchesView{}, fmt.Errorf("%w：%s", ErrConflict, message)
 	}
 	// Linux 经 Docker helper 读取应用信息；旧镜像没有这项能力时同样降级为手填。
 	if caps.OS == "linux" && env["inspectAppInfo"] != true {
@@ -885,7 +891,7 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 	requestID = operationID()
 	submittedAt = time.Now()
 	needCleanup = true
-	taskID, err = wire.SubmitSteam(queryCtx, node.ID, "branches.submit", requestID, map[string]any{"appId": appID, "environment": environment})
+	taskID, err = wire.SubmitSteam(queryCtx, node.ID, "branches.submit", requestID, map[string]any{"appId": appID, "environment": settings.environment()})
 	submittedAt = time.Now()
 	if err != nil {
 		taskID = ""
@@ -1039,6 +1045,9 @@ func steamOptionalInt64(raw any) *int64 {
 
 // steamBranchQueryFailure 只映射可识别的原因，不回显 SteamCMD 输出。
 func steamBranchQueryFailure(message string) string {
+	if reason := steamToolFailure(message); reason != "" {
+		return reason
+	}
 	switch {
 	case strings.HasPrefix(message, "[STEAM_BRANCH_LIST_OVERFLOW]"):
 		return "Steam 应用元数据分支列表超出上限，请手动输入目标分支名称"

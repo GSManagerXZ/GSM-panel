@@ -66,6 +66,8 @@
 
 ## 4. Steam 部署与维护
 
+**仅在用户要求修改 SteamCMD 设置时：** 在所选节点对 `steam.deployment` 先用 `listNodePlugins` 核对配置可编辑，再用 `getNodePluginConfig` 读取完整 JSON 和 `revision`；修改指定键，保留其他配置，用 `saveNodePluginConfig` 带原 `expectedRevision` 保存。`steamcmdDirectory` 仅用于 Windows：节点本地绝对目录，支持 UNC；升级后缺少该键才使用原节点登记值，空字符串明确清空。`disableSteamcmdSelfUpdate` 在 Windows 和 Linux Docker 上缺省为 `true`，不影响游戏内容更新；Windows 裸 SteamCMD 必须先完成初始化，或按用户要求明确关闭开关。保存后检查 `outcome`，再读同节点配置与 `getSteamDeploymentCatalog` 的 `steamcmdDirectory`、`disableSteamcmdSelfUpdate` 和 `blockers`；缺少策略字段不是 `false`，而是节点未报告。发生版本冲突或结果未知时先读回，不盲目重发。审计只记配置操作，不含正文。
+
 **仅在用户要求更新清单时：** 调用 `getSteamDeploymentCatalogStatus` 核对当前 `sha256`、`gameCount` 和 `onlineAllowed`。联系用户确认替换本地默认命令后，用 `updateSteamDeploymentCatalog` 提交 `body: {expectedSha256: <原 sha256>}`，不能传下载地址。新摘要表示清单已切换，相同表示内容不变。断线或 409 先重新读取状态，并用 `listAudit` / `getAudit` 核对 `updateSteamDeploymentCatalog` 的结果及目标内的原摘要和已发布摘要，不自动重发。失败保留原清单；如需回退，由面板管理员通过本机数据目录恢复上一份。清单更新不下载游戏、不改现有实例。
 
 1. 确认目标节点、游戏和实例名称。`getSteamDeploymentCatalog` 的 `query.nodeId` 必须是该节点；`ready: false` 则读 `blockers`。Windows 仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取清单。Linux 缺少 Steam 项目镜像时请管理员在目标节点「环境管理」准备；MCP 不拉取镜像。

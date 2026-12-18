@@ -134,6 +134,16 @@ export interface SteamDeploymentCatalog {
    * 旧后端不返回时前端不提交该字段，由后端按当前清单处理。
    */
   catalogSha256?: string;
+  /**
+   * Windows 当前有效目录。缺省表示旧插件未提供或未核实；空串表示预检明确报告未配置。
+   * 不读取节点名册的旧字段来补值。
+   */
+  steamcmdDirectory?: string;
+  /**
+   * 当前节点自更新策略。缺省是旧插件未知，不能当作关闭；false 是明确保留的值。
+   * Linux 不支持时可能同时带 steamcmdSelfUpdateUnsupported 阻塞项。
+   */
+  disableSteamcmdSelfUpdate?: boolean;
   /** 目标节点插件及运行环境是否支持指定 Steam 分支部署与维护 */
   supportsBetaBranch?: boolean;
   branchUnavailableReason?: string;

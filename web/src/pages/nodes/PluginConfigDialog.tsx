@@ -1,15 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Modal, Skeleton, TextArea } from '@douyinfe/semi-ui';
+import { Button, Input, Modal, Skeleton, Switch, TextArea } from '@douyinfe/semi-ui';
 import { ApiError } from '../../api/http';
+import { gameDeploymentsApi, type SteamDeploymentCatalog } from '../../api/gameDeployments';
 import { nodesApi, type InstalledPlugin, type PluginConfigField, type NodePluginConfig } from '../../api/nodes';
 import { InlineNotice } from '../../components/InlineNotice';
 import { messageOf } from '../../lib/format';
+import {
+  STEAMCMD_DIRECTORY_KEY,
+  STEAM_SELF_UPDATE_KEY,
+  composeSteamConfigText,
+  isSteamDeploymentPlugin,
+  steamConfigDraftFrom,
+  steamSelfUpdateSupport,
+  storedSteamSelfUpdate,
+  type SteamConfigDraft,
+  type SteamConfigErrors,
+} from '../../lib/steamcmd';
 import {
   composeConfigText,
   configFieldsFor,
   configModeMeta,
   configOutcomeMeta,
   isUncertainNodeStatus,
+  isLinuxNodeOs,
+  isWindowsNodeOs,
   pluginDisplayName,
   validateConfigText,
 } from './model';
@@ -17,6 +31,12 @@ import styles from '../page.module.css';
 import local from './nodes.module.css';
 
 type Phase = 'loading' | 'ready' | 'error';
+
+interface SelfUpdateCheck {
+  phase: 'idle' | 'loading' | 'ready' | 'error';
+  catalog?: SteamDeploymentCatalog;
+  error?: string;
+}
 
 interface SaveNotice {
   tone: 'success' | 'warning' | 'danger';
@@ -29,6 +49,10 @@ interface SaveNotice {
 interface PluginConfigDialogProps {
   visible: boolean;
   nodeId: string;
+  /** 已核实的目标节点平台；只用于判断 Windows 目录与 Linux Docker 自更新设置 */
+  nodeOs?: string;
+  /** 旧节点记录仅用于由管理员明确带入插件配置，不自动迁移或回退 */
+  legacySteamcmdDirectory?: string;
   /** 当前要编辑的已装插件；null 表示弹层关闭 */
   installed: InstalledPlugin | null;
   onClose: () => void;
@@ -49,12 +73,18 @@ const MONO_TEXTAREA = {
 export function PluginConfigDialog({
   visible,
   nodeId,
+  nodeOs,
+  legacySteamcmdDirectory = '',
   installed,
   onClose,
   onChanged,
 }: PluginConfigDialogProps) {
   const pluginId = installed?.metadata.pluginId ?? '';
   const pluginName = installed === null ? '' : pluginDisplayName(installed.metadata);
+  const windows = isWindowsNodeOs(nodeOs);
+  const linux = isLinuxNodeOs(nodeOs);
+  const steamConfig = isSteamDeploymentPlugin(pluginId) && (windows || linux);
+  const legacyDirectory = legacySteamcmdDirectory.trim();
 
   const [phase, setPhase] = useState<Phase>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -70,7 +100,10 @@ export function PluginConfigDialog({
   const [saving, setSaving] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [closePrompt, setClosePrompt] = useState(false);
+  const [steamDraft, setSteamDraft] = useState<SteamConfigDraft | null>(null);
+  const [selfUpdateCheck, setSelfUpdateCheck] = useState<SelfUpdateCheck>({ phase: 'idle' });
   const generation = useRef(0);
+  const selfUpdateGeneration = useRef(0);
   const loadedOnce = useRef(false);
   const formBaseline = useRef('');
 
@@ -93,14 +126,23 @@ export function PluginConfigDialog({
         return false;
       }
       const available = configFieldsFor(next);
+      const rawFields = next.fields ?? [];
+      const steamForm = isSteamDeploymentPlugin(pluginId) && (windows || linux) && next.formAvailable;
+      const draft = steamForm ? steamConfigDraftFrom(rawFields) : null;
       loadedOnce.current = true;
       setConfig(next);
       setFields(available === undefined ? [] : available.map((field) => ({ ...field })));
+      setSteamDraft(draft);
       setRawText(next.jsonText);
-      setEditMode(available === undefined ? 'raw' : 'form');
+      setEditMode(steamForm || available !== undefined ? 'form' : 'raw');
       setRawBaseline(next.jsonText);
       setClosePrompt(false);
-      const baseline = available === undefined ? null : composeConfigText(available);
+      const baseline =
+        draft !== null
+          ? composeSteamConfigText(rawFields, draft)
+          : available === undefined
+            ? null
+            : composeConfigText(available);
       formBaseline.current = baseline !== null && baseline.ok ? baseline.text : '';
       setPhase('ready');
       return true;
@@ -117,7 +159,7 @@ export function PluginConfigDialog({
         setReloading(false);
       }
     }
-  }, [nodeId, pluginId]);
+  }, [nodeId, pluginId, windows, linux]);
 
   useEffect(() => {
     if (visible && pluginId !== '') {
@@ -129,16 +171,59 @@ export function PluginConfigDialog({
     };
   }, [visible, pluginId, load]);
 
+  useEffect(() => {
+    const current = ++selfUpdateGeneration.current;
+    if (!visible || !steamConfig || !linux) {
+      setSelfUpdateCheck({ phase: 'idle' });
+      return;
+    }
+    setSelfUpdateCheck({ phase: 'loading' });
+    gameDeploymentsApi
+      .catalog(nodeId)
+      .then((catalog) => {
+        if (selfUpdateGeneration.current === current) {
+          setSelfUpdateCheck({ phase: 'ready', catalog });
+        }
+      })
+      .catch((error: unknown) => {
+        if (selfUpdateGeneration.current === current) {
+          setSelfUpdateCheck({ phase: 'error', error: messageOf(error) });
+        }
+      });
+    return () => {
+      selfUpdateGeneration.current += 1;
+    };
+  }, [visible, steamConfig, linux, nodeId]);
+
   const modeMeta = config === null ? null : configModeMeta(config.mode);
   const canUseFields = fields.length > 0;
-  const composed = canUseFields ? composeConfigText(fields) : null;
+  const structuredForm = steamDraft !== null || canUseFields;
+  const composed =
+    steamDraft !== null
+      ? composeSteamConfigText(fields, steamDraft)
+      : canUseFields
+        ? composeConfigText(fields)
+        : null;
   const canReturnToForm =
-    editMode === 'raw' && canUseFields && composed !== null && composed.ok && rawText === rawBaseline;
+    editMode === 'raw' && structuredForm && composed !== null && composed.ok && rawText === rawBaseline;
   const dirty =
     phase === 'ready' &&
     (editMode === 'form'
       ? composed === null || !composed.ok || composed.text !== formBaseline.current
       : rawText !== rawBaseline);
+  const steamErrors: SteamConfigErrors =
+    steamDraft !== null && composed !== null && !composed.ok ? composed.errors : {};
+  const directoryError = steamErrors[STEAMCMD_DIRECTORY_KEY] ?? fieldErrors[STEAMCMD_DIRECTORY_KEY];
+  const selfUpdateError = steamErrors[STEAM_SELF_UPDATE_KEY] ?? fieldErrors[STEAM_SELF_UPDATE_KEY];
+  const hasDirectoryKey = fields.some((field) => field.key === STEAMCMD_DIRECTORY_KEY);
+  const savedSelfUpdate = storedSteamSelfUpdate(fields);
+  const linuxSupport = !linux
+    ? 'unknown'
+    : selfUpdateCheck.phase === 'ready'
+      ? steamSelfUpdateSupport(selfUpdateCheck.catalog)
+      : 'unknown';
+  // 兼容性只提示，不剥夺已有插件配置的保存能力；关闭默认策略必须留在普通表单中。
+  const selfUpdateEditable = steamDraft !== null;
 
   const switchToRaw = () => {
     if (composed === null) {
@@ -146,7 +231,11 @@ export function PluginConfigDialog({
     }
     if (!composed.ok) {
       setFieldErrors(composed.errors);
-      setGeneralError('请先修正字段里的 JSON，再切换到原文编辑。');
+      setGeneralError(
+        steamDraft !== null
+          ? '请先修正设置里的错误，再切换到原文编辑。'
+          : '请先修正字段里的 JSON，再切换到原文编辑。',
+      );
       return;
     }
     setRawText(composed.text);
@@ -176,6 +265,25 @@ export function PluginConfigDialog({
     });
   };
 
+  const updateSteamDraft = (patch: Partial<SteamConfigDraft>) => {
+    setSteamDraft((previous) => (previous === null ? null : { ...previous, ...patch }));
+    setGeneralError(null);
+    setFieldErrors((previous) => {
+      const next = { ...previous };
+      delete next[STEAMCMD_DIRECTORY_KEY];
+      delete next[STEAM_SELF_UPDATE_KEY];
+      return next;
+    });
+  };
+
+  const updateSteamDirectory = (value: string) => {
+    updateSteamDraft({ directory: value, directoryTouched: true });
+  };
+
+  const updateSelfUpdate = (checked: boolean) => {
+    updateSteamDraft({ disableSelfUpdate: checked, disableTouched: true });
+  };
+
   const close = () => {
     if (saving) {
       return;
@@ -198,10 +306,15 @@ export function PluginConfigDialog({
 
     let text: string;
     if (editMode === 'form') {
-      const result = composeConfigText(fields);
+      const result =
+        steamDraft !== null ? composeSteamConfigText(fields, steamDraft) : composeConfigText(fields);
       if (!result.ok) {
         setFieldErrors(result.errors);
-        setGeneralError('字段里有不合法的 JSON，未提交保存。');
+        setGeneralError(
+          steamDraft !== null
+            ? '设置项有不合法的值或 JSON，未提交保存。请按提示修正。'
+            : '字段里有不合法的 JSON，未提交保存。',
+        );
         return;
       }
       text = result.text;
@@ -347,9 +460,13 @@ export function PluginConfigDialog({
 
           <div className={local.configToolbar}>
             <span className={local.configFieldLabel}>
-              {editMode === 'form' ? '按字段编辑（值为 JSON 原文）' : '按 JSON 原文编辑'}
+              {editMode === 'form'
+                ? steamDraft !== null
+                  ? 'SteamCMD 设置'
+                  : '按字段编辑（值为 JSON 原文）'
+                : '按 JSON 原文编辑'}
             </span>
-            {canUseFields ? (
+            {structuredForm ? (
               editMode === 'form' ? (
                 <Button size="small" theme="borderless" onClick={switchToRaw}>
                   切换到原文编辑
@@ -361,12 +478,12 @@ export function PluginConfigDialog({
                   disabled={!canReturnToForm}
                   onClick={switchToForm}
                 >
-                  切回字段编辑
+                  {steamDraft !== null ? '切回设置项编辑' : '切回字段编辑'}
                 </Button>
               )
             ) : null}
           </div>
-          {editMode === 'raw' && canUseFields && !canReturnToForm ? (
+          {editMode === 'raw' && structuredForm && !canReturnToForm ? (
             <p className={local.configNote}>
               为避免把大整数等高精度数字重新解析后改值，本页不会把已修改的原文解析回字段。
               需要按字段修改时，关闭弹层后重新打开。
@@ -374,32 +491,192 @@ export function PluginConfigDialog({
           ) : null}
 
           {editMode === 'form' ? (
-            <div className={local.configFields}>
-              {fields.map((field, index) => {
-                const labelId = `node-plugin-config-field-${index}`;
-                return (
-                  <div key={field.key} className={local.configField}>
-                    <span className={local.configFieldLabel} id={labelId}>
-                      {field.key}
-                    </span>
-                    <TextArea
-                      value={field.jsonValue}
-                      onChange={(value: string) => updateField(field.key, value)}
-                      autosize={{ minRows: 2, maxRows: 10 }}
-                      aria-labelledby={labelId}
+            steamDraft !== null ? (
+              <div className={local.steamSettings}>
+                {windows ? (
+                  <div className={local.steamSetting}>
+                    <label className={local.steamSettingTitle} htmlFor="node-steamcmd-directory">
+                      SteamCMD 安装目录
+                    </label>
+                    <Input
+                      id="node-steamcmd-directory"
+                      value={steamDraft.directory}
+                      onChange={updateSteamDirectory}
+                      disabled={saving}
+                      style={{ width: '100%' }}
+                      autoComplete="off"
                       spellCheck={false}
-                      textareaStyle={MONO_TEXTAREA}
+                      validateStatus={directoryError === undefined ? 'default' : 'error'}
+                      aria-invalid={directoryError !== undefined}
+                      aria-describedby={
+                        directoryError === undefined
+                          ? 'node-steamcmd-directory-help'
+                          : 'node-steamcmd-directory-help node-steamcmd-directory-error'
+                      }
                     />
-                    {fieldErrors[field.key] === undefined ? null : (
-                      <p className={local.configError}>{fieldErrors[field.key]}</p>
+                    <p id="node-steamcmd-directory-help" className={local.steamSettingHelp}>
+                      Windows 绝对目录，目录内应有 steamcmd.exe，允许合法 UNC 路径。这里只保存配置，不访问节点目录；
+                      是否存在、可执行以及是否已初始化由节点预检确认。
+                      {steamDraft.directoryTouched
+                        ? steamDraft.directory.trim() === ''
+                          ? ' 保存空值会写入空字符串，明确停用目录且不回退原节点旧设置。'
+                          : ' 保存后会写入此目录。'
+                        : hasDirectoryKey && steamDraft.directory.trim() === ''
+                          ? ' 配置中已明确清空目录，不会回退原节点旧设置。'
+                          : hasDirectoryKey
+                            ? ' 保存时会保留当前目录，除非修改或清空。'
+                            : legacyDirectory !== ''
+                              ? ' 目录键尚未写入；只改其他设置不会写入旧值，保存后仍按兼容规则采用原节点目录。'
+                              : ' 目录键尚未写入；填写路径或明确清空后保存才会写入该键。'}
+                    </p>
+                    {directoryError === undefined ? null : (
+                      <p id="node-steamcmd-directory-error" className={local.configError} role="alert">
+                        {directoryError}
+                      </p>
+                    )}
+                    {!hasDirectoryKey && legacyDirectory !== '' && !steamDraft.directoryTouched ? (
+                      <div className={local.steamLegacy}>
+                        <p className={local.steamSettingHelp}>
+                          插件配置没有目录键，节点按兼容规则采用原节点旧目录：
+                          <span className={`${styles.mono} ${styles.wrapAny}`}>{legacyDirectory}</span>
+                        </p>
+                        <div className={local.steamActions}>
+                          <Button
+                            size="small"
+                            theme="outline"
+                            disabled={saving}
+                            onClick={() =>
+                              updateSteamDraft({
+                                directory: legacyDirectory,
+                                directoryTouched: true,
+                              })
+                            }
+                          >
+                            采用原节点目录
+                          </Button>
+                          <Button
+                            size="small"
+                            theme="borderless"
+                            disabled={saving}
+                            onClick={() => updateSteamDraft({ directory: '', directoryTouched: true })}
+                          >
+                            明确清空目录
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {selfUpdateEditable ? (
+                  <div className={local.steamSetting}>
+                    <div className={local.steamToggleRow}>
+                      <div className={local.steamToggleCopy}>
+                        <span id="node-steam-self-update-label" className={local.steamSettingTitle}>
+                          禁用 SteamCMD 自身更新
+                        </span>
+                        <p id="node-steam-self-update-help" className={local.steamSettingHelp}>
+                          开启后仅阻止受管 SteamCMD 更新自身，不影响游戏本体的下载、更新或校验，也不修改宿主其他工具。
+                          默认开启；关闭会明确保存为 false。
+                          {windows ? ' Windows 使用尚未初始化的裸工具前，仍需先完成初始化。' : ''}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={steamDraft.disableSelfUpdate}
+                        onChange={updateSelfUpdate}
+                        disabled={saving || selfUpdateError !== undefined}
+                        aria-labelledby="node-steam-self-update-label"
+                        aria-describedby="node-steam-self-update-help"
+                      />
+                    </div>
+                    {selfUpdateError === undefined ? null : (
+                      <p className={local.configError} role="alert">
+                        {selfUpdateError}
+                      </p>
                     )}
                   </div>
-                );
-              })}
-            </div>
+                ) : null}
+
+                {selfUpdateError !== undefined && !(windows || selfUpdateEditable) ? (
+                  <p className={local.configError} role="alert">
+                    {selfUpdateError}
+                  </p>
+                ) : null}
+
+                {linux && (selfUpdateCheck.phase === 'loading' || selfUpdateCheck.phase === 'idle') ? (
+                  <p className={local.steamSettingHelp} role="status" aria-live="polite">
+                    正在核实当前节点 Docker helper 是否支持禁用自更新……
+                  </p>
+                ) : null}
+
+                {linux && selfUpdateCheck.phase === 'error' ? (
+                  <InlineNotice
+                    type="warning"
+                    title="未能核实禁用自身更新的能力"
+                    description={`${selfUpdateCheck.error ?? '读取节点预检失败'}。${
+                      savedSelfUpdate === true
+                        ? '配置已保存为禁用自身更新，但当前是否支持、是否生效尚未核实。'
+                        : savedSelfUpdate === false
+                          ? '配置已保存为允许自身更新。'
+                          : '当前无法核实节点是否支持该策略。'
+                    } 仍可在这里修改开关并保存插件配置，但保存回执不代表当前节点已支持或已生效。请稍后重新检测；不要仅据保存结果认为禁用已生效。`}
+                  />
+                ) : null}
+
+                {linux && selfUpdateCheck.phase === 'ready' && linuxSupport !== 'supported' ? (
+                  <InlineNotice
+                    title={
+                      linuxSupport === 'unsupported'
+                        ? '当前节点组合不支持禁用自身更新'
+                        : savedSelfUpdate === false
+                          ? '当前已允许 SteamCMD 自身更新'
+                          : '当前节点尚未确认支持禁用自身更新'
+                    }
+                    type={linuxSupport !== 'unsupported' && savedSelfUpdate === false ? 'info' : 'warning'}
+                    description={
+                      linuxSupport === 'unsupported'
+                        ? savedSelfUpdate === true
+                          ? '配置已保存为禁用自身更新（true），但当前节点组合不支持该能力，不能视为已生效。可以立即在此关闭并保存，以使用旧 helper 的兼容路径；升级 steam.deployment 及 Docker 相关组件后再重新开启。'
+                          : savedSelfUpdate === false
+                            ? '配置已保存为允许自身更新（false）。当前节点组合不支持开启禁用策略，可以保持关闭；升级后再重新开启。'
+                            : '当前节点组合不支持禁用自身更新。可以根据需要明确关闭开关并保存为 false，以使用旧 helper 兼容路径；升级后再重新开启。'
+                        : savedSelfUpdate === false
+                          ? '保存为 false 只表示管理员选择允许自身更新，不证明当前 Docker helper 支持禁用策略。需要启用时可打开开关并保存，随后重新检测；若当前组合不支持，节点预检会提示升级。'
+                          : savedSelfUpdate === true
+                            ? '配置已保存为禁用自身更新（true），但当前节点预检未确认支持，尚不能确认实际生效。仍可关闭并保存；保存仅确认插件配置，是否生效以预检为准。'
+                            : '当前节点预检未提供禁用自更新的能力，可能是旧插件或尚未完成检测。仍可修改并保存插件配置，但保存回执不代表当前节点已支持或已生效。'
+                    }
+                  />
+                ) : null}
+              </div>
+            ) : (
+              <div className={local.configFields}>
+                {fields.map((field, index) => {
+                  const labelId = `node-plugin-config-field-${index}`;
+                  return (
+                    <div key={field.key} className={local.configField}>
+                      <span className={local.configFieldLabel} id={labelId}>
+                        {field.key}
+                      </span>
+                      <TextArea
+                        value={field.jsonValue}
+                        onChange={(value: string) => updateField(field.key, value)}
+                        autosize={{ minRows: 2, maxRows: 10 }}
+                        aria-labelledby={labelId}
+                        spellCheck={false}
+                        textareaStyle={MONO_TEXTAREA}
+                      />
+                      {fieldErrors[field.key] === undefined ? null : (
+                        <p className={local.configError}>{fieldErrors[field.key]}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )
           ) : (
             <>
-              {config.formAvailable && fields.length === 0 ? (
+              {config.formAvailable && fields.length === 0 && steamDraft === null ? (
                 <p className={local.configNote}>
                   节点判定该配置是空对象，没有可编辑字段；请按原文编辑。
                 </p>

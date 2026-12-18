@@ -211,10 +211,6 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if op.NodeID == "" {
 		return SteamView{}, catalogInvalid("请先选择目标节点")
 	}
-	wire, ok := s.wire.(steamSubmitter)
-	if !ok {
-		return SteamView{}, nodesUnavailableSteam()
-	}
 	var c SteamCatalog
 	if in.Action == "deleteAccount" {
 		c.node, err = s.db.Node(ctx, op.NodeID)
@@ -229,6 +225,10 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		if !c.Ready && !(in.Action == "probe" && c.ProbeRequired) {
 			return SteamView{}, catalogInvalid(c.Blockers[0]["message"])
 		}
+	}
+	wire, ok := s.deploymentWire(c.node.Registration).(steamSubmitter)
+	if !ok {
+		return SteamView{}, nodesUnavailableSteam()
 	}
 	if c.Platform == "linux" && in.Action == "install" {
 		op.DirectoryLayout = steamRootLayout
@@ -254,7 +254,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		}
 	}
 	payload := map[string]any{"environment": c.environment()}
-	row := store.SteamRow{ID: op.OperationID, OwnerID: a.User.ID, InstanceID: op.InstanceID, NodeID: op.NodeID, Revision: 1, Status: op.Phase}
+	row := store.SteamRow{ID: op.OperationID, OwnerID: a.User.ID, InstanceID: op.InstanceID, NodeID: op.NodeID, Revision: 1, Status: op.Phase, Registration: c.node.Registration}
 	switch in.Action {
 	case "probe":
 		if !c.ProbeRequired || c.Platform != "windows" {
@@ -466,12 +466,12 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if err != nil {
 		return SteamView{}, err
 	}
-	var tool *string
+	var legacyTool *string
 	if c.Platform == "windows" {
-		tool = &c.node.SteamCMDDirectory
+		legacyTool = &c.node.SteamCMDDirectory
 	}
-	if err = s.db.InsertSteamOperation(ctx, row, tool, defaultPanelMode); err != nil {
-		if errors.Is(err, store.ErrSteamNodeModeChanged) {
+	if err = s.db.InsertSteamOperation(ctx, row, legacyTool, defaultPanelMode); err != nil {
+		if errors.Is(err, store.ErrSteamNodeModeChanged) || errors.Is(err, store.ErrDeploymentNodeChanged) {
 			return SteamView{}, fmt.Errorf("%w：%s", ErrConflict, err)
 		}
 		if errors.Is(err, store.ErrSteamBusy) {
@@ -494,8 +494,13 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	} else {
 		task, e := wire.SubmitSteam(persist, op.NodeID, spec.submit, op.OperationID, payload)
 		switch {
+		case errors.Is(e, instancewire.ErrRegistrationChanged):
+			op.Phase, op.Error = "failed", "目标节点登记已变化，未派发节点任务；请重新确认节点后重试"
 		case e != nil && instancewire.DefiniteRejection(e):
 			op.Phase, op.Error = "failed", "节点拒绝受理，请检查目标、账号及插件兼容性后重试"
+			if reason := steamToolFailure(status.Convert(e).Message()); reason != "" {
+				op.Error = reason
+			}
 		case e != nil || !catalogRemoteID(task):
 			op.Phase, op.Error = "needsReview", "节点受理回执未核实，正在按原提交编号对账；请勿重复提交"
 		default:

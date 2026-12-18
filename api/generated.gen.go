@@ -5023,7 +5023,8 @@ type Node struct {
 	// Status 当前面板的连接状态或维护意图。
 	Status NodeStatus `json:"status"`
 
-	// SteamcmdDirectory Windows 节点 SteamCMD 安装目录。
+	// SteamcmdDirectory 旧 Windows 节点登记值，仅供兼容和迁移；有效值以 Steam 部署预检为准。
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	SteamcmdDirectory *string `json:"steamcmdDirectory,omitempty"`
 }
 
@@ -5068,7 +5069,8 @@ type NodeChange struct {
 	// Name 在面板核实的节点或插件显示名称。
 	Name string `json:"name"`
 
-	// SteamcmdDirectory 仅接受已核实的 Windows 节点。省略保留，空串清除。
+	// SteamcmdDirectory 兼容旧客户端，仅接受已核实的 Windows 节点；省略保留旧登记，空串清除旧登记。新设置使用 steam.deployment 插件配置。
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	SteamcmdDirectory *string `json:"steamcmdDirectory,omitempty"`
 
 	// Token 节点安装入口提供的令牌，只用于接入验证，不在响应回显。
@@ -6292,6 +6294,9 @@ type SteamDeploymentCatalog struct {
 	// CatalogSha256 ready 为真时，本次返回游戏清单的数据摘要。
 	CatalogSha256 *string `json:"catalogSha256,omitempty"`
 
+	// DisableSteamcmdSelfUpdate 目标节点 Steam 部署插件的禁用 SteamCMD 自身更新设置。旧插件不报告时省略；为 false 表示明确不应用该限制。是否可执行仍以 ready 和 blockers 为准。
+	DisableSteamcmdSelfUpdate *bool `json:"disableSteamcmdSelfUpdate,omitempty"`
+
 	// Games 列出清单支持目标平台且节点运行能力匹配的全部游戏；缺默认命令时需在部署前手填，导入不代表实际运行已验证。
 	Games []SteamMarketGame `json:"games"`
 
@@ -6309,6 +6314,9 @@ type SteamDeploymentCatalog struct {
 
 	// Ready 已核实目标环境可用。
 	Ready bool `json:"ready"`
+
+	// SteamcmdDirectory 目标 Windows 节点实际选择的 SteamCMD 安装目录；空字符串表示明确清空，未报告时省略。
+	SteamcmdDirectory *string `json:"steamcmdDirectory,omitempty"`
 
 	// SupportsBetaBranch 目标节点插件及运行环境是否支持指定 Steam 分支部署与维护。
 	SupportsBetaBranch *bool `json:"supportsBetaBranch,omitempty"`

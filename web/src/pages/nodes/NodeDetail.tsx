@@ -33,7 +33,6 @@ import {
   isWindowsNodeOs,
   locationText,
   nodeStatusMeta,
-  steamcmdDirectoryText,
   transportOf,
 } from './model';
 import styles from '../page.module.css';
@@ -402,21 +401,6 @@ export function NodeDetail({
             { key: 'Agent 版本', value: <span className={styles.mono}>{node.agentVersion ?? '未读取'}</span> },
             { key: 'API 版本', value: apiVersionText(node.apiMajor, node.apiMinor) },
             { key: '系统 / 架构', value: locationText(node) },
-            ...(isWindowsNodeOs(node.os)
-              ? [
-                  {
-                    key: 'SteamCMD 目录',
-                    value: (
-                      <span className={`${styles.mono} ${styles.wrapAny}`}>
-                        {steamcmdDirectoryText(node.steamcmdDirectory)}
-                        {(node.steamcmdDirectory ?? '').trim() === ''
-                          ? '（在「编辑接入信息」中填写；部署预检会确认可执行）'
-                          : ''}
-                      </span>
-                    ),
-                  },
-                ]
-              : []),
             {
               key: '上次观测（UTC）',
               value: node.lastSeenAt === undefined ? '尚无观测记录' : formatUtc(node.lastSeenAt),

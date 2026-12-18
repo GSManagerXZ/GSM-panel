@@ -17,6 +17,8 @@ import (
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type steamWire struct {
@@ -540,6 +542,126 @@ func TestSteamPlatformPreflight(t *testing.T) {
 	a.User.Role = "user"
 	if _, e = s.StartSteam(ctx, a, in); !errors.Is(e, ErrForbidden) {
 		t.Fatal(e)
+	}
+}
+
+func TestSteamToolSettingsFromSelectedNode(t *testing.T) {
+	s, wire, a, in := steamFixture(t)
+	ctx := t.Context()
+	wire.c.OS, wire.c.Modes = "windows", []string{"pty"}
+	legacy, err := s.db.Node(ctx, in.NodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.SteamCMDDirectory = `C:\OldSteamCMD`
+	if err := s.db.UpdateNode(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	const pluginDir = `\\server\tools\SteamCMD`
+	token := strings.Repeat("c", 64)
+	for _, tt := range []struct {
+		name, platform, expectedCode string
+		response                     map[string]any
+		directory                    *string
+		policy                       *bool
+	}{
+		{"新插件覆盖旧路径", "windows", "", map[string]any{"steamcmdDirectory": pluginDir, "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, new(pluginDir), new(true)},
+		{"明确清空不会回退", "windows", "steamcmdDirectory", map[string]any{"steamcmdDirectory": "", "disableSteamcmdSelfUpdate": false, "steamcmdConfigToken": token}, new(""), new(false)},
+		{"新插件无有效路径不推断旧值", "windows", "steamcmdDirectory", map[string]any{"disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, nil, new(true)},
+		{"裸工具不能探测", "windows", "steamcmdNotInitialized", map[string]any{"steamcmdDirectory": pluginDir, "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token, "steamcmdProblem": "notInitialized", "probeRequired": true}, new(pluginDir), new(true)},
+		{"旧插件只报告路径", "windows", "", map[string]any{"steamcmdDirectory": legacy.SteamCMDDirectory}, new(legacy.SteamCMDDirectory), nil},
+		{"Linux 不接收旧路径输入且不展示路径", "linux", "", map[string]any{"steamcmdDirectory": pluginDir, "disableSteamcmdSelfUpdate": false, "steamcmdConfigToken": token}, nil, new(false)},
+		{"Linux 默认开启但 helper 不支持", "linux", "steamcmdSelfUpdateUnsupported", map[string]any{"disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token, "steamcmdProblem": "selfUpdateUnsupported"}, nil, new(true)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wire.c.OS = tt.platform
+			wire.call = func(action, _ string, input map[string]any) (map[string]any, error) {
+				if action != "environment.get" || input["expectedSteamcmdConfigToken"] != nil || (tt.platform == "windows" && input["steamcmdDirectory"] != legacy.SteamCMDDirectory) || (tt.platform == "linux" && len(input) != 0) {
+					t.Fatal(action, input)
+				}
+				tt.response["platform"], tt.response["ready"], tt.response["imageId"] = tt.platform, true, "sha256:local"
+				return tt.response, nil
+			}
+			v, err := s.steamEnvironment(ctx, a, in.NodeID)
+			code := ""
+			if len(v.Blockers) > 0 {
+				code = v.Blockers[0]["code"]
+			}
+			if err != nil || code != tt.expectedCode || v.Ready != (code == "") || v.ProbeRequired || !reflect.DeepEqual(tt.directory, v.SteamCMDDirectory) || !reflect.DeepEqual(tt.policy, v.DisableSelfUpdate) {
+				t.Fatalf("SteamCMD 预检设置不符：%+v %v", v, err)
+			}
+		})
+	}
+}
+
+func TestSteamToolSettingsChangeBetweenCheckAndDispatch(t *testing.T) {
+	s, wire, a, in := steamFixture(t)
+	const platform = "linux"
+	preflight := make(chan struct{})
+	reloaded := make(chan struct{})
+	oldToken, newToken := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	current := oldToken
+	submitted := 0
+	wire.call = func(action, _ string, _ map[string]any) (map[string]any, error) {
+		if action != "environment.get" {
+			return nil, errors.New("意外动作：" + action)
+		}
+		snapshot := current
+		if snapshot == oldToken {
+			close(preflight)
+			<-reloaded
+		}
+		return map[string]any{"ready": true, "platform": platform, "imageId": "sha256:local", "rootLayout": true,
+			"disableSteamcmdSelfUpdate": snapshot == oldToken, "steamcmdConfigToken": snapshot}, nil
+	}
+	wire.submit = func(_, _ string, payload map[string]any) (string, error) {
+		submitted++
+		if got := payload["environment"].(map[string]any)["expectedSteamcmdConfigToken"]; got != current {
+			if got != oldToken {
+				t.Fatalf("未绑定预检配置：%v", got)
+			}
+			return "", status.Error(codes.FailedPrecondition, "[STEAM_CONFIG_CHANGED] 私有输出")
+		}
+		return wire.task.TaskID, nil
+	}
+	go func() {
+		<-preflight
+		current = newToken
+		close(reloaded)
+	}()
+	v, err := s.StartSteam(t.Context(), a, in)
+	if err != nil || v.Phase != "failed" || v.Error != steamToolConfigChanged || submitted != 1 {
+		t.Fatalf("改配后不能以原配置启动或重派：%+v %v %d", v, err, submitted)
+	}
+	if got, err := s.StartSteam(t.Context(), a, in); err != nil || got != v || submitted != 1 {
+		t.Fatalf("原号没有复用最终回执：%+v %v %d", got, err, submitted)
+	}
+	in.RequestID = operationID()
+	if got, err := s.StartSteam(t.Context(), a, in); err != nil || got.Phase != "pending" || submitted != 2 {
+		t.Fatalf("新操作应可使用新配置：%+v %v %d", got, err, submitted)
+	}
+}
+
+func TestSteamProbeWithOnlyPluginToolDirectory(t *testing.T) {
+	s, wire, a, in := steamFixture(t)
+	wire.c.OS, wire.c.Modes = "windows", []string{"pty"}
+	token := strings.Repeat("d", 64)
+	wire.call = func(action, _ string, input map[string]any) (map[string]any, error) {
+		if action != "environment.get" || len(input) != 0 {
+			t.Fatal(action, input)
+		}
+		return map[string]any{"platform": "windows", "ready": false, "probeRequired": true,
+			"steamcmdDirectory": `C:\NewSteamCMD`, "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, nil
+	}
+	wire.submit = func(action, _ string, payload map[string]any) (string, error) {
+		if action != "environment.probe.submit" || !reflect.DeepEqual(payload, map[string]any{"expectedSteamcmdConfigToken": token}) {
+			t.Fatal(action, payload)
+		}
+		return wire.task.TaskID, nil
+	}
+	v, err := s.StartSteam(t.Context(), a, SteamRequest{NodeID: in.NodeID, RequestID: in.RequestID, Action: "probe"})
+	if err != nil || v.Phase != "pending" || wire.submits != 1 {
+		t.Fatal(v, err)
 	}
 }
 

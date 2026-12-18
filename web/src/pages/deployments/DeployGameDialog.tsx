@@ -645,7 +645,7 @@ export function DeployGameDialog({
           )}
           {linux
             ? ' 目录会挂载到 helper 容器的 /data，游戏写入 /data/server。'
-            : ' SteamCMD 使用节点配置的安装目录，游戏写入这里。'}
+            : ' SteamCMD 使用该节点 steam.deployment 插件配置的安装目录，游戏写入这里。'}
         </p>
         {resolvedHostHint === undefined ? null : (
           <p className={pageStyles.fieldDesc}>

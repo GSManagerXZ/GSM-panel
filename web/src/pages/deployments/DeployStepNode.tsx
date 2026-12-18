@@ -32,8 +32,6 @@ export interface DeployStepNodeProps {
   nextLabel?: string;
   readyHint?: string;
   blockedHint?: string;
-  /** 节点卡片上的 SteamCMD 目录只与 Steam 有关，Minecraft 部署不展示 */
-  showSteamcmd?: boolean;
   catalog?: SteamDeploymentCatalog;
   catalogPhase?: NodeResourcePhase;
   catalogError?: string;
@@ -70,7 +68,6 @@ export function DeployStepNode({
   nextLabel,
   readyHint,
   blockedHint,
-  showSteamcmd = true,
   catalog,
   catalogPhase = 'idle',
   catalogError,
@@ -160,7 +157,6 @@ export function DeployStepNode({
         >
           {nodes.map((node) => {
             const meta = nodeChoiceMeta(node);
-            const windows = /^win/i.test((node.os ?? '').trim());
             const osText =
               node.os === undefined || node.os === ''
                 ? '未报告系统'
@@ -193,14 +189,6 @@ export function DeployStepNode({
                       最后观测 {formatUtcTimestamp(node.lastSeenAt)}
                     </span>
                   )}
-                  {showSteamcmd && windows ? (
-                    <span className={styles.nodeCardMeta}>
-                      SteamCMD：
-                      <span className={pageStyles.mono}>
-                        {(node.steamcmdDirectory ?? '').trim() === '' ? '未配置' : node.steamcmdDirectory}
-                      </span>
-                    </span>
-                  ) : null}
                   {meta.selectable ? null : (
                     <span className={styles.nodeCardReason}>{meta.reason}</span>
                   )}
