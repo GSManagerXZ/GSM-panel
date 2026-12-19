@@ -244,16 +244,16 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		if !ok {
 			continue
 		}
-		command := steamPresetCommand(p)
+		fallback := p.Program == ""
+		p = steamDefaultLaunchPreset(p)
 		warning := g.LaunchWarnings[c.Platform]
-		if command == "" {
-			if warning == "" || !strings.Contains(warning, "手填") {
-				warning = strings.TrimSpace(warning + " 当前没有可用的默认启动命令，请在部署前填写。")
-			}
-			// 空命令不影响目录收录；这里只检查节点运行能力和默认端口。
-			p.Program = "gsm-launch-command-required"
+		if fallback {
+			warning = strings.TrimSpace("没有游戏启动预设，仍可部署；默认启动只进入命令行。可在部署时填写实际启动命令，或之后在「编辑实例」中修改。使用命令行默认值时，请只把实例分配给可信用户。 " + warning)
 		}
-		item := map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint, "startCommand": command}
+		item := map[string]any{"marketGameId": g.ID(), "name": g.Name, "appId": g.AppID, "storeAppId": g.StoreAppID, "anonymous": g.Anonymous, "platforms": g.System, "ports": g.Ports, "mode": p.ProcessType, "imageUrl": g.ImageURL, "storeUrl": g.StoreURL, "docsUrl": g.DocsURL, "hint": g.Hint, "startCommand": steamPresetCommand(p)}
+		if fallback {
+			item["usesCommandLineFallback"] = true
+		}
 		if p.ProcessType == "docker" {
 			modes := steamDockerNetworks(c, g, p, sampleDir)
 			if len(modes) == 0 {

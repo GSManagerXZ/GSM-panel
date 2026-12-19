@@ -36,7 +36,7 @@ import {
   isCatalogMismatchStatus,
   isUncertainSubmitStatus,
   launchCommandState,
-  launchPresetOf,
+  launchDefaultCommandOf,
   networkModeLabel,
   resolveDeploySteamBranchForSelect,
   steamBranchDisplayLabel,
@@ -86,7 +86,8 @@ interface DeployGameDialogProps {
 
 /**
  * 首次部署：名称、绝对目录、登录方式与启动命令。匿名是默认，账号只能显式选择。
- * 启动命令默认取该游戏的内置预设，可在提交前改写；空预设必须由用户填写。
+ * 启动命令默认取该节点的可用默认命令（真实预设或命令行回退），可在提交前改写；
+ * 留空时由后端使用节点默认，旧后端没有默认命令时仍需手填。
  * 同一 requestId 只对应同一输入；受理回执未确认时保留请求号并停止重复提交，
  * 202 只表示受理，完成结果由页面按原操作编号查询。
  */
@@ -278,9 +279,12 @@ export function DeployGameDialog({
     setDirectoryGeneration(suggestion.generation ?? '');
   }, [visible, suggestion.directory, suggestion.view, suggestion.generation]);
 
-  const launchPreset = launchPresetOf(game);
-  const commandState = launchCommandState(launchPreset, startCommand);
-  const commandIssue = validateLaunchCommand(startCommand);
+  const defaultCommand = launchDefaultCommandOf(game);
+  const hasDefaultCommand = defaultCommand !== '';
+  const fallbackCommand = game.usesCommandLineFallback === true;
+  const commandFallbackNotice = fallbackCommand && hasDefaultCommand;
+  const commandState = launchCommandState(defaultCommand, startCommand);
+  const commandIssue = validateLaunchCommand(startCommand, hasDefaultCommand);
   const branchIssue = supportsBetaBranch ? validateSteamBranch(branch) : undefined;
   const branchList =
     branchesResponse?.supported === true && branchesResponse.available === true
@@ -296,15 +300,19 @@ export function DeployGameDialog({
       ? '当前节点暂不支持自动获取公开分支列表，可直接手动输入分支名称，或留空使用默认主线。'
       : steamBranchFallbackNotice(branchesResponse ?? undefined, branchesError)
     : undefined;
-  // 空命令是必填未填，用警告色说明；含空字符等无法提交的内容才按错误处理
+  // 节点有默认命令时留空合法，提交时省略字段；只有旧后端没有默认、仍要求手填时才用警告色
   const commandTone =
     commandIssue === undefined ? 'default' : startCommand.trim() === '' ? 'warning' : 'error';
   const commandBadge: { label: string; tone: 'grey' | 'blue' | 'amber' } =
     commandState === 'empty'
-      ? { label: '需手填', tone: 'amber' }
+      ? hasDefaultCommand
+        ? { label: '留空用默认', tone: 'grey' }
+        : { label: '需手填', tone: 'amber' }
       : commandState === 'edited'
         ? { label: '已修改', tone: 'blue' }
-        : { label: '来自游戏预设', tone: 'grey' };
+        : fallbackCommand
+          ? { label: '命令行回退', tone: 'amber' }
+          : { label: '来自游戏预设', tone: 'grey' };
 
   const selectAccountMode = (mode: string) => {
     if (mode !== 'anonymous' && mode !== 'account') {
@@ -928,7 +936,11 @@ export function DeployGameDialog({
         </div>
 
         {(game.launchWarning ?? '').trim() === '' ? null : (
-          <InlineNotice type="warning" title="启动预设提示" description={game.launchWarning} />
+          <InlineNotice
+            type="warning"
+            title={commandFallbackNotice ? '启动命令提示' : '启动预设提示'}
+            description={game.launchWarning}
+          />
         )}
 
         <TextArea
@@ -940,10 +952,20 @@ export function DeployGameDialog({
           spellCheck={false}
           autoComplete="off"
           className={styles.commandInput}
-          placeholder={linux ? './start-server.sh' : 'cmd.exe /c start-server.bat'}
+          placeholder={
+            hasDefaultCommand
+              ? '留空使用节点默认启动命令'
+              : linux
+                ? './start-server.sh'
+                : 'cmd.exe /c start-server.bat'
+          }
           validateStatus={commandTone}
-          aria-invalid={commandTone === 'error'}
-          aria-describedby="steam-deploy-command-help"
+          aria-invalid={commandIssue !== undefined}
+          aria-describedby={
+            commandIssue === undefined
+              ? 'steam-deploy-command-help'
+              : 'steam-deploy-command-issue steam-deploy-command-help'
+          }
           onChange={(value: string) => {
             setStartCommand(value);
             setError(null);
@@ -952,6 +974,7 @@ export function DeployGameDialog({
 
         {commandIssue === undefined ? null : (
           <p
+            id="steam-deploy-command-issue"
             className={commandTone === 'error' ? styles.fieldError : styles.fieldWarning}
             role={commandTone === 'error' ? 'alert' : undefined}
             aria-live="polite"
@@ -961,14 +984,15 @@ export function DeployGameDialog({
         )}
 
         <p className={pageStyles.fieldDesc} id="steam-deploy-command-help">
-          按空白与单双引号拆分程序和参数，不隐式经过 Shell；需要管道或{' '}
+          可直接改写；留空提交时由后端使用当前节点的默认命令，旧后端没有默认命令时仍需填写。
+          启动时按空白与单双引号拆分程序和参数，不隐式经过 Shell；需要管道或{' '}
           <span className={pageStyles.mono}>&&</span> 时显式写{' '}
           <span className={pageStyles.mono}>{linux ? 'bash -lc' : 'cmd.exe /c'}</span>。
           命令只用于部署完成后实例的启动，SteamCMD 的下载参数不受影响。
         </p>
         <p className={pageStyles.fieldDesc}>
-          预设来自本页「Steam 部署清单」中该游戏的启动命令；需要整体更新清单时在面板手动执行「更新部署清单」，
-          只影响之后新建的实例。已创建实例请在实例详情的「游戏维护」或编辑入口修改启动命令。
+          需要整体更新清单时在面板手动执行「更新部署清单」，只影响之后新建的实例。
+          已创建实例请在实例详情的「编辑实例」中修改启动命令。
         </p>
       </div>
 

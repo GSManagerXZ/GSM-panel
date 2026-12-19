@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
 func TestSteamPresetsMigrationAndIsolation(t *testing.T) {
@@ -38,7 +40,7 @@ func TestSteamPresetsMigrationAndIsolation(t *testing.T) {
 		t.Fatal("迁移污染了共享内置清单")
 	}
 	if _, p, err := market.FindIn(manifest.games, "steam:Terraria", "windows"); err != nil || p.Program != "" {
-		t.Fatal("显式清空预设应要求手填", err)
+		t.Fatal("迁移应保留空预设，由面板在部署时解析默认值", err)
 	}
 	if _, p, err := market.FindIn(manifest.games, "steam:Valheim", "linux"); err != nil || p.Program != "./valheim_server.x86_64" {
 		t.Fatal("原本要手填的平台应可迁入自定义命令", err)
@@ -158,7 +160,7 @@ func TestSteamEditedCommandConcurrentIdempotency(t *testing.T) {
 }
 
 func TestSteamDeploymentRejectsInvalidCommandsBeforeDispatch(t *testing.T) {
-	for _, command := range []string{"", "   ", `"" --arg`, `"unterminated`, "server\x00argument"} {
+	for _, command := range []string{`"" --arg`, `"unterminated`, "server\x00argument"} {
 		t.Run(command, func(t *testing.T) {
 			s, w, a, req := steamFixture(t)
 			req.StartCommand = &command
@@ -177,5 +179,113 @@ func TestSteamDeploymentRejectsInvalidCommandsBeforeDispatch(t *testing.T) {
 	}
 	if err := instancewire.ValidateConfig("pty", cfg, instancewire.Caps{Modes: []string{"pty"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSteamDeploymentWithoutLaunchPreset(t *testing.T) {
+	const fixture = `{"source":{"formatVersion":1,"recordCount":2},"games":[{"key":"Fallback","name":"无预设","appId":"258550","anonymous":true,"system":["windows","linux"],"ports":[]},{"key":"Preset","name":"有预设","appId":"258551","anonymous":true,"system":["windows","linux"],"ports":[],"launchPresets":{"windows":{"program":"game.exe","args":[],"processType":"pty","architectures":["amd64"]},"linux":{"program":"./game","args":[],"processType":"docker","architectures":["amd64"]}}}]}`
+	for _, tc := range []struct{ platform, mode, input string }{
+		{"linux", store.SingleNode, " \t"},
+		{"linux", store.MultiNode, "./custom-server"},
+		{"windows", store.SingleNode, "目录默认"},
+		{"windows", store.MultiNode, ""},
+	} {
+		t.Run(tc.platform+"/"+tc.mode, func(t *testing.T) {
+			ctx := t.Context()
+			s, w, a, in := steamFixture(t)
+			in.MarketGameID = "steam:Fallback"
+			if tc.mode == store.MultiNode {
+				in.NodeID = operationID()
+				if err := s.db.AddNode(ctx, store.Node{ID: in.NodeID, Name: "第二个测试节点"}, s.now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, err := s.db.SetPanelNodeMode(ctx, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			w.c.OS = tc.platform
+			if tc.platform == "windows" {
+				w.c.Modes = []string{"pty"}
+				in.Directory = `C:\Games\Fallback`
+			}
+			w.call = func(action, _ string, payload map[string]any) (map[string]any, error) {
+				if action == "environment.get" {
+					return map[string]any{"ready": true, "platform": tc.platform, "steamcmdDirectory": `C:\Tools`, "imageId": "sha256:local", "rootLayout": tc.platform == "linux"}, nil
+				}
+				t.Fatalf("收到意外的节点动作：%s", action)
+				return nil, nil
+			}
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, market.Filename), []byte(fixture), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ConfigureSteamCatalog(dir); err != nil {
+				t.Fatal(err)
+			}
+			c, err := s.SteamCatalog(ctx, a, in.NodeID)
+			if err != nil || !c.Ready || c.NodeID != in.NodeID || len(c.Games) != 2 {
+				t.Fatal(c, err)
+			}
+			idx := slices.IndexFunc(c.Games, func(g map[string]any) bool { return g["marketGameId"] == in.MarketGameID })
+			if idx < 0 {
+				t.Fatal("无预设游戏未出现在清单", c.Games)
+			}
+			item, normal := c.Games[idx], c.Games[1-idx]
+			command := catalogString(item, "startCommand")
+			args, err := splitStartCommand(command)
+			if err != nil || len(args) == 0 || item["usesCommandLineFallback"] != true || !strings.Contains(command, steamMissingLaunchNotice) || !strings.Contains(catalogString(item, "launchWarning"), "仍可部署") {
+				t.Fatal(item, args, err)
+			}
+			if normal["usesCommandLineFallback"] != nil || normal["startCommand"] != map[string]string{"linux": "./game", "windows": "game.exe"}[tc.platform] {
+				t.Fatal("有效预设不应被替换", normal)
+			}
+			in.CatalogSHA256 = c.CatalogSHA256
+			wantCommand := command
+			switch tc.input {
+			case "目录默认":
+				in.StartCommand = &command
+			case "":
+			default:
+				in.StartCommand = &tc.input
+				if strings.TrimSpace(tc.input) != "" {
+					wantCommand = tc.input
+				}
+			}
+			w.submit = func(action, _ string, payload map[string]any) (string, error) {
+				if action != "deployment.submit" || strings.Contains(string(mustSteamJSON(t, payload)), steamMissingLaunchNotice) || strings.Contains(string(mustSteamJSON(t, payload)), "custom-server") {
+					t.Fatal("启动命令不应进入 SteamCMD 参数", payload)
+				}
+				return w.task.TaskID, nil
+			}
+			v, err := s.StartSteam(ctx, a, in)
+			if err != nil || v.Phase != "pending" || w.submits != 1 {
+				t.Fatal(v, err, w.submits)
+			}
+			w.call = func(action, _ string, payload map[string]any) (map[string]any, error) {
+				cfg, _ := payload["config"].(map[string]any)
+				if action != "instance.save" || catalogCommandForView(cfg)["startCommand"] != wantCommand {
+					t.Fatal("节点未收到所选启动命令", action, payload)
+				}
+				reply := catalogReply(catalogString(payload, "createId"), 1, payload)
+				var err error
+				w.snap, err = instancewire.DecodeSnapshot(catalogProvider(catalogString(cfg, "mode")), reply)
+				return reply, err
+			}
+			w.task.State = "succeeded"
+			w.task.Result = map[string]any{"appId": "258550", "directory": in.Directory, "accountId": nil, "completed": true}
+			if tc.platform == "linux" {
+				w.task.Result["directoryLayout"] = steamRootLayout
+			}
+			if err := s.reconcileSteam(ctx, v.OperationID); err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.SteamStatus(ctx, a, v.OperationID)
+			if err != nil || result.Phase != "succeeded" || result.InstanceID == "" || w.submits != 1 {
+				t.Fatal(result, err)
+			}
+			if saved, err := s.Detail(ctx, a, result.InstanceID); err != nil || saved.State != "stopped" || saved.Config["startCommand"] != wantCommand {
+				t.Fatal("下载和保存完成后应为停止态", saved, err)
+			}
+		})
 	}
 }

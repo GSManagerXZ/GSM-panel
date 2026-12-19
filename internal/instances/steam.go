@@ -360,14 +360,13 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 				game["branch"] = in.Branch
 				op.Branch = in.Branch
 			}
-			if in.StartCommand != nil {
+			if in.StartCommand != nil && strings.TrimSpace(*in.StartCommand) != "" {
 				p, err = steamCommandPreset(p, *in.StartCommand)
 				if err != nil {
 					return SteamView{}, err
 				}
-			}
-			if p.Program == "" {
-				return SteamView{}, catalogInvalid("该游戏没有默认启动命令，请填写实际游戏启动命令后重试")
+			} else {
+				p = steamDefaultLaunchPreset(p)
 			}
 			if op.Name == "" || len(op.Name) > 512 || strings.IndexFunc(op.Name, unicode.IsControl) >= 0 {
 				return SteamView{}, catalogInvalid("请填写有效的实例名称，不超过 512 字节")

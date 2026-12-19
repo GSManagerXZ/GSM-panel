@@ -12,9 +12,26 @@ import (
 
 const legacySteamPresetsFilename = "steam-launch-presets.json"
 
+const steamMissingLaunchNotice = "由于当前游戏缺少启动命令，您需要自行尝试在编辑实例中填写启动命令。"
+
 type steamPresetsFile struct {
 	Version int                          `json:"version"`
 	Games   map[string]map[string]string `json:"games"`
+}
+
+func steamDefaultLaunchPreset(p market.Preset) market.Preset {
+	if p.Program != "" {
+		return p
+	}
+	if p.ProcessType == "pty" {
+		// 直接使用系统解释器，不能让游戏目录里的同名程序抢先被运行。
+		p.Program = `\\?\GLOBALROOT\SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`
+		p.Args = []string{"-NoLogo", "-NoProfile", "-NoExit", "-Command", "Write-Host '" + steamMissingLaunchNotice + "'"}
+	} else {
+		p.Program = "/bin/bash"
+		p.Args = []string{"-c", "echo '" + steamMissingLaunchNotice + "'; exec /bin/bash --noprofile --norc -i"}
+	}
+	return p
 }
 
 func steamPresetCommand(p market.Preset) string {

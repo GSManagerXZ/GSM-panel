@@ -234,6 +234,10 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 		t.Fatalf("请求体必填的操作应在顶层要求 body：%v", deploy["required"])
 	}
 	steamFields := property(t, body, "properties")
+	launch := property(t, steamFields, "startCommand")
+	if member(body["required"], "startCommand") || !strings.Contains(fmt.Sprint(launch["description"]), "交互命令行") {
+		t.Fatalf("Steam 启动命令应保持可选，且说明命令行回退：%v", launch)
+	}
 	login := property(t, steamFields, "login")
 	if fmt.Sprint(property(t, property(t, login, "properties"), "mode")["enum"]) != "[anonymous account]" {
 		t.Fatalf("deploySteamGame 的 login.mode 应保留枚举：%v", login)

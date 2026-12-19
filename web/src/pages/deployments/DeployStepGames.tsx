@@ -40,8 +40,8 @@ import {
   gameModeText,
   gamePlatformsText,
   gamePortsText,
+  launchDefaultCommandOf,
   launchCommandPreview,
-  launchPresetOf,
   sanitizeDirectoryName,
   type DeployWizardStep,
   type GameLoginFilter,
@@ -315,7 +315,9 @@ export function DeployStepGames({
         <ul className={styles.gameGrid}>
           {visibleGames.map((game) => {
             const coverFailed = coverErrors[game.marketGameId] === true;
-            const presetCommand = launchPresetOf(game);
+            const defaultCommand = launchDefaultCommandOf(game);
+            const commandFallback =
+              game.usesCommandLineFallback === true && defaultCommand !== '';
             const needsAccountReminder = loginMode === 'anonymous' && !game.anonymous;
             return (
               <li key={game.marketGameId} className={styles.gameCard}>
@@ -368,10 +370,20 @@ export function DeployStepGames({
                       <dt>启动</dt>
                       <dd>
                         <span
-                          className={`${styles.commandPreview} ${pageStyles.mono}`}
-                          title={presetCommand === '' ? undefined : presetCommand}
+                          className={
+                            commandFallback
+                              ? styles.commandPreview
+                              : `${styles.commandPreview} ${pageStyles.mono}`
+                          }
+                          title={
+                            commandFallback
+                              ? '命令行回退，完整命令可在部署弹窗中查看'
+                              : defaultCommand === ''
+                                ? undefined
+                                : defaultCommand
+                          }
                         >
-                          {launchCommandPreview(presetCommand)}
+                          {commandFallback ? '默认进入命令行' : launchCommandPreview(defaultCommand)}
                         </span>
                       </dd>
                     </div>
@@ -437,7 +449,7 @@ export function DeployStepGames({
           {backLabel ?? '上一步：切换 Steam 账户'}
         </Button>
         <span className={styles.stepFooterHint}>
-          首次部署完成后实例保持停止，不会自动启动；缺少内置启动命令的条目需在部署弹窗中确认命令。
+          首次部署完成后实例保持停止，不会自动启动；启动命令会预填节点预设或命令行回退，可在部署弹窗中确认或改写。
         </span>
       </div>
 

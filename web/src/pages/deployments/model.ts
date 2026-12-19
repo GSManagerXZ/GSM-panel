@@ -492,8 +492,10 @@ export function branchSwitchTriggersValidate(
   return normalizeSteamBranch(target) !== normalizeSteamBranch(currentBranch);
 }
 
-/** 清单里的启动预设原文；缺失或只有空白都按“没有可信命令”处理 */
-export function launchPresetOf(game: Pick<SteamMarketGame, 'startCommand'>): string {
+/** 清单里的节点默认启动命令；兼容旧后端时可能为空，空值不能自动补齐 */
+export function launchDefaultCommandOf(
+  game: Pick<SteamMarketGame, 'startCommand'>,
+): string {
   return (game.startCommand ?? '').trim();
 }
 
@@ -618,31 +620,39 @@ export function instanceBranchQuery(
   return marketGameId === '' ? undefined : { marketGameId };
 }
 
-export type LaunchCommandState = 'preset' | 'edited' | 'empty';
+export type LaunchCommandState = 'default' | 'edited' | 'empty';
 
 /**
- * 编辑框相对内置预设的状态：空预设要求手填，和预设有差异表示用户已改写。
+ * 编辑框相对节点默认启动命令的状态：
+ * - default：与后端提供的默认值一致（真实预设或命令行回退）；
+ * - edited：非空且已由用户改写；
+ * - empty：留空，提交时省略字段，由后端使用节点默认值（旧后端无默认时仍需手填）。
  * 只比较去掉首尾空白后的文本，不判断命令本身能否运行。
  */
-export function launchCommandState(preset: string, draft: string): LaunchCommandState {
+export function launchCommandState(defaultCommand: string, draft: string): LaunchCommandState {
   const current = draft.trim();
   if (current === '') {
     return 'empty';
   }
-  return current === (preset ?? '').trim() ? 'preset' : 'edited';
+  return current === (defaultCommand ?? '').trim() ? 'default' : 'edited';
 }
 
-/** 清单卡片的一行预览：多行折叠成单行，过长交给 CSS 省略；空预设明确写要手填 */
-export function launchCommandPreview(preset: string): string {
-  const single = (preset ?? '').replace(/\s+/g, ' ').trim();
+/** 清单卡片的一行预览：多行折叠成单行，过长交给 CSS 省略；旧后端的空默认仍明确写要手填 */
+export function launchCommandPreview(defaultCommand: string): string {
+  const single = (defaultCommand ?? '').replace(/\s+/g, ' ').trim();
   return single === '' ? '未提供，部署时填写' : single;
 }
 
-/** 启动命令必填：空值无法在部署后启动游戏，NUL 不能进入命令文本 */
-export function validateLaunchCommand(command: string): string | undefined {
+/**
+ * 启动命令校验：节点有默认命令（真实预设或命令行回退）时允许留空，提交时省略字段；
+ * 旧后端没有默认命令时仍要求手填；非空值保留 NUL 校验。
+ */
+export function validateLaunchCommand(command: string, hasDefault = false): string | undefined {
   const value = (command ?? '').trim();
   if (value === '') {
-    return '请填写启动命令：部署完成后游戏实例用它启动，留空不能部署。';
+    return hasDefault
+      ? undefined
+      : '请填写启动命令：当前节点没有可用的默认启动命令，部署完成后游戏实例需要用它启动。';
   }
   if (value.includes('\0')) {
     return '启动命令不能包含空字符。';
@@ -749,7 +759,13 @@ export interface DeploymentDraftInput {
   nodeId: string;
   game: Pick<
     SteamMarketGame,
-    'marketGameId' | 'name' | 'anonymous' | 'mode' | 'networkModes' | 'defaultNetworkMode'
+    | 'marketGameId'
+    | 'name'
+    | 'anonymous'
+    | 'mode'
+    | 'networkModes'
+    | 'defaultNetworkMode'
+    | 'startCommand'
   >;
   name: string;
   directory: string;
@@ -766,7 +782,7 @@ export interface DeploymentDraftInput {
   /** 提交时的正式模式与预览语境，只用于网络默认与校验 */
   deploymentMode?: PanelNodeMode;
   preview?: boolean;
-  /** 部署后游戏实例的启动命令；必填非空，默认取所选游戏的内置预设 */
+  /** 用户当前编辑的启动命令；留空时若节点有默认命令则省略提交，旧后端无默认时仍需填写 */
   startCommand: string;
   /** 可选 Steam 公开分支名称；省略表示默认主线并兼容旧节点 */
   branch?: string;
@@ -815,7 +831,10 @@ export function validateDeploymentDraft(input: DeploymentDraftInput): string | u
   if (branchError !== undefined) {
     return branchError;
   }
-  return validateLaunchCommand(input.startCommand);
+  return validateLaunchCommand(
+    input.startCommand,
+    launchDefaultCommandOf(input.game) !== '',
+  );
 }
 
 export interface DeploymentBuildResult {
@@ -845,10 +864,13 @@ export function buildDeploymentInput(
     marketGameId: input.game.marketGameId,
     name: input.name.trim(),
     directory,
-    // 编辑后的命令始终随请求提交；后端只把它用作最终实例的启动命令
-    startCommand: input.startCommand.trim(),
     login,
   };
+  // 改写后的非空命令显式提交；留空时省略字段，由后端按目标节点的默认命令处理
+  const startCommand = input.startCommand.trim();
+  if (startCommand !== '') {
+    payload.startCommand = startCommand;
+  }
   // Docker 必须显式提交网络类型：优先用户选择，其次该语境默认；旧节点提交 bridge 由后端转为隐式桥接
   if (input.game.mode === 'docker') {
     const decision = deployNetworkModeDecision(input.game, {

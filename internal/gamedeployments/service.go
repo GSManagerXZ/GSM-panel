@@ -104,7 +104,7 @@ func Parse(data []byte) ([]Game, error) {
 			}
 		}
 	}
-	// 清单平台决定收录范围；源缺启动命令时由部署表单明确要求填写。
+	// 清单平台决定收录范围；源缺启动命令时由面板提供命令行回退。
 	for i := range file.Games {
 		g := &file.Games[i]
 		for _, platform := range g.System {

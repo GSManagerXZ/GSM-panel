@@ -404,3 +404,49 @@ test('旧节点提交 bridge 由后端转换，Web 仍显式带字段', () => {
   const built = buildDeploymentInput({ ...draft, requestId: 'req-5', game: legacy });
   assert.equal(built.payload.networkMode, 'bridge');
 });
+
+test('单节点与多节点共用默认启动命令：留空省略、改写显式提交', () => {
+  const presetGame = dockerGame({ startCommand: './start.sh' });
+  const fallbackGame = dockerGame({
+    startCommand: 'bash -lc "exec ./start.sh"',
+    usesCommandLineFallback: true,
+  });
+  for (const deploymentMode of ['single', 'multi']) {
+    for (const game of [presetGame, fallbackGame]) {
+      const draft = baseDraft(game, {
+        startCommand: '  ',
+        deploymentMode,
+        networkMode: 'bridge',
+      });
+      assert.equal(validateDeploymentDraft(draft), undefined);
+      const built = buildDeploymentInput({
+        ...draft,
+        requestId: `req-default-${deploymentMode}`,
+        game,
+      });
+      assert.equal(built.error, undefined);
+      assert.equal('startCommand' in (built.payload ?? {}), false);
+    }
+
+    const custom = baseDraft(presetGame, {
+      startCommand: '  ./custom-start.sh --port 8211  ',
+      deploymentMode,
+      networkMode: 'bridge',
+    });
+    const builtCustom = buildDeploymentInput({
+      ...custom,
+      requestId: `req-custom-${deploymentMode}`,
+      game: presetGame,
+    });
+    assert.equal(builtCustom.payload?.startCommand, './custom-start.sh --port 8211');
+
+    const nul = buildDeploymentInput({
+      ...custom,
+      requestId: `req-nul-${deploymentMode}`,
+      game: presetGame,
+      startCommand: './custom-start.sh\0',
+    });
+    assert.match(nul.error ?? '', /空字符/);
+    assert.equal(nul.payload, undefined);
+  }
+});

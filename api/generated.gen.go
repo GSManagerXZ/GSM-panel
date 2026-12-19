@@ -6378,7 +6378,7 @@ type SteamDeploymentCatalog struct {
 	// DisableSteamcmdSelfUpdate 目标节点 Steam 部署插件的禁用 SteamCMD 自身更新设置。旧插件不报告时省略；为 false 表示明确不应用该限制。是否可执行仍以 ready 和 blockers 为准。
 	DisableSteamcmdSelfUpdate *bool `json:"disableSteamcmdSelfUpdate,omitempty"`
 
-	// Games 列出清单支持目标平台且节点运行能力匹配的全部游戏；缺默认命令时需在部署前手填，导入不代表实际运行已验证。
+	// Games 列出清单支持目标平台且节点运行能力匹配的全部游戏；缺少游戏启动预设时仍可部署，导入不代表实际运行已验证。
 	Games []SteamMarketGame `json:"games"`
 
 	// NodeId 已选目标节点的稳定编号。
@@ -6471,7 +6471,7 @@ type SteamDeploymentInput struct {
 	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
 	RequestId string `json:"requestId"`
 
-	// StartCommand 最终游戏实例的启动命令；可编辑，省略使用当前平台预设，显式空值拒绝。按空白及单双引号解析程序与参数，不隐式经过 Shell；不改变 SteamCMD 安装参数。
+	// StartCommand 最终实例的启动命令；省略或留空使用当前平台的游戏预设，缺少预设时使用交互命令行。非空按空白及单双引号解析程序与参数，不隐式经过 Shell；不改变 SteamCMD 安装参数。
 	StartCommand *string `json:"startCommand,omitempty"`
 }
 
@@ -6546,7 +6546,7 @@ type SteamMarketGame struct {
 		Protocol SteamMarketGamePortsProtocol `json:"protocol"`
 	} `json:"ports"`
 
-	// StartCommand 当前平台预置的最终游戏启动命令，空字符串表示需要部署时手填。
+	// StartCommand 当前平台默认的实例启动命令；缺少游戏预设时为交互命令行。
 	StartCommand string `json:"startCommand"`
 
 	// StoreAppId Steam 商店应用编号，不用于安装。
@@ -6554,6 +6554,9 @@ type SteamMarketGame struct {
 
 	// StoreUrl Steam 商店链接。
 	StoreUrl *string `json:"storeUrl,omitempty"`
+
+	// UsesCommandLineFallback 为 true 时默认命令只输出缺少游戏启动命令的提示并进入交互命令行，不启动游戏；有游戏预设时省略。
+	UsesCommandLineFallback *bool `json:"usesCommandLineFallback,omitempty"`
 }
 
 // SteamMarketGameMode 当前平台的运行方式：Windows PTY，Linux Docker。

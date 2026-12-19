@@ -49,7 +49,7 @@ import {
   isValidSteamBranch,
   launchCommandPreview,
   launchCommandState,
-  launchPresetOf,
+  launchDefaultCommandOf,
   maintenanceActionMeta,
   maintenanceBlockers,
   maintenanceConfirmError,
@@ -194,28 +194,43 @@ test('清单条目的端口、平台、登录与运行方式文案', () => {
   assert.equal(gameModeText(''), '未返回运行方式');
 });
 
-test('启动命令预设：空预设要求手填，改写后按新命令提交', () => {
-  assert.equal(launchPresetOf({ startCommand: '  bash run.sh  ' }), 'bash run.sh');
-  assert.equal(launchPresetOf({ startCommand: '' }), '');
-  assert.equal(launchPresetOf({}), '');
-  // 预设状态只比较去掉首尾空白后的文本
-  assert.equal(launchCommandState('bash run.sh', 'bash run.sh'), 'preset');
-  assert.equal(launchCommandState('bash run.sh', '  bash run.sh  '), 'preset');
+test('启动命令默认值：回退标记、留空与 NUL 校验', () => {
+  assert.equal(launchDefaultCommandOf({ startCommand: '  bash run.sh  ' }), 'bash run.sh');
+  assert.equal(launchDefaultCommandOf({ startCommand: '' }), '');
+  assert.equal(launchDefaultCommandOf({}), '');
+  assert.equal(
+    launchDefaultCommandOf({
+      startCommand: '  bash -lc "exec ./run.sh"  ',
+      usesCommandLineFallback: true,
+    }),
+    'bash -lc "exec ./run.sh"',
+  );
+  // 默认状态只比较去掉首尾空白后的文本
+  assert.equal(launchCommandState('bash run.sh', 'bash run.sh'), 'default');
+  assert.equal(launchCommandState('bash run.sh', '  bash run.sh  '), 'default');
   assert.equal(launchCommandState('bash run.sh', 'bash run.sh --port 7777'), 'edited');
   assert.equal(launchCommandState('', 'bash run.sh'), 'edited');
   assert.equal(launchCommandState('bash run.sh', '   '), 'empty');
-  // 卡片预览折叠成一行；空预设明确写要手填，不猜命令
+  // 卡片预览折叠成一行；非空回退命令照常预览，旧后端的空默认才提示手填
   assert.equal(launchCommandPreview('bash\n  start-server.sh'), 'bash start-server.sh');
+  assert.equal(
+    launchCommandPreview('bash -lc "exec ./start-server.sh"'),
+    'bash -lc "exec ./start-server.sh"',
+  );
   assert.equal(launchCommandPreview('  '), '未提供，部署时填写');
   assert.equal(launchCommandPreview(''), '未提供，部署时填写');
-  // 必填与空字符
+  // 节点有默认命令时留空可提交；旧后端无默认仍要求手填；NUL 始终拦下
+  assert.equal(validateLaunchCommand('', true), undefined);
+  assert.equal(validateLaunchCommand('   ', true), undefined);
+  assert.equal(validateLaunchCommand('bash run.sh', false), undefined);
   assert.match(validateLaunchCommand(''), /请填写启动命令/);
   assert.match(validateLaunchCommand('   '), /请填写启动命令/);
   assert.match(validateLaunchCommand('bash run.sh\0'), /空字符/);
+  assert.match(validateLaunchCommand('bash run.sh\0', true), /空字符/);
   assert.equal(validateLaunchCommand('bash run.sh'), undefined);
 });
 
-test('部署载荷与指纹包含编辑后的启动命令', () => {
+test('部署载荷与指纹：留空省略启动命令，非空提交改写值', () => {
   const base = {
     requestId: 'req-1',
     nodeId: 'node-1',
@@ -230,12 +245,34 @@ test('部署载荷与指纹包含编辑后的启动命令', () => {
   };
   const built = buildDeploymentInput(base);
   assert.equal(built.payload?.startCommand, 'bash start-server.sh --port 7777');
-  // 空预设不是错误：用户填写命令后照常提交，命令内容以用户输入为准
+  // 旧后端空默认也不阻止用户自己填写命令，命令内容以用户输入为准
   assert.equal(buildDeploymentInput({ ...base, game: GAME }).payload?.startCommand, built.payload?.startCommand);
-  // 空命令不生成载荷
-  const blank = buildDeploymentInput({ ...base, startCommand: '  ' });
-  assert.match(blank.error ?? '', /请填写启动命令/);
-  assert.equal(blank.payload, undefined);
+  // 预设非空或命令行回退时：留空/纯空白都生成载荷并省略 startCommand，由后端取节点默认
+  const blank = buildDeploymentInput({ ...base, game: GAME, startCommand: '  ' });
+  assert.equal(blank.error, undefined);
+  assert.equal(blank.payload?.startCommand, undefined);
+  assert.equal('startCommand' in (blank.payload ?? {}), false);
+  const fallbackGame = {
+    ...GAME,
+    startCommand: 'bash -lc "exec ./start-server.sh"',
+    usesCommandLineFallback: true,
+  };
+  const omitted = buildDeploymentInput({ ...base, game: fallbackGame, startCommand: '' });
+  assert.equal(omitted.error, undefined);
+  assert.equal(omitted.payload?.startCommand, undefined);
+  assert.equal('startCommand' in (omitted.payload ?? {}), false);
+  // 旧后端没有默认命令时不伪造空命令，也不允许跳过手填
+  const legacy = buildDeploymentInput({
+    ...base,
+    game: { ...GAME, startCommand: '' },
+    startCommand: '  ',
+  });
+  assert.match(legacy.error ?? '', /请填写启动命令/);
+  assert.equal(legacy.payload, undefined);
+  // 显式改写含 NUL 仍不能生成载荷
+  const nul = buildDeploymentInput({ ...base, startCommand: 'bash run.sh\0' });
+  assert.match(nul.error ?? '', /空字符/);
+  assert.equal(nul.payload, undefined);
   const fingerprint = deploymentFingerprint(built.payload);
   assert.equal(fingerprint, deploymentFingerprint({ ...built.payload, requestId: 'req-2' }));
   // 换命令必须换新请求号：指纹不同
@@ -433,7 +470,13 @@ test('部署草稿校验：名称、目录与账号选择', () => {
   };
   assert.equal(validateDeploymentDraft(base), undefined);
   assert.match(validateDeploymentDraft({ ...base, name: '  ' }), /实例名称/);
-  assert.match(validateDeploymentDraft({ ...base, startCommand: '  ' }), /启动命令/);
+  // 节点有默认命令时清空不阻止部署；旧后端空默认仍要求手填；显式命令保留 NUL 校验
+  assert.equal(validateDeploymentDraft({ ...base, startCommand: '  ' }), undefined);
+  assert.match(
+    validateDeploymentDraft({ ...base, game: { ...GAME, startCommand: '' }, startCommand: '  ' }),
+    /请填写启动命令/,
+  );
+  assert.match(validateDeploymentDraft({ ...base, startCommand: 'bash run.sh\0' }), /空字符/);
   assert.match(validateDeploymentDraft({ ...base, directory: 'relative' }), /绝对路径/);
   assert.match(
     validateDeploymentDraft({ ...base, loginMode: 'account', accountId: ' ' }),
@@ -880,17 +923,31 @@ test('部署弹窗不因建议目录后台刷新而重置已编辑草稿', () =>
   // 编辑命令后清掉旧错误提示，提交草稿里带当前命令、网络类型与平台
   assert.match(source, /setStartCommand\(value\);[\s\S]*?setError\(null\);/);
   assert.match(source, /startCommand,\r?\n\s+networkMode:[\s\S]*?\r?\n\s+nodeOs:/);
-  // 预设状态只说明来源，不声称已验证；指向当前清单面板与实例详情，不再指向已废弃的预设文件
-  assert.match(source, /来自游戏预设/);
+  // 预设/命令行回退来源由现有状态内联标注，不声称已验证；只指向编辑实例入口
+  assert.match(source, /game\.usesCommandLineFallback === true/);
+  assert.match(source, /label: '命令行回退'/);
+  assert.match(source, /label: '留空用默认'/);
+  assert.match(source, /label: '需手填'/);
+  assert.match(source, /'启动命令提示' : '启动预设提示'/);
   assert.doesNotMatch(source, /steam-launch-presets\.json/);
-  assert.match(source, /「Steam 部署清单」/);
+  assert.doesNotMatch(source, /默认命令来自本页/);
   assert.match(source, /「更新部署清单」/);
-  assert.match(source, /已创建实例请在实例详情的「游戏维护」或编辑入口修改启动命令/);
+  assert.match(source, /已创建实例请在实例详情的「编辑实例」中修改启动命令/);
+  assert.doesNotMatch(source, /游戏维护/);
   // 部署校验沿用目录页确认过的平台，避免节点 OS 缺失时把 Linux 当 Windows 拦下
   assert.match(
     source,
     /nodeOs: \(catalog\.platform \?\? ''\)\.trim\(\) === '' \? node\.os : catalog\.platform/,
   );
+});
+
+test('部署卡片对命令行回退只显示短提示，不展示冗长命令', () => {
+  const source = readFileSync(
+    new URL('../src/pages/deployments/DeployStepGames.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /commandFallback \? '默认进入命令行' : launchCommandPreview\(defaultCommand\)/);
+  assert.match(source, /\? '命令行回退，完整命令可在部署弹窗中查看'/);
 });
 
 test('部署相关实例状态词：部署中与部署失败', () => {
