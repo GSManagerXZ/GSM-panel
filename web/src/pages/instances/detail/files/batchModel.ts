@@ -62,6 +62,8 @@ export interface BatchRequest {
   items: BatchItem[];
   preview?: true;
   decisions?: BatchDecision[];
+  /** 同一轮上传批次的原编号；仅执行阶段携带，预检不带 */
+  batchId?: string;
 }
 
 const RECEIPT_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'completed', 'failed', 'needsReview']);
@@ -124,6 +126,8 @@ export function archiveFormatAllowed(action: 'archive' | 'extract', format: stri
  */
 export function batchRequestError(request: BatchRequest): string | null {
   if (!uuidV4(request.requestId)) return '操作编号必须是 UUID v4';
+  if (request.batchId !== undefined && !uuidV4(request.batchId)) return '批次编号必须是 UUID v4';
+  if (request.preview && request.batchId !== undefined) return '预检不能携带批次编号';
   const { action, items } = request;
   const conflictAware = action === 'copy' || action === 'move' || action === 'extract';
   const upload = action === 'upload';
@@ -154,7 +158,7 @@ export function batchRequestError(request: BatchRequest): string | null {
       const target = item.target ?? '';
       if (
         item.kind !== undefined ||
-        targets.has(target) ||
+        (targets.has(target) && action !== 'extract') ||
         !relativePath(target, action === 'extract') ||
         item.path === target ||
         target.startsWith(`${item.path}/`)
@@ -444,8 +448,9 @@ export function archiveBaseName(name: string): string {
 }
 
 /**
- * 批量解压的默认目标目录名（相对当前目录）：每个压缩包各自一个子目录，本批内重名时顺延为「名称-2」等。
- * 当前目录已有同名目录时仍以它为默认目标，由节点预检核对包内同名条目；用户可在提交前逐项修改。
+ * 输入留空时的解压目录名（相对当前目录）：每个压缩包各自一个以包名命名的子目录，
+ * 本批内重名时顺延为「名称-2」等。当前目录已有同名目录时仍以它为默认目标，
+ * 由节点预检核对包内同名条目；用户可在提交前逐项修改。
  */
 export function defaultExtractTargets(names: string[]): string[] {
   const used = new Set<string>();
@@ -456,6 +461,48 @@ export function defaultExtractTargets(names: string[]): string[] {
     used.add(candidate);
     return candidate;
   });
+}
+
+/** 解压输入相对当前目录的路径解析；空白由调用方按压缩包名回退 */
+function parseExtractRelative(input: string): { path: string } | { error: string } {
+  const text = input.trim();
+  if (text.startsWith('/')) return { error: '解压目标须为当前目录下的相对路径，不能以斜杠开头。' };
+  if (text.length > 4096 || /[\\:\u0000-\u001f\u007f-\u009f]/.test(text)) {
+    return { error: '解压目标不能包含反斜杠、冒号或控制字符。' };
+  }
+  const parts: string[] = [];
+  for (const part of text.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') return { error: '解压目标不能包含上级目录（..）。' };
+    parts.push(part);
+  }
+  return { path: parts.join('/') };
+}
+
+/**
+ * 把解压输入解析为实例相对目标路径（当前目录就是根时为 ''）：
+ * - 只写 './' 或 '.'：解压到当前目录；
+ * - 写目录名或相对路径：相对当前目录直接解到该目标，不再自动套一层包名目录；
+ * - 空白：按压缩包名（autoName）在当前目录新建目录；
+ * 目标只在这里拼接一次，不接受绝对路径、上级目录、反斜杠、冒号或控制字符。
+ */
+export function resolveExtractTarget(directory: string, input: string, autoName: string): { target: string } | { error: string } {
+  const text = input.trim();
+  let relative: string;
+  if (text === '') {
+    const auto = autoName.trim();
+    if (auto === '' || auto.startsWith('/') || auto.includes('\\') || !relativePath(auto)) {
+      return { error: '压缩包名无法生成合法目录名，请填写相对当前目录的解压目标。' };
+    }
+    relative = auto;
+  } else {
+    const parsed = parseExtractRelative(text);
+    if ('error' in parsed) return parsed;
+    relative = parsed.path;
+  }
+  const target = relative === '' ? directory : joinPath(directory, relative);
+  if (!relativePath(target, true)) return { error: '解压目标超出实例目录或包含不支持的路径。' };
+  return { target };
 }
 
 export function deleteItems(entries: FileEntry[], directory: string): BatchItem[] {
@@ -486,16 +533,22 @@ export function archiveItems(entries: FileEntry[], directory: string, format: Ar
 }
 
 /**
- * 解压条目。targets 是相对当前目录的目标目录名，只在这里拼接一次：
- * 留空表示解压到当前目录，提交的是当前目录的实例内路径（当前目录就是实例根时才为空字符串，
- * 后端把空字符串解释为实例根）；已存在的同名目录由预检核对包内条目。
+ * 解压条目。inputs 是用户按当前目录填写的目标输入，只在这里统一解析并拼接一次：
+ * './' 或 '.' 解到当前目录；目录名或相对路径直接解到该目标；只有留空才按包名自动建目录
+ * （本批内重名时沿用 defaultExtractTargets 的「名称-2」顺延）。当前目录是实例根时提交 ''。
  */
 export function extractItems(archives: FileEntry[], directory: string, targets: string[]): BatchItem[] {
+  const autoNames = defaultExtractTargets(archives.map((entry) => entry.name));
   return archives.flatMap((entry, index) => {
     const format = entry.kind === 'file' ? archiveFormatForName(entry.name) : undefined;
     if (!format) return [];
-    const name = targets[index] ?? '';
-    return [{ path: joinPath(directory, entry.name), target: name === '' ? directory : joinPath(directory, name), format }];
+    const resolved = resolveExtractTarget(
+      directory,
+      targets[index] ?? '',
+      autoNames[index] ?? (archiveBaseName(entry.name) || entry.name),
+    );
+    if ('error' in resolved) throw new Error(resolved.error);
+    return [{ path: joinPath(directory, entry.name), target: resolved.target, format }];
   });
 }
 
@@ -514,6 +567,11 @@ export interface ClickModifiers {
 }
 
 export const EMPTY_SELECTION: SelectionState = { selected: [], anchor: null };
+
+/** 多选（两项及以上）时隐藏右侧单文件预览和单项操作按钮；回到一项或清空后恢复 */
+export function multiSelectActive(capable: boolean, selectedCount: number): boolean {
+  return capable && selectedCount > 1;
+}
 
 export function selectableEntry(entry: Pick<FileEntry, 'kind'>): boolean {
   return entry.kind === 'file' || entry.kind === 'directory';

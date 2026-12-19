@@ -4,7 +4,7 @@
  */
 import { relativePath } from './batchModel.ts';
 import { joinPath } from './model.ts';
-import { entriesFromFiles, type UploadEntry } from './uploadModel.ts';
+import { MAX_UPLOAD_FILES, entriesFromFiles, uploadLimitExceededMessage, type UploadEntry } from './uploadModel.ts';
 
 export interface EntryLike {
   name: string;
@@ -24,9 +24,22 @@ export interface CollectedEntry {
   file?: File;
 }
 
+export interface DropCollectBudget {
+  /** 已遇到的实际文件数（目录不计） */
+  files: number;
+  limit: number;
+  /** 已超过上限：停止继续读取目录树 */
+  exceeded: boolean;
+}
+
+export function dropCollectBudget(limit = MAX_UPLOAD_FILES): DropCollectBudget {
+  return { files: 0, limit, exceeded: false };
+}
+
 /**
  * 递归收集一个拖入条目。读取失败的文件或目录不包含并记一条说明；
  * 空目录也保留为目录项，浏览器读不到的内容不会被凭空补上。
+ * 传入 budget 时按实际文件计数：遇到第 limit+1 个实际文件立即停止本次落批读取。
  */
 export async function collectEntryTree<E extends EntryLike>(
   entry: E,
@@ -34,9 +47,18 @@ export async function collectEntryTree<E extends EntryLike>(
   io: TreeIo<E>,
   out: CollectedEntry[],
   notes: string[],
+  budget?: DropCollectBudget,
 ): Promise<void> {
+  if (budget?.exceeded) return;
   const relative = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
   if (entry.isFile) {
+    if (budget) {
+      budget.files += 1;
+      if (budget.files > budget.limit) {
+        budget.exceeded = true;
+        return;
+      }
+    }
     try {
       out.push({ kind: 'file', relativePath: relative, file: await io.file(entry) });
     } catch {
@@ -52,17 +74,22 @@ export async function collectEntryTree<E extends EntryLike>(
   const seen = new Set<string>();
   try {
     for (;;) {
+      if (budget?.exceeded) break;
       const batch = await io.children(entry);
       // 只处理尚未见过的子项：读尽时返回空数组；实现异常反复返回同一批时也不会无限累积
       const fresh = batch.filter((child) => !seen.has(child.name));
       if (fresh.length === 0) break;
       for (const child of fresh) seen.add(child.name);
-      for (const child of fresh) await collectEntryTree(child, relative, io, nested, notes);
+      for (const child of fresh) {
+        if (budget?.exceeded) break;
+        await collectEntryTree(child, relative, io, nested, notes, budget);
+      }
     }
   } catch {
     notes.push(`「${relative}」的目录内容读取失败，整个目录未包含`);
     return;
   }
+  if (budget?.exceeded) return;
   out.push({ kind: 'directory', relativePath: relative }, ...nested);
 }
 
@@ -99,7 +126,7 @@ export function browserTreeIo(): TreeIo<FileSystemEntry> {
 export async function readDroppedEntries(
   transfer: DataTransfer,
   directory: string,
-): Promise<{ entries: UploadEntry[]; notes: string[] }> {
+): Promise<{ entries: UploadEntry[]; notes: string[]; overLimit?: string }> {
   const notes: string[] = [];
   // 事件结束后浏览器会清空 DataTransfer：先同步取出条目与文件
   const items = Array.from(transfer.items ?? []);
@@ -113,7 +140,15 @@ export async function readDroppedEntries(
     if (roots.length > 0) {
       const collected: CollectedEntry[] = [];
       const io = browserTreeIo();
-      for (const root of roots) await collectEntryTree(root, '', io, collected, notes);
+      const budget = dropCollectBudget();
+      for (const root of roots) {
+        if (budget.exceeded) break;
+        await collectEntryTree(root, '', io, collected, notes, budget);
+      }
+      if (budget.exceeded) {
+        const message = uploadLimitExceededMessage();
+        return { entries: [], notes: [message], overLimit: message };
+      }
       const entries: UploadEntry[] = [];
       for (const item of collected) {
         const path = joinPath(directory, item.relativePath);

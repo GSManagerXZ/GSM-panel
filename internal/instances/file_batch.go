@@ -88,9 +88,9 @@ func (in FileOperationInput) batchParams() (map[string]any, bool, error) {
 			}
 			p["kind"] = item.Kind
 		} else {
-			if item.Kind != "" || targets[item.Target] || !filePath(item.Target, in.Action == "extract") ||
+			if item.Kind != "" || in.Action != "extract" && targets[item.Target] || !filePath(item.Target, in.Action == "extract") ||
 				item.Path == item.Target || strings.HasPrefix(item.Target, item.Path+"/") {
-				return invalid("批量目标须为不重复的实例内相对路径，不能是源或其子路径")
+				return invalid("批量目标须为实例内相对路径，不能是源或其子路径；只有解压允许共用目标目录")
 			}
 			targets[item.Target] = true
 			p["target"] = item.Target

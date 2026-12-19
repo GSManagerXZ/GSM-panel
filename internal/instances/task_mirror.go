@@ -161,7 +161,7 @@ func fileOperationTaskUpdate(r fileReceipt) *store.ExternalTaskUpdate {
 }
 
 func (s *Service) syncFileTransferTask(ctx context.Context, r fileReceipt) {
-	if r.TransferState == nil {
+	if r.TransferState == nil || r.UploadBatchID != "" {
 		return
 	}
 	taskType := "instance-file.upload"

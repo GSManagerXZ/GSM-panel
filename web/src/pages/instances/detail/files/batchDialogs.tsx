@@ -2,7 +2,7 @@
  * 批量操作的弹窗：归档提示、冲突决策、执行结果、上传清单、上传冲突与上传进度。
  * 只负责呈现与收集输入；请求、决策与结果判断都在纯逻辑模块里。
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, Input, Modal, Radio, RadioGroup, Tag } from '@douyinfe/semi-ui';
 import {
   batchActionLabel,
@@ -11,7 +11,7 @@ import {
   outcomeMeta,
   outcomeRows,
   receiptMeta,
-  relativePath,
+  resolveExtractTarget,
   undecidedConflicts,
   type BatchAction,
   type BatchConflict,
@@ -25,6 +25,7 @@ import { lateConflicts } from './batchFlow';
 import { joinPath, type ArchiveFormat, type FileEntry } from './model';
 import { uploadBatchSummary, uploadStateMeta, type UploadBatch } from './uploadFlow';
 import {
+  MAX_UPLOAD_FILES,
   undecidedUploadGroups,
   uploadGroupStatus,
   type UploadChoice,
@@ -67,16 +68,27 @@ export function BatchPromptModal({
     if (!prompt) return;
     setFormat('zip');
     setError('');
-    setTargets(prompt.action === 'extract' ? defaultExtractTargets(prompt.entries.map((entry) => entry.name)) : []);
+    setTargets(prompt.action === 'extract' ? prompt.entries.map(() => '') : []);
   }, [prompt]);
 
-  const invalidTarget = targets.findIndex((name) => !relativePath(joinPath(directory, name), true));
+  const extractAutoNames = useMemo(
+    () => (prompt?.action === 'extract' ? defaultExtractTargets(prompt.entries.map((entry) => entry.name)) : []),
+    [prompt],
+  );
+  const targetErrors =
+    prompt?.action === 'extract'
+      ? prompt.entries.map((entry, index) => {
+          const resolved = resolveExtractTarget(directory, targets[index] ?? '', extractAutoNames[index] ?? entry.name);
+          return 'error' in resolved ? resolved.error : '';
+        })
+      : [];
+  const invalidTarget = targetErrors.findIndex(Boolean);
   const title =
     prompt?.action === 'archive' ? '批量压缩' : prompt?.action === 'extract' ? '批量解压' : '确认批量删除';
   const submit = () => {
     if (!prompt) return;
     if (prompt.action === 'extract' && invalidTarget >= 0) {
-      setError(`「${prompt.entries[invalidTarget]?.name ?? ''}」的目标目录名无效：须为实例内的相对路径，不能包含上级目录。`);
+      setError(`「${prompt.entries[invalidTarget]?.name ?? ''}」的解压目标无效：${targetErrors[invalidTarget]}`);
       return;
     }
     onSubmit(prompt.action, prompt.action === 'archive' ? { format } : prompt.action === 'extract' ? { targets } : {});
@@ -151,7 +163,7 @@ export function BatchPromptModal({
       {prompt?.action === 'extract' ? (
         <>
           <p className={styles.modalText}>
-            每个压缩包各自解压到一个子目录；留空表示解压到当前目录。解压不会删除压缩包，已存在的同名目录会由节点核对包内条目。
+            按当前目录填写每个压缩包的目标目录：<span className={styles.mono}>./</span> 或 <span className={styles.mono}>.</span> 表示解压到当前目录，填写目录名或相对路径会直接解到该位置，不会自动再套一层目录；只有留空才按压缩包名自动新建目录。目标父目录需已存在；解压不会删除压缩包，已存在的同名条目会先由节点核对，不会直接覆盖。
           </p>
           <ul className={styles.entryList}>
             {prompt.entries.map((entry, index) => (
@@ -161,8 +173,8 @@ export function BatchPromptModal({
                   size="small"
                   className={styles.targetInput}
                   value={targets[index] ?? ''}
-                  aria-label={`${entry.name} 的解压目标目录`}
-                  placeholder="留空：解压到当前目录…"
+                  aria-label={`${entry.name} 的解压目标目录（相对当前目录）`}
+                  placeholder="留空：按压缩包名建目录；./ 或 .：当前目录"
                   showClear
                   onChange={(value) =>
                     setTargets((current) => current.map((item, position) => (position === index ? value : item)))
@@ -463,7 +475,7 @@ export function UploadStageModal({
     >
       <p className={styles.modalText}>
         文件按所选目录的真实层级合入当前目录「{directory === '' ? '工作目录' : directory}」；已有同名目录正常合并，同名文件会在上传前逐项确认。
-        多个文件夹可以分多次选择加入同一份清单，也可以一次拖入多个文件和目录。
+        多个文件夹可以分多次选择加入同一份清单，也可以一次拖入多个文件和目录；一次上传合计最多 {MAX_UPLOAD_FILES} 个实际文件（目录不计），超出时请先压缩再上传。
       </p>
       {stage.notes.length > 0 ? (
         <ul className={styles.noteList} role="status">
@@ -664,6 +676,9 @@ export function UploadProgressModal({
         {done
           ? '上传已结束。待核查的条目请按票据编号核对，不会自动重传。'
           : '正在上传。关闭窗口会停止后续文件；已签票的文件只按原票据核对，不会重传。'}
+      </p>
+      <p className={styles.modalHint}>
+        批次编号：<span className={styles.mono}>{batch.id}</span>
       </p>
       <ul className={styles.entryList}>
         {shown.map((item) => {

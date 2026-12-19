@@ -24,6 +24,7 @@ import {
   extractItems,
   isTerminalStatus,
   legacyOperations,
+  multiSelectActive,
   outcomeCounts,
   outcomeMeta,
   outcomeRows,
@@ -32,6 +33,7 @@ import {
   pruneSelection,
   receiptMeta,
   relativePath,
+  resolveExtractTarget,
   setAllVisible,
   toggleSelection,
   undecidedConflicts,
@@ -104,11 +106,45 @@ test('批量请求校验与后端规则一致：上限、唯一、类型、格�
   assert.match(batchRequestError(request({ action: 'archive', items: [{ path: 'a', target: 'a.rar', format: 'rar' }] })), /归档格式/);
   assert.equal(batchRequestError(request({ action: 'extract', items: [{ path: 'a.rar', target: 'a', format: 'rar' }] })), null);
   assert.equal(batchRequestError(request({ action: 'extract', items: [{ path: 'a.zip', target: '', format: 'zip' }] })), null);
+  // 解压允许同一批多个压缩包解到同一目标（例如都显式填 ./）
+  assert.equal(
+    batchRequestError(request({
+      action: 'extract',
+      items: [
+        { path: 'a.zip', target: 'sub', format: 'zip' },
+        { path: 'b.zip', target: 'sub', format: 'zip' },
+      ],
+    })),
+    null,
+  );
+  assert.equal(
+    batchRequestError(request({
+      action: 'extract',
+      items: [
+        { path: 'a.zip', target: '', format: 'zip' },
+        { path: 'b.zip', target: '', format: 'zip' },
+      ],
+    })),
+    null,
+  );
+  assert.match(batchRequestError(request({ action: 'extract', items: [{ path: 'a.zip', target: 'a/../b', format: 'zip' }] })), /相对路径/);
   assert.match(batchRequestError(request({ action: 'extract', items: [{ path: 'a.zip', target: 'a', format: 'rar.zip' }] })), /归档格式/);
 
   assert.equal(batchRequestError(request({ action: 'upload', preview: true, items: [{ path: 'a', kind: 'file' }, { path: 'd', kind: 'directory' }] })), null);
   assert.match(batchRequestError(request({ action: 'upload', items: [{ path: 'a', kind: 'file' }] })), /只接受目录/);
   assert.equal(batchRequestError(request({ action: 'upload', items: [{ path: 'd', kind: 'directory' }] })), null);
+  assert.equal(
+    batchRequestError(request({ action: 'upload', batchId: ID, items: [{ path: 'd', kind: 'directory' }] })),
+    null,
+  );
+  assert.match(
+    batchRequestError(request({ action: 'upload', preview: true, batchId: ID, items: [{ path: 'd', kind: 'directory' }] })),
+    /预检不能携带批次编号/,
+  );
+  assert.match(
+    batchRequestError(request({ action: 'upload', batchId: 'bad', items: [{ path: 'd', kind: 'directory' }] })),
+    /批次编号/,
+  );
   assert.match(batchRequestError(request({ action: 'upload', preview: true, items: [{ path: 'a' }] })), /文件或目录/);
   assert.match(batchRequestError(request({ action: 'create', items: [{ path: 'a', target: 'b' }] })), /不支持/);
 });
@@ -299,7 +335,7 @@ test('粘贴排除同目录与源内部目标；剪切板只清除已确认成�
   assert.deepEqual(clipboardAfterMove(clipboard, items, all).items, []);
 });
 
-test('压缩沿用单项命名；解压默认每个压缩包各自子目录，目标只拼接一次', () => {
+test('压缩沿用单项命名；解压输入相对当前目录解析，空白才按包名自动建目录', () => {
   const entries = [
     { name: 'a', kind: 'directory', size: '0' },
     { name: 'b.txt', kind: 'file', size: '1' },
@@ -319,20 +355,63 @@ test('压缩沿用单项命名；解压默认每个压缩包各自子目录，�
   assert.equal(archiveBaseName('notes.txt'), 'notes.txt');
   assert.deepEqual(defaultExtractTargets(['a.zip', 'a.7z', 'b.tar.gz', 'a-2.zip']), ['a', 'a-2', 'b', 'a-2-2']);
 
+  // 目标相对当前目录：./ 或 . 是当前目录；目录名/相对路径直接定位；只拼接一次
+  assert.deepEqual(resolveExtractTarget('sub', '', 'a'), { target: 'sub/a' });
+  assert.deepEqual(resolveExtractTarget('sub', '   ', 'a'), { target: 'sub/a' });
+  assert.deepEqual(resolveExtractTarget('sub', './', 'a'), { target: 'sub' });
+  assert.deepEqual(resolveExtractTarget('sub', '.', 'a'), { target: 'sub' });
+  assert.deepEqual(resolveExtractTarget('', './', 'a'), { target: '' });
+  assert.deepEqual(resolveExtractTarget('sub', 'out', 'a'), { target: 'sub/out' });
+  assert.deepEqual(resolveExtractTarget('sub', './out/dir/', 'a'), { target: 'sub/out/dir' });
+  assert.deepEqual(resolveExtractTarget('sub', ' a/./b//c ', 'auto'), { target: 'sub/a/b/c' });
+  for (const bad of ['../x', '/abs', 'a\\b', 'C:foo', 'a/../b', './../x', 'a\u0000b']) {
+    const resolved = resolveExtractTarget('sub', bad, 'auto');
+    assert.equal('error' in resolved, true, `${bad} 应被拒绝`);
+  }
+
   const archives = [
     { name: 'a.zip', kind: 'file', size: '1' },
     { name: 'b.7z', kind: 'file', size: '1' },
   ];
-  // 留空表示解压到当前目录：嵌套目录下提交当前目录路径，而不是实例根
-  assert.deepEqual(extractItems(archives, 'sub', ['a', '']), [
+  // 默认输入留空：仍保持原本每包按包名自动建子目录的日常行为
+  assert.deepEqual(extractItems(archives, 'sub', ['', '']), [
     { path: 'sub/a.zip', target: 'sub/a', format: 'zip' },
+    { path: 'sub/b.7z', target: 'sub/b', format: '7z' },
+  ]);
+  // 显式 ./（或 .）解到当前目录：嵌套目录提交当前目录实例路径，根目录提交 ''
+  assert.deepEqual(extractItems(archives, 'sub', ['./', './']), [
+    { path: 'sub/a.zip', target: 'sub', format: 'zip' },
     { path: 'sub/b.7z', target: 'sub', format: '7z' },
   ]);
-  assert.deepEqual(extractItems(archives, '', ['', 'b']), [
+  assert.deepEqual(extractItems(archives, '', ['./', '.']), [
     { path: 'a.zip', target: '', format: 'zip' },
+    { path: 'b.7z', target: '', format: '7z' },
+  ]);
+  // 直接写目录名或合法相对路径：解到指定目标，不再追加压缩包名或当前目录
+  assert.deepEqual(extractItems(archives, 'sub', ['unpacked', 'data/mods']), [
+    { path: 'sub/a.zip', target: 'sub/unpacked', format: 'zip' },
+    { path: 'sub/b.7z', target: 'sub/data/mods', format: '7z' },
+  ]);
+  assert.deepEqual(extractItems(archives, '', ['a', 'b']), [
+    { path: 'a.zip', target: 'a', format: 'zip' },
     { path: 'b.7z', target: 'b', format: '7z' },
   ]);
-  assert.equal(batchRequestError({ requestId: ID, scopeVersion: 'scope-1', action: 'extract', items: extractItems(archives, 'sub', ['a', '']) }), null);
+  // 同名压缩包都留空时，仍沿用本批内名称顺延
+  assert.deepEqual(
+    extractItems([{ name: 'a.zip', kind: 'file', size: '1' }, { name: 'a.7z', kind: 'file', size: '1' }], 'sub', ['', '']),
+    [
+      { path: 'sub/a.zip', target: 'sub/a', format: 'zip' },
+      { path: 'sub/a.7z', target: 'sub/a-2', format: '7z' },
+    ],
+  );
+  assert.equal(
+    batchRequestError({ requestId: ID, scopeVersion: 'scope-1', action: 'extract', items: extractItems(archives, 'sub', ['./', './']) }),
+    null,
+  );
+  assert.equal(
+    batchRequestError({ requestId: ID, scopeVersion: 'scope-1', action: 'extract', items: extractItems(archives, '', ['./', 'b']) }),
+    null,
+  );
 });
 
 test('选择：单击单选、Ctrl/Cmd 追加或取消、Shift 按可见顺序连续、Ctrl/Cmd+Shift 增量', () => {
@@ -387,11 +466,23 @@ test('复选框、全选当前显示与刷新后的选择维护', () => {
   assert.deepEqual(pruneSelection({ selected: ['a', 'gone'], anchor: 'gone' }, ['a', 'b']), { selected: ['a'], anchor: null });
   const kept = { selected: ['a'], anchor: 'a' };
   assert.equal(pruneSelection(kept, ['a', 'b']), kept);
+
+  // 多选时隐藏右侧单项预览/操作；选回一项（或清空）恢复
+  assert.equal(multiSelectActive(true, 2), true);
+  assert.equal(multiSelectActive(true, 1), false);
+  assert.equal(multiSelectActive(true, 0), false);
+  assert.equal(multiSelectActive(false, 2), false);
+  let trimmed = { selected: ['a', 'b'], anchor: 'b' };
+  trimmed = toggleSelection(trimmed, 'b');
+  assert.deepEqual(trimmed.selected, ['a']);
+  assert.equal(multiSelectActive(true, trimmed.selected.length), false);
+  assert.equal(multiSelectActive(true, toggleSelection(trimmed, 'a').selected.length), false);
 });
 
 test('任务中心显示文件操作中文分类', () => {
   assert.equal(taskTypeLabel('instance-file.move'), '移动文件');
   assert.equal(taskTypeLabel('instance-file.upload-directories'), '准备上传目录');
+  assert.equal(taskTypeLabel('instance-file.upload-batch'), '批量上传文件');
   assert.equal(taskTypeLabel('instance-file.delete'), '删除文件或目录');
   assert.equal(taskTypeLabel('instance-file.copy'), '复制文件');
   assert.equal(taskTypeLabel('instance-file.unknown'), 'instance-file.unknown');

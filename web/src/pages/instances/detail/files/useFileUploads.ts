@@ -1,5 +1,5 @@
 /**
- * 批量上传的状态与流程：暂存清单 → 分批预检 → 冲突决策 → 先建目录、再逐个文件签票传输。
+ * 批量上传的状态与流程：暂存清单 → 分批预检 → 冲突决策 → 登记上传批次 → 先建目录、再逐个文件签票传输 → 收尾。
  *
  * 预检与决策合并在 uploadModel，执行编排在 uploadFlow；这里只接面板接口并维护界面状态。
  * 作用域换代或窗口关闭后不再签新票、不再继续旧决策；已签票的文件只按原票据核对。
@@ -7,33 +7,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { trackRequestProgress } from '../../../../lib/requestProgress';
 import { BatchNotSubmittedError, submitBatch, type BatchTransport } from './batchFlow';
-import type { BatchRequest } from './batchModel';
+import { MAX_BATCH_ITEMS, relativePath, type BatchRequest } from './batchModel';
 import type { UploadDialogState, UploadStageState } from './batchDialogs';
 import { readDroppedEntries } from './dropEntries';
 import { joinPath, requestId, resolveTransferUrl, transferUploadInit } from './model';
 import { definiteRejection, type FileBatchHost } from './useFileBatches';
 import {
   UploadStepError,
+  blockedUploadBatch,
+  createUploadBatch,
   runUploadBatch,
   uploadBatchSummary,
   type UploadBatch,
+  type UploadBatchGateway,
   type UploadTransport,
 } from './uploadFlow';
 import {
+  MAX_UPLOAD_FILES,
   buildUploadPlan,
   chooseUploadGroup,
   chunkEntries,
   entriesFromFiles,
   isUnder,
   orderUploadEntries,
+  prepareDirectoryItems,
   resolveUpload,
-  stageUpload,
-  uploadPreviewItems,
   sameUploadContext,
+  stageUpload,
+  transferJobs,
+  uploadFileCount,
+  uploadLimitMessage,
+  uploadPreviewItems,
   type UploadChoice,
   type UploadContext,
   type UploadEntry,
   type UploadPreviewChunk,
+  type UploadResolution,
 } from './uploadModel';
 
 export interface UploadHost extends FileBatchHost {
@@ -101,9 +110,99 @@ export function useFileUploads(host: UploadHost) {
     };
   };
 
+  const batchGatewayFor = (h: UploadHost): UploadBatchGateway => ({
+    create: (body) => h.api.uploadBatch(body),
+    read: (id) => h.api.operationStatus(id),
+    isRejected: definiteRejection,
+  });
+
+  const showBlockedBatch = (id: string, directory: string, resolution: UploadResolution, message: string) => {
+    const snapshot = blockedUploadBatch(id, directory, resolution, message);
+    setBatches((current) => {
+      const index = current.findIndex((batch) => batch.id === snapshot.id);
+      if (index < 0) return [...current, snapshot];
+      const next = [...current];
+      next[index] = snapshot;
+      return next;
+    });
+    setOpenId(id);
+  };
+
+  /** 上传传输适配：目录分块用预生成的原编号，批次内的领票与建目录请求都携带 batchId */
+  const uploadTransportFor = (params: {
+    instanceId: string;
+    scopeVersion: string;
+    generation: number;
+    directoryRequestIds: string[];
+    batchId?: string;
+    active: () => boolean;
+  }): UploadTransport => {
+    const h = hostRef.current;
+    return {
+      active: params.active,
+      prepareDirectories: async (items, chunkIndex = 0) => {
+        const id = params.directoryRequestIds[chunkIndex];
+        if (!id) throw new Error('缺少该目录分块的原操作编号，未提交建目录');
+        try {
+          const receipt = await submitBatch(
+            {
+              requestId: id,
+              scopeVersion: params.scopeVersion,
+              action: 'upload',
+              items,
+              ...(params.batchId ? { batchId: params.batchId } : {}),
+            },
+            transportFor(params.generation),
+            { isRejected: definiteRejection },
+          );
+          return { id, receipt };
+        } catch (reason) {
+          // 401／403／404／作用域变化由对话框统一处理（可能撤回访问或重置作用域）
+          if (reason instanceof BatchNotSubmittedError && reason.cause !== undefined) {
+            h.onFailure(reason.cause, '提交建目录操作失败');
+          }
+          throw reason;
+        }
+      },
+      issueTicket: async (path, revision) => {
+        let ticket: Awaited<ReturnType<typeof h.api.transfer>>;
+        try {
+          ticket = await h.api.transfer('upload', path, params.scopeVersion, revision, params.batchId);
+        } catch (reason) {
+          if (definiteRejection(reason)) {
+            h.onFailure(reason, `申请「${path}」的上传票据失败`);
+            throw new UploadStepError(messageOf(reason), true);
+          }
+          throw reason;
+        }
+        if (!ticket?.id || !Number.isFinite(Date.parse(ticket.expiresAt)) || Date.parse(ticket.expiresAt) <= Date.now()) {
+          throw new UploadStepError('节点票据缺少编号或已过期，请重新发起上传。', true);
+        }
+        try {
+          const target = resolveTransferUrl(ticket.url, { instanceId: params.instanceId, transferId: ticket.id });
+          return { id: ticket.id, url: target.url, expiresAt: ticket.expiresAt };
+        } catch (reason) {
+          throw new UploadStepError(messageOf(reason), true);
+        }
+      },
+      putFile: async (ticket, file) => {
+        const target = resolveTransferUrl(ticket.url, { instanceId: params.instanceId, transferId: ticket.id });
+        const response = await trackRequestProgress(() => fetch(ticket.url, { ...transferUploadInit(target), body: file }));
+        if (!response.ok) {
+          throw new Error(`${target.mode === 'proxy' ? '面板代理' : '节点'}返回 HTTP ${response.status}`);
+        }
+      },
+      ticketStatus: (id) => h.api.transferStatus(id),
+    };
+  };
+
   const mergeStage = useCallback((incoming: UploadEntry[], notes: string[]) => {
     setStage((current) => {
       const merged = stageUpload(current?.entries ?? [], incoming);
+      if (merged.overLimit) {
+        const note = uploadLimitMessage(merged.overLimit.current, merged.overLimit.incoming);
+        return { entries: merged.entries, notes: [...(current?.notes ?? []), ...notes, note].slice(-50) };
+      }
       const all = [
         ...(current?.notes ?? []),
         ...notes,
@@ -124,6 +223,12 @@ export function useFileUploads(host: UploadHost) {
         return;
       }
       const { entries, rejected } = entriesFromFiles(files, h.directory);
+      const trial = stageUpload(stageRef.current?.entries ?? [], entries);
+      if (trial.overLimit) {
+        h.setError(uploadLimitMessage(trial.overLimit.current, trial.overLimit.incoming));
+        return;
+      }
+      h.setError('');
       mergeStage(entries, rejected.map((item) => `「${item.name}」${item.reason}，未加入清单`));
     },
     [mergeStage],
@@ -133,7 +238,7 @@ export function useFileUploads(host: UploadHost) {
     async (transfer: DataTransfer) => {
       const h = hostRef.current;
       const context = contextOf(h);
-      const { entries, notes } = await readDroppedEntries(transfer, context.directory);
+      const { entries, notes, overLimit } = await readDroppedEntries(transfer, context.directory);
       const now = hostRef.current;
       if (!now.live.current) return;
       // 迟到的结果：实例、目录、世代或作用域已变化
@@ -147,6 +252,16 @@ export function useFileUploads(host: UploadHost) {
         now.setNotice(refusal);
         return;
       }
+      if (overLimit !== undefined) {
+        now.setError(overLimit);
+        return;
+      }
+      const trial = stageUpload(stageRef.current?.entries ?? [], entries);
+      if (trial.overLimit) {
+        now.setError(uploadLimitMessage(trial.overLimit.current, trial.overLimit.incoming));
+        return;
+      }
+      now.setError('');
       mergeStage(entries, notes);
     },
     [mergeStage],
@@ -158,23 +273,29 @@ export function useFileUploads(host: UploadHost) {
 
   const clearStage = useCallback(() => setStage(null), []);
 
-  /** 按已决定的计划执行：先目录后文件；每个文件只签一次票、只发送一次 */
-  const execute = useCallback(async (state: Omit<UploadDialogState, 'applyRest'>) => {
+  /**
+   * 统一执行入口（新节点与旧节点多文件共用）：登记批次（需要时）→ 先目录后文件传输 → finish 收尾。
+   * 作用域、实例、目录、世代或目录切换计数任一变化都会停止继续签票/发送。
+   */
+  const runUploadResolution = async (params: {
+    resolution: UploadResolution;
+    instanceId: string;
+    directory: string;
+    scopeVersion: string;
+    generation: number;
+    navigation: number;
+  }) => {
     const h = hostRef.current;
-    const resolution = resolveUpload(state.plan, state.choices);
-    if (!resolution) {
-      h.setError('仍有未决定的上传冲突；未发送任何文件。');
-      return;
-    }
+    const { resolution, instanceId, directory, scopeVersion, generation, navigation } = params;
     let batchId: string;
+    let directoryRequestIds: string[];
     try {
       batchId = requestId();
+      directoryRequestIds = chunkEntries(prepareDirectoryItems(resolution), MAX_BATCH_ITEMS).map(() => requestId());
     } catch {
       h.setError('无法生成安全操作编号，未发送任何文件。');
       return;
     }
-    const { scopeVersion, generation, directory } = state;
-    const instanceId = h.instanceId;
     setDialog(null);
     setStage(null);
     setOpenId(batchId);
@@ -183,81 +304,102 @@ export function useFileUploads(host: UploadHost) {
     h.busyRef.current = true;
     h.setBusy(true);
     h.setError('');
-    const batchTransport = transportFor(generation);
-    const transport: UploadTransport = {
-      active: () => h.live.current && h.instanceId === instanceId && h.generation.current === generation && h.scope.current === scopeVersion,
-      prepareDirectories: async (items) => {
-        const id = requestId();
-        try {
-          const receipt = await submitBatch({ requestId: id, scopeVersion, action: 'upload', items }, batchTransport, { isRejected: definiteRejection });
-          return { id, receipt };
-        } catch (reason) {
-          // 401／403／404／作用域变化由对话框统一处理（可能撤回访问或重置作用域）
-          if (reason instanceof BatchNotSubmittedError && reason.cause !== undefined) {
-            h.onFailure(reason.cause, '提交建目录操作失败');
-          }
-          throw reason;
-        }
-      },
-      issueTicket: async (path, revision) => {
-        let ticket: Awaited<ReturnType<typeof h.api.transfer>>;
-        try {
-          ticket = await h.api.transfer('upload', path, scopeVersion, revision);
-        } catch (reason) {
-          if (definiteRejection(reason)) {
-            h.onFailure(reason, `申请「${path}」的上传票据失败`);
-            throw new UploadStepError(messageOf(reason), true);
-          }
-          throw reason;
-        }
-        if (!ticket?.id || !Number.isFinite(Date.parse(ticket.expiresAt)) || Date.parse(ticket.expiresAt) <= Date.now()) {
-          throw new UploadStepError('节点票据缺少编号或已过期，请重新发起上传。', true);
-        }
-        try {
-          const target = resolveTransferUrl(ticket.url, { instanceId, transferId: ticket.id });
-          return { id: ticket.id, url: target.url, expiresAt: ticket.expiresAt };
-        } catch (reason) {
-          throw new UploadStepError(messageOf(reason), true);
-        }
-      },
-      putFile: async (ticket, file) => {
-        const target = resolveTransferUrl(ticket.url, { instanceId, transferId: ticket.id });
-        const response = await trackRequestProgress(() => fetch(ticket.url, { ...transferUploadInit(target), body: file }));
-        if (!response.ok) {
-          throw new Error(`${target.mode === 'proxy' ? '面板代理' : '节点'}返回 HTTP ${response.status}`);
-        }
-      },
-      ticketStatus: (id) => h.api.transferStatus(id),
-    };
+    const paths = transferJobs(resolution).map((job) => job.path);
+    // 单文件且没有目录准备分块时沿用原单文件领票；两者皆空只在本地展示逐项结果
+    const needsBatch = paths.length > 1 || directoryRequestIds.length > 0;
+    const expectedContext: UploadContext = { instanceId, directory, generation, scope: scopeVersion, navigation };
+    let backendBatchId: string | undefined;
+    let runFailed = false;
+    let runError: unknown;
+    let finishFailed = false;
+    let finishError: unknown;
     try {
-      const final = await runUploadBatch(
-        batchId,
-        directory,
-        resolution,
-        transport,
-        (snapshot) => {
-          setBatches((current) => {
-            const index = current.findIndex((batch) => batch.id === snapshot.id);
-            if (index < 0) return [...current, snapshot];
-            const next = [...current];
-            next[index] = snapshot;
-            return next;
-          });
-        },
-        { concurrency: 3 },
-      );
-      if (h.live.current) {
-        h.setNotice(uploadBatchSummary(final));
-        h.onChanged();
+      try {
+        if (needsBatch) {
+          const created = await createUploadBatch(batchGatewayFor(h), batchId, scopeVersion, paths, directoryRequestIds);
+          if (!created.ok) {
+            if (created.rejected && created.cause !== undefined) h.onFailure(created.cause, '登记上传批次失败');
+            else h.setError(created.message);
+            if (h.live.current) showBlockedBatch(batchId, directory, resolution, created.message);
+            return;
+          }
+          backendBatchId = created.id;
+        }
+        const transport = uploadTransportFor({
+          instanceId,
+          scopeVersion,
+          generation,
+          directoryRequestIds,
+          batchId: backendBatchId,
+          active: () => hostRef.current.live.current && sameUploadContext(contextOf(hostRef.current), expectedContext),
+        });
+        const final = await runUploadBatch(
+          batchId,
+          directory,
+          resolution,
+          transport,
+          (snapshot) => {
+            if (!h.live.current) return;
+            setBatches((current) => {
+              const index = current.findIndex((batch) => batch.id === snapshot.id);
+              if (index < 0) return [...current, snapshot];
+              const next = [...current];
+              next[index] = snapshot;
+              return next;
+            });
+          },
+          { concurrency: 3 },
+        );
+        if (h.live.current) {
+          h.setNotice(uploadBatchSummary(final));
+          h.onChanged();
+        }
+      } catch (reason) {
+        runFailed = true;
+        runError = reason;
       }
     } finally {
+      if (backendBatchId !== undefined) {
+        try {
+          await h.api.finishUploadBatch(backendBatchId);
+        } catch (reason) {
+          finishFailed = true;
+          finishError = reason;
+        }
+      }
       runningRef.current = false;
       h.busyRef.current = false;
       if (h.live.current) {
         setRunning(false);
         h.setBusy(false);
+        const problems: string[] = [];
+        if (runFailed) {
+          problems.push(`上传流程未完成：${messageOf(runError)}；已签票的文件请按原票据核对，不会自动重发`);
+        }
+        if (finishFailed) {
+          problems.push(`上传批次收尾未确认（批次 ${backendBatchId}）：${messageOf(finishError)}；已发送文件请按原票据核对，不会自动重发`);
+        }
+        if (problems.length > 0) h.setError(`${problems.join('；')}。`);
       }
     }
+  };
+
+  /** 按已决定的计划执行：先登记批次，再目录后文件；每个文件只签一次票、只发送一次 */
+  const execute = useCallback(async (state: Omit<UploadDialogState, 'applyRest'>) => {
+    const h = hostRef.current;
+    const resolution = resolveUpload(state.plan, state.choices);
+    if (!resolution) {
+      h.setError('仍有未决定的上传冲突；未发送任何文件。');
+      return;
+    }
+    await runUploadResolution({
+      resolution,
+      instanceId: h.instanceId,
+      directory: state.directory,
+      scopeVersion: state.scopeVersion,
+      generation: state.generation,
+      navigation: navigationRef.current.count,
+    });
   }, []);
 
   /** 分批预检并合并成计划；没有任何可信预检时不上传 */
@@ -266,6 +408,11 @@ export function useFileUploads(host: UploadHost) {
     const staged = stageRef.current;
     if (!staged || staged.entries.length === 0 || submittingRef.current || runningRef.current) return;
     if (h.busyRef.current || h.loadingRef.current) return;
+    const stagedFiles = uploadFileCount(staged.entries);
+    if (stagedFiles > MAX_UPLOAD_FILES) {
+      h.setError(uploadLimitMessage(0, stagedFiles));
+      return;
+    }
     const scopeVersion = h.scope.current;
     if (!scopeVersion) {
       h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
@@ -368,23 +515,65 @@ export function useFileUploads(host: UploadHost) {
     await execute(state);
   }, [execute]);
 
-  /** 旧节点：逐个文件走原有不覆盖上传，不提交批量条目 */
+  /**
+   * 旧节点：不建目录。单文件走原有单文件上传；2 至 100 个文件先登记上传批次，
+   * 再沿用同一套逐文件签票、PUT 与按原票核对，只显示一份进度和一个任务卡。
+   */
   const startLegacy = useCallback(async (files: ArrayLike<File>) => {
     const h = hostRef.current;
-    const context = contextOf(h);
+    const picked: File[] = [];
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
-      if (!file) continue;
+      if (file) picked.push(file);
+    }
+    if (picked.length === 0) return;
+    if (picked.length > MAX_UPLOAD_FILES) {
+      h.setError(uploadLimitMessage(0, picked.length));
+      return;
+    }
+    const context = contextOf(h);
+    const unique = new Map<string, File>();
+    for (const file of picked) {
+      const target = joinPath(context.directory, file.name);
+      if (!relativePath(target)) {
+        h.setError(`「${file.name}」的路径包含不支持的字符，未上传任何文件。`);
+        return;
+      }
+      if (!unique.has(target)) unique.set(target, file);
+    }
+    if (unique.size === 1) {
+      const [target, file] = unique.entries().next().value as [string, File];
       const now = hostRef.current;
-      // 作用域换代、目录或实例变化后不再按新作用域继续发送剩余文件
       if (!sameContext(now, context)) {
         if (now.live.current) {
-          now.setNotice(`目录或工作目录版本已变化，已停止后续文件的上传（剩余 ${files.length - i} 个未发送）；已提交的文件请按原票据核对。`);
+          now.setNotice('目录或工作目录版本已变化，已停止后续文件的上传（剩余 1 个未发送）；已提交的文件请按原票据核对。');
         }
         return;
       }
-      await now.uploadLegacy(joinPath(context.directory, file.name), file);
+      await now.uploadLegacy(target, file);
+      return;
     }
+    if (!context.scope) {
+      h.setError('尚未取得工作目录版本，请刷新根目录后重试；未上传任何文件。');
+      return;
+    }
+    if (runningRef.current || submittingRef.current || h.busyRef.current || h.loadingRef.current) {
+      h.setNotice('正在处理其他文件操作，本次未上传；请稍后重试。');
+      return;
+    }
+    const entries: UploadEntry[] = [...unique.entries()].map(([path, file]) => ({ kind: 'file' as const, path, file }));
+    const resolution: UploadResolution = {
+      items: entries.map((entry) => ({ entry, state: 'keep' as const, reason: '' })),
+      skippedRoots: [],
+    };
+    await runUploadResolution({
+      resolution,
+      instanceId: context.instanceId,
+      directory: context.directory,
+      scopeVersion: context.scope,
+      generation: context.generation,
+      navigation: context.navigation,
+    });
   }, []);
 
   const activeBatch = useMemo(() => batches.find((batch) => batch.id === openId) ?? null, [batches, openId]);

@@ -853,9 +853,26 @@ func verifyInstanceFileBatchMCP(t *testing.T, app *server.Server, member int64, 
 	if err != nil || len(entries) != len(baseline)+2 || entries[0].Operation != "moveInstanceFile" || entries[1].Operation != "moveInstanceFile" || entries[0].Outcome != "结果：failed" || entries[1].Transport != "mcp" {
 		t.Fatal(entries, err)
 	}
+	const upload = "50000000-0000-4000-8000-000000000014"
+	uploadArgs := map[string]any{"pathParams": path, "body": map[string]any{"requestId": upload, "scopeVersion": page["scopeVersion"], "paths": []string{"incoming/a", "incoming/b"}}}
+	if r := call(key, "createInstanceFileUploadBatch", uploadArgs, 200); r["id"] != upload || r["status"] != "pending" {
+		t.Fatal(r)
+	}
+	if r := call(key, "getInstanceFileOperation", statusArgs(upload), 200); r["id"] != upload || r["batchClosed"] != false {
+		t.Fatal(r)
+	}
+	if r := call(key, "finishInstanceFileUploadBatch", statusArgs(upload), 200); r["status"] != "failed" || r["batchClosed"] != true || !strings.Contains(fmt.Sprint(r["uploads"]), "notSubmitted") {
+		t.Fatal(r)
+	}
+	call(key, "finishInstanceFileUploadBatch", statusArgs(upload), 200)
+	entries, err = app.Audit.List(t.Context(), member, 0, 20)
+	if err != nil || len(entries) != len(baseline)+4 || entries[0].Operation != "finishInstanceFileUploadBatch" || entries[1].Operation != "createInstanceFileUploadBatch" {
+		t.Fatal(entries, err)
+	}
 	record.MemberIDs = nil
 	save()
 	call(key, "getInstanceFileOperation", statusArgs(execute), 404)
+	call(key, "getInstanceFileOperation", statusArgs(upload), 404)
 }
 
 func TestCheckWebFS(t *testing.T) {

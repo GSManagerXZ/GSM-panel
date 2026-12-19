@@ -15,6 +15,41 @@ func (s *Store) AddInstanceFileReceipt(ctx context.Context, id string, expires t
 	return n == 1, err
 }
 
+// 批次结束和首张子票据的保留使用同一个数据库写边界。
+func (s *Store) AddInstanceUploadChild(ctx context.Context, id string, expires time.Time, renewAt *time.Time, data []byte, batch string) (bool, error) {
+	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instance_file_receipts(id,expires_at,renew_at,data)
+ SELECT ?,?,?,? FROM panel_instance_file_receipts WHERE id=? AND json_extract(CAST(data AS TEXT),'$.UploadBatch.Closed')=0
+ ON CONFLICT(id) DO NOTHING`, id, expires.Unix(), fileRenewAt(renewAt), data, batch)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n == 1, err
+}
+
+func (s *Store) InstanceUploadChildren(ctx context.Context, ids []byte) ([][]byte, error) {
+	return blobs(s.db.QueryContext(ctx, `SELECT r.data FROM json_each(?) AS child JOIN panel_instance_file_receipts r ON r.id=child.value`, string(ids)))
+}
+
+func (s *Store) CloseInstanceUploadBatch(ctx context.Context, id string) (bool, error) {
+	r, err := s.db.ExecContext(ctx, `UPDATE panel_instance_file_receipts
+ SET data=CAST(json_set(CAST(data AS TEXT),'$.UploadBatch.Closed',json('true')) AS BLOB)
+ WHERE id=? AND json_extract(CAST(data AS TEXT),'$.UploadBatch.Closed')=0`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n == 1, err
+}
+
+func (s *Store) UpdateInstanceUploadBatch(ctx context.Context, id string, previous, data []byte, renewAt *time.Time, task ExternalTaskUpdate) error {
+	_, err := s.syncExternalTask(ctx, task, func(tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, `UPDATE panel_instance_file_receipts SET renew_at=?,data=? WHERE id=? AND data=?`, fileRenewAt(renewAt), data, id, previous)
+		return nodeChanged(r, err, sql.ErrNoRows)
+	})
+	return err
+}
+
 type GameConfigGuard struct {
 	InstanceID, PresetID            string
 	InstanceVersion, PresetRevision int64

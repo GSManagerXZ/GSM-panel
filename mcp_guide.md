@@ -29,7 +29,7 @@
 | 实例电源与删除 | `actOnInstancePower`、`actOnInstancePowerBatch`、`getInstancePowerBatch`、`getInstanceOperation`、`previewInstanceDeletion`、`deleteInstance` | 先读 `getInstance` 确认目标和运行代次。有效受配普通用户可操作电源；批次若有无权目标整批拒绝，受理后按原 `requestId` 查批次并逐项核对。停止不明先查原代次；重启须确认原代次退出，强停可能丢失未保存数据。创建/电源/删除按 `pathParams.op` 查原操作，`status: completed` 才完成；`failed` 看原因，`needsReview` 不重发。删除仅超管；预览确认模式和数据范围，等 `notBefore` 后用原 `token` 删除，版本/目标变化须重新预览。启动过的 Docker 实例只接受彻底删除模式。 |
 | 计划任务 | `listInstanceSchedules`、`getInstanceSchedule`、`createInstanceSchedule`、`updateInstanceSchedule`、`deleteInstanceSchedule`、`listInstanceScheduleRuns` | 超管或有效受配用户先查动作资格，再确认目标、动作顺序、触发规则、IANA 时区及实际执行次数。修改或删除带原 `version`；读取计划不代表动作已执行，查原计划的运行记录。修改/删除不撤回已经派发的节点动作。 |
 | 终端、日志与指令 | `getInstanceLogs`、`getInstanceTerminalOutput`、`sendInstanceConsoleCommand` | 超管或有效受配用户可用，以节点能力和实际代次为准。普通原生读日志，PTY/Docker 读终端；写入前绑定 `runId`，`accepted` 仅表示收到。分页和输入规则见第 6 节。 |
-| 实例文件 | `checkInstanceFileAccess`、`listInstanceFiles`、`readInstanceFileText`、`submitInstanceFileOperation`、`getInstanceFileOperation`、`issueInstanceFileTransfer`、`getInstanceFileTransfer` | 超管或有效受配用户须通过节点插件及目录授权。先读根取得 `scopeVersion`，同根浏览和操作时复用；写文本回送原 `revision`。批量操作和冲突处理见第 2.2 节。文件正文仍走单次 GET/PUT，不作为 MCP JSON。 |
+| 实例文件 | `checkInstanceFileAccess`、`listInstanceFiles`、`readInstanceFileText`、`submitInstanceFileOperation`、`getInstanceFileOperation`、`createInstanceFileUploadBatch`、`finishInstanceFileUploadBatch`、`issueInstanceFileTransfer`、`getInstanceFileTransfer` | 超管或有效受配用户须通过节点插件及目录授权。先读根取得 `scopeVersion`，同根浏览和操作时复用；写文本回送原 `revision`。批量操作和冲突处理见第 2.2 节。文件正文仍走单次 GET/PUT。 |
 | 游戏预设 | `listGamePresets`、`getGamePreset`、`createLocalGamePreset`、`updateLocalGamePreset`、`archiveLocalGamePreset`、`setInstanceGamePreset` | 已登录可读取预设；定义与绑定仅超级管理可写。单独绑定不会调用节点、部署或重启游戏。见第 2.1 节。 |
 | 游戏配置 | `getInstanceGameConfigs`、`saveInstanceGameConfig` | 超级管理或有效受配用户，沿用实例文件权限。先读已绑定预设和文件版本，只保存已存在文件；按原文件操作编号查证。见第 2.1 节。 |
 | 日志、审计与任务中心 | `listPanelLogs`、`downloadPanelLog`、`listAudit`、`getAudit`、`exportAudit`、`listMyAudit`、`getMyAudit`、`listTasks` | 日志/导出仅超级管理；日志按 UTC 日期，审计按日期或操作者筛选，用原 `nextBefore` 续页。普通用户只查自己的审计；任务默认 `mine`，`all` 仅超管。`listTasks` 已注册，由 MCP 认证身份调用；浏览器 REST 仍需网页会话，不用任务卡代替领域原回执。日志和导出为文本；MCP 返回有大小上限，截断时缩小范围或在网页下载。 |
@@ -53,10 +53,12 @@
 
 ### 2.2 批量操作和同名冲突
 
-1. `listInstanceFiles` 读取目标实例的根目录，记住 `scopeVersion`。只有 `batchVersion: 1` 支持以下流程；旧节点仍可用 `path` 提交原单项操作，不提供批量或覆盖。所有路径都是同一实例内的相对路径，不接受宿主绝对路径。确认删除或替换会影响哪些文件。
+1. `listInstanceFiles` 读取目标实例的根目录，记住 `scopeVersion`。`batchVersion: 1` 支持节点批处理和冲突预检。旧节点可用 `path` 提交原单项操作，也可将逐文件上传归入同一面板批次。所有路径都是同一实例内的相对路径。确认删除或替换会影响哪些文件。
 2. `submitInstanceFileOperation` 提交 `{requestId,scopeVersion,action,items,preview:true}` 预检 `copy`、`move`、`extract` 或 `upload`。每批 1–64 个同类条目，`items` 内提供 `path` 及适用的 `target`、`format` 或 `kind`。解压目标可用空字符串表示文件窗口根目录。按同一实例和原 `requestId` 调 `getInstanceFileOperation`，检查 `conflicts` 和 `results`；预检完成不表示文件已写入。只对经用户确认且 `canReplace:true` 的冲突选 `replace`，否则选 `skip`；应用到整批也要逐条带回原目标数据，不发通配覆盖。
 3. 复制、移动或解压用新 `requestId`、相同 `items` 及 `decisions:[{index,path,revision,action}]` 提交，不再传 `preview`。`index` 从 0 开始，`path` 和 `revision` 均取自冲突回执。批量删除（须含 `kind`）和压缩可直接执行。按本次执行原号逐项查 `results`，区别 `completed`、`skipped`、`failed`、`needsReview`；已有部分成功也要如实报告。不确定时不自动重发。
-4. 上传预检的 `path` 就是上传目标，须标 `kind` 为文件或目录。目录阻挡需连同后代一起跳过。按从父到子准备剩下的目录：用 `action:upload` 提交仅包含 `kind:directory` 的 `items`，不带 `preview` 或 `decisions`，按原号核对逐项回执。每个可上传文件分别用 `issueInstanceFileTransfer` 签票，只有用户明确替换的普通文件传预检版本 `revision`；跳过的不签票，省略 `revision` 即不允许覆盖。正文用短期票据做一次实际 PUT（下载用 GET），不跟随跳转；代理路径须用签票所绑定的面板身份，节点直连不带面板凭据。断线按原 `getInstanceFileTransfer` 回执核对，不重签、不重传；没有适用传输通道时请用户在网页操作。节点已发送下载并不表示客户端已写盘。
+4. 上传预检的 `path` 就是上传目标，须标 `kind` 为文件或目录。目录阻挡需连同后代一起跳过。用 `createInstanceFileUploadBatch` 登记 `{requestId,scopeVersion,paths,directoryRequestIds}`，其中 `paths` 最多 100 个待上传文件；`directoryRequestIds` 是提前为每组目录准备操作生成的原号，可省略。旧节点只登记文件，沿用不覆盖上传。登记回执丢失时用 `getInstanceFileOperation` 查原批次号。
+5. 按从父到子准备目录，用登记过的目录操作号提交 `action:upload`、`batchId` 和目录 `items`，按原号核对逐项回执。每个待上传文件用 `issueInstanceFileTransfer` 携带 `batchId` 签票，只有用户明确替换的普通文件才传预检版本 `revision`。正文用短期票据做一次 PUT（下载用 GET）；代理路径须用签票所绑定的面板身份，节点直连时仅使用短期票据。没有适用的传输通道时请用户在网页操作。
+6. 结束子项提交时对原批次调用 `finishInstanceFileUploadBatch`。用 `getInstanceFileOperation` 查原批次和 `uploads`，有原传输号的文件用 `getInstanceFileTransfer` 核对。目录和文件有各自回执，任务中心显示一条汇总。断线按原号查证，避免因丢失响应而重新签票或传输。
 
 ## 3. 在目标节点安装受管 JDK
 

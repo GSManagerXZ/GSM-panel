@@ -74,6 +74,25 @@ func (s *Server) GetInstanceFileOperation(c *gin.Context, id, op string) {
 	}
 }
 
+func (s *Server) CreateInstanceFileUploadBatch(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, false, true)
+	var in instances.FileUploadBatchInput
+	if !ok || !bindJSONLimit(c, &in, 3<<20, "上传批次清单过大，请分批或压缩后上传") {
+		return
+	}
+	ctx, cancel := nodeMutationContext(c)
+	defer cancel()
+	out, err := s.Instances.CreateFileUploadBatch(ctx, a, id, in)
+	s.fileResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) FinishInstanceFileUploadBatch(c *gin.Context, id, op string) {
+	if a, ok := s.instanceActor(c, false, true); ok {
+		out, err := s.Instances.FinishFileUploadBatch(c.Request.Context(), a, id, op)
+		s.fileResponse(c, http.StatusOK, out, err)
+	}
+}
+
 func (s *Server) IssueInstanceFileTransfer(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, false, true)
 	var in instances.FileTransferInput

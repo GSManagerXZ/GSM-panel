@@ -71,7 +71,17 @@ import {
   UploadProgressModal,
   UploadStageModal,
 } from './batchDialogs';
-import { batchCapable, clickSelection, selectableEntry, setAllVisible, toggleSelection } from './batchModel';
+import {
+  archiveBaseName,
+  batchCapable,
+  clickSelection,
+  multiSelectActive,
+  resolveExtractTarget,
+  selectableEntry,
+  setAllVisible,
+  toggleSelection,
+  type SelectionState,
+} from './batchModel';
 import { FilePreviewPane, type PreviewState } from './FilePreviewPane';
 import { FileVisual } from './FileVisual';
 import { FloatingWindow } from './FloatingWindow';
@@ -451,7 +461,15 @@ export function FilesDialog({
   const batches = useFileBatches(host);
   const uploads = useFileUploads(host);
   const { selection, setSelection, clipboard, setClipboard } = batches;
+  const multiSelected = multiSelectActive(capable, selection.selected.length);
   const uploadRunning = uploads.running || uploads.submitting;
+
+  useEffect(() => {
+    if (!capable) return;
+    // 仅在选择集合变化时同步单选目标：多选时右侧预览隐藏，选回一项后恢复该单项
+    if (selection.selected.length === 1) setSelectedName(selection.selected[0]);
+    else if (selection.selected.length === 0) setSelectedName(null);
+  }, [capable, selection.selected]);
 
   useEffect(() => {
     if (!dirty && !uploadRunning) return;
@@ -602,7 +620,7 @@ export function FilesDialog({
   const submitPrompt = async () => {
     if (!prompt || busyRef.current || loadingRef.current) return;
     const source = prompt.entry ? joinPath(path, prompt.entry.name) : '';
-    if (prompt.action !== 'delete' && !validName(name)) {
+    if (prompt.action !== 'delete' && prompt.action !== 'extract' && !validName(name)) {
       setError('名称必须是单个文件名，不能留空或包含路径分隔符。');
       return;
     }
@@ -615,17 +633,22 @@ export function FilesDialog({
       body = { action: 'archive', path: source, target: joinPath(path, name), format };
     } else if (prompt.action === 'extract') {
       const archiveFormat = archiveFormatForName(prompt.entry?.name ?? '');
-      if (!archiveFormat) {
+      if (!archiveFormat || !prompt.entry) {
         setError('无法识别压缩格式，请选择支持的压缩文件。');
+        return;
+      }
+      const resolved = resolveExtractTarget(path, name, archiveBaseName(prompt.entry.name) || prompt.entry.name);
+      if ('error' in resolved) {
+        setError(`解压目标无效：${resolved.error}`);
         return;
       }
       if (capable && prompt.entry) {
         // 支持批量能力的节点：单项解压也走预检与冲突决策
         setPrompt(null);
-        void batches.runConflictAware('extract', [{ path: source, target: joinPath(path, name), format: archiveFormat }], '解压');
+        void batches.runConflictAware('extract', [{ path: source, target: resolved.target, format: archiveFormat }], '解压');
         return;
       }
-      body = { action: 'extract', path: source, target: joinPath(path, name), format: archiveFormat };
+      body = { action: 'extract', path: source, target: resolved.target, format: archiveFormat };
     } else {
       const kind = prompt.entry?.kind;
       if (kind !== 'file' && kind !== 'directory') {
@@ -683,7 +706,7 @@ export function FilesDialog({
   );
 
   useEffect(() => {
-    if (!previewOpen || !selectedEntry || selectedEntry.kind !== 'file') return;
+    if (!previewOpen || multiSelected || !selectedEntry || selectedEntry.kind !== 'file') return;
     const filePath = joinPath(path, selectedEntry.name);
     if (preview && preview.path === filePath && preview.status !== 'idle') return;
     if (canAutoPreviewEntry(selectedEntry)) {
@@ -692,7 +715,7 @@ export function FilesDialog({
       previewGeneration.current++;
       setPreview({ path: filePath, status: 'idle' });
     }
-  }, [fetchTextPreview, path, preview, previewOpen, selectedEntry]);
+  }, [fetchTextPreview, multiSelected, path, preview, previewOpen, selectedEntry]);
 
   const openText = async (entry: FileEntry) => {
     if (busyRef.current || loadingRef.current) return;
@@ -867,18 +890,26 @@ export function FilesDialog({
     }
   };
 
+  /** 更新选择并同步右侧预览对象：选回一项时立即显示该项，清空时收起单项预览 */
+  const applySelection = (next: SelectionState) => {
+    setSelection(next);
+    if (!capable) return;
+    if (next.selected.length === 1) setSelectedName(next.selected[0]);
+    else if (next.selected.length === 0) setSelectedName(null);
+  };
+
   const handleItemClick = (event: MouseEvent<HTMLElement>, entry: FileEntry) => {
     event.stopPropagation();
     const toggle = event.ctrlKey || event.metaKey;
     const range = event.shiftKey;
     const selectable = capable && selectableEntry(entry);
     if (!selectable || (!toggle && !range)) {
-      if (selectable) setSelection((current) => clickSelection(current, entry.name, { toggle: false, range: false }, visibleNames));
+      if (selectable) applySelection(clickSelection(selection, entry.name, { toggle: false, range: false }, visibleNames));
       setSelectedName(entry.name);
       return;
     }
-    // 修饰点击只改选择：不打开条目，也不改变右侧预览对象
-    setSelection((current) => clickSelection(current, entry.name, { toggle, range }, visibleNames));
+    // 修饰点击只改选择：不打开条目；多选时隐藏右侧预览，选回一项时同步为该单项
+    applySelection(clickSelection(selection, entry.name, { toggle, range }, visibleNames));
   };
 
   const handleItemDoubleClick = (event: MouseEvent<HTMLElement>, entry: FileEntry) => {
@@ -892,8 +923,8 @@ export function FilesDialog({
       openEntry(entry);
     } else if (event.key === ' ') {
       event.preventDefault();
-      if (capable && selectableEntry(entry)) setSelection((current) => toggleSelection(current, entry.name));
-      setSelectedName(entry.name);
+      if (capable && selectableEntry(entry)) applySelection(toggleSelection(selection, entry.name));
+      else setSelectedName(entry.name);
     }
   };
 
@@ -935,9 +966,6 @@ export function FilesDialog({
     }
     const dropped = event.dataTransfer.files;
     if (!dropped || dropped.length === 0) return;
-    if (dropped.length > 1) {
-      setNotice(`将依次上传 ${dropped.length} 个文件（原有不覆盖规则）。`);
-    }
     void uploads.startLegacy(dropped);
   };
 
@@ -1168,17 +1196,19 @@ export function FilesDialog({
               </Radio>
             </RadioGroup>
 
-            <Tooltip content={previewOpen ? '隐藏预览面板' : '显示预览面板'} trigger="hover">
-              <Button
-                size="small"
-                theme={previewOpen ? 'light' : 'borderless'}
-                type={previewOpen ? 'primary' : 'tertiary'}
-                icon={<IconSidebar />}
-                aria-label={previewOpen ? '隐藏预览面板' : '显示预览面板'}
-                aria-pressed={previewOpen}
-                onClick={() => setPreviewOpen((open) => !open)}
-              />
-            </Tooltip>
+            {!multiSelected ? (
+              <Tooltip content={previewOpen ? '隐藏预览面板' : '显示预览面板'} trigger="hover">
+                <Button
+                  size="small"
+                  theme={previewOpen ? 'light' : 'borderless'}
+                  type={previewOpen ? 'primary' : 'tertiary'}
+                  icon={<IconSidebar />}
+                  aria-label={previewOpen ? '隐藏预览面板' : '显示预览面板'}
+                  aria-pressed={previewOpen}
+                  onClick={() => setPreviewOpen((open) => !open)}
+                />
+              </Tooltip>
+            ) : null}
           </div>
         </div>
 
@@ -1318,7 +1348,7 @@ export function FilesDialog({
               checked={visibleSelectableNames.length > 0 && visibleSelectedCount === visibleSelectableNames.length}
               indeterminate={visibleSelectedCount > 0 && visibleSelectedCount < visibleSelectableNames.length}
               disabled={busy || loading || visibleSelectableNames.length === 0}
-              onChange={(event) => setSelection((current) => setAllVisible(current, visibleSelectableNames, Boolean(event.target.checked)))}
+              onChange={(event) => applySelection(setAllVisible(selection, visibleSelectableNames, Boolean(event.target.checked)))}
               aria-label="全选当前显示的条目"
             >
               全选当前显示
@@ -1379,7 +1409,7 @@ export function FilesDialog({
                 theme="borderless"
                 type="tertiary"
                 disabled={selection.selected.length === 0}
-                onClick={() => setSelection({ selected: [], anchor: null })}
+                onClick={() => applySelection({ selected: [], anchor: null })}
               >
                 取消选择
               </Button>
@@ -1559,7 +1589,7 @@ export function FilesDialog({
                           >
                             <Checkbox
                               checked={checked}
-                              onChange={() => setSelection((current) => toggleSelection(current, entry.name))}
+                              onChange={() => applySelection(toggleSelection(selection, entry.name))}
                               aria-label={`选择 ${entry.name}`}
                             />
                           </div>
@@ -1671,7 +1701,7 @@ export function FilesDialog({
                         {capable && selectableEntry(entry) ? (
                           <Checkbox
                             checked={checked}
-                            onChange={() => setSelection((current) => toggleSelection(current, entry.name))}
+                            onChange={() => applySelection(toggleSelection(selection, entry.name))}
                             aria-label={`选择 ${entry.name}`}
                           />
                         ) : null}
@@ -1739,7 +1769,7 @@ export function FilesDialog({
             ) : null}
           </div>
 
-          {previewOpen ? (
+          {previewOpen && !multiSelected ? (
             <FilePreviewPane
               currentPath={path}
               directoryCount={directoryCount}
@@ -1774,7 +1804,7 @@ export function FilesDialog({
           </span>
           <span className={styles.statusBarRight}>
             {capable && selection.selected.length > 0
-              ? `已选 ${selection.selected.length} 项${selectedEntry ? ` · 预览：${selectedEntry.name}` : ''}`
+              ? `已选 ${selection.selected.length} 项${!multiSelected && selectedEntry ? ` · 预览：${selectedEntry.name}` : ''}`
               : selectedEntry
               ? `已选：${selectedEntry.name}${selectedEntry.kind === 'file' ? ` · ${formatFileSize(selectedEntry.size)}` : ''}`
               : '拖拽标题栏移动窗口 · 拖拽边缘缩放大小'}
@@ -2011,7 +2041,7 @@ export function FilesDialog({
           <div className={styles.field}>
             <label htmlFor="file-action-name" className={styles.fieldLabel}>
               {prompt?.action === 'extract'
-                ? '目标目录名（不覆盖同名文件）'
+                ? '解压目标目录（相对当前目录）'
                 : prompt?.action === 'archive'
                   ? '压缩文件名称'
                   : '名称'}
@@ -2023,9 +2053,14 @@ export function FilesDialog({
               onEnterPress={() => void submitPrompt()}
               autoComplete="off"
               autoFocus
+              placeholder={
+                prompt?.action === 'extract' ? '留空：按压缩包名建目录；./ 或 .：当前目录' : undefined
+              }
             />
             {prompt?.action === 'extract' ? (
-              <p className={styles.modalHint}>目标目录已存在时可能合并内容；不会覆盖同名条目。</p>
+              <p className={styles.modalHint}>
+                按当前目录填写相对路径：<span className={styles.mono}>./</span> 或 <span className={styles.mono}>.</span> 表示解压到当前目录；填目录名或相对路径就直接解到该目录，不会另套一层。留空按压缩包名自动新建目录。目标父目录需已存在；已存在的同名条目会先由节点核对，不会直接覆盖。
+              </p>
             ) : null}
             {prompt?.action === 'archive' ? (
               <RadioGroup

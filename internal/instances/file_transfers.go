@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ type FileTransferInput struct {
 	Path         string `json:"path"`
 	ScopeVersion string `json:"scopeVersion"`
 	Revision     string `json:"revision,omitempty"`
+	BatchID      string `json:"batchId,omitempty"`
 }
 
 type FileTransferTicket struct {
@@ -44,12 +46,33 @@ type fileTransferGateway interface {
 	FileTransferStatus(context.Context, string, string) (*pb.TransferStatus, error)
 }
 
+func (s *Service) fileTransferDeadline(ctx context.Context, a Actor, id string, now time.Time) (time.Time, error) {
+	deadline, err := s.StreamExpiry(ctx, a, id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if store.IsInstanceAPIKeyID(a.SessionID) {
+		// Key 不随浏览器会话到期；仍为本次传输设定绝对期限，并继续复查短租约。
+		limit := now.Add(fileAPIKeyTransferLimit)
+		if deadline == nil || deadline.After(limit) {
+			deadline = &limit
+		}
+	}
+	if deadline == nil || deadline.Unix() <= now.Unix() {
+		return time.Time{}, fileConflict("本次会话或实例授权即将到期，未受理上传或传输")
+	}
+	return *deadline, nil
+}
+
 func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in FileTransferInput, securePanel bool) (FileTransferTicket, error) {
 	if !filePath(in.Path, false) || (in.Direction != "upload" && in.Direction != "download") {
 		return FileTransferTicket{}, catalogInvalid("请选择上传或下载及实例内的相对文件路径")
 	}
 	if in.Revision != "" && (in.Direction != "upload" || !fileBatchRevision(in.Revision)) {
 		return FileTransferTicket{}, catalogInvalid("仅上传替换可携带预检取得的目标文件版本")
+	}
+	if in.BatchID != "" && (in.Direction != "upload" || !fileUUID(in.BatchID)) {
+		return FileTransferTicket{}, catalogInvalid("只有上传可以携带原上传批次编号")
 	}
 	gateway, ok := s.wire.(fileTransferGateway)
 	if !ok {
@@ -66,20 +89,10 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	if in.Revision != "" && bound.batchVersion != 1 {
 		return FileTransferTicket{}, fileConflict("当前节点不支持上传替换；请更新文件管理组件")
 	}
-	deadline, err := s.StreamExpiry(ctx, a, id)
+	now := s.now()
+	deadline, err := s.fileTransferDeadline(ctx, a, id, now)
 	if err != nil {
 		return FileTransferTicket{}, err
-	}
-	now := s.now()
-	if store.IsInstanceAPIKeyID(a.SessionID) {
-		// Key 不随浏览器会话到期；仍为本次传输设定绝对期限，并继续复查短租约。
-		limit := now.Add(fileAPIKeyTransferLimit)
-		if deadline == nil || deadline.After(limit) {
-			deadline = &limit
-		}
-	}
-	if deadline == nil || deadline.Unix() <= now.Unix() {
-		return FileTransferTicket{}, fileConflict("本次会话或实例授权即将到期，未签发传输票据")
 	}
 	var bytesPerSecond uint64
 	if in.Direction == "download" && a.User.Role == "user" {
@@ -92,24 +105,64 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	}
 	receipt := newFileReceipt(a, r, uuid.NewString(), in.Direction)
 	receipt.FilePath = in.Path
-	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, *deadline, bytesPerSecond, in.Revision)
+	if in.BatchID != "" {
+		batch, err := s.activeUploadBatch(ctx, a, r, in.ScopeVersion, in.BatchID)
+		if err != nil {
+			return FileTransferTicket{}, err
+		}
+		files := batch.UploadBatch.Files
+		index := slices.IndexFunc(files, func(file FileUploadItem) bool { return file.Path == in.Path })
+		if index < 0 {
+			return FileTransferTicket{}, fileConflict("此文件未登记在原上传批次中，未签发票据")
+		}
+		if batch.TransferUntil.Before(deadline) {
+			deadline = batch.TransferUntil
+		}
+		receipt.ID, receipt.UploadBatchID = files[index].ID, in.BatchID
+		receipt.TransferState = &FileTransferView{Status: uploadIssuing, BytesTransferred: "0"}
+		// 先占用原文件的唯一回执，签票响应丢失时禁止其他请求重新签票。
+		receipt.TransferUntil = now.Add(2 * time.Minute)
+		persist, cancel := operationPersist(ctx)
+		inserted, err := s.addFileReceipt(persist, receipt, now.Add(30*24*time.Hour), nil)
+		cancel()
+		if err != nil || !inserted {
+			return FileTransferTicket{}, fileConflict("批次已结束、文件已有原回执或无法保留编号；请查原批次，未重新签票")
+		}
+		defer func() {
+			if receipt.TransferID == "" {
+				s.finishFileTransfer(ctx, &receipt, opFailed, "未交付上传票据，浏览器未发送此文件；请核对原批次后重试")
+			}
+		}()
+	}
+	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, in.Revision)
 	if errors.Is(err, instancewire.ErrFileMixedContent) || errors.Is(err, instancewire.ErrFileDownloadRateUnsupported) {
 		return FileTransferTicket{}, fileConflict(err.Error())
 	}
 	if err != nil {
 		return FileTransferTicket{}, err
 	}
-	receipt.TransferID, receipt.TransferUntil = granted.ID, *deadline
+	receipt.TransferID, receipt.TransferUntil = granted.ID, deadline
 	receipt.TransferState = &FileTransferView{Status: "ready", BytesTransferred: "0"}
 	receipt.OS, receipt.Canonical = bound.os, bound.canonical
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
-	abandon := func() { s.controlFileTransfer(persist, receipt, "Revoke") }
+	abandon := func() {
+		_ = s.controlFileTransfer(persist, receipt, "Revoke")
+		receipt.TransferID = ""
+	}
 	if err := s.CheckAccess(ctx, a, id); err != nil {
 		abandon()
 		return FileTransferTicket{}, err
 	}
-	if inserted, err := s.addFileReceipt(persist, receipt, deadline.Add(15*time.Minute), new(now.Add(fileRenewInterval))); err != nil || !inserted {
+	next := new(s.now().Add(fileRenewInterval))
+	var saved bool
+	if in.BatchID == "" {
+		saved, err = s.addFileReceipt(persist, receipt, deadline.Add(15*time.Minute), next)
+	} else {
+		err = s.saveFileReceipt(persist, receipt, next)
+		saved = err == nil
+	}
+	if !saved || err != nil {
 		abandon()
 		return FileTransferTicket{}, fileConflict("无法保存原传输编号，未交付票据")
 	}
@@ -136,6 +189,9 @@ func (s *Service) TransferStatus(ctx context.Context, a Actor, id, operation str
 	}
 	if r.Instance != id || r.ActorID != a.User.ID || r.TransferState == nil {
 		return FileTransferView{}, ErrNotFound
+	}
+	if r.TransferState.Status == uploadIssuing {
+		return FileTransferView{Status: opReview, BytesTransferred: "0", Message: "尚未确认签票，请核对原上传批次"}, s.CheckAccess(ctx, a, id)
 	}
 	if !transferFinished(r.TransferState.Status) {
 		var ok bool
@@ -281,7 +337,10 @@ func (s *Service) runFileReceipts(ctx context.Context) {
 				lanes <- struct{}{}
 				group.Go(func() {
 					defer func() { <-lanes }()
-					if r.TransferState != nil {
+					if r.UploadBatch != nil {
+						_, err := s.reconcileUploadBatch(ctx, r.ID)
+						s.lifecycleDiagnosticIf(ctx, "核对上传批次状态失败", err)
+					} else if r.TransferState != nil {
 						s.renewFileTransfer(ctx, r.ID)
 					} else if r.CheckTask {
 						defer s.lock("file-receipt:" + r.ID)()

@@ -30,14 +30,18 @@ type FileOperationInput struct {
 	Items        []FileBatchItem     `json:"items,omitempty"`
 	Preview      bool                `json:"preview,omitempty"`
 	Decisions    []FileBatchDecision `json:"decisions,omitempty"`
+	BatchID      string              `json:"batchId,omitempty"`
 }
 
 type FileOperationView struct {
-	ID        string           `json:"id"`
-	Status    string           `json:"status"`
-	Message   string           `json:"message,omitempty"`
-	Conflicts []FileConflict   `json:"conflicts,omitempty"`
-	Results   []FileItemResult `json:"results,omitempty"`
+	ID                  string           `json:"id"`
+	Status              string           `json:"status"`
+	Message             string           `json:"message,omitempty"`
+	Conflicts           []FileConflict   `json:"conflicts,omitempty"`
+	Results             []FileItemResult `json:"results,omitempty"`
+	Uploads             []FileUploadItem `json:"uploads,omitempty"`
+	DirectoryRequestIDs []string         `json:"directoryRequestIds,omitempty"`
+	BatchClosed         *bool            `json:"batchClosed,omitempty"`
 }
 
 type fileReceipt struct {
@@ -55,6 +59,8 @@ type fileReceipt struct {
 	WorkDir, OS, Canonical            string
 	TransferUntil                     time.Time
 	TransferState                     *FileTransferView
+	UploadBatchID                     string           `json:",omitempty"`
+	UploadBatch                       *fileUploadBatch `json:",omitempty"`
 }
 
 func newFileReceipt(a Actor, r Record, id, action string) fileReceipt {
@@ -75,6 +81,9 @@ func (s *Service) addFileReceipt(ctx context.Context, r fileReceipt, expires tim
 	data, err := json.Marshal(r)
 	if err != nil {
 		return false, err
+	}
+	if r.UploadBatchID != "" {
+		return s.db.AddInstanceUploadChild(ctx, r.ID, expires, renew, data, r.UploadBatchID)
 	}
 	return s.db.AddInstanceFileReceipt(ctx, r.ID, expires, renew, data)
 }
@@ -104,8 +113,10 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 		"move": {"moveInstanceFile", "移动或重命名实例文件"}, "copy": {"copyInstanceFile", "复制实例文件"},
 		"delete": {"deleteInstanceFile", "删除实例文件"}, "archive": {"archiveInstanceFiles", "压缩实例文件"},
 		"extract": {"extractInstanceFiles", "解压实例文件"}, "issueUpload": {"issueInstanceFileUpload", "签发实例文件上传"},
-		"upload":       {"createInstanceFile", "准备实例上传目录"},
-		"finishUpload": {"finishInstanceFileUpload", "核对实例文件上传"},
+		"upload":            {"createInstanceFile", "准备实例上传目录"},
+		"finishUpload":      {"finishInstanceFileUpload", "核对实例文件上传"},
+		"createUploadBatch": {"createInstanceFileUploadBatch", "登记实例上传批次"},
+		"finishUploadBatch": {"finishInstanceFileUploadBatch", "结束实例上传批次提交"},
 	}
 	if op, ok := ops[operation]; ok {
 		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP, SessionID: r.Session}, op[0], op[1]+"："+r.NodeName+" / "+r.Name, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
@@ -113,6 +124,9 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 }
 
 func (in FileOperationInput) params() (map[string]any, bool, error) {
+	if in.BatchID != "" && (!fileUUID(in.BatchID) || in.Action != "upload" || in.Preview) {
+		return nil, false, catalogInvalid("上传批次编号仅可用于正式准备上传目录")
+	}
 	if in.Items != nil || in.Preview || in.Decisions != nil {
 		return in.batchParams()
 	}
@@ -134,7 +148,7 @@ func (in FileOperationInput) params() (map[string]any, bool, error) {
 		}
 		params["text"], params["revision"] = *in.Text, in.Revision
 	case "copy", "move", "archive", "extract":
-		if !filePath(in.Target, false) || in.Path == in.Target || strings.HasPrefix(in.Target, in.Path+"/") {
+		if !filePath(in.Target, in.Action == "extract") || in.Path == in.Target || strings.HasPrefix(in.Target, in.Path+"/") {
 			return invalid("目标须在实例内，且不能是原路径或其子路径")
 		}
 		params["target"] = in.Target
@@ -207,6 +221,16 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	receipt.BatchCount, receipt.Preview = len(in.Items), in.Preview
 	receipt.Message = "无法确认原文件操作的结果，请刷新列表核对，不要重复提交"
 	expires := s.now().Add(30 * 24 * time.Hour)
+	if in.BatchID != "" {
+		batch, err := s.activeUploadBatch(ctx, a, r, scopeVersion, in.BatchID)
+		if err != nil {
+			return FileOperationView{}, err
+		}
+		if !batch.UploadBatch.hasDirectoryRequest(in.RequestID) {
+			return FileOperationView{}, fileConflict("此目录操作号未登记在原上传批次中")
+		}
+		receipt.UploadBatchID, receipt.TrackTask = in.BatchID, false
+	}
 	var inserted bool
 	if guard == nil {
 		inserted, err = s.addFileReceipt(ctx, receipt, expires, s.nextFileTaskCheck(receipt))
@@ -259,6 +283,16 @@ func (s *Service) FileOperationStatus(ctx context.Context, a Actor, id, operatio
 		return FileOperationView{}, err
 	}
 	if r.Instance != id || r.ActorID != a.User.ID || r.TransferID != "" {
+		return FileOperationView{}, ErrNotFound
+	}
+	if r.UploadBatch != nil {
+		view, err := s.reconcileUploadBatch(ctx, r.ID)
+		if err != nil {
+			return FileOperationView{}, err
+		}
+		return view, s.CheckAccess(ctx, a, id)
+	}
+	if r.TransferState != nil {
 		return FileOperationView{}, ErrNotFound
 	}
 	if r.CheckTask {

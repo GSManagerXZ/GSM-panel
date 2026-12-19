@@ -2,6 +2,7 @@ import { requestJson } from '../../../../api/http';
 import { instancePath } from '../../../../api/instances';
 import type { BatchRequest } from './batchModel';
 import { listQuery, type FileEntry, type FileOperation, type Receipt } from './model';
+import type { UploadBatchCreateRequest } from './uploadFlow';
 
 export interface Transfer {
   status: 'ready' | 'running' | 'completed' | 'failed' | 'expired' | 'needsReview';
@@ -32,11 +33,24 @@ export function fileApi(instanceId: string) {
     text: (path: string, scopeVersion: string) => requestJson<{ text: string; revision: string }>(`${base}/text?${new URLSearchParams({ path, scopeVersion })}`, { cache: 'no-store' }),
     operation: (body: FileOperation | BatchRequest) => requestJson<Receipt>(`${base}/operations`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 60_000 }),
     operationStatus: (id: string) => requestJson<Receipt>(`${base}/operations/${encodeURIComponent(id)}`),
+    /** 登记一次上传批次；返回按批次原编号可读回的回执 */
+    uploadBatch: (body: UploadBatchCreateRequest) =>
+      requestJson<Receipt>(`${base}/upload-batches`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 60_000 }),
+    /** 停止接收新子项（无正文）；已签票文件仍由服务端按原票据核对 */
+    finishUploadBatch: (id: string) =>
+      requestJson<Receipt>(`${base}/upload-batches/${encodeURIComponent(id)}/finish`, { method: 'POST' }),
     // 仅上传替换时带 revision（预检取得的目标版本）；不带则节点按不覆盖处理
-    transfer: (direction: 'upload' | 'download', path: string, scopeVersion: string, revision?: string) =>
+    // 上传批次内的领票带 batchId；下载和未登记批次的单文件上传不带
+    transfer: (direction: 'upload' | 'download', path: string, scopeVersion: string, revision?: string, batchId?: string) =>
       requestJson<TransferTicket>(`${base}/transfers`, {
         method: 'POST',
-        body: JSON.stringify({ direction, path, scopeVersion, ...(revision ? { revision } : {}) }),
+        body: JSON.stringify({
+          direction,
+          path,
+          scopeVersion,
+          ...(revision ? { revision } : {}),
+          ...(direction === 'upload' && batchId ? { batchId } : {}),
+        }),
       }),
     transferStatus: (id: string) => requestJson<Transfer>(`${base}/transfers/${encodeURIComponent(id)}`),
   };

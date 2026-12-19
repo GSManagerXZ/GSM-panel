@@ -5,9 +5,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   MAX_STAGED_UPLOADS,
+  MAX_UPLOAD_FILES,
   buildUploadPlan,
   chooseUploadGroup,
   chunkEntries,
@@ -21,10 +23,22 @@ import {
   transferJobs,
   undecidedUploadGroups,
   uploadGroupStatus,
+  uploadFileCount,
+  uploadLimitExceededMessage,
+  uploadLimitMessage,
   uploadPreviewItems,
 } from '../src/pages/instances/detail/files/uploadModel.ts';
-import { UploadStepError, runUploadBatch, uploadCounts, uploadStateMeta } from '../src/pages/instances/detail/files/uploadFlow.ts';
-import { browserTreeIo, collectEntryTree } from '../src/pages/instances/detail/files/dropEntries.ts';
+import {
+  UploadStepError,
+  blockedUploadBatch,
+  createUploadBatch,
+  parseUploadBatchReceipt,
+  runUploadBatch,
+  uploadBatchOpen,
+  uploadCounts,
+  uploadStateMeta,
+} from '../src/pages/instances/detail/files/uploadFlow.ts';
+import { browserTreeIo, collectEntryTree, dropCollectBudget } from '../src/pages/instances/detail/files/dropEntries.ts';
 
 const file = (name) => new File(['x'], name);
 const withRelative = (name, relative) => {
@@ -37,7 +51,7 @@ const planOf = (entries, receipt) => buildUploadPlan(entries, [{ items: uploadPr
 const wait = async () => {};
 
 function fakeTransport(overrides = {}) {
-  const calls = { prepare: [], tickets: [], puts: [], status: [] };
+  const calls = { prepare: [], prepareChunks: [], tickets: [], puts: [], status: [] };
   let active = true;
   return {
     calls,
@@ -45,8 +59,9 @@ function fakeTransport(overrides = {}) {
       active = value;
     },
     active: () => active,
-    prepareDirectories: async (items) => {
+    prepareDirectories: async (items, chunkIndex) => {
       calls.prepare.push(items.map((item) => item.path));
+      calls.prepareChunks.push(chunkIndex);
       return {
         id: 'dirs',
         receipt: { id: 'dirs', status: 'completed', conflicts: [], results: items.map((_, index) => ({ index, status: 'completed' })) },
@@ -603,4 +618,390 @@ test('父目录在上一块未确认时不再提交后代目录；结果未返�
   assert.equal(stateOf(all, 'd00').state, 'needsReview');
   assert.match(stateOf(all, 'd00').message, /目录操作号 dir-9/);
   assert.deepEqual(unknown.calls.tickets, []);
+});
+
+test('一次上传合计最多 100 个实际文件：目录不计，追加按合并后的唯一有效文件判断', () => {
+  assert.equal(MAX_UPLOAD_FILES, 100);
+  const files = (prefix, count, start = 0) =>
+    Array.from({ length: count }, (_, index) => ({
+      kind: 'file',
+      path: `${prefix}${String(start + index).padStart(3, '0')}.txt`,
+      file: file(`${prefix}${start + index}.txt`),
+    }));
+
+  const exact = stageUpload([], files('f', 100));
+  assert.equal(exact.overLimit, undefined);
+  assert.equal(uploadFileCount(exact.entries), 100);
+
+  const withDirs = stageUpload([], [{ kind: 'directory', path: 'empty' }, ...files('d/', 100)]);
+  assert.equal(withDirs.overLimit, undefined);
+  assert.equal(uploadFileCount(withDirs.entries), 100);
+  assert.equal(withDirs.entries.some((entry) => entry.path === 'empty'), true);
+  assert.equal(withDirs.entries.some((entry) => entry.path === 'd'), true);
+
+  const rawOver = stageUpload([], files('x/', 101));
+  assert.deepEqual(rawOver.overLimit, { current: 0, incoming: 101, limit: 100 });
+  assert.deepEqual(rawOver.entries, []);
+  assert.match(uploadLimitMessage(rawOver.overLimit.current, rawOver.overLimit.incoming), /先压缩再上传/);
+  assert.match(uploadLimitExceededMessage(), /超过 100 个.*先压缩再上传/);
+
+  const current99 = stageUpload([], files('f', 99)).entries;
+  // 追加：已有一个重复选择 + 一个新文件，合并后仍为 100 个实际文件，允许加入并保留重复去重提示
+  const duplicateAndOne = stageUpload(current99, [
+    { kind: 'file', path: 'f000.txt', file: file('dup') },
+    { kind: 'file', path: 'new.txt', file: file('new') },
+  ]);
+  assert.equal(duplicateAndOne.overLimit, undefined);
+  assert.equal(uploadFileCount(duplicateAndOne.entries), 100);
+  assert.deepEqual(duplicateAndOne.duplicates, ['f000.txt']);
+  assert.equal(duplicateAndOne.entries.some((entry) => entry.path === 'new.txt'), true);
+
+  // 追加后唯一有效文件会超过 100：本次选择整体不加入，不部分加入新文件或目录
+  const over = stageUpload(current99, [
+    { kind: 'file', path: 'f000.txt', file: file('dup') },
+    { kind: 'directory', path: 'newdir' },
+    { kind: 'file', path: 'newdir/a.txt', file: file('a') },
+    { kind: 'file', path: 'newdir/b.txt', file: file('b') },
+  ]);
+  assert.deepEqual(over.overLimit, { current: 99, incoming: 2, limit: 100 });
+  assert.equal(over.entries.length, current99.length);
+  assert.equal(over.entries.some((entry) => entry.path === 'newdir' || entry.path.startsWith('newdir/')), false);
+  assert.deepEqual(over.rejected, []);
+  assert.deepEqual(over.duplicates, []);
+  const notice = uploadLimitMessage(over.overLimit.current, over.overLimit.incoming);
+  assert.match(notice, /已选 99 个.*本次新增 2 个.*合计 101 个/);
+  assert.match(notice, /先压缩再上传/);
+});
+
+test('上传批次回执只接受开放中的原编号；创建不确定只按原编号读回，未核实不返回批次号', async () => {
+  const ID = '11111111-2222-4333-8444-555555555555';
+  for (const bad of [
+    null,
+    {},
+    { id: '22222222-2222-4333-8444-555555555555', status: 'pending' },
+    { id: ID, status: 'weird' },
+    { id: ID, status: 'pending', batchClosed: 'yes' },
+    { id: ID, status: 'pending', message: 3 },
+  ]) {
+    assert.equal(parseUploadBatchReceipt(bad, ID), null);
+  }
+  const parsed = parseUploadBatchReceipt({ id: ID, status: 'running', batchClosed: false, message: '已登记' }, ID);
+  assert.deepEqual(parsed, { id: ID, status: 'running', batchClosed: false, message: '已登记' });
+  assert.equal(uploadBatchOpen(parsed), true);
+  assert.equal(uploadBatchOpen({ ...parsed, status: 'pending' }), true);
+  assert.equal(uploadBatchOpen({ ...parsed, batchClosed: true }), false);
+  assert.equal(uploadBatchOpen({ ...parsed, status: 'completed' }), false);
+  assert.equal(uploadBatchOpen({ ...parsed, status: 'failed' }), false);
+  assert.equal(uploadBatchOpen({ ...parsed, status: 'needsReview' }), false);
+
+  const calls = { create: [], read: [] };
+  const gateway = {
+    isRejected: () => false,
+    create: async (request) => {
+      calls.create.push(request);
+      return { id: request.requestId, status: 'pending' };
+    },
+    read: async (id) => {
+      calls.read.push(id);
+      return { id, status: 'pending' };
+    },
+  };
+  const created = await createUploadBatch(gateway, ID, 'scope-1', ['a.txt', 'b.txt'], ['dir-1', 'dir-2']);
+  assert.deepEqual(created, { ok: true, id: ID });
+  assert.deepEqual(calls.create, [
+    { requestId: ID, scopeVersion: 'scope-1', paths: ['a.txt', 'b.txt'], directoryRequestIds: ['dir-1', 'dir-2'] },
+  ]);
+  assert.deepEqual(calls.read, []);
+
+  calls.create.length = 0;
+  calls.read.length = 0;
+  const noDirs = await createUploadBatch(gateway, ID, 'scope-1', ['a.txt', 'b.txt'], []);
+  assert.deepEqual(noDirs, { ok: true, id: ID });
+  assert.equal('directoryRequestIds' in calls.create[0], false);
+
+  // 创建回执已结束/已完成/待核查或已关闭登记：明确不可再签票，不再读回
+  for (const closed of [
+    { id: ID, status: 'completed' },
+    { id: ID, status: 'failed' },
+    { id: ID, status: 'needsReview' },
+    { id: ID, status: 'running', batchClosed: true },
+  ]) {
+    const closedCalls = { create: 0, read: 0 };
+    const result = await createUploadBatch(
+      {
+        isRejected: () => false,
+        create: async () => {
+          closedCalls.create += 1;
+          return closed;
+        },
+        read: async () => {
+          closedCalls.read += 1;
+          return { id: ID, status: 'pending' };
+        },
+      },
+      ID,
+      'scope-1',
+      ['a.txt'],
+    );
+    assert.equal(result.ok, false);
+    assert.equal(closedCalls.create, 1);
+    assert.equal(closedCalls.read, 0);
+    assert.match(result.message, /未签票也未上传/);
+  }
+
+  // 创建响应丢失或回执编号不符：只 GET 原 requestId；读回开放可签票才继续，POST 只一次
+  const retry = { create: 0, read: [] };
+  const recovered = await createUploadBatch(
+    {
+      isRejected: () => false,
+      create: async () => {
+        retry.create += 1;
+        throw new Error('连接中断');
+      },
+      read: async (id) => {
+        retry.read.push(id);
+        return { id, status: 'running', batchClosed: false };
+      },
+    },
+    ID,
+    'scope-1',
+    ['a.txt'],
+  );
+  assert.deepEqual(recovered, { ok: true, id: ID });
+  assert.equal(retry.create, 1);
+  assert.deepEqual(retry.read, [ID]);
+
+  const mismatch = { create: 0, read: 0 };
+  const mismatched = await createUploadBatch(
+    {
+      isRejected: () => false,
+      create: async () => {
+        mismatch.create += 1;
+        return { id: 'other', status: 'pending' };
+      },
+      read: async (id) => {
+        mismatch.read += 1;
+        return { id, status: 'running' };
+      },
+    },
+    ID,
+    'scope-1',
+    ['a.txt'],
+  );
+  assert.deepEqual(mismatched, { ok: true, id: ID });
+  assert.equal(mismatch.create, 1);
+  assert.equal(mismatch.read, 1);
+
+  for (const readResult of [
+    { id: ID, status: 'completed' },
+    { id: ID, status: 'running', batchClosed: true },
+    { id: 'other', status: 'pending' },
+    null,
+  ]) {
+    const uncertain = { create: 0, read: 0 };
+    const result = await createUploadBatch(
+      {
+        isRejected: () => false,
+        create: async () => {
+          uncertain.create += 1;
+          return null;
+        },
+        read: async () => {
+          uncertain.read += 1;
+          return readResult;
+        },
+      },
+      ID,
+      'scope-1',
+      ['a.txt'],
+    );
+    assert.equal(result.ok, false);
+    assert.equal(uncertain.create, 1);
+    assert.equal(uncertain.read, 1);
+    assert.match(result.message, /未签票也未上传/);
+    assert.match(result.message, new RegExp(ID));
+  }
+
+  const failedRead = { create: 0, read: 0 };
+  const unreadable = await createUploadBatch(
+    {
+      isRejected: () => false,
+      create: async () => {
+        failedRead.create += 1;
+        throw new Error('连接中断');
+      },
+      read: async () => {
+        failedRead.read += 1;
+        throw new Error('查询失败');
+      },
+    },
+    ID,
+    'scope-1',
+    ['a.txt'],
+  );
+  assert.equal(unreadable.ok, false);
+  assert.equal(failedRead.create, 1);
+  assert.equal(failedRead.read, 1);
+  assert.match(unreadable.message, /未能按原编号读回可信回执/);
+
+  // 面板明确拒绝：不读回、不继续
+  const rejectionError = new Error('已无权访问');
+  const rejectedCalls = { create: 0, read: 0 };
+  const rejected = await createUploadBatch(
+    {
+      isRejected: (error) => error === rejectionError,
+      create: async () => {
+        rejectedCalls.create += 1;
+        throw rejectionError;
+      },
+      read: async () => {
+        rejectedCalls.read += 1;
+        return { id: ID, status: 'pending' };
+      },
+    },
+    ID,
+    'scope-1',
+    ['a.txt'],
+  );
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.rejected, true);
+  assert.equal(rejected.cause, rejectionError);
+  assert.equal(rejectedCalls.create, 1);
+  assert.equal(rejectedCalls.read, 0);
+});
+
+test('批次未登记或未确认时本地结果明确标出未执行项', () => {
+  const resolution = {
+    skippedRoots: ['skip.txt'],
+    items: [
+      { entry: { kind: 'directory', path: 'd' }, state: 'keep', reason: '' },
+      { entry: { kind: 'file', path: 'd/a', file: file('a') }, state: 'keep', reason: '' },
+      { entry: { kind: 'file', path: 'skip.txt', file: file('s') }, state: 'skip', reason: '已跳过' },
+      { entry: { kind: 'file', path: 'gone.txt', file: file('g') }, state: 'excluded', reason: '预检未确认' },
+      { entry: { kind: 'file', path: 'rep.txt', file: file('r') }, state: 'replace', reason: '替换同名文件', revision: 'r1' },
+    ],
+  };
+  const blocked = blockedUploadBatch('b1', 'sub', resolution, '批次登记未确认；未签票也未上传');
+  assert.equal(blocked.phase, 'done');
+  assert.deepEqual(
+    blocked.items.map((item) => [item.path, item.state, item.replace]),
+    [
+      ['d', 'blocked', false],
+      ['d/a', 'blocked', false],
+      ['skip.txt', 'skipped', false],
+      ['gone.txt', 'excluded', false],
+      ['rep.txt', 'blocked', true],
+    ],
+  );
+  assert.match(blocked.items[0].message, /未签票也未上传/);
+  assert.equal(blocked.items[2].message, '已跳过');
+  assert.equal(blocked.items[3].message, '预检未确认');
+});
+
+test('目录准备按分块索引调用；整块被阻断时不提交该块', async () => {
+  const dirs = Array.from({ length: 130 }, (_, index) => ({
+    kind: 'directory',
+    path: `d${String(index).padStart(3, '0')}`,
+  }));
+  const resolution = resolveUpload(planOf(dirs, completed()), new Map());
+  const transport = fakeTransport();
+  const batch = await runUploadBatch('chunks', '', resolution, transport, () => {}, { concurrency: 1, wait });
+  assert.deepEqual(transport.calls.prepareChunks, [0, 1, 2]);
+  assert.deepEqual(transport.calls.prepare.map((chunk) => chunk.length), [64, 64, 2]);
+  assert.equal(uploadCounts(batch.items).completed, 130);
+
+  const entries = orderUploadEntries([
+    ...Array.from({ length: 63 }, (_, index) => ({ kind: 'directory', path: `a${String(index).padStart(2, '0')}` })),
+    { kind: 'directory', path: 'z' },
+    { kind: 'directory', path: 'z/child' },
+  ]);
+  const blockedResolution = resolveUpload(planOf(entries, completed()), new Map());
+  const partial = fakeTransport({
+    prepareDirectories: async (items, chunkIndex) => {
+      partial.calls.prepare.push(items.map((item) => item.path));
+      partial.calls.prepareChunks.push(chunkIndex);
+      return {
+        id: 'dir-x',
+        receipt: {
+          id: 'dir-x',
+          status: 'completed',
+          conflicts: [],
+          results: items
+            .map((item, index) => (item.path === 'z' ? undefined : { index, status: 'completed' }))
+            .filter(Boolean),
+        },
+      };
+    },
+  });
+  const blockedBatch = await runUploadBatch('chunks-blocked', '', blockedResolution, partial, () => {}, { concurrency: 1, wait });
+  assert.deepEqual(partial.calls.prepareChunks, [0]);
+  assert.equal(partial.calls.prepare.length, 1);
+  assert.equal(blockedBatch.items.find((item) => item.path === 'z/child').state, 'blocked');
+});
+
+test('拖入目录树在第 101 个实际文件处停止读取，整批拒绝并提示先压缩', async () => {
+  const dir = (name, children) => ({ name, isFile: false, isDirectory: true, children });
+  const leaf = (name) => ({ name, isFile: true, isDirectory: false });
+  let fileReads = 0;
+  let childReads = 0;
+  const io = {
+    file: async (entry) => {
+      fileReads += 1;
+      return file(entry.name);
+    },
+    children: async (entry) => {
+      childReads += 1;
+      return entry.children;
+    },
+  };
+  const tree = dir('big', Array.from({ length: 130 }, (_, index) => leaf(`f${String(index).padStart(3, '0')}.txt`)));
+  const out = [];
+  const notes = [];
+  const budget = dropCollectBudget();
+  await collectEntryTree(tree, '', io, out, notes, budget);
+  assert.equal(budget.exceeded, true);
+  assert.equal(budget.files, 101);
+  assert.equal(fileReads, 100);
+  assert.equal(childReads, 1);
+  assert.deepEqual(out, []);
+  assert.match(uploadLimitExceededMessage(), /超过 100 个.*先压缩再上传/);
+
+  const smallOut = [];
+  const smallBudget = dropCollectBudget();
+  await collectEntryTree(dir('small', [leaf('a.txt')]), '', io, smallOut, [], smallBudget);
+  assert.equal(smallBudget.exceeded, false);
+  assert.equal(smallBudget.files, 1);
+  assert.equal(smallOut.length, 2);
+});
+
+test('前端接线：上传批次登记/领票/建目录/收尾同一入口，多选隐藏右侧预览与入口', () => {
+  const sourceOf = (name) => readFileSync(new URL(`../src/pages/instances/detail/files/${name}`, import.meta.url), 'utf8');
+  const hooks = sourceOf('useFileUploads.ts');
+  // 新旧节点共用同一执行入口：登记、finish 各只有一处；领票、建目录携带 batchId；上下文含目录切换计数
+  assert.equal((hooks.match(/await createUploadBatch\(/g) ?? []).length, 1);
+  assert.equal((hooks.match(/await h\.api\.finishUploadBatch\(/g) ?? []).length, 1);
+  assert.match(hooks, /api\.transfer\('upload', path, params\.scopeVersion, revision, params\.batchId\)/);
+  assert.match(hooks, /batchId: params\.batchId/);
+  assert.match(hooks, /action: 'upload',\s*items,\s*\.\.\.\(params\.batchId \? \{ batchId: params\.batchId \} : \{\}\)/);
+  assert.match(hooks, /directoryRequestIds = chunkEntries\(prepareDirectoryItems\(resolution\), MAX_BATCH_ITEMS\)\.map\(\(\) => requestId\(\)\)/);
+  assert.match(hooks, /sameUploadContext\(contextOf\(hostRef\.current\), expectedContext\)/);
+  assert.match(hooks, /create: \(body\) => h\.api\.uploadBatch\(body\)/);
+  assert.match(hooks, /read: \(id\) => h\.api\.operationStatus\(id\)/);
+  assert.match(hooks, /if \(overLimit !== undefined\)/);
+
+  const api = sourceOf('api.ts');
+  assert.match(api, /upload-batches`, \{ method: 'POST', body: JSON\.stringify\(body\)/);
+  assert.match(api, /upload-batches\/\$\{encodeURIComponent\(id\)\}\/finish`, \{ method: 'POST' \}/);
+  assert.match(api, /\.\.\.\(direction === 'upload' && batchId \? \{ batchId \} : \{\}\)/);
+
+  const dialog = sourceOf('FilesDialog.tsx');
+  assert.match(dialog, /previewOpen && !multiSelected \? \(/);
+  assert.match(dialog, /!multiSelected \? \(\s*<Tooltip content=\{previewOpen/);
+  assert.match(dialog, /aria-pressed=\{previewOpen\}/);
+  assert.match(dialog, /resolveExtractTarget\(path, name/);
+
+  const batchDialog = sourceOf('batchDialogs.tsx');
+  assert.match(batchDialog, /setTargets\(prompt\.action === 'extract' \? prompt\.entries\.map\(\(\) => ''\) : \[\]\)/);
+  assert.match(batchDialog, /留空：按压缩包名建目录；\.\/ 或 \.：当前目录/);
+  assert.match(batchDialog, /resolveExtractTarget\(directory, targets\[index\] \?\? ''/);
 });

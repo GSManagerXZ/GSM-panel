@@ -25,6 +25,28 @@ export interface RejectedUpload {
 
 /** 单次上传暂存的条目上限：超过后只提示，不再加入清单 */
 export const MAX_STAGED_UPLOADS = 2000;
+/** 一次上传合计的实际文件上限；目录项不计，超额时整批不收下，先压缩再上传 */
+export const MAX_UPLOAD_FILES = 100;
+
+export function uploadFileCount(entries: ReadonlyArray<Pick<UploadEntry, 'kind'>>): number {
+  let count = 0;
+  for (const entry of entries) if (entry.kind === 'file') count += 1;
+  return count;
+}
+
+/** 超出实际文件上限时的提示：说明已选、本次与合计数量，并给出先压缩再上传的处理方式 */
+export function uploadLimitMessage(current: number, incoming: number): string {
+  const prefix =
+    current > 0
+      ? `一次上传合计最多 ${MAX_UPLOAD_FILES} 个实际文件：已选 ${current} 个，本次新增 ${incoming} 个（合计 ${current + incoming} 个）`
+      : `一次上传合计最多 ${MAX_UPLOAD_FILES} 个实际文件：本次选择了 ${incoming} 个`;
+  return `${prefix}。请先压缩再上传（可分成多个压缩包），或分成多次、每次不超过 ${MAX_UPLOAD_FILES} 个文件；本次选择未加入清单，未签票也未上传。`;
+}
+
+/** 入口读取到第 101 个实际文件即停止时的提示：不再继续计数，避免夸大成精确数量 */
+export function uploadLimitExceededMessage(): string {
+  return `一次上传合计最多 ${MAX_UPLOAD_FILES} 个实际文件：本次选择超过 ${MAX_UPLOAD_FILES} 个，已停止继续读取。请先压缩再上传（可分成多个压缩包），或分成多次、每次不超过 ${MAX_UPLOAD_FILES} 个文件；本次选择未加入清单，未签票也未上传。`;
+}
 
 /** 按路径段比较：祖先一定排在后代之前 */
 export function compareUploadPaths(a: string, b: string): number {
@@ -105,10 +127,30 @@ export function entriesFromFiles(files: ArrayLike<File>, directory: string): { e
  * 自动补齐文件的上级目录项（预检与建目录都需要它们）。先加入的条目优先。
  * 上限按「条目 + 需要补齐的上级目录」合计判断：放不下就整条不加入，不部分纳入当前分支。
  */
+export interface StageUploadResult {
+  entries: UploadEntry[];
+  rejected: RejectedUpload[];
+  duplicates: string[];
+  /** 本次选择会使合计实际文件超过上限：整次选择不加入，entries 保持原样 */
+  overLimit?: { current: number; incoming: number; limit: number };
+}
+
 export function stageUpload(
   current: UploadEntry[],
   incoming: UploadEntry[],
-): { entries: UploadEntry[]; rejected: RejectedUpload[]; duplicates: string[] } {
+): StageUploadResult {
+  const base = orderUploadEntries(current);
+  const currentFiles = uploadFileCount(current);
+  const rawIncomingFiles = uploadFileCount(incoming);
+  // 入口原始选择本身超过上限：直接整批拒绝
+  if (rawIncomingFiles > MAX_UPLOAD_FILES) {
+    return {
+      entries: base,
+      rejected: [],
+      duplicates: [],
+      overLimit: { current: currentFiles, incoming: rawIncomingFiles, limit: MAX_UPLOAD_FILES },
+    };
+  }
   const byPath = new Map<string, UploadEntry>();
   const rejected: RejectedUpload[] = [];
   const duplicates: string[] = [];
@@ -146,7 +188,18 @@ export function stageUpload(
   };
   for (const entry of orderUploadEntries(current)) add(entry);
   for (const entry of orderUploadEntries(incoming)) add(entry);
-  return { entries: orderUploadEntries([...byPath.values()]), rejected, duplicates };
+  const entries = orderUploadEntries([...byPath.values()]);
+  const finalFiles = uploadFileCount(entries);
+  // 追加批次按合并后的唯一有效实际文件数判断；超限时本次选择整体不加入，保留原清单
+  if (finalFiles > MAX_UPLOAD_FILES) {
+    return {
+      entries: base,
+      rejected: [],
+      duplicates: [],
+      overLimit: { current: currentFiles, incoming: finalFiles - currentFiles, limit: MAX_UPLOAD_FILES },
+    };
+  }
+  return { entries, rejected, duplicates };
 }
 
 export function uploadPreviewItems(entries: UploadEntry[]): BatchItem[] {

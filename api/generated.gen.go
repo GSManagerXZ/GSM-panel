@@ -705,6 +705,42 @@ func (e InstanceFileTransferInputDirection) Valid() bool {
 	}
 }
 
+// Defines values for InstanceFileUploadBatchItemStatus.
+const (
+	InstanceFileUploadBatchItemStatusCompleted    InstanceFileUploadBatchItemStatus = "completed"
+	InstanceFileUploadBatchItemStatusExpired      InstanceFileUploadBatchItemStatus = "expired"
+	InstanceFileUploadBatchItemStatusFailed       InstanceFileUploadBatchItemStatus = "failed"
+	InstanceFileUploadBatchItemStatusNeedsReview  InstanceFileUploadBatchItemStatus = "needsReview"
+	InstanceFileUploadBatchItemStatusNotSubmitted InstanceFileUploadBatchItemStatus = "notSubmitted"
+	InstanceFileUploadBatchItemStatusPending      InstanceFileUploadBatchItemStatus = "pending"
+	InstanceFileUploadBatchItemStatusReady        InstanceFileUploadBatchItemStatus = "ready"
+	InstanceFileUploadBatchItemStatusRunning      InstanceFileUploadBatchItemStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the InstanceFileUploadBatchItemStatus enum.
+func (e InstanceFileUploadBatchItemStatus) Valid() bool {
+	switch e {
+	case InstanceFileUploadBatchItemStatusCompleted:
+		return true
+	case InstanceFileUploadBatchItemStatusExpired:
+		return true
+	case InstanceFileUploadBatchItemStatusFailed:
+		return true
+	case InstanceFileUploadBatchItemStatusNeedsReview:
+		return true
+	case InstanceFileUploadBatchItemStatusNotSubmitted:
+		return true
+	case InstanceFileUploadBatchItemStatusPending:
+		return true
+	case InstanceFileUploadBatchItemStatusReady:
+		return true
+	case InstanceFileUploadBatchItemStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceListStatusFilter.
 const (
 	InstanceListStatusFilterCreating         InstanceListStatusFilter = "creating"
@@ -3493,8 +3529,14 @@ type InstanceFileItemResultStatus string
 
 // InstanceFileOperation defines model for InstanceFileOperation.
 type InstanceFileOperation struct {
+	// BatchClosed 上传批次是否已结束子项提交。
+	BatchClosed *bool `json:"batchClosed,omitempty"`
+
 	// Conflicts 预检冲突或执行时仍需处理的冲突；为空时可省略。
 	Conflicts *[]InstanceFileConflict `json:"conflicts,omitempty"`
+
+	// DirectoryRequestIds 该上传批次登记的目录准备操作号，未提交的编号可能查不到回执。
+	DirectoryRequestIds *[]string `json:"directoryRequestIds,omitempty"`
 
 	// Id 对应提交请求的原操作编号。
 	Id string `json:"id"`
@@ -3507,6 +3549,9 @@ type InstanceFileOperation struct {
 
 	// Status 待执行、运行中、完成、失败或待核查。预检完成不代表已执行。
 	Status InstanceFileOperationStatus `json:"status"`
+
+	// Uploads 上传批次各文件及可用的原传输编号。
+	Uploads *[]InstanceFileUploadBatchItem `json:"uploads,omitempty"`
 }
 
 // InstanceFileOperationStatus 待执行、运行中、完成、失败或待核查。预检完成不代表已执行。
@@ -3516,6 +3561,9 @@ type InstanceFileOperationStatus string
 type InstanceFileOperationInput struct {
 	// Action upload 在预检时接受文件及目录，执行只准备目录，不能通过此操作传正文。
 	Action InstanceFileOperationInputAction `json:"action"`
+
+	// BatchId 仅正式准备上传目录时使用。requestId 须预先登记在该批次中。
+	BatchId *string `json:"batchId,omitempty"`
 
 	// Decisions 执行复制、移动或解压时传入逐项决策。没有决定或版本已变的冲突不覆盖。
 	Decisions *[]InstanceFileDecision `json:"decisions,omitempty"`
@@ -3544,7 +3592,7 @@ type InstanceFileOperationInput struct {
 	// ScopeVersion 首次从根目录读取的版本。
 	ScopeVersion string `json:"scopeVersion"`
 
-	// Target 移动、复制或归档的实例内相对目标。
+	// Target 移动、复制或归档的实例内相对目标。仅解压可用空字符串表示实例根。
 	Target *string `json:"target,omitempty"`
 
 	// Text 保存时提供完整 UTF-8 文本，最多 256 KiB。
@@ -3623,6 +3671,9 @@ type InstanceFileTransferStatus string
 
 // InstanceFileTransferInput defines model for InstanceFileTransferInput.
 type InstanceFileTransferInput struct {
+	// BatchId 原上传批次编号；仅上传可传，且文件路径须已登记。
+	BatchId *string `json:"batchId,omitempty"`
+
 	// Direction 获取或上传文件。
 	Direction InstanceFileTransferInputDirection `json:"direction"`
 
@@ -3638,6 +3689,36 @@ type InstanceFileTransferInput struct {
 
 // InstanceFileTransferInputDirection 获取或上传文件。
 type InstanceFileTransferInputDirection string
+
+// InstanceFileUploadBatchInput defines model for InstanceFileUploadBatchInput.
+type InstanceFileUploadBatchInput struct {
+	// DirectoryRequestIds 目录准备请求预先生成的 UUID v4，和文件路径合计至少一项。
+	DirectoryRequestIds *[]string `json:"directoryRequestIds,omitempty"`
+
+	// Paths 待实际上传且互不重复的实例内相对文件路径。只有准备目录时传空数组。
+	Paths []string `json:"paths"`
+
+	// RequestId 客户端生成的 UUID v4，同一请求可按该编号核对。
+	RequestId string `json:"requestId"`
+
+	// ScopeVersion 文件窗口根目录版本。
+	ScopeVersion string `json:"scopeVersion"`
+}
+
+// InstanceFileUploadBatchItem defines model for InstanceFileUploadBatchItem.
+type InstanceFileUploadBatchItem struct {
+	// Id 可供核对的原传输编号。
+	Id *string `json:"id,omitempty"`
+
+	// Path 实例内的相对文件路径。
+	Path string `json:"path"`
+
+	// Status 文件的原回执状态，或批次关闭时仍未提交。
+	Status InstanceFileUploadBatchItemStatus `json:"status"`
+}
+
+// InstanceFileUploadBatchItemStatus 文件的原回执状态，或批次关闭时仍未提交。
+type InstanceFileUploadBatchItemStatus string
 
 // InstanceInitialAssignment defines model for InstanceInitialAssignment.
 type InstanceInitialAssignment struct {
@@ -7243,6 +7324,9 @@ type SubmitInstanceFileOperationJSONRequestBody = InstanceFileOperationInput
 // IssueInstanceFileTransferJSONRequestBody defines body for IssueInstanceFileTransfer for application/json ContentType.
 type IssueInstanceFileTransferJSONRequestBody = InstanceFileTransferInput
 
+// CreateInstanceFileUploadBatchJSONRequestBody defines body for CreateInstanceFileUploadBatch for application/json ContentType.
+type CreateInstanceFileUploadBatchJSONRequestBody = InstanceFileUploadBatchInput
+
 // SaveInstanceGameConfigJSONRequestBody defines body for SaveInstanceGameConfig for application/json ContentType.
 type SaveInstanceGameConfigJSONRequestBody = GameConfigSave
 
@@ -7470,6 +7554,13 @@ func (t InstanceFileOperationInput) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("error marshaling 'action': %w", err)
 	}
 
+	if t.BatchId != nil {
+		object["batchId"], err = runtime.JSONMarshal(t.BatchId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'batchId': %w", err)
+		}
+	}
+
 	if t.Decisions != nil {
 		object["decisions"], err = runtime.JSONMarshal(t.Decisions)
 		if err != nil {
@@ -7561,6 +7652,13 @@ func (t *InstanceFileOperationInput) UnmarshalJSON(b []byte) error {
 		err = runtime.JSONUnmarshal(raw, &t.Action)
 		if err != nil {
 			return fmt.Errorf("error reading 'action': %w", err)
+		}
+	}
+
+	if raw, found := object["batchId"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.BatchId)
+		if err != nil {
+			return fmt.Errorf("error reading 'batchId': %w", err)
 		}
 	}
 
@@ -7831,7 +7929,7 @@ type ServerInterface interface {
 	// SubmitInstanceFileOperation 提交实例文件操作
 	// (POST /api/v1/instances/{id}/files/operations)
 	SubmitInstanceFileOperation(c *gin.Context, id InstancePath)
-	// GetInstanceFileOperation 核对本人原文件操作
+	// GetInstanceFileOperation 核对本人原文件操作或上传批次
 	// (GET /api/v1/instances/{id}/files/operations/{op})
 	GetInstanceFileOperation(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
 	// ReadInstanceFileText 读取实例 UTF-8 文本和当前版本
@@ -7849,6 +7947,12 @@ type ServerInterface interface {
 	// UploadInstanceFileViaPanel 使用本会话单次代理票据上传文件
 	// (PUT /api/v1/instances/{id}/files/transfers/{op}/content)
 	UploadInstanceFileViaPanel(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
+	// CreateInstanceFileUploadBatch 登记实例上传批次
+	// (POST /api/v1/instances/{id}/files/upload-batches)
+	CreateInstanceFileUploadBatch(c *gin.Context, id InstancePath)
+	// FinishInstanceFileUploadBatch 结束上传批次的子项提交
+	// (POST /api/v1/instances/{id}/files/upload-batches/{op}/finish)
+	FinishInstanceFileUploadBatch(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
 	// GetInstanceGameConfigs 读取实例游戏配置列表
 	// (GET /api/v1/instances/{id}/game-configs)
 	GetInstanceGameConfigs(c *gin.Context, id InstancePath)
@@ -9400,6 +9504,65 @@ func (siw *ServerInterfaceWrapper) UploadInstanceFileViaPanel(c *gin.Context) {
 	}
 
 	siw.Handler.UploadInstanceFileViaPanel(c, id, op)
+}
+
+// CreateInstanceFileUploadBatch operation middleware
+func (siw *ServerInterfaceWrapper) CreateInstanceFileUploadBatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateInstanceFileUploadBatch(c, id)
+}
+
+// FinishInstanceFileUploadBatch operation middleware
+func (siw *ServerInterfaceWrapper) FinishInstanceFileUploadBatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.FinishInstanceFileUploadBatch(c, id, op)
 }
 
 // GetInstanceGameConfigs operation middleware
@@ -12187,6 +12350,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/text", wrapper.ReadInstanceFileText)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/files/operations", wrapper.SubmitInstanceFileOperation)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/operations/:op", wrapper.GetInstanceFileOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/files/upload-batches", wrapper.CreateInstanceFileUploadBatch)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/files/upload-batches/:op/finish", wrapper.FinishInstanceFileUploadBatch)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/files/transfers", wrapper.IssueInstanceFileTransfer)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op", wrapper.GetInstanceFileTransfer)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/transfers/:op/content", wrapper.DownloadInstanceFileViaPanel)

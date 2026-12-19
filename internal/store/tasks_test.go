@@ -490,6 +490,77 @@ func TestInstanceFileBatchReceiptAndCardWaitForConcurrentWriter(t *testing.T) {
 	}
 }
 
+func TestInstanceUploadBatchMirrorRejectsStaleSnapshotAfterClose(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "panel.sqlite")
+	a, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if err := a.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	now := time.Now()
+	open := []byte(`{"UploadBatch":{"Closed":false},"status":"pending"}`)
+	closed := []byte(`{"UploadBatch":{"Closed":true},"status":"pending"}`)
+	if added, err := a.AddInstanceFileReceipt(ctx, "batch", now.Add(time.Hour), &now, open); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	if added, err := a.AddInstanceUploadChild(ctx, "original-file", now.Add(time.Hour), nil, []byte(`{"upload":"original"}`), "batch"); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	task := ExternalTaskUpdate{ExternalKey: "instance-file-op:batch", OwnerID: 1, TaskType: "instance-file.upload-batch", Title: "批量上传文件", Status: "queued"}
+	if err := a.UpdateInstanceUploadBatch(ctx, "batch", open, open, &now, task); err != nil {
+		t.Fatal(err)
+	}
+	before, err := a.ListTasks(ctx, 1, 0, 10)
+	if err != nil || len(before) != 1 {
+		t.Fatal(before, err)
+	}
+	writer, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err := writer.ExecContext(ctx, `UPDATE panel_instance_file_receipts SET data=? WHERE id='batch'`, closed); err != nil {
+		t.Fatal(err)
+	}
+	stale, done := task, make(chan error, 1)
+	stale.Status = "running"
+	go func() { done <- b.UpdateInstanceUploadBatch(ctx, "batch", open, open, &now, stale) }()
+	select {
+	case err := <-done:
+		t.Fatalf("任务卡同步应等待关闭批次写入提交：%v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("陈旧快照不应重新打开批次", err)
+	}
+	if added, err := b.AddInstanceUploadChild(ctx, "late-file", now.Add(time.Hour), nil, []byte(`{}`), "batch"); err != nil || added {
+		t.Fatal(added, err)
+	}
+	task.Status = "failed"
+	if err := b.UpdateInstanceUploadBatch(ctx, "batch", closed, closed, nil, task); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.InstanceFileReceipt(ctx, "original-file", now); err != nil || string(got) != `{"upload":"original"}` {
+		t.Fatal(string(got), err)
+	}
+	if after, err := a.ListTasks(ctx, 1, 0, 10); err != nil || len(after) != 1 || after[0].ID != before[0].ID || after[0].Status != "failed" {
+		t.Fatal(after, err)
+	}
+}
+
 func TestUnfinishedTasksAreMarkedUnknownOnPanelStartup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.sqlite")
 	data, err := Open(path)

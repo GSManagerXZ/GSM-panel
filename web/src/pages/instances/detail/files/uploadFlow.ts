@@ -7,6 +7,7 @@
  */
 import { MAX_BATCH_ITEMS, type BatchItem, type BatchReceipt } from './batchModel.ts';
 import { chunkEntries, prepareDirectoryItems, transferJobs, type UploadResolution } from './uploadModel.ts';
+import type { Receipt } from './model.ts';
 
 export type UploadState =
   | 'pending'
@@ -59,8 +60,8 @@ export interface DirectoryPrepareResult {
 export interface UploadTransport {
   /** 工作目录版本未变且窗口仍然打开 */
   active(): boolean;
-  /** 提交建目录操作并按原编号查到终态 */
-  prepareDirectories(items: BatchItem[]): Promise<DirectoryPrepareResult>;
+  /** 提交建目录操作并按原编号查到终态；chunkIndex 为本批目录分块在原分块列表中的索引 */
+  prepareDirectories(items: BatchItem[], chunkIndex?: number): Promise<DirectoryPrepareResult>;
   issueTicket(path: string, revision: string | undefined): Promise<UploadTicket>;
   putFile(ticket: UploadTicket, file: File): Promise<void>;
   ticketStatus(id: string): Promise<UploadTicketState>;
@@ -183,7 +184,9 @@ export async function runUploadBatch(
     }
     return null;
   };
-  for (const chunk of chunkEntries(directories, MAX_BATCH_ITEMS)) {
+  const directoryChunks = chunkEntries(directories, MAX_BATCH_ITEMS);
+  for (let chunkIndex = 0; chunkIndex < directoryChunks.length; chunkIndex += 1) {
+    const chunk = directoryChunks[chunkIndex];
     const submit: string[] = [];
     for (const path of chunk) {
       const blocker = blockerOf(path);
@@ -209,7 +212,7 @@ export async function runUploadBatch(
     let prepared: DirectoryPrepareResult = { id: '', receipt: null };
     let failure = '';
     try {
-      prepared = await transport.prepareDirectories(submit.map((path) => ({ path, kind: 'directory' as const })));
+      prepared = await transport.prepareDirectories(submit.map((path) => ({ path, kind: 'directory' as const })), chunkIndex);
     } catch (error) {
       failure = messageOf(error);
     }
@@ -351,4 +354,141 @@ export async function runUploadBatch(
   batch.phase = 'done';
   emit();
   return snapshot();
+}
+
+/** 上传批次登记入参：paths 是实际将签票的文件，目录分块原编号按顺序一一对应 */
+export interface UploadBatchCreateRequest {
+  requestId: string;
+  scopeVersion: string;
+  paths: string[];
+  directoryRequestIds?: string[];
+}
+
+export interface UploadBatchGateway {
+  create(request: UploadBatchCreateRequest): Promise<unknown>;
+  /** 按批次原编号读回；创建结果不确定时只查原号，不重发创建 */
+  read(id: string): Promise<unknown>;
+  /** 面板明确拒绝（未受理） */
+  isRejected(error: unknown): boolean;
+}
+
+export type UploadBatchStatus = Receipt['status'];
+export interface UploadBatchReceipt extends Receipt {
+  id: string;
+  batchClosed: boolean;
+}
+
+export type UploadBatchCreateResult =
+  | { ok: true; id: string }
+  | { ok: false; rejected: boolean; requestId: string; message: string; cause?: unknown };
+
+const UPLOAD_BATCH_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'completed', 'failed', 'needsReview']);
+
+export function parseUploadBatchReceipt(value: unknown, expectedId: string): UploadBatchReceipt | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  if (raw.id !== expectedId || typeof raw.status !== 'string' || !UPLOAD_BATCH_STATUSES.has(raw.status)) return null;
+  if (raw.batchClosed !== undefined && typeof raw.batchClosed !== 'boolean') return null;
+  if (raw.message !== undefined && typeof raw.message !== 'string') return null;
+  return {
+    id: expectedId,
+    status: raw.status as UploadBatchStatus,
+    batchClosed: raw.batchClosed === true,
+    ...(typeof raw.message === 'string' ? { message: raw.message } : {}),
+  };
+}
+
+/** 只有仍开放登记的批次才允许继续签票：pending/running 且未结束；completed 表示无需再签票 */
+export function uploadBatchOpen(receipt: UploadBatchReceipt): boolean {
+  return receipt.batchClosed !== true && (receipt.status === 'pending' || receipt.status === 'running');
+}
+
+function uploadBatchStatusLabel(status: UploadBatchStatus): string {
+  switch (status) {
+    case 'pending':
+      return '待处理';
+    case 'running':
+      return '处理中';
+    case 'completed':
+      return '已完成';
+    case 'failed':
+      return '失败';
+    case 'needsReview':
+      return '待核查';
+  }
+}
+
+/**
+ * 登记一次上传批次并确认仍可签票。创建只 POST 一次；回执缺失、网络中断或状态不符时
+ * 只按 requestId GET 读回。未能确认开放可签票时不返回批次号，调用方不得签票或上传。
+ */
+export async function createUploadBatch(
+  gateway: UploadBatchGateway,
+  requestId: string,
+  scopeVersion: string,
+  paths: string[],
+  directoryRequestIds: string[] = [],
+): Promise<UploadBatchCreateResult> {
+  const request: UploadBatchCreateRequest = {
+    requestId,
+    scopeVersion,
+    paths,
+    ...(directoryRequestIds.length > 0 ? { directoryRequestIds } : {}),
+  };
+  let initial: UploadBatchReceipt | null = null;
+  try {
+    initial = parseUploadBatchReceipt(await gateway.create(request), requestId);
+    if (initial) {
+      if (uploadBatchOpen(initial)) return { ok: true, id: initial.id };
+      const state = initial.batchClosed ? '已结束' : `当前状态为${uploadBatchStatusLabel(initial.status)}`;
+      return {
+        ok: false,
+        rejected: false,
+        requestId,
+        message: `上传批次 ${requestId} ${state}，不能再添加文件；未签票也未上传。`,
+      };
+    }
+  } catch (error) {
+    if (gateway.isRejected(error)) {
+      return {
+        ok: false,
+        rejected: true,
+        cause: error,
+        requestId,
+        message: `上传批次登记被拒绝：${messageOf(error)}；未签票也未上传。`,
+      };
+    }
+  }
+  let reread: UploadBatchReceipt | null = null;
+  try {
+    reread = parseUploadBatchReceipt(await gateway.read(requestId), requestId);
+  } catch {
+    // 读回失败保持未确认，不继续上传
+  }
+  if (reread && uploadBatchOpen(reread)) return { ok: true, id: reread.id };
+  const state = reread
+    ? `读回状态为${uploadBatchStatusLabel(reread.status)}${reread.batchClosed ? '且已结束' : ''}`
+    : '未能按原编号读回可信回执';
+  return {
+    ok: false,
+    rejected: false,
+    requestId,
+    message: `上传批次登记结果未确认（原编号 ${requestId}，${state}）；未签票也未上传，请按原编号核对后再试。`,
+  };
+}
+
+/** 尚未登记或登记未确认时的本地结果：跳过/排除保留，其余明确标为未执行 */
+export function blockedUploadBatch(id: string, directory: string, resolution: UploadResolution, message: string): UploadBatch {
+  return {
+    id,
+    directory,
+    phase: 'done',
+    items: resolution.items.map((item) => ({
+      path: item.entry.path,
+      kind: item.entry.kind,
+      state: item.state === 'skip' ? 'skipped' : item.state === 'excluded' ? 'excluded' : 'blocked',
+      message: item.state === 'skip' || item.state === 'excluded' ? item.reason : message,
+      replace: item.state === 'replace',
+    })),
+  };
 }

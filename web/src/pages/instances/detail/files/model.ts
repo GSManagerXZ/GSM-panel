@@ -31,6 +31,8 @@ export interface Receipt {
   id?: string;
   status: 'completed' | 'pending' | 'running' | 'failed' | 'needsReview';
   message?: string;
+  /** 仅上传批次回执：批次已停止接收新子项，旧票据仍按原号核对 */
+  batchClosed?: boolean;
 }
 
 export function joinPath(parent: string, name: string): string {

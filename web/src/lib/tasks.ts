@@ -170,6 +170,7 @@ const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'instance-file.delete': '删除文件或目录',
   'instance-file.upload-directories': '准备上传目录',
   'instance-file.upload': '上传文件',
+  'instance-file.upload-batch': '批量上传文件',
   'instance-file.download': '下载文件',
   'environment.java': 'JDK 安装',
   'environment.docker': '项目镜像安装',
