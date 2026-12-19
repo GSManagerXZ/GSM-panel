@@ -28,6 +28,7 @@ import {
   taskTypeLabel,
   upsertTaskList,
 } from '../src/lib/tasks.ts';
+import { formatChinaTime } from '../src/lib/format.ts';
 import {
   clampTerminalHeight,
   clampTerminalWidth,
@@ -74,6 +75,34 @@ test('异步任务实时流地址：HTTP 用 ws，HTTPS 用 wss，并保留 scop
     tasksStreamUrl('all', 'https://panel.example.com:8443/#/dashboard'),
     'wss://panel.example.com:8443/api/v1/tasks/stream?scope=all',
   );
+});
+
+test('异步任务时间按中国标准时间（UTC+8）展示，跨日跨年正确且非法输入不伪造时刻', () => {
+  assert.equal(formatChinaTime('2026-12-09T12:00:00Z'), '2026-12-09 20:00:00');
+  assert.equal(formatChinaTime('2026-12-09T16:00:00Z'), '2026-12-10 00:00:00');
+  assert.equal(formatChinaTime('2026-12-31T23:30:00Z'), '2027-01-01 07:30:00');
+  assert.equal(formatChinaTime('2026-12-09T12:00:00+08:00'), '2026-12-09 12:00:00');
+  assert.equal(formatChinaTime(''), '—');
+  assert.equal(formatChinaTime(undefined), '—');
+  assert.equal(formatChinaTime('not-a-time'), 'not-a-time');
+});
+
+test('任务抽屉、任务列表与详情统一使用北京时间，不再显示 UTC 时刻', () => {
+  const read = (...parts) => fs.readFileSync(path.join(SRC_ROOT, ...parts), 'utf8');
+  const drawer = read('tasks', 'AsyncTasksDrawer.tsx');
+  const page = read('pages', 'TasksPage.tsx');
+  const detail = read('components', 'TaskDetailModal.tsx');
+
+  assert.match(drawer, /formatChinaTime\(task\.updatedAt\)/);
+  assert.match(drawer, /北京时间 \{updatedText\}/);
+  assert.doesNotMatch(drawer, /formatUtc\(/);
+  assert.match(page, /更新时间（北京时间）/);
+  assert.match(page, /formatChinaTime\(record\.updatedAt\)/);
+  assert.doesNotMatch(page, /更新时间（UTC）|formatUtc\(/);
+  for (const field of ['创建时间', '开始时间', '结束时间', '更新时间']) {
+    assert.match(detail, new RegExp(`${field}（北京时间）`));
+  }
+  assert.doesNotMatch(detail, /（UTC）|formatUtc\(/);
 });
 
 test('异步任务实时帧解析：snapshot / task / error 与非法输入防御', () => {

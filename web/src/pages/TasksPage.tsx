@@ -14,7 +14,7 @@ import type { TaskScope, TaskSummary } from '../api/tasks';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
 import { InlineNotice } from '../components/InlineNotice';
-import { formatBytes, formatUtc } from '../lib/format';
+import { formatBytes, formatChinaTime } from '../lib/format';
 import {
   isActiveTaskStatus,
   taskErrorMeta,
@@ -130,11 +130,11 @@ export function TasksPage() {
           ]
         : []),
       {
-        title: '更新时间（UTC）',
+        title: '更新时间（北京时间）',
         dataIndex: 'updatedAt',
         width: 190,
         render: (_value: unknown, record: TaskSummary) => (
-          <span className={styles.mono}>{formatUtc(record.updatedAt)}</span>
+          <span className={styles.mono}>{formatChinaTime(record.updatedAt)}</span>
         ),
       },
       {

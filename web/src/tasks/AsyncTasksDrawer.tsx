@@ -20,7 +20,7 @@ import {
 } from '@douyinfe/semi-icons';
 import type { TaskScope, TaskSummary } from '../api/tasks';
 import { StatusDot } from '../components/StatusDot';
-import { formatBytes, formatUtc } from '../lib/format';
+import { formatBytes, formatChinaTime } from '../lib/format';
 import {
   isActiveTaskStatus,
   taskProgressStroke,
@@ -211,6 +211,7 @@ export function AsyncTasksDrawer() {
             const { message, percent } = taskProgressView(task, formatBytes);
             const progressUnknown = percent === undefined && active;
             const detailText = task.error.trim() || message;
+            const updatedText = formatChinaTime(task.updatedAt);
 
             return (
               <button
@@ -281,8 +282,11 @@ export function AsyncTasksDrawer() {
                       {task.username.trim() === '' ? `#${task.ownerId}` : task.username}
                     </span>
                   ) : null}
-                  <span className={`${styles.timeText} ${styles.mono}`}>
-                    {formatUtc(task.updatedAt)}
+                  <span
+                    className={`${styles.timeText} ${styles.mono}`}
+                    title={`更新时间（北京时间 UTC+8）：${updatedText}`}
+                  >
+                    北京时间 {updatedText}
                   </span>
                 </div>
               </button>

@@ -1,6 +1,6 @@
 import { Button, Descriptions, Modal, Progress, Tag, Typography } from '@douyinfe/semi-ui';
 import type { TaskSummary } from '../api/tasks';
-import { formatBytes, formatUtc } from '../lib/format';
+import { formatBytes, formatChinaTime } from '../lib/format';
 import {
   isActiveTaskStatus,
   taskErrorMeta,
@@ -19,7 +19,7 @@ function timeCell(value: string | undefined, emptyText: string) {
   if (value === undefined || value.trim() === '') {
     return <Typography.Text type="secondary">{emptyText}</Typography.Text>;
   }
-  return <span className={styles.mono}>{formatUtc(value)}</span>;
+  return <span className={styles.mono}>{formatChinaTime(value)}</span>;
 }
 
 function TaskDetailFacts({ task }: { task: TaskSummary }) {
@@ -72,10 +72,10 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
       ),
     },
     { key: '创建者', value: <span className={styles.wrapAny}>{taskOwnerLabel(task)}</span> },
-    { key: '创建时间（UTC）', value: <span className={styles.mono}>{formatUtc(task.createdAt)}</span> },
-    { key: '开始时间（UTC）', value: timeCell(task.startedAt, '尚未开始') },
-    { key: '结束时间（UTC）', value: timeCell(task.finishedAt, '尚未结束') },
-    { key: '更新时间（UTC）', value: <span className={styles.mono}>{formatUtc(task.updatedAt)}</span> },
+    { key: '创建时间（北京时间）', value: <span className={styles.mono}>{formatChinaTime(task.createdAt)}</span> },
+    { key: '开始时间（北京时间）', value: timeCell(task.startedAt, '尚未开始') },
+    { key: '结束时间（北京时间）', value: timeCell(task.finishedAt, '尚未结束') },
+    { key: '更新时间（北京时间）', value: <span className={styles.mono}>{formatChinaTime(task.updatedAt)}</span> },
   ];
 
   return (

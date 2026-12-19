@@ -18,6 +18,33 @@ export function formatUtc(value: string | undefined): string {
   return `${date.toISOString().slice(0, 19).replace('T', ' ')}Z`;
 }
 
+const CHINA_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** 异步任务统一按中国标准时间（UTC+8）展示，输入仍为接口返回的 RFC 3339 时刻 */
+export function formatChinaTime(value: string | undefined): string {
+  if (value === undefined || value.trim() === '') {
+    return '—';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  const parts: Record<string, string> = {};
+  for (const part of CHINA_TIME_FORMATTER.formatToParts(date)) {
+    parts[part.type] = part.value;
+  }
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
 export function formatBytes(size: number): string {
   if (!Number.isFinite(size) || size < 0) {
     return '—';
