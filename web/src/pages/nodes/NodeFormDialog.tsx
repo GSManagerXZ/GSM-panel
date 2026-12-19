@@ -19,6 +19,8 @@ interface NodeFormDialogProps {
   mode: FormMode;
   /** 编辑时的节点快照；创建为 null */
   node: NodeRecord | null;
+  /** 可选弹层层级，供嵌套在向导弹窗之上时指定 */
+  zIndex?: number;
   onClose: () => void;
   onSaved: (node: NodeRecord, mode: FormMode) => void;
   /** 回执不明（网络中断或 5xx）：关闭弹层、刷新名册核对，不自动重试 */
@@ -39,6 +41,7 @@ export function NodeFormDialog({
   visible,
   mode,
   node,
+  zIndex,
   onClose,
   onSaved,
   onUncertain,
@@ -119,6 +122,7 @@ export function NodeFormDialog({
   return (
     <Modal
       visible={visible}
+      zIndex={zIndex}
       title={mode === 'create' ? '登记节点' : '编辑接入信息'}
       onCancel={close}
       footer={null}

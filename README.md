@@ -49,7 +49,7 @@ go vet ./...
 go build .
 ```
 
-开始修改前先读[开发文档](docs/development.md)和[项目规则](AGENTS.md)。登录、节点接入及运行参数见[使用说明](docs/usage.md)；构建完整安装套件从[主仓发布文档](https://github.com/GSManagerXZ/GSManager4/blob/main/docs/release.md)开始。
+开始修改前先读[当轮开发入口](docs/development.md)和[项目规则](AGENTS.md)。登录、节点接入及运行参数见[部署与使用公开文档](../GSM-Docs/docs-deploy/)；构建完整安装套件从[主仓发布文档](https://github.com/GSManagerXZ/GSManager4/blob/main/docs/release.md)开始。
 
 ## 开源许可
 

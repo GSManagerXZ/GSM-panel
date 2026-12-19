@@ -4,6 +4,8 @@ import { SessionProvider, useSession } from './auth/SessionProvider';
 import { StatusProvider } from './status/StatusProvider';
 import { AsyncTasksProvider } from './tasks/AsyncTasksProvider';
 import { NodeModeProvider } from './state/nodeMode/NodeModeProvider';
+import { OnboardingProvider } from './onboarding/OnboardingProvider';
+import { InitialSetupWizard } from './onboarding/InitialSetupWizard';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { TopLoadingBar } from './components/TopLoadingBar';
 import { AppShell } from './layout/AppShell';
@@ -263,27 +265,34 @@ function SessionGate() {
       <StatusProvider>
         <AsyncTasksProvider onNavigate={handleNavigate}>
           <NodeModeProvider role={user.role}>
-            <AppShell
-              route={location.route}
-              transitionKey={transitionKey}
-              title={title}
-              role={user.role}
-              onNavigate={handleNavigate}
-            >
-              {renderPanelPage(location, user.role, {
-                onOpenInstance: handleOpenInstance,
-                onOpenNode: handleOpenNode,
-                onOpenEnvironment: handleOpenEnvironment,
-                onSelectNode: handleSelectNode,
-                onInstanceDeleted: (name) => {
-                  setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
-                  navigate({ route: 'instances' });
-                },
-                onNavigate: handleNavigate,
-                instanceNotice,
-                onInstanceNoticeHandled: () => setInstanceNotice(null),
-              })}
-            </AppShell>
+            <OnboardingProvider role={user.role} onNavigate={handleNavigate}>
+              <AppShell
+                route={location.route}
+                transitionKey={transitionKey}
+                title={title}
+                role={user.role}
+                onNavigate={handleNavigate}
+              >
+                {renderPanelPage(location, user.role, {
+                  onOpenInstance: handleOpenInstance,
+                  onOpenNode: handleOpenNode,
+                  onOpenEnvironment: handleOpenEnvironment,
+                  onSelectNode: handleSelectNode,
+                  onInstanceDeleted: (name) => {
+                    setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
+                    navigate({ route: 'instances' });
+                  },
+                  onNavigate: handleNavigate,
+                  instanceNotice,
+                  onInstanceNoticeHandled: () => setInstanceNotice(null),
+                })}
+              </AppShell>
+              <InitialSetupWizard
+                onNavigate={handleNavigate}
+                onOpenNode={handleOpenNode}
+                onOpenEnvironment={handleOpenEnvironment}
+              />
+            </OnboardingProvider>
           </NodeModeProvider>
         </AsyncTasksProvider>
       </StatusProvider>

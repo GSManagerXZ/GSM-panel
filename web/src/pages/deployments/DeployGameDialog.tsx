@@ -62,6 +62,8 @@ import { DirectoryPicker } from '../instances/DirectoryPicker';
 
 interface DeployGameDialogProps {
   visible: boolean;
+  /** 可选弹层层级，供嵌套在向导弹窗之上时指定 */
+  zIndex?: number;
   node: NodeRecord;
   catalog: SteamDeploymentCatalog;
   game: SteamMarketGame;
@@ -90,6 +92,7 @@ interface DeployGameDialogProps {
  */
 export function DeployGameDialog({
   visible,
+  zIndex,
   node,
   catalog,
   game,
@@ -457,6 +460,7 @@ export function DeployGameDialog({
   return (
     <Modal
       visible={visible}
+      zIndex={zIndex}
       title={`部署 ${game.name}`}
       width={640}
       style={{ maxWidth: 'calc(100vw - 24px)' }}

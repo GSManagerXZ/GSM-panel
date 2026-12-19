@@ -17,6 +17,7 @@ import {
 import { messageOf } from '../../lib/format';
 import type { PanelRoute } from '../../routes';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
+import { useOnboarding } from '../../onboarding/OnboardingProvider';
 import {
   deployWizardSteps,
   minecraftWizardSteps,
@@ -88,6 +89,7 @@ const MAX_TRACKED = 6;
  */
 export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPageProps) {
   const nodeMode = useNodeMode();
+  const onboarding = useOnboarding();
   const boundTarget = nodeMode.target.source !== undefined;
   const boundNodeId = (nodeMode.target.nodeId ?? '').trim();
   const boundNode = nodeMode.target.node;
@@ -116,6 +118,19 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   const handledProbeRef = useRef<Set<string>>(new Set());
   const operationsRef = useRef<HTMLElement | null>(null);
   const appliedContextRef = useRef<string | null>(null);
+
+  // 承接初始向导第 4 步传入的预设游戏类型与节点（一次性消费，不影响常规进入）
+  useEffect(() => {
+    const preset = onboarding.consumeDeployPreset();
+    if (preset === null) {
+      return;
+    }
+    setTypeId(preset.typeId);
+    if (!boundTarget && preset.nodeId.trim() !== '') {
+      setNodeId(preset.nodeId);
+    }
+    setStep(0);
+  }, [boundTarget, onboarding]);
 
   const nodes = nodesResource.data?.nodes ?? [];
   const types: GameDeploymentType[] = typesResource.data?.types ?? [];

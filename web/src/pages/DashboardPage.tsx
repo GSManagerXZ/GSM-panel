@@ -15,6 +15,8 @@ import { NodeResourceOverview } from '../components/nodeResources/NodeResourceOv
 import { StatusDot } from '../components/StatusDot';
 import type { PanelRoute } from '../routes';
 import { useNodeMode } from '../state/nodeMode/NodeModeProvider';
+import { InitialSetupCard } from '../onboarding/InitialSetupCard';
+import { useOnboarding } from '../onboarding/OnboardingProvider';
 import { instanceModeMeta, instanceStateMeta, instanceStatusOf } from './instances/model';
 import { apiVersionText, locationText, nodeStatusMeta } from './nodes/model';
 import { DashboardNodeCard } from './dashboard/DashboardNodeCard';
@@ -45,6 +47,7 @@ export function DashboardPage({
   const { state } = useSession();
   const role = state.user?.role ?? '';
   const isAdmin = role === 'admin';
+  const onboarding = useOnboarding();
 
   const {
     view,
@@ -85,6 +88,7 @@ export function DashboardPage({
   const handleRefreshAll = () => {
     if (isAdmin) {
       refreshNodeMode();
+      onboarding.refreshNodesAndInstances();
     }
     data.refreshAll();
   };
@@ -480,6 +484,9 @@ export function DashboardPage({
         onOpenNode={onOpenNode}
         onOpenInstance={onOpenInstance}
       />
+
+      {/* 1.5 首次部署初始配置新手引导卡片（全部配置完毕后自动不再显示） */}
+      <InitialSetupCard />
 
       {viewError === undefined ? null : (
         <InlineNotice
