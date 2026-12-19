@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Form, Modal } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../components/InlineNotice';
+import { DocsGuideButton } from '../../components/docsGuide/DocsGuideButton';
 import { ApiError } from '../../api/http';
 import { nodesApi, type NodeRecord } from '../../api/nodes';
 import { messageOf } from '../../lib/format';
@@ -123,7 +124,12 @@ export function NodeFormDialog({
     <Modal
       visible={visible}
       zIndex={zIndex}
-      title={mode === 'create' ? '登记节点' : '编辑接入信息'}
+      title={
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span>{mode === 'create' ? '登记节点' : '编辑接入信息'}</span>
+          <DocsGuideButton articleId="add-node" variant="icon" tooltipZIndex={(zIndex ?? 1000) + 60} />
+        </span>
+      }
       onCancel={close}
       footer={null}
       maskClosable={false}

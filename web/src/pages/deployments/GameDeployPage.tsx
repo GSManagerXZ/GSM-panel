@@ -566,6 +566,8 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     <div className={pageStyles.page}>
       <PageHeader
         title="游戏部署"
+        guideId={isMinecraft ? 'minecraft-deploy' : 'steam-deploy'}
+        guideLabel={isMinecraft ? 'Minecraft 部署指南' : 'Steam 部署指南'}
         description={
           boundTarget
             ? '仅超级管理。单节点模式已自动绑定目标节点：在当前类型里完成原节点环境预检，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'

@@ -15,6 +15,7 @@ import {
   IconTickCircle,
 } from '@douyinfe/semi-icons';
 import type { PanelRoute } from '../../routes';
+import { DocsGuideButton } from '../../components/docsGuide/DocsGuideButton';
 import {
   formatClockParts,
   type DashboardHealthReport,
@@ -219,6 +220,11 @@ export function HealthHero({
                   {modeBadge}
                 </Tag>
               )}
+
+              <DocsGuideButton
+                articleId={isAdmin ? 'node-maintenance' : 'manage-instances'}
+                variant="pill"
+              />
             </div>
 
             <p className={styles.healthSummary}>{summaryText}</p>

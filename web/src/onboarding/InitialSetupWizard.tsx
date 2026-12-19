@@ -7,6 +7,8 @@ import {
   IconTickCircle,
 } from '@douyinfe/semi-icons';
 import { showToastNotice } from '../lib/notify';
+import type { DocsGuideId } from '../lib/docsGuide';
+import { DocsGuideButton } from '../components/docsGuide/DocsGuideButton';
 import { NodeFormDialog } from '../pages/nodes/NodeFormDialog';
 import type { PanelRoute } from '../routes';
 import { WIZARD_STEPS, wizardStepIndex } from './model';
@@ -403,6 +405,15 @@ export function InitialSetupWizard({
     );
   };
 
+  const stepGuideId: DocsGuideId =
+    step === 'node'
+      ? 'add-node'
+      : step === 'environment'
+        ? 'node-environment'
+        : step === 'deploy'
+          ? 'steam-deploy'
+          : 'deploy-overview';
+
   return (
     <>
       <Modal
@@ -430,6 +441,7 @@ export function InitialSetupWizard({
                 height={24}
               />
               <span className={styles.modalTitleText}>GSManager 4.0 初始配置向导</span>
+              <DocsGuideButton articleId={stepGuideId} variant="icon" tooltipZIndex={1060} />
               <Tag size="small" type="light" color={isDone ? 'green' : 'blue'}>
                 {isDone ? '配置结束' : `步骤 ${Math.min(currentIndex + 1, 4)} / 4`}
               </Tag>

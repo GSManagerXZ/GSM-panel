@@ -7,6 +7,7 @@ import { NodeModeProvider } from './state/nodeMode/NodeModeProvider';
 import { OnboardingProvider } from './onboarding/OnboardingProvider';
 import { InitialSetupWizard } from './onboarding/InitialSetupWizard';
 import { ThemeProvider } from './theme/ThemeProvider';
+import { DocsGuideProvider } from './components/docsGuide/DocsGuideProvider';
 import { TopLoadingBar } from './components/TopLoadingBar';
 import { AppShell } from './layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
@@ -310,9 +311,11 @@ function SessionGate() {
 export function App() {
   return (
     <ThemeProvider>
-      <SessionProvider>
-        <SessionGate />
-      </SessionProvider>
+      <DocsGuideProvider>
+        <SessionProvider>
+          <SessionGate />
+        </SessionProvider>
+      </DocsGuideProvider>
     </ThemeProvider>
   );
 }

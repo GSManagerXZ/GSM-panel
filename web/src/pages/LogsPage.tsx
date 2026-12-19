@@ -82,6 +82,7 @@ export function LogsPage() {
     <div className={styles.page}>
       <PageHeader
         title="面板日志"
+        guideId="accounts-and-audit"
         badge={resource.data === undefined ? null : <span className={styles.countBadge}>{entries.length} 个文件</span>}
         description="面板自身写出的运行日志，按 UTC 日期归档并受保留期限制（默认 30 个 UTC 自然日）。这里不是个人活动日志、Agent 日志或系统日志。"
         actions={

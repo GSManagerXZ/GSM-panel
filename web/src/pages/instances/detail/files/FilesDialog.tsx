@@ -85,6 +85,7 @@ import {
 import { FilePreviewPane, type PreviewState } from './FilePreviewPane';
 import { FileVisual } from './FileVisual';
 import { FloatingWindow } from './FloatingWindow';
+import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
 import {
   archiveFormatForName,
   canAutoPreviewEntry,
@@ -1087,11 +1088,14 @@ export function FilesDialog({
           </Tag>
         }
         headerExtra={
-          clipboard ? (
-            <Tag size="small" type="light" color="amber">
-              {clipboard.action === 'copy' ? '已复制' : '已剪切'} {clipboard.items.length} 项
-            </Tag>
-          ) : null
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <DocsGuideButton articleId="instance-files" variant="icon" />
+            {clipboard ? (
+              <Tag size="small" type="light" color="amber">
+                {clipboard.action === 'copy' ? '已复制' : '已剪切'} {clipboard.items.length} 项
+              </Tag>
+            ) : null}
+          </div>
         }
         initialSize={{ width: 1080, height: 680 }}
         minWidth={620}

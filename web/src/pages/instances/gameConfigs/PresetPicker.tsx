@@ -5,6 +5,7 @@ import { IconRefresh } from '@douyinfe/semi-icons';
 import type { GamePreset, GamePresetSummary } from '../../../api/gamePresets';
 import type { ResourcePhase } from '../../../hooks/useApiResource';
 import { InlineNotice } from '../../../components/InlineNotice';
+import { DocsGuideButton } from '../../../components/docsGuide/DocsGuideButton';
 import {
   duplicatePresetFilePaths,
   matchesPresetQuery,
@@ -132,8 +133,13 @@ export function PresetPicker({
 
   return (
     <div className={styles.presetField} role="group" aria-labelledby={labelId}>
-      <span className={styles.fieldLabelText} id={labelId}>
-        游戏预设（可选）
+      <span
+        className={styles.fieldLabelText}
+        id={labelId}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+      >
+        <span>游戏预设（可选）</span>
+        <DocsGuideButton articleId="game-config" variant="icon" tooltipZIndex={1100} />
       </span>
       <Select
         aria-labelledby={labelId}

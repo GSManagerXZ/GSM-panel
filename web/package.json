@@ -35,6 +35,7 @@
     "test:environments": "node --test tests/environments.test.mjs",
     "test:dashboard": "node --test tests/dashboard.test.mjs",
     "test:about": "node --test tests/about-project.test.mjs",
+    "test:docs-guide": "node --test tests/docs-guide.test.mjs",
     "test:onboarding": "node --test tests/onboarding.test.mjs"
   },
   "dependencies": {

@@ -7,6 +7,8 @@ import { ROUTE_TITLES, type PanelRoute } from '../routes';
 import { roleLabel } from '../status/labels';
 import { useAsyncTasks } from '../tasks/AsyncTasksProvider';
 import { ThemeMenu } from '../components/ThemeMenu';
+import { DocsGuideButton } from '../components/docsGuide/DocsGuideButton';
+import { defaultGuideForRoute } from '../lib/docsGuide';
 import { NodePreviewBanner } from '../components/NodePreviewBanner';
 import { CopyrightFooter } from '../components/CopyrightFooter';
 import { GlobalSponsorModal } from '../components/GlobalSponsorModal';
@@ -140,6 +142,12 @@ export function AppShell({
           </div>
 
           <div className={styles.actions}>
+            <DocsGuideButton
+              articleId={defaultGuideForRoute(route, user.role)}
+              variant={compact ? 'icon' : 'text'}
+              size="default"
+              label="使用指南"
+            />
             <ThemeMenu compact={compact} />
             <Dropdown
               trigger="click"

@@ -20,6 +20,7 @@ import {
 } from '@douyinfe/semi-icons';
 import type { TaskScope, TaskSummary } from '../api/tasks';
 import { StatusDot } from '../components/StatusDot';
+import { DocsGuideButton } from '../components/docsGuide/DocsGuideButton';
 import { formatBytes, formatChinaTime } from '../lib/format';
 import {
   isActiveTaskStatus,
@@ -116,6 +117,7 @@ export function AsyncTasksDrawer() {
       title={
         <div className={styles.headerTitle}>
           <span className={styles.titleText}>异步任务</span>
+          <DocsGuideButton articleId="tasks" variant="icon" tooltipZIndex={1100} />
           {activeCount > 0 ? (
             <Tag size="small" type="light" color="blue">
               {activeCount} 进行中

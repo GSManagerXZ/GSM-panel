@@ -226,6 +226,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
     <div className={styles.page}>
       <PageHeader
         title="个人中心"
+        guideId="accounts-and-audit"
         badge={
           <Tag size="small" type="light" color={user.role === 'admin' ? 'blue' : 'grey'}>
             {roleLabel(user.role)}

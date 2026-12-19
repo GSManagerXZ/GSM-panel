@@ -15,6 +15,7 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../components/InlineNotice';
+import { DocsGuideButton } from '../../components/docsGuide/DocsGuideButton';
 import {
   IconAlertCircle,
   IconArrowLeft,
@@ -1388,9 +1389,12 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           返回实例列表
         </Button>
         <div className={styles.wizardTitleBlock}>
-          <Typography.Title heading={3} component="h1" className={styles.title}>
-            创建实例
-          </Typography.Title>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <Typography.Title heading={3} component="h1" className={styles.title}>
+              创建实例
+            </Typography.Title>
+            <DocsGuideButton articleId="manage-instances" variant="pill" />
+          </div>
           <p className={styles.wizardLede}>
             各步骤只维护草稿，最后一步提交。单节点模式从运行方式开始并自动绑定目标；成功创建后实例为已停止状态，
             不自动启动游戏。取消不产生实例，也不会创建目录。

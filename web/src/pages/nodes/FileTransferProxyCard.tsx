@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Card, Input, Skeleton, Switch, Tag } from '@douyinfe/semi-ui';
 import { IconGlobe, IconRefresh, IconServer } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
+import { DocsGuideButton } from '../../components/docsGuide/DocsGuideButton';
 import { nodeFileTransferSettingsApi } from '../../api/nodeFileTransferSettings';
 import { messageOf } from '../../lib/format';
 import { showToastNotice } from '../../lib/notify';
@@ -301,7 +302,12 @@ export function FileTransferProxyCard({ nodeId, nodeName }: FileTransferProxyCar
     <Card
       className={pageStyles.card}
       title="文件传输设置"
-      headerExtraContent={currentTag}
+      headerExtraContent={
+        <div className={pageStyles.actions}>
+          <DocsGuideButton articleId="instance-files" variant="icon" />
+          {currentTag}
+        </div>
+      }
       aria-label={`文件传输设置：${nodeName}`}
     >
       {phase === 'loading' ? (

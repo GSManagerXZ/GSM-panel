@@ -97,6 +97,7 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
     <div className={pageStyles.page}>
       <PageHeader
         title="环境管理"
+        guideId="node-environment"
         badge={
           <Tag size="small" type="ghost" color={targetNodeId === '' ? 'grey' : 'blue'}>
             {targetNodeId === '' ? '未确定目标节点' : nodeName}

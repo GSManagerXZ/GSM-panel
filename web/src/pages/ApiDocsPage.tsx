@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Button, Card, Tag } from '@douyinfe/semi-ui';
 import { IconArrowLeft, IconCopy } from '@douyinfe/semi-icons';
 import { PageHeader } from '../components/PageHeader';
+import { DocsGuideButton } from '../components/docsGuide/DocsGuideButton';
 import { RestApiPanel } from '../components/RestApiPanel';
 import { copyWithNotice } from '../lib/clipboard';
 import styles from './page.module.css';
@@ -52,6 +53,7 @@ export function ApiDocsPage({ onBack }: ApiDocsPageProps) {
 
       <PageHeader
         title="API 接口"
+        guideId="rest-api"
         badge={
           <Tag size="small" type="light" color="blue">
             OpenAPI 3.1 · 只读文档
@@ -65,9 +67,12 @@ export function ApiDocsPage({ onBack }: ApiDocsPageProps) {
           className={styles.card}
           title="REST API 接入"
           headerExtraContent={
-            <Tag size="small" type="ghost" color="grey">
-              {window.location.protocol === 'https:' ? 'HTTPS' : 'HTTP'}
-            </Tag>
+            <div className={styles.actions}>
+              <DocsGuideButton articleId="rest-api" variant="icon" />
+              <Tag size="small" type="ghost" color="grey">
+                {window.location.protocol === 'https:' ? 'HTTPS' : 'HTTP'}
+              </Tag>
+            </div>
           }
         >
           <p className={styles.sectionHint}>
@@ -128,9 +133,12 @@ export function ApiDocsPage({ onBack }: ApiDocsPageProps) {
           className={styles.card}
           title="MCP 接入"
           headerExtraContent={
-            <Tag size="small" type="ghost" color="grey">
-              Streamable HTTP
-            </Tag>
+            <div className={styles.actions}>
+              <DocsGuideButton articleId="mcp-server" variant="icon" />
+              <Tag size="small" type="ghost" color="grey">
+                Streamable HTTP
+              </Tag>
+            </div>
           }
         >
           <p className={styles.sectionHint}>

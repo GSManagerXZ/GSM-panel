@@ -115,6 +115,7 @@ export function AuditPage() {
     <div className={styles.page}>
       <PageHeader
         title="操作审计"
+        guideId="accounts-and-audit"
         badge={page === undefined ? null : <span className={styles.countBadge}>本页 {entries.length} 条</span>}
         description="查询所有账号的操作记录，包含未认证请求。列表按编号降序；详情不包含原始请求、响应或凭据。"
         actions={

@@ -1358,6 +1358,7 @@ export function UpgradePage() {
     <div className={pageStyles.page}>
       <PageHeader
         title="升级/安装插件"
+        guideId="update"
         description={
           readOnly ? '可查看预检结果、在途批次和原任务回执。' : lockedNodeId === undefined
             ? '上传发行包预检后分别确认面板或节点组件；本页也列出服务端保存的本人节点在途批次，可回到原批次继续或核对。'

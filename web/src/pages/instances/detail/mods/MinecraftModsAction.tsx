@@ -3,6 +3,7 @@ import { Button, Input, Modal } from '@douyinfe/semi-ui';
 import { IconBox, IconChevronRight, IconRefresh } from '@douyinfe/semi-icons';
 import type { InstanceDetail } from '../../../../api/instances';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
 import { useApiResource } from '../../../../hooks/useApiResource';
 import { messageOf } from '../../../../lib/format';
 import { useNodeMode } from '../../../../state/nodeMode/NodeModeProvider';
@@ -195,7 +196,15 @@ export function MinecraftModsAction(props: Props) {
         aria-haspopup="dialog" aria-expanded={open} onClick={() => dispatch('open')}>
         模组与插件 <IconChevronRight className={detail.railChevron} aria-hidden="true" />
       </Button>
-      <Modal visible={open} title="模组与插件" centered size="medium" className={styles.dialog} motion maskClosable={false}
+      <Modal
+        visible={open}
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span>模组与插件</span>
+            <DocsGuideButton articleId="minecraft-deploy" variant="icon" tooltipZIndex={1100} />
+          </span>
+        }
+        centered size="medium" className={styles.dialog} motion maskClosable={false}
         style={{ maxWidth: 'calc(100vw - 24px)' }} bodyStyle={{ height: 'min(640px, 70dvh)', overflow: 'auto', overscrollBehavior: 'contain' }}
         footer={null} afterClose={() => dispatch('afterClose')} onCancel={() => {
           if (!open) return;

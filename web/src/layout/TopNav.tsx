@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Button, Dropdown } from '@douyinfe/semi-ui';
 import {
   IconAppCenter,
+  IconBookOpenStroked,
   IconBox,
   IconCheckList,
   IconChevronDown,
@@ -16,6 +17,8 @@ import {
   IconUserGroup,
   IconVersionStroked,
 } from '@douyinfe/semi-icons';
+import { defaultGuideForRoute } from '../lib/docsGuide';
+import { useDocsGuide } from '../components/docsGuide/DocsGuideProvider';
 import type { PanelRoute } from '../routes';
 import { useNodeMode } from '../state/nodeMode/NodeModeProvider';
 import styles from './TopNav.module.css';
@@ -95,6 +98,7 @@ interface TopNavProps {
 export function TopNav({ route, role, onNavigate }: TopNavProps) {
   const isAdmin = role === 'admin';
   const { view, preview } = useNodeMode();
+  const { openGuide } = useDocsGuide();
   const singleNodeView = isAdmin && (preview.active || view?.mode === 'single');
   const nodeSection: MenuSection = {
     title: NODE_SECTION_TITLE,
@@ -157,6 +161,15 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
                     {item.label}
                   </Dropdown.Item>
                 ))}
+                {section.title === '项目信息' ? (
+                  <Dropdown.Item
+                    key="__docs_guide__"
+                    icon={<IconBookOpenStroked />}
+                    onClick={() => openGuide(defaultGuideForRoute(route, role))}
+                  >
+                    使用指南
+                  </Dropdown.Item>
+                ) : null}
               </div>
             ))}
           </Dropdown.Menu>

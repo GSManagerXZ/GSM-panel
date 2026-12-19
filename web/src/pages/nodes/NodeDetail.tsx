@@ -24,6 +24,7 @@ import { PortPoolSection } from './PortPoolSection';
 import { FileDownloadLimitCard } from './FileDownloadLimitCard';
 import { FileTransferProxyCard } from './FileTransferProxyCard';
 import { StatusDot } from '../../components/StatusDot';
+import { DocsGuideButton } from '../../components/docsGuide/DocsGuideButton';
 import { NodeResourceOverview } from '../../components/nodeResources/NodeResourceOverview';
 import {
   apiVersionText,
@@ -232,6 +233,7 @@ export function NodeDetail({
             <Typography.Title heading={3} component="h1" className={local.title}>
               {node.name}
             </Typography.Title>
+            <DocsGuideButton articleId="node-maintenance" variant="pill" />
             <span className={local.statusLine}>
               <StatusDot tone={status.tone} pulse={node.status === 'online'} />
               <Tag size="small" type="light" color={status.tone}>

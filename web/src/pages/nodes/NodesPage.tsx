@@ -466,6 +466,7 @@ export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: N
       <div ref={headingRef} tabIndex={-1}>
         <PageHeader
           title={pageTitle}
+          guideId={singleView ? 'node-maintenance' : 'add-node'}
           badge={
             <span className={styles.countBadge}>
               {singleView

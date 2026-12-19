@@ -186,6 +186,7 @@ export function TasksPage() {
     <div className={styles.page}>
       <PageHeader
         title="异步任务"
+        guideId="tasks"
         badge={<span className={styles.countBadge}>已加载 {tasks.length} 条</span>}
         description="实时跟踪面板提交的异步任务，也可随时从左上角打开右侧抽屉查看。"
         actions={

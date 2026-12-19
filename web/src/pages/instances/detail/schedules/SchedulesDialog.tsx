@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Skeleton, Tag, Toast } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconHistory, IconPlus, IconRefresh } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
 import { ApiError } from '../../../../api/http';
 import { messageOf } from '../../../../lib/format';
 import { createRequestId } from '../../model';
@@ -364,7 +365,12 @@ export function SchedulesDialog({
   return (
     <>
       <Modal
-        title={title}
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span>{title}</span>
+            <DocsGuideButton articleId="automation" variant="icon" tooltipZIndex={1100} />
+          </span>
+        }
         visible={visible}
         width={780}
         style={{ maxWidth: 'calc(100vw - 24px)' }}

@@ -30,6 +30,7 @@ import type {
 import { gameConfigsApi } from '../../../api/gamePresets';
 import { ApiError } from '../../../api/http';
 import { InlineNotice } from '../../../components/InlineNotice';
+import { DocsGuideButton } from '../../../components/docsGuide/DocsGuideButton';
 import { StatusDot } from '../../../components/StatusDot';
 import type { NoticeTone } from '../../../lib/toastLevel';
 import { messageOf } from '../../../lib/format';
@@ -644,6 +645,7 @@ export function GameConfigDialog({
             <Typography.Title heading={5} component="h2" className={styles.pageTitle}>
               游戏配置文件
             </Typography.Title>
+            <DocsGuideButton articleId="game-config" variant="pill" />
             <Tag size="small" type="light" color="blue">
               {presetName}
             </Tag>

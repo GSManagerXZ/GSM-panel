@@ -105,6 +105,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
     <div className={styles.page}>
       <PageHeader
         title="面板设置"
+        guideId="panel-settings"
         badge={
           <Tag size="small" type="ghost" color="grey">
             运行视图与运维入口

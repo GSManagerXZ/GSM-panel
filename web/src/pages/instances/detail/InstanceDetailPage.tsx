@@ -72,6 +72,7 @@ import { useInstanceOptions } from '../useInstanceOptions';
 import { instanceDirectoryDisplay } from '../directoryModel.ts';
 import { useSession } from '../../../auth/SessionProvider';
 import { StatusDot } from '../../../components/StatusDot';
+import { DocsGuideButton } from '../../../components/docsGuide/DocsGuideButton';
 import { instancesApi, type InstanceDetail } from '../../../api/instances';
 import { messageOf } from '../../../lib/format';
 import { copyWithNotice } from '../../../lib/clipboard';
@@ -820,6 +821,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   <Typography.Title heading={4} component="h1" className={styles.title}>
                     {instance.name}
                   </Typography.Title>
+                  <DocsGuideButton articleId="manage-instances" variant="icon" />
                   <span className={styles.statusInline}>
                     <StatusDot tone={stateMeta.tone} pulse={running} />
                     <Tag size="small" type="light" color={stateMeta.tone}>

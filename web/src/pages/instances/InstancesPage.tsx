@@ -839,6 +839,7 @@ export function InstancesPage({
       <div ref={headingRef} tabIndex={-1}>
         <PageHeader
           title="实例列表"
+          guideId="manage-instances"
           badge={
             resource.data === undefined ? null : (
               <span className={pageStyles.countBadge}>

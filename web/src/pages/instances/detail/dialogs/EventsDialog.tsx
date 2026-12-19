@@ -12,6 +12,7 @@ import {
   Toast,
 } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
 import {
   instanceDetailApi,
   type InstanceEventPolicy,
@@ -214,7 +215,12 @@ export function EventsDialog({ visible, instanceId, instanceName, expired, onClo
 
   return (
     <Modal
-      title={`事件管理：${instanceName}`}
+      title={
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span>{`事件管理：${instanceName}`}</span>
+          <DocsGuideButton articleId="automation" variant="icon" tooltipZIndex={1100} />
+        </span>
+      }
       visible={visible}
       width={640}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
