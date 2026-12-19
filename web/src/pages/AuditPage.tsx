@@ -12,7 +12,7 @@ import { AuditTable } from '../components/AuditTable';
 import { PageHeader } from '../components/PageHeader';
 import { InlineNotice } from '../components/InlineNotice';
 import { useApiResource } from '../hooks/useApiResource';
-import { dateFromPicker, formatUtc, isoFromDate } from '../lib/format';
+import { beijingWallClockToIso, dateFromPicker, formatChinaTime } from '../lib/format';
 import styles from './page.module.css';
 
 interface AppliedFilters {
@@ -24,8 +24,12 @@ interface AppliedFilters {
 function filterSummary(filters: AppliedFilters): string {
   const parts = [
     filters.userId === undefined ? '全部用户（含未认证记录）' : `用户 #${filters.userId}`,
-    filters.from === undefined ? '不限开始时间' : `开始 ${formatUtc(isoFromDate(filters.from))}（含）`,
-    filters.to === undefined ? '不限结束时间' : `结束 ${formatUtc(isoFromDate(filters.to))}（不含）`,
+    filters.from === undefined
+      ? '不限开始时间'
+      : `开始 ${formatChinaTime(beijingWallClockToIso(filters.from))}（含，北京时间）`,
+    filters.to === undefined
+      ? '不限结束时间'
+      : `结束 ${formatChinaTime(beijingWallClockToIso(filters.to))}（不含，北京时间）`,
   ];
   return parts.join(' · ');
 }
@@ -44,8 +48,8 @@ export function AuditPage() {
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [detailID, setDetailID] = useState<number | null>(null);
 
-  const appliedFrom = isoFromDate(applied.from);
-  const appliedTo = isoFromDate(applied.to);
+  const appliedFrom = applied.from === undefined ? undefined : beijingWallClockToIso(applied.from);
+  const appliedTo = applied.to === undefined ? undefined : beijingWallClockToIso(applied.to);
   const queryKey = `${applied.userId ?? ''}|${appliedFrom ?? ''}|${appliedTo ?? ''}|${cursor ?? ''}`;
   const load = useCallback(
     () =>
@@ -79,7 +83,11 @@ export function AuditPage() {
       setFormError('用户 ID 必须是正整数。');
       return;
     }
-    if (fromDraft !== undefined && toDraft !== undefined && fromDraft.getTime() >= toDraft.getTime()) {
+    if (
+      fromDraft !== undefined &&
+      toDraft !== undefined &&
+      Date.parse(beijingWallClockToIso(fromDraft)) >= Date.parse(beijingWallClockToIso(toDraft))
+    ) {
       setFormError('开始时间必须早于结束时间；结束时间不包含该时刻。');
       return;
     }
@@ -152,7 +160,7 @@ export function AuditPage() {
             />
           </label>
           <label className={styles.filterField}>
-            <span className={styles.filterLabel}>开始时间（含）</span>
+            <span className={styles.filterLabel}>开始时间（北京时间，含）</span>
             <DatePicker
               type="dateTime"
               format="yyyy-MM-dd HH:mm:ss"
@@ -164,7 +172,7 @@ export function AuditPage() {
             />
           </label>
           <label className={styles.filterField}>
-            <span className={styles.filterLabel}>结束时间（不含）</span>
+            <span className={styles.filterLabel}>结束时间（北京时间，不含）</span>
             <DatePicker
               type="dateTime"
               format="yyyy-MM-dd HH:mm:ss"
@@ -185,7 +193,7 @@ export function AuditPage() {
           </div>
         </div>
         <p className={styles.note}>
-          时间按浏览器本地时区选择，提交时换算为 UTC 的 RFC 3339；开始时间包含该时刻，结束时间不包含该时刻。
+          筛选时间按北京时间（UTC+8）选择，提交时换算为对应的 UTC 时刻；列表、详情与已应用筛选摘要按北京时间显示。开始时间包含该时刻，结束时间不包含该时刻。
         </p>
         {formError === null ? null : (
           <p className={styles.fieldError} role="alert">

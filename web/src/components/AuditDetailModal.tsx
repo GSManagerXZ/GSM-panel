@@ -4,7 +4,7 @@ import { IconRefresh } from '@douyinfe/semi-icons';
 import { adminApi, type AuditDetail } from '../api/admin';
 import { useApiResource } from '../hooks/useApiResource';
 import { auditActorLabel, outcomeMeta, transportLabel } from '../lib/audit';
-import { formatUtc } from '../lib/format';
+import { formatChinaTime } from '../lib/format';
 import { StatusDot } from './StatusDot';
 import { InlineNotice } from './InlineNotice';
 import styles from '../pages/page.module.css';
@@ -53,7 +53,7 @@ function AuditDetailFacts({ detail, variant }: { detail: AuditDetail; variant: '
   const isInternal = detail.transport === 'internal';
   const facts = [
     { key: '编号', value: <span className={styles.mono}>#{request.id}</span> },
-    { key: '时间（UTC）', value: <span className={styles.mono}>{formatUtc(request.occurredAt)}</span> },
+    { key: '时间（北京时间）', value: <span className={styles.mono}>{formatChinaTime(request.occurredAt)}</span> },
     { key: '操作者', value: auditActorLabel(request) },
     {
       key: '来源 IP',

@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Button, Empty, Skeleton, Table, Tag } from '@douyinfe/semi-ui';
 import type { AuditSummary } from '../api/admin';
 import { auditActorLabel, outcomeMeta } from '../lib/audit';
-import { formatUtc } from '../lib/format';
+import { formatChinaTime } from '../lib/format';
 import { StatusDot } from './StatusDot';
 import styles from '../pages/page.module.css';
 
@@ -33,14 +33,17 @@ export function AuditTable({
   const columns = useMemo(
     () => [
       {
-        title: '时间（UTC）',
+        title: '时间（北京时间）',
         dataIndex: 'occurredAt',
         width: 185,
-        render: (_value: unknown, record: AuditSummary) => (
-          <span className={styles.monoNowrap} title={record.occurredAt}>
-            {formatUtc(record.occurredAt)}
-          </span>
-        ),
+        render: (_value: unknown, record: AuditSummary) => {
+          const timeText = formatChinaTime(record.occurredAt);
+          return (
+            <span className={styles.monoNowrap} title={`发生时间（北京时间 UTC+8）：${timeText}`}>
+              {timeText}
+            </span>
+          );
+        },
       },
       {
         title: '编号',

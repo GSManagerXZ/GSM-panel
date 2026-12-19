@@ -6,7 +6,7 @@ export function messageOf(error: unknown): string {
   return String(error);
 }
 
-/** 审计与日志统一用 UTC 展示，避免同一台机器换时区后对不上 */
+/** 日志、节点观测等仍按 UTC 展示的字段保持 UTC，避免同一台机器换时区后对不上 */
 export function formatUtc(value: string | undefined): string {
   if (value === undefined || value.trim() === '') {
     return '—';
@@ -29,7 +29,9 @@ const CHINA_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   hourCycle: 'h23',
 });
 
-/** 异步任务统一按中国标准时间（UTC+8）展示，输入仍为接口返回的 RFC 3339 时刻 */
+const CHINA_STANDARD_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** 异步任务与操作审计统一按中国标准时间（UTC+8）展示，输入仍为接口返回的 RFC 3339 时刻 */
 export function formatChinaTime(value: string | undefined): string {
   if (value === undefined || value.trim() === '') {
     return '—';
@@ -43,6 +45,21 @@ export function formatChinaTime(value: string | undefined): string {
     parts[part.type] = part.value;
   }
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
+/** 把 DatePicker 以浏览器本地字段承载的北京时间墙上时刻换算为接口使用的 UTC 时刻 */
+export function beijingWallClockToIso(date: Date): string {
+  return new Date(
+    Date.UTC(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate(),
+      date.getHours(),
+      date.getMinutes(),
+      date.getSeconds(),
+      date.getMilliseconds(),
+    ) - CHINA_STANDARD_OFFSET_MS,
+  ).toISOString();
 }
 
 export function formatBytes(size: number): string {
