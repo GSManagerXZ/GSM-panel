@@ -39,6 +39,15 @@ func (s *Server) GetInstanceResources(c *gin.Context, id string, params api.GetI
 	s.openInstanceStream(c, id, params.RunId, "resources", "gsm-resources-v1", nil)
 }
 
+func (s *Server) acceptBrowserSocket(c *gin.Context, protocol string) (*websocket.Conn, error) {
+	options := &websocket.AcceptOptions{Subprotocols: []string{protocol}}
+	// 调用方已精确校验来源。库的匹配语法需要转义 IPv6 地址外侧的括号。
+	if s.PublicOrigin != "" {
+		options.OriginPatterns = []string{strings.NewReplacer("[", `\[`, "]", `\]`).Replace(s.PublicOrigin)}
+	}
+	return websocket.Accept(instanceSocketWriter{c.Writer}, c.Request, options)
+}
+
 func (s *Server) openInstanceStream(c *gin.Context, id, runID, kind, protocol string, cursor *string) {
 	actor, ok := s.instanceActor(c, false, true)
 	if !ok {
@@ -85,8 +94,7 @@ func (s *Server) openInstanceStream(c *gin.Context, id, runID, kind, protocol st
 		s.instanceError(c, err)
 		return
 	}
-	// 面板的严格 Origin 检查已核对 HTTP/HTTPS、Host 和 Cookie；库也做独立的同主机核对。
-	ws, err := websocket.Accept(instanceSocketWriter{c.Writer}, c.Request, &websocket.AcceptOptions{Subprotocols: []string{protocol}})
+	ws, err := s.acceptBrowserSocket(c, protocol)
 	if err != nil {
 		return
 	}

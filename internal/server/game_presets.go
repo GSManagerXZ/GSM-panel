@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Server) presetActor(c *gin.Context, write bool) (store.User, bool) {
-	if write && !sameOrigin(c, s.HTTPS) {
+	if write && !s.sameOrigin(c) {
 		return store.User{}, false
 	}
 	auth := s.session

@@ -58,7 +58,7 @@ func main() {
 func run() error {
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed [--multi-node]] | reset-admin-password | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
+		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed [--multi-node]] | reset-admin-password | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_PUBLIC_ORIGIN、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
 		return nil
 	}
 	if len(args) == 1 && args[0] == "release-info" {
@@ -79,7 +79,8 @@ func run() error {
 	multiNode := init && len(args) == 3 && args[1] == "--if-needed" && args[2] == "--multi-node"
 	ifNeeded := multiNode || init && len(args) == 2 && args[1] == "--if-needed"
 	checking := len(args) == 3 && args[0] == "probe"
-	validateNetwork := len(args) == 1 && args[0] == "check-network"
+	requirePublicOrigin := len(args) == 2 && args[0] == "check-network" && args[1] == "--public-origin"
+	validateNetwork := len(args) == 1 && args[0] == "check-network" || requirePublicOrigin
 	registerNode := len(args) == 1 && args[0] == "register-local-node"
 	resetAdmin := len(args) == 1 && args[0] == "reset-admin-password"
 	if len(args) > 0 && !(init && len(args) == 1 || ifNeeded || checking || validateNetwork || registerNode || resetAdmin) {
@@ -108,6 +109,9 @@ func run() error {
 		return registerLocalNode(cfg, os.Stdin, os.Stdout, os.Stderr)
 	}
 	if validateNetwork {
+		if requirePublicOrigin && cfg.PublicOrigin == "" {
+			return errors.New("缺少面板外部访问地址，请填写后重试")
+		}
 		if cfg.NativeHTTPS() {
 			if _, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey); err != nil {
 				return fmt.Errorf("无法读取配置的面板证书和私钥：%w", err)
@@ -192,7 +196,7 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		logger.Warn("Steam 部署清单不可用，修复文件后可继续部署新游戏", "error", err)
 	}
 	presetService := gamepresets.New(data)
-	app := &server.Server{Instances: instanceService, Environments: environmentService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, PluginSigning: signing, Deployment: deployment, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS()}
+	app := &server.Server{Instances: instanceService, Environments: environmentService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, PluginSigning: signing, Deployment: deployment, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS(), PublicOrigin: cfg.PublicOrigin}
 	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(nodesDone); nodeService.Run(ctx) }()
 	go func() { defer close(nodeUpdatesDone); nodeUpdates.Run(ctx) }()

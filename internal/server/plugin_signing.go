@@ -16,7 +16,7 @@ func (s *Server) pluginSigningAdmin(c *gin.Context, write bool) (store.User, str
 		writeError(c, http.StatusForbidden, "插件来源策略仅限超级管理的浏览器会话")
 		return store.User{}, "", false
 	}
-	if write && !sameOrigin(c, s.HTTPS) {
+	if write && !s.sameOrigin(c) {
 		return store.User{}, "", false
 	}
 	u, ok := s.admin(c)

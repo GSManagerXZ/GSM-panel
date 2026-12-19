@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -21,6 +24,7 @@ type Config struct {
 	TLSCert            string
 	TLSKey             string
 	ExternalHTTPS      bool
+	PublicOrigin       string
 	TrustedProxies     []string
 	AuditRetentionDays int
 	LogRetentionDays   int
@@ -31,6 +35,7 @@ type Network struct {
 	TLSCert       string `json:"tlsCert"`
 	TLSKey        string `json:"tlsKey"`
 	ExternalHTTPS bool   `json:"externalHttps"`
+	PublicOrigin  string `json:"publicOrigin"`
 }
 
 func Load() (Config, error) {
@@ -48,13 +53,15 @@ func Load() (Config, error) {
 	listen := os.Getenv("GSM_PANEL_LISTEN")
 	cert := os.Getenv("GSM_PANEL_TLS_CERT")
 	key := os.Getenv("GSM_PANEL_TLS_KEY")
+	publicOrigin := os.Getenv("GSM_PANEL_PUBLIC_ORIGIN")
 	externalHTTPS := false
 	if settings := os.Getenv("GSM_PANEL_SETTINGS"); settings != "" {
 		network, err := readNetwork(settings)
 		if err != nil {
 			return Config{}, fmt.Errorf("读取受管面板配置失败：%w", err)
 		}
-		listen, cert, key, externalHTTPS = network.Listen, network.TLSCert, network.TLSKey, network.ExternalHTTPS
+		listen, cert, key = network.Listen, network.TLSCert, network.TLSKey
+		externalHTTPS, publicOrigin = network.ExternalHTTPS, network.PublicOrigin
 	} else if value := os.Getenv("GSM_PANEL_EXTERNAL_HTTPS"); value != "" {
 		var err error
 		externalHTTPS, err = strconv.ParseBool(value)
@@ -67,6 +74,10 @@ func Load() (Config, error) {
 	}
 	if (cert == "") != (key == "") {
 		return Config{}, fmt.Errorf("HTTPS 配置不完整：GSM_PANEL_TLS_CERT 和 GSM_PANEL_TLS_KEY 必须同时设置")
+	}
+	publicOrigin, err := normalizePublicOrigin(publicOrigin, externalHTTPS || cert != "")
+	if err != nil {
+		return Config{}, err
 	}
 	auditDays, err := retentionDays("GSM_PANEL_AUDIT_RETENTION_DAYS", 7)
 	if err != nil {
@@ -93,7 +104,46 @@ func Load() (Config, error) {
 		}
 	}
 	return Config{Listen: listen, DataDir: dataDir, Version: Version, TLSCert: cert, TLSKey: key,
-		ExternalHTTPS: externalHTTPS, TrustedProxies: proxies, AuditRetentionDays: auditDays, LogRetentionDays: logDays}, nil
+		ExternalHTTPS: externalHTTPS, PublicOrigin: publicOrigin, TrustedProxies: proxies, AuditRetentionDays: auditDays, LogRetentionDays: logDays}, nil
+}
+
+var originHostname = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$`)
+
+func normalizePublicOrigin(value string, https bool) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	u, err := url.Parse(value)
+	invalid := fmt.Errorf("面板外部访问地址无效，请填写完整 HTTP 或 HTTPS 地址，例如 https://panel.example.com，可带端口")
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
+		u.Host == "" || strings.HasSuffix(u.Host, ":") || (u.Path != "" && u.Path != "/") ||
+		u.RawPath != "" || strings.ContainsAny(value, "?#") {
+		return "", invalid
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.HasPrefix(u.Host, "[") {
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !ip.Is6() || ip.Zone() != "" {
+			return "", invalid
+		}
+		host = "[" + ip.String() + "]"
+	} else if len(host) > 254 || !originHostname.MatchString(host) {
+		return "", invalid
+	}
+	if p := u.Port(); p != "" {
+		port, err := strconv.ParseUint(p, 10, 16)
+		if err != nil || port == 0 {
+			return "", invalid
+		}
+		if !(u.Scheme == "http" && port == 80 || u.Scheme == "https" && port == 443) {
+			host += ":" + strconv.FormatUint(port, 10)
+		}
+	}
+	if (u.Scheme == "https") != https {
+		return "", fmt.Errorf("面板外部访问地址的协议与面板传输模式不一致，请核对浏览器地址；代理对外 HTTPS、回源 HTTP 时请选择反向代理 HTTPS")
+	}
+	return u.Scheme + "://" + host, nil
 }
 
 func retentionDays(key string, fallback int) (int, error) {

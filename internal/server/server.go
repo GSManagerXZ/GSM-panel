@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -52,6 +51,7 @@ type Server struct {
 	Version        string
 	WebReady       bool
 	HTTPS          bool
+	PublicOrigin   string
 	MCPTools       []string
 }
 
@@ -70,7 +70,7 @@ func (s *Server) GetHealth(c *gin.Context) {
 }
 
 func (s *Server) Login(c *gin.Context) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	var request api.LoginJSONRequestBody
@@ -119,7 +119,7 @@ func (s *Server) GetSession(c *gin.Context) {
 }
 
 func (s *Server) Logout(c *gin.Context) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	user, ok := s.session(c)
@@ -193,7 +193,7 @@ func (s *Server) GetPanelVersion(c *gin.Context) {
 }
 
 func (s *Server) CreateAPIKey(c *gin.Context) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	user, ok := s.session(c)
@@ -227,7 +227,7 @@ func (s *Server) CreateAPIKey(c *gin.Context) {
 }
 
 func (s *Server) RevokeAPIKey(c *gin.Context, keyID string) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	user, ok := s.session(c)
@@ -363,23 +363,23 @@ func writeError(c *gin.Context, status int, message string) {
 	c.AbortWithStatusJSON(status, api.ErrorResponse{Error: message})
 }
 
-func sameOrigin(c *gin.Context, https bool) bool {
+func (s *Server) sameOrigin(c *gin.Context) bool {
 	if _, ok := mcpPrincipal(c.Request.Context()); ok {
 		return true
 	}
-	origin := strings.TrimSpace(c.GetHeader("Origin"))
-	if origin == "" {
-		writeError(c, http.StatusForbidden, "写请求缺少来源校验信息，浏览器请求未执行；请从面板页面重试")
+	origins := c.Request.Header.Values("Origin")
+	if len(origins) != 1 || strings.TrimSpace(origins[0]) == "" {
+		writeError(c, http.StatusForbidden, "请求需要唯一有效的浏览器来源，未执行；请从面板页面重试")
 		return false
 	}
+	origin := strings.TrimSpace(origins[0])
 	scheme := "http"
-	if https {
+	if s.HTTPS {
 		scheme = "https"
 	}
-	expected := fmt.Sprintf("%s://%s", scheme, c.Request.Host)
-	if origin != expected {
-		writeError(c, http.StatusForbidden, "请求来源不是当前面板地址，浏览器请求未执行；请从面板页面重试")
-		return false
+	if origin == scheme+"://"+c.Request.Host || origin == s.PublicOrigin {
+		return true
 	}
-	return true
+	writeError(c, http.StatusForbidden, "请求来源不是当前面板地址，浏览器请求未执行；请从面板页面重试。若使用 CDN 或反向代理，请在本机安装／管理入口核对面板外部访问地址")
+	return false
 }

@@ -16,7 +16,7 @@ import (
 
 func (s *Server) environmentAdmin(c *gin.Context, write bool) (store.User, bool) {
 	c.Header("Cache-Control", "no-store")
-	if write && !sameOrigin(c, s.HTTPS) {
+	if write && !s.sameOrigin(c) {
 		return store.User{}, false
 	}
 	u, ok := s.admin(c)

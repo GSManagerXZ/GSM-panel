@@ -100,7 +100,7 @@ func (s *Server) ListTasks(c *gin.Context, params api.ListTasksParams) {
 func (s *Server) ForceCancelTask(c *gin.Context, taskID int64) {
 	started := time.Now()
 	actor, ok := s.session(c)
-	if !ok || !sameOrigin(c, s.HTTPS) {
+	if !ok || !s.sameOrigin(c) {
 		return
 	}
 	if taskID < 1 {
@@ -134,7 +134,7 @@ func (s *Server) ForceCancelTask(c *gin.Context, taskID int64) {
 
 func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 	c.Header("Cache-Control", "no-store")
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	if len(c.Request.Header.Values("Origin")) != 1 {
@@ -183,9 +183,7 @@ func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 		return
 	}
 
-	ws, err := websocket.Accept(instanceSocketWriter{c.Writer}, c.Request, &websocket.AcceptOptions{
-		Subprotocols: []string{tasksStreamProtocol},
-	})
+	ws, err := s.acceptBrowserSocket(c, tasksStreamProtocol)
 	if err != nil {
 		return
 	}

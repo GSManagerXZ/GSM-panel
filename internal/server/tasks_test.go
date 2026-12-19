@@ -229,6 +229,42 @@ func TestTaskStreamPushesRealtimeUpdatesWithRoleIsolation(t *testing.T) {
 	}
 }
 
+func TestTaskStreamAcceptsExactPublicOrigin(t *testing.T) {
+	f := newDownloadFixture(t)
+	f.app.HTTPS = true
+	f.app.PublicOrigin = "https://[2001:db8::1]:8443"
+	srv := httptest.NewServer(f.router)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/tasks/stream"
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{
+		{"https://[2001:db8::1]", http.StatusForbidden},
+		{"http://[2001:db8::1]:8443", http.StatusForbidden},
+		{f.app.PublicOrigin, http.StatusSwitchingProtocols},
+	} {
+		conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+			Subprotocols: []string{tasksStreamProtocol},
+			HTTPHeader: http.Header{
+				"Origin": {tc.origin},
+				"Cookie": {sessionCookie + "=" + f.userSession},
+			},
+		})
+		if conn != nil {
+			conn.CloseNow()
+		}
+		if resp == nil || resp.StatusCode != tc.status {
+			t.Errorf("来源 %s 的握手状态不符：%v，%v", tc.origin, resp, err)
+		}
+		if resp != nil && resp.Body != nil {
+			resp.Body.Close()
+		}
+	}
+}
+
 func TestForceCancelTaskChecksConfirmationAndOwnership(t *testing.T) {
 	f := newDownloadFixture(t)
 	create := func(actor store.User) store.Task {

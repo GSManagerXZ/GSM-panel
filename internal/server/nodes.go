@@ -15,7 +15,7 @@ import (
 
 func (s *Server) nodeAdmin(c *gin.Context, write bool) (store.User, bool) {
 	c.Header("Cache-Control", "no-store")
-	if write && !sameOrigin(c, s.HTTPS) {
+	if write && !s.sameOrigin(c) {
 		return store.User{}, false
 	}
 	u, ok := s.admin(c)
@@ -69,7 +69,7 @@ func (s *Server) GetPanelNodeMode(c *gin.Context) {
 
 func (s *Server) SetPanelNodeMode(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	actor, ok := s.admin(c)

@@ -19,7 +19,7 @@ const panelApplyPath = "/api/v1/system-upgrade/inspections/{inspectionID}/apply"
 const panelReceiptWait = 12 * time.Minute
 
 func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	actor, ok := s.admin(c)

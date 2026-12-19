@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -83,5 +84,46 @@ func TestLoadRejectsPartialTLSAndInvalidExternalHTTPS(t *testing.T) {
 	t.Setenv("GSM_PANEL_EXTERNAL_HTTPS", "maybe")
 	if _, err := Load(); err == nil {
 		t.Fatal("无效的外部 HTTPS 布尔值应失败")
+	}
+}
+
+func TestLoadPublicOrigin(t *testing.T) {
+	t.Setenv("GSM_PANEL_DATA_DIR", t.TempDir())
+	t.Setenv("GSM_PANEL_SETTINGS", "")
+	t.Setenv("GSM_PANEL_TLS_CERT", "")
+	t.Setenv("GSM_PANEL_TLS_KEY", "")
+	t.Setenv("GSM_PANEL_EXTERNAL_HTTPS", "true")
+	t.Setenv("GSM_PANEL_PUBLIC_ORIGIN", " HTTPS://Panel.Example:443/ ")
+	cfg, err := Load()
+	if err != nil || cfg.PublicOrigin != "https://panel.example" || !cfg.HTTPS() || cfg.NativeHTTPS() {
+		t.Fatalf("反代配置错误：%+v，%v", cfg, err)
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	t.Setenv("GSM_PANEL_SETTINGS", path)
+	for _, tc := range []struct{ json, expected string }{
+		{`{"listen":"127.0.0.1:2080","externalHttps":false}`, ""},
+		{`{"externalHttps":true,"publicOrigin":"https://[2001:0db8::1]:8443"}`, "https://[2001:db8::1]:8443"},
+		{`{"publicOrigin":"http://192.0.2.30:80/"}`, "http://192.0.2.30"},
+	} {
+		if err := os.WriteFile(path, []byte(tc.json), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load()
+		if err != nil || cfg.PublicOrigin != tc.expected {
+			t.Fatalf("受管设置 %s 加载错误：%q，%v", tc.json, cfg.PublicOrigin, err)
+		}
+	}
+}
+
+func TestRejectInvalidPublicOrigin(t *testing.T) {
+	for _, value := range []string{
+		"http://panel.example", "https://panel.example/login", "https://panel.example/%2f",
+		"https://panel.example/?", "https://panel.example/#", "https://user@panel.example",
+		"https://*.example", "https://[example]", "https://panel.example:", "https://panel.example:65536",
+		"https://one.example,https://two.example", "null",
+	} {
+		if _, err := normalizePublicOrigin(value, true); err == nil {
+			t.Errorf("不应接受外部访问地址 %q", value)
+		}
 	}
 }

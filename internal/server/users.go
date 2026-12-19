@@ -89,7 +89,7 @@ func (s *Server) ListUsers(c *gin.Context, params api.ListUsersParams) {
 }
 
 func (s *Server) CreateUser(c *gin.Context) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	actor, ok := s.admin(c)
@@ -185,7 +185,7 @@ func (s *Server) UnbanUser(c *gin.Context, userID int64) {
 }
 
 func (s *Server) allowUserChange(c *gin.Context, userID int64) (store.User, bool) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return store.User{}, false
 	}
 	actor, ok := s.admin(c)

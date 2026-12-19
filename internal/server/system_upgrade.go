@@ -36,7 +36,7 @@ func (s *Server) allowUpgradeWrite(c *gin.Context) bool {
 }
 
 func (s *Server) SubmitSystemUpgradeInspection(c *gin.Context) {
-	if !sameOrigin(c, s.HTTPS) {
+	if !s.sameOrigin(c) {
 		return
 	}
 	actor, ok := s.admin(c)

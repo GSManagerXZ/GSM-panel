@@ -18,7 +18,7 @@ import (
 
 func (s *Server) instanceActor(c *gin.Context, adminOnly, requireOrigin bool) (instances.Actor, bool) {
 	c.Header("Cache-Control", "no-store")
-	if requireOrigin && !sameOrigin(c, s.HTTPS) {
+	if requireOrigin && !s.sameOrigin(c) {
 		return instances.Actor{}, false
 	}
 	auth := s.session
