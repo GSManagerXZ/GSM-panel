@@ -17,3 +17,12 @@ description: 通过 gsm-test 或任意别名的 GSManager 面板 MCP 查询、�
 4. **Steam**：读在线指南的 Steam 部署与维护节，核对目标清单、登录方式、分支和目录，分段查原操作，直到确认停止态实例。**Minecraft Java 原生**：读在线指南的 JDK 安装、Minecraft 原生部署和启动章节。要求用户明确同意真实 EULA，按该核心版本所需 Java 主版本明确绑定节点的 `managedJdk`，选择 `native` 或 `pty`，确认独立目录与内存，分段核对原部署。不把项目镜像安装当作 MCP 功能。
 5. 只有用户要求开服才另发启动请求；核对原电源操作、当前代次与游戏就绪输出（Minecraft 检查同代次 `Done`）。分开报告「已受理」「已登记停止态实例」「已启动」「游戏已就绪」，给出对应编号与未核实项。
 6. **Minecraft Java 模组与插件**：读在线指南第 5.1 节。按实例游戏预设确认原实例与节点、核心、停止状态和目标 Minecraft 版本（没有原部署或已记住的版本时向用户确认，并在搜索、版本查询和安装中传同一 `minecraftVersion`，不猜测），再确认官方项目、选定文件和依赖。按原操作查证落盘与摘要；取消不等于撤销，不自动启动、替换或执行已装 JAR。
+
+## Minecraft 存档管理
+
+先用 `listMinecraftSaves`、`getMinecraftSave` 核对版别、目标世界和配额。普通用户可管理有效受配实例。写入保留 UUID v4 requestId，遇到断线先用 `listMinecraftSaveOperations` 按 requestId 查证，再用 `getMinecraftSaveOperation` 查 operationId。202 只表示受理。按本人权限使用 `cancelMinecraftSaveOperation`、`recoverMinecraftSaveOperation`（recheck、rollback、finishCleanup）和 `reconcileMinecraftSaves`。未核实前不要重发。
+
+- `createMinecraftBackup` 和 `exportMinecraftCurrentSave` 默认 stopped。明确同意才用 stopAndResume 或仅 Java 可用的 javaBestEffort（可能不一致）。定时任务使用 backup 动作，成功后从最早的手动或定时备份开始回收。
+- `createMinecraftSaveImport` 声明 sizeBytes，用 `issueMinecraftSaveTransfer` 的 importOpId 取得一次性 PUT，上传完用 `finalizeMinecraftSaveImport` 提交 transferId。导出完成用 exportOpId，下载已有存档用 saveId。正文仅走 HTTP GET/PUT，票据保密，勿写入日志。面板文件代理票据仅支持原浏览器会话，API Key/MCP 签票前会被明确拒绝；请改用浏览器页面传输或关闭节点面板代理后走直连节点。
+- `previewMinecraftSaveActivation` 后确认停服和旧保护包替换，再向 `activateMinecraftSave` 提交版本和 previewToken。使用 `updateMinecraftSave` 修改名称与备注，`deleteMinecraftSave` 删除指定快照。
+- `getMinecraftBackupLimit` 查看实例上限。仅管理员可用 `setMinecraftBackupLimit`（null 恢复继承），以及 `getMinecraftBackupSettings` 和 `setMinecraftBackupSettings` 维护全局默认值。

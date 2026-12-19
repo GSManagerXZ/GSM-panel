@@ -35,6 +35,7 @@ func (s *Service) runSchedules(ctx context.Context) {
 		if err := s.db.CompleteExhaustedInstanceSchedules(ctx, s.now().UTC()); err != nil {
 			s.lifecycleDiagnostic(ctx, "收尾已耗尽的实例定时任务失败", err)
 		}
+		s.dispatchSaveQueue(ctx)
 		s.resumeScheduleRuns(ctx, startedAt)
 		s.claimDueSchedules(ctx, startedAt)
 		select {
@@ -65,7 +66,7 @@ func scheduleRunHasPollableTask(row store.InstanceScheduleRun) bool {
 		return false
 	}
 	step := run.Steps[run.Cursor]
-	return step.FinishedAt == nil && (step.OperationID != "" || step.RequestID != "" && (step.Type == "kill" || step.Type == "command" && run.RunMode == "native"))
+	return step.FinishedAt == nil && (step.SaveOperationID != "" || step.OperationID != "" || step.RequestID != "" && (step.Type == "kill" || step.Type == "command" && run.RunMode == "native"))
 }
 
 func (s *Service) startScheduleWorker(ctx context.Context, runID string, startedAt time.Time) {
@@ -307,6 +308,9 @@ func (s *Service) advanceScheduleRunStep(ctx context.Context, row store.Instance
 	}
 	step := &run.Steps[run.Cursor]
 	interrupted := step.StartedAt != nil && step.StartedAt.Before(startedAt) || run.Status == "needsReview"
+	if step.SaveOperationID != "" {
+		return s.pollScheduleBackup(ctx, planRow, current, run, step, stalePlan || interrupted)
+	}
 	if step.OperationID != "" {
 		return s.advanceSchedulePowerOperation(ctx, planRow, current, run, step, stalePlan || interrupted)
 	}
@@ -431,6 +435,12 @@ func (s *Service) dispatchScheduleAction(ctx context.Context, plan store.Instanc
 		return s.cancelScheduleTail(ctx, plan, row, run, "原运行代次已变化；后续步骤未派发")
 	}
 	action := run.Actions[run.Cursor]
+	if action.Type == "backup" {
+		return s.queueScheduleBackup(ctx, plan, row, run, step, actor, action)
+	}
+	if (action.Type == "start" || action.Type == "restart") && s.saveWriteGuard(ctx, current.ID) != nil {
+		return s.failScheduleStep(ctx, plan, row, run, "存档操作尚未完成")
+	}
 	switch action.Type {
 	case "command":
 		return s.dispatchScheduleCommand(ctx, plan, row, run, step, actor, current, snapshot, action)

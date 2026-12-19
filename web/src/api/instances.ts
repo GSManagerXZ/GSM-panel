@@ -229,6 +229,7 @@ export interface InstanceSummary {
   operationStatus?: string;
   /** Panel 元数据里的游戏预设；缺省表示通用（未选择预设） */
   gamePresetId?: string;
+  minecraftSaveEdition?: 'java' | 'bedrock';
   /** 预设摘要；归档或被删定义的实例仍可能返回，界面不据此猜可编辑性 */
   gamePreset?: GamePresetSummary;
   /** 市场游戏稳定 ID（首期 steam:<清单键>）；手动创建或旧实例省略，不按名称/路径推断 */

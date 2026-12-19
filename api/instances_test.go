@@ -67,3 +67,26 @@ func TestInstanceOpenAPIContract(t *testing.T) {
 		}
 	}
 }
+
+func TestMinecraftBackup409ResponseSchemaAcceptsLimitAndConflict(t *testing.T) {
+	spec, err := GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := spec.Paths.Find("/api/v1/instances/{id}/minecraft/saves/backups").Post
+	if op == nil || op.Responses.Value("409") == nil {
+		t.Fatal("createMinecraftBackup 缺少 409 响应声明")
+	}
+	schema := op.Responses.Value("409").Value.Content.Get("application/json").Schema.Value
+	for _, body := range []map[string]any{
+		{"error": "备份数量已达上限，请先删除旧备份", "code": "backup_limit_reached", "used": 10, "limit": 10},
+		{"error": "存档操作冲突，请刷新后重试"},
+	} {
+		if err := schema.VisitJSON(body); err != nil {
+			t.Fatalf("409 响应 schema 必须兼容：%+v，%v", body, err)
+		}
+	}
+	if err := schema.VisitJSON(map[string]any{"error": "x", "code": "other", "used": 1, "limit": 1}); err == nil {
+		t.Fatal("未知 code 不得通过 backup_limit_reached 兼容 schema")
+	}
+}

@@ -27,6 +27,7 @@
 | 实例与分配 | `listInstances`、`getInstance`、`createInstance`、`editInstance`、`setInstanceAssignment` | 先查面板实例编号、目标节点能力和目录；增改/分配仅超级管理。普通用户只读有效受配实例及有限字段。编辑带 `version`，只保存只影响下次启动；保存并重启须先确认保存，再停原代次。原生与 PTY 可按能力互切，不与 Docker 互转。分配带策略版本，受配人共用截止时间；到期自动彻底删除须显式设置，续期不自动开机。 |
 | 原生保存核对 | `reconcileInstanceEdit` | 仅超级管理，经用户授权后先用 `getInstanceOperation` 查原单，确认 `canReconcileEdit: true`；只传同一个 `pathParams.op`。`completed` 表示确认原保存已生效；`failed` 且 `editReconcileResult` 为 `notApplied` 才表示节点证明原保存未生效且占用已解除。无可信回执、旧 Runner 或配置版本不符时保留原单；断线先查原编号。操作不重发保存、不删目录、不自动开服。 |
 | 实例电源与删除 | `actOnInstancePower`、`actOnInstancePowerBatch`、`getInstancePowerBatch`、`getInstanceOperation`、`previewInstanceDeletion`、`deleteInstance` | 先读 `getInstance` 确认目标和运行代次。有效受配普通用户可操作电源；批次若有无权目标整批拒绝，受理后按原 `requestId` 查批次并逐项核对。停止不明先查原代次；重启须确认原代次退出，强停可能丢失未保存数据。创建/电源/删除按 `pathParams.op` 查原操作，`status: completed` 才完成；`failed` 看原因，`needsReview` 不重发。删除仅超管；预览确认模式和数据范围，等 `notBefore` 后用原 `token` 删除，版本/目标变化须重新预览。启动过的 Docker 实例只接受彻底删除模式。 |
+| Minecraft 存档 | `listMinecraftSaves`、`getMinecraftSave`、`updateMinecraftSave`、`deleteMinecraftSave`、`previewMinecraftSaveActivation`、`reconcileMinecraftSaves`、`createMinecraftBackup`、`createMinecraftSaveImport`、`exportMinecraftCurrentSave`、`activateMinecraftSave`、`issueMinecraftSaveTransfer`、`listMinecraftSaveOperations`、`getMinecraftSaveOperation`、`cancelMinecraftSaveOperation`、`recoverMinecraftSaveOperation`、`finalizeMinecraftSaveImport`、`getMinecraftBackupSettings`、`setMinecraftBackupSettings`、`getMinecraftBackupLimit`、`setMinecraftBackupLimit` | 先核实版别和世界，再查原操作。 |
 | 计划任务 | `listInstanceSchedules`、`getInstanceSchedule`、`createInstanceSchedule`、`updateInstanceSchedule`、`deleteInstanceSchedule`、`listInstanceScheduleRuns` | 超管或有效受配用户先查动作资格，再确认目标、动作顺序、触发规则、IANA 时区及实际执行次数。修改或删除带原 `version`；读取计划不代表动作已执行，查原计划的运行记录。修改/删除不撤回已经派发的节点动作。 |
 | 终端、日志与指令 | `getInstanceLogs`、`getInstanceTerminalOutput`、`sendInstanceConsoleCommand` | 超管或有效受配用户可用，以节点能力和实际代次为准。普通原生读日志，PTY/Docker 读终端；写入前绑定 `runId`，`accepted` 仅表示收到。分页和输入规则见第 6 节。 |
 | 实例文件 | `checkInstanceFileAccess`、`listInstanceFiles`、`readInstanceFileText`、`submitInstanceFileOperation`、`getInstanceFileOperation`、`createInstanceFileUploadBatch`、`finishInstanceFileUploadBatch`、`issueInstanceFileTransfer`、`getInstanceFileTransfer` | 超管或有效受配用户须通过节点插件及目录授权。先读根取得 `scopeVersion`，同根浏览和操作时复用；写文本回送原 `revision`。批量操作和冲突处理见第 2.2 节。文件正文仍走单次 GET/PUT。 |
@@ -116,3 +117,12 @@
 
 - 不用 MCP 登录、签发/撤销 API Key，或设置/清除星辰加速 Key。不提供上传离线包做预检、上传升级包正文、通用任务取消、实时 WebSocket 流、Docker Engine 安装、项目镜像安装/更新/卸载或受管 JDK 卸载。需要前述功能时依正式网页/本机安装入口操作，不用命令工具绕过；Steam 认证取消仅取消原认证任务。
 - 工具存在不等于目标节点具有相应插件、目录授权、运行方式或权限。节点文件目录不能核实（例如 409）先检查插件、授权和原登记，不反复试探；未运行实例的停止拒绝也不是故障。节点未确认结果时，用原操作编号和实际状态核对，不用提交成功、下载字节或面板在线代替业务成功。
+
+## Minecraft 存档管理
+
+先用 `listMinecraftSaves`、`getMinecraftSave` 核对版别、目标世界和配额。普通用户可管理有效受配实例。写入保留 UUID v4 requestId，遇到断线先用 `listMinecraftSaveOperations` 按 requestId 查证，再用 `getMinecraftSaveOperation` 查 operationId。202 只表示受理。按本人权限使用 `cancelMinecraftSaveOperation`、`recoverMinecraftSaveOperation`（recheck、rollback、finishCleanup）和 `reconcileMinecraftSaves`。未核实前不要重发。
+
+- `createMinecraftBackup` 和 `exportMinecraftCurrentSave` 默认 stopped。明确同意才用 stopAndResume 或仅 Java 可用的 javaBestEffort（可能不一致）。定时任务使用 backup 动作，成功后从最早的手动或定时备份开始回收。
+- `createMinecraftSaveImport` 声明 sizeBytes，用 `issueMinecraftSaveTransfer` 的 importOpId 取得一次性 PUT，上传完用 `finalizeMinecraftSaveImport` 提交 transferId。导出完成用 exportOpId，下载已有存档用 saveId。正文仅走 HTTP GET/PUT，票据保密，勿写入日志。启用面板文件代理的节点，其代理传输仅支持签票的原浏览器会话；API Key/MCP 不能经代理传输，签票前会明确拒绝（请改用浏览器网页按正常流程传输，或在节点设置关闭面板代理后走直连节点），不会签发不可用的代理票据。
+- `previewMinecraftSaveActivation` 后确认停服和旧保护包替换，再向 `activateMinecraftSave` 提交版本和 previewToken。使用 `updateMinecraftSave` 修改名称与备注，`deleteMinecraftSave` 删除指定快照。
+- `getMinecraftBackupLimit` 查看实例上限。仅管理员可用 `setMinecraftBackupLimit`（null 恢复继承），以及 `getMinecraftBackupSettings` 和 `setMinecraftBackupSettings` 维护全局默认值。

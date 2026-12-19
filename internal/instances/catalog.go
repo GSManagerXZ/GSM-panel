@@ -72,47 +72,48 @@ type InstanceCapabilitiesView struct {
 }
 
 type View struct {
-	MinecraftCore   string                   `json:"minecraftCore,omitempty"`
-	MarketGameID    string                   `json:"marketGameId,omitempty"`
-	MarketGameName  string                   `json:"marketGameName,omitempty"`
-	SteamAppID      string                   `json:"steamAppId,omitempty"`
-	SteamAccountID  string                   `json:"steamAccountId,omitempty"`
-	SteamBranch     string                   `json:"steamBranch,omitempty"`
-	DeploymentError string                   `json:"deploymentError,omitempty"`
-	ID              string                   `json:"id"`
-	NodeID          string                   `json:"nodeId"`
-	NodeName        string                   `json:"nodeName"`
-	Provider        string                   `json:"provider"`
-	Name            string                   `json:"name"`
-	Mode            string                   `json:"mode"`
-	Status          Status                   `json:"status"`
-	State           string                   `json:"state"`
-	RunID           string                   `json:"runId,omitempty"`
-	RunMode         string                   `json:"runMode,omitempty"`
-	Terminal        bool                     `json:"terminal"`
-	Resources       bool                     `json:"resources"`
-	GracefulStop    bool                     `json:"gracefulStop"`
-	ForceStop       bool                     `json:"forceStop"`
-	Capabilities    InstanceCapabilitiesView `json:"capabilities"`
-	Version         int64                    `json:"version"`
-	Revision        int64                    `json:"revision,omitempty"`
-	ObservedAt      *time.Time               `json:"observedAt,omitempty"`
-	ExpiresAt       *time.Time               `json:"expiresAt,omitempty"`
-	ExpiryPending   bool                     `json:"expiryPending,omitempty"`
-	WorkDir         string                   `json:"workDir,omitempty"`
-	StopInput       string                   `json:"stopInput,omitempty"`
-	MemberIDs       *[]int64                 `json:"memberIds,omitempty"`
-	AutoDelete      *bool                    `json:"autoDelete,omitempty"`
-	DeleteAfterDays int                      `json:"deleteAfterDays,omitempty"`
-	Config          map[string]any           `json:"config,omitempty"`
-	GamePresetID    string                   `json:"gamePresetId,omitempty"`
-	GamePreset      *gamepresets.Summary     `json:"gamePreset,omitempty"`
-	Connections     []ports.Connection       `json:"connections,omitempty"`
-	PortAssignments []ports.Assignment       `json:"portAssignments,omitempty"`
-	External        bool                     `json:"external,omitempty"`
-	Deleting        bool                     `json:"deleting,omitempty"`
-	OperationID     string                   `json:"operationId,omitempty"`
-	OperationStatus string                   `json:"operationStatus,omitempty"`
+	MinecraftCore        string                   `json:"minecraftCore,omitempty"`
+	MarketGameID         string                   `json:"marketGameId,omitempty"`
+	MarketGameName       string                   `json:"marketGameName,omitempty"`
+	SteamAppID           string                   `json:"steamAppId,omitempty"`
+	SteamAccountID       string                   `json:"steamAccountId,omitempty"`
+	SteamBranch          string                   `json:"steamBranch,omitempty"`
+	DeploymentError      string                   `json:"deploymentError,omitempty"`
+	ID                   string                   `json:"id"`
+	NodeID               string                   `json:"nodeId"`
+	NodeName             string                   `json:"nodeName"`
+	Provider             string                   `json:"provider"`
+	Name                 string                   `json:"name"`
+	Mode                 string                   `json:"mode"`
+	Status               Status                   `json:"status"`
+	State                string                   `json:"state"`
+	RunID                string                   `json:"runId,omitempty"`
+	RunMode              string                   `json:"runMode,omitempty"`
+	Terminal             bool                     `json:"terminal"`
+	Resources            bool                     `json:"resources"`
+	GracefulStop         bool                     `json:"gracefulStop"`
+	ForceStop            bool                     `json:"forceStop"`
+	Capabilities         InstanceCapabilitiesView `json:"capabilities"`
+	Version              int64                    `json:"version"`
+	Revision             int64                    `json:"revision,omitempty"`
+	ObservedAt           *time.Time               `json:"observedAt,omitempty"`
+	ExpiresAt            *time.Time               `json:"expiresAt,omitempty"`
+	ExpiryPending        bool                     `json:"expiryPending,omitempty"`
+	WorkDir              string                   `json:"workDir,omitempty"`
+	StopInput            string                   `json:"stopInput,omitempty"`
+	MemberIDs            *[]int64                 `json:"memberIds,omitempty"`
+	AutoDelete           *bool                    `json:"autoDelete,omitempty"`
+	DeleteAfterDays      int                      `json:"deleteAfterDays,omitempty"`
+	Config               map[string]any           `json:"config,omitempty"`
+	MinecraftSaveEdition string                   `json:"minecraftSaveEdition,omitempty"`
+	GamePresetID         string                   `json:"gamePresetId,omitempty"`
+	GamePreset           *gamepresets.Summary     `json:"gamePreset,omitempty"`
+	Connections          []ports.Connection       `json:"connections,omitempty"`
+	PortAssignments      []ports.Assignment       `json:"portAssignments,omitempty"`
+	External             bool                     `json:"external,omitempty"`
+	Deleting             bool                     `json:"deleting,omitempty"`
+	OperationID          string                   `json:"operationId,omitempty"`
+	OperationStatus      string                   `json:"operationStatus,omitempty"`
 }
 
 func (s *Service) catalogView(r Record, admin bool, config map[string]any, c instancewire.Caps) View {
@@ -120,6 +121,7 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		Status: StatusNormal, State: r.State, RunID: r.RunID, RunMode: r.RunMode, Terminal: r.Terminal, Resources: r.Resources,
 		Capabilities: InstanceCapabilitiesView{ManagedStdin: c.ByMode["native"].ManagedStdin, Limits: r.Mode == "native" && c.ByMode["native"].Limits},
 		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
+	v.MinecraftSaveEdition, _, _ = minecraftSavePreset(r.GamePresetID)
 	v.MarketGameID, v.MarketGameName = r.MarketGameID, r.MarketGameName
 	// 模组与插件入口按实例预设匹配显示，不要求原部署记录；删除中或没有有效远端实例编号时不显示，安装资格仍由节点预检核实。
 	if catalogRemoteID(r.RemoteID) && !r.Deleting {

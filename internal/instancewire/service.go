@@ -193,7 +193,7 @@ func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID st
 		if validID(id) && wireString(task, "pluginId") == plugin && wireString(task, "action") == MinecraftBedrockDeploy && wireString(task, "requestId") == requestID {
 			return id, nil
 		}
-	} else if plugin == Files && action == boundSubmit {
+	} else if plugin == Files && (action == boundSubmit || action == SaveAction) {
 		if id := reply.GetOutput().GetFields()["taskId"].GetStringValue(); id != "" {
 			return id, nil
 		}
@@ -255,6 +255,9 @@ func taskAction(plugin, action string) string {
 	if plugin == Minecraft && action == MinecraftBedrockSubmit {
 		return MinecraftBedrockDeploy
 	}
+	if plugin == Files && action == SaveAction {
+		return SaveAction + ".task"
+	}
 	if plugin == Steam {
 		switch action {
 		case "auth.begin":
@@ -287,6 +290,10 @@ type TaskResult struct {
 }
 
 func (s *Service) Task(ctx context.Context, node, plugin, action, requestID, taskID string) (TaskResult, error) {
+	// 只有存档协议（file.instanceSave）依赖按键核查私有事务日志，才允许把
+	// 明确的 NotFound 归一为终态未知回执；其余插件/动作的 NotFound 保持错误
+	// 返回，由 operation_scheduler、steam_branches 等调用方按原编号自行兜底。
+	saveTask := plugin == Files && action == SaveAction
 	action = taskAction(plugin, action)
 	req := &pb.GetTaskRequest{}
 	if taskID == "" {
@@ -306,6 +313,12 @@ func (s *Service) Task(ctx context.Context, node, plugin, action, requestID, tas
 		return err
 	})
 	if err != nil {
+		// 节点/Agent 明确确认存档任务不存在（重启后任务记录已丢失）时返回确定的
+		// 终态未知回执，供存档收尾按原提交键核查恢复；其余插件/动作的 NotFound
+		// 绝不被吞掉，节点离线、超时或未派发也仍按错误返回，两者绝不混同。
+		if saveTask && !NotDispatched(err) && status.Code(err) == codes.NotFound {
+			return TaskResult{State: "unknown", TerminalUnknown: true, Message: "节点确认原任务不存在，请按原提交键重新核查或恢复"}, nil
+		}
 		return TaskResult{}, err
 	}
 	return decodeTaskStatus(task, plugin, action, requestID, taskID)

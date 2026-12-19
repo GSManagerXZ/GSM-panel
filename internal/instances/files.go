@@ -327,3 +327,21 @@ func (s *Service) readBoundText(ctx context.Context, r Record, bound fileScope, 
 	}
 	return FileText{Text: text, Revision: revision}, nil
 }
+
+func (s *Service) saveWriteGuard(ctx context.Context, id string, paths ...string) error {
+	for _, path := range paths {
+		for part := range strings.SplitSeq(path, "/") {
+			if strings.EqualFold(strings.TrimRight(part, " ."), ".gsm-mc-saves") {
+				return fileConflict("存档库受保护，请通过「存档管理」操作")
+			}
+		}
+	}
+	busy, e := s.db.SaveBusy(ctx, id)
+	if e != nil {
+		return e
+	}
+	if busy {
+		return fileConflict("存档管理操作尚未结束，请先核对原操作")
+	}
+	return nil
+}

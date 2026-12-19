@@ -59,6 +59,7 @@ const ALL_SUPPORTED = {
     start: { supported: true },
     restart: { supported: true },
     kill: { supported: true },
+    backup: { supported: true },
   },
 };
 
@@ -413,7 +414,7 @@ test('能力判定：缺能力不冒充可执行，入口按配额与实例状�
   const missing = unsupportedActionTypes({ actions: { delay: { supported: true } } });
   assert.deepEqual(
     missing.map((item) => item.type),
-    ['command', 'stop', 'start', 'restart', 'kill'],
+    ['command', 'stop', 'start', 'restart', 'kill', 'backup'],
   );
   assert.equal(unsupportedActionTypes(ALL_SUPPORTED).length, 0);
   assert.equal(unsupportedActionTypes(undefined).every((item) => item.unknown), true);
@@ -718,4 +719,11 @@ test('旧数据兼容：缺 delayMs 的零延迟步骤仍可回显、校验并�
   const explicitZero = { ...legacy, actions: [{ type: 'delay', delayMs: 0 }, { type: 'stop' }] };
   assert.equal(draftFromSchedule(explicitZero).actions[0].delayMs, 0);
   assert.equal(buildSchedulePayload(draftFromSchedule(explicitZero)).actions[0].delayMs, 0);
+});
+
+test('定时备份回显与缺省停服',()=>{
+ assert.deepEqual(actionFromDraft({type:'backup',text:''}),{type:'backup',mode:'stopped'});
+ const hot={type:'backup',mode:'javaBestEffort'};
+ assert.deepEqual(actionFromDraft(actionDraftFromAction(hot)),hot);
+ assert.match(actionSummary(hot),/可能不一致/);
 });

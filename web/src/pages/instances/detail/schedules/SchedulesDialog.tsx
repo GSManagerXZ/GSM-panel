@@ -39,6 +39,8 @@ import shared from '../detail.module.css';
 import styles from './schedules.module.css';
 
 export interface SchedulesDialogProps {
+  edition?: 'java' | 'bedrock';
+  backupDraft?: boolean;
   visible: boolean;
   instanceId: string;
   instanceName: string;
@@ -85,7 +87,7 @@ function valueOf(input: unknown): string {
  * 只消费后端给出的配额、动作能力与任务版本，不自己推断可执行性。
  */
 export function SchedulesDialog({
-  visible,
+  visible, edition, backupDraft,
   instanceId,
   instanceName,
   expired,
@@ -223,11 +225,11 @@ export function SchedulesDialog({
     }
     setFormMode({ kind: 'create' });
     setDraft({
-      name: '',
+      name: backupDraft ? '定时备份' : '',
       rule: emptyRuleDraft(defaultTimeZone()),
       unlimited: true,
       remainingRuns: undefined,
-      actions: [],
+      actions: backupDraft ? [{ type: 'backup', mode: 'stopped', text: '' }] : [],
     });
     setRequestId(createRequestId());
     setSubmitted(false);
@@ -235,6 +237,15 @@ export function SchedulesDialog({
     setNow(Date.now());
     setView('form');
   };
+
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (!visible) prefilled.current = false;
+    if (visible && backupDraft && !prefilled.current && gate.allowed && capabilities?.actions?.backup?.supported) {
+      prefilled.current = true;
+      openCreate();
+    }
+  }, [visible, backupDraft, gate.allowed, capabilities]);
 
   const openEdit = (schedule: Schedule) => {
     if (editBlockedReason !== undefined) {
@@ -393,6 +404,7 @@ export function SchedulesDialog({
               </div>
             )}
             <ScheduleForm
+              edition={edition}
               draft={draft}
               onChange={setDraft}
               capabilities={capabilities}
