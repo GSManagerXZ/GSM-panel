@@ -812,7 +812,13 @@ func TestSteamFailureRedaction(t *testing.T) {
 		{"install", "[STEAM_DISK_WRITE]", "写入失败"},
 		{"install", "[STEAM_ACCESS_DENIED]", "访问被拒绝"},
 		{"auth", "[STEAM_CHALLENGE_EXPIRED]", "已过期"},
+		{"auth", "[STEAM_LOGIN_CREDENTIALS_INVALID]", "Steam 账号或密码错误"},
+		{"update", "[STEAM_LOGIN_CREDENTIALS_INVALID]", "节点未完成 SteamCMD 下载或校验"},
+		{"auth", "SteamCMD 原始输出 ERROR (Invalid Password)", "未能确认"},
+		{"auth", "内嵌 [STEAM_LOGIN_CREDENTIALS_INVALID]", "未能确认"},
+		{"auth", "[STEAM_AUTH_PROCESS_FAILED] 退出码 5", "认证进程异常结束"},
 		{"auth", "[STEAM_AUTH_PROCESS_FAILED] 退出码 8", "认证进程异常结束"},
+		{"auth", "[STEAM_AUTH_REQUIRED]", "Steam 登录已失效"},
 		{"auth", "[STEAM_AUTH_REJECTED]", "未确认本次登录成功"},
 		{"auth", "[STEAM_PROMPT_UNSUPPORTED]", "无法识别"},
 		{"auth", "[STEAM_CONNECTION_FAILED]", "连接 Steam"},
@@ -858,6 +864,55 @@ func TestSteamMissingConfigurationRedaction(t *testing.T) {
 		if strings.Contains(got, "Missing configuration") || strings.Contains(got, private) {
 			t.Fatalf("未收到固定分类时不应推断或回显原始输出：%s", got)
 		}
+	}
+}
+
+func TestSteamInvalidCredentialsMirrorsSafeFailure(t *testing.T) {
+	for _, mode := range []string{store.SingleNode, store.MultiNode} {
+		t.Run(mode, func(t *testing.T) {
+			s, w, a, in := steamFixture(t)
+			ctx := t.Context()
+			var otherNode string
+			if mode == store.MultiNode {
+				other := store.Node{ID: operationID(), Name: "第二个 Steam 测试节点"}
+				if err := s.db.AddNode(ctx, other, s.now()); err != nil {
+					t.Fatal(err)
+				}
+				otherNode = other.ID
+			}
+			if actual, _, err := s.db.SetPanelNodeMode(ctx, mode); err != nil || actual.Mode != mode {
+				t.Fatal(actual, err)
+			}
+			request := SteamRequest{NodeID: in.NodeID, Action: "auth", RequestID: operationID(), LoginName: "fixture_account"}
+			if _, err := s.StartSteam(ctx, a, request); err != nil {
+				t.Fatal(err)
+			}
+			w.task.State = "failed"
+			w.task.Message = "[STEAM_LOGIN_CREDENTIALS_INVALID] fixture_account raw-terminal-output"
+			for range 2 {
+				if err := s.reconcileSteam(ctx, request.RequestID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const want = "Steam 账号或密码错误。请核对 Steam 登录名和密码后重新发起认证"
+			view, err := s.SteamAuthStatus(ctx, a, request.NodeID, request.RequestID)
+			if err != nil || view.Phase != "failed" || view.Error != want || view.Challenge != nil {
+				t.Fatal(view, err)
+			}
+			if otherNode != "" {
+				if _, err := s.SteamAuthStatus(ctx, a, otherNode, request.RequestID); !errors.Is(err, ErrNotFound) {
+					t.Fatal("第二个节点不能读取原认证操作", err)
+				}
+			}
+			cards, err := s.db.ListTasks(ctx, a.User.ID, 0, 10)
+			if err != nil || len(cards) != 1 || cards[0].Status != "failed" || cards[0].Error != want || w.submits != 1 || w.saves != 0 {
+				t.Fatal(cards, err, w.submits, w.saves)
+			}
+			row, err := s.db.SteamOperation(ctx, request.RequestID)
+			if err != nil || strings.Contains(string(row.Data), "fixture_account") || strings.Contains(string(row.Data), "raw-terminal-output") {
+				t.Fatal("持久化的认证操作不应含登录名或原始输出", err)
+			}
+		})
 	}
 }
 

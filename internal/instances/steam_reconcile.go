@@ -257,6 +257,8 @@ func steamFailure(action, message string) string {
 		return "节点无法启动 SteamCMD 私有会话。请核对部署插件版本、程序执行权限及进程限制后重试"
 	case strings.HasPrefix(message, "[STEAM_PROBE_FAILED]") || strings.Contains(message, "启动检测返回非零退出码"):
 		return "SteamCMD 启动检测未通过。请检查工具安装是否完整、能否完成自更新后重试"
+	case action == "auth" && strings.HasPrefix(message, "[STEAM_LOGIN_CREDENTIALS_INVALID]"):
+		return "Steam 账号或密码错误。请核对 Steam 登录名和密码后重新发起认证"
 	case strings.HasPrefix(message, "[STEAM_AUTH_PROCESS_FAILED]"):
 		return "SteamCMD 认证进程异常结束，未确认本次登录或缓存；请核对节点 SteamCMD 工具和原任务状态，再用新操作重新认证"
 	case strings.HasPrefix(message, "[STEAM_AUTH_REJECTED]"):
