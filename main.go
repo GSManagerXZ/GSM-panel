@@ -99,7 +99,7 @@ func run() error {
 			return errors.New("重置管理员密码需要交互终端，请从本机安装管理入口重试")
 		}
 		return resetAdminPassword(cfg, os.Stdin, os.Stdout, os.Stderr, func() ([]byte, error) {
-			return term.ReadPassword(fd)
+			return readMaskedPassword(fd, os.Stdin, os.Stdout)
 		})
 	}
 	if checking {

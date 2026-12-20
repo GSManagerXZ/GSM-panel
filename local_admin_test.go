@@ -69,7 +69,7 @@ func TestResetLocalAdminPassword(t *testing.T) {
 	}
 
 	output.Reset()
-	passwords := []string{newPassword, "different-password", newPassword, newPassword}
+	passwords := []string{"short", newPassword, "different-password", newPassword, newPassword}
 	err = resetAdminPassword(cfg, strings.NewReader(fmt.Sprintf("%d\n", second.ID)), &output, &diagnostics, func() ([]byte, error) {
 		if len(passwords) == 0 {
 			t.Fatal("意外增加了密码提示")
@@ -80,7 +80,8 @@ func TestResetLocalAdminPassword(t *testing.T) {
 	})
 	if err != nil || len(passwords) != 0 || diagnostics.Len() != 0 ||
 		!strings.Contains(output.String(), "不一致") || !strings.Contains(output.String(), "已重置") ||
-		strings.Contains(output.String(), newPassword) {
+		strings.Contains(output.String(), newPassword) ||
+		strings.Count(output.String(), "选择要重置密码的超级管理账号") != 1 {
 		t.Fatalf("确认或密码重置未按预期完成：%v", err)
 	}
 	if _, _, err := db.Login(second.Username, oldPassword, time.Hour); !errors.Is(err, store.ErrInvalidCredentials) {

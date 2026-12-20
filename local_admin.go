@@ -74,7 +74,7 @@ func resetAdminPassword(cfg config.Config, input io.Reader, output, diagnostics 
 	}
 
 	for {
-		fmt.Fprintf(output, "为 %s 输入新密码（12 到 128 个字符，回车取消）：", strconv.Quote(username))
+		fmt.Fprintf(output, "为 %s 输入新密码（12 到 128 个字符，输入显示为星号，回车取消）：", strconv.Quote(username))
 		password, err := readPassword()
 		fmt.Fprintln(output)
 		if err != nil {
@@ -91,7 +91,7 @@ func resetAdminPassword(cfg config.Config, input io.Reader, output, diagnostics 
 			continue
 		}
 
-		fmt.Fprint(output, "再次输入新密码（回车取消）：")
+		fmt.Fprint(output, "再次输入新密码确认（输入显示为星号，回车取消）：")
 		confirmation, err := readPassword()
 		fmt.Fprintln(output)
 		matches := bytes.Equal(password, confirmation)
