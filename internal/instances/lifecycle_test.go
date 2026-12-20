@@ -314,6 +314,67 @@ func TestLifecycleReconcileLostTaskWithoutReplayOrNewGeneration(t *testing.T) {
 	}
 }
 
+func TestManualPowerReleasesWhenBootLostOriginalGeneration(t *testing.T) {
+	s, w, r, now := newLifecycle(t)
+	a, _ := lifecycleAdmin(t, s)
+	ctx := t.Context()
+	w.snap.State, w.snap.RunID, w.snap.RunMode = "running", operationID(), "pty"
+	v, err := s.Power(ctx, a, r.ID, "restart")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var submissions int
+	w.submit = func(action, key string, input map[string]any) (string, error) {
+		submissions++
+		if action != nativeStopAction || key != v.Steps[0].RequestID {
+			t.Fatal("禁止补发重启的下一步", action, key)
+		}
+		return "", status.Error(codes.Unavailable, "发送后断开")
+	}
+	step := func(phase string) OperationView {
+		t.Helper()
+		if err := s.advanceOperation(ctx, v.ID, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Operation(ctx, a, v.ID)
+		if err != nil || got.Status != phase {
+			t.Fatal(got, err, phase)
+		}
+		return got
+	}
+	step(opRunning)
+	legacy, err := s.readOperation(ctx, v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Status, legacy.Steps[0].Status = opReview, opReview
+	if err := s.writeOperation(ctx, &legacy, false); err != nil {
+		t.Fatal(err)
+	}
+	w.getErr = status.Error(codes.Unavailable, "节点断电")
+	if view, err := s.Detail(ctx, a, r.ID); err != nil || view.State != "unknown" || view.OperationStatus != opRunning {
+		t.Fatal("普通旧电源待核查不应叠加在线故障告警", view, err)
+	}
+	w.task = func(_, key, _ string) (instancewire.TaskResult, error) {
+		if key != v.Steps[0].RequestID {
+			t.Fatal("只核对原编号", key)
+		}
+		if w.getErr != nil {
+			return instancewire.TaskResult{}, w.getErr
+		}
+		return instancewire.TaskResult{}, status.Error(codes.NotFound, "节点已重启，无原任务")
+	}
+	step(opRunning)
+	*now = now.Add(2 * time.Minute)
+	w.getErr, w.snap.State, w.snap.RunID, w.snap.RunMode = nil, "stopped", "", ""
+	if got := step(opFailed); got.Steps[1].Status != opPending || submissions != 1 {
+		t.Fatal(got, submissions)
+	}
+	if next, err := s.Power(ctx, a, r.ID, "start"); err != nil || next.ID == v.ID {
+		t.Fatal("原操作不应继续占用", next, err)
+	}
+}
+
 func TestLifecycleForceDoesNotWaitForTaskPoll(t *testing.T) {
 	t.Run("原生单实例", func(t *testing.T) { checkForceDuringPoll(t, false, false) })
 	t.Run("Docker镜像锁忙单实例", func(t *testing.T) { checkForceDuringPoll(t, true, false) })
@@ -524,7 +585,7 @@ func TestLifecycleDirectoryIdentityAndAtomicDeletion(t *testing.T) {
 	if err := s.enqueueOperation(ctx, &op); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.applyPolled(ctx, op, rm, instancewire.TaskResult{State: "failed"}, false); err != nil {
+	if err := s.applyPolled(ctx, op, rm, instancewire.TaskResult{State: "failed"}, powerUnobserved); err != nil {
 		t.Fatal(err)
 	}
 	partial, err := s.readOperation(ctx, op.ID)
@@ -579,7 +640,7 @@ func TestLifecycleDockerKeepExplicitRejectionPreservesAndUnlocks(t *testing.T) {
 	if err := s.enqueueOperation(ctx, &op); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.applyPolled(ctx, op, i, instancewire.TaskResult{State: "failed", Message: dockerKeepRejected}, false); err != nil {
+	if err := s.applyPolled(ctx, op, i, instancewire.TaskResult{State: "failed", Message: dockerKeepRejected}, powerUnobserved); err != nil {
 		t.Fatal(err)
 	}
 	failed, err := s.readOperation(ctx, op.ID)

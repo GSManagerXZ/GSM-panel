@@ -2703,6 +2703,45 @@ func (e ListTasksParamsScope) Valid() bool {
 	}
 }
 
+// Defines values for ReleaseTaskOperationJSONBodyKind.
+const (
+	ReleaseTaskOperationJSONBodyKindEnvironment        ReleaseTaskOperationJSONBodyKind = "environment"
+	ReleaseTaskOperationJSONBodyKindInstanceOp         ReleaseTaskOperationJSONBodyKind = "instance-op"
+	ReleaseTaskOperationJSONBodyKindInstancePowerBatch ReleaseTaskOperationJSONBodyKind = "instance-power-batch"
+	ReleaseTaskOperationJSONBodyKindMinecraft          ReleaseTaskOperationJSONBodyKind = "minecraft"
+	ReleaseTaskOperationJSONBodyKindMinecraftMod       ReleaseTaskOperationJSONBodyKind = "minecraft-mod"
+	ReleaseTaskOperationJSONBodyKindNodeUpgrade        ReleaseTaskOperationJSONBodyKind = "node-upgrade"
+	ReleaseTaskOperationJSONBodyKindReleaseUpgrade     ReleaseTaskOperationJSONBodyKind = "release-upgrade"
+	ReleaseTaskOperationJSONBodyKindScheduleRun        ReleaseTaskOperationJSONBodyKind = "schedule-run"
+	ReleaseTaskOperationJSONBodyKindSteam              ReleaseTaskOperationJSONBodyKind = "steam"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseTaskOperationJSONBodyKind enum.
+func (e ReleaseTaskOperationJSONBodyKind) Valid() bool {
+	switch e {
+	case ReleaseTaskOperationJSONBodyKindEnvironment:
+		return true
+	case ReleaseTaskOperationJSONBodyKindInstanceOp:
+		return true
+	case ReleaseTaskOperationJSONBodyKindInstancePowerBatch:
+		return true
+	case ReleaseTaskOperationJSONBodyKindMinecraft:
+		return true
+	case ReleaseTaskOperationJSONBodyKindMinecraftMod:
+		return true
+	case ReleaseTaskOperationJSONBodyKindNodeUpgrade:
+		return true
+	case ReleaseTaskOperationJSONBodyKindReleaseUpgrade:
+		return true
+	case ReleaseTaskOperationJSONBodyKindScheduleRun:
+		return true
+	case ReleaseTaskOperationJSONBodyKindSteam:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StreamTasksParamsScope.
 const (
 	StreamTasksParamsScopeAll  StreamTasksParamsScope = "all"
@@ -7200,6 +7239,9 @@ type TaskSummary struct {
 	// Progress 任务进度百分比；只有成功完成时为 100。
 	Progress int `json:"progress"`
 
+	// ReleaseSupported 超级管理可解除该任务当前持有的面板业务占用。
+	ReleaseSupported *bool `json:"releaseSupported,omitempty"`
+
 	// StartedAt 开始执行时间，UTC；尚未开始时省略。
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 
@@ -7654,6 +7696,21 @@ type ListTasksParams struct {
 // ListTasksParamsScope defines parameters for ListTasks.
 type ListTasksParamsScope string
 
+// ReleaseTaskOperationJSONBody defines body for ReleaseTaskOperation for application/json ContentType.
+type ReleaseTaskOperationJSONBody struct {
+	// Kind 原业务类型；与原回执匹配，Minecraft 包含 Java 与基岩版。
+	Kind ReleaseTaskOperationJSONBodyKind `json:"kind"`
+
+	// NodeId 仅 node-upgrade 必填，用来区分同一批次的节点目标。
+	NodeId *string `json:"nodeId,omitempty"`
+
+	// OperationId 原操作、批次、确认或计划执行编号，不是节点任务号。
+	OperationId string `json:"operationId"`
+}
+
+// ReleaseTaskOperationJSONBodyKind defines model for ReleaseTaskOperationJSONBody.Kind.
+type ReleaseTaskOperationJSONBodyKind string
+
 // StreamTasksParams defines parameters for StreamTasks.
 type StreamTasksParams struct {
 	// Scope 查询范围，省略或 mine 仅看本人；仅超级管理可指定 all 查看全部用户。
@@ -7836,6 +7893,9 @@ type SubmitReleaseUpgradeJSONRequestBody = ReleaseUpgradeConfirmation
 
 // SetPluginSigningPolicyJSONRequestBody defines body for SetPluginSigningPolicy for application/json ContentType.
 type SetPluginSigningPolicyJSONRequestBody = PluginSigningPolicyRequest
+
+// ReleaseTaskOperationJSONRequestBody defines body for ReleaseTaskOperation for application/json ContentType.
+type ReleaseTaskOperationJSONRequestBody ReleaseTaskOperationJSONBody
 
 // ForceCancelTaskJSONRequestBody defines body for ForceCancelTask for application/json ContentType.
 type ForceCancelTaskJSONRequestBody ForceCancelTaskJSONBody
@@ -8652,12 +8712,18 @@ type ServerInterface interface {
 	// ListTasks 分页读取面板异步任务
 	// (GET /api/v1/tasks)
 	ListTasks(c *gin.Context, params ListTasksParams)
+	// ReleaseTaskOperation 按原业务编号解除面板占用
+	// (POST /api/v1/tasks/release-operation)
+	ReleaseTaskOperation(c *gin.Context)
 	// StreamTasks 订阅面板异步任务实时状态
 	// (GET /api/v1/tasks/stream)
 	StreamTasks(c *gin.Context, params StreamTasksParams)
 	// ForceCancelTask 强制取消面板异步任务记录
 	// (POST /api/v1/tasks/{taskId}/force-cancel)
 	ForceCancelTask(c *gin.Context, taskId int64)
+	// ReleaseTask 解除面板任务占用
+	// (POST /api/v1/tasks/{taskId}/release)
+	ReleaseTask(c *gin.Context, taskId int64)
 	// ListUsers 超级管理按固定用户组与编号游标查看账号
 	// (GET /api/v1/users)
 	ListUsers(c *gin.Context, params ListUsersParams)
@@ -12562,6 +12628,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(c *gin.Context) {
 	siw.Handler.ListTasks(c, params)
 }
 
+// ReleaseTaskOperation operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseTaskOperation(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReleaseTaskOperation(c)
+}
+
 // StreamTasks operation middleware
 func (siw *ServerInterfaceWrapper) StreamTasks(c *gin.Context) {
 
@@ -12612,6 +12691,31 @@ func (siw *ServerInterfaceWrapper) ForceCancelTask(c *gin.Context) {
 	}
 
 	siw.Handler.ForceCancelTask(c, taskId)
+}
+
+// ReleaseTask operation middleware
+func (siw *ServerInterfaceWrapper) ReleaseTask(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", c.Param("taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter taskId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReleaseTask(c, taskId)
 }
 
 // ListUsers operation middleware
@@ -12927,6 +13031,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/system-upgrade/inspections/:inspectionID/apply", wrapper.ApplyPanelUpgrade)
 	router.GET(options.BaseURL+"/api/v1/system-upgrade/applications/:inspectionID", wrapper.GetPanelUpgradeApplication)
 	router.GET(options.BaseURL+"/api/v1/tasks", wrapper.ListTasks)
+	router.POST(options.BaseURL+"/api/v1/tasks/:taskId/release", wrapper.ReleaseTask)
+	router.POST(options.BaseURL+"/api/v1/tasks/release-operation", wrapper.ReleaseTaskOperation)
 	router.POST(options.BaseURL+"/api/v1/tasks/:taskId/force-cancel", wrapper.ForceCancelTask)
 	router.GET(options.BaseURL+"/api/v1/tasks/stream", wrapper.StreamTasks)
 	router.GET(options.BaseURL+"/api/v1/audit", wrapper.ListAudit)

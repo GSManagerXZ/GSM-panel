@@ -360,7 +360,7 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 			if seen[op.InstanceID] {
 				for i := range views {
 					if views[i].ID == op.InstanceID {
-						views[i].OperationID, views[i].OperationStatus = op.ID, op.Status
+						views[i].OperationID, views[i].OperationStatus = op.ID, op.visibleStatus()
 						break
 					}
 				}
@@ -583,7 +583,7 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		}
 		if len(ops) > 0 {
 			op := ops[len(ops)-1]
-			view.OperationID, view.OperationStatus = op.ID, op.Status
+			view.OperationID, view.OperationStatus = op.ID, op.visibleStatus()
 		} else if r.ExpiresAt != nil && !s.now().Before(*r.ExpiresAt) {
 			ops, err = s.operations(ctx, id, false)
 			if err != nil {

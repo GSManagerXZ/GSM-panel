@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Skeleton, Tag, Toast, Tooltip, Typography } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../components/InlineNotice';
 import { ToastNotice } from '../../../components/ToastNotice';
+import { TASKS_RELEASED_EVENT } from '../../../api/tasks';
 import {
   IconActivity,
   IconArrowLeft,
@@ -288,6 +289,16 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   }, []);
 
   const reload = detail.reload;
+
+  // 任务中心解除占用后只读重读当前实例，让真实运行状态与可操作状态随服务端更新
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onReleased = () => reload();
+    window.addEventListener(TASKS_RELEASED_EVENT, onReleased);
+    return () => window.removeEventListener(TASKS_RELEASED_EVENT, onReleased);
+  }, [reload]);
 
   // 停止后没有实时流监视撤权；仅前台在上次请求结束后继续核对。
   useEffect(() => {

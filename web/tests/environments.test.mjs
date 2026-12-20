@@ -50,6 +50,7 @@ import {
   javaUninstallRequestKey,
   javaUninstallSupported,
   mergeSubmittedOperation,
+  needsEnvironmentPolling,
   operationKindLabel,  operationPhaseMeta,
   operationProgress,
   operationTitle,
@@ -57,6 +58,8 @@ import {
   parseJavaTarget,
   providerLabelOf,
   readyInstallations,
+  retainedEnvironmentRequestCleared,
+  retainedEnvironmentOperation,
   reuseRequestId,
   selectionForProvider,
   shortId,
@@ -1105,6 +1108,136 @@ test('同一节点换模式的那一帧不暴露旧工作区快照与能力', ()
     }),
     { phase: 'idle' },
   );
+});
+
+test('环境轮询覆盖待核查；待核查或未证实终态不能释放本地请求号', () => {
+  assert.equal(needsEnvironmentPolling([operation({ phase: 'pending' })]), true);
+  assert.equal(needsEnvironmentPolling([operation({ phase: 'running' })]), true);
+  assert.equal(needsEnvironmentPolling([operation({ phase: 'needsReview' })]), true);
+  assert.equal(needsEnvironmentPolling([operation({ phase: 'succeeded' })]), false);
+  assert.equal(
+    needsEnvironmentPolling([operation({ phase: 'failed' }), operation({ phase: 'cancelled' })]),
+    false,
+  );
+  assert.equal(needsEnvironmentPolling([]), false);
+  assert.equal(needsEnvironmentPolling(undefined), false);
+
+  // 已知原操作编号：确定终态立即释放；待核查/在途或提交前快照找不到原操作都继续保留
+  const known = { key: 'docker|node-a|steam-games', requestId: 'req-1', operationId: 'op-1' };
+  for (const phase of ['succeeded', 'failed', 'cancelled']) {
+    assert.equal(
+      retainedEnvironmentRequestCleared({
+        pending: known,
+        operations: [operation({ phase })],
+        snapshotReady: false,
+      }),
+      true,
+    );
+  }
+  for (const phase of ['pending', 'running', 'needsReview']) {
+    assert.equal(
+      retainedEnvironmentRequestCleared({
+        pending: known,
+        operations: [operation({ phase })],
+        snapshotReady: true,
+      }),
+      false,
+    );
+  }
+  assert.equal(
+    retainedEnvironmentRequestCleared({ pending: known, operations: [], snapshotReady: false }),
+    false,
+  );
+  assert.equal(
+    retainedEnvironmentRequestCleared({
+      pending: known,
+      operations: [operation({ operationId: 'other', phase: 'running' })],
+      snapshotReady: true,
+    }),
+    true,
+  );
+});
+
+test('回执丢失按 requestId 即原操作编号精确匹配：未见原操作不释放，确认受理后才由新快照释放', () => {
+  const lost = { key: 'docker|node-a|steam-games', requestId: 'op-lost' };
+  const other = operation({ operationId: 'op-other', phase: 'running' });
+  // 提交后第一次可信快照还没看到原操作：即使别的操作在跑或已空闲，也不能按目标推断释放原号
+  assert.equal(
+    retainedEnvironmentRequestCleared({
+      pending: lost,
+      operations: [other],
+      snapshotReady: true,
+    }),
+    false,
+  );
+  assert.equal(
+    retainedEnvironmentRequestCleared({ pending: lost, operations: [], snapshotReady: true }),
+    false,
+  );
+  // 同一编号的操作出现时由 requestId 精确匹配，调用方会记下 operationId
+  assert.equal(
+    retainedEnvironmentOperation(lost, [operation({ operationId: 'op-lost', phase: 'running' })])
+      ?.operationId,
+    'op-lost',
+  );
+  // 同号原操作在途或待核查：保留原号
+  for (const phase of ['pending', 'running', 'needsReview']) {
+    assert.equal(
+      retainedEnvironmentRequestCleared({
+        pending: lost,
+        operations: [operation({ operationId: 'op-lost', phase })],
+        snapshotReady: true,
+      }),
+      false,
+    );
+  }
+  // 同号原操作已到确定终态：释放
+  for (const phase of ['succeeded', 'failed', 'cancelled']) {
+    assert.equal(
+      retainedEnvironmentRequestCleared({
+        pending: lost,
+        operations: [operation({ operationId: 'op-lost', phase })],
+        snapshotReady: false,
+      }),
+      true,
+    );
+  }
+  // 已在快照中确认过受理（operationId 已记录）：旧快照不释放，更新的可信快照找不到它才释放
+  const confirmed = { ...lost, operationId: 'op-lost' };
+  assert.equal(
+    retainedEnvironmentRequestCleared({
+      pending: confirmed,
+      operations: [other],
+      snapshotReady: false,
+    }),
+    false,
+  );
+  assert.equal(
+    retainedEnvironmentRequestCleared({
+      pending: confirmed,
+      operations: [other],
+      snapshotReady: true,
+    }),
+    true,
+  );
+});
+
+test('环境页接线：待核查继续轮询，提交后的可信快照才释放保留请求号', () => {
+  const hook = readFileSync(new URL('../src/hooks/useNodeEnvironments.ts', import.meta.url), 'utf8');
+  assert.match(hook, /needsEnvironmentPolling\(state\.data\.operations\)/);
+  assert.doesNotMatch(hook, /isActiveEnvironmentPhase/);
+  assert.match(hook, /snapshotSeqRef\.current \+= 1/);
+
+  const page = readFileSync(new URL('../src/pages/environments/EnvironmentsPage.tsx', import.meta.url), 'utf8');
+  assert.equal((page.match(/snapshotSeq=\{env\.snapshotSeq\}/g) ?? []).length, 2);
+
+  for (const file of ['JavaEnvironmentSection.tsx', 'DockerEnvironmentSection.tsx']) {
+    const source = readFileSync(new URL(`../src/pages/environments/${file}`, import.meta.url), 'utf8');
+    assert.match(source, /retainedEnvironmentRequestCleared/);
+    assert.match(source, /retainedEnvironmentOperation/);
+    assert.match(source, /snapshotReady: snapshotSeq > (?:pending|item)\.baseSeq/);
+    assert.doesNotMatch(source, /related:/);
+  }
 });
 
 test('工作区指纹随模式/预览变化，名册轮询不改变它', () => {  const viewSingle = { mode: 'single', nodeCount: 1, singleNodeId: 'node-a' };

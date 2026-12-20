@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
@@ -81,6 +82,7 @@ type steamOperation struct {
 	Ports                                                                                  []market.Port  `json:",omitempty"`
 	SaveSent                                                                               bool
 	Minecraft                                                                              *minecraftOperation `json:",omitempty"`
+	ReceiptMissingSince                                                                    *time.Time          `json:",omitempty"`
 }
 
 func (op steamOperation) plugin() string {
@@ -502,7 +504,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 				op.Error = reason
 			}
 		case e != nil || !catalogRemoteID(task):
-			op.Phase, op.Error = "needsReview", "节点受理回执未核实，正在按原提交编号对账；请勿重复提交"
+			op.Phase, op.Error = "pending", "尚未收到节点受理回执；按原编号查询，不会重发"
 		default:
 			op.TaskID, op.Phase = task, "pending"
 		}

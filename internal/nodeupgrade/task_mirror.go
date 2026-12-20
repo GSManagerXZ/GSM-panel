@@ -75,6 +75,9 @@ func nodeTargetTaskState(t store.NodeUpgradeTarget) (status string, progress int
 	case "preparing":
 		return "running", 55, "节点正在校验与准备更新包", ""
 	case "applying":
+		if t.Message != "" {
+			return "running", 80, t.Message, ""
+		}
 		return "running", 80, "节点正在应用更新", ""
 	case "updated", "alreadyCurrent":
 		msg = t.Message

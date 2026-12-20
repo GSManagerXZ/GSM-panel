@@ -28,7 +28,8 @@ import {
   imageStatusTag,
   imageUpdateMeta,
   isCompleteImageId,
-  isSettledEnvironmentPhase,
+  retainedEnvironmentRequestCleared,
+  retainedEnvironmentOperation,
   reuseRequestId,
   submitFailureMeta,
   type DockerImageIntent,
@@ -43,6 +44,8 @@ type NoticeTone = 'success' | 'warning' | 'danger' | 'info';
 interface DockerEnvironmentSectionProps {
   nodeId: string;
   env: NodeEnvironments;
+  /** 环境快照成功读取序号；用于确认重读发生在本次提交之后 */
+  snapshotSeq: number;
   blocked: boolean;
   onNotice: (tone: NoticeTone, text: string) => void;
   onSubmitted: (operation: EnvironmentOperation) => void;
@@ -56,6 +59,7 @@ interface DockerEnvironmentSectionProps {
 export function DockerEnvironmentSection({
   nodeId,
   env,
+  snapshotSeq,
   blocked,
   onNotice,
   onSubmitted,
@@ -68,11 +72,15 @@ export function DockerEnvironmentSection({
   /** 卸载确认保存打开时核实的完整镜像 ID；后续快照变化只提示，不替换确认目标 */
   const [removeTarget, setRemoveTarget] = useState<DockerRemoveTarget | undefined>(undefined);
   /** 每个镜像目录 ID 只保留一份提交号：换意图、换节点或结果未知时不能悄悄生成新号 */
-  const [pending, setPending] = useState<Record<string, PendingRequest & { operationId?: string }>>({});
+  const [pending, setPending] = useState<
+    Record<string, PendingRequest & { operationId?: string; baseSeq: number }>
+  >({});
   const images = docker?.images ?? [];
   const submitting = busy !== undefined;
   /** 工作区在提交期间被重建（换节点/换模式）时，迟到的回执不得写进新工作区 */
   const mounted = useRef(true);
+  const snapshotSeqRef = useRef(snapshotSeq);
+  snapshotSeqRef.current = snapshotSeq;
   useEffect(() => {
     // StrictMode 会重放 effect：重布置时复位为 true，否则开发环境会把迟到的回执全部丢弃
     mounted.current = true;
@@ -81,27 +89,34 @@ export function DockerEnvironmentSection({
     };
   }, []);
 
-  // 只有确定终态才释放请求号；needsReview 代表结果不确定且仍占用同目标，
-  // 此时清掉会让重试生成新号并可能重复派发，必须保留原号。
+  // 按原操作编号（回执丢失时 requestId 即服务端操作编号）核对：
+  // 见到未结束的原操作就记下编号；确定终态立即释放；已确认受理后由更新的可信快照
+  // 确认原操作已不在快照里才释放。needsReview 仍可能被后端收口，不能当终态释放。
   useEffect(() => {
-    const settled = Object.entries(pending).filter(([, item]) => {
-      if (item.operationId === undefined) {
-        return false;
-      }
-      const operation = env.operations.find((entry) => entry.operationId === item.operationId);
-      return operation !== undefined && isSettledEnvironmentPhase(operation.phase);
-    });
-    if (settled.length === 0) {
-      return;
-    }
-    setPending((current) => {
-      const next = { ...current };
-      for (const [imageId] of settled) {
+    const next = { ...pending };
+    let changed = false;
+    for (const [imageId, item] of Object.entries(pending)) {
+      if (
+        retainedEnvironmentRequestCleared({
+          pending: item,
+          operations: env.operations,
+          snapshotReady: snapshotSeq > item.baseSeq,
+        })
+      ) {
         delete next[imageId];
+        changed = true;
+        continue;
       }
-      return next;
-    });
-  }, [env.operations, pending]);
+      const observed = retainedEnvironmentOperation(item, env.operations);
+      if (observed !== undefined && item.operationId !== observed.operationId) {
+        next[imageId] = { ...item, operationId: observed.operationId };
+        changed = true;
+      }
+    }
+    if (changed) {
+      setPending(next);
+    }
+  }, [env.operations, pending, snapshotSeq]);
 
   const submit = useCallback(
     async (image: ProjectDockerImage, intent: DockerImageIntent, expectedImageId?: string) => {
@@ -156,7 +171,10 @@ export function DockerEnvironmentSection({
         return;
       }
       const next = reuseRequestId(previous, key, createRequestId);
-      setPending((current) => ({ ...current, [image.id]: { key, requestId: next.requestId } }));
+      setPending((current) => ({
+        ...current,
+        [image.id]: { key, requestId: next.requestId, baseSeq: snapshotSeqRef.current },
+      }));
       setBusy({ imageId: image.id, intent });
       try {
         const operation =
@@ -176,7 +194,12 @@ export function DockerEnvironmentSection({
         }
         setPending((current) => ({
           ...current,
-          [image.id]: { key, requestId: next.requestId, operationId: operation.operationId },
+          [image.id]: {
+            key,
+            requestId: next.requestId,
+            operationId: operation.operationId,
+            baseSeq: snapshotSeqRef.current,
+          },
         }));
         onSubmitted(operation);
         // 只读重读一次：作废提交前发出的旧 GET，避免它晚到覆盖受理结果并停掉轮询；不重发 POST
@@ -199,7 +222,10 @@ export function DockerEnvironmentSection({
         setPending((current) => {
           if (failure.unknown) {
             // 结果未知且没有操作编号：保留原请求号，之后只能用同一号核对或重试本意图
-            return { ...current, [image.id]: { key, requestId: next.requestId } };
+            return {
+              ...current,
+              [image.id]: { key, requestId: next.requestId, baseSeq: snapshotSeqRef.current },
+            };
           }
           const cleared = { ...current };
           delete cleared[image.id];

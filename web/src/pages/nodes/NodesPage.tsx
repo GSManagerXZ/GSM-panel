@@ -11,6 +11,7 @@ import { StatusDot } from '../../components/StatusDot';
 import { ToastNotice } from '../../components/ToastNotice';
 import { messageOf } from '../../lib/format';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
+import { TASKS_RELEASED_EVENT } from '../../api/tasks';
 import { ConfirmDialog } from './ConfirmDialog';
 import { isUncertainNodeStatus } from './model';
 import { NodeDetail } from './NodeDetail';
@@ -115,6 +116,19 @@ export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: N
     nodeIds,
     includeHistory: true,
   });
+
+  // 任务中心解除占用后只读刷新节点名册与当前可见的资源/插件读模型
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onReleased = () => {
+      refresh();
+      resources.refreshAll();
+    };
+    window.addEventListener(TASKS_RELEASED_EVENT, onReleased);
+    return () => window.removeEventListener(TASKS_RELEASED_EVENT, onReleased);
+  }, [refresh, resources]);
 
   const summary = useMemo(() => {
     let online = 0;

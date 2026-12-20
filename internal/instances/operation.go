@@ -176,6 +176,7 @@ func (s *Service) Operation(ctx context.Context, a Actor, opID string) (Operatio
 
 func (op operationRecord) view(a Actor) OperationView {
 	v := op.OperationView
+	v.Status = op.visibleStatus()
 	if a.User.Role == "admin" {
 		i := op.editRecoveryStep()
 		v.CanReconcileEdit = op.Provider == instancewire.Native && i >= 0 && op.Steps[i].Status == opReview
@@ -186,6 +187,14 @@ func (op operationRecord) view(a Actor) OperationView {
 		opPending: "等待派发", opRunning: "正在核对运行结果", opReview: "无法核实原操作；不会重新派发", opCompleted: "操作完成", opFailed: "操作未完成，请刷新实例状态",
 	}[v.Status]
 	return v
+}
+
+func (op operationRecord) visibleStatus() string {
+	// 旧版将电源回执的断线写成待核查；原记录仍用于对账，不再作为概览告警。
+	if op.Status == opReview && (isPower(op.Action) || op.Action == "expire") {
+		return opRunning
+	}
+	return op.Status
 }
 
 func isPower(action string) bool {

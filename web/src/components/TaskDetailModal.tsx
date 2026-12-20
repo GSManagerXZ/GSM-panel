@@ -119,6 +119,8 @@ interface TaskDetailModalProps {
   onClose: () => void;
   /** 从详情内打开强制取消确认；取消确认后仍停留在本详情 */
   onForceCancel?: (task: TaskSummary) => void;
+  /** 超级管理、且任务声明支持解除占用时显示；只解除面板占用，不移除任务卡 */
+  onReleaseOccupancy?: (task: TaskSummary) => void;
   /** 节点升级/插件批次：前往「升级/安装插件」页继续上传或核对原批次 */
   onResumeUpgrade?: () => void;
 }
@@ -128,6 +130,7 @@ export function TaskDetailModal({
   task,
   onClose,
   onForceCancel,
+  onReleaseOccupancy,
   onResumeUpgrade,
   upgradeBlockReason,
 }: TaskDetailModalProps) {
@@ -148,6 +151,16 @@ export function TaskDetailModal({
               onClick={() => onForceCancel(task)}
             >
               强制取消
+            </Button>
+          ) : null}
+          {task !== null && task.releaseSupported === true && onReleaseOccupancy !== undefined ? (
+            <Button
+              type="warning"
+              theme="light"
+              aria-label={`解除任务 #${task.id} 的占用`}
+              onClick={() => onReleaseOccupancy(task)}
+            >
+              解除占用
             </Button>
           ) : null}
           <Button onClick={onClose}>关闭</Button>

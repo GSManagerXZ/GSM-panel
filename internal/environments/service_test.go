@@ -122,6 +122,151 @@ func catalogMatch(r *pb.InvokeRequest) *pb.InvokeReply {
 }
 func approved() error { return nil }
 
+func TestEnvironmentOfflineLegacyReviewReleasesAfterOnlineMissingTask(t *testing.T) {
+	s, a, _, actor := environmentFixture(t)
+	ctx := t.Context()
+	first, second := uuid.NewString(), uuid.NewString()
+	var submissions int
+	a.onInvoke = func(r *pb.InvokeRequest) (*pb.InvokeReply, error) {
+		if r.GetAction() == "java.catalog" {
+			return catalogMatch(r), nil
+		}
+		submissions++
+		return nil, status.Error(codes.Unavailable, "提交断开")
+	}
+	target := Target{"sponsor", 21, "ga"}
+	if _, err := s.InstallJava(ctx, actor, "", a.node, first, target, false, approved); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.db.EnvironmentOperation(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := readOperation(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op.Phase, op.StartedAt = "needsReview", time.Now().Add(-2*environmentReceiptWindow)
+	if err := s.save(ctx, &row, op, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a.onTask = func(r *pb.GetTaskRequest) (*pb.TaskStatus, error) {
+		if r.GetSubmissionKey().GetRequestId() != first {
+			t.Fatal("未查询原编号", r)
+		}
+		return nil, status.Error(codes.Unavailable, "仍离线")
+	}
+	if err := s.reconcile(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.JavaInstallStatus(ctx, actor, a.node, first); err != nil || v.Phase != "pending" {
+		t.Fatal(v, err)
+	}
+	if _, err := s.InstallJava(ctx, actor, "", a.node, second, target, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+		t.Fatal("离线不能当作原任务已结束", err)
+	}
+	a.onTask = func(r *pb.GetTaskRequest) (*pb.TaskStatus, error) {
+		if r.GetSubmissionKey().GetRequestId() != first {
+			t.Fatal("未查询原编号", r)
+		}
+		return nil, status.Error(codes.NotFound, "在线节点查不到原任务")
+	}
+	row, err = s.db.EnvironmentOperation(ctx, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.reconcile(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.JavaInstallStatus(ctx, actor, a.node, first); err != nil || v.Phase != "failed" || submissions != 1 {
+		t.Fatal(v, err, submissions)
+	}
+	if v, err := s.InstallJava(ctx, actor, "", a.node, second, target, false, approved); err != nil || v.ID != second || submissions != 2 {
+		t.Fatal(v, err, submissions)
+	}
+}
+
+func TestDockerInstallAfterPowerLossWaitsOrAllowsOfflineRelease(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		name := "重连后查询原号"
+		if manual {
+			name = "离线手动解除"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, a, _, actor := environmentFixture(t)
+			ctx := t.Context()
+			first, second, task := uuid.NewString(), uuid.NewString(), uuid.NewString()
+			image := images[0]
+			var submitted []string
+			a.onInvoke = func(r *pb.InvokeRequest) (*pb.InvokeReply, error) {
+				switch r.Action {
+				case "engine.probe":
+					return syncReply(r, map[string]any{"ready": true, "status": "ready", "linuxAmd64": true, "engineId": "engine-1"}), nil
+				case "image.list":
+					return syncReply(r, map[string]any{"images": []any{}}), nil
+				case "image.pull":
+					submitted = append(submitted, r.RequestId)
+					return taskReply(r, task), nil
+				}
+				return nil, status.Error(codes.Unimplemented, "unexpected action")
+			}
+			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, approved); err != nil || v.TaskID != task {
+				t.Fatal(v, err)
+			}
+			reads := 0
+			a.onTask = func(r *pb.GetTaskRequest) (*pb.TaskStatus, error) {
+				reads++
+				if r.GetTaskId() != task {
+					t.Fatal("未查询原节点任务号", r)
+				}
+				return nil, status.Error(codes.Unavailable, "节点断电")
+			}
+			reconcile := func() store.EnvironmentOperation {
+				t.Helper()
+				row, err := s.db.EnvironmentOperation(ctx, first)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.reconcile(ctx, row); err != nil {
+					t.Fatal(err)
+				}
+				return row
+			}
+			reconcile()
+			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, approved); err != nil || v.Phase != "running" || v.TaskID != task {
+				t.Fatal(v, err)
+			}
+			if _, err := s.InstallImage(ctx, actor, "", a.node, second, image.ID, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+				t.Fatal("原安装仍在途时应防止重复安装：", err)
+			}
+			if manual {
+				cards, err := s.db.ListTasks(ctx, actor.ID, 0, 10)
+				if err != nil || len(cards) != 1 || !cards[0].ReleaseSupported {
+					t.Fatal(cards, err)
+				}
+				if got, _, changed, err := s.db.ReleaseTask(ctx, cards[0].ID, ""); err != nil || !changed || got.Status != "interrupted" || reads != 1 {
+					t.Fatal(got, changed, reads, err)
+				}
+			} else {
+				a.onTask = func(r *pb.GetTaskRequest) (*pb.TaskStatus, error) {
+					reads++
+					if r.GetTaskId() != task {
+						t.Fatal("重连后未查询原节点任务号", r)
+					}
+					return nil, status.Error(codes.NotFound, "在线节点已无原任务")
+				}
+				reconcile()
+			}
+			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, approved); err != nil || v.Phase != "failed" || v.TaskID != task || len(submitted) != 1 {
+				t.Fatal(v, submitted, err)
+			}
+			if v, err := s.InstallImage(ctx, actor, "", a.node, second, image.ID, false, approved); err != nil || v.ID != second || len(submitted) != 2 || submitted[1] != second {
+				t.Fatal(v, submitted, err)
+			}
+		})
+	}
+}
+
 func TestEnvironmentConcurrentSubmissionLostReplyAndRestart(t *testing.T) {
 	s, a, path, actor := environmentFixture(t)
 	ctx := t.Context()
@@ -155,8 +300,8 @@ func TestEnvironmentConcurrentSubmissionLostReplyAndRestart(t *testing.T) {
 	target := Target{"sponsor", 21, "ga"}
 	go func() {
 		v, err := s.InstallJava(ctx, actor, "", a.node, req, target, true, approved)
-		if err == nil && v.Phase != "needsReview" {
-			err = errors.New("未保留回执未知")
+		if err == nil && v.Phase != "pending" {
+			err = errors.New("普通断线应按原号等待，不应进入待核查")
 		}
 		done <- err
 	}()
@@ -510,7 +655,7 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 	a.onTask = func(_ *pb.GetTaskRequest) (*pb.TaskStatus, error) {
 		return &pb.TaskStatus{TaskId: task, RequestId: req, PluginId: instancewire.Docker, Action: "image.pull", State: pb.TaskState_TASK_STATE_SUCCEEDED, Output: fields(out)}, nil
 	}
-	for _, step := range []struct{ engine, phase string }{{"engine-1", "needsReview"}, {"engine-2", "needsReview"}, {"engine-1", "succeeded"}} {
+	for _, step := range []struct{ engine, phase string }{{"engine-1", "running"}, {"engine-2", "running"}, {"engine-1", "succeeded"}} {
 		engine = step.engine
 		row, err := otherDB.EnvironmentOperation(ctx, req)
 		if err != nil {
@@ -544,7 +689,7 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 	}
 	iid = "sha256:" + strings.Repeat("b", 64)
 	out["id"], out["updated"] = iid, true
-	if !s.acceptResult(ctx, s.wire, n, &updated, out) || updated.ImageID != iid || !strings.Contains(updated.Message, "镜像已更新") {
+	if ok, _ := s.acceptResult(ctx, s.wire, n, &updated, out); !ok || updated.ImageID != iid || !strings.Contains(updated.Message, "镜像已更新") {
 		t.Fatalf("未核验已变化的镜像 ID: %#v", updated)
 	}
 	entries, err := s.audit.List(ctx, actor.ID, 0, 5)

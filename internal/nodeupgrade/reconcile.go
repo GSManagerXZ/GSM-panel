@@ -16,6 +16,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -126,7 +127,13 @@ func (s *Service) advance(ctx context.Context, r store.NodeUpgradeRow) error {
 			base, ok := readReleaseBaseline(b)
 			if !ok || base.Registration != n.Registration {
 				if t.ApplyKey != "" {
-					return s.unconfirmed(call, t, true)
+					if !ok {
+						if t.Status == "needsReview" {
+							return nil
+						}
+						return s.finish(call, t, "needsReview", "原应用的节点登记回执不可核实，不会重发")
+					}
+					return s.finish(call, t, "failed", "原节点登记已变化，无法核实原应用结果；未向当前节点重发")
 				}
 				return s.finish(call, t, "notSubmitted", "原确认的节点登记已变化，未派发升级")
 			}
@@ -166,10 +173,11 @@ func (s *Service) unconfirmed(ctx context.Context, t store.NodeUpgradeTarget, ex
 	if t.ApplyKey == "" {
 		return s.finish(ctx, t, "notSubmitted", "无法及时核实上传或准备结果，未提交应用")
 	}
-	if t.Status == "needsReview" {
+	const waiting = "暂时无法读取节点原应用；恢复后按原编号查询，不会重新提交"
+	if t.Status == "needsReview" || t.Message == waiting {
 		return nil
 	}
-	return s.finish(ctx, t, "needsReview", "应用结果尚未核实；将继续按原任务核对，不会重新提交")
+	return s.finish(ctx, t, "applying", waiting)
 }
 
 type uploadState int
@@ -335,6 +343,9 @@ func readyComponent(item map[string]*structpb.Value, id, kind string) bool {
 }
 
 func (s *Service) canDispatch(ctx context.Context, c *agentclient.Client, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget, expired bool) (bool, error) {
+	if expired {
+		return false, s.finish(ctx, t, "notSubmitted", "本阶段确认已过期，未提交下一阶段；请重新预检")
+	}
 	err := s.admin(b.OwnerID)
 	if errors.Is(err, ErrForbidden) {
 		return false, s.finish(ctx, t, "notSubmitted", "发起账号已不具备超级管理权限，未提交下一阶段")
@@ -430,7 +441,16 @@ func (s *Service) afterPrepare(ctx context.Context, c *agentclient.Client, b sto
 func (s *Service) afterApply(ctx context.Context, c *agentclient.Client, b store.NodeUpgradeBatch, t store.NodeUpgradeTarget, expired bool) error {
 	r, err := originalTask(ctx, c, applyAction, t.ApplyKey, t.ApplyTaskID)
 	if errors.Is(err, errTaskMismatch) {
-		return s.unconfirmed(ctx, t, true)
+		if t.Status == "needsReview" {
+			return nil
+		}
+		return s.finish(ctx, t, "needsReview", "节点返回的应用回执不属于原任务；不会重新提交")
+	}
+	ordinaryPlugin := b.PluginID != "" && b.PluginID != FileBundleID
+	// 普通插件没有独立执行器；不必等待整个核心应用核对窗口。
+	settleMissing := expired || ordinaryPlugin && (t.ApplyTaskID != "" || !s.now().Before(t.Deadline.Add(-applyReviewWindow+time.Minute)))
+	if status.Code(err) == codes.NotFound && settleMissing {
+		return s.finish(ctx, t, "failed", "在线节点已查不到原应用任务，结果无法确认；请刷新已安装组件并重新预检")
 	}
 	if err != nil {
 		return s.unconfirmed(ctx, t, expired)
@@ -438,6 +458,14 @@ func (s *Service) afterApply(ctx context.Context, c *agentclient.Client, b store
 	haveID := t.ApplyTaskID != ""
 	t.ApplyTaskID = r.GetTaskId()
 	state, message := applyResult(r, b.ArchiveSHA256, b.PluginID)
+	// 普通插件由节点内部完成应用，没有独立执行器可能继续切换组件。
+	if state == "needsReview" && r.GetState() == agentv1.TaskState_TASK_STATE_OUTCOME_UNKNOWN && ordinaryPlugin && c.Plugins != nil {
+		inv, err := c.Plugins.ListPlugins(ctx, &emptypb.Empty{})
+		if err == nil && inv.GetNodeTarget() != nil {
+			return s.finish(ctx, t, "failed", "原插件应用任务已结束，但结果无法核实；请刷新已安装组件并重新预检")
+		}
+		return s.unconfirmed(ctx, t, expired)
+	}
 	if state == "updated" {
 		if multi := multiplePlugins(b.PluginID); len(multi) != 0 {
 			message = fmt.Sprintf("节点确认已安装 %d 个插件、升级 %d 个插件", len(t.InstallComponentIDs), len(multi)-len(t.InstallComponentIDs))
@@ -451,8 +479,11 @@ func (s *Service) afterApply(ctx context.Context, c *agentclient.Client, b store
 		}
 		return s.finish(ctx, t, state, message)
 	}
-	if expired && t.Status != "needsReview" {
-		return s.unconfirmed(ctx, t, true)
+	if r.GetState() == agentv1.TaskState_TASK_STATE_RUNNING || r.GetState() == agentv1.TaskState_TASK_STATE_QUEUED {
+		const running = "节点确认原应用任务仍在途；继续查询原任务，不会重新提交"
+		if t.Status != "applying" || t.Message != running {
+			return s.finish(ctx, t, "applying", running)
+		}
 	}
 	if !haveID {
 		return s.save(ctx, &t)

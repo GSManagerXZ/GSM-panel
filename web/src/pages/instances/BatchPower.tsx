@@ -224,7 +224,7 @@ export function BatchPower({
               const statusMeta = entry.rejected
                 ? { label: '未提交', tone: 'red' as const }
                 : entry.batch === undefined
-                  ? { label: '待核查', tone: 'amber' as const }
+                  ? { label: '未确认', tone: 'amber' as const }
                   : operationStepStatusMeta(entry.batch.status);
               return (
                 <button
@@ -336,10 +336,10 @@ export function BatchPower({
           <div className={styles.batchHistoryPills}>
             {entries.map((entry) => {
               const statusMeta = entry.rejected
-                ? { label: '未提交', tone: 'red' as const }
-                : entry.batch === undefined
-                  ? { label: '待核查', tone: 'amber' as const }
-                  : operationStepStatusMeta(entry.batch.status);
+              ? { label: '未提交', tone: 'red' as const }
+              : entry.batch === undefined
+                ? { label: '未确认', tone: 'amber' as const }
+                : operationStepStatusMeta(entry.batch.status);
               return (
                 <Button
                   key={entry.request.requestId}

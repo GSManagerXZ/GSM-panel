@@ -304,7 +304,7 @@ func (s *Service) StartMinecraft(ctx context.Context, a Actor, in MinecraftReque
 		case err != nil && instancewire.DefiniteRejection(err):
 			op.Phase, op.Error = "failed", "节点拒绝受理 Minecraft 部署，请检查目标、参数和插件状态后重试"
 		case err != nil || !catalogRemoteID(task):
-			op.Phase, op.Error = "needsReview", "未收到可信受理回执；只核查原操作，请勿重发"
+			op.Phase, op.Error = "pending", "尚未收到节点受理回执；按原编号查询，不会重发"
 		default:
 			op.TaskID = task
 		}

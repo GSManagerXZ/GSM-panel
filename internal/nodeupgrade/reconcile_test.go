@@ -642,7 +642,7 @@ func TestNodeUpgradeNodeFailuresAndSingleActiveUpgrade(t *testing.T) {
 	f.now = f.now.Add(applyReviewWindow + time.Second)
 	f.restart()
 	f.s.reconcile(f.ctx)
-	f.target(t, batch, "A", "needsReview")
+	f.target(t, batch, "A", "applying")
 	if active, err := f.db.HasActiveNodeUpgrade("A"); err != nil || !active {
 		t.Fatal(active, err)
 	}
@@ -659,6 +659,65 @@ func TestNodeUpgradeNodeFailuresAndSingleActiveUpgrade(t *testing.T) {
 	}
 	if err := f.db.RemoveNode(f.ctx, "A"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNodeUpgradeResolvesExpiredMissingApplyWithoutBlockingOtherNode(t *testing.T) {
+	f := setup(t)
+	const batch = "confirmation-interrupted-apply"
+	if _, err := f.create(batch, "A", "B"); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.ticket(t, batch, "B")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	a := f.nodes["A"]
+	a.offline = true
+	f.now = f.now.Add(applyReviewWindow + time.Second)
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "applying")
+	f.target(t, batch, "B", "updated")
+	if active, err := f.db.HasActiveNodeUpgrade("A"); err != nil || !active {
+		t.Fatal("离线不能推定应用已结束", active, err)
+	}
+	a.offline, a.apply = false, nil
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "failed")
+	if active, err := f.db.HasActiveNodeUpgrade("A"); err != nil || active || a.applies != 1 || f.nodes["B"].applies != 1 {
+		t.Fatal("应释放旧批次，且不得自动重发", active, err, a.applies)
+	}
+	if _, err := f.create("confirmation-after-missing-apply", "A"); err != nil {
+		t.Fatal("可重新确认和预检", err)
+	}
+}
+
+func TestOrdinaryPluginTerminalUnknownDoesNotLockNode(t *testing.T) {
+	f := setup(t)
+	const plugin, batch = "demo.echo", "confirmation-plugin-restart"
+	a := f.nodes["A"]
+	a.pluginID = plugin
+	i := inspection()
+	i.HasAgent, i.PluginIDs = false, []string{plugin}
+	nodes, err := f.db.Nodes(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := CreateRequest{ConfirmationID: batch, ArchiveSha256: hash, ComponentID: plugin, NodeIDs: []string{"A"}}
+	if _, err := f.s.Create(f.ctx, f.actor, "original", req, func(commit func(Inspection, []store.Node) error) error { return commit(i, nodes) }); err != nil {
+		t.Fatal(err)
+	}
+	f.ticket(t, batch, "A")
+	f.s.reconcile(f.ctx)
+	f.s.reconcile(f.ctx)
+	if a.apply == nil {
+		t.Fatal("没有记录原应用")
+	}
+	a.apply.State, a.apply.Output = v1.TaskState_TASK_STATE_OUTCOME_UNKNOWN, nil
+	f.s.reconcile(f.ctx)
+	f.target(t, batch, "A", "failed")
+	if active, err := f.db.HasActiveNodeUpgrade("A"); err != nil || active || a.applies != 1 {
+		t.Fatal(active, err, a.applies)
 	}
 }
 
@@ -1142,7 +1201,7 @@ func TestFileReleaseTargetsAndOriginalBatch(t *testing.T) {
 	f.now = f.now.Add(applyReviewWindow + time.Second)
 	f.restart()
 	f.s.reconcile(f.ctx)
-	f.target(t, batch, "A", "needsReview")
+	f.target(t, batch, "A", "applying")
 	a.offline = false
 	original := a.apply.Output
 	a.apply.Output = object(map[string]any{"archiveSha256": hash, "applied": []any{filePluginID}, "agentRestarted": true})

@@ -124,7 +124,7 @@ func TestBedrockDeployAndOriginalSaveRecovery(t *testing.T) {
 				t.Fatal(catalog, err)
 			}
 			v, err := s.StartMinecraftBedrock(ctx, a, req)
-			if err != nil || v.Phase != "needsReview" || w.submits != 1 || w.payload["settings"] != req.Settings {
+			if err != nil || v.Phase != "pending" || w.submits != 1 || w.payload["settings"] != req.Settings {
 				t.Fatal(v, err, w.payload)
 			}
 			for _, key := range []string{"javaPath", "runtime", "memory", "instance", "command", "downloadUrl"} {
@@ -153,7 +153,7 @@ func TestBedrockDeployAndOriginalSaveRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			pending, err := s.MinecraftStatus(ctx, a, req.RequestID)
-			if err != nil || pending.Phase != "needsReview" || w.saves != 1 || w.queries[0] != "" {
+			if err != nil || pending.Phase != "savingInstance" || w.saves != 1 || w.queries[0] != "" {
 				t.Fatal(pending, err, w.saves, w.queries)
 			}
 			if creating, err := s.db.SteamCreating(ctx, req.NodeID, catalogString(w.save, "createId")); err != nil || !creating {
@@ -276,13 +276,13 @@ func TestBedrockDockerSelectAndRecoverOriginal(t *testing.T) {
 	if _, _, _, err := s.db.SetPortPool(ctx, req.NodeID, ports.Pool{UDP: []ports.Range{{Start: req.Settings.ServerPort, End: req.Settings.ServerPort}}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.StartMinecraftBedrock(ctx, a, req); err != nil || got.Phase != "needsReview" || w.submits != 1 {
+	if got, err := s.StartMinecraftBedrock(ctx, a, req); err != nil || got.Phase != "pending" || w.submits != 1 {
 		t.Fatal(got, err, w.submits)
 	}
 	other := req
 	other.RequestID, other.Directory = operationID(), "/games/另一个基岩服"
 	if _, err := s.StartMinecraftBedrock(ctx, a, other); !errors.Is(err, ErrConflict) || w.submits != 1 {
-		t.Fatal("待核查的原部署必须继续占用端口", err, w.submits)
+		t.Fatal("尚在等待回执的原部署必须继续预留端口", err, w.submits)
 	}
 	w.task.State, w.task.Result = "succeeded", bedrockTestReceipt(req, "linux")
 	if err := s.reconcileSteam(ctx, req.RequestID); err != nil {
@@ -451,7 +451,7 @@ func testBedrockDuplicateRequests(t *testing.T, mode string) {
 		t.Fatal("两个连接竞争同号也只能派发一次", w.submits)
 	}
 	row, err := db.SteamOperation(ctx, req.RequestID)
-	if err != nil || row.Status != "needsReview" {
+	if err != nil || row.Status != "pending" {
 		t.Fatal(row, err)
 	}
 	if mode == "docker" {

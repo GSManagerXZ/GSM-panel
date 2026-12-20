@@ -1739,3 +1739,22 @@ test('升级页结构：在途批次列表全页共享，直传时锁住批次�
   assert.match(detail, /candidateFile/);
   assert.match(detail, /pageStyles\.mono/);
 });
+
+test('确认回执丢失后按原确认编号只读自动核对，不自动重发确认或上传', () => {
+  const detail = readFileSync(
+    new URL('../src/pages/system-upgrade/NodeBatchDetail.tsx', import.meta.url),
+    'utf8',
+  );
+  // 挂载时立即核对；页面可见时按轮询间隔静默调用 checkServer(true)，成功后交给 adoptBatch
+  assert.match(detail, /void checkServer\(\);/);
+  assert.match(
+    detail,
+    /setInterval\(\(\) => \{\s*if \(document\.visibilityState === 'visible'\) \{\s*void checkServer\(true\);\s*\}\s*\}, NODE_BATCH_POLL_MS\)/,
+  );
+  // 自动核对只读批次列表，绝不调用按原编号重试的 POST
+  const intervalBlock = detail.slice(detail.indexOf('void checkServer(true)') - 160, detail.indexOf('void checkServer(true)') + 120);
+  assert.doesNotMatch(intervalBlock, /retrySameConfirmation|createNodeApplication/);
+  assert.match(detail, /const batches = await listNodeApplications\(\);/);
+  assert.match(detail, /const matched = findBatchForSubmission\(batches, submission\);/);
+  assert.match(detail, /adoptBatch\(matched\);/);
+});

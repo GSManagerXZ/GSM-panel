@@ -779,6 +779,42 @@
         }
       }
     },
+    "/api/v1/tasks/{taskId}/release": {
+      "post": {
+        "operationId": "releaseTask", "x-mcp-tool": "releaseTask", "summary": "解除面板任务占用",
+        "description": "仅超级管理。按 listTasks 返回的任务卡编号停止面板跟踪并释放业务占用，不要求节点在线，不取消、不重发、不撤销节点实际操作。已解除时返回同一回执；实际结果仍需核对现场。",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "name": "taskId", "in": "path", "required": true, "description": "listTasks 返回的原面板任务卡编号。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } }],
+        "responses": {
+          "200": { "description": "更新后的同一任务卡。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskSummary" } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }, "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/tasks/release-operation": {
+      "post": {
+        "operationId": "releaseTaskOperation", "x-mcp-tool": "releaseTaskOperation", "summary": "按原业务编号解除面板占用",
+        "description": "仅超级管理。用于原任务卡没有显示或已移除时。不会联系节点，204 不代表节点任务停止或已经完成。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "operationId"],
+          "properties": {
+            "kind": { "type": "string", "description": "原业务类型；与原回执匹配，Minecraft 包含 Java 与基岩版。", "enum": ["environment", "node-upgrade", "release-upgrade", "instance-op", "instance-power-batch", "schedule-run", "steam", "minecraft", "minecraft-mod"] },
+            "operationId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "原操作、批次、确认或计划执行编号，不是节点任务号。" },
+            "nodeId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "仅 node-upgrade 必填，用来区分同一批次的节点目标。" }
+          }
+        } } } },
+        "responses": {
+          "204": { "description": "已解除或此前已解除同一占用。" },
+          "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/tasks/{taskId}/force-cancel": {
       "post": {
         "operationId": "forceCancelTask", "x-mcp-tool": "forceCancelTask", "summary": "强制取消面板异步任务记录",
@@ -1339,6 +1375,7 @@
           "type": { "type": "string", "description": "由面板业务代码定义的稳定任务类型标识。" },
           "title": { "type": "string", "description": "供任务列表展示的任务标题。" },
           "status": { "$ref": "#/components/schemas/TaskStatus", "description": "任务当前生命周期状态。" },
+          "releaseSupported": { "type": "boolean", "description": "超级管理可解除该任务当前持有的面板业务占用。" },
           "progress": { "type": "integer", "minimum": 0, "maximum": 100, "description": "任务进度百分比；只有成功完成时为 100。" },
           "message": { "type": "string", "description": "当前阶段说明；业务代码不得写入凭据或敏感正文。" },
           "error": { "type": "string", "description": "失败或中断时的安全摘要，不应包含凭据、原始请求或敏感正文。" },

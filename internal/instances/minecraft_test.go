@@ -158,7 +158,7 @@ func TestMinecraftDeployAndSaveRecoverWithoutReplay(t *testing.T) {
 				a.SessionID, transport = "key:fixture", "mcp"
 			}
 			v, err := s.StartMinecraft(ctx, a, req)
-			if err != nil || v.Phase != "needsReview" || v.InstanceID != "" || w.submits != 1 || w.payload["runtime"] != req.Runtime || w.payload["javaPath"] != nil || w.payload["acceptEula"] != true || w.payload["directory"] != req.Directory {
+			if err != nil || v.Phase != "pending" || v.InstanceID != "" || w.submits != 1 || w.payload["runtime"] != req.Runtime || w.payload["javaPath"] != nil || w.payload["acceptEula"] != true || w.payload["directory"] != req.Directory {
 				t.Fatal(v, err, w.payload)
 			}
 			if _, err := s.SteamStatus(ctx, a, req.RequestID); !errors.Is(err, ErrNotFound) {
@@ -205,7 +205,7 @@ func TestMinecraftDeployAndSaveRecoverWithoutReplay(t *testing.T) {
 				t.Fatal("串到另一 JDK 的回执不能创建实例")
 			}
 			binding["environmentId"] = req.Runtime.EnvironmentID
-			poll("needsReview") // 节点已保存；丢回执后只能核查预置编号。
+			poll("savingInstance") // 节点已保存；丢回执后只能核查预置编号。
 			w.snap.State = "running"
 			poll("needsReview")
 			w.snap.State = "stopped"
@@ -415,7 +415,7 @@ func TestMinecraftDockerEnvironmentIsIndependentAndTracksPorts(t *testing.T) {
 	in.Instance.Config = map[string]any{"ports": []any{map[string]any{"containerPort": float64(25565), "autoHostPort": true}}, "env": map[string]any{"GAME_TAG": "不记入审计"},
 		"mounts": []any{map[string]any{"useWorkDir": true, "target": "/backup"}}}
 	v, err := s.StartMinecraft(ctx, a, in)
-	if err != nil || v.Phase != "needsReview" || w.submits != 1 || w.payload["instance"] != nil || w.payload["startCommand"] != nil {
+	if err != nil || v.Phase != "pending" || w.submits != 1 || w.payload["instance"] != nil || w.payload["startCommand"] != nil {
 		t.Fatal(v, err, w.payload)
 	}
 	claim := func(status string) {
@@ -425,7 +425,7 @@ func TestMinecraftDockerEnvironmentIsIndependentAndTracksPorts(t *testing.T) {
 			t.Fatal(snap, err, status)
 		}
 	}
-	claim("needsReview")
+	claim("reserved")
 	w.task.State, w.task.Result = "succeeded", minecraftTestReceipt(in, "java21")
 	for range 2 {
 		if err := s.reconcileSteam(ctx, in.RequestID); err != nil {
@@ -503,7 +503,7 @@ func TestMinecraftDockerImageChangeAndCreateIdConflict(t *testing.T) {
 			if _, _, _, err := s.db.SetPortPool(ctx, in.NodeID, ports.Pool{TCP: []ports.Range{{Start: 25571, End: 25571}}}); err != nil {
 				t.Fatal(err)
 			}
-			if start, err := s.StartMinecraft(ctx, a, in); err != nil || start.Phase != "needsReview" {
+			if start, err := s.StartMinecraft(ctx, a, in); err != nil || start.Phase != "pending" {
 				t.Fatal(start, err)
 			}
 			w.task.State, w.task.Result = "succeeded", minecraftTestReceipt(in, "java21")

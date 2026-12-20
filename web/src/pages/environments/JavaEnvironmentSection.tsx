@@ -21,7 +21,6 @@ import {
   conflictingJavaUninstall,
   initialJavaSelection,
   installationView,
-  isSettledEnvironmentPhase,
   javaInstallGate,
   javaRequestKey,
   javaStatusMeta,
@@ -34,6 +33,8 @@ import {
   javaUninstallRequestKey,
   javaUninstallSupported,
   providerChannelOptions,
+  retainedEnvironmentRequestCleared,
+  retainedEnvironmentOperation,
   reuseRequestId,
   selectionForProvider,
   submitFailureMeta,
@@ -50,6 +51,8 @@ type NoticeTone = 'success' | 'warning' | 'danger' | 'info';
 interface JavaEnvironmentSectionProps {
   nodeId: string;
   env: NodeEnvironments;
+  /** 环境快照成功读取序号；用于确认重读发生在本次提交之后 */
+  snapshotSeq: number;
   /** 目标节点不可提交（未确定、撤销、离线或维护下线） */
   blocked: boolean;
   onNotice: (tone: NoticeTone, text: string) => void;
@@ -65,6 +68,7 @@ interface JavaEnvironmentSectionProps {
 export function JavaEnvironmentSection({
   nodeId,
   env,
+  snapshotSeq,
   blocked,
   onNotice,
   onSubmitted,
@@ -77,10 +81,10 @@ export function JavaEnvironmentSection({
   const [check, setCheck] = useState<CatalogCheck | undefined>(undefined);
   const [querying, setQuerying] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [pending, setPending] = useState<PendingRequest & { operationId?: string }>();
+  const [pending, setPending] = useState<PendingRequest & { operationId?: string; baseSeq: number }>();
   /** 每个 JDK UUID 只保留一份卸载提交号：结果未知或待核对时不能悄悄换新号 */
   const [uninstallPending, setUninstallPending] = useState<
-    Record<string, PendingRequest & { operationId?: string }>
+    Record<string, PendingRequest & { operationId?: string; baseSeq: number }>
   >({});
   const [uninstallingId, setUninstallingId] = useState('');
   const [confirmUninstall, setConfirmUninstall] = useState<JavaInstallation | undefined>(undefined);
@@ -93,6 +97,8 @@ export function JavaEnvironmentSection({
   const queryAbort = useRef<AbortController | undefined>(undefined);
   /** 工作区在提交期间被重建（换节点/换模式）时，迟到的回执不得写进新工作区 */
   const mounted = useRef(true);
+  const snapshotSeqRef = useRef(snapshotSeq);
+  snapshotSeqRef.current = snapshotSeq;
 
   // 离开页面、换节点或换模式时取消只读查询并作废在途回执；已提交的安装任务不受影响。
   // StrictMode 会重放 effect：重布置时复位为 true，否则开发环境会把迟到回执全部丢弃。
@@ -118,38 +124,55 @@ export function JavaEnvironmentSection({
     setCheck(undefined);
   }, [providers, providersKey, java]);
 
-  // 只有确定终态才释放请求号；needsReview 结果未知且仍占用同目标，
-  // 清掉会让重试生成新号并可能重复派发，必须保留原号。
+  // 按原操作编号（回执丢失时 requestId 即服务端操作编号）核对：
+  // 见到未结束的原操作就记下编号；确定终态立即释放；已确认受理后由更新的可信快照
+  // 确认原操作已不在快照里才释放。needsReview 仍可能被后端收口，不能当终态释放。
   useEffect(() => {
-    if (pending?.operationId === undefined) {
+    if (pending === undefined) {
       return;
     }
-    const operation = env.operations.find((item) => item.operationId === pending.operationId);
-    if (operation !== undefined && isSettledEnvironmentPhase(operation.phase)) {
+    if (
+      retainedEnvironmentRequestCleared({
+        pending,
+        operations: env.operations,
+        snapshotReady: snapshotSeq > pending.baseSeq,
+      })
+    ) {
       setPending(undefined);
-    }
-  }, [env.operations, pending]);
-
-  // 卸载请求号同理：只有确定终态才释放
-  useEffect(() => {
-    const settled = Object.entries(uninstallPending).filter(([, item]) => {
-      if (item.operationId === undefined) {
-        return false;
-      }
-      const operation = env.operations.find((entry) => entry.operationId === item.operationId);
-      return operation !== undefined && isSettledEnvironmentPhase(operation.phase);
-    });
-    if (settled.length === 0) {
       return;
     }
-    setUninstallPending((current) => {
-      const next = { ...current };
-      for (const [environmentId] of settled) {
+    const observed = retainedEnvironmentOperation(pending, env.operations);
+    if (observed !== undefined && pending.operationId !== observed.operationId) {
+      setPending({ ...pending, operationId: observed.operationId });
+    }
+  }, [env.operations, pending, snapshotSeq]);
+
+  // 卸载请求号同理：只按同一原操作编号释放，不靠目标推断
+  useEffect(() => {
+    const next = { ...uninstallPending };
+    let changed = false;
+    for (const [environmentId, item] of Object.entries(uninstallPending)) {
+      if (
+        retainedEnvironmentRequestCleared({
+          pending: item,
+          operations: env.operations,
+          snapshotReady: snapshotSeq > item.baseSeq,
+        })
+      ) {
         delete next[environmentId];
+        changed = true;
+        continue;
       }
-      return next;
-    });
-  }, [env.operations, uninstallPending]);
+      const observed = retainedEnvironmentOperation(item, env.operations);
+      if (observed !== undefined && item.operationId !== observed.operationId) {
+        next[environmentId] = { ...item, operationId: observed.operationId };
+        changed = true;
+      }
+    }
+    if (changed) {
+      setUninstallPending(next);
+    }
+  }, [env.operations, snapshotSeq, uninstallPending]);
 
   const status = useMemo(() => java.status.trim() === 'ready', [java.status]);
   const statusMeta = javaStatusMeta(java);
@@ -220,7 +243,7 @@ export function JavaEnvironmentSection({
     }
     const key = javaRequestKey(nodeId, target);
     const next = reuseRequestId(pending, key, createRequestId);
-    setPending({ key, requestId: next.requestId });
+    setPending({ key, requestId: next.requestId, baseSeq: snapshotSeqRef.current });
     setSubmitting(true);
     try {
       const operation = await environmentsApi.installJava(nodeId, {
@@ -230,7 +253,12 @@ export function JavaEnvironmentSection({
       if (!mounted.current) {
         return;
       }
-      setPending({ key, requestId: next.requestId, operationId: operation.operationId });
+      setPending({
+        key,
+        requestId: next.requestId,
+        operationId: operation.operationId,
+        baseSeq: snapshotSeqRef.current,
+      });
       onSubmitted(operation);
       // 只读重读一次：作废提交前发出的旧 GET，避免它晚到覆盖受理结果并停掉轮询；不重发 POST
       onReload();
@@ -243,7 +271,11 @@ export function JavaEnvironmentSection({
         return;
       }
       const failure = submitFailureMeta(error);
-      setPending(failure.unknown ? { key, requestId: next.requestId } : undefined);
+      setPending(
+        failure.unknown
+          ? { key, requestId: next.requestId, baseSeq: snapshotSeqRef.current }
+          : undefined,
+      );
       onNotice(
         failure.unknown ? 'warning' : 'danger',
         failure.unknown
@@ -285,7 +317,7 @@ export function JavaEnvironmentSection({
     const next = reuseRequestId(uninstallPending[installation.environmentId], key, createRequestId);
     setUninstallPending((current) => ({
       ...current,
-      [installation.environmentId]: { key, requestId: next.requestId },
+      [installation.environmentId]: { key, requestId: next.requestId, baseSeq: snapshotSeqRef.current },
     }));
     setUninstallingId(installation.environmentId);
     try {
@@ -298,7 +330,12 @@ export function JavaEnvironmentSection({
       }
       setUninstallPending((current) => ({
         ...current,
-        [installation.environmentId]: { key, requestId: next.requestId, operationId: operation.operationId },
+        [installation.environmentId]: {
+          key,
+          requestId: next.requestId,
+          operationId: operation.operationId,
+          baseSeq: snapshotSeqRef.current,
+        },
       }));
       onSubmitted(operation);
       // 只读重读一次：作废提交前发出的旧 GET，避免它晚到覆盖受理结果并停掉轮询；不重发 POST
@@ -315,7 +352,14 @@ export function JavaEnvironmentSection({
       setUninstallPending((current) => {
         if (failure.unknown) {
           // 结果未知且没有操作编号：保留原请求号，之后只能用同一号核对或重试本次卸载
-          return { ...current, [installation.environmentId]: { key, requestId: next.requestId } };
+          return {
+            ...current,
+            [installation.environmentId]: {
+              key,
+              requestId: next.requestId,
+              baseSeq: snapshotSeqRef.current,
+            },
+          };
         }
         const cleared = { ...current };
         delete cleared[installation.environmentId];

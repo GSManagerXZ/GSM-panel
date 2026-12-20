@@ -183,7 +183,7 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 		t.Fatal("布局不符的回执不得保存", v, w.saves)
 	}
 	w.task.Result["directoryLayout"] = steamRootLayout
-	if v = poll(v.OperationID); v.Phase != "needsReview" || v.InstanceID != "" || w.saves != 1 {
+	if v = poll(v.OperationID); v.Phase != "savingInstance" || v.InstanceID != "" || w.saves != 1 {
 		t.Fatal(v, w.saves)
 	}
 	if records, e := s.all(ctx); e != nil || len(records) != 0 {
@@ -1148,9 +1148,9 @@ func TestSteamBranchDeployMaintenanceAndReceipt(t *testing.T) {
 
 	// 修正回执为 staging，推进至保存并完成，核对 Record.SteamBranch 与权限隔离。
 	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "branch": "staging", "directoryLayout": steamRootLayout}
-	// 第一次 reconcile 触发 instance.save（模拟回执超时进入 needsReview），第二次 Get 核实并写库。
-	if statusView := poll(req.RequestID); statusView.Phase != "needsReview" || w.saves != 1 {
-		t.Fatalf("首次保存预期 needsReview：%+v saves=%d", statusView, w.saves)
+	// 第一次 reconcile 触发 instance.save；回执超时以后仍只按原编号查询。
+	if statusView := poll(req.RequestID); statusView.Phase != "savingInstance" || w.saves != 1 {
+		t.Fatalf("首次保存预期 savingInstance：%+v saves=%d", statusView, w.saves)
 	}
 	if statusView := poll(req.RequestID); statusView.Phase != "succeeded" || statusView.InstanceID != w.snap.ID {
 		t.Fatalf("二次核对预期成功：%+v", statusView)

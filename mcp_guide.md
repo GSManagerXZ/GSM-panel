@@ -13,6 +13,8 @@
 
 提交前保存所需 UUID（写工具有 `requestId` 时由调用方生成），并记录目标及回执编号。按下面各流程查原编号，不自动重发，不用新 UUID 绕开待核查；`needsReview` 时只查原操作，并核对实际状态。仅在确认原操作未受理或已终结且确实需要新的操作时，才用新编号提交。异步查询可约每 5–10 秒一次，等待较长时分段查，不紧密循环；无可信总量时报告阶段而非编造百分比。报告时分清「已受理」「业务成功」「已启动」「游戏就绪」，给出原操作和实例编号，明确未核实项。
 
+普通断线时，电源、环境和部署操作可能仍显示 `pending` / `running`，表示面板在等待原回执，不保证节点正在执行。重连后若原操作因回执无法核实而结束为 `failed`，刷新实例状态或安装清单再决定下一步；不要据此断言节点没有写入。关键目录、端口、清理和升级保护仍按原操作处理。
+
 ## 2. 工具索引与操作顺序
 
 以下列出此版本开放的工具；具体字段和可用性以所连接 Server 的实际工具及目标回执为准。
@@ -33,6 +35,7 @@
 | 游戏预设 | `listGamePresets`、`getGamePreset`、`createLocalGamePreset`、`updateLocalGamePreset`、`archiveLocalGamePreset`、`setInstanceGamePreset` | 已登录可读取预设；定义与绑定仅超级管理可写。单独绑定不会调用节点、部署或重启游戏。见第 2.1 节。 |
 | 游戏配置 | `getInstanceGameConfigs`、`saveInstanceGameConfig` | 超级管理或有效受配用户，沿用实例文件权限。先读已绑定预设和文件版本，只保存已存在文件；按原文件操作编号查证。见第 2.1 节。 |
 | 日志、审计与任务中心 | `listPanelLogs`、`downloadPanelLog`、`listAudit`、`getAudit`、`exportAudit`、`listMyAudit`、`getMyAudit`、`listTasks` | 日志/导出仅超级管理；日志按北京时间日期，审计按日期或操作者筛选，用原 `nextBefore` 续页。普通用户只查自己的审计；任务默认 `mine`，`all` 仅超管。`listTasks` 已注册，由 MCP 认证身份调用；浏览器 REST 仍需网页会话，不用任务卡代替领域原回执。日志和导出为文本；MCP 返回有大小上限，截断时缩小范围或在网页下载。 |
+| 解除面板任务占用 | `releaseTask`、`releaseTaskOperation` | 仅超级管理，用户明确要求解除时使用。先用 `listTasks`（可传 `scope: "all"`）核对原任务卡和 `releaseSupported: true`，再向 `releaseTask` 传 `pathParams: {taskId: "原任务卡编号"}`，不传请求体。任务卡已清理或未生成时向 `releaseTaskOperation` 传 `body: {kind, operationId}`；`node-upgrade` 另带原 `nodeId`。不要求节点在线或证明执行结果。200 或 204 只表示解除面板占用，不停止、不重发、不回滚节点任务；仍到原业务和节点现场核对实际结果。刷新任务卡或用 `listMyAudit` 查 `releaseTask` 审计核对解除结果。 |
 | 强制取消面板任务 | `forceCancelTask` | 先用 `listTasks` 核对任务卡编号和归属，保存原业务操作编号。仅用于已确认由 Bug 引起的问题。告知用户任务卡会永久移除、原操作可能继续执行，取得明确确认后传 `pathParams: {taskId: "原任务卡编号"}` 和 `body: {confirmedBug: true}`。普通用户只能移除自己的任务，超管可移除全部。204 表示卡片已移除。回执不明时按原卡片编号查任务列表及本人操作审计，实际结果到原业务回执核对。 |
 | 升级与插件安装 | `getSystemUpgradeInspection`、`getReleaseUpgradeOptions`、`getReleaseUpgrade`、`getPanelUpgradeApplication`、`listNodeUpgradeTargets`、`listNodeUpgrades`、`getNodeUpgrade` | 先查真实面板版本。超级管理本人在「设置 → 升级/安装插件」上传完整发行 ZIP；用原 `inspectionID` 查询候选。上传、确认、签票、执行和重启仅在同源浏览器进行，不是 MCP 工具。完整包用网页确认时产生的原 `confirmationID` 查 `getReleaseUpgrade`，逐项核对：`updated` / `alreadyCurrent` 才放行下一阶段，面板只认独立更新器 `succeeded`；`needsReview` 只核对原回执，不重新上传或重发。历史单包按原 `inspectionID` 或 `batchId` 查。Linux 文件插件与执行器只按节点认可的签名组合更新；部署策略锁定时仍走本机离线入口。 |
 | Steam 游戏 | `listGameDeploymentTypes`、`getSteamDeploymentCatalog`、`getSteamBranches`、`probeSteamDeployment`、`deploySteamGame`、`getSteamDeploymentOperation`、`maintainSteamGame` | 超级管理，按第 4 节操作。 |

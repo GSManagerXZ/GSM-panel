@@ -53,6 +53,7 @@ import {
   isTerminalPhase,
   memberIdsAsNumbers,
   modeChangedSinceRun,
+  operationActive,
   operationDetailText,
   operationInFlight,
   operationPhase,
@@ -761,6 +762,12 @@ test('终端与资源只认服务器核实位 === true，不按模式猜支持',
 });
 
 test('在办操作含 needsReview（后端 opLive）；只有完成/失败是历史结果', () => {
+  assert.equal(operationActive('pending'), true);
+  assert.equal(operationActive('running'), true);
+  // 待核查是关键业务保留的阻塞状态，不属于会自行推进的在途操作
+  assert.equal(operationActive('needsReview'), false);
+  assert.equal(operationActive('completed'), false);
+  assert.equal(operationActive(undefined), false);
   assert.equal(operationInFlight('pending'), true);
   assert.equal(operationInFlight('running'), true);
   assert.equal(operationInFlight('needsReview'), true);

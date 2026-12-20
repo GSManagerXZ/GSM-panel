@@ -461,7 +461,7 @@ func TestMinecraftModsRecoverOriginalWithoutResubmission(t *testing.T) {
 			w.loseReply = true
 			a.ViaMCP = true
 			view, err := s.InstallMinecraftMod(ctx, a, r.ID, in)
-			if err != nil || view.Status != "needsReview" || view.TaskID != "" || view.OperationID != in.RequestID || !w.secretAtTicket {
+			if err != nil || view.Status != "queued" || view.TaskID != "" || view.OperationID != in.RequestID || !w.secretAtTicket {
 				t.Fatal(view, err)
 			}
 			row, err := s.db.MinecraftModOperation(ctx, in.RequestID)
@@ -1007,7 +1007,7 @@ func TestMinecraftModsPresetOperationRecoversCancelsAndReadsWithoutDeployment(t 
 			a.ViaMCP = true
 			w.loseReply = true
 			view, err := s.InstallMinecraftMod(ctx, a, r.ID, in)
-			if err != nil || view.Status != "needsReview" || view.TaskID != "" || view.MinecraftVersion != "1.20.1" {
+			if err != nil || view.Status != "queued" || view.TaskID != "" || view.MinecraftVersion != "1.20.1" {
 				t.Fatal(view, err)
 			}
 			if _, err := s.InstallMinecraftMod(ctx, a, r.ID, in); err != nil || w.counts[instancewire.MinecraftModsInstall] != 1 {

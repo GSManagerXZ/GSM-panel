@@ -665,13 +665,18 @@ export function chartAreaPath(values: number[], width = 100, height = 32): strin
   return `${line} L${width},${height} L0,${height} Z`;
 }
 
+/** 仍在正常推进、会自行变成终态的操作（普通暂断时后端也会保持在途） */
+export function operationActive(status: string | undefined): boolean {
+  const raw = (status ?? '').trim().toLowerCase();
+  return raw === 'pending' || raw === 'running';
+}
+
 /**
  * 后端把 needsReview 也算「操作仍在办」（opLive），因此它同样阻塞 start/stop/restart；
  * completed/failed 才是历史结果。强停不在阻塞集合里，停止中仍可独立派发。
  */
 export function operationInFlight(status: string | undefined): boolean {
-  const raw = (status ?? '').trim().toLowerCase();
-  return raw === 'pending' || raw === 'running' || raw === 'needsreview';
+  return operationActive(status) || (status ?? '').trim().toLowerCase() === 'needsreview';
 }
 
 function hasCompletedSaveStep(steps: OperationStep[] | undefined): boolean {

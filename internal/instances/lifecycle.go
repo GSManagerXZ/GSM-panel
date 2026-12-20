@@ -154,6 +154,9 @@ func (s *Service) acceptOperation(ctx context.Context, a Actor, r Record, op ope
 }
 
 func liveStop(op operationRecord) *OperationStepView {
+	if !opLive(op.Status) {
+		return nil
+	}
 	for i := range op.Steps {
 		step := &op.Steps[i]
 		if gracefulStopAction(op.Provider, step.Action) && (step.Status == opRunning || step.Status == opReview) && step.RequestID != "" && op.RunID != "" {

@@ -398,6 +398,7 @@ export function OnboardingStepEnvironment({
                 key={`wizard-java:${node.id}:${workspaceKey}`}
                 nodeId={envData.nodeId}
                 env={envData}
+                snapshotSeq={liveEnv.snapshotSeq}
                 blocked={blocked}
                 onNotice={showNotice}
                 onSubmitted={handleSubmittedEnvOp}
@@ -413,6 +414,7 @@ export function OnboardingStepEnvironment({
                 key={`wizard-docker:${node.id}:${workspaceKey}`}
                 nodeId={dockerEnvForWizard.nodeId}
                 env={dockerEnvForWizard}
+                snapshotSeq={liveEnv.snapshotSeq}
                 blocked={blocked}
                 onNotice={showNotice}
                 onSubmitted={handleSubmittedEnvOp}

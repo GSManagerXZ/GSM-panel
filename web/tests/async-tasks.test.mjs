@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   advanceTaskRetention,
   canConfirmForceCancel,
+  classifyReleaseFailure,
   classifyTaskNotification,
   classifyForceCancelFailure,
   filterRemovedTasks,
@@ -22,8 +23,13 @@ import {
   mergeConcurrentTaskUpdates,
   mergeTaskPage,
   parseTaskStreamEvent,
+  releaseOccupancyAllowed,
+  releaseReceiptMatches,
   retainedTaskDetail,
+  TASKS_RELEASED_EVENT,
+  taskErrorMeta,
   taskProgressView,
+  taskStatusMeta,
   tasksStreamUrl,
   taskTypeLabel,
   upsertTaskList,
@@ -211,7 +217,7 @@ test('各账号边界单调推进，过滤迟到事件、刷新、快照和翻�
   assert.equal(isRetainedTask(aEdge, boundaries), true);
 });
 
-test('Toast 全局通知判定：入队、成功、失败、待核查触发，进度刷新不重复打扰', () => {
+test('Toast 全局通知判定：入队、成功、失败、已中断触发，进度刷新不重复打扰', () => {
   const queued = sampleTask({ type: 'node-plugin.install', status: 'queued' });
   const running = sampleTask({ type: 'node-plugin.install', status: 'running', progress: 50 });
   const succeeded = sampleTask({ type: 'node-plugin.install', status: 'succeeded', progress: 100, message: '实例已启动' });
@@ -228,11 +234,17 @@ test('Toast 全局通知判定：入队、成功、失败、待核查触发，�
   // running -> running（仅进度推进）不弹窗
   assert.equal(classifyTaskNotification('running', { ...running, progress: 80 }), null);
 
-  // 终态：成功 / 失败 / 待核查
+  // 终态：成功 / 失败 / 已中断（任务卡统一用通用口径，不按类型推断为待核查）
   assert.equal(classifyTaskNotification('running', succeeded)?.level, 'success');
   assert.equal(classifyTaskNotification('running', failed)?.level, 'error');
   assert.match(classifyTaskNotification('running', failed)?.detail ?? '', /端口占用/);
   assert.equal(classifyTaskNotification('running', interrupted)?.level, 'warning');
+  assert.equal(classifyTaskNotification('running', interrupted)?.title, '异步任务已中断');
+  assert.equal(classifyTaskNotification(undefined, interrupted)?.title, '异步任务已中断');
+  assert.equal(taskStatusMeta('interrupted').label, '已中断');
+  assert.equal(taskStatusMeta('needsReview').label, 'needsReview');
+  assert.equal(taskErrorMeta('interrupted').title, '中断说明');
+  assert.equal(taskErrorMeta('failed').title, '失败原因');
 
   // 秒级完成的任务首次即到达终态时直接弹出结果通知
   assert.equal(classifyTaskNotification(undefined, succeeded)?.level, 'success');
@@ -465,6 +477,89 @@ test('异步任务实时帧解析：removed 帧仅接受正安全整数 taskId',
     assert.equal(parseTaskStreamEvent(JSON.stringify({ type: 'removed', taskId })), null);
   }
   assert.equal(parseTaskStreamEvent(JSON.stringify({ type: 'removed' })), null);
+});
+
+test('解除占用：后端声明支持且超级管理才可用；回执必须保留原编号与类型', () => {
+  const task = sampleTask({ id: 21, type: 'instance.edit', releaseSupported: true });
+  assert.equal(releaseOccupancyAllowed(task, true), true);
+  // 普通用户、字段缺失、false 或非布尔值一律不显示入口
+  assert.equal(releaseOccupancyAllowed(task, false), false);
+  assert.equal(releaseOccupancyAllowed({ releaseSupported: undefined }, true), false);
+  assert.equal(releaseOccupancyAllowed({ releaseSupported: false }, true), false);
+  assert.equal(releaseOccupancyAllowed({ releaseSupported: 'true' }, true), false);
+  assert.equal(releaseOccupancyAllowed(null, true), false);
+  // 回执保留原 id/type，状态可为 interrupted 或已自然结束的原状态
+  for (const status of ['interrupted', 'succeeded', 'failed']) {
+    assert.equal(
+      releaseReceiptMatches(task, { id: 21, type: 'instance.edit', status }),
+      true,
+    );
+  }
+  assert.equal(
+    releaseReceiptMatches(task, { id: 21, type: 'instance.edit', status: '' }),
+    false,
+  );
+  assert.equal(
+    releaseReceiptMatches(task, { id: 22, type: 'instance.edit', status: 'interrupted' }),
+    false,
+  );
+  assert.equal(
+    releaseReceiptMatches(task, { id: 21, type: 'instance.delete', status: 'interrupted' }),
+    false,
+  );
+  // 明确 4xx 是未执行；网络/超时/限流/5xx 结果不确定，不能自动重发
+  assert.equal(classifyReleaseFailure(400), 'rejected');
+  assert.equal(classifyReleaseFailure(403), 'rejected');
+  assert.equal(classifyReleaseFailure(404), 'rejected');
+  assert.equal(classifyReleaseFailure(409), 'rejected');
+  assert.equal(classifyReleaseFailure(0), 'uncertain');
+  assert.equal(classifyReleaseFailure(408), 'uncertain');
+  assert.equal(classifyReleaseFailure(429), 'uncertain');
+  assert.equal(classifyReleaseFailure(500), 'uncertain');
+  assert.equal(classifyReleaseFailure(503), 'uncertain');
+  assert.equal(TASKS_RELEASED_EVENT, 'gsm:tasks-released');
+});
+
+test('任务流解析保留 releaseSupported，并且只读字段缺失时不臆测', () => {
+  const task = sampleTask({ id: 31, releaseSupported: true });
+  const withField = parseTaskStreamEvent(JSON.stringify({ type: 'task', task }));
+  assert.equal(withField?.type, 'task');
+  assert.equal(withField.task.releaseSupported, true);
+  const withoutField = parseTaskStreamEvent(
+    JSON.stringify({ type: 'task', task: { ...task, releaseSupported: undefined } }),
+  );
+  assert.equal(withoutField?.type, 'task');
+  assert.equal('releaseSupported' in withoutField.task, false);
+  const falseField = parseTaskStreamEvent(
+    JSON.stringify({ type: 'task', task: { ...task, releaseSupported: false } }),
+  );
+  assert.equal(falseField?.type, 'task');
+  assert.equal(falseField.task.releaseSupported, false);
+  const snapshot = parseTaskStreamEvent(
+    JSON.stringify({ type: 'snapshot', items: [task] }),
+  );
+  assert.equal(snapshot?.type, 'snapshot');
+  assert.equal(snapshot.items[0].releaseSupported, true);
+});
+
+test('解除占用入口接线：详情按 releaseSupported===true 且超级管理才显示，角色变化清理确认状态', () => {
+  const modal = fs.readFileSync(path.join(SRC_ROOT, 'components/TaskDetailModal.tsx'), 'utf8');
+  assert.match(modal, /task\.releaseSupported === true && onReleaseOccupancy !== undefined/);
+  const provider = fs.readFileSync(path.join(SRC_ROOT, 'tasks/AsyncTasksProvider.tsx'), 'utf8');
+  assert.match(provider, /isAdmin && selectedTask\?\.releaseSupported === true \? requestReleaseOccupancy : undefined/);
+  assert.match(provider, /releasingTaskIdRef\.current = null;\s*setReleaseTarget\(null\);/);
+  assert.match(provider, /taskApi\.releaseTask\(taskId\)/);
+  assert.match(provider, /TASKS_RELEASED_EVENT/);
+  const api = fs.readFileSync(path.join(SRC_ROOT, 'api/tasks.ts'), 'utf8');
+  assert.match(api, /requestJson<TaskSummary>\(`\/api\/v1\/tasks\/\$\{taskId\}\/release`, \{\s*method: 'POST',\s*\}\)/);
+  assert.doesNotMatch(api, /releaseTask[\s\S]{0,300}body:/);
+  const release = fs.readFileSync(path.join(SRC_ROOT, 'tasks/ReleaseTaskModal.tsx'), 'utf8');
+  assert.match(release, /不会取消节点上的原操作/);
+  assert.match(release, /停止跟踪这项任务并释放/);
+  assert.match(release, /不会取消、不会重发，结果仍未知/);
+  assert.match(release, /确认解除占用/);
+  assert.match(release, /classifyReleaseFailure/);
+  assert.doesNotMatch(release, /<Checkbox/);
 });
 
 test('空任务快照以 items:[] 正常解析，缺失 items 的旧/非法帧仍忽略', () => {

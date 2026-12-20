@@ -149,7 +149,7 @@ func TestSteamHostRecoveryKeepsAcceptedConfig(t *testing.T) {
 	}
 	poll("savingInstance", 0)
 	w.c.ByMode["docker"] = instancewire.ModeCaps{WorkingDir: true, UDP: true, NetworkMode: true}
-	poll("needsReview", 1)
+	poll("savingInstance", 1)
 	if w.snap.Config["networkMode"] != "host" || w.snap.ID == "" {
 		t.Fatal(w.snap)
 	}

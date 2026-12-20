@@ -14,6 +14,8 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/minecraftmarket"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type MinecraftModRequest struct {
@@ -240,7 +242,7 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 	case err != nil && instancewire.NotDispatched(err):
 		op.Status, op.Message = "notPublished", "节点连接或插件未就绪，安装未派发；恢复后可显式重试"
 	default:
-		op.Status, op.Message = "needsReview", "未核实节点受理回执，请按原编号查证，不要重新提交"
+		op.Message = "尚未收到节点受理回执；按原编号查询，不会重发"
 	}
 	if err := s.writeMinecraftMod(ctx, &row, op); err != nil {
 		return MinecraftModOperation{}, err
@@ -576,7 +578,18 @@ func (s *Service) reconcileMinecraftMod(ctx context.Context, id string) error {
 	}
 	result, err := wire.Task(ctx, row.NodeID, instancewire.Minecraft, instancewire.MinecraftModsInstall, op.RequestID, op.TaskID)
 	if err != nil || !catalogRemoteID(result.TaskID) || op.TaskID != "" && op.TaskID != result.TaskID {
-		op.Status, op.Phase, op.Message = "needsReview", "", "暂未读到原节点安装任务；保留原编号等待查证，不要重发"
+		if status.Code(err) == codes.NotFound && !instancewire.NotDispatched(err) && !s.now().Before(op.PrepareDeadline.Add(2*time.Minute)) {
+			if op.TaskID == "" {
+				op.Status, op.Phase, op.Message = "failed", "", "在线节点已查不到原安装任务；请刷新模组文件列表后再决定是否安装"
+			} else {
+				op.Status, op.Phase, op.Message = "needsReview", "", "在线节点已查不到曾受理的安装任务，无法确认成品或清理结果；请核对原目录"
+			}
+			return write()
+		}
+		op.Status, op.Phase, op.Message = "running", "", "暂未读到原节点安装任务；连接恢复后按原编号查询，不会重发"
+		if op.TaskID == "" {
+			op.Status = "queued"
+		}
 		return write()
 	}
 	if !applyMinecraftModResult(&op, result) {

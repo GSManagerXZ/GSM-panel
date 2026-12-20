@@ -100,7 +100,7 @@ func TestEnvironmentUninstallJavaRequiresGuardAndConfirmsAbsence(t *testing.T) {
 	for _, tc := range []struct {
 		listed, malformed bool
 		phase             string
-	}{{true, false, "needsReview"}, {false, true, "needsReview"}, {false, false, "succeeded"}} {
+	}{{true, false, "running"}, {false, true, "running"}, {false, false, "succeeded"}} {
 		listed, malformed = tc.listed, tc.malformed
 		row, err := db.EnvironmentOperation(ctx, req)
 		if err != nil {
@@ -187,9 +187,9 @@ func TestEnvironmentRemoveImageBindsConfirmedIDAndRequiresCompleteList(t *testin
 		phase     string
 	}{
 		{otherTag, true, "needsReview"},
-		{listed, false, "needsReview"},
-		{[]any{map[string]any{"id": expected, "tags": []any{"index.docker.io/" + image.Reference}}}, false, "needsReview"},
-		{[]any{map[string]any{"id": expected}}, false, "needsReview"},
+		{listed, false, "running"},
+		{[]any{map[string]any{"id": expected, "tags": []any{"index.docker.io/" + image.Reference}}}, false, "running"},
+		{[]any{map[string]any{"id": expected}}, false, "running"},
 		{otherTag, false, "succeeded"},
 	} {
 		listed, uncertain = tc.images, tc.uncertain

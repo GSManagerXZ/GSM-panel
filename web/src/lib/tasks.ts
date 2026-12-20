@@ -13,6 +13,9 @@ export type TaskStreamEvent =
 
 export const TASKS_STREAM_SUBPROTOCOL = 'gsm-tasks-v1';
 
+/** 任务占用解除后通知当前挂载的领域页面重新读取；只触发读取，不重放任何业务操作 */
+export const TASKS_RELEASED_EVENT = 'gsm:tasks-released';
+
 /** 构造同源 WebSocket 地址；HTTP -> ws，HTTPS -> wss，保持同主机与端口 */
 export function tasksStreamUrl(scope: TaskScope, pageHref: string): string {
   const url = new URL('/api/v1/tasks/stream', pageHref);
@@ -56,6 +59,7 @@ function readTaskSummary(raw: unknown): TaskSummary | null {
     updatedAt: raw.updatedAt,
     startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : undefined,
     finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : undefined,
+    ...(typeof raw.releaseSupported === 'boolean' ? { releaseSupported: raw.releaseSupported } : {}),
   };
 }
 
@@ -129,7 +133,7 @@ export interface TaskNotificationSpec {
 
 /**
  * 单台实例的开启/停止/重启/立即终止：执行很快，实例页已在终态给出唯一一条结果提示，
- * 全局通知不再重复弹出「已加入」与「已完成」。失败与待核查仍照常提醒。
+ * 全局通知不再重复弹出「已加入」与「已完成」。失败与已中断仍照常提醒。
  */
 const QUIET_SUCCESS_TASK_TYPES: ReadonlySet<string> = new Set([
   'instance.start',
@@ -178,7 +182,7 @@ const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'minecraft.mod.install': 'Minecraft 模组与插件安装',
 };
 
-/** 排队中只是等待，不需要注意；已中断没有跑完，用琥珀色提示可能需要核对 */
+/** 排队中只是等待，不需要注意；已中断没有跑完，用通用「已中断」口径和琥珀色提示 */
 export function taskStatusMeta(status: string): TaskStatusMeta {
   switch (status) {
     case 'queued':
@@ -190,7 +194,7 @@ export function taskStatusMeta(status: string): TaskStatusMeta {
     case 'failed':
       return { label: '失败', tone: 'red' };
     case 'interrupted':
-      return { label: '待核查', tone: 'amber' };
+      return { label: '已中断', tone: 'amber' };
     default: {
       const trimmed = status.trim();
       return { label: trimmed === '' ? '未返回' : trimmed, tone: 'grey' };
@@ -200,6 +204,43 @@ export function taskStatusMeta(status: string): TaskStatusMeta {
 
 export function isActiveTaskStatus(status: string): boolean {
   return status === 'queued' || status === 'running';
+}
+
+/** 仅超级管理、且后端明确声明支持解除占用的业务任务展示入口 */
+export function releaseOccupancyAllowed(
+  task: Pick<TaskSummary, 'releaseSupported'> | null | undefined,
+  isAdmin: boolean,
+): boolean {
+  return isAdmin && task?.releaseSupported === true;
+}
+
+/** 解除占用回执必须属于原任务（编号与类型不变）且有明确状态 */
+export function releaseReceiptMatches(
+  original: Pick<TaskSummary, 'id' | 'type'>,
+  updated: Pick<TaskSummary, 'id' | 'type' | 'status'>,
+): boolean {
+  return (
+    updated.id === original.id &&
+    updated.type === original.type &&
+    typeof updated.status === 'string' &&
+    updated.status.trim() !== ''
+  );
+}
+
+export type ReleaseFailureKind = 'rejected' | 'uncertain';
+
+/**
+ * 解除占用失败的分类：明确 4xx（除超时/限流）是未执行；网络失败、超时、5xx、429
+ * 都可能已生效，界面不能据此自动重发，只能刷新任务中心核对。
+ */
+export function classifyReleaseFailure(status: number): ReleaseFailureKind {
+  return Number.isInteger(status) &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 429
+    ? 'rejected'
+    : 'uncertain';
 }
 
 type FormatBytes = (bytes: number) => string;
@@ -325,12 +366,12 @@ export function taskOwnerLabel(task: TaskSummary): string {
 }
 
 /**
- * error 字段同时承载失败与中断摘要：失败用「失败原因」，面板重启或结果未证实的
- * 不确定状态用「核查说明」并配警告色，其余情况按通用错误信息处理。
+ * error 字段同时承载失败与中断摘要：失败用「失败原因」，中断用「中断说明」并配警告色，
+ * 其余情况按通用错误信息处理。任务卡不替业务回执推断是否仍有待核查风险。
  */
 export function taskErrorMeta(status: string): { title: string; warning: boolean } {
   if (status === 'interrupted') {
-    return { title: '核查说明', warning: true };
+    return { title: '中断说明', warning: true };
   }
   if (status === 'failed') {
     return { title: '失败原因', warning: false };
@@ -388,7 +429,7 @@ export function isNodeUpgradeTaskType(type: string): boolean {
 
 /**
  * 任务详情是否提供「前往升级页续传」：
- * 只对本人创建、仍在排队/运行或待核查的节点任务显示；「全部任务」里其他管理员的卡不诱导续传，
+ * 只对本人创建、仍在排队/运行或已中断的节点任务显示；「全部任务」里其他管理员的卡不诱导续传，
  * 已完成或失败的节点卡也不再提示续传（对应节点工作已结束，其他节点在升级页的在途列表里处理）。
  */
 export function canResumeNodeUpgradeTask(task: TaskSummary, username: string): boolean {
@@ -558,7 +599,7 @@ export function mergeTaskPage(existing: TaskSummary[], older: TaskSummary[]): Ta
 /**
  * 判定某次任务状态变化是否需要触发全局 Semi Toast：
  * - 新任务入队/运行：触发 info「已加入异步任务」；
- * - 首次到达成功/失败/待核查（或从旧状态迁移至这些终态）：分别触发 success / error / warning；
+ * - 首次到达成功/失败/已中断（或从旧状态迁移至这些状态）：分别触发 success / error / warning；
  * - queued -> running 或仅进度递增不重复弹窗，避免打扰。
  */
 export function classifyTaskNotification(
@@ -603,7 +644,7 @@ export function classifyTaskNotification(
       case 'interrupted':
         return {
           level: 'warning',
-          title: '异步任务待核查',
+          title: '异步任务已中断',
           detail: error === '' ? title : `${title}：${error}`,
           duration: 6,
         };
@@ -634,7 +675,7 @@ export function classifyTaskNotification(
     case 'interrupted':
       return {
         level: 'warning',
-        title: '异步任务待核查',
+        title: '异步任务已中断',
         detail: error === '' ? title : `${title}：${error}`,
         duration: 6,
       };

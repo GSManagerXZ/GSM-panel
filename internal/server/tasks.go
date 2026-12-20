@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -31,13 +32,16 @@ type taskStreamFrame struct {
 	Message        string            `json:"message,omitempty"`
 }
 
-func toAPITaskSummary(task store.Task) api.TaskSummary {
+func toAPITaskSummary(task store.Task, admin bool) api.TaskSummary {
 	item := api.TaskSummary{
 		Id: task.ID, OwnerId: task.OwnerID, Username: task.Username, Type: task.Type, Title: task.Title,
 		Status: api.TaskStatus(task.Status), Progress: task.Progress, Message: task.Message, Error: task.Error,
 		CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt,
 	}
 	item.StartedAt, item.FinishedAt = task.StartedAt, task.FinishedAt
+	if admin && task.ReleaseSupported {
+		item.ReleaseSupported = new(true)
+	}
 	return item
 }
 
@@ -92,9 +96,80 @@ func (s *Server) ListTasks(c *gin.Context, params api.ListTasksParams) {
 		page.NextBefore = &nextBefore
 	}
 	for _, task := range tasks {
-		page.Items = append(page.Items, toAPITaskSummary(task))
+		page.Items = append(page.Items, toAPITaskSummary(task, user.Role == "admin"))
 	}
 	c.JSON(http.StatusOK, page)
+}
+
+func (s *Server) ReleaseTask(c *gin.Context, taskID int64) {
+	actor, ok := s.admin(c)
+	if !ok || !s.sameOrigin(c) {
+		return
+	}
+	if taskID < 1 {
+		writeError(c, http.StatusBadRequest, "任务编号须为正整数，请核对原编号")
+		return
+	}
+	s.releaseTask(c, actor, taskID, "")
+}
+
+func (s *Server) ReleaseTaskOperation(c *gin.Context) {
+	actor, ok := s.admin(c)
+	if !ok || !s.sameOrigin(c) {
+		return
+	}
+	var body api.ReleaseTaskOperationJSONRequestBody
+	if !bindJSON(c, &body) {
+		return
+	}
+	validID := func(id string) bool {
+		return id != "" && len(id) <= 128 && strings.IndexFunc(id, func(r rune) bool { return r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) }) == -1
+	}
+	if !body.Kind.Valid() || !validID(body.OperationId) || (body.Kind == "node-upgrade") != (body.NodeId != nil) || body.NodeId != nil && !validID(*body.NodeId) {
+		writeError(c, http.StatusBadRequest, "请提供原业务类型、原操作编号；节点升级还必须提供原节点编号")
+		return
+	}
+	key := string(body.Kind) + ":" + body.OperationId
+	if body.NodeId != nil {
+		key += ":" + *body.NodeId
+	}
+	s.releaseTask(c, actor, 0, key)
+}
+
+func (s *Server) releaseTask(c *gin.Context, actor store.User, taskID int64, key string) {
+	started := time.Now()
+	task, target, changed, err := s.Store.ReleaseTask(c.Request.Context(), taskID, key)
+	label := "解除面板任务占用"
+	if task.Title != "" {
+		label += "：「" + task.Title + "」"
+	}
+	switch {
+	case errors.Is(err, store.ErrTaskNotFound):
+		writeError(c, http.StatusNotFound, "未找到原任务或活动占用，请核对原业务编号和状态")
+	case errors.Is(err, store.ErrTaskReleaseUnsupported):
+		writeError(c, http.StatusConflict, "这条任务没有可解除的面板业务占用，请核对原业务状态")
+	case err != nil:
+		if s.Logger != nil {
+			s.Logger.Error("保存面板任务解除结果失败", "taskId", taskID, "error", err)
+		}
+		writeError(c, http.StatusInternalServerError, "保存解除占用结果失败，可用原编号刷新或重试")
+		if target == "" {
+			target = strconv.FormatInt(taskID, 10)
+		}
+		s.recordOperation(c, actor, started, "releaseTask", label, target, "failure")
+	default:
+		if changed && s.Instances != nil {
+			s.Instances.NotifyAccessChange()
+		}
+		if taskID == 0 {
+			c.Status(http.StatusNoContent)
+		} else {
+			c.JSON(http.StatusOK, toAPITaskSummary(task, true))
+		}
+		if changed {
+			s.recordOperation(c, actor, started, "releaseTask", label, target, "success")
+		}
+	}
 }
 
 func (s *Server) ForceCancelTask(c *gin.Context, taskID int64) {
@@ -212,7 +287,7 @@ func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 		snapshot.NextBefore = &nextBefore
 	}
 	for _, task := range initial {
-		snapshot.Items = append(snapshot.Items, toAPITaskSummary(task))
+		snapshot.Items = append(snapshot.Items, toAPITaskSummary(task, user.Role == "admin"))
 	}
 	if err := writeFrame(snapshot); err != nil {
 		return
@@ -244,7 +319,7 @@ func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 			}
 			frame := taskStreamFrame{Type: "removed", TaskID: task.ID}
 			if !task.Removed {
-				summary := toAPITaskSummary(task)
+				summary := toAPITaskSummary(task, user.Role == "admin")
 				frame = taskStreamFrame{Type: "task", Task: &summary, RetainedFromID: task.RetainedFromID}
 			}
 			if err := writeFrame(frame); err != nil {

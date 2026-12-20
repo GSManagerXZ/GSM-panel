@@ -22,24 +22,29 @@ var (
 )
 
 type Task struct {
-	ID         int64
-	OwnerID    int64
-	Username   string
-	Type       string
-	Title      string
-	Status     string
-	Progress   int
-	Message    string
-	Error      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	StartedAt  *time.Time
-	FinishedAt *time.Time
+	ID               int64
+	OwnerID          int64
+	Username         string
+	Type             string
+	Title            string
+	Status           string
+	Progress         int
+	Message          string
+	Error            string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	StartedAt        *time.Time
+	FinishedAt       *time.Time
+	ReleaseSupported bool
 
 	// 只随实时通知携带；编号小于此值的同账号任务不再显示。
 	RetainedFromID int64
 	Removed        bool
 }
+
+const taskColumns = `t.id,t.owner_id,u.username,t.task_type,t.title,t.status,t.progress,t.message,t.error,
+ t.created_at_ns,t.updated_at_ns,t.started_at_ns,t.finished_at_ns,
+ EXISTS(SELECT 1 FROM panel_task_links l JOIN panel_task_release_candidates a ON a.external_key=l.external_key WHERE l.task_id=t.id)`
 
 func (s *Store) CreateTask(ctx context.Context, ownerID int64, taskType, title string) (Task, error) {
 	if ownerID < 1 {
@@ -242,9 +247,13 @@ func (s *Store) emitTask(ctx context.Context, task Task) {
 	if !task.Removed {
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
+		current, err := s.GetTask(readCtx, task.ID)
+		if err != nil {
+			return
+		}
+		task = current
 		var firstID sql.NullInt64
-		// 检查仍然存在，避免先提交的更新在移除通知之后到达。
-		err := s.db.QueryRowContext(readCtx, `SELECT `+taskHistoryFloor+` FROM users u WHERE u.id = ?
+		err = s.db.QueryRowContext(readCtx, `SELECT `+taskHistoryFloor+` FROM users u WHERE u.id = ?
  AND EXISTS (SELECT 1 FROM panel_tasks WHERE id = ? AND owner_id = u.id)`, taskHistoryLimit-1, task.OwnerID, task.ID).Scan(&firstID)
 		if err != nil || task.ID < firstID.Int64 {
 			return
@@ -279,9 +288,7 @@ func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
 	if id < 1 {
 		return Task{}, ErrTaskNotFound
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT t.id, t.owner_id, u.username, t.task_type, t.title, t.status, t.progress, t.message, t.error,
- t.created_at_ns, t.updated_at_ns, t.started_at_ns, t.finished_at_ns
-FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, id)
+	row := s.db.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, id)
 	task, err := scanTask(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, ErrTaskNotFound
@@ -377,6 +384,15 @@ func (s *Store) syncExternalTask(ctx context.Context, update ExternalTaskUpdate,
 	err = tx.QueryRowContext(ctx, `SELECT task_id FROM panel_task_links WHERE external_key = ?1
  UNION ALL SELECT 0 FROM panel_task_retired_links WHERE external_key = ?1 LIMIT 1`, key).Scan(&taskID)
 	created := errors.Is(err, sql.ErrNoRows)
+	if isReleaseKey(key) && (created || err == nil && taskID > 0) {
+		var released bool
+		if checkErr := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_task_releases WHERE external_key=?)`, key).Scan(&released); checkErr != nil {
+			return Task{}, checkErr
+		}
+		if released {
+			return Task{}, tx.Commit()
+		}
+	}
 	switch {
 	case err == nil && taskID == 0:
 		// 任务卡片已清理，业务回执仍须正常更新和提交。
@@ -424,9 +440,7 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			message = curMsg
 		}
 		if curTitle == title && curStatus == status && curProgress == progress && curMsg == message && curErr == errText {
-			task, readErr := scanTask(tx.QueryRowContext(ctx, `SELECT t.id, t.owner_id, u.username, t.task_type, t.title, t.status, t.progress, t.message, t.error,
- t.created_at_ns, t.updated_at_ns, t.started_at_ns, t.finished_at_ns
-FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, taskID))
+			task, readErr := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, taskID))
 			if readErr != nil {
 				return Task{}, readErr
 			}
@@ -452,9 +466,7 @@ FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, taskID))
 		}
 	}
 
-	task, err := scanTask(tx.QueryRowContext(ctx, `SELECT t.id, t.owner_id, u.username, t.task_type, t.title, t.status, t.progress, t.message, t.error,
- t.created_at_ns, t.updated_at_ns, t.started_at_ns, t.finished_at_ns
-FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, taskID))
+	task, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id = ?`, taskID))
 	if err != nil {
 		return Task{}, fmt.Errorf("读取同步后的异步任务失败：%w", err)
 	}
@@ -511,9 +523,7 @@ func (s *Store) ListTasks(ctx context.Context, ownerID, before int64, limit int)
 	if ownerID < 0 || before < 0 || limit < 1 || limit > 101 {
 		return nil, fmt.Errorf("查询面板任务失败：用户编号、游标或查询条数无效")
 	}
-	query := `SELECT t.id, t.owner_id, u.username, t.task_type, t.title, t.status, t.progress, t.message, t.error,
- t.created_at_ns, t.updated_at_ns, t.started_at_ns, t.finished_at_ns
-FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id >= COALESCE(` + taskHistoryFloor + `, 0)`
+	query := `SELECT ` + taskColumns + ` FROM panel_tasks t JOIN users u ON u.id = t.owner_id WHERE t.id >= COALESCE(` + taskHistoryFloor + `, 0)`
 	args := []any{taskHistoryLimit - 1}
 	if ownerID != 0 {
 		query += ` AND t.owner_id = ?`
@@ -607,7 +617,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var createdAt, updatedAt int64
 	var startedAt, finishedAt sql.NullInt64
 	if err := row.Scan(&task.ID, &task.OwnerID, &task.Username, &task.Type, &task.Title, &task.Status, &task.Progress,
-		&task.Message, &task.Error, &createdAt, &updatedAt, &startedAt, &finishedAt); err != nil {
+		&task.Message, &task.Error, &createdAt, &updatedAt, &startedAt, &finishedAt, &task.ReleaseSupported); err != nil {
 		return Task{}, err
 	}
 	task.CreatedAt = time.Unix(0, createdAt).UTC()

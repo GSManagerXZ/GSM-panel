@@ -130,6 +130,9 @@ export function inspectInstanceAnomaly(
     };
   }
 
+  // 后端会把普通电源/到期停机的存量 needsReview 投影为 running；
+  // 这里读到的 needsReview 只应是仍需人工核查的关键实例操作（创建、编辑、删除等），
+  // 即使节点离线也不隐藏该风险，也不把 failed 说成成功。
   if (opStatus === 'failed' || opStatus === 'needsReview') {
     return {
       instanceId: instance.id,

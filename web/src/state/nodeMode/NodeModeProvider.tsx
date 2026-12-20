@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiError } from '../../api/http';
+import { TASKS_RELEASED_EVENT } from '../../api/tasks';
 import { nodeModeApi, type PanelNodeMode, type PanelNodeModeView } from '../../api/nodeMode';
 import { nodesApi, type NodeRecord } from '../../api/nodes';
 import { messageOf } from '../../lib/format';
@@ -255,9 +256,11 @@ export function NodeModeProvider({ role, children }: { role: string; children: R
       }
     };
     window.addEventListener('storage', onStorage);
+    window.addEventListener(TASKS_RELEASED_EVENT, load);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener(TASKS_RELEASED_EVENT, load);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isAdmin, load]);

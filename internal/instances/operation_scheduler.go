@@ -147,7 +147,7 @@ func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
 				return nil
 			}
 		}
-		return s.applyPolled(ctx, op, i, instancewire.TaskResult{State: "succeeded", Result: map[string]any{"instanceId": op.RemoteID, "deleted": true}}, false)
+		return s.applyPolled(ctx, op, i, instancewire.TaskResult{State: "succeeded", Result: map[string]any{"instanceId": op.RemoteID, "deleted": true}}, powerUnobserved)
 	}
 	plugin := stepPlugin(op, step)
 	result, err := s.wire.Task(call, op.NodeID, plugin, step.Action, step.RequestID, step.TaskID)
@@ -163,17 +163,26 @@ func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
 			result.State, result.Result = "succeeded", out
 		}
 	}
-	observedExit := false
-	if op.ScheduleRunID == "" && (op.Provider == instancewire.Native || op.Provider == instancewire.Docker) && op.RunID != "" &&
-		(op.Action == "stop" || op.Action == "restart") && stoppingAction(step.Action) &&
-		(result.State == "unknown" || result.State == "succeeded" && !receivedStep(op, i, result.Result)) {
+	observation := powerUnobserved
+	if (isPower(op.Action) || op.Action == "expire") && (result.State == "unknown" || result.State == "succeeded" && !receivedStep(op, i, result.Result)) {
+		// 未取得任务编号时留出原提交窗口，避免在节点持久受理前收口。
+		pastSubmit := step.TaskID != "" || !s.now().Before(op.UpdatedAt.Add(time.Minute))
+		missing := status.Code(err) == codes.NotFound && !instancewire.NotDispatched(err) && pastSubmit
+		terminal := result.TerminalUnknown || result.State == "succeeded" || missing
 		// Docker 有未决控制时 instance.get 不报告退出；不能绕过节点保护。
 		read, done := context.WithTimeout(ctx, 6*time.Second)
 		p, e := s.wire.Get(read, op.NodeID, op.Provider, op.RemoteID)
 		done()
-		observedExit = e == nil && p.ID == op.RemoteID && p.RunID == op.RunID && p.RunMode == op.RunMode && stoppedState(p.State)
+		if e == nil && p.ID == op.RemoteID {
+			switch {
+			case manualPower(op) && stoppingAction(step.Action) && op.RunID != "" && p.RunID == op.RunID && p.RunMode == op.RunMode && stoppedState(p.State):
+				observation = powerOriginalExited
+			case terminal && (stoppedState(p.State) || p.State == "running" && p.RunID != ""):
+				observation = powerStable
+			}
+		}
 	}
-	return s.applyPolled(ctx, op, i, result, observedExit)
+	return s.applyPolled(ctx, op, i, result, observation)
 }
 
 func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int) error {
@@ -203,10 +212,10 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 	if op.Action == "delete" {
 		defer s.lock("dirs:" + r.NodeID)()
 		if !r.Deleting {
-			r.Deleting = true
-			if err = s.update(ctx, r); err != nil {
+			if err = s.db.SetInstanceDeleting(ctx, op.ID, r.NodeID, r.ID, true); err != nil {
 				return err
 			}
+			r.Deleting = true
 			s.changed()
 		}
 	}
@@ -448,12 +457,12 @@ func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) 
 			}
 			return s.rejectPending(persist, op, i, r, fmt.Sprintf("节点明确拒绝原动作（%s），未自动重试", status.Code(err)))
 		}
-		return s.setStepState(persist, op, i, opReview, "回执不明；仅按原编号核对，不会重新派发")
+		return s.waitOperationReceipt(persist, op, i, "尚未收到回执；按原编号核对，不会重新派发")
 	}
 	switch step.Action {
 	case forceAction:
 		if !truth(out, "accepted") {
-			return s.setStepState(persist, op, i, opReview, "立即终止回执不明；仅核对原停止任务，不会重发")
+			return s.waitOperationReceipt(persist, op, i, "立即终止回执未确认；仅核对原停止任务，不会重发")
 		}
 		return s.setStepState(persist, op, i, opRunning, "原代次立即终止已受理，等待原停止任务证明退出")
 	case deleteNative:
@@ -463,7 +472,7 @@ func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) 
 		return s.setStepState(persist, op, i, opReview, "删除定义回执不符；只查询原实例是否仍存在，不会重发")
 	default:
 		if taskID == "" {
-			return s.setStepState(persist, op, i, opReview, "未获任务编号；只按原提交编号查询，不会重发")
+			return s.waitOperationReceipt(persist, op, i, "未获任务编号；只按原提交编号查询，不会重发")
 		}
 		step.TaskID = taskID
 		return s.setStepState(persist, op, i, opRunning, "已受理持久任务，等待核对原任务结果")
@@ -490,6 +499,9 @@ func (s *Service) awaitStep(ctx context.Context, op *operationRecord, i int, msg
 	if op.ScheduleRunID != "" {
 		return s.setStepState(ctx, op, i, opFailed, msg+"；本轮已结束，节点恢复后不补发")
 	}
+	if manualPower(*op) {
+		return s.setStepState(ctx, op, i, opFailed, msg+"；本次操作结束，节点恢复后可以重新操作")
+	}
 	if canRecheckCleanup(*op, i) {
 		msg += "；清理步骤尚未派发，保留关联并按原清单复核，不更换目标或授权"
 		retryAt := s.now().UTC().Add(cleanupRetryInterval)
@@ -498,6 +510,18 @@ func (s *Service) awaitStep(ctx context.Context, op *operationRecord, i int, msg
 		return s.recordOperationState(ctx, op, opReview, msg)
 	}
 	return s.setStepState(ctx, op, i, opPending, msg)
+}
+
+func manualPower(op operationRecord) bool {
+	return op.ScheduleRunID == "" && isPower(op.Action)
+}
+
+func (s *Service) waitOperationReceipt(ctx context.Context, op *operationRecord, i int, msg string) error {
+	state := opReview
+	if manualPower(*op) {
+		state = opRunning
+	}
+	return s.setStepState(ctx, op, i, state, msg)
 }
 
 func (s *Service) setStepState(ctx context.Context, op *operationRecord, i int, state, msg string) error {
@@ -534,8 +558,7 @@ func (s *Service) rejectPending(ctx context.Context, op *operationRecord, i int,
 		return s.setStepState(ctx, op, i, opReview, msg+"；已保留尚未清理的对象与原任务编号")
 	}
 	if op.Action == "delete" && r.Deleting {
-		r.Deleting = false
-		if err := s.update(ctx, r); err != nil {
+		if err := s.db.SetInstanceDeleting(ctx, op.ID, r.NodeID, r.ID, false); err != nil {
 			return err
 		}
 		s.changed()
@@ -545,8 +568,11 @@ func (s *Service) rejectPending(ctx context.Context, op *operationRecord, i int,
 
 func (s *Service) reconcileForce(ctx context.Context, op *operationRecord, i int) error {
 	parent, err := s.readOperation(ctx, op.OriginalOperationID)
+	if errors.Is(err, ErrNotFound) {
+		return s.setStepState(ctx, op, i, opFailed, "原停止操作已无法查证，不能确认立即终止的结果；请刷新实例状态")
+	}
 	if err != nil {
-		return s.setStepState(ctx, op, i, opReview, "无法核实原停止任务，立即终止不会重发")
+		return err
 	}
 	if parent.RunID == op.RunID && parent.StopMode == "forced" {
 		return s.confirmStep(ctx, op, i, "原停止任务已证明同代次被立即终止")
@@ -557,7 +583,15 @@ func (s *Service) reconcileForce(ctx context.Context, op *operationRecord, i int
 	return nil
 }
 
-func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int, result instancewire.TaskResult, observedExit bool) error {
+type powerObservation int
+
+const (
+	powerUnobserved powerObservation = iota
+	powerOriginalExited
+	powerStable
+)
+
+func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int, result instancewire.TaskResult, observation powerObservation) error {
 	defer s.lock(before.InstanceID)()
 	op, err := s.readOperation(ctx, before.ID)
 	if err != nil {
@@ -573,12 +607,15 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 			return err
 		}
 	}
-	if observedExit {
+	if observation != powerUnobserved {
 		r, err := s.load(ctx, op.InstanceID)
 		if err != nil {
 			return err
 		}
 		if r.NodeID == op.NodeID && r.Provider == op.Provider && r.RemoteID == op.RemoteID {
+			if observation == powerStable {
+				return s.setStepState(ctx, &op, i, opFailed, "原任务已无法确认，节点已报告当前运行状态；未重发或继续后续步骤，请刷新后操作")
+			}
 			msg := "已核实节点报告原运行已退出；原停止任务回执未确认，未重发停止"
 			if op.Action == "restart" {
 				return s.setStepState(ctx, &op, i, opFailed, msg+"，已取消后续启动；可手动开启")
@@ -591,7 +628,7 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		return s.setStepState(ctx, &op, i, opRunning, "正在核对原持久任务，未视为完成")
 	case "succeeded":
 		if !receivedStep(op, i, result.Result) {
-			return s.setStepState(ctx, &op, i, opReview, "原任务回执与清单对象、原代次或退出结果不符，未继续操作")
+			return s.waitOperationReceipt(ctx, &op, i, "原任务回执与清单对象、原代次或退出结果不符，未继续操作")
 		}
 		if stoppingAction(st.Action) {
 			op.StopMode = str(result.Result, "stopMode")
@@ -617,7 +654,7 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		}
 		return s.rejectPending(ctx, &op, i, r, msg)
 	default:
-		return s.setStepState(ctx, &op, i, opReview, operationTaskDiagnostic(op.Provider, st.Action, result.Message)+"未取得原任务确定回执；继续按原编号核对，不会重发")
+		return s.waitOperationReceipt(ctx, &op, i, operationTaskDiagnostic(op.Provider, st.Action, result.Message)+"未取得原任务确定回执；继续按原编号核对，不会重发")
 	}
 }
 

@@ -1117,6 +1117,61 @@ export function hasActiveOperations(operations: EnvironmentOperation[] | undefin
 }
 
 /**
+ * 需要页面继续只读查询的状态：进行中，以及后端仍会按原编号对账的待核查
+ * （目前只在结果不明的关键卸载上保留）。待核查不是「完成」，页面不能停止刷新。
+ */
+const POLLING_PHASES = ['pending', 'running', 'needsReview'];
+
+export function needsEnvironmentPolling(operations: EnvironmentOperation[] | undefined): boolean {
+  return (operations ?? []).some((item) => POLLING_PHASES.includes((item.phase ?? '').trim()));
+}
+
+export interface RetainedEnvironmentRequest {
+  key?: string;
+  requestId: string;
+  /**
+   * 原操作编号。环境 POST 的 requestId 就是服务端持久化的操作编号，
+   * 提交回执丢失时也能按 requestId 精确找到同一操作；此处只记录已经从快照核实的编号。
+   */
+  operationId?: string;
+}
+
+/** 按原操作编号查找；回执丢失尚未见到的操作按 requestId（即服务端操作编号）精确匹配。 */
+export function retainedEnvironmentOperation(
+  pending: Pick<RetainedEnvironmentRequest, 'operationId' | 'requestId'>,
+  operations: EnvironmentOperation[] | undefined,
+): EnvironmentOperation | undefined {
+  const id = ((pending.operationId ?? '').trim() || (pending.requestId ?? '').trim());
+  if (id === '') {
+    return undefined;
+  }
+  return (operations ?? []).find((item) => (item.operationId ?? '').trim() === id);
+}
+
+/**
+ * 本地保留的请求号何时可以释放。
+ * - 在快照中看到同一原操作且已到确定终态（succeeded/failed/cancelled）立即释放；
+ * - 已确认过原操作编号（提交回执给出，或回执丢失后曾在可信快照中见到同一编号），
+ *   之后完成的可信快照里已找不到它，说明不再占用目标，可释放；
+ * - 回执丢失且从未见到该编号：即使新快照暂时没有它也不能释放，原 POST 的预检/派发
+ *   仍可能随后到达；必须保留原号给同一意图的显式重试。needsReview 代表后端仍会按原编号
+ *   对账收口，不能当成终态释放请求号。
+ */
+export function retainedEnvironmentRequestCleared(input: {
+  pending: RetainedEnvironmentRequest;
+  operations: EnvironmentOperation[] | undefined;
+  /** 是否已拿到这次提交之后完成、属于当前节点与工作区的可信环境快照 */
+  snapshotReady: boolean;
+}): boolean {
+  const found = retainedEnvironmentOperation(input.pending, input.operations);
+  if (found !== undefined) {
+    return isSettledEnvironmentPhase(found.phase);
+  }
+  const confirmedId = (input.pending.operationId ?? '').trim();
+  return confirmedId !== '' && input.snapshotReady;
+}
+
+/**
  * 只有属于当前工作区（节点 + 模式/目标指纹）的那份快照才可用于展示与写入。
  * 同一节点 ID 从显式多节点切到正式单节点/预览的那一帧仍指向旧工作区，
  * 此时不给旧能力与旧错误，按「读取中」呈现。

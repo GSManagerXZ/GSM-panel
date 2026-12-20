@@ -32,6 +32,7 @@ import type { UpgradeStepBarStatus } from '../../lib/systemUpgradeFlow';
 import { verifyFileSha256 } from '../../lib/systemUpgradeHash';
 import {
   FILE_COMPONENTS_ID,
+  NODE_BATCH_POLL_MS,
   NODE_UPLOAD_TIMEOUT_MS,
   clearNodeBatch,
   clearNodeSubmission,
@@ -274,12 +275,14 @@ function PendingSubmissionReconcile({
     [onBatchResolved],
   );
 
-  const checkServer = useCallback(async () => {
+  const checkServer = useCallback(async (quiet = false) => {
     if (busyRef.current) {
       return;
     }
     busyRef.current = true;
-    setChecking(true);
+    if (!quiet) {
+      setChecking(true);
+    }
     try {
       const batches = await listNodeApplications();
       const matched = findBatchForSubmission(batches, submission);
@@ -287,17 +290,33 @@ function PendingSubmissionReconcile({
         adoptBatch(matched);
         return;
       }
-      setErrorText('暂未查到该确认编号对应的批次，可刷新核对。');
+      if (!quiet) {
+        setErrorText('暂未查到该确认编号对应的批次，可刷新核对。');
+      }
     } catch (error: unknown) {
-      setErrorText(messageOf(error));
+      if (!quiet) {
+        setErrorText(messageOf(error));
+      }
     } finally {
       busyRef.current = false;
-      setChecking(false);
+      if (!quiet) {
+        setChecking(false);
+      }
     }
   }, [adoptBatch, submission]);
 
   useEffect(() => {
     void checkServer();
+  }, [checkServer]);
+
+  // 确认回执丢失后，页面可见时按原确认编号只读核对批次列表；只查原编号是否已生成，不重发确认请求
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkServer(true);
+      }
+    }, NODE_BATCH_POLL_MS);
+    return () => window.clearInterval(timer);
   }, [checkServer]);
 
   const retrySameConfirmation = useCallback(async () => {
@@ -348,7 +367,7 @@ function PendingSubmissionReconcile({
             核对提交中
           </Tag>
         </div>
-        <Button size="small" icon={<IconRefresh />} loading={checking} onClick={checkServer}>
+        <Button size="small" icon={<IconRefresh />} loading={checking} onClick={() => void checkServer()}>
           刷新核对
         </Button>
       </div>

@@ -74,6 +74,7 @@ type operation struct {
 	Digests                                                 []string `json:",omitempty"`
 	ChallengeTried                                          bool     `json:",omitempty"`
 	StartedAt                                               time.Time
+	VerifyUntil                                             *time.Time `json:",omitempty"`
 }
 
 func readOperation(r store.EnvironmentOperation) (op operation, err error) {
@@ -295,11 +296,18 @@ func (s *Service) operate(ctx context.Context, actor store.User, ip, node, id st
 	} else if err != nil && instancewire.DefiniteRejection(err) {
 		op.Phase, op.Error, op.Message = "failed", "节点未受理操作，请检查连接和插件状态后重试", ""
 	} else {
-		op.Phase, op.Error, op.Message = "needsReview", "未收到可信受理结果，正在核对原操作，请勿重发", ""
+		op.Message = "尚未收到节点受理回执；将按原编号查询，不会重发"
 	}
 	if err := s.save(persist, &row, op, time.Now()); err != nil {
+		if errors.Is(err, store.ErrEnvironmentClaim) {
+			if current, readErr := s.db.EnvironmentOperation(persist, id); readErr == nil && current.Terminal {
+				if saved, decodeErr := readOperation(current); decodeErr == nil {
+					return saved.Operation, nil
+				}
+			}
+		}
 		s.logger.Error("环境任务回执保存失败，保留原请求号等待恢复", "operationId", id)
-		op.Phase, op.Error, op.Message = "needsReview", "原节点结果尚未保存，正在按原请求号核对，请勿重发", ""
+		op.Phase, op.Error, op.Message = "pending", "", "原回执尚未保存；将按原编号查询，不会重发"
 	}
 	return op.Operation, nil
 }

@@ -124,6 +124,17 @@ func (s *Store) WriteInstanceOperation(ctx context.Context, id, node, instance, 
 	}
 	return nodeChanged(r, err, sql.ErrNoRows)
 }
+
+func (s *Store) SetInstanceDeleting(ctx context.Context, id, node, instance string, deleting bool) error {
+	flag := "false"
+	if deleting {
+		flag = "true"
+	}
+	r, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.deleting',json(?)) AS BLOB)
+ WHERE id=? AND node_id=? AND EXISTS(SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`, flag, instance, node, id, node, instance)
+	return nodeChanged(r, err, sql.ErrNoRows)
+}
+
 func (s *Store) InstanceOperation(ctx context.Context, id string) (b []byte, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT data FROM panel_instance_operations WHERE id=?`, id).Scan(&b)
 	return

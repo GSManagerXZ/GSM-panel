@@ -86,6 +86,9 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		}
 	}
 	if err != nil {
+		if status.Code(err) != codes.NotFound && !errors.Is(err, instancewire.ErrRegistrationChanged) {
+			return fail("savingInstance", "尚未读到原实例保存回执；按原编号核对，不重新创建")
+		}
 		return fail("needsReview", "游戏下载已完成，实例保存结果未知；只核查原编号，不重新创建")
 	}
 	if !steamMatchesSaved(op, snap) {

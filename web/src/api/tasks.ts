@@ -3,6 +3,7 @@
  * - 列表分页：GET /api/v1/tasks?scope=mine|all&before=<id>&limit=50
  * - 实时流：GET /api/v1/tasks/stream?scope=mine|all（WebSocket 子协议 gsm-tasks-v1）
  * - 强制取消：POST /api/v1/tasks/{taskId}/force-cancel（仅移除面板任务记录）
+ * - 解除占用：POST /api/v1/tasks/{taskId}/release（无请求体，只解除面板占用并保留原任务卡）
  */
 import { requestJson } from './http';
 
@@ -28,6 +29,8 @@ export interface TaskSummary {
   updatedAt: string;
   startedAt?: string;
   finishedAt?: string;
+  /** 后端声明该业务任务支持超级管理手动解除占用；省略或 false 不显示入口 */
+  releaseSupported?: boolean;
 }
 
 export interface TaskPage {
@@ -48,6 +51,7 @@ export const TASK_PAGE_LIMIT = 50;
 
 export {
   parseTaskStreamEvent,
+  TASKS_RELEASED_EVENT,
   TASKS_STREAM_SUBPROTOCOL,
   tasksStreamUrl,
   type TaskStreamEvent,
@@ -73,6 +77,18 @@ export const taskApi = {
     return requestJson<void>(`/api/v1/tasks/${taskId}/force-cancel`, {
       method: 'POST',
       body: JSON.stringify({ confirmedBug: true }),
+    });
+  },
+  /**
+   * 解除占用：无请求体；返回更新后的原任务条目（实际释放时为 interrupted，
+   * 已自然结束时可能返回现状）。只提交一次，失败不自动重发。
+   */
+  releaseTask: (taskId: number) => {
+    if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+      return Promise.reject(new Error('任务编号无效，未提交解除占用请求'));
+    }
+    return requestJson<TaskSummary>(`/api/v1/tasks/${taskId}/release`, {
+      method: 'POST',
     });
   },
 };

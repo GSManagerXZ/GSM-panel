@@ -7,6 +7,7 @@ import {
   type MultiNodeResourceEntry,
 } from '../../components/nodeResources/useMultiNodeResources';
 import { messageOf } from '../../lib/format';
+import { TASKS_RELEASED_EVENT } from '../../api/tasks';
 import {
   collectAdminHealth,
   collectUserHealth,
@@ -313,6 +314,16 @@ export function useDashboardData({
       resources.refreshAll();
     }
   }, [isAdmin, pollNodeResources, resources]);
+
+  // 任务占用解除后，当前概览挂载时就只读刷新可用的实例、插件与资源视图
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onReleased = () => refreshAll();
+    window.addEventListener(TASKS_RELEASED_EVENT, onReleased);
+    return () => window.removeEventListener(TASKS_RELEASED_EVENT, onReleased);
+  }, [refreshAll]);
 
   return {
     instances: scopedInstances,

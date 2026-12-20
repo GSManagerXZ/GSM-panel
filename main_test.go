@@ -434,8 +434,8 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 			{"deployMinecraftBedrockServer", ordinaryKey.Key, "httpStatus:403", submit},
 			{"getMinecraftBedrockEnvironment", adminKey.Key, "imageId:sha256:" + strings.Repeat("a", 64), query},
 			{"getMinecraftBedrockCatalog", adminKey.Key, "serverVersion:1.21.93.1", query},
-			{"deployMinecraftBedrockServer", adminKey.Key, "phase:needsReview", submit},
-			{"getMinecraftOperation", adminKey.Key, "phase:needsReview", lookup},
+			{"deployMinecraftBedrockServer", adminKey.Key, "phase:pending", submit},
+			{"getMinecraftOperation", adminKey.Key, "phase:pending", lookup},
 		} {
 			status, result := call(tc.key, 220+i, tc.tool, tc.args)
 			if status != http.StatusOK || !strings.Contains(fmt.Sprint(result), tc.want) {
@@ -759,6 +759,39 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}
 	if page := toolCall(adminKey.Key, "listMyAudit", map[string]any{"query": map[string]int{"limit": 1}}, 200); !strings.Contains(fmt.Sprint(page), "强制取消面板任务：「"+card.Title+"」") {
 		t.Fatal("MCP 未返回已移除任务的操作审计：", page)
+	}
+	operationID := "release-fixture"
+	if err := data.WriteInstanceOperation(t.Context(), operationID, instance.NodeID, instance.ID, "needsReview", []byte(`{"status":"needsReview","action":"restart","steps":[{"taskId":"原节点任务"}]}`), true); err != nil {
+		t.Fatal(err)
+	}
+	rack, err := data.SyncExternalTask(t.Context(), store.ExternalTaskUpdate{ExternalKey: "instance-op:" + operationID, OwnerID: ordinaryUser.ID, TaskType: "instance.restart", Title: "离线重启回执", Status: "interrupted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseArgs := map[string]any{"pathParams": map[string]string{"taskId": fmt.Sprint(rack.ID)}}
+	toolCall(ordinaryKey.Key, "releaseTask", releaseArgs, 403)
+	lookup := map[string]any{"query": map[string]any{"scope": "all", "limit": 1, "before": rack.ID + 1}}
+	if page := toolCall(adminKey.Key, "listTasks", lookup, 200); page["items"].([]any)[0].(map[string]any)["releaseSupported"] != true {
+		t.Fatal("原任务应可解除：", page)
+	}
+	if got := toolCall(adminKey.Key, "releaseTask", releaseArgs, 200); got["id"] != float64(rack.ID) || got["status"] != "interrupted" || got["releaseSupported"] == true || !strings.Contains(fmt.Sprint(got["error"]), "结果未确认") {
+		t.Fatal("没有按原号确认解除：", got)
+	}
+	fallback := map[string]any{"body": map[string]any{"kind": "instance-op", "operationId": operationID}}
+	toolCall(ordinaryKey.Key, "releaseTaskOperation", fallback, 403)
+	toolCall(adminKey.Key, "releaseTaskOperation", fallback, 204)
+	if active, err := data.InstanceOperations(t.Context(), instance.ID, true); err != nil || len(active) != 0 {
+		t.Fatal("MCP 成功后原占用仍存在：", active, err)
+	}
+	if page := toolCall(adminKey.Key, "listMyAudit", map[string]any{"query": map[string]int{"limit": 2}}, 200); strings.Count(fmt.Sprint(page), "operationCode:releaseTask") != 1 {
+		t.Fatal("解除、查询或重复请求的审计不正确：", page)
+	}
+	entries, err = auditStore.List(t.Context(), admin.ID, 0, 1)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	if entry, err := auditStore.Get(t.Context(), entries[0].ID, admin.ID); err != nil || entry.TargetID != "instance-op:"+operationID || entry.Transport != "mcp" {
+		t.Fatal("未审计原业务目标：", entry, err)
 	}
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)

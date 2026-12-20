@@ -229,6 +229,45 @@ test('普通用户健康聚合只检查已分配实例，不依赖节点数据',
   assert.ok(inspectInstanceAnomaly(baseInstance({ operationStatus: 'needsReview' })));
 });
 
+test('节点离线不叠加普通在途操作，关键操作的待核查仍单独提示且不当作成功', () => {
+  const report = collectAdminHealth({
+    nodes: [
+      { id: 'node-off', name: '离线节点', endpoint: 'https://off:9443', status: 'offline', reason: '连接超时' },
+    ],
+    instances: [
+      // 普通电源操作在后端投影为运行中：只保留节点离线告警，不再叠一条待核查
+      baseInstance({
+        id: 'i-power',
+        nodeId: 'node-off',
+        operationId: 'op-power',
+        operationStatus: 'running',
+      }),
+      // 关键操作（编辑/删除/创建等）的待核查：节点离线时仍要显示风险，不能标成成功或藏掉
+      baseInstance({
+        id: 'i-critical',
+        nodeId: 'node-off',
+        name: '关键保存实例',
+        operationId: 'op-critical',
+        operationStatus: 'needsReview',
+      }),
+    ],
+    pluginsByNodeId: {},
+    pluginErrorsByNodeId: {},
+    resourcesByNodeId: {},
+    hasLoadError: false,
+  });
+  assert.equal(report.status, 'attention');
+  assert.equal(report.counts.nodeIssues, 1);
+  assert.equal(report.counts.instanceIssues, 1);
+  const critical = report.issues.find((item) => item.category === 'instance');
+  assert.match(critical.title, /最近操作待核查/);
+  assert.equal(critical.severity, 'warning');
+  assert.equal(
+    report.issues.some((item) => item.instanceId === 'i-power'),
+    false,
+  );
+});
+
 test('节点详情路由解析与编码：管理员可直达 #/nodes/{nodeId}，普通用户仍退回概览', () => {
   assert.equal(nodeHash('node-alpha'), '#/nodes/node-alpha');
   assert.equal(locationHash({ route: 'nodes', nodeId: 'node-alpha' }), '#/nodes/node-alpha');

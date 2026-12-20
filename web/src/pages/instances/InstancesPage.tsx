@@ -40,6 +40,7 @@ import {
   type InstanceStatusFilter,
   type InstanceSummary,
 } from '../../api/instances';
+import { TASKS_RELEASED_EVENT } from '../../api/tasks';
 import { InlineNotice } from '../../components/InlineNotice';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
@@ -55,6 +56,7 @@ import {
   applyPowerBlocks,
   blockPowerForOffline,
   isRunningState,
+  operationActive,
   operationDetailText,
   operationInFlight,
   powerActionLabel,
@@ -254,6 +256,39 @@ export function InstancesPage({
     ? pageInstances.filter((instance) => selectedIds.includes(instance.id))
     : [];
   const isAdmin = role === 'admin';
+
+  // 列表里有实例的操作仍在正常推进（普通暂断时后端保持在途）时，页面可见则只读刷新列表，
+  // 让终态与自动释放后的可派发状态自动显示；页面隐藏时暂停，不发送任何写请求。
+  const hasOngoingOnPage =
+    view === 'list' &&
+    isCurrentData &&
+    pageInstances.some(
+      (record) =>
+        record.status === 'normal' &&
+        record.operationId !== undefined &&
+        operationActive(record.operationStatus),
+    );
+  useEffect(() => {
+    if (!hasOngoingOnPage || resource.phase === 'loading') {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        reloadResource();
+      }
+    }, 4_000);
+    return () => window.clearInterval(timer);
+  }, [hasOngoingOnPage, reloadResource, resource.phase]);
+
+  // 任务中心解除占用后，保留当前筛选与选择，只读重读列表以更新可派发状态与操作标签
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onReleased = () => reloadResource();
+    window.addEventListener(TASKS_RELEASED_EVENT, onReleased);
+    return () => window.removeEventListener(TASKS_RELEASED_EVENT, onReleased);
+  }, [reloadResource]);
 
   useEffect(() => {
     unmountedRef.current = false;

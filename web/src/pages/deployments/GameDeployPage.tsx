@@ -6,6 +6,7 @@ import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
 import { useApiResource } from '../../hooks/useApiResource';
 import { nodesApi } from '../../api/nodes';
+import { TASKS_RELEASED_EVENT } from '../../api/tasks';
 import {
   gameDeploymentsApi,
   type DeployOperationView,
@@ -620,6 +621,18 @@ export function GameDeployPage({
       }
     }
   };
+  const refreshAllRef = useRef(refreshAll);
+  refreshAllRef.current = refreshAll;
+
+  // 任务中心解除占用后只读刷新当前部署工作区的节点、环境与目录选项
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onReleased = () => refreshAllRef.current();
+    window.addEventListener(TASKS_RELEASED_EVENT, onReleased);
+    return () => window.removeEventListener(TASKS_RELEASED_EVENT, onReleased);
+  }, []);
 
   const minecraftEnvironmentPanel =
     selectedNode === undefined ? null : (

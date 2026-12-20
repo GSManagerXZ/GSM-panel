@@ -230,7 +230,7 @@ func TestInstancePortsDockerBindingFailureRetainsCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := "driver failed programming external connectivity: Bind for 0.0.0.0:5200 failed: port is already allocated; runtimeArgs=not-for-panel"
-	if err := s.applyPolled(ctx, op, 0, instancewire.TaskResult{State: "failed", Message: engine}, false); err != nil {
+	if err := s.applyPolled(ctx, op, 0, instancewire.TaskResult{State: "failed", Message: engine}, powerUnobserved); err != nil {
 		t.Fatal(err)
 	}
 	view, err := s.Operation(ctx, a, op.ID)

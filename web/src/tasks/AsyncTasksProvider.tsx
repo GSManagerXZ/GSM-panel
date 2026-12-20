@@ -12,6 +12,7 @@ import { Toast } from '@douyinfe/semi-ui';
 import {
   parseTaskStreamEvent,
   TASK_PAGE_LIMIT,
+  TASKS_RELEASED_EVENT,
   taskApi,
   TASKS_STREAM_SUBPROTOCOL,
   tasksStreamUrl,
@@ -21,7 +22,7 @@ import {
 } from '../api/tasks';
 import { useSession } from '../auth/SessionProvider';
 import type { PanelRoute } from '../routes';
-import { useUpgradeBlockReason } from '../status/StatusProvider';
+import { useStatus, useUpgradeBlockReason } from '../status/StatusProvider';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { messageOf } from '../lib/format';
 import { showToastNotice } from '../lib/notify';
@@ -37,12 +38,16 @@ import {
   isRetainedTask,
   mergeConcurrentTaskUpdates,
   mergeTaskPage,
+  releaseOccupancyAllowed,
+  releaseReceiptMatches,
   retainedTaskDetail,
+  taskStatusMeta,
   upsertTaskList,
 } from '../lib/tasks';
 import type { ForceCancelCheckResult } from '../lib/tasks';
 import { AsyncTasksDrawer } from './AsyncTasksDrawer';
 import { ForceCancelTaskModal } from './ForceCancelTaskModal';
+import { ReleaseTaskModal } from './ReleaseTaskModal';
 import toastStyles from '../components/ToastNotice.module.css';
 
 export type TaskStreamState = 'connecting' | 'live' | 'reconnecting' | 'error';
@@ -72,7 +77,7 @@ const AsyncTasksContext = createContext<AsyncTasksContextValue | null>(null);
 /**
  * 全局异步任务状态中心：
  * - 登录态下自动建立 /api/v1/tasks/stream 实时连接，按需重连与分页加载；
- * - 新任务入队/运行、完成、失败、待核查时自动弹出 Semi Toast 全局提示（同一任务同一结果只提示一次）；
+ * - 新任务入队/运行、完成、失败、已中断时自动弹出 Semi Toast 全局提示（同一任务同一结果只提示一次）；
  * - 托管右侧 SideSheet 抽屉与任务详情弹窗，不打断当前页面操作。
  */
 export function AsyncTasksProvider({
@@ -84,6 +89,7 @@ export function AsyncTasksProvider({
   onNavigate?: (route: PanelRoute) => void;
 }) {
   const { state: sessionState } = useSession();
+  const { reload: reloadStatus } = useStatus();
   const user = sessionState.user;
   const isAdmin = user?.role === 'admin';
   const authenticated = sessionState.phase === 'authenticated' && user !== undefined;
@@ -98,6 +104,7 @@ export function AsyncTasksProvider({
   const [loadingMore, setLoadingMore] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [forceCancelTarget, setForceCancelTarget] = useState<TaskSummary | null>(null);
+  const [releaseTarget, setReleaseTarget] = useState<TaskSummary | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<{
     id: number;
     fallback: TaskSummary;
@@ -115,6 +122,7 @@ export function AsyncTasksProvider({
   /** 已通过强制取消或实时 removed 帧确认移除的任务编号，防止迟到响应重新加回 */
   const removedTaskIdsRef = useRef<Set<number>>(new Set());
   const removingTaskIdRef = useRef<number | null>(null);
+  const releasingTaskIdRef = useRef<number | null>(null);
   /** 登录身份、角色或任务范围变化时递增；迟到的取消响应与只读核对不得修改新会话状态 */
   const viewEpochRef = useRef(0);
 
@@ -145,6 +153,26 @@ export function AsyncTasksProvider({
       return;
     }
     setForceCancelTarget(null);
+  }, []);
+
+  const requestReleaseOccupancy = useCallback(
+    (task: TaskSummary) => {
+      if (!releaseOccupancyAllowed(task, isAdmin)) {
+        return;
+      }
+      if (removedTaskIdsRef.current.has(task.id) || releasingTaskIdRef.current !== null) {
+        return;
+      }
+      setReleaseTarget(task);
+    },
+    [isAdmin],
+  );
+
+  const closeReleaseOccupancy = useCallback(() => {
+    if (releasingTaskIdRef.current !== null) {
+      return;
+    }
+    setReleaseTarget(null);
   }, []);
 
   const emitNotification = useCallback(
@@ -197,6 +225,7 @@ export function AsyncTasksProvider({
         source === 'self' || (source === 'stream' && removingTaskIdRef.current === taskId);
       setSelectedDetail((prev) => (prev !== null && prev.id === taskId ? null : prev));
       setForceCancelTarget((prev) => (prev !== null && prev.id === taskId ? null : prev));
+      setReleaseTarget((prev) => (prev !== null && prev.id === taskId ? null : prev));
       if (!alreadyRemoved) {
         removedTaskIdsRef.current.add(taskId);
         refreshUpdatesRef.current?.delete(taskId);
@@ -366,6 +395,18 @@ export function AsyncTasksProvider({
     [emitNotification],
   );
 
+  /** 解除占用只更新原任务卡（保留编号/类型/业务目标），不触发「已中断」之外的自动通知或移除 */
+  const applyReleasedTask = useCallback((updated: TaskSummary) => {
+    knownStatusRef.current.set(updated.id, updated.status);
+    refreshUpdatesRef.current?.set(updated.id, updated);
+    setTasks((current) =>
+      filterRemovedTasks(
+        filterRetainedTasks(upsertTaskList(current, updated), retentionRef.current),
+        removedTaskIdsRef.current,
+      ),
+    );
+  }, []);
+
   const setScope = useCallback(
     (next: TaskScope) => {
       if (!isAdmin || next === effectiveScope) {
@@ -377,6 +418,8 @@ export function AsyncTasksProvider({
       setLoadingMore(false);
       viewEpochRef.current += 1;
       removingTaskIdRef.current = null;
+      releasingTaskIdRef.current = null;
+      setReleaseTarget(null);
       setTasks([]);
       setNextBefore(undefined);
       setSelectedDetail(null);
@@ -418,6 +461,72 @@ export function AsyncTasksProvider({
       }
     }
   }, [authenticated, effectiveScope, applySnapshot]);
+
+  const submitReleaseOccupancy = useCallback(
+    async (task: TaskSummary) => {
+      const taskId = task.id;
+      if (!isAdmin || task.releaseSupported !== true) {
+        throw new Error('当前任务不支持解除占用，或当前账号无权执行此操作');
+      }
+      if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+        throw new Error('任务编号无效，未提交解除占用请求');
+      }
+      if (releasingTaskIdRef.current !== null) {
+        throw new Error(
+          releasingTaskIdRef.current === taskId
+            ? '该任务正在解除占用，请勿重复提交'
+            : '另一项任务正在解除占用，请等待结果后再操作',
+        );
+      }
+      const epoch = viewEpochRef.current;
+      releasingTaskIdRef.current = taskId;
+      try {
+        let updated: TaskSummary;
+        try {
+          updated = await taskApi.releaseTask(taskId);
+        } catch (error: unknown) {
+          if (viewEpochRef.current === epoch) {
+            // 结果未知或失败都只读刷新任务中心核对，不自动重发
+            void refresh();
+          }
+          throw error;
+        }
+        if (viewEpochRef.current !== epoch) {
+          return;
+        }
+        if (!updated || typeof updated !== 'object' || !releaseReceiptMatches(task, updated)) {
+          void refresh();
+          throw new Error(
+            '解除占用回执与原任务不一致，不能确认结果；请刷新任务中心核对，界面不会自动重发',
+          );
+        }
+        applyReleasedTask(updated);
+        setReleaseTarget(null);
+        const naturallyEnded = updated.status !== 'interrupted';
+        showToastNotice({
+          id: `task-release-${taskId}`,
+          type: 'success',
+          theme: 'light',
+          duration: 6,
+          title: `任务 #${taskId} 的占用已解除`,
+          description: naturallyEnded
+            ? `任务当前状态为「${taskStatusMeta(updated.status).label}」，面板保留原结果；占用已释放，未重发原操作。`
+            : '面板已停止跟踪并释放业务占用；节点上的原操作可能仍在执行，本次未取消、未重发，结果仍未知。原任务卡与编号保留供核对。',
+        });
+        // 任务中心与当前可见的领域读模型都只读重读；不重放任何业务写操作
+        void refresh();
+        reloadStatus();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event(TASKS_RELEASED_EVENT));
+        }
+      } finally {
+        if (viewEpochRef.current === epoch && releasingTaskIdRef.current === taskId) {
+          releasingTaskIdRef.current = null;
+        }
+      }
+    },
+    [applyReleasedTask, isAdmin, refresh, reloadStatus],
+  );
 
   const loadMore = useCallback(async () => {
     if (!authenticated || nextBefore === undefined || loadingMore) {
@@ -465,11 +574,14 @@ export function AsyncTasksProvider({
   useEffect(() => {
     viewEpochRef.current += 1;
     removingTaskIdRef.current = null;
+    releasingTaskIdRef.current = null;
+    setReleaseTarget(null);
     if (!authenticated) {
       retentionRef.current = new Map();
       retentionUserRef.current = undefined;
       removedTaskIdsRef.current = new Set();
       setForceCancelTarget(null);
+      setReleaseTarget(null);
       setTasks([]);
       setNextBefore(undefined);
       setDrawerOpen(false);
@@ -672,6 +784,9 @@ export function AsyncTasksProvider({
         task={selectedTask}
         onClose={closeTaskDetail}
         onForceCancel={requestForceCancel}
+        onReleaseOccupancy={
+          isAdmin && selectedTask?.releaseSupported === true ? requestReleaseOccupancy : undefined
+        }
         onResumeUpgrade={resumeUpgrade}
         upgradeBlockReason={upgradeBlockReason}
       />
@@ -680,6 +795,11 @@ export function AsyncTasksProvider({
         onSubmit={submitForceCancel}
         onClose={closeForceCancel}
         onRecheck={verifyForceCancel}
+      />
+      <ReleaseTaskModal
+        task={releaseTarget}
+        onSubmit={submitReleaseOccupancy}
+        onClose={closeReleaseOccupancy}
       />
     </AsyncTasksContext.Provider>
   );

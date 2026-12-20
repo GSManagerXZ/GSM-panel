@@ -128,7 +128,7 @@ func TestPowerBatchOneTaskAndRecovery(t *testing.T) {
 	if err := s.syncPowerBatchTasks(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if updated := checkTask("interrupted"); updated.ID != card.ID || !strings.Contains(updated.Message, "完成 1，失败 1，待核查 1") {
+	if updated := checkTask("running"); updated.ID != card.ID || !strings.Contains(updated.Message, "完成 1，失败 1，待核查 0，等待 0，运行中 1") {
 		t.Fatal(updated)
 	}
 	wire.task = func(action, key, id string) (instancewire.TaskResult, error) {
@@ -159,8 +159,8 @@ func TestPowerBatchOneTaskAndRecovery(t *testing.T) {
 		t.Fatal(active, err)
 	}
 	audits, err := history.List(ctx, 0, 0, 20)
-	if err != nil || len(audits) != 5 {
-		t.Fatal("仅已受理实例的提交、待核查及完成应审计", audits, err)
+	if err != nil || len(audits) != 4 {
+		t.Fatal("仅已受理实例的提交及完成应审计", audits, err)
 	}
 	for _, entry := range audits {
 		detail, err := history.Get(ctx, entry.ID, a.User.ID)

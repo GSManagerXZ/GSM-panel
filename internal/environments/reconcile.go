@@ -13,7 +13,11 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+const environmentReceiptWindow = time.Minute
 
 func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(2 * time.Second)
@@ -51,12 +55,13 @@ func (s *Service) reconcile(ctx context.Context, row store.EnvironmentOperation)
 	if err != nil {
 		return err
 	}
-	next := time.Now().Add(2 * time.Second)
+	now := time.Now()
+	next := now.Add(2 * time.Second)
 	if !row.Terminal {
 		n, err := s.db.Node(ctx, row.NodeID)
 		if errors.Is(err, store.ErrNodeNotFound) || err == nil && n.Registration != row.Registration {
 			row.Terminal = true
-			op.Phase, op.Error, op.Message = "needsReview", "原节点已解除登记，不能向新目标对账；请在原节点核对任务和安装清单", ""
+			op.Phase, op.Error, op.Message = "failed", "原节点已解除登记，无法确认结果；请在原节点核对任务和安装清单", ""
 		} else if err != nil {
 			return err
 		} else {
@@ -65,12 +70,18 @@ func (s *Service) reconcile(ctx context.Context, row store.EnvironmentOperation)
 			result, err := wire.Task(ctx, row.NodeID, plugin, action, row.ID, op.TaskID)
 			op.Bytes, op.TotalBytes, op.Message, op.Error = "", "", "", ""
 			if err != nil || !isUUID(result.TaskID) {
-				op.Phase, op.Error = "needsReview", "原节点任务尚不可查询，请检查连接和安装清单，不要重发"
-				next = time.Now().Add(8 * time.Second)
+				settleMissing := !now.Before(op.StartedAt.Add(environmentReceiptWindow)) || op.Action != "remove" && op.TaskID != ""
+				if status.Code(err) == codes.NotFound && !instancewire.NotDispatched(err) && settleMissing {
+					op.Phase, op.Error = "failed", "在线节点已查不到原任务，不能确认操作结果；刷新实际清单后可重新操作"
+				} else {
+					op.awaitReceipt("暂时无法读取原任务；连接恢复后按原编号查证，不会重发")
+					next = now.Add(8 * time.Second)
+				}
 			} else {
 				op.TaskID = result.TaskID
 				switch result.State {
 				case "running":
+					op.VerifyUntil = nil
 					op.Phase, op.Message = "running", "节点正在执行原环境任务"
 					if result.Queued {
 						op.Phase, op.Message = "pending", "节点已受理，等待调度"
@@ -96,15 +107,39 @@ func (s *Service) reconcile(ctx context.Context, row store.EnvironmentOperation)
 						op.Error = failure(op.Kind, result.Message)
 					}
 				case "succeeded":
-					if s.acceptResult(ctx, wire, n, &op, result.Result) {
+					verified, inventoryUnavailable := s.acceptResult(ctx, wire, n, &op, result.Result)
+					switch {
+					case verified:
 						op.Phase = "succeeded"
-					} else {
-						op.Phase, op.Error = "needsReview", "任务已返回，但未核实当前环境对象；请检查原任务及安装清单，不要重发"
-						next = time.Now().Add(8 * time.Second)
+					case inventoryUnavailable:
+						op.VerifyUntil = nil
+						op.awaitReceipt("原任务已返回，暂时无法读取节点环境清单；连接恢复后继续核实")
+						next = now.Add(8 * time.Second)
+					default:
+						if op.VerifyUntil == nil {
+							until := now.Add(environmentReceiptWindow)
+							op.VerifyUntil = &until
+						}
+						switch {
+						case now.Before(*op.VerifyUntil):
+							op.awaitReceipt("原任务已返回，正在核实节点环境清单，不会重发")
+						case op.Action == "remove":
+							op.Phase, op.Error = "needsReview", "原卸载回执与实际清单未能核实；不会重新卸载"
+						default:
+							op.Phase, op.Error = "failed", "原任务已结束，但未核实安装结果；请刷新实际清单后再决定是否操作"
+						}
+						next = now.Add(8 * time.Second)
 					}
 				default:
-					op.Phase, op.Error = "needsReview", "节点未确认原任务终态；请检查安装清单，不要重发"
-					next = time.Now().Add(15 * time.Second)
+					switch {
+					case result.TerminalUnknown && op.Action == "remove":
+						op.Phase, op.Error = "needsReview", "节点结束了原卸载任务但不能确认清理结果；请核对实际清单，不要重发"
+					case result.TerminalUnknown:
+						op.Phase, op.Error = "failed", "节点已结束原任务但未确认安装结果；刷新实际清单后可重新操作"
+					default:
+						op.awaitReceipt("节点尚未提供原任务终态；将继续查询，不会重发")
+					}
+					next = now.Add(15 * time.Second)
 				}
 			}
 		}
@@ -121,6 +156,13 @@ func (s *Service) reconcile(ctx context.Context, row store.EnvironmentOperation)
 		}
 	}
 	return s.db.MarkEnvironmentMirrored(ctx, row, next)
+}
+
+func (op *operation) awaitReceipt(message string) {
+	op.Phase, op.Message = "running", message
+	if op.TaskID == "" {
+		op.Phase = "pending"
+	}
 }
 
 func (s *Service) provideStarKey(ctx context.Context, wire *instancewire.Service, row *store.EnvironmentOperation, op *operation) error {
@@ -145,29 +187,35 @@ func (s *Service) provideStarKey(ctx context.Context, wire *instancewire.Service
 	})
 }
 
-func (s *Service) acceptResult(ctx context.Context, wire *instancewire.Service, n store.Node, op *operation, out map[string]any) bool {
+func (s *Service) acceptResult(ctx context.Context, wire *instancewire.Service, n store.Node, op *operation, out map[string]any) (verified, inventoryUnavailable bool) {
 	if op.Kind == "java" {
 		if op.Action == "remove" {
 			if out["removed"] != true || text(out, "environmentId") != op.Target {
-				return false
+				return false, false
 			}
 			rows, ok := javaInstallations(ctx, wire, n.ID, op.Platform, op.ID)
-			if !ok || slices.ContainsFunc(rows, func(item installation) bool { return item.ID == op.Target }) {
-				return false
+			if !ok {
+				return false, true
+			}
+			if slices.ContainsFunc(rows, func(item installation) bool { return item.ID == op.Target }) {
+				return false, false
 			}
 			op.Message = "已核实受管 JDK 卸载，未更改系统 Java"
-			return true
+			return true, false
 		}
 		result, _ := out["installation"].(map[string]any)
 		item, ok := decodeInstallation(result, op.Platform)
 		chanName, why := text(out, "downloadChannel"), text(out, "fallbackReason")
 		if !ok || item.State != "ready" || (Target{item.Provider, item.Major, item.Channel}) != op.JDK || !slices.Contains([]string{"existing", "public", "accelerated"}, chanName) || chanName == "accelerated" && op.Mode != "challenge" {
-			return false
+			return false, false
 		}
 		list, err := wire.Call(ctx, n.ID, instancewire.Java, "java.list", op.ID, nil)
 		var rows []map[string]any
-		if err != nil || !decode(list["installations"], &rows) || !slices.ContainsFunc(rows, func(r map[string]any) bool { v, ok := decodeInstallation(r, op.Platform); return ok && v == item }) {
-			return false
+		if err != nil || !decode(list["installations"], &rows) {
+			return false, true
+		}
+		if !slices.ContainsFunc(rows, func(r map[string]any) bool { v, ok := decodeInstallation(r, op.Platform); return ok && v == item }) {
+			return false, false
 		}
 		op.DownloadChannel = chanName
 		if chanName == "public" && slices.Contains([]string{"noKey", "plaintext", "challengeExpired", "sessionUnavailable", "acceleratorUnavailable"}, why) {
@@ -178,46 +226,49 @@ func (s *Service) acceptResult(ctx context.Context, wire *instancewire.Service, 
 		if why := fallbackLabel(op.FallbackReason); why != "" {
 			op.Message += "（" + why + "）"
 		}
-		return true
+		return true, false
 	}
 	ix := slices.IndexFunc(images, func(i projectImage) bool { return i.ID == op.Target })
 	if ix < 0 {
-		return false
+		return false, false
 	}
 	reference, id := text(out, "reference"), text(out, "id")
 	// 旧任务可能回报带域名的同一标签；仍拒绝不同仓库或标签的回执。
 	if !sameDockerTag(reference, images[ix].Reference) || !imageDigest.MatchString(id) {
-		return false
+		return false, false
 	}
 	if op.Action == "remove" {
 		if out["removed"] != true || text(out, "engineId") != op.Engine || id != op.ExpectedImageID {
-			return false
+			return false, false
 		}
 	} else if text(out, "platform") != "linux/amd64" {
-		return false
+		return false, false
 	}
 	updated, updateConfirmed := out["updated"].(bool)
 	if op.Action == "update" && (!updateConfirmed || out["alreadyInstalled"] != true) {
-		return false
+		return false, false
 	}
 	caps, err := wire.Declarations(ctx, n.ID)
 	if err != nil {
-		return false
+		return false, true
 	}
 	d := s.readDocker(ctx, wire, n, caps)
 	i := d.image(op.Target)
-	if d.Status != "ready" || op.Engine != d.engine || i == nil {
-		return false
+	if d.Status != "ready" || i == nil {
+		return false, true
+	}
+	if op.Engine != d.engine {
+		return false, false
 	}
 	if op.Action == "remove" {
 		if i.Status != "missing" {
-			return false
+			return false, false
 		}
 		op.Message = "已核实项目镜像标签移除，未删除容器或卷"
-		return true
+		return true, false
 	}
 	if i.ImageID != id {
-		return false
+		return false, false
 	}
 	op.ImageID = id
 	var digests []string
@@ -240,7 +291,7 @@ func (s *Service) acceptResult(ctx context.Context, wire *instancewire.Service, 
 	default:
 		op.Message = "项目镜像已安装并核实平台"
 	}
-	return true
+	return true, false
 }
 
 func projectProgress(op *operation, result instancewire.TaskResult) {

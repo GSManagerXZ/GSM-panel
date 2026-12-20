@@ -82,7 +82,7 @@ func instanceOperationMeta(op operationRecord) (taskType, label string) {
 }
 
 func instanceOperationProgress(op operationRecord) (status string, progress int) {
-	switch op.Status {
+	switch op.visibleStatus() {
 	case opPending:
 		return "queued", 10
 	case opRunning:

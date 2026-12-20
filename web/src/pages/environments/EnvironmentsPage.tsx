@@ -7,6 +7,7 @@ import { ToastNotice } from '../../components/ToastNotice';
 import { StatusDot } from '../../components/StatusDot';
 import { useNodeEnvironments } from '../../hooks/useNodeEnvironments';
 import type { EnvironmentOperation } from '../../api/environments';
+import { TASKS_RELEASED_EVENT } from '../../api/tasks';
 import { formatChinaTime } from '../../lib/format';
 import type { PanelRoute } from '../../routes';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
@@ -15,7 +16,7 @@ import { nodeStatusMeta } from '../nodes/model';
 import { JavaEnvironmentSection } from './JavaEnvironmentSection';
 import { DockerEnvironmentSection } from './DockerEnvironmentSection';
 import { EnvironmentOperations } from './EnvironmentOperations';
-import { hasActiveOperations, blockedTarget } from './model';
+import { hasActiveOperations, blockedTarget, needsEnvironmentPolling } from './model';
 import pageStyles from '../page.module.css';
 import styles from './environments.module.css';
 
@@ -61,6 +62,19 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
   const env = useNodeEnvironments(targetNodeId, true, workspaceKey);
   const [notice, setNotice] = useState<Notice | null>(null);
   const showNotice = useCallback((tone: NoticeTone, text: string) => setNotice({ tone, text }), []);
+
+  // 任务中心解除占用后只读重读环境快照与名册，让服务端释放的占用立即反映到操作门禁
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onReleased = () => {
+      env.reload();
+      nodeMode.refreshNodes();
+    };
+    window.addEventListener(TASKS_RELEASED_EVENT, onReleased);
+    return () => window.removeEventListener(TASKS_RELEASED_EVENT, onReleased);
+  }, [env.reload, nodeMode]);
 
   const rosterStatus = rosterNode === undefined ? undefined : nodeStatusMeta(rosterNode.status);
   const nodeStatusBlocks =
@@ -239,6 +253,7 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
               nodeId={env.data.nodeId}
               env={env.data}
               blocked={blocked}
+              snapshotSeq={env.snapshotSeq}
               onNotice={showNotice}
               onSubmitted={handleSubmitted}
               onReload={env.reload}
@@ -252,6 +267,7 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
               nodeId={env.data.nodeId}
               env={env.data}
               blocked={blocked}
+              snapshotSeq={env.snapshotSeq}
               onNotice={showNotice}
               onSubmitted={handleSubmitted}
               onReload={env.reload}
@@ -270,9 +286,9 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
               providers={env.data.java.providers}
               images={env.data.docker?.images}
             />
-            {hasActiveOperations(env.data.operations) ? null : (
+            {needsEnvironmentPolling(env.data.operations) ? null : (
               <p className={pageStyles.note}>
-                没有进行中的操作时页面不会轮询；需要核对结果或刚恢复连接时，请点上方「刷新」重新读取。
+                没有进行中或待核查的操作时页面不会轮询；需要核对结果或刚恢复连接时，请点上方「刷新」重新读取。
               </p>
             )}
           </section>

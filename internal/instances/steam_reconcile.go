@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func steamDone(phase string) bool {
@@ -66,9 +70,20 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 	result, err := wire.Task(ctx, row.NodeID, op.plugin(), steamActions[op.Action].submit, id, op.TaskID)
 	op.Progress = nil
 	if err != nil || !catalogRemoteID(result.TaskID) || op.TaskID != "" && result.TaskID != op.TaskID {
-		op.Phase, op.Error = "needsReview", "未能读取原节点任务，保留原操作等待对账，请勿重发"
+		op.waitTask()
+		if errors.Is(err, instancewire.ErrRegistrationChanged) {
+			op.unconfirmedTask()
+		} else if status.Code(err) == codes.NotFound && !instancewire.NotDispatched(err) {
+			now := s.now().UTC()
+			if op.ReceiptMissingSince == nil {
+				op.ReceiptMissingSince = &now
+			} else if !now.Before(op.ReceiptMissingSince.Add(time.Minute)) {
+				op.unconfirmedTask()
+			}
+		}
 		return s.writeSteam(ctx, &row, op)
 	}
+	op.ReceiptMissingSince = nil
 	op.TaskID, op.Error = result.TaskID, ""
 	switch result.State {
 	case "running":
@@ -104,7 +119,7 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 		}
 	case "succeeded":
 		if !steamReceipt(&op, result.Result) {
-			op.Phase, op.Error = "needsReview", "原任务成功回执与目标不符，保留目录和任务等待核查"
+			op.unconfirmedTask()
 			break
 		}
 		if op.Action == "install" || isMinecraftInstall(op.Action) {
@@ -116,12 +131,32 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 		}
 		op.Phase = "succeeded"
 	default:
-		op.Phase, op.Error = "needsReview", "节点未能确认原操作结果，已保留目录和占用，请勿重发"
+		if result.TerminalUnknown {
+			op.unconfirmedTask()
+		} else {
+			op.waitTask()
+		}
 		if op.Action == minecraftInstall && strings.HasPrefix(result.Message, "[MC_HELPER_UNKNOWN]") {
+			op.Phase = "needsReview"
 			op.Error = "节点未确认原 Minecraft 安装容器已清理；保留目录与端口占用，请核查原任务，不要重发"
 		}
 	}
 	return s.writeSteam(ctx, &row, op)
+}
+
+func (op *steamOperation) waitTask() {
+	op.Phase, op.Error = "running", "暂时无法读取原节点任务；连接恢复后按原编号查询，不会重发"
+	if op.TaskID == "" {
+		op.Phase = "pending"
+	}
+}
+
+func (op *steamOperation) unconfirmedTask() {
+	if op.Action == "probe" || op.Action == "auth" {
+		op.Phase, op.Error = "failed", "节点已无法确认原任务结果；请刷新 SteamCMD 或账号状态后重新操作"
+		return
+	}
+	op.Phase, op.Error = "needsReview", "节点无法确认已派发操作的结果；保留原记录和占用，不会重发"
 }
 
 func steamReceipt(op *steamOperation, out map[string]any) bool {
@@ -410,6 +445,9 @@ func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamO
 				update.Message += fmt.Sprintf("（%d/%d 字节）", b, t)
 			}
 		}
+	}
+	if (op.Phase == "pending" || op.Phase == "running") && op.Error != "" {
+		update.Message = op.Error
 	}
 	update.Message = strings.TrimSpace(update.Message + " 操作编号：" + row.ID)
 	s.lifecycleDiagnosticIf(ctx, "同步游戏部署任务卡失败，稍后只重试同步", s.db.SyncSteamTask(ctx, row, update))

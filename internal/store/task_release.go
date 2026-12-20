@@ -1,0 +1,195 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+)
+
+const taskReleaseMessage = "管理员已解除面板占用；原操作结果未确认，节点仍可能执行。请核对现场，不要直接重发。"
+
+const taskReleaseSchema = `
+CREATE TABLE IF NOT EXISTS panel_task_releases (external_key TEXT PRIMARY KEY);
+CREATE VIEW IF NOT EXISTS panel_task_release_candidates AS
+ SELECT 'environment:'||id AS external_key FROM panel_environment_ops WHERE terminal=0
+ UNION ALL SELECT 'node-upgrade:'||batch_id||':'||node_id FROM panel_node_upgrade_targets WHERE ` + activeNodeUpgrade + `
+ UNION ALL SELECT 'instance-op:'||id FROM panel_instance_operations WHERE status NOT IN ('completed','failed')
+ UNION ALL SELECT 'instance-power-batch:'||id FROM panel_instance_power_batches WHERE settled=0
+ UNION ALL SELECT (CASE WHEN json_extract(CAST(data AS TEXT),'$.action') IN ('minecraftInstall','minecraftBedrockInstall') THEN 'minecraft:' ELSE 'steam:' END)||id
+ FROM panel_steam_operations WHERE ` + steamActive + `
+ UNION ALL SELECT 'minecraft-mod:'||id FROM panel_minecraft_mod_operations WHERE ` + minecraftModActive + `
+ UNION ALL SELECT 'schedule-run:'||id FROM panel_instance_schedule_runs WHERE ` + scheduleRunLive + `
+ UNION ALL SELECT 'release-upgrade:'||id FROM panel_release_upgrades WHERE phase IN ('plugins','files','panelReady');`
+
+var ErrTaskReleaseUnsupported = errors.New("该任务没有可解除的面板业务占用")
+
+// ReleaseTask 同一事务结束原业务占用并保存任务卡。业务编号入口不依赖任务卡保留策略。
+func (s *Store) ReleaseTask(ctx context.Context, taskID int64, key string) (task Task, target string, changed bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return task, key, false, err
+	}
+	defer tx.Rollback()
+	if taskID != 0 {
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(l.external_key,'') FROM panel_tasks t LEFT JOIN panel_task_links l ON l.task_id=t.id WHERE t.id=?`, taskID).Scan(&key)
+		if errors.Is(err, sql.ErrNoRows) {
+			return task, "", false, ErrTaskNotFound
+		}
+		if err != nil {
+			return task, "", false, err
+		}
+		if key == "" {
+			return task, "", false, ErrTaskReleaseUnsupported
+		}
+	}
+	var active, released bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_task_release_candidates WHERE external_key=?1),
+ EXISTS(SELECT 1 FROM panel_task_releases WHERE external_key=?1)`, key).Scan(&active, &released); err != nil {
+		return task, key, false, err
+	}
+	if !active && !released {
+		if id, ok := strings.CutPrefix(key, "release-upgrade:"); ok {
+			var handoff bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_release_upgrades WHERE id=? AND phase='panelHandoff')`, id).Scan(&handoff); err != nil {
+				return task, key, false, err
+			}
+			if handoff {
+				return task, key, false, ErrTaskReleaseUnsupported
+			}
+		}
+		if taskID == 0 {
+			return task, key, false, ErrTaskNotFound
+		}
+		if !isReleaseKey(key) {
+			return task, key, false, ErrTaskReleaseUnsupported
+		}
+	}
+	now := time.Now().UTC()
+	if active {
+		if err := releaseTaskSource(ctx, tx, key, now); err != nil {
+			return task, key, false, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_task_releases(external_key) VALUES (?)`, key); err != nil {
+			return task, key, false, err
+		}
+		_, operationID, _ := strings.Cut(key, ":")
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_tasks SET status='interrupted',progress=min(progress,99),message=?,error=?,updated_at_ns=?,finished_at_ns=?
+ WHERE id=(SELECT task_id FROM panel_task_links WHERE external_key=?)`, "原业务编号："+operationID, taskReleaseMessage, now.UnixNano(), now.UnixNano(), key); err != nil {
+			return task, key, false, err
+		}
+	}
+	if taskID == 0 {
+		err = tx.QueryRowContext(ctx, `SELECT task_id FROM panel_task_links WHERE external_key=?`, key).Scan(&taskID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return task, key, false, err
+		}
+	}
+	if taskID != 0 {
+		task, err = scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM panel_tasks t JOIN users u ON u.id=t.owner_id WHERE t.id=?`, taskID))
+		if err != nil {
+			return task, key, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return task, key, false, err
+	}
+	if active {
+		s.emitTask(ctx, task)
+	}
+	return task, key, active, nil
+}
+
+func isReleaseKey(key string) bool {
+	kind, _, _ := strings.Cut(key, ":")
+	switch kind {
+	case "environment", "node-upgrade", "instance-op", "instance-power-batch", "steam", "minecraft", "minecraft-mod", "schedule-run", "release-upgrade":
+		return true
+	}
+	return false
+}
+
+func releaseTaskSource(ctx context.Context, tx *sql.Tx, key string, now time.Time) error {
+	kind, id, _ := strings.Cut(key, ":")
+	at := now.Format(time.RFC3339Nano)
+	switch kind {
+	case "environment":
+		_, err := tx.ExecContext(ctx, `UPDATE panel_environment_ops SET terminal=1, mirrored=1, revision=revision+1,
+ data=CAST(json_set(CAST(data AS TEXT),'$.phase','failed','$.error',?,'$.message','') AS BLOB) WHERE id=?`, taskReleaseMessage, id)
+		return err
+	case "node-upgrade":
+		batch, node, _ := strings.Cut(id, ":")
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET status='failed',message=?,revision=revision+1,terminal_audited=1
+ WHERE batch_id=? AND node_id=?`, taskReleaseMessage, batch, node); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM panel_release_nodes WHERE node_id=? AND release_id=(SELECT release_id FROM panel_release_children WHERE batch_id=?)`, node, batch)
+		return err
+	case "release-upgrade":
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET status='failed',message=?,revision=revision+1,terminal_audited=1
+ WHERE batch_id IN (SELECT batch_id FROM panel_release_children WHERE release_id=?) AND `+activeNodeUpgrade, taskReleaseMessage, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_release_upgrades SET phase='failed',message=?,synced=1 WHERE id=?`, taskReleaseMessage, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM panel_release_nodes WHERE release_id=?`, id)
+		return err
+	case "instance-op":
+		var node, instance, run, action string
+		if err := tx.QueryRowContext(ctx, `UPDATE panel_instance_operations SET status='failed',
+ data=CAST(json_set(CAST(data AS TEXT),'$.status','failed','$.message',?,'$.updatedAt',?) AS BLOB) WHERE id=?
+ RETURNING node_id,instance_id,COALESCE(json_extract(CAST(data AS TEXT),'$.ScheduleRunID'),''),COALESCE(json_extract(CAST(data AS TEXT),'$.action'),'')`, taskReleaseMessage, at, id).Scan(&node, &instance, &run, &action); err != nil {
+			return err
+		}
+		if action == "delete" {
+			if _, err := tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_remove(CAST(data AS TEXT),'$.deleting') AS BLOB)
+ WHERE id=? AND node_id=? AND NOT EXISTS(SELECT 1 FROM panel_instance_operations o WHERE o.instance_id=panel_instances.id
+  AND o.node_id=panel_instances.node_id AND o.status NOT IN ('completed','failed') AND json_extract(CAST(o.data AS TEXT),'$.action')='delete')`, instance, node); err != nil {
+				return err
+			}
+		}
+		if err := endPortClaims(ctx, tx, node, instance, id, "failed"); err != nil || run == "" {
+			return err
+		}
+		return releaseScheduleRun(ctx, tx, run, now)
+	case "instance-power-batch":
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
+ data=CAST(json_set(CAST(data AS TEXT),'$.status','failed','$.message',?,'$.updatedAt',?) AS BLOB)
+ WHERE id IN (SELECT json_extract(e.value,'$.OperationID') FROM panel_instance_power_batches b,json_each(CAST(b.data AS TEXT),'$.Entries') e WHERE b.id=?)
+ AND json_extract(CAST(data AS TEXT),'$.PowerBatchID')=? AND status NOT IN ('completed','failed')`, taskReleaseMessage, at, id, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE panel_instance_power_batches SET settled=1 WHERE id=?`, id)
+		return err
+	case "steam", "minecraft":
+		var node, instance string
+		if err := tx.QueryRowContext(ctx, `UPDATE panel_steam_operations SET status='failed',mirrored_revision=revision+1,revision=revision+1,
+ data=CAST(json_set(CAST(data AS TEXT),'$.phase','failed','$.error',?) AS BLOB) WHERE id=? RETURNING node_id,instance_id`, taskReleaseMessage, id).Scan(&node, &instance); err != nil {
+			return err
+		}
+		return endPortClaims(ctx, tx, node, instance, id, "failed")
+	case "minecraft-mod":
+		_, err := tx.ExecContext(ctx, `UPDATE panel_minecraft_mod_operations SET status='failed',mirrored_revision=revision+1,revision=revision+1,
+ data=CAST(json_set(CAST(data AS TEXT),'$.status','failed','$.phase','','$.message',?,'$.TrackingEnded',json('true'),'$.canCancel',json('false')) AS BLOB) WHERE id=?`, taskReleaseMessage, id)
+		return err
+	case "schedule-run":
+		return releaseScheduleRun(ctx, tx, id, now)
+	}
+	return ErrTaskReleaseUnsupported
+}
+
+func releaseScheduleRun(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
+	at := now.Format(time.RFC3339Nano)
+	if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
+ data=CAST(json_set(CAST(data AS TEXT),'$.status','failed','$.message',?,'$.updatedAt',?) AS BLOB)
+ WHERE instance_id=(SELECT instance_id FROM panel_instance_schedule_runs WHERE id=?) AND json_extract(CAST(data AS TEXT),'$.ScheduleRunID')=?
+ AND status NOT IN ('completed','failed')`, taskReleaseMessage, at, id, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedule_runs SET status='failed',revision=revision+1,updated_sec=?,updated_nano=?,
+ data=CAST(json_set(CAST(data AS TEXT),'$.status','failed','$.message',?,'$.finishedAt',?) AS BLOB) WHERE id=? AND `+scheduleRunLive,
+		now.Unix(), now.Nanosecond(), taskReleaseMessage, at, id)
+	return err
+}
