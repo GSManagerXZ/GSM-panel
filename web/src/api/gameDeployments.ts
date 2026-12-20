@@ -432,14 +432,31 @@ export type MinecraftOperation = DeployOperationView;
 /** Bedrock 节点阻塞项：code 为稳定码，message 为后端给出的原因，均原样展示 */
 export type MinecraftBedrockBlocker = MinecraftBlocker;
 
+export type MinecraftBedrockMode = 'pty' | 'docker';
+export type MinecraftBedrockImageCatalogId = 'minecraft-bedrock' | 'steam-games';
+
+/** 当前节点已核验的基岩版兼容镜像；imageId 是完整镜像 ID（SHA-256），不是目录项 ID */
+export interface MinecraftBedrockDockerImage {
+  id: MinecraftBedrockImageCatalogId;
+  name: string;
+  reference: string;
+  imageId: string;
+}
+
 export interface MinecraftBedrockEnvironment {
   nodeId: string;
   /** 实际操作系统；未能核实时为空串 */
   platform: string;
   architecture: string;
-  /** 平台、插件、原生 Runner 与联网探测均通过时为 true */
+  /** 共用部署前置满足且至少一种 runner 可选时为 true */
   ready: boolean;
   blockers: MinecraftBedrockBlocker[];
+  /** 节点已核实的运行方式；旧面板省略该字段，不得据此声称支持 PTY */
+  modes?: MinecraftBedrockMode[];
+  /** 当前节点已核实的可用镜像；旧面板省略该字段 */
+  dockerImages?: MinecraftBedrockDockerImage[];
+  /** 无可用 Docker 方式或镜像时节点给出的处理建议 */
+  dockerReason?: string;
 }
 
 /** 官方当前稳定版；platform 带 `-x86_64`，与环境接口的 platform 不同 */
@@ -488,6 +505,12 @@ export interface MinecraftBedrockDeploymentInput {
   /** UI 只在用户明确勾选 EULA 后提交 true */
   acceptEula: true;
   settings: MinecraftBedrockSettings;
+  /** 实例类型；新前端始终显式提交，Docker 还需同时绑定目录项 ID 与完整镜像 ID */
+  mode?: MinecraftBedrockMode;
+  /** 仅 Docker：环境检查返回的镜像目录 ID（不是镜像 SHA） */
+  imageId?: MinecraftBedrockImageCatalogId;
+  /** 仅 Docker：环境检查返回的完整镜像 ID，提交时原样回送以便绑定同一构建 */
+  expectedImageId?: string;
 }
 
 export function steamCatalogPath(nodeId: string): string {

@@ -3,6 +3,7 @@ import {
   IconAlertCircle,
   IconAlertTriangle,
   IconRefresh,
+  IconSetting,
   IconTickCircle,
 } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
@@ -14,8 +15,12 @@ import type { PanelRoute } from '../../routes';
 import { directoryRootOf } from '../instances/directoryModel.ts';
 import {
   bedrockBlockerText,
+  bedrockDockerImages,
   bedrockEnvironmentView,
   bedrockPlatformText,
+  bedrockRunModes,
+  bedrockRunModesDeclared,
+  bedrockRunnerModesText,
 } from './bedrockModel';
 import type { BedrockEnvironmentPhase } from './useBedrockEnvironment';
 import pageStyles from '../page.module.css';
@@ -29,11 +34,13 @@ export interface BedrockEnvironmentPanelProps {
   options: InstanceNodeOptions | undefined;
   onReload: () => void;
   onNavigate: (route: PanelRoute) => void;
+  /** 前往当前节点的环境管理，处理 Docker 镜像 */
+  onOpenEnvironment: (nodeId: string) => void;
 }
 
 /**
- * Minecraft Bedrock 目标节点环境：只展示平台/架构、原生运行方式与目录起点。
- * 不读取或展示 Java、JDK、Docker 镜像与 SteamCMD 信息；未就绪时直接给出阻塞原因。
+ * Minecraft Bedrock 目标节点环境：展示平台/架构、已核实的运行方式、Docker 镜像与目录起点。
+ * 不探测 Java、JDK 或 SteamCMD；Docker 镜像缺失时只引导到当前节点环境管理并允许重新检测。
  */
 export function BedrockEnvironmentPanel({
   node,
@@ -43,9 +50,15 @@ export function BedrockEnvironmentPanel({
   options,
   onReload,
   onNavigate,
+  onOpenEnvironment,
 }: BedrockEnvironmentPanelProps) {
   const view = bedrockEnvironmentView(environment, phase, error);
   const blockers = environment?.blockers ?? [];
+  const modesDeclared = bedrockRunModesDeclared(environment);
+  const modes = bedrockRunModes(environment);
+  const dockerEnabled = modes.includes('docker');
+  const dockerCandidates = bedrockDockerImages(environment?.dockerImages);
+  const dockerReason = (environment?.dockerReason ?? '').trim();
   const directoryRoot = directoryRootOf(options);
   const hostBasePath = (options?.suggestedPath ?? '').trim();
   const directoryText =
@@ -131,10 +144,46 @@ export function BedrockEnvironmentPanel({
 
           <div className={styles.envCheckItem}>
             <div className={styles.envCheckItemHead}>
-              <StatusDot tone={environment === undefined ? 'grey' : 'blue'} />
+              <StatusDot
+                tone={
+                  environment === undefined
+                    ? 'grey'
+                    : modesDeclared && modes.length > 0
+                      ? 'blue'
+                      : 'amber'
+                }
+              />
               <span className={styles.envCheckItemLabel}>运行方式</span>
             </div>
-            <span className={styles.envCheckItemValue}>原生 Runner · 不使用 Java、JDK 或 Docker</span>
+            <span className={styles.envCheckItemValue}>{bedrockRunnerModesText(environment)}</span>
+          </div>
+
+          <div className={styles.envCheckItem}>
+            <div className={styles.envCheckItemHead}>
+              <StatusDot
+                tone={
+                  environment === undefined
+                    ? 'grey'
+                    : !dockerEnabled
+                      ? 'grey'
+                      : dockerCandidates.length === 0
+                        ? 'amber'
+                        : 'green'
+                }
+              />
+              <span className={styles.envCheckItemLabel}>Docker 镜像</span>
+            </div>
+            <span className={styles.envCheckItemValue}>
+              {environment === undefined
+                ? '未读取'
+                : !modesDeclared
+                  ? '需要更新面板'
+                  : !dockerEnabled
+                    ? '当前节点不提供 Docker 方式'
+                    : dockerCandidates.length === 0
+                      ? '未找到已核验可用镜像'
+                      : `${dockerCandidates.length} 个已核验可用`}
+            </span>
           </div>
 
           <div className={styles.envCheckItem}>
@@ -187,10 +236,49 @@ export function BedrockEnvironmentPanel({
         />
       ) : null}
 
+      {environment !== undefined && modesDeclared && !dockerEnabled && dockerReason !== '' ? (
+        <InlineNotice type="info" title="Docker 运行方式不可用" description={dockerReason} />
+      ) : null}
+
+      {environment !== undefined && dockerEnabled && dockerCandidates.length === 0 ? (
+        <>
+          <InlineNotice
+            type="warning"
+            title="Docker 运行方式缺少可用镜像"
+            description={`${
+              dockerReason === ''
+                ? '当前节点没有已核验可用的基岩版专用镜像或 Steam Games 镜像。'
+                : dockerReason
+            } 请前往当前节点的「环境管理」安装或核验镜像，完成后点击「重新检测」；页面只使用当前节点已核验的镜像，不会自动改用其他镜像。`}
+          />
+          <div className={pageStyles.actions}>
+            <Button
+              size="small"
+              icon={<IconRefresh />}
+              loading={phase === 'loading'}
+              onClick={onReload}
+            >
+              重新检测
+            </Button>
+            <Button
+              size="small"
+              theme="light"
+              type="primary"
+              icon={<IconSetting />}
+              onClick={() => onOpenEnvironment(node.id)}
+            >
+              前往当前节点环境管理
+            </Button>
+          </div>
+        </>
+      ) : null}
+
       <p className={pageStyles.fieldDesc}>
-        Bedrock 部署不使用 Java、JDK、Docker 或 SteamCMD：Windows 直接启动官方二进制，Linux
-        按节点模板使用 <span className={pageStyles.mono}>LD_LIBRARY_PATH=.</span>{' '}
-        加载同目录动态库。环境检测只读，不创建任务或目录；版本读取与部署提交在下一步进行。
+        Bedrock 部署默认使用通用控制台（PTY），Linux x86_64 节点在 Docker
+        方式及镜像均已核实时可在下一步选择 Docker 容器；不使用 Java、JDK 或 SteamCMD。Windows
+        直接启动官方二进制，Linux PTY 按节点模板使用{' '}
+        <span className={pageStyles.mono}>LD_LIBRARY_PATH=.</span>{' '}
+        加载同目录动态库。Docker 镜像由当前节点的环境管理安装和核验，不会自动改用其他镜像；环境检测只读，不创建任务或目录，版本读取与部署提交在下一步进行。
       </p>
     </div>
   );

@@ -40,7 +40,7 @@ export interface DeployStepTypeProps {
 
 const STEAM_FEATURES = ['SteamCMD 驱动', '支持匿名与绑定账号', 'Linux Docker · Windows PTY'];
 const MINECRAFT_FEATURES = ['原版 / Paper / Fabric / Forge', '原生 Runner · 不使用 Docker', '节点自带 Java'];
-const BEDROCK_FEATURES = ['官方当前稳定版', 'Windows / Linux x86_64', '无需 Java、JDK 或 Docker'];
+const BEDROCK_FEATURES = ['官方当前稳定版', 'Windows / Linux x86_64', '默认 PTY · Linux 可选 Docker'];
 
 function typeDescription(typeId: string): string {
   if (typeId === 'steam') {
@@ -50,7 +50,7 @@ function typeDescription(typeId: string): string {
     return '由目标节点插件按所选核心与版本下载 Minecraft Java 服务端，再创建停止态实例；不需要 Docker，也不需要 SteamCMD。';
   }
   if (typeId === MINECRAFT_BEDROCK_TYPE_ID) {
-    return '由目标节点读取 Mojang 官方当前稳定版，下载到独立的空目录再创建停止态实例；不需要 Java、JDK、Docker 或 SteamCMD，也不会自动开服。';
+    return '由目标节点读取 Mojang 官方当前稳定版，下载到独立的空目录再创建停止态实例；默认使用通用控制台（PTY），Linux x86_64 节点在镜像已核验时可选 Docker 容器。不需要 Java、JDK 或 SteamCMD，也不会自动开服。';
   }
   return '使用面板已实现的该平台能力在目标节点部署游戏服务端。';
 }
@@ -172,7 +172,7 @@ export function DeployStepType({
                     ) : null}
                     {isBedrock ? (
                       <Tag size="small" type="light" color="grey">
-                        官方当前稳定版 · 原生 Runner
+                        官方当前稳定版 · PTY / Docker
                       </Tag>
                     ) : null}
                     {selected ? (

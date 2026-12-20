@@ -244,8 +244,13 @@
 
 .typeGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+
+/* 后端只启用一种类型时仍占满整行，避免卡片停在半宽 */
+.typeGrid > :only-child {
+  grid-column: 1 / -1;
 }
 
 .typeCard {
@@ -506,9 +511,9 @@
   gap: 10px;
 }
 
-/* Bedrock 环境只有平台、运行方式、目录起点三项事实 */
+/* Bedrock 环境：平台、运行方式、Docker 镜像、目录起点四项事实 */
 .bedrockEnvGrid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .envCheckItem {
@@ -1435,6 +1440,11 @@
 
 @media (max-width: 768px) {
   .accountModeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 类型卡固定两列时在窄屏先收为单列，避免图标与长标题互相挤压 */
+  .typeGrid {
     grid-template-columns: minmax(0, 1fr);
   }
 

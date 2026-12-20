@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
@@ -50,6 +51,9 @@ type MinecraftBedrockRequest struct {
 	ServerVersion       string                   `json:"serverVersion"`
 	AcceptEULA          bool                     `json:"acceptEula"`
 	Settings            MinecraftBedrockSettings `json:"settings"`
+	Mode                string                   `json:"mode,omitempty"`
+	ImageID             string                   `json:"imageId,omitempty"`
+	ExpectedImageID     string                   `json:"expectedImageId,omitempty"`
 }
 
 var minecraftBedrockVersion = regexp.MustCompile(`^[0-9][0-9.]{0,31}$`)
@@ -67,6 +71,18 @@ func (r MinecraftBedrockRequest) validate() error {
 	}
 	if r.DirectoryView == "file" && r.DirectoryGeneration == "" || r.DirectoryView != "file" && (r.DirectoryView != "" || r.DirectoryGeneration != "") {
 		return catalogInvalid("授权根视图需要当前授权代次，请重新选择目录")
+	}
+	switch r.Mode {
+	case "", "pty":
+		if r.ImageID != "" || r.ExpectedImageID != "" {
+			return catalogInvalid("只有 Docker 实例可选择镜像，请清除镜像选项")
+		}
+	case "docker":
+		if !slices.ContainsFunc(bedrockImages, func(image bedrockImage) bool { return image.ID == r.ImageID }) || !minecraftImageID.MatchString(r.ExpectedImageID) {
+			return catalogInvalid("请选择已核验的基岩版 Docker 镜像，并提交本次检查返回的完整镜像 ID")
+		}
+	default:
+		return catalogInvalid("请选择 PTY 或 Linux Docker 实例")
 	}
 	v := r.Settings
 	if len(v.ServerName) > 64 || strings.Contains(v.ServerName, ";") || !minecraftCleanText(v.ServerName) || !minecraftBedrockLevel.MatchString(v.LevelName) || v.LevelName == "." || v.LevelName == ".." {
@@ -123,6 +139,27 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 	if !env.Ready {
 		return MinecraftView{}, catalogInvalid(env.Blockers[0]["message"])
 	}
+	mode := in.Mode
+	if mode == "" {
+		mode = "pty"
+	}
+	if !slices.Contains(env.Modes, mode) {
+		if mode == "docker" {
+			if env.DockerReason != "" {
+				return MinecraftView{}, catalogInvalid(env.DockerReason)
+			}
+			return MinecraftView{}, catalogInvalid("基岩版 Docker 仅支持已就绪的 Linux x86_64 节点")
+		}
+		return MinecraftView{}, catalogInvalid("此节点未确认 PTY 创建及命令停机能力，请更新原生进程插件后重试")
+	}
+	var image bedrockImage
+	if mode == "docker" {
+		ix := slices.IndexFunc(env.DockerImages, func(image bedrockImage) bool { return image.ID == in.ImageID && image.ImageID == in.ExpectedImageID })
+		if ix < 0 {
+			return MinecraftView{}, catalogInvalid("所选镜像不可用或已变化；请重新检测此节点并确认镜像，不会自动改选")
+		}
+		image = env.DockerImages[ix]
+	}
 	catalog, err := minecraftBedrockCatalog(ctx, a, wire, node.ID, caps.OS)
 	if err != nil {
 		return MinecraftView{}, err
@@ -149,20 +186,39 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 		}
 	}
 	settings := in.Settings
-	op := steamOperation{SteamView: SteamView{OperationID: in.RequestID, NodeID: in.NodeID, Action: minecraftBedrockInstall, Phase: "pending"}, Digest: digest, User: a.User, IP: a.IP, NodeName: node.Name, Platform: env.Platform, Provider: instancewire.Native, RemoteID: operationID(), Name: in.InstanceName, Directory: directory, GameName: "Minecraft Bedrock " + in.ServerVersion, Config: minecraftBedrockConfig(env.Platform, directory), Minecraft: &minecraftOperation{Registration: node.Registration, Core: "bedrock", Version: in.ServerVersion, StopInput: minecraftStopInput, BedrockSettings: &settings, ViaMCP: a.ViaMCP || store.IsInstanceAPIKeyID(a.SessionID)}}
-	if err := instancewire.ValidateConfig("native", op.Config, caps); err != nil {
-		return MinecraftView{}, catalogInvalid("节点不支持 Bedrock 所需的原生受管输入和日志配置，请更新实例插件后重试")
+	op := steamOperation{SteamView: SteamView{OperationID: in.RequestID, NodeID: in.NodeID, Action: minecraftBedrockInstall, Phase: "pending"}, Digest: digest, User: a.User, IP: a.IP, NodeName: node.Name, Platform: env.Platform, Provider: catalogProvider(mode), RemoteID: operationID(), Name: in.InstanceName, Directory: directory, GameName: "Minecraft Bedrock " + in.ServerVersion, Minecraft: &minecraftOperation{Registration: node.Registration, Core: "bedrock", Version: in.ServerVersion, StopInput: minecraftStopInput, BedrockSettings: &settings, ViaMCP: a.ViaMCP || store.IsInstanceAPIKeyID(a.SessionID)}}
+	if mode == "docker" {
+		runtime := image.runtime()
+		op.Minecraft.Runtime = &runtime
+		op.Config = minecraftBedrockDockerConfig(image.Reference, directory, settings)
+	} else {
+		op.Config = minecraftBedrockConfig(env.Platform, directory, mode)
+	}
+	if err := instancewire.ValidateConfig(mode, op.Config, caps); err != nil {
+		return MinecraftView{}, fmt.Errorf("%w：%s", ErrInvalid, err)
 	}
 	if err := a.check(true); err != nil {
 		return MinecraftView{}, err
 	}
-	data, err := json.Marshal(op)
-	if err != nil {
-		return MinecraftView{}, err
+	row := store.SteamRow{ID: in.RequestID, OwnerID: a.User.ID, InstanceID: op.RemoteID, NodeID: in.NodeID, Revision: 1, Status: op.Phase, DirectoryKey: catalogPathKey(env.Platform, directory), Registration: node.Registration}
+	if mode == "docker" {
+		target := store.PortTarget{Node: row.NodeID, ID: row.InstanceID, Name: op.Name, Remote: op.RemoteID, Provider: op.Provider}
+		err = s.db.ReserveSteamPorts(ctx, &row, target, func(snapshot store.PortSnapshot) ([]byte, []ports.Assignment, error) {
+			plan, err := ports.Build(op.Config, snapshot.Pool, snapshot.Blocked(target), ports.Saved{}, nil)
+			if err != nil {
+				return nil, nil, err
+			}
+			op.Config = plan.Config
+			if len(plan.Assignments) != 0 {
+				op.Minecraft.Ports = &plan.Saved
+			}
+			data, err := json.Marshal(op)
+			return data, plan.Assignments, err
+		})
+	} else if row.Data, err = json.Marshal(op); err == nil {
+		err = s.db.InsertSteamOperation(ctx, row, nil, "")
 	}
-	row := store.SteamRow{ID: in.RequestID, OwnerID: a.User.ID, InstanceID: op.RemoteID, NodeID: in.NodeID, Revision: 1, Status: op.Phase, DirectoryKey: catalogPathKey(env.Platform, directory), Registration: node.Registration, Data: data}
-	// 原生实例没有 Docker 端口映射；只认领实际目录和原操作，不伪造端口计划。
-	if err := s.db.InsertSteamOperation(ctx, row, nil, ""); err != nil {
+	if err != nil {
 		if errors.Is(err, store.ErrSteamBusy) {
 			if v, e := replay(); !errors.Is(e, sql.ErrNoRows) {
 				return v, e
@@ -171,7 +227,7 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 		if errors.Is(err, store.ErrSteamBusy) || errors.Is(err, store.ErrDeploymentNodeChanged) {
 			return MinecraftView{}, fmt.Errorf("%w：%s", ErrConflict, err)
 		}
-		return MinecraftView{}, err
+		return MinecraftView{}, portError(err)
 	}
 	unlockDir()
 	persist, cancel := operationPersist(ctx)
@@ -197,12 +253,16 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 	return op.minecraftView(), nil
 }
 
-func minecraftBedrockConfig(platform, directory string) map[string]any {
+func minecraftBedrockConfig(platform, directory, mode string) map[string]any {
 	program := catalogJoin(platform, directory, "bedrock_server.exe")
 	args := []any{}
 	if platform == "linux" {
 		program = "/usr/bin/env"
 		args = []any{"LD_LIBRARY_PATH=.", catalogJoin(platform, directory, "bedrock_server")}
 	}
-	return map[string]any{"mode": "native", "program": program, "args": args, "cwd": directory, "managedStdin": true, "recordLogs": true}
+	cfg := map[string]any{"mode": mode, "program": program, "args": args, "cwd": directory, "recordLogs": true}
+	if mode == "native" {
+		cfg["managedStdin"] = true
+	}
+	return cfg
 }

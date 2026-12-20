@@ -8,8 +8,11 @@ import type {
   MinecraftBedrockCatalog,
   MinecraftBedrockDeploymentInput,
   MinecraftBedrockDifficulty,
+  MinecraftBedrockDockerImage,
   MinecraftBedrockEnvironment,
   MinecraftBedrockGamemode,
+  MinecraftBedrockImageCatalogId,
+  MinecraftBedrockMode,
   MinecraftBedrockSettings,
   MinecraftBedrockTransport,
   MinecraftOperation,
@@ -31,6 +34,8 @@ export { MINECRAFT_BEDROCK_TYPE_ID };
 export const MINECRAFT_BEDROCK_DEFAULT_NAME = 'Minecraft Bedrock';
 export const MINECRAFT_BEDROCK_EULA_URL = 'https://www.minecraft.net/eula';
 export const MINECRAFT_BEDROCK_VERSION_PATTERN = /^[0-9][0-9.]{0,31}$/;
+export const MINECRAFT_BEDROCK_MODES: readonly MinecraftBedrockMode[] = ['pty', 'docker'];
+export const MINECRAFT_BEDROCK_IMAGE_ID_PATTERN = /^sha256:[0-9a-f]{64}$/i;
 export const BEDROCK_SETTINGS_NOTICE =
   '以下 12 项会组成完整 settings 提交；节点按本次请求写入 Bedrock 服务端配置，面板不会在提交后逐项回读。';
 
@@ -96,6 +101,297 @@ export function bedrockPlatformText(environment: MinecraftBedrockEnvironment | u
   return platform === '' ? architecture : architecture === '' ? platform : `${platform}/${architecture}`;
 }
 
+export function bedrockModeLabel(mode: MinecraftBedrockMode | undefined): string {
+  return mode === 'docker' ? 'Docker 容器' : '通用控制台（PTY）';
+}
+
+/** 旧面板省略 modes；只有字段存在才代表节点声明了运行方式 */
+export function bedrockRunModesDeclared(
+  environment: MinecraftBedrockEnvironment | undefined,
+): boolean {
+  return Array.isArray(environment?.modes);
+}
+
+/** 只采信节点声明的已知运行方式，去重并按固定顺序返回；缺省或未知值不猜测 */
+export function bedrockRunModes(
+  environment: MinecraftBedrockEnvironment | undefined,
+): MinecraftBedrockMode[] {
+  const declared = environment?.modes;
+  if (!Array.isArray(declared)) {
+    return [];
+  }
+  const known = new Set<MinecraftBedrockMode>();
+  for (const item of declared) {
+    if (item === 'pty' || item === 'docker') {
+      known.add(item);
+    }
+  }
+  return MINECRAFT_BEDROCK_MODES.filter((mode) => known.has(mode));
+}
+
+export function bedrockRunnerModesText(environment: MinecraftBedrockEnvironment | undefined): string {
+  if (environment === undefined) {
+    return '未读取';
+  }
+  if (!bedrockRunModesDeclared(environment)) {
+    return '未返回运行方式（旧版面板）';
+  }
+  const modes = bedrockRunModes(environment);
+  if (modes.length === 0) {
+    return '未声明可用运行方式';
+  }
+  return modes.map((mode) => bedrockModeLabel(mode)).join(' · ');
+}
+
+/** 至少声明了一种已知运行方式，才允许进入填写步骤；旧面板缺少 modes 时不可放行 */
+export function bedrockEnvironmentRunnable(
+  environment: MinecraftBedrockEnvironment | undefined,
+): boolean {
+  return bedrockRunModesDeclared(environment) && bedrockRunModes(environment).length > 0;
+}
+
+export interface BedrockDockerImageCandidate {
+  id: MinecraftBedrockImageCatalogId;
+  name: string;
+  reference: string;
+  /** 完整镜像 ID（SHA-256），提交时作为 expectedImageId */
+  imageId: string;
+  /** 目录项 ID + 完整镜像 ID 的确认键；同标签换构建后键不同 */
+  key: string;
+}
+
+function isBedrockImageCatalogId(value: string): value is MinecraftBedrockImageCatalogId {
+  return value === 'minecraft-bedrock' || value === 'steam-games';
+}
+
+/**
+ * 只采纳形状完整、镜像 ID 为完整 SHA-256 的镜像；每个目录项 ID 只保留首条。
+ * 节点返回的目录 ID 原样用于提交 imageId，完整 SHA 原样用于 expectedImageId。
+ */
+export function bedrockDockerImages(
+  images: readonly MinecraftBedrockDockerImage[] | undefined,
+): BedrockDockerImageCandidate[] {
+  if (!Array.isArray(images)) {
+    return [];
+  }
+  const result: BedrockDockerImageCandidate[] = [];
+  const seen = new Set<MinecraftBedrockImageCatalogId>();
+  for (const raw of images) {
+    if (raw === null || typeof raw !== 'object') {
+      continue;
+    }
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const imageId = typeof raw.imageId === 'string' ? raw.imageId.trim() : '';
+    if (!isBedrockImageCatalogId(id) || !MINECRAFT_BEDROCK_IMAGE_ID_PATTERN.test(imageId)) {
+      continue;
+    }
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    const reference = typeof raw.reference === 'string' ? raw.reference.trim() : '';
+    result.push({
+      id,
+      name: name === '' ? id : name,
+      reference,
+      imageId,
+      key: `${id}|${imageId.toLowerCase()}`,
+    });
+  }
+  return result;
+}
+
+/** 可用镜像集合的稳定签名：只看目录项 ID 与完整镜像 ID，排序后不受返回顺序影响 */
+export function bedrockDockerImageSignature(
+  images: readonly MinecraftBedrockDockerImage[] | undefined,
+): string {
+  return bedrockDockerImages(images)
+    .map((image) => image.key)
+    .sort()
+    .join(',');
+}
+
+export interface BedrockDockerSelection {
+  candidates: BedrockDockerImageCandidate[];
+  /** 本次可提交的镜像；未确认或确认失效时为空 */
+  image?: BedrockDockerImageCandidate;
+  /** 单选组当前值；空串表示尚未明确确认 */
+  key: string;
+  /** true 表示来自用户显式确认；唯一候选自动采用时为 false */
+  explicit: boolean;
+  /** 旧确认已因镜像变化失效 */
+  invalidated: boolean;
+  /** 需要阻止提交并提示的原因；已选定可提交时为 undefined */
+  requirement?: string;
+}
+
+/**
+ * Docker 镜像确认规则：无镜像指向当前节点环境管理；唯一候选自动采用；
+ * 多个候选必须显式选择；同标签换构建后旧确认失效，必须重新确认。
+ */
+export function resolveBedrockDockerImage(input: {
+  images?: readonly MinecraftBedrockDockerImage[];
+  dockerReason?: string;
+  /** 用户显式确认过的目录项 ID + 完整镜像 ID */
+  choiceKey?: string;
+  /** 可用镜像集合刚发生变化，即使只剩一个候选也要求重新确认 */
+  needsConfirm?: boolean;
+}): BedrockDockerSelection {
+  const candidates = bedrockDockerImages(input.images);
+  if (candidates.length === 0) {
+    const reason = (input.dockerReason ?? '').trim();
+    const reasonText =
+      reason === ''
+        ? '当前节点没有已核验可用的基岩版专用镜像或 Steam Games 镜像。'
+        : `${reason}${/[。.!！?？]$/.test(reason) ? '' : '。'}`;
+    return {
+      candidates,
+      key: '',
+      explicit: false,
+      invalidated: false,
+      requirement: `${reasonText}请前往当前节点的「环境管理」安装或核验镜像，完成后重新检测；不会自动改用其他镜像。`,
+    };
+  }
+  const choice = (input.choiceKey ?? '').trim().toLowerCase();
+  if (choice !== '') {
+    const matched = candidates.find((item) => item.key === choice);
+    if (matched !== undefined) {
+      return {
+        candidates,
+        image: matched,
+        key: matched.key,
+        explicit: true,
+        invalidated: false,
+      };
+    }
+    return {
+      candidates,
+      key: '',
+      explicit: false,
+      invalidated: true,
+      requirement:
+        '此前确认的镜像已变化或不再可用（同一标签可能已指向新构建）；请重新确认要使用的镜像，不会复用旧确认或原操作编号。',
+    };
+  }
+  if (input.needsConfirm === true) {
+    return {
+      candidates,
+      key: '',
+      explicit: false,
+      invalidated: true,
+      requirement:
+        '当前节点的可用镜像已变化（同一标签可能已指向新构建）；请重新确认要使用的镜像，不会复用旧确认或原操作编号。',
+    };
+  }
+  if (candidates.length === 1) {
+    return {
+      candidates,
+      image: candidates[0],
+      key: candidates[0].key,
+      explicit: false,
+      invalidated: false,
+    };
+  }
+  return {
+    candidates,
+    key: '',
+    explicit: false,
+    invalidated: false,
+    requirement: `当前节点有 ${candidates.length} 个可用镜像；请明确选择其中一个，提交时会绑定该镜像的完整 ID，不会自动挑选或改用其他镜像。`,
+  };
+}
+
+export interface BedrockRunnerState {
+  /** modes 字段是否存在；false 表示旧面板，不能声称支持 PTY */
+  modesDeclared: boolean;
+  modes: MinecraftBedrockMode[];
+  /** 当前选择的运行方式；默认 PTY，节点不支持时也不会自动切换 */
+  mode: MinecraftBedrockMode;
+  modeAvailable: boolean;
+  docker?: BedrockDockerSelection;
+  /** 阻止提交并需要提示的原因；可提交时为 undefined */
+  requirement?: string;
+  ready: boolean;
+}
+
+/**
+ * 解析当前运行方式与镜像选择：默认 PTY；只有显式选择 Docker 才解析镜像。
+ * 节点未声明 PTY 时保持 PTY 并提示，不自动切到 Docker；Docker 无镜像可被选择但阻止提交。
+ */
+export function resolveBedrockRunner(input: {
+  environment?: MinecraftBedrockEnvironment;
+  mode?: MinecraftBedrockMode;
+  dockerChoice?: string;
+  dockerNeedsConfirm?: boolean;
+}): BedrockRunnerState {
+  const environment = input.environment;
+  const mode: MinecraftBedrockMode = input.mode === 'docker' ? 'docker' : 'pty';
+  const modesDeclared = bedrockRunModesDeclared(environment);
+  const modes = bedrockRunModes(environment);
+  if (!modesDeclared) {
+    return {
+      modesDeclared,
+      modes,
+      mode,
+      modeAvailable: false,
+      ready: false,
+      requirement:
+        '当前面板未返回运行方式信息（旧版接口），无法确认是否支持通用控制台（PTY）或 Docker；请更新面板和节点组件后重新检测。页面不会把旧环境当作支持 PTY，本次不会提交部署。',
+    };
+  }
+  if (modes.length === 0) {
+    return {
+      modesDeclared,
+      modes,
+      mode,
+      modeAvailable: false,
+      ready: false,
+      requirement:
+        '当前节点没有声明可用的运行方式（通用控制台 PTY 或 Docker）；请更新节点组件并重新检测，本次不会自动改用其他方式。',
+    };
+  }
+  if (mode === 'pty') {
+    if (!modes.includes('pty')) {
+      return {
+        modesDeclared,
+        modes,
+        mode,
+        modeAvailable: false,
+        ready: false,
+        requirement:
+          '当前节点环境未声明支持默认的通用控制台（PTY），本次不会自动切换到 Docker；如需使用 Docker，请手动选择运行方式并确认可用镜像。',
+      };
+    }
+    return { modesDeclared, modes, mode, modeAvailable: true, ready: true };
+  }
+  if (!modes.includes('docker')) {
+    return {
+      modesDeclared,
+      modes,
+      mode,
+      modeAvailable: false,
+      ready: false,
+      requirement: '当前节点环境未声明支持 Docker 运行方式；请改选通用控制台（PTY），或更新节点组件后重新检测。',
+    };
+  }
+  const docker = resolveBedrockDockerImage({
+    images: environment?.dockerImages,
+    dockerReason: environment?.dockerReason,
+    choiceKey: input.dockerChoice,
+    needsConfirm: input.dockerNeedsConfirm,
+  });
+  return {
+    modesDeclared,
+    modes,
+    mode,
+    modeAvailable: true,
+    docker,
+    ready: docker.requirement === undefined,
+    requirement: docker.requirement,
+  };
+}
+
 export type BedrockEnvironmentStatus = 'idle' | 'loading' | 'error' | 'ready' | 'notReady';
 
 export interface BedrockEnvironmentView extends DeployToneMeta {
@@ -144,12 +440,32 @@ export function bedrockEnvironmentView(
     };
   }
   if (environment.ready === true) {
+    if (!bedrockRunModesDeclared(environment)) {
+      return {
+        status: 'notReady',
+        label: '需更新面板',
+        headline: 'Minecraft Bedrock 环境：面板版本过旧',
+        tone: 'amber',
+        description:
+          '当前面板未返回运行方式信息，无法确认是否支持通用控制台（PTY）或 Docker；请更新面板和节点组件后重新检测，本次不会按旧方式提交。',
+      };
+    }
+    if (bedrockRunModes(environment).length === 0) {
+      return {
+        status: 'notReady',
+        label: '无可用方式',
+        headline: 'Minecraft Bedrock 环境：没有可用运行方式',
+        tone: 'amber',
+        description:
+          '节点没有声明支持通用控制台（PTY）或 Docker；请更新节点组件后重新检测。',
+      };
+    }
     return {
       status: 'ready',
       label: '就绪',
       headline: 'Minecraft Bedrock 环境：就绪',
       tone: 'green',
-      description: `${bedrockPlatformText(environment)} 已满足 Bedrock 部署前置条件；下一步读取同一节点的官方当前稳定版。`,
+      description: `${bedrockPlatformText(environment)} 已满足 Bedrock 部署前置条件；可用运行方式：${bedrockRunnerModesText(environment)}。下一步读取同一节点的官方当前稳定版。`,
     };
   }
   const count = (environment.blockers ?? []).length;
@@ -398,6 +714,10 @@ export interface BedrockDraft {
   directoryGeneration: string;
   acceptEula: boolean;
   settings: MinecraftBedrockSettings;
+  /** 默认通用控制台（PTY）；只有用户显式选择才使用 Docker */
+  mode: MinecraftBedrockMode;
+  /** 用户显式确认过的镜像键（目录项 ID + 完整镜像 ID）；唯一镜像自动采用时为空 */
+  dockerImageKey: string;
 }
 
 export function defaultBedrockDraft(nodeId = ''): BedrockDraft {
@@ -409,6 +729,8 @@ export function defaultBedrockDraft(nodeId = ''): BedrockDraft {
     directoryGeneration: '',
     acceptEula: false,
     settings: { ...MINECRAFT_BEDROCK_DEFAULT_SETTINGS },
+    mode: 'pty',
+    dockerImageKey: '',
   };
 }
 
@@ -417,6 +739,8 @@ export interface BedrockBuildInput extends BedrockDraft {
   /** 当前节点本次读取并核实的官方当前稳定版 */
   serverVersion: string;
   platform?: string;
+  /** 当前解析出的可提交镜像；PTY 时忽略，Docker 时必须存在 */
+  dockerImage?: BedrockDockerImageCandidate;
 }
 
 export interface BedrockBuildResult {
@@ -437,7 +761,8 @@ export interface BedrockSubmissionResult extends BedrockBuildResult {
 
 /**
  * 组装 Bedrock 请求：settings 十二项必须齐全，EULA 仅提交 true；
- * 文件视图与授权代次成对提交，宿主路径省略这两个字段。
+ * 文件视图与授权代次成对提交，宿主路径省略这两个字段；
+ * PTY 只发送 mode，Docker 始终同时发送目录项 ID（imageId）与完整镜像 ID（expectedImageId）。
  */
 export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult {
   const nodeId = (input.nodeId ?? '').trim();
@@ -446,6 +771,10 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
   }
   if ((input.requestId ?? '').trim() === '') {
     return { error: '缺少本次部署的操作编号；请在当前页面重新提交。' };
+  }
+  const mode = input.mode === 'pty' || input.mode === 'docker' ? input.mode : undefined;
+  if (mode === undefined) {
+    return { error: '请选择运行方式（通用控制台 PTY 或 Docker）后再提交。' };
   }
   const nameError = validateBedrockName(input.instanceName);
   if (nameError !== undefined) {
@@ -472,6 +801,23 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
   if (input.acceptEula !== true) {
     return { error: '请先阅读并明确勾选同意 Minecraft EULA；未同意时不会提交部署。' };
   }
+  let dockerImage: BedrockDockerImageCandidate | undefined;
+  if (mode === 'docker') {
+    const candidate = input.dockerImage;
+    const catalogId = candidate?.id;
+    const fullImageId = (candidate?.imageId ?? '').trim();
+    if (
+      candidate === undefined ||
+      (catalogId !== 'minecraft-bedrock' && catalogId !== 'steam-games') ||
+      !MINECRAFT_BEDROCK_IMAGE_ID_PATTERN.test(fullImageId)
+    ) {
+      return {
+        error:
+          '使用 Docker 前必须确认当前节点已核验可用的镜像；请选择镜像或刷新环境后重试，不会自动改用其他镜像。',
+      };
+    }
+    dockerImage = { ...candidate, imageId: fullImageId };
+  }
 
   const fileView = input.directoryView === 'file';
   const settings = input.settings;
@@ -481,6 +827,7 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
     instanceName: input.instanceName.trim(),
     directory: fileView ? input.directory : input.directory.trim(),
     serverVersion: (input.serverVersion ?? '').trim(),
+    mode,
     acceptEula: true,
     settings: {
       serverName: settings.serverName,
@@ -501,10 +848,14 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
     payload.directoryView = 'file';
     payload.directoryGeneration = generation;
   }
+  if (mode === 'docker' && dockerImage !== undefined) {
+    payload.imageId = dockerImage.id;
+    payload.expectedImageId = dockerImage.imageId;
+  }
   return { input: payload };
 }
 
-/** 同一请求号只能对应同一输入；节点、目录、版本、EULA 或任一设置变化都必须换号 */
+/** 同一请求号只能对应同一输入；节点、目录、版本、运行方式、镜像、EULA 或任一设置变化都必须换号 */
 export function bedrockFingerprint(input: MinecraftBedrockDeploymentInput): string {
   const settings = input.settings;
   return JSON.stringify([
@@ -514,6 +865,9 @@ export function bedrockFingerprint(input: MinecraftBedrockDeploymentInput): stri
     input.directoryView ?? '',
     input.directoryGeneration ?? '',
     input.serverVersion,
+    input.mode ?? '',
+    input.imageId ?? '',
+    input.expectedImageId ?? '',
     input.acceptEula === true,
     settings.serverName,
     settings.levelName,

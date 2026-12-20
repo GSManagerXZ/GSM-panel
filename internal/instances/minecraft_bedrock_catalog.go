@@ -3,10 +3,11 @@ package instances
 import (
 	"context"
 	"errors"
+	"slices"
+
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
-	"slices"
 )
 
 type MinecraftBedrockEnvironment struct {
@@ -15,6 +16,9 @@ type MinecraftBedrockEnvironment struct {
 	Architecture string              `json:"architecture"`
 	Ready        bool                `json:"ready"`
 	Blockers     []map[string]string `json:"blockers"`
+	Modes        []string            `json:"modes"`
+	DockerImages []bedrockImage      `json:"dockerImages"`
+	DockerReason string              `json:"dockerReason,omitempty"`
 }
 
 type MinecraftBedrockCatalog struct {
@@ -41,7 +45,7 @@ func (s *Service) MinecraftBedrockEnvironment(ctx context.Context, a Actor, id s
 }
 
 func minecraftBedrockEnvironment(ctx context.Context, a Actor, node store.Node, wire Gateway) (MinecraftBedrockEnvironment, instancewire.Caps, error) {
-	env := MinecraftBedrockEnvironment{NodeID: node.ID, Blockers: []map[string]string{}}
+	env := MinecraftBedrockEnvironment{NodeID: node.ID, Blockers: []map[string]string{}, Modes: []string{}, DockerImages: []bedrockImage{}}
 	var caps instancewire.Caps
 	block := func(code, message string) (MinecraftBedrockEnvironment, instancewire.Caps, error) {
 		env.Blockers = append(env.Blockers, map[string]string{"code": code, "message": message})
@@ -68,14 +72,10 @@ func minecraftBedrockEnvironment(ctx context.Context, a Actor, node store.Node, 
 	if caps.MinecraftBedrockProblem != "" {
 		return block("minecraftPlugin", caps.MinecraftBedrockProblem)
 	}
-	native := caps.ByMode["native"]
-	if !slices.Contains(caps.Modes, "native") || !caps.NativeCreate || !native.ManagedStdin || !native.SendCommand || !native.GracefulStop {
-		return block("nativeRunner", "Bedrock 需要支持原编号创建、受管标准输入和命令停机的原生 Runner，请更新原生进程插件后检测")
-	}
 	if err := a.check(true); err != nil {
 		return env, caps, err
 	}
-	// 共用只读探测只采纳平台和联网结果；JDK、Java 及 Docker 均不构成 Bedrock 前置条件。
+	// 共用只读探测只采纳平台和联网结果，Java 与基岩版无关。
 	out, err := wire.Call(ctx, node.ID, instancewire.Minecraft, "environment.get", operationID(), nil)
 	if err != nil || out["platform"] != caps.OS || !minecraftAMD64(catalogString(out, "arch")) || out["supported"] != true {
 		return block("environment", "未能核实 Bedrock 部署环境，请检查节点插件后重新检测")
@@ -84,8 +84,45 @@ func minecraftBedrockEnvironment(ctx context.Context, a Actor, node store.Node, 
 	if network["ready"] != true {
 		return block("networkEgress", "目标节点未通过联网探测，请检查出站联网插件及节点网络")
 	}
+	if bedrockModeReady(caps, "pty") {
+		env.Modes = append(env.Modes, "pty")
+	}
+	if caps.OS == "linux" {
+		if bedrockModeReady(caps, "docker") {
+			env.Modes = append(env.Modes, "docker")
+			for _, image := range bedrockImages {
+				if image, ok := inspectBedrockImage(ctx, wire, node.ID, image); ok {
+					env.DockerImages = append(env.DockerImages, image)
+				}
+			}
+			if len(env.DockerImages) == 0 {
+				env.DockerReason = "未核实可用的基岩版 Docker 镜像，请在此节点的环境管理安装或核验镜像后重新检测"
+			}
+		} else {
+			env.DockerReason = "未能核实 Docker Engine 或兼容的容器插件，请检查此节点的 Docker 环境并更新容器插件后重试"
+		}
+	}
+	if len(env.Modes) == 0 {
+		return block("runner", "未能核实支持命令停机的 PTY 或 Docker，请更新对应实例插件后重新检测")
+	}
 	env.Ready = true
 	return env, caps, a.check(true)
+}
+
+func bedrockModeReady(c instancewire.Caps, mode string) bool {
+	m := c.ByMode[mode]
+	if !slices.Contains(c.Modes, mode) || !m.GracefulStop || !m.SendCommand {
+		return false
+	}
+	switch mode {
+	case "native": // 只用于核对升级前已受理的操作。
+		return c.NativeCreate && m.ManagedStdin
+	case "pty":
+		return c.NativeCreate && m.Terminal
+	case "docker":
+		return c.OS == "linux" && c.BedrockDockerInspect && m.Terminal && m.StopInput && m.WorkingDir && m.UDP
+	}
+	return false
 }
 
 func (s *Service) MinecraftBedrockCatalog(ctx context.Context, a Actor, id string) (MinecraftBedrockCatalog, error) {

@@ -1197,3 +1197,82 @@ test('星辰加速 Key 获取入口原样使用固定地址并在新标签页安
   assert.match(source, /rel:\s*'noopener noreferrer'/);
   assert.ok(source.includes('获取星辰加速 Key'));
 });
+
+/* ------------------------------ 环境管理列表数据驱动 ------------------------------ */
+
+test('环境管理列表数据驱动：新增镜像目录项与动作不被前端硬编码拦截', () => {
+  const ubuntu = {
+    id: 'minecraft-bedrock',
+    name: 'Ubuntu 22.04 LTS',
+    reference: 'ubuntu:22.04',
+    status: 'missing',
+  };
+  const docker = {
+    status: 'ready',
+    registryMirrors: [],
+    images: [ubuntu],
+    updateSupported: true,
+    removeSupported: true,
+  };
+  assert.equal(imageActionMeta(ubuntu).label, '安装镜像');
+  assert.equal(
+    dockerInstallGate({ docker, image: ubuntu, submitting: false, blocked: false }).allowed,
+    true,
+  );
+
+  const imageId = `sha256:${'c'.repeat(64)}`;
+  const installed = { ...ubuntu, status: 'installed', imageId };
+  const dockerInstalled = { ...docker, images: [installed] };
+  assert.equal(imageActionMeta(installed).kind, 'installed');
+  assert.equal(
+    dockerInstallGate({ docker: dockerInstalled, image: installed, submitting: false, blocked: false })
+      .allowed,
+    false,
+  );
+  assert.equal(
+    dockerUpdateGate({
+      docker: dockerInstalled,
+      image: installed,
+      submitting: false,
+      blocked: false,
+      updateSupported: true,
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    dockerRemoveGate({
+      docker: dockerInstalled,
+      image: installed,
+      submitting: false,
+      blocked: false,
+      removeSupported: true,
+      expectedImageId: imageId,
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    operationTitle(operation({ kind: 'docker', target: 'minecraft-bedrock' }), {
+      images: [installed],
+    }),
+    'Ubuntu 22.04 LTS（ubuntu:22.04）',
+  );
+
+  // 列表与按钮只看节点返回的条目，不按已知镜像 ID 白名单过滤
+  const future = { ...ubuntu, id: 'future-compatible-image', name: 'Future Image' };
+  assert.equal(imageActionMeta(future).label, '安装镜像');
+  assert.equal(
+    dockerInstallGate({
+      docker: { ...docker, images: [future] },
+      image: future,
+      submitting: false,
+      blocked: false,
+    }).allowed,
+    true,
+  );
+  const section = readFileSync(
+    new URL('../src/pages/environments/DockerEnvironmentSection.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(section, /images\.map\(\(image\) =>/);
+  assert.doesNotMatch(section, /minecraft-java|steam-games|minecraft-bedrock/);
+});

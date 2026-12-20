@@ -75,10 +75,11 @@ type projectImage struct {
 	Digests   []string `json:"digests,omitempty"`
 }
 
-// 镜像引用不指定仓库域名，由节点 Docker Engine 按自身配置解析。
+// Docker Hub 镜像可用短名交给 Engine 默认解析，其他仓库保留完整引用。
 var images = []projectImage{
-	{ID: "steam-games", Name: "Steam Games", Reference: "xiaozhu674/game_container:steam-games-latest", Status: "missing"},
+	{ID: instancewire.SteamImageID, Name: "Steam Games", Reference: strings.TrimPrefix(instancewire.SteamImage, "docker.io/"), Status: "missing"},
 	{ID: "minecraft-java", Name: "Minecraft Java", Reference: strings.TrimPrefix(instancewire.MinecraftImage, "docker.io/"), Status: "missing"},
+	{ID: instancewire.BedrockImageID, Name: "Minecraft Bedrock（Ubuntu 22.04 LTS）", Reference: strings.TrimPrefix(instancewire.BedrockImage, "docker.io/library/"), Status: "missing"},
 }
 
 type dockerView struct {
@@ -402,11 +403,18 @@ func (s *Service) readDocker(ctx context.Context, wire *instancewire.Service, n 
 }
 
 func sameDockerTag(a, b string) bool {
-	withoutHub := func(ref string) string {
-		if normal, ok := strings.CutPrefix(ref, "docker.io/"); ok {
-			return normal
+	normalize := func(ref string) string {
+		head, rest, qualified := strings.Cut(ref, "/")
+		if qualified && (strings.ContainsAny(head, ".:") || head == "localhost") {
+			if head != "docker.io" && head != "index.docker.io" {
+				return ref
+			}
+			ref = rest
 		}
-		return strings.TrimPrefix(ref, "index.docker.io/")
+		if !strings.Contains(ref, "/") {
+			ref = "library/" + ref
+		}
+		return "docker.io/" + ref
 	}
-	return withoutHub(a) == withoutHub(b)
+	return normalize(a) == normalize(b)
 }

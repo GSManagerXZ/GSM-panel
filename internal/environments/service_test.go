@@ -415,6 +415,21 @@ func TestEnvironmentDockerStatusAndExactReceipt(t *testing.T) {
 	}
 }
 
+func TestEnvironmentBedrockOfficialImageAndRegistryIdentity(t *testing.T) {
+	if image := images[2]; image.ID != instancewire.BedrockImageID || image.Reference != "ubuntu:22.04" || !sameDockerTag(image.Reference, instancewire.BedrockImage) {
+		t.Fatal(image)
+	}
+	for _, refs := range [][2]string{
+		{"ghcr.io/team/game:v1", "docker.io/ghcr.io/team/game:v1"},
+		{"ghcr.io/library/ubuntu:22.04", "ubuntu:22.04"},
+		{"ubuntu:22.04", "ubuntu:24.04"},
+	} {
+		if sameDockerTag(refs[0], refs[1]) {
+			t.Fatal("不能混淆不同镜像", refs)
+		}
+	}
+}
+
 func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing.T) {
 	s, a, path, actor := environmentFixture(t)
 	ctx := t.Context()

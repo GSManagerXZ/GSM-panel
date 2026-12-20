@@ -14,6 +14,7 @@ import {
   IconExternalOpen,
   IconFolderOpen,
   IconRefresh,
+  IconSetting,
 } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ApiError } from '../../api/http';
@@ -21,6 +22,7 @@ import type { NodeRecord } from '../../api/nodes';
 import {
   gameDeploymentsApi,
   type MinecraftBedrockCatalog,
+  type MinecraftBedrockMode,
   type MinecraftBedrockEnvironment,
   type MinecraftBedrockSettings,
   type MinecraftOperation,
@@ -44,9 +46,13 @@ import {
   bedrockAcceptedSucceeded,
   bedrockCatalogTrusted,
   bedrockDirectorySuggestion,
+  bedrockDockerImageSignature,
+  bedrockEnvironmentRunnable,
   bedrockEnvironmentTrusted,
   bedrockEulaUrl,
+  bedrockModeLabel,
   bedrockReceiptMatches,
+  resolveBedrockRunner,
   bedrockSettingErrors,
   bedrockSourceText,
   bedrockSubmitFailureUncertain,
@@ -58,6 +64,7 @@ import {
   validateBedrockSettings,
   validateBedrockVersion,
   type BedrockDraft,
+  type BedrockDockerImageCandidate,
   type BedrockSubmissionRequest,
 } from './bedrockModel';
 import { utf8ByteLength } from './minecraftModel';
@@ -93,6 +100,10 @@ export interface BedrockServerStepProps {
   ) => void;
   /** 提交前核对目标节点与共享上下文；只读校验，不重发任何任务 */
   onBeforeSubmit: (expectedNodeId: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** 前往当前节点的环境管理，处理缺失或待更新的镜像 */
+  onOpenEnvironment: (nodeId: string) => void;
+  /** 重新读取当前节点环境（含运行方式与可用镜像）；不提交部署 */
+  onReloadEnvironment: () => void;
 }
 
 type CatalogPhase = 'idle' | 'loading' | 'ready' | 'error';
@@ -130,11 +141,15 @@ export function BedrockServerStep({
   onSubmitted,
   onUncertain,
   onBeforeSubmit,
+  onOpenEnvironment,
+  onReloadEnvironment,
 }: BedrockServerStepProps) {
   const platform = (environment?.platform ?? '').trim().toLowerCase();
   const windows = platform === 'windows';
   /** 只有本次读取成功且回执编号匹配才可信；刷新中/失败不沿用上一次成功 */
-  const ready = bedrockEnvironmentTrusted(environment, environmentPhase, node.id);
+  const environmentTrusted = bedrockEnvironmentTrusted(environment, environmentPhase, node.id);
+  /** 旧面板缺少 modes 时不视为可用环境，不声称支持 PTY */
+  const ready = environmentTrusted && bedrockEnvironmentRunnable(environment);
   const environmentStale = environment !== undefined && environmentPhase !== 'ready';
   const directoryRoot = directoryRootOf(options);
   const catalogKey = `${node.id}|${platform}`;
@@ -152,10 +167,14 @@ export function BedrockServerStep({
     undefined,
   );
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  /** 刷新后可用镜像集合变化：即使只剩一个候选，也要求重新确认 */
+  const [dockerNeedsConfirm, setDockerNeedsConfirm] = useState(false);
+  const [dockerChangeNotice, setDockerChangeNotice] = useState<string | null>(null);
   const inFlightRef = useRef(false);
   const requestRef = useRef<BedrockSubmissionRequest | null>(null);
   const catalogAbortRef = useRef<AbortController | null>(null);
   const catalogGenerationRef = useRef(0);
+  const dockerSignatureRef = useRef<string | null>(null);
   const dirDirtyRef = useRef(false);
   const suggestionRef = useRef('');
   const mountedRef = useRef(true);
@@ -166,6 +185,60 @@ export function BedrockServerStep({
       mountedRef.current = false;
     };
   }, []);
+
+  const dockerReason = (environment?.dockerReason ?? '').trim();
+  const dockerSignature = bedrockDockerImageSignature(environment?.dockerImages);
+  // 刷新完成到 effect 写入状态之间的当帧也视为需要重新确认，避免短暂自动采用新构建
+  const dockerChangedOnRender =
+    ready &&
+    dockerSignatureRef.current !== null &&
+    dockerSignatureRef.current !== '' &&
+    dockerSignature !== '' &&
+    dockerSignatureRef.current !== dockerSignature &&
+    (draft.mode === 'docker' || draft.dockerImageKey !== '');
+  const runner = resolveBedrockRunner({
+    environment,
+    mode: draft.mode,
+    dockerChoice: draft.dockerImageKey,
+    dockerNeedsConfirm: dockerNeedsConfirm || dockerChangedOnRender,
+  });
+  const dockerSelection = runner.docker;
+  const dockerCandidates = dockerSelection?.candidates ?? [];
+  const runnerNotice =
+    environmentTrusted && environmentPhase === 'ready' ? runner.requirement : undefined;
+
+  // 刷新后镜像集合变化：作废旧确认与原操作编号；同标签换构建必须重新确认，不能静默沿用。
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    const previous = dockerSignatureRef.current;
+    dockerSignatureRef.current = dockerSignature;
+    if (previous === null || previous === dockerSignature) {
+      return;
+    }
+    requestRef.current = null;
+    if (previous === '' || dockerSignature === '') {
+      if (draft.dockerImageKey !== '') {
+        setDraft((prev) => ({ ...prev, dockerImageKey: '' }));
+      }
+      if (dockerSignature === '') {
+        setDockerNeedsConfirm(false);
+        setDockerChangeNotice(null);
+      }
+      return;
+    }
+    if (draft.mode !== 'docker' && draft.dockerImageKey === '') {
+      return;
+    }
+    setDockerNeedsConfirm(true);
+    setDockerChangeNotice(
+      '当前节点的可用镜像已变化（同一标签可能已指向新构建）；请重新确认本次要使用的镜像，原确认与原操作编号不会复用。',
+    );
+    if (draft.dockerImageKey !== '') {
+      setDraft((prev) => ({ ...prev, dockerImageKey: '' }));
+    }
+  }, [ready, dockerSignature, draft.mode, draft.dockerImageKey]);
 
   /** 读取同一节点的官方当前稳定版；换节点、重新检测环境或迟到响应不得写回旧版本 */
   const loadCatalog = useCallback(() => {
@@ -307,24 +380,28 @@ export function BedrockServerStep({
     ? '面板当前没有启用 Minecraft Bedrock 部署类型，请刷新类型列表后再试'
     : typesLoading
       ? '正在读取部署类型'
-      : !ready
+      : !environmentTrusted
         ? '目标节点环境未就绪或正在重新检测，提交已禁用'
-        : optionsPhase === 'loading'
-          ? '正在重新读取节点目录选项与授权代次'
-          : optionsPhase === 'error' && draft.directoryView === 'file'
-            ? '读取节点目录授权失败，请重新检测节点或改用宿主绝对路径'
-            : generationStale
-              ? '文件授权代次已变化，请重新选择目录'
-              : catalogPending
-                ? '正在读取官方当前稳定版'
-                : catalogError !== undefined
-                  ? '读取官方当前稳定版失败，请重新读取'
-                  : trustedCatalog === undefined || versionIssue !== undefined
-                    ? '未读取到可信的官方当前稳定版，提交已禁用'
-                    : nameIssue ??
-                      settingsIssue ??
-                      directoryIssue ??
-                      (draft.acceptEula ? undefined : '请先阅读并勾选同意 Minecraft EULA');
+        : !ready
+          ? (runnerNotice ?? runner.requirement ?? '目标节点环境未声明可用的运行方式，提交已禁用')
+          : optionsPhase === 'loading'
+            ? '正在重新读取节点目录选项与授权代次'
+            : optionsPhase === 'error' && draft.directoryView === 'file'
+              ? '读取节点目录授权失败，请重新检测节点或改用宿主绝对路径'
+              : generationStale
+                ? '文件授权代次已变化，请重新选择目录'
+                : catalogPending
+                  ? '正在读取官方当前稳定版'
+                  : catalogError !== undefined
+                    ? '读取官方当前稳定版失败，请重新读取'
+                    : trustedCatalog === undefined || versionIssue !== undefined
+                      ? '未读取到可信的官方当前稳定版，提交已禁用'
+                      : runnerNotice !== undefined
+                        ? runnerNotice
+                        : nameIssue ??
+                          settingsIssue ??
+                          directoryIssue ??
+                          (draft.acceptEula ? undefined : '请先阅读并勾选同意 Minecraft EULA');
   const formLocked = submitting || acceptedOperation !== undefined || uncertain;
   const canSubmit = submitBlockReason === undefined && !formLocked;
 
@@ -336,6 +413,32 @@ export function BedrockServerStep({
   const patchSettings = (next: Partial<MinecraftBedrockSettings>) => {
     setDraft((previous) => ({ ...previous, settings: { ...previous.settings, ...next } }));
     setSubmitError(null);
+  };
+
+  /** 切换运行方式：清空镜像确认与原操作编号，不复用旧确认或旧号 */
+  const changeMode = (next: MinecraftBedrockMode) => {
+    if (formLocked || next === draft.mode || !ready || !runner.modes.includes(next)) {
+      return;
+    }
+    requestRef.current = null;
+    setDockerNeedsConfirm(false);
+    setDockerChangeNotice(null);
+    setSubmitError(null);
+    setDraft((previous) => ({ ...previous, mode: next, dockerImageKey: '' }));
+  };
+
+  /** 用户显式确认镜像：确认对象是目录项 ID + 完整镜像 ID，变化时换新操作编号 */
+  const chooseDockerImage = (image: BedrockDockerImageCandidate) => {
+    if (formLocked || !ready) {
+      return;
+    }
+    if ((dockerSelection?.key ?? '') !== image.key) {
+      requestRef.current = null;
+    }
+    setDockerNeedsConfirm(false);
+    setDockerChangeNotice(null);
+    setSubmitError(null);
+    setDraft((previous) => ({ ...previous, dockerImageKey: image.key }));
   };
 
   const changeDirectoryView = (next: DirectoryViewMode) => {
@@ -373,9 +476,11 @@ export function BedrockServerStep({
         return;
       }
       if (!ready) {
-        setSubmitError(
-          '目标节点环境未就绪或仍在重新检测；只有本次检测成功且回执编号匹配的节点才能提交。',
-        );
+        setSubmitError(runnerNotice ?? '目标节点环境未就绪或仍在重新检测；只有本次检测成功且回执编号匹配的节点才能提交。');
+        return;
+      }
+      if (runnerNotice !== undefined) {
+        setSubmitError(runnerNotice);
         return;
       }
       if (trustedCatalog === undefined || versionIssue !== undefined) {
@@ -398,6 +503,7 @@ export function BedrockServerStep({
           nodeId: node.id,
           platform,
           serverVersion,
+          dockerImage: dockerSelection?.image,
         },
         requestRef.current,
         createRequestId,
@@ -464,6 +570,18 @@ export function BedrockServerStep({
       </p>
     );
 
+  const runnerFactText = !environmentTrusted
+    ? '未读取'
+    : !runner.modesDeclared
+      ? '需要更新面板'
+      : draft.mode === 'docker'
+        ? dockerSelection?.image !== undefined
+          ? `${bedrockModeLabel('docker')} · ${dockerSelection.image.name}`
+          : `${bedrockModeLabel('docker')} · 待确认镜像`
+        : runner.modeAvailable
+          ? bedrockModeLabel('pty')
+          : `${bedrockModeLabel('pty')} · 当前不可用`;
+
   return (
     <section
       className={`${pageStyles.surfaceCard} ${styles.stepStage}`}
@@ -476,7 +594,8 @@ export function BedrockServerStep({
           </h2>
           <p className={styles.stepSubtitle}>
             核对目标节点返回的 Mojang 官方当前稳定版，填写实例名称、独立的空目录与完整 Bedrock
-            设置；必须明确同意 Minecraft EULA 才会提交。不使用 Java、JDK、Docker 或 SteamCMD。
+            设置；必须明确同意 Minecraft EULA 才会提交。默认使用通用控制台（PTY），Linux
+            x86_64 节点在镜像已核验时可选 Docker 容器；不使用 Java、JDK 或 SteamCMD。
           </p>
         </div>
         <Tag size="small" type="light" color="blue">
@@ -502,7 +621,7 @@ export function BedrockServerStep({
         </div>
         <div>
           <dt>运行方式</dt>
-          <dd>原生 Runner · 不使用 Java、JDK 或 Docker</dd>
+          <dd>{runnerFactText}</dd>
         </div>
       </dl>
 
@@ -541,11 +660,22 @@ export function BedrockServerStep({
       ) : null}
 
       {environment !== undefined && environmentPhase === 'ready' && !ready ? (
-        <InlineNotice
-          type="warning"
-          title="目标节点环境未就绪"
-          description="请先按环境检测里的阻塞项处理并重新检测；未就绪时不会提交部署。"
-        />
+        environmentTrusted ? (
+          <InlineNotice
+            type="warning"
+            title={runner.modesDeclared ? '目标节点没有可用的运行方式' : '需要更新面板'}
+            description={
+              runner.requirement ??
+              '当前环境没有声明可用的运行方式，请更新组件并重新检测；本次不会提交部署。'
+            }
+          />
+        ) : (
+          <InlineNotice
+            type="warning"
+            title="目标节点环境未就绪"
+            description="请先按环境检测里的阻塞项处理并重新检测；未就绪时不会提交部署。"
+          />
+        )
       ) : null}
 
       <div className={styles.field}>
@@ -586,6 +716,164 @@ export function BedrockServerStep({
             description={`${catalogError}；未读取成功前不能提交，可点击「重新读取稳定版」重试。`}
           />
         )}
+      </div>
+
+      <div className={styles.mcInstanceBox}>
+        <h3 className={styles.mcSubsectionTitle}>运行方式与镜像</h3>
+        <div className={styles.field}>
+          <span className={styles.fieldLabel} id="bedrock-mode-label">
+            实例运行方式
+          </span>
+          <RadioGroup
+            type="button"
+            buttonSize="small"
+            value={draft.mode}
+            aria-labelledby="bedrock-mode-label"
+            disabled={formLocked || !ready}
+            onChange={(event) =>
+              changeMode(String(event.target.value) === 'docker' ? 'docker' : 'pty')
+            }
+          >
+            <Radio value="pty" disabled={!runner.modes.includes('pty')}>
+              通用控制台（PTY）
+            </Radio>
+            <Radio value="docker" disabled={!runner.modes.includes('docker')}>
+              Docker 容器
+            </Radio>
+          </RadioGroup>
+          <p className={pageStyles.fieldDesc}>
+            默认使用通用控制台（PTY），通过标准输入发送 stop 正常停机；Linux x86_64
+            节点可在镜像已核验时选择 Docker 容器。切换运行方式会清空镜像确认与原操作编号，不会自动改用其他方式或镜像。
+          </p>
+          {draft.mode === 'pty' && runnerNotice !== undefined ? (
+            <InlineNotice type="warning" description={runnerNotice} />
+          ) : null}
+        </div>
+
+        {draft.mode === 'docker' ? (
+          <div className={styles.field}>
+            <span className={styles.fieldLabel} id="bedrock-image-label">
+              Docker 镜像
+            </span>
+            {dockerCandidates.length > 0 && dockerReason !== '' ? (
+              <InlineNotice
+                type="info"
+                title="节点给出的 Docker 说明"
+                description={dockerReason}
+              />
+            ) : null}
+            {dockerCandidates.length > 0 ? (
+              <RadioGroup
+                type="card"
+                direction="vertical"
+                aria-labelledby="bedrock-image-label"
+                className={styles.runtimeGroup}
+                value={
+                  dockerSelection === undefined || dockerSelection.key === ''
+                    ? undefined
+                    : dockerSelection.key
+                }
+                disabled={formLocked || !ready}
+                onChange={(event) => {
+                  const key = String(event.target.value ?? '');
+                  const picked = dockerCandidates.find((item) => item.key === key);
+                  if (picked !== undefined) {
+                    chooseDockerImage(picked);
+                  }
+                }}
+              >
+                {dockerCandidates.map((image) => (
+                  <Radio
+                    key={image.key}
+                    value={image.key}
+                    extra={
+                      <span className={styles.runtimeCardMeta}>
+                        镜像引用{' '}
+                        <span className={pageStyles.mono}>
+                          {image.reference === '' ? '未返回' : image.reference}
+                        </span>
+                        <br />
+                        完整镜像 ID <span className={pageStyles.mono}>{image.imageId}</span>
+                      </span>
+                    }
+                  >
+                    <span className={styles.runtimeCardTitle}>
+                      {image.name}
+                      <Tag
+                        size="small"
+                        type="light"
+                        color={image.id === 'minecraft-bedrock' ? 'blue' : 'grey'}
+                        style={{ marginLeft: 6 }}
+                      >
+                        {image.id === 'minecraft-bedrock' ? '基岩版专用' : '兼容镜像'}
+                      </Tag>
+                      {dockerCandidates.length === 1 &&
+                      dockerSelection !== undefined &&
+                      !dockerSelection.explicit &&
+                      dockerSelection.key === image.key ? (
+                        <Tag
+                          size="small"
+                          type="light"
+                          color="green"
+                          style={{ marginLeft: 6 }}
+                        >
+                          唯一可用 · 已自动采用
+                        </Tag>
+                      ) : null}
+                    </span>
+                  </Radio>
+                ))}
+              </RadioGroup>
+            ) : null}
+            {dockerCandidates.length > 0 && (dockerChangeNotice ?? runnerNotice) !== undefined ? (
+              <InlineNotice
+                type="warning"
+                title={dockerChangeNotice === null ? '需要确认可用的 Docker 镜像' : '可用镜像已变化'}
+                description={dockerChangeNotice ?? runnerNotice}
+              />
+            ) : null}
+            {dockerCandidates.length === 0 && runnerNotice !== undefined ? (
+              <InlineNotice
+                type="warning"
+                title="Docker 镜像未就绪"
+                description={runnerNotice}
+              />
+            ) : null}
+            <p className={pageStyles.fieldDesc}>
+              Docker 容器使用桥接网络，按上方填写的 IPv4/IPv6 端口与传输协议映射，不依赖局域网自动发现。
+            </p>
+            <div className={pageStyles.actions}>
+              <Button
+                size="small"
+                icon={<IconRefresh />}
+                loading={environmentPhase === 'loading'}
+                disabled={formLocked}
+                onClick={onReloadEnvironment}
+              >
+                刷新环境
+              </Button>
+              <Button
+                size="small"
+                theme="borderless"
+                icon={<IconSetting />}
+                onClick={() => onOpenEnvironment(node.id)}
+              >
+                前往环境管理
+              </Button>
+            </div>
+            <p className={pageStyles.fieldDesc}>
+              {dockerCandidates.length === 0
+                ? '镜像需在当前节点的「环境管理」安装或核验；完成后点击「刷新环境」重新读取。页面只引导到当前节点，不会自动改用其他镜像或运行方式。'
+                : `只列出当前节点已核验的可用镜像；提交时会同时发送镜像目录项 ID 与完整镜像 ID。${
+                    dockerCandidates.length > 1
+                      ? '存在多个可用镜像，必须明确选择其中一个。'
+                      : dockerSelection?.explicit === true
+                        ? '已确认当前镜像；若同一标签刷新后指向新构建，需要重新确认。'
+                        : '当前只有 1 个可用镜像，已自动采用；刷新后若镜像变化仍需重新确认。'
+                  }`}
+            </p>
+          </div>
+        ) : null}
       </div>
 
       <div className={styles.field}>

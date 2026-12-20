@@ -24,6 +24,9 @@ import {
   bedrockAcceptedSucceeded,
   bedrockCatalogTrusted,
   bedrockDirectorySuggestion,
+  bedrockDockerImageSignature,
+  bedrockDockerImages,
+  bedrockEnvironmentRunnable,
   bedrockEnvironmentErrorState,
   bedrockEnvironmentLoadingState,
   bedrockEnvironmentTrusted,
@@ -31,8 +34,12 @@ import {
   bedrockEnvironmentVisibleState,
   bedrockEulaUrl,
   bedrockFingerprint,
+  bedrockModeLabel,
   bedrockPlatformText,
   bedrockReceiptMatches,
+  bedrockRunModes,
+  bedrockRunModesDeclared,
+  bedrockRunnerModesText,
   bedrockSettingErrors,
   bedrockSourceText,
   bedrockSubmitFailureUncertain,
@@ -41,6 +48,8 @@ import {
   buildBedrockSubmission,
   defaultBedrockDraft,
   isBedrockTypeSupported,
+  resolveBedrockDockerImage,
+  resolveBedrockRunner,
   validateBedrockDirectory,
   validateBedrockName,
   validateBedrockSettings,
@@ -53,6 +62,20 @@ import { ROUTE_HASH, resolveLocation } from '../src/routes.ts';
 const NODE_ID = 'node-bedrock-1';
 const REQUEST_ID = '11111111-1111-4111-8111-111111111111';
 const STABLE_VERSION = '1.21.90.3';
+const BEDROCK_IMAGE_SHA = `sha256:${'a'.repeat(64)}`;
+const OTHER_IMAGE_SHA = `sha256:${'b'.repeat(64)}`;
+const BEDROCK_IMAGE = {
+  id: 'minecraft-bedrock',
+  name: 'Ubuntu 22.04 LTS',
+  reference: 'docker.io/library/ubuntu:22.04',
+  imageId: BEDROCK_IMAGE_SHA,
+};
+const STEAM_IMAGE = {
+  id: 'steam-games',
+  name: 'Steam Games',
+  reference: 'docker.io/xiaozhu674/game_container:steam-games-latest',
+  imageId: OTHER_IMAGE_SHA,
+};
 
 const VALID_ENV = {
   nodeId: NODE_ID,
@@ -60,6 +83,8 @@ const VALID_ENV = {
   architecture: 'x86_64',
   ready: true,
   blockers: [],
+  modes: ['pty', 'docker'],
+  dockerImages: [BEDROCK_IMAGE, STEAM_IMAGE],
 };
 
 const VALID_CATALOG = {
@@ -194,6 +219,18 @@ test('真实 OpenAPI 契约：Bedrock 路径、输入与完整 settings 字段�
   assert.deepEqual(settings.properties.difficulty.enum, ['peaceful', 'easy', 'normal', 'hard']);
   assert.deepEqual(settings.properties.transport.enum, ['nethernet', 'raknet']);
   assert.equal(openapi.components.schemas.MinecraftBedrockCatalog.properties.platform.enum[1], 'linux-x86_64');
+
+  // 本轮运行方式与镜像契约：mode 始终由新前端显式提交；仅 Docker 携带 imageId 与完整 expectedImageId
+  const environment = openapi.components.schemas.MinecraftBedrockEnvironment;
+  assert.deepEqual(environment.properties.modes.items.enum, ['pty', 'docker']);
+  assert.deepEqual(environment.properties.dockerImages.items.properties.id.enum, [
+    'minecraft-bedrock',
+    'steam-games',
+  ]);
+  assert.equal(environment.properties.dockerImages.items.properties.imageId.pattern, '^sha256:[a-f0-9]{64}$');
+  assert.deepEqual(input.properties.mode.enum, ['pty', 'docker']);
+  assert.deepEqual(input.properties.imageId.enum, ['minecraft-bedrock', 'steam-games']);
+  assert.equal(input.properties.expectedImageId.pattern, '^sha256:[a-f0-9]{64}$');
 });
 
 test('部署类型：只有后端返回 minecraft-bedrock 才显示，加载中不放行', () => {
@@ -242,6 +279,8 @@ test('默认草稿：与后端默认值一致，EULA 默认未勾选', () => {
   assert.equal(base.nodeId, NODE_ID);
   assert.equal(base.instanceName, MINECRAFT_BEDROCK_DEFAULT_NAME);
   assert.equal(base.acceptEula, false);
+  assert.equal(base.mode, 'pty');
+  assert.equal(base.dockerImageKey, '');
   assert.deepEqual(base.settings, {
     serverName: 'Dedicated Server',
     levelName: 'Bedrock level',
@@ -326,8 +365,24 @@ test('环境投影：等待/检测中/未就绪/失败/就绪与来源节点可�
     'notReady',
   );
   assert.equal(bedrockEnvironmentView(VALID_ENV, 'ready').status, 'ready');
+  assert.match(bedrockEnvironmentView(VALID_ENV, 'ready').description, /通用控制台（PTY）/);
+  assert.match(bedrockEnvironmentView(VALID_ENV, 'ready').description, /Docker 容器/);
   assert.equal(bedrockEnvironmentView(VALID_ENV, 'loading').status, 'loading');
   assert.match(bedrockPlatformText(VALID_ENV), /linux\/x86_64/);
+
+  // 旧面板省略 modes：读取成功也不当作 PTY 可用，直接提示更新面板
+  const legacy = { ...VALID_ENV, modes: undefined, dockerImages: undefined };
+  const legacyView = bedrockEnvironmentView(legacy, 'ready');
+  assert.equal(legacyView.status, 'notReady');
+  assert.match(legacyView.headline, /版本过旧|面板/);
+  assert.match(legacyView.description, /更新面板/);
+  assert.match(legacyView.description, /不会按旧方式提交/);
+  assert.equal(bedrockRunModesDeclared(legacy), false);
+  assert.equal(bedrockEnvironmentRunnable(legacy), false);
+  assert.equal(bedrockEnvironmentTrusted(legacy, 'ready', NODE_ID), true);
+  assert.equal(bedrockEnvironmentView({ ...VALID_ENV, modes: [] }, 'ready').status, 'notReady');
+  assert.equal(bedrockEnvironmentRunnable({ ...VALID_ENV, modes: [] }), false);
+  assert.equal(bedrockEnvironmentRunnable(VALID_ENV), true);
 
   assert.equal(bedrockEnvironmentTrusted(VALID_ENV, 'ready', NODE_ID), true);
   assert.equal(bedrockEnvironmentTrusted(VALID_ENV, 'loading', NODE_ID), false);
@@ -335,6 +390,187 @@ test('环境投影：等待/检测中/未就绪/失败/就绪与来源节点可�
   assert.equal(bedrockEnvironmentTrusted(VALID_ENV, 'ready', 'node-other'), false);
   assert.equal(bedrockEnvironmentTrusted({ ...VALID_ENV, ready: false }, 'ready', NODE_ID), false);
   assert.equal(bedrockEnvironmentTrusted({ ...VALID_ENV, nodeId: '' }, 'ready', NODE_ID), false);
+});
+
+test('运行方式解析：默认 PTY，缺 PTY 不自动切换，旧面板不声称支持', () => {
+  assert.deepEqual(bedrockRunModes(VALID_ENV), ['pty', 'docker']);
+  assert.deepEqual(bedrockRunModes({ ...VALID_ENV, modes: ['docker', 'unknown', 'docker', 'pty'] }), [
+    'pty',
+    'docker',
+  ]);
+  assert.deepEqual(bedrockRunModes({ ...VALID_ENV, modes: undefined }), []);
+  assert.equal(bedrockModeLabel('pty'), '通用控制台（PTY）');
+  assert.equal(bedrockModeLabel('docker'), 'Docker 容器');
+  assert.match(bedrockRunnerModesText({ ...VALID_ENV, modes: undefined }), /旧版面板/);
+  assert.equal(bedrockRunnerModesText({ ...VALID_ENV, modes: ['pty'] }), '通用控制台（PTY）');
+  assert.equal(bedrockRunnerModesText({ ...VALID_ENV, modes: ['docker'] }), 'Docker 容器');
+
+  // Windows/Linux 只要节点声明 PTY，就以 PTY 为默认可提交方式
+  const windows = resolveBedrockRunner({
+    environment: { ...VALID_ENV, platform: 'windows', modes: ['pty'], dockerImages: [] },
+  });
+  assert.equal(windows.mode, 'pty');
+  assert.equal(windows.modeAvailable, true);
+  assert.equal(windows.ready, true);
+  assert.equal(windows.docker, undefined);
+  assert.equal(windows.requirement, undefined);
+
+  // 只有 Docker 时默认仍是 PTY：不自动切换，提示用户手动选并确认镜像
+  const dockerOnlyEnv = {
+    ...VALID_ENV,
+    modes: ['docker'],
+    dockerImages: [BEDROCK_IMAGE],
+  };
+  const dockerOnlyDefault = resolveBedrockRunner({ environment: dockerOnlyEnv });
+  assert.equal(dockerOnlyDefault.mode, 'pty');
+  assert.equal(dockerOnlyDefault.modeAvailable, false);
+  assert.equal(dockerOnlyDefault.ready, false);
+  assert.match(dockerOnlyDefault.requirement ?? '', /不会自动切换/);
+
+  const manualDocker = resolveBedrockRunner({ environment: dockerOnlyEnv, mode: 'docker' });
+  assert.equal(manualDocker.mode, 'docker');
+  assert.equal(manualDocker.modeAvailable, true);
+  assert.equal(manualDocker.ready, true);
+  assert.equal(manualDocker.docker?.image?.id, 'minecraft-bedrock');
+  assert.equal(manualDocker.docker?.explicit, false);
+
+  // Linux 节点有 Docker 方式但没有可用镜像：Docker 可选但必须阻止提交并引导环境管理
+  const dockerNoImage = resolveBedrockRunner({
+    environment: {
+      ...VALID_ENV,
+      dockerImages: [],
+      dockerReason: '未核实可用的基岩版 Docker 镜像，请在此节点的环境管理安装或核验镜像后重新检测',
+    },
+    mode: 'docker',
+  });
+  assert.equal(dockerNoImage.modeAvailable, true);
+  assert.equal(dockerNoImage.ready, false);
+  assert.match(dockerNoImage.requirement ?? '', /未核实可用/);
+  assert.match(dockerNoImage.requirement ?? '', /环境管理/);
+  assert.match(dockerNoImage.requirement ?? '', /不会自动改用其他镜像/);
+  // 同一节点 PTY 仍可用时，默认 PTY 不受 Docker 镜像缺失影响
+  assert.equal(
+    resolveBedrockRunner({
+      environment: { ...VALID_ENV, dockerImages: [], dockerReason: '未安装镜像' },
+    }).ready,
+    true,
+  );
+
+  // 未声明 Docker 的节点（例如 Windows）不能提交 Docker
+  const noDockerMode = resolveBedrockRunner({
+    environment: { ...VALID_ENV, platform: 'windows', modes: ['pty'], dockerImages: [BEDROCK_IMAGE] },
+    mode: 'docker',
+  });
+  assert.equal(noDockerMode.ready, false);
+  assert.equal(noDockerMode.modeAvailable, false);
+  assert.match(noDockerMode.requirement ?? '', /未声明支持 Docker/);
+
+  // 旧面板没有 modes：不声称 PTY，给出更新提示；modes 为空同样不放行
+  const legacy = resolveBedrockRunner({
+    environment: { ...VALID_ENV, modes: undefined, dockerImages: undefined },
+  });
+  assert.equal(legacy.modesDeclared, false);
+  assert.equal(legacy.ready, false);
+  assert.match(legacy.requirement ?? '', /旧版接口/);
+  assert.match(legacy.requirement ?? '', /不会把旧环境当作支持 PTY/);
+  const empty = resolveBedrockRunner({ environment: { ...VALID_ENV, modes: [] } });
+  assert.equal(empty.ready, false);
+  assert.match(empty.requirement ?? '', /没有声明可用的运行方式/);
+});
+
+test('Docker 镜像选择：无镜像引导、单镜像自动采用、双镜像显式选择、旧确认失效', () => {
+  const none = resolveBedrockDockerImage({
+    images: [],
+    dockerReason: '未核实可用的基岩版 Docker 镜像，请在此节点的环境管理安装或核验镜像后重新检测',
+  });
+  assert.equal(none.candidates.length, 0);
+  assert.equal(none.image, undefined);
+  assert.equal(none.key, '');
+  assert.match(none.requirement ?? '', /未核实可用/);
+  assert.match(none.requirement ?? '', /环境管理/);
+  assert.match(none.requirement ?? '', /不会自动改用其他镜像/);
+  assert.match(resolveBedrockDockerImage({}).requirement ?? '', /没有已核验可用/);
+
+  const single = resolveBedrockDockerImage({ images: [BEDROCK_IMAGE] });
+  assert.equal(single.image?.id, 'minecraft-bedrock');
+  assert.equal(single.image?.imageId, BEDROCK_IMAGE_SHA);
+  assert.equal(single.key, `minecraft-bedrock|${BEDROCK_IMAGE_SHA}`);
+  assert.equal(single.explicit, false);
+  assert.equal(single.invalidated, false);
+  assert.equal(single.requirement, undefined);
+
+  const dual = [BEDROCK_IMAGE, STEAM_IMAGE];
+  const unpicked = resolveBedrockDockerImage({ images: dual });
+  assert.equal(unpicked.image, undefined);
+  assert.equal(unpicked.key, '');
+  assert.equal(unpicked.candidates.length, 2);
+  assert.match(unpicked.requirement ?? '', /2 个可用镜像/);
+  assert.match(unpicked.requirement ?? '', /明确选择/);
+  const pickedSteam = resolveBedrockDockerImage({
+    images: dual,
+    choiceKey: `steam-games|${OTHER_IMAGE_SHA}`,
+  });
+  assert.equal(pickedSteam.image?.id, 'steam-games');
+  assert.equal(pickedSteam.explicit, true);
+  assert.equal(pickedSteam.requirement, undefined);
+
+  // 同标签指向新构建：即使用户曾确认过，也必须重新确认；唯一候选也不能静默沿用
+  const oldKey = `minecraft-bedrock|${BEDROCK_IMAGE_SHA}`;
+  const rebuilt = { ...BEDROCK_IMAGE, imageId: OTHER_IMAGE_SHA };
+  const stale = resolveBedrockDockerImage({ images: [rebuilt], choiceKey: oldKey });
+  assert.equal(stale.image, undefined);
+  assert.equal(stale.key, '');
+  assert.equal(stale.invalidated, true);
+  assert.match(stale.requirement ?? '', /重新确认/);
+  assert.match(stale.requirement ?? '', /不会复用旧确认或原操作编号/);
+  const refreshed = resolveBedrockDockerImage({ images: [rebuilt], needsConfirm: true });
+  assert.equal(refreshed.image, undefined);
+  assert.equal(refreshed.invalidated, true);
+  assert.match(refreshed.requirement ?? '', /重新确认/);
+  const removed = resolveBedrockDockerImage({ images: [STEAM_IMAGE], choiceKey: oldKey });
+  assert.equal(removed.image, undefined);
+  assert.equal(removed.invalidated, true);
+
+  // 选择失效后再次明确点击新镜像可以恢复
+  const reconfirmed = resolveBedrockDockerImage({
+    images: [rebuilt],
+    choiceKey: `minecraft-bedrock|${OTHER_IMAGE_SHA}`,
+  });
+  assert.equal(reconfirmed.image?.imageId, OTHER_IMAGE_SHA);
+  assert.equal(reconfirmed.explicit, true);
+  assert.equal(reconfirmed.requirement, undefined);
+});
+
+test('Docker 镜像规范化：过滤未知目录项、短 ID 与重复项；签名不受顺序影响', () => {
+  const uppercaseSha = `sha256:${'A'.repeat(64)}`;
+  const messy = [
+    null,
+    { ...BEDROCK_IMAGE, id: 'minecraft-java' },
+    { ...BEDROCK_IMAGE, imageId: 'sha256:abc' },
+    { ...BEDROCK_IMAGE, imageId: 'a'.repeat(64) },
+    { ...BEDROCK_IMAGE, imageId: uppercaseSha },
+    { ...STEAM_IMAGE, name: '', reference: '' },
+    { ...STEAM_IMAGE, imageId: BEDROCK_IMAGE_SHA },
+  ];
+  const normalized = bedrockDockerImages(messy);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].id, 'minecraft-bedrock');
+  assert.equal(normalized[0].imageId, uppercaseSha);
+  assert.equal(normalized[0].key, `minecraft-bedrock|${BEDROCK_IMAGE_SHA}`);
+  assert.equal(normalized[1].id, 'steam-games');
+  assert.equal(normalized[1].imageId, OTHER_IMAGE_SHA);
+  assert.equal(normalized[1].name, 'steam-games');
+  assert.equal(normalized[1].reference, '');
+
+  assert.equal(
+    bedrockDockerImageSignature(messy),
+    bedrockDockerImageSignature([normalized[1], normalized[0]]),
+  );
+  assert.notEqual(
+    bedrockDockerImageSignature([BEDROCK_IMAGE, STEAM_IMAGE]),
+    bedrockDockerImageSignature([{ ...BEDROCK_IMAGE, imageId: OTHER_IMAGE_SHA }, STEAM_IMAGE]),
+  );
+  assert.equal(bedrockDockerImageSignature([]), '');
 });
 
 test('稳定版可信：节点、渠道、来源、版本格式与带架构平台必须同时匹配', () => {
@@ -471,6 +707,9 @@ test('请求载荷：settings 十二项齐全，宿主/文件视图按契约互�
   assert.equal(host.input.directory, '/srv/gsm/bedrock');
   assert.equal(host.input.serverVersion, STABLE_VERSION);
   assert.equal(host.input.acceptEula, true);
+  assert.equal(host.input.mode, 'pty');
+  assert.equal('imageId' in host.input, false);
+  assert.equal('expectedImageId' in host.input, false);
   assert.equal('directoryView' in host.input, false);
   assert.equal('directoryGeneration' in host.input, false);
   assert.equal(Object.keys(host.input.settings).length, 12);
@@ -493,6 +732,43 @@ test('请求载荷：settings 十二项齐全，宿主/文件视图按契约互�
   const trimmedHost = buildInput({ directory: '  /srv/gsm/bedrock  ', instanceName: '  Bedrock 生存服  ' });
   assert.equal(trimmedHost.input.directory, '/srv/gsm/bedrock');
   assert.equal(trimmedHost.input.instanceName, 'Bedrock 生存服');
+});
+
+test('运行方式载荷：PTY 只发 mode，Docker 始终发送目录项 ID 与完整镜像 ID', () => {
+  // 即使草稿里留有镜像解析结果，PTY 也只提交 mode，不带 Docker 专属字段
+  const pty = buildInput({ mode: 'pty', dockerImage: BEDROCK_IMAGE });
+  assert.equal(pty.error, undefined);
+  assert.equal(pty.input.mode, 'pty');
+  assert.equal('imageId' in pty.input, false);
+  assert.equal('expectedImageId' in pty.input, false);
+
+  const docker = buildInput({ mode: 'docker', dockerImage: BEDROCK_IMAGE });
+  assert.equal(docker.error, undefined);
+  assert.equal(docker.input.mode, 'docker');
+  // imageId 是镜像目录项 ID，expectedImageId 是完整 SHA-256，两者不能互换
+  assert.equal(docker.input.imageId, 'minecraft-bedrock');
+  assert.equal(docker.input.expectedImageId, BEDROCK_IMAGE_SHA);
+  assert.notEqual(docker.input.imageId, docker.input.expectedImageId);
+  assert.equal(docker.input.settings.serverPort, MINECRAFT_BEDROCK_DEFAULT_SETTINGS.serverPort);
+
+  const steamDocker = buildInput({ mode: 'docker', dockerImage: STEAM_IMAGE });
+  assert.equal(steamDocker.error, undefined);
+  assert.equal(steamDocker.input.imageId, 'steam-games');
+  assert.equal(steamDocker.input.expectedImageId, OTHER_IMAGE_SHA);
+
+  const invalidCases = [
+    [{ mode: 'docker' }, /已核验可用的镜像/],
+    [{ mode: 'docker', dockerImage: { ...BEDROCK_IMAGE, imageId: 'sha256:abc' } }, /已核验可用的镜像/],
+    [{ mode: 'docker', dockerImage: { ...BEDROCK_IMAGE, imageId: '' } }, /已核验可用的镜像/],
+    [{ mode: 'docker', dockerImage: { ...BEDROCK_IMAGE, id: 'minecraft-java' } }, /已核验可用的镜像/],
+    [{ mode: 'native' }, /运行方式/],
+    [{ mode: undefined }, /运行方式/],
+  ];
+  for (const [overrides, pattern] of invalidCases) {
+    const built = buildInput(overrides);
+    assert.equal(built.input, undefined);
+    assert.match(built.error ?? '', pattern);
+  }
 });
 
 test('请求载荷：缺少 EULA、版本、有效目录、稳定号或任意非法设置时不生成请求', () => {
@@ -518,7 +794,7 @@ test('请求载荷：缺少 EULA、版本、有效目录、稳定号或任意非
   }
 });
 
-test('请求指纹：节点、目录、版本、EULA 及十二项设置任一变化都需换号', () => {
+test('请求指纹：节点、目录、版本、运行方式、镜像、EULA 及十二项设置任一变化都需换号', () => {
   const base = buildInput().input;
   const baseline = bedrockFingerprint(base);
   assert.equal(baseline, bedrockFingerprint({ ...base, requestId: 'another-request' }));
@@ -545,6 +821,22 @@ test('请求指纹：节点、目录、版本、EULA 及十二项设置任一变
   for (const variation of variations) {
     assert.notEqual(bedrockFingerprint(variation), baseline);
   }
+
+  const dockerBase = buildInput({ mode: 'docker', dockerImage: BEDROCK_IMAGE }).input;
+  const dockerBaseline = bedrockFingerprint(dockerBase);
+  assert.notEqual(dockerBaseline, baseline);
+  assert.notEqual(
+    bedrockFingerprint({ ...dockerBase, imageId: 'steam-games' }),
+    dockerBaseline,
+  );
+  assert.notEqual(
+    bedrockFingerprint({ ...dockerBase, expectedImageId: OTHER_IMAGE_SHA }),
+    dockerBaseline,
+  );
+  assert.equal(
+    bedrockFingerprint({ ...dockerBase, requestId: 'another-request' }),
+    dockerBaseline,
+  );
 });
 
 test('提交准备：先取真实候选号再组装，相同输入沿用原号、输入变化才换号', () => {
@@ -585,6 +877,67 @@ test('提交准备：先取真实候选号再组装，相同输入沿用原号�
   const recovered = buildBedrockSubmission(submission(), { id: '  ', fingerprint: 'old' }, generator.createId);
   assert.notEqual(recovered.input.requestId.trim(), '');
   assert.equal(recovered.input.requestId, recovered.request.id);
+});
+
+test('提交准备：切换方式、镜像目录项 ID 或同标签新构建都换新号，同输入沿用原号', () => {
+  const generator = idGenerator();
+  const pty = buildBedrockSubmission(submission(), null, generator.createId);
+  const ptyAgain = buildBedrockSubmission(submission(), pty.request, generator.createId);
+  assert.equal(ptyAgain.request?.id, pty.request?.id);
+  assert.equal(generator.count(), 1);
+
+  const dockerA = buildBedrockSubmission(
+    submission({ mode: 'docker', dockerImage: BEDROCK_IMAGE }),
+    pty.request,
+    generator.createId,
+  );
+  assert.equal(dockerA.error, undefined);
+  assert.notEqual(dockerA.request?.id, pty.request?.id);
+  assert.equal(dockerA.input?.imageId, 'minecraft-bedrock');
+  assert.equal(dockerA.input?.expectedImageId, BEDROCK_IMAGE_SHA);
+  const dockerAAgain = buildBedrockSubmission(
+    submission({ mode: 'docker', dockerImage: BEDROCK_IMAGE }),
+    dockerA.request,
+    generator.createId,
+  );
+  assert.equal(dockerAAgain.request?.id, dockerA.request?.id);
+  assert.equal(generator.count(), 2);
+
+  // 同标签指向新构建：expectedImageId 变化必须换号
+  const dockerRebuilt = buildBedrockSubmission(
+    submission({ mode: 'docker', dockerImage: { ...BEDROCK_IMAGE, imageId: OTHER_IMAGE_SHA } }),
+    dockerA.request,
+    generator.createId,
+  );
+  assert.notEqual(dockerRebuilt.request?.id, dockerA.request?.id);
+  assert.notEqual(dockerRebuilt.input?.expectedImageId, dockerA.input?.expectedImageId);
+  assert.equal(generator.count(), 3);
+
+  // 换镜像目录项 ID 必须换号
+  const dockerOtherCatalog = buildBedrockSubmission(
+    submission({ mode: 'docker', dockerImage: STEAM_IMAGE }),
+    dockerA.request,
+    generator.createId,
+  );
+  assert.notEqual(dockerOtherCatalog.request?.id, dockerA.request?.id);
+  assert.equal(dockerOtherCatalog.input?.imageId, 'steam-games');
+  assert.equal(generator.count(), 4);
+
+  // 切回 PTY 也不复用最初 PTY 的旧号；当前确认已变化
+  const ptyBack = buildBedrockSubmission(submission(), dockerA.request, generator.createId);
+  assert.notEqual(ptyBack.request?.id, pty.request?.id);
+  assert.notEqual(ptyBack.request?.id, dockerA.request?.id);
+  assert.equal(ptyBack.input?.mode, 'pty');
+  assert.equal(generator.count(), 5);
+
+  // 换节点后请求对象沿用也要换号
+  const otherNode = buildBedrockSubmission(
+    submission({ nodeId: 'node-2' }),
+    pty.request,
+    generator.createId,
+  );
+  assert.notEqual(otherNode.request?.id, pty.request?.id);
+  assert.equal(generator.count(), 6);
 });
 
 test('受理结果不确定：所有 5xx（含 504）与网络异常均冻结，只有确定 4xx 允许修正重提', () => {
@@ -647,7 +1000,7 @@ test('提交回执提示：按阶段区分，不把受理/未知/缺实例编号
   assert.match(unknown.text, /受理不等于安装完成/);
 });
 
-test('源码约定：Bedrock 只读自身环境/稳定版，中止迟到查询，不读取 Java/JDK/Docker 信息', () => {
+test('源码约定：Bedrock 只读自身环境/稳定版，中止迟到查询，不读取 Java/JDK/Steam 信息', () => {
   const step = readFileSync(
     new URL('../src/pages/deployments/BedrockServerStep.tsx', import.meta.url),
     'utf8',
@@ -664,6 +1017,8 @@ test('源码约定：Bedrock 只读自身环境/稳定版，中止迟到查询�
   assert.doesNotMatch(step, /javaPath|managedJdk|javaMajor|JDK_MIN|MINECRAFT_MEMORY/);
   assert.match(step, /gameDeploymentsApi\.createMinecraftBedrock/);
   assert.match(step, /Minecraft EULA/);
+  assert.match(step, /resolveBedrockRunner\(/);
+  assert.match(step, /bedrockEnvironmentRunnable\(environment\)/);
 });
 
 test('源码约定：Bedrock 表单暴露全部 12 项设置、默认 EULA 未勾选并使用共享目录选择', () => {
@@ -755,17 +1110,24 @@ test('源码约定：页面接入 Bedrock 环境、目录刷新、原操作卡�
   assert.match(page, /onBeforeSubmit=\{verifyBedrockContext\}/);
   assert.match(page, /optionsPhase=\{nodeData\.optionsPhase\}/);
   assert.match(page, /activeNodeIdRef\.current !== expectedNodeId/);
+  assert.match(page, /bedrockEnvironmentRunnable\(bedrockEnv\.environment\)/);
+  assert.match(page, /onOpenEnvironment=\{onOpenEnvironment\}/);
+  assert.match(page, /onReloadEnvironment=\{/);
 });
 
-test('源码约定：Bedrock 环境面板不展示或探测 Java/JDK/Docker 运行环境', () => {
+test('源码约定：Bedrock 环境面板展示运行方式与 Docker 镜像，不探测 Java/JDK/Steam 信息', () => {
   const panel = readFileSync(
     new URL('../src/pages/deployments/BedrockEnvironmentPanel.tsx', import.meta.url),
     'utf8',
   );
   assert.match(panel, /bedrockEnvironmentView\(/);
   assert.match(panel, /bedrockBlockerText\(/);
-  assert.match(panel, /不使用 Java、JDK 或 Docker/);
-  assert.doesNotMatch(panel, /minecraftRuntime|runtimes|managedJdk|javaMajor|pullCommand/);
+  assert.match(panel, /bedrockRunnerModesText\(/);
+  assert.match(panel, /bedrockDockerImages\(/);
+  assert.match(panel, /onOpenEnvironment\(node\.id\)/);
+  assert.match(panel, /不会自动改用其他镜像/);
+  assert.match(panel, /不使用 Java、JDK 或 SteamCMD/);
+  assert.doesNotMatch(panel, /minecraftRuntime|managedJdk|javaMajor|pullCommand/);
 });
 
 test('源码约定：类型卡只列后端类型，操作卡按 Bedrock 引擎展示停止态成功与缺实例告警', () => {
@@ -776,7 +1138,9 @@ test('源码约定：类型卡只列后端类型，操作卡按 Bedrock 引擎�
   assert.match(typeStep, /MINECRAFT_BEDROCK_TYPE_ID/);
   assert.match(typeStep, /displayedTypes\.map/);
   assert.match(typeStep, /官方当前稳定版/);
-  assert.match(typeStep, /不需要 Java、JDK、Docker 或 SteamCMD/);
+  assert.match(typeStep, /默认使用通用控制台（PTY）/);
+  assert.match(typeStep, /不需要 Java、JDK 或 SteamCMD/);
+  assert.match(typeStep, /默认 PTY · Linux 可选 Docker/);
   assert.match(typeStep, /type\.id === MINECRAFT_BEDROCK_TYPE_ID/);
 
   const card = readFileSync(
@@ -787,6 +1151,43 @@ test('源码约定：类型卡只列后端类型，操作卡按 Bedrock 引擎�
   assert.match(card, /engine !== 'steam' && \(operation\.instanceId \?\? ''\)\.trim\(\) === ''/);
   assert.match(card, /engine !== 'steam'\s*\? '已按节点任务回执与实例保存结果确认完成；实例保持停止，不会自动启动。'/);
   assert.match(card, /minecraftPreservedNote\(operation\)/);
+});
+
+test('源码约定：Bedrock 表单默认 PTY、Docker 镜像卡与失效重确认接线', () => {
+  const step = readFileSync(
+    new URL('../src/pages/deployments/BedrockServerStep.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(step, /resolveBedrockRunner\(/);
+  assert.match(step, /mode: draft\.mode/);
+  assert.match(step, /value="pty"/);
+  assert.match(step, /value="docker"/);
+  assert.match(step, /<RadioGroup[\s\S]*?type="card"[\s\S]*?aria-labelledby="bedrock-image-label"[\s\S]*?className=\{styles\.runtimeGroup\}/);
+  assert.match(step, /setDraft\(\(previous\) => \(\{ \.\.\.previous, mode: next, dockerImageKey: '' \}\)\)/);
+  assert.match(step, /dockerChangedOnRender/);
+  assert.match(step, /dockerNeedsConfirm: dockerNeedsConfirm \|\| dockerChangedOnRender/);
+  assert.match(step, /previous === null \|\| previous === dockerSignature/);
+  assert.match(step, /setDockerNeedsConfirm\(true\)/);
+  assert.match(step, /dockerImageKey: ''/);
+  assert.match(step, /onOpenEnvironment\(node\.id\)/);
+  assert.match(step, /onClick=\{onReloadEnvironment\}/);
+  assert.match(step, /dockerImage: dockerSelection\?\.image/);
+  assert.match(step, /刷新环境/);
+  assert.match(step, /前往环境管理/);
+});
+
+test('样式约定：部署类型每行两个，窄屏收为单列', () => {
+  const css = readFileSync(
+    new URL('../src/pages/deployments/deployments.module.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /\.typeGrid\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+  );
+  const narrow = css.match(/@media \(max-width: 768px\) \{([\s\S]*?)\n\}/);
+  assert.ok(narrow !== null);
+  assert.match(narrow[1], /\.typeGrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
 });
 
 test('帮助目录：新增 Bedrock 指南 ID、标题、路径并从前端页面可达', () => {

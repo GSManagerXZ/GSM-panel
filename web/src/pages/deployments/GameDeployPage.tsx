@@ -58,6 +58,7 @@ import {
 } from './minecraftModel';
 import {
   MINECRAFT_BEDROCK_TYPE_ID,
+  bedrockEnvironmentRunnable,
   bedrockEnvironmentTrusted,
   bedrockEnvironmentView,
   bedrockSubmitNotice,
@@ -86,6 +87,8 @@ interface TrackedOperation {
 export interface GameDeployPageProps {
   onNavigate: (route: PanelRoute) => void;
   onOpenInstance: (instanceId: string) => void;
+  /** 打开当前节点的环境管理，带明确节点编号 */
+  onOpenEnvironment: (nodeId: string) => void;
 }
 
 const MAX_TRACKED = 6;
@@ -98,7 +101,11 @@ const MAX_TRACKED = 6;
  * 已提交的异步操作留在底部「已提交操作」按原编号跟踪，切换步骤、类型或节点不会取消、迁移或重放。
  * 仅超级管理可见；本页不直连 Agent，也不保存任何 Steam 密码或验证码。
  */
-export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPageProps) {
+export function GameDeployPage({
+  onNavigate,
+  onOpenInstance,
+  onOpenEnvironment,
+}: GameDeployPageProps) {
   const nodeMode = useNodeMode();
   const onboarding = useOnboarding();
   const boundTarget = nodeMode.target.source !== undefined;
@@ -183,7 +190,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     bedrockEnv.environment,
     bedrockEnv.phase,
     activeNodeId,
-  );
+  ) && bedrockEnvironmentRunnable(bedrockEnv.environment);
   const targetReady = isMinecraft ? minecraftReady : isBedrock ? bedrockReady : catalogReady;
   const envView = environmentCheckView(nodeData.catalog, nodeData.catalogPhase, nodeData.catalogError);
   const minecraftEnvView = minecraftEnvironmentView(
@@ -642,6 +649,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           nodeData.reloadAll();
         }}
         onNavigate={onNavigate}
+        onOpenEnvironment={onOpenEnvironment}
       />
     );
 
@@ -683,8 +691,8 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         description={
           isBedrock
             ? boundTarget
-              ? '仅超级管理。单节点模式已自动绑定目标节点：核对 Bedrock 环境与官方当前稳定版，填写独立空目录和全部 Bedrock 设置后提交；不使用 Java、JDK 或 Docker，也不自动开服。'
-              : '仅超级管理。按步骤选择 Minecraft Bedrock、目标节点与环境，核对当前稳定版，填写独立空目录、实例名和全部 Bedrock 设置后提交；不使用 Java、JDK 或 Docker，也不自动开服。'
+              ? '仅超级管理。单节点模式已自动绑定目标节点：核对 Bedrock 环境与官方当前稳定版，默认以通用控制台（PTY）部署，Linux x86_64 节点在镜像已核验时可选 Docker 容器；填写独立空目录和全部 Bedrock 设置后提交，不自动开服。'
+              : '仅超级管理。按步骤选择 Minecraft Bedrock、目标节点与环境，核对当前稳定版，默认以通用控制台（PTY）部署，Linux x86_64 节点在镜像已核验时可选 Docker 容器；填写独立空目录、实例名和全部 Bedrock 设置后提交，不自动开服。'
             : boundTarget
               ? '仅超级管理。单节点模式已自动绑定目标节点：在当前类型里完成原节点环境预检，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
               : '仅超级管理。按步骤选择部署类型、目标节点与环境，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
@@ -846,7 +854,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           environment={isNonSteam ? activeEnvironmentPanel : undefined}
           subtitle={
             isBedrock
-              ? 'Minecraft Bedrock 环境、独立空目录与服务器设置均绑定所选节点；选定节点后读取该节点的平台、原生 Runner 与联网状态。'
+              ? 'Minecraft Bedrock 环境、独立空目录与服务器设置均绑定所选节点；选定节点后读取该节点的平台、可用运行方式、Docker 镜像与联网状态。'
               : isMinecraft
                 ? 'Minecraft 环境、目录与服务器选项均绑定所选节点；选定节点后读取该节点的平台、原生 Runner 与联网状态。'
                 : undefined
@@ -981,6 +989,11 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           onSubmitted={handleBedrockSubmitted}
           onUncertain={handleBedrockUncertain}
           onBeforeSubmit={verifyBedrockContext}
+          onOpenEnvironment={onOpenEnvironment}
+          onReloadEnvironment={() => {
+            bedrockEnv.reload();
+            nodeData.reloadAll();
+          }}
         />
       ) : null}
 

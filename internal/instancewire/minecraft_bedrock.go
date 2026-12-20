@@ -1,5 +1,12 @@
 package instancewire
 
+const (
+	BedrockImageID = "minecraft-bedrock"
+	BedrockImage   = "docker.io/library/ubuntu:22.04"
+	SteamImageID   = "steam-games"
+	SteamImage     = "docker.io/xiaozhu674/game_container:steam-games-latest"
+)
+
 // Bedrock 是独立契约，不以 Java/JDK/Docker 可用性代替原生 BDS 能力。
 func (c Caps) minecraftBedrockProblem() string {
 	if !c.SupportsAction(Minecraft, "environment.get", false) || !c.SupportsAction(Minecraft, MinecraftBedrockCatalog, false) || !c.SupportsAction(Minecraft, MinecraftBedrockSubmit, false) || !c.SupportsAction(Minecraft, MinecraftBedrockDeploy, true) {

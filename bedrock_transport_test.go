@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instances"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
@@ -20,11 +21,17 @@ func (w *bedrockTransportWire) Capabilities(_ context.Context, node string) (ins
 	if node != w.node {
 		return instancewire.Caps{}, fmt.Errorf("错误的目标节点：%s", node)
 	}
-	return instancewire.Caps{OS: "linux", Architecture: "x86_64", Modes: []string{"native"}, NativeCreate: true,
-		ByMode: map[string]instancewire.ModeCaps{"native": {ManagedStdin: true, SendCommand: true, GracefulStop: true}}}, nil
+	return instancewire.Caps{OS: "linux", Architecture: "x86_64", Modes: []string{"pty", "docker"}, NativeCreate: true,
+		MinecraftDockerCreate: true, BedrockDockerInspect: true, ByMode: map[string]instancewire.ModeCaps{
+			"pty":    {Terminal: true, SendCommand: true, GracefulStop: true},
+			"docker": {Terminal: true, SendCommand: true, GracefulStop: true, StopInput: true, UDP: true, WorkingDir: true},
+		}}, nil
 }
 
-func (w *bedrockTransportWire) Call(_ context.Context, node, plugin, action, _ string, _ map[string]any) (map[string]any, error) {
+func (w *bedrockTransportWire) Call(_ context.Context, node, plugin, action, _ string, in map[string]any) (map[string]any, error) {
+	if node == w.node && plugin == instancewire.Docker && action == "image.inspect" && in["reference"] == instancewire.BedrockImage {
+		return map[string]any{"reference": instancewire.BedrockImage, "id": "sha256:" + strings.Repeat("a", 64), "engineId": "engine-1", "os": "linux", "architecture": "amd64"}, nil
+	}
 	if node == w.node && plugin == instancewire.Minecraft {
 		switch action {
 		case "environment.get":

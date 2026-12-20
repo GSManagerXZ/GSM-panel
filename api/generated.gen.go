@@ -53,13 +53,16 @@ func (e CreateUserRequestRole) Valid() bool {
 
 // Defines values for DockerImageInstallInputImageId.
 const (
-	DockerImageInstallInputImageIdMinecraftJava DockerImageInstallInputImageId = "minecraft-java"
-	DockerImageInstallInputImageIdSteamGames    DockerImageInstallInputImageId = "steam-games"
+	DockerImageInstallInputImageIdMinecraftBedrock DockerImageInstallInputImageId = "minecraft-bedrock"
+	DockerImageInstallInputImageIdMinecraftJava    DockerImageInstallInputImageId = "minecraft-java"
+	DockerImageInstallInputImageIdSteamGames       DockerImageInstallInputImageId = "steam-games"
 )
 
 // Valid indicates whether the value is a known member of the DockerImageInstallInputImageId enum.
 func (e DockerImageInstallInputImageId) Valid() bool {
 	switch e {
+	case DockerImageInstallInputImageIdMinecraftBedrock:
+		return true
 	case DockerImageInstallInputImageIdMinecraftJava:
 		return true
 	case DockerImageInstallInputImageIdSteamGames:
@@ -71,13 +74,16 @@ func (e DockerImageInstallInputImageId) Valid() bool {
 
 // Defines values for DockerImageRemoveInputImageId.
 const (
-	DockerImageRemoveInputImageIdMinecraftJava DockerImageRemoveInputImageId = "minecraft-java"
-	DockerImageRemoveInputImageIdSteamGames    DockerImageRemoveInputImageId = "steam-games"
+	DockerImageRemoveInputImageIdMinecraftBedrock DockerImageRemoveInputImageId = "minecraft-bedrock"
+	DockerImageRemoveInputImageIdMinecraftJava    DockerImageRemoveInputImageId = "minecraft-java"
+	DockerImageRemoveInputImageIdSteamGames       DockerImageRemoveInputImageId = "steam-games"
 )
 
 // Valid indicates whether the value is a known member of the DockerImageRemoveInputImageId enum.
 func (e DockerImageRemoveInputImageId) Valid() bool {
 	switch e {
+	case DockerImageRemoveInputImageIdMinecraftBedrock:
+		return true
 	case DockerImageRemoveInputImageIdMinecraftJava:
 		return true
 	case DockerImageRemoveInputImageIdSteamGames:
@@ -1443,6 +1449,78 @@ func (e MinecraftBedrockDeploymentInputDirectoryView) Valid() bool {
 	}
 }
 
+// Defines values for MinecraftBedrockDeploymentInputImageId.
+const (
+	MinecraftBedrockDeploymentInputImageIdMinecraftBedrock MinecraftBedrockDeploymentInputImageId = "minecraft-bedrock"
+	MinecraftBedrockDeploymentInputImageIdSteamGames       MinecraftBedrockDeploymentInputImageId = "steam-games"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockDeploymentInputImageId enum.
+func (e MinecraftBedrockDeploymentInputImageId) Valid() bool {
+	switch e {
+	case MinecraftBedrockDeploymentInputImageIdMinecraftBedrock:
+		return true
+	case MinecraftBedrockDeploymentInputImageIdSteamGames:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockDeploymentInputMode.
+const (
+	MinecraftBedrockDeploymentInputModeDocker MinecraftBedrockDeploymentInputMode = "docker"
+	MinecraftBedrockDeploymentInputModePty    MinecraftBedrockDeploymentInputMode = "pty"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockDeploymentInputMode enum.
+func (e MinecraftBedrockDeploymentInputMode) Valid() bool {
+	switch e {
+	case MinecraftBedrockDeploymentInputModeDocker:
+		return true
+	case MinecraftBedrockDeploymentInputModePty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockEnvironmentDockerImagesId.
+const (
+	MinecraftBedrockEnvironmentDockerImagesIdMinecraftBedrock MinecraftBedrockEnvironmentDockerImagesId = "minecraft-bedrock"
+	MinecraftBedrockEnvironmentDockerImagesIdSteamGames       MinecraftBedrockEnvironmentDockerImagesId = "steam-games"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockEnvironmentDockerImagesId enum.
+func (e MinecraftBedrockEnvironmentDockerImagesId) Valid() bool {
+	switch e {
+	case MinecraftBedrockEnvironmentDockerImagesIdMinecraftBedrock:
+		return true
+	case MinecraftBedrockEnvironmentDockerImagesIdSteamGames:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockEnvironmentModes.
+const (
+	MinecraftBedrockEnvironmentModesDocker MinecraftBedrockEnvironmentModes = "docker"
+	MinecraftBedrockEnvironmentModesPty    MinecraftBedrockEnvironmentModes = "pty"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockEnvironmentModes enum.
+func (e MinecraftBedrockEnvironmentModes) Valid() bool {
+	switch e {
+	case MinecraftBedrockEnvironmentModesDocker:
+		return true
+	case MinecraftBedrockEnvironmentModesPty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MinecraftBedrockSettingsDifficulty.
 const (
 	MinecraftBedrockSettingsDifficultyEasy     MinecraftBedrockSettingsDifficulty = "easy"
@@ -2084,13 +2162,16 @@ func (e PluginSigningPolicyDisabledReason) Valid() bool {
 
 // Defines values for ProjectDockerImageId.
 const (
-	ProjectDockerImageIdMinecraftJava ProjectDockerImageId = "minecraft-java"
-	ProjectDockerImageIdSteamGames    ProjectDockerImageId = "steam-games"
+	ProjectDockerImageIdMinecraftBedrock ProjectDockerImageId = "minecraft-bedrock"
+	ProjectDockerImageIdMinecraftJava    ProjectDockerImageId = "minecraft-java"
+	ProjectDockerImageIdSteamGames       ProjectDockerImageId = "steam-games"
 )
 
 // Valid indicates whether the value is a known member of the ProjectDockerImageId enum.
 func (e ProjectDockerImageId) Valid() bool {
 	switch e {
+	case ProjectDockerImageIdMinecraftBedrock:
+		return true
 	case ProjectDockerImageIdMinecraftJava:
 		return true
 	case ProjectDockerImageIdSteamGames:
@@ -2804,7 +2885,7 @@ type DockerEnvironment struct {
 
 // DockerImageInstallInput defines model for DockerImageInstallInput.
 type DockerImageInstallInput struct {
-	// ImageId Panel 项目镜像目录 ID，不是任意镜像地址。
+	// ImageId Panel 受管镜像目录 ID，不是任意镜像地址。
 	ImageId DockerImageInstallInputImageId `json:"imageId"`
 
 	// RequestId 本次提交 UUID；回执未知时使用原编号查证。
@@ -2814,7 +2895,7 @@ type DockerImageInstallInput struct {
 	Update *bool `json:"update,omitempty"`
 }
 
-// DockerImageInstallInputImageId Panel 项目镜像目录 ID，不是任意镜像地址。
+// DockerImageInstallInputImageId Panel 受管镜像目录 ID，不是任意镜像地址。
 type DockerImageInstallInputImageId string
 
 // DockerImageRemoveInput defines model for DockerImageRemoveInput.
@@ -2822,14 +2903,14 @@ type DockerImageRemoveInput struct {
 	// ExpectedImageId 管理员确认时看到的完整镜像 ID；不同则刷新并重新确认。
 	ExpectedImageId string `json:"expectedImageId"`
 
-	// ImageId Panel 项目镜像目录 ID。
+	// ImageId Panel 受管镜像目录 ID。
 	ImageId DockerImageRemoveInputImageId `json:"imageId"`
 
 	// RequestId 本次提交 UUID；回执未知时使用原编号查证。
 	RequestId string `json:"requestId"`
 }
 
-// DockerImageRemoveInputImageId Panel 项目镜像目录 ID。
+// DockerImageRemoveInputImageId Panel 受管镜像目录 ID。
 type DockerImageRemoveInputImageId string
 
 // EnvironmentOperation defines model for EnvironmentOperation.
@@ -4806,8 +4887,17 @@ type MinecraftBedrockDeploymentInput struct {
 	// DirectoryView 授权根视图提交 file，宿主路径省略。
 	DirectoryView *MinecraftBedrockDeploymentInputDirectoryView `json:"directoryView,omitempty"`
 
+	// ExpectedImageId 仅 Docker 必填：环境检查返回的完整镜像 ID，标签变化需重新确认。
+	ExpectedImageId *string `json:"expectedImageId,omitempty"`
+
+	// ImageId 仅 Docker 必填：环境检查返回的镜像目录 ID。
+	ImageId *MinecraftBedrockDeploymentInputImageId `json:"imageId,omitempty"`
+
 	// InstanceName 非空，不超过 64 个 UTF-8 字节且没有控制字符。
 	InstanceName string `json:"instanceName"`
+
+	// Mode 实例类型，省略为 PTY；Docker 仅限 Linux x86_64。
+	Mode *MinecraftBedrockDeploymentInputMode `json:"mode,omitempty"`
 
 	// NodeId 管理员确认且已检查环境与版本的目标节点编号。
 	NodeId string `json:"nodeId"`
@@ -4823,6 +4913,12 @@ type MinecraftBedrockDeploymentInput struct {
 // MinecraftBedrockDeploymentInputDirectoryView 授权根视图提交 file，宿主路径省略。
 type MinecraftBedrockDeploymentInputDirectoryView string
 
+// MinecraftBedrockDeploymentInputImageId 仅 Docker 必填：环境检查返回的镜像目录 ID。
+type MinecraftBedrockDeploymentInputImageId string
+
+// MinecraftBedrockDeploymentInputMode 实例类型，省略为 PTY；Docker 仅限 Linux x86_64。
+type MinecraftBedrockDeploymentInputMode string
+
 // MinecraftBedrockEnvironment defines model for MinecraftBedrockEnvironment.
 type MinecraftBedrockEnvironment struct {
 	// Architecture 实际架构；未能核实时为空。
@@ -4837,15 +4933,35 @@ type MinecraftBedrockEnvironment struct {
 		Message string `json:"message"`
 	} `json:"blockers"`
 
+	// DockerImages 该节点已核实的本地基岩版兼容镜像。
+	DockerImages []struct {
+		Id        MinecraftBedrockEnvironmentDockerImagesId `json:"id"`
+		ImageId   string                                    `json:"imageId"`
+		Name      string                                    `json:"name"`
+		Reference string                                    `json:"reference"`
+	} `json:"dockerImages"`
+
+	// DockerReason 无可用 Docker 方式或镜像时的处理建议。
+	DockerReason *string `json:"dockerReason,omitempty"`
+
+	// Modes 目标节点已核实支持的实例提供方；Docker 还须从 dockerImages 选择镜像。
+	Modes []MinecraftBedrockEnvironmentModes `json:"modes"`
+
 	// NodeId 本次核对的目标节点编号。
 	NodeId string `json:"nodeId"`
 
 	// Platform 实际操作系统；未能核实时为空。
 	Platform string `json:"platform"`
 
-	// Ready 目标平台、部署插件、出站联网与原生 Runner 已就绪。
+	// Ready 共用部署前置已就绪且至少一种实例提供方已通过检查；选择 Docker 还需要可用镜像。
 	Ready bool `json:"ready"`
 }
+
+// MinecraftBedrockEnvironmentDockerImagesId defines model for MinecraftBedrockEnvironment.DockerImages.Id.
+type MinecraftBedrockEnvironmentDockerImagesId string
+
+// MinecraftBedrockEnvironmentModes defines model for MinecraftBedrockEnvironment.Modes.
+type MinecraftBedrockEnvironmentModes string
 
 // MinecraftBedrockSettings defines model for MinecraftBedrockSettings.
 type MinecraftBedrockSettings struct {
@@ -6304,23 +6420,23 @@ type ProjectDockerImage struct {
 	// Digests 原 Engine 核验回执中可信的仓库摘要，离线镜像可能无摘要。
 	Digests *[]string `json:"digests,omitempty"`
 
-	// Id 项目镜像目录 ID。
+	// Id 受管镜像目录 ID。
 	Id ProjectDockerImageId `json:"id"`
 
 	// ImageId 当前节点本地准确标签指向的完整镜像 ID。
 	ImageId *string `json:"imageId,omitempty"`
 
-	// Name 项目镜像显示名称。
+	// Name 镜像显示名称。
 	Name string `json:"name"`
 
-	// Reference 包含明确仓库标签的 Docker Hub 引用。
+	// Reference 带明确标签的镜像引用；显式指定其他仓库时保留原引用。
 	Reference string `json:"reference"`
 
 	// Status 缺少准确标签、已发现但未核验平台、或已核验并安装。
 	Status ProjectDockerImageStatus `json:"status"`
 }
 
-// ProjectDockerImageId 项目镜像目录 ID。
+// ProjectDockerImageId 受管镜像目录 ID。
 type ProjectDockerImageId string
 
 // ProjectDockerImageStatus 缺少准确标签、已发现但未核验平台、或已核验并安装。

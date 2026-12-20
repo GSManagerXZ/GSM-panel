@@ -121,6 +121,7 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
         <GameDeployPage
           onNavigate={callbacks.onNavigate}
           onOpenInstance={callbacks.onOpenInstance}
+          onOpenEnvironment={callbacks.onOpenEnvironment}
         />
       ) : (
         <DashboardPage />

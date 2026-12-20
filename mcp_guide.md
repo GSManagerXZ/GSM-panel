@@ -102,9 +102,9 @@
 
 ### 5.2 Minecraft Bedrock：首次部署
 
-1. `getMinecraftBedrockEnvironment` 的 `query.nodeId` 填已核实的目标节点。需要 Windows/Linux x86_64、兼容的 Minecraft 部署与原生进程插件、可用的出站联网；`ready: false` 看 `blockers`，不改选 Java 或 Docker。就绪后用同一 `nodeId` 调 `getMinecraftBedrockCatalog` 读取该节点的 Mojang 当前稳定版。换节点必须重查，不提交历史版、预览版或任意下载地址。
-2. 让用户阅读回执的官方 `eulaUrl` 并明确同意，确定目标节点上独占的新目录或空目录和服务器设置。按目录约定选择宿主绝对路径或有效授权根视图。`deployMinecraftBedrockServer` 一次提交 `body: {requestId, nodeId, instanceName, directory, serverVersion, acceptEula: true, settings}` 及适用的文件视图与代次。`settings` 传齐服务器名、世界名、模式、难度、人数、IPv4/IPv6 端口、`transport` 和四个布尔开关；不传自定义启动命令、库路径、JDK 或 Docker 配置。当前稳定版变化时刷新核对，不自动替用户改版本。
-3. 用 `getMinecraftOperation` 的 `pathParams.operationId` 查询首次提交的 `requestId`。`pending`、`running`、`savingInstance` 还未完成；只有 `succeeded` 且有 `instanceId` 才表示停止态实例已登记。`needsReview`、断线或查无可信回执时只核查原编号，不再下载或提交，保留目录。确认失败后先排除原因，不删除现有文件绕过冲突。只有用户另外要求开服时才走第 6 节，读取当前运行代次的原生实例日志核对实际就绪状态。
+1. `getMinecraftBedrockEnvironment` 的 `query.nodeId` 填已核实的目标节点。支持 Windows/Linux x86_64，需兼容的 Minecraft 部署插件及出站联网。`ready: false` 看 `blockers`。默认从 `modes` 选 PTY；用户明确要求 Linux Docker 时检查 `dockerImages`，两个镜像均可用时让用户选一个。没有可用项时可用 `getNodeEnvironments` 查看同节点状态，请管理员按 `dockerReason` 在网页「环境管理」安装或核验镜像后复查；保持镜像维护不通过 MCP。用同一 `nodeId` 调 `getMinecraftBedrockCatalog` 读取 Mojang 当前稳定版；换节点必须重查。
+2. 让用户阅读回执的官方 `eulaUrl` 并明确同意，确定目标节点上独占的新目录或空目录和服务器设置。`deployMinecraftBedrockServer` 一次提交 `body: {requestId, nodeId, instanceName, directory, serverVersion, acceptEula: true, settings}` 及适用的文件视图与代次。省略 `mode` 即 PTY；Docker 必须传 `mode: "docker"`、镜像的 `id` 作为 `imageId` 和完整 `imageId` 作为 `expectedImageId`。`settings` 传齐服务器名、世界名、模式、难度、人数、IPv4/IPv6 端口、`transport` 和四个布尔开关；不传自定义启动命令、库路径、JDK 或 Docker 配置。版本或镜像变化时重新查询，不自动替换用户的选择。
+3. 用 `getMinecraftOperation` 的 `pathParams.operationId` 查询首次提交的 `requestId`。`pending`、`running`、`savingInstance` 还未完成；只有 `succeeded` 且有 `instanceId` 才表示停止态实例已登记。`needsReview`、断线或查无可信回执时只核查原编号，不再下载或提交，保留目录。确认失败后先排除原因，不删除现有文件绕过冲突。只有用户另外要求开服时才走第 6 节，读取当前运行代次的实例日志核对实际就绪状态。
 
 ## 6. 启动、日志与控制台
 

@@ -50,6 +50,7 @@ type Caps struct {
 	MinecraftProblem        string              `json:"-"`
 	MinecraftBedrockProblem string              `json:"-"`
 	MinecraftDockerCreate   bool                `json:"-"`
+	BedrockDockerInspect    bool                `json:"-"`
 	NativeCreate            bool                `json:"-"`
 	Modes                   []string            `json:"modes"`
 	DirectoryPreview        bool                `json:"directoryPreview"`
@@ -374,6 +375,8 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		c.SteamCreate = c.canCreateWithID(Docker)
 		save := c.actions[Docker]["instance.save"].GetInputSchema().AsMap()
 		c.MinecraftDockerCreate = c.SteamCreate && property(save, "expectedEngineId")["type"] == "string" && property(save, "expectedImageId")["type"] == "string"
+		c.BedrockDockerInspect = c.MinecraftDockerCreate && c.SupportsAction(Docker, "image.inspect", false) &&
+			property(c.actions[Docker]["image.inspect"].GetInputSchema().AsMap(), "reference")["type"] == "string"
 	}
 	probe := func(plugin, action string, input map[string]any) (map[string]any, error) {
 		req, err := request(plugin, action, newRequestID(), input)

@@ -414,6 +414,11 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 			t.Fatalf("未同意 EULA 不得提交：%d %s", w.Code, w.Body.String())
 		}
 		body["acceptEula"] = true
+		body["mode"] = "docker"
+		if w := rest(http.MethodPost, deployment, "http://panel.example"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "已核验") {
+			t.Fatalf("Docker 不得猜选镜像：%d %s", w.Code, w.Body.String())
+		}
+		body["imageId"], body["expectedImageId"] = "minecraft-bedrock", "sha256:"+strings.Repeat("a", 64)
 		if w := rest(http.MethodGet, "/api/v1/game-deployments/types", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"minecraft-bedrock"`) {
 			t.Fatalf("部署类型没有基岩版：%d %s", w.Code, w.Body.String())
 		}
@@ -427,7 +432,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 			{"getMinecraftBedrockEnvironment", ordinaryKey.Key, "httpStatus:403", query},
 			{"getMinecraftBedrockCatalog", ordinaryKey.Key, "httpStatus:403", query},
 			{"deployMinecraftBedrockServer", ordinaryKey.Key, "httpStatus:403", submit},
-			{"getMinecraftBedrockEnvironment", adminKey.Key, "ready:true", query},
+			{"getMinecraftBedrockEnvironment", adminKey.Key, "imageId:sha256:" + strings.Repeat("a", 64), query},
 			{"getMinecraftBedrockCatalog", adminKey.Key, "serverVersion:1.21.93.1", query},
 			{"deployMinecraftBedrockServer", adminKey.Key, "phase:needsReview", submit},
 			{"getMinecraftOperation", adminKey.Key, "phase:needsReview", lookup},

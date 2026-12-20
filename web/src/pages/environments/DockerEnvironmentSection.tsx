@@ -50,7 +50,7 @@ interface DockerEnvironmentSectionProps {
 }
 
 /**
- * Linux Docker 与两个项目镜像：网页只探测 Engine、安装/核验镜像，
+ * Linux Docker 与项目镜像：列表与动作由节点返回的数据驱动，网页只探测 Engine、安装/核验镜像，
  * 不安装 Docker、不改系统服务、不远程换源；宿主安装与换源只在本机 gsm-setup.sh 执行。
  */
 export function DockerEnvironmentSection({
@@ -343,8 +343,8 @@ export function DockerEnvironmentSection({
           {status.ready ? (
             <>
               <p className={styles.fieldHelp} id={`${nodeId}-docker-note`}>
-                两项固定条目只支持 linux/amd64，运行时不在节点构建镜像。已有匹配镜像显示已安装，不自动更新 latest；
-                安装、核验、更新或卸载都不会停止、启动或重建容器；卸载只移除当前标签。
+                以下条目由当前节点返回，只支持 linux/amd64，运行时不在节点构建镜像。已有匹配镜像显示已安装，不自动更新 latest；
+                安装、核验、更新或卸载都不会停止、启动或重建容器；卸载只移除当前标签。新条目或动作会随节点能力显示，无需更新面板。
               </p>
 
               {images.length === 0 ? (

@@ -56,7 +56,7 @@ export interface JavaEnvironment {
   uninstallReason?: string;
 }
 
-export type ProjectDockerImageId = 'steam-games' | 'minecraft-java';
+export type ProjectDockerImageId = 'steam-games' | 'minecraft-java' | 'minecraft-bedrock';
 
 /**
  * 项目镜像状态：missing 未安装；tagPresent 已有同名标签但平台/身份未核验；

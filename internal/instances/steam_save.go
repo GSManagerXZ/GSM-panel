@@ -38,20 +38,20 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		}
 		c, e := wire.Capabilities(ctx, row.NodeID)
 		canCreate := c.SteamCreate
+		mode := catalogString(op.Config, "mode")
 		waiting := "下载已完成，等待原节点、实例提供方或本地镜像恢复；未派发保存"
 		if isMinecraftInstall(op.Action) {
 			canCreate = c.NativeCreate
-			if op.Action == minecraftBedrockInstall {
-				native := c.ByMode["native"]
-				canCreate = canCreate && native.ManagedStdin && native.SendCommand && native.GracefulStop
-			}
 			waiting = "Minecraft 文件已就绪，等待原节点和原生实例提供方恢复；未派发保存"
 			if op.Provider == instancewire.Docker {
 				canCreate = c.MinecraftDockerCreate
 				waiting = "Minecraft 文件已就绪，等待原节点和 Docker 实例提供方恢复；未派发保存"
 			}
+			if op.Action == minecraftBedrockInstall {
+				canCreate = bedrockModeReady(c, mode)
+			}
 		}
-		if e != nil || !canCreate || c.OS != op.Platform || instancewire.ValidateConfig(catalogString(op.Config, "mode"), op.Config, c) != nil || op.Provider == instancewire.Docker && minecraftRuntime == nil && !steamHasImage(c.Images, catalogString(op.Config, "image")) {
+		if e != nil || !canCreate || c.OS != op.Platform || instancewire.ValidateConfig(mode, op.Config, c) != nil || op.Provider == instancewire.Docker && minecraftRuntime == nil && !steamHasImage(c.Images, catalogString(op.Config, "image")) {
 			return fail("savingInstance", waiting)
 		}
 		op.Error = ""

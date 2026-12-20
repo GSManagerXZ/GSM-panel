@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	steamImage      = "docker.io/xiaozhu674/game_container:steam-games-latest"
+	steamImage      = instancewire.SteamImage
 	steamRunNonRoot = "/usr/local/bin/gsm-run-game"
 	steamRootLayout = "root"
 	steamGameDir    = "/data/server"
