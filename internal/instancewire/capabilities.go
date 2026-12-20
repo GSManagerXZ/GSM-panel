@@ -41,34 +41,35 @@ type ModeCaps struct {
 }
 
 type Caps struct {
-	JavaHome              bool                `json:"-"`
-	Architecture          string              `json:"-"`
-	SteamProblem          string              `json:"-"`
-	SteamCreate           bool                `json:"-"`
-	SteamBranch           bool                `json:"-"`
-	SteamBranchesQuery    bool                `json:"-"`
-	MinecraftProblem      string              `json:"-"`
-	MinecraftDockerCreate bool                `json:"-"`
-	NativeCreate          bool                `json:"-"`
-	Modes                 []string            `json:"modes"`
-	DirectoryPreview      bool                `json:"directoryPreview"`
-	DirectoryBinding      bool                `json:"directoryBinding"`
-	Limits                []string            `json:"limits"`
-	UDP                   bool                `json:"udp"`
-	Env                   bool                `json:"env"`
-	WorkingDir            bool                `json:"workingDir"`
-	GracefulStop          bool                `json:"gracefulStop"`
-	ForceStop             bool                `json:"forceStop"`
-	StopOnStdinEof        bool                `json:"stopOnStdinEof"`
-	Images                []string            `json:"images"`
-	Reasons               []string            `json:"reasons"`
-	OS                    string              `json:"os"`
-	FileRoot              string              `json:"fileRoot"`
-	ByMode                map[string]ModeCaps `json:"byMode"`
-	DirectoryGeneration   string              `json:"-"`
-	actions               map[string]map[string]*pb.Action
-	pluginVersions        map[string]string
-	inventory             *pb.PluginInventory
+	JavaHome                bool                `json:"-"`
+	Architecture            string              `json:"-"`
+	SteamProblem            string              `json:"-"`
+	SteamCreate             bool                `json:"-"`
+	SteamBranch             bool                `json:"-"`
+	SteamBranchesQuery      bool                `json:"-"`
+	MinecraftProblem        string              `json:"-"`
+	MinecraftBedrockProblem string              `json:"-"`
+	MinecraftDockerCreate   bool                `json:"-"`
+	NativeCreate            bool                `json:"-"`
+	Modes                   []string            `json:"modes"`
+	DirectoryPreview        bool                `json:"directoryPreview"`
+	DirectoryBinding        bool                `json:"directoryBinding"`
+	Limits                  []string            `json:"limits"`
+	UDP                     bool                `json:"udp"`
+	Env                     bool                `json:"env"`
+	WorkingDir              bool                `json:"workingDir"`
+	GracefulStop            bool                `json:"gracefulStop"`
+	ForceStop               bool                `json:"forceStop"`
+	StopOnStdinEof          bool                `json:"stopOnStdinEof"`
+	Images                  []string            `json:"images"`
+	Reasons                 []string            `json:"reasons"`
+	OS                      string              `json:"os"`
+	FileRoot                string              `json:"fileRoot"`
+	ByMode                  map[string]ModeCaps `json:"byMode"`
+	DirectoryGeneration     string              `json:"-"`
+	actions                 map[string]map[string]*pb.Action
+	pluginVersions          map[string]string
+	inventory               *pb.PluginInventory
 }
 
 func (c Caps) InventoryKnown() bool { return c.inventory != nil }
@@ -135,12 +136,15 @@ func (c Caps) SupportsAction(plugin, action string, asynchronous bool) bool {
 }
 
 const (
-	Minecraft              = "minecraft.deployment"
-	MinecraftDeploy        = "deployment.run"
-	MinecraftModsList      = "mods.list"
-	MinecraftModsPrepare   = "mods.prepare"
-	MinecraftModsInstall   = "mods.install"
-	MinecraftModsReconcile = "mods.reconcile"
+	Minecraft               = "minecraft.deployment"
+	MinecraftDeploy         = "deployment.run"
+	MinecraftBedrockCatalog = "bedrock.catalog"
+	MinecraftBedrockSubmit  = "bedrock.submit"
+	MinecraftBedrockDeploy  = "bedrock.deploy"
+	MinecraftModsList       = "mods.list"
+	MinecraftModsPrepare    = "mods.prepare"
+	MinecraftModsInstall    = "mods.install"
+	MinecraftModsReconcile  = "mods.reconcile"
 )
 
 func stableVersionAtLeast(version string, minimum [3]uint64) bool {
@@ -358,6 +362,7 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		return Caps{}, err
 	}
 	c.SteamProblem, c.MinecraftProblem = c.steamProblem(), c.minecraftProblem()
+	c.MinecraftBedrockProblem = c.minecraftBedrockProblem()
 	if c.SupportsAction(Steam, "deployment.submit", false) {
 		deploy := c.actions[Steam]["deployment.submit"].GetInputSchema().AsMap()
 		c.SteamBranch = property(deploy, "game", "branch")["type"] == "string"

@@ -53,7 +53,7 @@ func (s *Store) SteamOperation(ctx context.Context, id string) (SteamRow, error)
 
 func (s *Store) SteamCreating(ctx context.Context, node, id string) (bool, error) {
 	var pending bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_steam_operations WHERE node_id=? AND instance_id=? AND `+steamActive+` AND json_extract(CAST(data AS TEXT),'$.action') IN ('install','minecraftInstall'))`, node, id).Scan(&pending)
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_steam_operations WHERE node_id=? AND instance_id=? AND `+steamActive+` AND json_extract(CAST(data AS TEXT),'$.action') IN ('install','minecraftInstall','minecraftBedrockInstall'))`, node, id).Scan(&pending)
 	return pending, err
 }
 

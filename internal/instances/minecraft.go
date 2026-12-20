@@ -67,14 +67,15 @@ type minecraftOperation struct {
 	Registration              string
 	Core, Version, Build      string
 	Memory                    MinecraftMemory
-	JavaPath                  string            `json:",omitempty"`
-	Runtime                   *MinecraftRuntime `json:",omitempty"`
-	JavaMajor                 int               `json:",omitempty"`
-	CustomCommand             bool              `json:",omitempty"`
-	StopInput                 string            `json:",omitempty"`
-	Ports                     *ports.Saved      `json:",omitempty"`
-	ServerPropertiesPreserved bool              `json:",omitempty"`
-	ViaMCP                    bool              `json:",omitempty"`
+	JavaPath                  string                    `json:",omitempty"`
+	Runtime                   *MinecraftRuntime         `json:",omitempty"`
+	JavaMajor                 int                       `json:",omitempty"`
+	CustomCommand             bool                      `json:",omitempty"`
+	StopInput                 string                    `json:",omitempty"`
+	Ports                     *ports.Saved              `json:",omitempty"`
+	ServerPropertiesPreserved bool                      `json:",omitempty"`
+	ViaMCP                    bool                      `json:",omitempty"`
+	BedrockSettings           *MinecraftBedrockSettings `json:",omitempty"`
 }
 
 func (op steamOperation) minecraftView() MinecraftView {

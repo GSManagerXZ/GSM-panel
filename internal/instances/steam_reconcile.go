@@ -81,6 +81,8 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 			phase, counted := steamProgressPhase(op.Action, p.Phase)
 			if op.Action == minecraftInstall {
 				phase, counted = minecraftProgress(p.Phase)
+			} else if op.Action == minecraftBedrockInstall {
+				phase, counted = minecraftBedrockProgress(p.Phase)
 			}
 			if phase != "" {
 				op.Progress = &SteamProgress{Phase: phase}
@@ -94,6 +96,8 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 		op.Phase, op.Error = "failed", steamFailure(op.Action, result.Message)
 		if op.Action == minecraftInstall {
 			op.Error = minecraftFailure(result.Message)
+		} else if op.Action == minecraftBedrockInstall {
+			op.Error = minecraftBedrockFailure(result.Message)
 		}
 		if result.Cancelled {
 			op.Phase, op.Error = "cancelled", "节点已确认取消原任务"
@@ -103,7 +107,7 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 			op.Phase, op.Error = "needsReview", "原任务成功回执与目标不符，保留目录和任务等待核查"
 			break
 		}
-		if op.Action == "install" || op.Action == minecraftInstall {
+		if op.Action == "install" || isMinecraftInstall(op.Action) {
 			op.Phase = "savingInstance"
 			if err := s.writeSteam(ctx, &row, op); err != nil {
 				return err
@@ -124,6 +128,8 @@ func steamReceipt(op *steamOperation, out map[string]any) bool {
 	switch op.Action {
 	case minecraftInstall:
 		return minecraftReceipt(op, out)
+	case minecraftBedrockInstall:
+		return minecraftBedrockReceipt(op, out)
 	case "auth":
 		account, _ := out["account"].(map[string]any)
 		id := catalogString(account, "accountId")
@@ -312,10 +318,10 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 		if op.Phase == "succeeded" && row.InstanceID != "" {
 			var creation []byte
 			var port *store.DeployPortResult
-			if op.Action == "install" || op.Action == minecraftInstall {
+			if op.Action == "install" || isMinecraftInstall(op.Action) {
 				rec := Record{ID: row.InstanceID, RemoteID: op.RemoteID, NodeID: op.NodeID, NodeName: op.NodeName, Name: op.Name, Provider: op.Provider, Mode: catalogString(op.Config, "mode"), State: "stopped", Version: 1, Revision: 1, WorkDir: op.Directory, Directories: []Directory{{Path: op.Directory}}}
-				if op.Action == minecraftInstall {
-					rec.GamePresetID, rec.StopInput = "builtin:"+minecraftPreset(op.Minecraft.Core), minecraftStopInput
+				if isMinecraftInstall(op.Action) {
+					rec.GamePresetID, rec.StopInput = "builtin:"+deploymentMinecraftPreset(op.Minecraft.Core), minecraftStopInput
 					if op.Minecraft.Runtime != nil {
 						rec.StopInput, rec.Ports = op.Minecraft.StopInput, op.Minecraft.Ports
 						_, rec.Directories = catalogReferences(op.Platform, op.Config, &Directory{Path: op.Directory})
@@ -374,7 +380,7 @@ func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamO
 	spec := steamActions[op.Action]
 	title := []rune(strings.TrimSpace(spec.label + "：" + op.NodeName + " " + op.Name))
 	key, kind := "steam:"+row.ID, "steam."+strings.ToLower(op.Action)
-	if op.Action == minecraftInstall {
+	if isMinecraftInstall(op.Action) {
 		key, kind = "minecraft:"+row.ID, "minecraft.install"
 	}
 	update := store.ExternalTaskUpdate{ExternalKey: key, OwnerID: row.OwnerID, TaskType: kind, Title: string(title[:min(len(title), 240)]), Status: "running", Message: "正在核对节点任务"}
