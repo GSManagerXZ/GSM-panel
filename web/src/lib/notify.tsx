@@ -16,7 +16,7 @@ export interface ToastNoticeOptions {
   duration?: number;
   /** 固定 Toast 编号：同编号仍在屏幕上时原位更新，不重复叠加 */
   id?: string;
-  /** Semi Toast 主题：normal 白底；light 为按等级着色的浅色填充（异步任务反馈使用） */
+  /** Semi Toast 主题：normal 白底；light 为按等级着色的浅色填充 */
   theme?: 'normal' | 'light';
   onClose?: () => void;
 }

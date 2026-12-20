@@ -32,22 +32,3 @@
 .description li {
   line-height: 22px;
 }
-
-.action {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--semi-color-primary);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 20px;
-  cursor: pointer;
-}
-
-.action:focus-visible {
-  outline: 2px solid var(--semi-color-primary);
-  outline-offset: 2px;
-  border-radius: 2px;
-}

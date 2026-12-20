@@ -1,5 +1,5 @@
 /**
- * 异步任务实时流、Toast 通知分类与实例终端尺寸持久化测试。
+ * 异步任务实时流、Notification 通知分类与实例终端尺寸持久化测试。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -217,7 +217,7 @@ test('各账号边界单调推进，过滤迟到事件、刷新、快照和翻�
   assert.equal(isRetainedTask(aEdge, boundaries), true);
 });
 
-test('Toast 全局通知判定：入队、成功、失败、已中断触发，进度刷新不重复打扰', () => {
+test('Notification 全局通知判定：入队、成功、失败、已中断触发，进度刷新不重复打扰', () => {
   const queued = sampleTask({ type: 'node-plugin.install', status: 'queued' });
   const running = sampleTask({ type: 'node-plugin.install', status: 'running', progress: 50 });
   const succeeded = sampleTask({ type: 'node-plugin.install', status: 'succeeded', progress: 100, message: '实例已启动' });
@@ -250,12 +250,20 @@ test('Toast 全局通知判定：入队、成功、失败、已中断触发，�
   assert.equal(classifyTaskNotification(undefined, succeeded)?.level, 'success');
   assert.equal(classifyTaskNotification(undefined, failed)?.level, 'error');
 
-  // 单台实例开启/停止执行很快：入队与成功由实例页给唯一一条提示，全局不重复弹；失败仍提醒
-  for (const type of ['instance.start', 'instance.stop', 'instance.restart', 'instance.force-stop']) {
+  // 实例创建、编辑与单台电源操作的结果由实例页提示，全局不重复弹入队与成功；失败、中断仍提醒
+  for (const type of [
+    'instance.create',
+    'instance.edit',
+    'instance.start',
+    'instance.stop',
+    'instance.restart',
+    'instance.force-stop',
+  ]) {
     assert.equal(classifyTaskNotification(undefined, { ...queued, type }), null);
     assert.equal(classifyTaskNotification('queued', { ...succeeded, type }), null);
     assert.equal(classifyTaskNotification(undefined, { ...succeeded, type }), null);
     assert.equal(classifyTaskNotification('running', { ...failed, type })?.level, 'error');
+    assert.equal(classifyTaskNotification('running', { ...interrupted, type })?.level, 'warning');
   }
   assert.equal(classifyTaskNotification(undefined, { ...queued, type: 'instance.start.batch' })?.level, 'info');
 
@@ -358,11 +366,12 @@ test('终端宽度调整与浏览器存储持久化：默认满宽、边界夹�
   assert.equal(saveTerminalWidth(null, broken), null);
 });
 
-test('界面结构核验：左上角异步任务抽屉、Toast 通知与实例页极简图标化', () => {
+test('界面结构核验：左上角异步任务抽屉、Notification 通知与实例页极简图标化', () => {
   const appShell = fs.readFileSync(path.join(SRC_ROOT, 'layout', 'AppShell.tsx'), 'utf8');
   const topNav = fs.readFileSync(path.join(SRC_ROOT, 'layout', 'TopNav.tsx'), 'utf8');
   const drawer = fs.readFileSync(path.join(SRC_ROOT, 'tasks', 'AsyncTasksDrawer.tsx'), 'utf8');
   const provider = fs.readFileSync(path.join(SRC_ROOT, 'tasks', 'AsyncTasksProvider.tsx'), 'utf8');
+  const main = fs.readFileSync(path.join(SRC_ROOT, 'main.tsx'), 'utf8');
   const detail = fs.readFileSync(
     path.join(SRC_ROOT, 'pages', 'instances', 'detail', 'InstanceDetailPage.tsx'),
     'utf8',
@@ -380,11 +389,15 @@ test('界面结构核验：左上角异步任务抽屉、Toast 通知与实例�
   assert.match(appShell, /异步任务/);
   assert.doesNotMatch(topNav, /任务中心/);
 
-  // 右侧抽屉使用 Semi SideSheet，全局通知使用 Semi Toast
+  // 右侧抽屉使用 Semi SideSheet，全局异步任务通知使用 Semi Notification
   assert.match(drawer, /<SideSheet[\s\S]*placement="right"/);
-  assert.match(provider, /showToastNotice\(/);
+  assert.match(provider, /Notification\[spec\.level\]\(/);
+  assert.match(provider, /Notification\.close\(notificationId\)/);
+  assert.match(provider, /Notification\.success\(/);
+  assert.match(provider, /Notification\.info\(/);
   assert.match(provider, /theme: 'light'/);
-  assert.doesNotMatch(provider, /\bNotification\b/);
+  assert.doesNotMatch(provider, /showToastNotice|Toast\.close/);
+  assert.match(main, /Notification\.config\(\{ zIndex: 2050 \}\)/);
   assert.doesNotMatch(detail, /pendingStack/);
 
   // 实例详情侧边栏已删除「前台资源」「已保存配置」目录，摘要卡位于终端上方，终端支持宽度与右下角调节

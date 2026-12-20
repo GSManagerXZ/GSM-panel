@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Toast } from '@douyinfe/semi-ui';
+import { Notification } from '@douyinfe/semi-ui';
 import {
   parseTaskStreamEvent,
   TASK_PAGE_LIMIT,
@@ -25,7 +25,6 @@ import type { PanelRoute } from '../routes';
 import { useStatus, useUpgradeBlockReason } from '../status/StatusProvider';
 import { TaskDetailModal } from '../components/TaskDetailModal';
 import { messageOf } from '../lib/format';
-import { showToastNotice } from '../lib/notify';
 import {
   advanceTaskRetention,
   canResumeNodeUpgradeTask,
@@ -48,7 +47,7 @@ import type { ForceCancelCheckResult } from '../lib/tasks';
 import { AsyncTasksDrawer } from './AsyncTasksDrawer';
 import { ForceCancelTaskModal } from './ForceCancelTaskModal';
 import { ReleaseTaskModal } from './ReleaseTaskModal';
-import toastStyles from '../components/ToastNotice.module.css';
+import styles from './AsyncTaskNotification.module.css';
 
 export type TaskStreamState = 'connecting' | 'live' | 'reconnecting' | 'error';
 
@@ -77,7 +76,7 @@ const AsyncTasksContext = createContext<AsyncTasksContextValue | null>(null);
 /**
  * 全局异步任务状态中心：
  * - 登录态下自动建立 /api/v1/tasks/stream 实时连接，按需重连与分页加载；
- * - 新任务入队/运行、完成、失败、已中断时自动弹出 Semi Toast 全局提示（同一任务同一结果只提示一次）；
+ * - 新任务入队/运行、完成、失败、已中断时自动弹出 Semi Notification 全局提示（同一任务同一结果只提示一次）；
  * - 托管右侧 SideSheet 抽屉与任务详情弹窗，不打断当前页面操作。
  */
 export function AsyncTasksProvider({
@@ -186,22 +185,21 @@ export function AsyncTasksProvider({
         return;
       }
       notifiedRef.current.add(key);
-      const toastId = `async-task-${key}`;
-      showToastNotice({
-        id: toastId,
-        type: spec.level,
+      const notificationId = `async-task-${key}`;
+      Notification[spec.level]({
+        id: notificationId,
         theme: 'light',
         duration: spec.duration,
         title: spec.title,
-        description: (
+        content: (
           <>
             <span>{spec.detail}</span>
             <button
               type="button"
-              className={toastStyles.action}
+              className={styles.action}
               onClick={(event) => {
                 event.stopPropagation();
-                Toast.close(toastId);
+                Notification.close(notificationId);
                 setDrawerOpen(true);
                 openTaskDetail(task);
               }}
@@ -231,32 +229,29 @@ export function AsyncTasksProvider({
         refreshUpdatesRef.current?.delete(taskId);
         setTasks((current) => filterRemovedTasks(current, removedTaskIdsRef.current));
         if (selfAction) {
-          showToastNotice({
+          Notification.success({
             id: `force-cancel-${taskId}`,
-            type: 'success',
             theme: 'light',
             duration: 5,
             title: `任务 #${taskId} 已从面板移除`,
-            description: '只移除了面板任务记录，原业务操作可能仍在继续；原回执请到业务页面核对。任务卡不能恢复。',
+            content: '只移除了面板任务记录，原业务操作可能仍在继续；原回执请到业务页面核对。任务卡不能恢复。',
           });
         } else if (source === 'probe') {
-          showToastNotice({
+          Notification.info({
             id: `task-probe-absent-${taskId}`,
-            type: 'info',
             theme: 'light',
             duration: 6,
             title: `任务 #${taskId} 已不在任务中心`,
-            description:
+            content:
               '只读核对显示该任务已不在当前任务中心（可能已被移除或超出保留范围），不代表本次强制取消成功；原业务是否继续请到业务页面核对。',
           });
         } else {
-          showToastNotice({
+          Notification.info({
             id: `task-removed-${taskId}`,
-            type: 'info',
             theme: 'light',
             duration: 5,
             title: `任务 #${taskId} 已从面板移除`,
-            description: '只移除了面板任务记录，原业务是否继续请到业务页面核对。',
+            content: '只移除了面板任务记录，原业务是否继续请到业务页面核对。',
           });
         }
       }
@@ -503,13 +498,12 @@ export function AsyncTasksProvider({
         applyReleasedTask(updated);
         setReleaseTarget(null);
         const naturallyEnded = updated.status !== 'interrupted';
-        showToastNotice({
+        Notification.success({
           id: `task-release-${taskId}`,
-          type: 'success',
           theme: 'light',
           duration: 6,
           title: `任务 #${taskId} 的占用已解除`,
-          description: naturallyEnded
+          content: naturallyEnded
             ? `任务当前状态为「${taskStatusMeta(updated.status).label}」，面板保留原结果；占用已释放，未重发原操作。`
             : '面板已停止跟踪并释放业务占用；节点上的原操作可能仍在执行，本次未取消、未重发，结果仍未知。原任务卡与编号保留供核对。',
         });

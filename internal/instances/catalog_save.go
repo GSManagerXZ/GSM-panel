@@ -390,7 +390,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	r = s.catalogObserve(r, snap, c)
 	op.RemoteID, op.Name, op.CatalogRecord = snap.ID, r.Name, &r
 	step.Status = opCompleted
-	op.Status, op.Message = opReview, "节点已确认保存，正在核对面板关联"
+	op.Message = "节点已确认保存，正在核对面板关联"
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
 	if err := s.writeOperation(persist, op, false); err != nil {

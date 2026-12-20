@@ -195,6 +195,62 @@ func TestCatalogCreateDirectoryAndEditKeepOwnershipHistory(t *testing.T) {
 	}
 }
 
+func TestCatalogEditSuccessDoesNotEmitInterruptedTask(t *testing.T) {
+	s, w, actor, in := catalogFixture(t)
+	if err := s.db.CreateAdmin("admin", "fixture-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	w.call = func(action, _ string, input map[string]any) (map[string]any, error) {
+		if action != "instance.save" {
+			t.Fatalf("意外动作：%s", action)
+		}
+		rev := int64(1)
+		if input["instanceId"] != nil {
+			rev = 2
+		}
+		return catalogReply(w.saveID, rev, input), nil
+	}
+	created, err := s.Create(t.Context(), actor, in)
+	if err != nil || created.Status != opCompleted {
+		t.Fatal(created, err)
+	}
+	r, err := s.load(t.Context(), created.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.snap = instancewire.Snapshot{ID: w.saveID, Name: r.Name, Mode: r.Mode, Revision: 1, State: "stopped"}
+	events, stop := s.db.SubscribeTasks()
+	defer stop()
+	moved, err := s.Edit(t.Context(), actor, r.ID, EditInput{Version: r.Version, Name: r.Name, WorkDir: "/games/new", Config: in.Config})
+	if err != nil || moved.Status != opCompleted {
+		t.Fatal(moved, err)
+	}
+	var statuses []string
+	for draining := true; draining; {
+		select {
+		case event := <-events:
+			statuses = append(statuses, event.Status)
+		default:
+			draining = false
+		}
+	}
+	if len(statuses) == 0 {
+		t.Fatal("编辑成功未同步任务状态")
+	}
+	for _, status := range statuses {
+		if status == "interrupted" {
+			t.Fatalf("编辑成功不应同步已中断任务：%v", statuses)
+		}
+	}
+	if statuses[len(statuses)-1] != "succeeded" {
+		t.Fatalf("编辑成功后任务应以成功收尾：%v", statuses)
+	}
+	cards, err := s.db.ListTasks(t.Context(), actor.User.ID, 0, 10)
+	if err != nil || len(cards) != 2 || cards[0].Type != "instance.edit" || cards[0].Status != "succeeded" {
+		t.Fatalf("任务卡应以成功收尾：%+v %v", cards, err)
+	}
+}
+
 func TestCatalogGenerationMismatchStopsBeforeWrite(t *testing.T) {
 	s, w, actor, in := catalogFixture(t)
 	w.c.DirectoryBinding, w.c.DirectoryGeneration = true, "new-root"
