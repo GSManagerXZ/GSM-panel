@@ -34,7 +34,7 @@ import {
   expiryPolicyText,
   featuresForMode,
   featuresFromCapabilities,
-  formatUtcTimestamp,
+  formatChinaTimestamp,
   hasResourceLimits,
   INSTANCE_STATUS_FILTER_OPTIONS,
   instanceExpiryMeta,
@@ -266,7 +266,7 @@ test('实例状态：未知不是已停止，已知状态有语义色', () => {
   assert.match(instanceStateNote({ state: 'unknown' }), /状态未知；不能当作已停止/);
   assert.equal(
     instanceStateNote({ state: 'running', observedAt: '2026-12-08T04:00:00Z' }),
-    '最后观测 2026-12-08 04:00:00Z',
+    '最后观测 2026-12-08 12:00:00',
   );
   assert.match(
     instanceStateNote({ state: 'stopped', expiryPending: true, observedAt: '2026-12-08T04:00:00Z' }),
@@ -323,7 +323,7 @@ test('所选里只统计节点离线的实例：旧 deleting 字段不算离线'
   );
 });
 
-test('到期策略：不限期、自动删除默认 7 天、到期状态与 UTC 展示', () => {
+test('到期策略：不限期、自动删除默认 7 天、到期状态与北京时间展示', () => {
   const none = instanceExpiryMeta({});
   assert.equal(none.label, '不限期');
   assert.equal(none.autoDelete, false);
@@ -335,7 +335,7 @@ test('到期策略：不限期、自动删除默认 7 天、到期状态与 UTC 
   );
   assert.equal(future.expired, false);
   assert.equal(future.deleteAfterDays, 7);
-  assert.equal(future.label, '2026-12-20 00:00:00Z');
+  assert.equal(future.label, '2026-12-20 08:00:00');
   assert.match(expiryPolicyText(future), /到期后 7 天彻底删除/);
 
   const expired = instanceExpiryMeta(
@@ -353,8 +353,9 @@ test('到期策略：不限期、自动删除默认 7 天、到期状态与 UTC 
   assert.equal(keep.deleteAfterDays, undefined);
   assert.match(expiryPolicyText(keep), /到期只停机/);
 
-  assert.equal(formatUtcTimestamp('2026-12-08T04:05:06.789Z'), '2026-12-08 04:05:06Z');
-  assert.equal(formatUtcTimestamp('not-a-date'), 'not-a-date');
+  assert.equal(formatChinaTimestamp('2026-12-08T04:05:06.789Z'), '2026-12-08 12:05:06');
+  assert.equal(formatChinaTimestamp('2026-12-31T16:30:00Z'), '2027-01-01 00:30:00');
+  assert.equal(formatChinaTimestamp('not-a-date'), 'not-a-date');
   assert.equal(assignmentText([]), '仅超级管理');
   assert.equal(assignmentText([3, 4]), '已分配给 2 个普通用户');
 });
@@ -991,7 +992,8 @@ test('受管 stdin：只有普通原生进程且节点声明能力时显示与�
 test('创建载荷：成员 ID 必须是数字，PTY 停止输入在顶层，目录视图只在预览时提交', () => {
   const draft = baseDraft('native', {
     memberIds: ['12', '34'],
-    expiresAt: new Date('2026-12-20T00:00:00Z'),
+    // DatePicker 的 Date 以本地字段承载北京时间墙上时刻：2026-12-20 08:00 北京时间
+    expiresAt: new Date(2026, 11, 20, 8, 0, 0),
     autoDelete: true,
     deleteAfterDays: '3',
   });
@@ -1009,6 +1011,15 @@ test('创建载荷：成员 ID 必须是数字，PTY 停止输入在顶层，目
   assert.equal(built.payload.assignment.deleteAfterDays, 3);
   assert.equal(built.payload.directoryView, undefined);
   assert.equal(built.payload.stopInput, undefined);
+
+  // 北京时间跨日：00:30 北京时间对应前一天的 16:30 UTC，不能按浏览器本地时区直接 toISOString
+  const crossDay = buildCreatePayload(
+    baseDraft('native', { expiresAt: new Date(2026, 11, 20, 0, 30, 0) }),
+    'req-cross-day',
+    { options, nodeOs: 'linux', now: new Date('2026-12-19T00:00:00Z') },
+  );
+  assert.equal(crossDay.ok, true);
+  assert.equal(crossDay.payload.assignment.expiresAt, '2026-12-19T16:30:00.000Z');
 
   const pty = baseDraft('pty', {
     config: { ...baseDraft().config, startCommand: '/bin/sh', cols: '120', rows: '30', stopInput: 'stop\n' },

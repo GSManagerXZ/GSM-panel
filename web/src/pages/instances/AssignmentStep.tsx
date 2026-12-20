@@ -10,9 +10,10 @@ import {
 import { InlineNotice } from '../../components/InlineNotice';
 import type { UserSummary } from '../../api/admin';
 import type { InstanceFeatures, InstanceMode } from '../../api/instances';
+import { beijingWallClockToIso } from '../../lib/format';
 import {
   assignmentWithoutLimits,
-  formatUtcTimestamp,
+  formatChinaTimestamp,
   hasResourceLimits,
   type FieldErrors,
   type WizardDraft,
@@ -163,11 +164,11 @@ export function AssignmentStep({
             }}
           />
           <p className={styles.fieldHelp}>
-            按本地时间选择，提交为 UTC；界面显示时区。同一实例的受配用户共享这个截止时刻，管理员续期不会自动开机。
+            按北京时间选择，提交为对应的 UTC 时刻。同一实例的受配用户共享这个截止时刻，管理员续期不会自动开机。
           </p>
           {draft.expiresAt === undefined ? null : (
             <p className={styles.fieldMeta}>
-              提交值：{formatUtcTimestamp(draft.expiresAt.toISOString())}
+              到期时间（北京时间）：{formatChinaTimestamp(beijingWallClockToIso(draft.expiresAt))}
             </p>
           )}
           {errors.expiresAt === undefined ? null : (

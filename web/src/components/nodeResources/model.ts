@@ -47,12 +47,14 @@ function formatBytes(size: number): string {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
 }
 
-function formatUtcText(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
+const CHINA_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function formatChinaText(value: string): string {
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) {
     return value;
   }
-  return `${date.toISOString().slice(0, 19).replace('T', ' ')}Z`;
+  return new Date(ms + CHINA_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ');
 }
 
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -383,10 +385,10 @@ export function sampleTimeText(state: NodeResourceState, sampledAt: string | nul
   if (sampledAt === null) {
     return '未返回采样时间';
   }
-  const time = formatUtcText(sampledAt);
+  const time = formatChinaText(sampledAt);
   return isRealtimeState(state)
-    ? `采样于（UTC）${time}`
-    : `旧样本采样于（UTC）${time}`;
+    ? `采样于（北京时间）${time}`
+    : `旧样本采样于（北京时间）${time}`;
 }
 
 export interface ResourceNotice {
@@ -401,7 +403,7 @@ export function resourceStateNotice(
   sampledAt: string | null,
   hasSample: boolean,
 ): ResourceNotice | null {
-  const oldTime = sampledAt === null ? '未返回采样时间' : formatUtcText(sampledAt);
+  const oldTime = sampledAt === null ? '未返回采样时间' : formatChinaText(sampledAt);
   switch (state) {
     case 'available':
       return null;
@@ -423,7 +425,7 @@ export function resourceStateNotice(
         type: 'warning',
         title: '节点维护下线',
         description: hasSample
-          ? `本面板已将该节点维护下线，当前展示旧样本（UTC ${oldTime}）；恢复连接后自动刷新。`
+          ? `本面板已将该节点维护下线，当前展示旧样本（北京时间 ${oldTime}）；恢复连接后自动刷新。`
           : '本面板已将该节点维护下线，且没有可展示的旧样本；恢复连接后自动刷新。',
       };
     case 'offline':
@@ -431,7 +433,7 @@ export function resourceStateNotice(
         type: 'danger',
         title: '节点离线',
         description: hasSample
-          ? `当前展示最后可用样本（UTC ${oldTime}）；节点恢复连接后自动刷新。`
+          ? `当前展示最后可用样本（北京时间 ${oldTime}）；节点恢复连接后自动刷新。`
           : '节点离线，没有可展示的旧样本；恢复连接后自动刷新。',
       };
     case 'unsupported':
@@ -458,7 +460,7 @@ export function resourceStateNotice(
         type: 'warning',
         title: '当前展示旧样本',
         description: hasSample
-          ? `样本采样于（UTC）${oldTime}，不是实时读数；正在按节流间隔重试。`
+          ? `样本采样于（北京时间）${oldTime}，不是实时读数；正在按节流间隔重试。`
           : '节点返回旧状态但没有可展示的样本；正在按节流间隔重试。',
       };
   }
@@ -474,7 +476,7 @@ export function historyDomain(from: string, to: string): ChartDomain | null {
 }
 
 export function historyRangeText(history: NodeResourceHistory): string {
-  return `历史区间（UTC）${formatUtcText(history.from)} 至 ${formatUtcText(history.to)} 前（不含）；步长 ${history.stepSeconds} 秒，缺失分钟断线。`;
+  return `历史区间（北京时间）${formatChinaText(history.from)} 至 ${formatChinaText(history.to)} 前（不含）；步长 ${history.stepSeconds} 秒，缺失分钟断线。`;
 }
 
 export interface ChartDomain {
@@ -579,16 +581,16 @@ export function buildChartSegments(
   return segments;
 }
 
-export function formatUtcClock(iso: string): string {
+export function formatChinaClock(iso: string): string {
   const time = Date.parse(iso);
   if (!Number.isFinite(time)) {
     return '—';
   }
-  return new Date(time).toISOString().slice(11, 16);
+  return new Date(time + CHINA_OFFSET_MS).toISOString().slice(11, 16);
 }
 
-export function formatUtcClockFromMs(ms: number): string {
-  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 16) : '—';
+export function formatChinaClockFromMs(ms: number): string {
+  return Number.isFinite(ms) ? new Date(ms + CHINA_OFFSET_MS).toISOString().slice(11, 16) : '—';
 }
 
 /**
@@ -719,15 +721,14 @@ export function nearestTimedValue(
   return best;
 }
 
-/** 卡片底部用的紧凑采样时钟（本地时间 HH:mm:ss），不完整时间戳回退 — */
+/** 卡片底部用的紧凑采样时钟（北京时间 HH:mm:ss），不完整时间戳回退 — */
 export function formatCompactSampleClock(sampledAt: string | null): string {
   if (sampledAt === null) {
     return '—';
   }
-  const date = new Date(sampledAt);
-  if (Number.isNaN(date.getTime())) {
+  const ms = Date.parse(sampledAt);
+  if (!Number.isFinite(ms)) {
     return '—';
   }
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return new Date(ms + CHINA_OFFSET_MS).toISOString().slice(11, 19);
 }

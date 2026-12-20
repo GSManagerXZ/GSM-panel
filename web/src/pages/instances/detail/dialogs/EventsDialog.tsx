@@ -28,7 +28,7 @@ import {
   normalizeEventPolicy,
   validateEventPolicy,
 } from './eventsModel';
-import { formatUtcTimestamp } from '../../model';
+import { formatChinaTimestamp } from '../../model';
 import shared from '../detail.module.css';
 import styles from './events.module.css';
 
@@ -42,9 +42,9 @@ interface EventsDialogProps {
   onSaved: () => void;
 }
 
-/** atMs 是 epoch 毫秒；统一按 UTC 展示，与详情页时间口径一致 */
+/** atMs 是 epoch 毫秒；统一按北京时间展示，与详情页时间口径一致 */
 function formatMs(ms: number): string {
-  return formatUtcTimestamp(new Date(ms).toISOString());
+  return formatChinaTimestamp(new Date(ms).toISOString());
 }
 
 function attemptText(record: InstanceEventRecord): string {
@@ -369,7 +369,7 @@ export function EventsDialog({ visible, instanceId, instanceName, expired, onClo
                 {eventState?.pendingRestartAtMs != null ? (
                   <div>
                     <dt>计划重启</dt>
-                    <dd>计划于 {formatMs(eventState.pendingRestartAtMs)}（UTC）自动重启</dd>
+                    <dd>计划于 {formatMs(eventState.pendingRestartAtMs)}（北京时间）自动重启</dd>
                   </div>
                 ) : null}
               </dl>
@@ -391,7 +391,7 @@ export function EventsDialog({ visible, instanceId, instanceName, expired, onClo
               {crashLast !== null ? (
                 <div className={styles.lastEvent}>
                   <div className={styles.lastEventHead}>
-                    <span>{formatMs(crashLast.atMs)}（UTC）</span>
+                    <span>{formatMs(crashLast.atMs)}（北京时间）</span>
                     <Tag size="small" type="light" color={outcomeTone(eventOutcomeMeta(crashLast.outcome).tone)}>
                       {eventOutcomeMeta(crashLast.outcome).label}
                     </Tag>
@@ -448,7 +448,7 @@ export function EventsDialog({ visible, instanceId, instanceName, expired, onClo
               <div className={styles.observe}>
                 <div className={styles.lastEvent}>
                   <div className={styles.lastEventHead}>
-                    <span>最近一次自启动：{formatMs(autoLast.atMs)}（UTC）</span>
+                    <span>最近一次自启动：{formatMs(autoLast.atMs)}（北京时间）</span>
                     <Tag size="small" type="light" color={outcomeTone(eventOutcomeMeta(autoLast.outcome).tone)}>
                       {eventOutcomeMeta(autoLast.outcome).label}
                     </Tag>

@@ -7,7 +7,7 @@ import { ToastNotice } from '../../components/ToastNotice';
 import { StatusDot } from '../../components/StatusDot';
 import { useNodeEnvironments } from '../../hooks/useNodeEnvironments';
 import type { EnvironmentOperation } from '../../api/environments';
-import { formatUtc } from '../../lib/format';
+import { formatChinaTime } from '../../lib/format';
 import type { PanelRoute } from '../../routes';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
 import { targetSourceLabel } from '../../state/nodeMode/model';
@@ -171,7 +171,7 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
                   : `${env.data?.os ?? rosterNode?.os} / ${env.data?.arch ?? rosterNode?.arch ?? '未读取'}`}
               </span>
               {rosterNode?.lastSeenAt === undefined ? null : (
-                <span>上次观测 {formatUtc(rosterNode.lastSeenAt)}</span>
+                <span>上次观测 {formatChinaTime(rosterNode.lastSeenAt)}</span>
               )}
               {env.data === undefined ? null : (
                 <span>

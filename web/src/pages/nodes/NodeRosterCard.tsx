@@ -12,7 +12,7 @@ import type { NodeRecord } from '../../api/nodes';
 import { NodeResourceCardBody } from '../../components/nodeResources/NodeResourceCardBody';
 import type { MultiNodeResourceEntry } from '../../components/nodeResources/useMultiNodeResources';
 import { StatusDot } from '../../components/StatusDot';
-import { formatUtc } from '../../lib/format';
+import { formatChinaTime } from '../../lib/format';
 import {
   apiVersionText,
   connectionActionMeta,
@@ -164,7 +164,7 @@ export function NodeRosterCard({
           <span className={local.rosterFactChip}>
             {node.lastSeenAt === undefined
               ? '尚无观测记录'
-              : `上次观测 ${formatUtc(node.lastSeenAt)}`}
+              : `上次观测 ${formatChinaTime(node.lastSeenAt)}`}
           </span>
         )}
       </div>

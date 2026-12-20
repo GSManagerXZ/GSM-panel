@@ -8,43 +8,39 @@ import type { NodePluginInventory, NodeRecord } from '../../api/nodes';
 import type { NodeResourceView } from '../../api/nodeResources';
 
 export interface ClockParts {
-  /** HH:mm:ss */
+  /** 北京时间 HH:mm:ss */
   time: string;
-  /** YYYY年MM月DD日 */
+  /** 北京时间日期，YYYY年MM月DD日 */
   dateText: string;
   /** 星期日 ~ 星期六 */
   weekday: string;
-  /** 如 UTC+08:00 */
+  /** 固定为北京时间 */
   timezone: string;
 }
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'] as const;
+const CHINA_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 function pad2(value: number): string {
   return String(Math.max(0, Math.floor(value))).padStart(2, '0');
 }
 
 export function formatClockParts(date: Date): ClockParts {
-  const year = date.getFullYear();
-  const month = pad2(date.getMonth() + 1);
-  const day = pad2(date.getDate());
-  const hours = pad2(date.getHours());
-  const minutes = pad2(date.getMinutes());
-  const seconds = pad2(date.getSeconds());
-  const weekday = WEEKDAYS[date.getDay()] ?? '';
-
-  // getTimezoneOffset() 返回 UTC 减本地时间的分钟数，东八区为 -480
-  const offsetMinutes = -date.getTimezoneOffset();
-  const sign = offsetMinutes >= 0 ? '+' : '-';
-  const absMinutes = Math.abs(offsetMinutes);
-  const tzHours = pad2(Math.floor(absMinutes / 60));
-  const tzMins = pad2(absMinutes % 60);
+  // 固定换算到 UTC+8，不读取浏览器本地时区，避免同一面板在不同电脑上显示不同时间
+  const china = new Date(date.getTime() + CHINA_OFFSET_MS);
+  const year = china.getUTCFullYear();
+  const month = pad2(china.getUTCMonth() + 1);
+  const day = pad2(china.getUTCDate());
+  const hours = pad2(china.getUTCHours());
+  const minutes = pad2(china.getUTCMinutes());
+  const seconds = pad2(china.getUTCSeconds());
+  const weekday = WEEKDAYS[china.getUTCDay()] ?? '';
 
   return {
     time: `${hours}:${minutes}:${seconds}`,
     dateText: `${year}年${month}月${day}日`,
     weekday,
-    timezone: `UTC${sign}${tzHours}:${tzMins}`,
+    timezone: '北京时间',
   };
 }
 

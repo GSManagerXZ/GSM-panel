@@ -6281,7 +6281,7 @@ type NodeUploadTicketTransport string
 
 // PanelLogEntry defines model for PanelLogEntry.
 type PanelLogEntry struct {
-	// Date UTC 日期，格式 YYYY-MM-DD。
+	// Date 北京时间日期，格式 YYYY-MM-DD。
 	Date string `json:"date"`
 
 	// Size 列出归档时记录的字节数。
@@ -8454,7 +8454,7 @@ type ServerInterface interface {
 	// ListPanelLogs 超级管理列出仍在保留期内的面板运行日志，含当天
 	// (GET /api/v1/logs)
 	ListPanelLogs(c *gin.Context)
-	// DownloadPanelLog 超级管理下载指定 UTC 日期的面板运行日志
+	// DownloadPanelLog 超级管理下载指定北京时间日期的面板运行日志
 	// (GET /api/v1/logs/{date})
 	DownloadPanelLog(c *gin.Context, date string)
 	// ListMyAudit 分页读取当前会话用户的操作审计

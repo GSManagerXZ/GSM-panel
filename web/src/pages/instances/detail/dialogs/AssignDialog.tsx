@@ -14,7 +14,13 @@ import { IconRefresh } from '@douyinfe/semi-icons';
 import type { InstanceDetail } from '../../../../api/instances';
 import { adminApi, type UserSummary } from '../../../../api/admin';
 import { ApiError } from '../../../../api/http';
-import { dateFromPicker, formatUtc, messageOf } from '../../../../lib/format';
+import {
+  beijingWallClockToIso,
+  chinaWallClockFromIso,
+  dateFromPicker,
+  formatChinaTime,
+  messageOf,
+} from '../../../../lib/format';
 import { instanceDetailApi, memberIdsAsNumbers, requireInstanceVersion } from '../api';
 import styles from '../detail.module.css';
 
@@ -58,8 +64,7 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
     if (instance.expiresAt === undefined) {
       return undefined;
     }
-    const parsed = new Date(instance.expiresAt);
-    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+    return chinaWallClockFromIso(instance.expiresAt);
   });
   const [autoDelete, setAutoDelete] = useState(instance.autoDelete === true);
   const [days, setDays] = useState<number | undefined>(
@@ -103,8 +108,7 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
     }
     setSelected(memberIdsOf(instance));
     setExpiryMode(instance.expiresAt === undefined ? 'none' : 'date');
-    const parsed = instance.expiresAt === undefined ? undefined : new Date(instance.expiresAt);
-    setExpiry(parsed !== undefined && !Number.isNaN(parsed.getTime()) ? parsed : undefined);
+    setExpiry(chinaWallClockFromIso(instance.expiresAt));
     setAutoDelete(instance.autoDelete === true);
     setDays(
       typeof instance.deleteAfterDays === 'number' && instance.deleteAfterDays > 0
@@ -145,14 +149,15 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
     );
   }, [options, query]);
 
-  const expiryIso = expiryMode === 'date' && expiry !== undefined ? expiry.toISOString() : null;
+  const expiryIso =
+    expiryMode === 'date' && expiry !== undefined ? beijingWallClockToIso(expiry) : null;
 
   const validate = (): string | null => {
     if (expiryMode === 'date') {
       if (expiry === undefined) {
         return '到期时间已选但还没有值；请选择时间或改为不限期。';
       }
-      if (expiry.getTime() <= Date.now()) {
+      if (Date.parse(beijingWallClockToIso(expiry)) <= Date.now()) {
         return '到期时间必须晚于当前时间。';
       }
     }
@@ -333,8 +338,8 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
           />
         </div>
         <p className={styles.fieldHint}>
-          到期时间按实例保存为 UTC，界面按 UTC 显示。到点会阻止普通用户操作、关闭相关长连接并立即发起停机。
-          {expiryIso === null ? '' : `当前选择：${formatUtc(expiryIso)}`}
+          到期时间按北京时间选择和显示，服务端以对应的 UTC 时刻保存。到点会阻止普通用户操作、关闭相关长连接并立即发起停机。
+          {expiryIso === null ? '' : `当前选择：${formatChinaTime(expiryIso)}（北京时间）`}
         </p>
       </div>
 

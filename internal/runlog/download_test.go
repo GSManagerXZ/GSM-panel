@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/chinatime"
 )
 
 func TestListAndOpenDownload(t *testing.T) {
@@ -82,7 +84,7 @@ func TestOpenDownloadRejectsReplacedDirectory(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	day := time.Now().UTC().Format(time.DateOnly)
+	day := chinatime.DateOnly(time.Now())
 	seedFile(t, path, "panel-"+day+".log", "replacement")
 	if _, _, err := w.OpenDownload(context.Background(), day); !errors.Is(err, ErrChanged) {
 		t.Fatalf("替换目录未被拒绝：%v", err)

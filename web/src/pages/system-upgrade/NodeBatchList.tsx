@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Tag } from '@douyinfe/semi-ui';
 import { IconAlertCircle, IconArrowRight, IconRefresh, IconUpload } from '@douyinfe/semi-icons';
 import { listNodeApplications, type NodeApplicationBatch } from '../../api/systemUpgrade';
-import { formatUtc, messageOf } from '../../lib/format';
+import { formatChinaTime, messageOf } from '../../lib/format';
 import {
   inFlightNodeBatches,
   nodeBatchCountsText,
@@ -138,7 +138,7 @@ export function NodeBatchList({ onOpen, refreshToken = 0, busy = false, readOnly
                     批次 <span className={pageStyles.mono}>{shortId(batch.id, 16)}</span>
                   </span>
                   <span>{counts}</span>
-                  <span>创建 {formatUtc(batch.createdAt)}</span>
+                  <span>创建 {formatChinaTime(batch.createdAt)}</span>
                 </div>
                 {pending > 0 ? (
                   <p className={styles.batchHint}>

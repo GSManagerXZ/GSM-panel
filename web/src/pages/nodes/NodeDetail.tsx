@@ -14,7 +14,7 @@ import {
 import { ApiError } from '../../api/http';
 import { nodesApi, type NodeRecord, type NodePluginInventory } from '../../api/nodes';
 import { useApiResource } from '../../hooks/useApiResource';
-import { formatUtc, messageOf } from '../../lib/format';
+import { formatChinaTime, messageOf } from '../../lib/format';
 import { ROUTE_TITLES } from '../../routes';
 import { ConfirmDialog } from './ConfirmDialog';
 import { NodeBasePathDialog } from '../instances/NodeBasePathDialog';
@@ -242,7 +242,7 @@ export function NodeDetail({
             </span>
             {node.status === 'online' ? null : (
               <span className={local.nodeMeta}>
-                {node.lastSeenAt === undefined ? '尚无观测记录' : `上次观测 ${formatUtc(node.lastSeenAt)}`}
+                {node.lastSeenAt === undefined ? '尚无观测记录' : `上次观测 ${formatChinaTime(node.lastSeenAt)}（北京时间）`}
               </span>
             )}
           </div>
@@ -404,8 +404,8 @@ export function NodeDetail({
             { key: 'API 版本', value: apiVersionText(node.apiMajor, node.apiMinor) },
             { key: '系统 / 架构', value: locationText(node) },
             {
-              key: '上次观测（UTC）',
-              value: node.lastSeenAt === undefined ? '尚无观测记录' : formatUtc(node.lastSeenAt),
+              key: '上次观测（北京时间）',
+              value: node.lastSeenAt === undefined ? '尚无观测记录' : formatChinaTime(node.lastSeenAt),
             },
             {
               key: node.status === 'maintenance' ? '下线说明' : '最近失败原因',

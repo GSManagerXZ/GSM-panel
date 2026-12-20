@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Modal, Spin, Tag } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { IconRefresh, IconSearch } from '@douyinfe/semi-icons';
-import { messageOf } from '../../../../lib/format';
+import { formatChinaTime, messageOf } from '../../../../lib/format';
 import { instanceDetailApi } from '../api';
 import {
   describeReconcileOutcome,
@@ -240,8 +240,10 @@ export function OperationDialog({ visible, operationId, onClose, onReconciled }:
               <dd className={styles.mono}>{operation.instanceId ?? '未返回'}</dd>
             </div>
             <div>
-              <dt>更新时间</dt>
-              <dd className={styles.mono}>{operation.updatedAt ?? '未返回'}</dd>
+              <dt>更新时间（北京时间）</dt>
+              <dd className={styles.mono}>
+                {operation.updatedAt === undefined ? '未返回' : formatChinaTime(operation.updatedAt)}
+              </dd>
             </div>
           </dl>
 

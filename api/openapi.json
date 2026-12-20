@@ -899,7 +899,7 @@
     "/api/v1/logs": {
       "get": {
         "operationId": "listPanelLogs", "summary": "超级管理列出仍在保留期内的面板运行日志，含当天",
-        "description": "仅超级管理。返回面板后端日志归档的 UTC 日期和文件大小，不返回日志内容或主机路径。",
+        "description": "仅超级管理。返回面板后端日志归档的北京时间日期和文件大小，不返回日志内容或主机路径。",
         "security": [{ "sessionCookie": [] }],
         "responses": {
           "200": { "description": "按日期降序的日志归档", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PanelLogPage" } } } },
@@ -909,13 +909,13 @@
     },
     "/api/v1/logs/{date}": {
       "get": {
-        "operationId": "downloadPanelLog", "summary": "超级管理下载指定 UTC 日期的面板运行日志",
+        "operationId": "downloadPanelLog", "summary": "超级管理下载指定北京时间日期的面板运行日志",
         "description": "仅超级管理。按日期下载纯文本日志；不接收磁盘文件路径。传输中断时重新下载可用归档。",
         "security": [{ "sessionCookie": [] }],
-        "parameters": [{ "name": "date", "in": "path", "required": true, "description": "从日志列表取得的 UTC 日期，须为有效的 YYYY-MM-DD。", "schema": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" } }],
+        "parameters": [{ "name": "date", "in": "path", "required": true, "description": "从日志列表取得的北京时间日期，须为有效的 YYYY-MM-DD。", "schema": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" } }],
         "responses": {
           "200": { "description": "面板日志附件，写入中的日志以本次下载开始时的文件大小为准", "headers": { "Content-Disposition": { "description": "服务端生成的附件文件名。", "schema": { "type": "string" } }, "Cache-Control": { "description": "不得缓存日志附件。", "schema": { "type": "string", "enum": ["no-store"] } } }, "content": { "text/plain": { "schema": { "type": "string", "format": "binary" } } } },
-          "400": { "$ref": "#/components/responses/Error", "description": "UTC 日期无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可下载" }, "404": { "$ref": "#/components/responses/Error", "description": "日志不存在或已过期" }, "409": { "$ref": "#/components/responses/Error", "description": "日志文件或目录无法核对" }, "503": { "$ref": "#/components/responses/Error", "description": "日志归档不可用" }, "504": { "$ref": "#/components/responses/Error", "description": "下载准备超时" }, "default": { "$ref": "#/components/responses/Error" }
+          "400": { "$ref": "#/components/responses/Error", "description": "北京时间日期无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可下载" }, "404": { "$ref": "#/components/responses/Error", "description": "日志不存在或已过期" }, "409": { "$ref": "#/components/responses/Error", "description": "日志文件或目录无法核对" }, "503": { "$ref": "#/components/responses/Error", "description": "日志归档不可用" }, "504": { "$ref": "#/components/responses/Error", "description": "下载准备超时" }, "default": { "$ref": "#/components/responses/Error" }
         }
       }
     }
@@ -1485,7 +1485,7 @@
       },
       "PanelLogEntry": {
         "type": "object", "required": ["date", "size"],
-        "properties": { "date": { "type": "string", "description": "UTC 日期，格式 YYYY-MM-DD。" }, "size": { "type": "integer", "format": "int64", "minimum": 0, "description": "列出归档时记录的字节数。" } },
+        "properties": { "date": { "type": "string", "description": "北京时间日期，格式 YYYY-MM-DD。" }, "size": { "type": "integer", "format": "int64", "minimum": 0, "description": "列出归档时记录的字节数。" } },
         "additionalProperties": false
       },
       "PanelLogPage": {

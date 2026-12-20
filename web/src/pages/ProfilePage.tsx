@@ -20,7 +20,7 @@ import { AuditDetailModal } from '../components/AuditDetailModal';
 import { useSession } from '../auth/SessionProvider';
 import { useApiResource } from '../hooks/useApiResource';
 import { copyWithNotice } from '../lib/clipboard';
-import { formatUtc, messageOf } from '../lib/format';
+import { formatChinaTime, messageOf } from '../lib/format';
 import type { PanelRoute } from '../routes';
 import { roleLabel } from '../status/labels';
 import styles from './page.module.css';
@@ -137,11 +137,11 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
         ),
       },
       {
-        title: '创建时间（UTC）',
+        title: '创建时间（北京时间）',
         dataIndex: 'createdAt',
         width: 190,
         render: (_value: unknown, record: APIKeySummary) => (
-          <span className={styles.monoNowrap}>{formatUtc(record.createdAt)}</span>
+          <span className={styles.monoNowrap}>{formatChinaTime(record.createdAt)}</span>
         ),
       },
       {

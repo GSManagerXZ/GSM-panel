@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Modal, Spin } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import type { InstanceDetail } from '../../../../api/instances';
-import { formatUtc, messageOf } from '../../../../lib/format';
+import { formatChinaTime, messageOf } from '../../../../lib/format';
 import { instanceDetailApi, previewLists, waitOperation, type DeletePreview } from '../api';
 import {
   canConfirmDelete,
@@ -326,7 +326,7 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
                 : countdown.ready
                   ? '已满 3 秒，现在可以确认删除；不会自动提交。'
                   : `请等待 ${Math.ceil(countdown.remainingMs / 1000)} 秒后再确认（服务端还会校验最早确认时间 ${
-                      preview.notBefore === undefined ? '未返回' : formatUtc(preview.notBefore)
+                      preview.notBefore === undefined ? '未返回' : `${formatChinaTime(preview.notBefore)}（北京时间）`
                     }）。`}
           </p>
         </>

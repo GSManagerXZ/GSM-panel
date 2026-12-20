@@ -12,6 +12,7 @@ import {
   IconScissors,
 } from '@douyinfe/semi-icons';
 import { FileVisual } from './FileVisual';
+import { formatChinaTime } from '../../../../lib/format';
 import {
   archiveFormatForName,
   buildTextPreview,
@@ -350,10 +351,12 @@ export function FilePreviewPane({
             </div>
           ) : null}
           <div>
-            <dt>修改时间</dt>
-            <dd className={styles.mono}>
-              {entry.modifiedMs === undefined ? '未返回' : new Date(entry.modifiedMs).toLocaleString()}
-            </dd>
+              <dt>修改时间（北京时间）</dt>
+              <dd className={styles.mono}>
+                {entry.modifiedMs === undefined || !Number.isFinite(entry.modifiedMs)
+                  ? '未返回'
+                  : formatChinaTime(new Date(entry.modifiedMs).toISOString())}
+              </dd>
           </div>
           <div>
             <dt>相对路径</dt>

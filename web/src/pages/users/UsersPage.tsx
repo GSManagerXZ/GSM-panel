@@ -16,7 +16,7 @@ import { StatusDot } from '../../components/StatusDot';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
 import { useApiResource } from '../../hooks/useApiResource';
-import { formatUtc } from '../../lib/format';
+import { formatChinaTime } from '../../lib/format';
 import { roleLabel } from '../../status/labels';
 import { CreateUserDialog } from './CreateUserDialog';
 import { ResetPasswordDialog } from './ResetPasswordDialog';
@@ -72,12 +72,12 @@ const columnsBase = [
       ),
   },
   {
-    title: '创建时间（UTC）',
+    title: '创建时间（北京时间）',
     dataIndex: 'createdAt',
     width: 190,
     render: (_value: unknown, record: UserSummary) => (
       <span className={styles.monoNowrap} title={record.createdAt}>
-        {formatUtc(record.createdAt)}
+        {formatChinaTime(record.createdAt)}
       </span>
     ),
   },

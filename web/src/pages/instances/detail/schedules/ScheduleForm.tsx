@@ -71,12 +71,12 @@ const RULE_KINDS: Array<{ value: RuleDraft['kind']; label: string }> = [
 ];
 
 function timeZoneOptions(current: string): Array<{ value: string; label: string }> {
-  const browser = defaultTimeZone();
-  const values = [current.trim(), browser, ...COMMON_TIME_ZONES].filter((value) => value !== '');
+  const fallback = defaultTimeZone();
+  const values = [current.trim(), fallback, ...COMMON_TIME_ZONES].filter((value) => value !== '');
   const unique = [...new Set(values)];
   return unique.map((value) => ({
     value,
-    label: value === browser ? `${value}（本机）` : value,
+    label: value === fallback ? `${value}（北京时间）` : value,
   }));
 }
 
@@ -529,7 +529,7 @@ export function ScheduleForm({
             />
           </div>
           <p className={styles.fieldHint}>
-            默认取浏览器当地时区。日历与 Cron 规则都按该 IANA 时区计算，服务端保存对应的 UTC 触发点；
+            新规则默认使用 Asia/Shanghai（北京时间），也可手动选择其它 IANA 时区。日历与 Cron 规则都按所选时区计算，服务端保存对应的 UTC 触发点；
             夏令时跳过的时刻不补执行，重复的时刻只取较早一次。
           </p>
           <FieldError id="schedule-timezone-error" message={errors.timeZone} />

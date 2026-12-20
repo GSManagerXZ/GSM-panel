@@ -388,14 +388,9 @@ export function isValidTimeZone(timeZone: string | undefined): boolean {
   }
 }
 
-/** 浏览器当地 IANA 时区；读不到时退回 UTC，不在界面上猜偏移 */
+/** 新规则默认使用中国标准时间；仍可在表单中手动选择其它 IANA 时区 */
 export function defaultTimeZone(): string {
-  try {
-    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return typeof zone === 'string' && isValidTimeZone(zone) ? zone : 'UTC';
-  } catch {
-    return 'UTC';
-  }
+  return 'Asia/Shanghai';
 }
 
 export interface ZoneWallClock {

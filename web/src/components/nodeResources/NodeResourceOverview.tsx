@@ -569,7 +569,7 @@ export function NodeResourceOverview({
                 maxValue={100}
                 formatMax={formatPercent}
                 emptyText={historyLoadingText}
-                ariaLabel="CPU 近 24 小时使用率曲线（UTC）"
+                ariaLabel="CPU 近 24 小时使用率曲线（北京时间）"
               />
             }
           />
@@ -609,7 +609,7 @@ export function NodeResourceOverview({
                 maxValue={100}
                 formatMax={formatPercent}
                 emptyText={historyLoadingText}
-                ariaLabel="内存近 24 小时使用率曲线（UTC）"
+                ariaLabel="内存近 24 小时使用率曲线（北京时间）"
               />
             }
           />
@@ -639,7 +639,7 @@ export function NodeResourceOverview({
                 maxValue={networkMax}
                 formatMax={formatRate}
                 emptyText={historyLoadingText}
-                ariaLabel="网络接收与发送近 24 小时速率曲线（UTC）"
+                ariaLabel="网络接收与发送近 24 小时速率曲线（北京时间）"
               />
             }
           />
@@ -669,7 +669,7 @@ export function NodeResourceOverview({
                 maxValue={diskMax}
                 formatMax={formatRate}
                 emptyText={historyLoadingText}
-                ariaLabel="磁盘读取与写入近 24 小时速率曲线（UTC）"
+                ariaLabel="磁盘读取与写入近 24 小时速率曲线（北京时间）"
               />
             }
           />

@@ -36,11 +36,12 @@ func writeText(t *testing.T, w *Writer, body string) {
 	}
 }
 
-func TestWriteUTCAndAppend(t *testing.T) {
+func TestWriteChinaDateAndAppend(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "logs")
-	now := time.Date(2026, 12, 8, 7, 59, 59, 0, time.FixedZone("UTC+8", 8*60*60))
+	// 北京时间 2026-12-08 23:59:59（UTC 仍是 12-08 15:59:59）：一秒后按北京时间进入 12-09。
+	now := time.Date(2026, 12, 8, 23, 59, 59, 0, time.FixedZone("UTC+8", 8*60*60))
 	clock := func() time.Time { return now }
-	oldName, newName := "panel-2026-12-07.log", "panel-2026-12-08.log"
+	oldName, newName := "panel-2026-12-08.log", "panel-2026-12-09.log"
 	w, err := open(dir, 2, clock)
 	if err != nil {
 		t.Fatal(err)

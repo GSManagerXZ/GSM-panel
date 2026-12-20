@@ -15,12 +15,13 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/chinatime"
 )
 
 func TestPanelLogAuthorizationAndDownload(t *testing.T) {
 	f := newDownloadFixture(t)
 	const logs = "/api/v1/logs"
-	day := time.Now().UTC().Format(time.DateOnly)
+	day := chinatime.DateOnly(time.Now())
 	const body = "{\"message\":\"面板日志\"}\n"
 	if _, err := io.WriteString(f.app.RunLog, body); err != nil {
 		t.Fatal(err)
@@ -79,7 +80,7 @@ func (w *interruptedWriter) SetWriteDeadline(at time.Time) error { w.deadline = 
 
 func TestInterruptedDownloadAudit(t *testing.T) {
 	f := newDownloadFixture(t)
-	day := time.Now().UTC().Format(time.DateOnly)
+	day := chinatime.DateOnly(time.Now())
 	if _, err := io.WriteString(f.app.RunLog, "content"); err != nil {
 		t.Fatal(err)
 	}

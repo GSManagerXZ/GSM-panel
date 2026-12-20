@@ -191,7 +191,7 @@ test('时区：校验、墙上时间与夏令时两侧换算', () => {
   assert.equal(isValidTimeZone('Mars/Base'), false);
   assert.equal(isValidTimeZone(''), false);
   assert.equal(isValidTimeZone(undefined), false);
-  assert.equal(isValidTimeZone(defaultTimeZone()), true);
+  assert.equal(defaultTimeZone(), 'Asia/Shanghai');
 
   const wall = zoneNowParts('Asia/Shanghai', Date.parse('2026-06-01T00:00:00Z'));
   assert.deepEqual(wall, { year: 2026, month: 6, day: 1, hour: 8, minute: 0, second: 0 });

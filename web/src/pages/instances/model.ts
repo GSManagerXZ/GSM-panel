@@ -33,6 +33,7 @@ import {
   type DirectoryViewMode,
 } from './directoryModel.ts';
 import { ENVIRONMENT_KEEP, withEnvironmentBinding } from './environmentBinding.ts';
+import { beijingWallClockToIso, formatChinaTime } from '../../lib/format.ts';
 
 export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
 
@@ -210,17 +211,9 @@ export function instanceModeLabel(mode: string | undefined): string {
   return instanceModeMeta(mode).label;
 }
 
-/** 时间统一按 UTC 展示，避免同一台机器换时区后对不上 */
-export function formatUtcTimestamp(value: string | undefined): string {
-  const text = (value ?? '').trim();
-  if (text === '') {
-    return '—';
-  }
-  const date = new Date(text);
-  if (Number.isNaN(date.getTime())) {
-    return text;
-  }
-  return `${date.toISOString().slice(0, 19).replace('T', ' ')}Z`;
+/** 时间统一按北京时间展示，不随浏览器时区变化 */
+export function formatChinaTimestamp(value: string | undefined): string {
+  return formatChinaTime(value);
 }
 
 function validDate(value: string | Date | undefined): Date | undefined {
@@ -265,7 +258,7 @@ export function instanceExpiryMeta(
   }
   const expired = at.getTime() <= now.getTime();
   return {
-    label: formatUtcTimestamp(at.toISOString()),
+    label: formatChinaTimestamp(at.toISOString()),
     tone: expired ? 'amber' : 'grey',
     at,
     autoDelete,
@@ -299,7 +292,7 @@ export function instanceStateNote(
 ): string {
   const meta = instanceStateMeta(instance.state);
   const observed =
-    instance.observedAt === undefined ? '' : `最后观测 ${formatUtcTimestamp(instance.observedAt)}`;
+    instance.observedAt === undefined ? '' : `最后观测 ${formatChinaTimestamp(instance.observedAt)}`;
   const pending = instance.expiryPending === true ? '已到期，待停机' : '';
   const parts: string[] = [];
   if (!meta.known) {
@@ -364,7 +357,7 @@ function withNoteTail(
     parts.push('已到期，待停机');
   }
   if (instance.observedAt !== undefined) {
-    parts.push(`最后观测 ${formatUtcTimestamp(instance.observedAt)}`);
+    parts.push(`最后观测 ${formatChinaTimestamp(instance.observedAt)}`);
   }
   return parts.join('。');
 }
@@ -1795,7 +1788,7 @@ export function validateWizardStep(
     if (draft.expiresAt !== undefined) {
       if (Number.isNaN(draft.expiresAt.getTime())) {
         errors.expiresAt = '到期时间无法识别';
-      } else if (draft.expiresAt.getTime() <= now.getTime()) {
+      } else if (Date.parse(beijingWallClockToIso(draft.expiresAt)) <= now.getTime()) {
         errors.expiresAt = '到期时间必须晚于当前时间';
       }
     }
@@ -1869,7 +1862,7 @@ export function buildCreatePayload(
       bindable: context.javaBindable === true,
     },
   );
-  const expiresAt = draft.expiresAt?.toISOString();
+  const expiresAt = draft.expiresAt === undefined ? undefined : beijingWallClockToIso(draft.expiresAt);
   const view = workDirViewOf(draft);
   const generation = (draft.directoryGeneration ?? '').trim();
   // 文件视图按原样提交严格规范的 / 路径与代次；不静默 trim/折叠，宿主视图保持既有 trim。

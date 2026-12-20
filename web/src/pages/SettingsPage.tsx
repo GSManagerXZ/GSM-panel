@@ -55,7 +55,7 @@ const OPS_ENTRIES: QuickEntry[] = [
   {
     route: 'logs',
     title: '面板日志',
-    description: '查看并下载保留期内的按日归档面板运行日志（UTC）。',
+    description: '查看并下载保留期内的按日归档面板运行日志（北京时间）。',
     icon: <IconFile />,
   },
   {

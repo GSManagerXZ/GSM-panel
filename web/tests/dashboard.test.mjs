@@ -64,13 +64,17 @@ const healthyInventory = {
   ],
 };
 
-test('时钟格式化输出标准 HH:mm:ss、中文日期、星期与 UTC 偏移', () => {
-  const sample = new Date(2026, 11, 13, 9, 5, 7);
+test('时钟格式化固定按北京时间输出 HH:mm:ss、中文日期与星期', () => {
+  const sample = new Date('2026-12-13T01:05:07Z');
   const parts = formatClockParts(sample);
   assert.equal(parts.time, '09:05:07');
   assert.equal(parts.dateText, '2026年12月13日');
   assert.equal(parts.weekday, '星期日');
-  assert.match(parts.timezone, /^UTC[+-]\d{2}:\d{2}$/);
+  assert.equal(parts.timezone, '北京时间');
+  const crossYear = formatClockParts(new Date('2026-12-31T16:30:05Z'));
+  assert.equal(crossYear.time, '00:30:05');
+  assert.equal(crossYear.dateText, '2027年01月01日');
+  assert.equal(crossYear.weekday, '星期五');
 });
 
 test('按节点统计实例数量：准确区分运行中、已停止、其他与异常', () => {

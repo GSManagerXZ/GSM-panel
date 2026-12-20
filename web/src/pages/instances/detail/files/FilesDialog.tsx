@@ -59,7 +59,7 @@ import {
 } from '@douyinfe/semi-icons';
 import { ApiError } from '../../../../api/http';
 import { ToastNotice } from '../../../../components/ToastNotice';
-import { messageOf } from '../../../../lib/format';
+import { formatChinaTime, messageOf } from '../../../../lib/format';
 import { trackRequestProgress } from '../../../../lib/requestProgress';
 import { useTheme } from '../../../../theme/ThemeProvider';
 import { fileApi, type Transfer } from './api';
@@ -137,11 +137,8 @@ class EditorBoundary extends Component<{ children: ReactNode; onFailure: () => v
 }
 
 function formatShortTime(modifiedMs?: number): string {
-  if (modifiedMs === undefined) return '—';
-  const date = new Date(modifiedMs);
-  if (Number.isNaN(date.getTime())) return '—';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (modifiedMs === undefined || !Number.isFinite(modifiedMs)) return '—';
+  return formatChinaTime(new Date(modifiedMs).toISOString()).slice(0, 16);
 }
 
 function transferStatusLabel(status?: Transfer['status']): string {
@@ -1675,7 +1672,7 @@ export function FilesDialog({
                     className={`${styles.listHeadBtn} ${styles.listHeadRight} ${styles.listHeadModified}`}
                     onClick={() => toggleColumnSort('modified')}
                   >
-                    修改时间 {sortField === 'modified' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
+                    修改时间（北京时间） {sortField === 'modified' ? (sortDirection === 'asc' ? '↑' : '↓') : ''}
                   </button>
                   <span className={styles.listHeadAction}>操作</span>
                 </div>

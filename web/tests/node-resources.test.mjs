@@ -17,7 +17,7 @@ import {
   formatPercent,
   formatRate,
   formatRateString,
-  formatUtcClock,
+  formatChinaClock,
   historyDomain,
   historyRangeText,
   historyRefreshDelay,
@@ -220,12 +220,12 @@ test('状态与旧样本：非实时状态标明时间，available 不额外占�
   assert.equal(resourceStateNotice('partial', '2026-12-13T05:00:00Z', true).type, 'warning');
   assert.match(
     resourceStateNotice('offline', '2026-12-13T05:00:00Z', true).description,
-    /2026-12-13 05:00:00Z/,
+    /2026-12-13 13:00:00/,
   );
   assert.equal(resourceStateNotice('unsupported', null, false).type, 'warning');
   assert.match(resourceStateNotice('stale', null, false).description, /旧状态/);
-  assert.equal(sampleTimeText('available', '2026-12-13T05:00:00Z'), '采样于（UTC）2026-12-13 05:00:00Z');
-  assert.equal(sampleTimeText('offline', '2026-12-13T05:00:00Z'), '旧样本采样于（UTC）2026-12-13 05:00:00Z');
+  assert.equal(sampleTimeText('available', '2026-12-13T05:00:00Z'), '采样于（北京时间）2026-12-13 13:00:00');
+  assert.equal(sampleTimeText('offline', '2026-12-13T05:00:00Z'), '旧样本采样于（北京时间）2026-12-13 13:00:00');
   assert.equal(sampleTimeText('waiting', null), '未返回采样时间');
 });
 
@@ -292,17 +292,17 @@ test('轮询与响应闸门：状态决定间隔，隐藏/换代/换目标丢弃
   assert.equal(shouldApplyResourceResponse({ ...base, visible: false }), false);
 });
 
-test('历史区间与时间轴：UTC 分钟、排他 to、无有效点返回空', () => {
+test('历史区间与时间轴：数据按 UTC 分钟、展示按北京时间、排他 to、无有效点返回空', () => {
   const history = {
     from: '2026-12-13T00:00:00Z',
     to: '2026-12-13T01:00:00Z',
     stepSeconds: 60,
     points: [],
   };
-  assert.match(historyRangeText(history), /2026-12-13 00:00:00Z/);
+  assert.match(historyRangeText(history), /历史区间（北京时间）2026-12-13 08:00:00 至 2026-12-13 09:00:00 前/);
   assert.match(historyRangeText(history), /60 秒/);
-  assert.equal(formatUtcClock('2026-12-13T05:07:00Z'), '05:07');
-  assert.equal(formatUtcClock('bad'), '—');
+  assert.equal(formatChinaClock('2026-12-13T05:07:00Z'), '13:07');
+  assert.equal(formatChinaClock('bad'), '—');
   assert.equal(historyDomain('bad', '2026-12-13T01:00:00Z'), null);
 });
 
@@ -343,5 +343,5 @@ test('视觉色阶、近期趋势窗口与悬停采样点查找：严格遵循�
 
   assert.equal(formatCompactSampleClock(null), '—');
   assert.equal(formatCompactSampleClock('bad'), '—');
-  assert.match(formatCompactSampleClock('2026-12-13T05:07:09Z'), /^\d{2}:\d{2}:\d{2}$/);
+  assert.equal(formatCompactSampleClock('2026-12-13T05:07:09Z'), '13:07:09');
 });

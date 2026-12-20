@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/chinatime"
 )
 
 var ErrChanged = errors.New("运行日志或专用目录已更换，请检查后重试")
@@ -63,7 +65,7 @@ func (w *Writer) List(ctx context.Context) ([]LogEntry, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	today := w.now().UTC().Truncate(24 * time.Hour)
+	today := chinatime.Day(w.now())
 	items := make([]LogEntry, 0)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -117,7 +119,7 @@ func (w *Writer) OpenDownload(ctx context.Context, day string) (*os.File, int64,
 	if err := w.checkDirectory(); err != nil {
 		return nil, 0, err
 	}
-	if !w.retained(date, w.now().UTC().Truncate(24*time.Hour)) {
+	if !w.retained(date, chinatime.Day(w.now())) {
 		return nil, 0, fs.ErrNotExist
 	}
 	name := logName(date)

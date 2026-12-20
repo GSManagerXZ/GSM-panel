@@ -6,18 +6,6 @@ export function messageOf(error: unknown): string {
   return String(error);
 }
 
-/** 日志、节点观测等仍按 UTC 展示的字段保持 UTC，避免同一台机器换时区后对不上 */
-export function formatUtc(value: string | undefined): string {
-  if (value === undefined || value.trim() === '') {
-    return '—';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return `${date.toISOString().slice(0, 19).replace('T', ' ')}Z`;
-}
-
 const CHINA_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -31,7 +19,7 @@ const CHINA_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
 
 const CHINA_STANDARD_OFFSET_MS = 8 * 60 * 60 * 1000;
 
-/** 异步任务与操作审计统一按中国标准时间（UTC+8）展示，输入仍为接口返回的 RFC 3339 时刻 */
+/** 面板时间统一按中国标准时间（UTC+8）展示，输入仍为接口返回的 RFC 3339 时刻 */
 export function formatChinaTime(value: string | undefined): string {
   if (value === undefined || value.trim() === '') {
     return '—';
@@ -62,6 +50,27 @@ export function beijingWallClockToIso(date: Date): string {
   ).toISOString();
 }
 
+/** 把接口 UTC 时刻转为 DatePicker 使用的 Date：本地字段即北京时间墙上时间，不随浏览器时区变化 */
+export function chinaWallClockFromIso(value: string | undefined): Date | undefined {
+  if (value === undefined || value.trim() === '') {
+    return undefined;
+  }
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) {
+    return undefined;
+  }
+  const wall = new Date(ms + CHINA_STANDARD_OFFSET_MS);
+  return new Date(
+    wall.getUTCFullYear(),
+    wall.getUTCMonth(),
+    wall.getUTCDate(),
+    wall.getUTCHours(),
+    wall.getUTCMinutes(),
+    wall.getUTCSeconds(),
+    wall.getUTCMilliseconds(),
+  );
+}
+
 export function formatBytes(size: number): string {
   if (!Number.isFinite(size) || size < 0) {
     return '—';
@@ -79,9 +88,9 @@ export function formatBytes(size: number): string {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
 }
 
-/** 当前 UTC 日期，用于标记日志列表里的「今天」 */
-export function utcToday(): string {
-  return new Date().toISOString().slice(0, 10);
+/** 当前北京时间日期，用于标记日志列表里的「今天」 */
+export function chinaToday(now: Date = new Date()): string {
+  return new Date(now.getTime() + CHINA_STANDARD_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 /**

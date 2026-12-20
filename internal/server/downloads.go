@@ -14,6 +14,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/chinatime"
 	"github.com/GSManagerXZ/GSM-panel/internal/runlog"
 	"github.com/gin-gonic/gin"
 )
@@ -61,7 +62,7 @@ func (s *Server) ExportAudit(c *gin.Context, params api.ExportAuditParams) {
 		s.downloadError(c, err)
 		return
 	}
-	name := "panel-audit-" + time.Now().UTC().Format(time.DateOnly) + ".jsonl"
+	name := "panel-audit-" + chinatime.DateOnly(time.Now()) + ".jsonl"
 	outcome := s.sendAttachment(c, ctx, controller, io.NewSectionReader(file, 0, size), name, "application/x-ndjson", size)
 	label := "导出操作审计"
 	target := ""
@@ -252,7 +253,7 @@ func (s *Server) downloadError(c *gin.Context, err error) {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
 		writeError(c, http.StatusGatewayTimeout, "下载准备超时，请缩小范围或重试")
 	case errors.Is(err, fs.ErrInvalid):
-		writeError(c, http.StatusBadRequest, "日期必须是有效的 YYYY-MM-DD UTC 日期，请修正后重试")
+		writeError(c, http.StatusBadRequest, "日期必须是有效的 YYYY-MM-DD 北京时间日期，请修正后重试")
 	case errors.Is(err, runlog.ErrChanged):
 		writeError(c, http.StatusConflict, "文件或面板日志目录无法核对，请检查后重试")
 	case errors.Is(err, fs.ErrNotExist):

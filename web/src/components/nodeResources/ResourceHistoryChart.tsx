@@ -1,6 +1,6 @@
 import { useId, useState, type MouseEvent } from 'react';
 import type { ChartDomain, ChartSegment, ResourceVisualTone, TimedValue } from './model';
-import { buildChartSegments, formatUtcClockFromMs, nearestTimedValue } from './model';
+import { buildChartSegments, formatChinaClockFromMs, nearestTimedValue } from './model';
 import styles from './nodeResources.module.css';
 
 export interface ResourceChartSeries {
@@ -120,7 +120,7 @@ export function ResourceHistoryChart({
             <span>{item.label}</span>
           </span>
         ))}
-        <span className={styles.chartMeta}>UTC 时间轴 · 缺失分钟断线</span>
+        <span className={styles.chartMeta}>北京时间时间轴 · 缺失分钟断线</span>
       </div>
 
       <div className={styles.chartBody}>
@@ -216,7 +216,7 @@ export function ResourceHistoryChart({
                   aria-hidden="true"
                 >
                   <span className={styles.chartHoverTime}>
-                    {formatUtcClockFromMs(hoverDisplayMs)} UTC
+                    {formatChinaClockFromMs(hoverDisplayMs)} 北京时间
                   </span>
                   <div className={styles.chartHoverRows}>
                     {hoverReadouts.map((entry) => (
@@ -236,9 +236,9 @@ export function ResourceHistoryChart({
             )}
           </div>
           <div className={styles.chartTimeAxis} aria-hidden="true">
-            <span>{formatUtcClockFromMs(domain.fromMs)}</span>
-            <span>{formatUtcClockFromMs(midTime)}</span>
-            <span>{formatUtcClockFromMs(domain.toMs)}</span>
+            <span>{formatChinaClockFromMs(domain.fromMs)}</span>
+            <span>{formatChinaClockFromMs(midTime)}</span>
+            <span>{formatChinaClockFromMs(domain.toMs)}</span>
           </div>
         </div>
       </div>

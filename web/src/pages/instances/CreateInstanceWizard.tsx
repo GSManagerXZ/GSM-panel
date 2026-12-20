@@ -33,7 +33,7 @@ import {
 } from '../../api/instances';
 import { useApiResource } from '../../hooks/useApiResource';
 import { useNodeEnvironments } from '../../hooks/useNodeEnvironments';
-import { messageOf } from '../../lib/format';
+import { beijingWallClockToIso, messageOf } from '../../lib/format';
 import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
 import {
   createWizardSteps,
@@ -68,7 +68,7 @@ import {
   suggestedWorkDirFor,
   expiryPolicyText,
   featuresForMode,
-  formatUtcTimestamp,
+  formatChinaTimestamp,
   hasErrors,
   instanceExpiryMeta,
   instanceModeLabel,
@@ -1632,7 +1632,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             <SummaryRow label="期限" step={5} disabled={busy} onJump={goToStep}>
               {draft.expiresAt === undefined
                 ? '不限期'
-                : formatUtcTimestamp(draft.expiresAt.toISOString())}
+                : formatChinaTimestamp(beijingWallClockToIso(draft.expiresAt))}
               <span className={styles.summaryMeta}>
                 {draft.expiresAt === undefined
                   ? '不会自动停机或删除'
@@ -1684,7 +1684,7 @@ function NodeOption({ node }: { node: NodeRecord }) {
   const lastSeen =
     node.lastSeenAt === undefined
       ? '尚无观测记录'
-      : `上次观测 ${formatUtcTimestamp(node.lastSeenAt)}`;
+      : `上次观测 ${formatChinaTimestamp(node.lastSeenAt)}`;
   return (
     <Radio
       value={node.id}
@@ -1895,7 +1895,7 @@ function ConfirmationSummary({
   networkModeSupported: boolean;
 }) {
   const expiry = instanceExpiryMeta({
-    expiresAt: draft.expiresAt?.toISOString(),
+    expiresAt: draft.expiresAt === undefined ? undefined : beijingWallClockToIso(draft.expiresAt),
     autoDelete: draft.autoDelete,
     deleteAfterDays: positiveNumber(draft.deleteAfterDays),
   });
@@ -1957,7 +1957,7 @@ function ConfirmationSummary({
         ) : null}
         <Fact label="分配对象">{memberNames.join('、')}</Fact>
         <Fact label="期限">
-          {expiry.at === undefined ? '不限期' : formatUtcTimestamp(expiry.at.toISOString())}
+          {expiry.at === undefined ? '不限期' : formatChinaTimestamp(expiry.at.toISOString())}
           <span className={styles.summaryMeta}>{expiryPolicyText(expiry)}</span>
         </Fact>
         <Fact label="请求编号">

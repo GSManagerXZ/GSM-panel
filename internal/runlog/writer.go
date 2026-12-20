@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/chinatime"
 )
 
 const (
@@ -18,7 +20,7 @@ const (
 	logSuffix = ".log"
 )
 
-// Writer 将调用方提供的日志字节追加到对应 UTC 日期的文件。
+// Writer 将调用方提供的日志字节追加到对应北京时间自然日的文件。
 type Writer struct {
 	mu            sync.Mutex
 	root          *os.Root
@@ -81,7 +83,7 @@ func open(dir string, retentionDays int, now func() time.Time) (*Writer, error) 
 }
 
 func logName(t time.Time) string {
-	return logPrefix + t.UTC().Format(time.DateOnly) + logSuffix
+	return logPrefix + chinatime.DateOnly(t) + logSuffix
 }
 
 func openLog(root *os.Root, name string) (*os.File, error) {
@@ -152,7 +154,7 @@ func (w *Writer) Prune() error {
 	if err != nil {
 		return fmt.Errorf("列出运行日志目录失败：%w", err)
 	}
-	today := w.now().UTC().Truncate(24 * time.Hour)
+	today := chinatime.Day(w.now())
 	var errs []error
 	for _, entry := range entries {
 		name := entry.Name()

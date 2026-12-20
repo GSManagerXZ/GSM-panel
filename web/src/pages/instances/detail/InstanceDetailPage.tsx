@@ -79,7 +79,7 @@ import { copyWithNotice } from '../../../lib/clipboard';
 import {
   assignmentText,
   expiryPolicyText,
-  formatUtcTimestamp,
+  formatChinaTimestamp,
   instanceExpiryMeta,
   instanceModeMeta,
   instanceStateMeta,
@@ -1011,7 +1011,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                     <span className={styles.factSubText}>
                       {instance.observedAt === undefined
                         ? `实例 ${instance.id}`
-                        : formatUtcTimestamp(instance.observedAt)}
+                        : formatChinaTimestamp(instance.observedAt)}
                     </span>
                   </Tooltip>
                 </div>
@@ -1076,11 +1076,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                     </span>
                     <InfoHint
                       label="分配与到期策略说明"
-                      content={`${expiryMeta.at === undefined ? expiryMeta.label : `${expiryMeta.label}（UTC）`} · ${expiryPolicyText(expiryMeta)}`}
+                      content={`${expiryMeta.at === undefined ? expiryMeta.label : `${expiryMeta.label}（北京时间）`} · ${expiryPolicyText(expiryMeta)}`}
                     />
                   </div>
                   <span className={styles.factSubText}>
-                    {expiryMeta.at === undefined ? expiryMeta.label : `${expiryMeta.label} UTC`}
+                    {expiryMeta.at === undefined ? expiryMeta.label : `${expiryMeta.label} 北京时间`}
                   </span>
                 </div>
               </article>
@@ -1192,7 +1192,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                     </div>
                     <div>
                       <dt>启动时间</dt>
-                      <dd className={styles.mono}>{formatUtcTimestamp(instance.run?.startedAt)}</dd>
+                      <dd className={styles.mono}>{formatChinaTimestamp(instance.run?.startedAt)}</dd>
                     </div>
                     <div>
                       <dt>终端尺寸</dt>
@@ -1215,7 +1215,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                     </div>
                     <div>
                       <dt>最近观测</dt>
-                      <dd className={styles.mono}>{formatUtcTimestamp(instance.observedAt)}</dd>
+                      <dd className={styles.mono}>{formatChinaTimestamp(instance.observedAt)}</dd>
                     </div>
                     <div>
                       <dt>实例编号</dt>

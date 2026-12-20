@@ -6,7 +6,7 @@ import { StatusDot } from '../../components/StatusDot';
 import type { NodeRecord } from '../../api/nodes';
 import type { SteamDeploymentCatalog, SteamOperation } from '../../api/gameDeployments';
 import type { InstanceNodeOptions } from '../../api/instances';
-import { formatUtcTimestamp, nodeChoiceMeta } from '../instances/model';
+import { formatChinaTimestamp, nodeChoiceMeta } from '../instances/model';
 import type { PanelRoute } from '../../routes';
 import type { NodeResourcePhase } from './useNodeDeployData';
 import { NodeWorkspace } from './NodeWorkspace';
@@ -189,7 +189,7 @@ export function DeployStepNode({
                   </span>
                   {node.lastSeenAt === undefined ? null : (
                     <span className={styles.nodeCardMeta}>
-                      最后观测 {formatUtcTimestamp(node.lastSeenAt)}
+                      最后观测 {formatChinaTimestamp(node.lastSeenAt)}
                     </span>
                   )}
                   {meta.selectable ? null : (

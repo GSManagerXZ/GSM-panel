@@ -3,7 +3,7 @@ import { Button, Checkbox, Modal, Spin } from '@douyinfe/semi-ui';
 import { IconAlertTriangle } from '@douyinfe/semi-icons';
 import type { PluginSigningChallenge } from '../../api/systemUpgrade';
 import { InlineNotice } from '../../components/InlineNotice';
-import { formatUtc } from '../../lib/format';
+import { formatChinaTime } from '../../lib/format';
 import {
   pluginSigningCountdown,
   pluginSigningWaitMs,
@@ -148,7 +148,7 @@ export function PluginSigningRiskDialog({
         {challenge === undefined ? null : (
           <p className={styles.signingPolicyDesc}>
             本次确认有效期至{' '}
-            <span className={pageStyles.mono}>{formatUtc(challenge.expiresAt)}</span>。
+            <span className={pageStyles.mono}>{formatChinaTime(challenge.expiresAt)}</span>（北京时间）。
           </p>
         )}
 

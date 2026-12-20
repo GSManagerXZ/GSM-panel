@@ -6,12 +6,12 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
 import { InlineNotice } from '../components/InlineNotice';
 import { useApiResource } from '../hooks/useApiResource';
-import { formatBytes, utcToday } from '../lib/format';
+import { chinaToday, formatBytes } from '../lib/format';
 import styles from './page.module.css';
 
 /**
  * 面板运行日志（超级管理）。只列出面板专用目录里仍在保留期内的
- * panel-YYYY-MM-DD.log；下载链接由服务端按 UTC 日期构造并流式写出，
+ * panel-YYYY-MM-DD.log；下载链接由服务端按北京时间日期构造并流式写出，
  * 前端不做 fetch、不显示未证实的完成状态。
  */
 export function LogsPage() {
@@ -19,13 +19,13 @@ export function LogsPage() {
   const load = useCallback(() => adminApi.listLogs(), []);
   const resource = useApiResource(load);
   const entries = resource.data?.items ?? [];
-  const today = utcToday();
+  const today = chinaToday();
   const firstLoadFailed = resource.error !== undefined && resource.data === undefined;
   const firstLoading = !firstLoadFailed && resource.data === undefined;
 
   const columns = [
     {
-      title: '日期（UTC）',
+      title: '日期（北京时间）',
       dataIndex: 'date',
       width: 210,
       render: (_value: unknown, record: PanelLogEntry) => (
@@ -84,7 +84,7 @@ export function LogsPage() {
         title="面板日志"
         guideId="accounts-and-audit"
         badge={resource.data === undefined ? null : <span className={styles.countBadge}>{entries.length} 个文件</span>}
-        description="面板自身写出的运行日志，按 UTC 日期归档并受保留期限制（默认 30 个 UTC 自然日）。这里不是个人活动日志、Agent 日志或系统日志。"
+        description="面板自身写出的运行日志，按北京时间日期归档并受保留期限制（默认 30 个北京时间自然日）。这里不是个人活动日志、Agent 日志或系统日志。"
         actions={
           <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
             刷新
@@ -108,7 +108,7 @@ export function LogsPage() {
         <section className={styles.tableCard} aria-label="面板日志文件列表">
           <div className={styles.tableCardHeader}>
             <span className={styles.metaText}>
-              日志按 UTC 自然日切分，下载由后端流式写出，前端不整包读入内存。
+              日志按北京时间自然日切分，下载由后端流式写出，前端不整包读入内存。
             </span>
             <span className={styles.countBadge}>共 {entries.length} 个文件</span>
           </div>
