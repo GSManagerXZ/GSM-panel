@@ -7,7 +7,7 @@ export type DocsGuideCategory = 'usage' | 'deploy';
 
 /**
  * 面板内嵌使用指南文章索引。
- * 覆盖 GSM-Docs「使用指南」全部 12 篇文章，以及更新、REST API 与 MCP 对接文档。
+ * 覆盖 GSM-Docs「使用指南」全部 13 篇文章，以及更新、REST API 与 MCP 对接文档。
  */
 export type DocsGuideId =
   | 'deploy-overview'
@@ -15,6 +15,7 @@ export type DocsGuideId =
   | 'node-environment'
   | 'steam-deploy'
   | 'minecraft-deploy'
+  | 'minecraft-bedrock-deploy'
   | 'manage-instances'
   | 'instance-files'
   | 'accounts-and-audit'
@@ -37,7 +38,7 @@ export interface DocsGuideArticle {
   summary: string;
 }
 
-/** 全部「使用指南」12 篇文章与相关部署/接口文档的有序清单 */
+/** 全部「使用指南」13 篇文章与相关部署/接口文档的有序清单 */
 export const DOCS_GUIDE_ARTICLES: readonly DocsGuideArticle[] = [
   {
     id: 'add-node',
@@ -70,6 +71,14 @@ export const DOCS_GUIDE_ARTICLES: readonly DocsGuideArticle[] = [
     category: 'usage',
     path: '/docs/deploy/usage/minecraft-deploy/',
     summary: '选择服务端核心、版本和运行环境，部署 Minecraft 服务端并安装模组或插件',
+  },
+  {
+    id: 'minecraft-bedrock-deploy',
+    title: '部署 Minecraft 基岩版服务端',
+    shortTitle: 'Minecraft 基岩版',
+    category: 'usage',
+    path: '/docs/deploy/usage/minecraft-bedrock-deploy/',
+    summary: '核对节点与官方当前稳定版，填写目录、实例名和 Bedrock 设置，明确同意 EULA 后部署',
   },
   {
     id: 'manage-instances',
@@ -169,7 +178,7 @@ export const DOCS_GUIDE_ARTICLES: readonly DocsGuideArticle[] = [
   },
 ] as const;
 
-/** 使用指南分类下的 12 篇核心文章 ID */
+/** 使用指南分类下的 13 篇核心文章 ID */
 export const USAGE_GUIDE_IDS: readonly DocsGuideId[] = DOCS_GUIDE_ARTICLES.filter(
   (item) => item.category === 'usage',
 ).map((item) => item.id);

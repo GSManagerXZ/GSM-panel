@@ -31,7 +31,11 @@ func steamBranchesContext(c *gin.Context) (context.Context, context.CancelFunc) 
 
 func (s *Server) ListGameDeploymentTypes(c *gin.Context) {
 	if _, ok := s.instanceActor(c, true, false); ok {
-		c.JSON(200, gin.H{"types": []gin.H{{"id": "steam", "label": "Steam"}, {"id": "minecraft", "label": "Minecraft Java"}}})
+		c.JSON(200, gin.H{"types": []gin.H{
+			{"id": "steam", "label": "Steam"},
+			{"id": "minecraft", "label": "Minecraft Java"},
+			{"id": "minecraft-bedrock", "label": "Minecraft Bedrock"},
+		}})
 	}
 }
 func (s *Server) GetSteamDeploymentCatalog(c *gin.Context, p api.GetSteamDeploymentCatalogParams) {

@@ -8,6 +8,21 @@ export const GAME_DEPLOYMENTS_BASE = '/api/v1/game-deployments';
 /** Minecraft 部署入口：提交与按原编号查询都只走这里 */
 export const MINECRAFT_DEPLOYMENT_PATH = `${GAME_DEPLOYMENTS_BASE}/minecraft`;
 
+/** 后端额外返回的 Bedrock 部署类型；Java 仍使用 minecraft */
+export const MINECRAFT_BEDROCK_TYPE_ID = 'minecraft-bedrock';
+
+/** Bedrock 环境、当前稳定版与提交入口；原操作查询复用 Java 的 minecraftOperationPath */
+export const MINECRAFT_BEDROCK_DEPLOYMENT_PATH = `${MINECRAFT_DEPLOYMENT_PATH}/bedrock`;
+
+export function minecraftBedrockEnvironmentPath(nodeId: string): string {
+  return `${MINECRAFT_BEDROCK_DEPLOYMENT_PATH}/environment?nodeId=${encodeURIComponent(nodeId)}`;
+}
+
+/** 只查所选节点的官方当前稳定版；不传版本、频道或下载地址 */
+export function minecraftBedrockCatalogPath(nodeId: string): string {
+  return `${MINECRAFT_BEDROCK_DEPLOYMENT_PATH}/catalog?nodeId=${encodeURIComponent(nodeId)}`;
+}
+
 export function minecraftEnvironmentPath(nodeId: string): string {
   return `${MINECRAFT_DEPLOYMENT_PATH}/environment?nodeId=${encodeURIComponent(nodeId)}`;
 }

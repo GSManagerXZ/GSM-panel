@@ -10,6 +10,7 @@ import {
 import { InlineNotice } from '../../components/InlineNotice';
 import type { NodeRecord } from '../../api/nodes';
 import type { GameDeploymentType } from '../../api/gameDeployments';
+import { MINECRAFT_BEDROCK_TYPE_ID } from './bedrockModel';
 import { SteamLogo } from './SteamLogo';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -39,6 +40,7 @@ export interface DeployStepTypeProps {
 
 const STEAM_FEATURES = ['SteamCMD 驱动', '支持匿名与绑定账号', 'Linux Docker · Windows PTY'];
 const MINECRAFT_FEATURES = ['原版 / Paper / Fabric / Forge', '原生 Runner · 不使用 Docker', '节点自带 Java'];
+const BEDROCK_FEATURES = ['官方当前稳定版', 'Windows / Linux x86_64', '无需 Java、JDK 或 Docker'];
 
 function typeDescription(typeId: string): string {
   if (typeId === 'steam') {
@@ -46,6 +48,9 @@ function typeDescription(typeId: string): string {
   }
   if (typeId === 'minecraft') {
     return '由目标节点插件按所选核心与版本下载 Minecraft Java 服务端，再创建停止态实例；不需要 Docker，也不需要 SteamCMD。';
+  }
+  if (typeId === MINECRAFT_BEDROCK_TYPE_ID) {
+    return '由目标节点读取 Mojang 官方当前稳定版，下载到独立的空目录再创建停止态实例；不需要 Java、JDK、Docker 或 SteamCMD，也不会自动开服。';
   }
   return '使用面板已实现的该平台能力在目标节点部署游戏服务端。';
 }
@@ -132,6 +137,7 @@ export function DeployStepType({
           {displayedTypes.map((type) => {
             const isSteam = type.id === 'steam';
             const isMinecraft = type.id === 'minecraft';
+            const isBedrock = type.id === MINECRAFT_BEDROCK_TYPE_ID;
             const selected = selectedTypeId === type.id;
             return (
               <button
@@ -143,7 +149,13 @@ export function DeployStepType({
                 onClick={() => onSelectType(type.id)}
               >
                 <div className={`${styles.brandMedallion} ${selected ? styles.brandMedallionActive : ''}`}>
-                  {isSteam ? <SteamLogo size={34} /> : <IconApps size="extra-large" />}
+                  {isSteam ? (
+                    <SteamLogo size={34} />
+                  ) : isBedrock ? (
+                    <IconServer size="extra-large" />
+                  ) : (
+                    <IconApps size="extra-large" />
+                  )}
                 </div>
                 <div className={styles.typeCardBody}>
                   <div className={styles.choiceHead}>
@@ -158,6 +170,11 @@ export function DeployStepType({
                         原生 Runner
                       </Tag>
                     ) : null}
+                    {isBedrock ? (
+                      <Tag size="small" type="light" color="grey">
+                        官方当前稳定版 · 原生 Runner
+                      </Tag>
+                    ) : null}
                     {selected ? (
                       <span className={styles.selectedPill}>
                         <IconTickCircle size="small" aria-hidden="true" />
@@ -166,13 +183,18 @@ export function DeployStepType({
                     ) : null}
                   </div>
                   <p className={styles.choiceDesc}>{typeDescription(type.id)}</p>
-                  {isSteam || isMinecraft ? (
+                  {isSteam || isMinecraft || isBedrock ? (
                     <div className={styles.featureChips}>
-                      {(isSteam ? STEAM_FEATURES : MINECRAFT_FEATURES).map((feature) => (
-                        <span key={feature} className={styles.featureChip}>
-                          {feature}
-                        </span>
-                      ))}
+                      {(isSteam
+                        ? STEAM_FEATURES
+                        : isBedrock
+                          ? BEDROCK_FEATURES
+                          : MINECRAFT_FEATURES
+                      ).map((feature) => (
+                          <span key={feature} className={styles.featureChip}>
+                            {feature}
+                          </span>
+                        ))}
                     </div>
                   ) : null}
                 </div>

@@ -1,5 +1,5 @@
 /**
- * 游戏部署（Steam 与 Minecraft Java）接口封装。
+ * 游戏部署（Steam、Minecraft Java 与 Minecraft Bedrock）接口封装。
  * 契约以 `api/openapi.json` 为准：浏览器只提交用户选择，
  * 不直连节点、不持有节点令牌，也不把 202 受理当成安装完成。
  */
@@ -7,7 +7,11 @@ import { requestJson } from './http';
 import { instancePath } from './instances';
 import {
   GAME_DEPLOYMENTS_BASE,
+  MINECRAFT_BEDROCK_DEPLOYMENT_PATH,
+  MINECRAFT_BEDROCK_TYPE_ID,
   MINECRAFT_DEPLOYMENT_PATH,
+  minecraftBedrockCatalogPath,
+  minecraftBedrockEnvironmentPath,
   minecraftCatalogPath,
   minecraftEnvironmentPath,
   minecraftOperationPath,
@@ -28,7 +32,11 @@ export const CATALOG_STATUS_TIMEOUT_MS = 30_000;
 export const CATALOG_UPDATE_TIMEOUT_MS = 180_000;
 
 export {
+  MINECRAFT_BEDROCK_DEPLOYMENT_PATH,
+  MINECRAFT_BEDROCK_TYPE_ID,
   MINECRAFT_DEPLOYMENT_PATH,
+  minecraftBedrockCatalogPath,
+  minecraftBedrockEnvironmentPath,
   minecraftCatalogPath,
   minecraftEnvironmentPath,
   minecraftOperationPath,
@@ -421,6 +429,67 @@ export interface MinecraftDeploymentInput {
 
 export type MinecraftOperation = DeployOperationView;
 
+/** Bedrock 节点阻塞项：code 为稳定码，message 为后端给出的原因，均原样展示 */
+export type MinecraftBedrockBlocker = MinecraftBlocker;
+
+export interface MinecraftBedrockEnvironment {
+  nodeId: string;
+  /** 实际操作系统；未能核实时为空串 */
+  platform: string;
+  architecture: string;
+  /** 平台、插件、原生 Runner 与联网探测均通过时为 true */
+  ready: boolean;
+  blockers: MinecraftBedrockBlocker[];
+}
+
+/** 官方当前稳定版；platform 带 `-x86_64`，与环境接口的 platform 不同 */
+export interface MinecraftBedrockCatalog {
+  nodeId: string;
+  edition: 'bedrock';
+  serverVersion: string;
+  channel: 'stable';
+  platform: 'windows-x86_64' | 'linux-x86_64' | string;
+  source: 'mojang';
+  eulaUrl: string;
+  note: string;
+}
+
+export type MinecraftBedrockGamemode = 'survival' | 'creative' | 'adventure';
+export type MinecraftBedrockDifficulty = 'peaceful' | 'easy' | 'normal' | 'hard';
+export type MinecraftBedrockTransport = 'nethernet' | 'raknet';
+
+export interface MinecraftBedrockSettings {
+  serverName: string;
+  levelName: string;
+  gamemode: MinecraftBedrockGamemode;
+  difficulty: MinecraftBedrockDifficulty;
+  maxPlayers: number;
+  serverPort: number;
+  serverPortV6: number;
+  transport: MinecraftBedrockTransport;
+  onlineMode: boolean;
+  allowCheats: boolean;
+  allowList: boolean;
+  enableLanVisibility: boolean;
+}
+
+/** Bedrock 首次部署：同 Java 一样返回 MinecraftOperation，断线后按原编号只读查询 */
+export interface MinecraftBedrockDeploymentInput {
+  requestId: string;
+  nodeId: string;
+  instanceName: string;
+  /** 节点上新建或为空的独立目录；宿主绝对路径，或授权根内路径 */
+  directory: string;
+  /** 仅授权根内路径携带 file 与当前授权代次；宿主路径省略两项 */
+  directoryView?: 'file';
+  directoryGeneration?: string;
+  /** 同一节点最近读取的官方当前稳定版 */
+  serverVersion: string;
+  /** UI 只在用户明确勾选 EULA 后提交 true */
+  acceptEula: true;
+  settings: MinecraftBedrockSettings;
+}
+
 export function steamCatalogPath(nodeId: string): string {
   return `${GAME_DEPLOYMENTS_PATH}/steam/catalog?nodeId=${encodeURIComponent(nodeId)}`;
 }
@@ -584,5 +653,27 @@ export const gameDeploymentsApi = {
   minecraftOperation: (operationId: string) =>
     requestJson<MinecraftOperation>(minecraftOperationPath(operationId), {
       timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+    }),
+
+  /** Bedrock 目标节点环境：仅选该类型且选定节点时读取 */
+  minecraftBedrockEnvironment: (nodeId: string, signal?: AbortSignal) =>
+    requestJson<MinecraftBedrockEnvironment>(minecraftBedrockEnvironmentPath(nodeId), {
+      timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    }),
+
+  /** Bedrock 官方当前稳定版；换节点或重检环境时丢弃迟到响应 */
+  minecraftBedrockCatalog: (nodeId: string, signal?: AbortSignal) =>
+    requestJson<MinecraftBedrockCatalog>(minecraftBedrockCatalogPath(nodeId), {
+      timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    }),
+
+  /** Bedrock 首次部署：202 只代表受理；断线按原操作编号复用 minecraftOperation 查询 */
+  createMinecraftBedrock: (input: MinecraftBedrockDeploymentInput) =>
+    requestJson<MinecraftOperation>(MINECRAFT_BEDROCK_DEPLOYMENT_PATH, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: DEPLOYMENT_SUBMIT_TIMEOUT_MS,
     }),
 };

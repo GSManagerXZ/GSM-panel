@@ -52,12 +52,13 @@ test('使用指南基地址与全部文章 URL 均规范指向 docs4.gsm.xiaozhu
   }
 });
 
-test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 12 篇文章', () => {
+test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 13 篇文章', () => {
   const expectedUsageIds = [
     'add-node',
     'node-environment',
     'steam-deploy',
     'minecraft-deploy',
+    'minecraft-bedrock-deploy',
     'manage-instances',
     'instance-files',
     'accounts-and-audit',
@@ -78,7 +79,7 @@ test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 12 篇文
   }
 });
 
-test('全部 12 篇使用指南文章均已在面板前端页面或功能组件中显式挂载入口', () => {
+test('全部 13 篇使用指南文章均已在面板前端页面或功能组件中显式挂载入口', () => {
   const pageFiles = collectTsxFiles(WEB_SRC_DIR).filter(
     (file) => !file.includes(`${path.sep}components${path.sep}docsGuide${path.sep}`),
   );

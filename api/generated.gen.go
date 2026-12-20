@@ -1365,6 +1365,147 @@ func (e MCPStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for MinecraftBedrockCatalogChannel.
+const (
+	Stable MinecraftBedrockCatalogChannel = "stable"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockCatalogChannel enum.
+func (e MinecraftBedrockCatalogChannel) Valid() bool {
+	switch e {
+	case Stable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockCatalogEdition.
+const (
+	Bedrock MinecraftBedrockCatalogEdition = "bedrock"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockCatalogEdition enum.
+func (e MinecraftBedrockCatalogEdition) Valid() bool {
+	switch e {
+	case Bedrock:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockCatalogPlatform.
+const (
+	LinuxX8664   MinecraftBedrockCatalogPlatform = "linux-x86_64"
+	WindowsX8664 MinecraftBedrockCatalogPlatform = "windows-x86_64"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockCatalogPlatform enum.
+func (e MinecraftBedrockCatalogPlatform) Valid() bool {
+	switch e {
+	case LinuxX8664:
+		return true
+	case WindowsX8664:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockCatalogSource.
+const (
+	MinecraftBedrockCatalogSourceMojang MinecraftBedrockCatalogSource = "mojang"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockCatalogSource enum.
+func (e MinecraftBedrockCatalogSource) Valid() bool {
+	switch e {
+	case MinecraftBedrockCatalogSourceMojang:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockDeploymentInputDirectoryView.
+const (
+	MinecraftBedrockDeploymentInputDirectoryViewFile MinecraftBedrockDeploymentInputDirectoryView = "file"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockDeploymentInputDirectoryView enum.
+func (e MinecraftBedrockDeploymentInputDirectoryView) Valid() bool {
+	switch e {
+	case MinecraftBedrockDeploymentInputDirectoryViewFile:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockSettingsDifficulty.
+const (
+	MinecraftBedrockSettingsDifficultyEasy     MinecraftBedrockSettingsDifficulty = "easy"
+	MinecraftBedrockSettingsDifficultyHard     MinecraftBedrockSettingsDifficulty = "hard"
+	MinecraftBedrockSettingsDifficultyNormal   MinecraftBedrockSettingsDifficulty = "normal"
+	MinecraftBedrockSettingsDifficultyPeaceful MinecraftBedrockSettingsDifficulty = "peaceful"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockSettingsDifficulty enum.
+func (e MinecraftBedrockSettingsDifficulty) Valid() bool {
+	switch e {
+	case MinecraftBedrockSettingsDifficultyEasy:
+		return true
+	case MinecraftBedrockSettingsDifficultyHard:
+		return true
+	case MinecraftBedrockSettingsDifficultyNormal:
+		return true
+	case MinecraftBedrockSettingsDifficultyPeaceful:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockSettingsGamemode.
+const (
+	Adventure MinecraftBedrockSettingsGamemode = "adventure"
+	Creative  MinecraftBedrockSettingsGamemode = "creative"
+	Survival  MinecraftBedrockSettingsGamemode = "survival"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockSettingsGamemode enum.
+func (e MinecraftBedrockSettingsGamemode) Valid() bool {
+	switch e {
+	case Adventure:
+		return true
+	case Creative:
+		return true
+	case Survival:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftBedrockSettingsTransport.
+const (
+	Nethernet MinecraftBedrockSettingsTransport = "nethernet"
+	Raknet    MinecraftBedrockSettingsTransport = "raknet"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockSettingsTransport enum.
+func (e MinecraftBedrockSettingsTransport) Valid() bool {
+	switch e {
+	case Nethernet:
+		return true
+	case Raknet:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MinecraftCatalogSource.
 const (
 	MinecraftCatalogSourceForge   MinecraftCatalogSource = "forge"
@@ -4612,6 +4753,148 @@ type MCPStatus struct {
 // MCPStatusStatus MCP 服务就绪或不可用。
 type MCPStatusStatus string
 
+// MinecraftBedrockCatalog defines model for MinecraftBedrockCatalog.
+type MinecraftBedrockCatalog struct {
+	// Channel 仅当前稳定渠道。
+	Channel MinecraftBedrockCatalogChannel `json:"channel"`
+
+	// Edition Minecraft 基岩版。
+	Edition MinecraftBedrockCatalogEdition `json:"edition"`
+
+	// EulaUrl 用户应阅读的官方 Minecraft EULA 链接。
+	EulaUrl string `json:"eulaUrl"`
+
+	// NodeId 返回该稳定版的目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// Note 版本选择限制说明。
+	Note string `json:"note"`
+
+	// Platform 官方包的目标平台。
+	Platform MinecraftBedrockCatalogPlatform `json:"platform"`
+
+	// ServerVersion 官方当前稳定版版本号。
+	ServerVersion string `json:"serverVersion"`
+
+	// Source Mojang 官方源。
+	Source MinecraftBedrockCatalogSource `json:"source"`
+}
+
+// MinecraftBedrockCatalogChannel 仅当前稳定渠道。
+type MinecraftBedrockCatalogChannel string
+
+// MinecraftBedrockCatalogEdition Minecraft 基岩版。
+type MinecraftBedrockCatalogEdition string
+
+// MinecraftBedrockCatalogPlatform 官方包的目标平台。
+type MinecraftBedrockCatalogPlatform string
+
+// MinecraftBedrockCatalogSource Mojang 官方源。
+type MinecraftBedrockCatalogSource string
+
+// MinecraftBedrockDeploymentInput defines model for MinecraftBedrockDeploymentInput.
+type MinecraftBedrockDeploymentInput struct {
+	// AcceptEula 必须为 true；仅在用户已阅读并明确同意 EULA 时提交。
+	AcceptEula bool `json:"acceptEula"`
+
+	// Directory 节点上新建或空的独立目录；宿主路径必须为绝对路径，授权视图以其根为基准。
+	Directory string `json:"directory"`
+
+	// DirectoryGeneration 文件视图须提交当前授权代次，宿主路径省略。
+	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
+
+	// DirectoryView 授权根视图提交 file，宿主路径省略。
+	DirectoryView *MinecraftBedrockDeploymentInputDirectoryView `json:"directoryView,omitempty"`
+
+	// InstanceName 非空，不超过 64 个 UTF-8 字节且没有控制字符。
+	InstanceName string `json:"instanceName"`
+
+	// NodeId 管理员确认且已检查环境与版本的目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// RequestId 调用方生成的操作 UUID；断线后只查原号。
+	RequestId string `json:"requestId"`
+
+	// ServerVersion 同一节点最近返回的官方当前稳定版。
+	ServerVersion string                   `json:"serverVersion"`
+	Settings      MinecraftBedrockSettings `json:"settings"`
+}
+
+// MinecraftBedrockDeploymentInputDirectoryView 授权根视图提交 file，宿主路径省略。
+type MinecraftBedrockDeploymentInputDirectoryView string
+
+// MinecraftBedrockEnvironment defines model for MinecraftBedrockEnvironment.
+type MinecraftBedrockEnvironment struct {
+	// Architecture 实际架构；未能核实时为空。
+	Architecture string `json:"architecture"`
+
+	// Blockers 导致部署前置未就绪的原因。
+	Blockers []struct {
+		// Code 阻塞分类。
+		Code string `json:"code"`
+
+		// Message 处理建议。
+		Message string `json:"message"`
+	} `json:"blockers"`
+
+	// NodeId 本次核对的目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// Platform 实际操作系统；未能核实时为空。
+	Platform string `json:"platform"`
+
+	// Ready 目标平台、部署插件、出站联网与原生 Runner 已就绪。
+	Ready bool `json:"ready"`
+}
+
+// MinecraftBedrockSettings defines model for MinecraftBedrockSettings.
+type MinecraftBedrockSettings struct {
+	// AllowCheats 是否允许作弊。
+	AllowCheats bool `json:"allowCheats"`
+
+	// AllowList 是否启用玩家白名单。
+	AllowList bool `json:"allowList"`
+
+	// Difficulty 游戏难度。
+	Difficulty MinecraftBedrockSettingsDifficulty `json:"difficulty"`
+
+	// EnableLanVisibility 是否在局域网内显示。
+	EnableLanVisibility bool `json:"enableLanVisibility"`
+
+	// Gamemode 游戏模式。
+	Gamemode MinecraftBedrockSettingsGamemode `json:"gamemode"`
+
+	// LevelName 世界名，1–64 个字母、数字、空格或 ._-，且不是 . 或 ..。
+	LevelName string `json:"levelName"`
+
+	// MaxPlayers 最大玩家数。
+	MaxPlayers int `json:"maxPlayers"`
+
+	// OnlineMode 是否开启在线账号验证。
+	OnlineMode bool `json:"onlineMode"`
+
+	// ServerName 服务器显示名称，最多 64 个 UTF-8 字节且无分号或控制字符。
+	ServerName string `json:"serverName"`
+
+	// ServerPort IPv4 监听端口。
+	ServerPort int `json:"serverPort"`
+
+	// ServerPortV6 IPv6 监听端口。
+	ServerPortV6 int `json:"serverPortV6"`
+
+	// Transport 服务端网络传输协议。
+	Transport MinecraftBedrockSettingsTransport `json:"transport"`
+}
+
+// MinecraftBedrockSettingsDifficulty 游戏难度。
+type MinecraftBedrockSettingsDifficulty string
+
+// MinecraftBedrockSettingsGamemode 游戏模式。
+type MinecraftBedrockSettingsGamemode string
+
+// MinecraftBedrockSettingsTransport 服务端网络传输协议。
+type MinecraftBedrockSettingsTransport string
+
 // MinecraftCatalog defines model for MinecraftCatalog.
 type MinecraftCatalog struct {
 	// Attribution 版本清单镜像服务的署名。
@@ -6979,6 +7262,18 @@ type ExportAuditParams struct {
 	To *To `form:"to,omitempty" json:"to,omitempty"`
 }
 
+// GetMinecraftBedrockCatalogParams defines parameters for GetMinecraftBedrockCatalog.
+type GetMinecraftBedrockCatalogParams struct {
+	// NodeId 当前选定的目标节点编号。
+	NodeId string `form:"nodeId" json:"nodeId"`
+}
+
+// GetMinecraftBedrockEnvironmentParams defines parameters for GetMinecraftBedrockEnvironment.
+type GetMinecraftBedrockEnvironmentParams struct {
+	// NodeId 当前选定的目标节点编号。
+	NodeId string `form:"nodeId" json:"nodeId"`
+}
+
 // GetMinecraftCatalogParams defines parameters for GetMinecraftCatalog.
 type GetMinecraftCatalogParams struct {
 	// NodeId 当前选定的目标节点编号。
@@ -7281,6 +7576,9 @@ type DeploySteamGameJSONRequestBody = SteamDeploymentInput
 
 // DeployMinecraftGameJSONRequestBody defines body for DeployMinecraftGame for application/json ContentType.
 type DeployMinecraftGameJSONRequestBody = MinecraftDeploymentInput
+
+// DeployMinecraftBedrockServerJSONRequestBody defines body for DeployMinecraftBedrockServer for application/json ContentType.
+type DeployMinecraftBedrockServerJSONRequestBody = MinecraftBedrockDeploymentInput
 
 // UpdateSteamDeploymentCatalogJSONRequestBody defines body for UpdateSteamDeploymentCatalog for application/json ContentType.
 type UpdateSteamDeploymentCatalogJSONRequestBody UpdateSteamDeploymentCatalogJSONBody
@@ -7836,6 +8134,15 @@ type ServerInterface interface {
 	// DeployMinecraftGame 提交 Minecraft Java 首次部署
 	// (POST /api/v1/game-deployments/minecraft)
 	DeployMinecraftGame(c *gin.Context)
+	// DeployMinecraftBedrockServer 提交 Minecraft Bedrock 首次部署
+	// (POST /api/v1/game-deployments/minecraft/bedrock)
+	DeployMinecraftBedrockServer(c *gin.Context)
+	// GetMinecraftBedrockCatalog 查询所选节点的 Bedrock 当前稳定版
+	// (GET /api/v1/game-deployments/minecraft/bedrock/catalog)
+	GetMinecraftBedrockCatalog(c *gin.Context, params GetMinecraftBedrockCatalogParams)
+	// GetMinecraftBedrockEnvironment 检测所选节点的 Minecraft Bedrock 部署环境
+	// (GET /api/v1/game-deployments/minecraft/bedrock/environment)
+	GetMinecraftBedrockEnvironment(c *gin.Context, params GetMinecraftBedrockEnvironmentParams)
 	// GetMinecraftCatalog 读取所选节点的 Minecraft 核心版本清单
 	// (GET /api/v1/game-deployments/minecraft/catalog)
 	GetMinecraftCatalog(c *gin.Context, params GetMinecraftCatalogParams)
@@ -8479,6 +8786,73 @@ func (siw *ServerInterfaceWrapper) DeployMinecraftGame(c *gin.Context) {
 	}
 
 	siw.Handler.DeployMinecraftGame(c)
+}
+
+// DeployMinecraftBedrockServer operation middleware
+func (siw *ServerInterfaceWrapper) DeployMinecraftBedrockServer(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeployMinecraftBedrockServer(c)
+}
+
+// GetMinecraftBedrockCatalog operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftBedrockCatalog(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMinecraftBedrockCatalogParams
+
+	// ------------- Required query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftBedrockCatalog(c, params)
+}
+
+// GetMinecraftBedrockEnvironment operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftBedrockEnvironment(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMinecraftBedrockEnvironmentParams
+
+	// ------------- Required query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftBedrockEnvironment(c, params)
 }
 
 // GetMinecraftCatalog operation middleware
@@ -12299,6 +12673,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/environment", wrapper.GetMinecraftEnvironment)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/catalog", wrapper.GetMinecraftCatalog)
 	router.POST(options.BaseURL+"/api/v1/game-deployments/minecraft", wrapper.DeployMinecraftGame)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/bedrock/environment", wrapper.GetMinecraftBedrockEnvironment)
+	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/bedrock/catalog", wrapper.GetMinecraftBedrockCatalog)
+	router.POST(options.BaseURL+"/api/v1/game-deployments/minecraft/bedrock", wrapper.DeployMinecraftBedrockServer)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/minecraft/operations/:operationId", wrapper.GetMinecraftOperation)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/catalog", wrapper.GetSteamDeploymentCatalog)
 	router.GET(options.BaseURL+"/api/v1/game-deployments/steam/catalog/status", wrapper.GetSteamDeploymentCatalogStatus)

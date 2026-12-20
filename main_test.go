@@ -371,6 +371,76 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("MCP 只读调用不应产生业务审计：entries=%+v err=%v", entries, err)
 	}
+	t.Run("Bedrock REST 与 MCP 按原号核查", func(t *testing.T) {
+		const op = "50000000-0000-4000-8000-000000000005"
+		const deployment = "/api/v1/game-deployments/minecraft/bedrock"
+		wire := &bedrockTransportWire{node: nodeID, request: op, settings: instances.DefaultMinecraftBedrockSettings()}
+		wire.settings.OnlineMode = false
+		original := app.Instances
+		app.Instances = instances.New(data, wire, auditStore, app.Logger)
+		defer func() { app.Instances = original }()
+		settings := map[string]any{}
+		rawSettings, err := json.Marshal(wire.settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(rawSettings, &settings); err != nil {
+			t.Fatal(err)
+		}
+		body := map[string]any{"requestId": op, "nodeId": nodeID, "instanceName": "基岩版测试", "directory": "/srv/bedrock", "serverVersion": "1.21.93.1", "acceptEula": true, "settings": settings}
+		rest := func(method, path, origin string) *httptest.ResponseRecorder {
+			t.Helper()
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(method, "http://panel.example"+path, bytes.NewReader(raw))
+			r.AddCookie(&http.Cookie{Name: "gsm_session", Value: session})
+			r.Header.Set("Origin", origin)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			return w
+		}
+		if w := rest(http.MethodPost, deployment, "http://other.example"); w.Code != http.StatusForbidden {
+			t.Fatalf("跨源提交应拒绝：%d %s", w.Code, w.Body.String())
+		}
+		delete(settings, "onlineMode")
+		if w := rest(http.MethodPost, deployment, "http://panel.example"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "设置不完整") {
+			t.Fatalf("缺少在线验证设置不应静默关闭：%d %s", w.Code, w.Body.String())
+		}
+		settings["onlineMode"] = false
+		body["acceptEula"] = false
+		if w := rest(http.MethodPost, deployment, "http://panel.example"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "明确同意 Minecraft EULA") {
+			t.Fatalf("未同意 EULA 不得提交：%d %s", w.Code, w.Body.String())
+		}
+		body["acceptEula"] = true
+		if w := rest(http.MethodGet, "/api/v1/game-deployments/types", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"minecraft-bedrock"`) {
+			t.Fatalf("部署类型没有基岩版：%d %s", w.Code, w.Body.String())
+		}
+		query := map[string]any{"query": map[string]any{"nodeId": nodeID}}
+		submit := map[string]any{"body": body}
+		lookup := map[string]any{"pathParams": map[string]any{"operationId": op}}
+		for i, tc := range []struct {
+			tool, key, want string
+			args            map[string]any
+		}{
+			{"getMinecraftBedrockEnvironment", ordinaryKey.Key, "httpStatus:403", query},
+			{"getMinecraftBedrockCatalog", ordinaryKey.Key, "httpStatus:403", query},
+			{"deployMinecraftBedrockServer", ordinaryKey.Key, "httpStatus:403", submit},
+			{"getMinecraftBedrockEnvironment", adminKey.Key, "ready:true", query},
+			{"getMinecraftBedrockCatalog", adminKey.Key, "serverVersion:1.21.93.1", query},
+			{"deployMinecraftBedrockServer", adminKey.Key, "phase:needsReview", submit},
+			{"getMinecraftOperation", adminKey.Key, "phase:needsReview", lookup},
+		} {
+			status, result := call(tc.key, 220+i, tc.tool, tc.args)
+			if status != http.StatusOK || !strings.Contains(fmt.Sprint(result), tc.want) {
+				t.Errorf("%s：需要 %s，得到 %d %v", tc.tool, tc.want, status, result)
+			}
+		}
+		if wire.submits != 1 {
+			t.Fatalf("丢失受理回执后只能查原号，节点派发次数=%d", wire.submits)
+		}
+	})
 	status, created := call(adminKey.Key, 4, "createUser", map[string]any{
 		"body": map[string]any{"username": "created-by-mcp", "password": "correct horse battery staple", "role": "user"},
 	})
@@ -417,6 +487,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		"getSteamDeploymentOperation", "listSteamAccounts", "addSteamAccount", "switchSteamAccount", "deleteSteamAccount",
 		"getSteamAuthOperation", "respondSteamAuth", "cancelSteamAuth", "getInstanceLogs", "getInstanceTerminalOutput", "sendInstanceConsoleCommand",
 		"getMinecraftEnvironment", "getMinecraftCatalog", "deployMinecraftGame", "getMinecraftOperation",
+		"getMinecraftBedrockEnvironment", "getMinecraftBedrockCatalog", "deployMinecraftBedrockServer",
 		"getMinecraftMaintenance", "searchMinecraftMods", "getMinecraftModVersions", "installMinecraftMod", "getMinecraftMaintenanceOperation", "cancelMinecraftMaintenanceOperation",
 		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "getNodeJavaInstallOperation",
 	} {

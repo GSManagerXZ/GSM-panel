@@ -39,8 +39,9 @@
 | Steam 清单更新 | `getSteamDeploymentCatalogStatus`、`updateSteamDeploymentCatalog` | 超级管理；查当前摘要后手动更新，只影响新部署，不绑定节点或自动开服。断线先查摘要和审计。 |
 | Steam 账号 | `listSteamAccounts`、`addSteamAccount`、`getSteamAuthOperation`、`respondSteamAuth`、`cancelSteamAuth`、`switchSteamAccount`、`deleteSteamAccount` | 超级管理，只用目标节点的账号编号。`addSteamAccount` 只交登录名与可选原账号，按原 `nodeId` + `operationId` 查挑战。密码、验证码请用户在网页提交；`respondSteamAuth` 仅适用于原任务当前一次性挑战的非持久凭据通道，普通 MCP 会话可能记录参数，不用它收集秘密。设备批准只在官方 App 完成，再查原操作。取消查同一原任务的终态；切换默认账号不改已部署实例；删除只清目标节点账号缓存，按原认证操作核对。 |
 | 节点环境 / 受管 JDK | `getNodeEnvironments`、`resolveNodeJavaCatalog`、`installNodeJava`、`getNodeJavaInstallOperation` | 超级管理，按第 3 节操作。 |
-| Minecraft Java | `getMinecraftEnvironment`、`getMinecraftCatalog`、`deployMinecraftGame`、`getMinecraftOperation` | 超级管理，原生部署按第 5 节操作。 |
+| Minecraft Java 与部署回执 | `getMinecraftEnvironment`、`getMinecraftCatalog`、`deployMinecraftGame`、`getMinecraftOperation` | 超级管理，Java 原生部署按第 5 节操作；最后一个工具也用来查原基岩版部署。 |
 | Minecraft 模组与插件 | `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions`、`installMinecraftMod`、`getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation` | 超级管理或该实例仍有效的受配用户；按实例游戏预设匹配，不要求原部署记录，没有默认版本时须传 `minecraftVersion`。按原登记查证，普通用户只可取消自己发起的安装。见第 5.1 节。 |
+| Minecraft Bedrock | `getMinecraftBedrockEnvironment`、`getMinecraftBedrockCatalog`、`deployMinecraftBedrockServer` | 仅超级管理，所选节点的官方当前稳定版；确认 EULA、独立空目录和服务器设置，查证沿用 Minecraft 部署回执工具，见第 5.2 节。 |
 
 **目录约定：** `getNodeInstanceOptions` 是能力来源，`listNodeInstanceDirectories` 可浏览可用文件视图。Linux 已核实 `fileRoot: "/"`、`directoryBinding: true` 且有当前 `directoryGeneration` 时，可选该授权根下的 `/<独立子目录>`，成对提交 `directoryView: "file"` 与 `directoryGeneration`；不能以 `"/"` 为目录，新目录在已存在的父目录下。使用节点宿主绝对路径时不传文件视图/代次；不要用面板或客户端主机路径。没有目录归属绑定时，实例 `createDirectory: true` 会被拒绝，使用已经存在且经核实的宿主目录。授权换代先重新选目录，不沿用旧草稿。目录起点不是访问白名单，Linux 文件管理仍受节点的宿主授权约束。
 
@@ -98,6 +99,12 @@
 2. 先确定**目标 Minecraft 版本**：有原部署记录的实例自动带回 `minecraftVersion` 和 `build`；手工或独立实例的 `minecraftVersion` 可能为空，此时 `eligible` 仍可为 `true`，可以先读 `entries` 已装清单。版本为空时向用户确认目标版本（如 `1.21.4`），不猜测或沿用其他实例的版本；随后在 `searchMinecraftMods`、`getMinecraftModVersions` 的 `query.minecraftVersion` 和 `installMinecraftMod` 的 `body.minecraftVersion` 传入同一版本。省略且仍无默认版本时这三个接口返回 400。没有原部署绑定的实例在安装发起后会把该版本记为默认版本；指定与原部署不同的版本时同样按预设安装（要求上述插件版本，目标目录为实例工作目录），不沿用原部署的构建。按实际可用源选择，默认 `modrinth`。由用户确认明确的发行与单个文件，解释第三方 JAR 会在下次开服以游戏进程身份运行。`blockers` 非空不可安装；依赖逐个显式安装，不自动替换现有版本。不要传 URL、路径或凭据，也不要用通用文件操作绕开预检。
 3. 在 `installMinecraftMod` 一次提交 `body: {requestId, source, projectId, versionId, fileId, minecraftVersion?}`，调用前保存 UUID。202、`queued`、`running` 都不证明落盘。断线、重启或恢复时用 `getMinecraftMaintenanceOperation` 传同一 `pathParams.id` 和原 `operationId`（首次 `requestId`）；仅 `installed` 且有成品 `sha256` 证明落盘，不证明已加载。`needsReview`、查无原号或节点换登记时不要换号重发；`notPublished` 确认未发布，排除原因后才可显式提交新操作。
 4. 只有用户要求取消且原回执 `canCancel: true` 时，用相同 `id` 和 `operationId` 调 `cancelMinecraftMaintenanceOperation`；普通用户只可取消本人发起的安装。之后仍查同一原号，取消请求不回滚已发布文件。安装不会自动启动；仅在另外取得开服授权后走第 6 节，并核对同一代次的游戏输出。
+
+### 5.2 Minecraft Bedrock：首次部署
+
+1. `getMinecraftBedrockEnvironment` 的 `query.nodeId` 填已核实的目标节点。需要 Windows/Linux x86_64、兼容的 Minecraft 部署与原生进程插件、可用的出站联网；`ready: false` 看 `blockers`，不改选 Java 或 Docker。就绪后用同一 `nodeId` 调 `getMinecraftBedrockCatalog` 读取该节点的 Mojang 当前稳定版。换节点必须重查，不提交历史版、预览版或任意下载地址。
+2. 让用户阅读回执的官方 `eulaUrl` 并明确同意，确定目标节点上独占的新目录或空目录和服务器设置。按目录约定选择宿主绝对路径或有效授权根视图。`deployMinecraftBedrockServer` 一次提交 `body: {requestId, nodeId, instanceName, directory, serverVersion, acceptEula: true, settings}` 及适用的文件视图与代次。`settings` 传齐服务器名、世界名、模式、难度、人数、IPv4/IPv6 端口、`transport` 和四个布尔开关；不传自定义启动命令、库路径、JDK 或 Docker 配置。当前稳定版变化时刷新核对，不自动替用户改版本。
+3. 用 `getMinecraftOperation` 的 `pathParams.operationId` 查询首次提交的 `requestId`。`pending`、`running`、`savingInstance` 还未完成；只有 `succeeded` 且有 `instanceId` 才表示停止态实例已登记。`needsReview`、断线或查无可信回执时只核查原编号，不再下载或提交，保留目录。确认失败后先排除原因，不删除现有文件绕过冲突。只有用户另外要求开服时才走第 6 节，读取当前运行代次的原生实例日志核对实际就绪状态。
 
 ## 6. 启动、日志与控制台
 

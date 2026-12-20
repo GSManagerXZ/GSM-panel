@@ -1502,8 +1502,9 @@ test('源码约定：Minecraft 与 Steam 互不触发对方探测，迟到查询
     new URL('../src/pages/deployments/GameDeployPage.tsx', import.meta.url),
     'utf8',
   );
-  // Steam 预检/账号只在 Steam 类型下读取；Minecraft 环境只在 Minecraft 类型下读取
-  assert.match(page, /useNodeDeployData\(activeNodeId, catalogSignal, !isMinecraft\)/);
+  // Steam 预检/账号只在 Steam 类型下读取；Minecraft 与 Bedrock 环境各按自己的类型读取
+  assert.match(page, /const steamEnabled = !isMinecraft && !isBedrock;/);
+  assert.match(page, /useNodeDeployData\(activeNodeId, catalogSignal, steamEnabled\)/);
   assert.match(page, /useMinecraftEnvironment\(isMinecraft \? activeNodeId : ''\)/);
   // 换类型回到类型步骤，并清掉另一类型的账号选择
   assert.match(page, /setTypeId\(next\);[\s\S]*?setLoginMode\('anonymous'\);[\s\S]*?setStep\(0\);/);

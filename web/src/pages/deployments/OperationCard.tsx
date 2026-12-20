@@ -23,7 +23,7 @@ interface OperationCardProps {
   /** 动作中文名覆盖：回执没有 action 时由调用方给出准确名称 */
   actionLabel?: string;
   /** 成功说明按部署引擎区分，避免把 Minecraft 说成 SteamCMD 结果 */
-  engine?: 'steam' | 'minecraft';
+  engine?: 'steam' | 'minecraft' | 'bedrock';
   onRemove?: () => void;
   onOpenInstance?: (instanceId: string) => void;
   onNavigateTasks?: () => void;
@@ -157,7 +157,7 @@ export function OperationCard({
       ) : null}
 
       {meta.success ? (
-        engine === 'minecraft' && (operation.instanceId ?? '').trim() === '' ? (
+        engine !== 'steam' && (operation.instanceId ?? '').trim() === '' ? (
           <InlineNotice
             type="warning"
             title="回执缺少实例编号"
@@ -168,7 +168,7 @@ export function OperationCard({
             type="success"
             title={`${label}已完成`}
             description={
-              engine === 'minecraft'
+              engine !== 'steam'
                 ? '已按节点任务回执与实例保存结果确认完成；实例保持停止，不会自动启动。'
                 : operation.instanceId === undefined || operation.instanceId === ''
                   ? `${title} 的操作已确认完成。`

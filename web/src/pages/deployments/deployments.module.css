@@ -506,6 +506,11 @@
   gap: 10px;
 }
 
+/* Bedrock 环境只有平台、运行方式、目录起点三项事实 */
+.bedrockEnvGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .envCheckItem {
   display: flex;
   flex-direction: column;
@@ -1422,7 +1427,8 @@
 /* 响应式断点 */
 
 @media (max-width: 1024px) {
-  .envCheckGrid {
+  .envCheckGrid,
+  .bedrockEnvGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1447,6 +1453,7 @@
   .gameGrid,
   .typeGrid,
   .envCheckGrid,
+  .bedrockEnvGrid,
   .mcFieldRow {
     grid-template-columns: minmax(0, 1fr);
   }

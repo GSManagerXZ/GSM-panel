@@ -24,6 +24,7 @@
     "test:abort": "node --test tests/request-abort.test.mjs",
     "test:deploy": "node --test tests/game-deployments.test.mjs",
     "test:minecraft": "node --test tests/minecraft-deployments.test.mjs",
+    "test:bedrock": "node --test tests/bedrock-deployments.test.mjs",
     "test:ports": "node --test tests/port-pool.test.mjs",
     "test:steamcmd": "node --test tests/steamcmd.test.mjs",
     "test:schedules": "node --test tests/instance-schedules.test.mjs",

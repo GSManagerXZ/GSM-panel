@@ -26,6 +26,7 @@ import {
 import { useSteamOperation } from './useSteamOperation';
 import { useNodeDeployData } from './useNodeDeployData';
 import { useMinecraftEnvironment } from './useMinecraftEnvironment';
+import { useBedrockEnvironment } from './useBedrockEnvironment';
 import { OperationCard } from './OperationCard';
 import { SteamCatalogPanel } from './SteamCatalogPanel';
 import { DeployStepType } from './DeployStepType';
@@ -35,6 +36,8 @@ import { DeployStepGames } from './DeployStepGames';
 import { NodeWorkspace } from './NodeWorkspace';
 import { MinecraftEnvironmentPanel } from './MinecraftEnvironmentPanel';
 import { MinecraftServerStep } from './MinecraftServerStep';
+import { BedrockEnvironmentPanel } from './BedrockEnvironmentPanel';
+import { BedrockServerStep } from './BedrockServerStep';
 import {
   canProceedFromAccountStep,
   canProceedFromNodeStep,
@@ -53,6 +56,13 @@ import {
   minecraftSubmitNotice,
   MINECRAFT_TYPE_ID,
 } from './minecraftModel';
+import {
+  MINECRAFT_BEDROCK_TYPE_ID,
+  bedrockEnvironmentTrusted,
+  bedrockEnvironmentView,
+  bedrockSubmitNotice,
+  isBedrockTypeSupported,
+} from './bedrockModel';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
 
@@ -63,7 +73,7 @@ interface Notice {
   text: string;
 }
 
-type DeployEngine = 'steam' | 'minecraft';
+type DeployEngine = 'steam' | 'minecraft' | 'bedrock';
 
 interface TrackedOperation {
   operation: DeployOperationView;
@@ -82,7 +92,8 @@ const MAX_TRACKED = 6;
 
 /**
  * 引导式游戏部署页面。
- * Steam：类型 → 目标节点与环境 → Steam 账户 → 可部署游戏；Minecraft：类型 →（目标节点与环境）→ 服务器与目录。
+ * Steam：类型 → 目标节点与环境 → Steam 账户 → 可部署游戏；
+ * Minecraft Java/Bedrock：类型 →（目标节点与环境）→ 服务器与目录。
  * 两个类型的探测互不触发：当前类型不需要的资源不读取、不提交。
  * 已提交的异步操作留在底部「已提交操作」按原编号跟踪，切换步骤、类型或节点不会取消、迁移或重放。
  * 仅超级管理可见；本页不直连 Agent，也不保存任何 Steam 密码或验证码。
@@ -118,6 +129,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   const handledProbeRef = useRef<Set<string>>(new Set());
   const operationsRef = useRef<HTMLElement | null>(null);
   const appliedContextRef = useRef<string | null>(null);
+  const activeNodeIdRef = useRef('');
 
   // 承接初始向导第 4 步传入的预设游戏类型与节点（一次性消费，不影响常规进入）
   useEffect(() => {
@@ -136,16 +148,22 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   const types: GameDeploymentType[] = typesResource.data?.types ?? [];
   const typesLoading = typesResource.phase === 'loading' && typesResource.data === undefined;
   const isMinecraft = typeId === MINECRAFT_TYPE_ID;
+  const isBedrock = typeId === MINECRAFT_BEDROCK_TYPE_ID;
+  const isNonSteam = isMinecraft || isBedrock;
   const steamSupported = isSteamTypeSupported(typesResource.data?.types, typesLoading, typesResource.error);
   const minecraftSupported = isMinecraftTypeSupported(typesResource.data?.types, typesLoading);
-  const stepNumbers = isMinecraft ? minecraftWizardSteps(boundTarget) : deployWizardSteps(boundTarget);
+  const bedrockSupported = isBedrockTypeSupported(typesResource.data?.types, typesLoading);
+  const stepNumbers = isNonSteam ? minecraftWizardSteps(boundTarget) : deployWizardSteps(boundTarget);
 
   const activeNodeId = boundTarget ? boundNodeId : nodeId;
+  activeNodeIdRef.current = activeNodeId;
   const selectedNode = boundTarget ? boundNode : nodes.find((node) => node.id === nodeId);
 
-  // Steam 资源只在当前类型是 Steam 时读取；目录选项两种类型共用同一份节点设置
-  const nodeData = useNodeDeployData(activeNodeId, catalogSignal, !isMinecraft);
+  // Steam 资源只在当前类型是 Steam 时读取；目录选项三种类型共用同一份节点设置
+  const steamEnabled = !isMinecraft && !isBedrock;
+  const nodeData = useNodeDeployData(activeNodeId, catalogSignal, steamEnabled);
   const minecraftEnv = useMinecraftEnvironment(isMinecraft ? activeNodeId : '');
+  const bedrockEnv = useBedrockEnvironment(isBedrock ? activeNodeId : '');
   const probeTracker = useSteamOperation(gameDeploymentsApi.operation, true);
   const probeOperation = probeTracker.operation;
 
@@ -161,22 +179,34 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     minecraftEnv.phase,
     activeNodeId,
   );
-  const targetReady = isMinecraft ? minecraftReady : catalogReady;
+  const bedrockReady = bedrockEnvironmentTrusted(
+    bedrockEnv.environment,
+    bedrockEnv.phase,
+    activeNodeId,
+  );
+  const targetReady = isMinecraft ? minecraftReady : isBedrock ? bedrockReady : catalogReady;
   const envView = environmentCheckView(nodeData.catalog, nodeData.catalogPhase, nodeData.catalogError);
   const minecraftEnvView = minecraftEnvironmentView(
     minecraftEnv.environment,
     minecraftEnv.phase,
     minecraftEnv.error,
   );
+  const bedrockEnvView = bedrockEnvironmentView(
+    bedrockEnv.environment,
+    bedrockEnv.phase,
+    bedrockEnv.error,
+  );
 
   const typeStepReady = isMinecraft
     ? !typesLoading && minecraftSupported
-    : canProceedFromTypeStep(typeId, steamSupported, typesLoading);
+    : isBedrock
+      ? !typesLoading && bedrockSupported
+      : canProceedFromTypeStep(typeId, steamSupported, typesLoading);
   const canNextFromType =
     typeStepReady &&
     (!boundTarget || (targetBlockers.length === 0 && selectedNode !== undefined && targetReady));
   const nodeSelected = activeNodeId !== '' && (selectedNode !== undefined || boundTarget);
-  const canNextFromNode = isMinecraft
+  const canNextFromNode = isNonSteam
     ? typeStepReady && nodeSelected && targetReady
     : canProceedFromNodeStep({
         typeId,
@@ -193,7 +223,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
 
   // 单节点时可见步骤是 0（类型+环境）→ 3（服务器/游戏）；多节点多一步目标节点
   const maxReachable = useMemo<DeployWizardStep>(() => {
-    if (isMinecraft) {
+    if (isNonSteam) {
       if (!canNextFromType) {
         return 0;
       }
@@ -221,7 +251,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     canNextFromType,
     catalogReady,
     effectiveAccountId,
-    isMinecraft,
+    isNonSteam,
     loginMode,
     nodeData.accounts,
     nodeSelected,
@@ -242,10 +272,10 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     }
   }, [types, typeId]);
 
-  // 按操作编号查询默认跟随当前部署类型
+  // 按操作编号查询默认跟随当前部署类型；Bedrock 与 Java 共用原操作查询接口
   useEffect(() => {
-    setLookupEngine(isMinecraft ? 'minecraft' : 'steam');
-  }, [isMinecraft]);
+    setLookupEngine(isMinecraft ? 'minecraft' : isBedrock ? 'bedrock' : 'steam');
+  }, [isBedrock, isMinecraft]);
 
   // 以有效上下文签名驱动：模式/目标/预览或登记状态变化时回到预检或目标步骤，
   // 清掉节点专属选择与旧目标草稿；已提交操作仍按原编号跟踪，不重发。
@@ -278,12 +308,12 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     );
   }, [boundNodeId, boundTarget, contextKey, nodeId, nodeMode.nodesPhase, nodeMode.view]);
 
-  // 单节点隐藏目标步骤：Steam 从类型直接到账户，Minecraft 直接到服务器与目录
+  // 单节点隐藏目标步骤：Steam 从类型直接到账户，Minecraft Java/Bedrock 直接到服务器与目录
   useEffect(() => {
     if (boundTarget && step === 1) {
-      setStep(isMinecraft ? 3 : 2);
+      setStep(isNonSteam ? 3 : 2);
     }
-  }, [boundTarget, isMinecraft, step]);
+  }, [boundTarget, isNonSteam, step]);
 
   // 退出单节点/预览后没有显式节点：回到目标步骤，避免停在没有目标的后续阶段
   useEffect(() => {
@@ -358,6 +388,20 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     return nodeMode.verifyTargetContext(expected);
   }, [nodeMode]);
 
+  /** Bedrock 提交前同时核对页面当前目标，避免切节点后旧草稿仍发出 POST */
+  const verifyBedrockContext = useCallback(
+    async (expectedNodeId: string) => {
+      if (activeNodeIdRef.current !== expectedNodeId) {
+        return {
+          ok: false,
+          reason: '目标节点已变化；本次没有提交 Bedrock 部署，请在当前目标下重新核对环境与稳定版后提交。',
+        };
+      }
+      return verifyMinecraftContext();
+    },
+    [verifyMinecraftContext],
+  );
+
   const handleSwitchNode = (next: string) => {
     if (boundTarget) {
       return;
@@ -408,7 +452,9 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
   };
 
   const readOperation = (engine: DeployEngine) =>
-    engine === 'minecraft' ? gameDeploymentsApi.minecraftOperation : gameDeploymentsApi.operation;
+    engine === 'minecraft' || engine === 'bedrock'
+      ? gameDeploymentsApi.minecraftOperation
+      : gameDeploymentsApi.operation;
 
   const lookupOperation = async () => {
     const id = lookupValue.trim();
@@ -426,9 +472,15 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         lookupEngine,
       );
       setLookupValue('');
+      const engineLabel =
+        lookupEngine === 'minecraft'
+          ? 'Minecraft Java'
+          : lookupEngine === 'bedrock'
+            ? 'Minecraft Bedrock'
+            : 'Steam';
       setNotice({
         tone: 'success',
-        text: `已读取操作 ${operation.operationId} 的最新回执（${lookupEngine === 'minecraft' ? 'Minecraft Java' : 'Steam'}）。`,
+        text: `已读取操作 ${operation.operationId} 的最新回执（${engineLabel}）。`,
       });
     } catch (error: unknown) {
       setNotice({
@@ -462,14 +514,37 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     });
   };
 
+  const handleBedrockSubmitted = (
+    operation: MinecraftOperation,
+    context: { instanceName: string; nodeName: string },
+  ) => {
+    trackOperation(operation, context.instanceName, context.nodeName, 'bedrock');
+    const view = bedrockSubmitNotice(operation, context.instanceName);
+    setNotice({ tone: view.tone, text: view.text });
+  };
+
+  /** Bedrock 受理回执不明：原编号交给只读操作卡，不换号重发 */
+  const handleBedrockUncertain = (
+    operation: MinecraftOperation,
+    context: { instanceName: string; nodeName: string },
+  ) => {
+    trackOperation(operation, `${context.instanceName}（结果未确认）`, context.nodeName, 'bedrock');
+    setNotice({
+      tone: 'warning',
+      text: `Minecraft Bedrock 部署受理回执未确认：已按原操作编号 ${operation.operationId} 加入「已提交操作」，请在异步任务与实例列表核对；不要用新编号重发。`,
+    });
+  };
+
   const activeOpsCount = (probeOperation === undefined ? 0 : 1) + tracked.length;
   const selectedTypeLabel =
-    types.find((item) => item.id === typeId)?.label ?? (isMinecraft ? 'Minecraft Java' : 'Steam');
+    types.find((item) => item.id === typeId)?.label ??
+    (isBedrock ? 'Minecraft Bedrock' : isMinecraft ? 'Minecraft Java' : 'Steam');
+  const selectedEnvView = isBedrock ? bedrockEnvView : isMinecraft ? minecraftEnvView : envView;
 
   const targetStepDesc =
     selectedNode === undefined
       ? '选择节点并检测环境'
-      : `${selectedNode.name} · ${isMinecraft ? minecraftEnvView.label : envView.label}`;
+      : `${selectedNode.name} · ${selectedEnvView.label}`;
 
   const steamNodeStepStatus =
     step > 1 && catalogReady
@@ -484,16 +559,16 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           ? 'finish'
           : 'wait';
 
-  const minecraftNodeStepStatus =
-    step > 1 && minecraftReady
+  const nonSteamNodeStepStatus =
+    step > 1 && targetReady
       ? 'finish'
       : step === 1
-        ? minecraftEnvView.status === 'error'
+        ? selectedEnvView.status === 'error'
           ? 'error'
-          : minecraftEnvView.status === 'notReady'
+          : selectedEnvView.status === 'notReady'
             ? 'warning'
             : 'process'
-        : minecraftReady
+        : targetReady
           ? 'finish'
           : 'wait';
 
@@ -517,12 +592,22 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
       ? '等待环境检测就绪'
       : '版本、目录与服务端选项';
 
+  const bedrockStepDesc = bedrockReady
+    ? '环境就绪，填写并提交'
+    : step === 3
+      ? '等待环境检测就绪'
+      : '稳定版、目录与 Bedrock 设置';
+
   const refreshAll = () => {
     nodesResource.reload();
     typesResource.reload();
     if (selectedNode !== undefined) {
       if (isMinecraft) {
         minecraftEnv.reload();
+      } else if (isBedrock) {
+        // 同时重读共享目录选项，外部更换文件授权代次后需重新选择目录才能提交
+        bedrockEnv.reload();
+        nodeData.reloadAll();
       } else {
         nodeData.reloadAll();
       }
@@ -542,6 +627,25 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         onNavigate={onNavigate}
       />
     );
+
+  const bedrockEnvironmentPanel =
+    selectedNode === undefined ? null : (
+      <BedrockEnvironmentPanel
+        key={`bedrock:${selectedNode.id}`}
+        node={selectedNode}
+        environment={bedrockEnv.environment}
+        phase={bedrockEnv.phase}
+        error={bedrockEnv.error}
+        options={nodeData.options}
+        onReload={() => {
+          bedrockEnv.reload();
+          nodeData.reloadAll();
+        }}
+        onNavigate={onNavigate}
+      />
+    );
+
+  const activeEnvironmentPanel = isBedrock ? bedrockEnvironmentPanel : minecraftEnvironmentPanel;
 
   const steamNodeWorkspace =
     selectedNode === undefined ? undefined : (
@@ -566,12 +670,24 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
     <div className={pageStyles.page}>
       <PageHeader
         title="游戏部署"
-        guideId={isMinecraft ? 'minecraft-deploy' : 'steam-deploy'}
-        guideLabel={isMinecraft ? 'Minecraft 部署指南' : 'Steam 部署指南'}
+        guideId={
+          isBedrock ? 'minecraft-bedrock-deploy' : isMinecraft ? 'minecraft-deploy' : 'steam-deploy'
+        }
+        guideLabel={
+          isBedrock
+            ? 'Minecraft Bedrock 部署指南'
+            : isMinecraft
+              ? 'Minecraft 部署指南'
+              : 'Steam 部署指南'
+        }
         description={
-          boundTarget
-            ? '仅超级管理。单节点模式已自动绑定目标节点：在当前类型里完成原节点环境预检，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
-            : '仅超级管理。按步骤选择部署类型、目标节点与环境，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
+          isBedrock
+            ? boundTarget
+              ? '仅超级管理。单节点模式已自动绑定目标节点：核对 Bedrock 环境与官方当前稳定版，填写独立空目录和全部 Bedrock 设置后提交；不使用 Java、JDK 或 Docker，也不自动开服。'
+              : '仅超级管理。按步骤选择 Minecraft Bedrock、目标节点与环境，核对当前稳定版，填写独立空目录、实例名和全部 Bedrock 设置后提交；不使用 Java、JDK 或 Docker，也不自动开服。'
+            : boundTarget
+              ? '仅超级管理。单节点模式已自动绑定目标节点：在当前类型里完成原节点环境预检，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
+              : '仅超级管理。按步骤选择部署类型、目标节点与环境，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
         }
         actions={
           <div className={pageStyles.actions}>
@@ -622,7 +738,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         />
       ) : null}
 
-      {!isMinecraft && steamSupported ? (
+      {!isNonSteam && steamSupported ? (
         // 面板级清单：不依赖节点可用，更新后只刷新当前节点的 Steam 清单与预检
         <SteamCatalogPanel onCatalogChanged={nodeData.reloadCatalog} />
       ) : null}
@@ -645,11 +761,11 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             <Steps.Step
               title="目标节点与检测"
               description={targetStepDesc}
-              status={isMinecraft ? minecraftNodeStepStatus : steamNodeStepStatus}
+              status={isNonSteam ? nonSteamNodeStepStatus : steamNodeStepStatus}
               className={visibleStepIndex(stepNumbers, 1) > maxReachableIndex ? styles.stepLocked : undefined}
             />
           )}
-          {isMinecraft ? null : (
+          {isNonSteam ? null : (
             <Steps.Step
               title="选择 Steam 账户"
               description={accountStepDesc}
@@ -658,8 +774,16 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             />
           )}
           <Steps.Step
-            title={isMinecraft ? 'Minecraft 服务器与目录' : '可部署游戏'}
-            description={isMinecraft ? minecraftStepDesc : gamesStepDesc}
+            title={
+              isBedrock
+                ? 'Minecraft Bedrock 服务器与目录'
+                : isMinecraft
+                  ? 'Minecraft 服务器与目录'
+                  : '可部署游戏'
+            }
+            description={
+              isBedrock ? bedrockStepDesc : isMinecraft ? minecraftStepDesc : gamesStepDesc
+            }
             status={step === 3 ? 'process' : 'wait'}
             className={visibleStepIndex(stepNumbers, 3) > maxReachableIndex ? styles.stepLocked : undefined}
           />
@@ -678,26 +802,32 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           stepText={`第 1 步 / 共 ${stepNumbers.length} 步`}
           nextLabel={
             boundTarget
-              ? isMinecraft
-                ? '下一步：Minecraft 服务器'
-                : '下一步：选择 Steam 账户'
+              ? isBedrock
+                ? '下一步：Bedrock 服务器'
+                : isMinecraft
+                  ? '下一步：Minecraft 服务器'
+                  : '下一步：选择 Steam 账户'
               : undefined
           }
           readyHint={
-            isMinecraft
-              ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
-              : '目标环境已就绪，可继续选择 Steam 账户'
+            isBedrock
+              ? 'Minecraft Bedrock 环境已就绪，可继续填写稳定版、目录与设置'
+              : isMinecraft
+                ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
+                : '目标环境已就绪，可继续选择 Steam 账户'
           }
           blockedHint={
-            isMinecraft
-              ? '需要目标节点 Minecraft 环境检测就绪后才能继续'
-              : '需要目标节点环境检测就绪后才能继续'
+            isBedrock
+              ? '需要目标节点 Minecraft Bedrock 环境检测就绪后才能继续'
+              : isMinecraft
+                ? '需要目标节点 Minecraft 环境检测就绪后才能继续'
+                : '需要目标节点环境检测就绪后才能继续'
           }
           targetBound={boundTarget}
           targetNode={boundNode}
           targetBlockers={targetBlockers}
-          boundEnvironment={isMinecraft ? minecraftEnvironmentPanel : steamNodeWorkspace}
-          onNext={() => setStep(boundTarget ? (isMinecraft ? 3 : 2) : 1)}
+          boundEnvironment={isNonSteam ? activeEnvironmentPanel : steamNodeWorkspace}
+          onNext={() => setStep(boundTarget ? (isNonSteam ? 3 : 2) : 1)}
         />
       ) : null}
 
@@ -712,24 +842,36 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
           onSelectNode={handleSwitchNode}
           onReloadNodes={() => nodesResource.reload()}
           onBack={() => setStep(0)}
-          onNext={() => setStep(isMinecraft ? 3 : 2)}
-          environment={isMinecraft ? minecraftEnvironmentPanel : undefined}
+          onNext={() => setStep(isNonSteam ? 3 : 2)}
+          environment={isNonSteam ? activeEnvironmentPanel : undefined}
           subtitle={
-            isMinecraft
-              ? 'Minecraft 环境、目录与服务器选项均绑定所选节点；选定节点后读取该节点的平台、原生 Runner 与联网状态。'
-              : undefined
+            isBedrock
+              ? 'Minecraft Bedrock 环境、独立空目录与服务器设置均绑定所选节点；选定节点后读取该节点的平台、原生 Runner 与联网状态。'
+              : isMinecraft
+                ? 'Minecraft 环境、目录与服务器选项均绑定所选节点；选定节点后读取该节点的平台、原生 Runner 与联网状态。'
+                : undefined
           }
           stepText={`第 2 步 / 共 ${stepNumbers.length} 步`}
-          nextLabel={isMinecraft ? '下一步：Minecraft 服务器' : '下一步：选择 Steam 账户'}
+          nextLabel={
+            isBedrock
+              ? '下一步：Bedrock 服务器'
+              : isMinecraft
+                ? '下一步：Minecraft 服务器'
+                : '下一步：选择 Steam 账户'
+          }
           readyHint={
-            isMinecraft
-              ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
-              : '环境检测已就绪，可继续选择 Steam 账户'
+            isBedrock
+              ? 'Minecraft Bedrock 环境已就绪，可继续填写稳定版、目录与设置'
+              : isMinecraft
+                ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
+                : '环境检测已就绪，可继续选择 Steam 账户'
           }
           blockedHint={
-            isMinecraft
-              ? '需要目标节点 Minecraft 环境检测就绪后才能继续'
-              : '环境检测未就绪，需检测就绪后才可进入下一步'
+            isBedrock
+              ? '需要目标节点 Minecraft Bedrock 环境检测就绪后才能继续'
+              : isMinecraft
+                ? '需要目标节点 Minecraft 环境检测就绪后才能继续'
+                : '环境检测未就绪，需检测就绪后才可进入下一步'
           }
           catalog={nodeData.catalog}
           catalogPhase={nodeData.catalogPhase}
@@ -745,7 +887,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         />
       ) : null}
 
-      {step === 2 && !isMinecraft && selectedNode !== undefined && nodeData.catalog !== undefined ? (
+      {step === 2 && !isNonSteam && selectedNode !== undefined && nodeData.catalog !== undefined ? (
         <DeployStepAccount
           node={selectedNode}
           catalog={nodeData.catalog}
@@ -771,7 +913,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         />
       ) : null}
 
-      {step === 3 && !isMinecraft && selectedNode !== undefined ? (
+      {step === 3 && !isNonSteam && selectedNode !== undefined ? (
         <DeployStepGames
           node={selectedNode}
           catalog={nodeData.catalog}
@@ -822,6 +964,26 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
         />
       ) : null}
 
+      {step === 3 && isBedrock && selectedNode !== undefined ? (
+        <BedrockServerStep
+          key={`bedrock:${selectedNode.id}`}
+          node={selectedNode}
+          environment={bedrockEnv.environment}
+          environmentPhase={bedrockEnv.phase}
+          environmentError={bedrockEnv.error}
+          options={nodeData.options}
+          optionsPhase={nodeData.optionsPhase}
+          typeSupported={bedrockSupported}
+          typesLoading={typesLoading}
+          stepText={`第 ${visibleStepIndex(stepNumbers, 3) + 1} 步 / 共 ${stepNumbers.length} 步`}
+          backLabel={boundTarget ? '上一步：类型与环境检测' : '上一步：目标节点与环境'}
+          onBack={() => setStep(boundTarget ? 0 : 1)}
+          onSubmitted={handleBedrockSubmitted}
+          onUncertain={handleBedrockUncertain}
+          onBeforeSubmit={verifyBedrockContext}
+        />
+      ) : null}
+
       <section
         ref={operationsRef}
         className={pageStyles.surfaceCard}
@@ -843,14 +1005,19 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
 
         <div className={styles.lookupRow}>
           <Select
-            style={{ width: 168 }}
+            style={{ width: 184 }}
             value={lookupEngine}
             aria-label="按操作编号查询的部署类型"
             optionList={[
               { value: 'steam', label: 'Steam 部署' },
               { value: 'minecraft', label: 'Minecraft Java' },
+              { value: 'bedrock', label: 'Minecraft Bedrock' },
             ]}
-            onChange={(next) => setLookupEngine(next === 'minecraft' ? 'minecraft' : 'steam')}
+            onChange={(next) =>
+              setLookupEngine(
+                next === 'minecraft' ? 'minecraft' : next === 'bedrock' ? 'bedrock' : 'steam',
+              )
+            }
           />
           <Input
             prefix={<IconSearch />}
@@ -891,7 +1058,13 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
             read={readOperation(item.engine)}
             active
             engine={item.engine}
-            actionLabel={item.engine === 'minecraft' ? 'Minecraft 安装' : undefined}
+            actionLabel={
+              item.engine === 'bedrock'
+                ? 'Minecraft Bedrock 部署'
+                : item.engine === 'minecraft'
+                  ? 'Minecraft 安装'
+                  : undefined
+            }
             onOpenInstance={onOpenInstance}
             onNavigateTasks={() => onNavigate('tasks')}
             onRemove={() =>
@@ -904,7 +1077,7 @@ export function GameDeployPage({ onNavigate, onOpenInstance }: GameDeployPagePro
 
         {probeOperation === undefined && tracked.length === 0 ? (
           <p className={pageStyles.fieldDesc}>
-            还没有提交过部署操作。提交 Steam 游戏部署、Minecraft 部署或环境探测后，会在这里按原编号实时展示阶段、任务号与进度。
+            还没有提交过部署操作。提交 Steam 游戏部署、Minecraft Java/Bedrock 部署或环境探测后，会在这里按原编号实时展示阶段、任务号与进度。
           </p>
         ) : null}
       </section>
