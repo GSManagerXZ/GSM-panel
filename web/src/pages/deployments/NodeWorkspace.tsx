@@ -3,7 +3,6 @@ import { Button, Input, Skeleton, Spin, Tag } from '@douyinfe/semi-ui';
 import {
   IconAlertCircle,
   IconAlertTriangle,
-  IconCopy,
   IconRefresh,
   IconSetting,
   IconTickCircle,
@@ -18,7 +17,6 @@ import {
   type SteamOperation,
 } from '../../api/gameDeployments';
 import { instancesApi, type InstanceNodeOptions } from '../../api/instances';
-import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
 import { steamSelfUpdateView, steamcmdDirectoryView } from '../../lib/steamcmd';
 import { validateBasePath } from '../instances/model';
@@ -31,8 +29,8 @@ import {
   catalogPlatformText,
   createRequestId,
   environmentCheckView,
+  imageMissingOf,
   isUncertainSubmitStatus,
-  pullCommandOf,
 } from './model';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -47,6 +45,8 @@ export interface NodeWorkspaceProps {
   typesLoading?: boolean;
   onReload: () => void;
   onNavigate: (route: PanelRoute) => void;
+  /** 前往当前节点的环境管理安装或核验镜像 */
+  onOpenEnvironment: (nodeId: string) => void;
   onNotice: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
   onProbeSubmitted: (operation: SteamOperation) => void;
   /** 提交前核对节点模式/目标上下文；只在新的探测提交前调用 */
@@ -68,6 +68,7 @@ export function NodeWorkspace({
   typesLoading = false,
   onReload,
   onNavigate,
+  onOpenEnvironment,
   onNotice,
   onProbeSubmitted,
   onBeforeSubmit,
@@ -76,7 +77,6 @@ export function NodeWorkspace({
   const [savingBasePath, setSavingBasePath] = useState(false);
   const [basePathError, setBasePathError] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
-  const pullRef = useRef<HTMLPreElement | null>(null);
   const basePathAppliedRef = useRef('');
 
   const windows =
@@ -102,7 +102,7 @@ export function NodeWorkspace({
   const blockers = catalogBlockerViews(catalog?.blockers);
   const platformText = catalogPlatformText(catalog);
   const ready = catalog?.ready === true;
-  const pullCommand = pullCommandOf(catalog);
+  const imageMissing = imageMissingOf(catalog);
   const gameCount = (catalog?.games ?? []).length;
 
   const saveBasePath = async () => {
@@ -168,11 +168,6 @@ export function NodeWorkspace({
     }
   };
 
-  const copyPullCommand = async () => {
-    const message = await copyWithNotice(pullCommand, '镜像拉取命令', pullRef.current);
-    onNotice(message.startsWith('已复制') ? 'success' : 'warning', message);
-  };
-
   const bannerToneClass =
     envView.status === 'ready'
       ? styles.envBannerReady
@@ -202,7 +197,7 @@ export function NodeWorkspace({
     ? steamcmdView.text
     : catalog === undefined
       ? '检测中'
-      : pullCommand !== ''
+      : imageMissing
         ? '本地缺失镜像'
         : ready
           ? '镜像已就绪'
@@ -214,7 +209,7 @@ export function NodeWorkspace({
         ? steamcmdView.configured && ready
           ? 'green'
           : 'amber'
-        : pullCommand === '' && ready
+        : !imageMissing && ready
           ? 'green'
           : 'amber';
 
@@ -396,24 +391,24 @@ export function NodeWorkspace({
         </div>
       ) : null}
 
-      {pullCommand === '' ? null : (
-        <div className={styles.commandBlock}>
-          <span className={styles.commandLabel}>
-            本地缺少该镜像。请在目标节点本机手动执行以下命令（面板不会自动触发 pull）：
+      {imageMissing ? (
+        <div className={styles.imageGuideBlock}>
+          <span className={styles.imageGuideLabel}>
+            请在当前节点的「环境管理」安装 Steam Games 镜像，完成后返回本页重新检测。
           </span>
-          <pre ref={pullRef} className={styles.commandText}>
-            {pullCommand}
-          </pre>
           <div className={pageStyles.actions}>
-            <Button size="small" icon={<IconCopy />} onClick={() => void copyPullCommand()}>
-              复制拉取命令
-            </Button>
-            <Button size="small" onClick={() => onNavigate('nodes')}>
-              查看节点插件状态
+            <Button
+              size="small"
+              type="primary"
+              theme="solid"
+              icon={<IconSetting />}
+              onClick={() => onOpenEnvironment(node.id)}
+            >
+              立即前往
             </Button>
           </div>
         </div>
-      )}
+      ) : null}
 
       <div className={styles.directorySettingBox}>
         <div className={styles.directorySettingHead}>

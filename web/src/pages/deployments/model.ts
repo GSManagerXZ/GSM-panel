@@ -30,10 +30,6 @@ import {
   type DirectoryViewMode,
 } from '../instances/directoryModel.ts';
 
-/** 开发文档与 Agent 说明中的准确镜像；只在目录确实缺镜像时展示为人工命令 */
-export const STEAM_GAMES_IMAGE = 'docker.io/xiaozhu674/game_container:steam-games-latest';
-export const DEFAULT_PULL_COMMAND = `docker pull ${STEAM_GAMES_IMAGE}`;
-
 /*
  * 下面的路径与请求号小工具与 `pages/instances/model.ts` 同源，这里保留本地副本：
  * 本模块必须零运行时依赖，才能被 `node --test` 直接加载；改规则时两处一起核对。
@@ -150,22 +146,11 @@ export function catalogBlockerViews(blockers: SteamCatalogBlocker[] | undefined)
   });
 }
 
-/**
- * 缺镜像时给人工命令：合并后端 pullCommand；没有下发时只在准确阻塞码 imageMissing 时
- * 使用文档里的完整镜像名。不从中文报错文本猜原因。
- */
-export function pullCommandOf(catalog: SteamDeploymentCatalog | undefined): string {
-  if (catalog === undefined) {
-    return '';
-  }
-  const explicit = (catalog.pullCommand ?? '').trim();
-  if (explicit !== '') {
-    return explicit;
-  }
-  const missingImage = (catalog.blockers ?? []).some(
+/** 只认准确阻塞码；中文报错文本不参与判断，避免猜错原因 */
+export function imageMissingOf(catalog: SteamDeploymentCatalog | undefined): boolean {
+  return (catalog?.blockers ?? []).some(
     (blocker) => (blocker.code ?? '').trim().toLowerCase() === 'imagemissing',
   );
-  return missingImage ? DEFAULT_PULL_COMMAND : '';
 }
 
 /** 目录起点：未配置时明确写未配置，不回退到别的节点或浏览器本地路径 */

@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   BRANCH_SWITCH_VALIDATE_NOTICE,
-  DEFAULT_PULL_COMMAND,
   activeAccountOf,
   activeAccountText,
   authOperationNote,
@@ -47,6 +46,7 @@ import {
   isSteamTypeSupported,
   isUncertainSubmitStatus,
   isValidSteamBranch,
+  imageMissingOf,
   launchCommandPreview,
   launchCommandState,
   launchDefaultCommandOf,
@@ -60,7 +60,6 @@ import {
   operationPhaseMeta,
   operationTaskNote,
   pollRetryDelayMs,
-  pullCommandOf,
   resolveDeploySteamBranchForSelect,
   resolveSelectedAccountId,
   sanitizeDirectoryName,
@@ -139,31 +138,14 @@ test('阻塞项保留代码并给出可读说明', () => {
   );
 });
 
-test('缺镜像时展示准确的人工拉取命令', () => {
-  assert.equal(pullCommandOf(undefined), '');
-  assert.equal(pullCommandOf(catalog()), '');
-  assert.equal(
-    pullCommandOf(catalog({ pullCommand: 'docker pull example:tag' })),
-    'docker pull example:tag',
-  );
-  assert.equal(
-    pullCommandOf(catalog({ blockers: [{ code: 'imageMissing', message: '' }] })),
-    DEFAULT_PULL_COMMAND,
-  );
-  assert.equal(
-    pullCommandOf(catalog({ blockers: [{ code: 'IMAGEMISSING', message: '忽略大小写' }] })),
-    DEFAULT_PULL_COMMAND,
-  );
+test('缺镜像只按准确阻塞码判断', () => {
+  assert.equal(imageMissingOf(undefined), false);
+  assert.equal(imageMissingOf(catalog()), false);
+  assert.equal(imageMissingOf(catalog({ blockers: [{ code: 'imageMissing', message: '' }] })), true);
+  assert.equal(imageMissingOf(catalog({ blockers: [{ code: 'IMAGEMISSING', message: '忽略大小写' }] })), true);
   // 只认准确阻塞码；中文报错文本不参与判断，避免猜错原因
-  assert.equal(
-    pullCommandOf(catalog({ blockers: [{ code: 'X', message: '本地缺少镜像标签' }] })),
-    '',
-  );
-  assert.equal(
-    pullCommandOf(catalog({ blockers: [{ code: 'steamcmdMissing', message: '未配置 SteamCMD 目录' }] })),
-    '',
-  );
-  assert.match(DEFAULT_PULL_COMMAND, /^docker pull docker\.io\/xiaozhu674\/game_container:steam-games-latest$/);
+  assert.equal(imageMissingOf(catalog({ blockers: [{ code: 'X', message: '本地缺少镜像标签' }] })), false);
+  assert.equal(imageMissingOf(catalog({ blockers: [{ code: 'steamcmdMissing', message: '未配置 SteamCMD 目录' }] })), false);
 });
 
 test('清单筛选按名称、市场 ID 与 AppID，忽略大小写与空白', () => {

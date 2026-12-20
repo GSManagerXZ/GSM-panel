@@ -153,7 +153,7 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 		}
 		if !steamHasImage(c.caps.Images, steamImage) {
 			c.PullCommand = "docker pull " + steamImage
-			return block("imageMissing", "目标节点缺少指定镜像，请在节点导入或手动拉取后重新校验")
+			return block("imageMissing", "目标节点缺少指定镜像，请前往该节点的「环境管理」安装或核验后重新检测")
 		}
 	}
 	if !c.caps.SteamCreate {

@@ -40,6 +40,8 @@ export interface DeployStepNodeProps {
   typesLoading?: boolean;
   onReloadCatalog?: () => void;
   onNavigate?: (route: PanelRoute) => void;
+  /** 前往当前节点的环境管理安装或核验镜像 */
+  onOpenEnvironment: (nodeId: string) => void;
   onNotice?: (tone: 'success' | 'warning' | 'danger' | 'info', text: string) => void;
   onProbeSubmitted?: (operation: SteamOperation) => void;
   /** 提交前核对节点模式/目标上下文（仅新的探测提交） */
@@ -76,6 +78,7 @@ export function DeployStepNode({
   typesLoading = false,
   onReloadCatalog,
   onNavigate,
+  onOpenEnvironment,
   onNotice,
   onProbeSubmitted,
   onBeforeProbe,
@@ -232,6 +235,7 @@ export function DeployStepNode({
           typesLoading={typesLoading}
           onReload={onReloadCatalog ?? (() => undefined)}
           onNavigate={onNavigate ?? (() => undefined)}
+          onOpenEnvironment={onOpenEnvironment}
           onNotice={onNotice ?? (() => undefined)}
           onProbeSubmitted={onProbeSubmitted ?? (() => undefined)}
           onBeforeSubmit={onBeforeProbe}

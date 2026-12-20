@@ -278,3 +278,17 @@ test('入口已从节点表单/详情/节点卡片移除；配置与部署仅走
   const updatePayload = apiNodes.slice(apiNodes.indexOf('export interface NodeUpdatePayload'));
   assert.doesNotMatch(updatePayload.slice(0, updatePayload.indexOf('}')), /steamcmdDirectory/);
 });
+
+test('Steam 缺镜像时只引导前往当前节点的环境管理', () => {
+  const workspace = source('../src/pages/deployments/NodeWorkspace.tsx');
+  const stepNode = source('../src/pages/deployments/DeployStepNode.tsx');
+  const page = source('../src/pages/deployments/GameDeployPage.tsx');
+
+  assert.match(workspace, /imageMissingOf\(catalog\)/);
+  assert.match(workspace, /onOpenEnvironment\(node\.id\)/);
+  assert.match(workspace, /立即前往/);
+  assert.doesNotMatch(workspace, /pullCommandOf|copyWithNotice|复制拉取命令|查看节点插件状态|docker pull/);
+  assert.match(stepNode, /onOpenEnvironment=\{onOpenEnvironment\}/);
+  assert.match(page, /<NodeWorkspace[\s\S]*?onOpenEnvironment=\{onOpenEnvironment\}[\s\S]*?\/>/);
+  assert.match(page, /<DeployStepNode[\s\S]*?onOpenEnvironment=\{onOpenEnvironment\}[\s\S]*?\/>/);
+});

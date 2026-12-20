@@ -668,6 +668,7 @@ export function GameDeployPage({
         typesLoading={typesLoading}
         onReload={nodeData.reloadCatalogAndOptions}
         onNavigate={onNavigate}
+        onOpenEnvironment={onOpenEnvironment}
         onNotice={showNotice}
         onProbeSubmitted={handleProbeSubmitted}
         onBeforeSubmit={() => verifyProbeContext(selectedNode.id)}
@@ -889,6 +890,7 @@ export function GameDeployPage({
           typesLoading={typesLoading}
           onReloadCatalog={nodeData.reloadCatalogAndOptions}
           onNavigate={onNavigate}
+          onOpenEnvironment={onOpenEnvironment}
           onNotice={showNotice}
           onProbeSubmitted={handleProbeSubmitted}
           onBeforeProbe={() => verifyProbeContext(selectedNode?.id ?? nodeId)}

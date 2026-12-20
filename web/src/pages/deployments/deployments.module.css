@@ -598,9 +598,9 @@
   margin-top: 4px;
 }
 
-/* 手动镜像命令：可选中复制，HTTP 下也能手动选择 */
+/* 缺镜像指引：前往当前节点的环境管理安装或核验 */
 
-.commandBlock {
+.imageGuideBlock {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -610,25 +610,10 @@
   background-color: var(--semi-color-fill-0);
 }
 
-.commandLabel {
+.imageGuideLabel {
   color: var(--semi-color-text-1);
   font-size: 12.5px;
   line-height: 1.6;
-}
-
-.commandText {
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--semi-color-border);
-  border-radius: 8px;
-  background-color: var(--semi-color-bg-0);
-  color: var(--semi-color-text-0);
-  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: all;
 }
 
 /* 第三步：Steam 账户（上下文面包屑 + 匿名/绑定模式卡 + 节点绑定账号列表） */

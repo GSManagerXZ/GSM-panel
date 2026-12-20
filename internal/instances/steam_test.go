@@ -522,6 +522,10 @@ func TestSteamPlatformPreflight(t *testing.T) {
 	check(true, 46, "")
 	w.c.Images = []string{steamImage + "-wrong"}
 	check(false, 0, "imageMissing")
+	if missing, e := s.SteamCatalog(ctx, a, in.NodeID); e != nil ||
+		len(missing.Blockers) == 0 || !strings.Contains(missing.Blockers[0]["message"], "环境管理") {
+		t.Fatal("缺镜像应引导前往当前节点的环境管理", missing, e)
+	}
 	w.c.Architecture = "aarch64"
 	check(false, 0, "architecture")
 	w.c.OS = "windows"
