@@ -345,7 +345,10 @@ test('到期策略：不限期、自动删除默认 7 天、到期状态与 UTC 
   assert.equal(expired.expired, true);
   assert.match(expiryPolicyText(expired), /^已到期；按策略将在到期后 5 天彻底删除/);
 
-  const keep = instanceExpiryMeta({ expiresAt: '2026-12-20T00:00:00Z', autoDelete: false });
+  const keep = instanceExpiryMeta(
+    { expiresAt: '2026-12-20T00:00:00Z', autoDelete: false },
+    new Date('2026-12-08T00:00:00Z'),
+  );
   assert.equal(keep.autoDelete, false);
   assert.equal(keep.deleteAfterDays, undefined);
   assert.match(expiryPolicyText(keep), /到期只停机/);
@@ -992,7 +995,11 @@ test('创建载荷：成员 ID 必须是数字，PTY 停止输入在顶层，目
     autoDelete: true,
     deleteAfterDays: '3',
   });
-  const built = buildCreatePayload(draft, 'req-1', { options, nodeOs: 'linux' });
+  const built = buildCreatePayload(draft, 'req-1', {
+    options,
+    nodeOs: 'linux',
+    now: new Date('2026-12-08T00:00:00Z'),
+  });
   assert.equal(built.ok, true);
   assert.equal(built.payload.requestId, 'req-1');
   assert.equal(built.payload.mode, 'native');
