@@ -186,6 +186,13 @@ func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID st
 		if task.GetTaskId() != "" && task.GetPluginId() == plugin && task.GetAction() == taskAction(plugin, action) && task.GetRequestId() == requestID {
 			return task.GetTaskId(), nil
 		}
+	} else if plugin == Minecraft && action == MinecraftBedrockSubmit {
+		out := reply.GetOutput().AsMap()
+		task, _ := out["task"].(map[string]any)
+		id := wireString(task, "taskId")
+		if validID(id) && wireString(task, "pluginId") == plugin && wireString(task, "action") == MinecraftBedrockDeploy && wireString(task, "requestId") == requestID {
+			return id, nil
+		}
 	} else if plugin == Files && action == boundSubmit {
 		if id := reply.GetOutput().GetFields()["taskId"].GetStringValue(); id != "" {
 			return id, nil
@@ -245,6 +252,9 @@ func (s *Service) CancelTask(ctx context.Context, node, plugin, action, requestI
 }
 
 func taskAction(plugin, action string) string {
+	if plugin == Minecraft && action == MinecraftBedrockSubmit {
+		return MinecraftBedrockDeploy
+	}
 	if plugin == Steam {
 		switch action {
 		case "auth.begin":

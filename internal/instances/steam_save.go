@@ -39,8 +39,12 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		c, e := wire.Capabilities(ctx, row.NodeID)
 		canCreate := c.SteamCreate
 		waiting := "下载已完成，等待原节点、实例提供方或本地镜像恢复；未派发保存"
-		if op.Action == minecraftInstall {
+		if isMinecraftInstall(op.Action) {
 			canCreate = c.NativeCreate
+			if op.Action == minecraftBedrockInstall {
+				native := c.ByMode["native"]
+				canCreate = canCreate && native.ManagedStdin && native.SendCommand && native.GracefulStop
+			}
 			waiting = "Minecraft 文件已就绪，等待原节点和原生实例提供方恢复；未派发保存"
 			if op.Provider == instancewire.Docker {
 				canCreate = c.MinecraftDockerCreate
@@ -63,11 +67,11 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		out, err = wire.Call(ctx, row.NodeID, op.Provider, "instance.save", op.OperationID, in)
 		if err == nil {
 			snap, err = instancewire.DecodeSnapshot(op.Provider, out)
-			if minecraftRuntime != nil && err == nil && steamMatchesSaved(op, snap) {
+			if (minecraftRuntime != nil || op.Action == minecraftBedrockInstall) && err == nil && steamMatchesSaved(op, snap) {
 				snap, err = wire.Get(ctx, row.NodeID, op.Provider, op.RemoteID)
 			}
 		} else if instancewire.DefiniteRejection(err) {
-			if minecraftRuntime != nil {
+			if minecraftRuntime != nil || op.Action == minecraftBedrockInstall {
 				st := status.Convert(err)
 				text := st.Message()
 				if st.Code() == codes.AlreadyExists || strings.HasPrefix(text, "[MC_CREATE_ID_EXISTS]") || text == "createId 对应的实例已存在，未修改定义；请查询原实例" {
@@ -95,7 +99,7 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		}
 		return err
 	}
-	if op.Action == minecraftInstall {
+	if isMinecraftInstall(op.Action) {
 		return nil
 	}
 	return s.observeDockerPorts(ctx, Record{ID: row.InstanceID, NodeID: op.NodeID, Provider: op.Provider, RemoteID: op.RemoteID, Name: op.Name}, snap)
