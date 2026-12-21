@@ -482,7 +482,12 @@ func serveWeb(c *gin.Context, files fs.FS) {
 	}
 	extension := strings.ToLower(path.Ext(requested))
 	contentType := mime.TypeByExtension(extension)
-	if extension == ".map" {
+	// .js/.mjs/.map 显式固定 Content-Type，避免宿主系统（如 Windows 注册表或
+	// /etc/mime.types）覆盖 Go 标准库默认值导致 MIME 漂移（RFC 9239）。
+	switch extension {
+	case ".js", ".mjs":
+		contentType = "text/javascript; charset=utf-8"
+	case ".map":
 		contentType = "application/json; charset=utf-8"
 	}
 	if contentType == "" {

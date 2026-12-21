@@ -1316,6 +1316,7 @@ func TestStaticRoutesServeMFAssetsAndSPA(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":                  {Data: []byte("host")},
 		"assets/main.js":              {Data: []byte("main")},
+		"assets/chunk.mjs":            {Data: []byte("mjs")},
 		"remote/remoteEntry.js":       {Data: []byte("remote")},
 		"remote/assets/chunk.wasm":    {Data: []byte("wasm")},
 		"remote/assets/remote.css":    {Data: []byte("css")},
@@ -1337,6 +1338,7 @@ func TestStaticRoutesServeMFAssetsAndSPA(t *testing.T) {
 	}{
 		{path: "/", status: http.StatusOK, contentType: "text/html; charset=utf-8", cacheControl: "no-cache", body: "host"},
 		{path: "/assets/main.js", status: http.StatusOK, contentType: "text/javascript; charset=utf-8", cacheControl: "public, max-age=31536000, immutable", body: "main"},
+		{path: "/assets/chunk.mjs", status: http.StatusOK, contentType: "text/javascript; charset=utf-8", cacheControl: "public, max-age=31536000, immutable", body: "mjs"},
 		{path: "/remote/assets/chunk.wasm", status: http.StatusOK, contentType: "application/wasm", body: "wasm"},
 		{path: "/remote/assets/remote.css", status: http.StatusOK, contentType: "text/css; charset=utf-8", body: "css"},
 		{path: "/remote/assets/icon.woff2", status: http.StatusOK, contentType: "font/woff2", cacheControl: "public, max-age=31536000, immutable", body: "font2"},
