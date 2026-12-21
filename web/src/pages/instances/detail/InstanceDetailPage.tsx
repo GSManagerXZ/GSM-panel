@@ -740,6 +740,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                 存档管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
               </Button>
             ) : null}
+            {modsAction}
           </nav>
 
           <div className={styles.railActions}>
@@ -782,11 +783,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             >
               定时任务 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
-            {!isAdmin && modsAction}
           </div>
           {isAdmin ? (
             <div className={styles.railActions}>
-              {modsAction}
               {marketTag === undefined ? null : (
                 <Button
                   theme="borderless"
