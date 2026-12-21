@@ -18,9 +18,10 @@ import (
 )
 
 var (
-	ErrInvalid           = errors.New("环境管理参数无效")
-	ErrUnavailable       = errors.New("节点环境当前不可用")
-	ErrOperationNotFound = errors.New("未找到本账号在该节点当前登记下的原 JDK 安装操作")
+	ErrInvalid                      = errors.New("环境管理参数无效")
+	ErrUnavailable                  = errors.New("节点环境当前不可用")
+	ErrOperationNotFound            = errors.New("未找到本账号在该节点当前登记下的原 JDK 安装操作")
+	ErrEnvironmentOperationNotFound = errors.New("未找到本账号在该节点当前登记下的原环境操作")
 )
 
 type publicError struct {
@@ -102,16 +103,17 @@ func (s *Service) InstallJava(ctx context.Context, actor store.User, ip, node, i
 	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "java", Target: target.label()}, JDK: target, ViaMCP: viaMCP}, recheck)
 }
 
-func (s *Service) JavaInstallStatus(ctx context.Context, actor store.User, node, id string) (Operation, error) {
+// OperationStatus 只读返回原发起超级管理在该节点当前登记下的持久回执，不探测节点。
+func (s *Service) OperationStatus(ctx context.Context, actor store.User, node, id string) (Operation, error) {
 	if actor.Role != "admin" {
 		return Operation{}, store.ErrSessionNotFound
 	}
 	if !isUUID(id) {
-		return Operation{}, ErrOperationNotFound
+		return Operation{}, ErrEnvironmentOperationNotFound
 	}
 	row, err := s.db.OwnedCurrentEnvironmentOperation(ctx, node, id, actor.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Operation{}, ErrOperationNotFound
+		return Operation{}, ErrEnvironmentOperationNotFound
 	}
 	if err != nil {
 		return Operation{}, err
@@ -120,32 +122,43 @@ func (s *Service) JavaInstallStatus(ctx context.Context, actor store.User, node,
 	if err != nil {
 		return Operation{}, err
 	}
-	if op.Kind != "java" || op.Action != "" {
-		return Operation{}, ErrOperationNotFound
-	}
 	return op.Operation, nil
 }
 
-func (s *Service) UninstallJava(ctx context.Context, actor store.User, ip, node, id, environmentID string, recheck func() error) (Operation, error) {
+func (s *Service) JavaInstallStatus(ctx context.Context, actor store.User, node, id string) (Operation, error) {
+	op, err := s.OperationStatus(ctx, actor, node, id)
+	if errors.Is(err, ErrEnvironmentOperationNotFound) {
+		return Operation{}, ErrOperationNotFound
+	}
+	if err != nil {
+		return Operation{}, err
+	}
+	if op.Kind != "java" || op.Action != "" {
+		return Operation{}, ErrOperationNotFound
+	}
+	return op, nil
+}
+
+func (s *Service) UninstallJava(ctx context.Context, actor store.User, ip, node, id, environmentID string, viaMCP bool, recheck func() error) (Operation, error) {
 	if !isUUID(environmentID) {
 		return Operation{}, invalid("请提供要卸载的受管 JDK 编号")
 	}
-	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "java", Action: "remove", Target: environmentID}}, recheck)
+	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "java", Action: "remove", Target: environmentID}, ViaMCP: viaMCP}, recheck)
 }
 
-func (s *Service) InstallImage(ctx context.Context, actor store.User, ip, node, id, image string, update bool, recheck func() error) (Operation, error) {
+func (s *Service) InstallImage(ctx context.Context, actor store.User, ip, node, id, image string, update, viaMCP bool, recheck func() error) (Operation, error) {
 	action := ""
 	if update {
 		action = "update"
 	}
-	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "docker", Action: action, Target: image}}, recheck)
+	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "docker", Action: action, Target: image}, ViaMCP: viaMCP}, recheck)
 }
 
-func (s *Service) RemoveImage(ctx context.Context, actor store.User, ip, node, id, image, expectedID string, recheck func() error) (Operation, error) {
+func (s *Service) RemoveImage(ctx context.Context, actor store.User, ip, node, id, image, expectedID string, viaMCP bool, recheck func() error) (Operation, error) {
 	if !imageDigest.MatchString(expectedID) {
 		return Operation{}, invalid("请刷新并核对要卸载镜像的完整 ID")
 	}
-	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "docker", Action: "remove", Target: image}, ExpectedImageID: expectedID}, recheck)
+	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "docker", Action: "remove", Target: image}, ExpectedImageID: expectedID, ViaMCP: viaMCP}, recheck)
 }
 
 func (s *Service) operate(ctx context.Context, actor store.User, ip, node, id string, op operation, recheck func() error) (Operation, error) {

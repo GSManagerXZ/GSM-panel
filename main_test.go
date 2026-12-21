@@ -495,14 +495,15 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		"getMinecraftBedrockEnvironment", "getMinecraftBedrockCatalog", "deployMinecraftBedrockServer",
 		"getMinecraftMaintenance", "searchMinecraftMods", "getMinecraftModVersions", "installMinecraftMod", "getMinecraftMaintenanceOperation", "cancelMinecraftMaintenanceOperation",
 		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "getNodeJavaInstallOperation",
+		"getInstanceEvents", "saveInstanceEvents", "uninstallNodeJava", "installNodeDockerImage", "removeNodeDockerImage", "getNodeEnvironmentOperation",
 	} {
 		if !slices.Contains(tools, tool) {
-			t.Fatalf("游戏部署或实例日志工具缺失：%s", tool)
+			t.Fatalf("必需的 MCP 工具缺失：%s", tool)
 		}
 	}
 	for _, tool := range []string{
 		"login", "logout", "listAPIKeys", "createAPIKey", "revokeAPIKey", "getInstanceTerminal", "getInstanceResources", "streamTasks", "submitSystemUpgradeInspection",
-		"uninstallNodeJava", "installNodeDockerImage", "removeNodeDockerImage",
+		"downloadInstanceFileViaPanel", "uploadInstanceFileViaPanel",
 		"getStarDownloadKeyStatus", "setStarDownloadKey", "clearStarDownloadKey",
 		"getPanelNodeMode", "setPanelNodeMode", "getNodeResources", "getNodeResourceHistory",
 	} {
@@ -793,6 +794,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if entry, err := auditStore.Get(t.Context(), entries[0].ID, admin.ID); err != nil || entry.TargetID != "instance-op:"+operationID || entry.Transport != "mcp" {
 		t.Fatal("未审计原业务目标：", entry, err)
 	}
+	verifyInstanceEventsMCP(t, app, ordinaryUser.ID, ordinaryKey.Key, adminKey.Key, instance.NodeID, toolCall)
 	if _, err := data.RevokeAPIKey(ordinaryUser.ID, ordinaryKey.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -802,6 +804,95 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	protected.ServeHTTP(revoked, revokedRequest)
 	if revoked.Code != http.StatusUnauthorized {
 		t.Fatalf("撤销 API Key 后 MCP 仍可访问：状态=%d 正文=%s", revoked.Code, revoked.Body.String())
+	}
+}
+
+type eventMCPWire struct {
+	instances.Gateway
+	node, remote string
+	policy       any
+	saves        int
+}
+
+func (w *eventMCPWire) Capabilities(context.Context, string) (instancewire.Caps, error) {
+	return instancewire.Caps{ByMode: map[string]instancewire.ModeCaps{"native": {Events: true}}}, nil
+}
+
+func (w *eventMCPWire) Call(_ context.Context, node, provider, action, _ string, body map[string]any) (map[string]any, error) {
+	if node != w.node || provider != instancewire.Native || body["instanceId"] != w.remote {
+		return nil, fmt.Errorf("事件操作发到了错误的节点或实例")
+	}
+	switch action {
+	case "instance.events.get":
+	case "instance.events.save":
+		w.saves++
+		w.policy = body["events"]
+	default:
+		return nil, fmt.Errorf("意外的事件操作：%s", action)
+	}
+	return map[string]any{"instanceId": w.remote, "events": w.policy, "eventState": map[string]any{"circuitOpen": false}}, nil
+}
+
+func verifyInstanceEventsMCP(t *testing.T, app *server.Server, userID int64, key, adminKey, otherNode string, call func(string, string, map[string]any, int) map[string]any) {
+	t.Helper()
+	const node, id, remote = "events-node", "events-instance", "events-remote"
+	if node == otherNode {
+		t.Fatal("事件用例须使用另一个登记节点")
+	}
+	if err := app.Store.AddNode(t.Context(), store.Node{ID: node, Name: "事件节点"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r := instances.Record{ID: id, NodeID: node, Provider: instancewire.Native, RemoteID: remote, Name: "事件实例", Mode: "native", Version: 1, MemberIDs: []int64{userID}}
+	write := func() {
+		t.Helper()
+		encoded, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Store.SaveInstance(t.Context(), r.ID, r.NodeID, r.Provider, r.RemoteID, encoded); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	old := app.Instances
+	w := &eventMCPWire{node: node, remote: remote, policy: instances.EventPolicy{}}
+	app.Instances = instances.New(app.Store, w, app.Audit, app.Logger)
+	defer func() { app.Instances = old }()
+	path := map[string]string{"id": id}
+	read := map[string]any{"pathParams": path}
+	if got := call(key, "getInstanceEvents", read, 200); got["supported"] != true || got["version"] != float64(1) {
+		t.Fatal(got)
+	}
+	policy := instances.EventPolicy{CrashRestart: instances.CrashRestartPolicy{Enabled: true, Condition: "on_failure", DelaySeconds: 3, MaxRetries: 3, StableWindowSeconds: 60}}
+	save := map[string]any{"pathParams": path, "body": instances.EventsInput{Version: 1, Events: policy}}
+	if got := call(key, "saveInstanceEvents", save, 200); got["version"] != float64(2) {
+		t.Fatal(got)
+	}
+	call(key, "saveInstanceEvents", save, 409)
+	if got := call(adminKey, "getInstanceEvents", read, 200); got["version"] != float64(2) ||
+		got["events"].(map[string]any)["crashRestart"].(map[string]any)["enabled"] != true {
+		t.Fatal(got)
+	}
+	r.Version, r.MemberIDs = 2, nil
+	write()
+	call(key, "getInstanceEvents", read, 404)
+	save["body"] = instances.EventsInput{Version: 2, Events: policy}
+	call(key, "saveInstanceEvents", save, 404)
+	entries, err := app.Audit.List(t.Context(), userID, 0, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range entries {
+		if entry.Operation == "updateInstanceEvents" {
+			count++
+			if entry.Transport != "mcp" || entry.Outcome != "succeeded" {
+				t.Fatal(entry)
+			}
+		}
+	}
+	if count != 1 || w.saves != 1 {
+		t.Fatalf("事件只应有一次实际写入和一次审计：写入=%d 审计=%d", w.saves, count)
 	}
 }
 

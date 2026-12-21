@@ -170,8 +170,8 @@
     },
     "/api/v1/instances/{id}/events": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
-      "get": {"operationId":"getInstanceEvents","summary":"读取实例事件策略与运行状态","description":"超级管理或有效受配普通用户可读。节点或插件不支持时返回 supported=false 及原因，不视为错误。","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"实例事件策略与当前运行状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceEventsView"}}}},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}},
-      "put": {"operationId":"saveInstanceEvents","summary":"保存实例事件策略","description":"超级管理或有效受配普通用户可同源按版本保存；已到期实例禁止开启崩溃重启或自启动。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceEventsInput"}}}},"responses":{"200":{"description":"保存后的实例事件策略与运行状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceEventsView"}}}},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}}
+      "get": {"operationId":"getInstanceEvents","x-mcp-tool":"getInstanceEvents","summary":"读取实例事件策略与运行状态","description":"超级管理或有效受配普通用户可读。节点或插件不支持时返回 supported=false 及原因，不视为错误。","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"实例事件策略与当前运行状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceEventsView"}}}},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}},
+      "put": {"operationId":"saveInstanceEvents","x-mcp-tool":"saveInstanceEvents","summary":"保存实例事件策略","description":"超级管理或有效受配普通用户可按 getInstanceEvents 返回的版本保存；已到期实例禁止开启崩溃重启或自启动。回执不明时重读原实例策略及熔断状态，不自动重发。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceEventsInput"}}}},"responses":{"200":{"description":"保存后的实例事件策略与运行状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceEventsView"}}}},"401":{"$ref":"#/components/responses/SessionRequired"},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/instances/{id}/schedules": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
@@ -226,7 +226,7 @@
     },
     "/api/v1/instances/{id}/files/transfers": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"}],
-      "post":{"operationId":"issueInstanceFileTransfer","summary":"签发文件传输票据","description":"同源申请、单次 GET 或 PUT；按所属节点设置直连或经面板代理。默认不覆盖，仅用户确认替换且目标与预检版本一致时签发有条件的上传票据。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileTransferInput"}}}},"responses":{"201":{"description":"短期票据，不可缓存或重新使用","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileTicket"}}}},"default":{"$ref":"#/components/responses/Error"}}}
+      "post":{"operationId":"issueInstanceFileTransfer","summary":"签发文件传输票据","description":"申请单次 GET 或 PUT；按所属节点设置直连或经面板代理。MCP 签发的相对面板 URL 只用签发它的同一 API Key 在同一面板请求，绝对节点 URL 不附带面板凭据。默认不覆盖，仅用户确认替换且目标与预检版本一致时签发有条件的上传票据。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileTransferInput"}}}},"responses":{"201":{"description":"短期票据，不可缓存或重新使用","content":{"application/json":{"schema":{"$ref":"#/components/schemas/InstanceFileTicket"}}}},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/instances/{id}/files/transfers/{op}": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"},{"$ref":"#/components/parameters/InstanceFileReceiptPath"}],
@@ -234,8 +234,8 @@
     },
     "/api/v1/instances/{id}/files/transfers/{op}/content": {
       "parameters":[{"$ref":"#/components/parameters/InstancePath"},{"$ref":"#/components/parameters/InstanceFileReceiptPath"}],
-      "get":{"operationId":"downloadInstanceFileViaPanel","summary":"使用本会话单次代理票据下载文件","description":"仅适用于签票时启用代理的下载，不支持 Range；断线先核对原编号。","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"文件附件","content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}},"default":{"$ref":"#/components/responses/Error"}}},
-      "put":{"operationId":"uploadInstanceFileViaPanel","summary":"使用本会话单次代理票据上传文件","description":"仅适用于签票时启用代理的上传，要求同源，不覆盖已有文件；断线先核对原编号。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}},"responses":{"204":{"description":"节点确认已提交"},"default":{"$ref":"#/components/responses/Error"}}}
+      "get":{"operationId":"downloadInstanceFileViaPanel","summary":"使用原凭据与单次代理票据下载文件","description":"仅对签票时启用代理的下载有效。凭据必须是签票时的浏览器会话或 MCP 使用的同一 API Key；正文是独立 HTTP 流，不经 MCP JSON-RPC，不支持 Range。断线先核对原编号。","security":[{"sessionCookie":[]},{"apiKey":[]}],"responses":{"200":{"description":"文件附件","content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}},"default":{"$ref":"#/components/responses/Error"}}},
+      "put":{"operationId":"uploadInstanceFileViaPanel","summary":"使用原凭据与单次代理票据上传文件","description":"仅对签票时启用代理的上传有效。浏览器须同源并使用签票时的会话；MCP 客户端用签票时的同一 API Key 直接发送 HTTP 字节流。默认不覆盖，按原票据内的替换版本执行。断线先核对原编号。","security":[{"sessionCookie":[]},{"apiKey":[]}],"requestBody":{"required":true,"content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}},"responses":{"204":{"description":"节点确认已提交"},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/instance-operations/{op}": {
       "parameters":[{"name":"op","in":"path","required":true,"schema":{"type":"string"},"description":"变更成功受理时返回的原操作编号。"}],
@@ -320,15 +320,19 @@
     },
     "/api/v1/nodes/{nodeId}/environments/java/uninstall": {
       "parameters":[{"$ref":"#/components/parameters/NodePath"}],
-      "post":{"operationId":"uninstallNodeJava","summary":"提交卸载节点受管 JDK","description":"仅超级管理同源提交。节点核对受管归属、实例绑定和运行代次；不卸载系统 Java。相同请求号只对账。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/JavaUninstallInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
+      "post":{"operationId":"uninstallNodeJava","x-mcp-tool":"uninstallNodeJava","summary":"提交卸载节点受管 JDK","description":"仅超级管理同源提交。节点核对受管归属、实例绑定和运行代次；不卸载系统 Java。相同请求号只对账；回执不明时用 getNodeEnvironmentOperation 按原编号查询。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/JavaUninstallInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/nodes/{nodeId}/environments/docker/install": {
       "parameters":[{"$ref":"#/components/parameters/NodePath"}],
-      "post":{"operationId":"installNodeDockerImage","summary":"提交指定项目镜像的安装、本地核验或显式更新","description":"仅超级管理同源提交。更新需节点明确支持，且同一目标上的安装与更新互斥；不操作 Docker Engine 的安装，不停止、运行或重建容器。请求号不能用于切换动作。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DockerImageInstallInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
+      "post":{"operationId":"installNodeDockerImage","x-mcp-tool":"installNodeDockerImage","summary":"提交指定项目镜像的安装、本地核验或显式更新","description":"仅超级管理同源提交。更新需节点明确支持，且同一目标上的安装与更新互斥；不操作 Docker Engine 的安装，不停止、运行或重建容器。请求号不能用于切换动作；回执不明时用 getNodeEnvironmentOperation 按原编号查询。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DockerImageInstallInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/nodes/{nodeId}/environments/docker/remove": {
       "parameters":[{"$ref":"#/components/parameters/NodePath"}],
-      "post":{"operationId":"removeNodeDockerImage","summary":"提交卸载指定 Docker 项目镜像","description":"仅超级管理同源提交；请求绑定确认时的镜像 ID。只移除目标标签，不强制删除，不操作 Docker Engine、容器或卷。相同请求号只对账。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DockerImageRemoveInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
+      "post":{"operationId":"removeNodeDockerImage","x-mcp-tool":"removeNodeDockerImage","summary":"提交卸载指定 Docker 项目镜像","description":"仅超级管理同源提交；请求绑定确认时的镜像 ID。只移除目标标签，不强制删除，不操作 Docker Engine、容器或卷。相同请求号只对账；回执不明时用 getNodeEnvironmentOperation 按原编号查询。","security":[{"sessionCookie":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DockerImageRemoveInput"}}}},"responses":{"202":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
+    },
+    "/api/v1/nodes/{nodeId}/environments/operations/{operationId}": {
+      "parameters":[{"$ref":"#/components/parameters/NodePath"},{"name":"operationId","in":"path","required":true,"schema":{"type":"string","format":"uuid"},"description":"原环境操作的请求 UUID（即原 requestId）。"}],
+      "get":{"operationId":"getNodeEnvironmentOperation","x-mcp-tool":"getNodeEnvironmentOperation","summary":"读取原环境操作持久回执","description":"仅原发起超级管理可按当前节点登记和原 UUID 只读查询；覆盖 JDK 安装、卸载与项目镜像安装、核验、更新、卸载，不探测节点、不重发。JDK 安装仍可继续用 getNodeJavaInstallOperation 专查。","security":[{"sessionCookie":[]}],"responses":{"200":{"$ref":"#/components/responses/EnvironmentOperation"},"default":{"$ref":"#/components/responses/Error"}}}
     },
     "/api/v1/settings/star-download-key": {
       "get":{"operationId":"getStarDownloadKeyStatus","summary":"读取星辰加速 Key 的配置状态","description":"仅超级管理，只返回配置状态，不返回 Key。","security":[{"sessionCookie":[]}],"responses":{"200":{"$ref":"#/components/responses/StarDownloadKeyStatus"},"default":{"$ref":"#/components/responses/Error"}}},

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/instances"
+	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/time/rate"
 )
@@ -26,7 +28,7 @@ func (s *Server) UploadInstanceFileViaPanel(c *gin.Context, id, op string) {
 }
 
 func (s *Server) proxyInstanceFile(c *gin.Context, id, op string, upload bool) {
-	a, ok := s.instanceActor(c, false, upload)
+	a, ok := s.fileProxyActor(c, upload)
 	if !ok {
 		return
 	}
@@ -172,6 +174,38 @@ func (s *Server) proxyInstanceFile(c *gin.Context, id, op string, upload bool) {
 		// 固定长度已发送；客户端将短正文识别为中断，不再追加错误正文。
 		s.Logger.Warn("面板代理下载未完整发送，请核对原传输", "operation", op, "sent", written, "size", resp.ContentLength)
 	}
+}
+
+// fileProxyActor 只供两个文件代理正文端点使用。显式携带 Authorization 时只按同一 API Key 鉴权，
+// 不回落 Cookie，也不标记为进程内 MCP 调用；未携带时保持原有浏览器 Cookie 与同源校验。
+func (s *Server) fileProxyActor(c *gin.Context, upload bool) (instances.Actor, bool) {
+	values := c.Request.Header.Values("Authorization")
+	if len(values) == 0 {
+		return s.instanceActor(c, false, upload)
+	}
+	c.Header("Cache-Control", "no-store")
+	if len(values) != 1 {
+		writeError(c, http.StatusUnauthorized, "API Key 无效或已撤销")
+		return instances.Actor{}, false
+	}
+	u, ok := s.apiKey(c)
+	if !ok {
+		return instances.Actor{}, false
+	}
+	if s.Instances == nil {
+		writeError(c, http.StatusServiceUnavailable, "实例服务不可用，请稍后重试")
+		return instances.Actor{}, false
+	}
+	sessionID, err := s.Store.InstanceAPIKeyID(c.Request.Context(), bearerKey(values[0]), u.ID)
+	if errors.Is(err, store.ErrSessionNotFound) {
+		writeError(c, http.StatusUnauthorized, "API Key 无效或已撤销")
+		return instances.Actor{}, false
+	}
+	if err != nil {
+		writeError(c, http.StatusInternalServerError, "验证 API Key 失败，可重试")
+		return instances.Actor{}, false
+	}
+	return instances.Actor{User: u, SessionID: sessionID}, true
 }
 
 type fileProxyReader struct{ read func([]byte) (int, error) }

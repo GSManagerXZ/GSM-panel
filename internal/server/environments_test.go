@@ -55,10 +55,11 @@ func TestEnvironmentRESTPermissionsAndWriteOnlyKey(t *testing.T) {
 		}
 		return w
 	}
-	for _, path := range []string{p, a, b, a + "/java/catalog?provider=sponsor&major=21&channel=ga"} {
+	for _, path := range []string{p, a, b, a + "/java/catalog?provider=sponsor&major=21&channel=ga", a + "/operations/808a8e42-be10-439f-84e3-7d8d45e41a84"} {
 		request(http.MethodGet, path, "", "", "", 401)
 		request(http.MethodGet, path, f.userSession, "", "", 403)
 	}
+	request(http.MethodGet, a+"/operations/808a8e42-be10-439f-84e3-7d8d45e41a84", f.adminSession, "", "", 404)
 	request(http.MethodGet, "/api/v1/nodes/absent/environments", f.adminSession, "", "", 404)
 	const local = "http://example.com"
 	body := `{"key":"` + fixtureSecret + `"}`

@@ -8427,10 +8427,10 @@ type ServerInterface interface {
 	// GetInstanceFileTransfer 核对本人原传输状态
 	// (GET /api/v1/instances/{id}/files/transfers/{op})
 	GetInstanceFileTransfer(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
-	// DownloadInstanceFileViaPanel 使用本会话单次代理票据下载文件
+	// DownloadInstanceFileViaPanel 使用原凭据与单次代理票据下载文件
 	// (GET /api/v1/instances/{id}/files/transfers/{op}/content)
 	DownloadInstanceFileViaPanel(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
-	// UploadInstanceFileViaPanel 使用本会话单次代理票据上传文件
+	// UploadInstanceFileViaPanel 使用原凭据与单次代理票据上传文件
 	// (PUT /api/v1/instances/{id}/files/transfers/{op}/content)
 	UploadInstanceFileViaPanel(c *gin.Context, id InstancePath, op InstanceFileReceiptPath)
 	// CreateInstanceFileUploadBatch 登记实例上传批次
@@ -8562,6 +8562,9 @@ type ServerInterface interface {
 	// UninstallNodeJava 提交卸载节点受管 JDK
 	// (POST /api/v1/nodes/{nodeId}/environments/java/uninstall)
 	UninstallNodeJava(c *gin.Context, nodeId NodePath)
+	// GetNodeEnvironmentOperation 读取原环境操作持久回执
+	// (GET /api/v1/nodes/{nodeId}/environments/operations/{operationId})
+	GetNodeEnvironmentOperation(c *gin.Context, nodeId NodePath, operationId openapi_types.UUID)
 	// GetNodeFileDownloadSettings 读取该节点的普通用户文件下载限速
 	// (GET /api/v1/nodes/{nodeId}/file-download-settings)
 	GetNodeFileDownloadSettings(c *gin.Context, nodeId NodePath)
@@ -11328,6 +11331,40 @@ func (siw *ServerInterfaceWrapper) UninstallNodeJava(c *gin.Context) {
 	siw.Handler.UninstallNodeJava(c, nodeId)
 }
 
+// GetNodeEnvironmentOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeEnvironmentOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeEnvironmentOperation(c, nodeId, operationId)
+}
+
 // GetNodeFileDownloadSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetNodeFileDownloadSettings(c *gin.Context) {
 
@@ -12985,6 +13022,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/uninstall", wrapper.UninstallNodeJava)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/install", wrapper.InstallNodeDockerImage)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/remove", wrapper.RemoveNodeDockerImage)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments/operations/:operationId", wrapper.GetNodeEnvironmentOperation)
 	router.DELETE(options.BaseURL+"/api/v1/settings/star-download-key", wrapper.ClearStarDownloadKey)
 	router.GET(options.BaseURL+"/api/v1/settings/star-download-key", wrapper.GetStarDownloadKeyStatus)
 	router.PUT(options.BaseURL+"/api/v1/settings/star-download-key", wrapper.SetStarDownloadKey)

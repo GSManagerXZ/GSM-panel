@@ -210,7 +210,7 @@ func TestDockerInstallAfterPowerLossWaitsOrAllowsOfflineRelease(t *testing.T) {
 				}
 				return nil, status.Error(codes.Unimplemented, "unexpected action")
 			}
-			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, approved); err != nil || v.TaskID != task {
+			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, false, approved); err != nil || v.TaskID != task {
 				t.Fatal(v, err)
 			}
 			reads := 0
@@ -233,10 +233,10 @@ func TestDockerInstallAfterPowerLossWaitsOrAllowsOfflineRelease(t *testing.T) {
 				return row
 			}
 			reconcile()
-			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, approved); err != nil || v.Phase != "running" || v.TaskID != task {
+			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, false, approved); err != nil || v.Phase != "running" || v.TaskID != task {
 				t.Fatal(v, err)
 			}
-			if _, err := s.InstallImage(ctx, actor, "", a.node, second, image.ID, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+			if _, err := s.InstallImage(ctx, actor, "", a.node, second, image.ID, false, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 				t.Fatal("原安装仍在途时应防止重复安装：", err)
 			}
 			if manual {
@@ -257,10 +257,10 @@ func TestDockerInstallAfterPowerLossWaitsOrAllowsOfflineRelease(t *testing.T) {
 				}
 				reconcile()
 			}
-			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, approved); err != nil || v.Phase != "failed" || v.TaskID != task || len(submitted) != 1 {
+			if v, err := s.InstallImage(ctx, actor, "", a.node, first, image.ID, false, false, approved); err != nil || v.Phase != "failed" || v.TaskID != task || len(submitted) != 1 {
 				t.Fatal(v, submitted, err)
 			}
-			if v, err := s.InstallImage(ctx, actor, "", a.node, second, image.ID, false, approved); err != nil || v.ID != second || len(submitted) != 2 || submitted[1] != second {
+			if v, err := s.InstallImage(ctx, actor, "", a.node, second, image.ID, false, false, approved); err != nil || v.ID != second || len(submitted) != 2 || submitted[1] != second {
 				t.Fatal(v, submitted, err)
 			}
 		})
@@ -534,7 +534,7 @@ func TestEnvironmentDockerStatusAndExactReceipt(t *testing.T) {
 	if v, err := s.Read(ctx, a.node); err != nil || v.Docker == nil || !slices.Equal(v.Docker.Mirrors, []string{"https://mirror.test"}) || v.Docker.Images[1].Reference != pullReference || v.Docker.Images[1].Status != "missing" || len(v.Java.Installations) != 1 {
 		t.Fatalf("initial: %#v %v", v, err)
 	}
-	if _, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, false, approved); err != nil {
+	if _, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, false, false, approved); err != nil {
 		t.Fatal(err)
 	}
 	local = true
@@ -615,18 +615,18 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 			return nil, status.Error(codes.Unimplemented, "unexpected action")
 		}
 	}
-	if _, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, true, approved); !errors.Is(err, ErrUnavailable) {
+	if _, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, true, false, approved); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("旧节点不应降级为旧安装: %v", err)
 	}
 	pull := a.actions[1].Actions[2]
 	pull.InputSchema = fields(envProps(map[string]any{"reference": map[string]any{"type": "string"}, "update": map[string]any{"type": "boolean"}, "engineId": map[string]any{"type": "string"}}))
 	pull.OutputSchema = fields(envProps(map[string]any{"updated": map[string]any{"type": "boolean"}}))
-	if _, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, true, approved); !errors.Is(err, ErrInvalid) {
+	if _, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, true, false, approved); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("缺标签不应顺带安装: %v", err)
 	}
 	local = true
 	go func() {
-		v, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, true, approved)
+		v, err := s.InstallImage(ctx, actor, "", a.node, req, image.ID, true, false, approved)
 		if err == nil && (v.Action != "update" || v.TaskID != task) {
 			err = errors.New("未保留更新动作或任务编号")
 		}
@@ -639,11 +639,11 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 	case <-time.After(5 * time.Second):
 		t.Fatal("等待更新派发超时")
 	}
-	if v, err := other.InstallImage(ctx, actor, "", a.node, req, image.ID, true, approved); err != nil || v.Action != "update" {
+	if v, err := other.InstallImage(ctx, actor, "", a.node, req, image.ID, true, false, approved); err != nil || v.Action != "update" {
 		t.Errorf("相同更新请求应对账: %#v %v", v, err)
 	}
 	for _, id := range []string{req, uuid.NewString()} {
-		if _, err := other.InstallImage(ctx, actor, "", a.node, id, image.ID, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+		if _, err := other.InstallImage(ctx, actor, "", a.node, id, image.ID, false, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 			t.Errorf("安装和更新争用同一个目标: %v", err)
 		}
 	}
@@ -664,7 +664,7 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 		if err := s.reconcile(ctx, row); err != nil {
 			t.Fatal(err)
 		}
-		v, err := other.InstallImage(ctx, actor, "", a.node, req, image.ID, true, approved)
+		v, err := other.InstallImage(ctx, actor, "", a.node, req, image.ID, true, false, approved)
 		if err != nil || v.Phase != step.phase || step.phase == "succeeded" && !strings.Contains(v.Message, "镜像 ID 未变化") {
 			t.Fatalf("终态核对: %#v %v", v, err)
 		}
@@ -693,7 +693,7 @@ func TestEnvironmentDockerUpdateClaimsInstallTargetAndVerifiesReceipt(t *testing
 		t.Fatalf("未核验已变化的镜像 ID: %#v", updated)
 	}
 	entries, err := s.audit.List(ctx, actor.ID, 0, 5)
-	if err != nil || !view.UpdateSupported || view.image(image.ID).Status != "installed" || submissions.Load() != 1 || len(entries) != 1 || entries[0].Operation != "updateDockerImage" || entries[0].Outcome != "success" {
+	if err != nil || !view.UpdateSupported || view.image(image.ID).Status != "installed" || submissions.Load() != 1 || len(entries) != 1 || entries[0].Operation != "updateDockerImage" || entries[0].Outcome != "success" || entries[0].Transport != "rest" {
 		t.Fatalf("更新核验与审计: %#v / %v / %v", view, entries, err)
 	}
 }

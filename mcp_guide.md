@@ -29,6 +29,7 @@
 | 实例与分配 | `listInstances`、`getInstance`、`createInstance`、`editInstance`、`setInstanceAssignment` | 先查面板实例编号、目标节点能力和目录；增改/分配仅超级管理。普通用户只读有效受配实例及有限字段。编辑带 `version`，只保存只影响下次启动；保存并重启须先确认保存，再停原代次。原生与 PTY 可按能力互切，不与 Docker 互转。分配带策略版本，受配人共用截止时间；到期自动彻底删除须显式设置，续期不自动开机。 |
 | 原生保存核对 | `reconcileInstanceEdit` | 仅超级管理，经用户授权后先用 `getInstanceOperation` 查原单，确认 `canReconcileEdit: true`；只传同一个 `pathParams.op`。`completed` 表示确认原保存已生效；`failed` 且 `editReconcileResult` 为 `notApplied` 才表示节点证明原保存未生效且占用已解除。无可信回执、旧 Runner 或配置版本不符时保留原单；断线先查原编号。操作不重发保存、不删目录、不自动开服。 |
 | 实例电源与删除 | `actOnInstancePower`、`actOnInstancePowerBatch`、`getInstancePowerBatch`、`getInstanceOperation`、`previewInstanceDeletion`、`deleteInstance` | 先读 `getInstance` 确认目标和运行代次。有效受配普通用户可操作电源；批次若有无权目标整批拒绝，受理后按原 `requestId` 查批次并逐项核对。停止不明先查原代次；重启须确认原代次退出，强停可能丢失未保存数据。创建/电源/删除按 `pathParams.op` 查原操作，`status: completed` 才完成；`failed` 看原因，`needsReview` 不重发。删除仅超管；预览确认模式和数据范围，等 `notBefore` 后用原 `token` 删除，版本/目标变化须重新预览。启动过的 Docker 实例只接受彻底删除模式。 |
+| 实例事件 | `getInstanceEvents`、`saveInstanceEvents` | 超管或有效受配用户，传原 `pathParams.id`。先读 `supported`、`version`、`events` 和 `eventState`；支持时按原版本提交完整策略 `{version, events, resetCircuit}`，只在明确要求时复位熔断。到期实例不能开启崩溃重启或自启动。保存冲突、断线或回执不明时重读同一实例和审计，不重复保存。 |
 | 计划任务 | `listInstanceSchedules`、`getInstanceSchedule`、`createInstanceSchedule`、`updateInstanceSchedule`、`deleteInstanceSchedule`、`listInstanceScheduleRuns` | 超管或有效受配用户先查动作资格，再确认目标、动作顺序、触发规则、IANA 时区及实际执行次数。修改或删除带原 `version`；读取计划不代表动作已执行，查原计划的运行记录。修改/删除不撤回已经派发的节点动作。 |
 | 终端、日志与指令 | `getInstanceLogs`、`getInstanceTerminalOutput`、`sendInstanceConsoleCommand` | 超管或有效受配用户可用，以节点能力和实际代次为准。普通原生读日志，PTY/Docker 读终端；写入前绑定 `runId`，`accepted` 仅表示收到。分页和输入规则见第 6 节。 |
 | 实例文件 | `checkInstanceFileAccess`、`listInstanceFiles`、`readInstanceFileText`、`submitInstanceFileOperation`、`getInstanceFileOperation`、`createInstanceFileUploadBatch`、`finishInstanceFileUploadBatch`、`issueInstanceFileTransfer`、`getInstanceFileTransfer` | 超管或有效受配用户须通过节点插件及目录授权。先读根取得 `scopeVersion`，同根浏览和操作时复用；写文本回送原 `revision`。批量操作和冲突处理见第 2.2 节。文件正文仍走单次 GET/PUT。 |
@@ -41,7 +42,7 @@
 | Steam 游戏 | `listGameDeploymentTypes`、`getSteamDeploymentCatalog`、`getSteamBranches`、`probeSteamDeployment`、`deploySteamGame`、`getSteamDeploymentOperation`、`maintainSteamGame` | 超级管理，按第 4 节操作。 |
 | Steam 清单更新 | `getSteamDeploymentCatalogStatus`、`updateSteamDeploymentCatalog` | 超级管理；查当前摘要后手动更新，只影响新部署，不绑定节点或自动开服。断线先查摘要和审计。 |
 | Steam 账号 | `listSteamAccounts`、`addSteamAccount`、`getSteamAuthOperation`、`respondSteamAuth`、`cancelSteamAuth`、`switchSteamAccount`、`deleteSteamAccount` | 超级管理，只用目标节点的账号编号。`addSteamAccount` 只交登录名与可选原账号，按原 `nodeId` + `operationId` 查挑战。密码、验证码请用户在网页提交；`respondSteamAuth` 仅适用于原任务当前一次性挑战的非持久凭据通道，普通 MCP 会话可能记录参数，不用它收集秘密。设备批准只在官方 App 完成，再查原操作。取消查同一原任务的终态；切换默认账号不改已部署实例；删除只清目标节点账号缓存，按原认证操作核对。 |
-| 节点环境 / 受管 JDK | `getNodeEnvironments`、`resolveNodeJavaCatalog`、`installNodeJava`、`getNodeJavaInstallOperation` | 超级管理，按第 3 节操作。 |
+| 节点环境与项目镜像 | `getNodeEnvironments`、`resolveNodeJavaCatalog`、`installNodeJava`、`getNodeJavaInstallOperation`、`uninstallNodeJava`、`installNodeDockerImage`、`removeNodeDockerImage`、`getNodeEnvironmentOperation` | 超级管理。先核对所选节点实际能力和清单。提交后按原节点及请求编号核对，按第 3 节操作。 |
 | Minecraft Java 与部署回执 | `getMinecraftEnvironment`、`getMinecraftCatalog`、`deployMinecraftGame`、`getMinecraftOperation` | 超级管理，Java 原生部署按第 5 节操作；最后一个工具也用来查原基岩版部署。 |
 | Minecraft 模组与插件 | `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions`、`installMinecraftMod`、`getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation` | 超级管理或该实例仍有效的受配用户；按实例游戏预设匹配，不要求原部署记录，没有默认版本时须传 `minecraftVersion`。按原登记查证，普通用户只可取消自己发起的安装。见第 5.1 节。 |
 | Minecraft Bedrock | `getMinecraftBedrockEnvironment`、`getMinecraftBedrockCatalog`、`deployMinecraftBedrockServer` | 仅超级管理，所选节点的官方当前稳定版；确认 EULA、独立空目录和服务器设置，查证沿用 Minecraft 部署回执工具，见第 5.2 节。 |
@@ -61,15 +62,25 @@
 2. `submitInstanceFileOperation` 提交 `{requestId,scopeVersion,action,items,preview:true}` 预检 `copy`、`move`、`extract` 或 `upload`。每批 1–64 个同类条目，`items` 内提供 `path` 及适用的 `target`、`format` 或 `kind`。解压目标可用空字符串表示文件窗口根目录。按同一实例和原 `requestId` 调 `getInstanceFileOperation`，检查 `conflicts` 和 `results`；预检完成不表示文件已写入。只对经用户确认且 `canReplace:true` 的冲突选 `replace`，否则选 `skip`；应用到整批也要逐条带回原目标数据，不发通配覆盖。
 3. 复制、移动或解压用新 `requestId`、相同 `items` 及 `decisions:[{index,path,revision,action}]` 提交，不再传 `preview`。`index` 从 0 开始，`path` 和 `revision` 均取自冲突回执。批量删除（须含 `kind`）和压缩可直接执行。按本次执行原号逐项查 `results`，区别 `completed`、`skipped`、`failed`、`needsReview`；已有部分成功也要如实报告。不确定时不自动重发。
 4. 上传预检的 `path` 就是上传目标，须标 `kind` 为文件或目录。目录阻挡需连同后代一起跳过。用 `createInstanceFileUploadBatch` 登记 `{requestId,scopeVersion,paths,directoryRequestIds}`，其中 `paths` 最多 100 个待上传文件；`directoryRequestIds` 是提前为每组目录准备操作生成的原号，可省略。旧节点只登记文件，沿用不覆盖上传。登记回执丢失时用 `getInstanceFileOperation` 查原批次号。
-5. 按从父到子准备目录，用登记过的目录操作号提交 `action:upload`、`batchId` 和目录 `items`，按原号核对逐项回执。每个待上传文件用 `issueInstanceFileTransfer` 携带 `batchId` 签票，只有用户明确替换的普通文件才传预检版本 `revision`。正文用短期票据做一次 PUT（下载用 GET）；代理路径须用签票所绑定的面板身份，节点直连时仅使用短期票据。没有适用的传输通道时请用户在网页操作。
+5. 按从父到子准备目录，用登记过的目录操作号提交 `action:upload`、`batchId` 和目录 `items`，按原号核对逐项回执。每个待上传文件用 `issueInstanceFileTransfer` 携带 `batchId` 签票，只有用户明确替换的普通文件才传预检版本 `revision`。按第 2.3 节发送正文。
 6. 结束子项提交时对原批次调用 `finishInstanceFileUploadBatch`。用 `getInstanceFileOperation` 查原批次和 `uploads`，有原传输号的文件用 `getInstanceFileTransfer` 核对。目录和文件有各自回执，任务中心显示一条汇总。断线按原号查证，避免因丢失响应而重新签票或传输。
 
-## 3. 在目标节点安装受管 JDK
+### 2.3 上传或下载文件正文
 
-1. `getNodeEnvironments` 用 `pathParams.nodeId`，读取 `body.java` 的可用性、目录、已安装环境，以及原登记的最近操作。核对平台和主版本；Docker 信息只是只读。`starKeyConfigured` 不代表专用通道在线验证。
+1. 用 `issueInstanceFileTransfer` 传目标实例 `pathParams.id` 和 `{direction, path, scopeVersion}`，`direction` 为 `upload` 或 `download`；批量和覆盖按第 2.2 节。保存 `body.id` 作为原传输编号。`201` 仅签票，按 `expiresAt` 及时使用。
+2. 上传发一次 HTTP `PUT`，正文是原始文件字节（`Content-Type: application/octet-stream`，提供实际 `Content-Length`）；下载发一次 HTTP `GET`，不传 `Range`，用文件流写盘。两者都不把字节、Base64 或本机路径交给 MCP 工具，不跟随重定向。
+3. 若 `body.url` 是 `/api/v1/instances/.../content`，以连接 MCP 的**同一面板地址**解析它，只在这次 HTTP 请求头使用签票的**同一把** `Authorization: Bearer <API_KEY>`；同账号的另一把 Key 或浏览器会话都不能代用。若 URL 是节点绝对地址，只使用该短期 URL，绝不发送面板凭据；证书校验失败不跳过、不自动改路。客户端不能安全发送该 HTTP 请求时，请用户从网页独立操作，不把 Key 粘贴到对话或命令历史。
+4. 上传查看 HTTP `204`，下载查看 HTTP `200` 并核对传输字节是否完整。用 `getInstanceFileTransfer` 传 `pathParams: {id, op}` 查询原票（`op` 为步骤 1 的 `body.id`）。断线、过期、响应不明或短读先核对原状态和目标，不自动续传、重签或重传。
+
+## 3. 在目标节点管理受管 JDK 和项目镜像
+
+1. `getNodeEnvironments` 用 `pathParams.nodeId`，读取 `body.java`、`body.docker` 的可用性和清单，以及原登记的最近操作。核对平台和版本；`starKeyConfigured` 不代表专用通道在线验证。
 2. 按节点目录选择发行源与通道：`sponsor`（星辰）、`adoptium`（Temurin）或 `azul`（Zulu），`ga` 或 `ea` 以实际支持为准。用 `resolveNodeJavaCatalog` 携同一 `pathParams.nodeId` 和 `query: {provider, major, channel}`；`available: true` 仅说明目标平台有匹配资产，不等于已下载或已就绪。
 3. 仅按用户确认的发行源、版本、通道提交 `installNodeJava`：同一 `pathParams.nodeId`，`body: {requestId, target: {provider, major, channel}}`。不提交任意下载 URL 或 Key，不更改系统默认 Java，也不替用户换源。202 仅受理。
-4. `getNodeJavaInstallOperation` 的 `pathParams` 同时传**原** `nodeId` 和 `operationId`（原 `requestId`）。仅查本人在该节点当前登记下的原 JDK 安装状态，不派发任务；404 不代表安全重试。`pending` / `running` 继续分段查看，`needsReview` 核对原任务，`failed` / `cancelled` 报告真实原因；`succeeded` 后再读节点环境，确认匹配已安装项为 `ready`，记下准确 `environmentId`。实际下载通道看 `downloadChannel` 和 `fallbackReason`，不猜用到了加速。
+4. `getNodeEnvironmentOperation` 的 `pathParams` 同时传**原** `nodeId` 和 `operationId`（原 `requestId`）；原 JDK 安装也可用 `getNodeJavaInstallOperation`。仅原发起超级管理可查该节点当前登记下的持久回执，不探测节点、不重发。404 不代表安全重试；`pending` / `running` 分段查看，`needsReview` 查原任务及实际清单，`failed` / `cancelled` 报告原因。JDK 安装 `succeeded` 后重读清单并核对 `ready` 与 `environmentId`；实际下载通道看 `downloadChannel` 和 `fallbackReason`。
+5. **卸载 JDK**：先确认目标 `environmentId`、解除实例绑定并核实使用该 JDK 的运行代次已退出，经用户确认后调用 `uninstallNodeJava`，传同一 `nodeId` 和 `body: {requestId, environmentId}`；不会卸载系统 Java。
+6. **安装、核验或更新镜像**：目标 Linux 节点的 Docker Engine 就绪后，从 `body.docker.images` 取项目条目的 `id`，作为 `installNodeDockerImage.body.imageId`，并传 `requestId`。省略 `update` 或使用 `false`：缺少则拉取，已存在则本地核验。仅当用户要求更新当前镜像且 `updateSupported: true` 时传 `update: true`。不接受任意镜像地址，不安装 Engine，不创建、停止或启动容器。
+7. **卸载项目镜像**：核对目标条目及其当前完整镜像 ID，经用户确认后调用 `removeNodeDockerImage`，传 `{requestId, imageId, expectedImageId}`；`imageId` 是项目条目的 `id`，`expectedImageId` 是条目当前的完整 `imageId`（`sha256:…`）。只移除目标标签，不强制删除。各维护动作继续按步骤 4 查原编号，确认终态后重读同一节点的清单再下结论。
 
 ## 4. Steam 部署与维护
 
@@ -77,7 +88,7 @@
 
 **仅在用户要求更新清单时：** 调用 `getSteamDeploymentCatalogStatus` 核对当前 `sha256`、`gameCount` 和 `onlineAllowed`。联系用户确认替换本地默认命令后，用 `updateSteamDeploymentCatalog` 提交 `body: {expectedSha256: <原 sha256>}`，不能传下载地址。新摘要表示清单已切换，相同表示内容不变。断线或 409 先重新读取状态，并用 `listAudit` / `getAudit` 核对 `updateSteamDeploymentCatalog` 的结果及目标内的原摘要和已发布摘要，不自动重发。失败保留原清单；如需回退，由面板管理员通过本机数据目录恢复上一份。清单更新不下载游戏、不改现有实例。
 
-1. 确认目标节点、游戏和实例名称。`getSteamDeploymentCatalog` 的 `query.nodeId` 必须是该节点；`ready: false` 则读 `blockers`。Windows 仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取清单。Linux 缺少 Steam 项目镜像时请管理员在目标节点「环境管理」准备；MCP 不拉取镜像。
+1. 确认目标节点、游戏和实例名称。`getSteamDeploymentCatalog` 的 `query.nodeId` 必须是该节点；`ready: false` 则读 `blockers`。Windows 仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取清单。Linux 缺少 Steam 项目镜像时按第 3 节在同一节点准备，核对成功后重读部署清单。
 2. 用清单的 `marketGameId`、`anonymous`、`startCommand`、`usesCommandLineFallback`、`launchWarning`、`networkModes` 和 `defaultNetworkMode` 确认配置及风险。省略或留空 `startCommand` 使用清单返回的默认命令；`usesCommandLineFallback: true` 时仍可部署，之后启动只显示提示并打开交互命令行，不表示游戏已开服。可填写已核实的实际命令或部署后通过 `getInstance` 和 `editInstance` 核对并修改，不猜参数。命令只用于最终实例，不经隐式 Shell，不改变 SteamCMD。匿名不适用则用 `listSteamAccounts` 核实目标节点可用账号，显式传 `login: {mode: "account", accountId}`。需要公开分支时用 `getSteamBranches`，在 `query` 传同一 `nodeId` 和 `appId` 只读查询。面板优先匿名读取 Steam 公开元数据，不可用时按节点能力回退到 SteamCMD；能查到分支不代表节点可切换，以 `supportsBetaBranch` 为准。收到 `fallback: "manual"` 时，只有确认节点支持指定分支才手填已知公开分支。不传私有分支密码。`deploySteamGame` 省略 `branch` 时使用默认主线。
 3. 用户确认目标独立目录和启动配置后调用 `deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory`、节点清单返回的 `catalogSha256` 及适用选项。HTTP 412 表示清单变化，刷新并重新核对，不能沿用旧启动命令；其他冲突沿用原操作回执核对流程。按目录约定使用宿主路径或文件视图；新部署的 Steam 游戏文件直接存入所选实例目录，旧实例保持原布局。Linux 依清单默认（单节点优先可用 Host，多节点有 Bridge 时默认 Bridge）；没有默认时显式选 `networkMode`，不可自动改成 Host。Windows 不传 Docker 网络字段。
 4. 用 `getSteamDeploymentOperation` 的 `pathParams.operationId` 查原 `requestId`。读 `progress.phase` 及可信字节数；Linux 首装下载后可能另行校验，不能把下载完或节点任务结束当成实例已创建。`pending` / `running` / `savingInstance` 继续查，`failed` / `cancelled` 报告原因，`needsReview` 不重发。仅在 `phase: "succeeded"` 并取得 `instanceId` 后确认停止态实例已登记。
@@ -94,7 +105,7 @@
 6. **分段查原操作。** `getMinecraftOperation` 的 `pathParams.operationId` 填原 `requestId`。202 仅受理；`pending` / `running` 看 `progress.phase` 的检查、解析、下载、校验、安装器、写入 EULA/配置等实际阶段，再等 `savingInstance` 核对保存，下载完不是成功。只有 `phase: "succeeded"` 且有 `instanceId`，才确认安装完成并创建了停止态实例；可用 `getInstance` 复核状态、模式和环境。`serverPropertiesPreserved: true` 须说明原配置保留；`failed` / `cancelled` 报告原原因，`needsReview` 只对账，不重新部署、不清理目录。
 7. **经授权启动并验证 Done。** 仅在用户要求开服时按第 6 节查电源原操作完成，再用 `getInstanceTerminalOutput` 读本次代次的 PTY 输出。确认同一代次的 Minecraft 完成启动提示，例如 `Done (...)! For help, type "help"`，才报告已就绪；`running`、上一代的 `Done`、空页、输出缺口或进度 100% 都不能代替。未看到时报告「已启动，尚未确认游戏就绪」或实际失败原因，不反复重启。
 
-`deployMinecraftGame` 复用双运行环境 REST 契约。`image` 分支只可使用目标 Linux 节点已经核实、匹配 `javaMajor` 且支持命令停机的项目镜像环境，按回执绑定 `engineId`、`expectedImageId` 和 `instance.mode: "docker"`，不能凭标签猜身份或自动切换。正常停机同样发送 `stop` 后回车。准备/更新/卸载镜像须在目标节点的面板环境管理完成；本节不把 Docker 镜像安装当作 MCP 能力。
+`deployMinecraftGame` 复用双运行环境 REST 契约。`image` 分支只可使用目标 Linux 节点已经核实、匹配 `javaMajor` 且支持命令停机的项目镜像环境，按回执绑定 `engineId`、`expectedImageId` 和 `instance.mode: "docker"`，不能凭标签猜身份或自动切换。正常停机同样发送 `stop` 后回车。按第 3 节在同一节点准备镜像，部署不会隐式拉取或更新镜像。
 
 ### 5.1 Minecraft Java：安装模组或插件
 
@@ -105,7 +116,7 @@
 
 ### 5.2 Minecraft Bedrock：首次部署
 
-1. `getMinecraftBedrockEnvironment` 的 `query.nodeId` 填已核实的目标节点。支持 Windows/Linux x86_64，需兼容的 Minecraft 部署插件及出站联网。`ready: false` 看 `blockers`。默认从 `modes` 选 PTY；用户明确要求 Linux Docker 时检查 `dockerImages`，两个镜像均可用时让用户选一个。没有可用项时可用 `getNodeEnvironments` 查看同节点状态，请管理员按 `dockerReason` 在网页「环境管理」安装或核验镜像后复查；保持镜像维护不通过 MCP。用同一 `nodeId` 调 `getMinecraftBedrockCatalog` 读取 Mojang 当前稳定版；换节点必须重查。
+1. `getMinecraftBedrockEnvironment` 的 `query.nodeId` 填已核实的目标节点。支持 Windows/Linux x86_64，需兼容的 Minecraft 部署插件及出站联网。`ready: false` 看 `blockers`。默认从 `modes` 选 PTY；用户明确要求 Linux Docker 时检查 `dockerImages`，两个镜像均可用时让用户选一个。没有可用项时可用 `getNodeEnvironments` 查看同节点状态，按 `dockerReason` 和第 3 节安装或核验镜像后复查。用同一 `nodeId` 调 `getMinecraftBedrockCatalog` 读取 Mojang 当前稳定版；换节点必须重查。
 2. 让用户阅读回执的官方 `eulaUrl` 并明确同意，确定目标节点上独占的新目录或空目录和服务器设置。`deployMinecraftBedrockServer` 一次提交 `body: {requestId, nodeId, instanceName, directory, serverVersion, acceptEula: true, settings}` 及适用的文件视图与代次。省略 `mode` 即 PTY；Docker 必须传 `mode: "docker"`、镜像的 `id` 作为 `imageId` 和完整 `imageId` 作为 `expectedImageId`。`settings` 传齐服务器名、世界名、模式、难度、人数、IPv4/IPv6 端口、`transport` 和四个布尔开关；不传自定义启动命令、库路径、JDK 或 Docker 配置。版本或镜像变化时重新查询，不自动替换用户的选择。
 3. 用 `getMinecraftOperation` 的 `pathParams.operationId` 查询首次提交的 `requestId`。`pending`、`running`、`savingInstance` 还未完成；只有 `succeeded` 且有 `instanceId` 才表示停止态实例已登记。`needsReview`、断线或查无可信回执时只核查原编号，不再下载或提交，保留目录。确认失败后先排除原因，不删除现有文件绕过冲突。只有用户另外要求开服时才走第 6 节，读取当前运行代次的实例日志核对实际就绪状态。
 
@@ -117,5 +128,5 @@
 
 ## 7. 不支持或不能推断的能力
 
-- 不用 MCP 登录、签发/撤销 API Key，或设置/清除星辰加速 Key。不提供上传离线包做预检、上传升级包正文、通用任务取消、实时 WebSocket 流、Docker Engine 安装、项目镜像安装/更新/卸载或受管 JDK 卸载。需要前述功能时依正式网页/本机安装入口操作，不用命令工具绕过；Steam 认证取消仅取消原认证任务。
+- 不用 MCP 登录、签发/撤销 API Key，或设置/清除星辰加速 Key。不提供上传离线包做预检、上传升级包正文、通用任务取消、实时 WebSocket 流或 Docker Engine 安装。需要前述功能时依正式网页/本机安装入口操作，不用命令工具绕过；Steam 认证取消仅取消原认证任务。
 - 工具存在不等于目标节点具有相应插件、目录授权、运行方式或权限。节点文件目录不能核实（例如 409）先检查插件、授权和原登记，不反复试探；未运行实例的停止拒绝也不是故障。节点未确认结果时，用原操作编号和实际状态核对，不用提交成功、下载字节或面板在线代替业务成功。

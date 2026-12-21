@@ -57,18 +57,18 @@ func TestEnvironmentUninstallJavaRequiresGuardAndConfirmsAbsence(t *testing.T) {
 			return nil, status.Error(codes.Unimplemented, "unexpected action")
 		}
 	}
-	if _, err := s.UninstallJava(ctx, actor, "", a.node, req, jdk, approved); !errors.Is(err, ErrUnavailable) {
+	if _, err := s.UninstallJava(ctx, actor, "", a.node, req, jdk, false, approved); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("旧插件不可提交: %v", err)
 	}
 	probe := ac("java.uninstallProbe", false, nil)
 	probe.OutputSchema = fields(envProps(map[string]any{"ready": map[string]any{"type": "boolean"}}))
 	a.actions[0].Actions = append(a.actions[0].Actions, probe, ac("java.uninstall", true, envProps(map[string]any{"environmentId": map[string]any{"type": "string", "format": "uuid"}})))
-	if _, err := s.UninstallJava(ctx, actor, "", a.node, req, jdk, approved); !errors.Is(err, ErrUnavailable) {
+	if _, err := s.UninstallJava(ctx, actor, "", a.node, req, jdk, false, approved); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("保护探测失败不可提交: %v", err)
 	}
 	ready = true
 	go func() {
-		v, err := s.UninstallJava(ctx, actor, "", a.node, req, jdk, approved)
+		v, err := s.UninstallJava(ctx, actor, "", a.node, req, jdk, false, approved)
 		if err == nil && (v.TaskID != task || v.TargetLabel != "Java 21.0.7+6") {
 			err = errors.New("未保留 JDK 的原任务和名称")
 		}
@@ -84,10 +84,10 @@ func TestEnvironmentUninstallJavaRequiresGuardAndConfirmsAbsence(t *testing.T) {
 	if _, err := other.InstallJava(ctx, actor, "", a.node, uuid.NewString(), target, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 		t.Errorf("同一发行项安装和卸载应互斥: %v", err)
 	}
-	if _, err := other.UninstallJava(ctx, actor, "", a.node, req, uuid.NewString(), approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+	if _, err := other.UninstallJava(ctx, actor, "", a.node, req, uuid.NewString(), false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 		t.Errorf("同一请求号不能换 JDK: %v", err)
 	}
-	if v, err := other.UninstallJava(ctx, actor, "", a.node, req, jdk, approved); err != nil || v.Action != "remove" || v.Phase != "pending" {
+	if v, err := other.UninstallJava(ctx, actor, "", a.node, req, jdk, false, approved); err != nil || v.Action != "remove" || v.Phase != "pending" {
 		t.Errorf("相同请求号只读取原操作: %#v %v", v, err)
 	}
 	close(released)
@@ -109,13 +109,13 @@ func TestEnvironmentUninstallJavaRequiresGuardAndConfirmsAbsence(t *testing.T) {
 		if err := s.reconcile(ctx, row); err != nil {
 			t.Fatal(err)
 		}
-		v, err := other.UninstallJava(ctx, actor, "", a.node, req, jdk, approved)
+		v, err := other.UninstallJava(ctx, actor, "", a.node, req, jdk, false, approved)
 		if err != nil || v.Phase != tc.phase {
 			t.Fatalf("未按实际清单核对: %#v %v", v, err)
 		}
 	}
 	entries, err := s.audit.List(ctx, actor.ID, 0, 5)
-	if err != nil || len(entries) != 1 || entries[0].Operation != "uninstallJavaJdk" || entries[0].Outcome != "success" || submits.Load() != 1 {
+	if err != nil || len(entries) != 1 || entries[0].Operation != "uninstallJavaJdk" || entries[0].Outcome != "success" || entries[0].Transport != "rest" || submits.Load() != 1 {
 		t.Fatalf("应只派发和审计一次: %v %v", entries, err)
 	}
 }
@@ -149,7 +149,7 @@ func TestEnvironmentRemoveImageBindsConfirmedIDAndRequiresCompleteList(t *testin
 		}
 	}
 	remove := func(id string) (Operation, error) {
-		return s.RemoveImage(ctx, actor, "", a.node, req, image.ID, id, approved)
+		return s.RemoveImage(ctx, actor, "", a.node, req, image.ID, id, false, approved)
 	}
 	if _, err := remove(expected); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("未声明卸载的旧节点不可提交: %v", err)
@@ -166,7 +166,7 @@ func TestEnvironmentRemoveImageBindsConfirmedIDAndRequiresCompleteList(t *testin
 	if _, err := remove(different); !errors.Is(err, store.ErrEnvironmentClaim) {
 		t.Fatalf("原请求不能换镜像 ID: %v", err)
 	}
-	if _, err := s.InstallImage(ctx, actor, "", a.node, uuid.NewString(), image.ID, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
+	if _, err := s.InstallImage(ctx, actor, "", a.node, uuid.NewString(), image.ID, false, false, approved); !errors.Is(err, store.ErrEnvironmentClaim) {
 		t.Fatalf("卸载和安装应锁定同一标签: %v", err)
 	}
 	out := map[string]any{"reference": image.Reference, "engineId": engine, "id": expected, "removed": true}
@@ -205,7 +205,7 @@ func TestEnvironmentRemoveImageBindsConfirmedIDAndRequiresCompleteList(t *testin
 		}
 	}
 	entries, err := s.audit.List(ctx, actor.ID, 0, 5)
-	if err != nil || len(entries) != 1 || entries[0].Operation != "removeDockerImage" || entries[0].Outcome != "success" || submits != 1 {
+	if err != nil || len(entries) != 1 || entries[0].Operation != "removeDockerImage" || entries[0].Outcome != "success" || entries[0].Transport != "rest" || submits != 1 {
 		t.Fatalf("应只派发和审计一次: %v %v", entries, err)
 	}
 }

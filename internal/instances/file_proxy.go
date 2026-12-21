@@ -8,7 +8,6 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
-	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
 type fileProxyTicket struct{ instancewire.FileTicket }
@@ -32,7 +31,8 @@ func (s *Service) rememberFileProxyTicket(op string, ticket instancewire.FileTic
 
 func (s *Service) ClaimFileProxy(ctx context.Context, a Actor, id, op, method string) (FileProxyClaim, error) {
 	var claim FileProxyClaim
-	if a.SessionID == "" || store.IsInstanceAPIKeyID(a.SessionID) {
+	// 浏览器会话行号和 API Key 行号互不通用；票据只能由签发时绑定的同一凭据消费。
+	if a.SessionID == "" {
 		return claim, ErrNotFound
 	}
 	r, err := s.readFileReceipt(ctx, op)

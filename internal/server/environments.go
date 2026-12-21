@@ -36,7 +36,7 @@ func (s *Server) environmentError(c *gin.Context, err error) {
 		writeError(c, 400, err.Error())
 	case errors.Is(err, environments.ErrUnavailable):
 		writeError(c, 503, err.Error())
-	case errors.Is(err, environments.ErrOperationNotFound):
+	case errors.Is(err, environments.ErrOperationNotFound), errors.Is(err, environments.ErrEnvironmentOperationNotFound):
 		writeError(c, 404, err.Error())
 	case errors.Is(err, store.ErrEnvironmentClaim), errors.Is(err, instancewire.ErrRegistrationChanged):
 		writeError(c, 409, err.Error())
@@ -112,13 +112,30 @@ func (s *Server) GetNodeJavaInstallOperation(c *gin.Context, id api.NodePath, op
 	c.JSON(http.StatusOK, out)
 }
 
+func (s *Server) GetNodeEnvironmentOperation(c *gin.Context, id api.NodePath, operationID openapi_types.UUID) {
+	u, ok := s.environmentAdmin(c, false)
+	if !ok {
+		return
+	}
+	out, err := s.Environments.OperationStatus(c.Request.Context(), u, id, operationID.String())
+	if err == nil {
+		err = s.recheckActor(c, u)()
+	}
+	if err != nil {
+		s.environmentError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
 func (s *Server) UninstallNodeJava(c *gin.Context, id api.NodePath) {
 	u, ok := s.environmentAdmin(c, true)
 	var in api.JavaUninstallInput
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.Environments.UninstallJava(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, in.EnvironmentId, s.recheckActor(c, u))
+	_, viaMCP := mcpPrincipal(c.Request.Context())
+	out, err := s.Environments.UninstallJava(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, in.EnvironmentId, viaMCP, s.recheckActor(c, u))
 	if err != nil {
 		s.environmentError(c, err)
 		return
@@ -132,7 +149,8 @@ func (s *Server) InstallNodeDockerImage(c *gin.Context, id api.NodePath) {
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.Environments.InstallImage(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, string(in.ImageId), in.Update != nil && *in.Update, s.recheckActor(c, u))
+	_, viaMCP := mcpPrincipal(c.Request.Context())
+	out, err := s.Environments.InstallImage(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, string(in.ImageId), in.Update != nil && *in.Update, viaMCP, s.recheckActor(c, u))
 	if err != nil {
 		s.environmentError(c, err)
 		return
@@ -146,7 +164,8 @@ func (s *Server) RemoveNodeDockerImage(c *gin.Context, id api.NodePath) {
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.Environments.RemoveImage(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, string(in.ImageId), in.ExpectedImageId, s.recheckActor(c, u))
+	_, viaMCP := mcpPrincipal(c.Request.Context())
+	out, err := s.Environments.RemoveImage(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, string(in.ImageId), in.ExpectedImageId, viaMCP, s.recheckActor(c, u))
 	if err != nil {
 		s.environmentError(c, err)
 		return
