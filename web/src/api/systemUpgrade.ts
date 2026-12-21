@@ -588,7 +588,7 @@ export function uploadInspection(
           reject(
             sentBytes > 0
               ? uncertainReceipt(
-                  '上传连接中断，面板可能已经收到部分或全部内容。请先在异步任务中核对，再决定是否重新上传；页面不会自动重传。',
+                  '上传连接中断，面板可能已经收到部分或全部内容。请先在异步任务中核对，再决定是否重新上传；页面重传需手动操作。',
                   0,
                 )
               : new InspectionUploadError(
@@ -605,7 +605,7 @@ export function uploadInspection(
           settle(() => {
             reject(
               uncertainReceipt(
-                '面板已接收上传，但返回的回执缺少预检编号或任务编号。请先在异步任务中核对，不要直接重新上传；页面不会自动重传。',
+                '面板已接收上传，但返回的回执缺少预检编号或任务编号。请先在异步任务中核对，不要直接重新上传；页面重传需手动操作。',
                 status,
               ),
             );
@@ -640,7 +640,7 @@ export function uploadInspection(
         reject(
           sentBytes > 0
             ? uncertainReceipt(
-                '上传连接中断，面板可能已经收到部分或全部内容。请先在异步任务中核对，再决定是否重新上传；页面不会自动重传。',
+                '上传连接中断，面板可能已经收到部分或全部内容。请先在异步任务中核对，再决定是否重新上传；页面重传需手动操作。',
                 0,
               )
             : new InspectionUploadError(
@@ -699,7 +699,7 @@ function toApplyError(error: ApiError): PanelApplyError {
 
 /**
  * 确认应用面板自升级：同源 Cookie、无请求体。
- * 不自动重发；失败时按 outcome 区分「明确未受理」与「可能已受理」。
+ * 重发需手动操作；失败时按 outcome 区分「明确未受理」与「可能已受理」。
  */
 export function applyPanelUpgrade(inspectionID: string): Promise<PanelUpgradeApplication> {
   return requestJson<unknown>(applyPath(inspectionID), { method: 'POST' }).then(
@@ -764,7 +764,7 @@ export async function getNodeTargets(
 
 /**
  * 创建节点升级/安装批次。同一 confirmationId + 相同参数重试时后端返回原批次，
- * 因此这里不自动重试；调用方按 outcome 决定是否保留本地确认记录。
+ * 因此这里重试需手动操作；调用方按 outcome 决定是否保留本地确认记录。
  * 请求体由 nodeApplicationPayload 生成：单选沿用 componentId/installNodeIds，
  * 多选只提交 componentIds 与逐节点首装组件。
  */
@@ -831,7 +831,7 @@ function toNodeTicketError(error: ApiError): NodeUploadTicketError {
 
 /**
  * 为指定节点领取一次性上传票据。只对用户选择且尚未领票的节点调用；
- * 失败后不自动重试，避免在票据状态不明时重复签发。
+ * 失败后重试需手动操作，避免在票据状态不明时重复签发。
  */
 export async function createNodeUploadTicket(
   batchID: string,
@@ -842,7 +842,7 @@ export async function createNodeUploadTicket(
     const parsed = parseNodeUploadTicket(await requestJson<unknown>(path, { method: 'POST' }));
     if (parsed === undefined) {
       throw new NodeUploadTicketError(
-        '面板返回的上传票据不完整或上传方式无法识别，未开始传输。请刷新批次核对，不会自动重新签票。',
+        '面板返回的上传票据不完整或上传方式无法识别，未开始传输。请刷新批次核对，重新签票需手动操作。',
         { status: 200, outcome: 'uncertain' },
       );
     }
@@ -855,7 +855,7 @@ export async function createNodeUploadTicket(
       throw toNodeTicketError(error);
     }
     throw new NodeUploadTicketError(
-      `领取节点上传票据失败：${error instanceof Error ? error.message : String(error)}。票据可能已经签发，请刷新批次核对，不会自动重新签票。`,
+      `领取节点上传票据失败：${error instanceof Error ? error.message : String(error)}。票据可能已经签发，请刷新批次核对，重新签票需手动操作。`,
       { status: 0, outcome: 'uncertain' },
     );
   }
@@ -863,7 +863,7 @@ export async function createNodeUploadTicket(
 
 /**
  * 通知面板本次传输结束。服务端会自行核对存档与摘要，浏览器通知不是成功证据；
- * 该调用只发一次，失败后不自动重发。
+ * 该调用只发一次，失败后重发需手动操作。
  */
 export async function markNodeUploaded(batchID: string, nodeID: string): Promise<NodeApplicationBatch> {
   const path = nodeUploadedPath(batchID, nodeID);
@@ -925,7 +925,7 @@ function toReleaseSubmitError(error: ApiError): ReleaseSubmitError {
 
 /**
  * 提交完整发行包升级。调用方必须先落盘确认编号：同一编号再次提交会被后端当成同一次确认，
- * 因此这里不自动重试，失败时按 outcome 区分「明确未受理」与「可能已受理」。
+ * 因此这里重试需手动操作，失败时按 outcome 区分「明确未受理」与「可能已受理」。
  */
 export async function submitRelease(
   inspectionID: string,

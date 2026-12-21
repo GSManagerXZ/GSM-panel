@@ -78,7 +78,7 @@ test('显示与影响文案：0 明确为不限速，非零带千分位，只作
   assert.match(fileDownloadLimitEffectText(2048), /上传/);
 });
 
-test('脏值与保存回执：未知时只读回核对，不自动重发', () => {
+test('脏值与保存回执：未知时只读回核对，重发需手动操作', () => {
   assert.equal(isFileDownloadLimitDirty(0, 1), true);
   assert.equal(isFileDownloadLimitDirty(1, 1), false);
   assert.equal(isFileDownloadLimitDirty(1, undefined), false);

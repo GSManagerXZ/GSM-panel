@@ -608,7 +608,7 @@ export function resolveMinecraftRuntime(input: {
       key: '',
       explicit: false,
       requirement: matchesJava
-        ? `该节点与 Java ${javaMajor} 匹配的运行环境均未声明 Minecraft 部署所需的固定运行方式（受管 JDK 需支持原生 PTY 正常停机，项目镜像需支持 Docker 正常停机），本次不可部署；面板不会回退到普通原生。请更新节点插件或安装可用环境，或改选其他版本。`
+        ? `该节点与 Java ${javaMajor} 匹配的运行环境均未声明所需的固定运行方式，本次不可部署。请更新节点插件、安装可用环境或改选其他版本。`
         : `该节点没有与 Java ${javaMajor} 匹配的已装运行环境，本次不可部署；请先在「环境管理」安装对应 JDK 或官方 Java 多 JDK 镜像，或改选其他版本。`,
     };
   }
@@ -622,7 +622,7 @@ export function resolveMinecraftRuntime(input: {
       candidates,
       key: '',
       explicit: false,
-      requirement: `该节点有 ${candidates.length} 个可用于 Java ${javaMajor} 的运行环境；请显式选择其中一个，面板不会自动挑选。`,
+      requirement: `该节点有 ${candidates.length} 个可用于 Java ${javaMajor} 的运行环境；请手动选择一个。`,
     };
   }
   const mode = minecraftDefaultMode(chosen);
@@ -1296,14 +1296,14 @@ export function minecraftSubmitNotice(
         : {
             title: '部署已完成',
             tone: 'success',
-            text: `${name}部署已按节点回执确认完成（操作编号 ${id}，实例 ${instanceId}）；实例保持停止，不会自动启动。`,
+            text: `${name}部署已按节点回执确认完成（操作编号 ${id}，实例 ${instanceId}）；实例保持停止，需手动启动。`,
           };
     }
     default:
       return {
         title: '部署已受理，本表单不再重复提交',
         tone: 'info',
-        text: `已受理${name}的 Minecraft 部署（操作编号 ${id}）；受理不等于安装完成，请在下方「已提交操作」按原编号查看阶段与结果，关闭页面不会取消节点任务。`,
+        text: `已受理${name}的 Minecraft 部署（操作编号 ${id}）；受理不等于安装完成，请在下方「已提交操作」按原编号查看阶段与结果，关闭页面后节点任务继续运行。`,
       };
   }
 }
@@ -1314,7 +1314,7 @@ export const MINECRAFT_SERVER_PROPERTIES_NOTICE =
 
 /** 运行环境说明：只列节点已装且与当前版本所需 Java 匹配的项 */
 export const MINECRAFT_RUNTIME_NOTICE =
-  '只列出目标节点已安装、且声明可运行当前版本所需 Java 与固定运行方式的项：受管 JDK（环境管理的 UUID，固定原生 PTY）或官方 Java 多 JDK 镜像（固定 Docker）。面板不探测任意镜像或宿主路径，也不在多个可用项之间替你选择；未声明所需固定方式的环境不可部署，不会回退到普通原生。';
+  '只列出目标节点已安装、且可用于当前版本 Java 的运行环境：受管 JDK（原生 PTY）或官方 Java 多 JDK 镜像（Docker）。请手动选择其中一个。';
 
 /** 启动命令说明：留空=部署结果生成推荐命令，自定义命令不参与安装阶段 */
 export const MINECRAFT_COMMAND_NOTICE =
@@ -1326,4 +1326,4 @@ export const MINECRAFT_FIXED_STOP_NOTICE =
 
 /** 端口映射说明：Bridge 默认按服务端端口同口 TCP，删除后即显式不发布 */
 export const MINECRAFT_DOCKER_PORT_NOTICE =
-  'Bridge 网络默认按服务端端口提供同口 TCP 映射；删除全部端口行表示显式不发布端口，节点不会自动补默认映射。host 主机网络不允许端口映射，切换后必须显式删除端口行才能提交。修改服务端端口时，只有未改动的单条默认 Bridge 映射会自动同步；手动配置、自动分配、带主机地址的映射与 host 网络需要自己保持端口一致。';
+  'Bridge 网络按服务端端口生成同口 TCP 映射；删除全部端口行表示不发布端口。host 主机网络不生成端口映射。修改服务端端口时，仅未改动的单条默认 Bridge 映射会自动同步，其余映射请手动保持一致。';

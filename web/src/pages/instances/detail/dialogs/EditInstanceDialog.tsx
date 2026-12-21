@@ -132,8 +132,8 @@ function nativeDraftsOf(config: InstanceConfig | undefined): NativeDrafts {
 /** 切换方向对应的「不会提交」说明；recordLogs 两种方式共享，不在其中 */
 function modeSwitchEffectText(target: NativeMode): string {
   return target === 'pty'
-    ? '启动命令、工作目录、实例名称、分配与游戏预设保持不变。资源限额、CPU 核心绑定与受管 stdin 属于普通进程，切换后不适用，保存时不提交；本次窗口内切回普通进程仍保留已填内容。'
-    : '启动命令、工作目录、实例名称、分配与游戏预设保持不变。终端行列不会作为普通进程设置提交；停止命令不提交给普通进程。';
+    ? '启动命令、工作目录、实例名称、分配与游戏预设保持不变；资源限额、CPU 绑定与受管 stdin 仅适用于普通进程。'
+    : '启动命令、工作目录、实例名称、分配与游戏预设保持不变；PTY 的终端行列与停止命令对普通进程不适用。';
 }
 
 /**
@@ -215,7 +215,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
   const savedLimits = config?.mode === 'native' ? config.limits : undefined;
   const limitsUnsupportedReason =
     targetNativeMode === 'native' && features.limits !== true && savedLimits !== undefined
-      ? '当前节点未声明普通进程的资源限额能力（可能为旧 Runner）：本表单只回显已保存的限额，不能新增、修改或清空。已保存的值会随完整配置原样提交；旧 Runner 不接受这些值时整份保存会被拒绝，并显示节点返回的原因。更新节点插件并重新打开本窗口后可修改。'
+      ? '当前节点未声明资源限额能力；已保存的限额仅回显，更新节点插件后可修改。'
       : undefined;
   const running = isRunningState(instance.state);
   const pty = targetMode === 'pty';
@@ -665,7 +665,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       onClose();
     } catch (error: unknown) {
       setFailure(
-        `保存游戏预设未完成：${messageOf(error)}。该接口只更新面板元数据；版本已变化或接口不可用时不会改动实例，可核对版本后重试。`,
+        `保存游戏预设未完成：${messageOf(error)}。可核对版本后重试。`,
       );
     } finally {
       setSubmitting(null);
@@ -734,7 +734,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       {running ? (
         <InlineNotice
           type="warning"
-          description="实例正在运行：运行方式与启动参数都在下次运行生效，当前代次仍按原方式、原终端与原停机方式运行。停止命令保存后用于下一次正常停机。只有「保存并重启」会在保存成功后正常停止原运行，再按新配置启动新代次。"
+          description="实例正在运行：新配置在下次运行生效；「保存并重启」会在保存成功后重启实例。"
         />
       ) : null}
 
@@ -761,12 +761,12 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       {presetDiff.presetOnly ? (
         <InlineNotice
           type="info"
-          description="只修改了游戏预设：保存只更新面板元数据，不写节点配置、不改节点 revision，也不重启实例。运行参数、工作目录与停止命令都没有改动。"
+          description="已保存游戏预设，仅更新面板元数据。"
         />
       ) : presetDiff.presetChanged ? (
         <InlineNotice
           type="info"
-          description="本次同时修改了游戏预设与运行参数：预设仍只更新面板元数据，运行参数按原保存与重启契约处理。"
+          description="已同时保存游戏预设与运行参数。"
         />
       ) : null}
 
@@ -1056,7 +1056,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
                       ? {}
                       : {
                           unsupportedReason:
-                            '当前节点未声明 CPU 核心绑定能力（可能为旧 Runner）：本表单不提供该设置，已保存的绑定不可修改。更新节点插件并重新打开本窗口后可设置。',
+                            '当前节点未声明 CPU 核心绑定能力；更新节点插件后可修改。',
                         }),
                   }
             }
@@ -1133,7 +1133,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
           />
           <p className={styles.fieldHint} id="edit-stopinput-help">
             {docker
-              ? '正常停机时发送到原容器主进程终端；超时不会自动强制停止。留空使用 Docker 原停止方式。'
+              ? '正常停机时发送到原容器主进程终端；超时需手动强制停止。留空使用 Docker 原停止方式。'
               : '正常停机时发送到原 PTY；留空时手动停止会强制结束，重启等操作仍按正常停止流程处理。'}
             保存后在下一次正常停机生效。{docker ? '无需重建容器。' : ''}
             发送时单独一行的 ^C 转为 Ctrl+C 控制码（不补回车），其余行的换行转为回车并在末尾补回车，行内的 ^C 不转换；
@@ -1168,8 +1168,8 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
           {instance.mode === 'pty' || retainedStopBytes > 0 ? (
             <p className={styles.fieldHint}>
               {retainedStopBytes > 0
-                ? `本窗口的停止命令不会保存或提交给普通进程。已保存的原命令（${retainedStopBytes} 字节）会保留，只在实际运行方式为 PTY 时用于正常停机，包括保存并重启时先停原 PTY。`
-                : '普通进程不使用停止命令，本窗口的停止命令不会保存或提交。'}
+                ? `普通进程不使用停止命令；已保存的原命令（${retainedStopBytes} 字节）保留，仅在 PTY 下生效。`
+                : '普通进程不使用停止命令。'}
             </p>
           ) : null}
         </div>

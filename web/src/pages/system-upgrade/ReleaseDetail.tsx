@@ -198,7 +198,7 @@ export function ReleaseDetail({
       }
       if (error instanceof ApiError && error.status === 404) {
         setLoadError(
-          `没有该确认编号的升级记录：${confirmationId}。可能已过期或不属于当前账号；如需继续，请重新上传发行包再确认，不要重复提交原选择。`,
+          `没有该确认编号的升级记录：${confirmationId}。记录可能已过期或不属于当前账号；如需继续，请重新上传发行包。`,
         );
       } else {
         setLoadError(messageOf(error));
@@ -265,7 +265,7 @@ export function ReleaseDetail({
             setUploadState(key, {
               phase: 'issue',
               title: '阶段缺少批次编号',
-              message: '服务端回执没有给出该节点的批次编号，页面无法领取上传票据。请按原确认编号核对。',
+              message: '服务端回执未给出该节点的批次编号，请按原确认编号核对。',
               tone: 'danger',
             });
             // 只锁这一步；其它节点照常上传
@@ -283,7 +283,7 @@ export function ReleaseDetail({
             // 所有阶段共用同一份文件：切片都对不上时继续上传没有意义，整体停下并等重新选择原包
             haltAll(
               'archive',
-              '所选文件无法按本次记录取出原签名子包，已停止后续上传。请重新选择本次预检上传的完整发行包。',
+              '无法从所选文件取出原签名子包，请重新选择本次预检的完整发行包。',
             );
             break;
           }
@@ -310,7 +310,7 @@ export function ReleaseDetail({
               title: sessionFailed ? '登录会话或权限已失效' : '该节点领取上传票据失败',
               message: sessionFailed
                 ? `${messageOf(error)} 已停止后续上传；请重新登录后按原确认编号核对，不要重复提交。`
-                : `${messageOf(error)} 只影响该节点；其它尚未领票的节点会继续上传，本节点不会自动重新签票。`,
+                : `${messageOf(error)} 只影响该节点；其它已领票节点继续上传，本节点可重新领票后再试。`,
               tone: 'danger',
             });
             if (sessionFailed) {
@@ -375,7 +375,7 @@ export function ReleaseDetail({
             failure =
               failure ?? {
                 title: '通知面板核对失败',
-                message: `${messageOf(error)} 节点可能已收到内容；页面不会自动重传，请按原确认编号核对。`,
+                message: `${messageOf(error)} 节点可能已收到内容；页面重传需手动操作，请按原确认编号核对。`,
                 uncertain: true,
                 tone: 'warning',
               };
@@ -486,7 +486,7 @@ export function ReleaseDetail({
           hashAbortRef.current = null;
           if (normalizeSha256(digest) !== normalizeSha256(record.archiveSha256)) {
             setHashPhase('error');
-            setHashError('所选文件的 SHA-256 与本次升级记录不一致。请重新选择本次预检上传的那份完整发行包。');
+            setHashError('所选文件的 SHA-256 与升级记录不一致。请重新选择本次预检的完整发行包。');
             return;
           }
           setHashPhase('ready');
@@ -613,7 +613,7 @@ export function ReleaseDetail({
           <div className={styles.inlineAlertBody}>
             <span className={styles.inlineAlertTitle}>本次确认结果待核对</span>
             <p className={styles.inlineAlertText}>
-              {notice} 页面已按原确认编号读取回执，不会重复提交。
+              {notice} 页面已按原确认编号读取回执，仅提交一次。
             </p>
           </div>
         </div>
@@ -725,7 +725,7 @@ export function ReleaseDetail({
                     canUploadStep(step, Date.now()) ? (
                       <p className={styles.targetMessage}>
                         {readOnly
-                          ? '当前页面为只读（面板升级不可用），本页不会上传。请到可使用升级入口的环境处理。'
+                          ? '当前页面为只读，升级暂不可用。'
                           : file === null
                             ? '需要重新选择本次完整发行包后才会开始上传。'
                             : '等待本页上传原签名子包。'}
@@ -784,7 +784,7 @@ export function ReleaseDetail({
           <p className={styles.sectionHint}>
             {readOnly
               ? '面板交接未在本页显示。'
-              : '等待所有节点阶段成功或确证无需升级后，面板会自动交接并重启；本页不另发交接请求。'}
+              : '所有节点阶段成功或确证无需升级后，面板会自动交接并重启。'}
           </p>
         ) : (
           <div className={styles.targetList}>

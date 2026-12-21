@@ -552,7 +552,7 @@ test('P0 终态核对预算只算 PUT 之后：在途采样再多，结束后仍
   assert.equal(transport.calls.status.filter((call) => call.putSettled).length, 3);
   assert.equal(final.items[0].state, 'needsReview');
   assert.equal(final.items[0].ticketId, 't-1');
-  assert.match(final.items[0].message, /尚未确认完成.*已写入 90 B \/ 100 B.*原票据 t-1.*不会自动重传/);
+  assert.match(final.items[0].message, /尚未确认完成.*已写入 90 B \/ 100 B.*原票据 t-1.*重传需手动操作/);
   assert.equal(final.items[0].bytes, '90');
   assert.equal(transport.calls.puts.length, 1);
 });
@@ -658,7 +658,7 @@ test('P0 后台降频、回前台立即核对；查询暂时失败不终止在�
   assert.equal(failing.calls.status.filter((call) => call.putSettled).length, 3);
   assert.equal(final2.items[0].state, 'needsReview');
   assert.equal(final2.items[0].ticketId, 't-1');
-  assert.match(final2.items[0].message, /按原票据 t-1 查询失败：状态服务暂时不可用；不会自动重传/);
+  assert.match(final2.items[0].message, /按原票据 t-1 查询失败：状态服务暂时不可用；重传需手动操作/);
   assert.equal(failing.calls.puts.length, 1);
 });
 
@@ -850,7 +850,7 @@ test('P0 传输状态暂时返回 needsReview：在途不停止采样、不固�
   assert.equal(final3.items[0].state, 'needsReview');
   assert.equal(final3.items[0].ticketId, 't-1');
   assert.match(final3.items[0].message, /原票据 t-1 核对/);
-  assert.match(final3.items[0].message, /不会自动重传/);
+  assert.match(final3.items[0].message, /重传需手动操作/);
   assert.equal(neverVerified.calls.puts.length, 1);
   assert.equal(neverVerified.calls.tickets.length, 1);
 });

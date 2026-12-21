@@ -354,7 +354,7 @@ export function PluginConfigDialog({
           title: outcome.label,
           description:
             message === ''
-              ? '节点没有给出更多说明。当前输入保留在编辑器中；读取节点当前配置会丢弃本次输入。'
+              ? '节点未提供更多说明；读取节点当前配置会丢弃本次输入。'
               : `${message} 当前输入保留在编辑器中；读取节点当前配置会丢弃本次输入。`,
           reloadable: true,
         });
@@ -362,7 +362,7 @@ export function PluginConfigDialog({
         setSaveNotice({
           tone: 'warning',
           title: `保存回执未识别：${outcome.label}`,
-          description: '当前输入保留在编辑器中；请读取节点当前配置核对实际结果，页面不会自动重发保存。',
+          description: '当前输入保留在编辑器中；请读取节点当前配置核对结果后再保存。',
           reloadable: true,
         });
       }
@@ -619,7 +619,7 @@ export function PluginConfigDialog({
                         : savedSelfUpdate === false
                           ? '配置已保存为允许自身更新。'
                           : '当前无法核实节点是否支持该策略。'
-                    } 仍可在这里修改开关并保存插件配置，但保存回执不代表当前节点已支持或已生效。请稍后重新检测；不要仅据保存结果认为禁用已生效。`}
+                    } 仍可修改并保存插件配置；是否生效以重新检测为准。`}
                   />
                 ) : null}
 
@@ -636,15 +636,15 @@ export function PluginConfigDialog({
                     description={
                       linuxSupport === 'unsupported'
                         ? savedSelfUpdate === true
-                          ? '配置已保存为禁用自身更新（true），但当前节点组合不支持该能力，不能视为已生效。可以立即在此关闭并保存，以使用旧 helper 的兼容路径；升级 steam.deployment 及 Docker 相关组件后再重新开启。'
+                          ? '配置已保存为禁用自身更新（true），但当前节点组合不支持该能力。可关闭并保存以使用兼容路径；升级相关组件后再开启。'
                           : savedSelfUpdate === false
-                            ? '配置已保存为允许自身更新（false）。当前节点组合不支持开启禁用策略，可以保持关闭；升级后再重新开启。'
-                            : '当前节点组合不支持禁用自身更新。可以根据需要明确关闭开关并保存为 false，以使用旧 helper 兼容路径；升级后再重新开启。'
+                            ? '配置已保存为允许自身更新（false）。当前节点组合不支持禁用策略；升级后再开启。'
+                            : '当前节点组合不支持禁用自身更新；可关闭开关并保存以使用兼容路径。'
                         : savedSelfUpdate === false
-                          ? '保存为 false 只表示管理员选择允许自身更新，不证明当前 Docker helper 支持禁用策略。需要启用时可打开开关并保存，随后重新检测；若当前组合不支持，节点预检会提示升级。'
+                          ? '保存为 false 表示管理员选择允许自身更新；是否支持禁用策略以节点预检为准。'
                           : savedSelfUpdate === true
-                            ? '配置已保存为禁用自身更新（true），但当前节点预检未确认支持，尚不能确认实际生效。仍可关闭并保存；保存仅确认插件配置，是否生效以预检为准。'
-                            : '当前节点预检未提供禁用自更新的能力，可能是旧插件或尚未完成检测。仍可修改并保存插件配置，但保存回执不代表当前节点已支持或已生效。'
+                            ? '配置已保存为禁用自身更新（true），节点预检尚未确认支持；实际生效以预检为准。'
+                            : '节点预检未提供禁用自更新能力；可修改并保存插件配置，生效情况以重新检测为准。'
                     }
                   />
                 ) : null}
@@ -725,7 +725,7 @@ export function PluginConfigDialog({
             okText="放弃修改并关闭"
             okType="danger"
           >
-            <p>当前编辑内容与读取到的配置不同；关闭弹层会丢失这些内容，也不会自动保存或重发。</p>
+            <p>当前编辑内容与已读取配置不同；关闭弹层将丢失这些内容，请先保存。</p>
           </Modal>
 
           <div className={local.configActions}>

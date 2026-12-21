@@ -192,7 +192,7 @@ export function OnboardingStepDeploy({
   const handleSelectSteamGame = (game: SteamMarketGame) => {
     if (isPreview) {
       setPreviewNotice(
-        `演示预览：你选择了「${game.name}」（AppID ${game.appId}）。在真实模式下，这里会直接弹出正式部署确认窗并提交后台安装任务。`,
+        `演示预览：已选择「${game.name}」（AppID ${game.appId}）；真实模式会打开正式部署确认窗。`,
       );
       return;
     }
@@ -354,7 +354,7 @@ export function OnboardingStepDeploy({
               {filteredGames.length === 0 ? (
                 <Empty
                   title="没有匹配的 Steam 游戏"
-                  description="可以清空关键词或切换登录方式筛选，也可以前往完整「游戏部署」页更新游戏清单。"
+                  description="可清空关键词或切换登录方式筛选，也可前往「游戏部署」页更新清单。"
                 />
               ) : (
                 <div className={styles.gameGrid}>
@@ -461,7 +461,7 @@ export function OnboardingStepDeploy({
                 <InlineNotice
                   type="success"
                   title="Minecraft 运行环境已就绪"
-                  description={`已检测到可用运行环境：${mcRuntimeSummary.text}。选择下方你想要的服务端核心，点击按钮即可前往配置版本、内存与端口并开始安装。`}
+                  description={`运行环境已就绪：${mcRuntimeSummary.text}。选择下方核心，前往配置版本、内存与端口并开始安装。`}
                 />
               ) : null}
 
@@ -508,7 +508,7 @@ export function OnboardingStepDeploy({
                   onClick={() => {
                     if (isPreview) {
                       setPreviewNotice(
-                        `演示预览：你选择了 Minecraft（${selectedCore}）。在真实模式下将直接跳转到「游戏部署」页并自动选中节点「${node.name}」与 Minecraft 部署。`,
+                        `演示预览：已选择 Minecraft（${selectedCore}）；真实模式将跳转到「游戏部署」页并选中节点「${node.name}」。`,
                       );
                       return;
                     }

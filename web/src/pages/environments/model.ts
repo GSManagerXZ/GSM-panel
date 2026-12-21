@@ -293,7 +293,7 @@ export function catalogCheckView(
     return {
       known: true,
       available: false,
-      text: '当前节点没有匹配的 JDK 资产；换主版本、通道或发行方后再查询，不能安装。',
+      text: '当前节点没有匹配的 JDK 资产；请调整主版本、通道或发行方后重新查询。',
     };
   }
   const archive = (check.archive ?? '').trim();
@@ -343,7 +343,7 @@ export function javaInstallGate(input: JavaInstallGateInput): { allowed: boolean
   }
   const view = catalogCheckView(input.check, javaTargetKey(target));
   if (!view.known) {
-    return { allowed: false, reason: '先查询所选条目的实际可用性，预设不等于可安装。' };
+    return { allowed: false, reason: '请先查询所选条目的实际可用性。' };
   }
   if (!view.available) {
     return { allowed: false, reason: '所选条目在当前节点不可用；换一个版本后重新查询。' };
@@ -376,7 +376,7 @@ export function installationView(
       environmentId: id,
       ready: false,
       title: `不可用 · ${shortId(id)}`,
-      detail: '节点报告该项损坏或不可用，未提供完整版本信息；保留编号以便核对，实例不能选用。',
+      detail: '该项损坏或不可用；保留编号供核对，实例暂不可选用。',
       ...(installation.reason === undefined || installation.reason.trim() === '' ? {} : { reason: installation.reason }),
     };
   }
@@ -423,7 +423,7 @@ export function javaUninstallSupported(java: JavaEnvironment | undefined): boole
 export function javaUninstallReason(java: JavaEnvironment | undefined): string {
   const reason = (java?.uninstallReason ?? '').trim();
   return reason === ''
-    ? '当前节点没有声明可卸载受管 JDK；更新 java.runtime 插件后重新读取。'
+    ? '节点未声明卸载能力；更新 java.runtime 插件后重新读取。'
     : reason;
 }
 
@@ -547,7 +547,7 @@ export function javaUninstallGate(input: JavaUninstallGateInput): { allowed: boo
       allowed: false,
       reason:
         (input.blockingOperation.phase ?? '').trim() === 'needsReview'
-          ? '该 JDK 已有待核对的操作（结果不确定）；请先重新读取并核对原操作，不要重发。'
+          ? '该 JDK 有操作待核对；请重新读取并核对原操作。'
           : '该 JDK 已有进行中的环境操作；等待终态后再卸载。',
     };
   }
@@ -586,7 +586,7 @@ export function javaUninstallConfirmState(
   if (current === undefined) {
     return {
       stale: true,
-      reason: '该 JDK 已不在节点返回的安装清单中（可能已被移除）；请关闭弹窗并重新读取。',
+      reason: '该 JDK 已不在节点清单中；请关闭弹窗并重新读取。',
     };
   }
   if (current.state.trim() !== 'ready') {
@@ -633,7 +633,7 @@ export function imageActionMeta(image: ProjectDockerImage): ImageActionMeta {
         label: '已安装',
         kind: 'installed',
         disabled: true,
-        hint: '已按 Engine 结果核验准确标签与平台；不会自动更新 latest，也不会启动容器。',
+        hint: '已核验标签与平台；更新标签请手动操作，现有容器保持原状。',
       };
     default: {
       const raw = (image.status ?? '').trim();
@@ -674,7 +674,7 @@ export interface ImageRemoveMeta {
  * 没有完整镜像 ID 时不展示入口，避免用短 ID 或猜测目标提交。
  */
 export function imageRemoveMeta(image: ProjectDockerImage, removeSupported: boolean | undefined): ImageRemoveMeta {
-  const hint = '只移除本地当前标签；不删除其他标签、容器、卷或游戏数据，也不与外部 Docker CLI 并发修改。';
+  const hint = '只移除本地当前标签；其他标签、容器、卷与游戏数据保持不变。执行期间请勿用外部 Docker CLI 修改同一标签。';
   const found = image.status === 'installed' || image.status === 'tagPresent';
   return { visible: removeSupported === true && found && isCompleteImageId(image.imageId), hint };
 }
@@ -693,7 +693,7 @@ export function imageUpdateMeta(image: ProjectDockerImage, updateSupported: bool
   const found = image.status === 'installed' || image.status === 'tagPresent';
   const base =
     '经该 Engine 已配置的镜像源重新拉取同一标签，并核验 linux/amd64 与实际镜像 ID；' +
-    '仅拉取同标签镜像，不会停止、启动或重建任何现有容器，也不清理旧镜像。';
+    '仅拉取同标签镜像，现有容器保持原状，也不清理旧镜像。';
   if (updateSupported !== true || !found) {
     return { visible: false, hint: base };
   }
@@ -765,7 +765,7 @@ export function blockingDockerOperation(
 /** 占用原因：待核对不能按普通进行中处理，也不提示等待终态（它可能永远停在待核对） */
 export function dockerBlockingReason(operation: EnvironmentOperation): string {
   if ((operation.phase ?? '').trim() === 'needsReview') {
-    return '该镜像上一次操作待核对（结果不确定）；请先重新探测并核对原操作，不能改用安装、更新或卸载重发。';
+    return '该镜像有操作待核对；请先重新探测并核对原操作。';
   }
   return '该镜像已有进行中的操作；等待终态后再提交，避免重复派发。';
 }
@@ -798,8 +798,8 @@ export function dockerInstallGate(input: DockerGateInput): { allowed: boolean; r
       allowed: false,
       reason:
         input.docker?.updateSupported === true
-          ? '该镜像已核验为已安装；不会重复安装或自动更新标签，如需重新拉取同标签请使用「更新镜像」。'
-          : '该镜像已核验为已安装；不会重复安装或自动更新标签。',
+          ? '该镜像已安装；更新标签请使用「更新镜像」。'
+          : '该镜像已核验为已安装；安装一次，标签需手动更新。',
     };
   }
   if (action.kind === 'unknown') {
@@ -819,7 +819,7 @@ export function dockerUpdateGate(
   if (input.updateSupported !== true) {
     return {
       allowed: false,
-      reason: '当前节点没有声明可显式更新镜像；更新节点 Docker 插件后重新探测。',
+      reason: '节点未声明镜像更新能力；更新 Docker 插件后重新探测。',
     };
   }
   if (!imageUpdateMeta(input.image, input.updateSupported).visible) {
@@ -844,7 +844,7 @@ export function dockerRemoveGate(input: DockerRemoveGateInput): { allowed: boole
     return base;
   }
   if (input.removeSupported !== true) {
-    return { allowed: false, reason: '当前节点没有声明可移除项目镜像；更新节点 Docker 插件后重新探测。' };
+    return { allowed: false, reason: '节点未声明镜像移除能力；更新 Docker 插件后重新探测。' };
   }
   if (input.image.status !== 'installed' && input.image.status !== 'tagPresent') {
     return { allowed: false, reason: '本地还没有该标签，没有可移除的项目镜像。' };
@@ -862,7 +862,7 @@ export function dockerRemoveGate(input: DockerRemoveGateInput): { allowed: boole
     if ((input.image.imageId ?? '').trim().toLowerCase() !== input.expectedImageId.trim().toLowerCase()) {
       return {
         allowed: false,
-        reason: '镜像 ID 已变化（可能被外部修改或标签已重新指向）；请关闭弹窗并重新探测确认后再卸载。',
+        reason: '镜像 ID 已变化；请重新探测确认后再卸载。',
       };
     }
   }
@@ -899,14 +899,14 @@ export function dockerConfirmState(
   if (current === undefined) {
     return {
       stale: true,
-      reason: '该镜像已不在当前项目目录中（节点状态可能已变化）；请关闭弹窗并重新探测。',
+      reason: '该镜像已不在当前项目目录中；请关闭弹窗并重新探测。',
     };
   }
   if (current.status !== 'installed' && current.status !== 'tagPresent') {
     return {
       image: current,
       stale: true,
-      reason: '该标签已不在本地已找到的镜像中（可能已被清理）；请关闭弹窗并重新探测，不能继续提交更新。',
+      reason: '该标签已不在本地镜像中；请重新探测后再更新。',
     };
   }
   return { image: current, stale: false };
@@ -947,7 +947,7 @@ export function dockerRemoveConfirmState(
     return {
       expectedImageId,
       stale: true,
-      reason: '该镜像已不在当前项目目录中（节点状态可能已变化）；请关闭弹窗并重新探测。',
+      reason: '该镜像已不在当前项目目录中；请关闭弹窗并重新探测。',
     };
   }
   if (current.status !== 'installed' && current.status !== 'tagPresent') {
@@ -955,7 +955,7 @@ export function dockerRemoveConfirmState(
       image: current,
       expectedImageId,
       stale: true,
-      reason: '该标签已不在本地已找到的镜像中（可能已被清理）；请关闭弹窗并重新探测。',
+      reason: '该标签已不在本地镜像中；请关闭弹窗并重新探测。',
     };
   }
   const currentId = (current.imageId ?? '').trim().toLowerCase();
@@ -964,7 +964,7 @@ export function dockerRemoveConfirmState(
       image: current,
       expectedImageId,
       stale: true,
-      reason: '镜像 ID 已变化（可能被外部修改或标签已重新指向）；请关闭弹窗并重新探测确认后再卸载。',
+      reason: '镜像 ID 已变化；请重新探测确认后再卸载。',
     };
   }
   return { image: current, expectedImageId, stale: false };
@@ -1040,9 +1040,9 @@ export function blockingSteamcmdOperation(
 
 export function steamcmdBlockingReason(operation: EnvironmentOperation): string {
   if ((operation.phase ?? '').trim() === 'needsReview') {
-    return 'SteamCMD 上一次安装待核对（结果不确定）；请先刷新并核对原操作，不能直接重发。';
+    return 'SteamCMD 上一次安装待核对；请先刷新并核对原操作。';
   }
-  return 'SteamCMD 已有进行中的安装操作；等待原操作终态后再提交，避免重复派发。';
+  return 'SteamCMD 正在安装，请等待原操作结束。';
 }
 
 export interface SteamcmdInstallGateInput {
@@ -1068,17 +1068,17 @@ export function steamcmdInstallGate(input: SteamcmdInstallGateInput): { allowed:
   if (input.steamcmd === undefined) {
     return {
       allowed: false,
-      reason: '当前节点没有返回受管 SteamCMD 状态；保留原有目录配置与部署探测，本页不提供安装。',
+      reason: '当前节点未返回受管 SteamCMD 状态；保留原有目录配置与部署探测。',
     };
   }
   const state = typeof input.steamcmd.state === 'string' ? input.steamcmd.state.trim() : '';
   if (state === 'installed') {
-    return { allowed: false, reason: 'SteamCMD 已安装，不会重复安装。' };
+    return { allowed: false, reason: 'SteamCMD 已安装。' };
   }
   if (state === 'unavailable') {
     return {
       allowed: false,
-      reason: 'SteamCMD 当前暂不可用；请按节点给出的原因处理后重新读取，不能按缺失重装。',
+      reason: 'SteamCMD 当前不可用；请按节点原因处理后重新读取。',
     };
   }
   if (state !== 'missing') {
@@ -1092,7 +1092,7 @@ export function steamcmdInstallGate(input: SteamcmdInstallGateInput): { allowed:
     const reason = (action?.reason ?? '').trim();
     return {
       allowed: false,
-      reason: reason === '' ? '目标节点当前不允许安装 SteamCMD；请重新读取或升级节点插件后再试。' : reason,
+      reason: reason === '' ? '当前节点不允许安装 SteamCMD；请重新读取或升级节点插件后再试。' : reason,
     };
   }
   return { allowed: true };
@@ -1122,32 +1122,32 @@ export function steamcmdReceiptNotice(
     case 'running':
       return {
         tone: 'info',
-        text: `已受理 SteamCMD 安装（操作 ${id}）。由目标节点下载并发布到受管目录，不改系统 PATH、服务、手工配置或已有游戏；本页继续按原编号查询，不自动重发。`,
+        text: `已受理 SteamCMD 安装（操作 ${id}）。本页继续按原编号查询。`,
       };
     case 'succeeded':
       return {
         tone: 'success',
-        text: `SteamCMD 安装已完成（操作 ${id}）。本页正在刷新环境状态；部署前如仍需探测，沿用原流程。`,
+        text: `SteamCMD 安装已完成（操作 ${id}）。`,
       };
     case 'failed':
       return {
         tone: 'danger',
-        text: `SteamCMD 安装失败（操作 ${id}）：${detail === '' ? '节点未返回失败原因' : detail}。本次不会自动重发；请核对原操作，处理后重新提交。`,
+        text: `SteamCMD 安装失败（操作 ${id}）：${detail === '' ? '节点未返回失败原因' : detail}。请核对后重新提交。`,
       };
     case 'cancelled':
       return {
         tone: 'warning',
-        text: `SteamCMD 安装已取消（操作 ${id}）。本次不会自动重发；请核对原操作后再决定是否重新提交。`,
+        text: `SteamCMD 安装已取消（操作 ${id}）。请核对原操作后再决定是否重新提交。`,
       };
     case 'needsReview':
       return {
         tone: 'warning',
-        text: `SteamCMD 安装结果待核对（操作 ${id}）。节点没有给出确定结论；本页继续按原编号查询，请不要直接重发。`,
+        text: `SteamCMD 安装结果待核对（操作 ${id}）。请按原编号查询节点状态。`,
       };
     default:
       return {
         tone: 'warning',
-        text: `SteamCMD 安装回执阶段未识别（${phase === '' ? '未返回' : phase}，操作 ${id}）。请核对原操作，不会自动重发。`,
+        text: `SteamCMD 安装回执阶段未识别（${phase === '' ? '未返回' : phase}，操作 ${id}）。请核对原操作。`,
       };
   }
 }

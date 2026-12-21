@@ -32,7 +32,7 @@ export interface ForceCancelTaskModalProps {
 /**
  * 强制取消面板任务确认弹窗：
  * 点击「强制取消」后先阅读风险，显式确认问题由 Bug 引起，再由危险按钮提交一次。
- * 提交中禁止关闭与重复点击；失败保留任务并反馈；断线或 5xx 结果未知时先只读核对，不自动重发。
+ * 提交中禁止关闭与重复点击；失败保留任务并反馈；断线或 5xx 结果未知时先只读核对，重发需手动操作。
  */
 export function ForceCancelTaskModal({ task, onSubmit, onClose, onRecheck }: ForceCancelTaskModalProps) {
   const [confirmedBug, setConfirmedBug] = useState(false);
@@ -195,7 +195,7 @@ export function ForceCancelTaskModal({ task, onSubmit, onClose, onRecheck }: For
           <InlineNotice
             type="warning"
             title="仅用于已确认由 Bug 引起的问题"
-            description="只移除面板任务记录，不联动原业务或 Agent，且无法恢复；原操作可能继续执行，请到对应业务页面核对原回执。"
+            description="仅移除面板任务记录，原业务或 Agent 作业可能继续执行，请到对应业务页面核对。"
           />
 
           <dl className={styles.facts}>
@@ -236,13 +236,13 @@ export function ForceCancelTaskModal({ task, onSubmit, onClose, onRecheck }: For
                 <InlineNotice
                   type="danger"
                   title="移除失败，任务仍保留"
-                  description={`${feedback.message}。任务卡仍保留在列表中，面板不会自动重发；请确认原因后，重新勾选确认再手动提交。`}
+                  description={`${feedback.message}。任务卡仍保留在列表中，请确认原因后重新勾选并提交。`}
                 />
               ) : feedback.kind === 'present' ? (
                 <InlineNotice
                   type="warning"
                   title="已按原编号核对：任务仍存在"
-                  description={`只读查询确认任务 #${task.id} 仍在面板中，上次请求未生效，面板不会自动重发；如仍需移除，请重新勾选确认后手动提交。`}
+                  description={`只读查询确认任务 #${task.id} 仍在面板中；如需移除，请重新勾选确认后提交。`}
                 />
               ) : (
                 <InlineNotice
@@ -258,7 +258,7 @@ export function ForceCancelTaskModal({ task, onSubmit, onClose, onRecheck }: For
                     checking
                       ? `${feedback.message}。正在按原编号只读查询任务 #${task.id} 是否仍在面板中，不会重发移除请求。`
                       : feedback.checkFailed
-                        ? `${feedback.message}。按原编号的只读查询未确认结果，任务仍保留在当前列表；请稍后点击「按原编号核对」或等待实时同步，不要重复提交。`
+                        ? `${feedback.message}。结果尚未确认，任务仍保留在当前列表；请稍后点「按原编号核对」或等待实时同步。`
                         : `${feedback.message}。请按原编号核对任务 #${task.id} 的结果，不要重复提交。`
                   }
                 />

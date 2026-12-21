@@ -226,7 +226,8 @@ export function UsersPage() {
         title="用户管理"
         guideId="accounts-and-audit"
         badge={page === undefined ? null : <span className={styles.countBadge}>本页 {users.length} 个账号</span>}
-        description="账号只分「超级管理」与「普通用户」两个固定组；用户名前的 #编号 可直接填入「操作审计」的用户 ID 筛选。封禁或重置密码只作用于普通用户；封禁会同时撤销该账号的浏览器会话与 API Key，解禁不会恢复旧凭据。"
+        description="管理账号、角色与密码。"
+        help="角色固定为超级管理与普通用户。封禁会撤销该账号的会话与 API Key，解禁后需重新登录并签发。"
         actions={
           <>
             <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={refresh}>

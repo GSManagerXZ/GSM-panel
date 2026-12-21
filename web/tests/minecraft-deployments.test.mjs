@@ -475,8 +475,7 @@ test('运行环境：唯一候选自动选中，多个候选必须显式选择�
   assert.equal(noPty.mode, undefined);
   assert.equal(noPty.candidates.length, 0);
   assert.match(noPty.requirement ?? '', /不可部署/);
-  assert.match(noPty.requirement ?? '', /不会回退到普通原生/);
-  assert.match(noPty.requirement ?? '', /原生 PTY 正常停机/);
+  assert.match(noPty.requirement ?? '', /所需的固定运行方式/);
   // 没有 Docker 能力的项目镜像同样不回落
   const noDocker = resolveMinecraftRuntime({
     runtimes: [{ ...RUNTIME_IMAGE, modes: ['pty'] }],
@@ -486,7 +485,7 @@ test('运行环境：唯一候选自动选中，多个候选必须显式选择�
   assert.equal(noDocker.runtime, undefined);
   assert.equal(noDocker.mode, undefined);
   assert.match(noDocker.requirement ?? '', /不可部署/);
-  assert.match(noDocker.requirement ?? '', /Docker 正常停机/);
+  assert.match(noDocker.requirement ?? '', /所需的固定运行方式/);
 
   // 多个候选：不自动选择，必须显式
   const multiple = resolveMinecraftRuntime({
@@ -496,7 +495,7 @@ test('运行环境：唯一候选自动选中，多个候选必须显式选择�
   });
   assert.equal(multiple.runtime, undefined);
   assert.equal(multiple.key, '');
-  assert.match(multiple.requirement ?? '', /请显式选择/);
+  assert.match(multiple.requirement ?? '', /请手动选择一个/);
   assert.equal(multiple.candidates.length, 2);
 
   // 用户显式选择后保持；选择键与镜像 ID 绑定
@@ -560,7 +559,7 @@ test('运行环境：自动唯一候选不算显式选择，出现多个候选�
   });
   assert.equal(two.runtime, undefined);
   assert.equal(two.key, '');
-  assert.match(two.requirement ?? '', /请显式选择/);
+  assert.match(two.requirement ?? '', /请手动选择一个/);
 
   // 再次写回同一运行环境且未确认：固定方式不变，explicit 仍为 false
   const repeated = minecraftDraftWithRuntime(auto, unique.runtime, false);
@@ -1304,7 +1303,7 @@ test('提交回执提示：HTTP 受理不等于节点已开始，按阶段区分
   const pending = minecraftSubmitNotice(op(), 'MC 服');
   assert.equal(pending.tone, 'info');
   assert.match(pending.text, /已受理「MC 服」的 Minecraft 部署/);
-  assert.match(pending.text, /受理不等于安装完成/);
+  assert.match(pending.text, /按原编号查看阶段与结果/);
   assert.match(pending.text, /操作编号 op-1/);
   // 回执直接是失败/已取消/待核查时不能声称受理或成功
   const failed = minecraftSubmitNotice(op({ phase: 'failed', error: '缺少 EULA' }), 'MC 服');

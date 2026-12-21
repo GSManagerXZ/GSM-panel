@@ -101,7 +101,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
       keysResource.reload();
     } catch (error: unknown) {
       setIssueFailure(
-        `签发 Key 失败：${messageOf(error)}。已刷新列表，请核对是否已出现新 Key；若已创建，明文无法再次查看，请撤销后重新签发。没有自动重试。`,
+        `签发 Key 失败：${messageOf(error)}。已刷新列表；如已创建，请撤销后重新签发。`,
       );
       keysResource.reload();
     } finally {
@@ -232,7 +232,8 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
             {roleLabel(user.role)}
           </Tag>
         }
-        description="查看本人账号、API Key、REST/MCP 对接入口与个人活动记录。明文密钥只在签发成功时显示一次，不写入浏览器存储，也不放进 URL。"
+        description="账号信息、API Key 与对接入口。"
+        help="明文密钥仅在签发成功时显示一次。"
       />
 
       <div className={styles.gridTwo}>
@@ -497,7 +498,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
             loading={auditResource.phase === 'loading'}
             showActor={false}
             embedded
-            emptyText="当前账号还没有审计记录。这里只显示与本人账号关联的操作，未认证请求不归给本人。"
+            emptyText="当前账号暂无审计记录；仅显示与本人关联的操作。"
             onOpenDetail={setDetailID}
           />
         )}

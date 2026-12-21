@@ -68,9 +68,9 @@ export function StarDownloadKeyCard() {
         text: '已保存星辰加速 Key（未在线校验）。它只用于目标节点上的星辰 JDK 下载；会话被拒绝或加速不可用时仍走同源公开通道。',
       });
     } catch (error: unknown) {
-      // 回执丢失时请求可能已经在后端生效，不承诺旧值未被覆盖；只刷新只读状态且不自动重发
+      // 回执丢失时请求可能已经在后端生效，不承诺旧值未被覆盖；只刷新只读状态且重发需手动操作
       setActionError(
-        `保存失败：${messageOf(error)}。本次请求可能已在后端生效但回执丢失；页面不会自动重发，已刷新配置状态，请以当前状态与刷新结果为准。`,
+        `保存失败：${messageOf(error)}。本次请求可能已在后端生效但回执丢失；页面重发需手动操作，已刷新配置状态，请以当前状态与刷新结果为准。`,
       );
       void loadStatus();
     } finally {
@@ -96,7 +96,7 @@ export function StarDownloadKeyCard() {
       });
     } catch (error: unknown) {
       setActionError(
-        `清除失败：${messageOf(error)}。本次请求可能已在后端生效但回执丢失；页面不会自动重发，已刷新配置状态，请以刷新结果为准。`,
+        `清除失败：${messageOf(error)}。本次请求可能已在后端生效但回执丢失；页面重发需手动操作，已刷新配置状态，请以刷新结果为准。`,
       );
       void loadStatus();
     } finally {
@@ -125,7 +125,7 @@ export function StarDownloadKeyCard() {
 
       <p className={styles.note}>
         面板级单一 Key，只用于目标节点上的星辰全球下载源。保存即替换现有值，不在线校验，也无法回读；
-        「已配置」只表示后端持有凭据，不代表专用通道已经验证。节点每次安装时经面板后端把 Key 一次性交给该节点本次任务。
+        「已配置」表示后端已保存凭据；专用通道是否可用以实际下载结果为准。
       </p>
 
       {loadError === undefined ? null : (

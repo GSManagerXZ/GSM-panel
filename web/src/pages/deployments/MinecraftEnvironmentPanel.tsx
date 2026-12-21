@@ -212,8 +212,8 @@ export function MinecraftEnvironmentPanel({
 
       <p className={pageStyles.fieldDesc}>
         Minecraft 部署不使用 Steam；受管 JDK 固定使用原生 PTY（Linux 与 Windows 相同，不支持普通原生），
-        节点已装的官方 Java 多 JDK 镜像固定使用 Docker。运行环境未声明所需的固定方式时不可部署，也不会回退；
-        打开页面不会下载任何文件，未就绪时仍可核对阻塞项与节点登记。
+        节点已装的官方 Java 多 JDK 镜像固定使用 Docker。所选运行方式未就绪时暂停部署；
+        打开页面仅读取状态；未就绪时可核对阻塞项与节点登记。
       </p>
 
       <div className={styles.attributionRow}>

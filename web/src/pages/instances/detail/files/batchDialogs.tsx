@@ -431,26 +431,26 @@ export function BatchResultModal({
       {running ? (
         <p className={styles.modalText}>
           {result.preview
-            ? '预检已受理，节点正在核对同名冲突与可执行条件。可以收起本窗口继续浏览、筛选或刷新；预检完成前不会执行任何文件操作，也不会自动重复提交。'
+            ? '预检已受理，节点正在核对同名冲突与可执行条件。可以收起本窗口继续浏览；文件操作将在预检通过后执行。'
             : result.receipt
-              ? '操作已受理，节点正在执行。可以收起本窗口继续浏览、筛选或刷新；关闭文件窗口不会取消已受理的任务，也不会自动重新提交。'
-              : '提交回执未确认，正在按原编号核对；不会重复提交，请勿另行发起相同操作。'}
+              ? '操作已受理，节点正在执行。可以收起本窗口继续浏览；关闭文件窗口后任务继续运行。'
+              : '提交回执未确认，正在按原编号核对；仅提交一次，请勿另行发起相同操作。'}
         </p>
       ) : null}
       {text ? <p className={styles.modalText}>{text}</p> : null}
       {result.preview && !running ? (
         <p className={styles.modalText}>
           {result.receipt?.status === 'needsReview'
-            ? '预检结果待核查，没有执行任何文件操作；请按原编号核对，不会自动重投，也不会自动进入执行。'
+            ? '预检结果待核查，请按原编号核对后手动重投。'
             : '预检未放行，没有执行任何文件操作。'}
         </p>
       ) : null}
       {!result.preview && !running && result.receipt?.status === 'needsReview' ? (
-        <p className={styles.modalText}>节点暂未核实结果，已保留原编号；请按原编号核对，不会自动重投。</p>
+        <p className={styles.modalText}>节点暂未核实结果，已保留原编号；请按原编号核对，重投需手动操作。</p>
       ) : null}
       {late.length > 0 ? (
         <p className={styles.modalError} role="alert">
-          执行时节点新报告 {late.length} 项同名冲突，均未覆盖：{late.map((conflict) => conflict.path).join('、')}。请刷新目录核查后重新发起；不会自动重新提交。
+          执行时节点新报告 {late.length} 项同名冲突，均未覆盖：{late.map((conflict) => conflict.path).join('、')}。请刷新目录核查后重新发起；重新提交需手动操作。
         </p>
       ) : null}
       <ul className={styles.entryList}>
@@ -474,8 +474,8 @@ export function BatchResultModal({
       </ul>
       <p className={styles.modalHint}>
         {running
-          ? '收起本窗口不会取消已受理的任务；任务继续在节点执行，可在任务中心或按原编号核对。'
-          : '待核查或未完成的条目请按原编号核对，不会自动重发。关闭本窗口不会影响已提交的操作。'}
+          ? '收起本窗口后任务继续在节点执行，可在任务中心或按原编号核对。'
+          : '待核查或未完成的条目请按原编号核对。关闭本窗口后，已提交的操作继续执行。'}
       </p>
     </Modal>
   );
@@ -1101,8 +1101,8 @@ export function UploadProgressModal({
             </span>
             <span>
               {done
-                ? '上传已结束。待核查的条目请按票据编号核对，不会自动重传。'
-                : '可收起本窗口继续使用文件管理；关闭文件窗口会停止后续文件，已开始的发送不会中止，已签票的文件只按原票据核对，不会重传。'}
+                ? '上传已结束。待核查的条目请按票据编号核对，重传需手动操作。'
+                : '可收起本窗口继续使用文件管理；关闭窗口会停止后续文件，已开始的发送继续完成。'}
             </span>
           </div>
         </div>

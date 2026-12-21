@@ -27,7 +27,7 @@ export interface ReleaseTaskModalProps {
  * 超级管理手动解除任务占用确认弹窗。
  * 入口与强制取消不同：解除占用不删除任务卡、保留原业务目标与编号，只停止面板跟踪并释放占用；
  * 节点可能仍在执行，既不取消也不重发。确认只靠显式点击「确认解除占用」，不要求预先查询或额外勾选。
- * 失败不自动重试；结果未确认时禁用再次提交并提示刷新核对。
+ * 失败重试需手动操作；结果未确认时禁用再次提交并提示刷新核对。
  */
 export function ReleaseTaskModal({ task, onSubmit, onClose }: ReleaseTaskModalProps) {
   const [submitting, setSubmitting] = useState(false);
@@ -120,7 +120,7 @@ export function ReleaseTaskModal({ task, onSubmit, onClose }: ReleaseTaskModalPr
           <InlineNotice
             type="warning"
             title="解除占用不会取消节点上的原操作"
-            description="确认后，面板会停止跟踪这项任务并释放它占用的业务目标。节点可能仍在执行原操作；本次不会取消、不会重发，结果仍未知。如节点仍在执行，请勿据此重复提交同一操作。"
+            description="确认后，面板会停止跟踪这项任务并释放其业务目标；节点上的原操作可能仍在执行，请到业务页面核对结果。"
           />
 
           <dl className={styles.facts}>
@@ -154,13 +154,13 @@ export function ReleaseTaskModal({ task, onSubmit, onClose }: ReleaseTaskModalPr
                 <InlineNotice
                   type="danger"
                   title="解除占用未生效，任务仍保留"
-                  description={`${feedback.message}。面板不会自动重发；请确认原因后再决定是否手动重试，或在任务中心刷新核对。`}
+                  description={`${feedback.message}。请确认原因后手动重试，或在任务中心刷新核对。`}
                 />
               ) : (
                 <InlineNotice
                   type="warning"
                   title="解除请求结果未确认"
-                  description={`${feedback.message}。面板不会自动重试；请关闭后刷新任务中心，以实际任务状态为准，不要直接重复提交。`}
+                  description={`${feedback.message}。请关闭后刷新任务中心，以实际任务状态为准。`}
                 />
               )}
             </div>

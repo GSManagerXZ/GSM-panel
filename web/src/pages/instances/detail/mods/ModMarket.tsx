@@ -71,7 +71,7 @@ function Releases({ api, project, data, busy, blocked, install, minecraftVersion
       {file && (
         <>
           <InlineNotice type="warning" title={`确认安装到 ${data.folder || targetFolder(data.core) || '服务端目录'}/？`}
-            description="第三方 JAR 将在下次启动时以游戏进程身份执行。请确认信任来源。仅安装所选文件，不覆盖已有文件，不自动安装依赖或开服。" />
+            description="第三方 JAR 将在下次启动时执行。请确认信任来源；仅安装所选文件，依赖与开服需手动处理。" />
           <div className={styles.line}>
             <div className={styles.grow}>
               <div>节点 {data.nodeName} <code>{data.nodeId}</code></div>

@@ -183,7 +183,7 @@ export function FileDownloadLimitCard({ nodeId, nodeName }: FileDownloadLimitCar
       setDraft(String(intended));
       setSaveFailure({
         tone: 'warning',
-        text: `${prefix}读回值为 ${formatFileDownloadLimit(outcome.value)}，与提交值 ${formatFileDownloadLimit(intended)} 不一致；未自动重发。已得到可验证的当前值，请核对后再保存。`,
+        text: `${prefix}读回值为 ${formatFileDownloadLimit(outcome.value)}，与提交值 ${formatFileDownloadLimit(intended)} 不一致；已刷新当前值，请核对后再保存。`,
       });
       return;
     }

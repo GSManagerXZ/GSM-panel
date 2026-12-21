@@ -415,7 +415,7 @@ export function PluginSection({ node, inventory, inventoryPhase, onNotice, onCha
 
                   {installed.uninstallPending ? (
                     <p className={local.blockers}>
-                      卸载未完成：先确认 Worker 已退出，再刷新重试；页面不会自动重试或强删。
+                      卸载未完成：先确认 Worker 已退出，再刷新重试或强制删除。
                     </p>
                   ) : null}
 

@@ -528,15 +528,15 @@ test('保存回执：沿用 FileOperationView，只有 completed 才算节点确
   assert.equal(readSaveResult({ status: 'failed', message: '权限不足' }).kind, 'failed');
   assert.equal(readSaveResult(undefined).kind, 'unknown');
   assert.equal(readSaveResult({ status: 'pending', id: 'op-2' }).kind, 'unknown');
-  assert.match(readSaveResult({ status: 'pending', id: 'op-2' }).message, /不会自动重试/);
+  assert.match(readSaveResult({ status: 'pending', id: 'op-2' }).message, /重试需手动操作/);
   const review = readSaveResult({ status: 'needsReview', id: 'op-3', message: '写入回执丢失' });
   assert.equal(review.kind, 'unknown');
   assert.equal(review.label, '结果待核查');
-  assert.match(review.message, /不会自动重试/);
+  assert.match(review.message, /重试需手动操作/);
   assert.match(review.message, /op-3/);
   assert.equal(readSaveResult({ status: 'weird' }).kind, 'unknown');
   assert.equal(readSaveResult({ status: '' }).kind, 'unknown');
-  // 只有 pending/running 允许继续读取同一回执；needsReview 不自动重试
+  // 只有 pending/running 允许继续读取同一回执；needsReview 重试需手动操作
   assert.equal(saveReceiptInFlight({ status: 'pending' }), true);
   assert.equal(saveReceiptInFlight({ status: 'running' }), true);
   assert.equal(saveReceiptInFlight({ status: 'needsReview' }), false);

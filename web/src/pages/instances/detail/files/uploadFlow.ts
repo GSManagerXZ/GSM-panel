@@ -341,7 +341,7 @@ export function interruptUploadBatch(batch: UploadBatch, message: string): Uploa
           ...item,
           state: 'needsReview',
           stage: 'needsReview',
-          message: `${message}；请按原票据 ${item.ticketId} 核对，不会自动重传`,
+          message: `${message}；请按原票据 ${item.ticketId} 核对，重传需手动操作`,
         };
       }
       return { ...item, state: 'blocked', stage: 'blocked', message: `${message}；未签票也未发送`, notSent: true };
@@ -499,7 +499,7 @@ export async function runUploadBatch(
     update(path, {
       state: 'needsReview',
       stage: 'needsReview',
-      message: `窗口已关闭或工作目录版本已变化；请按原票据 ${ticket.id} 核对，不会自动重传`,
+      message: `窗口已关闭或工作目录版本已变化；请按原票据 ${ticket.id} 核对，重传需手动操作`,
     });
   };
 
@@ -532,7 +532,7 @@ export async function runUploadBatch(
           ...base,
           state: 'needsReview',
           stage: 'needsReview',
-          message: `节点报告完成，但字节核对不一致（${assessed.issue ?? '无法确认写入量'}）；请按原票据 ${ticket.id} 核对，不会自动重传`,
+          message: `节点报告完成，但字节核对不一致（${assessed.issue ?? '无法确认写入量'}）；请按原票据 ${ticket.id} 核对，重传需手动操作`,
         });
         return true;
       }
@@ -557,7 +557,7 @@ export async function runUploadBatch(
       message = `正在发送文件；${assessed.issue}，请留意节点确认`;
     } else if (sample.status === 'needsReview') {
       // 暂时未能核实不是最终结论：保留原票据继续核对，不固定为终态
-      message = `${sample.message ?? '节点暂未核实传输结果'}；将继续按原票据 ${ticket.id} 核对，不会自动重传`;
+      message = `${sample.message ?? '节点暂未核实传输结果'}；将继续按原票据 ${ticket.id} 核对，重传需手动操作`;
     } else if (putDone) {
       message = sendError === '' ? '文件已发送，等待节点确认' : `发送未确认（${sendError}），节点仍在处理原票据`;
     } else if (stage === 'confirming') {
@@ -586,7 +586,7 @@ export async function runUploadBatch(
         notSent: true,
         message: rejected
           ? `签票被拒绝：${messageOf(error)}`
-          : `签票结果未确认：${messageOf(error)}；没有票据编号，不会发送文件，也不会自动重签`,
+          : `签票结果未确认：${messageOf(error)}；没有票据编号，不会发送文件，也重签需手动操作`,
       });
       return;
     }
@@ -601,7 +601,7 @@ export async function runUploadBatch(
         state: 'needsReview',
         stage: 'needsReview',
         notSent: true,
-        message: `已签票但未发送：工作目录版本已变化或窗口已关闭；请按原票据 ${ticket.id} 核对，不会自动重传`,
+        message: `已签票但未发送：工作目录版本已变化或窗口已关闭；请按原票据 ${ticket.id} 核对，重传需手动操作`,
       });
       return;
     }
@@ -698,7 +698,7 @@ export async function runUploadBatch(
           update(job.path, {
             state: 'uploading',
             stage: 'confirming',
-            message: `按原票据 ${ticket.id} 查询暂时失败（${messageOf(lastError)}），正在重试；不会自动重传`,
+            message: `按原票据 ${ticket.id} 查询暂时失败（${messageOf(lastError)}），正在重试；重传需手动操作`,
           });
         }
         if (used >= maxTicketPolls) break;
@@ -730,13 +730,13 @@ export async function runUploadBatch(
       update(job.path, {
         state: 'needsReview',
         stage: 'needsReview',
-        message: `${sendNote}节点尚未确认完成（已写入 ${writtenText} / ${formatByteQuantity(size)}${lastValid.message ? `；${lastValid.message}` : ''}）；请按原票据 ${ticket.id} 核对，不会自动重传`,
+        message: `${sendNote}节点尚未确认完成（已写入 ${writtenText} / ${formatByteQuantity(size)}${lastValid.message ? `；${lastValid.message}` : ''}）；请按原票据 ${ticket.id} 核对，重传需手动操作`,
       });
     } else {
       update(job.path, {
         state: 'needsReview',
         stage: 'needsReview',
-        message: `按原票据 ${ticket.id} 查询失败：${messageOf(lastError)}；不会自动重传`,
+        message: `按原票据 ${ticket.id} 查询失败：${messageOf(lastError)}；重传需手动操作`,
       });
     }
   };

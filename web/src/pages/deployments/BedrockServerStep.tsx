@@ -666,7 +666,7 @@ export function BedrockServerStep({
             title={runner.modesDeclared ? '目标节点没有可用的运行方式' : '需要更新面板'}
             description={
               runner.requirement ??
-              '当前环境没有声明可用的运行方式，请更新组件并重新检测；本次不会提交部署。'
+              '当前环境没有声明可用的运行方式，请更新组件并重新检测后手动选择。'
             }
           />
         ) : (
@@ -743,7 +743,7 @@ export function BedrockServerStep({
           </RadioGroup>
           <p className={pageStyles.fieldDesc}>
             默认使用通用控制台（PTY），通过标准输入发送 stop 正常停机；Linux x86_64
-            节点可在镜像已核验时选择 Docker 容器。切换运行方式会清空镜像确认与原操作编号，不会自动改用其他方式或镜像。
+            节点可在镜像已核验时选择 Docker 容器。切换运行方式会清空镜像确认与原操作编号，请手动选择运行方式或镜像。
           </p>
           {draft.mode === 'pty' && runnerNotice !== undefined ? (
             <InlineNotice type="warning" description={runnerNotice} />
@@ -863,7 +863,7 @@ export function BedrockServerStep({
             </div>
             <p className={pageStyles.fieldDesc}>
               {dockerCandidates.length === 0
-                ? '镜像需在当前节点的「环境管理」安装或核验；完成后点击「刷新环境」重新读取。页面只引导到当前节点，不会自动改用其他镜像或运行方式。'
+                ? '镜像需在当前节点的「环境管理」安装或核验；完成后点击「刷新环境」重新读取。页面仅引导到当前节点。'
                 : `只列出当前节点已核验的可用镜像；提交时会同时发送镜像目录项 ID 与完整镜像 ID。${
                     dockerCandidates.length > 1
                       ? '存在多个可用镜像，必须明确选择其中一个。'
@@ -894,7 +894,7 @@ export function BedrockServerStep({
         <p className={pageStyles.fieldDesc}>
           非空且不超过 64 个 UTF-8 字节（当前{' '}
           <span className={pageStyles.mono}>{utf8ByteLength(draft.instanceName.trim())}</span>/64）；
-          部署成功后实例保持停止，不会自动启动。
+          部署成功后实例保持停止，需手动启动。
         </p>
         {fieldError(nameIssue)}
       </div>
@@ -1308,7 +1308,7 @@ export function BedrockServerStep({
               : uncertain
                 ? '结果未确认：已按原编号加入已提交操作，请只读核对'
                 : canSubmit
-                  ? '提交后按原操作编号查询；节点任务不会因关闭页面而取消，成功实例保持停止'
+                  ? '提交后按原操作编号查询；关闭页面后节点任务继续运行，成功实例保持停止'
                   : submitBlockReason ?? '正在提交部署，请等待原操作回执'}
           </span>
           <Button

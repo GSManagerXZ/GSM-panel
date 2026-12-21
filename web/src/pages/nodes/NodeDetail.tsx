@@ -178,7 +178,7 @@ export function NodeDetail({
         setConfirm(null);
         setNotice({
           tone: 'success',
-          text: `已下线「${node.name}」（仅断开本面板连接）；未停止 Agent、插件或游戏，已受理任务不受影响。`,
+          text: `已下线「${node.name}」，仅断开本面板连接；Agent、插件、游戏与已受理任务继续运行。`,
         });
         refreshAll();
         onChanged();
@@ -196,7 +196,7 @@ export function NodeDetail({
         } else {
           setNotice({
             tone: 'warning',
-            text: `下线「${node.name}」的回执未确认：${text}。已刷新节点状态，请核对面板维护意图；没有自动重试。`,
+            text: `下线「${node.name}」的回执未确认：${text}。已刷新节点状态，请核对面板维护意图。`,
           });
           refreshAll();
           onChanged();
@@ -321,7 +321,7 @@ export function NodeDetail({
         <InlineNotice
           type="warning"
           title="本面板已将此节点下线"
-          description="维护意图已持久保存：暂停探测、自动重连、签票和新操作，面板重启后仍保持下线。恢复连接后会重新拨号、验身份并刷新清单；下线不停止 Agent、插件或游戏，也不取消已受理任务。"
+          description="维护意图已保存：暂停探测、自动重连、签票与新操作；面板重启后仍保持下线。恢复连接后会重新拨号并刷新清单。"
         />
       ) : null}
 
@@ -329,7 +329,7 @@ export function NodeDetail({
         <InlineNotice
           type="danger"
           title="当前无法连接节点"
-          description={`${offlineDetail === '' ? '节点没有给出原因。' : `${offlineDetail}。`}面板会按退避自动重连，可用「刷新」查看最新状态；未确认的写请求不会自动重发。`}
+          description={`${offlineDetail === '' ? '节点没有给出原因。' : `${offlineDetail}。`}面板会按退避重连，可用「刷新」查看最新状态。`}
         />
       ) : null}
 
@@ -337,7 +337,7 @@ export function NodeDetail({
         <InlineNotice
           type="warning"
           title={`未识别的节点状态：${status.label}`}
-          description="页面按后端原值显示，不推测在线与否；插件操作只在状态为 online 时开放。"
+          description="按后端原值显示；插件操作仅在 online 时开放。"
         />
       )}
 
@@ -345,7 +345,7 @@ export function NodeDetail({
         <InlineNotice
           type="warning"
           title="明文 h2c 接入"
-          description="该节点显式使用 http://：令牌与操作内容在网络中不加密。面板不会自动降级协议；如非节点明确启用明文，请从安装器核对接入地址。"
+          description="该节点使用 http://，令牌与操作内容在网络中明文传输。请从安装器核对接入地址。"
         />
       ) : null}
 
@@ -450,7 +450,7 @@ export function NodeDetail({
         <Card className={styles.card} title="环境管理">
           <p className={styles.sectionHint}>
             在该节点安装 Java JDK、查看 Docker Engine 状态与已配置的镜像加速器，并安装两个项目镜像。
-            {isWindowsNodeOs(node.os) ? 'Windows 节点只提供 Java 运行环境，不提供 Docker 入口。' : ''}
+            {isWindowsNodeOs(node.os) ? 'Windows 节点仅提供 Java 运行环境。' : ''}
             宿主 Docker 只能在本机安装入口安装或换源；网页不远程执行系统安装脚本，也不创建或重建容器。
           </p>
           <div className={styles.actions}>
@@ -514,7 +514,7 @@ export function NodeDetail({
 
       <Card className={styles.card} title="可调用能力（只读）">
         <p className={styles.sectionHint}>
-          只列出当前就绪的插件、动作和流；空表不等于节点离线。本页不调用插件业务动作，也不把游戏、文件或终端搬进节点页。
+          只列出当前就绪的插件、动作与流；空表仅表示暂无就绪插件，节点可能在线。
         </p>
         {inventory !== undefined &&
         (node.status !== 'online' || inventoryResource.error !== undefined) ? (
@@ -526,7 +526,7 @@ export function NodeDetail({
           <div className={local.emptyBox}>
             <Empty
               title="没有就绪的插件能力"
-              description="可能尚未启用插件或其依赖未就绪；这不等于节点掉线。"
+              description="可能尚未启用插件或依赖未就绪；节点可能仍在线。"
             />
           </div>
         ) : (

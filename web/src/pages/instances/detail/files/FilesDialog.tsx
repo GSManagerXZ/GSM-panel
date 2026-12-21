@@ -315,7 +315,7 @@ export function FilesDialog({
         setEditor((current) => (current ? { ...current, stale: true } : null));
         setScopeReset((value) => value + 1);
         setError(
-          '工作目录版本已变化。旧选择、剪贴板与冲突决策已清除，正在重新读取根目录；编辑稿已保留为只读，请手动复制后关闭，不能向新目录保存。',
+          '工作目录版本已变化。旧选择、剪贴板与冲突决策已清除，正在重新读取根目录；编辑稿已保留为只读，请手动复制后关闭。',
         );
         return;
       }
@@ -607,7 +607,7 @@ export function FilesDialog({
   const showPrompt = (value: Prompt) => {
     if (busyRef.current || loadingRef.current) return;
     if (writeLock.current.owner !== null) {
-      setNotice('正在处理其他文件写入操作，请等当前写入结束后再操作；浏览、筛选和刷新不受影响。');
+      setNotice('正在处理其他文件写入操作，请稍后再试；浏览、筛选和刷新仍可使用。');
       return;
     }
     setError('');
@@ -867,7 +867,7 @@ export function FilesDialog({
       anchor.rel = 'noreferrer';
       anchor.click();
       setNotice(
-        `已交给浏览器下载（${target.mode === 'proxy' ? '经面板代理，占用面板带宽' : '节点直连'}）。节点传输 ${ticket.id} 的完成状态只表示节点已发送，不代表浏览器已保存到磁盘。`,
+        `已交给浏览器下载（${target.mode === 'proxy' ? '经面板代理，占用面板带宽' : '节点直连'}）。节点传输 ${ticket.id} 完成表示已发送，保存结果以浏览器下载记录为准。`,
       );
       await readTransfer(ticket.id);
     } catch (reason) {
@@ -2132,7 +2132,7 @@ export function FilesDialog({
             ? '文本尚未保存，关闭后修改将丢失。'
             : [
                 dirty ? '文本尚未保存，关闭后修改将丢失。' : '',
-                uploadRunning ? '上传仍在进行，关闭窗口会停止后续文件，已开始的发送不会中止；已签票的文件只按原票据核对，不会自动重传。' : '',
+                uploadRunning ? '上传仍在进行，关闭窗口会停止后续文件；已开始的发送继续完成，已签票的文件按原票据核对。' : '',
               ]
                 .filter(Boolean)
                 .join('')}

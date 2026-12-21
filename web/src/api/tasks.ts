@@ -69,7 +69,7 @@ export const taskApi = {
     search.set('limit', String(query.limit ?? TASK_PAGE_LIMIT));
     return requestJson<TaskPage>(`/api/v1/tasks?${search.toString()}`);
   },
-  /** 仅在用户明确确认问题由 Bug 引起后提交；成功返回 204 空正文，失败不自动重试 */
+  /** 仅在用户明确确认问题由 Bug 引起后提交；成功返回 204 空正文，失败重试需手动操作 */
   forceCancelTask: (taskId: number) => {
     if (!Number.isSafeInteger(taskId) || taskId <= 0) {
       return Promise.reject(new Error('任务编号无效，未提交强制取消请求'));
@@ -81,7 +81,7 @@ export const taskApi = {
   },
   /**
    * 解除占用：无请求体；返回更新后的原任务条目（实际释放时为 interrupted，
-   * 已自然结束时可能返回现状）。只提交一次，失败不自动重发。
+   * 已自然结束时可能返回现状）。只提交一次，失败重发需手动操作。
    */
   releaseTask: (taskId: number) => {
     if (!Number.isSafeInteger(taskId) || taskId <= 0) {

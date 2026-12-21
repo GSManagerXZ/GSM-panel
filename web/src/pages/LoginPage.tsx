@@ -187,7 +187,7 @@ export function LoginPage({ initialError }: LoginPageProps) {
           {transport.insecure ? (
             <InlineNotice
               type="warning"
-              description="当前通过非回环明文 HTTP 访问：登录凭据与接口数据在传输中未加密。公网使用建议改为 HTTPS 或置于反向代理之后。"
+              description="当前为明文 HTTP，登录凭据与数据以明文传输；建议使用 HTTPS 或反向代理。"
             />
           ) : null}
 

@@ -59,7 +59,8 @@ export function ApiDocsPage({ onBack }: ApiDocsPageProps) {
             OpenAPI 3.1 · 只读文档
           </Tag>
         }
-        description="汇总本面板的 REST API 与 MCP 接入地址、调用示例及运行时嵌入的 OpenAPI 3.1 契约。API Key 在「个人中心」签发与撤销，本页不显示密钥明文，也不发起在线调试请求。"
+        description="REST API 与 MCP 的接入信息及 OpenAPI 3.1 文档。"
+        help="API Key 在个人中心签发与撤销；本页仅展示文档。"
       />
 
       <div className={styles.gridTwo}>
@@ -125,7 +126,7 @@ export function ApiDocsPage({ onBack }: ApiDocsPageProps) {
           </div>
 
           <p className={styles.downloadStatus} role="status" aria-live="polite">
-            {restNotice ?? '示例调用 GET /api/v1/version，只读且不改变面板状态；请替换 <API_KEY> 为已签发密钥。'}
+            {restNotice ?? '示例：GET /api/v1/version；请将 <API_KEY> 替换为已签发密钥。'}
           </p>
         </Card>
 
@@ -176,7 +177,7 @@ export function ApiDocsPage({ onBack }: ApiDocsPageProps) {
           </div>
 
           <p className={styles.downloadStatus} role="status" aria-live="polite">
-            {mcpNotice ?? '当前提供只读工具 get_panel_version；不要把密钥拼接进 URL 或提交到代码仓库。'}
+            {mcpNotice ?? '当前提供只读工具 get_panel_version；请妥善保管密钥。'}
           </p>
         </Card>
       </div>

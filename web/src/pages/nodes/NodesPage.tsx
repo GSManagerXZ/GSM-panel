@@ -172,7 +172,7 @@ export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: N
         });
         refresh();
       } else if (error instanceof ApiError && (error.status === 0 || error.status >= 500)) {
-        // 超时/5xx 不能断定服务端没有改变模式：只读核对实际状态，不自动重发 PUT
+        // 超时/5xx 不能断定服务端没有改变模式：只读核对实际状态，重发需手动操作 PUT
         setNotice({
           tone: 'warning',
           text: `切换正式模式的回执未确认：${messageOf(error)}。已重新读取节点模式核对实际状态；没有自动重试，请确认结果后再决定是否再保存。`,
@@ -342,8 +342,11 @@ export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: N
   const singleBlocked = singleView && !singleTargetReady;
   const pageTitle = singleView ? (preview.active ? '插件 · 临时预览' : '插件') : '节点管理';
   const pageDescription = singleView
-    ? '单节点模式直接进入目标节点：默认显示「插件」标签，同页可切到「资源监控」或「节点设置」标签维护接入信息、文件传输代理、节点与面板下载限速、端口池与目录起点。写入仍绑定该节点；切换正式模式在页面底部的「节点模式」中完成。'
-    : '实时查看各节点硬件负载、连接状态与接入信息，支持维护下线/恢复、插件管理、文件传输代理与节点级下载限速。下线只断开本面板连接，不停止 Agent、插件或游戏；可在「设置 → 升级/安装插件」查看更新方式和在途批次。';
+    ? '目标节点的插件、资源与设置。'
+    : '查看节点状态，维护连接、插件与资源。';
+  const pageHelp = singleView
+    ? '写入绑定当前目标节点；在页面底部的「节点模式」切换正式模式。'
+    : '下线会断开本面板连接，Agent、插件与游戏继续运行。';
 
   const renderRoster = () => (
     <>
@@ -443,7 +446,7 @@ export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: N
         description={
           targetBlockers.length > 0
             ? targetBlockers.join(' ')
-            : '节点名册或目标状态尚未读取完成；本页不会自动改用其他节点。'
+            : '节点名册或目标状态尚未读取完成；本页请手动选择节点。'
         }
       />
       {preview.active ? (
@@ -491,6 +494,7 @@ export function NodesPage({ selectedNodeId, onSelectNode, onOpenEnvironment }: N
             </span>
           }
           description={pageDescription}
+          help={pageHelp}
           actions={
             <>
               <Button

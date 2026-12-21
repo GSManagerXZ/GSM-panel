@@ -49,7 +49,7 @@ export function AboutPage() {
             )}
           </>
         }
-        description="GSManager 4.0 是一套面向单机与多节点的开源游戏服务器管理面板（Panel）与节点插件框架（Agent）。本页汇总项目官方入口、技术栈、参考开源组件、双端开源协议与赞助支持信息，向超级管理与普通用户共同开放。"
+        description="项目信息、技术栈、开源许可与致谢。"
         actions={
           <>
             <Button
@@ -77,7 +77,7 @@ export function AboutPage() {
       <section className={pageStyles.section} aria-label="项目官方入口与赞助">
         <div className={pageStyles.surfaceHead}>
           <h2 className={pageStyles.surfaceTitle}>官方入口与支持</h2>
-          <span className={pageStyles.metaText}>文档、官网、源代码与赞助支持通道</span>
+          <span className={pageStyles.metaText}>文档、源码与赞助入口</span>
         </div>
 
         <div className={styles.linkGrid}>
@@ -100,7 +100,7 @@ export function AboutPage() {
                 开源项目仓库
               </h3>
               <p className={styles.linkDesc}>
-                查看项目源码、发行说明、提交问题反馈或参与社区贡献。
+                源码、发行说明与问题反馈。
               </p>
             </div>
             <span className={styles.linkUrl}>
@@ -128,7 +128,7 @@ export function AboutPage() {
                 官方文档站
               </h3>
               <p className={styles.linkDesc}>
-                查阅安装部署步骤、节点接入说明、游戏部署指南与常见问题。
+                安装、节点与游戏部署指南。
               </p>
             </div>
             <span className={styles.linkUrl}>
@@ -156,7 +156,7 @@ export function AboutPage() {
                 GSManager 官网
               </h3>
               <p className={styles.linkDesc}>
-                了解项目特性概览、版本发布动态与官方生态入口。
+                项目特性、发布动态与生态入口。
               </p>
             </div>
             <span className={styles.linkUrl}>
@@ -183,7 +183,7 @@ export function AboutPage() {
                 赞助地址
               </h3>
               <p className={styles.linkDesc}>
-                支持个人赞助与更多赞助权益，助力项目持续迭代与功能维护。
+                个人赞助与赞助权益。
               </p>
             </div>
             <span className={styles.linkUrl}>
@@ -197,7 +197,7 @@ export function AboutPage() {
       <section className={pageStyles.section} aria-label="开源协议">
         <div className={pageStyles.surfaceHead}>
           <h2 className={pageStyles.surfaceTitle}>开源协议（Panel 端 / Agent 端）</h2>
-          <span className={pageStyles.metaText}>请遵守各仓库对应的开源许可证条款与版权声明</span>
+          <span className={pageStyles.metaText}>各仓库的开源许可与版权声明</span>
         </div>
 
         <div className={styles.licenseGrid}>
@@ -231,7 +231,7 @@ export function AboutPage() {
       <section className={pageStyles.section} aria-label="本项目技术栈">
         <div className={pageStyles.surfaceHead}>
           <h2 className={pageStyles.surfaceTitle}>本项目技术栈</h2>
-          <span className={pageStyles.metaText}>按 Panel 后端、Panel 前端与 Agent 节点三层划分</span>
+          <span className={pageStyles.metaText}>Panel 后端、Panel 前端与 Agent 节点</span>
         </div>
 
         <div className={styles.stackGrid}>
@@ -263,7 +263,7 @@ export function AboutPage() {
       <section className={pageStyles.section} aria-label="参考开源项目与开源组件">
         <div className={pageStyles.surfaceHead}>
           <h2 className={pageStyles.surfaceTitle}>参考的开源项目与开源组件</h2>
-          <span className={pageStyles.metaText}>致敬并感谢为本项目提供基座与灵感的开源社区</span>
+          <span className={pageStyles.metaText}>项目参考的开源实现与组件</span>
         </div>
 
         <Card className={pageStyles.card}>
@@ -298,7 +298,7 @@ export function AboutPage() {
       <Card className={pageStyles.card} aria-label="开源项目版权声明">
         <div className={styles.copyrightBar}>
           <p className={styles.copyrightText}>
-            <strong>开源项目版权声明：</strong>本面板基于开源项目 GSManager 构建并遵循对应仓库开源协议。二次分发或部署请尊重作者与社区贡献者的劳动成果，完整保留版权与项目署名。
+            <strong>版权声明：</strong>基于开源项目 GSManager 构建，遵循各仓库许可证并保留项目署名。
           </p>
           <Button
             theme="light"

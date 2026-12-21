@@ -246,7 +246,7 @@ test('源码核验：说明与持续状态使用 InlineNotice，声明式 ToastN
 
   const settings = fs.readFileSync(path.join(SRC_ROOT, 'pages', 'SettingsPage.tsx'), 'utf8');
   // 下载限速已移到节点详情；面板设置只剩持续只读说明，必须继续用 InlineNotice。
-  assert.match(settings, /<InlineNotice[^>]*title="系统运行参数仍只读"/s);
+  assert.match(settings, /<NoteBlock title="启动参数由安装入口或环境变量管理"/);
   assert.doesNotMatch(settings, /FileDownloadLimitCard/);
 
   const nodeDetail = fs.readFileSync(

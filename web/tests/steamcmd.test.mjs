@@ -267,9 +267,9 @@ test('入口已从节点表单/详情/节点卡片移除；配置与部署仅走
   assert.match(dialog, /\{selfUpdateEditable \? \(/);
   assert.doesNotMatch(dialog, /steamSettingsReadOnly|linuxSupport === 'supported'/);
   assert.match(dialog, /disabled=\{reloading\}/);
-  assert.match(dialog, /可以立即在此关闭并保存/);
+  assert.match(dialog, /可关闭并保存以使用兼容路径/);
   assert.match(dialog, /const savedSelfUpdate = storedSteamSelfUpdate\(fields\);/);
-  assert.match(dialog, /保存为 false 只表示管理员选择允许自身更新/);
+  assert.match(dialog, /保存为 false 表示管理员选择允许自身更新/);
   assert.doesNotMatch(dialog, /savedSelfUpdate === true && steamDraft\.disableSelfUpdate/);
   assert.match(dialog, /expectedRevision: config\.revision/);
   assert.match(dialog, /读取节点当前配置（丢弃本次输入）/);

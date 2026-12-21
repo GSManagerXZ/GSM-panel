@@ -376,7 +376,7 @@ test('发送结果不明只按原票核对，不重签不重传', async () => {
   // needsReview 可能是节点暂时未能核实：在预算内继续按原票核对，t-1 查满 3 次后才如实待核查
   assert.deepEqual(transport.calls.status, ['t-1', 't-1', 't-1', 't-2']);
   assert.deepEqual(batch.items.map((item) => [item.state, item.ticketId]), [['needsReview', 't-1'], ['completed', 't-2']]);
-  assert.match(batch.items[0].message, /不会自动重传/);
+  assert.match(batch.items[0].message, /重传需手动操作/);
 });
 
 test('签票被拒、签票无编号或签票结果不明都不发送正文', async () => {
@@ -401,7 +401,7 @@ test('签票被拒、签票无编号或签票结果不明都不发送正文', as
   assert.deepEqual(batch.items.map((item) => item.state), ['failed', 'failed', 'needsReview', 'completed']);
   assert.match(batch.items[0].message, /签票被拒绝/);
   assert.match(batch.items[1].message, /未发送文件/);
-  assert.match(batch.items[2].message, /不会自动重签/);
+  assert.match(batch.items[2].message, /重签需手动操作/);
 });
 
 test('目录未确认创建时其下文件不签票；作用域失效后未开始的文件不签票', async () => {

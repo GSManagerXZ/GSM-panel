@@ -569,7 +569,7 @@ test('解除占用入口接线：详情按 releaseSupported===true 且超级管�
   const release = fs.readFileSync(path.join(SRC_ROOT, 'tasks/ReleaseTaskModal.tsx'), 'utf8');
   assert.match(release, /不会取消节点上的原操作/);
   assert.match(release, /停止跟踪这项任务并释放/);
-  assert.match(release, /不会取消、不会重发，结果仍未知/);
+  assert.match(release, /节点上的原操作可能仍在执行/);
   assert.match(release, /确认解除占用/);
   assert.match(release, /classifyReleaseFailure/);
   assert.doesNotMatch(release, /<Checkbox/);
@@ -709,9 +709,9 @@ test('强制取消入口收敛到任务详情：全页与抽屉只开详情、�
 
   // 风险确认：Bug 专用提示、单段风险正文，不再堆叠重复后果与额外说明
   assert.match(modal, /title="仅用于已确认由 Bug 引起的问题"/);
-  assert.match(modal, /不联动原业务或 Agent/);
-  assert.match(modal, /原操作可能继续执行/);
-  assert.match(modal, /核对原回执/);
+  assert.match(modal, /原业务或 Agent 作业可能继续执行/);
+  assert.match(modal, /原业务或 Agent 作业可能继续执行/);
+  assert.match(modal, /请到对应业务页面核对/);
   assert.match(modal, /我确认这是由 Bug 引起的问题/);
   assert.doesNotMatch(modal, /正常排队/);
   assert.doesNotMatch(modal, /\bextra=/);
@@ -744,7 +744,7 @@ test('强制取消入口收敛到任务详情：全页与抽屉只开详情、�
   assert.match(provider, /forceCancelProbeQuery/);
   assert.match(provider, /interpretForceCancelProbe/);
   assert.match(provider, /任务 #\$\{taskId\} 已不在任务中心/);
-  assert.match(provider, /不代表本次强制取消成功/);
+  assert.match(provider, /原业务是否继续请到业务页面核对/);
   assert.match(provider, /filterRemovedTasks/);
   assert.match(provider, /setForceCancelTarget/);
   assert.match(provider, /setSelectedDetail/);

@@ -24,7 +24,7 @@ interface NodeFormDialogProps {
   zIndex?: number;
   onClose: () => void;
   onSaved: (node: NodeRecord, mode: FormMode) => void;
-  /** 回执不明（网络中断或 5xx）：关闭弹层、刷新名册核对，不自动重试 */
+  /** 回执不明（网络中断或 5xx）：关闭弹层、刷新名册核对，重试需手动操作 */
   onUncertain: (message: string) => void;
 }
 
@@ -161,14 +161,14 @@ export function NodeFormDialog({
         {locked ? (
           <InlineNotice
             type="info"
-            description="该节点在本面板处于维护下线：只能修改名称。要更换地址、令牌或证书指纹，请先显式恢复连接；恢复即使原凭据已失效，也会先取消维护并显示离线，之后即可在这里补齐接入参数。"
+            description="节点处于维护下线，仅可修改名称；更换地址、令牌或证书指纹请先恢复连接。"
           />
         ) : null}
 
         {plaintext ? (
           <InlineNotice
             type="warning"
-            description="该地址使用明文 h2c：令牌与操作内容在网络中不加密。只有节点显式启用明文时才这样接入，面板不会自动降级或改用另一协议。"
+            description="该地址使用明文 h2c，令牌与操作内容在网络中明文传输。仅当节点显式启用明文时使用。"
           />
         ) : null}
 
@@ -209,7 +209,7 @@ export function NodeFormDialog({
               message: '地址必须以 http:// 或 https:// 开头，且不能包含空格',
             },
           ]}
-          extraText="默认 HTTPS，校验系统信任或下方指定指纹；只有显式 http:// 才走明文 h2c。换地址或凭据时会按原节点 ID 核对身份，不一致会被拒绝。"
+          extraText="默认 HTTPS，校验系统信任或指定指纹；显式 http:// 使用明文 h2c。换地址或凭据时会按原节点 ID 核对身份。"
         />
         <Form.Input
           field="token"

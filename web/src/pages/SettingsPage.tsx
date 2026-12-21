@@ -12,7 +12,7 @@ import {
 } from '@douyinfe/semi-icons';
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
-import { InlineNotice } from '../components/InlineNotice';
+import { NoteBlock } from '../components/NoteBlock';
 import { BackupLimitCard } from './instances/detail/saves/SavesDialog';
 import { useSession } from '../auth/SessionProvider';
 import { StarDownloadKeyCard } from './StarDownloadKeyCard';
@@ -39,43 +39,43 @@ const OPS_ENTRIES: QuickEntry[] = [
   {
     route: 'nodes',
     title: '节点管理',
-    description: '登记与维护节点连接、下线/恢复状态及节点本地插件生命周期。',
+    description: '连接、状态与节点插件。',
     icon: <IconServer />,
   },
   {
     route: 'upgrade',
     title: '升级/安装插件',
-    description: '上传发行包预检，分别确认面板升级、节点升级或插件安装。',
+    description: '升级组件或安装插件。',
     icon: <IconVersionStroked />,
   },
   {
     route: 'audit',
     title: '操作审计',
-    description: '按用户与时间范围检索全站操作审计记录，支持流式导出 JSONL。',
+    description: '检索与导出操作记录。',
     icon: <IconHistory />,
   },
   {
     route: 'logs',
     title: '面板日志',
-    description: '查看并下载保留期内的按日归档面板运行日志（北京时间）。',
+    description: '查看并下载按日归档的日志。',
     icon: <IconFile />,
   },
   {
     route: 'tasks',
     title: '异步任务',
-    description: '实时查看本人或全站异步任务执行进度与状态说明。',
+    description: '查看任务进度与结果。',
     icon: <IconOrderedList />,
   },
   {
     route: 'users',
     title: '用户管理',
-    description: '创建超级管理与普通用户，重置密码及封禁/解禁账号。',
+    description: '管理账号、角色与密码。',
     icon: <IconUserGroup />,
   },
   {
     route: 'about',
     title: '关于项目',
-    description: '查看项目技术栈、参考开源组件、Panel/Agent 开源协议与官方链接。',
+    description: '技术栈、许可与官方链接。',
     icon: <IconInfoCircle />,
   },
 ];
@@ -114,14 +114,13 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
             运行视图与运维入口
           </Tag>
         }
-        description="汇总面板运维快捷入口与当前运行环境事实。可管理星辰加速源与 Minecraft 默认备份数量；节点级设置（如文件传输代理、节点与面板下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
+        description="运维入口与运行环境。"
+        help="节点级设置在各节点详情中维护。"
       />
 
-      <InlineNotice
-        type="info"
-        title="系统运行参数仍只读"
-        description="监听地址、TLS 证书、数据目录与可信反向代理由安装入口或环境变量管理，本页不提供在线修改。"
-      />
+      <NoteBlock title="启动参数由安装入口或环境变量管理">
+        <p>监听地址、TLS 证书、数据目录与可信反向代理均在此维护，需要修改变更项时请使用安装入口或环境变量。</p>
+      </NoteBlock>
 
       <StarDownloadKeyCard />
       {state.user?.role === 'admin' && <BackupLimitCard />}
@@ -129,7 +128,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
       <section className={styles.section} aria-label="运维快捷入口">
         <div className={styles.surfaceHead}>
           <h2 className={styles.surfaceTitle}>运维快捷入口</h2>
-          <span className={styles.metaText}>按超级管理权限快速进入常用运维页面</span>
+          <span className={styles.metaText}>常用管理入口</span>
         </div>
         <div className={styles.quickGrid}>
           {OPS_ENTRIES.map((entry) => (

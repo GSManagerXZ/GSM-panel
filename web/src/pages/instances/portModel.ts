@@ -389,12 +389,12 @@ export function connectionStateNote(state: string | undefined): ConnectionStateN
   if (normalized === 'stopped' || normalized === 'exited') {
     return {
       kind: 'stopped',
-      text: '实例未运行：以下地址来自已保存的端口分配，下次启动会继续使用，但不代表当前可连接。',
+      text: '实例未运行：以下地址来自已保存的端口分配，下次启动后生效。',
     };
   }
   return {
     kind: 'unverified',
-    text: '当前运行状态未核实：以下地址来自面板保存的端口分配，不代表当前可连接；请以实例状态、节点日志和实际客户端连接为准。',
+    text: '运行状态待核实：以下地址来自已保存的端口分配，是否可连接以实例状态与实际客户端为准。',
   };
 }
 

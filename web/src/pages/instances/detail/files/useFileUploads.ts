@@ -424,10 +424,10 @@ export function useFileUploads(host: UploadHost) {
         h.setBusy(false);
         const problems: string[] = [];
         if (runFailed) {
-          problems.push(`上传流程未完成：${messageOf(runError)}；已签票的文件请按原票据核对，不会自动重发`);
+          problems.push(`上传流程未完成：${messageOf(runError)}；已签票的文件请按原票据核对，重发需手动操作`);
         }
         if (finishFailed) {
-          problems.push(`上传批次收尾未确认（批次 ${backendBatchId}）：${messageOf(finishError)}；已发送文件请按原票据核对，不会自动重发`);
+          problems.push(`上传批次收尾未确认（批次 ${backendBatchId}）：${messageOf(finishError)}；已发送文件请按原票据核对，重发需手动操作`);
         }
         if (problems.length > 0) h.setError(`${problems.join('；')}。`);
       }

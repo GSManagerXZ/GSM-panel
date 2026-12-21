@@ -424,7 +424,7 @@ const APPLY_KEY = 'gsm.system-upgrade.apply';
 
 /**
  * 在发出确认请求之前先写入本次对账记录（同一标签页）。
- * 页面重载或连接中断后，只能按原预检编号读取回执，绝不自动重发确认。
+ * 页面重载或连接中断后，只能按原预检编号读取回执，重发需手动确认。
  */
 export function storeApplyReconciliation(record: ApplyReconciliation): void {
   try {

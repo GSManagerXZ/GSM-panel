@@ -324,7 +324,7 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
               : expired
                 ? '删除预览已过期，请关闭窗口重新打开以获取新清单。'
                 : countdown.ready
-                  ? '已满 3 秒，现在可以确认删除；不会自动提交。'
+                  ? '等待结束，可以确认删除。'
                   : `请等待 ${Math.ceil(countdown.remainingMs / 1000)} 秒后再确认（服务端还会校验最早确认时间 ${
                       preview.notBefore === undefined ? '未返回' : `${formatChinaTime(preview.notBefore)}（北京时间）`
                     }）。`}

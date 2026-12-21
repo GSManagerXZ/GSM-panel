@@ -747,7 +747,7 @@ export function MinecraftServerStep({
           />
           <p className={pageStyles.fieldDesc}>
             {listFailed
-              ? '读取版本清单失败；可重试读取，不会自动改用其他核心或版本。'
+              ? '读取版本清单失败，可重试或手动选择核心与版本。'
               : versions.length === 0 && !listLoading
                 ? '该核心没有返回可用版本。'
                 : `来源：${minecraftSourceText(versionList.catalog?.source)}；版本按节点返回的清单原样展示。`}
@@ -806,7 +806,7 @@ export function MinecraftServerStep({
         <InlineNotice
           type="warning"
           title="读取该版本详情失败"
-          description={`${detail.error ?? '节点没有给出原因'}。可以留在当前版本继续填写，或换个版本后重试；不会自动改用其他版本。`}
+          description={`${detail.error ?? '节点没有给出原因'}。可以留在当前版本继续填写，或换个版本后重试。`}
         />
       ) : null}
 
@@ -1050,7 +1050,7 @@ export function MinecraftServerStep({
         <p className={pageStyles.fieldDesc}>
           非空且不超过 64 个 UTF-8 字节（当前{' '}
           <span className={pageStyles.mono}>{utf8ByteLength(draft.instanceName.trim())}</span>/64）；
-          创建后实例保持停止，不会自动启动。
+          创建后实例保持停止，需手动启动。
         </p>
         {nameIssue === undefined ? null : (
           <p className={styles.fieldError} role="alert">
@@ -1356,7 +1356,7 @@ export function MinecraftServerStep({
               : uncertain
                 ? '结果未确认：已按原编号加入已提交操作，请只读核对'
                 : canSubmit
-                  ? '提交后按原操作编号查询；节点任务不会因关闭页面而取消，实例保持停止'
+                  ? '提交后按原操作编号查询；关闭页面后节点任务继续运行，实例保持停止'
                   : !ready
                     ? '目标节点环境未就绪或正在重新检测，提交已禁用'
                     : generationStale

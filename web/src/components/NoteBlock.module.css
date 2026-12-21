@@ -1,0 +1,92 @@
+.note {
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.note[data-tone='warning'] {
+  border-color: color-mix(in srgb, var(--semi-color-warning) 24%, transparent);
+  background-color: var(--semi-color-warning-light-default);
+}
+
+.note[data-tone='danger'] {
+  border-color: color-mix(in srgb, var(--semi-color-danger) 24%, transparent);
+  background-color: var(--semi-color-danger-light-default);
+}
+
+.collapse {
+  border: none;
+  background: transparent;
+}
+
+.collapse :global(.semi-collapse-item) {
+  border: none;
+  background: transparent;
+}
+
+.collapse :global(.semi-collapse-header) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: transparent;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.collapse :global(.semi-collapse-header:hover) {
+  color: var(--semi-color-primary);
+}
+
+.collapse :global(.semi-collapse-header:focus-visible) {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--semi-color-focus-border);
+}
+
+.collapse :global(.semi-collapse-content) {
+  padding: 0 14px 12px 36px;
+  background: transparent;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.collapse :global(.semi-collapse-content p) {
+  margin: 0 0 6px;
+}
+
+.collapse :global(.semi-collapse-content p:last-child) {
+  margin-bottom: 0;
+}
+
+.collapse :global(.semi-collapse-content ul) {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.icon {
+  flex: none;
+  color: var(--semi-color-text-2);
+}
+
+.note[data-tone='warning'] .icon {
+  color: var(--semi-color-warning);
+}
+
+.note[data-tone='danger'] .icon {
+  color: var(--semi-color-danger);
+}
+
+.body {
+  margin: 0;
+}

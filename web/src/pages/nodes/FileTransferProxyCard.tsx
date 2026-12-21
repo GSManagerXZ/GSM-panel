@@ -202,7 +202,7 @@ export function FileTransferProxyCard({ nodeId, nodeName }: FileTransferProxyCar
       setDraftLimit(String(intended.panelDownloadLimitKiBps));
       setSaveFailure({
         tone: 'warning',
-        text: `${prefix}读回值为${describeSettings(outcome.value)}，与提交值${describeSettings(intended)}不一致；未自动重发。已得到可验证的当前值，请核对后再保存。`,
+        text: `${prefix}读回值为${describeSettings(outcome.value)}，与提交值${describeSettings(intended)}不一致；已刷新当前值，请核对后再保存。`,
       });
       return;
     }

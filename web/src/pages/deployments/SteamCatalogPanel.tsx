@@ -193,7 +193,7 @@ export function SteamCatalogPanel({ onCatalogChanged }: SteamCatalogPanelProps) 
         setNotice({
           tone: 'warning',
           title: '清单已变化，本次没有更新',
-          text: '读取状态之后清单已被更新（也可能是另一个更新正在进行）。已重新读取当前状态与节点清单，请核对摘要与条目数后再手动决定是否更新；页面不会自动重发。',
+          text: '读取状态之后清单已被更新（也可能是另一个更新正在进行）。已重新读取当前状态与节点清单，请核对摘要与条目数后再手动决定是否更新；页面重发需手动操作。',
         });
         return;
       }
@@ -203,7 +203,7 @@ export function SteamCatalogPanel({ onCatalogChanged }: SteamCatalogPanelProps) 
         setNotice({
           tone: 'warning',
           title: '更新结果未确认',
-          text: `${reason}。面板不会自动重发；已重新读取清单状态与节点清单，请按摘要与条目数核对实际结果，再决定是否重新手动更新。`,
+          text: `${reason}。面板重发需手动操作；已重新读取清单状态与节点清单，请按摘要与条目数核对实际结果，再决定是否重新手动更新。`,
         });
         return;
       }
@@ -367,7 +367,7 @@ export function SteamCatalogPanel({ onCatalogChanged }: SteamCatalogPanelProps) 
           <li>面板只从官方静态站下载清单，下载后先校验再替换；失败时保留原来的清单。</li>
           <li>成功后会用官方清单替换本地自定义的启动命令默认值，更新前的有效清单会留作备份。</li>
           <li>只影响之后新建的部署；已创建实例的启动命令、游戏文件与在途任务都不改变。</li>
-          <li>不会自动更新、不会轮询，也不会启动或停止任何游戏。</li>
+          <li>更新与轮询均需手动操作；游戏进程保持不变。</li>
         </ul>
 
         <p className={pageStyles.fieldDesc}>

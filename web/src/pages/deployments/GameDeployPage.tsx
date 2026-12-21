@@ -373,7 +373,7 @@ export function GameDeployPage({
     setProbeTitle('环境探测');
     setProbeNodeName(selectedNode.name);
     probeTracker.track(operation);
-    setNotice({ tone: 'info', text: '环境探测已受理；页面会继续查询原操作，不自动重发。' });
+    setNotice({ tone: 'info', text: '环境探测已受理；页面会继续查询原操作，重发需手动操作。' });
   };
 
   /** 探测提交前的目标核对：目标已变化时不接受旧工作区发起的探测 */
@@ -704,12 +704,15 @@ export function GameDeployPage({
         }
         description={
           isBedrock
-            ? boundTarget
-              ? '仅超级管理。单节点模式已自动绑定目标节点：核对 Bedrock 环境与官方当前稳定版，默认以通用控制台（PTY）部署，Linux x86_64 节点在镜像已核验时可选 Docker 容器；填写独立空目录和全部 Bedrock 设置后提交，不自动开服。'
-              : '仅超级管理。按步骤选择 Minecraft Bedrock、目标节点与环境，核对当前稳定版，默认以通用控制台（PTY）部署，Linux x86_64 节点在镜像已核验时可选 Docker 容器；填写独立空目录、实例名和全部 Bedrock 设置后提交，不自动开服。'
-            : boundTarget
-              ? '仅超级管理。单节点模式已自动绑定目标节点：在当前类型里完成原节点环境预检，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
-              : '仅超级管理。按步骤选择部署类型、目标节点与环境，再填写该类型的部署参数；本页不直连节点，也不保存 Steam 密码或验证码。'
+            ? '部署 Minecraft Bedrock 服务端。'
+            : isMinecraft
+              ? '部署 Minecraft Java 服务端。'
+              : '部署 Steam 游戏服务端。'
+        }
+        help={
+          boundTarget
+            ? '已绑定当前目标节点。提交后可在「已提交操作」按编号查看进度。'
+            : '按步骤选择类型与目标节点。提交后可在「已提交操作」按编号查看进度。'
         }
         actions={
           <div className={pageStyles.actions}>
@@ -962,7 +965,7 @@ export function GameDeployPage({
             trackOperation(operation, context.gameName, context.nodeName, 'steam');
             setNotice({
               tone: 'success',
-              text: `已受理「${context.gameName}」部署；完成前可在下方「已提交操作」按原编号查看进度，关闭页面不会取消任务。`,
+              text: `已受理「${context.gameName}」部署；完成前可在下方「已提交操作」按原编号查看进度，关闭页面后任务继续运行。`,
             });
           }}
         />

@@ -44,15 +44,15 @@ const BEDROCK_FEATURES = ['官方当前稳定版', 'Windows / Linux x86_64', '�
 
 function typeDescription(typeId: string): string {
   if (typeId === 'steam') {
-    return '自动连接节点上的 SteamCMD（Windows）或 Steam 游戏容器（Linux Docker），完成环境校验后按所选账户下载并创建实例。';
+    return '通过节点上的 SteamCMD 或游戏容器下载并创建实例。';
   }
   if (typeId === 'minecraft') {
-    return '由目标节点插件按所选核心与版本下载 Minecraft Java 服务端，再创建停止态实例；不需要 Docker，也不需要 SteamCMD。';
+    return '按所选核心与版本下载 Minecraft Java 服务端并创建实例。';
   }
   if (typeId === MINECRAFT_BEDROCK_TYPE_ID) {
-    return '由目标节点读取 Mojang 官方当前稳定版，下载到独立的空目录再创建停止态实例；默认使用通用控制台（PTY），Linux x86_64 节点在镜像已核验时可选 Docker 容器。不需要 Java、JDK 或 SteamCMD，也不会自动开服。';
+    return '下载 Mojang 官方当前稳定版并创建实例；Linux x86_64 可选 Docker。';
   }
-  return '使用面板已实现的该平台能力在目标节点部署游戏服务端。';
+  return '在目标节点部署该类型服务端。';
 }
 
 /**
@@ -99,7 +99,7 @@ export function DeployStepType({
             选择部署游戏类型
           </h2>
           <p className={styles.stepSubtitle}>
-            选择游戏服务端的发行来源与部署方式；每种类型使用自己的节点能力与环境检测，互不触发对方的探测。
+            选择服务端类型；每种类型使用独立的节点能力与环境检测。
           </p>
         </div>
         <Tag size="small" type="light" color="blue">
@@ -130,7 +130,7 @@ export function DeployStepType({
         <InlineNotice
           type="warning"
           title="暂无可用的部署类型"
-          description="面板当前没有返回已启用的游戏部署类型；请确认后端部署功能已启用后再重试。"
+          description="未返回可用的部署类型，请确认节点部署功能已启用。"
         />
       ) : (
         <div className={styles.typeGrid} role="radiogroup" aria-label="部署游戏类型">
@@ -212,7 +212,7 @@ export function DeployStepType({
             description={
               targetBlockers.length > 0
                 ? targetBlockers.join(' ')
-                : '正在读取目标节点信息；本页不会自动改用其他节点。'
+                : '正在读取目标节点信息；本页请手动选择节点。'
             }
           />
         ) : (
@@ -224,11 +224,11 @@ export function DeployStepType({
                 <span className={`${pageStyles.mono} ${styles.contextMeta}`}>{targetNode.id}</span>
               </span>
               <Tag size="small" type="light" color="amber">
-                已自动绑定目标
+                已绑定目标
               </Tag>
             </div>
             <p className={pageStyles.fieldDesc}>
-              单节点模式在这里完成原本的目标节点与环境预检；切换目标不会自动发生，提交仍显式携带该节点 ID。
+              单节点模式在此完成目标节点与环境预检；提交仍显式携带该节点 ID。
             </p>
             {targetBlockers.length > 0 ? (
               <InlineNotice

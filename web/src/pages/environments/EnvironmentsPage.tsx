@@ -130,7 +130,8 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
             {targetNodeId === '' ? '未确定目标节点' : nodeName}
           </Tag>
         }
-        description="仅超级管理。JDK 与 Linux 项目镜像支持安装、核验、更新或卸载；Windows 仅支持安装受管 SteamCMD。以上操作均由目标节点的持久任务执行；本页不远程安装 Docker、不改系统服务，也不停止、启动或重建游戏容器、不删除游戏数据。"
+        description="目标节点的 JDK、Docker 与 SteamCMD 环境。"
+        help="JDK、项目镜像与 SteamCMD 由节点任务安装；Docker Engine 由本机安装入口管理。"
         actions={
           <div className={pageStyles.actions}>
             {targetNodeId === '' ? null : (
@@ -167,7 +168,7 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
         <InlineNotice
           type="warning"
           title="没有唯一的目标节点"
-          description="单节点模式或临时预览会直接使用已核实的唯一节点；多节点模式请从「节点管理 → 所选节点 → 环境管理」进入。本页不会按名称、地址或列表位置猜节点，因此这里不提供任何安装提交。"
+          description="请选择目标节点：单节点模式会直接使用当前节点；多节点请从「节点管理 → 节点 → 环境管理」进入。"
         />
       ) : (
         <section className={styles.targetCard} aria-label="目标节点">

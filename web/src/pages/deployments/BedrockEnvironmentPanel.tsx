@@ -249,7 +249,7 @@ export function BedrockEnvironmentPanel({
               dockerReason === ''
                 ? '当前节点没有已核验可用的基岩版专用镜像或 Steam Games 镜像。'
                 : dockerReason
-            } 请前往当前节点的「环境管理」安装或核验镜像，完成后点击「重新检测」；页面只使用当前节点已核验的镜像，不会自动改用其他镜像。`}
+            } 请前往当前节点的「环境管理」安装或核验镜像，完成后点击「重新检测」；页面只使用当前节点已核验的镜像，请手动选择镜像。`}
           />
           <div className={pageStyles.actions}>
             <Button
@@ -278,7 +278,7 @@ export function BedrockEnvironmentPanel({
         方式及镜像均已核实时可在下一步选择 Docker 容器；不使用 Java、JDK 或 SteamCMD。Windows
         直接启动官方二进制，Linux PTY 按节点模板使用{' '}
         <span className={pageStyles.mono}>LD_LIBRARY_PATH=.</span>{' '}
-        加载同目录动态库。Docker 镜像由当前节点的环境管理安装和核验，不会自动改用其他镜像；环境检测只读，不创建任务或目录，版本读取与部署提交在下一步进行。
+        加载同目录动态库。Docker 镜像由当前节点的环境管理安装和核验，请手动选择镜像；环境检测只读，不创建任务或目录，版本读取与部署提交在下一步进行。
       </p>
     </div>
   );

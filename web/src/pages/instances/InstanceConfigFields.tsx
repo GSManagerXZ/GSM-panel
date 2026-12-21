@@ -12,6 +12,8 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { IconPlus, IconDelete } from '@douyinfe/semi-icons';
+import { HelpTip } from '../../components/HelpTip';
+import { NoteBlock } from '../../components/NoteBlock';
 import type {
   DockerInstanceConfig,
   DockerNetworkMode,
@@ -95,9 +97,11 @@ function Field({ id, label, help, error, children, className }: FieldProps) {
     <div className={className === undefined ? styles.field : `${styles.field} ${className}`}>
       <label className={styles.fieldLabel} htmlFor={id}>
         {label}
+        {help === undefined ? null : (
+          <HelpTip content={help} label={`${typeof label === 'string' ? label : id} 说明`} />
+        )}
       </label>
       {children}
-      {help === undefined ? null : <p className={styles.fieldHelp}>{help}</p>}
       {error === undefined ? null : (
         <p className={styles.fieldError} id={`${id}-error`}>
           {error}
@@ -206,11 +210,10 @@ export function InstanceConfigFields({
     const locked = disabled || cpuCores.unsupportedReason !== undefined;
     return (
       <fieldset className={styles.fieldGroup}>
-        <legend className={styles.sectionTitle}>CPU 核心绑定（可选）</legend>
-        <p className={styles.sectionHint}>
-          填写要绑定的宿主 CPU 核心序号，用空格分隔，例如 0 2 4；留空表示不绑定。
-          只在下一次启动时生效，序号是否可用由节点按宿主的实际核心核对。
-        </p>
+        <legend className={styles.sectionTitle}>
+          CPU 核心绑定（可选）
+          <HelpTip content="填写宿主 CPU 核心序号，空格分隔，例如 0 2 4；下次启动时生效。" label="CPU 核心绑定说明" />
+        </legend>
         <Field
           id={`${prefix}-cpu-cores`}
           label="核心序号"
@@ -246,23 +249,25 @@ export function InstanceConfigFields({
   ) => {
     const selected: DockerNetworkMode = networkMode === 'host' ? 'host' : 'bridge';
     const labelId = `${prefix}-network-label`;
-    const helpId = `${prefix}-network-help`;
     if (!supported) {
       return (
         <div className={styles.field}>
           <span className={styles.fieldLabel} id={labelId}>
             网络类型
+            <HelpTip
+              content={
+                selected === 'host'
+                  ? '已保存为 host 主机网络，按原值提交；host 模式不支持端口映射。'
+                  : '节点未声明网络类型能力，保存时按默认桥接网络运行。'
+              }
+              label="网络类型说明"
+            />
           </span>
           <div>
             <Tag size="small" color={selected === 'host' ? 'amber' : 'grey'}>
               {selected === 'host' ? 'host 主机网络' : 'bridge 桥接网络'}
             </Tag>
           </div>
-          <p className={styles.fieldHelp} id={helpId}>
-            {selected === 'host'
-              ? '该实例已保存为 host 主机网络；未读到节点的网络类型能力，本表单不提供切换，保存时按已保存的值原样提交。host 模式不允许端口映射。'
-              : '未读到节点的网络类型能力：本表单不提供切换，保存时不提交该字段，由节点按默认桥接网络运行。'}
-          </p>
         </div>
       );
     }
@@ -272,13 +277,20 @@ export function InstanceConfigFields({
       <div className={styles.field}>
         <span className={styles.fieldLabel} id={labelId}>
           网络类型
+          <HelpTip
+            content={
+              selected === 'host'
+                ? '容器直接使用宿主网络，需删除全部端口映射后保存。'
+                : '容器使用独立桥接网络，端口按下方映射发布到宿主。'
+            }
+            label="网络类型说明"
+          />
         </span>
         <RadioGroup
           id={`${prefix}-network`}
           type="button"
           name={`${prefix}-network-mode`}
           aria-labelledby={labelId}
-          aria-describedby={helpId}
           aria-invalid={error !== undefined}
           disabled={disabled}
           value={selected}
@@ -287,11 +299,6 @@ export function InstanceConfigFields({
           <Radio value="bridge">桥接（bridge）</Radio>
           <Radio value="host">主机（host）</Radio>
         </RadioGroup>
-        <p className={styles.fieldHelp} id={helpId}>
-          {selected === 'host'
-            ? '容器直接使用宿主网络，不能配置端口映射；选择后须删除下方全部端口映射才能保存。'
-            : '容器使用独立的桥接网络，端口按下方映射发布到宿主。'}
-        </p>
         {conflict ? (
           <p
             className={error === undefined ? styles.fieldWarning : styles.fieldError}
@@ -310,8 +317,8 @@ export function InstanceConfigFields({
         id={`${prefix}-command`}
         label="启动命令"
         help={optional
-          ? "留空使用镜像默认命令；填写时保留镜像 ENTRYPOINT。单双引号可将含空格的路径或参数分组；默认不经过 Shell，需要时显式使用 /bin/sh -c '…'。"
-          : "填写程序及参数；单双引号可将含空格的路径或参数分组。默认不经过 Shell；如需使用 Shell，请显式指定对应系统的 Shell，例如 Linux 的 /bin/sh -c '…'。"}
+          ? "留空使用镜像默认命令；引号可分组含空格的参数，默认不经过 Shell。"
+          : "填写程序及参数；引号可分组，默认不经过 Shell。"}
         error={errors.startCommand}
       >
         <TextArea id={`${prefix}-command`} value={command} disabled={disabled} autoComplete="off" rows={1} autosize={{ minRows: 1, maxRows: 5 }}
@@ -319,20 +326,17 @@ export function InstanceConfigFields({
           validateStatus={errors.startCommand === undefined ? 'default' : 'error'}
           onChange={update} />
       </Field>
-      <div className={styles.commandVars} aria-label="启动命令端口变量说明">
-        <p className={styles.commandVarsTitle}>端口变量（可选，不写则不分配端口）</p>
+      <NoteBlock title="端口变量：按需申请节点端口">
         <ul className={styles.commandVarsList}>
           <li>
-            <code className={styles.varCode}>{'{gsm_portN}'}</code> 申请一个同时用于 TCP 与 UDP 的同号端口。
+            <code className={styles.varCode}>{'{gsm_portN}'}</code> 申请 TCP 与 UDP 同号端口。
           </li>
           <li>
             <code className={styles.varCode}>{'{gsm_portN_tcp}'}</code> 或{' '}
-            <code className={styles.varCode}>{'{gsm_portN_udp}'}</code> 只申请对应协议；同一编号优先共用同号，不能共用时拆成两个。
+            <code className={styles.varCode}>{'{gsm_portN_udp}'}</code> 只申请对应协议。
           </li>
           <li>
-            N 是 1–65535 的变量编号（无前导零），不是端口范围；变量只替换成十进制端口号，不解释其他花括号、通配或 Shell 语法。
-            双协议变量要求严格同号，端口池没有共同空闲端口时会请求失败，可改用专用变量。
-            端口池由超级管理在「节点 → 端口池」中按协议配置；没有对应范围时申请会失败。
+            N 为 1–65535 的编号（无前导零）。端口池由超级管理在「节点 → 端口池」中按协议配置。
           </li>
         </ul>
         <p className={styles.commandVarsExample}>
@@ -340,7 +344,7 @@ export function InstanceConfigFields({
           {' · '}
           <code className={styles.varCode}>{'--tcp {gsm_port25565_tcp} --udp {gsm_port25565_udp}'}</code>
         </p>
-      </div>
+      </NoteBlock>
     </>
   );
 
@@ -368,7 +372,7 @@ export function InstanceConfigFields({
           <Field
             id={`${prefix}-image`}
             label="镜像"
-            help="只使用节点本机已有镜像，提交不会自动拉取；镜像名不能包含空格。"
+            help="只使用节点本机已有镜像，提交拉取需手动操作；镜像名不能包含空格。"
             error={errors.image}
           >
             <Select
@@ -396,12 +400,13 @@ export function InstanceConfigFields({
         )}
 
         <fieldset className={styles.fieldGroup}>
-          <legend className={styles.sectionTitle}>端口映射</legend>
-          <p className={styles.sectionHint}>
-            宿主端口与容器端口都是 1–65535。主机地址留空表示不绑定指定地址；协议按节点能力显示。
-            宿主端口默认按填写值提交；勾选「自动分配宿主端口」后才从节点对应协议组申请，提交时省略宿主端口。
-            容器端口相同的一条 TCP 与一条 UDP 视为一个双协议请求，优先共用一个宿主号码。
-          </p>
+          <legend className={styles.sectionTitle}>
+            端口映射
+            <HelpTip
+              content="端口范围 1–65535；宿主地址留空表示绑定所有地址。勾选「自动分配宿主端口」后由节点端口池分配。"
+              label="端口映射说明"
+            />
+          </legend>
           {docker.networkMode === 'host' ? (
             <p className={styles.fieldWarning}>
               host 主机网络不发布端口映射：请删除下列映射，或把上方网络类型切回桥接。
@@ -584,11 +589,13 @@ export function InstanceConfigFields({
         </fieldset>
 
         <fieldset className={styles.fieldGroup}>
-          <legend className={styles.sectionTitle}>数据挂载</legend>
-          <p className={styles.sectionHint}>
-            引用工作目录时由后端确定实际宿主目录；其他来源填写节点宿主绝对路径，不按授权根 /
-            解析，目标填写容器内绝对路径。容器内工作目录不由挂载自动改变。
-          </p>
+          <legend className={styles.sectionTitle}>
+            数据挂载
+            <HelpTip
+              content="宿主来源填写节点绝对路径，目标填写容器内绝对路径；引用工作目录时由后端解析宿主路径。"
+              label="数据挂载说明"
+            />
+          </legend>
           {docker.mounts.length === 0 ? (
             <Typography.Text type="tertiary" size="small">
               还没有挂载；Docker 实例需要至少一个持久数据挂载。
@@ -684,18 +691,19 @@ export function InstanceConfigFields({
             )}
           </div>
           {workDirSource === 'preview' ? (
-            <p className={styles.fieldHelp}>
-              工作目录是授权根内路径；引用该目录时，提交后由后端核实实际宿主目录并在详情回显。
-            </p>
+            <HelpTip
+              content="引用授权根内的工作目录时，提交后由后端核实实际宿主目录。"
+              label="工作目录挂载说明"
+            />
           ) : null}
         </fieldset>
 
         {features.env ? (
           <fieldset className={styles.fieldGroup}>
-            <legend className={styles.sectionTitle}>环境变量</legend>
-            <p className={styles.sectionHint}>
-              名称不能为空或含等号；值原样传入。普通用户、审计与客户端日志不会看到这些值。
-            </p>
+            <legend className={styles.sectionTitle}>
+              环境变量
+              <HelpTip content="名称不能为空或含等号；值原样传入容器。" label="环境变量说明" />
+            </legend>
             {docker.env !== undefined && Object.keys(docker.env).length > 0 ? (
               <div className={styles.envList} role="group" aria-label="环境变量">
                 {Object.entries(docker.env).map(([key, envValue], index) => (
@@ -777,7 +785,7 @@ export function InstanceConfigFields({
           <Field
             id={`${prefix}-container-workdir`}
             label="容器内工作目录（可选）"
-            help="容器内的绝对路径；留空保留镜像默认。它不会因为挂载而自动改变，也不等于宿主工作目录。"
+            help="容器内绝对路径；留空使用镜像默认。"
             error={errors.workingDir}
           >
             <Input
@@ -824,10 +832,8 @@ export function InstanceConfigFields({
             onChange={(event) => patchNative({ recordLogs: Boolean(event.target.checked) })}
           >
             记录进程日志
+            <HelpTip content="仅影响下一次运行；不记录时仍持续读取输出。普通进程没有网页终端。" label="进程日志说明" />
           </Checkbox>
-          <p className={styles.fieldHelp}>
-            只影响下一次运行；不勾选仍会持续排空输出，但不新增该运行的落盘日志。普通进程不提供网页终端。
-          </p>
         </div>
       ) : null}
 
@@ -840,11 +846,8 @@ export function InstanceConfigFields({
             onChange={(event) => patchNative({ managedStdin: event.target.checked === true })}
           >
             启用受管 stdin（供定时任务发送命令）
+            <HelpTip content="仅普通进程生效；下一次启动时接入受管 stdin。" label="受管 stdin 说明" />
           </Checkbox>
-          <p className={styles.fieldHelp}>
-            仅普通进程生效，且只在下一次启动时接入受管 stdin；当前运行的代次不受影响，定时任务的「发送命令」
-            也要等新代次启动后才能写入。节点未声明该能力时不显示本项，已保存的值原样保留。
-          </p>
         </div>
       ) : null}
 
@@ -885,12 +888,10 @@ function renderLimits(
 
   return (
     <fieldset className={styles.fieldGroup}>
-      <legend className={styles.sectionTitle}>资源限额（可选）</legend>
-      <p className={styles.sectionHint}>
-        节点声明可提交这些限额；实际能否生效由 Agent 在保存/启动时结合宿主能力核对。
-        留空表示不设置，不能填 0；已保存的项清空后保存即解除该项，三项都清空则不再提交限额。
-        全部在下一次启动时生效。
-      </p>
+      <legend className={styles.sectionTitle}>
+        资源限额（可选）
+        <HelpTip content="留空表示不设置；保存后在下一次启动时生效。Agent 会在启动时核对宿主能力。" label="资源限额说明" />
+      </legend>
       {unsupportedReason === undefined ? null : <p className={styles.fieldHelp}>{unsupportedReason}</p>}
       <div className={styles.limitsGrid}>
         <Field id={`${prefix}-cpu`} label="CPU（毫核）" error={errors.cpuMillicores}>

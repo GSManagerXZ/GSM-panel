@@ -3,7 +3,7 @@
  * 不依赖 React、不发请求，便于 `node --test` 直接覆盖。
  *
  * 关键约束：预览只在本标签页生效；默认只信任安装器核实的本机节点 ID，不按名称、地址、
- * 在线情况或列表位置猜目标；目标被撤销时保留原编号并暂停提交，绝不自动换目标。
+ * 在线情况或列表位置猜目标；目标被撤销时保留原编号并暂停提交，切换目标需手动操作。
  */
 import type { PanelNodeMode, PanelNodeModeView } from '../../api/nodeMode';
 import type { NodeRecord } from '../../api/nodes';
@@ -34,7 +34,7 @@ export interface EffectiveNodeTarget {
   source?: NodeTargetSource;
   /** 目标 ID 有值但已不在名册中 */
   missing: boolean;
-  /** 预览目标被撤销：页面保留原目标并暂停提交，不自动换目标 */
+  /** 预览目标被撤销：页面保留原目标并暂停提交，请手动切换目标 */
   revoked: boolean;
 }
 
@@ -112,12 +112,12 @@ export function targetSourceLabel(source: NodeTargetSource | undefined): string 
 export function targetBlockers(target: EffectiveNodeTarget): string[] {
   if (target.revoked) {
     return [
-      '临时预览的目标节点已不在登记名册中；本页不会自动换目标，所有提交已暂停。请退出预览或重新登记该节点。',
+      '临时预览的目标节点已不在登记名册中；本页请手动切换目标，所有提交已暂停。请退出预览或重新登记该节点。',
     ];
   }
   if (target.missing) {
     return [
-      `目标节点 ${(target.nodeId ?? '').trim() || '（未返回编号）'} 不在当前登记名册中；本页不会自动换目标，所有提交已暂停。请刷新节点名册或重新选择目标。`,
+      `目标节点 ${(target.nodeId ?? '').trim() || '（未返回编号）'} 不在当前登记名册中；本页请手动切换目标，所有提交已暂停。请刷新节点名册或重新选择目标。`,
     ];
   }
   return [];

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Typography } from '@douyinfe/semi-ui';
 import type { DocsGuideId } from '../lib/docsGuide';
 import { DocsGuideButton } from './docsGuide/DocsGuideButton';
+import { HelpTip } from './HelpTip';
 import styles from '../pages/page.module.css';
 
 interface PageHeaderProps {
@@ -12,8 +13,10 @@ interface PageHeaderProps {
   guideId?: DocsGuideId;
   /** 自定义使用指南按钮文案（默认「使用指南」） */
   guideLabel?: string;
-  /** 一句话说明本页数据来源、权限或不可逆影响；不写营销文案 */
+  /** 一句话说明本页用途或权限，保持简短 */
   description?: ReactNode;
+  /** 标题旁的问号说明，承载简短的补充信息 */
+  help?: ReactNode;
   actions?: ReactNode;
 }
 
@@ -24,6 +27,7 @@ export function PageHeader({
   guideId,
   guideLabel,
   description,
+  help,
   actions,
 }: PageHeaderProps) {
   return (
@@ -34,6 +38,7 @@ export function PageHeader({
             {title}
           </Typography.Title>
           {badge}
+          {help === undefined ? null : <HelpTip content={help} label={`${title}说明`} />}
           {guideId === undefined ? null : (
             <DocsGuideButton articleId={guideId} variant="pill" label={guideLabel} />
           )}

@@ -327,7 +327,7 @@ test('到期策略：不限期、自动删除默认 7 天、到期状态与北�
   const none = instanceExpiryMeta({});
   assert.equal(none.label, '不限期');
   assert.equal(none.autoDelete, false);
-  assert.equal(expiryPolicyText(none), '不限期，不会自动停机或删除');
+  assert.equal(expiryPolicyText(none), '不限期，需手动停机或删除');
 
   const future = instanceExpiryMeta(
     { expiresAt: '2026-12-20T00:00:00Z', autoDelete: true },
@@ -1654,7 +1654,7 @@ test('创建操作：202 受理不是成功，needsReview 停止并保留核查'
   assert.match(noId.message, /不要按同名认领/);
   const review = operationOutcome({ id: 'op', status: 'needsReview', message: '节点结果未核实' });
   assert.equal(review.kind, 'unknown');
-  assert.match(review.message, /不会自动重放/);
+  assert.match(review.message, /重放需手动操作/);
   const failed = operationOutcome({
     id: 'op',
     status: 'failed',

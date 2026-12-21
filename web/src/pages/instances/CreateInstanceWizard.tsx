@@ -15,6 +15,7 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../components/InlineNotice';
+import { HelpTip } from '../../components/HelpTip';
 import { DocsGuideButton } from '../../components/docsGuide/DocsGuideButton';
 import {
   IconAlertCircle,
@@ -96,11 +97,18 @@ interface CreateInstanceWizardProps {
   onCancel: () => void;
   /** 已从操作终态取得可信实例 ID；列表随后刷新并提示 */
   onCreated: (instanceId: string, name: string) => void;
-  /** 结果需核对：回到列表并显示警告，不自动重试 */
+  /** 结果需核对：回到列表并显示警告，重试需手动操作 */
   onNeedsReview: (message: string) => void;
 }
 
 const STEP_TITLES = ['目标节点', '运行方式', '工作目录', '实例内容与参数', '权限与确认'];
+const STEP_HELP = [
+  '选择已登记且在线的节点；能力来自当前读取结果。',
+  '只列出节点支持的方式；切换方式会保留启动命令、名称与工作目录。',
+  '授权根内路径以 / 为起点，提交时由面板解析为真实宿主目录。',
+  '游戏预设只记录到面板，用于展示配置文件；下载游戏请使用游戏部署。',
+  '默认仅超级管理可用。可分配普通用户并设置统一到期时间。',
+];
 const STEP_KEYS = ['node', 'mode', 'workdir', 'config', 'assignment'] as const;
 
 type SubmitState = 'idle' | 'submitting' | 'polling' | 'failed' | 'uncertain';
@@ -506,7 +514,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       if (Date.now() > deadline) {
         setSubmitState('uncertain');
         setSubmitError(
-          `操作 ${operationId} 仍在进行；已停止自动等待。请到实例列表核对实际结果，本页不会重复创建。`,
+          `操作 ${operationId} 仍在进行；已停止自动等待。请到实例列表核对实际结果，本页仅创建一次。`,
         );
         return;
       }
@@ -519,7 +527,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         if (consecutiveFailures >= 3) {
           setSubmitState('uncertain');
           setSubmitError(
-            `操作 ${operationId} 的状态读取连续失败：${messageOf(error)}。请到实例列表核对，本页不会重复创建。`,
+            `操作 ${operationId} 的状态读取连续失败：${messageOf(error)}。请到实例列表核对，本页仅创建一次。`,
           );
           return;
         }
@@ -606,7 +614,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
     } catch (error: unknown) {
       if (error instanceof ApiError && isUncertainCreateStatus(error.status)) {
         setSubmitError(
-          `创建请求的回执未确认：${messageOf(error)}。正在按请求编号 ${id} 查询原操作，不会重复创建。`,
+          `创建请求的回执未确认：${messageOf(error)}。正在按请求编号 ${id} 查询原操作，仅创建一次。`,
         );
         try {
           const original = await instancesApi.operation(id);
@@ -636,7 +644,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         ? `请求编号 ${requestIdRef.current}`
         : `操作编号 ${operation.id}，请求编号 ${requestIdRef.current}`;
     onNeedsReview(
-      `创建操作仍在等待节点终态（${suffix}）。请到实例列表核对实际结果；本页不会自动重试或重新创建。`,
+      `创建操作仍在等待节点终态（${suffix}）。请到实例列表核对实际结果，或返回列表重新创建。`,
     );
   };
 
@@ -702,11 +710,6 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
 
   const renderNodeStep = () => (
     <div className={styles.stepBody}>
-      <p className={styles.stepLede}>
-        选择已登记的节点。维护下线、失联或没有可用提供方的节点不能创建；节点能力来自当前读取结果，
-        不以操作系统名称或上次清单推断。
-      </p>
-
       {nodesResource.error === undefined ? null : (
         <InlineNotice
           type="danger"
@@ -730,7 +733,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         <InlineNotice
           type="info"
           title="还没有登记节点"
-          description="请先在顶栏「节点」登记节点并恢复在线，再回到实例列表创建。面板不会按操作系统名称猜能力。"
+          description="请先在顶栏「节点」登记并连接节点。"
         />
       ) : (
         <RadioGroup
@@ -784,10 +787,6 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
 
   const renderModeStep = () => (
     <div className={styles.stepBody}>
-      <p className={styles.stepLede}>
-        只列出该节点当前真实支持的方式。切换方式会清除不适用的选择，保留启动命令、名称与工作目录；
-        Docker 的镜像与挂载单独保留。能力中途变化时，最终由服务端在提交时重新核对。
-      </p>
       {optionsResource.phase === 'loading' && nodeOptions === undefined ? (
         <div className={styles.skeletonBox} role="status" aria-live="polite" aria-busy="true">
           <Skeleton active placeholder={<Skeleton.Paragraph rows={3} />} loading />
@@ -795,7 +794,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       ) : nodeOptions === undefined ? (
         <InlineNotice
           type="warning"
-          description="还没有读到节点能力。请回到上一步重试；不会按操作系统名称猜支持的方式。"
+          description="还没有读到节点能力，请回到上一步重试。"
         />
       ) : modes.length === 0 ? (
         <InlineNotice
@@ -803,7 +802,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           title="该节点没有可用的实例提供方"
           description={
             (nodeOptions.reasons ?? []).join('；') ||
-            '节点当前没有返回可用的普通进程、PTY 或 Docker 方式；请检查节点插件状态后重试。'
+            '节点没有返回可用的运行方式；请检查节点插件后重试。'
           }
         />
       ) : (
@@ -843,16 +842,18 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
 
   const renderWorkDirStep = () => (
     <div className={styles.stepBody}>
-      <p className={styles.stepLede}>
-        {workDirView === 'file'
-          ? '默认使用节点安装器授权的文件视图：路径以 / 为授权根起点，提交时由面板核实为真实宿主目录。也可以改用宿主绝对路径（高级）填写授权根外的已有目录。不读取面板本机或浏览器本地目录。'
-          : '当前按节点宿主绝对路径填写，不经过文件授权；授权根内的目录也可以切回 / 路径选择，提交时由面板解析。不读取面板本机或浏览器本地目录。'}
-      </p>
-
       {linuxNode ? (
         <div className={styles.field}>
           <span className={styles.fieldLabel} id="instance-workdir-view-label">
             路径类型
+            <HelpTip
+              content={
+                directoryRoot === undefined
+                  ? '当前未核实授权根，请使用宿主绝对路径或重新读取节点能力。'
+                  : '两种路径按所选类型解析；切换时只转换可确定的对应路径。'
+              }
+              label="路径类型说明"
+            />
           </span>
           <RadioGroup
             type="button"
@@ -869,11 +870,6 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             </Radio>
             <Radio value="host">宿主绝对路径（高级）</Radio>
           </RadioGroup>
-          <p className={styles.fieldHelp}>
-            {directoryRoot === undefined
-              ? '当前节点未核实文件授权根或代次，不能提交 / 路径；请使用宿主绝对路径，或重新读取节点能力。'
-              : '两种路径不会自动互猜：切到授权根内时只转换根内可确定映射的路径，切到宿主路径时显示对应宿主绝对路径。'}
-          </p>
         </div>
       ) : null}
 
@@ -914,28 +910,25 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         </div>
         <p className={styles.fieldHelp}>
           {workDirSourceText}
-          {workDirView === 'file'
-            ? '：选择或手填的都是 / 路径，提交时由面板按授权代次解析为真实宿主目录，不自行猜宿主路径。'
-            : '：直接按节点宿主路径提交，不经过文件视图；请确认该目录在节点上存在或有权限创建。'}
+          {workDirView === 'file' ? '；提交时解析为真实宿主目录。' : '；请确认目录在节点上存在或有权限创建。'}
         </p>
         {resolvedHostHint === undefined ? null : (
           <p className={styles.fieldHelp}>
-            预计解析为宿主目录：<span className={styles.mono}>{resolvedHostHint}</span>
-            （提交时再次核实，失败会保留操作供核对）
+            预计解析为：<span className={styles.mono}>{resolvedHostHint}</span>
           </p>
         )}
         {generationStale ? (
           <InlineNotice
             type="warning"
             title="文件授权代次已变化"
-            description="当前 / 路径来自旧代次，不能继续提交。请重新选择目录、重新读取节点能力，或切到宿主绝对路径（高级）。"
+            description="当前路径来自旧代次，请重新选择目录或读取节点能力。"
           />
         ) : null}
         {hostPathMisplaced ? (
           <InlineNotice
             type="warning"
             title="路径类型可能不匹配"
-            description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径（高级）；否则它会按 / 视图解析。"
+            description="输入以宿主授权根开头。若这是宿主路径，请切换为宿主绝对路径；否则按 / 路径解析。"
           />
         ) : null}
         {pathSwitchNotice === null ? null : (
@@ -967,16 +960,16 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         </Checkbox>
         <p className={styles.fieldHelp}>
           {draft.workDirSource === 'preview'
-            ? '已选择授权根内已有目录，不会清空，也不默认为独占；不再勾选创建。'
+            ? '已有目录保持原样，提交时只引用。'
             : workDirView === 'file'
               ? canCreateDirectory
-                ? '授权根内路径只在提交时创建；须是已有目录下的单级新目录（例如 /a），不会创建多级父目录。已存在目录不会清空。'
-                : '当前节点没有声明创建目录的能力；请选择或手填已存在的授权根内目录。'
+                ? '只在提交时创建单级新目录，例如 /a。'
+                : '请选择或手填已存在的授权根内目录。'
               : canCreateDirectory
-                ? '新目录只在提交时创建；已有目录请取消勾选，不会清空。'
+                ? '只在提交时创建；使用已有目录请取消勾选。'
                 : draft.createDirectory
-                  ? '当前节点不能创建目录；可以取消勾选后按已有目录提交，或恢复节点目录能力。取消勾选不会创建或删除任何目录。'
-                  : '该节点没有声明可创建目录的能力；请选择或手填已有的合法宿主目录。'}
+                  ? '当前节点不能创建目录；请取消勾选后使用已有目录。'
+                  : '请选择或手填已有的宿主目录。'}
         </p>
       </div>
 
@@ -1001,31 +994,27 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             <span className={styles.mono}>
               {directoryRoot === undefined ? '未核实' : directoryRoot.hostRoot}
             </span>
-            。这里只说明 / 与实际宿主目录的对应，不是路径白名单；授权根变化后请重新读取节点能力，旧代次草稿不能提交。
+            。授权根变化后请重新读取节点能力。
           </p>
         ) : null}
         <p className={styles.fieldHelp}>
           {linuxNode
             ? virtualView
-              ? '授权根内建议路径（只影响后续创建，不改变已有实例）：'
-              : '宿主建议路径（只影响后续创建，不改变已有实例）：'
-            : '这是节点级持久设置，只在实例列表的「节点目录起点」中修改；向导的取消与后退不会改动它。建议目录只影响后续创建，不改变已有实例：'}
+              ? '授权根内建议路径（仅用于后续创建）：'
+              : '宿主建议路径（仅用于后续创建）：'
+            : '节点目录起点；可在实例列表的「目录起点」中修改：'}
           <span className={styles.mono}>{suggestedWorkDir === '' ? '未生成' : suggestedWorkDir}</span>
         </p>
         {!canCreateDirectory ? (
           <InlineNotice
             type="info"
-            description={
-              linuxNode
-                ? '该节点没有声明创建目录的能力；建议目录不会被创建，请选择或手填已存在的目录，或先修复节点的文件插件。'
-                : '该节点没有声明创建目录的能力；上方预填的建议目录不会被创建，请改填节点上已有的宿主绝对路径，或先修复节点的文件插件后再创建新目录。'
-            }
+            description="节点未声明创建目录能力；建议目录仅供填写，请改用已有目录。"
           />
         ) : null}
         {missingFileSuggestion ? (
           <InlineNotice
             type="info"
-            description="节点没有返回 / 建议路径；请浏览授权根或手填 / 路径，或切到宿主绝对路径。不会把旧字段的宿主建议目录当作 / 路径。"
+            description="节点未返回 / 建议路径；请浏览授权根、手填 / 路径，或改用宿主绝对路径。"
           />
         ) : null}
       </div>
@@ -1056,18 +1045,18 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       {linuxNode && !canPickVirtual ? (
         <InlineNotice
           type="info"
-          description="该节点当前未核实文件授权根或代次，或不能预览目录；不能提交 / 路径。仍可切到宿主绝对路径（高级），手填已有目录。"
+          description="当前无法预览授权根目录；可改用宿主绝对路径。"
         />
       ) : null}
       {!linuxNode && !canPreview ? (
         <InlineNotice
           type="info"
-          description="该节点当前不能选择远端目录（目录预览、绑定能力缺失或文件视图根为空）；仍可手填已有的宿主绝对路径。"
+          description="当前无法预览远端目录；可手填已有宿主绝对路径。"
         />
       ) : null}
       {!canCreateDirectory ? (
         <p className={styles.fieldHelp}>
-          不能创建目录时，显式选择已有目录不会清空它，也不默认为独占；提交只保存工作目录引用。
+          选择已有目录时，提交只保存工作目录引用。
         </p>
       ) : null}
     </div>
@@ -1078,12 +1067,6 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
       draft.mode === '' ? undefined : configValueFromDraft(draft.mode, draft.config);
     return (
     <div className={styles.stepBody}>
-      <p className={styles.stepLede}>
-        实例内容与运行方式独立：游戏预设只记录到面板，并决定实例详情「游戏配置」里列出哪些配置文件；
-        不下载或自动安装游戏，也不改变启动命令、Docker 参数或启动状态。
-        参数只提交给所选节点，不拼 Shell；容器镜像不会自动拉取。
-      </p>
-
       <PresetPicker
         idPrefix="instance-create"
         value={draft.gamePresetId}
@@ -1110,7 +1093,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           placeholder="例如 帕鲁主世界"
           onChange={(value) => setDraft((previous) => ({ ...previous, name: value }))}
         />
-        <p className={styles.fieldHelp}>只在本面板显示，不用于生成目录；最多 64 个字符。</p>
+        <p className={styles.fieldHelp}>仅面板显示；最多 64 个字符。</p>
         {errors.name === undefined ? null : <p className={styles.fieldError}>{errors.name}</p>}
       </div>
 
@@ -1188,25 +1171,27 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           />
 
           {draft.mode !== 'pty' && modeFeatures.cpuCores !== true ? (
-            <p className={styles.fieldHelp}>
-              该节点未声明 CPU 核心绑定能力（可能为旧 Runner）；本次不显示该字段。更新节点插件并重新读取能力后可设置。
-            </p>
+            <p className={styles.fieldHelp}>节点未声明 CPU 核心绑定能力；更新节点插件后可设置。</p>
           ) : null}
 
           {draft.mode === 'pty' ? (
-            <p className={styles.fieldHelp}>
-              PTY 实例不支持普通进程资源限额；这里不显示假限额字段，分配用户后只影响访问与终端权限。
-            </p>
+            <p className={styles.fieldHelp}>PTY 实例不支持资源限额。</p>
           ) : modeFeatures.limits ? null : (
-            <p className={styles.fieldHelp}>
-              该节点没有声明可提交的资源限额；本轮不显示 CPU、内存或任务数字段。
-            </p>
+            <p className={styles.fieldHelp}>节点未声明资源限额能力。</p>
           )}
 
           {(draft.mode === 'pty' && modeFeatures.stopInput) || (draft.mode === 'docker' && (modeFeatures.stopInput || draft.config.stopInput !== '')) ? (
             <div className={styles.field}>
               <label className={styles.fieldLabel} htmlFor="instance-stop-input">
                 停止命令（可选）
+                <HelpTip
+                  content={
+                    draft.mode === 'docker'
+                      ? '正常停机时发送到容器主进程终端；留空使用 Docker 原停止方式。单行 ^C 转为 Ctrl+C。'
+                      : '正常停机时发送到原 PTY；单行 ^C 转为 Ctrl+C。'
+                  }
+                  label="停止命令说明"
+                />
               </label>
               <TextArea
                 id="instance-stop-input"
@@ -1227,20 +1212,15 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                 }
               />
               <p className={styles.fieldHelp} id="instance-stop-help">
-                {draft.mode === 'docker'
-                  ? '正常停机时发送到原容器主进程终端；超时不会自动强制停止。留空使用 Docker 原停止方式。'
-                  : '正常停机时发送到原 PTY；留空时手动停止会强制结束，重启等操作仍按正常停止流程处理。'}
-                保存原文；发送时单独一行的 ^C 转为 Ctrl+C 控制码（不补回车），其余行的换行转为回车并在末尾补回车，
-                行内的 ^C 不转换。原文与发送内容均最多 4096 字节，不含空字符。
-                当前原文 {new TextEncoder().encode(draft.config.stopInput).length} 字节。
-                {draft.mode === 'docker' && !modeFeatures.stopInput ? ' 当前节点不支持，请清空此草稿或更新节点插件。' : ''}
+                原文 {new TextEncoder().encode(draft.config.stopInput).length} / 4096 字节
+                {draft.mode === 'docker' && !modeFeatures.stopInput ? '；当前节点不支持，请清空此草稿。' : ''}
               </p>
               {errors.stopInput === undefined ? null : (
                 <p className={styles.fieldError} role="alert">{errors.stopInput}</p>
               )}
             </div>
           ) : draft.mode === 'docker' ? (
-            <p className={styles.fieldHelp}>当前节点未声明支持停止命令；留空使用 Docker 原停止方式。更新节点插件后可设置。</p>
+            <p className={styles.fieldHelp}>当前节点未声明停止命令；留空使用 Docker 原停止方式。</p>
           ) : null}
 
           <PortPreview
@@ -1257,10 +1237,6 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
 
   const renderAssignmentStep = () => (
     <div className={styles.stepBody}>
-      <p className={styles.stepLede}>
-        默认仅超级管理。可以多选普通用户，并共享一个可选到期时间；启用到期自动删除前必须先设到期。
-        提交前服务端会重新核对节点、能力、目录和分配。
-      </p>
       <AssignmentStep
         draft={draft}
         onChange={setDraft}
@@ -1314,7 +1290,6 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           </div>
           <p className={styles.operationText}>
             正在等待面板后端受理并绑定本次请求编号 <span className={styles.mono}>{requestId}</span>。
-            受理回执不代表实例已创建。
           </p>
         </div>
       );
@@ -1333,7 +1308,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             {submittedTarget === null
               ? null
               : ` 目标节点：${submittedTarget.name}（${submittedTarget.nodeId}），结果只属于本次提交。`}
-            只有取得可信实例 ID 才算创建成功；页面只读取原操作，不会重新创建。
+            只有取得可信实例 ID 才算创建成功；页面仅查询原操作。
           </p>
           {operation?.steps === undefined || operation.steps.length === 0 ? null : (
             <ol className={styles.operationSteps} aria-label="操作步骤">
@@ -1395,10 +1370,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             </Typography.Title>
             <DocsGuideButton articleId="manage-instances" variant="pill" />
           </div>
-          <p className={styles.wizardLede}>
-            各步骤只维护草稿，最后一步提交。单节点模式从运行方式开始并自动绑定目标；成功创建后实例为已停止状态，
-            不自动启动游戏。取消不产生实例，也不会创建目录。
-          </p>
+          <p className={styles.wizardLede}>按步骤填写，最后一步提交；创建后的实例保持停止状态。</p>
         </div>
       </div>
 
@@ -1418,7 +1390,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             )}
           </div>
           <p className={styles.fieldHelp}>
-            单节点模式已自动绑定目标，不再显示独立节点步骤；所有提交仍显式携带该节点 ID，绝不自动换目标。
+            单节点模式已绑定目标节点；提交仍显式携带该节点 ID。
           </p>
           {submitBlockers.length > 0 ? (
             <InlineNotice
@@ -1484,6 +1456,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
               <h2 className={styles.stepTitle} id="wizard-step-title" tabIndex={-1} ref={stepHeadingRef}>
                 {STEP_TITLES[step - 1]}
               </h2>
+              <HelpTip content={STEP_HELP[step - 1]} label={`${STEP_TITLES[step - 1]}步骤说明`} />
               <Tag size="small" type="light" color="grey">
                 步骤 {visibleStepIndex(stepNumbers, step) + 1} / {stepNumbers.length}
               </Tag>
@@ -1550,8 +1523,8 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
           <div className={styles.wizardFooter}>
             <span className={styles.footerHint}>
               {busy
-                ? '已提交创建；正在等待节点终态。离开本页不会撤销节点上的操作。'
-                : '取消不会产生实例或目录；离开后草稿不保存。'}
+                ? '已提交创建，正在等待节点终态。'
+                : '离开后草稿不保存。'}
             </span>
             <div className={styles.footerActions}>
               {step !== stepNumbers[0] ? (
@@ -1635,7 +1608,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
                 : formatChinaTimestamp(beijingWallClockToIso(draft.expiresAt))}
               <span className={styles.summaryMeta}>
                 {draft.expiresAt === undefined
-                  ? '不会自动停机或删除'
+                  ? '需手动停机或删除'
                   : draft.autoDelete
                     ? `到期后 ${draft.deleteAfterDays || '7'} 天彻底删除`
                     : '到期只停机'}
@@ -1780,7 +1753,7 @@ function NodeOptionsFacts({ options }: { options: InstanceNodeOptions }) {
         {options.directoryBinding ? '可创建绑定目录' : '不能创建目录'}
       </Fact>
       {Array.isArray(options.images) && options.images.length > 0 ? (
-        <Fact label="本机镜像">{options.images.length} 个（只列已有镜像，不自动拉取）</Fact>
+        <Fact label="本机镜像">{options.images.length} 个（仅列已有镜像）</Fact>
       ) : null}
     </dl>
   );
@@ -1966,7 +1939,7 @@ function ConfirmationSummary({
       </dl>
       <p className={styles.confirmNote}>
         提交时服务端会重新核对节点、能力、目录与分配；只有操作终态给出可信实例 ID 才算创建成功。
-        创建成功后实例处于已停止状态，不会自动启动游戏。
+        创建成功后实例处于已停止状态，需手动启动游戏。
       </p>
     </section>
   );

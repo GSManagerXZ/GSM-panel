@@ -207,12 +207,12 @@ export function DockerEnvironmentSection({
         onNotice(
           'info',
           intent === 'remove'
-            ? `已受理「${image.name}」卸载（操作 ${operation.operationId}）。只移除本地当前标签，不删除其他标签、容器、卷或游戏数据；本页会继续查询原操作，不自动重发。`
+            ? `已受理「${image.name}」卸载（操作 ${operation.operationId}）。本页会继续查询原操作。`
             : intent === 'update'
-              ? `已受理「${image.name}」更新（操作 ${operation.operationId}）。仅经该 Engine 已配置的镜像源重新拉取同标签，不会停止、启动或重建现有容器；本页会继续查询原操作。`
+              ? `已受理「${image.name}」更新（操作 ${operation.operationId}）。现有容器保持原状，本页会继续查询原操作。`
               : `已受理「${image.name}」${
                   imageActionMeta(image).kind === 'verify' ? '核验' : '安装'
-                }（操作 ${operation.operationId}）。拉取经该 Engine 已配置的镜像源执行；不创建或重建容器，本页会继续查询原操作。`,
+                }（操作 ${operation.operationId}）。本页会继续查询原操作。`,
         );
       } catch (error: unknown) {
         if (!mounted.current) {
@@ -242,7 +242,7 @@ export function DockerEnvironmentSection({
         onNotice(
           failure.unknown ? 'warning' : 'danger',
           failure.unknown
-            ? `提交「${image.name}」${actionLabel}的结果未知：${failure.text}。请点「重新探测」核对原操作与镜像事实；重试沿用同一请求号，不会重复派发。`
+            ? `提交「${image.name}」${actionLabel}的结果未知：${failure.text}。请点「重新探测」核对原操作与镜像事实；重试沿用同一请求号，仅派发一次。`
             : `提交「${image.name}」${actionLabel}被拒绝：${failure.text}。本次没有执行；修正后重新提交会使用新的请求号。`,
         );
         onReload();
@@ -328,7 +328,7 @@ export function DockerEnvironmentSection({
         <InlineNotice
           type="info"
           title="该节点不提供 Docker 环境"
-          description="Windows 节点没有 Docker 运行环境与项目镜像入口；原生实例仍可正常创建和运行，Docker 相关字段不会出现在本页或实例表单中。"
+          description="Windows 节点不提供 Docker 环境与项目镜像；原生实例仍可正常使用。"
         />
       ) : (
         <>
@@ -346,8 +346,8 @@ export function DockerEnvironmentSection({
           {status.ready ? null : (
             <InlineNotice
               type="info"
-              title="Docker 只能在本机安装或换源"
-              description="本机管理员在统一安装入口执行 gsm-setup.sh / gsm-setup.exe，选择「更新运行环境 → Docker 运行环境」安装 Docker 或添加镜像加速器；已有 Docker 时只添加加速器，不重装或升级 Engine。网页不会远程执行安装脚本、修改系统服务或放宽套接字权限，操作后回到本页重新探测即可。"
+              title="Docker 需在本机安装或配置镜像源"
+              description="请在本机运行 gsm-setup.sh / gsm-setup.exe，选择「更新运行环境 → Docker 运行环境」，完成后回到本页重新探测。"
             />
           )}
 
@@ -576,7 +576,7 @@ export function DockerEnvironmentSection({
               }}
             >
               <p className={styles.confirmLead}>
-                将向目标节点重新拉取该标签镜像并重新核验，只更新本地的同标签镜像；不会停止、启动或重建任何现有容器。
+                将向目标节点重新拉取该标签镜像并重新核验，只更新本地的同标签镜像；现有容器保持原状。
               </p>
               <ul className={styles.confirmFacts}>
                 <li>
@@ -602,14 +602,14 @@ export function DockerEnvironmentSection({
                 </li>
                 <li>
                   <span className={styles.confirmLabel}>更新范围</span>
-                  <span className={styles.confirmValue}>同标签镜像；不清理旧镜像，不影响运行中的容器</span>
+                  <span className={styles.confirmValue}>同标签镜像；旧镜像与运行中的容器保持不变</span>
                 </li>
               </ul>
               {confirmState.stale ? (
                 <p className={styles.fieldError}>{confirmState.reason ?? '该镜像状态已变化；请重新探测后再操作。'}</p>
               ) : confirmGate === undefined || confirmGate.allowed ? (
                 <p className={styles.fieldHelp}>
-                  结果可能是「已是最新」，也可能是标签指向了新构建；以节点任务终态为准。受理不等于完成，关闭弹窗后本页仍会按原操作编号继续查询。
+                  结果以节点任务终态为准；关闭弹窗后本页会继续按原编号查询。
                 </p>
               ) : (
                 <p className={styles.fieldError}>{confirmGate.reason ?? '当前不能更新该镜像。'}</p>
@@ -647,7 +647,7 @@ export function DockerEnvironmentSection({
               }}
             >
               <p className={styles.confirmLead}>
-                将从目标节点移除该镜像的当前标签。不会删除其他标签、容器、卷或游戏数据；执行期间请不要用外部 Docker CLI 修改同一标签。
+                将移除该镜像的当前标签；其他标签、容器、卷与游戏数据保持不变。
               </p>
               <ul className={styles.confirmFacts}>
                 <li>
@@ -679,7 +679,7 @@ export function DockerEnvironmentSection({
                 <li>
                   <span className={styles.confirmLabel}>卸载范围</span>
                   <span className={styles.confirmValue}>
-                    只移除当前标签；其他标签、容器、卷与游戏数据不受影响
+                    只移除当前标签；其他标签、容器、卷与游戏数据保持不变
                   </span>
                 </li>
               </ul>
@@ -689,7 +689,7 @@ export function DockerEnvironmentSection({
                 </p>
               ) : removeConfirmGate === undefined || removeConfirmGate.allowed ? (
                 <p className={styles.fieldHelp}>
-                  节点会按确认的完整镜像 ID 核对本地标签；若发现 ID 已变化会拒绝本次卸载。受理不等于完成，关闭弹窗后本页仍会按原操作编号继续查询。
+                  节点会按完整镜像 ID 核对本地标签，发现变化会拒绝本次卸载。
                 </p>
               ) : (
                 <p className={styles.fieldError}>{removeConfirmGate.reason ?? '当前不能卸载该镜像。'}</p>

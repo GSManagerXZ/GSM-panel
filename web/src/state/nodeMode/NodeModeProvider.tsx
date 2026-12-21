@@ -378,7 +378,7 @@ export function NodeModeProvider({ role, children }: { role: string; children: R
         }
         applyView(nextView);
         applyNodes(roster.nodes);
-        // 明确目标撤销：保留预览与已提交回执，但停止提交且不自动换目标
+        // 明确目标撤销：保留预览与已提交回执，但停止提交且请手动切换目标
         if (
           previewAtStart.active &&
           (previewAtStart.nodeId ?? '').trim() !== '' &&
@@ -386,11 +386,11 @@ export function NodeModeProvider({ role, children }: { role: string; children: R
         ) {
           applyPreview({
             ...previewAtStart,
-            reason: '临时预览的目标节点已不在登记名册中；已停止提交，且不会自动换目标。',
+            reason: '临时预览的目标节点已不在登记名册中；已停止提交，且请手动切换目标。',
           });
           return {
             ok: false,
-            reason: '临时预览的目标节点已不在登记名册中；本次没有提交，也不会自动换目标。',
+            reason: '临时预览的目标节点已不在登记名册中；本次没有提交，也请手动切换目标。',
           };
         }
         const nextTarget = resolveEffectiveTarget(nextView, roster.nodes, previewRef.current);
@@ -399,7 +399,7 @@ export function NodeModeProvider({ role, children }: { role: string; children: R
             ok: false,
             reason: `目标节点 ${
               (nextTarget.nodeId ?? '').trim() || '（未返回编号）'
-            } 不在当前登记名册中；本次没有提交，也不会自动换目标。`,
+            } 不在当前登记名册中；本次没有提交，也请手动切换目标。`,
           };
         }
         const nextSignature = targetSignature(nextView, previewRef.current, nextTarget);

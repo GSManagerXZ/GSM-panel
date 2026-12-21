@@ -474,7 +474,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       // 后端只回 OperationView，没有「直接返回实例」的旧接口。
       // id 为空、缺 action/edit|restart、status 为空都当成无法确认，不能报保存成功。
       throw new Error(
-        '保存回执不符合操作契约（缺少操作编号、动作或状态），不能确认是否已保存。请关闭后刷新实例核对版本与配置，再决定是否重试；不要直接重复提交。',
+        '保存回执不完整（缺少操作编号、动作或状态）。请关闭后刷新实例核对配置。',
       );
     }
 
@@ -544,7 +544,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       return;
     }
     if (updated === undefined || updated === null || (updated.id ?? '') !== instance.id) {
-      throw new Error('游戏预设保存回执不是当前实例，不能确认已保存；请刷新后核对版本与预设。');
+      throw new Error('游戏预设保存回执与当前实例不符；请刷新后核对。');
     }
     const applied =
       updated.gamePreset !== undefined
@@ -562,7 +562,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     });
     showNotice(
       'success',
-      `已保存游戏预设「${applied}」：只更新面板元数据，没有调用节点保存、没有重启实例。`,
+      `已保存游戏预设「${applied}」：仅更新面板元数据。`,
     );
   };
 
@@ -948,7 +948,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             <InlineNotice
               type="warning"
               title="刷新详情失败"
-              description={`${detail.error}。当前显示上一次成功读取的结果；可重试，不会自动重放已发出的操作。`}
+              description={`${detail.error}。当前显示上一次成功读取的结果；可重试，重放前请核对原操作。`}
             />
           )}
 
@@ -956,7 +956,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             <InlineNotice
               type="danger"
               title="该实例正在删除流程中"
-              description="面板不会派发新的电源、编辑或分配操作。删除是否彻底完成以删除清单与操作结果为准，不从列表消失推断成功。"
+              description="已停止派发新的电源、编辑或分配操作。删除结果以删除清单与操作回执为准。"
             />
           ) : null}
 
@@ -964,7 +964,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             <InlineNotice
               type="warning"
               title="已到期，等待停机"
-              description="到期意图已保存。节点恢复在线或面板重新启动后会先核对最新策略与原运行代次，再补停；界面不声称断网时也能准点物理停机。"
+              description="到期策略已保存。节点重新在线或面板重启后会核对并按策略停机。"
             />
           ) : null}
 
@@ -973,8 +973,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
               type="warning"
               description={`${expiryMeta.label} 已到期：${
                 isAdmin
-                  ? `普通用户的操作已被阻止，${expiryPolicyText(expiryMeta)}。续期不会自动开机。`
-                  : '本实例已到期，操作与长连接会被关闭；需要续期请联系超级管理。'
+                  ? `普通用户的操作已被阻止；${expiryPolicyText(expiryMeta)}。`
+                  : '本实例已到期，相关操作与长连接已关闭；请联系超级管理续期。'
               }`}
             />
           ) : null}
@@ -983,7 +983,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             <InlineNotice
               type="danger"
               title="最近一次 Steam 部署失败"
-              description={`${instance.deploymentError}。请按原任务核对节点上的实际目录与进程；确认原因后可从左侧「更新 / 校验 / 重装」重新选择操作，结果不明时不要重放。`}
+              description={`${instance.deploymentError}。请按原任务核对节点上的目录与进程，再从「更新 / 校验 / 重装」重新选择操作。`}
             />
           ) : null}
 
@@ -991,7 +991,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             <InlineNotice
               type="info"
               title="运行方式将在下次启动生效"
-              description={`已保存的运行方式为「${modeMeta.label}」，当前运行代次仍按「${instanceModeMeta(currentRunMode).label}」运行。保存不会改变当前终端、资源与停机方式；下次启动才按已保存的运行方式运行。`}
+              description={`已保存的运行方式为「${modeMeta.label}」，当前代次仍按「${instanceModeMeta(currentRunMode).label}」运行；下次启动生效。`}
             />
           ) : null}
 
@@ -1158,8 +1158,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                               ? '程序未运行，没有可附着的运行代次；启动实例后这里会显示实时终端。'
                               : '当前没有可附着的网页终端；启动完成或刷新后这里会显示实时终端。'
                           : savedModeHasTerminal
-                            ? '当前代次为普通进程，没有网页终端；已保存的运行方式为 PTY，按新方式启动后才会显示终端。'
-                            : '普通进程由宿主直接运行，不提供伪终端输入；可通过电源按钮控制启停并查看下方资源读数。'
+                            ? '当前代次为普通进程，没有网页终端；下次以 PTY 启动后显示终端。'
+                            : '普通进程没有终端输入，请使用电源按钮启停并查看下方资源读数。'
                       }
                     />
                   </div>
@@ -1261,7 +1261,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                   <h3 className={styles.subTitle}>运行参数</h3>
                   <InfoHint
                     label="参数生效与口径说明"
-                    content="启动参数与运行方式下次启动生效；停止命令只对 PTY 或 Docker 运行生效，单独一行 ^C 表示发送 Ctrl+C。启动命令里的端口变量在保存前由面板替换为实际端口号，节点只收到数值配置。当前运行代次的启动命令不由本页推断；实例定义与运行事实来自节点，缺失项不填 0。"
+                    content="启动参数与运行方式在下次启动生效；停止命令适用于 PTY 或 Docker。端口变量在保存时替换为实际端口号。"
                   />
                 </div>
                 {instance.config === undefined ? (
@@ -1410,7 +1410,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
       >
         <p className={styles.dialogNote}>
           立即终止只对仍在等待的原停止任务生效：对原代次的原生进程树或容器直接强停，不再等待旧停止任务排完。
-          可能丢失未保存的游戏进度；受理回执不等于已退出，结果以节点返回的原代次状态为准。
+          可能丢失未保存的游戏进度；退出结果以节点返回的原代次状态为准。
         </p>
       </Modal>
 

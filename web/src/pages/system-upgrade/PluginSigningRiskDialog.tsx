@@ -142,7 +142,7 @@ export function PluginSigningRiskDialog({
         </p>
 
         <p className={styles.signingPolicyDesc}>
-          确认前需等待服务端要求的至少 10 秒；页面不会自动确认，也不会在等待结束前写入。
+          请等待至少 10 秒后再确认。
         </p>
 
         {challenge === undefined ? null : (

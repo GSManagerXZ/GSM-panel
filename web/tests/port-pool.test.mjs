@@ -445,7 +445,7 @@ test('连接地址说明：只有明确 stopped/exited 说未运行，未知与�
   for (const state of ['unknown', 'error', 'failed', 'expired', '', 'future-state']) {
     const note = connectionStateNote(state);
     assert.equal(note.kind, 'unverified', state);
-    assert.match(note.text, /当前运行状态未核实/, state);
+    assert.match(note.text, /运行状态待核实/, state);
     assert.doesNotMatch(note.text, /实例未运行/, state);
   }
 });

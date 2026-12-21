@@ -755,7 +755,7 @@ export function deriveInstallableEnvironments(input: {
         title: 'Java 运行环境（受管 JDK）',
         sourcePluginId: PLUGIN_JAVA_RUNTIME,
         sourcePluginLabel: 'java.runtime',
-        purpose: '在面板中一键下载安装节点受管 JDK（推荐 JDK 21 或 JDK 17），不影响系统已有 Java。',
+        purpose: '在线安装节点受管 JDK（推荐 21 或 17）；系统 Java 保持不变。',
         recommendedFor,
         state: 'loading',
         statusLabel: '正在读取',
@@ -774,7 +774,7 @@ export function deriveInstallableEnvironments(input: {
           title: 'Java 运行环境（受管 JDK）',
           sourcePluginId: PLUGIN_JAVA_RUNTIME,
           sourcePluginLabel: 'java.runtime',
-          purpose: '在面板中一键下载安装节点受管 JDK（推荐 JDK 21 或 JDK 17），不影响系统已有 Java。',
+          purpose: '在线安装节点受管 JDK（推荐 21 或 17）；系统 Java 保持不变。',
           recommendedFor,
           state: 'ready',
           statusLabel: `已安装 ${readyJdks.length} 套`,
@@ -786,7 +786,7 @@ export function deriveInstallableEnvironments(input: {
           title: 'Java 运行环境（受管 JDK）',
           sourcePluginId: PLUGIN_JAVA_RUNTIME,
           sourcePluginLabel: 'java.runtime',
-          purpose: '在面板中一键下载安装节点受管 JDK（推荐 JDK 21 或 JDK 17），不影响系统已有 Java。',
+          purpose: '在线安装节点受管 JDK（推荐 21 或 17）；系统 Java 保持不变。',
           recommendedFor,
           state: 'blocked',
           statusLabel: '暂不可安装',
@@ -802,12 +802,12 @@ export function deriveInstallableEnvironments(input: {
           title: 'Java 运行环境（受管 JDK）',
           sourcePluginId: PLUGIN_JAVA_RUNTIME,
           sourcePluginLabel: 'java.runtime',
-          purpose: '在面板中一键下载安装节点受管 JDK（推荐 JDK 21 或 JDK 17），不影响系统已有 Java。',
+          purpose: '在线安装节点受管 JDK（推荐 21 或 17）；系统 Java 保持不变。',
           recommendedFor,
           state: 'needsInstall',
           statusLabel: '待安装',
           statusDetail:
-            '当前节点尚未安装受管 JDK。新手建议优先安装 JDK 21（适配新版 Minecraft 1.20.5+）。',
+            '尚未安装受管 JDK；推荐 JDK 21（适配 Minecraft 1.20.5+）。',
         });
       }
     } else {
@@ -816,7 +816,7 @@ export function deriveInstallableEnvironments(input: {
         title: 'Java 运行环境（受管 JDK）',
         sourcePluginId: PLUGIN_JAVA_RUNTIME,
         sourcePluginLabel: 'java.runtime',
-        purpose: '在面板中一键下载安装节点受管 JDK（推荐 JDK 21 或 JDK 17），不影响系统已有 Java。',
+        purpose: '在线安装节点受管 JDK（推荐 21 或 17）；系统 Java 保持不变。',
         recommendedFor,
         state: 'needsInstall',
         statusLabel: '待检测',
@@ -935,7 +935,7 @@ export function deriveInstallableEnvironments(input: {
         'docker-steam-image',
         'steam-games',
         'Steam 游戏容器镜像（Linux Docker）',
-        '包含 SteamCMD 与常见游戏运行库，用于 Linux 节点以容器方式隔离部署并运行 Steam 游戏。',
+        '包含 SteamCMD 与常见运行库，用于 Linux 节点以容器运行 Steam 游戏。',
         steamReady ? ['Steam 游戏部署'] : ['Linux Steam 游戏容器'],
       );
     }
@@ -945,7 +945,7 @@ export function deriveInstallableEnvironments(input: {
         'docker-minecraft-image',
         'minecraft-java',
         'Minecraft Java 多 JDK 容器镜像（Linux Docker）',
-        '内置多版本 Java 的官方项目镜像，适合以 Docker 容器隔离方式部署与运行 Minecraft 服务端。',
+        '内置多版本 Java，用于以 Docker 容器运行 Minecraft 服务端。',
         ['Minecraft Java（Docker 模式）'],
       );
     }
@@ -959,7 +959,7 @@ export function deriveInstallableEnvironments(input: {
         title: 'Windows SteamCMD 运行环境',
         sourcePluginId: PLUGIN_STEAM_DEPLOYMENT,
         sourcePluginLabel: 'steam.deployment',
-        purpose: 'Windows 节点通过 SteamCMD + 原生 PTY 直接下载并运行 Steam 游戏服务端，无需 Docker。',
+        purpose: 'Windows 节点使用 SteamCMD 与原生 PTY 运行 Steam 游戏，无需 Docker。',
         recommendedFor: ['Steam 游戏部署'],
         state: 'loading',
         statusLabel: '正在预检',
@@ -971,7 +971,7 @@ export function deriveInstallableEnvironments(input: {
         title: 'Windows SteamCMD 运行环境',
         sourcePluginId: PLUGIN_STEAM_DEPLOYMENT,
         sourcePluginLabel: 'steam.deployment',
-        purpose: 'Windows 节点通过 SteamCMD + 原生 PTY 直接下载并运行 Steam 游戏服务端，无需 Docker。',
+        purpose: 'Windows 节点使用 SteamCMD 与原生 PTY 运行 Steam 游戏，无需 Docker。',
         recommendedFor: ['Steam 游戏部署'],
         state: 'ready',
         statusLabel: '已就绪',
@@ -986,7 +986,7 @@ export function deriveInstallableEnvironments(input: {
         title: 'Windows SteamCMD 运行环境',
         sourcePluginId: PLUGIN_STEAM_DEPLOYMENT,
         sourcePluginLabel: 'steam.deployment',
-        purpose: 'Windows 节点通过 SteamCMD + 原生 PTY 直接下载并运行 Steam 游戏服务端，无需 Docker。',
+        purpose: 'Windows 节点使用 SteamCMD 与原生 PTY 运行 Steam 游戏，无需 Docker。',
         recommendedFor: ['Steam 游戏部署'],
         state: 'needsInstall',
         statusLabel: '待首次探测',
@@ -999,7 +999,7 @@ export function deriveInstallableEnvironments(input: {
         title: 'Windows SteamCMD 运行环境',
         sourcePluginId: PLUGIN_STEAM_DEPLOYMENT,
         sourcePluginLabel: 'steam.deployment',
-        purpose: 'Windows 节点通过 SteamCMD + 原生 PTY 直接下载并运行 Steam 游戏服务端，无需 Docker。',
+        purpose: 'Windows 节点使用 SteamCMD 与原生 PTY 运行 Steam 游戏，无需 Docker。',
         recommendedFor: ['Steam 游戏部署'],
         state: 'blocked',
         statusLabel: '待配置',
@@ -1227,9 +1227,9 @@ export function evaluateOnboardingOverview(input: {
           : '初始配置已全部完成';
 
   const summary = !hasNodes
-    ? '按引导完成「添加节点 → 检测插件 → 安装环境 → 部署游戏」四步，即可快速开服。全部配置完成后本卡片会自动隐藏。'
+    ? '完成「添加节点 → 检测插件 → 安装环境 → 部署游戏」四步即可开服；配置完成后本卡片自动隐藏。'
     : pluginItem.status === 'blocked'
-      ? '已检测到节点在线，但暂未启用 Steam 或 Minecraft 部署插件。打开向导查看缺失项与安装入口。'
+      ? '节点在线；尚未启用 Steam 或 Minecraft 部署插件。打开向导查看缺失项。'
       : envItem.status !== 'done'
         ? '向导已按你安装的插件整理好对应的运行环境，点击继续即可按步骤安装。'
         : !hasInstances

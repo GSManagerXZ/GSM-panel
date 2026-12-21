@@ -798,10 +798,10 @@ test('维护可用性：必须带市场游戏 ID 且确实已停止', () => {
 test('认证操作说明不重放凭证', () => {
   assert.equal(authOperationNote(undefined), '');
   const running = { operationId: 'o', nodeId: 'n', phase: 'running', action: 'auth' };
-  assert.match(authOperationNote(running), /不会在任务或日志里保留/);
-  assert.match(authOperationNote(running), /还没有返回需要填写的下一步/);
+  assert.match(authOperationNote(running), /密码与验证码仅用于本次应答/);
+  assert.match(authOperationNote(running), /等待认证输出或在手机上批准登录/);
   assert.match(authOperationNote(running, true), /本次应答已提交/);
-  assert.match(authOperationNote(running, true), /不要重复提交同一挑战/);
+  assert.match(authOperationNote(running, true), /同一挑战只提交一次/);
   assert.match(authOperationNote({ ...running, phase: 'pending' }), /认证已受理/);
   const withChallenge = {
     ...running,
@@ -810,7 +810,7 @@ test('认证操作说明不重放凭证', () => {
   assert.match(authOperationNote(withChallenge), /按上方提示完成本次挑战/);
   assert.match(authOperationNote(withChallenge, true), /本次应答已提交/);
   const needsReview = authOperationNote({ ...running, phase: 'needsReview' });
-  assert.match(needsReview, /人工核查/);
+  assert.match(needsReview, /人工核对/);
   assert.match(needsReview, /原操作编号/);
   assert.match(needsReview, /重新读取/);
   assert.doesNotMatch(needsReview, /重新发起/);
@@ -1506,7 +1506,7 @@ test('清单面板与部署弹窗按新契约接线，不改写已打开草稿',
   // 读取失败后不再用缓存摘要提交
   assert.match(panel, /const statusUnreadable = statusError !== undefined;/);
   assert.match(panel, /!statusUnreadable &&/);
-  // 409 / 结果不明：读回状态，按摘要变化刷新当前节点清单，不自动重发
+  // 409 / 结果不明：读回状态，按摘要变化刷新当前节点清单，重发需手动操作
   assert.match(panel, /isCatalogConflictStatus\(apiStatus\)/);
   assert.match(panel, /syncNodeCatalog\(expected, next\)/);
   assert.doesNotMatch(panel, /updateCatalog\([^)]*\)[\s\S]{0,200}catch[\s\S]{0,400}updateCatalog\(/);
@@ -1584,7 +1584,7 @@ test('真实契约：面板级清单状态/更新端点与摘要字段和 api/op
   const body = updateOp.requestBody?.content?.['application/json']?.schema;
   assert.deepEqual(body?.required, ['expectedSha256']);
   assert.equal(body?.properties?.expectedSha256?.type, 'string');
-  // 清单已变化或并发更新返回 409：页面需重新读状态，不自动重发
+  // 清单已变化或并发更新返回 409：页面需重新读状态，重发需手动操作
   assert.ok(updateOp.responses['409'] !== undefined, '更新接口应声明 409');
   assert.equal(
     updateOp.responses['200']?.content?.['application/json']?.schema?.$ref,

@@ -220,7 +220,7 @@ export function DeployStepGames({
           <InlineNotice
             type="warning"
             title="尚未配置该 Windows 节点的目录起点"
-            description="首次部署前需要先在「选择目标节点与环境检测」步骤保存该节点的共用实例目录起点，否则部署弹窗无法提交。"
+            description="请先在「选择目标节点与环境检测」步骤设置实例目录起点。"
           />
           <div className={pageStyles.actions}>
             <Button size="small" onClick={() => onJumpStep(1)}>
@@ -449,7 +449,7 @@ export function DeployStepGames({
           {backLabel ?? '上一步：切换 Steam 账户'}
         </Button>
         <span className={styles.stepFooterHint}>
-          首次部署完成后实例保持停止，不会自动启动；启动命令会预填节点预设或命令行回退，可在部署弹窗中确认或改写。
+          首次部署完成后实例保持停止，需手动启动；启动命令会预填节点预设或命令行回退，可在部署弹窗中确认或改写。
         </span>
       </div>
 

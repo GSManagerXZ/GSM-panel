@@ -68,7 +68,7 @@ export function LogsPage() {
           aria-label={`下载 ${record.date} 的面板日志`}
           onClick={() =>
             setDownloadNotice(
-              `已向浏览器发起 ${record.date} 的日志下载。完成情况以浏览器下载列表为准；若文件已过期、被移除或校验失败，会在新标签页显示实际错误。`,
+              `已发起 ${record.date} 日志下载，结果以浏览器下载为准。`,
             )
           }
         >
@@ -84,7 +84,8 @@ export function LogsPage() {
         title="面板日志"
         guideId="accounts-and-audit"
         badge={resource.data === undefined ? null : <span className={styles.countBadge}>{entries.length} 个文件</span>}
-        description="面板自身写出的运行日志，按北京时间日期归档并受保留期限制（默认 30 个北京时间自然日）。这里不是个人活动日志、Agent 日志或系统日志。"
+        description="面板运行日志，按北京时间按日归档。"
+        help="默认保留 30 天。仅包含面板自身日志。"
         actions={
           <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
             刷新
@@ -126,7 +127,7 @@ export function LogsPage() {
                 <div className={styles.emptyBlock}>
                   <Empty
                     title="没有日志文件"
-                    description="保留期内没有可下载的 panel-YYYY-MM-DD.log，或日志目录尚未创建。"
+                    description="保留期内没有可下载的日志文件。"
                   />
                 </div>
               }
@@ -137,7 +138,7 @@ export function LogsPage() {
 
       <p className={styles.downloadStatus} role="status" aria-live="polite">
         {downloadNotice ??
-          '下载由服务器直接写出附件，浏览器边接收边保存；当天日志以开始下载时已经写出的内容为边界。'}
+          '下载由服务器直接写出附件；当天日志截至开始下载时的内容。'}
       </p>
       <p className={styles.note}>
         日志内容的保留、轮转和清理由后端负责；界面不读取文件正文，也不把下载请求转成 Blob 后一次性读入内存。

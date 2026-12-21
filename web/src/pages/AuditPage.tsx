@@ -107,7 +107,7 @@ export function AuditPage() {
 
   const describeDownload = () => {
     setDownloadNotice(
-      '已向浏览器发起导出请求，使用最近一次应用的筛选且不含分页。完成情况以浏览器下载列表为准；若服务器拒绝或出错，会在新标签页显示实际错误。',
+      '已发起导出，使用最近一次筛选且不含分页；结果以浏览器下载为准。',
     );
   };
 
@@ -117,7 +117,8 @@ export function AuditPage() {
         title="操作审计"
         guideId="accounts-and-audit"
         badge={page === undefined ? null : <span className={styles.countBadge}>本页 {entries.length} 条</span>}
-        description="查询所有账号的操作记录，包含未认证请求。列表按编号降序；详情不包含原始请求、响应或凭据。"
+        description="查询账号操作记录，按编号降序。"
+        help="记录包含未认证请求；详情不含原始请求、响应与凭据。"
         actions={
           <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={resource.reload}>
             刷新
@@ -253,7 +254,7 @@ export function AuditPage() {
       )}
 
       <p className={styles.downloadStatus} role="status" aria-live="polite">
-        {downloadNotice ?? '导出为 UTF-8 JSON Lines，按编号降序；数据量过大时请缩小时间范围后重试。'}
+        {downloadNotice ?? '导出 UTF-8 JSON Lines，按编号降序；数据较多时请缩小时间范围。'}
       </p>
 
       <AuditDetailModal auditID={detailID} variant="admin" onClose={() => setDetailID(null)} />

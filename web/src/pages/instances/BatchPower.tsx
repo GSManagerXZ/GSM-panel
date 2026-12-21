@@ -133,7 +133,7 @@ export function BatchPower({
       if (!mounted.current) return;
       setEntries((previous) => previous.map((entry) => entry.request.requestId === request.requestId ? {
         request, rejected,
-        error: rejected ? `提交被拒绝：${messageOf(error)}。请刷新实例列表并核对权限或状态。` : `提交回执未确认，按原编号查询失败：${messageOf(error)}。请刷新核对，不会自动重发。`,
+        error: rejected ? `提交被拒绝：${messageOf(error)}。请刷新实例列表并核对权限或状态。` : `提交回执未确认，按原编号查询失败：${messageOf(error)}。请刷新核对，重发需手动操作。`,
       } : entry));
       onClear();
     } finally {
@@ -366,7 +366,7 @@ export function BatchPower({
         onCancel={() => { if (!submitting) setConfirm(null); }} onOk={() => void submit()} okText="确认提交" cancelText="取消"
         okType={confirm?.action === 'forceStop' || confirm?.action === 'stop' ? 'danger' : 'primary'}>
         <p>将对以下 {confirm?.targets.length ?? 0} 个实例提交一次批量{confirm === null ? '' : powerActionLabel(confirm.action)}；实际结果以各项回执为准。</p>
-        {confirm?.action === 'forceStop' ? <p className={styles.warningText}>立即终止只作用于仍等待正常停止的原运行代次，可能丢失未保存的游戏进度；受理不等于已退出。</p> : null}
+        {confirm?.action === 'forceStop' ? <p className={styles.warningText}>立即终止只作用于仍等待正常停止的原运行代次，可能丢失未保存的游戏进度；退出结果以节点回执为准。</p> : null}
         <ul className={styles.batchList}>{confirm?.targets.map((target) => <li key={target.id}>{target.name}（{target.id}）</li>)}</ul>
       </Modal>
       <Modal title="批量电源结果" visible={current !== undefined && confirm === null} maskClosable={false} onCancel={closeResult}
@@ -379,7 +379,7 @@ export function BatchPower({
             const meta = operationStepStatusMeta(item.status);
             return <li key={item.instanceId}><strong>{item.name}</strong>（{item.instanceId}） <Tag size="small" type="light" color={meta.tone}>{meta.label}</Tag>{item.message === '' ? null : `：${item.message}`}</li>;
           })}</ul>}
-          <p className={styles.batchHint}>关闭只停止本页轮询，后台任务继续；待核查或失败时请核对各项结果，不会自动重发。</p>
+          <p className={styles.batchHint}>关闭只停止本页轮询，后台任务继续；待核查或失败时请核对各项结果，重发需手动操作。</p>
         </div>}
       </Modal>
     </>

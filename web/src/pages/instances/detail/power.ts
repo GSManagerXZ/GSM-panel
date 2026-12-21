@@ -439,10 +439,10 @@ export function reconcileUnconfirmedText(input: {
   const reason = input.reason.trim() === '' ? '没有返回原因' : input.reason.trim();
   const head = `核对请求没有拿到可信回执：${reason}。`;
   if (input.rereadLabel !== undefined && input.rereadLabel.trim() !== '') {
-    return `${head}已按原操作 #${input.operationId} 重新读取（当前状态：${input.rereadLabel.trim()}），请先核对原单再决定是否手动核对；不会自动再次提交。`;
+    return `${head}已按原操作 #${input.operationId} 重新读取（当前状态：${input.rereadLabel.trim()}），请先核对原单再决定是否手动核对；再次提交需手动操作。`;
   }
   const readError = (input.rereadError ?? '').trim();
-  return `${head}按原操作 #${input.operationId} 重新读取也没有成功${readError === '' ? '' : `：${readError}`}，原单需要人工核对后才能继续；本窗口不会自动再次提交。`;
+  return `${head}按原操作 #${input.operationId} 重新读取也没有成功${readError === '' ? '' : `：${readError}`}，原单需要人工核对后才能继续；本窗口再次提交需手动操作。`;
 }
 
 export interface CountdownState {

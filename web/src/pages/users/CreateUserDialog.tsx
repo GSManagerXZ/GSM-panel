@@ -15,7 +15,7 @@ interface CreateUserDialogProps {
   visible: boolean;
   onClose: () => void;
   onCreated: (user: UserSummary) => void;
-  /** 请求结果不确定（网络中断或 5xx）：关闭弹层并刷新列表核对，不自动重试 */
+  /** 请求结果不确定（网络中断或 5xx）：关闭弹层并刷新列表核对，重试需手动操作 */
   onUncertain: (message: string) => void;
 }
 

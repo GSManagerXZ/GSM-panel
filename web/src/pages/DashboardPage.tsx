@@ -100,12 +100,12 @@ export function DashboardPage({
       stats.total > 0 ? Math.min(100, Math.round((stats.running / stats.total) * 100)) : 0;
     const summaryText =
       data.health.status === 'healthy'
-        ? `已分配 ${stats.total} 个实例，其中 ${stats.running} 个正在运行，未发现异常实例。`
+        ? `已分配 ${stats.total} 个实例，${stats.running} 个正在运行。`
         : data.health.status === 'attention'
-          ? `检测到 ${data.health.counts.instanceIssues} 个已分配实例需要关注，点击下方条目可直接查看详情。`
+          ? `${data.health.counts.instanceIssues} 个实例需要关注。`
           : data.health.status === 'empty'
-            ? '当前账号下还没有已分配的实例；管理员分配后将在这里展示运行概况。'
-            : '读取实例列表时出现错误，请稍后刷新重试。';
+            ? '暂无已分配实例。'
+            : '实例列表读取失败，请刷新重试。';
 
     return (
       <div className={styles.page}>
@@ -516,7 +516,7 @@ export function DashboardPage({
         <InlineNotice
           type="danger"
           title="无权读取节点资源"
-          description="当前会话已无权访问宿主监控，已自动停止轮询。"
+          description="缺少宿主监控权限，已停止轮询。"
         />
       ) : null}
 
@@ -664,7 +664,7 @@ export function DashboardPage({
           <h2 className={local.sectionTitle}>节点实时资源监控</h2>
           <span className={styles.countBadge}>{scopeNodes.length} 台节点</span>
           <span className={local.sectionHint}>
-            每 5 秒同步实时负载与 I/O 速率，并汇总各节点实例数量与运行数
+            每 5 秒刷新负载、I/O 速率与实例统计
           </span>
         </div>
         {onNavigate === undefined ? null : (
@@ -711,7 +711,7 @@ export function DashboardPage({
           <section className={styles.surfaceCard}>
             <Empty
               title="还没有登记节点"
-              description="在节点管理页面登记并连接 Agent 节点后，这里将实时呈现每个节点的 CPU、内存、网络、磁盘 I/O 与实例运行概况。"
+              description="登记并连接 Agent 节点后，这里将显示节点资源与实例概况。"
             >
               {onNavigate === undefined ? null : (
                 <Button type="primary" theme="solid" onClick={() => onNavigate('nodes')}>

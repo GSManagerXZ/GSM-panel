@@ -116,7 +116,7 @@ test('显示与链路说明：两条限速链路分开，关闭代理保留限�
   assert.match(direct, /超级管理下载始终不限速/);
 });
 
-test('脏值与保存回执：任一值变化即脏；未知时只读回核对，不自动重发', () => {
+test('脏值与保存回执：任一值变化即脏；未知时只读回核对，重发需手动操作', () => {
   const saved = { panelProxyEnabled: true, panelDownloadLimitKiBps: 1024 };
   assert.equal(
     isFileTransferDirty(saved, { panelProxyEnabled: true, panelDownloadLimitKiBps: '1024' }),

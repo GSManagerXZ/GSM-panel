@@ -210,7 +210,7 @@ export function OnboardingStepEnvironment({
     if (isPreview) {
       setNotice({
         tone: 'info',
-        text: '当前处于演示预览模式，不会向真实节点发起 SteamCMD 探测。退出预览后可对真实 Windows 节点执行探测。',
+        text: '当前为演示预览模式，探测仅在本地展示。',
       });
       return;
     }
@@ -226,7 +226,7 @@ export function OnboardingStepEnvironment({
       probeTracker.track(op);
       setNotice({
         tone: 'info',
-        text: `已受理 Windows SteamCMD 首次环境探测（操作 ${op.operationId}），完成后点击「刷新环境状态」即可查看最新预检结果。`,
+        text: `已受理 SteamCMD 首次环境探测（操作 ${op.operationId}），完成后点「刷新环境状态」查看结果。`,
       });
     } catch (error: unknown) {
       setNotice({
@@ -340,7 +340,7 @@ export function OnboardingStepEnvironment({
       {isPreview ? (
         <InlineNotice
           type="info"
-          description="演示预览模式已锁定下方实际安装提交按钮，避免误操作真实节点；真实登录向导中可直接在线安装受管 JDK 或拉取项目镜像。"
+          description="演示预览模式已锁定安装按钮；真实向导中可在线安装受管 JDK 或拉取项目镜像。"
         />
       ) : null}
 

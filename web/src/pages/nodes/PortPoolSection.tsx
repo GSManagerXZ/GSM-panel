@@ -201,13 +201,13 @@ export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionP
           tone: 'warning',
           text: versionConflict
             ? `保存未完成：${reason}。配置版本已变化，请先「放弃修改并重新读取」核对，再重新保存；当前草稿仍保留。`
-            : `保存未完成：${reason}。本次没有自动重试；可调整范围，或先释放相关占用后再保存。`,
+            : `保存未完成：${reason}。可调整范围，或先释放相关占用后再保存。`,
         });
       } else if (error instanceof ApiError && isUncertainNodeStatus(error.status)) {
         setRefreshRequired(true);
         setFeedback({
           tone: 'warning',
-          text: `保存回执未确认：${reason}。没有自动重试；请先重新读取核对实际范围与版本，再决定是否保存。`,
+          text: `保存回执未确认：${reason}。请先重新读取核对实际范围与版本，再决定是否保存。`,
         });
       } else {
         setRefreshRequired(false);
@@ -501,8 +501,8 @@ export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionP
         </div>
 
         <p className={pageStyles.sectionHint}>
-          范围缩小或移动不会自动释放已有分配：仍有实例占用时后端会拒绝保存。请先在实例编辑中显式释放或换号，
-          再调整范围。范围状态不扫描节点 socket，也不保证数字未被面板以外的程序使用。
+          缩小或移动范围时，已有分配保持不变；仍有实例占用时后端会拒绝保存。请先在实例编辑中释放或换号，
+          再调整范围。范围状态不扫描节点 socket 实际占用，端口是否可用以实际分配结果为准。
         </p>
 
         <div className={styles.poolActions}>

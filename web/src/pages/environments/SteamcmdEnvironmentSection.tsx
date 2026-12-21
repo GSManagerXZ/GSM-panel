@@ -107,7 +107,7 @@ export function SteamcmdEnvironmentSection({
     ...(blockingOperation === undefined ? {} : { blockingOperation }),
   });
   const actionHint = gate.allowed
-    ? '由目标节点下载、校验并发布到受管目录；不改系统 PATH、服务、手工配置或已有游戏。'
+    ? '由目标节点下载并发布到受管目录；系统 PATH、服务与已有游戏保持不变。'
     : (gate.reason ?? '当前不能安装 SteamCMD。');
 
   const submit = async () => {
@@ -149,8 +149,8 @@ export function SteamcmdEnvironmentSection({
       onNotice(
         failure.unknown ? 'warning' : 'danger',
         failure.unknown
-          ? `提交 SteamCMD 安装的结果未知：${failure.text}。请点「刷新」核对原操作；重试沿用同一请求号，不会重复派发。`
-          : `提交 SteamCMD 安装被拒绝：${failure.text}。本次没有安装；修正后重新提交会使用新请求号。`,
+          ? `提交 SteamCMD 安装的结果未知：${failure.text}。请点「刷新」核对原操作；重试沿用同一请求号，仅派发一次。`
+          : `提交 SteamCMD 安装被拒绝：${failure.text}。修正后重试会使用新的请求号。`,
       );
       onReload();
     } finally {
@@ -194,7 +194,7 @@ export function SteamcmdEnvironmentSection({
         <InlineNotice
           type="info"
           title="节点未提供受管 SteamCMD 状态"
-          description="可能是旧节点或旧插件。原有 SteamCMD 目录配置、部署检测与持久探测仍按原流程使用；这种情况不视为缺失，本页也不显示安装入口。"
+          description="旧节点或旧插件未提供该状态；原有目录配置与部署探测照常使用。"
         />
       ) : null}
 

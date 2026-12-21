@@ -194,7 +194,7 @@ export function nodeTargetStatusMeta(
         tone: 'blue',
         active: true,
         terminal: false,
-        description: '节点已领票或正在接收文件；页面不会自动重传或重新签票。',
+        description: '节点已领票或正在接收文件；页面重传或重新签票需手动操作。',
       };
     case 'preparing':
       return {
@@ -251,7 +251,7 @@ export function nodeTargetStatusMeta(
         active: false,
         // 后端仍会按原应用任务继续核对，因此保留只读轮询；不会重传或重签票
         terminal: false,
-        description: '需要核对节点实际状态；页面会继续刷新原批次回执，但不会自动重试、重传或重新签票。',
+        description: '需要核对节点实际状态；页面会继续刷新原批次回执，但重试、重传或重新签票需手动操作。',
       };
     case 'notSubmitted':
       return {
@@ -1226,7 +1226,7 @@ export type TicketTransport =
 export function inspectTicketTransport(rawUrl: string, pageProtocol: string): TicketTransport {
   const trimmed = rawUrl.trim();
   if (trimmed === '') {
-    return { error: '节点没有返回直传地址，未开始传输。请刷新批次核对，不会自动重新签票。' };
+    return { error: '节点没有返回直传地址，未开始传输。请刷新批次核对，重新签票需手动操作。' };
   }
   let parsed: URL;
   try {
@@ -1320,7 +1320,7 @@ export function proxyUploadIssue(failure: number | 'timeout' | 'aborted' | 'netw
         : '浏览器未收到面板响应，请检查面板连接和反向代理设置。';
   return {
     title: '面板代理上传结果待核对',
-    message: `${detail}请刷新原批次核对节点接收情况。页面不会自动重传、重新签票或改为直连。`,
+    message: `${detail}请刷新原批次核对节点接收情况。页面重传、重新签票或改为直连需手动操作。`,
     tone: 'warning',
     uncertain: true,
   };
@@ -1330,7 +1330,7 @@ export function uploadMixedContentIssue(): NodeUploadIssue {
   return {
     title: '浏览器会拦截混合内容直传',
     message:
-      'HTTPS 面板不能直传到 HTTP 节点（混合内容）。请刷新原批次核对；后续可在节点文件传输设置中启用面板代理，或配置可访问的 HTTPS 节点地址。本次不会自动改走代理或重新签票。',
+      'HTTPS 面板无法直传到 HTTP 节点（混合内容）。请刷新原批次核对；可在节点文件传输设置中启用面板代理，或配置可访问的 HTTPS 节点地址。',
     uncertain: false,
     tone: 'danger',
   };
@@ -1343,7 +1343,7 @@ export function uploadHttpIssue(status: number, reason: string, plaintext: boole
   if (status === 401 || status === 403) {
     return {
       title: '节点拒绝直传',
-      message: `${suffix}票据可能已失效，或节点不接受这次请求。请刷新批次核对；不会自动重新签票或重传。${plaintextNote}`,
+      message: `${suffix}票据可能已失效，或节点不接受这次请求。请刷新批次核对；重新签票或重传需手动操作。${plaintextNote}`,
       uncertain: false,
       tone: 'danger',
     };
@@ -1351,7 +1351,7 @@ export function uploadHttpIssue(status: number, reason: string, plaintext: boole
   if (status === 404 || status === 410) {
     return {
       title: '直传票据已失效',
-      message: `${suffix}请刷新批次核对；不会自动重新签票或重传。${plaintextNote}`,
+      message: `${suffix}请刷新批次核对；重新签票或重传需手动操作。${plaintextNote}`,
       uncertain: false,
       tone: 'danger',
     };
@@ -1359,7 +1359,7 @@ export function uploadHttpIssue(status: number, reason: string, plaintext: boole
   if (status === 409) {
     return {
       title: '节点当前不可接收',
-      message: `${suffix}请刷新批次核对；不会自动重传或重新签票。${plaintextNote}`,
+      message: `${suffix}请刷新批次核对；重传或重新签票需手动操作。${plaintextNote}`,
       uncertain: false,
       tone: 'warning',
     };
@@ -1367,7 +1367,7 @@ export function uploadHttpIssue(status: number, reason: string, plaintext: boole
   if (status === 413) {
     return {
       title: '节点拒绝：文件超过上限',
-      message: `${suffix}文件超过节点允许的包大小上限；请核对节点包策略。本次没有应用，页面不会自动重传。${plaintextNote}`,
+      message: `${suffix}文件超过节点允许的包大小上限；请核对节点包策略。本次没有应用，页面重传需手动操作。${plaintextNote}`,
       uncertain: false,
       tone: 'danger',
     };
@@ -1375,7 +1375,7 @@ export function uploadHttpIssue(status: number, reason: string, plaintext: boole
   if (status === 429) {
     return {
       title: '节点暂时限流',
-      message: `${suffix}请稍后刷新批次核对；页面不会自动重传或重新签票。${plaintextNote}`,
+      message: `${suffix}请稍后刷新批次核对；页面重传或重新签票需手动操作。${plaintextNote}`,
       uncertain: false,
       tone: 'warning',
     };
@@ -1383,14 +1383,14 @@ export function uploadHttpIssue(status: number, reason: string, plaintext: boole
   if (status >= 500) {
     return {
       title: '节点处理直传失败',
-      message: `${suffix}节点可能只收到部分内容。页面会通知面板核对一次存档，但不会自动重传；请刷新批次确认结果。${plaintextNote}`,
+      message: `${suffix}节点可能只收到部分内容。页面会通知面板核对一次存档，但重传需手动操作；请刷新批次确认结果。${plaintextNote}`,
       uncertain: true,
       tone: 'warning',
     };
   }
   return {
     title: '节点拒绝直传',
-    message: `${suffix}请刷新批次核对；页面不会自动重传或重新签票。${plaintextNote}`,
+    message: `${suffix}请刷新批次核对；页面重传或重新签票需手动操作。${plaintextNote}`,
     uncertain: false,
     tone: 'danger',
   };
@@ -1400,7 +1400,7 @@ export function uploadNetworkIssue(plaintext: boolean): NodeUploadIssue {
   return {
     title: '浏览器没有收到节点响应',
     message:
-      `常见原因：节点证书不受信任、节点未允许浏览器跨域直传、地址不可达、连接中断，或节点把上传地址重定向到了别处。${plaintext ? '本次直传使用 HTTP 明文，包内容可能在网络中暴露。' : ''}请到节点页核对地址与 TLS 证书；页面会尝试让面板核对一次存档，但不会自动重传、重新签票或改走面板代理。`,
+      `常见原因：节点证书不受信任、节点未允许浏览器跨域直传、地址不可达、连接中断，或节点把上传地址重定向到了别处。${plaintext ? '本次直传使用 HTTP 明文，包内容可能在网络中暴露。' : ''}请到节点页核对地址与 TLS 证书；页面会尝试让面板核对一次存档，但重传、重新签票或改走面板代理需手动操作。`,
     uncertain: true,
     tone: 'warning',
   };
@@ -1409,7 +1409,7 @@ export function uploadNetworkIssue(plaintext: boolean): NodeUploadIssue {
 export function uploadTimeoutIssue(): NodeUploadIssue {
   return {
     title: '直传超时',
-    message: `浏览器在 ${Math.round(NODE_UPLOAD_TIMEOUT_MS / 60000)} 分钟内没有完成上传。节点可能只收到部分内容；页面会尝试让面板核对一次存档，但不会自动重传或重新签票。请刷新批次核对。`,
+    message: `浏览器在 ${Math.round(NODE_UPLOAD_TIMEOUT_MS / 60000)} 分钟内没有完成上传。节点可能只收到部分内容；页面会尝试让面板核对一次存档，但重传或重新签票需手动操作。请刷新批次核对。`,
     uncertain: true,
     tone: 'warning',
   };
@@ -1419,8 +1419,8 @@ export function uploadAbortedIssue(sent = true): NodeUploadIssue {
   return {
     title: '已停止本次上传',
     message: sent
-      ? '已停止本次上传。本次已经发送过文件时，页面会尝试让面板核对一次已收到的内容，但不会自动重传或重新签票；请刷新批次查看节点实际状态。'
-      : '本次还没有开始发送文件。页面不会自动重传或重新签票；请刷新批次核对节点状态。',
+      ? '已停止本次上传。本次已经发送过文件时，页面会尝试让面板核对一次已收到的内容，但重传或重新签票需手动操作；请刷新批次查看节点实际状态。'
+      : '本次还没有开始发送文件。页面重传或重新签票需手动操作；请刷新批次核对节点状态。',
     uncertain: true,
     tone: 'warning',
   };
@@ -1430,4 +1430,3 @@ export function shortId(value: string, length = 12): string {
   const trimmed = value.trim();
   return trimmed.length <= length ? trimmed : `${trimmed.slice(0, length)}…`;
 }
-

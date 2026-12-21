@@ -35,9 +35,7 @@ export function NodePreviewBanner() {
           </div>
           <p className={styles.desc}>{preview.reason}</p>
           <p className={styles.hint}>
-            默认入口为 <span className={styles.mono}>await window.gsmNodePreview.enter()</span>；
-            也可用 <span className={styles.mono}>await window.gsmNodePreview.enter(&#39;节点ID&#39;)</span>{' '}
-            显式指定已登记节点。
+            控制台入口：<span className={styles.mono}>await window.gsmNodePreview.enter()</span>，可传入已登记节点 ID。
           </p>
         </div>
         <Button size="small" onClick={exitPreview}>
@@ -76,18 +74,15 @@ export function NodePreviewBanner() {
               <span className={styles.mono}>{nodeId}</span>
             </>
           )}
-          。这只是本标签页的呈现与默认值，所有提交仍按正式接口、权限、确认与审计执行；
-          切换目标不会自动发生。
+          。预览仅影响本标签页的呈现与默认值，提交仍走正式接口、权限与审计；切换目标需手动操作。
         </p>
         {revoked ? (
           <p className={styles.dangerText}>
-            {preview.reason ??
-              '目标节点已不在登记名册中；页面保留原目标并暂停提交，不会自动换目标。'}
+            {preview.reason ?? '目标节点已不在登记名册，页面已暂停提交。'}
           </p>
         ) : (
           <p className={styles.hint}>
-            退出：右侧按钮、控制台 <span className={styles.mono}>window.gsmNodePreview.exit()</span>；
-            刷新、关闭标签页、退出登录或失去超级管理权限时也会退出。
+            退出：右侧按钮或控制台 <span className={styles.mono}>window.gsmNodePreview.exit()</span>；刷新、关闭标签页或退出登录时同步退出。
           </p>
         )}
       </div>

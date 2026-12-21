@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Banner } from '@douyinfe/semi-ui';
 import type { NoticeTone } from '../lib/toastLevel';
+import { NoteBlock } from './NoteBlock';
 import styles from './InlineNotice.module.css';
 
 export interface InlineNoticeProps {
@@ -26,6 +27,16 @@ export function InlineNotice({ type = 'info', title, description, onClose }: Inl
     description !== undefined && description !== null && description !== false && description !== '';
   if (!hasTitle && !hasDescription) {
     return null;
+  }
+  // 较长的信息说明默认折叠为文档式注释，只显示标题；错误与警告保持展开。
+  if (
+    type === 'info' &&
+    hasTitle &&
+    hasDescription &&
+    typeof description === 'string' &&
+    description.length > 48
+  ) {
+    return <NoteBlock title={title}>{description}</NoteBlock>;
   }
   return (
     <Banner

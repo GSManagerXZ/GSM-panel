@@ -264,7 +264,7 @@ export function JavaEnvironmentSection({
       onReload();
       onNotice(
         'info',
-        `已受理 ${javaTargetLabel(target, providers)} 的安装（操作 ${operation.operationId}）。安装完成后可在下方清单与实例「运行环境」中看到；本页会继续按原编号查询，不自动重发。`,
+        `已受理 ${javaTargetLabel(target, providers)} 的安装（操作 ${operation.operationId}）。本页会继续按原编号查询。`,
       );
     } catch (error: unknown) {
       if (!mounted.current) {
@@ -279,8 +279,8 @@ export function JavaEnvironmentSection({
       onNotice(
         failure.unknown ? 'warning' : 'danger',
         failure.unknown
-          ? `提交 ${javaTargetLabel(target, providers)} 安装的结果未知：${failure.text}。请点「刷新」核对原操作；重试会沿用同一请求号，不会重复派发。`
-          : `提交 JDK 安装被拒绝：${failure.text}。本次没有安装；修正后重新提交会使用新的请求号。`,
+          ? `提交 ${javaTargetLabel(target, providers)} 安装的结果未知：${failure.text}。请点「刷新」核对原操作；重试会沿用同一请求号，仅派发一次。`
+          : `提交 JDK 安装被拒绝：${failure.text}。修正后重试会使用新的请求号。`,
       );
       onReload();
     } finally {
@@ -342,7 +342,7 @@ export function JavaEnvironmentSection({
       onReload();
       onNotice(
         'info',
-        `已受理「${name}」卸载（操作 ${operation.operationId}）。只移除目标节点受管的这个 JDK；系统 Java、PATH、JAVA_HOME、实例配置和游戏数据不受影响。本页会继续查询原操作，不自动重发。`,
+        `已受理「${name}」卸载（操作 ${operation.operationId}）。本页会继续查询原操作。`,
       );
     } catch (error: unknown) {
       if (!mounted.current) {
@@ -368,8 +368,8 @@ export function JavaEnvironmentSection({
       onNotice(
         failure.unknown ? 'warning' : 'danger',
         failure.unknown
-          ? `提交「${name}」卸载的结果未知：${failure.text}。请点「重新读取」核对原操作；重试沿用同一请求号，不会重复派发。`
-          : `提交「${name}」卸载被拒绝：${failure.text}。本次没有卸载；若仍有实例绑定或旧代正在使用该 JDK，请先解绑并结束对应运行，再重新尝试。`,
+          ? `提交「${name}」卸载的结果未知：${failure.text}。请点「重新读取」核对原操作；重试沿用同一请求号，仅派发一次。`
+          : `提交「${name}」卸载被拒绝：${failure.text}。请先解绑相关实例并结束运行后再试。`,
       );
       onReload();
     } finally {
@@ -450,7 +450,7 @@ export function JavaEnvironmentSection({
         <InlineNotice
           type="warning"
           title="当前不能安装 JDK"
-          description="请按上方节点状态处理后重新读取；需要启用插件时可在节点设置中处理。已保存的实例绑定不会被清空。"
+          description="请按上方节点状态处理后重新读取。已保存的实例绑定保持不变。"
         />
       )}
 
@@ -459,7 +459,7 @@ export function JavaEnvironmentSection({
           <>
             <span className={styles.rowMeta}>
               星辰加速源（面板级）：{env.starKeyConfigured ? '已配置' : '未配置'}
-              {env.starKeyConfigured ? ' · 保存不代表专用通道已验证' : ' · 星辰源将走同源公开通道'}
+              {env.starKeyConfigured ? ' · 专用通道以实际下载为准' : ' · 使用同源公开通道'}
             </span>
             <Tag size="small" type="light" color={env.starKeyConfigured ? 'green' : 'grey'}>
               {env.starKeyConfigured ? '已配置' : '未配置'}
@@ -601,7 +601,7 @@ export function JavaEnvironmentSection({
       </div>
       {target === undefined ? null : (
         <p className={styles.fieldHelp}>
-          预设表示该发行方维护的版本，不等于当前节点可安装；安装前必须逐项查询实际资产。改选项后需要重新查询。
+          预设为发行方维护的版本；安装前会查询节点实际可用的资产。
         </p>
       )}
 
@@ -623,7 +623,7 @@ export function JavaEnvironmentSection({
         </Tooltip>
         <p className={styles.actionNote} id={`${nodeId}-java-install-note`}>
           {gate.allowed
-            ? '安装由目标节点的持久任务执行：校验来源与摘要、解到临时目录后原子发布；不改系统 PATH、全局 JAVA_HOME 或默认 Java，同节点版本可并存。'
+            ? '安装由目标节点的持久任务执行，同节点可并存多个版本。'
             : (gate.reason ?? '')}
         </p>
       </div>
@@ -643,14 +643,14 @@ export function JavaEnvironmentSection({
 
       {javaUninstallSupported(java) && readyCount > 0 ? (
         <p className={styles.fieldHelp}>
-          卸载只移除该受管 JDK 目录，不改系统 Java、实例绑定或游戏数据；若仍有实例绑定或旧代正在使用，节点会拒绝。
+          卸载仅移除该受管 JDK；实例仍在使用时节点会拒绝。
         </p>
       ) : null}
 
       {installations.length === 0 ? (
         <div className={styles.emptyBox}>
           <p className={styles.rowMeta}>
-            该节点还没有可列出的 JDK。安装成功后可在实例的「运行环境」中选择；未绑定的实例仍按原启动体验运行。
+            暂无受管 JDK。安装后可在实例的「运行环境」中绑定。
           </p>
         </div>
       ) : (
@@ -684,7 +684,7 @@ export function JavaEnvironmentSection({
                       <Tooltip
                         content={
                           uninstallGate.allowed
-                            ? '只卸载该受管 JDK 目录；系统 Java、实例配置与游戏数据不受影响。'
+                            ? '只卸载该受管 JDK；系统 Java、实例配置与游戏数据保持不变。'
                             : (uninstallGate.reason ?? '当前不能卸载该 JDK。')
                         }
                         trigger="hover"

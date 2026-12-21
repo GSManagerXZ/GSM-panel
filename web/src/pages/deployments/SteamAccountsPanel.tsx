@@ -427,7 +427,7 @@ export function SteamAccountsPanel({
         {deleteTracker.readError === undefined ? null : (
           <InlineNotice
             type="warning"
-            description={`读取删除操作失败：${deleteTracker.readError}。请刷新账号列表核对；不会自动重试。`}
+            description={`读取删除操作失败：${deleteTracker.readError}。请刷新账号列表核对；重试需手动操作。`}
           />
         )}
       </Modal>

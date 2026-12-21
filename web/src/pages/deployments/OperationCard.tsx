@@ -136,7 +136,7 @@ export function OperationCard({
       {tracker.readError === undefined ? null : (
         <InlineNotice
           type="warning"
-          description={`无法确认原操作当前状态：${tracker.readError}。页面不会自动重发；请按操作编号与任务号核对。`}
+          description={`无法确认原操作当前状态：${tracker.readError}。页面重发需手动操作；请按操作编号与任务号核对。`}
         />
       )}
 
@@ -169,7 +169,7 @@ export function OperationCard({
             title={`${label}已完成`}
             description={
               engine !== 'steam'
-                ? '已按节点任务回执与实例保存结果确认完成；实例保持停止，不会自动启动。'
+                ? '已按节点任务回执与实例保存结果确认完成；实例保持停止，需手动启动。'
                 : operation.instanceId === undefined || operation.instanceId === ''
                   ? `${title} 的操作已确认完成。`
                   : '已按 SteamCMD 结果与实例保存回执确认完成；实例保持停止。'

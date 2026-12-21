@@ -179,7 +179,7 @@ export function TaskDetailModal({
             <p className={styles.note}>{upgradeBlockReason} 本页仅核对原任务。</p>
           ) : (
             <p className={styles.note}>
-              这张卡对应单台节点的一次应用，页面不会自动重传。尚未上传的节点需要到「设置 →
+              这张卡对应单台节点的一次应用，页面重传需手动操作。尚未上传的节点需要到「设置 →
               升级/安装插件」页重新选择原压缩包校验后继续；已领票或已提交的节点只核对原任务。
             </p>
           )}

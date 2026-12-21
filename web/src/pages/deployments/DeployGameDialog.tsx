@@ -379,7 +379,7 @@ export function DeployGameDialog({
     }
     if (nodeMode.target.source !== undefined && nodeMode.target.nodeId !== node.id) {
       setError(
-        '目标节点已变化：本弹窗保留原目标，不会自动改用其他节点；请关闭后从当前目标重新打开部署弹窗。',
+        '目标节点已变化：本弹窗保留原目标，请关闭后从当前目标重新打开部署弹窗。',
       );
       return;
     }
@@ -1010,7 +1010,7 @@ export function DeployGameDialog({
           title="部署受理回执未确认"
           description={
             <span>
-              任务可能已经开始。面板不会自动重发；请求号{' '}
+              任务可能已经开始。面板重发需手动操作；请求号{' '}
               <span className={pageStyles.mono}>{requestRef.current?.id ?? '未生成'}</span>{' '}
               在输入不变时沿用。请先在「异步任务」和实例列表核对，再决定是否用同一请求号重试。
             </span>

@@ -417,7 +417,7 @@ export function OnboardingStepNode({
               {isPreview ? (
                 <InlineNotice
                   type="info"
-                  description="当前为 F12 控制台演示预览模式：如需切换到「全套插件」或「无节点」等场景，可在控制台运行 window.gsmOnboarding.preview('linux-full')。"
+                  description="当前为控制台演示预览模式；可在控制台运行 window.gsmOnboarding.preview('linux-full') 切换场景。"
                 />
               ) : null}
             </>

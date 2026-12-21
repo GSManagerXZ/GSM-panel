@@ -207,7 +207,7 @@ const STATUS_META: Record<string, Omit<ConfigStatusMeta, 'known'>> = {
     tone: 'grey',
     readable: false,
     description:
-      '实例工作目录内没有这个文件。面板不会自动创建，也不会补写模板默认值；需要时请在「文件管理」中手动创建后再刷新。',
+      '实例工作目录内没有这个文件。面板需手动创建，也不会补写模板默认值；需要时请在「文件管理」中手动创建后再刷新。',
   },
   unreadable: {
     label: '不可读',
@@ -221,7 +221,7 @@ const STATUS_META: Record<string, Omit<ConfigStatusMeta, 'known'>> = {
     tone: 'amber',
     readable: false,
     description:
-      '文件内容无法按该格式解析，结构化编辑已关闭；如仍返回原始文本，可在原始文本中检查后保存，面板不会自动改写格式。',
+      '文件内容无法按该格式解析，已切换为原始文本；请检查后手动保存。',
   },
   duplicate: {
     label: '路径重复',
@@ -1225,8 +1225,8 @@ const SAVE_IN_FLIGHT = new Set(['pending', 'running']);
  * 读取保存回执（沿用 FileOperationView：id/status/message）。
  *
  * - completed：节点已确认写回；回执不带新版本，必须重新读取文件才能拿到 revision。
- * - needsReview：结果待核查，界面不自动重试。
- * - pending/running：尚未确认完成，同样不自动重试。
+ * - needsReview：结果待核查，界面重试需手动操作。
+ * - pending/running：尚未确认完成，同样重试需手动操作。
  * - failed 与未识别状态分别按失败、未确认处理。
  */
 export function readSaveResult(response: GameConfigSaveResult | undefined): SaveOutcome {
@@ -1255,8 +1255,8 @@ export function readSaveResult(response: GameConfigSaveResult | undefined): Save
       label: '结果待核查',
       message: withId(
         message === ''
-          ? '保存结果需要人工核对；界面不会自动重试。请点「重新读取」核对文件内容，再按原回执编号查节点任务。'
-          : `${message}；界面不会自动重试，请重新读取核对。`,
+          ? '保存结果需要人工核对；界面重试需手动操作。请点「重新读取」核对文件内容，再按原回执编号查节点任务。'
+          : `${message}；界面重试需手动操作，请重新读取核对。`,
       ),
     };
   }
@@ -1266,8 +1266,8 @@ export function readSaveResult(response: GameConfigSaveResult | undefined): Save
       label: '尚未确认完成',
       message: withId(
         message === ''
-          ? '保存已提交，但节点还没有确认写回；界面不会自动重试。请稍后重新读取核对。'
-          : `${message}；界面不会自动重试，请重新读取核对。`,
+          ? '保存已提交，但节点还没有确认写回；界面重试需手动操作。请稍后重新读取核对。'
+          : `${message}；界面重试需手动操作，请重新读取核对。`,
       ),
     };
   }

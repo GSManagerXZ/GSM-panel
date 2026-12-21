@@ -250,7 +250,7 @@ export function resolveBedrockDockerImage(input: {
       key: '',
       explicit: false,
       invalidated: false,
-      requirement: `${reasonText}请前往当前节点的「环境管理」安装或核验镜像，完成后重新检测；不会自动改用其他镜像。`,
+      requirement: `${reasonText}请前往当前节点的「环境管理」安装或核验镜像，完成后重新检测。`,
     };
   }
   const choice = (input.choiceKey ?? '').trim().toLowerCase();
@@ -271,7 +271,7 @@ export function resolveBedrockDockerImage(input: {
       explicit: false,
       invalidated: true,
       requirement:
-        '此前确认的镜像已变化或不再可用（同一标签可能已指向新构建）；请重新确认要使用的镜像，不会复用旧确认或原操作编号。',
+        '此前确认的镜像已变化或不再可用（同一标签可能已指向新构建）；请重新确认要使用的镜像，需重新确认并生成新的操作编号。',
     };
   }
   if (input.needsConfirm === true) {
@@ -281,7 +281,7 @@ export function resolveBedrockDockerImage(input: {
       explicit: false,
       invalidated: true,
       requirement:
-        '当前节点的可用镜像已变化（同一标签可能已指向新构建）；请重新确认要使用的镜像，不会复用旧确认或原操作编号。',
+        '当前节点的可用镜像已变化（同一标签可能已指向新构建）；请重新确认要使用的镜像，需重新确认并生成新的操作编号。',
     };
   }
   if (candidates.length === 1) {
@@ -298,7 +298,7 @@ export function resolveBedrockDockerImage(input: {
     key: '',
     explicit: false,
     invalidated: false,
-    requirement: `当前节点有 ${candidates.length} 个可用镜像；请明确选择其中一个，提交时会绑定该镜像的完整 ID，不会自动挑选或改用其他镜像。`,
+    requirement: `当前节点有 ${candidates.length} 个可用镜像；请明确选择其中一个，提交时会绑定该镜像的完整 ID。`,
   };
 }
 
@@ -348,7 +348,7 @@ export function resolveBedrockRunner(input: {
       modeAvailable: false,
       ready: false,
       requirement:
-        '当前节点没有声明可用的运行方式（通用控制台 PTY 或 Docker）；请更新节点组件并重新检测，本次不会自动改用其他方式。',
+        '当前节点没有声明可用的运行方式（通用控制台 PTY 或 Docker）；请更新节点组件并重新检测后手动选择。',
     };
   }
   if (mode === 'pty') {
@@ -360,7 +360,7 @@ export function resolveBedrockRunner(input: {
         modeAvailable: false,
         ready: false,
         requirement:
-          '当前节点环境未声明支持默认的通用控制台（PTY），本次不会自动切换到 Docker；如需使用 Docker，请手动选择运行方式并确认可用镜像。',
+          '当前节点环境未声明支持默认的通用控制台（PTY）；请手动选择运行方式，如需 Docker 请先选择可用镜像。',
       };
     }
     return { modesDeclared, modes, mode, modeAvailable: true, ready: true };
@@ -813,7 +813,7 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
     ) {
       return {
         error:
-          '使用 Docker 前必须确认当前节点已核验可用的镜像；请选择镜像或刷新环境后重试，不会自动改用其他镜像。',
+          '使用 Docker 前必须确认当前节点已核验可用的镜像；请选择可用镜像或刷新环境后重试。',
       };
     }
     dockerImage = { ...candidate, imageId: fullImageId };
@@ -987,14 +987,14 @@ export function bedrockSubmitNotice(
         : {
             title: '部署已完成',
             tone: 'success',
-            text: `${name}部署已按节点回执确认完成（操作编号 ${id}，实例 ${instanceId}）；实例保持停止，不会自动启动。`,
+            text: `${name}部署已按节点回执确认完成（操作编号 ${id}，实例 ${instanceId}）；实例保持停止，需手动启动。`,
           };
     }
     default:
       return {
         title: '部署已受理，本表单不再重复提交',
         tone: 'info',
-        text: `已受理${name}的 Minecraft Bedrock 部署（操作编号 ${id}）；受理不等于安装完成，请在下方「已提交操作」按原编号查看阶段与结果，关闭页面不会取消节点任务。`,
+        text: `已受理${name}的 Minecraft Bedrock 部署（操作编号 ${id}）；请在下方「已提交操作」按原编号查看阶段与结果，关闭页面后节点任务继续运行。`,
       };
   }
 }

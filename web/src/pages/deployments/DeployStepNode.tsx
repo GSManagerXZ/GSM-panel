@@ -100,7 +100,7 @@ export function DeployStepNode({
           </h2>
           <p className={styles.stepSubtitle}>
             {subtitle ??
-              '环境、目录、Steam 账号与可部署游戏均绑定所选节点；选定节点后将自动检测平台架构、镜像或 SteamCMD 状态。'}
+              '环境、目录、Steam 账号与游戏均绑定所选节点；选定后检测节点环境。'}
           </p>
         </div>
         <div className={pageStyles.actions}>
@@ -205,7 +205,7 @@ export function DeployStepNode({
       {selectedNodeId !== '' && selectedNode === undefined && nodesPhase !== 'loading' ? (
         <InlineNotice
           type="warning"
-          description="所选节点已不在当前名册（可能刚被移除）；请重新选择目标节点，旧节点的环境结果不会继续显示。"
+          description="所选节点已不在当前名册；请重新选择目标节点，旧节点的环境结果已清除。"
         />
       ) : null}
 

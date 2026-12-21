@@ -1,7 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Popover } from '@douyinfe/semi-ui';
-import { IconHelpCircleStroked } from '@douyinfe/semi-icons';
-import styles from './detail.module.css';
+import type { ReactNode } from 'react';
+import { HelpTip } from '../../../components/HelpTip';
 
 interface InfoHintProps {
   /** 说明内容，支持简短段落或列表 */
@@ -13,49 +11,8 @@ interface InfoHintProps {
 }
 
 /**
- * 问号说明触发器：桌面悬停即显、点击固定/关闭，触屏点击即可查看，减少页面常驻文字。
+ * 问号说明触发器：兼容实例详情既有调用，统一使用全站 HelpTip。
  */
 export function InfoHint({ content, label, inverted = false }: InfoHintProps) {
-  const [pinned, setPinned] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const visible = pinned || hovered;
-
-  return (
-    <Popover
-      visible={visible}
-      trigger="custom"
-      showArrow
-      position="top"
-      onClickOutSide={() => {
-        setPinned(false);
-        setHovered(false);
-      }}
-      content={
-        <div
-          className={styles.infoPopover}
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
-        >
-          {content}
-        </div>
-      }
-    >
-      <button
-        type="button"
-        className={inverted ? `${styles.infoBtn} ${styles.infoBtnInverted}` : styles.infoBtn}
-        aria-label={label}
-        aria-expanded={visible}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onFocus={() => setHovered(true)}
-        onBlur={() => setHovered(false)}
-        onClick={(event) => {
-          event.stopPropagation();
-          setPinned((prev) => !prev);
-        }}
-      >
-        <IconHelpCircleStroked size="small" aria-hidden="true" />
-      </button>
-    </Popover>
-  );
+  return <HelpTip content={content} label={label} inverted={inverted} />;
 }

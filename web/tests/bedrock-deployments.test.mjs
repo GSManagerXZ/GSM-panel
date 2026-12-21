@@ -425,7 +425,7 @@ test('运行方式解析：默认 PTY，缺 PTY 不自动切换，旧面板不�
   assert.equal(dockerOnlyDefault.mode, 'pty');
   assert.equal(dockerOnlyDefault.modeAvailable, false);
   assert.equal(dockerOnlyDefault.ready, false);
-  assert.match(dockerOnlyDefault.requirement ?? '', /不会自动切换/);
+  assert.match(dockerOnlyDefault.requirement ?? '', /请手动选择运行方式/);
 
   const manualDocker = resolveBedrockRunner({ environment: dockerOnlyEnv, mode: 'docker' });
   assert.equal(manualDocker.mode, 'docker');
@@ -447,7 +447,7 @@ test('运行方式解析：默认 PTY，缺 PTY 不自动切换，旧面板不�
   assert.equal(dockerNoImage.ready, false);
   assert.match(dockerNoImage.requirement ?? '', /未核实可用/);
   assert.match(dockerNoImage.requirement ?? '', /环境管理/);
-  assert.match(dockerNoImage.requirement ?? '', /不会自动改用其他镜像/);
+  assert.match(dockerNoImage.requirement ?? '', /重新检测/);
   // 同一节点 PTY 仍可用时，默认 PTY 不受 Docker 镜像缺失影响
   assert.equal(
     resolveBedrockRunner({
@@ -488,7 +488,7 @@ test('Docker 镜像选择：无镜像引导、单镜像自动采用、双镜像�
   assert.equal(none.key, '');
   assert.match(none.requirement ?? '', /未核实可用/);
   assert.match(none.requirement ?? '', /环境管理/);
-  assert.match(none.requirement ?? '', /不会自动改用其他镜像/);
+  assert.match(none.requirement ?? '', /重新检测/);
   assert.match(resolveBedrockDockerImage({}).requirement ?? '', /没有已核验可用/);
 
   const single = resolveBedrockDockerImage({ images: [BEDROCK_IMAGE] });
@@ -522,7 +522,7 @@ test('Docker 镜像选择：无镜像引导、单镜像自动采用、双镜像�
   assert.equal(stale.key, '');
   assert.equal(stale.invalidated, true);
   assert.match(stale.requirement ?? '', /重新确认/);
-  assert.match(stale.requirement ?? '', /不会复用旧确认或原操作编号/);
+  assert.match(stale.requirement ?? '', /需重新确认并生成新的操作编号/);
   const refreshed = resolveBedrockDockerImage({ images: [rebuilt], needsConfirm: true });
   assert.equal(refreshed.image, undefined);
   assert.equal(refreshed.invalidated, true);
@@ -967,8 +967,8 @@ test('回执身份与成功判定：operationId、nodeId 不符不算受理，�
 test('提交回执提示：按阶段区分，不把受理/未知/缺实例编号说成成功', () => {
   const accepted = bedrockSubmitNotice({ operationId: REQUEST_ID, phase: 'pending' }, 'Bedrock 生存服');
   assert.equal(accepted.tone, 'info');
-  assert.match(accepted.text, /受理不等于安装完成/);
-  assert.match(accepted.text, /不会取消节点任务/);
+  assert.match(accepted.text, /按原编号查看阶段与结果/);
+  assert.match(accepted.text, /节点任务继续运行/);
 
   const failed = bedrockSubmitNotice({ operationId: REQUEST_ID, phase: 'failed', error: '目录非空' }, 'Bedrock 生存服');
   assert.equal(failed.tone, 'danger');
@@ -993,11 +993,11 @@ test('提交回执提示：按阶段区分，不把受理/未知/缺实例编号
   );
   assert.equal(succeeded.tone, 'success');
   assert.match(succeeded.text, /实例保持停止/);
-  assert.match(succeeded.text, /不会自动启动/);
+  assert.match(succeeded.text, /需手动启动/);
 
   const unknown = bedrockSubmitNotice({ operationId: REQUEST_ID, phase: '' }, 'Bedrock 生存服');
   assert.equal(unknown.tone, 'info');
-  assert.match(unknown.text, /受理不等于安装完成/);
+  assert.match(unknown.text, /按原编号查看阶段与结果/);
 });
 
 test('源码约定：Bedrock 只读自身环境/稳定版，中止迟到查询，不读取 Java/JDK/Steam 信息', () => {
@@ -1049,7 +1049,7 @@ test('源码约定：Bedrock 表单暴露全部 12 项设置、默认 EULA 未�
   assert.match(step, /directoryView === 'file'/);
   assert.match(step, /switchDirectoryView\(/);
   assert.match(step, /acceptEula: event\.target\.checked === true/);
-  assert.match(step, /实例保持停止，不会自动启动/);
+  assert.match(step, /实例保持停止，需手动启动/);
 });
 
 test('源码约定：UI 用真实候选号组装请求，回执身份、5xx 不确定与缺实例编号都按原号只读核对', () => {
@@ -1125,7 +1125,7 @@ test('源码约定：Bedrock 环境面板展示运行方式与 Docker 镜像，�
   assert.match(panel, /bedrockRunnerModesText\(/);
   assert.match(panel, /bedrockDockerImages\(/);
   assert.match(panel, /onOpenEnvironment\(node\.id\)/);
-  assert.match(panel, /不会自动改用其他镜像/);
+  assert.match(panel, /「环境管理」/);
   assert.match(panel, /不使用 Java、JDK 或 SteamCMD/);
   assert.doesNotMatch(panel, /minecraftRuntime|managedJdk|javaMajor|pullCommand/);
 });
@@ -1138,8 +1138,8 @@ test('源码约定：类型卡只列后端类型，操作卡按 Bedrock 引擎�
   assert.match(typeStep, /MINECRAFT_BEDROCK_TYPE_ID/);
   assert.match(typeStep, /displayedTypes\.map/);
   assert.match(typeStep, /官方当前稳定版/);
-  assert.match(typeStep, /默认使用通用控制台（PTY）/);
-  assert.match(typeStep, /不需要 Java、JDK 或 SteamCMD/);
+  assert.match(typeStep, /下载 Mojang 官方当前稳定版并创建实例/);
+  assert.match(typeStep, /Linux x86_64 可选 Docker/);
   assert.match(typeStep, /默认 PTY · Linux 可选 Docker/);
   assert.match(typeStep, /type\.id === MINECRAFT_BEDROCK_TYPE_ID/);
 
@@ -1149,7 +1149,7 @@ test('源码约定：类型卡只列后端类型，操作卡按 Bedrock 引擎�
   );
   assert.match(card, /engine\?: 'steam' \| 'minecraft' \| 'bedrock'/);
   assert.match(card, /engine !== 'steam' && \(operation\.instanceId \?\? ''\)\.trim\(\) === ''/);
-  assert.match(card, /engine !== 'steam'\s*\? '已按节点任务回执与实例保存结果确认完成；实例保持停止，不会自动启动。'/);
+  assert.match(card, /engine !== 'steam'\s*\? '已按节点任务回执与实例保存结果确认完成；实例保持停止，需手动启动。'/);
   assert.match(card, /minecraftPreservedNote\(operation\)/);
 });
 

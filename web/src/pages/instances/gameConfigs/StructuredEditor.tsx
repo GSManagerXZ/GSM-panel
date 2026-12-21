@@ -680,7 +680,7 @@ export function StructuredEditor({
         <Empty
           className={styles.emptyBlock}
           title="这份文件没有可展示的结构化配置项"
-          description="可切换到「原始文本」查看或编辑；面板不会自动创建缺失文件或补写默认值。"
+          description="可切换到「原始文本」查看或编辑；面板需手动创建缺失文件或补写默认值。"
         />
       ) : filtering && matchedScalarCount === 0 ? (
         <Empty

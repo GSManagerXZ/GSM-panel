@@ -137,7 +137,7 @@ export function NodeModePanel({
 
           <div className={local.modeActions}>
             <span className={pageStyles.metaText}>
-              登记第二个节点自动进入多节点；此后再减为一个不会自动切回，需要在此手动切换。
+              登记第二个节点后自动进入多节点；此后再减为一个，需在此手动切回。
               切换不迁移、不取消已受理任务。
             </span>
             {previewActive ? null : (

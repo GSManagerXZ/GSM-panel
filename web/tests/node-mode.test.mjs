@@ -97,14 +97,14 @@ test('预览优先于正式模式，并用稳定 ID 在名册匹配', () => {
   assert.equal(target.source, 'preview');
 });
 
-test('预览目标撤销时保留原目标、标记阻断，不自动换目标', () => {
+test('预览目标撤销时保留原目标、标记阻断，请手动切换目标', () => {
   const preview = { active: true, nodeId: 'node-gone', source: 'local' };
   const target = resolveEffectiveTarget(viewSingle, [nodeA], preview);
   assert.equal(target.nodeId, 'node-gone');
   assert.equal(target.revoked, true);
   assert.equal(target.node, undefined);
   assert.equal(targetBlockers(target).length, 1);
-  assert.match(targetBlockers(target)[0], /不会自动换目标/);
+  assert.match(targetBlockers(target)[0], /请手动切换目标/);
 });
 
 test('正式单节点的目标被移除时同样阻断，不换成别的节点', () => {
@@ -319,11 +319,11 @@ test('正式多节点只有 Host 时不自动选，必须显式选择；预览�
 });
 
 test('网络提示说明 Host 直连与端口是说明、旧插件桥接、无桥接需显式选择', () => {
-  assert.match(HOST_NETWORK_NOTICE, /不再生成 Docker 端口映射/);
-  assert.match(HOST_NETWORK_NOTICE, /端口冲突/);
+  assert.match(HOST_NETWORK_NOTICE, /不生成端口映射/);
+  assert.match(HOST_NETWORK_NOTICE, /端口未冲突/);
   assert.match(HOST_NETWORK_NOTICE, /防火墙/);
-  assert.match(LEGACY_BRIDGE_NOTICE, /桥接网络（bridge）/);
-  assert.match(NO_BRIDGE_NOTICE, /不自动替你选择/);
+  assert.match(LEGACY_BRIDGE_NOTICE, /桥接网络/);
+  assert.match(NO_BRIDGE_NOTICE, /当前没有可用的桥接网络/);
 });
 
 /* ------------------------ 提交载荷、校验与指纹 ------------------------ */

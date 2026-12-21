@@ -234,7 +234,7 @@ export function AsyncTasksProvider({
             theme: 'light',
             duration: 5,
             title: `任务 #${taskId} 已从面板移除`,
-            content: '只移除了面板任务记录，原业务操作可能仍在继续；原回执请到业务页面核对。任务卡不能恢复。',
+            content: '已移除面板任务记录；原业务操作可能仍在继续，请到业务页面核对原回执。',
           });
         } else if (source === 'probe') {
           Notification.info({
@@ -243,7 +243,7 @@ export function AsyncTasksProvider({
             duration: 6,
             title: `任务 #${taskId} 已不在任务中心`,
             content:
-              '只读核对显示该任务已不在当前任务中心（可能已被移除或超出保留范围），不代表本次强制取消成功；原业务是否继续请到业务页面核对。',
+              '只读核对显示该任务已不在当前任务中心（可能已被移除或超出保留范围）；原业务是否继续请到业务页面核对。',
           });
         } else {
           Notification.info({
@@ -481,7 +481,7 @@ export function AsyncTasksProvider({
           updated = await taskApi.releaseTask(taskId);
         } catch (error: unknown) {
           if (viewEpochRef.current === epoch) {
-            // 结果未知或失败都只读刷新任务中心核对，不自动重发
+            // 结果未知或失败都只读刷新任务中心核对，重发需手动操作
             void refresh();
           }
           throw error;
@@ -492,7 +492,7 @@ export function AsyncTasksProvider({
         if (!updated || typeof updated !== 'object' || !releaseReceiptMatches(task, updated)) {
           void refresh();
           throw new Error(
-            '解除占用回执与原任务不一致，不能确认结果；请刷新任务中心核对，界面不会自动重发',
+            '解除占用回执与原任务不一致；请刷新任务中心核对。',
           );
         }
         applyReleasedTask(updated);
@@ -505,7 +505,7 @@ export function AsyncTasksProvider({
           title: `任务 #${taskId} 的占用已解除`,
           content: naturallyEnded
             ? `任务当前状态为「${taskStatusMeta(updated.status).label}」，面板保留原结果；占用已释放，未重发原操作。`
-            : '面板已停止跟踪并释放业务占用；节点上的原操作可能仍在执行，本次未取消、未重发，结果仍未知。原任务卡与编号保留供核对。',
+            : '面板已停止跟踪并释放业务占用；节点上的原操作可能仍在执行。原任务卡与编号保留供核对。',
         });
         // 任务中心与当前可见的领域读模型都只读重读；不重放任何业务写操作
         void refresh();

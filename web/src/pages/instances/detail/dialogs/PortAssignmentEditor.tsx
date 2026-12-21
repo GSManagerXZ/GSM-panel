@@ -78,7 +78,7 @@ export function PortAssignmentEditor({
   return (
     <div className={styles.assignmentList}>
       <p className={styles.fieldHint}>
-        端口改动随本次保存一起提交，结果不明时不会自动重发。释放只对当前配置不再引用的数字开放；
+        端口改动随本次保存一起提交，结果不明时重发需手动操作。释放只对当前配置不再引用的数字开放；
         仍被启动命令变量或 Docker 映射使用的端口只能换号。
       </p>
       {assignments.map((assignment) => {

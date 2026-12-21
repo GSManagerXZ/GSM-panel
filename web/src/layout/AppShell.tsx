@@ -122,7 +122,7 @@ export function AppShell({
                       ? `${styles.tasksTrigger} ${styles.tasksTriggerRunning}`
                       : styles.tasksTrigger
                 }
-                aria-label={activeCount > 0 ? `异步任���，${activeCount} 个进行中` : '异步任务'}
+                aria-label={activeCount > 0 ? `异步任务，${activeCount} 个进行中` : '异步任务'}
                 aria-haspopup="dialog"
                 aria-expanded={drawerOpen}
                 onClick={toggleDrawer}

@@ -347,7 +347,7 @@ function PageView({ status, session }: SlotProps) {
           </div>
         </div>
         <p className={styles.note}>
-          明文 HTTP 是可正式使用的部署方式；上表只描述浏览器事实，不代表功能被禁用。
+          明文 HTTP 是可正式使用的部署方式；上表描述浏览器事实，功能保持可用。
         </p>
       </section>
     </>

@@ -14,5 +14,5 @@ export function nextRetirement<T extends { source: string; state: string }>(item
 
 export function orphanHint(ids: string[]) {
   if (ids.length === 0) return '';
-  return `节点上存在 ${ids.length} 个面板未索引的孤儿存档：${ids.join('、')}。面板不会自动删除，请核对后在节点文件管理中处理。`;
+  return `节点上存在 ${ids.length} 个面板未索引的孤儿存档：${ids.join('、')}。面板需手动删除，请核对后在节点文件管理中处理。`;
 }

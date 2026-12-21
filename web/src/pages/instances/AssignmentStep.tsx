@@ -164,7 +164,7 @@ export function AssignmentStep({
             }}
           />
           <p className={styles.fieldHelp}>
-            按北京时间选择，提交为对应的 UTC 时刻。同一实例的受配用户共享这个截止时刻，管理员续期不会自动开机。
+            按北京时间选择，提交为对应的 UTC 时刻。同一实例的受配用户共享这个截止时刻；续期后仍需手动开机。
           </p>
           {draft.expiresAt === undefined ? null : (
             <p className={styles.fieldMeta}>

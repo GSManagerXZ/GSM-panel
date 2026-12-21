@@ -1,0 +1,59 @@
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--semi-color-text-3);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.trigger:hover,
+.trigger:focus-visible {
+  background-color: var(--semi-color-fill-1);
+  color: var(--semi-color-primary);
+  outline: none;
+}
+
+.trigger:focus-visible {
+  box-shadow: 0 0 0 2px var(--semi-color-focus-border);
+}
+
+.inverted {
+  color: var(--gsm-term-muted, var(--semi-color-text-3));
+}
+
+.inverted:hover,
+.inverted:focus-visible {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: var(--gsm-term-text, var(--semi-color-text-0));
+}
+
+.popover {
+  width: max-content;
+  max-width: min(300px, calc(100vw - 32px));
+  padding: 8px 10px;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+.popoverTitle {
+  margin-bottom: 4px;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}

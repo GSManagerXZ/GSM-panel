@@ -990,7 +990,7 @@ const RELEASE_STATUS_META: Record<string, { label: string; tone: UpgradeTone; de
   failed: {
     label: '失败',
     tone: 'red',
-    description: '至少一个目标失败；其它已成功的项保持结果，不会自动回滚或重发。',
+    description: '至少一个目标失败；其它已成功的项保持结果，回滚与重发需手动操作。',
   },
   needsreview: {
     label: '待人工核对',
@@ -1040,7 +1040,7 @@ const STEP_STATUS_META: Record<string, ReleaseToneMeta & { description: string }
     tone: 'grey',
     description: '该组件已与包内版本一致，无需更新。',
   },
-  failed: { label: '失败', tone: 'red', description: '该阶段失败，页面不会自动重试。' },
+  failed: { label: '失败', tone: 'red', description: '该阶段失败，页面重试需手动操作。' },
   rolledback: { label: '已回退', tone: 'amber', description: '该阶段已回退到原版本。' },
   notsubmitted: { label: '未提交', tone: 'grey', description: '该阶段还没有被提交到节点。' },
   needsreview: {

@@ -269,16 +269,16 @@ export function instanceExpiryMeta(
 
 export function expiryPolicyText(meta: ExpiryMeta): string {
   if (meta.at === undefined) {
-    return '不限期，不会自动停机或删除';
+    return '不限期，需手动停机或删除';
   }
   if (meta.expired) {
     return meta.autoDelete && meta.deleteAfterDays !== undefined
       ? `已到期；按策略将在到期后 ${meta.deleteAfterDays} 天彻底删除`
-      : '已到期；按策略只停机，不自动删除';
+      : '已到期；按策略只停机，需手动删除';
   }
   return meta.autoDelete && meta.deleteAfterDays !== undefined
     ? `到期后 ${meta.deleteAfterDays} 天彻底删除`
-    : '到期只停机，不自动删除';
+    : '到期只停机，需手动删除';
 }
 
 export function assignmentText(memberIds: Array<string | number> | undefined): string {
@@ -335,7 +335,7 @@ export function instanceStatusNote(
       return withNoteTail('删除操作进行中；不以从列表消失判断完成', instance);
     case 'deploying':
       return withNoteTail(
-        'Steam 部署或维护操作进行中；以原操作终态为准，关闭页面不会取消任务',
+        'Steam 部署或维护操作进行中；以原操作终态为准，关闭页面后任务继续运行',
         instance,
       );
     case 'deploymentFailed':
@@ -2111,8 +2111,8 @@ export function operationOutcome(operation: InstanceOperationView): OperationOut
       label: '操作结果待核查',
       message:
         operationErrorText(operation) === '操作失败，节点未给出原因'
-          ? '节点未给出可信终态；已停止自动轮询，请按操作编号核对，不会自动重放。'
-          : `${operationErrorText(operation)}；已停止自动轮询，不会自动重放。`,
+          ? '节点未给出可信终态；已停止自动轮询，请按操作编号核对，重放需手动操作。'
+          : `${operationErrorText(operation)}；已停止自动轮询，重放需手动操作。`,
     };
   }
   if (OPERATION_SUCCESS.has(status)) {
@@ -2129,7 +2129,7 @@ export function operationOutcome(operation: InstanceOperationView): OperationOut
       kind: 'unknown',
       label: '操作状态未完成但已返回实例 ID',
       instanceId,
-      message: `操作状态为「${operation.status}」；以实例列表与实例详情为准，不会重复创建。`,
+      message: `操作状态为「${operation.status}」；以实例列表与实例详情为准，仅创建一次。`,
     };
   }
   if (status === '' || OPERATION_PENDING.has(status)) {

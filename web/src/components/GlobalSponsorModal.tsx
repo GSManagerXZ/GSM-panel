@@ -146,7 +146,7 @@ export function GlobalSponsorModal({ role }: GlobalSponsorModalProps) {
             <div className={styles.body}>
               <p className={styles.lead}>{ADMIN_SPONSOR_COPY}</p>
               <p className={styles.sub}>
-                此提示仅在您首次访问满 24 小时后弹出一次，关闭后不会再次打扰。
+                首次访问满 24 小时后提示一次。
               </p>
               {waiting ? (
                 <div className={styles.waitHint} role="status" aria-live="polite">

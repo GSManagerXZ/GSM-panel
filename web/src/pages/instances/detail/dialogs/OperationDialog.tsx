@@ -253,7 +253,7 @@ export function OperationDialog({ visible, operationId, onClose, onReconciled }:
             <>
               <h3 className={styles.subTitle}>原保存核对</h3>
               <p className={styles.dialogNote}>
-                只核对这单原编辑是否已写入，不换目标、不重发保存、不自动开服。
+                只核对这单原编辑是否已写入，不换目标、不重发保存、需手动启动。
               </p>
 
               <div className={styles.dialogBanner} role="status" aria-live="polite">

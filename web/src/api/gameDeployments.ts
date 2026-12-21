@@ -27,7 +27,7 @@ export const BRANCH_LOOKUP_TIMEOUT_MS = 95_000;
 export const CATALOG_STATUS_TIMEOUT_MS = 30_000;
 /**
  * 面板级清单更新：后端从固定官方地址限时限量下载并校验后替换。
- * 本地等待放宽到三分钟；超时按「结果不确定」处理，只回读状态，不自动重发。
+ * 本地等待放宽到三分钟；超时按「结果不确定」处理，只回读状态，重发需手动操作。
  */
 export const CATALOG_UPDATE_TIMEOUT_MS = 180_000;
 
@@ -603,7 +603,7 @@ export const gameDeploymentsApi = {
   /**
    * 手动更新面板级清单：200 返回更新后的状态（摘要未变表示已是最新）；
    * 409 表示清单已变化或有并发更新，须重新读取状态；失败时后端保留原清单。
-   * 结果不确定时页面只回读状态，不自动重发。
+   * 结果不确定时页面只回读状态，重发需手动操作。
    */
   updateCatalog: (input: SteamCatalogUpdateInput) =>
     requestJson<SteamCatalogStatus>(steamCatalogUpdatePath(), {

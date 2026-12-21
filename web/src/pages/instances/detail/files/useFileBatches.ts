@@ -208,7 +208,7 @@ export function useFileBatches(host: FileBatchHost) {
         }
         setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt } : previous));
         now.setNotice(
-          `${opts.label}${state.preview ? '预检' : ''}（原编号 ${state.id}）${receiptMeta(receipt.status).label}；可收起后继续浏览，不会重复提交。`,
+          `${opts.label}${state.preview ? '预检' : ''}（原编号 ${state.id}）${receiptMeta(receipt.status).label}；可收起后继续浏览，仅提交一次。`,
         );
       },
     });
@@ -239,7 +239,7 @@ export function useFileBatches(host: FileBatchHost) {
       now.setNotice(
         state.preview
           ? `${opts.label}预检（原编号 ${state.id}）尚未确认完成，未自动进入执行；请按原编号核对。`
-          : `${opts.label}（原编号 ${state.id}）提交回执未确认；请按原编号核对，不会自动重放。`,
+          : `${opts.label}（原编号 ${state.id}）提交回执未确认；请按原编号核对，重放需手动操作。`,
       );
       releaseChain(now, token);
     });
@@ -304,7 +304,7 @@ export function useFileBatches(host: FileBatchHost) {
     h.setNotice(
       receipt
         ? `${meta.label}已受理（原编号 ${id}，${receiptMeta(receipt.status).label}）；可收起后继续浏览、筛选或刷新，节点会继续处理。`
-        : `${meta.label}已提交（原编号 ${id}），提交回执未确认，正在按原编号核对；不会重复提交。`,
+        : `${meta.label}已提交（原编号 ${id}），提交回执未确认，正在按原编号核对；仅提交一次。`,
     );
     startTracker(state, token, { preview: false, label: meta.label });
   };
@@ -483,7 +483,7 @@ export function useFileBatches(host: FileBatchHost) {
       h.setNotice(
         preview
           ? `${label}预检已受理（原编号 ${previewId}，${receiptMeta(preview.status).label}）；可继续浏览，预检完成前不会执行任何文件操作。`
-          : `${label}预检已提交（原编号 ${previewId}），回执未确认，正在按原编号核对；不会重复提交。`,
+          : `${label}预检已提交（原编号 ${previewId}），回执未确认，正在按原编号核对；仅提交一次。`,
       );
       startTracker(state, token, { preview: true, label });
     },
@@ -557,7 +557,7 @@ export function useFileBatches(host: FileBatchHost) {
       if (!h.live.current || h.generation.current !== state.generation || h.scope.current !== state.scopeVersion) return;
       if (!outcome.receipt) {
         h.setError(
-          `按原编号 ${state.id} 核对失败：${outcome.error ? messageOf(outcome.error) : '回执与原编号不符或无法解析'}；不会重复提交，请稍后重试。`,
+          `按原编号 ${state.id} 核对失败：${outcome.error ? messageOf(outcome.error) : '回执与原编号不符或无法解析'}；仅提交一次，请稍后重试。`,
         );
         return;
       }
@@ -595,7 +595,7 @@ export function useFileBatches(host: FileBatchHost) {
         return;
       }
       setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt: shown } : previous));
-      h.setNotice(`${state.preview ? '预检' : '操作'}（原编号 ${state.id}）仍在处理中（${receiptMeta(shown.status).label}）；可收起后继续浏览，不会重复提交。`);
+      h.setNotice(`${state.preview ? '预检' : '操作'}（原编号 ${state.id}）仍在处理中（${receiptMeta(shown.status).label}）；可收起后继续浏览，仅提交一次。`);
     } finally {
       recheckingRef.current = false;
       if (h.live.current) setSubmitting(false);
@@ -796,7 +796,7 @@ export function useFileBatches(host: FileBatchHost) {
       h.setNotice(
         receipt
           ? `${meta.label}已受理（原编号 ${id}，${receiptMeta(receipt.status).label}）；可收起后继续浏览、筛选或刷新，节点会继续处理。`
-          : `${meta.label}已提交（原编号 ${id}），提交回执未确认，正在按原编号核对；不会重复提交。`,
+          : `${meta.label}已提交（原编号 ${id}），提交回执未确认，正在按原编号核对；仅提交一次。`,
       );
       startTracker(state, token, { preview: false, label: meta.label });
     },

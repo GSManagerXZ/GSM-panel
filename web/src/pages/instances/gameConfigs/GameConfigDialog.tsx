@@ -151,7 +151,7 @@ export function GameConfigDialog({
 
   /**
    * 写入已提交但节点尚未完成时，只读取同一个文件操作编号直到终态；
-   * 不重发写入，needsReview 也不自动重试。
+   * 不重发写入，needsReview 也重试需手动操作。
    */
   const followReceipt = useCallback(
     async (operationId: string): Promise<GameConfigSaveResult | undefined> => {
@@ -471,10 +471,10 @@ export function GameConfigDialog({
       if (meta.kind !== 'failed' && meta.kind !== 'missing') {
         setBlocked(true);
       }
-      // 网络失败/超时：回执 ID 就是 requestId，允许之后按它只读核对，绝不自动重发
+      // 网络失败/超时：回执 ID 就是 requestId，允许之后按它只读核对；重发需手动操作
       setBlockedReceiptId(meta.kind === 'unknown' ? body.requestId : null);
       setSaveError(
-        `${meta.label}：${meta.message}${lastSaveRef.current === null ? '' : `（请求编号 ${body.requestId}：可先按此编号核对，界面不会自动重发）`}`,
+        `${meta.label}：${meta.message}${lastSaveRef.current === null ? '' : `（请求编号 ${body.requestId}：可先按此编号核对，界面重发需手动操作）`}`,
       );
     } finally {
       setSaving(false);
@@ -539,10 +539,10 @@ export function GameConfigDialog({
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 404) {
         setSaveError(
-          `按回执编号 ${receiptId} 没有找到记录：写入可能没有到达面板。请重新读取文件核对后再决定是否保存；界面不会自动重发。`,
+          `按回执编号 ${receiptId} 没有找到记录：写入可能没有到达面板。请重新读取文件核对后再决定是否保存；界面重发需手动操作。`,
         );
       } else {
-        setSaveError(`核对回执失败：${messageOf(error)}。可以稍后再核对；界面不会自动重发写入。`);
+        setSaveError(`核对回执失败：${messageOf(error)}。可以稍后再核对；界面重发需手动操作写入。`);
       }
     } finally {
       setCheckingReceipt(false);
@@ -666,7 +666,7 @@ export function GameConfigDialog({
             ) : null}
           </div>
           <Typography.Text type="tertiary" size="small" className={styles.pageSub}>
-            共 {files.length} 个关联配置文件 · 仅修改实例工作目录内的文件，不会自动创建缺失文件
+            共 {files.length} 个关联配置文件 · 仅修改实例工作目录内的文件，需手动创建缺失文件
           </Typography.Text>
         </div>
 
@@ -837,7 +837,7 @@ export function GameConfigDialog({
                   {blocked ? (
                     <InlineNotice
                       type="warning"
-                      description={`已停止继续保存。请点击「重新读取」获取最新文件版本后再修改；面板不会覆盖新版本，也不会自动重试。${blockedReceiptId === null ? '' : `如需确认上一次写入，可按回执编号 ${blockedReceiptId} 只读核对。`}`}
+                      description={`已停止继续保存。请点击「重新读取」获取最新文件版本后再修改；面板不会覆盖新版本，也重试需手动操作。${blockedReceiptId === null ? '' : `如需确认上一次写入，可按回执编号 ${blockedReceiptId} 只读核对。`}`}
                     />
                   ) : null}
                   {data !== undefined && gate.blocked ? (

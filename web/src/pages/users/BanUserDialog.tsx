@@ -12,7 +12,7 @@ interface BanUserDialogProps {
   mode: BanMode;
   onClose: () => void;
   onDone: () => void;
-  /** 失败或结果不确定：刷新列表核对，不自动重试 */
+  /** 失败或结果不确定：刷新列表核对，重试需手动操作 */
   onUncertain: (message: string) => void;
 }
 

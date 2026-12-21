@@ -704,7 +704,7 @@ export function InstancesPage({
         const subText = isAdmin
           ? `${assignmentText(record.memberIds)} · ${expiryPolicyText(expiry)}`
           : expiry.at === undefined
-            ? '不限期，不会自动到期'
+            ? '不限期'
             : expiry.expired
               ? '已到期，不能继续访问'
               : '到期后不能继续访问';
@@ -882,11 +882,8 @@ export function InstancesPage({
               </span>
             )
           }
-          description={
-            isAdmin
-              ? '点击任意实例进入控制台与管理详情；状态为最近一次节点核实结果，未知不代表已停止。'
-              : '仅展示已分配且有效的实例；点击任意实例进入控制台，状态为最近一次节点核实结果。'
-          }
+          description={isAdmin ? '点击实例进入控制台与管理详情。' : '当前账号已分配的实例。'}
+          help="状态来自最近一次节点读取；点击实例进入控制台与管理详情。"
           actions={
             <>
               <Button
@@ -900,7 +897,7 @@ export function InstancesPage({
                 刷新
               </Button>
               {isAdmin ? (
-                <Tooltip content="查看节点目录起点；Windows 可配置，Linux 跟随脚本授权根" trigger="hover">
+                <Tooltip content="节点目录起点" trigger="hover">
                   <Button icon={<IconFolderOpen />} onClick={() => setBasePathOpen(true)}>
                     目录起点
                   </Button>
@@ -1144,7 +1141,7 @@ export function InstancesPage({
       >
         <p className={styles.dialogNote}>
           立即终止只对仍在等待的原停止任务生效：对原代次的原生进程树或容器直接强停，不再等待旧停止任务排完。
-          可能丢失未保存的游戏进度；受理回执不等于已退出，结果以节点返回的原代次状态为准。
+          可能丢失未保存的游戏进度；退出结果以节点返回的原代次状态为准。
         </p>
       </Modal>
 

@@ -1005,7 +1005,7 @@ test('回执不明：只说已按原编号重读，不断言原单没变、不�
   assert.match(reread, /重新读取/);
   assert.match(reread, /待核查/);
   assert.match(reread, /再决定是否手动核对/);
-  assert.match(reread, /不会自动再次提交/);
+  assert.match(reread, /再次提交需手动操作/);
   // 不能断言原单没有变化，也不能把「重试」当默认动作
   assert.doesNotMatch(reread, /没有变化|保持原样|未被改动/);
   assert.doesNotMatch(reread, /可以重试|请重试/);
@@ -1075,8 +1075,8 @@ test('核对接线：POST 原编号、无 body、单层提示、防重复与旧�
     'utf8',
   );
   assert.match(page, /onReconciled=\{\(\) => \{[\s\S]{0,160}reload\(\);/);
-  // 界面说明收窄成一句：只核对原编辑，不换目标、不重发保存、不自动开服
-  assert.match(dialog, /不换目标、不重发保存、不自动开服/);
+  // 界面说明收窄成一句：只核对原编辑，不换目标、不重发保存、需手动启动
+  assert.match(dialog, /不换目标、不重发保存、需手动启动/);
 
   // 与后端契约一致：同一路径、无请求体，旗标是只读布尔字段
   const doc = JSON.parse(readFileSync(new URL('../../api/openapi.json', import.meta.url), 'utf8'));

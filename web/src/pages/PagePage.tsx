@@ -13,7 +13,8 @@ export function PagePage() {
             Page 插槽
           </Tag>
         }
-        description="页面插槽承载 Remote 的整页内容：可读取宿主传入的框架状态并展示诊断事实，同时严格受宿主主题与插槽协议约束。"
+        description="Remote 页面插槽的渲染验证页。"
+        help="Remote 读取宿主传入的框架状态与主题变量。"
       />
 
       <section className={styles.surfaceCard} aria-label="页面插槽的验证点">

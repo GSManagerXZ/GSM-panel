@@ -324,16 +324,16 @@ export function networkModeLabel(mode: DeployNetworkMode | '' | undefined): stri
 }
 
 export const HOST_NETWORK_NOTICE =
-  'Host 主机网络让容器直接使用宿主网络栈：游戏监听宿主端口，下面列出的端口是游戏需要的说明，不再生成 Docker 端口映射。请确认与宿主上其他服务没有端口冲突，并按需在防火墙放通；该设置只属于本次首次部署，之后启动沿用已保存配置。';
+  '容器直接使用宿主网络，不生成端口映射。请确认端口未冲突并在防火墙放通。';
 
 export const BRIDGE_NETWORK_NOTICE =
-  '桥接网络会按端口列表生成宿主到容器的 TCP/UDP 映射；只有标记为映射的端口才会从宿主访问。';
+  '按端口列表生成宿主到容器的 TCP/UDP 映射。';
 
 export const LEGACY_BRIDGE_NOTICE =
-  '当前节点插件未声明 Host 主机网络能力，本次按桥接网络（bridge）提交；需要 Host 时请先升级节点插件。';
+  '节点未声明 Host 网络能力，本次按桥接网络提交。';
 
 export const NO_BRIDGE_NOTICE =
-  '该节点当前没有可用的桥接网络；正式多节点下不自动替你选择，请显式选择可用的 Host 主机网络，或先恢复桥接能力。';
+  '当前没有可用的桥接网络，请选择 Host 主机网络或恢复桥接能力。';
 
 /** 网络选择校验：非 Docker 或无选项不校验；有服务端/语境默认时允许省略，否则必须显式选择 */
 export function validateNetworkMode(
@@ -345,7 +345,7 @@ export function validateNetworkMode(
   }
   if (selected === undefined || selected === '') {
     return decision.defaultMode === undefined
-      ? '请选择网络类型：没有可用桥接时不会自动替你选择 Host。'
+      ? '请选择网络类型：没有可用桥接时请手动选择 Host。'
       : undefined;
   }
   return decision.options.includes(selected)
@@ -1012,8 +1012,8 @@ export function operationTaskNote(operation: Pick<SteamOperation, 'phase' | 'tas
     return '';
   }
   return taskId === ''
-    ? '操作仍在进行；关闭页面不会取消节点任务，重新打开后可按操作编号继续查询。'
-    : `操作仍在进行；可在「异步任务」按任务号 ${taskId} 查看。关闭页面不会取消节点任务。`;
+    ? '操作仍在进行；关闭页面后节点任务继续运行，重新打开后可按操作编号继续查询。'
+    : `操作仍在进行；可在「异步任务」按任务号 ${taskId} 查看。关闭页面后节点任务继续运行。`;
 }
 
 export function activeAccountOf(accounts: SteamAccounts | undefined): SteamAccount | undefined {
@@ -1296,11 +1296,11 @@ export function authOperationNote(operation: SteamOperation | undefined, answere
     return `${operation.error?.trim() || '认证未完成，节点没有给出原因'}。可重新发起一次认证，但不能重放上一次的密码或验证码。`;
   }
   if (meta.needsReview) {
-    return '认证结果需要人工核查：请按原操作编号核对节点实际状态，可点「重新读取操作状态」再查一次；不要自动重试或重发凭证。';
+    return '认证结果需人工核对：请按原操作编号查询节点状态，再点「重新读取操作状态」。';
   }
-  const privacy = '密码与验证码只随一次性应答发送，不会在任务或日志里保留。';
+  const privacy = '密码与验证码仅用于本次应答。';
   if (answered) {
-    return `本次应答已提交，不会在本页保留；等待节点返回结果或下一个挑战。${privacy}页面会继续查询原操作，不要重复提交同一挑战。`;
+    return `本次应答已提交，等待节点返回结果或下一个挑战。${privacy}页面会继续查询原操作，同一挑战只提交一次。`;
   }
   if (operation.challenge !== undefined) {
     return `认证进行中；${privacy}请按上方提示完成本次挑战，只提交一次；页面会继续查询原操作。`;
@@ -1310,9 +1310,9 @@ export function authOperationNote(operation: SteamOperation | undefined, answere
     return `原操作返回了未识别的阶段「${phase === '' ? '空' : phase}」；${privacy}页面会继续查询，请按操作编号核对。`;
   }
   if (phase === 'pending') {
-    return `认证已受理，等待节点开始执行。${privacy}关闭窗口不会取消节点任务，重新打开可按操作编号继续查询。`;
+    return `认证已受理，等待节点开始执行。${privacy}关闭窗口后节点任务继续运行，可按操作编号继续查询。`;
   }
-  return `认证进行中，节点还没有返回需要填写的下一步，可能在等待认证输出或你在手机上批准登录。${privacy}页面会继续查询原操作，不要重复发起。`;
+  return `认证进行中，等待认证输出或在手机上批准登录。${privacy}页面会继续查询原操作。`;
 }
 
 /** 四步引导向导步骤：0 部署类型 -> 1 目标节点与环境检测 -> 2 Steam 账户 -> 3 可部署游戏 */
@@ -1344,7 +1344,7 @@ export function environmentCheckView(
       label: '待检测',
       headline: '环境检测：等待选择节点',
       tone: 'grey',
-      description: '选择在线目标节点后，自动检测该节点的平台架构、运行环境与 Steam 部署能力。',
+      description: '选择在线节点后检测平台架构、运行环境与 Steam 部署能力。',
     };
   }
   if (phase === 'loading' && catalog === undefined) {
@@ -1374,8 +1374,8 @@ export function environmentCheckView(
       tone: 'green',
       description:
         count > 0
-          ? `目标节点已满足 Steam 部署条件，当前平台可部署 ${count} 款游戏，可进入下一步。`
-          : '目标节点已满足 Steam 部署条件，可进入下一步。',
+          ? `环境就绪，当前平台可部署 ${count} 款游戏。`
+          : '环境就绪，可进入下一步。',
     };
   }
   const blockerCount = (catalog?.blockers ?? []).length;

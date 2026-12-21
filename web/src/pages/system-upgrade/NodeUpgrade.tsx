@@ -545,7 +545,7 @@ export function NodeUpgrade({
                     <span className={styles.inlineAlertTitle}>目标节点不在可选列表</span>
                     <p className={styles.inlineAlertText}>
                       目标 <span className={pageStyles.mono}>{lockedNodeId}</span>{' '}
-                      当前不满足所选组件的要求，或已不在登记名册中；页面不会自动换目标。请按节点实际状态核对后再提交。
+                      当前不满足所选组件的要求，或已不在登记名册中；页面请手动切换目标。请按节点实际状态核对后再提交。
                     </p>
                   </div>
                 </div>

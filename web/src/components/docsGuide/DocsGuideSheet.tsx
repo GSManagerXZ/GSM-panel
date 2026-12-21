@@ -164,7 +164,7 @@ export function DocsGuideSheet({
         <span className={styles.urlText} title={url}>
           {url}
         </span>
-        <span className={styles.subHint}>如内嵌页面因网络受限未显示，可点右上角新标签打开</span>
+            <span className={styles.subHint}>页面未显示时，可在新标签页打开</span>
       </div>
 
       <div className={styles.frameWrap}>

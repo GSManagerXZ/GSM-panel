@@ -22,5 +22,5 @@ test('孤儿存档提示列出数量与编号且不声称自动删除', () => {
   const hint = orphanHint(['aaa', 'bbb']);
   assert.match(hint, /2 个/);
   assert.match(hint, /aaa、bbb/);
-  assert.match(hint, /不会自动删除/);
+  assert.match(hint, /需手动删除/);
 });

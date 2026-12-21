@@ -1157,7 +1157,7 @@ test('代理上传失败提示核对原批次，不误导为浏览器信任节�
   for (const cause of ['network', 'aborted', 'timeout', 403, 502]) {
     const issue = proxyUploadIssue(cause);
     assert.match(issue.title, /面板代理/);
-    assert.match(issue.message, /刷新原批次.*不会自动重传、重新签票/);
+    assert.match(issue.message, /刷新原批次.*重传、重新签票或改为直连需手动操作/);
     assert.doesNotMatch(issue.message, /证书|跨域|TLS/);
     assert.equal(issue.uncertain, true);
   }
@@ -1740,7 +1740,7 @@ test('升级页结构：在途批次列表全页共享，直传时锁住批次�
   assert.match(detail, /pageStyles\.mono/);
 });
 
-test('确认回执丢失后按原确认编号只读自动核对，不自动重发确认或上传', () => {
+test('确认回执丢失后按原确认编号只读自动核对，重发需手动操作确认或上传', () => {
   const detail = readFileSync(
     new URL('../src/pages/system-upgrade/NodeBatchDetail.tsx', import.meta.url),
     'utf8',

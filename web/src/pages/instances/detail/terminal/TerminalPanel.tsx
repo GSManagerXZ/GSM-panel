@@ -186,7 +186,7 @@ export function TerminalPanel({
       try {
         socket.send(encodeInputFrame(id, encodeBase64(part)));
       } catch {
-        setStatusNotice('输入发送中断，部分内容可能已发送，执行结果未知；请先核对终端，不会自动重发。');
+        setStatusNotice('输入发送中断，部分内容可能已发送，执行结果未知；请先核对终端，重发需手动操作。');
         socket.close();
         break;
       }
@@ -382,7 +382,7 @@ export function TerminalPanel({
     if (!writable && pendingIdsRef.current.size > 0) {
       pendingIdsRef.current.clear();
       setOutstanding(0);
-      setStatusNotice('程序已停止，部分输入未收到回执，执行结果未知；不会自动重发。');
+      setStatusNotice('程序已停止，部分输入未收到回执，执行结果未知；重发需手动操作。');
     }
   }, [writable]);
 
@@ -471,7 +471,7 @@ export function TerminalPanel({
         }
         case 'exited': {
           exitedRef.current = true;
-          if (pendingIdsRef.current.size > 0) setStatusNotice('终端已结束，部分输入未收到回执，执行结果未知；不会自动重发。');
+          if (pendingIdsRef.current.size > 0) setStatusNotice('终端已结束，部分输入未收到回执，执行结果未知；重发需手动操作。');
           pendingIdsRef.current.clear();
           setOutstanding(0);
           setExitCode(event.exitCode ?? null);
@@ -560,7 +560,7 @@ export function TerminalPanel({
         socketRef.current = null;
         attachedRef.current = false;
         sentSizeRef.current = null;
-        if (pendingIdsRef.current.size > 0) setStatusNotice('连接已结束，部分输入未收到回执，执行结果未知；不会自动重发。');
+        if (pendingIdsRef.current.size > 0) setStatusNotice('连接已结束，部分输入未收到回执，执行结果未知；重发需手动操作。');
         pendingIdsRef.current.clear();
         setOutstanding(0);
         const kind = terminalFailureKind(event.reason);
@@ -596,7 +596,7 @@ export function TerminalPanel({
       attachedRef.current = false;
       if (socketRef.current === socket) socketRef.current = null;
       sentSizeRef.current = null;
-      if (pendingIdsRef.current.size > 0) setStatusNotice('连接已结束，部分输入未收到回执，执行结果未知；不会自动重发。');
+      if (pendingIdsRef.current.size > 0) setStatusNotice('连接已结束，部分输入未收到回执，执行结果未知；重发需手动操作。');
       pendingIdsRef.current.clear();
       setOutstanding(0);
       socket?.close();

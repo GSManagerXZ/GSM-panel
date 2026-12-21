@@ -341,7 +341,7 @@ test('显式更新入口只对已找到的标签且节点声明可更新时出�
   const installed = imageUpdateMeta({ ...base, status: 'installed' }, true);
   assert.equal(installed.visible, true);
   assert.match(installed.hint, /仅拉取同标签镜像/);
-  assert.match(installed.hint, /不会停止、启动或重建任何现有容器/);
+  assert.match(installed.hint, /现有容器保持原状/);
   assert.match(installed.hint, /已在运行的容器仍使用原镜像/);
   assert.equal(imageUpdateMeta({ ...base, status: 'tagPresent' }, true).visible, true);
   // 旧节点（未返回或 false）与没有该标签的条目都不出现更新入口
@@ -360,7 +360,7 @@ test('更新门禁：Engine 就绪、能力支持、已有标签且没有进行�
   );
   assert.match(
     dockerUpdateGate({ docker, image: installed, submitting: false, blocked: false, updateSupported: false }).reason,
-    /没有声明可显式更新/,
+    /未声明镜像更新能力/,
   );
   assert.match(
     dockerUpdateGate({
@@ -486,7 +486,7 @@ test('更新确认按当前快照复核：标签消失或状态回退后不能�
   assert.match(removed.reason, /不在当前项目目录/);
   const gone = dockerConfirmState(base, [{ ...base, status: 'missing' }]);
   assert.equal(gone.stale, true);
-  assert.match(gone.reason, /不在本地已找到的镜像/);
+  assert.match(gone.reason, /不在本地镜像/);
   assert.equal(dockerConfirmState(undefined, [base]).stale, false);
 });
 
@@ -508,12 +508,12 @@ test('JDK 卸载入口只对节点支持且已就绪的受管 JDK 开放', () =>
   assert.equal(javaUninstallSupported(java), true);
   assert.equal(javaUninstallSupported(javaEnv()), false);
   assert.match(javaUninstallReason(javaEnv({ uninstallReason: '节点未授予受管目录卸载' })), /未授予/);
-  assert.match(javaUninstallReason(javaEnv()), /没有声明可卸载/);
+  assert.match(javaUninstallReason(javaEnv()), /未声明卸载能力/);
   const base = { java, installation: READY, submitting: false, blocked: false };
   assert.equal(javaUninstallGate(base).allowed, true);
   assert.match(javaUninstallGate({ ...base, submitting: true }).reason, /正在提交/);
   assert.match(javaUninstallGate({ ...base, blocked: true }).reason, /目标节点当前不可提交/);
-  assert.match(javaUninstallGate({ ...base, java: javaEnv() }).reason, /没有声明可卸载/);
+  assert.match(javaUninstallGate({ ...base, java: javaEnv() }).reason, /未声明卸载能力/);
   assert.match(javaUninstallGate({ ...base, java: { ...java, status: 'offline' } }).reason, /Java 运行环境未就绪/);
   assert.match(javaUninstallGate({ ...base, installation: BROKEN }).reason, /未就绪/);
   assert.match(
@@ -572,7 +572,7 @@ test('JDK 卸载确认按当前清单复核，条目消失或回退后不能继�
   assert.equal(javaUninstallConfirmState(READY, [{ ...READY, state: 'ready' }]).stale, false);
   const removed = javaUninstallConfirmState(READY, []);
   assert.equal(removed.stale, true);
-  assert.match(removed.reason, /不在节点返回的安装清单/);
+  assert.match(removed.reason, /不在节点清单中/);
   const broken = javaUninstallConfirmState(READY, [{ ...READY, state: 'unavailable' }]);
   assert.equal(broken.stale, true);
   assert.match(broken.reason, /不是就绪状态/);
@@ -595,7 +595,7 @@ test('镜像卸载入口要求节点支持、已有标签和完整镜像 ID', ()
   const remove = imageRemoveMeta(imageBase, true);
   assert.equal(remove.visible, true);
   assert.match(remove.hint, /只移除本地当前标签/);
-  assert.match(remove.hint, /不与外部 Docker CLI 并发修改/);
+  assert.match(remove.hint, /请勿用外部 Docker CLI 修改/);
   assert.equal(imageRemoveMeta({ ...imageBase, status: 'tagPresent' }, true).visible, true);
   assert.equal(imageRemoveMeta(imageBase, false).visible, false);
   assert.equal(imageRemoveMeta(imageBase, undefined).visible, false);
@@ -612,7 +612,7 @@ test('镜像卸载门禁校验完整 ID 与确认时的 expectedImageId', () => 
   const docker = { status: 'ready', registryMirrors: [], images: [], removeSupported: true };
   const base = { docker, image: imageBase, submitting: false, blocked: false, removeSupported: true };
   assert.equal(dockerRemoveGate(base).allowed, true);
-  assert.match(dockerRemoveGate({ ...base, removeSupported: false }).reason, /没有声明可移除/);
+  assert.match(dockerRemoveGate({ ...base, removeSupported: false }).reason, /未声明镜像移除能力/);
   assert.match(dockerRemoveGate({ ...base, image: { ...imageBase, imageId: '' } }).reason, /完整的镜像 ID/);
   assert.match(dockerRemoveGate({ ...base, image: { ...imageBase, status: 'missing' } }).reason, /本地还没有该标签/);
   assert.match(dockerRemoveGate({ ...base, submitting: true }).reason, /正在提交/);
@@ -645,7 +645,7 @@ test('镜像卸载确认按当前标签与镜像 ID 复核，迟到快照不能�
   assert.match(removed.reason, /不在当前项目目录/);
   const gone = dockerRemoveConfirmState(target, [{ ...imageBase, status: 'missing' }]);
   assert.equal(gone.stale, true);
-  assert.match(gone.reason, /不在本地已找到的镜像/);
+  assert.match(gone.reason, /不在本地镜像/);
   const changed = dockerRemoveConfirmState(target, [{ ...imageBase, imageId: OTHER_IMAGE_ID }]);
   assert.equal(changed.stale, true);
   assert.match(changed.reason, /镜像 ID 已变化/);
@@ -784,7 +784,7 @@ test('SteamCMD 安装门禁只放行节点明确缺失且动作允许的提交',
   );
   assert.match(
     steamcmdInstallGate({ submitting: false, blocked: false }).reason,
-    /没有返回受管 SteamCMD 状态/,
+    /未返回受管 SteamCMD 状态/,
   );
   // 已安装（含待部署探测）、unavailable、未知状态都不能按缺失重复安装
   assert.match(
@@ -793,7 +793,7 @@ test('SteamCMD 安装门禁只放行节点明确缺失且动作允许的提交',
       submitting: false,
       blocked: false,
     }).reason,
-    /已安装，不会重复安装/,
+    /SteamCMD 已安装/,
   );
   const unavailableGate = steamcmdInstallGate({
     steamcmd: steamcmdEnv({ state: 'unavailable' }),
@@ -801,7 +801,7 @@ test('SteamCMD 安装门禁只放行节点明确缺失且动作允许的提交',
     blocked: false,
   });
   assert.equal(unavailableGate.allowed, false);
-  assert.match(unavailableGate.reason, /暂不可用/);
+  assert.match(unavailableGate.reason, /当前不可用/);
   assert.match(
     steamcmdInstallGate({ steamcmd: steamcmdEnv({ state: 'checking' }), submitting: false, blocked: false })
       .reason,
@@ -848,7 +848,7 @@ test('SteamCMD 在途与待核对操作独占目标，终态或无关操作不�
       blocked: false,
       blockingOperation: running,
     }).reason,
-    /进行中的安装操作/,
+    /SteamCMD 正在安装/,
   );
   assert.match(
     steamcmdInstallGate({
@@ -897,7 +897,7 @@ test('SteamCMD 回执按真实阶段提示，不把失败或重放终态说成�
     const pending = receipt(phase);
     assert.equal(pending.tone, 'info');
     assert.match(pending.text, /已受理 SteamCMD 安装（操作 op-receipt）/);
-    assert.match(pending.text, /不自动重发/);
+    assert.match(pending.text, /本页继续按原编号查询/);
   }
 
   const succeeded = receipt('succeeded');
@@ -908,7 +908,7 @@ test('SteamCMD 回执按真实阶段提示，不把失败或重放终态说成�
   const failed = receipt('failed', { error: '节点会话已失效' });
   assert.equal(failed.tone, 'danger');
   assert.match(failed.text, /安装失败（操作 op-receipt）：节点会话已失效/);
-  assert.match(failed.text, /不会自动重发/);
+  assert.match(failed.text, /请核对后重新提交/);
   assert.doesNotMatch(failed.text, /已受理/);
   assert.match(receipt('failed', { message: '节点拒绝写入受管目录' }).text, /节点拒绝写入受管目录/);
   assert.match(receipt('failed').text, /节点未返回失败原因/);
@@ -980,7 +980,7 @@ test('环境页只在 Windows x86_64 挂载 SteamCMD 区，回执、拒绝消息
   assert.match(page, /const showSteamcmd = env\.data !== undefined && steamcmdPlatformSupported\(env\.data\.os, env\.data\.arch\)/);
   // 离线快照没有已核实平台时不从节点名册补值，更不显示为缺失
   assert.doesNotMatch(page, /steamcmdPlatformSupported\([^)]*rosterNode/);
-  assert.match(page, /Windows 仅支持安装受管 SteamCMD/);
+  assert.match(page, /目标节点的 JDK、Docker 与 SteamCMD 环境/);
   assert.doesNotMatch(page, /Windows 受管 SteamCMD 的安装、核验、更新、卸载/);
   assert.match(page, /\{showSteamcmd \? \([\s\S]*?<SteamcmdEnvironmentSection[\s\S]*?key=\{`steamcmd:\$\{workspaceKey\}`\}/);
   assert.doesNotMatch(section, /Modal/);
@@ -996,8 +996,8 @@ test('环境页只在 Windows x86_64 挂载 SteamCMD 区，回执、拒绝消息
   assert.match(section, /onReload\(\)/);
   assert.match(section, /const receipt = steamcmdReceiptNotice\(operation\);[\s\S]*?onNotice\(receipt\.tone, receipt\.text\);/);
   assert.doesNotMatch(section, /onNotice\(\s*'info',\s*`已受理/);
-  assert.match(section, /提交 SteamCMD 安装被拒绝：\$\{failure\.text\}。本次没有安装；修正后重新提交会使用新请求号。/);
-  assert.match(section, /提交 SteamCMD 安装的结果未知：\$\{failure\.text\}。请点「刷新」核对原操作；重试沿用同一请求号，不会重复派发。/);
+  assert.match(section, /提交 SteamCMD 安装被拒绝：\$\{failure\.text\}。修正后重试会使用新的请求号。/);
+  assert.match(section, /提交 SteamCMD 安装的结果未知：\$\{failure\.text\}。请点「刷新」核对原操作；重试沿用同一请求号，仅派发一次。/);
   assert.match(section, /failure\.unknown[\s\S]*?\{ key, requestId: next\.requestId, baseSeq: snapshotSeqRef\.current \}[\s\S]*?: undefined/);
   assert.match(section, /节点未提供受管 SteamCMD 状态/);
   assert.match(section, /SteamCMD 目录（节点回报）/);
