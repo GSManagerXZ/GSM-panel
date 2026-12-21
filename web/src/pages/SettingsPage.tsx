@@ -13,6 +13,8 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { StatusDot } from '../components/StatusDot';
 import { InlineNotice } from '../components/InlineNotice';
+import { BackupLimitCard } from './instances/detail/saves/SavesDialog';
+import { useSession } from '../auth/SessionProvider';
 import { StarDownloadKeyCard } from './StarDownloadKeyCard';
 import { HOST_PROTOCOL_VERSION } from '../federation/contract';
 import { SEMI_UI_VERSION } from '../federation/versions';
@@ -81,10 +83,11 @@ const OPS_ENTRIES: QuickEntry[] = [
 /**
  * 面板设置：
  * 启动配置（监听地址、TLS、数据目录、可信反代）仍由安装入口或环境变量管理，只读展示；
- * 本页只做运维入口与运行环境事实汇总，不保存业务设置。节点级设置
+ * 本页只做运维入口与运行环境事实汇总，支持维护 Minecraft 备份默认值。节点级设置
  * （文件传输代理、节点与面板下载限速、端口池等）在各节点详情中维护，写入绑定具体节点 ID。
  */
 export function SettingsPage({ onNavigate }: SettingsPageProps) {
+  const { state } = useSession();
   const { status } = useStatus();
   const { openDrawer } = useAsyncTasks();
 
@@ -111,7 +114,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
             运行视图与运维入口
           </Tag>
         }
-        description="汇总面板运维快捷入口与当前运行环境事实。星辰加速源是唯一的在线可写设置（只写保存/替换/清除）；节点级设置（如文件传输代理、节点与面板下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
+        description="汇总面板运维快捷入口与当前运行环境事实。可管理星辰加速源与 Minecraft 默认备份数量；节点级设置（如文件传输代理、节点与面板下载限速）在各节点详情中维护；监听地址、TLS 证书、数据目录与可信反向代理仍由安装程序或环境变量维护。"
       />
 
       <InlineNotice
@@ -121,6 +124,7 @@ export function SettingsPage({ onNavigate }: SettingsPageProps) {
       />
 
       <StarDownloadKeyCard />
+      {state.user?.role === 'admin' && <BackupLimitCard />}
 
       <section className={styles.section} aria-label="运维快捷入口">
         <div className={styles.surfaceHead}>

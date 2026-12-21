@@ -415,6 +415,8 @@ func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) 
 	var intentErr error
 	if op.ScheduleRunID != "" {
 		intentErr = s.writeScheduledOperationIntent(ctx, op)
+	} else if op.SaveOperationID != "" {
+		intentErr = s.writeSaveScheduleOperationIntent(ctx, op)
 	} else {
 		intentErr = s.writeOperation(ctx, op, false)
 	}
@@ -633,8 +635,11 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		if stoppingAction(st.Action) {
 			op.StopMode = str(result.Result, "stopMode")
 		}
-		if st.Action == startAction && op.ScheduleRunID != "" {
-			snapshot, _ := instancewire.DecodeSnapshot(op.Provider, result.Result)
+		if st.Action == startAction && (op.ScheduleRunID != "" || op.SaveOperationID != "") {
+			snapshot, err := instancewire.DecodeSnapshot(op.Provider, result.Result)
+			if err != nil || snapshot.RunID == "" || snapshot.RunMode == "" {
+				return s.setStepState(ctx, &op, i, opReview, "原开启任务回执缺少可信的新运行代次，后续动作未派发")
+			}
 			op.ResultRunID, op.ResultRunMode = snapshot.RunID, snapshot.RunMode
 		}
 		return s.confirmStep(ctx, &op, i, "已核实原任务回执与目标")

@@ -1038,8 +1038,30 @@ func (e InstanceScheduleStatus) Valid() bool {
 	}
 }
 
+// Defines values for InstanceScheduleActionMode.
+const (
+	InstanceScheduleActionModeJavaBestEffort InstanceScheduleActionMode = "javaBestEffort"
+	InstanceScheduleActionModeStopAndResume  InstanceScheduleActionMode = "stopAndResume"
+	InstanceScheduleActionModeStopped        InstanceScheduleActionMode = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the InstanceScheduleActionMode enum.
+func (e InstanceScheduleActionMode) Valid() bool {
+	switch e {
+	case InstanceScheduleActionModeJavaBestEffort:
+		return true
+	case InstanceScheduleActionModeStopAndResume:
+		return true
+	case InstanceScheduleActionModeStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceScheduleActionType.
 const (
+	InstanceScheduleActionTypeBackup  InstanceScheduleActionType = "backup"
 	InstanceScheduleActionTypeCommand InstanceScheduleActionType = "command"
 	InstanceScheduleActionTypeDelay   InstanceScheduleActionType = "delay"
 	InstanceScheduleActionTypeKill    InstanceScheduleActionType = "kill"
@@ -1051,6 +1073,8 @@ const (
 // Valid indicates whether the value is a known member of the InstanceScheduleActionType enum.
 func (e InstanceScheduleActionType) Valid() bool {
 	switch e {
+	case InstanceScheduleActionTypeBackup:
+		return true
 	case InstanceScheduleActionTypeCommand:
 		return true
 	case InstanceScheduleActionTypeDelay:
@@ -1196,6 +1220,7 @@ func (e InstanceScheduleStepStatus) Valid() bool {
 
 // Defines values for InstanceScheduleStepType.
 const (
+	InstanceScheduleStepTypeBackup  InstanceScheduleStepType = "backup"
 	InstanceScheduleStepTypeCommand InstanceScheduleStepType = "command"
 	InstanceScheduleStepTypeDelay   InstanceScheduleStepType = "delay"
 	InstanceScheduleStepTypeKill    InstanceScheduleStepType = "kill"
@@ -1207,6 +1232,8 @@ const (
 // Valid indicates whether the value is a known member of the InstanceScheduleStepType enum.
 func (e InstanceScheduleStepType) Valid() bool {
 	switch e {
+	case InstanceScheduleStepTypeBackup:
+		return true
 	case InstanceScheduleStepTypeCommand:
 		return true
 	case InstanceScheduleStepTypeDelay:
@@ -1236,6 +1263,24 @@ func (e InstanceTerminalOutputPageMode) Valid() bool {
 	case InstanceTerminalOutputPageModeDocker:
 		return true
 	case InstanceTerminalOutputPageModePty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceViewMinecraftSaveEdition.
+const (
+	InstanceViewMinecraftSaveEditionBedrock InstanceViewMinecraftSaveEdition = "bedrock"
+	InstanceViewMinecraftSaveEditionJava    InstanceViewMinecraftSaveEdition = "java"
+)
+
+// Valid indicates whether the value is a known member of the InstanceViewMinecraftSaveEdition enum.
+func (e InstanceViewMinecraftSaveEdition) Valid() bool {
+	switch e {
+	case InstanceViewMinecraftSaveEditionBedrock:
+		return true
+	case InstanceViewMinecraftSaveEditionJava:
 		return true
 	default:
 		return false
@@ -1374,6 +1419,21 @@ func (e MCPStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for MinecraftBackupConflictCode.
+const (
+	BackupLimitReached MinecraftBackupConflictCode = "backup_limit_reached"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBackupConflictCode enum.
+func (e MinecraftBackupConflictCode) Valid() bool {
+	switch e {
+	case BackupLimitReached:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MinecraftBedrockCatalogChannel.
 const (
 	Stable MinecraftBedrockCatalogChannel = "stable"
@@ -1391,13 +1451,13 @@ func (e MinecraftBedrockCatalogChannel) Valid() bool {
 
 // Defines values for MinecraftBedrockCatalogEdition.
 const (
-	Bedrock MinecraftBedrockCatalogEdition = "bedrock"
+	MinecraftBedrockCatalogEditionBedrock MinecraftBedrockCatalogEdition = "bedrock"
 )
 
 // Valid indicates whether the value is a known member of the MinecraftBedrockCatalogEdition enum.
 func (e MinecraftBedrockCatalogEdition) Valid() bool {
 	switch e {
-	case Bedrock:
+	case MinecraftBedrockCatalogEditionBedrock:
 		return true
 	default:
 		return false
@@ -2676,6 +2736,69 @@ func (e TaskScope) Valid() bool {
 	case TaskScopeAll:
 		return true
 	case TaskScopeMine:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMinecraftBackupJSONBodyMode.
+const (
+	CreateMinecraftBackupJSONBodyModeJavaBestEffort CreateMinecraftBackupJSONBodyMode = "javaBestEffort"
+	CreateMinecraftBackupJSONBodyModeStopAndResume  CreateMinecraftBackupJSONBodyMode = "stopAndResume"
+	CreateMinecraftBackupJSONBodyModeStopped        CreateMinecraftBackupJSONBodyMode = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the CreateMinecraftBackupJSONBodyMode enum.
+func (e CreateMinecraftBackupJSONBodyMode) Valid() bool {
+	switch e {
+	case CreateMinecraftBackupJSONBodyModeJavaBestEffort:
+		return true
+	case CreateMinecraftBackupJSONBodyModeStopAndResume:
+		return true
+	case CreateMinecraftBackupJSONBodyModeStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportMinecraftCurrentSaveJSONBodyMode.
+const (
+	ExportMinecraftCurrentSaveJSONBodyModeJavaBestEffort ExportMinecraftCurrentSaveJSONBodyMode = "javaBestEffort"
+	ExportMinecraftCurrentSaveJSONBodyModeStopAndResume  ExportMinecraftCurrentSaveJSONBodyMode = "stopAndResume"
+	ExportMinecraftCurrentSaveJSONBodyModeStopped        ExportMinecraftCurrentSaveJSONBodyMode = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the ExportMinecraftCurrentSaveJSONBodyMode enum.
+func (e ExportMinecraftCurrentSaveJSONBodyMode) Valid() bool {
+	switch e {
+	case ExportMinecraftCurrentSaveJSONBodyModeJavaBestEffort:
+		return true
+	case ExportMinecraftCurrentSaveJSONBodyModeStopAndResume:
+		return true
+	case ExportMinecraftCurrentSaveJSONBodyModeStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecoverMinecraftSaveOperationJSONBodyAction.
+const (
+	FinishCleanup RecoverMinecraftSaveOperationJSONBodyAction = "finishCleanup"
+	Recheck       RecoverMinecraftSaveOperationJSONBodyAction = "recheck"
+	Rollback      RecoverMinecraftSaveOperationJSONBodyAction = "rollback"
+)
+
+// Valid indicates whether the value is a known member of the RecoverMinecraftSaveOperationJSONBodyAction enum.
+func (e RecoverMinecraftSaveOperationJSONBodyAction) Valid() bool {
+	switch e {
+	case FinishCleanup:
+		return true
+	case Recheck:
+		return true
+	case Rollback:
 		return true
 	default:
 		return false
@@ -4395,12 +4518,18 @@ type InstanceScheduleAction struct {
 	// DelayMs 延迟毫秒，非负整数且须在可表示范围内。
 	DelayMs *int64 `json:"delayMs,omitempty"`
 
+	// Mode 默认仅停服，Java 热备可能不一致。
+	Mode *InstanceScheduleActionMode `json:"mode,omitempty"`
+
 	// Text 发送给当前代次的 1–4095 字节 UTF-8 单行输入，不含 NUL、CR 或 LF。原生受管 stdin 追加 LF；PTY 和 Docker 追加 CR，单独的 ^c 转为 Ctrl+C。
 	Text *string `json:"text,omitempty"`
 
 	// Type 按数组顺序执行的动作。
 	Type InstanceScheduleActionType `json:"type"`
 }
+
+// InstanceScheduleActionMode 默认仅停服，Java 热备可能不一致。
+type InstanceScheduleActionMode string
 
 // InstanceScheduleActionType 按数组顺序执行的动作。
 type InstanceScheduleActionType string
@@ -4416,7 +4545,7 @@ type InstanceScheduleActionCapability struct {
 
 // InstanceScheduleCapabilities defines model for InstanceScheduleCapabilities.
 type InstanceScheduleCapabilities struct {
-	// Actions 六种动作的当前能力；历史计划仍可查看和删除。
+	// Actions 七种动作的当前能力；历史计划仍可查看和删除。
 	Actions map[string]InstanceScheduleActionCapability `json:"actions"`
 }
 
@@ -4554,6 +4683,12 @@ type InstanceScheduleStep struct {
 	// RequestId 节点原请求编号。
 	RequestId *string `json:"requestId,omitempty"`
 
+	// SaveId 存档编号
+	SaveId *string `json:"saveId,omitempty"`
+
+	// SaveOperationId saveOperationId
+	SaveOperationId *string `json:"saveOperationId,omitempty"`
+
 	// StartedAt 该步骤开始时间。
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 
@@ -4685,6 +4820,9 @@ type InstanceView struct {
 	// MinecraftCore 按实例游戏预设匹配的加载器，用于在已授权的实例详情显示入口；不要求原部署记录，也不是实时安装许可。
 	MinecraftCore *MinecraftModCore `json:"minecraftCore,omitempty"`
 
+	// MinecraftSaveEdition 支持存档管理的游戏版别
+	MinecraftSaveEdition *InstanceViewMinecraftSaveEdition `json:"minecraftSaveEdition,omitempty"`
+
 	// Mode 保存配置的运行方式；未知值不能当作任一已知方式。
 	Mode string `json:"mode"`
 
@@ -4751,6 +4889,9 @@ type InstanceView struct {
 	// WorkDir 仅超级管理：宿主工作目录。
 	WorkDir *string `json:"workDir,omitempty"`
 }
+
+// InstanceViewMinecraftSaveEdition 支持存档管理的游戏版别
+type InstanceViewMinecraftSaveEdition string
 
 // InstanceViewOperationStatus 当前待核对的操作状态。
 type InstanceViewOperationStatus string
@@ -4896,6 +5037,39 @@ type MCPStatus struct {
 
 // MCPStatusStatus MCP 服务就绪或不可用。
 type MCPStatusStatus string
+
+// MinecraftBackupConflict defines model for MinecraftBackupConflict.
+type MinecraftBackupConflict struct {
+	// Code 达到备份数量上限时的稳定错误码；普通冲突省略。
+	Code *MinecraftBackupConflictCode `json:"code,omitempty"`
+
+	// Error 请求失败的具体原因及可采取的处理方式。
+	Error string `json:"error"`
+
+	// Limit 达到上限时当前有效备份上限。
+	Limit *int64 `json:"limit,omitempty"`
+
+	// Used 达到上限时当前已用备份数量。
+	Used *int64 `json:"used,omitempty"`
+}
+
+// MinecraftBackupConflictCode 达到备份数量上限时的稳定错误码；普通冲突省略。
+type MinecraftBackupConflictCode string
+
+// MinecraftBackupLimit defines model for MinecraftBackupLimit.
+type MinecraftBackupLimit struct {
+	// MaxBackups 有效备份上限
+	MaxBackups *int64 `json:"maxBackups,omitempty"`
+
+	// Override 单实例覆盖，空值继承全局
+	Override *int `json:"override"`
+
+	// Used used
+	Used *int64 `json:"used,omitempty"`
+
+	// Version 当前版本
+	Version *int64 `json:"version,omitempty"`
+}
 
 // MinecraftBedrockCatalog defines model for MinecraftBedrockCatalog.
 type MinecraftBedrockCatalog struct {
@@ -5524,6 +5698,159 @@ type MinecraftRuntimeOption struct {
 
 // MinecraftRuntimeOptionKind 受管 JDK 或项目 Docker 镜像。
 type MinecraftRuntimeOptionKind string
+
+// MinecraftSave defines model for MinecraftSave.
+type MinecraftSave struct {
+	// CreatedAt createdAt
+	CreatedAt *string `json:"createdAt,omitempty"`
+
+	// Edition edition
+	Edition *string `json:"edition,omitempty"`
+
+	// Id id
+	Id *string `json:"id,omitempty"`
+
+	// Layout layout
+	Layout *string `json:"layout,omitempty"`
+
+	// Name 存档名称
+	Name *string `json:"name,omitempty"`
+
+	// Note 备注
+	Note *string `json:"note,omitempty"`
+
+	// OriginalLevel originalLevel
+	OriginalLevel *string `json:"originalLevel,omitempty"`
+
+	// Sha256 sha256
+	Sha256 *string `json:"sha256,omitempty"`
+
+	// SizeBytes ZIP 字节数
+	SizeBytes *int64 `json:"sizeBytes,omitempty"`
+
+	// Source source
+	Source *string `json:"source,omitempty"`
+
+	// State state
+	State *string `json:"state,omitempty"`
+
+	// UnpackedBytes unpackedBytes
+	UnpackedBytes *int64 `json:"unpackedBytes,omitempty"`
+
+	// Version 当前版本
+	Version *int64 `json:"version,omitempty"`
+}
+
+// MinecraftSaveList defines model for MinecraftSaveList.
+type MinecraftSaveList struct {
+	// ActiveLevel activeLevel
+	ActiveLevel *string `json:"activeLevel,omitempty"`
+
+	// ActiveOriginId activeOriginId
+	ActiveOriginId *string `json:"activeOriginId,omitempty"`
+
+	// Current 节点当前目标世界
+	Current *struct {
+		// LevelName levelName
+		LevelName *string `json:"levelName,omitempty"`
+
+		// LevelProblem levelProblem
+		LevelProblem *string `json:"levelProblem,omitempty"`
+
+		// LevelSource levelSource
+		LevelSource *string           `json:"levelSource,omitempty"`
+		PendingOps  *[]map[string]any `json:"pendingOps,omitempty"`
+
+		// PropertiesRevision propertiesRevision
+		PropertiesRevision *string `json:"propertiesRevision,omitempty"`
+
+		// TargetBytes targetBytes
+		TargetBytes *int64 `json:"targetBytes,omitempty"`
+
+		// TargetExists targetExists
+		TargetExists *bool     `json:"targetExists,omitempty"`
+		TargetRoles  *[]string `json:"targetRoles,omitempty"`
+	} `json:"current,omitempty"`
+
+	// Edition edition
+	Edition *string `json:"edition,omitempty"`
+
+	// Items 按创建顺序排列的条目
+	Items *[]MinecraftSave `json:"items,omitempty"`
+
+	// LayoutHint layoutHint
+	LayoutHint *string               `json:"layoutHint,omitempty"`
+	Limit      *MinecraftBackupLimit `json:"limit,omitempty"`
+
+	// OrphanSaveIds 显式对账时返回的节点独有孤儿存档 ID（有序差集）；绝不自动删除，普通查询省略
+	OrphanSaveIds *[]string `json:"orphanSaveIds,omitempty"`
+}
+
+// MinecraftSaveOperation defines model for MinecraftSaveOperation.
+type MinecraftSaveOperation struct {
+	// BackupResult 备份独立结果
+	BackupResult *string `json:"backupResult,omitempty"`
+
+	// Kind kind
+	Kind *string `json:"kind,omitempty"`
+
+	// Message message
+	Message *string `json:"message,omitempty"`
+
+	// OperationId operationId
+	OperationId *string `json:"operationId,omitempty"`
+
+	// Own 是否由当前用户创建
+	Own *bool `json:"own,omitempty"`
+
+	// Phase phase
+	Phase *string `json:"phase,omitempty"`
+
+	// RequestId 幂等 UUID v4
+	RequestId *string `json:"requestId,omitempty"`
+
+	// Resume resume
+	Resume *string `json:"resume,omitempty"`
+
+	// SaveId 存档编号
+	SaveId *string `json:"saveId,omitempty"`
+
+	// Status status
+	Status *string `json:"status,omitempty"`
+
+	// TransferId 本人导入操作的传输号
+	TransferId *string `json:"transferId,omitempty"`
+
+	// Version 当前版本
+	Version *int64 `json:"version,omitempty"`
+}
+
+// MinecraftSaveOperations defines model for MinecraftSaveOperations.
+type MinecraftSaveOperations struct {
+	// Items 按创建顺序排列的条目
+	Items *[]MinecraftSaveOperation `json:"items,omitempty"`
+}
+
+// MinecraftSavePreview defines model for MinecraftSavePreview.
+type MinecraftSavePreview struct {
+	// CreateGuard createGuard
+	CreateGuard *bool `json:"createGuard,omitempty"`
+
+	// Layout layout
+	Layout *string `json:"layout,omitempty"`
+
+	// LayoutHint layoutHint
+	LayoutHint *string `json:"layoutHint,omitempty"`
+
+	// LevelName levelName
+	LevelName *string `json:"levelName,omitempty"`
+
+	// PreviewToken 短时预览凭证
+	PreviewToken *string `json:"previewToken,omitempty"`
+
+	// ReplaceGuardSaveId replaceGuardSaveId
+	ReplaceGuardSaveId *string `json:"replaceGuardSaveId,omitempty"`
+}
 
 // Node defines model for Node.
 type Node struct {
@@ -7610,6 +7937,15 @@ type GetInstanceLogsParams struct {
 	AfterSeq *string `form:"afterSeq,omitempty" json:"afterSeq,omitempty"`
 }
 
+// SetMinecraftBackupLimitJSONBody defines body for SetMinecraftBackupLimit for application/json ContentType.
+type SetMinecraftBackupLimitJSONBody struct {
+	// MaxBackups 最大备份数量，实例覆盖传 null 恢复继承
+	MaxBackups *int `json:"maxBackups"`
+
+	// Version 当前版本
+	Version int64 `json:"version"`
+}
+
 // SearchMinecraftModsParams defines parameters for SearchMinecraftMods.
 type SearchMinecraftModsParams struct {
 	// Source 要查询的官方市场；省略时使用 Modrinth。
@@ -7632,6 +7968,120 @@ type GetMinecraftModVersionsParams struct {
 
 	// MinecraftVersion 目标 Minecraft 版本；须与搜索时一致，省略时用原部署或实例最近一次安装的版本。
 	MinecraftVersion *MinecraftModGameVersion `form:"minecraftVersion,omitempty" json:"minecraftVersion,omitempty"`
+}
+
+// CreateMinecraftBackupJSONBody defines body for CreateMinecraftBackup for application/json ContentType.
+type CreateMinecraftBackupJSONBody struct {
+	// Mode 默认 stopped，Java 热备可能不一致
+	Mode *CreateMinecraftBackupJSONBodyMode `json:"mode,omitempty"`
+
+	// Name 存档名称
+	Name *string `json:"name,omitempty"`
+
+	// Note 备注
+	Note *string `json:"note,omitempty"`
+
+	// RequestId 幂等 UUID v4
+	RequestId string `json:"requestId"`
+}
+
+// CreateMinecraftBackupJSONBodyMode defines model for CreateMinecraftBackupJSONBody.Mode.
+type CreateMinecraftBackupJSONBodyMode string
+
+// ExportMinecraftCurrentSaveJSONBody defines body for ExportMinecraftCurrentSave for application/json ContentType.
+type ExportMinecraftCurrentSaveJSONBody struct {
+	// Mode 默认 stopped，Java 热备可能不一致
+	Mode *ExportMinecraftCurrentSaveJSONBodyMode `json:"mode,omitempty"`
+
+	// RequestId 幂等 UUID v4
+	RequestId string `json:"requestId"`
+}
+
+// ExportMinecraftCurrentSaveJSONBodyMode defines model for ExportMinecraftCurrentSaveJSONBody.Mode.
+type ExportMinecraftCurrentSaveJSONBodyMode string
+
+// CreateMinecraftSaveImportJSONBody defines body for CreateMinecraftSaveImport for application/json ContentType.
+type CreateMinecraftSaveImportJSONBody struct {
+	// Name 存档名称
+	Name *string `json:"name,omitempty"`
+
+	// Note 备注
+	Note *string `json:"note,omitempty"`
+
+	// RequestId 幂等 UUID v4
+	RequestId string `json:"requestId"`
+
+	// SizeBytes ZIP 字节数
+	SizeBytes int64 `json:"sizeBytes"`
+}
+
+// FinalizeMinecraftSaveImportJSONBody defines body for FinalizeMinecraftSaveImport for application/json ContentType.
+type FinalizeMinecraftSaveImportJSONBody struct {
+	// TransferId 上传传输号
+	TransferId string `json:"transferId"`
+}
+
+// ListMinecraftSaveOperationsParams defines parameters for ListMinecraftSaveOperations.
+type ListMinecraftSaveOperationsParams struct {
+	// RequestId 原请求号
+	RequestId *string `form:"requestId,omitempty" json:"requestId,omitempty"`
+}
+
+// RecoverMinecraftSaveOperationJSONBody defines body for RecoverMinecraftSaveOperation for application/json ContentType.
+type RecoverMinecraftSaveOperationJSONBody struct {
+	// Action 恢复方式
+	Action RecoverMinecraftSaveOperationJSONBodyAction `json:"action"`
+}
+
+// RecoverMinecraftSaveOperationJSONBodyAction defines model for RecoverMinecraftSaveOperationJSONBody.Action.
+type RecoverMinecraftSaveOperationJSONBodyAction string
+
+// IssueMinecraftSaveTransferJSONBody defines body for IssueMinecraftSaveTransfer for application/json ContentType.
+type IssueMinecraftSaveTransferJSONBody struct {
+	// ExportOpId 导出操作号
+	ExportOpId *string `json:"exportOpId,omitempty"`
+
+	// ImportOpId 导入操作号
+	ImportOpId *string `json:"importOpId,omitempty"`
+
+	// SaveId 存档编号
+	SaveId *string `json:"saveId,omitempty"`
+}
+
+// DeleteMinecraftSaveJSONBody defines body for DeleteMinecraftSave for application/json ContentType.
+type DeleteMinecraftSaveJSONBody struct {
+	// RequestId 幂等 UUID v4
+	RequestId string `json:"requestId"`
+
+	// Version 当前版本
+	Version int64 `json:"version"`
+}
+
+// UpdateMinecraftSaveJSONBody defines body for UpdateMinecraftSave for application/json ContentType.
+type UpdateMinecraftSaveJSONBody struct {
+	// Name 存档名称
+	Name string `json:"name"`
+
+	// Note 备注
+	Note string `json:"note"`
+
+	// Version 当前版本
+	Version int64 `json:"version"`
+}
+
+// ActivateMinecraftSaveJSONBody defines body for ActivateMinecraftSave for application/json ContentType.
+type ActivateMinecraftSaveJSONBody struct {
+	// ConfirmReplaceGuard 确认替换旧保护包
+	ConfirmReplaceGuard *bool `json:"confirmReplaceGuard,omitempty"`
+
+	// PreviewToken 短时预览凭证
+	PreviewToken string `json:"previewToken"`
+
+	// RequestId 幂等 UUID v4
+	RequestId string `json:"requestId"`
+
+	// Version 当前版本
+	Version int64 `json:"version"`
 }
 
 // GetInstanceResourcesParams defines parameters for GetInstanceResources.
@@ -7722,6 +8172,15 @@ type ListNodePortsParams struct {
 type DeleteSteamAccountParams struct {
 	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
 	RequestId string `form:"requestId" json:"requestId"`
+}
+
+// SetMinecraftBackupSettingsJSONBody defines body for SetMinecraftBackupSettings for application/json ContentType.
+type SetMinecraftBackupSettingsJSONBody struct {
+	// MaxBackups 最大备份数量，实例覆盖传 null 恢复继承
+	MaxBackups int `json:"maxBackups"`
+
+	// Version 当前版本
+	Version int64 `json:"version"`
 }
 
 // SubmitSystemUpgradeInspectionMultipartBody defines body for SubmitSystemUpgradeInspection for multipart/form-data ContentType.
@@ -7868,8 +8327,38 @@ type MaintainSteamGameJSONRequestBody = SteamMaintenanceInput
 // SetInstanceGamePresetJSONRequestBody defines body for SetInstanceGamePreset for application/json ContentType.
 type SetInstanceGamePresetJSONRequestBody SetInstanceGamePresetJSONBody
 
+// SetMinecraftBackupLimitJSONRequestBody defines body for SetMinecraftBackupLimit for application/json ContentType.
+type SetMinecraftBackupLimitJSONRequestBody SetMinecraftBackupLimitJSONBody
+
 // InstallMinecraftModJSONRequestBody defines body for InstallMinecraftMod for application/json ContentType.
 type InstallMinecraftModJSONRequestBody = MinecraftModInstallInput
+
+// CreateMinecraftBackupJSONRequestBody defines body for CreateMinecraftBackup for application/json ContentType.
+type CreateMinecraftBackupJSONRequestBody CreateMinecraftBackupJSONBody
+
+// ExportMinecraftCurrentSaveJSONRequestBody defines body for ExportMinecraftCurrentSave for application/json ContentType.
+type ExportMinecraftCurrentSaveJSONRequestBody ExportMinecraftCurrentSaveJSONBody
+
+// CreateMinecraftSaveImportJSONRequestBody defines body for CreateMinecraftSaveImport for application/json ContentType.
+type CreateMinecraftSaveImportJSONRequestBody CreateMinecraftSaveImportJSONBody
+
+// FinalizeMinecraftSaveImportJSONRequestBody defines body for FinalizeMinecraftSaveImport for application/json ContentType.
+type FinalizeMinecraftSaveImportJSONRequestBody FinalizeMinecraftSaveImportJSONBody
+
+// RecoverMinecraftSaveOperationJSONRequestBody defines body for RecoverMinecraftSaveOperation for application/json ContentType.
+type RecoverMinecraftSaveOperationJSONRequestBody RecoverMinecraftSaveOperationJSONBody
+
+// IssueMinecraftSaveTransferJSONRequestBody defines body for IssueMinecraftSaveTransfer for application/json ContentType.
+type IssueMinecraftSaveTransferJSONRequestBody IssueMinecraftSaveTransferJSONBody
+
+// DeleteMinecraftSaveJSONRequestBody defines body for DeleteMinecraftSave for application/json ContentType.
+type DeleteMinecraftSaveJSONRequestBody DeleteMinecraftSaveJSONBody
+
+// UpdateMinecraftSaveJSONRequestBody defines body for UpdateMinecraftSave for application/json ContentType.
+type UpdateMinecraftSaveJSONRequestBody UpdateMinecraftSaveJSONBody
+
+// ActivateMinecraftSaveJSONRequestBody defines body for ActivateMinecraftSave for application/json ContentType.
+type ActivateMinecraftSaveJSONRequestBody ActivateMinecraftSaveJSONBody
 
 // ActOnInstancePowerJSONRequestBody defines body for ActOnInstancePower for application/json ContentType.
 type ActOnInstancePowerJSONRequestBody = InstancePowerInput
@@ -7939,6 +8428,9 @@ type RespondSteamAuthJSONRequestBody = SteamAuthResponseInput
 
 // SetPanelNodeModeJSONRequestBody defines body for SetPanelNodeMode for application/json ContentType.
 type SetPanelNodeModeJSONRequestBody = PanelNodeModeInput
+
+// SetMinecraftBackupSettingsJSONRequestBody defines body for SetMinecraftBackupSettings for application/json ContentType.
+type SetMinecraftBackupSettingsJSONRequestBody SetMinecraftBackupSettingsJSONBody
 
 // SetStarDownloadKeyJSONRequestBody defines body for SetStarDownloadKey for application/json ContentType.
 type SetStarDownloadKeyJSONRequestBody = StarDownloadKeyInput
@@ -8515,6 +9007,12 @@ type ServerInterface interface {
 	// GetInstanceLogs 读取普通进程日志
 	// (GET /api/v1/instances/{id}/logs)
 	GetInstanceLogs(c *gin.Context, id InstancePath, params GetInstanceLogsParams)
+	// GetMinecraftBackupLimit 查询实例备份上限
+	// (GET /api/v1/instances/{id}/minecraft/backup-limit)
+	GetMinecraftBackupLimit(c *gin.Context, id InstancePath)
+	// SetMinecraftBackupLimit 设置实例备份上限
+	// (PUT /api/v1/instances/{id}/minecraft/backup-limit)
+	SetMinecraftBackupLimit(c *gin.Context, id InstancePath)
 	// GetMinecraftMaintenance 检查 Minecraft 模组安装条件与已装清单
 	// (GET /api/v1/instances/{id}/minecraft/maintenance)
 	GetMinecraftMaintenance(c *gin.Context, id InstancePath)
@@ -8533,6 +9031,54 @@ type ServerInterface interface {
 	// CancelMinecraftMaintenanceOperation 请求取消原 Minecraft 安装
 	// (POST /api/v1/instances/{id}/minecraft/operations/{operationId}/cancel)
 	CancelMinecraftMaintenanceOperation(c *gin.Context, id InstancePath, operationId string)
+	// ListMinecraftSaves 查询存档库
+	// (GET /api/v1/instances/{id}/minecraft/saves)
+	ListMinecraftSaves(c *gin.Context, id InstancePath)
+	// CreateMinecraftBackup 立即备份
+	// (POST /api/v1/instances/{id}/minecraft/saves/backups)
+	CreateMinecraftBackup(c *gin.Context, id InstancePath)
+	// ExportMinecraftCurrentSave 导出当前世界
+	// (POST /api/v1/instances/{id}/minecraft/saves/exports)
+	ExportMinecraftCurrentSave(c *gin.Context, id InstancePath)
+	// CreateMinecraftSaveImport 创建导入
+	// (POST /api/v1/instances/{id}/minecraft/saves/imports)
+	CreateMinecraftSaveImport(c *gin.Context, id InstancePath)
+	// FinalizeMinecraftSaveImport 确认上传并规范化
+	// (POST /api/v1/instances/{id}/minecraft/saves/imports/{operationId}/finalize)
+	FinalizeMinecraftSaveImport(c *gin.Context, id InstancePath, operationId string)
+	// ListMinecraftSaveOperations 查询存档操作
+	// (GET /api/v1/instances/{id}/minecraft/saves/operations)
+	ListMinecraftSaveOperations(c *gin.Context, id InstancePath, params ListMinecraftSaveOperationsParams)
+	// GetMinecraftSaveOperation 按原号查询进度
+	// (GET /api/v1/instances/{id}/minecraft/saves/operations/{operationId})
+	GetMinecraftSaveOperation(c *gin.Context, id InstancePath, operationId string)
+	// CancelMinecraftSaveOperation 取消存档操作
+	// (POST /api/v1/instances/{id}/minecraft/saves/operations/{operationId}/cancel)
+	CancelMinecraftSaveOperation(c *gin.Context, id InstancePath, operationId string)
+	// RecoverMinecraftSaveOperation 核查或恢复操作
+	// (POST /api/v1/instances/{id}/minecraft/saves/operations/{operationId}/recover)
+	RecoverMinecraftSaveOperation(c *gin.Context, id InstancePath, operationId string)
+	// ReconcileMinecraftSaves 核对存档库
+	// (POST /api/v1/instances/{id}/minecraft/saves/reconcile)
+	ReconcileMinecraftSaves(c *gin.Context, id InstancePath)
+	// IssueMinecraftSaveTransfer 签发单次存档传输票据
+	// (POST /api/v1/instances/{id}/minecraft/saves/transfers)
+	IssueMinecraftSaveTransfer(c *gin.Context, id InstancePath)
+	// DeleteMinecraftSave 删除存档包
+	// (DELETE /api/v1/instances/{id}/minecraft/saves/{saveId})
+	DeleteMinecraftSave(c *gin.Context, id InstancePath, saveId string)
+	// GetMinecraftSave 查询存档详情
+	// (GET /api/v1/instances/{id}/minecraft/saves/{saveId})
+	GetMinecraftSave(c *gin.Context, id InstancePath, saveId string)
+	// UpdateMinecraftSave 修改名称与备注
+	// (PATCH /api/v1/instances/{id}/minecraft/saves/{saveId})
+	UpdateMinecraftSave(c *gin.Context, id InstancePath, saveId string)
+	// ActivateMinecraftSave 停服切换存档
+	// (POST /api/v1/instances/{id}/minecraft/saves/{saveId}/activate)
+	ActivateMinecraftSave(c *gin.Context, id InstancePath, saveId string)
+	// PreviewMinecraftSaveActivation 预览存档切换
+	// (POST /api/v1/instances/{id}/minecraft/saves/{saveId}/preview)
+	PreviewMinecraftSaveActivation(c *gin.Context, id InstancePath, saveId string)
 	// ActOnInstancePower 提交实例电源操作
 	// (POST /api/v1/instances/{id}/power)
 	ActOnInstancePower(c *gin.Context, id InstancePath)
@@ -8710,6 +9256,12 @@ type ServerInterface interface {
 	// SetPanelNodeMode 保存面板正式节点模式
 	// (PUT /api/v1/panel/node-mode)
 	SetPanelNodeMode(c *gin.Context)
+	// GetMinecraftBackupSettings 查询全局备份上限
+	// (GET /api/v1/settings/minecraft-backups)
+	GetMinecraftBackupSettings(c *gin.Context)
+	// SetMinecraftBackupSettings 设置全局备份上限
+	// (PUT /api/v1/settings/minecraft-backups)
+	SetMinecraftBackupSettings(c *gin.Context)
 	// ClearStarDownloadKey 清除星辰加速 Key
 	// (DELETE /api/v1/settings/star-download-key)
 	ClearStarDownloadKey(c *gin.Context)
@@ -10344,6 +10896,56 @@ func (siw *ServerInterfaceWrapper) GetInstanceLogs(c *gin.Context) {
 	siw.Handler.GetInstanceLogs(c, id, params)
 }
 
+// GetMinecraftBackupLimit operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftBackupLimit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftBackupLimit(c, id)
+}
+
+// SetMinecraftBackupLimit operation middleware
+func (siw *ServerInterfaceWrapper) SetMinecraftBackupLimit(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetMinecraftBackupLimit(c, id)
+}
+
 // GetMinecraftMaintenance operation middleware
 func (siw *ServerInterfaceWrapper) GetMinecraftMaintenance(c *gin.Context) {
 
@@ -10564,6 +11166,498 @@ func (siw *ServerInterfaceWrapper) CancelMinecraftMaintenanceOperation(c *gin.Co
 	}
 
 	siw.Handler.CancelMinecraftMaintenanceOperation(c, id, operationId)
+}
+
+// ListMinecraftSaves operation middleware
+func (siw *ServerInterfaceWrapper) ListMinecraftSaves(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListMinecraftSaves(c, id)
+}
+
+// CreateMinecraftBackup operation middleware
+func (siw *ServerInterfaceWrapper) CreateMinecraftBackup(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateMinecraftBackup(c, id)
+}
+
+// ExportMinecraftCurrentSave operation middleware
+func (siw *ServerInterfaceWrapper) ExportMinecraftCurrentSave(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ExportMinecraftCurrentSave(c, id)
+}
+
+// CreateMinecraftSaveImport operation middleware
+func (siw *ServerInterfaceWrapper) CreateMinecraftSaveImport(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateMinecraftSaveImport(c, id)
+}
+
+// FinalizeMinecraftSaveImport operation middleware
+func (siw *ServerInterfaceWrapper) FinalizeMinecraftSaveImport(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.FinalizeMinecraftSaveImport(c, id, operationId)
+}
+
+// ListMinecraftSaveOperations operation middleware
+func (siw *ServerInterfaceWrapper) ListMinecraftSaveOperations(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMinecraftSaveOperationsParams
+
+	// ------------- Optional query parameter "requestId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "requestId", c.Request.URL.Query(), &params.RequestId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter requestId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListMinecraftSaveOperations(c, id, params)
+}
+
+// GetMinecraftSaveOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftSaveOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftSaveOperation(c, id, operationId)
+}
+
+// CancelMinecraftSaveOperation operation middleware
+func (siw *ServerInterfaceWrapper) CancelMinecraftSaveOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CancelMinecraftSaveOperation(c, id, operationId)
+}
+
+// RecoverMinecraftSaveOperation operation middleware
+func (siw *ServerInterfaceWrapper) RecoverMinecraftSaveOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RecoverMinecraftSaveOperation(c, id, operationId)
+}
+
+// ReconcileMinecraftSaves operation middleware
+func (siw *ServerInterfaceWrapper) ReconcileMinecraftSaves(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReconcileMinecraftSaves(c, id)
+}
+
+// IssueMinecraftSaveTransfer operation middleware
+func (siw *ServerInterfaceWrapper) IssueMinecraftSaveTransfer(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.IssueMinecraftSaveTransfer(c, id)
+}
+
+// DeleteMinecraftSave operation middleware
+func (siw *ServerInterfaceWrapper) DeleteMinecraftSave(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "saveId" -------------
+	var saveId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "saveId", c.Param("saveId"), &saveId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter saveId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteMinecraftSave(c, id, saveId)
+}
+
+// GetMinecraftSave operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftSave(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "saveId" -------------
+	var saveId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "saveId", c.Param("saveId"), &saveId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter saveId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftSave(c, id, saveId)
+}
+
+// UpdateMinecraftSave operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMinecraftSave(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "saveId" -------------
+	var saveId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "saveId", c.Param("saveId"), &saveId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter saveId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateMinecraftSave(c, id, saveId)
+}
+
+// ActivateMinecraftSave operation middleware
+func (siw *ServerInterfaceWrapper) ActivateMinecraftSave(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "saveId" -------------
+	var saveId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "saveId", c.Param("saveId"), &saveId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter saveId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ActivateMinecraftSave(c, id, saveId)
+}
+
+// PreviewMinecraftSaveActivation operation middleware
+func (siw *ServerInterfaceWrapper) PreviewMinecraftSaveActivation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "saveId" -------------
+	var saveId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "saveId", c.Param("saveId"), &saveId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter saveId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PreviewMinecraftSaveActivation(c, id, saveId)
 }
 
 // ActOnInstancePower operation middleware
@@ -12214,6 +13308,32 @@ func (siw *ServerInterfaceWrapper) SetPanelNodeMode(c *gin.Context) {
 	siw.Handler.SetPanelNodeMode(c)
 }
 
+// GetMinecraftBackupSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetMinecraftBackupSettings(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMinecraftBackupSettings(c)
+}
+
+// SetMinecraftBackupSettings operation middleware
+func (siw *ServerInterfaceWrapper) SetMinecraftBackupSettings(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetMinecraftBackupSettings(c)
+}
+
 // ClearStarDownloadKey operation middleware
 func (siw *ServerInterfaceWrapper) ClearStarDownloadKey(c *gin.Context) {
 
@@ -13063,6 +14183,26 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/instances/:id/logs", wrapper.GetInstanceLogs)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/events", wrapper.GetInstanceEvents)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/events", wrapper.SaveInstanceEvents)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/saves", wrapper.ListMinecraftSaves)
+	router.DELETE(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/:saveId", wrapper.DeleteMinecraftSave)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/:saveId", wrapper.GetMinecraftSave)
+	router.PATCH(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/:saveId", wrapper.UpdateMinecraftSave)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/:saveId/preview", wrapper.PreviewMinecraftSaveActivation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/reconcile", wrapper.ReconcileMinecraftSaves)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/backups", wrapper.CreateMinecraftBackup)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/imports", wrapper.CreateMinecraftSaveImport)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/exports", wrapper.ExportMinecraftCurrentSave)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/:saveId/activate", wrapper.ActivateMinecraftSave)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/transfers", wrapper.IssueMinecraftSaveTransfer)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/operations", wrapper.ListMinecraftSaveOperations)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/operations/:operationId", wrapper.GetMinecraftSaveOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/operations/:operationId/cancel", wrapper.CancelMinecraftSaveOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/operations/:operationId/recover", wrapper.RecoverMinecraftSaveOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/minecraft/saves/imports/:operationId/finalize", wrapper.FinalizeMinecraftSaveImport)
+	router.GET(options.BaseURL+"/api/v1/settings/minecraft-backups", wrapper.GetMinecraftBackupSettings)
+	router.PUT(options.BaseURL+"/api/v1/settings/minecraft-backups", wrapper.SetMinecraftBackupSettings)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/backup-limit", wrapper.GetMinecraftBackupLimit)
+	router.PUT(options.BaseURL+"/api/v1/instances/:id/minecraft/backup-limit", wrapper.SetMinecraftBackupLimit)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/schedules", wrapper.ListInstanceSchedules)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/schedules", wrapper.CreateInstanceSchedule)
 	router.DELETE(options.BaseURL+"/api/v1/instances/:id/schedules/:scheduleId", wrapper.DeleteInstanceSchedule)

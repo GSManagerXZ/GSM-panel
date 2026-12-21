@@ -52,7 +52,7 @@ export interface CronRule {
 
 export type ScheduleRule = IntervalRule | WeeklyRule | OnceRule | AnnualRule | CronRule;
 
-export type ScheduleActionType = 'delay' | 'command' | 'stop' | 'start' | 'restart' | 'kill';
+export type ScheduleActionType = 'delay' | 'command' | 'stop' | 'start' | 'restart' | 'kill' | 'backup';
 
 export interface DelayAction {
   type: 'delay';
@@ -69,7 +69,8 @@ export interface SimpleAction {
   type: 'stop' | 'start' | 'restart' | 'kill';
 }
 
-export type ScheduleAction = DelayAction | CommandAction | SimpleAction;
+export type BackupMode = 'stopped' | 'stopAndResume' | 'javaBestEffort';
+export type ScheduleAction = { type: 'backup'; mode?: BackupMode } | DelayAction | CommandAction | SimpleAction;
 
 export interface ActionCapability {
   supported: boolean;
@@ -90,6 +91,8 @@ export interface ScheduleStep {
   requestId?: string;
   taskId?: string;
   operationId?: string;
+  saveId?: string;
+  saveOperationId?: string;
   startedAt?: string;
   finishedAt?: string;
 }
@@ -188,6 +191,7 @@ export interface RuleDraft {
 }
 
 export interface ActionDraft {
+  mode?: BackupMode;
   type: ScheduleActionType;
   /** 延迟动作的毫秒数；未填为 undefined，不用 0 冒充 */
   delayMs?: number;
@@ -204,7 +208,7 @@ export interface ScheduleDraft {
   actions: ActionDraft[];
 }
 
-export const SCHEDULE_ACTION_TYPES: ScheduleActionType[] = ['delay', 'command', 'stop', 'start', 'restart', 'kill'];
+export const SCHEDULE_ACTION_TYPES: ScheduleActionType[] = ['delay', 'command', 'stop', 'start', 'restart', 'kill', 'backup'];
 
 /** 界面上按周一到周日展示；值仍是后端口径（周日=0） */
 export const WEEKDAY_VALUES: number[] = [1, 2, 3, 4, 5, 6, 0];
@@ -254,6 +258,7 @@ const ACTION_LABELS: Record<ScheduleActionType, string> = {
   start: '开启实例',
   restart: '重启实例',
   kill: '终止实例',
+  backup: '备份存档',
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -663,6 +668,7 @@ export function actionDraftFromAction(action: ScheduleAction): ActionDraft {
   if (action.type === 'command') {
     return { type: 'command', text: action.text, delayMs: undefined };
   }
+  if (action.type === 'backup') return { ...action, text: '' };
   return { type: action.type, text: '' };
 }
 
@@ -673,6 +679,7 @@ export function actionFromDraft(draft: ActionDraft): ScheduleAction {
   if (draft.type === 'command') {
     return { type: 'command', text: draft.text };
   }
+  if (draft.type === 'backup') return { type: 'backup', mode: draft.mode ?? 'stopped' };
   return { type: draft.type };
 }
 
@@ -742,6 +749,7 @@ export function actionSummary(action: ScheduleAction): string {
   if (action.type === 'command') {
     return `发送命令「${truncate(action.text, 40)}」`;
   }
+  if (action.type === 'backup') return '备份存档 · ' + ({stopped: '仅停服', stopAndResume: '正常停服并自动复开', javaBestEffort: '运行中热备，可能不一致'}[action.mode ?? 'stopped']);
   return actionLabel(action.type);
 }
 

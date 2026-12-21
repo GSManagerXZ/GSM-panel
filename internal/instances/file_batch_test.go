@@ -136,3 +136,60 @@ func TestInstanceFileBatchIncompleteReceiptNeverReportsSuccess(t *testing.T) {
 		}
 	}
 }
+
+// batchVersion=1 的批量操作顶层路径必为空，真实路径在条目与冲突决策里；
+// 存档写保护必须覆盖它们，防止借批量删除、复制目标或冲突决策绕过 .gsm-mc-saves 保护。
+func TestFileBatchPathsStayBehindSaveGuard(t *testing.T) {
+	s, w, actor, _, r, binding := fileFixture(t)
+	ctx := t.Context()
+	dispatched := 0
+	w.call = func(action, _ string, p map[string]any) (map[string]any, error) {
+		switch action {
+		case "file.instanceCapabilities":
+			return map[string]any{"version": float64(1), "batchVersion": float64(1), "nodeId": r.NodeID, "generation": "authorized", "os": "linux"}, nil
+		case "file.resolveDirectory":
+			return map[string]any{"nodeId": r.NodeID, "binding": binding}, nil
+		case fileAction:
+			if p["operation"] == "list" {
+				return map[string]any{"entries": []any{}}, nil
+			}
+			dispatched++
+			return map[string]any{"taskId": "task"}, nil
+		}
+		t.Fatal("不应有其他节点调用", action, p)
+		return nil, nil
+	}
+	page, err := s.ListFiles(ctx, actor, r.ID, "", "", "")
+	if err != nil || page.BatchVersion != 1 {
+		t.Fatal(page, err)
+	}
+	reject := func(in FileOperationInput, why string) {
+		t.Helper()
+		before := dispatched
+		_, err := s.FileOperation(ctx, actor, r.ID, in)
+		if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "存档库受保护") || dispatched != before {
+			t.Fatalf("%s必须被存档写保护拒绝且不下发节点：%v dispatched=%d", why, err, dispatched)
+		}
+	}
+	// 批量删除 .gsm-mc-saves 顶层：空的顶层路径不得绕过写保护递归删除存档库。
+	reject(FileOperationInput{RequestID: uuid.NewString(), ScopeVersion: page.ScopeVersion, Action: "delete",
+		Items: []FileBatchItem{{Path: ".gsm-mc-saves", Kind: "directory"}}}, "批量删除存档库")
+	// items[].target 落入 .gsm-mc-saves 子路径同样拒绝。
+	reject(FileOperationInput{RequestID: uuid.NewString(), ScopeVersion: page.ScopeVersion, Action: "copy",
+		Items: []FileBatchItem{{Path: "world", Target: ".gsm-mc-saves/world"}}}, "批量复制进存档库")
+	// decisions[].path 落入 .gsm-mc-saves 子路径同样拒绝。
+	reject(FileOperationInput{RequestID: uuid.NewString(), ScopeVersion: page.ScopeVersion, Action: "extract",
+		Items:     []FileBatchItem{{Path: "pack.zip", Target: "world", Format: "zip"}},
+		Decisions: []FileBatchDecision{{Index: new(0), Path: "world/.gsm-mc-saves/data", Revision: "original", Action: "replace"}}}, "冲突决策覆写存档库")
+	// items[].path 指向 .gsm-mc-saves 子路径的 move 同样拒绝：移出存档库内容也受写保护。
+	reject(FileOperationInput{RequestID: uuid.NewString(), ScopeVersion: page.ScopeVersion, Action: "move",
+		Items: []FileBatchItem{{Path: ".gsm-mc-saves/world", Target: "world"}}}, "批量移动存档库内容")
+	// 相邻正常用法不受影响：普通批量删除仍派发到节点。
+	if _, err := s.FileOperation(ctx, actor, r.ID, FileOperationInput{RequestID: uuid.NewString(), ScopeVersion: page.ScopeVersion, Action: "delete",
+		Items: []FileBatchItem{{Path: "old_world", Kind: "directory"}}}); err != nil {
+		t.Fatal("普通批量删除不应被拦截", err)
+	}
+	if dispatched != 1 {
+		t.Fatal("普通批量删除应恰好派发一次节点操作", dispatched)
+	}
+}

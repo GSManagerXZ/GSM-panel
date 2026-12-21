@@ -123,3 +123,36 @@ func TestMinecraftPresetModsProblemRequiresNewerPlugins(t *testing.T) {
 		t.Fatal("原部署绑定路径的既有能力门检查保持不变", problem)
 	}
 }
+
+func TestMinecraftSavesProblemRequiresFileManager023(t *testing.T) {
+	savesCaps := func(version string) Caps {
+		return Caps{
+			SaveVersion: 1,
+			actions: map[string]map[string]*pb.Action{Files: {
+				"file.instanceSaveCapabilities": {Name: "file.instanceSaveCapabilities"},
+				SaveAction:                      {Name: SaveAction},
+				SaveAction + ".task":            {Name: SaveAction + ".task", Asynchronous: true},
+			}},
+			pluginVersions: map[string]string{Files: version},
+		}
+	}
+	if problem := savesCaps("0.2.2").MinecraftSavesProblem(); !strings.Contains(problem, "0.2.3") {
+		t.Fatal("旧的 file.manager 0.2.2 不应放行存档管理", problem)
+	}
+	if problem := savesCaps("0.2.3").MinecraftSavesProblem(); problem != "" {
+		t.Fatal("支持存档协议的 file.manager 0.2.3 应放行", problem)
+	}
+	if problem := savesCaps("0.2.3+build.1").MinecraftSavesProblem(); problem != "" {
+		t.Fatal("构建元数据不应影响版本比较", problem)
+	}
+	withoutActions := savesCaps("0.2.3")
+	withoutActions.actions = nil
+	if withoutActions.MinecraftSavesProblem() == "" {
+		t.Fatal("缺少存档动作声明不应放行")
+	}
+	wrongProtocol := savesCaps("0.2.3")
+	wrongProtocol.SaveVersion = 2
+	if wrongProtocol.MinecraftSavesProblem() == "" {
+		t.Fatal("存档协议版本不匹配不应放行")
+	}
+}

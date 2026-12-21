@@ -145,3 +145,28 @@ func TestInstanceFileTicketRequiresVerifiedAuthorityAndOpaquePath(t *testing.T) 
 		}
 	}
 }
+
+func TestSaveTransferCarriesHardLimitInScopedEnvelope(t *testing.T) {
+	now := time.Now()
+	const path = ".gsm-mc-saves/txn/00000000-0000-4000-8000-000000000001/in.zip"
+	called := false
+	c := &agentclient.Client{Transfers: fileTransferStub{create: func(r *pb.CreateTransferRequest) (*pb.TransferAccess, error) {
+		called = true
+		raw, e := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(r.Path, "./gsm-instance-v1:"))
+		var envelope struct {
+			MaxBytes uint64
+			Path     string
+		}
+		if e != nil || json.Unmarshal(raw, &envelope) != nil || envelope.MaxBytes != 8<<30 || envelope.Path != path || r.Overwrite {
+			t.Fatal(envelope, e)
+		}
+		return nil, errors.New("end probe")
+	}}}
+	s := New(func(_ context.Context, _ string, run func(store.Node, *agentclient.Client) error) error {
+		return run(store.Node{Endpoint: "http://node.local"}, c)
+	})
+	_, _ = s.CreateLimitedFileTransfer(t.Context(), "node", path, map[string]any{"generation": "g"}, true, false, now, now.Add(time.Minute), 0, 8<<30, "")
+	if !called {
+		t.Fatal("missing transfer")
+	}
+}

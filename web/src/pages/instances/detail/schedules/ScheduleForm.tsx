@@ -1,3 +1,4 @@
+import { backupOptions } from '../saves/model';
 import {
   Button,
   Checkbox,
@@ -34,6 +35,7 @@ import {
 import styles from './schedules.module.css';
 
 export interface ScheduleFormProps {
+  edition?: 'java' | 'bedrock';
   draft: ScheduleDraft;
   onChange: (next: ScheduleDraft) => void;
   capabilities?: ScheduleCapabilities;
@@ -60,6 +62,7 @@ const ACTION_HINTS: Record<ScheduleActionType, string> = {
   stop: '按正常停机处理（已填停止命令则发送，否则提交节点停止）；结果以原运行代次的回执为准。',
   start: '仅在已核实停止时启动实例，使用已保存的配置。',
   restart: '先正常停止并核实原代次退出，再按已保存配置启动；已停止时直接开启。',
+  backup: '备份成功后自动回收超过上限的最早备份，含手动备份。导入和切换保护不参与。',
   kill: '强制结束原运行代次，可能丢失未保存的游戏进度；要求节点插件支持运行中直接终止。',
 };
 
@@ -173,6 +176,7 @@ function TimeFields({ value, disabled, onChange, idPrefix, error, errorId }: Tim
  * 只显示当前触发方式需要的字段；节点不支持的动作在新建时可选项里禁用并给出原因。
  */
 export function ScheduleForm({
+  edition,
   draft,
   onChange,
   capabilities,
@@ -636,6 +640,11 @@ export function ScheduleForm({
                     }}
                   />
 
+                  {action.type === 'backup' && (
+                    <Select className={styles.actionParam} aria-label="备份方式" disabled={disabled}
+                      optionList={backupOptions(edition)} value={action.mode ?? 'stopped'}
+                      onChange={value => setAction(index, { ...action, mode: value as typeof action.mode })} />
+                  )}
                   {action.type === 'delay' ? (
                     <InputNumber
                       className={styles.actionParam}

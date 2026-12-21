@@ -41,6 +41,7 @@ type ModeCaps struct {
 }
 
 type Caps struct {
+	SaveVersion             int                 `json:"-"`
 	JavaHome                bool                `json:"-"`
 	Architecture            string              `json:"-"`
 	SteamProblem            string              `json:"-"`
@@ -392,6 +393,11 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		}
 		return reply.GetOutput().AsMap(), nil
 	}
+	if c.SupportsAction(Files, "file.instanceSaveCapabilities", false) {
+		if out, err := probe(Files, "file.instanceSaveCapabilities", map[string]any{}); err == nil && out["version"] == float64(1) {
+			c.SaveVersion = 1
+		}
+	}
 	ready := func(plugin string) bool {
 		return c.SupportsAction(plugin, "instance.list", false) && c.SupportsAction(plugin, "instance.get", false) &&
 			c.SupportsAction(plugin, "instance.save", false) && c.SupportsAction(plugin, "instance.start", true)
@@ -564,4 +570,13 @@ func imageNames(data map[string]any) ([]string, bool) {
 	}
 	slices.Sort(images)
 	return slices.Compact(images), true
+}
+
+const SaveAction = "file.instanceSave"
+
+func (c Caps) MinecraftSavesProblem() string {
+	if !stableVersionAtLeast(c.pluginVersions[Files], [3]uint64{0, 2, 3}) || !c.SupportsAction(Files, "file.instanceSaveCapabilities", false) || !c.SupportsAction(Files, SaveAction, false) || !c.SupportsAction(Files, SaveAction+".task", true) || c.SaveVersion != 1 {
+		return "请升级并启用 file.manager >= 0.2.3（存档协议 v1；Linux 需同步更新文件执行器）"
+	}
+	return ""
 }

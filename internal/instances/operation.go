@@ -46,6 +46,7 @@ type OperationStepView struct {
 }
 
 type operationRecord struct {
+	SaveOperationID string `json:",omitempty"`
 	OperationView
 	NodeID, NodeName, Provider, RemoteID, Name                    string
 	ActorID                                                       int64
@@ -112,6 +113,21 @@ func (s *Service) writeScheduledOperationIntent(ctx context.Context, op *operati
 		store.InstancePowerBatchOperation{ID: op.ID, NodeID: op.NodeID, InstanceID: op.InstanceID, Data: data}, op.UpdatedAt)
 }
 
+// writeSaveScheduleOperationIntent 在子电源步骤首次派发的意图写事务中复核原计划绑定（BLOCKER），
+// 授权失效时中止派发并暂停计划。
+func (s *Service) writeSaveScheduleOperationIntent(ctx context.Context, op *operationRecord) error {
+	op.UpdatedAt = s.now().UTC()
+	data, err := json.Marshal(op)
+	if err != nil {
+		return err
+	}
+	if err := s.db.WriteSaveScheduleOperationIntent(ctx, op.InstanceID, op.SaveOperationID, op.ID, op.NodeID, op.Status, data, op.UpdatedAt); err != nil {
+		return err
+	}
+	s.syncOperationTask(ctx, *op)
+	return nil
+}
+
 func (s *Service) readOperation(ctx context.Context, id string) (op operationRecord, err error) {
 	b, err := s.db.InstanceOperation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -138,6 +154,11 @@ func (s *Service) operations(ctx context.Context, instance string, activeOnly bo
 }
 
 func (s *Service) ensureInstanceIdle(ctx context.Context, id string) error {
+	if ctx.Value(savePowerKey{}) == nil {
+		if e := s.saveWriteGuard(ctx, id); e != nil {
+			return e
+		}
+	}
 	phase, _, err := s.db.SteamInstanceStatus(ctx, id)
 	if err != nil {
 		return err
@@ -290,6 +311,14 @@ func (s *Service) recordOperationState(ctx context.Context, op *operationRecord,
 }
 
 func (s *Service) actorCanDispatch(ctx context.Context, op operationRecord, r Record) error {
+	if op.SaveOperationID != "" {
+		o, e := s.findSaveOp(ctx, r.ID, op.SaveOperationID)
+		if e != nil || o.Power != op.ID || o.Status != "running" {
+			return ErrForbidden
+		}
+		_, e = s.saveActor(ctx, o)
+		return e
+	}
 	if op.ScheduleRunID != "" {
 		return s.scheduledOperationAllowed(ctx, op, r)
 	}

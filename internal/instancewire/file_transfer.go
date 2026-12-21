@@ -38,9 +38,15 @@ func (s *Service) CreateFileTransfer(ctx context.Context, node, path string, bou
 	if revision != "" && !upload {
 		return FileTicket{}, errors.New("仅上传替换可以指定目标文件版本")
 	}
+	return s.CreateLimitedFileTransfer(ctx, node, path, bound, upload, securePanel, now, until, bytesPerSecond, 0, revision)
+}
+func (s *Service) CreateLimitedFileTransfer(ctx context.Context, node, path string, bound map[string]any, upload, securePanel bool, now, until time.Time, bytesPerSecond, maxBytes uint64, revision string) (FileTicket, error) {
 	fields := map[string]any{"scope": bound, "path": path, "expiresAt": until.Unix()}
 	if revision != "" {
 		fields["revision"] = revision
+	}
+	if maxBytes > 0 {
+		fields["maxBytes"] = maxBytes
 	}
 	envelope, err := json.Marshal(fields)
 	if err != nil {

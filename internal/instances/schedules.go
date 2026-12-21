@@ -24,11 +24,40 @@ const (
 )
 
 type ScheduleAction struct {
+	Mode    string `json:"mode,omitempty"`
 	Type    string `json:"type"`
 	DelayMs int64  `json:"delayMs,omitempty"`
 	Text    string `json:"text,omitempty"`
 }
 
+func (a *ScheduleAction) UnmarshalJSON(data []byte) error {
+	type raw ScheduleAction
+	var value raw
+	if e := json.Unmarshal(data, &value); e != nil {
+		return e
+	}
+	var fields map[string]json.RawMessage
+	if e := json.Unmarshal(data, &fields); e != nil {
+		return e
+	}
+	for k, v := range fields {
+		switch k {
+		case "type":
+		case "mode":
+			if value.Type != "backup" || string(v) == "null" || value.Mode == "" {
+				return ErrInvalid
+			}
+		case "text", "delayMs":
+			if value.Type == "backup" {
+				return ErrInvalid
+			}
+		default:
+			return ErrInvalid
+		}
+	}
+	*a = ScheduleAction(value)
+	return nil
+}
 func (a ScheduleAction) MarshalJSON() ([]byte, error) {
 	if a.Type == "delay" {
 		return json.Marshal(struct {
@@ -71,16 +100,18 @@ type DeleteScheduleInput struct {
 }
 
 type ScheduleRunStep struct {
-	Index       int        `json:"index"`
-	Type        string     `json:"type"`
-	Status      string     `json:"status"`
-	Message     string     `json:"message"`
-	RequestID   string     `json:"requestId,omitempty"`
-	TaskID      string     `json:"taskId,omitempty"`
-	OperationID string     `json:"operationId,omitempty"`
-	StartedAt   *time.Time `json:"startedAt,omitempty"`
-	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
-	ResumeAt    *time.Time `json:"resumeAt,omitempty"`
+	SaveOperationID string     `json:"saveOperationId,omitempty"`
+	SaveID          string     `json:"saveId,omitempty"`
+	Index           int        `json:"index"`
+	Type            string     `json:"type"`
+	Status          string     `json:"status"`
+	Message         string     `json:"message"`
+	RequestID       string     `json:"requestId,omitempty"`
+	TaskID          string     `json:"taskId,omitempty"`
+	OperationID     string     `json:"operationId,omitempty"`
+	StartedAt       *time.Time `json:"startedAt,omitempty"`
+	FinishedAt      *time.Time `json:"finishedAt,omitempty"`
+	ResumeAt        *time.Time `json:"resumeAt,omitempty"`
 }
 
 type ScheduleRunView struct {
@@ -168,7 +199,17 @@ func validateSchedulePayload(input SchedulePayload, now time.Time) (SchedulePayl
 	}
 	for i := range input.Actions {
 		action := &input.Actions[i]
+		if action.Type != "backup" && action.Mode != "" {
+			return SchedulePayload{}, scheduleError("只有备份动作可指定模式")
+		}
 		switch action.Type {
+		case "backup":
+			if action.Mode == "" {
+				action.Mode = "stopped"
+			}
+			if action.Text != "" || action.DelayMs != 0 || !validSaveMode("java", action.Mode) {
+				return SchedulePayload{}, scheduleError("备份动作仅接受有效的备份模式")
+			}
 		case "delay":
 			if action.DelayMs < 0 || action.DelayMs > math.MaxInt64/int64(time.Millisecond) || action.Text != "" {
 				return SchedulePayload{}, scheduleError(fmt.Sprintf("第 %d 步延迟须为可表示的非负整数毫秒", i+1))
@@ -303,6 +344,11 @@ func (s *Service) scheduleCapabilities(record Record, observation scheduleObserv
 		}
 	}
 	set("delay", true, "")
+	reason := observation.caps.MinecraftSavesProblem()
+	if _, _, ok := minecraftSavePreset(record.GamePresetID); !ok {
+		reason = "当前预设不支持 Minecraft 存档"
+	}
+	set("backup", reason == "", reason)
 	if observation.snapshot == nil {
 		for _, action := range []string{"command", "stop", "start", "restart", "kill"} {
 			set(action, false, observation.reason)
@@ -421,6 +467,9 @@ func (s *Service) schedulePayload(ctx context.Context, record Record, payload Sc
 	observation := s.scheduleObservation(ctx, record)
 	capabilities := s.scheduleCapabilities(record, observation)
 	for i, action := range validated.Actions {
+		if ed, _, _ := minecraftSavePreset(record.GamePresetID); action.Type == "backup" && !validSaveMode(ed, action.Mode) {
+			return SchedulePayload{}, capabilities, scheduleError("基岩版不支持运行中热备")
+		}
 		capability, ok := capabilities.Actions[action.Type]
 		if !ok || !capability.Supported {
 			reason := "节点能力当前不可用"
@@ -434,7 +483,7 @@ func (s *Service) schedulePayload(ctx context.Context, record Record, payload Sc
 }
 
 func scheduleActionLabel(action string) string {
-	return map[string]string{"delay": "延迟", "command": "发送命令", "stop": "停止实例", "start": "开启实例", "restart": "重启实例", "kill": "终止实例"}[action]
+	return map[string]string{"backup": "备份存档", "delay": "延迟", "command": "发送命令", "stop": "停止实例", "start": "开启实例", "restart": "重启实例", "kill": "终止实例"}[action]
 }
 
 func (s *Service) CreateSchedule(ctx context.Context, actor Actor, instanceID string, input CreateScheduleInput) (ScheduleView, error) {

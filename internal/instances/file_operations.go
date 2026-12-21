@@ -217,6 +217,19 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	if len(in.Items) != 0 && bound.batchVersion != 1 {
 		return FileOperationView{}, fileConflict("当前节点不支持批量文件操作或冲突处理；请更新文件管理组件")
 	}
+	// batchVersion=1 的批量操作顶层路径必为空，真实目标在条目与冲突决策里；
+	// 一并交给存档写保护，防止借批量路径删除或覆写 .gsm-mc-saves。
+	paths := make([]string, 0, 2*len(in.Items)+len(in.Decisions)+2)
+	paths = append(paths, in.Path, in.Target)
+	for _, item := range in.Items {
+		paths = append(paths, item.Path, item.Target)
+	}
+	for _, decision := range in.Decisions {
+		paths = append(paths, decision.Path)
+	}
+	if err := s.saveWriteGuard(ctx, id, paths...); err != nil {
+		return FileOperationView{}, err
+	}
 	receipt := newFileReceipt(a, r, in.RequestID, in.Action)
 	receipt.CheckTask, receipt.TrackTask, receipt.FilePath, receipt.RequestDigest = task, task && !in.Preview, in.Path, digest
 	receipt.BatchCount, receipt.Preview = len(in.Items), in.Preview

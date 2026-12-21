@@ -434,7 +434,7 @@ func trimInstanceScheduleRuns(ctx context.Context, tx *sql.Tx, scheduleID string
 }
 
 func (s *Store) UpdateInstanceScheduleRun(ctx context.Context, run InstanceScheduleRun) error {
-	return s.saveInstanceScheduleRun(ctx, run, false, nil)
+	return s.saveInstanceScheduleRun(ctx, run, false, nil, nil)
 }
 
 const exhaustedSchedule = `p.status='active' AND p.next_sec IS NULL AND NOT EXISTS(
@@ -465,12 +465,12 @@ func (s *Store) CompleteExhaustedInstanceSchedules(ctx context.Context, now time
 
 // SaveInstanceScheduleDispatch 在授权复核后的同一事务保存节点动作的原派发意图。
 func (s *Store) SaveInstanceScheduleDispatch(ctx context.Context, run InstanceScheduleRun) error {
-	return s.saveInstanceScheduleRun(ctx, run, true, nil)
+	return s.saveInstanceScheduleRun(ctx, run, true, nil, nil)
 }
 
 // SaveInstanceSchedulePower 在同一事务新增原生命周期操作、写入执行记录及关联编号。
 func (s *Store) SaveInstanceSchedulePower(ctx context.Context, run InstanceScheduleRun, op InstancePowerBatchOperation) error {
-	return s.saveInstanceScheduleRun(ctx, run, true, &op)
+	return s.saveInstanceScheduleRun(ctx, run, true, &op, nil)
 }
 
 type scheduledPowerRecord struct {
@@ -619,7 +619,7 @@ func schedulePowerBusy(ctx context.Context, tx *sql.Tx, instance, self, parent s
 	return busy, err
 }
 
-func (s *Store) saveInstanceScheduleRun(ctx context.Context, run InstanceScheduleRun, dispatch bool, op *InstancePowerBatchOperation) error {
+func (s *Store) saveInstanceScheduleRun(ctx context.Context, run InstanceScheduleRun, dispatch bool, op *InstancePowerBatchOperation, backup *SaveOp) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -637,6 +637,14 @@ func (s *Store) saveInstanceScheduleRun(ctx context.Context, run InstanceSchedul
 			if busy {
 				return ErrInstanceScheduleBusy
 			}
+		}
+	}
+	if backup != nil {
+		if backup.RunID != run.ID || backup.InstanceID != run.InstanceID || backup.NodeID != run.NodeID || backup.Kind != "backup" {
+			return ErrInstanceScheduleConflict
+		}
+		if err := insertSaveOp(ctx, tx, *backup); err != nil {
+			return err
 		}
 	}
 	childID := ""

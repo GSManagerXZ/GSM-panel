@@ -75,7 +75,7 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	if in.BatchID != "" && (in.Direction != "upload" || !fileUUID(in.BatchID)) {
 		return FileTransferTicket{}, catalogInvalid("只有上传可以携带原上传批次编号")
 	}
-	gateway, ok := s.wire.(fileTransferGateway)
+	_, ok := s.wire.(fileTransferGateway)
 	if !ok {
 		return FileTransferTicket{}, fileConflict("面板未配置节点文件传输")
 	}
@@ -90,6 +90,20 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	}
 	if in.Revision != "" && bound.batchVersion != 1 {
 		return FileTransferTicket{}, fileConflict("当前节点不支持上传替换；请更新文件管理组件")
+	}
+	if in.Direction == "upload" {
+		if e := s.saveWriteGuard(ctx, id, in.Path); e != nil {
+			return FileTransferTicket{}, e
+		}
+	}
+	return s.issueBoundTransfer(ctx, a, r, bound, in, securePanel, 0, s.wire, checkNode)
+}
+
+func (s *Service) issueBoundTransfer(ctx context.Context, a Actor, r Record, bound fileScope, in FileTransferInput, securePanel bool, maxBytes uint64, wire Gateway, checkNode func() error) (FileTransferTicket, error) {
+	id := r.ID
+	gateway, ok := wire.(fileTransferGateway)
+	if !ok {
+		return FileTransferTicket{}, ErrConflict
 	}
 	now := s.now()
 	deadline, err := s.fileTransferDeadline(ctx, a, id, now)
@@ -136,7 +150,18 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 			}
 		}()
 	}
-	granted, err := gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, in.Revision)
+	var granted instancewire.FileTicket
+	if maxBytes > 0 {
+		limited, ok := wire.(interface {
+			CreateLimitedFileTransfer(context.Context, string, string, map[string]any, bool, bool, time.Time, time.Time, uint64, uint64, string) (instancewire.FileTicket, error)
+		})
+		if !ok {
+			return FileTransferTicket{}, ErrConflict
+		}
+		granted, err = limited.CreateLimitedFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, maxBytes, in.Revision)
+	} else {
+		granted, err = gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, in.Revision)
+	}
 	if errors.Is(err, instancewire.ErrFileMixedContent) || errors.Is(err, instancewire.ErrFileDownloadRateUnsupported) {
 		return FileTransferTicket{}, fileConflict(err.Error())
 	}

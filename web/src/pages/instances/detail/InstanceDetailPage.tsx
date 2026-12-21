@@ -58,6 +58,7 @@ import { OperationDialog } from './dialogs/OperationDialog';
 import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
 import { GameDeploymentDialog } from './dialogs/GameDeploymentDialog';
+import { SavesDialog } from './saves/SavesDialog';
 import { SchedulesDialog } from './schedules/SchedulesDialog';
 import { MinecraftModsAction } from './mods/MinecraftModsAction';
 import { instanceMarketTag, steamBranchDisplayLabel } from '../../deployments/model';
@@ -140,6 +141,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [filesOpen, setFilesOpen] = useState(false);
   const [activeView, setActiveView] = useState<'console' | 'configs'>('console');
   const [eventsOpen, setEventsOpen] = useState(false);
+  const [savesOpen, setSavesOpen] = useState(false);
+  const [backupDraft, setBackupDraft] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [deploymentOpen, setDeploymentOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
@@ -217,6 +220,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setFilesOpen(false);
     setActiveView('console');
     setEventsOpen(false);
+    setSavesOpen(false);
     setSchedulesOpen(false);
     setDeploymentOpen(false);
     setConfirmForce(false);
@@ -765,6 +769,12 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             >
               定时任务 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
+            {instance.minecraftSaveEdition && (
+              <Button theme="borderless" icon={<IconHistory />} className={styles.railAction}
+                aria-haspopup="dialog" aria-expanded={savesOpen} disabled={extras.deleting} onClick={() => setSavesOpen(true)}>
+                存档管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+              </Button>
+            )}
             {!isAdmin && modsAction}
           </div>
           {isAdmin ? (
@@ -1339,13 +1349,19 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         onSaved={reload}
       />
 
+      {savesOpen && instance.minecraftSaveEdition && (
+        <SavesDialog key={instance.id} id={instance.id} edition={instance.minecraftSaveEdition} admin={isAdmin}
+          close={() => setSavesOpen(false)} schedule={() => {setSavesOpen(false); setBackupDraft(true); setSchedulesOpen(true);}} />
+      )}
       <SchedulesDialog
+        backupDraft={backupDraft}
+        edition={instance.minecraftSaveEdition}
         visible={schedulesOpen}
         instanceId={instance.id}
         instanceName={instance.name}
         expired={expiryMeta.expired}
         deleting={extras.deleting === true}
-        onClose={() => setSchedulesOpen(false)}
+        onClose={() => { setSchedulesOpen(false); setBackupDraft(false); }}
         onChanged={reload}
       />
 

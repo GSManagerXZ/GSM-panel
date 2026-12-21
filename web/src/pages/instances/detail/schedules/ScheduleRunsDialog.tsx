@@ -179,6 +179,8 @@ export function ScheduleRunsDialog({ visible, instanceId, schedule, onClose }: S
                                 {step.requestId === undefined || step.requestId === ''
                                   ? ''
                                   : ` · 请求 ${step.requestId}`}
+                                {step.saveOperationId && ` · 存档操作 ${step.saveOperationId}`}
+                                {step.saveId && ` · 存档 ${step.saveId}`}
                                 {step.taskId === undefined || step.taskId === '' ? '' : ` · 任务 ${step.taskId}`}
                                 {step.operationId === undefined || step.operationId === ''
                                   ? ''

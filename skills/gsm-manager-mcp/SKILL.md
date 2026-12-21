@@ -1,6 +1,6 @@
 ---
 name: gsm-manager-mcp
-description: 通过 gsm-test 或任意别名的 GSManager 面板 MCP 查询、管理或部署游戏服务端。涉及面板状态、账号与审计、节点与插件、升级、实例与电源、计划与事件、文件上传下载、日志与控制台、游戏预设、Steam 部署与认证、Minecraft Java 部署与模组/插件安装或节点受管 JDK 和项目镜像时使用；只读请求也触发。
+description: 通过 gsm-test 或任意别名的 GSManager 面板 MCP 查询、管理或部署游戏服务端。涉及面板状态、账号与审计、节点与插件、升级、实例与电源、计划与事件、文件上传下载、日志与控制台、游戏预设、Steam 部署与认证、Minecraft Java 部署与模组/插件安装、Minecraft 存档管理或节点受管 JDK 和项目镜像时使用；只读请求也触发。
 ---
 
 # GSManager 面板 MCP
@@ -18,3 +18,12 @@ description: 通过 gsm-test 或任意别名的 GSManager 面板 MCP 查询、�
 5. 只有用户要求开服才另发启动请求；核对原电源操作、当前代次与游戏就绪输出（Minecraft 检查同代次 `Done`）。分开报告「已受理」「已登记停止态实例」「已启动」「游戏已就绪」，给出对应编号与未核实项。
 6. **Minecraft Java 模组与插件**：读在线指南第 5.1 节。按实例游戏预设确认原实例与节点、核心、停止状态和目标 Minecraft 版本（没有原部署或已记住的版本时向用户确认，并在搜索、版本查询和安装中传同一 `minecraftVersion`，不猜测），再确认官方项目、选定文件和依赖。按原操作查证落盘与摘要；取消不等于撤销，不自动启动、替换或执行已装 JAR。
 7. **节点环境和文件传输**：先确认当前面板指南及工具实际支持。镜像或 JDK 维护提交前核对目标节点的实时清单，提交后查原请求号。文件正文用独立 HTTP GET/PUT 流：相对面板代理地址只向同一面板发送原 Key；绝对节点地址只使用节点票据，不带面板凭据。无法安全调用 HTTP 时走网页，不从会话或日志获取 Key。
+
+## Minecraft 存档管理
+
+先用 `listMinecraftSaves`、`getMinecraftSave` 核对版别、目标世界和配额。普通用户可管理有效受配实例。写入保留 UUID v4 requestId，遇到断线先用 `listMinecraftSaveOperations` 按 requestId 查证，再用 `getMinecraftSaveOperation` 查 operationId。202 只表示受理。按本人权限使用 `cancelMinecraftSaveOperation`、`recoverMinecraftSaveOperation`（recheck、rollback、finishCleanup）和 `reconcileMinecraftSaves`。未核实前不要重发。
+
+- `createMinecraftBackup` 和 `exportMinecraftCurrentSave` 默认 stopped。明确同意才用 stopAndResume 或仅 Java 可用的 javaBestEffort（可能不一致）。定时任务使用 backup 动作，成功后从最早的手动或定时备份开始回收。
+- `createMinecraftSaveImport` 声明 sizeBytes，用 `issueMinecraftSaveTransfer` 的 importOpId 取得一次性 PUT，上传完用 `finalizeMinecraftSaveImport` 提交 transferId。导出完成用 exportOpId，下载已有存档用 saveId。正文仅走 HTTP GET/PUT，票据保密，勿写入日志。存档的面板文件代理票据仅支持原浏览器会话，API Key/MCP 签票前会被明确拒绝；该节点请改用浏览器页面传输。
+- `previewMinecraftSaveActivation` 后确认停服和旧保护包替换，再向 `activateMinecraftSave` 提交版本和 previewToken。使用 `updateMinecraftSave` 修改名称与备注，`deleteMinecraftSave` 删除指定快照。
+- `getMinecraftBackupLimit` 查看实例上限。仅管理员可用 `setMinecraftBackupLimit`（null 恢复继承），以及 `getMinecraftBackupSettings` 和 `setMinecraftBackupSettings` 维护全局默认值。
