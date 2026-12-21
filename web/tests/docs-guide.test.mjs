@@ -52,7 +52,7 @@ test('使用指南基地址与全部文章 URL 均规范指向 docs4.gsm.xiaozhu
   }
 });
 
-test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 13 篇文章', () => {
+test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 14 篇文章', () => {
   const expectedUsageIds = [
     'add-node',
     'node-environment',
@@ -66,9 +66,11 @@ test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 13 篇文
     'automation',
     'game-config',
     'panel-settings',
+    'ai-assistant',
     'node-maintenance',
   ];
 
+  assert.equal(expectedUsageIds.length, 14);
   assert.equal(USAGE_GUIDE_IDS.length, expectedUsageIds.length);
   for (const id of expectedUsageIds) {
     assert.ok(USAGE_GUIDE_IDS.includes(id), `缺少使用指南文章: ${id}`);
@@ -77,9 +79,14 @@ test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 13 篇文
       `https://docs4.gsm.xiaozhuhouses.asia/docs/deploy/usage/${id}/`,
     );
   }
+  assert.equal(docsGuideArticle('ai-assistant').title, '使用内置 AI 助手');
+  assert.equal(
+    docsGuideUrl('ai-assistant'),
+    'https://docs4.gsm.xiaozhuhouses.asia/docs/deploy/usage/ai-assistant/',
+  );
 });
 
-test('全部 13 篇使用指南文章均已在面板前端页面或功能组件中显式挂载入口', () => {
+test('全部 14 篇使用指南文章均已在面板前端页面或功能组件中显式挂载入口', () => {
   const pageFiles = collectTsxFiles(WEB_SRC_DIR).filter(
     (file) => !file.includes(`${path.sep}components${path.sep}docsGuide${path.sep}`),
   );

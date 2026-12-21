@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/assistant"
 	"github.com/GSManagerXZ/GSM-panel/internal/server"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -153,7 +154,46 @@ func mcpAPIHandler(app *server.Server, router *gin.Engine, operation mcpAPIOpera
 			return mcpToolError("无法读取当前 MCP 请求的认证信息，请重新连接后重试"), nil
 		}
 		authorization := extra.Header.Get("Authorization")
-		principal, err := server.AuthenticateAPIKeyHeader(authorization, app.Store)
+		var principal store.User
+		var err error
+		if local, ok := ctx.Value(assistantMCPContextKey{}).(assistantMCPContext); ok {
+			if authorization != "Bearer "+local.binding.Key {
+				return assistantMCPError(http.StatusForbidden), nil
+			}
+			approval, browserOnly := assistantToolPolicyFor(operation.id, operation.method)
+			if browserOnly {
+				return assistantMCPError(http.StatusForbidden), nil
+			}
+			if approval && !assistantApprovalMatches(local.binding.Approved, operation.id, request.Params.Arguments) {
+				return assistantMCPError(http.StatusForbidden), nil
+			}
+			if operation.id == assistant.PowerTool {
+				id, action, valid := assistant.ParsePower(request.Params.Arguments)
+				if p := local.power; !valid || p == nil || p.InstanceID != id || p.Action != action {
+					return assistantMCPError(http.StatusForbidden), nil
+				}
+			}
+			binding := local.binding
+			principal, err = app.Store.AssistantMCPUser(ctx, binding.Key, binding.Owner.UserID, binding.Owner.SessionID, binding.Generation)
+			if err != nil {
+				return assistantMCPError(http.StatusUnauthorized), nil
+			}
+			if operation.id == "listInstances" && len(input.Query["nodeId"]) == 0 {
+				mode, err := app.Store.PanelNodeMode(ctx)
+				if err != nil {
+					return assistantMCPError(http.StatusInternalServerError), nil
+				}
+				if mode.Mode == store.SingleNode && mode.SingleNodeID != "" {
+					if input.Query == nil {
+						input.Query = make(map[string]json.RawMessage)
+					}
+					input.Query["nodeId"], _ = json.Marshal(mode.SingleNodeID)
+				}
+			}
+			ctx = server.WithAssistantMCP(ctx, binding, local.power)
+		} else {
+			principal, err = server.AuthenticateAPIKeyHeader(authorization, app.Store)
+		}
 		if errors.Is(err, store.ErrKeyNotFound) {
 			return mcpToolError("API Key 无效、已撤销或所属账号不可用"), nil
 		}
@@ -177,6 +217,10 @@ func mcpAPIHandler(app *server.Server, router *gin.Engine, operation mcpAPIOpera
 			IsError:           result.HTTPStatus >= 300 || result.Truncated,
 		}, nil
 	}
+}
+
+func assistantMCPError(status int) *mcp.CallToolResult {
+	return &mcp.CallToolResult{IsError: true, StructuredContent: mcpAPIResult{HTTPStatus: status}}
 }
 
 func mcpOperations(spec *openapi3.T) map[string]mcpAPIOperation {

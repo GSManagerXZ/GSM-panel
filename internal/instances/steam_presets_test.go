@@ -222,7 +222,7 @@ func TestSteamDeploymentWithoutLaunchPreset(t *testing.T) {
 			if err := s.ConfigureSteamCatalog(dir); err != nil {
 				t.Fatal(err)
 			}
-			c, err := s.SteamCatalog(ctx, a, in.NodeID)
+			c, err := s.SteamCatalog(ctx, a, in.NodeID, "")
 			if err != nil || !c.Ready || c.NodeID != in.NodeID || len(c.Games) != 2 {
 				t.Fatal(c, err)
 			}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
@@ -37,6 +39,7 @@ type SteamCatalog struct {
 	CatalogSHA256           string              `json:"catalogSha256,omitempty"`
 	Blockers                []map[string]string `json:"blockers"`
 	Games                   []map[string]any    `json:"games"`
+	HasMoreGames            bool                `json:"hasMoreGames,omitempty"`
 	node                    store.Node
 	caps                    instancewire.Caps
 	rootLayout              bool
@@ -216,7 +219,14 @@ func steamLegacyDirectoryMissing(err error) bool {
 	return err != nil && status.Convert(err).Message() == "节点尚未配置 Windows SteamCMD 安装目录"
 }
 
-func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (SteamCatalog, error) {
+func (s *Service) SteamCatalog(ctx context.Context, a Actor, node, search string) (SteamCatalog, error) {
+	if err := a.check(true); err != nil {
+		return SteamCatalog{}, err
+	}
+	search = strings.ToLower(strings.TrimSpace(search))
+	if utf8.RuneCountInString(search) > 100 || strings.ContainsFunc(search, unicode.IsControl) {
+		return SteamCatalog{}, catalogInvalid("Steam 游戏搜索须为最多 100 个字符的游戏名、游戏编号或 AppID")
+	}
 	c, err := s.steamEnvironment(ctx, a, node)
 	if err != nil || !c.Ready {
 		return c, err
@@ -247,7 +257,18 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 		}
 		panelMode = mode.Mode
 	}
+	exact := []map[string]any{}
+	hasExact := false
 	for _, g := range games {
+		var exactMatch bool
+		if search != "" {
+			name, key := strings.ToLower(g.Name), strings.ToLower(g.Key)
+			exactMatch = search == name || search == key || search == "steam:"+key || search == g.AppID || search == g.StoreAppID
+			hasExact = hasExact || exactMatch
+			if !exactMatch && !strings.Contains(name, search) && !strings.Contains(key, search) {
+				continue
+			}
+		}
 		p, ok := g.LaunchPresets[c.Platform]
 		if !ok {
 			continue
@@ -278,14 +299,30 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node string) (Steam
 			warning = strings.TrimSpace(warning + " 游戏以非 root 启动，请确认节点已导入含降权启动器的新版 steam-games-latest 镜像；游戏工作目录和 HOME 均在宿主机持久挂载内。")
 		}
 		item["launchWarning"] = strings.TrimSpace(warning + " 未做实际游戏运行测试，请核对启动参数与运行依赖。")
-		c.Games = append(c.Games, item)
+		if exactMatch {
+			exact = append(exact, item)
+		} else {
+			c.Games = append(c.Games, item)
+		}
+	}
+	if search != "" {
+		if hasExact {
+			c.Games = exact
+		}
+		const maxSearchGames = 8
+		if len(c.Games) > maxSearchGames {
+			c.HasMoreGames = true
+			c.Games = c.Games[:maxSearchGames]
+		}
 	}
 	if err := a.check(true); err != nil {
 		return c, err
 	}
 	if s.steamBranchFast != nil {
 		c.SupportsBranchLookup = c.SupportsBranchLookup || c.SupportsBetaBranch
-		s.prefetchSteamCatalogBranches(games)
+		if search == "" {
+			s.prefetchSteamCatalogBranches(games)
+		}
 	}
 	return c, nil
 }

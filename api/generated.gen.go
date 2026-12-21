@@ -15,6 +15,111 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AssistantInteractionKind.
+const (
+	Input  AssistantInteractionKind = "input"
+	Risk   AssistantInteractionKind = "risk"
+	Select AssistantInteractionKind = "select"
+)
+
+// Valid indicates whether the value is a known member of the AssistantInteractionKind enum.
+func (e AssistantInteractionKind) Valid() bool {
+	switch e {
+	case Input:
+		return true
+	case Risk:
+		return true
+	case Select:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantPanelLinkKind.
+const (
+	Instance AssistantPanelLinkKind = "instance"
+)
+
+// Valid indicates whether the value is a known member of the AssistantPanelLinkKind enum.
+func (e AssistantPanelLinkKind) Valid() bool {
+	switch e {
+	case Instance:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantSettingsInputProtocol.
+const (
+	Anthropic AssistantSettingsInputProtocol = "anthropic"
+	Openai    AssistantSettingsInputProtocol = "openai"
+)
+
+// Valid indicates whether the value is a known member of the AssistantSettingsInputProtocol enum.
+func (e AssistantSettingsInputProtocol) Valid() bool {
+	switch e {
+	case Anthropic:
+		return true
+	case Openai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantToolActivityStatus.
+const (
+	AssistantToolActivityStatusError    AssistantToolActivityStatus = "error"
+	AssistantToolActivityStatusRejected AssistantToolActivityStatus = "rejected"
+	AssistantToolActivityStatusSkipped  AssistantToolActivityStatus = "skipped"
+	AssistantToolActivityStatusSuccess  AssistantToolActivityStatus = "success"
+	AssistantToolActivityStatusWaiting  AssistantToolActivityStatus = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the AssistantToolActivityStatus enum.
+func (e AssistantToolActivityStatus) Valid() bool {
+	switch e {
+	case AssistantToolActivityStatusError:
+		return true
+	case AssistantToolActivityStatusRejected:
+		return true
+	case AssistantToolActivityStatusSkipped:
+		return true
+	case AssistantToolActivityStatusSuccess:
+		return true
+	case AssistantToolActivityStatusWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantTurnInputAction.
+const (
+	AssistantTurnInputActionApprove AssistantTurnInputAction = "approve"
+	AssistantTurnInputActionDeny    AssistantTurnInputAction = "deny"
+	AssistantTurnInputActionSkip    AssistantTurnInputAction = "skip"
+	AssistantTurnInputActionSubmit  AssistantTurnInputAction = "submit"
+)
+
+// Valid indicates whether the value is a known member of the AssistantTurnInputAction enum.
+func (e AssistantTurnInputAction) Valid() bool {
+	switch e {
+	case AssistantTurnInputActionApprove:
+		return true
+	case AssistantTurnInputActionDeny:
+		return true
+	case AssistantTurnInputActionSkip:
+		return true
+	case AssistantTurnInputActionSubmit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ComponentStatusStatus.
 const (
 	ComponentStatusStatusReady       ComponentStatusStatus = "ready"
@@ -488,16 +593,16 @@ func (e InstanceFileBatchItemKind) Valid() bool {
 
 // Defines values for InstanceFileDecisionAction.
 const (
-	Replace InstanceFileDecisionAction = "replace"
-	Skip    InstanceFileDecisionAction = "skip"
+	InstanceFileDecisionActionReplace InstanceFileDecisionAction = "replace"
+	InstanceFileDecisionActionSkip    InstanceFileDecisionAction = "skip"
 )
 
 // Valid indicates whether the value is a known member of the InstanceFileDecisionAction enum.
 func (e InstanceFileDecisionAction) Valid() bool {
 	switch e {
-	case Replace:
+	case InstanceFileDecisionActionReplace:
 		return true
-	case Skip:
+	case InstanceFileDecisionActionSkip:
 		return true
 	default:
 		return false
@@ -2962,6 +3067,253 @@ type APIKeySummary struct {
 
 	// Revoked 密钥是否已撤销。
 	Revoked bool `json:"revoked"`
+}
+
+// AssistantHistoryDetail defines model for AssistantHistoryDetail.
+type AssistantHistoryDetail struct {
+	// Entries 只读历史记录，不包含可执行交互。
+	Entries []AssistantHistoryEntry `json:"entries"`
+
+	// Id 助手对话的原编号。
+	Id string `json:"id"`
+
+	// Title 取自对话首条可见用户消息的简短标题。
+	Title string `json:"title"`
+
+	// UpdatedAt 历史对话最近一次保存时间。
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AssistantHistoryEntry defines model for AssistantHistoryEntry.
+type AssistantHistoryEntry struct {
+	// Links 该步核实的站内入口，不含模型生成的 URL。
+	Links *[]AssistantPanelLink `json:"links,omitempty"`
+
+	// Messages 该步助手 Markdown 回复。
+	Messages *[]string `json:"messages,omitempty"`
+
+	// Notice 该步的面板纯文本提示。
+	Notice *string `json:"notice,omitempty"`
+
+	// Tools 该步的工具调用状态增量。
+	Tools *[]AssistantToolActivity `json:"tools,omitempty"`
+
+	// UserMessage 该步用户提交的普通消息，只出现在归档。
+	UserMessage *string `json:"userMessage,omitempty"`
+}
+
+// AssistantHistorySummary defines model for AssistantHistorySummary.
+type AssistantHistorySummary struct {
+	// Id 助手对话的原编号。
+	Id string `json:"id"`
+
+	// Title 取自对话首条可见用户消息的简短标题。
+	Title string `json:"title"`
+
+	// UpdatedAt 历史对话最近一次保存时间。
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// AssistantInteraction defines model for AssistantInteraction.
+type AssistantInteraction struct {
+	// Consequence 批准后的实际影响。
+	Consequence *string `json:"consequence,omitempty"`
+
+	// Details 以纯文本展示的原请求参数和已核实的预览。
+	Details *string `json:"details,omitempty"`
+
+	// Id 不可跨会话使用的交互编号。
+	Id string `json:"id"`
+
+	// Kind 输入、选择或风险确认。
+	Kind AssistantInteractionKind `json:"kind"`
+
+	// Multiple 为 true 允许多选。
+	Multiple *bool `json:"multiple,omitempty"`
+
+	// Operation 计划提交的工具动作。
+	Operation *string `json:"operation,omitempty"`
+
+	// Options 仅选择组件提供。
+	Options *[]AssistantOption `json:"options,omitempty"`
+
+	// Prompt 用户要回答的问题或确认提醒。
+	Prompt string `json:"prompt"`
+
+	// Target 风险操作所针对的面板或由面板核实的实例及节点。
+	Target *string `json:"target,omitempty"`
+}
+
+// AssistantInteractionKind 输入、选择或风险确认。
+type AssistantInteractionKind string
+
+// AssistantOption defines model for AssistantOption.
+type AssistantOption struct {
+	// Label 供用户识别的选项名称。
+	Label string `json:"label"`
+
+	// Value 提交时使用的选项值。
+	Value string `json:"value"`
+}
+
+// AssistantPanelLink defines model for AssistantPanelLink.
+type AssistantPanelLink struct {
+	// InstanceId 已核实的面板实例编号。
+	InstanceId string `json:"instanceId"`
+
+	// Kind 站内跳转目标类型，当前为实例。
+	Kind AssistantPanelLinkKind `json:"kind"`
+
+	// Label 实例的显示名称。
+	Label string `json:"label"`
+
+	// NodeName 核实的节点显示名称。
+	NodeName *string `json:"nodeName,omitempty"`
+}
+
+// AssistantPanelLinkKind 站内跳转目标类型，当前为实例。
+type AssistantPanelLinkKind string
+
+// AssistantSettingsInput defines model for AssistantSettingsInput.
+type AssistantSettingsInput struct {
+	// ApiKey 模型服务密钥。已有配置未换协议、地址时省略或留空以保留。
+	ApiKey *string `json:"apiKey,omitempty"`
+
+	// Model 上游支持工具调用的模型名称。
+	Model string `json:"model"`
+
+	// Protocol OpenAI Chat Completions 或 Anthropic Messages。
+	Protocol AssistantSettingsInputProtocol `json:"protocol"`
+
+	// RequestUrl 公网 HTTPS 模型服务完整请求地址；不跟随重定向。
+	RequestUrl string `json:"requestUrl"`
+}
+
+// AssistantSettingsInputProtocol OpenAI Chat Completions 或 Anthropic Messages。
+type AssistantSettingsInputProtocol string
+
+// AssistantSettingsView defines model for AssistantSettingsView.
+type AssistantSettingsView struct {
+	// Configured 本人已保存配置。
+	Configured bool `json:"configured"`
+
+	// HasApiKey 模型密钥已保存且可用于助手。
+	HasApiKey bool `json:"hasApiKey"`
+
+	// McpReady 助手专用的内部 MCP Key 有效。
+	McpReady bool `json:"mcpReady"`
+
+	// Model 已选的模型名称。
+	Model *string `json:"model,omitempty"`
+
+	// Protocol 已选的模型协议。
+	Protocol *string `json:"protocol,omitempty"`
+
+	// RequestUrl 本人保存的完整模型请求地址。
+	RequestUrl *string `json:"requestUrl,omitempty"`
+}
+
+// AssistantTaskWait 仅本步的异步任务等待状态，来自同一登录会话中已受理的原回执，不写入历史。
+type AssistantTaskWait struct {
+	// Phase 面板原回执的在途阶段。
+	Phase string `json:"phase"`
+
+	// PollAfterMs 到期用原对话编号继续，只核对原任务；不重发审批或写入。
+	PollAfterMs int64 `json:"pollAfterMs"`
+
+	// Progress 可用的脱敏进展摘要，不含原始回执。
+	Progress *string `json:"progress,omitempty"`
+
+	// RequestId 原任务的核对编号，不是新的提交编号。
+	RequestId string `json:"requestId"`
+
+	// Title 正在等待的面板操作名称。
+	Title string `json:"title"`
+}
+
+// AssistantToolActivity defines model for AssistantToolActivity.
+type AssistantToolActivity struct {
+	// Id 面板生成的展示编号，重复编号表示状态更新。
+	Id string `json:"id"`
+
+	// Name 面板注册的工具名；无法识别时为 unsupported。
+	Name string `json:"name"`
+
+	// Status 工具调用状态；success 只表示收到正常回执，不保证业务完成。
+	Status AssistantToolActivityStatus `json:"status"`
+
+	// Title 面板生成的中文动作注解，旧历史可能省略；不包含工具参数。
+	Title *string `json:"title,omitempty"`
+}
+
+// AssistantToolActivityStatus 工具调用状态；success 只表示收到正常回执，不保证业务完成。
+type AssistantToolActivityStatus string
+
+// AssistantTurnInput defines model for AssistantTurnInput.
+type AssistantTurnInput struct {
+	// AbandonPending 手动停止后随原对话的新消息传 true，结束上轮助手的续步、未提交交互与跟踪，不撤回已提交任务。不可与继续处理或回答交互同时使用。
+	AbandonPending *bool `json:"abandonPending,omitempty"`
+
+	// Action 提交或跳过普通交互；批准或拒绝风险项。
+	Action *AssistantTurnInputAction `json:"action,omitempty"`
+
+	// Continue 响应要求继续处理时传 true。
+	Continue *bool `json:"continue,omitempty"`
+
+	// ConversationId 原对话编号；发送新对话首条消息时省略。
+	ConversationId *string `json:"conversationId,omitempty"`
+
+	// InteractionId 原交互编号，只能回答一次。
+	InteractionId *string `json:"interactionId,omitempty"`
+
+	// Message 给助手的文本消息，不含凭据。
+	Message *string `json:"message,omitempty"`
+
+	// Selected 选择组件提交的原选项值，允许多选时传多项。
+	Selected *[]string `json:"selected,omitempty"`
+
+	// Value 文本输入组件提交的非敏感值。
+	Value *string `json:"value,omitempty"`
+}
+
+// AssistantTurnInputAction 提交或跳过普通交互；批准或拒绝风险项。
+type AssistantTurnInputAction string
+
+// AssistantTurnReply defines model for AssistantTurnReply.
+type AssistantTurnReply struct {
+	// Continue 下一步需由客户端请求继续，未自动提交任何风险项。
+	Continue *bool `json:"continue,omitempty"`
+
+	// ConversationId 后续继续处理或回答使用的原对话编号。
+	ConversationId string `json:"conversationId"`
+
+	// HistoryWarning 历史保存失败提示，与工具执行结果无关。
+	HistoryWarning *string               `json:"historyWarning,omitempty"`
+	Interaction    *AssistantInteraction `json:"interaction,omitempty"`
+
+	// Links 该步核实的站内入口，不含模型生成的 URL。
+	Links *[]AssistantPanelLink `json:"links,omitempty"`
+
+	// Messages 该步助手 Markdown 回复。
+	Messages *[]string `json:"messages,omitempty"`
+
+	// Notice 该步的面板纯文本提示。
+	Notice *string `json:"notice,omitempty"`
+
+	// RetryAfterMs 临时模型错误后的剩余毫秒数，到期才用原对话编号继续；不能重新发送消息或审批。
+	RetryAfterMs *int64 `json:"retryAfterMs,omitempty"`
+
+	// RetryMessage 仅该次重试等待的脱敏原因，不写入历史。
+	RetryMessage *string `json:"retryMessage,omitempty"`
+
+	// TaskWait 仅本步的异步任务等待状态，来自同一登录会话中已受理的原回执，不写入历史。
+	TaskWait *AssistantTaskWait `json:"taskWait,omitempty"`
+
+	// Tools 该步的工具调用状态增量。
+	Tools *[]AssistantToolActivity `json:"tools,omitempty"`
+
+	// UserMessage 该步用户提交的普通消息，只出现在归档。
+	UserMessage *string `json:"userMessage,omitempty"`
 }
 
 // AuditDetail defines model for AuditDetail.
@@ -7164,7 +7516,7 @@ type SteamDeploymentCatalog struct {
 	// BranchUnavailableReason 不支持指定 Steam 分支时的原因与升级建议，不阻断默认部署。
 	BranchUnavailableReason *string `json:"branchUnavailableReason,omitempty"`
 
-	// CatalogSha256 ready 为真时，本次返回游戏清单的数据摘要。
+	// CatalogSha256 ready 为真时，完整源清单的数据摘要，筛选不会改变它。
 	CatalogSha256 *string `json:"catalogSha256,omitempty"`
 
 	// DisableSteamcmdSelfUpdate 目标节点 Steam 部署插件的禁用 SteamCMD 自身更新设置。旧插件不报告时省略；为 false 表示明确不应用该限制。是否可执行仍以 ready 和 blockers 为准。
@@ -7172,6 +7524,9 @@ type SteamDeploymentCatalog struct {
 
 	// Games 列出清单支持目标平台且节点运行能力匹配的全部游戏；缺少游戏启动预设时仍可部署，导入不代表实际运行已验证。
 	Games []SteamMarketGame `json:"games"`
+
+	// HasMoreGames 搜索结果超出 8 项时为真，请用更精确的游戏名或游戏编号缩小范围。
+	HasMoreGames *bool `json:"hasMoreGames,omitempty"`
 
 	// NodeId 已选目标节点的稳定编号。
 	NodeId string `json:"nodeId"`
@@ -7418,6 +7773,7 @@ type SteamProgress struct {
 
 // SteamcmdEnvironment defines model for SteamcmdEnvironment.
 type SteamcmdEnvironment struct {
+	// Actions 当前节点可用的 SteamCMD 操作。
 	Actions struct {
 		Install struct {
 			// Enabled 节点声明安装能力且已经核实工具缺失。
@@ -7857,6 +8213,9 @@ type GetSteamBranchesParams struct {
 type GetSteamDeploymentCatalogParams struct {
 	// NodeId 已选目标节点的稳定编号。
 	NodeId string `form:"nodeId" json:"nodeId"`
+
+	// Search 游戏中文名、游戏键、marketGameId 或 AppID。精确匹配优先，否则按名称或游戏键搜索，最多返回 8 项；已知目标游戏时请填写。
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
 }
 
 // UpdateSteamDeploymentCatalogJSONBody defines body for UpdateSteamDeploymentCatalog for application/json ContentType.
@@ -8257,6 +8616,12 @@ type ListUsersParams struct {
 
 // ListUsersParamsRole defines parameters for ListUsers.
 type ListUsersParamsRole string
+
+// SaveAssistantSettingsJSONRequestBody defines body for SaveAssistantSettings for application/json ContentType.
+type SaveAssistantSettingsJSONRequestBody = AssistantSettingsInput
+
+// StepAssistantTurnJSONRequestBody defines body for StepAssistantTurn for application/json ContentType.
+type StepAssistantTurnJSONRequestBody = AssistantTurnInput
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -8836,6 +9201,24 @@ func (t *MinecraftDeploymentInput_Runtime) UnmarshalJSON(b []byte) error {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAssistantHistory 列出个人 AI 助手历史对话
+	// (GET /api/v1/assistant/history)
+	ListAssistantHistory(c *gin.Context)
+	// DeleteAssistantHistory 删除个人 AI 助手历史对话
+	// (DELETE /api/v1/assistant/history/{id})
+	DeleteAssistantHistory(c *gin.Context, id string)
+	// GetAssistantHistory 读取个人 AI 助手历史对话
+	// (GET /api/v1/assistant/history/{id})
+	GetAssistantHistory(c *gin.Context, id string)
+	// GetAssistantSettings 查看个人的 AI 助手配置
+	// (GET /api/v1/assistant/settings)
+	GetAssistantSettings(c *gin.Context)
+	// SaveAssistantSettings 保存个人的 AI 助手配置
+	// (PUT /api/v1/assistant/settings)
+	SaveAssistantSettings(c *gin.Context)
+	// StepAssistantTurn 推进个人 AI 助手对话
+	// (POST /api/v1/assistant/turn)
+	StepAssistantTurn(c *gin.Context)
 	// ListAudit 分页读取操作审计
 	// (GET /api/v1/audit)
 	ListAudit(c *gin.Context, params ListAuditParams)
@@ -9372,6 +9755,108 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(c *gin.Context)
 
+// ListAssistantHistory operation middleware
+func (siw *ServerInterfaceWrapper) ListAssistantHistory(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListAssistantHistory(c)
+}
+
+// DeleteAssistantHistory operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAssistantHistory(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteAssistantHistory(c, id)
+}
+
+// GetAssistantHistory operation middleware
+func (siw *ServerInterfaceWrapper) GetAssistantHistory(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetAssistantHistory(c, id)
+}
+
+// GetAssistantSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetAssistantSettings(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetAssistantSettings(c)
+}
+
+// SaveAssistantSettings operation middleware
+func (siw *ServerInterfaceWrapper) SaveAssistantSettings(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SaveAssistantSettings(c)
+}
+
+// StepAssistantTurn operation middleware
+func (siw *ServerInterfaceWrapper) StepAssistantTurn(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.StepAssistantTurn(c)
+}
+
 // ListAudit operation middleware
 func (siw *ServerInterfaceWrapper) ListAudit(c *gin.Context) {
 
@@ -9824,6 +10309,14 @@ func (siw *ServerInterfaceWrapper) GetSteamDeploymentCatalog(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", c.Request.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "search" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "search", c.Request.URL.Query(), &params.Search, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter search: %w", err), http.StatusBadRequest)
 		return
 	}
 
@@ -14287,6 +14780,12 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PUT(options.BaseURL+"/api/v1/users/:userID/password", wrapper.ResetUserPassword)
 	router.DELETE(options.BaseURL+"/api/v1/users/:userID/ban", wrapper.UnbanUser)
 	router.PUT(options.BaseURL+"/api/v1/users/:userID/ban", wrapper.BanUser)
+	router.GET(options.BaseURL+"/api/v1/assistant/settings", wrapper.GetAssistantSettings)
+	router.PUT(options.BaseURL+"/api/v1/assistant/settings", wrapper.SaveAssistantSettings)
+	router.POST(options.BaseURL+"/api/v1/assistant/turn", wrapper.StepAssistantTurn)
+	router.GET(options.BaseURL+"/api/v1/assistant/history", wrapper.ListAssistantHistory)
+	router.DELETE(options.BaseURL+"/api/v1/assistant/history/:id", wrapper.DeleteAssistantHistory)
+	router.GET(options.BaseURL+"/api/v1/assistant/history/:id", wrapper.GetAssistantHistory)
 	router.GET(options.BaseURL+"/api/v1/keys", wrapper.ListAPIKeys)
 	router.POST(options.BaseURL+"/api/v1/keys", wrapper.CreateAPIKey)
 	router.DELETE(options.BaseURL+"/api/v1/keys/:keyID", wrapper.RevokeAPIKey)

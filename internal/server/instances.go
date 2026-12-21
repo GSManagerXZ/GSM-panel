@@ -35,7 +35,10 @@ func (s *Server) instanceActor(c *gin.Context, adminOnly, requireOrigin bool) (i
 	}
 	var sessionID string
 	var err error
-	if _, ok := mcpPrincipal(c.Request.Context()); ok {
+	local, fromAssistant := c.Request.Context().Value(assistantMCPContextKey{}).(assistantMCPContext)
+	if fromAssistant {
+		sessionID = local.binding.Owner.SessionID
+	} else if _, ok := mcpPrincipal(c.Request.Context()); ok {
 		sessionID, err = s.Store.InstanceAPIKeyID(c.Request.Context(), bearerKey(c.GetHeader("Authorization")), u.ID)
 	} else {
 		token, _ := c.Cookie(sessionCookie)
@@ -45,7 +48,7 @@ func (s *Server) instanceActor(c *gin.Context, adminOnly, requireOrigin bool) (i
 		s.instanceError(c, err)
 		return instances.Actor{}, false
 	}
-	return instances.Actor{User: u, SessionID: sessionID, IP: c.ClientIP(), Recheck: s.recheckActor(c, u)}, true
+	return instances.Actor{User: u, SessionID: sessionID, IP: c.ClientIP(), Recheck: s.recheckActor(c, u), ViaMCP: fromAssistant}, true
 }
 
 func (s *Server) instanceError(c *gin.Context, err error) {
@@ -132,6 +135,11 @@ func (s *Server) ListInstances(c *gin.Context, params api.ListInstancesParams) {
 func (s *Server) GetInstance(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, false, false)
 	if !ok {
+		return
+	}
+	if _, fromAssistant := c.Request.Context().Value(assistantMCPContextKey{}).(assistantMCPContext); fromAssistant {
+		out, err := s.Instances.AssistantDetail(c.Request.Context(), a, id)
+		s.instanceResponse(c, http.StatusOK, out, err)
 		return
 	}
 	out, err := s.Instances.Detail(c.Request.Context(), a, id)
@@ -367,6 +375,16 @@ func (s *Server) ActOnInstancePower(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, false, true)
 	var in api.InstancePowerInput
 	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	if local, fromAssistant := c.Request.Context().Value(assistantMCPContextKey{}).(assistantMCPContext); fromAssistant {
+		p := local.power
+		if p == nil || p.InstanceID != id || p.Action != string(in.Action) {
+			writeError(c, http.StatusForbidden, "未取得此目标和动作的人工确认，未提交电源操作")
+			return
+		}
+		out, err := s.Instances.PowerConfirmed(c.Request.Context(), a, id, p.Action, instances.PowerTarget{NodeID: p.NodeID, Version: p.Version, Revision: p.Revision, RunID: p.RunID})
+		s.instanceResponse(c, http.StatusAccepted, out, err)
 		return
 	}
 	out, err := s.Instances.Power(c.Request.Context(), a, id, string(in.Action))

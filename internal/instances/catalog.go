@@ -540,6 +540,15 @@ func (s *Service) catalogPending(op operationRecord) View {
 }
 
 func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, error) {
+	return s.detail(ctx, actor, id, false)
+}
+
+// AssistantDetail 只为进程内的人工确认提供节点配置代次，不改变普通用户的公共响应。
+func (s *Service) AssistantDetail(ctx context.Context, actor Actor, id string) (View, error) {
+	return s.detail(ctx, actor, id, true)
+}
+
+func (s *Service) detail(ctx context.Context, actor Actor, id string, withApprovalRevision bool) (View, error) {
 	r, err := s.authorized(ctx, actor, id, false)
 	admin := actor.User.Role == "admin"
 	if err != nil {
@@ -568,6 +577,9 @@ func (s *Service) Detail(ctx context.Context, actor Actor, id string) (View, err
 		return View{}, err
 	}
 	view := s.catalogView(r, admin, config, caps[r.NodeID])
+	if withApprovalRevision {
+		view.Revision = r.Revision
+	}
 	if err := s.steamProjection(ctx, &view, admin); err != nil {
 		return View{}, err
 	}

@@ -15,6 +15,8 @@
 
 普通断线时，电源、环境和部署操作可能仍显示 `pending` / `running`，表示面板在等待原回执，不保证节点正在执行。重连后若原操作因回执无法核实而结束为 `failed`，刷新实例状态或安装清单再决定下一步；不要据此断言节点没有写入。关键目录、端口、清理和升级保护仍按原操作处理。
 
+面板右下角的内置 AI 助手使用当前浏览器账号的专用 Key 连接同一 MCP 服务。优先使用内置助手已提供的工具，缺少时才查目录；修改状态或读取可能包含敏感内容的操作需在网页确认。写入后核对文件正文仍需独立确认该次读取，回执不明只查原编号、不得重发写操作。应在网页直接提交的密码和验证码、文件传输凭据与文件字节仍走原入口；独立 MCP 客户端使用个人签发的普通 Key。
+
 ## 2. 工具索引与操作顺序
 
 以下列出此版本开放的工具；具体字段和可用性以所连接 Server 的实际工具及目标回执为准。
@@ -90,7 +92,7 @@
 
 **仅在用户要求更新清单时：** 调用 `getSteamDeploymentCatalogStatus` 核对当前 `sha256`、`gameCount` 和 `onlineAllowed`。联系用户确认替换本地默认命令后，用 `updateSteamDeploymentCatalog` 提交 `body: {expectedSha256: <原 sha256>}`，不能传下载地址。新摘要表示清单已切换，相同表示内容不变。断线或 409 先重新读取状态，并用 `listAudit` / `getAudit` 核对 `updateSteamDeploymentCatalog` 的结果及目标内的原摘要和已发布摘要，不自动重发。失败保留原清单；如需回退，由面板管理员通过本机数据目录恢复上一份。清单更新不下载游戏、不改现有实例。
 
-1. 确认目标节点、游戏和实例名称。`getSteamDeploymentCatalog` 的 `query.nodeId` 必须是该节点；`ready: false` 则读 `blockers`。Windows 报告 `steamcmdMissing` 时按第 3 节在该节点安装；仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取清单。Linux 缺少 Steam 项目镜像时按第 3 节在同一节点准备，核对成功后重读部署清单。
+1. 确认目标节点、游戏和实例名称。用 `getSteamDeploymentCatalog` 传该节点的 `query.nodeId`，已知游戏时传 `query.search`（如 `"幻兽帕鲁"`），支持游戏名、游戏键、`marketGameId` 或 AppID。精确匹配优先，筛选最多返回 8 项；`hasMoreGames: true` 时用更精确的关键词，`ready: true` 但无匹配时核对名称和该节点支持范围，不猜内部游戏编号。全量清单仅在确实需要时省略 `search`。`ready: false` 先读 `blockers`：Windows 报告 `steamcmdMissing` 时按第 3 节在该节点安装；仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取。Linux 缺少 Steam 项目镜像时按第 3 节在同一节点准备，核对成功后重新查询。
 2. 用清单的 `marketGameId`、`anonymous`、`startCommand`、`usesCommandLineFallback`、`launchWarning`、`networkModes` 和 `defaultNetworkMode` 确认配置及风险。省略或留空 `startCommand` 使用清单返回的默认命令；`usesCommandLineFallback: true` 时仍可部署，之后启动只显示提示并打开交互命令行，不表示游戏已开服。可填写已核实的实际命令或部署后通过 `getInstance` 和 `editInstance` 核对并修改，不猜参数。命令只用于最终实例，不经隐式 Shell，不改变 SteamCMD。匿名不适用则用 `listSteamAccounts` 核实目标节点可用账号，显式传 `login: {mode: "account", accountId}`。需要公开分支时用 `getSteamBranches`，在 `query` 传同一 `nodeId` 和 `appId` 只读查询。面板优先匿名读取 Steam 公开元数据，不可用时按节点能力回退到 SteamCMD；能查到分支不代表节点可切换，以 `supportsBetaBranch` 为准。收到 `fallback: "manual"` 时，只有确认节点支持指定分支才手填已知公开分支。不传私有分支密码。`deploySteamGame` 省略 `branch` 时使用默认主线。
 3. 用户确认目标独立目录和启动配置后调用 `deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory`、节点清单返回的 `catalogSha256` 及适用选项。HTTP 412 表示清单变化，刷新并重新核对，不能沿用旧启动命令；其他冲突沿用原操作回执核对流程。按目录约定使用宿主路径或文件视图；新部署的 Steam 游戏文件直接存入所选实例目录，旧实例保持原布局。Linux 依清单默认（单节点优先可用 Host，多节点有 Bridge 时默认 Bridge）；没有默认时显式选 `networkMode`，不可自动改成 Host。Windows 不传 Docker 网络字段。
 4. 用 `getSteamDeploymentOperation` 的 `pathParams.operationId` 查原 `requestId`。读 `progress.phase` 及可信字节数；Linux 首装下载后可能另行校验，不能把下载完或节点任务结束当成实例已创建。`pending` / `running` / `savingInstance` 继续查，`failed` / `cancelled` 报告原因，`needsReview` 不重发。仅在 `phase: "succeeded"` 并取得 `instanceId` 后确认停止态实例已登记。
@@ -125,8 +127,8 @@
 ## 6. 启动、日志与控制台
 
 - 经用户授权后，`actOnInstancePower` 传 `pathParams.id`（面板实例编号）和 `body: {action: "start"}`。用 `getInstanceOperation` 的 `pathParams.op` 查该次电源操作，核对 `status: "completed"`，再读 `getInstance` 和当前运行的输出。区分实例运行、游戏自报就绪与外部连接可达。
-- 原生普通进程用 `getInstanceLogs`，PTY/Docker 用 `getInstanceTerminalOutput`。下页用响应 `runId` 和 `nextAfterSequence` 填 `query.runId` 和 `query.afterSeq`；序号保留为十进制字符串，不跨代续页。终端 `query.waitMs` 可在 100–4000 毫秒内等待首块；`gap` 表示曾丢失输出，空页不等于退出；仅 `complete: true` 表示已读到退出帧，PTY 缓冲可能在退出后释放。
-- `sendInstanceConsoleCommand` 只写经授权的一行，带当前 `runId`，不自行补换行。Docker/PTY 自动补回车，精确 `^c` 发送 Ctrl+C；普通原生需启用受管 stdin，设置仅在下一次启动生效，输入自动补换行。`accepted` 不是游戏执行成功，需查回显；Docker/PTY 的 `requestId` 只用于关联审计，不去重。`needsReview`、断线或超时后不自动重发。
+- 原生普通进程用 `getInstanceLogs`，PTY/Docker 用 `getInstanceTerminalOutput`。已解码正文在回执顶层 `text`，`body` 存放分页信息。下页用 `body.runId` 和 `body.nextAfterSequence` 填 `query.runId` 和 `query.afterSeq`；序号保留为十进制字符串，不跨代续页。终端 `query.waitMs` 可在 100–4000 毫秒内等待首块；`gap` 表示缓冲曾丢失输出，空页不等于退出；仅 `complete: true` 表示已读到退出帧，PTY 缓冲可能在退出后释放。
+- `sendInstanceConsoleCommand` 只写经授权的一行，带当前 `runId`，不自行补换行。Docker/PTY 自动补回车，精确 `^c` 发送 Ctrl+C；普通原生需启用受管 stdin，设置仅在下一次启动生效，输入自动补换行。Docker/PTY 若捕获到即时回显，也在顶层 `text`；优先看回显，如需续读，继续同一实例和代次的游标。`accepted` 仅表示节点接收，不是游戏执行成功；Docker/PTY 的 `requestId` 只用于关联审计，不去重。`needsReview`、断线或超时后不自动重发。
 
 ## 7. 不支持或不能推断的能力
 

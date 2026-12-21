@@ -7,7 +7,7 @@ export type DocsGuideCategory = 'usage' | 'deploy';
 
 /**
  * 面板内嵌使用指南文章索引。
- * 覆盖 GSM-Docs「使用指南」全部 13 篇文章，以及更新、REST API 与 MCP 对接文档。
+ * 覆盖 GSM-Docs「使用指南」全部 14 篇文章，以及更新、REST API 与 MCP 对接文档。
  */
 export type DocsGuideId =
   | 'deploy-overview'
@@ -23,6 +23,7 @@ export type DocsGuideId =
   | 'automation'
   | 'game-config'
   | 'panel-settings'
+  | 'ai-assistant'
   | 'node-maintenance'
   | 'update'
   | 'rest-api'
@@ -38,7 +39,7 @@ export interface DocsGuideArticle {
   summary: string;
 }
 
-/** 全部「使用指南」13 篇文章与相关部署/接口文档的有序清单 */
+/** 全部「使用指南」14 篇文章与相关部署/接口文档的有序清单 */
 export const DOCS_GUIDE_ARTICLES: readonly DocsGuideArticle[] = [
   {
     id: 'add-node',
@@ -137,6 +138,14 @@ export const DOCS_GUIDE_ARTICLES: readonly DocsGuideArticle[] = [
     summary: '面板监听、HTTPS、反向代理外部访问地址与安全访问说明',
   },
   {
+    id: 'ai-assistant',
+    title: '使用内置 AI 助手',
+    shortTitle: 'AI 助手',
+    category: 'usage',
+    path: '/docs/deploy/usage/ai-assistant/',
+    summary: '配置个人的 OpenAI 或 Anthropic 模型，通过内置助手查看实例、确认电源操作与核对回执',
+  },
+  {
     id: 'node-maintenance',
     title: '节点与面板维护',
     shortTitle: '节点维护',
@@ -178,7 +187,7 @@ export const DOCS_GUIDE_ARTICLES: readonly DocsGuideArticle[] = [
   },
 ] as const;
 
-/** 使用指南分类下的 13 篇核心文章 ID */
+/** 使用指南分类下的 14 篇核心文章 ID */
 export const USAGE_GUIDE_IDS: readonly DocsGuideId[] = DOCS_GUIDE_ARTICLES.filter(
   (item) => item.category === 'usage',
 ).map((item) => item.id);

@@ -3,6 +3,7 @@ import { Spin } from '@douyinfe/semi-ui';
 import { SessionProvider, useSession } from './auth/SessionProvider';
 import { StatusProvider } from './status/StatusProvider';
 import { AsyncTasksProvider } from './tasks/AsyncTasksProvider';
+import { AssistantProvider } from './assistant/AssistantProvider';
 import { NodeModeProvider } from './state/nodeMode/NodeModeProvider';
 import { OnboardingProvider } from './onboarding/OnboardingProvider';
 import { InitialSetupWizard } from './onboarding/InitialSetupWizard';
@@ -266,36 +267,42 @@ function SessionGate() {
     content = (
       <StatusProvider>
         <AsyncTasksProvider onNavigate={handleNavigate}>
-          <NodeModeProvider role={user.role}>
-            <OnboardingProvider role={user.role} onNavigate={handleNavigate}>
-              <AppShell
-                route={location.route}
-                transitionKey={transitionKey}
-                title={title}
-                role={user.role}
-                onNavigate={handleNavigate}
-              >
-                {renderPanelPage(location, user.role, {
-                  onOpenInstance: handleOpenInstance,
-                  onOpenNode: handleOpenNode,
-                  onOpenEnvironment: handleOpenEnvironment,
-                  onSelectNode: handleSelectNode,
-                  onInstanceDeleted: (name) => {
-                    setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
-                    navigate({ route: 'instances' });
-                  },
-                  onNavigate: handleNavigate,
-                  instanceNotice,
-                  onInstanceNoticeHandled: () => setInstanceNotice(null),
-                })}
-              </AppShell>
-              <InitialSetupWizard
-                onNavigate={handleNavigate}
-                onOpenNode={handleOpenNode}
-                onOpenEnvironment={handleOpenEnvironment}
-              />
-            </OnboardingProvider>
-          </NodeModeProvider>
+          {/* AI 助手只挂在已认证分支：登录前不渲染，退出或切换账号即卸载清空；两种用户组共用 */}
+          <AssistantProvider
+            key={`${user.username}:${user.role}`}
+            onOpenInstance={handleOpenInstance}
+          >
+            <NodeModeProvider role={user.role}>
+              <OnboardingProvider role={user.role} onNavigate={handleNavigate}>
+                <AppShell
+                  route={location.route}
+                  transitionKey={transitionKey}
+                  title={title}
+                  role={user.role}
+                  onNavigate={handleNavigate}
+                >
+                  {renderPanelPage(location, user.role, {
+                    onOpenInstance: handleOpenInstance,
+                    onOpenNode: handleOpenNode,
+                    onOpenEnvironment: handleOpenEnvironment,
+                    onSelectNode: handleSelectNode,
+                    onInstanceDeleted: (name) => {
+                      setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
+                      navigate({ route: 'instances' });
+                    },
+                    onNavigate: handleNavigate,
+                    instanceNotice,
+                    onInstanceNoticeHandled: () => setInstanceNotice(null),
+                  })}
+                </AppShell>
+                <InitialSetupWizard
+                  onNavigate={handleNavigate}
+                  onOpenNode={handleOpenNode}
+                  onOpenEnvironment={handleOpenEnvironment}
+                />
+              </OnboardingProvider>
+            </NodeModeProvider>
+          </AssistantProvider>
         </AsyncTasksProvider>
       </StatusProvider>
     );

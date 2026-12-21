@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/assistant"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/environments"
 	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
@@ -53,6 +54,7 @@ type Server struct {
 	HTTPS          bool
 	PublicOrigin   string
 	MCPTools       []string
+	Assistant      *assistant.Service
 }
 
 func (s *Server) GetHealth(c *gin.Context) {

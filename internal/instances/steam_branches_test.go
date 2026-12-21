@@ -363,7 +363,7 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 	if w.submits != 0 {
 		t.Fatalf("降级不得派发任务：%d", w.submits)
 	}
-	catalog, err := s.SteamCatalog(ctx, a, nodeID)
+	catalog, err := s.SteamCatalog(ctx, a, nodeID, "")
 	if err != nil || !catalog.Ready || catalog.SupportsBetaBranch || catalog.SupportsBranchLookup || len(catalog.Blockers) != 0 {
 		t.Fatalf("旧节点 SteamCatalog 不得被阻断：%+v err=%v", catalog, err)
 	}
@@ -385,7 +385,7 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 	if err != nil || helper.Supported || helper.Available || helper.Fallback != "manual" || helper.Reason != "unsupportedDockerHelper" || helper.Branches == nil || len(helper.Branches) != 0 {
 		t.Fatalf("旧 Docker Helper 降级字段不符：%+v err=%v", helper, err)
 	}
-	catalog, err = s.SteamCatalog(ctx, a, nodeID)
+	catalog, err = s.SteamCatalog(ctx, a, nodeID, "")
 	if err != nil || catalog.Ready || catalog.SupportsBetaBranch || catalog.SupportsBranchLookup || len(catalog.Blockers) != 1 || catalog.Blockers[0]["code"] != "steamRootLayout" {
 		t.Fatalf("旧 Docker Helper 目录能力位不符：%+v err=%v", catalog, err)
 	}
@@ -415,7 +415,7 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 	if err != nil || !cached.Cached || cached.Reason != "anonymousAppInfoDenied" || w.submits != 1 {
 		t.Fatalf("anonymousAppInfoDenied 应缓存 10 分钟：%+v err=%v submits=%d", cached, err, w.submits)
 	}
-	catalog, err = s.SteamCatalog(ctx, a, nodeID)
+	catalog, err = s.SteamCatalog(ctx, a, nodeID, "")
 	if err != nil || !catalog.Ready || !catalog.SupportsBetaBranch || !catalog.SupportsBranchLookup || catalog.BranchUnavailableReason != "" {
 		t.Fatalf("新 Linux 节点目录能力位不符：%+v err=%v", catalog, err)
 	}
@@ -432,7 +432,7 @@ func TestSteamBranchesDegradedNodesAndAnonymousDenied(t *testing.T) {
 	if err := s.db.UpdateNode(ctx, node); err != nil {
 		t.Fatal(err)
 	}
-	catalog, err = s.SteamCatalog(ctx, a, nodeID)
+	catalog, err = s.SteamCatalog(ctx, a, nodeID, "")
 	if err != nil || !catalog.Ready || !catalog.SupportsBetaBranch || !catalog.SupportsBranchLookup {
 		t.Fatalf("Windows 目录能力位异常：%+v err=%v", catalog, err)
 	}
@@ -3289,7 +3289,7 @@ func TestSteamCMCatalogPrefetch(t *testing.T) {
 		return out, nil
 	}))
 	for range 2 {
-		c, err := s.SteamCatalog(t.Context(), a, node)
+		c, err := s.SteamCatalog(t.Context(), a, node, "")
 		if err != nil || !c.Ready || !c.SupportsBranchLookup {
 			t.Fatalf("%v %+v", err, c.Blockers)
 		}

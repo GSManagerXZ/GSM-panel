@@ -52,6 +52,7 @@ type operationRecord struct {
 	ActorID                                                       int64
 	ActorName, ActorRole, SessionID                               string
 	ActorIP                                                       string
+	ViaMCP                                                        bool `json:",omitempty"`
 	Version, RemoteRevision                                       int64
 	PayloadDigest                                                 string
 	PowerBatchID                                                  string `json:",omitempty"`
@@ -83,7 +84,7 @@ func (s *Service) newOperation(a Actor, r Record, action string, automatic bool)
 	return operationRecord{
 		OperationView: OperationView{ID: operationID(), InstanceID: r.ID, Action: action, Status: opPending, CreatedAt: s.now().UTC(), Steps: []OperationStepView{}},
 		NodeID:        r.NodeID, NodeName: r.NodeName, Provider: r.Provider, RemoteID: r.RemoteID, Name: r.Name,
-		ActorID: a.User.ID, ActorName: a.User.Username, ActorRole: a.User.Role, ActorIP: a.IP, SessionID: a.SessionID,
+		ActorID: a.User.ID, ActorName: a.User.Username, ActorRole: a.User.Role, ActorIP: a.IP, SessionID: a.SessionID, ViaMCP: a.ViaMCP,
 		Version: r.Version, ExpiresAt: r.ExpiresAt, Automatic: automatic,
 	}
 }
@@ -271,7 +272,7 @@ func (s *Service) writeLifecycleAudit(ctx context.Context, op *operationRecord, 
 	if op.PowerBatchID != "" {
 		target += "/" + op.PowerBatchID
 	}
-	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID, Scheduled: op.ScheduleRunID != ""}, code, label+"："+op.NodeName+" / "+op.Name, target, outcome)
+	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID, Scheduled: op.ScheduleRunID != "", ViaMCP: op.ViaMCP}, code, label+"："+op.NodeName+" / "+op.Name, target, outcome)
 }
 
 func (s *Service) enqueueOperation(ctx context.Context, op *operationRecord) error {

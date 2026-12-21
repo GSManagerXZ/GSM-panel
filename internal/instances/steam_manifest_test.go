@@ -91,7 +91,7 @@ func TestSteamManifestConcurrentUpdateAndDeployment(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, nodeID := range nodeIDs {
-			if catalog, err := s.SteamCatalog(t.Context(), a, nodeID); err != nil || catalog.NodeID != nodeID || catalog.CatalogSHA256 != v.SHA256 || len(catalog.Games) != 1 || catalog.Games[0]["startCommand"] != "./new-server" {
+			if catalog, err := s.SteamCatalog(t.Context(), a, nodeID, ""); err != nil || catalog.NodeID != nodeID || catalog.CatalogSHA256 != v.SHA256 || len(catalog.Games) != 1 || catalog.Games[0]["startCommand"] != "./new-server" {
 				t.Fatal(mode, "节点清单未读取同一份更新后的预设", catalog, err)
 			}
 		}

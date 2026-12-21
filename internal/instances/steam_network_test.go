@@ -5,11 +5,45 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
+
+func TestSteamCatalogSearchPreservesDeploymentDefaults(t *testing.T) {
+	ctx := t.Context()
+	s, w, a, in := steamFixture(t)
+	w.c.ByMode["docker"] = instancewire.ModeCaps{WorkingDir: true, UDP: true, NetworkMode: true}
+	full, err := s.SteamCatalog(ctx, a, in.NodeID, "")
+	if err != nil || len(full.Games) <= 8 || full.HasMoreGames {
+		t.Fatal(len(full.Games), full.Blockers, err)
+	}
+	for _, search := range []string{" 幻兽帕鲁 ", "PALWORLD", "steam:Palworld", "2394010", "1623730", "帕鲁"} {
+		got, err := s.SteamCatalog(ctx, a, in.NodeID, search)
+		if err != nil || !got.Ready || got.NodeID != in.NodeID || got.CatalogSHA256 != full.CatalogSHA256 || got.HasMoreGames || len(got.Games) != 1 ||
+			got.Games[0]["marketGameId"] != "steam:Palworld" || got.Games[0]["defaultNetworkMode"] != "host" || !strings.Contains(catalogString(got.Games[0], "startCommand"), "PalServer.sh") {
+			t.Fatal(search, got.Games, got.Blockers, err)
+		}
+	}
+	if err := s.db.AddNode(ctx, store.Node{ID: "another-node", Name: "另一节点"}, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	filtered, err := s.SteamCatalog(ctx, a, in.NodeID, "幻兽帕鲁")
+	if err != nil || len(filtered.Games) != 1 || filtered.Games[0]["defaultNetworkMode"] != "bridge" {
+		t.Fatal(filtered.Games, filtered.Blockers, err)
+	}
+	if broad, err := s.SteamCatalog(ctx, a, in.NodeID, "a"); err != nil || len(broad.Games) != 8 || !broad.HasMoreGames {
+		t.Fatal(len(broad.Games), broad.HasMoreGames, err)
+	}
+	if missing, err := s.SteamCatalog(ctx, a, in.NodeID, "不存在的游戏"); err != nil || !missing.Ready || len(missing.Games) != 0 || missing.CatalogSHA256 != full.CatalogSHA256 {
+		t.Fatal(missing, err)
+	}
+	if _, err := s.SteamCatalog(ctx, a, in.NodeID, strings.Repeat("帕", 101)); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+}
 
 func TestSteamNetworkCatalogAndDeployment(t *testing.T) {
 	for _, tc := range []struct {
@@ -52,7 +86,7 @@ func TestSteamNetworkCatalogAndDeployment(t *testing.T) {
 				w.c.ByMode["pty"] = instancewire.ModeCaps{}
 				in.Directory = `C:\Games\Rust`
 			}
-			catalog, err := s.SteamCatalog(ctx, a, in.NodeID)
+			catalog, err := s.SteamCatalog(ctx, a, in.NodeID, "")
 			if err != nil || !catalog.Ready {
 				t.Fatal(catalog.Blockers, err)
 			}

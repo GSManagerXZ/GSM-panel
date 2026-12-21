@@ -40,7 +40,11 @@ func (s *Server) ListGameDeploymentTypes(c *gin.Context) {
 }
 func (s *Server) GetSteamDeploymentCatalog(c *gin.Context, p api.GetSteamDeploymentCatalogParams) {
 	if a, ok := s.instanceActor(c, true, false); ok {
-		out, err := s.Instances.SteamCatalog(c.Request.Context(), a, p.NodeId)
+		if search := c.Request.URL.Query()["search"]; len(search) > 1 {
+			writeError(c, http.StatusBadRequest, "Steam 游戏搜索只能提供一个关键词")
+			return
+		}
+		out, err := s.Instances.SteamCatalog(c.Request.Context(), a, p.NodeId, steamOptionalString(p.Search))
 		s.instanceResponse(c, 200, out, err)
 	}
 }

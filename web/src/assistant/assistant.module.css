@@ -1,0 +1,1698 @@
+/* 内置 AI 助手：只使用 Semi 设计变量，不另建主题，不写全局选择器。 */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- 入口按钮与浮动面板 ---------- */
+
+.fabWrap {
+  position: fixed;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 930;
+}
+
+.fab {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  box-shadow: var(--semi-shadow-elevated);
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.fab:hover {
+  box-shadow: var(--semi-shadow-elevated);
+  transform: translateY(-1px);
+}
+
+.fab:active {
+  transform: translateY(0);
+}
+
+.panel {
+  position: fixed;
+  right: 20px;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  z-index: 920;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 24px));
+  height: min(620px, calc(100vh - 104px));
+  height: min(620px, calc(100dvh - 104px));
+  max-height: calc(100vh - 104px);
+  max-height: calc(100dvh - 104px);
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  background-color: var(--semi-color-bg-1);
+  box-shadow: var(--semi-shadow-elevated);
+  animation: assistantEnter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes assistantEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 48px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.headerMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.headerIcon {
+  flex: none;
+  color: var(--semi-color-primary);
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--semi-color-text-0);
+  white-space: nowrap;
+}
+
+.headerActions {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.headerActionLabel {
+  white-space: nowrap;
+}
+
+/* 使用指南入口复用项目 DocsGuideButton；标题区空间不足时由 header 换行收纳，不挤出面板 */
+.headerActions .headerGuideBtn {
+  flex: none;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- 读取与错误占位 ---------- */
+
+.loadingBody,
+.stateBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 16px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.skeletonInner {
+  padding-top: 2px;
+}
+
+.stateActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+/* ---------- 配置表单 ---------- */
+
+.settingsForm {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.settingsScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 16px 14px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.settingsIntro {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--semi-color-text-0);
+}
+
+.bodyText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--semi-color-text-1);
+}
+
+.privacyNote {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.privacyIcon {
+  flex: none;
+  margin-top: 4px;
+  color: var(--semi-color-text-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--semi-color-text-0);
+}
+
+.fieldError {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--semi-color-danger);
+  overflow-wrap: anywhere;
+}
+
+.fieldHelp {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+}
+
+.defaultUrlLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin-top: 2px;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.formFooter {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.saveHint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- 对话视图 ---------- */
+
+.chat {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.chatBanner {
+  flex: none;
+  padding: 10px 12px 0;
+  background-color: var(--semi-color-bg-1);
+}
+
+.transcript {
+  flex: 1 1 auto;
+  min-height: 72px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 14px 12px;
+  background-color: var(--semi-color-bg-0);
+}
+
+/* 记录内容整体作为滚动区里不可压缩的一列：条目与工具组保持自然高度，由外层按真实 scrollHeight 滚动 */
+.transcriptContent {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.transcriptContent > * {
+  flex: none;
+}
+
+.transcript:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 4px;
+}
+
+.welcomeTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--semi-color-text-0);
+}
+
+.welcomeText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--semi-color-text-1);
+}
+
+.entryUser {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.userBubble {
+  margin: 0;
+  max-width: 86%;
+  padding: 8px 11px;
+  border-radius: 12px 12px 4px 12px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.entryAssistant {
+  display: flex;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.assistantBubble {
+  margin: 0;
+  max-width: 94%;
+  min-width: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px 12px 12px 4px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  line-height: 1.7;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ---------- 模型回复的安全 Markdown ---------- */
+
+.md {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.mdParagraph {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mdH1,
+.mdH2,
+.mdH3,
+.mdH4,
+.mdH5,
+.mdH6 {
+  margin: 12px 0 6px;
+  color: var(--semi-color-text-0);
+  font-weight: 650;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mdH1 {
+  font-size: 16px;
+}
+
+.mdH2 {
+  font-size: 15px;
+}
+
+.mdH3,
+.mdH4,
+.mdH5,
+.mdH6 {
+  font-size: 14px;
+}
+
+.mdList {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+
+.mdList > li {
+  margin: 2px 0;
+}
+
+.mdList .mdParagraph {
+  margin-bottom: 4px;
+}
+
+.mdTaskItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  list-style: none;
+  margin-left: -16px;
+}
+
+.mdTaskCheckbox {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 4px 0 0;
+  accent-color: var(--semi-color-primary);
+}
+
+.mdTaskContent {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mdInlineCode {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background-color: var(--semi-color-fill-1);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mdCodeBlock {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background-color: var(--semi-color-fill-1);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  tab-size: 2;
+  overscroll-behavior: contain;
+}
+
+.mdCodeBlock:focus-visible,
+.mdTableWrap:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.mdBlockquote {
+  margin: 6px 0 8px;
+  padding: 1px 0 1px 10px;
+  border-left: 2px solid var(--semi-color-border);
+  color: var(--semi-color-text-1);
+}
+
+.mdBlockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.mdTableWrap {
+  margin: 4px 0 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background-color: var(--semi-color-bg-1);
+  overscroll-behavior: contain;
+}
+
+.mdTable {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.mdTable th,
+.mdTable td {
+  max-width: 280px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--semi-color-border);
+  color: var(--semi-color-text-0);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mdTable th {
+  background-color: var(--semi-color-fill-0);
+  font-weight: 600;
+}
+
+.mdTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.mdHr {
+  margin: 10px 0;
+  border: none;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+/* ---------- 连续工具组（可折叠，紧随模型中间文字的实际位置）与结构化实例入口 ---------- */
+
+.toolProgress {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-width: 94%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.toolProgressHeading {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: inherit;
+}
+
+.toolProgressToggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background-color: transparent;
+  color: var(--semi-color-text-0);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolProgressToggle:hover {
+  background-color: var(--semi-color-fill-0);
+}
+
+.toolProgressToggle:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+.toolToggleIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--semi-color-text-2);
+}
+
+.toolStatusIcon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.toolIconRunning {
+  color: var(--semi-color-primary);
+}
+
+.toolIconRetry,
+.toolIconWaiting {
+  color: var(--semi-color-warning);
+}
+
+.toolIconSuccess {
+  color: var(--semi-color-success);
+}
+
+.toolIconError {
+  color: var(--semi-color-danger);
+}
+
+.toolIconRejected {
+  color: var(--semi-color-warning);
+}
+
+.toolIconNeutral {
+  color: var(--semi-color-text-2);
+}
+
+.toolProgressMain {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.toolProgressTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toolProgressTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.toolProgressCount {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.toolRetryNote {
+  margin: 0;
+  padding: 0 8px 6px 40px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.toolDetails {
+  padding: 4px 8px 6px;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-fill-0);
+}
+
+.toolDetails[hidden] {
+  display: none;
+}
+
+.toolList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toolItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.toolIcon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--semi-color-text-2);
+}
+
+.toolName {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.toolTitle {
+  color: var(--semi-color-text-0);
+}
+
+.toolRawName {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.toolStatus {
+  flex: none;
+  white-space: nowrap;
+}
+
+.entryLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 94%;
+  min-width: 0;
+}
+
+.linkButton {
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  white-space: normal;
+  text-align: left;
+}
+
+.linkButton :global(.semi-button-content) {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}
+
+.linkText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}
+
+.linkLabel {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.linkNode {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.linkMeta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 400;
+}
+
+.linkId {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.linkStatic {
+  font-size: 12.5px;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.entryNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.entryNotice p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.noticeIcon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--semi-color-text-2);
+}
+
+.pendingRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 2px 0;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+}
+
+.pendingIcon {
+  color: var(--semi-color-primary);
+}
+
+/* ---------- 交互卡片（输入 / 单选 / 多选） ---------- */
+
+.interactionAnchor {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 58%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px 12px;
+  background-color: var(--semi-color-bg-0);
+  outline: none;
+  scroll-padding-block: 12px;
+}
+
+.interactionAnchor:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+/* 待交互时把可用高度优先让给审批/提问区：记录区让出空间，交互区按内容取高，小窗最多占 58%（全屏 78%），超出部分在自身内滚动。
+   较矮窗口下记录区可收缩到 0，交互区在自身比例上限内取得可用高度；问题处理完后记录区恢复原布局与滚动跟随。 */
+.chatWithInteraction .transcript {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.interactionCard {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-primary) 36%, var(--semi-color-border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 28%, var(--semi-color-bg-1));
+}
+
+.interactionKind {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--semi-color-primary);
+}
+
+.interactionPrompt {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.65;
+  color: var(--semi-color-text-0);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.interactionTextArea {
+  width: 100%;
+}
+
+.optionGroup {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  row-gap: 8px;
+}
+
+.optionItem {
+  margin: 0;
+  align-items: flex-start;
+}
+
+.optionItem :global(.semi-radio-addon),
+.optionItem :global(.semi-checkbox-addon) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.emptyOptions {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--semi-color-text-2);
+}
+
+.cardActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- 高风险审批独立区 ---------- */
+
+.riskZone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-danger) 45%, var(--semi-color-border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 55%, var(--semi-color-bg-1));
+}
+
+.riskHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.riskIcon {
+  flex: none;
+  color: var(--semi-color-danger);
+}
+
+.riskTitle {
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.riskHint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.riskSection {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.riskLabel {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+}
+
+.riskPrompt {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 78%, transparent);
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.riskFacts {
+  margin: 0;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-danger) 30%, var(--semi-color-border));
+  border-radius: 8px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.riskFact {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  margin: 0;
+}
+
+.riskFact dt {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.65;
+  color: var(--semi-color-text-2);
+}
+
+.riskFact dd {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.65;
+  color: var(--semi-color-text-0);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* 审批动作位于全部详情之后的正常文档流：不再吸底覆盖正在阅读的字段；长内容随审批区整体滚动，Tab 到按钮时由滚动区滚入视野 */
+.riskActions {
+  flex: none;
+  padding-top: 2px;
+}
+
+/* 参数预览随审批区整体展开并滚动：长行折行、保留换行与缩进，不设内部高度上限或嵌套滚动，触屏与键盘都可读全 */
+.riskDetails {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-danger) 30%, var(--semi-color-border));
+  border-radius: 8px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  tab-size: 2;
+}
+
+.riskIncomplete {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--semi-color-text-0);
+}
+
+.riskStatus,
+.riskStatusLocked {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.riskStatus {
+  color: var(--semi-color-text-2);
+}
+
+.riskStatusLocked {
+  color: var(--semi-color-text-0);
+  font-weight: 600;
+}
+
+/* ---------- 活跃会话的任务等待状态（不写入时间线条目） ---------- */
+
+.taskWaitBar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-primary) 30%, var(--semi-color-border));
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 24%, var(--semi-color-bg-1));
+}
+
+.taskWaitHead {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.taskWaitIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--semi-color-primary);
+}
+
+.taskWaitTag {
+  flex: none;
+}
+
+.taskWaitTitle {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.taskWaitProgress {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--semi-color-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.taskWaitMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.taskWaitId {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.taskWaitHint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ---------- 失败恢复区与输入区 ---------- */
+
+.recoveryBox {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 42%;
+  overflow-y: auto;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-danger) 38%, var(--semi-color-border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 42%, var(--semi-color-bg-1));
+}
+
+.recoveryHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--semi-color-text-0);
+}
+
+.recoveryIcon {
+  flex: none;
+  color: var(--semi-color-danger);
+}
+
+.recoveryReason {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--semi-color-text-0);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.recoveryGuide {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--semi-color-text-1);
+}
+
+.recoveryActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.composerArea {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.stopBtn {
+  flex: none;
+}
+
+.stopNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.stopNoticeIcon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--semi-color-text-2);
+}
+
+.composerForm {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.composerInput {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sendBtn {
+  flex: none;
+}
+
+.privacyHint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--semi-color-text-2);
+}
+
+/* ---------- 历史对话（只读列表与详情） ---------- */
+
+.historyView,
+.historyDetail {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.historyScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.historyToolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.historyIntro {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--semi-color-text-1);
+}
+
+.historyStatus {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background-color: var(--semi-color-success-light-default);
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.historySkeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.historySkeletonCard {
+  padding: 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.historyEmpty {
+  padding: 26px 8px;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.historyItem {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding-right: 4px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.historyItem:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 40%, var(--semi-color-border));
+}
+
+.historyOpen {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 6px 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.historyOpen:hover {
+  background-color: var(--semi-color-fill-0);
+}
+
+.historyOpen:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: -2px;
+}
+
+.historyItemTitle {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.historyItemTime {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.historyDelete {
+  flex: none;
+}
+
+.historyDetailHead {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.historyDetailToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.historyDetailTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.5;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.historyDetailMeta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.readOnlyNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--semi-color-text-1);
+}
+
+.readOnlyIcon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--semi-color-text-2);
+}
+
+.historyState {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.historyScroll .historyState {
+  padding: 6px 0 0;
+  background-color: transparent;
+}
+
+.historyDetailBanner {
+  flex: none;
+  padding: 10px 12px 0;
+  background-color: var(--semi-color-bg-0);
+}
+
+.historyHelp {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--semi-color-text-2);
+}
+
+.deleteBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deleteText {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.deleteWarning {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background-color: var(--semi-color-warning-light-default);
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ---------- 响应式 ---------- */
+
+@media (max-width: 640px) {
+  .fabWrap {
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .panel {
+    left: 8px;
+    right: 8px;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    height: min(76vh, 640px);
+    height: min(76dvh, 640px);
+    max-height: calc(100vh - 84px);
+    max-height: calc(100dvh - 84px);
+    border-radius: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .headerBtnLabel {
+    display: none;
+  }
+
+  .header {
+    gap: 4px;
+    padding-left: 12px;
+    padding-right: 6px;
+  }
+
+  .headerActions .headerGuideBtn {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
+@media (max-height: 520px) {
+  .panel {
+    height: calc(100vh - 88px);
+    height: calc(100dvh - 88px);
+    max-height: none;
+  }
+
+  .privacyHint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+
+  .fab {
+    transition: none;
+  }
+
+  .fab:hover {
+    transform: none;
+  }
+}
+
+/* ---------- 助手全屏：仍是同一条面板与同一份对话状态，覆盖视口并收窄阅读宽度 ---------- */
+
+.panel.panelFullscreen {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  height: auto;
+  max-height: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border: none;
+  border-radius: 0;
+  z-index: 950;
+  animation: none;
+}
+
+.panelFullscreen .header,
+.panelFullscreen .chatBanner,
+.panelFullscreen .composerArea,
+.panelFullscreen .formFooter,
+.panelFullscreen .historyDetailHead,
+.panelFullscreen .historyDetailBanner {
+  padding-left: max(16px, calc((100% - 920px) / 2));
+  padding-right: max(16px, calc((100% - 920px) / 2));
+}
+
+.panelFullscreen .transcript,
+.panelFullscreen .historyScroll,
+.panelFullscreen .historyState,
+.panelFullscreen .settingsScroll,
+.panelFullscreen .loadingBody,
+.panelFullscreen .stateBody,
+.panelFullscreen .interactionAnchor {
+  padding-left: max(16px, calc((100% - 920px) / 2));
+  padding-right: max(16px, calc((100% - 920px) / 2));
+}
+
+.panelFullscreen .interactionAnchor {
+  padding-bottom: 16px;
+}
+
+.panelFullscreen .recoveryBox,
+.panelFullscreen .taskWaitBar {
+  margin-left: max(16px, calc((100% - 920px) / 2));
+  margin-right: max(16px, calc((100% - 920px) / 2));
+}
+
+/* 全屏时给审批/交互区更多可见高度；标题、提醒、事实、参数与决定按钮都在同一滚动区内按顺序完整可达 */
+.panelFullscreen .chatWithInteraction .interactionAnchor {
+  max-height: 78%;
+}

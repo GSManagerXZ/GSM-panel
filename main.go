@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/cipher"
 	"crypto/tls"
 	"embed"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
+	"github.com/GSManagerXZ/GSM-panel/internal/assistant"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	"github.com/GSManagerXZ/GSM-panel/internal/config"
 	"github.com/GSManagerXZ/GSM-panel/internal/environments"
@@ -223,7 +225,11 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		defer func() { stop(); <-applicationDone }()
 	}
 	gin.SetMode(gin.ReleaseMode)
-	router, err := newPanelRouter(app, static, cfg.TrustedProxies)
+	vault, err := assistant.OpenVault(filepath.Join(cfg.DataDir, "assistant-seal.key"))
+	if err != nil {
+		logger.Warn("AI 助手的密钥存储不可用，其他面板功能不受影响", "error", err)
+	}
+	router, err := newPanelRouterWithAssistant(app, static, cfg.TrustedProxies, vault, assistant.NewProvider())
 	if err != nil {
 		return err
 	}
@@ -280,6 +286,10 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 }
 
 func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.Engine, error) {
+	return newPanelRouterWithAssistant(app, static, proxies, nil, nil)
+}
+
+func newPanelRouterWithAssistant(app *server.Server, static fs.FS, proxies []string, vault cipher.AEAD, model assistant.Model) (*gin.Engine, error) {
 	router := gin.New()
 	router.RemoteIPHeaders = []string{"X-Forwarded-For"}
 	if err := router.SetTrustedProxies(proxies); err != nil {
@@ -324,6 +334,13 @@ func newPanelRouter(app *server.Server, static fs.FS, proxies []string) (*gin.En
 		MaxRequestBodyBytes:          1 << 20,
 		PropagateRequestCancellation: true,
 	})
+	if vault != nil {
+		panelTools, err := assistantToolDefinitions()
+		if err != nil {
+			return nil, err
+		}
+		app.Assistant = assistant.New(app.Store, vault, model, assistantMCPBridge(app.Store, mcpHandler), panelTools, assistantMCPSkill)
+	}
 	protectedMCP := apiKeyHandler(app, mcpHandler)
 	serveMCP := func(c *gin.Context) {
 		ctx := context.WithValue(c.Request.Context(), mcpIPKey{}, c.ClientIP())

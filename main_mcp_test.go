@@ -202,6 +202,9 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 	if !member(catalogQuery["required"], "nodeId") {
 		t.Fatalf("getSteamDeploymentCatalog 的 query.required 应包含 nodeId：%v", catalogQuery["required"])
 	}
+	if search := property(t, property(t, catalogQuery, "properties"), "search"); search["type"] != "string" || search["maxLength"] != float64(100) || member(catalogQuery["required"], "search") {
+		t.Fatal("公共 MCP 的游戏关键词必须可选并有长度上限", search)
+	}
 
 	deleteAccount := schemaOf(t, "deleteSteamAccount")
 	if fmt.Sprint(deleteAccount["required"]) != "[pathParams query]" {

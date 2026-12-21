@@ -60,6 +60,20 @@ func bindPower(op *operationRecord, r Record, p instancewire.Snapshot) {
 }
 
 func (s *Service) Power(ctx context.Context, a Actor, id, action string) (OperationView, error) {
+	return s.power(ctx, a, id, action, nil)
+}
+
+type PowerTarget struct {
+	NodeID, RunID     string
+	Version, Revision int64
+}
+
+// PowerConfirmed 在原实例锁下，核对人工看到的目标和最新的规划结果。
+func (s *Service) PowerConfirmed(ctx context.Context, a Actor, id, action string, target PowerTarget) (OperationView, error) {
+	return s.power(ctx, a, id, action, &target)
+}
+
+func (s *Service) power(ctx context.Context, a Actor, id, action string, target *PowerTarget) (OperationView, error) {
 	if !isPower(action) {
 		return OperationView{}, fmt.Errorf("%w：不支持此电源动作", ErrInvalid)
 	}
@@ -68,10 +82,20 @@ func (s *Service) Power(ctx context.Context, a Actor, id, action string) (Operat
 	if err != nil {
 		return OperationView{}, err
 	}
-	if action == "forceStop" {
-		return s.forcePower(ctx, a, r)
+	if target != nil && (target.NodeID != r.NodeID || target.Version != r.Version) {
+		return OperationView{}, fmt.Errorf("%w：实例节点或配置版本已变化，未提交电源操作", ErrConflict)
 	}
-	return s.queuePower(ctx, a, r, action, false)
+	if action == "forceStop" {
+		return s.forcePower(ctx, a, r, target)
+	}
+	op, err := s.planPower(ctx, a, r, action, false)
+	if err != nil {
+		return OperationView{}, err
+	}
+	if target != nil && (target.RunID != op.RunID || target.Revision != op.RemoteRevision) {
+		return OperationView{}, fmt.Errorf("%w：实例运行代次或节点配置已变化，未提交电源操作", ErrConflict)
+	}
+	return s.acceptOperation(ctx, a, r, op)
 }
 
 // 调用方已持有实例锁；只有得到可信的保存回执才可调用。
@@ -207,10 +231,13 @@ func (s *Service) planForcePower(ctx context.Context, a Actor, r Record) (operat
 	return op, nil
 }
 
-func (s *Service) forcePower(ctx context.Context, a Actor, r Record) (OperationView, error) {
+func (s *Service) forcePower(ctx context.Context, a Actor, r Record, target *PowerTarget) (OperationView, error) {
 	op, err := s.planForcePower(ctx, a, r)
 	if err != nil {
 		return OperationView{}, err
+	}
+	if target != nil && (target.RunID != op.RunID || target.Revision != op.RemoteRevision) {
+		return OperationView{}, fmt.Errorf("%w：实例运行代次或节点配置已变化，未提交立即终止", ErrConflict)
 	}
 	if err := a.check(false); err != nil {
 		return OperationView{}, err

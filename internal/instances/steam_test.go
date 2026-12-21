@@ -212,7 +212,7 @@ func TestSteamDeployRecoveryAndMaintenance(t *testing.T) {
 	if err := s.ConfigureSteamCatalog(dataDir); err == nil {
 		t.Fatal("现有预设文件无效时必须报告错误")
 	}
-	if _, err := s.SteamCatalog(ctx, a, req.NodeID); !errors.Is(err, ErrInvalid) {
+	if _, err := s.SteamCatalog(ctx, a, req.NodeID, ""); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("新部署目录必须报告无效预设：%v", err)
 	}
 	newDeploy := req
@@ -514,7 +514,7 @@ func TestSteamPlatformPreflight(t *testing.T) {
 	ctx := t.Context()
 	check := func(ready bool, count int, code string) {
 		t.Helper()
-		v, e := s.SteamCatalog(ctx, a, in.NodeID)
+		v, e := s.SteamCatalog(ctx, a, in.NodeID, "")
 		if e != nil || v.Ready != ready || len(v.Games) != count || !ready && (len(v.Blockers) == 0 || v.Blockers[0]["code"] != code) {
 			t.Fatal(v, e)
 		}
@@ -522,7 +522,7 @@ func TestSteamPlatformPreflight(t *testing.T) {
 	check(true, 46, "")
 	w.c.Images = []string{steamImage + "-wrong"}
 	check(false, 0, "imageMissing")
-	if missing, e := s.SteamCatalog(ctx, a, in.NodeID); e != nil ||
+	if missing, e := s.SteamCatalog(ctx, a, in.NodeID, ""); e != nil ||
 		len(missing.Blockers) == 0 || !strings.Contains(missing.Blockers[0]["message"], "环境管理") {
 		t.Fatal("缺镜像应引导前往当前节点的环境管理", missing, e)
 	}
@@ -734,7 +734,7 @@ func TestSteamNonRootDeploymentUsesSharedImageAndKeepsEditedCommand(t *testing.T
 	}
 
 	w.c.Images = []string{strings.TrimPrefix(steamImage, "docker.io/")}
-	c, err := s.SteamCatalog(ctx, a, req.NodeID)
+	c, err := s.SteamCatalog(ctx, a, req.NodeID, "")
 	if err != nil || !c.Ready {
 		t.Fatal(c, err)
 	}
@@ -1055,7 +1055,7 @@ func TestLinuxSteamAndInstanceDefaultsFollowAuthorizedRoot(t *testing.T) {
 		if err != nil || options.BasePath != root || options.HostBasePath != root || options.DirectoryGeneration != w.c.DirectoryGeneration || options.SuggestedPath != root+"/"+options.RequestID || options.SuggestedFilePath != "/"+options.RequestID {
 			t.Fatal("实例默认目录未跟随授权根", options, err)
 		}
-		catalog, err := s.SteamCatalog(t.Context(), actor, req.NodeID)
+		catalog, err := s.SteamCatalog(t.Context(), actor, req.NodeID, "")
 		if err != nil || catalog.BasePath != root {
 			t.Fatal("Steam 默认目录未跟随授权根", catalog.BasePath, err)
 		}
