@@ -1,39 +1,535 @@
+/* Minecraft 存档管理弹窗与备份上限设置样式（仅使用 Semi 语义变量，兼容浅色/深色主题） */
+
+.modalTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .panel {
-  display: grid;
-  gap: 16px;
-  max-height: 70vh;
-  overflow: auto;
-  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
   color: var(--semi-color-text-0);
 }
+
+.dialogFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  width: 100%;
+}
+
+.footerMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.footerActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* 加载骨架与空态 */
+
+.loadingBox {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.emptyWrap {
+  padding: 20px 12px;
+}
+
+/* 当前世界与主操作卡 */
+
+.worldCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.worldHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.worldIdentity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.worldIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+  flex: none;
+}
+
+.worldTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+  line-height: 1.35;
+}
+
+.worldTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 三列运行事实条 */
+
+.factGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.factCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-border) 80%, transparent);
+  border-radius: 8px;
+  background-color: var(--semi-color-bg-0);
+}
+
+.factLabel {
+  font-size: 11.5px;
+  color: var(--semi-color-text-2);
+  line-height: 1.35;
+}
+
+.factValue {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--semi-color-text-0);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.factSub {
+  font-size: 11.5px;
+  color: var(--semi-color-text-2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.quotaHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.quotaBar {
+  width: 100%;
+  margin-top: 2px;
+}
+
+/* 备份 / 导出 / 导入统一操作条 */
+
+.actionBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.modeSelect {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.actionButtons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hiddenFileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.uploadProgressBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-primary) 28%, var(--semi-color-border));
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 45%, var(--semi-color-bg-1));
+}
+
+.uploadProgressLabel {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--semi-color-text-0);
+}
+
+/* 备份上限：弹窗内紧凑条 + 设置页卡片 */
+
+.settingsCard {
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.limitBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.limitInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.limitTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.limitTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+}
+
+.limitControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
+.limitInput {
+  width: 116px;
+}
+
+.limitStatus {
+  font-size: 12px;
+  color: var(--semi-color-success);
+}
+
+.limitStatusError {
+  font-size: 12px;
+  color: var(--semi-color-danger);
+}
+
+/* 置顶进行中 / 待处理操作条 */
+
+.liveOpSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-primary) 28%, var(--semi-color-border));
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--semi-color-primary-light-default) 32%, var(--semi-color-bg-1));
+}
+
+.liveOpHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+}
+
+/* 标签页与列表 */
+
+.tabs {
+  min-width: 0;
+}
+
+.tabLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scrollList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 38vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 2px 2px;
+}
+
+/* 存档卡片 */
+
+.saveCard {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.saveCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 32%, var(--semi-color-border));
+}
+
+.saveMain {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.saveTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.saveName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+}
+
+.saveMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.saveNote {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+}
+
+.saveActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+  align-self: center;
+}
+
+/* 操作记录卡片 */
+
+.opCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 9px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.opHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.opSummary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 260px;
+  font-size: 13px;
+  color: var(--semi-color-text-0);
+}
+
+.opMessage {
+  font-size: 12.5px;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+}
+
+.opActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 通用辅助样式与子弹窗表单 */
+
 .row {
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
-.item {
-  display: grid;
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--semi-color-border);
-  border-radius: 10px;
-  overflow-wrap: anywhere;
-}
+
 .meta {
   color: var(--semi-color-text-2);
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: 12.5px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.title {
-  font-size: 16px;
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.idChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 5px;
+  background-color: var(--semi-color-fill-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--semi-color-text-2);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.subModalStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--semi-color-text-0);
+}
+
+.previewFacts {
   margin: 0;
-  font-weight: 600;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 9px;
+  background-color: var(--semi-color-fill-0);
+  font-size: 13px;
 }
-.warn {
-  color: var(--semi-color-warning);
+
+.previewFacts dt {
+  margin: 0;
+  color: var(--semi-color-text-2);
 }
-.error {
-  color: var(--semi-color-danger);
+
+.previewFacts dd {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saveCard {
+    transition: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .factGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .saveActions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .limitControls {
+    width: 100%;
+  }
 }

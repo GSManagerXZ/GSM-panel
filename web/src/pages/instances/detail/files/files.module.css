@@ -1483,7 +1483,21 @@
   overflow-wrap: anywhere;
 }
 
-/* 批量与上传弹窗内的清单 */
+/* 批量与上传弹窗内的清单与核对视图 */
+
+.modalTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dialogBodyStack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
 
 .dialogFooter {
   display: flex;
@@ -1491,17 +1505,36 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  width: 100%;
+}
+
+.dialogFooterSpread {
+  justify-content: space-between;
+}
+
+.dialogFooterMeta {
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+  margin-right: auto;
+}
+
+.dialogFooterActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .entryList {
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 46vh;
+  max-height: 44vh;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--semi-color-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background-color: var(--semi-color-bg-1);
 }
 
@@ -1511,7 +1544,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--semi-color-border) 65%, transparent);
 }
 
@@ -1521,16 +1554,29 @@
   border-bottom: none;
 }
 
-.conflictRow,
-.resultRow {
+.entryRow:hover,
+.conflictRow:hover,
+.resultRow:hover {
+  background-color: color-mix(in srgb, var(--semi-color-fill-0) 65%, transparent);
+}
+
+.conflictRow {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 6px 10px;
 }
 
 .resultRow {
-  align-items: flex-start;
+  align-items: stretch;
   flex-direction: column;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 5px;
+}
+
+.resultRow > .conflictMain {
+  flex: none;
+  width: 100%;
 }
 
 .conflictMain {
@@ -1538,8 +1584,20 @@
   align-items: center;
   flex: 1 1 220px;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
+}
+
+.entryIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--semi-color-text-2);
+  flex: none;
+}
+
+.entryIconFolder {
+  color: var(--semi-color-warning);
 }
 
 .entryKind {
@@ -1553,6 +1611,8 @@
   flex: 1 1 auto;
   min-width: 0;
   font-size: 12.5px;
+  font-weight: 500;
+  color: var(--semi-color-text-0);
   overflow-wrap: anywhere;
 }
 
@@ -1572,20 +1632,32 @@
 }
 
 .resultMessage {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--semi-color-text-2);
   overflow-wrap: anywhere;
 }
 
-/* 上传进度：整批与单文件共用 Semi Progress，文案不依赖颜色单独表达状态 */
+.resultMessageWarn {
+  color: var(--semi-color-warning);
+}
 
-.uploadProgressPanel {
+.resultMessageDanger {
+  color: var(--semi-color-danger);
+}
+
+/* 上传进度与核对弹窗：结构化概览卡、统计胶囊、说明条与票据核对条 */
+
+.uploadHeroCard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background-color: var(--semi-color-bg-1);
 }
 
 .uploadProgressHead {
@@ -1593,30 +1665,41 @@
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 8px 12px;
   min-width: 0;
 }
 
 .uploadProgressTags {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
-  font-size: 13px;
-  color: var(--semi-color-text-1);
+  flex: 1 1 240px;
 }
 
 .uploadProgressDetail {
-  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+  line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.uploadProgressSubMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--semi-color-text-2);
 }
 
 .uploadProgressPercent {
   flex: none;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
   color: var(--semi-color-text-0);
   font-variant-numeric: tabular-nums;
 }
@@ -1628,47 +1711,190 @@
 .uploadProgressText {
   margin: 0;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--semi-color-text-1);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
-.uploadProgressCounts {
-  margin: 0;
+.uploadStatRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.uploadStatPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 999px;
+  background-color: var(--semi-color-bg-0);
   font-size: 12px;
   line-height: 1.5;
-  color: var(--semi-color-text-2);
-  overflow-wrap: anywhere;
+  color: var(--semi-color-text-1);
   font-variant-numeric: tabular-nums;
 }
 
+.uploadStatPillSuccess {
+  border-color: color-mix(in srgb, var(--semi-color-success) 35%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-success-light-default) 55%, var(--semi-color-bg-0));
+  color: var(--semi-color-success);
+}
+
+.uploadStatPillWarn {
+  border-color: color-mix(in srgb, var(--semi-color-warning) 40%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-warning-light-default) 55%, var(--semi-color-bg-0));
+  color: var(--semi-color-warning);
+}
+
+.uploadStatPillDanger {
+  border-color: color-mix(in srgb, var(--semi-color-danger) 40%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-danger-light-default) 55%, var(--semi-color-bg-0));
+  color: var(--semi-color-danger);
+}
+
+.uploadMetaStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--semi-color-border) 75%, transparent);
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+}
+
+.idChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background-color: var(--semi-color-fill-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--semi-color-text-1);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.copyNotice {
+  font-size: 11.5px;
+  color: var(--semi-color-success);
+}
+
+.uploadNoticeStrip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-border) 85%, transparent);
+  border-radius: 9px;
+  background-color: var(--semi-color-fill-0);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--semi-color-text-2);
+}
+
+.uploadNoticeIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--semi-color-text-2);
+}
+
+.uploadNoticeLines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.listSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.listSectionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+}
+
+.filterPills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .progressList {
-  max-height: 34vh;
+  max-height: 36vh;
 }
 
 .itemProgressRow {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 6px 12px;
   width: 100%;
   min-width: 0;
 }
 
 .itemProgress {
-  flex: 1 1 160px;
+  flex: 1 1 180px;
   min-width: 120px;
-  max-width: 320px;
 }
 
 .itemProgressText {
+  flex: none;
   min-width: 0;
   font-size: 12px;
   line-height: 1.5;
   color: var(--semi-color-text-2);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+
+.ticketStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background-color: var(--semi-color-fill-0);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--semi-color-text-2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.applyRestBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 9px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.emptyBox {
+  padding: 20px 12px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-bg-1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1688,9 +1914,9 @@
 }
 
 .noteList {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   padding-left: 18px;
-  max-height: 24vh;
+  max-height: 22vh;
   overflow-y: auto;
   font-size: 12px;
   line-height: 1.6;

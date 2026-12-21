@@ -727,6 +727,19 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
                 游戏配置
               </Button>
             ) : null}
+            {instance.minecraftSaveEdition ? (
+              <Button
+                theme="borderless"
+                icon={<IconHistory />}
+                className={styles.railAction}
+                aria-haspopup="dialog"
+                aria-expanded={savesOpen}
+                disabled={extras.deleting}
+                onClick={() => setSavesOpen(true)}
+              >
+                存档管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+              </Button>
+            ) : null}
           </nav>
 
           <div className={styles.railActions}>
@@ -769,12 +782,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             >
               定时任务 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
-            {instance.minecraftSaveEdition && (
-              <Button theme="borderless" icon={<IconHistory />} className={styles.railAction}
-                aria-haspopup="dialog" aria-expanded={savesOpen} disabled={extras.deleting} onClick={() => setSavesOpen(true)}>
-                存档管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
-              </Button>
-            )}
             {!isAdmin && modsAction}
           </div>
           {isAdmin ? (
@@ -1330,9 +1337,10 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         </div>
       </div>
 
+      {/* 与同级存档窗口的 key 必须不同：重复会让 React 丢失挂载记录，关闭后残留不可交互的旧窗口。 */}
       {filesOpen ? (
         <FilesDialog
-          key={instance.id}
+          key={`files-${instance.id}`}
           instanceId={instance.id}
           instanceName={instance.name}
           focusSignal={filesFocusSignal}
@@ -1349,10 +1357,21 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         onSaved={reload}
       />
 
-      {savesOpen && instance.minecraftSaveEdition && (
-        <SavesDialog key={instance.id} id={instance.id} edition={instance.minecraftSaveEdition} admin={isAdmin}
-          close={() => setSavesOpen(false)} schedule={() => {setSavesOpen(false); setBackupDraft(true); setSchedulesOpen(true);}} />
-      )}
+      {instance.minecraftSaveEdition ? (
+        <SavesDialog
+          key={`saves-${instance.id}`}
+          visible={savesOpen}
+          id={instance.id}
+          edition={instance.minecraftSaveEdition}
+          admin={isAdmin}
+          close={() => setSavesOpen(false)}
+          schedule={() => {
+            setSavesOpen(false);
+            setBackupDraft(true);
+            setSchedulesOpen(true);
+          }}
+        />
+      ) : null}
       <SchedulesDialog
         backupDraft={backupDraft}
         edition={instance.minecraftSaveEdition}
