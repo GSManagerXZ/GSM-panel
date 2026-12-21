@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -243,6 +244,7 @@ func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version
 		return FilePage{}, catalogInvalid("请提供实例内的相对目录及有效分页游标")
 	}
 	defer s.lock(id)()
+	ctx, checkNode := nodes.WithFileAccess(ctx)
 	r, bound, err := s.fileRoot(ctx, a, id)
 	if err != nil {
 		return FilePage{}, err
@@ -261,6 +263,9 @@ func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version
 		return FilePage{}, err
 	}
 	if err := s.CheckAccess(ctx, a, id); err != nil {
+		return FilePage{}, err
+	}
+	if err := checkNode(); err != nil {
 		return FilePage{}, err
 	}
 	page, err := filePage(out)
@@ -298,6 +303,7 @@ func (s *Service) ReadFileText(ctx context.Context, a Actor, id, p, version stri
 		return FileText{}, catalogInvalid("请提供实例内的相对文件路径")
 	}
 	defer s.lock(id)()
+	ctx, checkNode := nodes.WithFileAccess(ctx)
 	r, bound, err := s.fileRoot(ctx, a, id)
 	if err != nil {
 		return FileText{}, err
@@ -309,7 +315,13 @@ func (s *Service) ReadFileText(ctx context.Context, a Actor, id, p, version stri
 	if err != nil {
 		return FileText{}, err
 	}
-	return file, s.CheckAccess(ctx, a, id)
+	if err := s.CheckAccess(ctx, a, id); err != nil {
+		return FileText{}, err
+	}
+	if err := checkNode(); err != nil {
+		return FileText{}, err
+	}
+	return file, nil
 }
 
 func (s *Service) readBoundText(ctx context.Context, r Record, bound fileScope, p string) (FileText, error) {

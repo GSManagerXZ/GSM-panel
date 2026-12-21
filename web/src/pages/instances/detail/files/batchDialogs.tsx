@@ -3,11 +3,12 @@
  * 只负责呈现与收集输入；请求、决策与结果判断都在纯逻辑模块里。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Checkbox, Input, Modal, Radio, RadioGroup, Tag } from '@douyinfe/semi-ui';
+import { Button, Checkbox, Input, Modal, Progress, Radio, RadioGroup, Tag } from '@douyinfe/semi-ui';
 import {
   batchActionLabel,
   conflictKey,
   defaultExtractTargets,
+  isTerminalStatus,
   outcomeMeta,
   outcomeRows,
   receiptMeta,
@@ -21,9 +22,21 @@ import {
   type ConflictChoices,
   type DecisionAction,
 } from './batchModel';
-import { lateConflicts } from './batchFlow';
+import { lateConflicts, previewOutcome } from './batchFlow';
 import { joinPath, type ArchiveFormat, type FileEntry } from './model';
-import { uploadBatchSummary, uploadStateMeta, type UploadBatch } from './uploadFlow';
+import {
+  describeItemProgress,
+  uploadBatchHeadline,
+  uploadBatchPhaseMeta,
+  uploadBatchProgress,
+  uploadBatchProgressText,
+  uploadBatchSummary,
+  uploadCounts,
+  uploadItemMeta,
+  type UploadBatch,
+  type UploadItemProgress,
+  type UploadTone,
+} from './uploadFlow';
 import {
   MAX_UPLOAD_FILES,
   undecidedUploadGroups,
@@ -208,6 +221,8 @@ export interface ConflictDialogState {
   generation: number;
   /** 预检编号 */
   requestId: string;
+  /** 发起时捕获的原目录，执行后只在原目录仍可见时刷新 */
+  directory: string;
 }
 
 export function ConflictModal({
@@ -329,30 +344,56 @@ export interface BatchResultState {
   receipt: BatchReceipt | null;
   /** 预检未放行：展示逐项预检结果，没有任何文件被改动 */
   preview: boolean;
+  /** 发起时捕获的原目录、作用域与代次；后续导航不改变任务目标 */
+  directory: string;
+  scopeVersion: string;
+  generation: number;
+  /** 旧节点单项操作：回执只有整体状态，展示时补齐第 0 项结果 */
+  legacy?: boolean;
 }
 
 export function BatchResultModal({
   result,
+  open,
   reading,
   onRecheck,
   onRefresh,
   onClose,
 }: {
   result: BatchResultState | null;
+  open: boolean;
   reading: boolean;
   onRecheck: () => void;
   onRefresh: () => void;
   onClose: () => void;
 }) {
   if (!result) return null;
-  const rows = outcomeRows(result.items, result.receipt);
-  const late = result.preview ? [] : lateConflicts(result.receipt);
+  const running = !result.receipt || !isTerminalStatus(result.receipt.status);
+  const rows = outcomeRows(
+    result.items,
+    result.receipt,
+    running ? '节点仍在处理，结果尚未返回' : '逐项结果未返回，请按原编号核对',
+  );
+  const late = result.preview || running ? [] : lateConflicts(result.receipt);
   const meta = result.receipt ? receiptMeta(result.receipt.status) : { label: '结果未确认', tone: 'amber' as const };
   const text = result.receipt?.message ?? '';
+  const label = batchActionLabel(result.action);
+  const previewBlocked = result.preview && !running && result.receipt !== null && !previewOutcome(result.receipt).proceed;
+  const title = result.preview
+    ? running
+      ? `批量${label}预检`
+      : previewBlocked
+        ? result.receipt?.status === 'needsReview'
+          ? `批量${label}预检待核查`
+          : `批量${label}预检未通过`
+        : `批量${label}预检结果`
+    : running
+      ? `批量${label}进行中`
+      : `批量${label}结果`;
   return (
     <Modal
-      title={result.preview ? `批量${batchActionLabel(result.action)}预检未通过` : `批量${batchActionLabel(result.action)}结果`}
-      visible
+      title={title}
+      visible={open}
       zIndex={1160}
       size="medium"
       maskClosable={false}
@@ -364,7 +405,7 @@ export function BatchResultModal({
           </Button>
           <Button onClick={onRefresh}>刷新目录</Button>
           <Button theme="solid" type="primary" onClick={onClose}>
-            关闭
+            {running ? '收起（任务继续）' : '关闭'}
           </Button>
         </div>
       }
@@ -377,8 +418,26 @@ export function BatchResultModal({
           {meta.label}
         </Tag>
       </div>
+      {running ? (
+        <p className={styles.modalText}>
+          {result.preview
+            ? '预检已受理，节点正在核对同名冲突与可执行条件。可以收起本窗口继续浏览、筛选或刷新；预检完成前不会执行任何文件操作，也不会自动重复提交。'
+            : result.receipt
+              ? '操作已受理，节点正在执行。可以收起本窗口继续浏览、筛选或刷新；关闭文件窗口不会取消已受理的任务，也不会自动重新提交。'
+              : '提交回执未确认，正在按原编号核对；不会重复提交，请勿另行发起相同操作。'}
+        </p>
+      ) : null}
       {text ? <p className={styles.modalText}>{text}</p> : null}
-      {result.preview ? <p className={styles.modalText}>预检未放行，没有执行任何文件操作。</p> : null}
+      {result.preview && !running ? (
+        <p className={styles.modalText}>
+          {result.receipt?.status === 'needsReview'
+            ? '预检结果待核查，没有执行任何文件操作；请按原编号核对，不会自动重投，也不会自动进入执行。'
+            : '预检未放行，没有执行任何文件操作。'}
+        </p>
+      ) : null}
+      {!result.preview && !running && result.receipt?.status === 'needsReview' ? (
+        <p className={styles.modalText}>节点暂未核实结果，已保留原编号；请按原编号核对，不会自动重投。</p>
+      ) : null}
       {late.length > 0 ? (
         <p className={styles.modalError} role="alert">
           执行时节点新报告 {late.length} 项同名冲突，均未覆盖：{late.map((conflict) => conflict.path).join('、')}。请刷新目录核查后重新发起；不会自动重新提交。
@@ -404,7 +463,9 @@ export function BatchResultModal({
         })}
       </ul>
       <p className={styles.modalHint}>
-        待核查或未完成的条目请按原编号核对，不会自动重发。关闭本窗口不会影响已提交的操作。
+        {running
+          ? '收起本窗口不会取消已受理的任务；任务继续在节点执行，可在任务中心或按原编号核对。'
+          : '待核查或未完成的条目请按原编号核对，不会自动重发。关闭本窗口不会影响已提交的操作。'}
       </p>
     </Modal>
   );
@@ -521,6 +582,9 @@ export interface UploadDialogState {
   directory: string;
   /** 各预检批次的原编号 */
   requestIds: string[];
+  /** 本次上传批次的原编号与写锁令牌；确认后沿用同一批次执行 */
+  batchId: string;
+  token: string;
 }
 
 export function UploadConflictModal({
@@ -639,6 +703,47 @@ export function UploadConflictModal({
 
 /* ---------- 上传进度与逐项结果 ---------- */
 
+function progressStroke(mode: UploadItemProgress['mode'], tone: UploadTone): string {
+  if (mode === 'issue' || tone === 'amber') return 'var(--semi-color-warning)';
+  if (mode === 'failed' || tone === 'red') return 'var(--semi-color-danger)';
+  if (mode === 'complete' || tone === 'green') return 'var(--semi-color-success)';
+  return 'var(--semi-color-primary)';
+}
+
+/** 状态条里的上传批次入口：一次计算整批进度，收起后仍能看出阶段与进度并恢复查看 */
+export function UploadBatchStatusChip({ batch, onOpen }: { batch: UploadBatch; onOpen: () => void }) {
+  const progress = uploadBatchProgress(batch.items);
+  const phase = uploadBatchPhaseMeta(batch);
+  const determinate = progress.mode === 'determinate';
+  const showBar = batch.phase === 'transferring' || (batch.phase === 'done' && progress.totalFiles > 0);
+  const stroke =
+    progress.mode === 'issue' || phase.tone === 'amber'
+      ? 'var(--semi-color-warning)'
+      : phase.tone === 'red'
+        ? 'var(--semi-color-danger)'
+      : phase.tone === 'green'
+        ? 'var(--semi-color-success)'
+        : 'var(--semi-color-primary)';
+  return (
+    <span className={styles.uploadChip}>
+      <Button size="small" theme="light" onClick={onOpen}>
+        {uploadBatchHeadline(batch)}
+      </Button>
+      {showBar ? (
+        <Progress
+          className={styles.uploadChipProgress}
+          percent={determinate ? (progress.percent ?? 0) : 0}
+          indeterminate={!determinate}
+          stroke={stroke}
+          showInfo={false}
+          aria-label={`上传批次 ${batch.id} 的节点暂存写入进度`}
+          aria-valuetext={uploadBatchProgressText(batch)}
+        />
+      ) : null}
+    </span>
+  );
+}
+
 export function UploadProgressModal({
   batch,
   onRefresh,
@@ -650,6 +755,19 @@ export function UploadProgressModal({
 }) {
   if (!batch) return null;
   const done = batch.phase === 'done';
+  const progress = uploadBatchProgress(batch.items);
+  const phase = uploadBatchPhaseMeta(batch);
+  const text = uploadBatchProgressText(batch);
+  const determinate = progress.mode === 'determinate' && progress.percent !== null;
+  const stroke = progressStroke(progress.mode, phase.tone);
+  const counts = progress.totalFiles;
+  const itemCounts = uploadCounts(batch.items);
+  const countParts = [`已确认 ${progress.confirmedFiles} / ${counts} 个文件`];
+  if (itemCounts.failed > 0) countParts.push(`未完成 ${itemCounts.failed} 项`);
+  if (itemCounts.needsReview > 0) countParts.push(`待核查 ${itemCounts.needsReview} 项`);
+  if (itemCounts.skipped > 0) countParts.push(`跳过 ${itemCounts.skipped} 项`);
+  if (itemCounts.excluded > 0) countParts.push(`未上传 ${itemCounts.excluded} 项`);
+  if (itemCounts.blocked > 0) countParts.push(`未执行 ${itemCounts.blocked} 项`);
   // 需要人工核对或未完成的条目排在前面；其余只显示前 PROGRESS_ROWS 项
   const order: Record<string, number> = { needsReview: 0, failed: 1, blocked: 2, uploading: 3, pending: 4, skipped: 5, excluded: 6, completed: 7 };
   const sorted = [...batch.items].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
@@ -658,7 +776,7 @@ export function UploadProgressModal({
     <Modal
       title={done ? '上传结果' : '上传进度'}
       visible
-      zIndex={1160}
+      zIndex={1140}
       size="medium"
       maskClosable={false}
       onCancel={onClose}
@@ -671,18 +789,48 @@ export function UploadProgressModal({
         </div>
       }
     >
-      <p className={styles.modalText} aria-live="polite">
-        {uploadBatchSummary(batch)}。
-        {done
-          ? '上传已结束。待核查的条目请按票据编号核对，不会自动重传。'
-          : '正在上传。关闭窗口会停止后续文件；已签票的文件只按原票据核对，不会重传。'}
-      </p>
-      <p className={styles.modalHint}>
-        批次编号：<span className={styles.mono}>{batch.id}</span>
-      </p>
-      <ul className={styles.entryList}>
+      <div className={styles.uploadProgressPanel}>
+        <div className={styles.uploadProgressHead}>
+          <div className={styles.uploadProgressTags}>
+            <Tag size="small" type="light" color={phase.tone}>
+              {phase.label}
+            </Tag>
+            <span className={styles.uploadProgressDetail}>{phase.detail}</span>
+          </div>
+          <span className={styles.uploadProgressPercent}>
+            {determinate ? `${progress.percent}%` : progress.mode === 'issue' ? '待核查' : progress.mode === 'none' && done ? '无传输' : '计算中'}
+          </span>
+        </div>
+        <Progress
+          className={styles.uploadBatchProgress}
+          percent={determinate ? (progress.percent ?? 0) : 0}
+          indeterminate={!determinate}
+          stroke={stroke}
+          aria-label={`上传批次 ${batch.id} 的节点暂存写入进度`}
+          aria-valuetext={text}
+        />
+        <p className={styles.uploadProgressText} aria-live="polite">
+          {text}
+        </p>
+        <p className={styles.uploadProgressCounts}>{countParts.join(' · ')}</p>
+        <p className={styles.modalHint}>
+          进度表示节点暂存写入量，不是浏览器发包进度；字节已齐仍需等待节点确认，只有节点确认提交成功并核对一致才显示完成。
+        </p>
+        {batch.message ? <p className={styles.modalHint}>{batch.message}</p> : null}
+        <p className={styles.modalText} aria-live="polite">
+          {uploadBatchSummary(batch)}。
+          {done
+            ? '上传已结束。待核查的条目请按票据编号核对，不会自动重传。'
+            : '可收起本窗口继续使用文件管理；关闭文件窗口会停止后续文件，已开始的发送不会中止，已签票的文件只按原票据核对，不会重传。'}
+        </p>
+        <p className={styles.modalHint}>
+          批次编号：<span className={styles.mono}>{batch.id}</span>
+        </p>
+      </div>
+      <ul className={`${styles.entryList} ${styles.progressList}`}>
         {shown.map((item) => {
-          const meta = uploadStateMeta(item.state);
+          const meta = uploadItemMeta(item);
+          const itemProgress = describeItemProgress(item);
           return (
             <li key={item.path} className={styles.resultRow}>
               <div className={styles.conflictMain}>
@@ -696,11 +844,28 @@ export function UploadProgressModal({
                   </Tag>
                 ) : null}
               </div>
+              {itemProgress.mode !== 'none' && itemProgress.text ? (
+                <div className={styles.itemProgressRow}>
+                  {itemProgress.showBar ? (
+                    <Progress
+                      className={styles.itemProgress}
+                      percent={itemProgress.percent ?? 0}
+                      indeterminate={itemProgress.percent === null}
+                      stroke={progressStroke(itemProgress.mode, meta.tone)}
+                      showInfo={false}
+                      aria-label={`${item.path} 的节点暂存写入进度`}
+                      aria-valuetext={itemProgress.text}
+                    />
+                  ) : null}
+                  <span className={styles.itemProgressText}>{itemProgress.text}</span>
+                </div>
+              ) : null}
               {item.message ? <p className={styles.resultMessage}>{item.message}</p> : null}
               {item.ticketId ? (
                 <p className={styles.resultMessage}>
                   票据编号：<span className={styles.mono}>{item.ticketId}</span>
-                  {item.bytes ? ` · 已传 ${item.bytes} 字节` : ''}
+                  {item.bytes !== undefined ? ` · 节点已写入 ${item.bytes} 字节` : ''}
+                  {item.totalSize !== undefined ? ` / 节点报告总量 ${item.totalSize} 字节` : ''}
                 </p>
               ) : null}
             </li>
@@ -708,7 +873,7 @@ export function UploadProgressModal({
         })}
       </ul>
       {batch.items.length > shown.length ? (
-        <p className={styles.modalHint}>共 {batch.items.length} 项，此处按「待核查、未完成、未执行」优先显示前 {PROGRESS_ROWS} 项；上方摘要给出全部条目的计数。</p>
+        <p className={styles.modalHint}>共 {batch.items.length} 项，此处按「待核查、未完成、未执行」优先显示前 {PROGRESS_ROWS} 项；上方进度与摘要给出全部条目的字节和计数。</p>
       ) : null}
     </Modal>
   );

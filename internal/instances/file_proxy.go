@@ -12,16 +12,39 @@ import (
 
 type fileProxyTicket struct{ instancewire.FileTicket }
 
+type fileProxyUploadKey struct{ batch, registration, endpoint, fingerprint string }
+
 type FileProxyClaim struct {
 	Deadline       time.Time
 	BytesPerSecond int64
 	ticketURL      string
 	fingerprint    string
 	method         string
+	uploads        *agentclient.FileUploadTransport
 }
 
 func (c FileProxyClaim) Open(ctx context.Context, body io.Reader, size int64) (*http.Response, error) {
+	if c.uploads != nil && size > 0 {
+		return c.uploads.Put(ctx, c.ticketURL, body, size)
+	}
 	return agentclient.RoundTripFile(ctx, c.ticketURL, c.fingerprint, c.method, body, size)
+}
+
+func (s *Service) fileUploadTransport(batch string, p *instancewire.FileProxyTarget) *agentclient.FileUploadTransport {
+	key := fileProxyUploadKey{batch, p.Registration, p.Endpoint, p.Fingerprint}
+	if value, ok := s.fileProxyUploads.Load(key); ok {
+		return value.(*agentclient.FileUploadTransport)
+	}
+	transport := agentclient.NewFileUploadTransport(p.Fingerprint)
+	if value, loaded := s.fileProxyUploads.LoadOrStore(key, transport); loaded {
+		return value.(*agentclient.FileUploadTransport)
+	}
+	// 只保留短小文件波次；清除空闲连接不能中断正在发送的 PUT。
+	time.AfterFunc(15*time.Second, func() {
+		s.fileProxyUploads.CompareAndDelete(key, transport)
+		transport.CloseIdleConnections()
+	})
+	return transport
 }
 
 func (s *Service) rememberFileProxyTicket(op string, ticket instancewire.FileTicket) {
@@ -64,6 +87,9 @@ func (s *Service) ClaimFileProxy(ctx context.Context, a Actor, id, op, method st
 		return claim, unavailable
 	}
 	claim = FileProxyClaim{Deadline: r.TransferUntil, ticketURL: ticket.URL, fingerprint: p.Fingerprint, method: method}
+	if method == http.MethodPut && r.UploadBatchID != "" {
+		claim.uploads = s.fileUploadTransport(r.UploadBatchID, p)
+	}
 	if r.Action == "download" && r.ActorRole == "user" {
 		claim.BytesPerSecond = p.PanelDownloadLimitKiBps * 1024
 	}

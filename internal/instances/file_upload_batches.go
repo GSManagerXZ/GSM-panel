@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
 )
@@ -92,6 +93,7 @@ func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string,
 	if previous, err := readExisting(); !errors.Is(err, ErrNotFound) {
 		return previous, err
 	}
+	ctx, checkNode := nodes.WithFileAccess(ctx)
 	r, bound, err := s.fileRoot(ctx, a, id)
 	if err != nil {
 		return FileOperationView{}, err
@@ -113,6 +115,9 @@ func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string,
 	batch.UploadBatch = &fileUploadBatch{ScopeVersion: in.ScopeVersion, DirectoryRequestIDs: in.DirectoryRequestIDs}
 	for _, path := range in.Paths {
 		batch.UploadBatch.Files = append(batch.UploadBatch.Files, FileUploadItem{Path: path, ID: uuid.NewString()})
+	}
+	if err := checkNode(); err != nil {
+		return FileOperationView{}, err
 	}
 	persist, cancel := operationPersist(ctx)
 	defer cancel()

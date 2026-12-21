@@ -352,6 +352,21 @@
   gap: 6px;
 }
 
+.uploadChip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.uploadChipProgress {
+  flex: 0 1 96px;
+  min-width: 72px;
+  max-width: 140px;
+}
+
 /* 主工作区：左侧文件画布 + 右侧预览面板 */
 
 .workspace {
@@ -1562,6 +1577,114 @@
   line-height: 1.5;
   color: var(--semi-color-text-2);
   overflow-wrap: anywhere;
+}
+
+/* 上传进度：整批与单文件共用 Semi Progress，文案不依赖颜色单独表达状态 */
+
+.uploadProgressPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.uploadProgressHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.uploadProgressTags {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--semi-color-text-1);
+}
+
+.uploadProgressDetail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.uploadProgressPercent {
+  flex: none;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--semi-color-text-0);
+  font-variant-numeric: tabular-nums;
+}
+
+.uploadBatchProgress {
+  width: 100%;
+}
+
+.uploadProgressText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.uploadProgressCounts {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.progressList {
+  max-height: 34vh;
+}
+
+.itemProgressRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.itemProgress {
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 320px;
+}
+
+.itemProgressText {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uploadChipProgress :global(.semi-progress-track-inner),
+  .uploadBatchProgress :global(.semi-progress-track-inner),
+  .itemProgress :global(.semi-progress-track-inner) {
+    transition: none;
+  }
+
+  .uploadChipProgress :global(.semi-progress-track-inner-indeterminate),
+  .uploadBatchProgress :global(.semi-progress-track-inner-indeterminate),
+  .itemProgress :global(.semi-progress-track-inner-indeterminate) {
+    width: 100%;
+    opacity: 0.55;
+    animation: none;
+  }
 }
 
 .noteList {

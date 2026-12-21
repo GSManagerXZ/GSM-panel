@@ -198,6 +198,7 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	} else if !errors.Is(err, ErrNotFound) {
 		return FileOperationView{}, err
 	}
+	ctx, _ = nodes.WithFileAccess(ctx)
 	r, bound, err := s.fileRoot(ctx, a, id)
 	if err != nil {
 		return FileOperationView{}, err
@@ -296,7 +297,7 @@ func (s *Service) FileOperationStatus(ctx context.Context, a Actor, id, operatio
 		return FileOperationView{}, ErrNotFound
 	}
 	if r.CheckTask {
-		r = s.observeFileTask(ctx, r)
+		r = s.observeFileTask(ctx, r, false)
 	}
 	return r.FileOperationView, s.CheckAccess(ctx, a, id)
 }
@@ -313,7 +314,8 @@ func (s *Service) nextFileTaskCheck(r fileReceipt) *time.Time {
 }
 
 // 只核对原任务，浏览器关闭、会话撤销也不影响终态审计。
-func (s *Service) observeFileTask(ctx context.Context, r fileReceipt) fileReceipt {
+func (s *Service) observeFileTask(ctx context.Context, r fileReceipt, fromSchedule bool) fileReceipt {
+	oldTaskID, oldStatus, oldMessage, oldCheck := r.TaskID, r.Status, r.Message, r.CheckTask
 	t, err := s.wire.Task(ctx, r.Node, instancewire.Files, fileTask, r.ID, r.TaskID)
 	switch {
 	case errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrIdentity):
@@ -336,7 +338,8 @@ func (s *Service) observeFileTask(ctx context.Context, r fileReceipt) fileReceip
 		r.Status, r.Message = opReview, "节点无法确认文件任务结果；请核对源和目标，不要重复提交"
 		r.CheckTask = !t.TerminalUnknown
 	}
-	if ctx.Err() == nil {
+	// 更快的前台轮询不应让相同的运行中状态反复写回，也不推迟原后台查证。
+	if ctx.Err() == nil && (fromSchedule || oldTaskID != r.TaskID || oldStatus != r.Status || oldMessage != r.Message || oldCheck != r.CheckTask) {
 		persist, cancel := operationPersist(ctx)
 		defer cancel()
 		if err := s.saveFileReceipt(persist, r, s.nextFileTaskCheck(r)); err == nil {

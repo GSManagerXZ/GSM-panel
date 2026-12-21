@@ -32,7 +32,8 @@ export function fileApi(instanceId: string) {
     list: (path: string, cursor = '', scopeVersion?: string) => requestJson<FileListResult>(`${base}${listQuery(path, cursor, scopeVersion)}`, { cache: 'no-store' }),
     text: (path: string, scopeVersion: string) => requestJson<{ text: string; revision: string }>(`${base}/text?${new URLSearchParams({ path, scopeVersion })}`, { cache: 'no-store' }),
     operation: (body: FileOperation | BatchRequest) => requestJson<Receipt>(`${base}/operations`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 60_000 }),
-    operationStatus: (id: string) => requestJson<Receipt>(`${base}/operations/${encodeURIComponent(id)}`),
+    // 后台按原编号核对属于状态采样，不反复触发全站加载提示
+    operationStatus: (id: string) => requestJson<Receipt>(`${base}/operations/${encodeURIComponent(id)}`, { silent: true }),
     /** 登记一次上传批次；返回按批次原编号可读回的回执 */
     uploadBatch: (body: UploadBatchCreateRequest) =>
       requestJson<Receipt>(`${base}/upload-batches`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 60_000 }),
@@ -52,6 +53,6 @@ export function fileApi(instanceId: string) {
           ...(direction === 'upload' && batchId ? { batchId } : {}),
         }),
       }),
-    transferStatus: (id: string) => requestJson<Transfer>(`${base}/transfers/${encodeURIComponent(id)}`),
+    transferStatus: (id: string) => requestJson<Transfer>(`${base}/transfers/${encodeURIComponent(id)}`, { silent: true }),
   };
 }

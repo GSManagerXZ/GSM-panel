@@ -367,13 +367,14 @@ test('发送结果不明只按原票核对，不重签不重传', async () => {
       transport.calls.status.push(id);
       return id === 't-1'
         ? { status: 'needsReview', bytesTransferred: '0', message: '节点无法确认传输结果' }
-        : { status: 'completed', bytesTransferred: '2' };
+        : { status: 'completed', bytesTransferred: '1' };
     },
   });
   const batch = await runUploadBatch('b2', '', resolution, transport, () => {}, { concurrency: 1, wait, maxTicketPolls: 3 });
   assert.deepEqual(transport.calls.tickets.map((ticket) => ticket.path), ['a.txt', 'b.txt']);
   assert.deepEqual(transport.calls.puts, ['t-1', 't-2']);
-  assert.deepEqual(transport.calls.status, ['t-1', 't-2']);
+  // needsReview 可能是节点暂时未能核实：在预算内继续按原票核对，t-1 查满 3 次后才如实待核查
+  assert.deepEqual(transport.calls.status, ['t-1', 't-1', 't-1', 't-2']);
   assert.deepEqual(batch.items.map((item) => [item.state, item.ticketId]), [['needsReview', 't-1'], ['completed', 't-2']]);
   assert.match(batch.items[0].message, /不会自动重传/);
 });

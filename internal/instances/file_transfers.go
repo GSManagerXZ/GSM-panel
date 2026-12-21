@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -79,6 +80,7 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 		return FileTransferTicket{}, fileConflict("面板未配置节点文件传输")
 	}
 	defer s.lock(id)()
+	ctx, checkNode := nodes.WithFileAccess(ctx)
 	r, bound, err := s.fileRoot(ctx, a, id)
 	if err != nil {
 		return FileTransferTicket{}, err
@@ -154,6 +156,10 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 		abandon()
 		return FileTransferTicket{}, err
 	}
+	if err := checkNode(); err != nil {
+		abandon()
+		return FileTransferTicket{}, err
+	}
 	next := new(s.now().Add(fileRenewInterval))
 	var saved bool
 	if in.BatchID == "" {
@@ -195,7 +201,7 @@ func (s *Service) TransferStatus(ctx context.Context, a Actor, id, operation str
 	}
 	if !transferFinished(r.TransferState.Status) {
 		var ok bool
-		r, ok = s.observeFileTransfer(ctx, r)
+		r, ok = s.observeFileTransfer(ctx, r, false)
 		if !ok {
 			return FileTransferView{Status: opReview, BytesTransferred: r.TransferState.BytesTransferred, Message: "传输结果未核实；请查询原编号，不要另行上传"}, s.CheckAccess(ctx, a, id)
 		}
@@ -205,7 +211,7 @@ func (s *Service) TransferStatus(ctx context.Context, a Actor, id, operation str
 
 func transferFinished(state string) bool { return state != "ready" && state != opRunning }
 
-func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt) (fileReceipt, bool) {
+func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt, mirrorProgress bool) (fileReceipt, bool) {
 	gateway, ok := s.wire.(fileTransferGateway)
 	if !ok {
 		return r, false
@@ -226,10 +232,15 @@ func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt) (fileR
 	switch node.GetState() {
 	case pb.TransferState_TRANSFER_STATE_READY:
 		view.Status = "ready"
-		s.syncFileTransferTask(ctx, r)
+		if mirrorProgress {
+			s.syncFileTransferTask(ctx, r)
+		}
 	case pb.TransferState_TRANSFER_STATE_IN_PROGRESS:
 		view.Status = opRunning
-		s.syncFileTransferTask(ctx, r)
+		// 浏览器按秒采样只读最新字节；在途任务卡由原续租周期更新。
+		if mirrorProgress {
+			s.syncFileTransferTask(ctx, r)
+		}
 	case pb.TransferState_TRANSFER_STATE_COMPLETE:
 		s.finishFileTransfer(ctx, &r, opCompleted, "节点已确认传输完成")
 	case pb.TransferState_TRANSFER_STATE_FAILED:
@@ -297,14 +308,14 @@ func (s *Service) renewFileTransfer(ctx context.Context, id string) {
 		s.fileProxyTickets.Delete(id)
 		if fresh, err := s.load(ctx, r.Instance); err == nil && fresh.NodeID == r.Node {
 			_ = s.controlFileTransfer(ctx, r, "Revoke")
-			if checked, ok := s.observeFileTransfer(ctx, r); ok && transferFinished(checked.TransferState.Status) {
+			if checked, ok := s.observeFileTransfer(ctx, r, false); ok && transferFinished(checked.TransferState.Status) {
 				return
 			}
 		}
 		s.finishFileTransfer(ctx, &r, opReview, "传输已停止续租；发布结果未确认，请核对文件")
 		return
 	}
-	r, known := s.observeFileTransfer(ctx, r)
+	r, known := s.observeFileTransfer(ctx, r, true)
 	if known && transferFinished(r.TransferState.Status) {
 		return
 	}
@@ -345,7 +356,7 @@ func (s *Service) runFileReceipts(ctx context.Context) {
 					} else if r.CheckTask {
 						defer s.lock("file-receipt:" + r.ID)()
 						if fresh, err := s.readFileReceipt(ctx, r.ID); err == nil && fresh.CheckTask {
-							s.observeFileTask(ctx, fresh)
+							s.observeFileTask(ctx, fresh, true)
 						}
 					}
 				})

@@ -3,17 +3,26 @@
  * 预检 → 决策 → 执行、逐项结果与按原编号核对。
  *
  * 业务判断都在 batchModel / batchFlow 里；这里只把请求接到面板接口并维护界面状态。
- * 作用域换代、窗口关闭后不再提交旧决策，也不继续查询。
+ * 预检与执行各自只提交一次；受理后立刻释放浏览锁，只在后台按原编号跟踪，
+ * 同一实例的写入链（上传或批量写入）仍互斥。作用域换代、窗口关闭后不再提交旧决策，
+ * 也不继续跟踪或接收迟到更新；已受理的节点任务不会被取消或重放。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ApiError } from '../../../../api/http';
 import type { fileApi } from './api';
 import {
   BatchNotSubmittedError,
+  acceptBatch,
+  createDirectoryRefreshGate,
   executionRequest,
+  holdWriteLockAfterBudget,
+  legacyReceiptForDisplay,
+  previewFollowup,
   previewOutcome,
   readBatch,
-  submitBatch,
+  trackBatch,
+  type BatchCheckResult,
+  type BatchTrackerHandle,
   type BatchTransport,
 } from './batchFlow';
 import {
@@ -26,9 +35,12 @@ import {
   clipboardAfterMove,
   deleteItems,
   extractItems,
+  isTerminalStatus,
   legacyOperations,
+  parseBatchReceipt,
   pastePlan,
   pruneSelection,
+  receiptMeta,
   selectableEntry,
   type BatchAction,
   type BatchConflict,
@@ -61,6 +73,8 @@ export interface FileBatchHost {
   epoch: number;
   busyRef: RefObject<boolean>;
   loadingRef: RefObject<boolean>;
+  /** 同一实例内的写入互斥：上传与批量写入共享一个所有者，不阻止浏览、筛选与刷新 */
+  writeLock: RefObject<{ owner: string | null }>;
   setBusy: (value: boolean) => void;
   setError: (message: string) => void;
   setNotice: (message: string) => void;
@@ -75,6 +89,19 @@ export function definiteRejection(error: unknown): boolean {
   return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
 }
 
+function messageOf(reason: unknown): string {
+  return reason instanceof Error && reason.message !== '' ? reason.message : '未知错误';
+}
+
+interface ExecutionMeta {
+  action: BatchAction;
+  items: BatchItem[];
+  scopeVersion: string;
+  generation: number;
+  directory: string;
+  label: string;
+}
+
 export function useFileBatches(host: FileBatchHost) {
   const hostRef = useRef(host);
   hostRef.current = host;
@@ -83,14 +110,20 @@ export function useFileBatches(host: FileBatchHost) {
   const [prompt, setPrompt] = useState<BatchPrompt | null>(null);
   const [conflict, setConflict] = useState<ConflictDialogState | null>(null);
   const [result, setResult] = useState<BatchResultState | null>(null);
+  const [resultOpen, setResultOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const locked = useRef(false);
+  const [writing, setWriting] = useState(false);
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
   const resultRef = useRef(result);
   resultRef.current = result;
   const clipboardRef = useRef(clipboard);
   clipboardRef.current = clipboard;
+  const chainRef = useRef<string | null>(null);
+  const trackerRef = useRef<BatchTrackerHandle | null>(null);
+  const refreshGateRef = useRef(createDirectoryRefreshGate());
+  const recheckingRef = useRef(false);
+  const lockSeqRef = useRef(0);
 
   const names = useMemo(() => host.entries.map((entry) => entry.name), [host.entries]);
   const selectedEntries = useMemo(
@@ -100,20 +133,26 @@ export function useFileBatches(host: FileBatchHost) {
   const hiddenSelected =
     selection.selected.length - host.visible.filter((entry) => selection.selected.includes(entry.name)).length;
 
-  useEffect(() => {
-    setSelection(EMPTY_SELECTION);
-  }, [host.directory]);
-  useEffect(() => {
-    setSelection((current) => pruneSelection(current, names));
-  }, [names]);
-  useEffect(() => {
-    // 作用域换代：旧选择、剪贴板与冲突决策一律作废
-    setSelection(EMPTY_SELECTION);
-    setClipboard(null);
-    setPrompt(null);
-    setConflict(null);
-    setResult(null);
-  }, [host.epoch]);
+  const releaseChain = (h: FileBatchHost, token: string) => {
+    if (chainRef.current !== token) return;
+    chainRef.current = null;
+    if (h.writeLock.current.owner === token) h.writeLock.current.owner = null;
+    if (h.live.current) setWriting(false);
+  };
+
+  const acquireChain = (h: FileBatchHost): string | null => {
+    if (h.busyRef.current || h.loadingRef.current) return null;
+    if (h.writeLock.current.owner !== null) {
+      h.setNotice('正在处理其他文件写入操作，本次未提交；请等当前写入结束后重试。浏览、筛选和刷新不受影响。');
+      return null;
+    }
+    lockSeqRef.current += 1;
+    const token = `batch-${lockSeqRef.current}`;
+    h.writeLock.current.owner = token;
+    chainRef.current = token;
+    setWriting(true);
+    return token;
+  };
 
   const transportFor = (generation: number): BatchTransport => {
     const h = hostRef.current;
@@ -124,20 +163,225 @@ export function useFileBatches(host: FileBatchHost) {
     };
   };
 
-  const withLock = useCallback(async (task: () => Promise<void>) => {
+  const applyTerminal = (state: BatchResultState, receipt: BatchReceipt, token: string) => {
     const h = hostRef.current;
-    if (locked.current || h.busyRef.current || h.loadingRef.current) return;
-    locked.current = true;
+    if (!h.live.current || h.generation.current !== state.generation || h.scope.current !== state.scopeVersion) {
+      releaseChain(h, token);
+      return;
+    }
+    setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt } : previous));
+    h.setNotice(batchSummary(state.action, state.id, state.items, receipt));
+    if (state.action === 'move' && !state.preview) {
+      setClipboard((current) => (current ? clipboardAfterMove(current, state.items, receipt) : current));
+    }
+    if (
+      refreshGateRef.current.allow({
+        id: state.id,
+        preview: state.preview,
+        directory: state.directory,
+        currentDirectory: h.directory,
+        live: h.live.current,
+        receipt,
+      })
+    ) {
+      h.onChanged();
+    }
+    releaseChain(h, token);
+  };
+
+  const startTracker = (state: BatchResultState, token: string, opts: { preview: boolean; label: string }) => {
+    trackerRef.current?.stop();
+    trackerRef.current = null;
+    const transport = transportFor(state.generation);
+    const tracker = trackBatch(state.id, state.items.length, transport, {
+      onReceipt: (rawReceipt) => {
+        const receipt = state.legacy ? legacyReceiptForDisplay(rawReceipt, state.items.length) : rawReceipt;
+        const now = hostRef.current;
+        if (!now.live.current || now.generation.current !== state.generation || now.scope.current !== state.scopeVersion) return;
+        if (chainRef.current !== token) return;
+        if (isTerminalStatus(receipt.status)) {
+          trackerRef.current = null;
+          const terminal = { ...state, receipt };
+          if (state.preview) void handlePreviewTerminal(terminal, receipt, token, opts.label);
+          else applyTerminal(terminal, receipt, token);
+          return;
+        }
+        setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt } : previous));
+        now.setNotice(
+          `${opts.label}${state.preview ? '预检' : ''}（原编号 ${state.id}）${receiptMeta(receipt.status).label}；可收起后继续浏览，不会重复提交。`,
+        );
+      },
+    });
+    trackerRef.current = tracker;
+    void tracker.promise.then((outcome) => {
+      if (chainRef.current !== token) return;
+      if (outcome.reason === 'terminal') return;
+      const now = hostRef.current;
+      trackerRef.current = null;
+      if (outcome.reason === 'inactive') {
+        releaseChain(now, token);
+        return;
+      }
+      if (!now.live.current || now.generation.current !== state.generation || now.scope.current !== state.scopeVersion) {
+        releaseChain(now, token);
+        return;
+      }
+      const last = outcome.receipt;
+      const acceptedRunning = holdWriteLockAfterBudget({ preview: state.preview, receipt: last });
+      setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt: last ?? previous.receipt } : previous));
+      if (acceptedRunning) {
+        // 软查证预算用完，但节点任务可能仍在执行：保留写互斥，只能按原号核对到终态后释放；不阻止浏览、筛选与刷新
+        now.setNotice(
+          `${opts.label}（原编号 ${state.id}）超过自动核对时长，节点任务可能仍在执行；写入互斥保持，请按原编号核对到终态，浏览、筛选和刷新不受影响。`,
+        );
+        return;
+      }
+      now.setNotice(
+        state.preview
+          ? `${opts.label}预检（原编号 ${state.id}）尚未确认完成，未自动进入执行；请按原编号核对。`
+          : `${opts.label}（原编号 ${state.id}）提交回执未确认；请按原编号核对，不会自动重放。`,
+      );
+      releaseChain(now, token);
+    });
+  };
+
+  const startExecution = async (meta: ExecutionMeta, decisions: BatchDecision[], token: string) => {
+    const h = hostRef.current;
+    if (!h.live.current || h.generation.current !== meta.generation || h.scope.current !== meta.scopeVersion) {
+      releaseChain(h, token);
+      return;
+    }
+    let id: string;
+    try {
+      id = requestId();
+    } catch {
+      releaseChain(h, token);
+      h.setError('无法生成安全操作编号，操作未提交。');
+      return;
+    }
+    h.setError('');
+    h.setNotice(`正在提交${meta.label}（原编号 ${id}）…`);
     h.busyRef.current = true;
     h.setBusy(true);
+    let receipt: BatchReceipt | null = null;
     try {
-      await task();
-    } finally {
-      locked.current = false;
+      receipt = await acceptBatch(executionRequest(meta.action, meta.scopeVersion, meta.items, id, decisions), transportFor(meta.generation), {
+        isRejected: definiteRejection,
+      });
+    } catch (reason) {
       h.busyRef.current = false;
       if (h.live.current) h.setBusy(false);
+      if (reason instanceof BatchNotSubmittedError && reason.cause === undefined) h.setError(reason.message);
+      else h.onFailure(reason instanceof BatchNotSubmittedError ? reason.cause : reason, `提交${meta.label}失败`);
+      releaseChain(h, token);
+      return;
     }
-  }, []);
+    h.busyRef.current = false;
+    if (h.live.current) h.setBusy(false);
+    if (!h.live.current || h.generation.current !== meta.generation || h.scope.current !== meta.scopeVersion) {
+      releaseChain(h, token);
+      return;
+    }
+    const state: BatchResultState = {
+      id,
+      action: meta.action,
+      items: meta.items,
+      receipt,
+      preview: false,
+      directory: meta.directory,
+      scopeVersion: meta.scopeVersion,
+      generation: meta.generation,
+    };
+    if (meta.action === 'move' && receipt) {
+      setClipboard((current) => (current ? clipboardAfterMove(current, meta.items, receipt) : current));
+    }
+    setResult(state);
+    setResultOpen(true);
+    if (receipt && isTerminalStatus(receipt.status)) {
+      applyTerminal(state, receipt, token);
+      return;
+    }
+    h.setNotice(
+      receipt
+        ? `${meta.label}已受理（原编号 ${id}，${receiptMeta(receipt.status).label}）；可收起后继续浏览、筛选或刷新，节点会继续处理。`
+        : `${meta.label}已提交（原编号 ${id}），提交回执未确认，正在按原编号核对；不会重复提交。`,
+    );
+    startTracker(state, token, { preview: false, label: meta.label });
+  };
+
+  const handlePreviewTerminal = async (state: BatchResultState, receipt: BatchReceipt, token: string, label: string) => {
+    const h = hostRef.current;
+    const active = h.live.current && h.generation.current === state.generation && h.scope.current === state.scopeVersion;
+    const followup = previewFollowup(receipt, active);
+    if (!active) {
+      releaseChain(h, token);
+      return;
+    }
+    setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt } : { ...state, receipt }));
+    if (followup === 'execute') {
+      // 使用发起时捕获的动作、条目、作用域、代次与原目录；当前导航不改变任务目标
+      await startExecution(
+        {
+          action: state.action,
+          items: state.items,
+          scopeVersion: state.scopeVersion,
+          generation: state.generation,
+          directory: state.directory,
+          label,
+        },
+        [],
+        token,
+      );
+      return;
+    }
+    if (followup === 'conflicts') {
+      const outcome = previewOutcome(receipt);
+      setResultOpen(false);
+      setConflict({
+        action: state.action as ConflictAction,
+        label,
+        items: state.items,
+        conflicts: outcome.conflicts,
+        choices: {},
+        applyRest: false,
+        scopeVersion: state.scopeVersion,
+        generation: state.generation,
+        requestId: state.id,
+        directory: state.directory,
+      });
+      h.setNotice(`预检完成：发现 ${outcome.conflicts.length} 项同名冲突，请逐项决定（预检编号 ${state.id}）。`);
+      return;
+    }
+    const outcome = previewOutcome(receipt);
+    setResultOpen(true);
+    h.setNotice(`${outcome.reason}（预检编号 ${state.id}）。`);
+    releaseChain(h, token);
+  };
+
+  useEffect(() => {
+    setSelection(EMPTY_SELECTION);
+  }, [host.directory]);
+  useEffect(() => {
+    setSelection((current) => pruneSelection(current, names));
+  }, [names]);
+  useEffect(() => {
+    // 作用域换代：旧选择、剪贴板与冲突决策一律作废；停止跟踪但不取消节点任务
+    trackerRef.current?.stop();
+    trackerRef.current = null;
+    const token = chainRef.current;
+    if (token) {
+      chainRef.current = null;
+      const h = hostRef.current;
+      if (h.writeLock.current.owner === token) h.writeLock.current.owner = null;
+      setWriting(false);
+    }
+    setSelection(EMPTY_SELECTION);
+    setClipboard(null);
+    setPrompt(null);
+    setConflict(null);
+    setResult(null);
+    setResultOpen(false);
+  }, [host.epoch]);
 
   /** 用新编号提交执行（不带预检），只查原执行号；结果逐项展示 */
   const submitAndShow = useCallback(
@@ -148,113 +392,102 @@ export function useFileBatches(host: FileBatchHost) {
       generation: number,
       decisions: BatchDecision[],
       label: string,
+      directory: string,
+      token: string,
     ): Promise<BatchReceipt | null> => {
-      const h = hostRef.current;
-      let id: string;
-      try {
-        id = requestId();
-      } catch {
-        h.setError('无法生成安全操作编号，操作未提交。');
-        return null;
-      }
-      h.setError('');
-      h.setNotice(`正在提交${label}…`);
-      let receipt: BatchReceipt | null = null;
-      try {
-        receipt = await submitBatch(executionRequest(action, scopeVersion, items, id, decisions), transportFor(generation), {
-          isRejected: definiteRejection,
-        });
-      } catch (reason) {
-        if (reason instanceof BatchNotSubmittedError && reason.cause === undefined) h.setError(reason.message);
-        else h.onFailure(reason instanceof BatchNotSubmittedError ? reason.cause : reason, `提交${label}失败`);
-        return null;
-      }
-      if (!h.live.current || h.generation.current !== generation) return receipt;
-      if (action === 'move') {
-        setClipboard((current) => (current ? clipboardAfterMove(current, items, receipt) : current));
-      }
-      setResult({ id, action, items, receipt, preview: false });
-      h.setNotice(batchSummary(action, id, items, receipt));
-      h.onChanged();
-      return receipt;
+      await startExecution({ action, items, scopeVersion, generation, directory, label }, decisions, token);
+      return resultRef.current?.receipt ?? null;
     },
     [],
   );
 
-  /** 删除与压缩没有同名冲突预检，直接提交并按原编号查询 */
+  /** 删除与压缩没有同名冲突预检，直接提交一次并立即进入按原号跟踪 */
   const runDirect = useCallback(
     async (action: 'delete' | 'archive', items: BatchItem[], label: string) => {
-      await withLock(async () => {
-        const h = hostRef.current;
-        const scopeVersion = h.scope.current;
-        if (!scopeVersion) {
-          h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
-          return;
-        }
-        await submitAndShow(action, items, scopeVersion, h.generation.current, [], label);
-      });
+      const h = hostRef.current;
+      const scopeVersion = h.scope.current;
+      if (!scopeVersion) {
+        h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
+        return;
+      }
+      const token = acquireChain(h);
+      if (!token) return;
+      const generation = h.generation.current;
+      const directory = h.directory;
+      h.setError('');
+      await startExecution({ action, items, scopeVersion, generation, directory, label }, [], token);
     },
-    [submitAndShow, withLock],
+    [],
   );
 
-  /** 复制、移动、解压：先预检，按原预检号查到完成，再决定；未放行不执行 */
+  /** 复制、移动、解压：先预检一次；受理后按原预检号跟踪，确认后决定是否进入执行 */
   const runConflictAware = useCallback(
     async (action: ConflictAction, items: BatchItem[], label: string) => {
-      await withLock(async () => {
-        const h = hostRef.current;
-        const scopeVersion = h.scope.current;
-        if (!scopeVersion) {
-          h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
-          return;
-        }
-        const generation = h.generation.current;
-        let previewId: string;
-        try {
-          previewId = requestId();
-        } catch {
-          h.setError('无法生成安全操作编号，操作未提交。');
-          return;
-        }
-        h.setError('');
-        h.setNotice(`正在核对${label}的同名冲突…`);
-        let preview: BatchReceipt | null = null;
-        try {
-          preview = await submitBatch(
-            { requestId: previewId, scopeVersion, action, items, preview: true },
-            transportFor(generation),
-            { isRejected: definiteRejection },
-          );
-        } catch (reason) {
-          if (reason instanceof BatchNotSubmittedError && reason.cause === undefined) h.setError(reason.message);
-          else h.onFailure(reason instanceof BatchNotSubmittedError ? reason.cause : reason, `提交${label}预检失败`);
-          return;
-        }
-        if (!h.live.current || h.generation.current !== generation) return;
-        const outcome = previewOutcome(preview);
-        if (!outcome.proceed) {
-          h.setNotice(`${outcome.reason}（预检编号 ${previewId}）。`);
-          setResult({ id: previewId, action, items, receipt: preview, preview: true });
-          return;
-        }
-        if (outcome.conflicts.length === 0) {
-          await submitAndShow(action, items, scopeVersion, generation, [], label);
-          return;
-        }
-        setConflict({
-          action,
-          label,
-          items,
-          conflicts: outcome.conflicts,
-          choices: {},
-          applyRest: false,
-          scopeVersion,
-          generation,
-          requestId: previewId,
+      const h = hostRef.current;
+      const scopeVersion = h.scope.current;
+      if (!scopeVersion) {
+        h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
+        return;
+      }
+      const token = acquireChain(h);
+      if (!token) return;
+      const generation = h.generation.current;
+      const directory = h.directory;
+      let previewId: string;
+      try {
+        previewId = requestId();
+      } catch {
+        releaseChain(h, token);
+        h.setError('无法生成安全操作编号，操作未提交。');
+        return;
+      }
+      h.setError('');
+      h.setNotice(`正在提交${label}预检（原编号 ${previewId}）…`);
+      h.busyRef.current = true;
+      h.setBusy(true);
+      let preview: BatchReceipt | null = null;
+      try {
+        preview = await acceptBatch({ requestId: previewId, scopeVersion, action, items, preview: true }, transportFor(generation), {
+          isRejected: definiteRejection,
         });
-        h.setNotice(`预检完成：发现 ${outcome.conflicts.length} 项同名冲突，请逐项决定（预检编号 ${previewId}）。`);
-      });
+      } catch (reason) {
+        h.busyRef.current = false;
+        if (h.live.current) h.setBusy(false);
+        if (reason instanceof BatchNotSubmittedError && reason.cause === undefined) h.setError(reason.message);
+        else h.onFailure(reason instanceof BatchNotSubmittedError ? reason.cause : reason, `提交${label}预检失败`);
+        releaseChain(h, token);
+        return;
+      }
+      h.busyRef.current = false;
+      if (h.live.current) h.setBusy(false);
+      if (!h.live.current || h.generation.current !== generation || h.scope.current !== scopeVersion) {
+        releaseChain(h, token);
+        return;
+      }
+      const state: BatchResultState = {
+        id: previewId,
+        action,
+        items,
+        receipt: preview,
+        preview: true,
+        directory,
+        scopeVersion,
+        generation,
+      };
+      if (preview && isTerminalStatus(preview.status)) {
+        await handlePreviewTerminal(state, preview, token, label);
+        return;
+      }
+      setResult(state);
+      setResultOpen(false);
+      h.setNotice(
+        preview
+          ? `${label}预检已受理（原编号 ${previewId}，${receiptMeta(preview.status).label}）；可继续浏览，预检完成前不会执行任何文件操作。`
+          : `${label}预检已提交（原编号 ${previewId}），回执未确认，正在按原编号核对；不会重复提交。`,
+      );
+      startTracker(state, token, { preview: true, label });
     },
-    [submitAndShow, withLock],
+    [],
   );
 
   const choose = useCallback((target: BatchConflict, action: DecisionAction) => {
@@ -269,7 +502,10 @@ export function useFileBatches(host: FileBatchHost) {
 
   const cancelConflict = useCallback(() => {
     setConflict(null);
-    hostRef.current.setNotice('已取消冲突决策，未提交任何文件操作。');
+    const h = hostRef.current;
+    const token = chainRef.current;
+    if (token) releaseChain(h, token);
+    h.setNotice('已取消冲突决策，未提交任何文件操作。');
   }, []);
 
   const confirmConflict = useCallback(async () => {
@@ -278,6 +514,8 @@ export function useFileBatches(host: FileBatchHost) {
     const h = hostRef.current;
     if (!h.live.current || h.generation.current !== state.generation || h.scope.current !== state.scopeVersion) {
       setConflict(null);
+      const token = chainRef.current;
+      if (token) releaseChain(h, token);
       h.setError('工作目录版本已变化或窗口已关闭，原冲突决策已作废；未提交任何操作，请重新读取后重试。');
       return;
     }
@@ -286,35 +524,80 @@ export function useFileBatches(host: FileBatchHost) {
       h.setError('仍有未决定的冲突，或选择了不能替换的条目；未提交任何操作。');
       return;
     }
+    const token = chainRef.current;
+    if (!token) {
+      setConflict(null);
+      h.setError('原写入操作已结束或失效；未提交任何操作，请重新发起。');
+      return;
+    }
     setConflict(null);
-    await withLock(async () => {
-      await submitAndShow(state.action, state.items, state.scopeVersion, state.generation, decisions, state.label);
-    });
-  }, [submitAndShow, withLock]);
+    await submitAndShow(state.action, state.items, state.scopeVersion, state.generation, decisions, state.label, state.directory, token);
+  }, [submitAndShow]);
 
   const recheck = useCallback(async () => {
     const state = resultRef.current;
-    if (!state || locked.current) return;
+    if (!state || recheckingRef.current) return;
     const h = hostRef.current;
-    locked.current = true;
+    recheckingRef.current = true;
     setSubmitting(true);
     try {
-      const receipt = await readBatch(state.id, state.items.length, transportFor(h.generation.current));
-      if (!h.live.current) return;
-      if (!receipt) {
-        h.setError(`操作 ${state.id} 的回执与原编号不符，请按原编号核对。`);
+      const tracker = trackerRef.current;
+      const trackerActive = Boolean(tracker && tracker.id === state.id);
+      let outcome: BatchCheckResult;
+      if (tracker && trackerActive) {
+        outcome = await tracker.checkNow();
+      } else {
+        try {
+          const receipt = await readBatch(state.id, state.items.length, transportFor(state.generation));
+          outcome = receipt ? { receipt } : { receipt: null, mismatch: true };
+        } catch (error) {
+          outcome = { receipt: null, error };
+        }
+      }
+      if (!h.live.current || h.generation.current !== state.generation || h.scope.current !== state.scopeVersion) return;
+      if (!outcome.receipt) {
+        h.setError(
+          `按原编号 ${state.id} 核对失败：${outcome.error ? messageOf(outcome.error) : '回执与原编号不符或无法解析'}；不会重复提交，请稍后重试。`,
+        );
         return;
       }
-      setResult({ ...state, receipt });
-      h.setNotice(batchSummary(state.action, state.id, state.items, receipt));
-      if (state.action === 'move' && !state.preview) {
-        setClipboard((current) => (current ? clipboardAfterMove(current, state.items, receipt) : current));
+      const receipt = outcome.receipt;
+      const shown = state.legacy ? legacyReceiptForDisplay(receipt, state.items.length) : receipt;
+      if (isTerminalStatus(shown.status)) {
+        if (trackerActive && chainRef.current) {
+          // 跟踪器仍在运行：终态由 onReceipt 统一处理，避免重复刷新或释放
+          setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt: shown } : previous));
+          return;
+        }
+        const token = chainRef.current;
+        if (token) {
+          // 自动核对预算已用完但写链仍持有：手动核对到终态后统一更新、刷新一次并释放写锁
+          applyTerminal({ ...state, receipt: shown }, shown, token);
+        } else {
+          setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt: shown } : previous));
+          h.setNotice(batchSummary(state.action, state.id, state.items, shown));
+          if (state.action === 'move' && !state.preview) {
+            setClipboard((current) => (current ? clipboardAfterMove(current, state.items, shown) : current));
+          }
+          if (
+            refreshGateRef.current.allow({
+              id: state.id,
+              preview: state.preview,
+              directory: state.directory,
+              currentDirectory: h.directory,
+              live: h.live.current,
+              receipt: shown,
+            })
+          ) {
+            h.onChanged();
+          }
+        }
+        return;
       }
-      h.onChanged();
-    } catch (reason) {
-      h.onFailure(reason, `按原编号 ${state.id} 核对失败`);
+      setResult((previous) => (previous && previous.id === state.id ? { ...previous, receipt: shown } : previous));
+      h.setNotice(`${state.preview ? '预检' : '操作'}（原编号 ${state.id}）仍在处理中（${receiptMeta(shown.status).label}）；可收起后继续浏览，不会重复提交。`);
     } finally {
-      locked.current = false;
+      recheckingRef.current = false;
       if (h.live.current) setSubmitting(false);
     }
   }, []);
@@ -340,6 +623,10 @@ export function useFileBatches(host: FileBatchHost) {
     const h = hostRef.current;
     const current = clipboardRef.current;
     if (!current || h.busyRef.current || h.loadingRef.current) return;
+    if (h.writeLock.current.owner !== null) {
+      h.setNotice('正在处理其他文件写入操作，本次未粘贴；请等当前写入结束后重试。');
+      return;
+    }
     const plan = pastePlan(current, h.directory);
     const excluded = plan.excluded.map((item) => `${item.path}（${item.reason}）`).join('；');
     if (plan.items.length === 0) {
@@ -380,6 +667,10 @@ export function useFileBatches(host: FileBatchHost) {
     (action: BatchPrompt['action']) => {
       const h = hostRef.current;
       if (h.busyRef.current || h.loadingRef.current) return;
+      if (h.writeLock.current.owner !== null) {
+        h.setNotice('正在处理其他文件写入操作，请等当前写入结束后再发起；浏览、筛选和刷新不受影响。');
+        return;
+      }
       if (!h.capable) {
         h.setError('当前节点不支持批量文件操作；请升级节点文件管理组件后使用。');
         return;
@@ -427,6 +718,91 @@ export function useFileBatches(host: FileBatchHost) {
     [prompt, runConflictAware, runDirect],
   );
 
+  /**
+   * 旧节点单项压缩／解压／删除：仍只提交一次原单项操作，但不再占住文件窗口等待；
+   * 受理后按原操作号后台跟踪、保持同一实例写互斥，并在原目录仍可见时刷新一次。
+   */
+  const runLegacyTracked = useCallback(
+    async (
+      body: Omit<FileOperation, 'requestId' | 'scopeVersion'>,
+      meta: { action: 'archive' | 'extract' | 'delete'; label: string; items: BatchItem[] },
+    ) => {
+      const h = hostRef.current;
+      const scopeVersion = h.scope.current;
+      if (!scopeVersion) {
+        h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
+        return;
+      }
+      const token = acquireChain(h);
+      if (!token) return;
+      const generation = h.generation.current;
+      const directory = h.directory;
+      let id: string;
+      try {
+        id = requestId();
+      } catch {
+        releaseChain(h, token);
+        h.setError('无法生成安全操作编号，操作未提交。');
+        return;
+      }
+      h.setError('');
+      h.setNotice(`正在提交${meta.label}（原编号 ${id}）…`);
+      h.busyRef.current = true;
+      h.setBusy(true);
+      let receipt: BatchReceipt | null = null;
+      try {
+        const raw = await h.api.operation({ ...body, requestId: id, scopeVersion });
+        const parsed = parseBatchReceipt(raw, id, meta.items.length);
+        receipt = parsed ? legacyReceiptForDisplay(parsed, meta.items.length) : null;
+      } catch (reason) {
+        if (definiteRejection(reason)) {
+          h.busyRef.current = false;
+          if (h.live.current) h.setBusy(false);
+          h.onFailure(reason, `提交${meta.label}失败`);
+          releaseChain(h, token);
+          return;
+        }
+        // 提交回执不明：只按原编号读回一次，不重复提交
+        try {
+          const parsed = parseBatchReceipt(await h.api.operationStatus(id), id, meta.items.length);
+          receipt = parsed ? legacyReceiptForDisplay(parsed, meta.items.length) : null;
+        } catch {
+          receipt = null;
+        }
+      }
+      h.busyRef.current = false;
+      if (h.live.current) h.setBusy(false);
+      if (!h.live.current || h.generation.current !== generation || h.scope.current !== scopeVersion) {
+        releaseChain(h, token);
+        return;
+      }
+      const state: BatchResultState = {
+        id,
+        action: meta.action,
+        items: meta.items,
+        receipt,
+        preview: false,
+        directory,
+        scopeVersion,
+        generation,
+        legacy: true,
+      };
+      setResult(state);
+      setResultOpen(true);
+      if (receipt && isTerminalStatus(receipt.status)) {
+        applyTerminal(state, receipt, token);
+        return;
+      }
+      h.setNotice(
+        receipt
+          ? `${meta.label}已受理（原编号 ${id}，${receiptMeta(receipt.status).label}）；可收起后继续浏览、筛选或刷新，节点会继续处理。`
+          : `${meta.label}已提交（原编号 ${id}），提交回执未确认，正在按原编号核对；不会重复提交。`,
+      );
+      startTracker(state, token, { preview: false, label: meta.label });
+    },
+    [],
+  );
+
   return {
     selection,
     setSelection,
@@ -448,9 +824,13 @@ export function useFileBatches(host: FileBatchHost) {
     confirmConflict,
     result,
     setResult,
+    resultOpen,
+    setResultOpen,
     recheck,
     submitting,
+    writing,
     runDirect,
     runConflictAware,
+    runLegacyTracked,
   };
 }

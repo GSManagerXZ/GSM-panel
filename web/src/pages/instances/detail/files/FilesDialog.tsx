@@ -60,7 +60,6 @@ import {
 import { ApiError } from '../../../../api/http';
 import { ToastNotice } from '../../../../components/ToastNotice';
 import { formatChinaTime, messageOf } from '../../../../lib/format';
-import { trackRequestProgress } from '../../../../lib/requestProgress';
 import { useTheme } from '../../../../theme/ThemeProvider';
 import { fileApi, type Transfer } from './api';
 import {
@@ -68,19 +67,25 @@ import {
   BatchResultModal,
   ConflictModal,
   UploadConflictModal,
+  UploadBatchStatusChip,
   UploadProgressModal,
   UploadStageModal,
 } from './batchDialogs';
 import {
   archiveBaseName,
+  batchActionLabel,
   batchCapable,
   clickSelection,
+  deleteItems,
+  isTerminalStatus,
   multiSelectActive,
+  receiptMeta,
   resolveExtractTarget,
   selectableEntry,
   setAllVisible,
   toggleSelection,
   type SelectionState,
+  type BatchItem,
 } from './batchModel';
 import { FilePreviewPane, type PreviewState } from './FilePreviewPane';
 import { FileVisual } from './FileVisual';
@@ -101,13 +106,11 @@ import {
   resolveTransferUrl,
   scopeChanged,
   textFormat,
-  transferUploadInit,
   validName,
   type SortDirection,
   type SortField,
 } from './model';
 import type { FileEntry, FileOperation, Receipt } from './model';
-import { uploadBatchSummary } from './uploadFlow';
 import { useFileBatches } from './useFileBatches';
 import { useFileUploads } from './useFileUploads';
 import styles from './files.module.css';
@@ -230,7 +233,8 @@ export function FilesDialog({
   const [scopeReset, setScopeReset] = useState(0);
   // 作用域换代、窗口关闭时递增：批量与上传流程据此停止提交旧决策
   const batchGeneration = useRef(0);
-  const upload = useRef<AbortController | null>(null);
+  // 同一实例内的写入互斥（上传与批量写入共享）；只限制写入，不阻止浏览、筛选与刷新
+  const writeLock = useRef<{ owner: string | null }>({ owner: null });
   const transferContext = useRef<{
     id: string;
     direction: 'upload' | 'download';
@@ -250,7 +254,6 @@ export function FilesDialog({
     loadGeneration.current++;
     previewGeneration.current++;
     batchGeneration.current++;
-    upload.current?.abort();
     scope.current = undefined;
     setEntries([]);
     setEditor(null);
@@ -301,7 +304,6 @@ export function FilesDialog({
         loadingRef.current = true;
         setLoading(true);
         scope.current = undefined;
-        upload.current?.abort();
         pathRef.current = '';
         setEntries([]);
         setPrompt(null);
@@ -329,7 +331,6 @@ export function FilesDialog({
       loadGeneration.current++;
       previewGeneration.current++;
       batchGeneration.current++;
-      upload.current?.abort();
       scope.current = undefined;
     };
   }, []);
@@ -448,19 +449,21 @@ export function FilesDialog({
     epoch: scopeReset,
     busyRef,
     loadingRef,
+    writeLock,
     setBusy,
     setError,
     setNotice,
     onChanged: refresh,
     onFailure: (reason: unknown, prefix: string) => handleError(reason, prefix),
     runLegacy: (body: Omit<FileOperation, 'requestId' | 'scopeVersion'>) => run(body),
-    uploadLegacy: (target: string, file: File) => startTransfer('upload', target, file),
   };
   const batches = useFileBatches(host);
   const uploads = useFileUploads(host);
   const { selection, setSelection, clipboard, setClipboard } = batches;
   const multiSelected = multiSelectActive(capable, selection.selected.length);
   const uploadRunning = uploads.running || uploads.submitting;
+  // 写入链进行中：禁用会改变文件的操作，但保留导航、筛选、刷新、预览与下载
+  const writeBusy = uploads.holding || batches.writing;
 
   useEffect(() => {
     if (!capable) return;
@@ -603,6 +606,10 @@ export function FilesDialog({
 
   const showPrompt = (value: Prompt) => {
     if (busyRef.current || loadingRef.current) return;
+    if (writeLock.current.owner !== null) {
+      setNotice('正在处理其他文件写入操作，请等当前写入结束后再操作；浏览、筛选和刷新不受影响。');
+      return;
+    }
     setError('');
     setPrompt(value);
     setFormat('zip');
@@ -623,12 +630,16 @@ export function FilesDialog({
       return;
     }
     let body: Omit<FileOperation, 'requestId' | 'scopeVersion'>;
+    let legacyItems: BatchItem[] | undefined;
+    let legacyLabel = '';
     if (prompt.action === 'create') {
       body = { action: 'create', path: joinPath(path, name), kind: prompt.kind };
     } else if (prompt.action === 'rename') {
       body = { action: 'move', path: source, target: joinPath(path, name) };
     } else if (prompt.action === 'archive') {
       body = { action: 'archive', path: source, target: joinPath(path, name), format };
+      legacyItems = [{ path: source, target: joinPath(path, name), format }];
+      legacyLabel = '压缩';
     } else if (prompt.action === 'extract') {
       const archiveFormat = archiveFormatForName(prompt.entry?.name ?? '');
       if (!archiveFormat || !prompt.entry) {
@@ -647,13 +658,46 @@ export function FilesDialog({
         return;
       }
       body = { action: 'extract', path: source, target: resolved.target, format: archiveFormat };
+      legacyItems = [{ path: source, target: resolved.target, format: archiveFormat }];
+      legacyLabel = '解压';
     } else {
       const kind = prompt.entry?.kind;
       if (kind !== 'file' && kind !== 'directory') {
         setError('删除对象类型未知，请刷新目录后重试。');
         return;
       }
+      if (capable && prompt.entry) {
+        // 支持批量能力的节点：单项删除也走受理与按原编号查证，不占住文件窗口
+        const entry = prompt.entry;
+        setPrompt(null);
+        void batches.runDirect('delete', deleteItems([entry], path), '删除');
+        if (entry.name === selectedName) {
+          setSelectedName(null);
+          setPreview(null);
+        }
+        return;
+      }
       body = { action: 'delete', path: source, kind };
+      legacyItems = [{ path: source, kind }];
+      legacyLabel = '删除';
+    }
+    if (capable && prompt.action === 'archive' && prompt.entry) {
+      // 支持批量能力的节点：单项压缩也走受理与按原编号查证，不占住文件窗口
+      setPrompt(null);
+      void batches.runDirect('archive', [{ path: source, target: joinPath(path, name), format }], '压缩');
+      return;
+    }
+    if (!capable && legacyItems && prompt.entry) {
+      // 旧节点单项操作：仍只提交一次原单项操作，但受理后转入后台按原编号跟踪，不占住窗口
+      const action = prompt.action as 'archive' | 'extract' | 'delete';
+      const entry = prompt.entry;
+      setPrompt(null);
+      void batches.runLegacyTracked(body, { action, label: legacyLabel, items: legacyItems });
+      if (action === 'delete' && entry.name === selectedName) {
+        setSelectedName(null);
+        setPreview(null);
+      }
+      return;
     }
     setPrompt(null);
     const ok = await run(body);
@@ -772,16 +816,7 @@ export function FilesDialog({
       const current = transferContext.current;
       if (!live.current || current?.id !== id) return;
       setTransfer({ id, value });
-      if (value.status === 'completed' && !current.completed) {
-        current.completed = true;
-        if (
-          current.direction === 'upload' &&
-          pathRef.current === current.directory &&
-          scope.current === current.scopeVersion
-        ) {
-          void load(current.directory);
-        }
-      }
+      if (value.status === 'completed') current.completed = true;
     } catch (reason) {
       handleError(reason, `读取传输 ${id} 状态失败，请按原编号核对`);
     }
@@ -793,7 +828,8 @@ export function FilesDialog({
     return () => clearTimeout(timer);
   }, [transfer]);
 
-  const startTransfer = async (direction: 'upload' | 'download', filePath: string, file?: File) => {
+  /** 下载沿用原有签票与节点状态条；上传已统一走 useFileUploads 的实际进度 */
+  const startDownload = async (filePath: string) => {
     if (busyRef.current || loadingRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -803,7 +839,7 @@ export function FilesDialog({
     try {
       const version = scope.current;
       if (!version) throw new Error('尚未取得工作目录版本，请刷新根目录后重试。');
-      const ticket = await api.transfer(direction, filePath, version);
+      const ticket = await api.transfer('download', filePath, version);
       if (!live.current || scope.current !== version) return;
       if (
         !ticket.id ||
@@ -817,49 +853,22 @@ export function FilesDialog({
       targetMode = target.mode;
       transferContext.current = {
         id: ticket.id,
-        direction,
+        direction: 'download',
         directory: parentPath(filePath),
         scopeVersion: version,
         completed: false,
       };
       setTransfer({ id: ticket.id });
-      if (direction === 'download') {
-        // 直接把浏览器交给票据地址：代理下载是同源相对路径，面板路由返回 200/错误而非 3xx；
-        // 上游重定向由后端拒绝，前端不设 download 属性，保留服务端的附件响应。
-        const anchor = document.createElement('a');
-        anchor.href = target.url;
-        anchor.referrerPolicy = 'no-referrer';
-        anchor.rel = 'noreferrer';
-        anchor.click();
-        setNotice(
-          `已交给浏览器下载（${target.mode === 'proxy' ? '经面板代理，占用面板带宽' : '节点直连'}）。节点传输 ${ticket.id} 的完成状态只表示节点已发送，不代表浏览器已保存到磁盘。`,
-        );
-      } else if (file) {
-        setNotice(
-          `正在向${target.mode === 'proxy' ? '面板代理' : '节点'}发送文件（${ticket.id}）；发送不等于节点已提交。`,
-        );
-        const controller = new AbortController();
-        upload.current = controller;
-        const response = await trackRequestProgress(() =>
-          fetch(target.url, {
-            ...transferUploadInit(target),
-            body: file,
-            signal: controller.signal,
-          }),
-        );
-        upload.current = null;
-        if (!response.ok) {
-          const route = target.mode === 'proxy' ? '面板代理' : '节点';
-          const loginHint =
-            response.status === 401 && target.mode === 'proxy'
-              ? '；登录状态可能已失效，请重新登录后核对'
-              : '';
-          throw new Error(
-            `${route}返回 HTTP ${response.status}${loginHint}；请先核对传输 ${ticket.id}，不会改用另一种链路或自动重传。`,
-          );
-        }
-        setNotice(`文件字节已发送，正在核对节点提交状态（${ticket.id}）。`);
-      }
+      // 直接把浏览器交给票据地址：代理下载是同源相对路径，面板路由返回 200/错误而非 3xx；
+      // 上游重定向由后端拒绝，前端不设 download 属性，保留服务端的附件响应。
+      const anchor = document.createElement('a');
+      anchor.href = target.url;
+      anchor.referrerPolicy = 'no-referrer';
+      anchor.rel = 'noreferrer';
+      anchor.click();
+      setNotice(
+        `已交给浏览器下载（${target.mode === 'proxy' ? '经面板代理，占用面板带宽' : '节点直连'}）。节点传输 ${ticket.id} 的完成状态只表示节点已发送，不代表浏览器已保存到磁盘。`,
+      );
       await readTransfer(ticket.id);
     } catch (reason) {
       const route =
@@ -994,7 +1003,7 @@ export function FilesDialog({
         <Dropdown.Item
           icon={<IconDownload />}
           disabled={busy || loading}
-          onClick={() => void startTransfer('download', joinPath(path, entry.name))}
+          onClick={() => void startDownload(joinPath(path, entry.name))}
         >
           下载
         </Dropdown.Item>
@@ -1006,22 +1015,22 @@ export function FilesDialog({
       <Dropdown.Item icon={<IconScissors />} disabled={busy || loading} onClick={() => setCutItem(entry)}>
         剪切
       </Dropdown.Item>
-      <Dropdown.Item icon={<IconEdit />} disabled={busy || loading} onClick={() => showPrompt({ action: 'rename', entry })}>
+      <Dropdown.Item icon={<IconEdit />} disabled={busy || loading || writeBusy} onClick={() => showPrompt({ action: 'rename', entry })}>
         重命名
       </Dropdown.Item>
       <Dropdown.Divider />
-      <Dropdown.Item icon={<IconArchive />} disabled={busy || loading} onClick={() => showPrompt({ action: 'archive', entry })}>
+      <Dropdown.Item icon={<IconArchive />} disabled={busy || loading || writeBusy} onClick={() => showPrompt({ action: 'archive', entry })}>
         压缩
       </Dropdown.Item>
       {entry.kind === 'file' && archiveFormatForName(entry.name) ? (
-        <Dropdown.Item icon={<IconBox />} disabled={busy || loading} onClick={() => showPrompt({ action: 'extract', entry })}>
+        <Dropdown.Item icon={<IconBox />} disabled={busy || loading || writeBusy} onClick={() => showPrompt({ action: 'extract', entry })}>
           解压
         </Dropdown.Item>
       ) : null}
       <Dropdown.Divider />
       <Dropdown.Item
         icon={<IconDelete />}
-        disabled={busy || loading}
+        disabled={busy || loading || writeBusy}
         type="danger"
         onClick={() => showPrompt({ action: 'delete', entry })}
       >
@@ -1063,6 +1072,7 @@ export function FilesDialog({
     Boolean(notice) ||
     Boolean(receipt?.id && !['completed', 'failed'].includes(receipt.status)) ||
     Boolean(transfer) ||
+    Boolean(batches.result) ||
     uploads.batches.length > 0;
 
   const visibleSelectableNames = useMemo(
@@ -1221,7 +1231,7 @@ export function FilesDialog({
               theme="solid"
               type="primary"
               icon={<IconUpload />}
-              disabled={busy || loading}
+              disabled={busy || loading || writeBusy}
               onClick={() => fileInput.current?.click()}
             >
               上传文件
@@ -1230,7 +1240,7 @@ export function FilesDialog({
               size="small"
               theme="light"
               icon={<IconFile />}
-              disabled={busy || loading}
+              disabled={busy || loading || writeBusy}
               onClick={() => showPrompt({ action: 'create', kind: 'file' })}
             >
               新建文件
@@ -1239,7 +1249,7 @@ export function FilesDialog({
               size="small"
               theme="light"
               icon={<IconFolder />}
-              disabled={busy || loading}
+              disabled={busy || loading || writeBusy}
               onClick={() => showPrompt({ action: 'create', kind: 'directory' })}
             >
               新建目录
@@ -1249,7 +1259,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconFolderOpen />}
-                disabled={busy || loading}
+                disabled={busy || loading || writeBusy}
                 onClick={() => folderInput.current?.click()}
               >
                 选择文件夹
@@ -1304,7 +1314,7 @@ export function FilesDialog({
                   size="small"
                   theme="solid"
                   type="primary"
-                  disabled={busy || loading}
+                  disabled={busy || loading || writeBusy}
                   onClick={() => void batches.paste()}
                 >
                   粘贴到此处
@@ -1381,7 +1391,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconArchive />}
-                disabled={busy || loading || batches.selectedEntries.length === 0}
+                disabled={busy || loading || writeBusy || batches.selectedEntries.length === 0}
                 onClick={() => batches.openPrompt('archive')}
               >
                 压缩
@@ -1390,7 +1400,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconBox />}
-                disabled={busy || loading || !batches.selectedEntries.some((entry) => entry.kind === 'file' && archiveFormatForName(entry.name))}
+                disabled={busy || loading || writeBusy || !batches.selectedEntries.some((entry) => entry.kind === 'file' && archiveFormatForName(entry.name))}
                 onClick={() => batches.openPrompt('extract')}
               >
                 解压
@@ -1400,7 +1410,7 @@ export function FilesDialog({
                 theme="light"
                 type="danger"
                 icon={<IconDelete />}
-                disabled={busy || loading || batches.selectedEntries.length === 0}
+                disabled={busy || loading || writeBusy || batches.selectedEntries.length === 0}
                 onClick={() => batches.openPrompt('delete')}
               >
                 删除
@@ -1461,10 +1471,19 @@ export function FilesDialog({
               </span>
             ) : null}
             {uploads.batches.slice(-2).map((batch) => (
-              <Button key={batch.id} size="small" theme="light" onClick={() => uploads.setOpenId(batch.id)}>
-                {uploadBatchSummary(batch)}
-              </Button>
+              <UploadBatchStatusChip key={batch.id} batch={batch} onOpen={() => uploads.setOpenId(batch.id)} />
             ))}
+            {batches.result ? (
+              <Button size="small" theme="light" onClick={() => batches.setResultOpen(true)}>
+                {`${batches.result.preview ? `${batchActionLabel(batches.result.action)}预检` : `批量${batchActionLabel(batches.result.action)}`} ${batches.result.id.slice(0, 8)} · ${
+                  !batches.result.receipt
+                    ? '结果未确认'
+                    : !isTerminalStatus(batches.result.receipt.status) && batches.result.preview
+                      ? '预检中'
+                      : receiptMeta(batches.result.receipt.status).label
+                }`}
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
@@ -1520,7 +1539,7 @@ export function FilesDialog({
                         theme="solid"
                         type="primary"
                         icon={<IconUpload />}
-                        disabled={busy || loading}
+                        disabled={busy || loading || writeBusy}
                         onClick={() => fileInput.current?.click()}
                       >
                         上传文件
@@ -1529,7 +1548,7 @@ export function FilesDialog({
                         size="small"
                         theme="light"
                         icon={<IconFile />}
-                        disabled={busy || loading}
+                        disabled={busy || loading || writeBusy}
                         onClick={() => showPrompt({ action: 'create', kind: 'file' })}
                       >
                         新建文件
@@ -1538,7 +1557,7 @@ export function FilesDialog({
                         size="small"
                         theme="light"
                         icon={<IconFolder />}
-                        disabled={busy || loading}
+                        disabled={busy || loading || writeBusy}
                         onClick={() => showPrompt({ action: 'create', kind: 'directory' })}
                       >
                         新建目录
@@ -1784,7 +1803,7 @@ export function FilesDialog({
               onOpenDirectory={(entry) => navigate(joinPath(path, entry.name))}
               onRequestTextPreview={(entry) => void fetchTextPreview(entry)}
               onOpenEditor={(entry) => void openText(entry)}
-              onDownload={(entry) => void startTransfer('download', joinPath(path, entry.name))}
+              onDownload={(entry) => void startDownload(joinPath(path, entry.name))}
               onCopy={setCopyItem}
               onCut={setCutItem}
               onRename={(entry) => showPrompt({ action: 'rename', entry })}
@@ -2113,7 +2132,7 @@ export function FilesDialog({
             ? '文本尚未保存，关闭后修改将丢失。'
             : [
                 dirty ? '文本尚未保存，关闭后修改将丢失。' : '',
-                uploadRunning ? '上传仍在进行，关闭窗口会停止后续文件；已签票的文件只按原票据核对，不会自动重传。' : '',
+                uploadRunning ? '上传仍在进行，关闭窗口会停止后续文件，已开始的发送不会中止；已签票的文件只按原票据核对，不会自动重传。' : '',
               ]
                 .filter(Boolean)
                 .join('')}
@@ -2137,10 +2156,11 @@ export function FilesDialog({
       />
       <BatchResultModal
         result={batches.result}
+        open={batches.resultOpen}
         reading={batches.submitting}
         onRecheck={() => void batches.recheck()}
         onRefresh={refresh}
-        onClose={() => batches.setResult(null)}
+        onClose={() => batches.setResultOpen(false)}
       />
       <UploadStageModal
         stage={uploads.stage}

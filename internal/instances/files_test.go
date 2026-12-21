@@ -205,6 +205,44 @@ func TestInstanceFileUnknownCopyReconcilesOriginalTaskAndAudits(t *testing.T) {
 	}
 }
 
+func TestInstanceFilePollingDoesNotDeferBackgroundCheck(t *testing.T) {
+	s, w, a, _, record, _ := fileFixture(t)
+	ctx := t.Context()
+	r := newFileReceipt(a, record, uuid.NewString(), "extract")
+	r.TaskID, r.Status, r.Message, r.CheckTask, r.TrackTask = "original-task", opRunning, "节点正在处理原文件任务", true, true
+	now := s.now()
+	if added, err := s.addFileReceipt(ctx, r, now.Add(time.Hour), &now); err != nil || !added {
+		t.Fatal(added, err)
+	}
+	w.task = func(_, _, _ string, requestID, taskID string) (instancewire.TaskResult, error) {
+		if requestID != r.ID || taskID != r.TaskID {
+			t.Fatal("只可核对原操作", requestID, taskID)
+		}
+		return instancewire.TaskResult{State: "running", TaskID: r.TaskID}, nil
+	}
+	for range 2 {
+		if got, err := s.FileOperationStatus(ctx, a, record.ID, r.ID); err != nil || got.Status != opRunning {
+			t.Fatal(got, err)
+		}
+	}
+	if due, err := s.db.DueInstanceFileReceipts(ctx, now); err != nil || len(due) != 1 {
+		t.Fatal("前台查询应保留原后台检查时刻", len(due), err)
+	}
+	s.observeFileTask(ctx, r, true)
+	if due, err := s.db.DueInstanceFileReceipts(ctx, now); err != nil || len(due) != 0 {
+		t.Fatal("后台完成核对后应安排下一次检查", len(due), err)
+	}
+	w.task = func(_, _, _, _, taskID string) (instancewire.TaskResult, error) {
+		return instancewire.TaskResult{State: "succeeded", TaskID: taskID}, nil
+	}
+	if got, err := s.FileOperationStatus(ctx, a, record.ID, r.ID); err != nil || got.Status != opCompleted {
+		t.Fatal(got, err)
+	}
+	if final, err := s.readFileReceipt(ctx, r.ID); err != nil || final.Status != opCompleted || final.CheckTask {
+		t.Fatal("读到终态仍须持久化原回执", final, err)
+	}
+}
+
 func TestInstanceFileRepairUsesStoredOutcomeWithoutContactingNode(t *testing.T) {
 	s, _, a, _, record, _ := fileFixture(t)
 	ctx := t.Context()

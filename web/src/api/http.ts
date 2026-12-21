@@ -41,6 +41,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
  */
 export interface RequestOptions extends RequestInit {
   timeoutMs?: number;
+  /** 后台状态采样等不展示全站加载提示的请求 */
+  silent?: boolean;
 }
 
 /** 已登录状态下收到 401 时广播：由会话提供者统一退回登录页 */
@@ -79,6 +81,9 @@ async function readJson<T>(response: Response, path: string): Promise<T> {
 }
 
 export async function requestJson<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  if (init.silent === true) {
+    return executeRequestJson<T>(path, init);
+  }
   const progress = beginRequestProgress();
   try {
     return await executeRequestJson<T>(path, init);
@@ -89,7 +94,7 @@ export async function requestJson<T>(path: string, init: RequestOptions = {}): P
 
 async function executeRequestJson<T>(path: string, init: RequestOptions = {}): Promise<T> {
   // signal 由本函数按超时与调用方的取消信号合成，不透传原始值
-  const { timeoutMs, signal: externalSignal, ...requestInit } = init;
+  const { timeoutMs, signal: externalSignal, silent: _silent, ...requestInit } = init;
   const waitMs = effectiveTimeout(timeoutMs);
   const wait = composeRequestAbort(waitMs, externalSignal);
   const headers = new Headers(requestInit.headers);

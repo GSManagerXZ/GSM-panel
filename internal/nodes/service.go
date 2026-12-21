@@ -251,7 +251,7 @@ func (s *Service) Update(ctx context.Context, id string, in Input, authorize fun
 		}
 		state.close()
 		state.client, state.info, state.target = client, info, target
-		s.observed(ctx, id, state)
+		s.observed(ctx, next, state)
 	} else {
 		if in.SteamCMDDirectory != nil {
 			if err := s.refresh(ctx, n, state, true); err != nil {
@@ -386,12 +386,15 @@ func readIdentity(ctx context.Context, c *agentclient.Client, id string) (*pb.No
 	return info, nil
 }
 
-func (s *Service) observed(ctx context.Context, id string, c *connection) {
+func (s *Service) observed(ctx context.Context, n store.Node, c *connection) {
 	c.lastSeen = time.Now().UTC()
 	c.backoff = 0
 	c.next = c.lastSeen.Add(15 * time.Second)
 	c.reason = ""
-	_ = s.db.ObserveNode(ctx, id, c.lastSeen)
+	// 运行中的在线时间仍实时更新；持久记录按节点探测周期合并。
+	if n.LastSeenAt == nil || c.lastSeen.Sub(*n.LastSeenAt) >= 5*time.Second {
+		_ = s.db.ObserveNode(ctx, n.ID, c.lastSeen)
+	}
 }
 
 func (s *Service) refresh(ctx context.Context, n store.Node, c *connection, checkTarget bool) error {
@@ -416,7 +419,7 @@ func (s *Service) refresh(ctx context.Context, n store.Node, c *connection, chec
 		c.target = nil
 	}
 	c.info = info
-	s.observed(ctx, n.ID, c)
+	s.observed(ctx, n, c)
 	if checkTarget || c.target == nil {
 		c.target = readTarget(ctx, c.client, info)
 	}
@@ -449,6 +452,15 @@ func (c *connection) failure(err error) {
 
 // Access verifies the registered identity on the exact connection used by the callback.
 func (s *Service) Access(ctx context.Context, id string, run func(store.Node, *agentclient.Client) error) error {
+	if a, ok := ctx.Value(fileAccessKey{}).(*fileAccess); ok {
+		a.mu.Lock()
+		n, c, err := a.lookup(ctx, s, id)
+		a.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		return run(n, c)
+	}
 	return s.access(ctx, id, func(n store.Node, c *connection) error { return run(n, c.client) })
 }
 
