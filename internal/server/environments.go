@@ -143,6 +143,21 @@ func (s *Server) UninstallNodeJava(c *gin.Context, id api.NodePath) {
 	c.JSON(http.StatusAccepted, out)
 }
 
+func (s *Server) InstallNodeSteamcmd(c *gin.Context, id api.NodePath) {
+	u, ok := s.environmentAdmin(c, true)
+	var in api.SteamcmdInstallInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	_, viaMCP := mcpPrincipal(c.Request.Context())
+	out, err := s.Environments.InstallSteamcmd(c.Request.Context(), u, c.ClientIP(), id, in.RequestId, viaMCP, s.recheckActor(c, u))
+	if err != nil {
+		s.environmentError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, out)
+}
+
 func (s *Server) InstallNodeDockerImage(c *gin.Context, id api.NodePath) {
 	u, ok := s.environmentAdmin(c, true)
 	var in api.DockerImageInstallInput

@@ -18,6 +18,7 @@ import {
   storedSteamSelfUpdate,
   validateSteamcmdDirectory,
 } from '../src/lib/steamcmd.ts';
+import { steamcmdMissingOf } from '../src/pages/deployments/model.ts';
 
 const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -291,4 +292,66 @@ test('Steam 缺镜像时只引导前往当前节点的环境管理', () => {
   assert.match(stepNode, /onOpenEnvironment=\{onOpenEnvironment\}/);
   assert.match(page, /<NodeWorkspace[\s\S]*?onOpenEnvironment=\{onOpenEnvironment\}[\s\S]*?\/>/);
   assert.match(page, /<DeployStepNode[\s\S]*?onOpenEnvironment=\{onOpenEnvironment\}[\s\S]*?\/>/);
+});
+
+test('Steam 部署只在精确报告 SteamCMD 缺失时引导安装', () => {
+  const catalog = (blockers = [], extra = {}) => ({
+    nodeId: 'node-win',
+    platform: 'windows',
+    architecture: 'x86_64',
+    basePath: 'D:\\GSM',
+    ready: false,
+    probeRequired: false,
+    blockers,
+    games: [],
+    ...extra,
+  });
+  assert.equal(steamcmdMissingOf(undefined), false);
+  for (const code of ['steamcmdMissing', 'STEAMCMDMISSING', '  steamcmdMissing  ']) {
+    assert.equal(steamcmdMissingOf(catalog([{ code, message: '未安装受管 SteamCMD' }])), true, code);
+  }
+  // 离线、权限、旧插件配置、坏目录、待探测或其他 blocker 都不能被当作真正缺失
+  for (const code of [
+    '',
+    'steamcmdDirectory',
+    'steamcmdInvalid',
+    'directoryMissing',
+    'directoryInvalid',
+    'notInitialized',
+    'permissionDenied',
+    'offline',
+    'maintenance',
+    'probeRequired',
+    'environment',
+    'imagemissing',
+    'steamcmdMissingDirectory',
+  ]) {
+    assert.equal(steamcmdMissingOf(catalog([{ code, message: '缺少 SteamCMD 或目录未配置' }])), false, code);
+  }
+  // 旧插件只返回目录字段或为空，不凭字段推断受管缺失
+  assert.equal(steamcmdMissingOf(catalog([], { steamcmdDirectory: '' })), false);
+  assert.equal(steamcmdMissingOf(catalog([], { steamcmdDirectory: 'D:\\SteamCMD' })), false);
+});
+
+test('SteamCMD 缺失指引只作用于 Windows，并保留旧目录与探测展示', () => {
+  const workspace = source('../src/pages/deployments/NodeWorkspace.tsx');
+  const stepNode = source('../src/pages/deployments/DeployStepNode.tsx');
+  const page = source('../src/pages/deployments/GameDeployPage.tsx');
+  const app = source('../src/App.tsx');
+
+  assert.match(workspace, /const steamcmdMissing = windows && steamcmdMissingOf\(catalog\);/);
+  assert.match(
+    workspace,
+    /\{steamcmdMissing \? \([\s\S]*?<Button[\s\S]*?onClick=\{\(\) => onOpenEnvironment\(node\.id\)\}[\s\S]*?前往安装 SteamCMD/,
+  );
+  // 缺镜像指引与旧目录/自更新/持久探测展示保持不变
+  assert.match(workspace, /const imageMissing = imageMissingOf\(catalog\);/);
+  assert.match(workspace, /steamcmdDirectoryView\(catalog\)/);
+  assert.match(workspace, /steamSelfUpdateView\(catalog\)/);
+  assert.match(workspace, /\{catalog\?\.probeRequired === true \? \(/);
+  assert.match(workspace, /开始环境探测/);
+  // 单节点与多节点当前选择的节点均经同一回调带入环境管理
+  assert.match(stepNode, /<NodeWorkspace[\s\S]*?node=\{selectedNode\}[\s\S]*?onOpenEnvironment=\{onOpenEnvironment\}/);
+  assert.match(page, /const steamNodeWorkspace =[\s\S]*?<NodeWorkspace[\s\S]*?node=\{selectedNode\}[\s\S]*?onOpenEnvironment=\{onOpenEnvironment\}/);
+  assert.match(app, /const handleOpenEnvironment = useCallback\([\s\S]*?environmentHash\(nodeId\)[\s\S]*?setLocation\(\{ route: 'environments', nodeId \}\);/);
 });

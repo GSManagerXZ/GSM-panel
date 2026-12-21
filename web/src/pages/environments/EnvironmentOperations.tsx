@@ -41,7 +41,7 @@ export function EnvironmentOperations({ operations, providers, images }: Environ
     return (
       <div className={styles.emptyBox}>
         <p className={styles.rowMeta}>
-          该节点近期没有环境操作记录。提交 JDK 或项目镜像的安装、核验、更新、卸载后，这里会显示进行中的阶段、可信字节与最终结果。
+          该节点近期没有环境操作记录。提交 JDK、项目镜像或 Windows 受管 SteamCMD 的安装、核验、更新、卸载后，这里会显示进行中的阶段、可信字节与最终结果。
         </p>
       </div>
     );

@@ -71,12 +71,13 @@ func TestEnvironmentRESTPermissionsAndWriteOnlyKey(t *testing.T) {
 	request(http.MethodPost, a+"/docker/install", f.userSession, local, dockerUpdate, 403)
 	request(http.MethodPost, a+"/docker/install", f.adminSession, "http://other.example", dockerUpdate, 403)
 	request(http.MethodPost, a+"/docker/install", f.adminSession, local, strings.Replace(dockerUpdate, `:true`, `:"true"`, 1), 400)
-	for _, path := range []string{a + "/java/uninstall", a + "/docker/remove"} {
+	for _, path := range []string{a + "/java/uninstall", a + "/docker/remove", a + "/steamcmd/install"} {
 		request(http.MethodPost, path, "", local, `{}`, 401)
 		request(http.MethodPost, path, f.userSession, local, `{}`, 403)
 		request(http.MethodPost, path, f.adminSession, "http://other.example", `{}`, 403)
 		request(http.MethodPost, path, f.adminSession, local, `{}`, 400)
 	}
+	request(http.MethodPost, a+"/steamcmd/install", f.adminSession, local, `{"requestId":"808a8e42-be10-439f-84e3-7d8d45e41a84","url":"https://example.com"}`, 400)
 	request(http.MethodPut, p, f.adminSession, local, `{"key":"\u0000secret"}`, 400)
 	if w := request(http.MethodGet, p, f.adminSession, "", "", 200); !strings.Contains(w.Body.String(), `"configured":false`) {
 		t.Fatal(w.Body)

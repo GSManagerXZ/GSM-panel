@@ -15,8 +15,15 @@ import { targetSourceLabel } from '../../state/nodeMode/model';
 import { nodeStatusMeta } from '../nodes/model';
 import { JavaEnvironmentSection } from './JavaEnvironmentSection';
 import { DockerEnvironmentSection } from './DockerEnvironmentSection';
+import { SteamcmdEnvironmentSection } from './SteamcmdEnvironmentSection';
 import { EnvironmentOperations } from './EnvironmentOperations';
-import { hasActiveOperations, blockedTarget, needsEnvironmentPolling } from './model';
+import {
+  environmentTargetNodeId,
+  hasActiveOperations,
+  blockedTarget,
+  needsEnvironmentPolling,
+  steamcmdPlatformSupported,
+} from './model';
 import pageStyles from '../page.module.css';
 import styles from './environments.module.css';
 
@@ -42,7 +49,11 @@ export interface EnvironmentsPageProps {
 export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: EnvironmentsPageProps) {
   const nodeMode = useNodeMode();
   const bound = nodeMode.target.source !== undefined;
-  const targetNodeId = ((bound ? nodeMode.target.nodeId : explicitNodeId) ?? '').trim();
+  const targetNodeId = environmentTargetNodeId({
+    bound,
+    ...(nodeMode.target.nodeId === undefined ? {} : { boundNodeId: nodeMode.target.nodeId }),
+    ...(explicitNodeId === undefined ? {} : { explicitNodeId }),
+  });
   const rosterNode = useMemo(() => {
     if (targetNodeId === '') {
       return undefined;
@@ -90,6 +101,8 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
   const nodeName = env.data?.nodeName ?? rosterNode?.name ?? targetNodeId;
   const loading = targetNodeId !== '' && env.data === undefined && env.phase !== 'error';
   const envError = env.error;
+  // 只认环境快照已核实的平台；离线时后端省略系统/架构与受管状态，不用名册猜测或误报缺失
+  const showSteamcmd = env.data !== undefined && steamcmdPlatformSupported(env.data.os, env.data.arch);
 
   useEffect(() => {
     document.title = `${nodeName} · 环境管理 · GSManager 面板`;
@@ -117,7 +130,7 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
             {targetNodeId === '' ? '未确定目标节点' : nodeName}
           </Tag>
         }
-        description="仅超级管理。JDK 与项目镜像的安装、核验、更新、卸载由目标节点的持久任务执行；本页不远程安装 Docker、不改系统服务，也不停止、启动或重建任何游戏容器，不删除游戏数据。"
+        description="仅超级管理。JDK 与 Linux 项目镜像支持安装、核验、更新或卸载；Windows 仅支持安装受管 SteamCMD。以上操作均由目标节点的持久任务执行；本页不远程安装 Docker、不改系统服务，也不停止、启动或重建游戏容器、不删除游戏数据。"
         actions={
           <div className={pageStyles.actions}>
             {targetNodeId === '' ? null : (
@@ -260,6 +273,21 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
               onOpenStarDownloadKey={() => onNavigate('settings')}
             />
           </section>
+
+          {showSteamcmd ? (
+            <section className={pageStyles.surfaceCard} aria-label="SteamCMD 运行环境">
+              <SteamcmdEnvironmentSection
+                key={`steamcmd:${workspaceKey}`}
+                nodeId={env.data.nodeId}
+                env={env.data}
+                blocked={blocked}
+                snapshotSeq={env.snapshotSeq}
+                onNotice={showNotice}
+                onSubmitted={handleSubmitted}
+                onReload={env.reload}
+              />
+            </section>
+          ) : null}
 
           <section className={pageStyles.surfaceCard} aria-label="Docker 与项目镜像">
             <DockerEnvironmentSection

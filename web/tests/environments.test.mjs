@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import {
   blockingDockerOperation,
   blockingJavaOperation,
+  blockingSteamcmdOperation,
   blockedTarget,
   catalogCheckView,
   channelLabel,
@@ -27,6 +28,7 @@ import {
   dockerStatusMeta,
   dockerUpdateGate,
   downloadChannelLabel,
+  environmentTargetNodeId,
   hasActiveOperations,
   imageActionMeta,
   imageRemoveMeta,
@@ -63,6 +65,11 @@ import {
   reuseRequestId,
   selectionForProvider,
   shortId,
+  steamcmdInstallGate,
+  steamcmdPlatformSupported,
+  steamcmdReceiptNotice,
+  steamcmdRequestKey,
+  steamcmdStatusMeta,
   submitFailureMeta,
   validateJavaMajor,
   visibleEnvironmentState,
@@ -153,6 +160,24 @@ test('没有唯一目标、离线维护或快照读取失败时都不允许提�
     }),
     true,
   );
+});
+
+test('环境页目标绑定：单节点/预览只用共享目标，多节点保持路由选中的节点', () => {
+  // 单节点或临时预览：即使路由残留另一个节点，也只用共享上下文的唯一目标
+  assert.equal(
+    environmentTargetNodeId({ bound: true, boundNodeId: ' shared-node ', explicitNodeId: 'stale-node' }),
+    'shared-node',
+  );
+  assert.equal(environmentTargetNodeId({ bound: true, boundNodeId: 'shared-node' }), 'shared-node');
+  // 多节点：保持从节点详情或 Steam 部署所选节点进入的显式目标，不漏成默认节点
+  assert.equal(
+    environmentTargetNodeId({ bound: false, boundNodeId: 'ignored', explicitNodeId: ' selected-node ' }),
+    'selected-node',
+  );
+  assert.equal(environmentTargetNodeId({ bound: false, explicitNodeId: 'node-b' }), 'node-b');
+  // 多节点没有带入节点时不猜目标
+  assert.equal(environmentTargetNodeId({ bound: false }), '');
+  assert.equal(environmentTargetNodeId({ bound: false, explicitNodeId: '   ' }), '');
 });
 
 /* ------------------------------ 发行项 ------------------------------ */
@@ -692,6 +717,292 @@ test('卸载操作与请求键区分，未知结果不能换意图重发', () =>
   );
 });
 
+/* ------------------------------ Windows 受管 SteamCMD ------------------------------ */
+
+const steamcmdEnv = (overrides = {}) => ({
+  state: 'missing',
+  actions: { install: { enabled: true } },
+  ...overrides,
+});
+
+test('受管 SteamCMD 只属于 Windows x86_64，其他平台与架构不展示', () => {
+  assert.equal(steamcmdPlatformSupported('windows', 'x86_64'), true);
+  assert.equal(steamcmdPlatformSupported(' Windows ', 'X86_64'), true);
+  // 与后端既有 x64 口径和节点名册中的历史 amd64 写法兼容
+  assert.equal(steamcmdPlatformSupported('windows', 'amd64'), true);
+  assert.equal(steamcmdPlatformSupported('linux', 'x86_64'), false);
+  assert.equal(steamcmdPlatformSupported('linux', 'amd64'), false);
+  assert.equal(steamcmdPlatformSupported('windows', 'arm64'), false);
+  assert.equal(steamcmdPlatformSupported('windows', 'x86'), false);
+  assert.equal(steamcmdPlatformSupported('', 'x86_64'), false);
+  assert.equal(steamcmdPlatformSupported('windows', ''), false);
+  assert.equal(steamcmdPlatformSupported(undefined, undefined), false);
+});
+
+test('SteamCMD 状态区分已安装、缺失、暂不可用、未知与旧插件缺省', () => {
+  const installed = steamcmdStatusMeta(
+    steamcmdEnv({ state: 'installed', directory: 'D:\\GSM\\steamcmd', reason: '部署时仍需首次探测' }),
+  );
+  assert.equal(installed.ready, true);
+  assert.equal(installed.label, '已安装');
+  assert.match(installed.hint, /首次探测/);
+
+  const missing = steamcmdStatusMeta(steamcmdEnv());
+  assert.equal(missing.ready, false);
+  assert.equal(missing.label, '未安装');
+  assert.equal(missing.tone, 'amber');
+
+  const unavailable = steamcmdStatusMeta(steamcmdEnv({ state: 'unavailable', reason: '读取目录权限不足' }));
+  assert.equal(unavailable.ready, false);
+  assert.equal(unavailable.label, '暂不可用');
+  assert.notEqual(unavailable.label, '未安装');
+
+  const legacy = steamcmdStatusMeta(undefined);
+  assert.equal(legacy.ready, false);
+  assert.match(legacy.label, /未提供/);
+  assert.match(legacy.hint, /不推断为缺失/);
+
+  const unknown = steamcmdStatusMeta(steamcmdEnv({ state: 'checking' }));
+  assert.equal(unknown.ready, false);
+  assert.match(unknown.label, /未识别状态：checking/);
+  assert.match(unknown.hint, /不把未知状态当成缺失/);
+});
+
+test('SteamCMD 安装门禁只放行节点明确缺失且动作允许的提交', () => {
+  assert.equal(
+    steamcmdInstallGate({ steamcmd: steamcmdEnv(), submitting: false, blocked: false }).allowed,
+    true,
+  );
+  // 即使 node 声明可安装，本地目标阻断、提交中与未确认的旧插件状态都不开放提交
+  assert.match(
+    steamcmdInstallGate({ steamcmd: steamcmdEnv(), submitting: false, blocked: true }).reason,
+    /目标节点当前不可提交/,
+  );
+  assert.match(
+    steamcmdInstallGate({ steamcmd: steamcmdEnv(), submitting: true, blocked: false }).reason,
+    /正在提交/,
+  );
+  assert.match(
+    steamcmdInstallGate({ submitting: false, blocked: false }).reason,
+    /没有返回受管 SteamCMD 状态/,
+  );
+  // 已安装（含待部署探测）、unavailable、未知状态都不能按缺失重复安装
+  assert.match(
+    steamcmdInstallGate({
+      steamcmd: steamcmdEnv({ state: 'installed', directory: 'D:\\GSM\\steamcmd' }),
+      submitting: false,
+      blocked: false,
+    }).reason,
+    /已安装，不会重复安装/,
+  );
+  const unavailableGate = steamcmdInstallGate({
+    steamcmd: steamcmdEnv({ state: 'unavailable' }),
+    submitting: false,
+    blocked: false,
+  });
+  assert.equal(unavailableGate.allowed, false);
+  assert.match(unavailableGate.reason, /暂不可用/);
+  assert.match(
+    steamcmdInstallGate({ steamcmd: steamcmdEnv({ state: 'checking' }), submitting: false, blocked: false })
+      .reason,
+    /状态未识别/,
+  );
+  // 后端动作声明是独立门禁；禁用时原样展示原因，缺原因也有明确阻断说明
+  assert.equal(
+    steamcmdInstallGate({
+      steamcmd: steamcmdEnv({ actions: { install: { enabled: false, reason: '节点维护中，暂不受理安装' } } }),
+      submitting: false,
+      blocked: false,
+    }).reason,
+    '节点维护中，暂不受理安装',
+  );
+  assert.match(
+    steamcmdInstallGate({
+      steamcmd: steamcmdEnv({ actions: { install: { enabled: false } } }),
+      submitting: false,
+      blocked: false,
+    }).reason,
+    /不允许安装 SteamCMD/,
+  );
+  assert.match(
+    steamcmdInstallGate({ steamcmd: { state: 'missing' }, submitting: false, blocked: false }).reason,
+    /不允许安装 SteamCMD/,
+  );
+});
+
+test('SteamCMD 在途与待核对操作独占目标，终态或无关操作不阻断', () => {
+  const running = operation({ kind: 'steamcmd', target: 'steamcmd', phase: 'running' });
+  const pending = operation({ kind: 'steamcmd', target: 'steamcmd', phase: 'pending' });
+  const review = operation({ kind: 'steamcmd', target: 'steamcmd', phase: 'needsReview' });
+  assert.equal(blockingSteamcmdOperation([running]), running);
+  assert.equal(blockingSteamcmdOperation([pending]), pending);
+  assert.equal(blockingSteamcmdOperation([review]), review);
+  assert.equal(blockingSteamcmdOperation([operation({ kind: 'steamcmd', target: 'steamcmd', phase: 'succeeded' })]), undefined);
+  assert.equal(blockingSteamcmdOperation([operation({ kind: 'steamcmd', target: 'java', phase: 'running' })]), undefined);
+  assert.equal(blockingSteamcmdOperation([operation({ kind: 'java', target: 'steamcmd', phase: 'running' })]), undefined);
+  assert.equal(blockingSteamcmdOperation([]), undefined);
+  assert.match(
+    steamcmdInstallGate({
+      steamcmd: steamcmdEnv(),
+      submitting: false,
+      blocked: false,
+      blockingOperation: running,
+    }).reason,
+    /进行中的安装操作/,
+  );
+  assert.match(
+    steamcmdInstallGate({
+      steamcmd: steamcmdEnv(),
+      submitting: false,
+      blocked: false,
+      blockingOperation: review,
+    }).reason,
+    /待核对/,
+  );
+  assert.equal(
+    blockingSteamcmdOperation([
+      operation({ kind: 'steamcmd', target: 'steamcmd', phase: 'failed' }),
+      operation({ kind: 'steamcmd', target: 'steamcmd', phase: 'cancelled' }),
+      operation({ kind: 'steamcmd', target: 'steamcmd', phase: 'succeeded' }),
+    ]),
+    undefined,
+  );
+  assert.equal(
+    steamcmdInstallGate({ steamcmd: steamcmdEnv(), submitting: false, blocked: false }).allowed,
+    true,
+  );
+});
+
+test('SteamCMD 请求号按节点隔离，同一节点重试复用原号', () => {
+  assert.equal(steamcmdRequestKey('node-a'), 'steamcmd|node-a');
+  assert.notEqual(steamcmdRequestKey('node-a'), steamcmdRequestKey('node-b'));
+  const key = steamcmdRequestKey('node-a');
+  const first = reuseRequestId(undefined, key, () => 'request-1');
+  assert.deepEqual(first, { requestId: 'request-1', reused: false });
+  assert.deepEqual(reuseRequestId({ key, requestId: 'request-1' }, key, () => 'request-2'), {
+    requestId: 'request-1',
+    reused: true,
+  });
+  assert.deepEqual(
+    reuseRequestId({ key, requestId: 'request-1' }, steamcmdRequestKey('node-b'), () => 'request-3'),
+    { requestId: 'request-3', reused: false },
+  );
+});
+
+test('SteamCMD 回执按真实阶段提示，不把失败或重放终态说成已受理', () => {
+  const receipt = (phase, extra = {}) =>
+    steamcmdReceiptNotice({ operationId: 'op-receipt', phase, error: '', message: '', ...extra });
+
+  for (const phase of ['pending', 'running']) {
+    const pending = receipt(phase);
+    assert.equal(pending.tone, 'info');
+    assert.match(pending.text, /已受理 SteamCMD 安装（操作 op-receipt）/);
+    assert.match(pending.text, /不自动重发/);
+  }
+
+  const succeeded = receipt('succeeded');
+  assert.equal(succeeded.tone, 'success');
+  assert.match(succeeded.text, /已完成/);
+  assert.doesNotMatch(succeeded.text, /已受理/);
+
+  const failed = receipt('failed', { error: '节点会话已失效' });
+  assert.equal(failed.tone, 'danger');
+  assert.match(failed.text, /安装失败（操作 op-receipt）：节点会话已失效/);
+  assert.match(failed.text, /不会自动重发/);
+  assert.doesNotMatch(failed.text, /已受理/);
+  assert.match(receipt('failed', { message: '节点拒绝写入受管目录' }).text, /节点拒绝写入受管目录/);
+  assert.match(receipt('failed').text, /节点未返回失败原因/);
+
+  const cancelled = receipt('cancelled');
+  assert.equal(cancelled.tone, 'warning');
+  assert.match(cancelled.text, /已取消/);
+  assert.doesNotMatch(cancelled.text, /已受理/);
+
+  const review = receipt('needsReview');
+  assert.equal(review.tone, 'warning');
+  assert.match(review.text, /结果待核对/);
+  assert.match(review.text, /按原编号查询/);
+  assert.doesNotMatch(review.text, /已受理/);
+
+  for (const phase of ['unexpected', '']) {
+    const unknown = receipt(phase);
+    assert.equal(unknown.tone, 'warning');
+    assert.match(unknown.text, /阶段未识别/);
+    assert.match(unknown.text, /op-receipt/);
+    assert.doesNotMatch(unknown.text, /已受理/);
+  }
+  assert.match(receipt('').text, /未返回/);
+  assert.match(steamcmdReceiptNotice({ operationId: '', phase: 'failed' }).text, /未返回操作编号/);
+});
+
+test('SteamCMD 操作使用既有快照、轮询、原号核对与任务标签', () => {
+  const accepted = operation({
+    kind: 'steamcmd',
+    target: 'steamcmd',
+    phase: 'running',
+    operationId: 'steamcmd-op-1',
+  });
+  assert.equal(operationKindLabel('steamcmd'), 'SteamCMD 安装');
+  assert.equal(operationTitle(accepted), 'SteamCMD 安装');
+  assert.match(operationTitle(operation({ kind: 'steamcmd', target: 'future' })), /future/);
+  assert.equal(taskTypeLabel('environment.steamcmd'), 'SteamCMD 安装');
+  assert.equal(needsEnvironmentPolling([accepted]), true);
+  assert.equal(needsEnvironmentPolling([{ ...accepted, phase: 'needsReview' }]), true);
+  assert.equal(needsEnvironmentPolling([{ ...accepted, phase: 'succeeded' }]), false);
+  const retained = { key: 'steamcmd|node-a', requestId: 'steamcmd-op-1' };
+  assert.equal(retainedEnvironmentOperation(retained, [accepted]), accepted);
+  assert.equal(
+    retainedEnvironmentRequestCleared({ pending: retained, operations: [accepted], snapshotReady: true }),
+    false,
+  );
+  assert.equal(
+    retainedEnvironmentRequestCleared({
+      pending: retained,
+      operations: [{ ...accepted, phase: 'succeeded' }],
+      snapshotReady: false,
+    }),
+    true,
+  );
+  const merged = mergeSubmittedOperation({ phase: 'ready', data: snapshot() }, accepted);
+  assert.equal(merged.data.operations[0].operationId, 'steamcmd-op-1');
+});
+
+test('环境页只在 Windows x86_64 挂载 SteamCMD 区，回执、拒绝消息与原号核对接入完整', () => {
+  const api = readFileSync(new URL('../src/api/environments.ts', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../src/pages/environments/EnvironmentsPage.tsx', import.meta.url), 'utf8');
+  const section = readFileSync(
+    new URL('../src/pages/environments/SteamcmdEnvironmentSection.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(api, /export function nodeSteamcmdInstallPath\(nodeId: string\): string \{[\s\S]*?\/steamcmd\/install/);
+  assert.match(api, /installSteamcmd: \(nodeId: string, input: SteamcmdInstallInput\)[\s\S]*?method: 'POST'[\s\S]*?body: JSON\.stringify\(input\)/);
+  assert.match(page, /environmentTargetNodeId\(\{/);
+  assert.match(page, /const showSteamcmd = env\.data !== undefined && steamcmdPlatformSupported\(env\.data\.os, env\.data\.arch\)/);
+  // 离线快照没有已核实平台时不从节点名册补值，更不显示为缺失
+  assert.doesNotMatch(page, /steamcmdPlatformSupported\([^)]*rosterNode/);
+  assert.match(page, /Windows 仅支持安装受管 SteamCMD/);
+  assert.doesNotMatch(page, /Windows 受管 SteamCMD 的安装、核验、更新、卸载/);
+  assert.match(page, /\{showSteamcmd \? \([\s\S]*?<SteamcmdEnvironmentSection[\s\S]*?key=\{`steamcmd:\$\{workspaceKey\}`\}/);
+  assert.doesNotMatch(section, /Modal/);
+  assert.match(section, /const showInstall = state === 'missing'/);
+  assert.match(section, /const gate = steamcmdInstallGate\(\{/);
+  assert.match(section, /loading=\{submitting\}[\s\S]*?disabled=\{!gate\.allowed && !submitting\}[\s\S]*?aria-busy=\{submitting\}/);
+  assert.match(section, /aria-describedby=\{`\$\{nodeId\}-steamcmd-install-note`\}/);
+  assert.match(section, /blockingSteamcmdOperation\(env\.operations\)/);
+  assert.match(section, /retainedEnvironmentRequestCleared\(\{/);
+  assert.match(section, /retainedEnvironmentOperation\(pending, env\.operations\)/);
+  assert.match(section, /environmentsApi\.installSteamcmd\(nodeId, \{[\s\S]*?requestId: next\.requestId/);
+  assert.match(section, /onSubmitted\(operation\)/);
+  assert.match(section, /onReload\(\)/);
+  assert.match(section, /const receipt = steamcmdReceiptNotice\(operation\);[\s\S]*?onNotice\(receipt\.tone, receipt\.text\);/);
+  assert.doesNotMatch(section, /onNotice\(\s*'info',\s*`已受理/);
+  assert.match(section, /提交 SteamCMD 安装被拒绝：\$\{failure\.text\}。本次没有安装；修正后重新提交会使用新请求号。/);
+  assert.match(section, /提交 SteamCMD 安装的结果未知：\$\{failure\.text\}。请点「刷新」核对原操作；重试沿用同一请求号，不会重复派发。/);
+  assert.match(section, /failure\.unknown[\s\S]*?\{ key, requestId: next\.requestId, baseSeq: snapshotSeqRef\.current \}[\s\S]*?: undefined/);
+  assert.match(section, /节点未提供受管 SteamCMD 状态/);
+  assert.match(section, /SteamCMD 目录（节点回报）/);
+});
+
 /* ------------------------------ 已安装清单 ------------------------------ */
 
 test('损坏项只有 UUID 时按编号兜底且不能进就绪选项', () => {
@@ -1229,9 +1540,9 @@ test('环境页接线：待核查继续轮询，提交后的可信快照才释�
   assert.match(hook, /snapshotSeqRef\.current \+= 1/);
 
   const page = readFileSync(new URL('../src/pages/environments/EnvironmentsPage.tsx', import.meta.url), 'utf8');
-  assert.equal((page.match(/snapshotSeq=\{env\.snapshotSeq\}/g) ?? []).length, 2);
+  assert.equal((page.match(/snapshotSeq=\{env\.snapshotSeq\}/g) ?? []).length, 3);
 
-  for (const file of ['JavaEnvironmentSection.tsx', 'DockerEnvironmentSection.tsx']) {
+  for (const file of ['JavaEnvironmentSection.tsx', 'DockerEnvironmentSection.tsx', 'SteamcmdEnvironmentSection.tsx']) {
     const source = readFileSync(new URL(`../src/pages/environments/${file}`, import.meta.url), 'utf8');
     assert.match(source, /retainedEnvironmentRequestCleared/);
     assert.match(source, /retainedEnvironmentOperation/);

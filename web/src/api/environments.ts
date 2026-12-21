@@ -1,6 +1,6 @@
 /**
  * 节点环境管理接口封装（Java JDK 安装/卸载、Linux Docker 项目镜像安装/更新/卸载、
- * 面板级星辰加速 Key）。
+ * Windows 受管 SteamCMD 安装、面板级星辰加速 Key）。
  * 契约以 `api/openapi.json` 的 NodeEnvironments* 为准：浏览器只提交用户选择，
  * 不直连节点、不持有节点令牌，也不把 202 受理当成安装完成。
  */
@@ -90,7 +90,27 @@ export interface DockerEnvironment {
   removeSupported?: boolean;
 }
 
-export type EnvironmentOperationKind = 'java' | 'docker';
+export interface SteamcmdInstallAction {
+  enabled: boolean;
+  /** 后端给出的固定原因；enabled 为 false 时界面原样展示，不按文本猜测权限 */
+  reason?: string;
+}
+
+/**
+ * Windows x86_64 节点返回的受管 SteamCMD 状态。
+ * installed 包含安装已存在但还需在部署时执行探测的情况；unavailable 表示无法确认或操作受限，
+ * 都不能按 missing 处理。目录与原因只展示节点回报的值。
+ */
+export interface SteamcmdEnvironment {
+  state: 'missing' | 'installed' | 'unavailable' | string;
+  directory?: string;
+  reason?: string;
+  actions: {
+    install: SteamcmdInstallAction;
+  };
+}
+
+export type EnvironmentOperationKind = 'java' | 'docker' | 'steamcmd';
 
 export type EnvironmentOperationPhase =
   | 'pending'
@@ -146,6 +166,8 @@ export interface NodeEnvironments {
   java: JavaEnvironment;
   /** Windows 节点不返回该字段；不据此声称节点没有 Docker 能力 */
   docker?: DockerEnvironment;
+  /** 仅 Windows x86_64 的新节点返回；旧节点、旧插件或连接不可用时省略，不据此判定未安装 */
+  steamcmd?: SteamcmdEnvironment;
   starKeyConfigured: boolean;
   /**
    * 凭据文件不可访问或读取异常时的固定说明；出现时「是否配置」是未知而不是未配置，
@@ -199,6 +221,10 @@ export interface DockerImageRemoveInput {
   expectedImageId: string;
 }
 
+export interface SteamcmdInstallInput {
+  requestId: string;
+}
+
 export interface StarDownloadKeyStatus {
   configured: boolean;
 }
@@ -231,6 +257,10 @@ export function nodeDockerInstallPath(nodeId: string): string {
 
 export function nodeDockerRemovePath(nodeId: string): string {
   return `${nodeEnvironmentsPath(nodeId)}/docker/remove`;
+}
+
+export function nodeSteamcmdInstallPath(nodeId: string): string {
+  return `${nodeEnvironmentsPath(nodeId)}/steamcmd/install`;
 }
 
 export const environmentsApi = {
@@ -278,6 +308,17 @@ export const environmentsApi = {
   /** 只移除项目镜像的当前标签；不删其他标签、容器、卷或游戏数据 */
   removeDockerImage: (nodeId: string, input: DockerImageRemoveInput) =>
     requestJson<EnvironmentOperation>(nodeDockerRemovePath(nodeId), {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: ENVIRONMENT_SUBMIT_TIMEOUT_MS,
+    }),
+
+  /**
+   * 由目标节点下载、校验并发布受管 SteamCMD。只提交幂等请求号，
+   * 不接收目录或下载地址；202 只代表受理，结果按原操作编号从环境快照核对。
+   */
+  installSteamcmd: (nodeId: string, input: SteamcmdInstallInput) =>
+    requestJson<EnvironmentOperation>(nodeSteamcmdInstallPath(nodeId), {
       method: 'POST',
       body: JSON.stringify(input),
       timeoutMs: ENVIRONMENT_SUBMIT_TIMEOUT_MS,

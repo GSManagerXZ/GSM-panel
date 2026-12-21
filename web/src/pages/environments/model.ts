@@ -14,6 +14,7 @@ import type {
   JavaProvider,
   NodeEnvironments,
   ProjectDockerImage,
+  SteamcmdEnvironment,
 } from '../../api/environments';
 import { formatBytes } from '../../lib/format.ts';
 
@@ -969,6 +970,188 @@ export function dockerRemoveConfirmState(
   return { image: current, expectedImageId, stale: false };
 }
 
+/* ------------------------------ 受管 SteamCMD ------------------------------ */
+
+/**
+ * 受管 SteamCMD 只属于 Windows x86_64（含历史 amd64 写法）节点。
+ * 平台未知、其他系统或其他架构一律不展示安装入口，也不从阻塞文案推测平台。
+ */
+export function steamcmdPlatformSupported(os: string | undefined, arch: string | undefined): boolean {
+  const platform = (os ?? '').trim().toLowerCase();
+  const architecture = (arch ?? '').trim().toLowerCase();
+  return platform === 'windows' && (architecture === 'x86_64' || architecture === 'amd64');
+}
+
+const STEAMCMD_STATUS: Readonly<Record<string, Omit<StatusMeta, 'tone' | 'ready'> & { tone: Tone; ready: boolean }>> = {
+  missing: {
+    tone: 'amber',
+    label: '未安装',
+    ready: false,
+    hint: '节点确认受管位置还没有 SteamCMD；仅节点允许时可安装。',
+  },
+  installed: {
+    tone: 'green',
+    label: '已安装',
+    ready: true,
+    hint: '节点确认 SteamCMD 可用；部署前如需首次探测，沿用原流程。',
+  },
+  unavailable: {
+    tone: 'amber',
+    label: '暂不可用',
+    ready: false,
+    hint: '节点暂时无法确认或管理 SteamCMD；请按下方原因处理。',
+  },
+};
+
+/** 受管 SteamCMD 状态：缺省是旧插件/旧节点未提供，缺状态不等于 missing */
+export function steamcmdStatusMeta(steamcmd: SteamcmdEnvironment | undefined): StatusMeta {
+  if (steamcmd === undefined) {
+    return {
+      tone: 'grey',
+      label: '未提供受管状态',
+      ready: false,
+      hint: '节点未返回受管状态；保留原目录配置与部署探测，不推断为缺失。',
+    };
+  }
+  const state = typeof steamcmd.state === 'string' ? steamcmd.state.trim() : '';
+  const known = STEAMCMD_STATUS[state];
+  if (known !== undefined) {
+    return { ...known };
+  }
+  return {
+    tone: 'grey',
+    label: state === '' ? '未返回状态' : `未识别状态：${state}`,
+    ready: false,
+    hint: '按节点原值展示，不推测可用性，也不把未知状态当成缺失。',
+  };
+}
+
+/** 同一受管 SteamCMD 上正在占用目标的操作；待核对也占用，不能按可重发处理 */
+export function blockingSteamcmdOperation(
+  operations: EnvironmentOperation[] | undefined,
+): EnvironmentOperation | undefined {
+  return (operations ?? []).find(
+    (item) =>
+      (item.kind ?? '').trim() === 'steamcmd' &&
+      (item.target ?? '').trim() === 'steamcmd' &&
+      isBlockingEnvironmentPhase(item.phase),
+  );
+}
+
+export function steamcmdBlockingReason(operation: EnvironmentOperation): string {
+  if ((operation.phase ?? '').trim() === 'needsReview') {
+    return 'SteamCMD 上一次安装待核对（结果不确定）；请先刷新并核对原操作，不能直接重发。';
+  }
+  return 'SteamCMD 已有进行中的安装操作；等待原操作终态后再提交，避免重复派发。';
+}
+
+export interface SteamcmdInstallGateInput {
+  steamcmd?: SteamcmdEnvironment;
+  submitting: boolean;
+  /** 目标节点不可提交（未确定、撤销、离线、维护下线或环境快照读取失败） */
+  blocked: boolean;
+  /** 同一受管 SteamCMD 上仍在进行的操作（含待核对） */
+  blockingOperation?: EnvironmentOperation;
+}
+
+/**
+ * 安装门禁：目标可提交、节点明确报告 missing、没有同目标在途操作，且节点动作声明 enabled。
+ * unavailable、installed、未知状态、旧插件缺省和节点未允许的动作都不得当成缺失提交。
+ */
+export function steamcmdInstallGate(input: SteamcmdInstallGateInput): { allowed: boolean; reason?: string } {
+  if (input.submitting) {
+    return { allowed: false, reason: '正在提交，请等待本次回执。' };
+  }
+  if (input.blocked) {
+    return { allowed: false, reason: '目标节点当前不可提交；请先恢复连接或重新确定目标。' };
+  }
+  if (input.steamcmd === undefined) {
+    return {
+      allowed: false,
+      reason: '当前节点没有返回受管 SteamCMD 状态；保留原有目录配置与部署探测，本页不提供安装。',
+    };
+  }
+  const state = typeof input.steamcmd.state === 'string' ? input.steamcmd.state.trim() : '';
+  if (state === 'installed') {
+    return { allowed: false, reason: 'SteamCMD 已安装，不会重复安装。' };
+  }
+  if (state === 'unavailable') {
+    return {
+      allowed: false,
+      reason: 'SteamCMD 当前暂不可用；请按节点给出的原因处理后重新读取，不能按缺失重装。',
+    };
+  }
+  if (state !== 'missing') {
+    return { allowed: false, reason: 'SteamCMD 状态未识别；请重新读取并核对，不推测为缺失。' };
+  }
+  if (input.blockingOperation !== undefined) {
+    return { allowed: false, reason: steamcmdBlockingReason(input.blockingOperation) };
+  }
+  const action = input.steamcmd.actions?.install;
+  if (action?.enabled !== true) {
+    const reason = (action?.reason ?? '').trim();
+    return {
+      allowed: false,
+      reason: reason === '' ? '目标节点当前不允许安装 SteamCMD；请重新读取或升级节点插件后再试。' : reason,
+    };
+  }
+  return { allowed: true };
+}
+
+export function steamcmdRequestKey(nodeId: string): string {
+  return `steamcmd|${nodeId.trim()}`;
+}
+
+export interface SteamcmdReceiptNotice {
+  tone: 'success' | 'warning' | 'danger' | 'info';
+  text: string;
+}
+
+/**
+ * 202 只表示请求已进入回执流程，回执阶段可能是失败、已取消、已完成或同号重放的终态。
+ * 只有待处理阶段才说已受理；终态按实际结果提示，结果不明时保留原操作号继续核对。
+ */
+export function steamcmdReceiptNotice(
+  operation: Pick<EnvironmentOperation, 'operationId' | 'phase' | 'error' | 'message'>,
+): SteamcmdReceiptNotice {
+  const id = (operation.operationId ?? '').trim() || '未返回操作编号';
+  const phase = (operation.phase ?? '').trim();
+  const detail = (operation.error ?? '').trim() || (operation.message ?? '').trim();
+  switch (phase) {
+    case 'pending':
+    case 'running':
+      return {
+        tone: 'info',
+        text: `已受理 SteamCMD 安装（操作 ${id}）。由目标节点下载并发布到受管目录，不改系统 PATH、服务、手工配置或已有游戏；本页继续按原编号查询，不自动重发。`,
+      };
+    case 'succeeded':
+      return {
+        tone: 'success',
+        text: `SteamCMD 安装已完成（操作 ${id}）。本页正在刷新环境状态；部署前如仍需探测，沿用原流程。`,
+      };
+    case 'failed':
+      return {
+        tone: 'danger',
+        text: `SteamCMD 安装失败（操作 ${id}）：${detail === '' ? '节点未返回失败原因' : detail}。本次不会自动重发；请核对原操作，处理后重新提交。`,
+      };
+    case 'cancelled':
+      return {
+        tone: 'warning',
+        text: `SteamCMD 安装已取消（操作 ${id}）。本次不会自动重发；请核对原操作后再决定是否重新提交。`,
+      };
+    case 'needsReview':
+      return {
+        tone: 'warning',
+        text: `SteamCMD 安装结果待核对（操作 ${id}）。节点没有给出确定结论；本页继续按原编号查询，请不要直接重发。`,
+      };
+    default:
+      return {
+        tone: 'warning',
+        text: `SteamCMD 安装回执阶段未识别（${phase === '' ? '未返回' : phase}，操作 ${id}）。请核对原操作，不会自动重发。`,
+      };
+  }
+}
+
 /* ------------------------------ 原操作 ------------------------------ */
 
 export interface OperationPhaseMeta {
@@ -1070,6 +1253,8 @@ export function operationKindLabel(kind: string | undefined, action?: string): s
       return intent === 'remove' ? 'JDK 卸载' : 'JDK 安装';
     case 'docker':
       return intent === 'update' ? '镜像更新' : intent === 'remove' ? '镜像卸载' : '镜像安装';
+    case 'steamcmd':
+      return 'SteamCMD 安装';
     default: {
       const raw = (kind ?? '').trim();
       return raw === '' ? '环境操作' : raw;
@@ -1097,6 +1282,11 @@ export function operationTitle(operation: EnvironmentOperation, input: Operation
     return parsed === undefined
       ? `JDK 安装（${target === '' ? '未返回目标' : target}）`
       : javaTargetLabel(parsed, input.providers);
+  }
+  if ((operation.kind ?? '').trim() === 'steamcmd') {
+    return target === 'steamcmd' || target === ''
+      ? 'SteamCMD 安装'
+      : `SteamCMD 安装（${target}）`;
   }
   const verb = intent === 'update' ? '镜像更新' : intent === 'remove' ? '镜像卸载' : '镜像安装';
   const image = (input.images ?? []).find((item) => item.id === target);
@@ -1249,6 +1439,18 @@ export function blockedTarget(input: {
     input.nodeStatusBlocks ||
     input.staleSnapshot === true
   );
+}
+
+/**
+ * 环境页实际绑定的目标节点：单节点或临时预览使用共享上下文的唯一目标；
+ * 多节点才使用路由里显式选择的节点，两者不会互相回退。
+ */
+export function environmentTargetNodeId(input: {
+  bound: boolean;
+  boundNodeId?: string;
+  explicitNodeId?: string;
+}): string {
+  return ((input.bound ? input.boundNodeId : input.explicitNodeId) ?? '').trim();
 }
 
 /* ------------------------------ 提交与核对 ------------------------------ */

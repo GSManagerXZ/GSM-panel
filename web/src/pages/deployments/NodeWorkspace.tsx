@@ -31,6 +31,7 @@ import {
   environmentCheckView,
   imageMissingOf,
   isUncertainSubmitStatus,
+  steamcmdMissingOf,
 } from './model';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -103,6 +104,7 @@ export function NodeWorkspace({
   const platformText = catalogPlatformText(catalog);
   const ready = catalog?.ready === true;
   const imageMissing = imageMissingOf(catalog);
+  const steamcmdMissing = windows && steamcmdMissingOf(catalog);
   const gameCount = (catalog?.games ?? []).length;
 
   const saveBasePath = async () => {
@@ -392,8 +394,8 @@ export function NodeWorkspace({
       ) : null}
 
       {imageMissing ? (
-        <div className={styles.imageGuideBlock}>
-          <span className={styles.imageGuideLabel}>
+        <div className={styles.runtimeGuideBlock}>
+          <span className={styles.runtimeGuideLabel}>
             请在当前节点的「环境管理」安装 Steam Games 镜像，完成后返回本页重新检测。
           </span>
           <div className={pageStyles.actions}>
@@ -401,10 +403,29 @@ export function NodeWorkspace({
               size="small"
               type="primary"
               theme="solid"
-              icon={<IconSetting />}
+              icon={<IconSetting aria-hidden="true" />}
               onClick={() => onOpenEnvironment(node.id)}
             >
               立即前往
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {steamcmdMissing ? (
+        <div className={styles.runtimeGuideBlock}>
+          <span className={styles.runtimeGuideLabel}>
+            当前节点缺少可用的 SteamCMD。请在当前节点的「环境管理 → SteamCMD 运行环境」安装，完成后返回本页重新检测。
+          </span>
+          <div className={pageStyles.actions}>
+            <Button
+              size="small"
+              type="primary"
+              theme="solid"
+              icon={<IconSetting aria-hidden="true" />}
+              onClick={() => onOpenEnvironment(node.id)}
+            >
+              前往安装 SteamCMD
             </Button>
           </div>
         </div>

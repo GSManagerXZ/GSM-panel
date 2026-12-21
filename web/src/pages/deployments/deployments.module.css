@@ -598,9 +598,9 @@
   margin-top: 4px;
 }
 
-/* 缺镜像指引：前往当前节点的环境管理安装或核验 */
+/* 运行环境缺失指引：前往当前节点的环境管理安装或核验 */
 
-.imageGuideBlock {
+.runtimeGuideBlock {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -610,7 +610,7 @@
   background-color: var(--semi-color-fill-0);
 }
 
-.imageGuideLabel {
+.runtimeGuideLabel {
   color: var(--semi-color-text-1);
   font-size: 12.5px;
   line-height: 1.6;

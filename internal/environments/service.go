@@ -84,6 +84,9 @@ func readOperation(r store.EnvironmentOperation) (op operation, err error) {
 }
 
 func (op operation) action() (plugin, action string) {
+	if op.Kind == steamcmdKind {
+		return instancewire.Steam, instancewire.SteamcmdInstallSubmit
+	}
 	if op.Kind == "java" {
 		if op.Action == "remove" {
 			return instancewire.Java, "java.uninstall"
@@ -101,6 +104,10 @@ func (s *Service) InstallJava(ctx context.Context, actor store.User, ip, node, i
 		return Operation{}, invalid("请选择有效的 JDK 发行源、主版本和通道")
 	}
 	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: "java", Target: target.label()}, JDK: target, ViaMCP: viaMCP}, recheck)
+}
+
+func (s *Service) InstallSteamcmd(ctx context.Context, actor store.User, ip, node, id string, viaMCP bool, recheck func() error) (Operation, error) {
+	return s.operate(ctx, actor, ip, node, id, operation{Operation: Operation{Kind: steamcmdKind, Target: steamcmdKind, TargetLabel: "SteamCMD"}, ViaMCP: viaMCP}, recheck)
 }
 
 // OperationStatus 只读返回原发起超级管理在该节点当前登记下的持久回执，不探测节点。
@@ -245,6 +252,15 @@ func (s *Service) operate(ctx context.Context, actor store.User, ip, node, id st
 			}
 		}
 		payload = map[string]any{"target": op.JDK.input(), "keyMode": op.Mode}
+	case op.Kind == steamcmdKind:
+		steamcmd := readSteamcmd(ctx, wire, n, caps)
+		if !steamcmd.Actions.Install.Enabled {
+			if steamcmd.Actions.Install.Reason != "" {
+				return Operation{}, unavailable(steamcmd.Actions.Install.Reason)
+			}
+			return Operation{}, unavailable(steamcmd.Reason)
+		}
+		payload = steamcmd.input
 	default:
 		d := s.readDocker(ctx, wire, n, caps)
 		if d.Status != "ready" {

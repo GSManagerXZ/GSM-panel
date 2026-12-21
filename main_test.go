@@ -495,7 +495,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		"getMinecraftBedrockEnvironment", "getMinecraftBedrockCatalog", "deployMinecraftBedrockServer",
 		"getMinecraftMaintenance", "searchMinecraftMods", "getMinecraftModVersions", "installMinecraftMod", "getMinecraftMaintenanceOperation", "cancelMinecraftMaintenanceOperation",
 		"getNodeEnvironments", "resolveNodeJavaCatalog", "installNodeJava", "getNodeJavaInstallOperation",
-		"getInstanceEvents", "saveInstanceEvents", "uninstallNodeJava", "installNodeDockerImage", "removeNodeDockerImage", "getNodeEnvironmentOperation",
+		"getInstanceEvents", "saveInstanceEvents", "uninstallNodeJava", "installNodeSteamcmd", "installNodeDockerImage", "removeNodeDockerImage", "getNodeEnvironmentOperation",
 	} {
 		if !slices.Contains(tools, tool) {
 			t.Fatalf("必需的 MCP 工具缺失：%s", tool)

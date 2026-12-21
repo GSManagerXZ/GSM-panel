@@ -572,6 +572,9 @@ func TestSteamToolSettingsFromSelectedNode(t *testing.T) {
 		{"新插件覆盖旧路径", "windows", "", map[string]any{"steamcmdDirectory": pluginDir, "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, new(pluginDir), new(true)},
 		{"明确清空不会回退", "windows", "steamcmdDirectory", map[string]any{"steamcmdDirectory": "", "disableSteamcmdSelfUpdate": false, "steamcmdConfigToken": token}, new(""), new(false)},
 		{"新插件无有效路径不推断旧值", "windows", "steamcmdDirectory", map[string]any{"disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, nil, new(true)},
+		{"节点明确缺少工具则引导安装", "windows", "steamcmdMissing", map[string]any{"steamcmdProblem": "directoryMissing", "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, nil, new(true)},
+		{"已配置但目录无效不引导安装", "windows", "steamcmdInvalid", map[string]any{"steamcmdProblem": "directoryInvalid", "steamcmdDirectory": pluginDir, "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, new(pluginDir), new(true)},
+		{"自动识别受管目录", "windows", "", map[string]any{"steamcmdDirectory": pluginDir, "steamcmdManaged": true, "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token}, new(pluginDir), new(true)},
 		{"裸工具不能探测", "windows", "steamcmdNotInitialized", map[string]any{"steamcmdDirectory": pluginDir, "disableSteamcmdSelfUpdate": true, "steamcmdConfigToken": token, "steamcmdProblem": "notInitialized", "probeRequired": true}, new(pluginDir), new(true)},
 		{"旧插件只报告路径", "windows", "", map[string]any{"steamcmdDirectory": legacy.SteamCMDDirectory}, new(legacy.SteamCMDDirectory), nil},
 		{"Linux 不接收旧路径输入且不展示路径", "linux", "", map[string]any{"steamcmdDirectory": pluginDir, "disableSteamcmdSelfUpdate": false, "steamcmdConfigToken": token}, nil, new(false)},
@@ -593,6 +596,9 @@ func TestSteamToolSettingsFromSelectedNode(t *testing.T) {
 			}
 			if err != nil || code != tt.expectedCode || v.Ready != (code == "") || v.ProbeRequired || !reflect.DeepEqual(tt.directory, v.SteamCMDDirectory) || !reflect.DeepEqual(tt.policy, v.DisableSelfUpdate) {
 				t.Fatalf("SteamCMD 预检设置不符：%+v %v", v, err)
+			}
+			if code == "steamcmdMissing" && (v.NodeID != in.NodeID || !strings.Contains(v.Blockers[0]["message"], "环境管理")) {
+				t.Fatalf("缺少 SteamCMD 时应提示前往所选节点的环境管理：%+v", v)
 			}
 		})
 	}

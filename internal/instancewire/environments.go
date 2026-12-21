@@ -78,6 +78,11 @@ func (c Caps) DeclaresJavaUninstall() bool {
 		property(c.actions[Java][probe].GetOutputSchema().AsMap(), "ready")["type"] == "boolean"
 }
 
+func (c Caps) DeclaresSteamcmdInstall() bool {
+	return c.OS == "windows" && (c.Architecture == "x86_64" || c.Architecture == "amd64") &&
+		c.SupportsAction(Steam, "environment.get", false) && c.SupportsAction(Steam, SteamcmdInstallSubmit, false) && c.SupportsAction(Steam, steamcmdInstall, true)
+}
+
 func (c Caps) DeclaresDockerInstall() bool {
 	return c.SupportsAction(Docker, "engine.probe", false) && c.SupportsAction(Docker, "image.list", false) &&
 		c.SupportsAction(Docker, "image.pull", true) && property(c.environmentSchema(Docker, "image.pull"), "reference")["type"] == "string"

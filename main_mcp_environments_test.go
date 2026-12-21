@@ -37,6 +37,7 @@ type environmentMCPAgent struct {
 	pb.PluginServiceClient
 	pb.TaskServiceClient
 	node, boot string
+	os         string
 	actions    []*pb.Capability
 	onInvoke   func(*pb.InvokeRequest) (*pb.InvokeReply, error)
 	onTask     func(*pb.GetTaskRequest) (*pb.TaskStatus, error)
@@ -49,7 +50,11 @@ func (e *environmentMCPAgent) ListCapabilities(context.Context, *emptypb.Empty, 
 	return &pb.CapabilityList{Plugins: e.actions}, nil
 }
 func (e *environmentMCPAgent) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.PluginInventory, error) {
-	return &pb.PluginInventory{NodeTarget: &pb.PluginTarget{Os: "linux", Arch: "x86_64"}}, nil
+	os := e.os
+	if os == "" {
+		os = "linux"
+	}
+	return &pb.PluginInventory{NodeTarget: &pb.PluginTarget{Os: os, Arch: "x86_64"}}, nil
 }
 func (e *environmentMCPAgent) Invoke(_ context.Context, r *pb.InvokeRequest, _ ...grpc.CallOption) (*pb.InvokeReply, error) {
 	return e.onInvoke(r)
@@ -145,7 +150,7 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	const nodeID, otherNodeID = "60000000-0000-4000-8000-000000000001", "60000000-0000-4000-8000-000000000002"
-	for _, n := range []store.Node{{ID: nodeID, Name: "环境节点"}, {ID: otherNodeID, Name: "其他节点"}} {
+	for _, n := range []store.Node{{ID: nodeID, Name: "Linux 环境节点"}, {ID: otherNodeID, Name: "Windows 环境节点"}} {
 		if err := data.AddNode(ctx, n, time.Now()); err != nil {
 			t.Fatal(err)
 		}
@@ -234,10 +239,46 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 		return &pb.TaskStatus{TaskId: r.GetTaskId(), RequestId: task.req, PluginId: task.plugin, Action: task.action, State: pb.TaskState_TASK_STATE_SUCCEEDED, Output: environmentMCPFields(task.output)}, nil
 	}
 	client := &agentclient.Client{Node: a, Plugins: a, Invoke: a, Tasks: a}
+	const steamcmdDirectory = `C:\GSM\SteamCMD`
+	steamToken := strings.Repeat("c", 64)
+	steamInstalled := false
+	windows := &environmentMCPAgent{node: otherNodeID, boot: uuid.NewString(), os: "windows", onTask: a.onTask,
+		actions: []*pb.Capability{{PluginId: instancewire.Steam, Actions: []*pb.Action{
+			environmentMCPAction("environment.get", false, nil), environmentMCPAction(instancewire.SteamcmdInstallSubmit, false, nil), environmentMCPAction("environment.install", true, nil),
+		}}}}
+	windows.onInvoke = func(r *pb.InvokeRequest) (*pb.InvokeReply, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Action {
+		case "environment.get":
+			out := map[string]any{"platform": "windows", "steamcmdConfigToken": steamToken}
+			if steamInstalled {
+				out["steamcmdDirectory"], out["steamcmdManaged"], out["ready"] = steamcmdDirectory, true, true
+			} else {
+				out["steamcmdProblem"] = "directoryMissing"
+			}
+			return environmentMCPSyncReply(r, out), nil
+		case instancewire.SteamcmdInstallSubmit:
+			if r.Input.AsMap()["expectedSteamcmdConfigToken"] != steamToken {
+				return nil, status.Error(codes.FailedPrecondition, "SteamCMD 配置版本错误")
+			}
+			submits[r.Action]++
+			taskID := uuid.NewString()
+			tasks[taskID] = &environmentMCPTask{req: r.RequestId, plugin: instancewire.Steam, action: "environment.install",
+				output:   map[string]any{"installed": true, "steamcmdDirectory": steamcmdDirectory},
+				complete: func() { steamInstalled = true }}
+			return environmentMCPSyncReply(r, map[string]any{"task": map[string]any{"taskId": taskID, "requestId": r.RequestId, "pluginId": instancewire.Steam, "action": "environment.install"}}), nil
+		}
+		return nil, status.Error(codes.Unimplemented, r.Action)
+	}
+	windowsClient := &agentclient.Client{Node: windows, Plugins: windows, Invoke: windows, Tasks: windows}
 	wire := instancewire.New(func(ctx context.Context, id string, f func(store.Node, *agentclient.Client) error) error {
 		n, err := data.Node(ctx, id)
 		if err != nil {
 			return err
+		}
+		if id == otherNodeID {
+			return f(n, windowsClient)
 		}
 		return f(n, client)
 	})
@@ -330,6 +371,8 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 	javaBody := map[string]any{"requestId": javaReq, "environmentId": jdkID}
 	installBody := map[string]any{"requestId": installReq, "imageId": "steam-games"}
 	removeBody := map[string]any{"requestId": removeReq, "imageId": "minecraft-java", "expectedImageId": expectedRemoveID}
+	steamReq := uuid.NewString()
+	steamArgs := map[string]any{"pathParams": map[string]string{"nodeId": otherNodeID}, "body": map[string]any{"requestId": steamReq}}
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
@@ -337,6 +380,7 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 		{"uninstallNodeJava", map[string]any{"pathParams": map[string]string{"nodeId": nodeID}, "body": javaBody}},
 		{"installNodeDockerImage", map[string]any{"pathParams": map[string]string{"nodeId": nodeID}, "body": installBody}},
 		{"removeNodeDockerImage", map[string]any{"pathParams": map[string]string{"nodeId": nodeID}, "body": removeBody}},
+		{"installNodeSteamcmd", steamArgs},
 		{"getNodeEnvironmentOperation", path(nodeID, javaReq)},
 	} {
 		if code := statusOf(callTool(ordinaryKey.Key, tc.tool, tc.args)); code != http.StatusForbidden {
@@ -358,6 +402,21 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 	removeOp := bodyOf(removeSubmit, http.StatusAccepted)
 	if removeOp["operationId"] != removeReq || removeOp["kind"] != "docker" || removeOp["action"] != "remove" || removeOp["taskId"] == "" {
 		t.Fatalf("MCP 卸载镜像受理回执不正确：%v", removeOp)
+	}
+	readSteam := func(n string) map[string]any {
+		return bodyOf(callTool(adminKey.Key, "getNodeEnvironments", map[string]any{"pathParams": map[string]string{"nodeId": n}}), http.StatusOK)
+	}
+	if got, ok := readSteam(otherNodeID)["steamcmd"].(map[string]any); !ok || got["state"] != "missing" {
+		t.Fatalf("安装前应读取所选 Windows 节点的缺失态：%v", got)
+	}
+	if code := statusOf(callTool(adminKey.Key, "installNodeSteamcmd", map[string]any{
+		"pathParams": map[string]string{"nodeId": otherNodeID}, "body": map[string]any{"requestId": "bad-uuid"},
+	})); code != http.StatusBadRequest {
+		t.Fatalf("MCP SteamCMD 安装应拒绝无效的请求号：%d", code)
+	}
+	steamOp := bodyOf(callTool(adminKey.Key, "installNodeSteamcmd", steamArgs), http.StatusAccepted)
+	if steamOp["operationId"] != steamReq || steamOp["kind"] != "steamcmd" || steamOp["nodeId"] != otherNodeID || steamOp["taskId"] == nil {
+		t.Fatalf("SteamCMD 安装受理必须绑定所选 Windows 节点：%v", steamOp)
 	}
 
 	readOp := func(n, id string) map[string]any {
@@ -383,20 +442,21 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
-	}{{"getNodeEnvironmentOperation", path(otherNodeID, javaReq)}, {"getNodeJavaInstallOperation", path(nodeID, installReq)}} {
+	}{{"getNodeEnvironmentOperation", path(otherNodeID, javaReq)}, {"getNodeEnvironmentOperation", path(nodeID, steamReq)}, {"getNodeJavaInstallOperation", path(nodeID, installReq)}} {
 		if code := statusOf(callTool(adminKey.Key, tc.tool, tc.args)); code != http.StatusNotFound {
 			t.Fatalf("跨节点或旧专查错配应返回 404：%s => %d", tc.tool, code)
 		}
 	}
 
 	phases := map[string]string{}
+	origins := map[string]string{javaReq: nodeID, installReq: nodeID, removeReq: nodeID, steamReq: otherNodeID}
 	deadline := time.Now().Add(15 * time.Second)
-	for len(phases) < 3 {
-		for _, req := range []string{javaReq, installReq, removeReq} {
+	for len(phases) < len(origins) {
+		for req, node := range origins {
 			if _, done := phases[req]; done {
 				continue
 			}
-			got := readOp(nodeID, req)
+			got := readOp(node, req)
 			phase, _ := got["phase"].(string)
 			if phase == "succeeded" {
 				phases[req] = phase
@@ -404,7 +464,7 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 				t.Fatalf("原操作未按预期成功：%v", got)
 			}
 		}
-		if len(phases) == 3 {
+		if len(phases) == len(origins) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -412,8 +472,11 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	if got, ok := readSteam(otherNodeID)["steamcmd"].(map[string]any); !ok || got["state"] != "installed" || got["directory"] != steamcmdDirectory {
+		t.Fatalf("原安装完成后应重新读取同一节点并核实目录：%v", got)
+	}
 	mu.Lock()
-	counts := map[string]int{"java.uninstall": submits["java.uninstall"], "image.pull": submits["image.pull"], "image.remove": submits["image.remove"]}
+	counts := map[string]int{"java.uninstall": submits["java.uninstall"], "image.pull": submits["image.pull"], "image.remove": submits["image.remove"], instancewire.SteamcmdInstallSubmit: submits[instancewire.SteamcmdInstallSubmit]}
 	mu.Unlock()
 	for action, count := range counts {
 		if count != 1 {
@@ -421,6 +484,11 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 		}
 	}
 	entries, err := auditStore.List(ctx, admin.ID, 0, 20)
+	// 终态先写回执，再镜像任务卡和审计；读到终态不等于审计事务已提交。
+	for err == nil && len(entries) < len(origins) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		entries, err = auditStore.List(ctx, admin.ID, 0, 20)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,19 +502,19 @@ func TestMCPEnvironmentsSubmitReadbackAndTerminalAudit(t *testing.T) {
 			t.Fatalf("环境终态审计结果应为 success：%+v", entry)
 		}
 	}
-	for _, code := range []string{"uninstallJavaJdk", "installDockerImage", "removeDockerImage"} {
+	for _, code := range []string{"uninstallJavaJdk", "installDockerImage", "removeDockerImage", "installNodeSteamcmd"} {
 		if operations[code] != 1 {
 			t.Fatalf("每种环境操作只应记录一次终态审计，%s=%d entries=%+v", code, operations[code], entries)
 		}
 	}
-	if len(entries) != 3 {
-		t.Fatalf("环境终态审计应为 3 条：%+v", entries)
+	if len(entries) != len(origins) {
+		t.Fatalf("每项实际操作应有一条终态审计：%+v", entries)
 	}
 	if again := readOp(nodeID, javaReq); again["phase"] != "succeeded" {
 		t.Fatalf("终态后按原号回读应保持成功：%v", again)
 	}
 	entries, err = auditStore.List(ctx, admin.ID, 0, 20)
-	if err != nil || len(entries) != 3 {
+	if err != nil || len(entries) != len(origins) {
 		t.Fatalf("只读回执不得增加业务审计：%v %v", entries, err)
 	}
 	if ordinaryEntries, err := auditStore.List(ctx, ordinary.ID, 0, 10); err != nil || len(ordinaryEntries) != 0 {

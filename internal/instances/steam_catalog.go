@@ -45,6 +45,7 @@ type SteamCatalog struct {
 
 const (
 	steamToolDirectory     = "请在目标 Windows 节点的「插件 → Steam 游戏部署 → 配置」填写 SteamCMD 安装目录"
+	steamToolMissing       = "目标 Windows 节点未检测到 SteamCMD，请前往该节点的「环境管理」安装后重新检测"
 	steamToolInvalid       = "未能核实 SteamCMD，请检查目标节点插件配置中的安装目录、steamcmd.exe 和执行权限后重试"
 	steamToolNotInit       = "SteamCMD 尚未完成首次初始化；请先初始化安装目录，或明确关闭「禁用 SteamCMD 自身更新」后重试"
 	steamToolHelperOld     = "目标节点的 Docker 实例插件不支持禁用 SteamCMD 自身更新；请升级该插件后重试"
@@ -86,6 +87,10 @@ func (c *SteamCatalog) readToolSettings(env map[string]any) (code, message strin
 		c.DisableSelfUpdate = &policy
 	}
 	switch catalogString(env, "steamcmdProblem") {
+	case "directoryMissing":
+		if c.Platform == "windows" {
+			return "steamcmdMissing", steamToolMissing
+		}
 	case "selfUpdateUnsupported":
 		return "steamcmdSelfUpdateUnsupported", steamToolHelperOld
 	case "notInitialized":
@@ -166,6 +171,9 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 	if err != nil || env["platform"] != c.Platform {
 		if errors.Is(err, nodes.ErrIdentity) || errors.Is(err, instancewire.ErrRegistrationChanged) {
 			return block("identityMismatch", "节点身份和登记编号不符，已拒绝部署")
+		}
+		if nodeUnavailable(err) {
+			return block("nodeOffline", "节点已离线或正在维护，恢复后重新校验")
 		}
 		if c.Platform == "windows" {
 			if steamLegacyDirectoryMissing(err) {

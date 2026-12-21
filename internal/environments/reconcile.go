@@ -188,6 +188,25 @@ func (s *Service) provideStarKey(ctx context.Context, wire *instancewire.Service
 }
 
 func (s *Service) acceptResult(ctx context.Context, wire *instancewire.Service, n store.Node, op *operation, out map[string]any) (verified, inventoryUnavailable bool) {
+	if op.Kind == steamcmdKind {
+		directory := text(out, "steamcmdDirectory")
+		if out["installed"] != true || directory == "" {
+			return false, false
+		}
+		caps, err := wire.Declarations(ctx, n.ID)
+		if err != nil {
+			return false, true
+		}
+		steamcmd := readSteamcmd(ctx, wire, n, caps)
+		if steamcmd.readFailed {
+			return false, true
+		}
+		if steamcmd.State != "installed" || !steamcmd.managed || steamcmd.Directory != directory {
+			return false, false
+		}
+		op.Message = "已核实目标节点的受管 SteamCMD 安装"
+		return true, false
+	}
 	if op.Kind == "java" {
 		if op.Action == "remove" {
 			if out["removed"] != true || text(out, "environmentId") != op.Target {
@@ -299,7 +318,7 @@ func projectProgress(op *operation, result instancewire.TaskResult) {
 	if p == nil {
 		return
 	}
-	label := map[string]string{"resolving": "正在读取发行资产", "awaitingKey": "正在尝试获取星辰加速授权", "downloading": "正在下载", "extracting": "正在解包", "verifying": "正在校验安装结果", "pulling": "Docker 正在拉取镜像"}[p.GetPhase()]
+	label := map[string]string{"resolving": "正在读取发行资产", "awaitingKey": "正在尝试获取星辰加速授权", "downloading": "正在下载", "extracting": "正在解包", "initializing": "正在初始化 SteamCMD", "probing": "正在探测 SteamCMD", "verifying": "正在校验安装结果", "publishing": "正在发布安装结果", "pulling": "Docker 正在拉取镜像"}[p.GetPhase()]
 	if label != "" {
 		op.Message = label
 	}
@@ -320,6 +339,26 @@ func fallbackLabel(reason string) string {
 
 func failure(kind, message string) string {
 	// 只投影已知原因，不能将上游 URL、凭据、路径或错误原文写入面板。
+	if kind == steamcmdKind {
+		if strings.Contains(message, "[STEAM_INSTALL_DOWNLOAD]") && strings.Contains(message, "network.egress 未就绪或不兼容") {
+			return "目标节点的出站联网插件未就绪或不兼容，请安装、启用或升级后重试"
+		}
+		for mark, label := range map[string]string{
+			"[STEAM_CONFIG_CHANGED]":   "节点 SteamCMD 配置已变化，未安装；请刷新后重新确认",
+			"[STEAM_INSTALL_BUSY]":     "节点已有安装任务或无法取得安装锁，请核对原任务和目录权限后再操作",
+			"[STEAM_INSTALL_SOURCE]":   "安装前的 SteamCMD 来源核查失败，请检查节点插件配置和目录权限后刷新",
+			"[STEAM_INSTALL_DOWNLOAD]": "下载 SteamCMD 失败，请检查目标节点到 Valve 下载服务的连接及磁盘后重试",
+			"[STEAM_INSTALL_ARCHIVE]":  "SteamCMD 安装包校验或解包失败，未发布；请检查节点磁盘后重试",
+			"[STEAM_INSTALL_INIT]":     "SteamCMD 首次初始化未完成，请检查目标节点网络和执行权限后重试",
+			"[STEAM_INSTALL_VERIFY]":   "SteamCMD 未通过安装校验，请检查目标节点系统兼容性、网络及执行权限后重试",
+			"[STEAM_INSTALL_PUBLISH]":  "节点无法发布 SteamCMD，请检查安装目录权限及磁盘后重试",
+		} {
+			if strings.Contains(message, mark) {
+				return label
+			}
+		}
+		return "节点未确认 SteamCMD 安装完成，请先核对原任务和实际环境状态"
+	}
 	if kind == "docker" {
 		switch {
 		case strings.Contains(message, "[IMAGE_MISSING]"):
@@ -397,6 +436,9 @@ func removeFailure(message string) string {
 }
 
 func (op operation) title() (code, label string) {
+	if op.Kind == steamcmdKind {
+		return "installNodeSteamcmd", "安装 SteamCMD：" + op.NodeName
+	}
 	if op.Kind == "java" {
 		if op.Action == "remove" {
 			return "uninstallJavaJdk", fmt.Sprintf("卸载 Java JDK：%s · %s", op.NodeName, op.TargetLabel)

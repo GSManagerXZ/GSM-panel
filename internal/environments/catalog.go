@@ -102,15 +102,16 @@ func (v *dockerView) image(id string) *projectImage {
 }
 
 type View struct {
-	NodeID       string      `json:"nodeId"`
-	NodeName     string      `json:"nodeName"`
-	OS           string      `json:"os,omitempty"`
-	Arch         string      `json:"arch,omitempty"`
-	Java         javaView    `json:"java"`
-	Docker       *dockerView `json:"docker,omitempty"`
-	Configured   bool        `json:"starKeyConfigured"`
-	StarKeyError string      `json:"starKeyError,omitempty"`
-	Operations   []Operation `json:"operations"`
+	NodeID       string        `json:"nodeId"`
+	NodeName     string        `json:"nodeName"`
+	OS           string        `json:"os,omitempty"`
+	Arch         string        `json:"arch,omitempty"`
+	Java         javaView      `json:"java"`
+	Docker       *dockerView   `json:"docker,omitempty"`
+	Steamcmd     *steamcmdView `json:"steamcmd,omitempty"`
+	Configured   bool          `json:"starKeyConfigured"`
+	StarKeyError string        `json:"starKeyError,omitempty"`
+	Operations   []Operation   `json:"operations"`
 }
 
 var (
@@ -165,6 +166,9 @@ func (s *Service) Read(ctx context.Context, nodeID string) (View, error) {
 		if v.OS == "linux" {
 			d := s.readDocker(ctx, wire, n, caps)
 			v.Docker = &d
+		} else if v.OS == "windows" && isX64(v.Arch) {
+			steamcmd := readSteamcmd(ctx, wire, n, caps)
+			v.Steamcmd = &steamcmd
 		}
 	}
 	current, err := s.db.Node(ctx, n.ID)

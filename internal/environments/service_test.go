@@ -30,6 +30,7 @@ type environmentAgent struct {
 	pb.PluginServiceClient
 	pb.TaskServiceClient
 	node, boot string
+	os         string
 	actions    []*pb.Capability
 	onInvoke   func(*pb.InvokeRequest) (*pb.InvokeReply, error)
 	onTask     func(*pb.GetTaskRequest) (*pb.TaskStatus, error)
@@ -42,7 +43,11 @@ func (e *environmentAgent) ListCapabilities(context.Context, *emptypb.Empty, ...
 	return &pb.CapabilityList{Plugins: e.actions}, nil
 }
 func (e *environmentAgent) ListPlugins(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.PluginInventory, error) {
-	return &pb.PluginInventory{NodeTarget: &pb.PluginTarget{Os: "linux", Arch: "x86_64"}}, nil
+	os := e.os
+	if os == "" {
+		os = "linux"
+	}
+	return &pb.PluginInventory{NodeTarget: &pb.PluginTarget{Os: os, Arch: "x86_64"}}, nil
 }
 func (e *environmentAgent) Invoke(_ context.Context, r *pb.InvokeRequest, _ ...grpc.CallOption) (*pb.InvokeReply, error) {
 	return e.onInvoke(r)

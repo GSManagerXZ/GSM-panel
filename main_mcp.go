@@ -207,7 +207,7 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 	case "listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "archiveLocalGamePreset",
 		"setInstanceGamePreset", "getInstanceGameConfigs", "saveInstanceGameConfig", "reconcileInstanceEdit", "forceCancelTask", "releaseTask", "releaseTaskOperation",
 		"createInstanceFileUploadBatch", "finishInstanceFileUploadBatch",
-		"getInstanceEvents", "saveInstanceEvents", "uninstallNodeJava", "installNodeDockerImage", "removeNodeDockerImage", "getNodeEnvironmentOperation",
+		"getInstanceEvents", "saveInstanceEvents", "uninstallNodeJava", "installNodeSteamcmd", "installNodeDockerImage", "removeNodeDockerImage", "getNodeEnvironmentOperation",
 		"getMinecraftBedrockEnvironment", "getMinecraftBedrockCatalog", "deployMinecraftBedrockServer":
 		name, ok := operation.Extensions["x-mcp-tool"].(string)
 		return ok && name == operation.OperationID

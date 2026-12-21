@@ -153,6 +153,16 @@ export function imageMissingOf(catalog: SteamDeploymentCatalog | undefined): boo
   );
 }
 
+/**
+ * 仅在目标节点明确报告受管 SteamCMD 缺失时引导安装。
+ * 只认精确阻塞码；离线、权限、坏目录、旧插件或仅凭 steamcmdDirectory 为空都不算缺失。
+ */
+export function steamcmdMissingOf(catalog: SteamDeploymentCatalog | undefined): boolean {
+  return (catalog?.blockers ?? []).some(
+    (blocker) => (blocker.code ?? '').trim().toLowerCase() === 'steamcmdmissing',
+  );
+}
+
 /** 目录起点：未配置时明确写未配置，不回退到别的节点或浏览器本地路径 */
 export function basePathText(catalog: SteamDeploymentCatalog | undefined): string {
   if (catalog === undefined) {

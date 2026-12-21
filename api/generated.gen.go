@@ -134,8 +134,9 @@ func (e EnvironmentOperationDownloadChannel) Valid() bool {
 
 // Defines values for EnvironmentOperationKind.
 const (
-	EnvironmentOperationKindDocker EnvironmentOperationKind = "docker"
-	EnvironmentOperationKindJava   EnvironmentOperationKind = "java"
+	EnvironmentOperationKindDocker   EnvironmentOperationKind = "docker"
+	EnvironmentOperationKindJava     EnvironmentOperationKind = "java"
+	EnvironmentOperationKindSteamcmd EnvironmentOperationKind = "steamcmd"
 )
 
 // Valid indicates whether the value is a known member of the EnvironmentOperationKind enum.
@@ -144,6 +145,8 @@ func (e EnvironmentOperationKind) Valid() bool {
 	case EnvironmentOperationKindDocker:
 		return true
 	case EnvironmentOperationKindJava:
+		return true
+	case EnvironmentOperationKindSteamcmd:
 		return true
 	default:
 		return false
@@ -2505,6 +2508,27 @@ func (e SteamOperationPhase) Valid() bool {
 	}
 }
 
+// Defines values for SteamcmdEnvironmentState.
+const (
+	SteamcmdEnvironmentStateInstalled   SteamcmdEnvironmentState = "installed"
+	SteamcmdEnvironmentStateMissing     SteamcmdEnvironmentState = "missing"
+	SteamcmdEnvironmentStateUnavailable SteamcmdEnvironmentState = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the SteamcmdEnvironmentState enum.
+func (e SteamcmdEnvironmentState) Valid() bool {
+	switch e {
+	case SteamcmdEnvironmentStateInstalled:
+		return true
+	case SteamcmdEnvironmentStateMissing:
+		return true
+	case SteamcmdEnvironmentStateUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SystemUpgradeComponentKind.
 const (
 	Agent        SystemUpgradeComponentKind = "agent"
@@ -2969,7 +2993,7 @@ type EnvironmentOperation struct {
 	// FallbackReason 星辰采用公开通道的已确认原因。
 	FallbackReason *string `json:"fallbackReason,omitempty"`
 
-	// Kind JDK 或项目镜像操作。
+	// Kind JDK、项目镜像或 SteamCMD 操作。
 	Kind EnvironmentOperationKind `json:"kind"`
 
 	// Message 已验证的阶段或结果摘要。
@@ -2984,10 +3008,10 @@ type EnvironmentOperation struct {
 	// Phase 待执行、运行中、待核查或已确认终态。
 	Phase EnvironmentOperationPhase `json:"phase"`
 
-	// Target JDK 发行源:主版本:通道、受管 JDK UUID，或项目镜像目录 ID。
+	// Target JDK 发行源:主版本:通道、受管 JDK UUID、项目镜像目录 ID 或 steamcmd。
 	Target string `json:"target"`
 
-	// TargetLabel 核实的 JDK 卸载对象名称，供原任务展示。
+	// TargetLabel 已核实的对象名称，供原任务展示。
 	TargetLabel *string `json:"targetLabel,omitempty"`
 
 	// TaskId 节点已确认的原任务编号。
@@ -3003,7 +3027,7 @@ type EnvironmentOperationAction string
 // EnvironmentOperationDownloadChannel 确认完成的 JDK 下载通道，或复用已有安装。
 type EnvironmentOperationDownloadChannel string
 
-// EnvironmentOperationKind JDK 或项目镜像操作。
+// EnvironmentOperationKind JDK、项目镜像或 SteamCMD 操作。
 type EnvironmentOperationKind string
 
 // EnvironmentOperationPhase 待执行、运行中、待核查或已确认终态。
@@ -5622,6 +5646,9 @@ type NodeEnvironments struct {
 
 	// StarKeyError 本地凭据状态无法核实时提供说明；不影响公开下载。
 	StarKeyError *string `json:"starKeyError,omitempty"`
+
+	// Steamcmd 仅已核实为 Windows x86_64 的节点返回。
+	Steamcmd *SteamcmdEnvironment `json:"steamcmd,omitempty"`
 }
 
 // NodeFileDownloadSettings defines model for NodeFileDownloadSettings.
@@ -7062,6 +7089,37 @@ type SteamProgress struct {
 	TotalBytes *string `json:"totalBytes,omitempty"`
 }
 
+// SteamcmdEnvironment defines model for SteamcmdEnvironment.
+type SteamcmdEnvironment struct {
+	Actions struct {
+		Install struct {
+			// Enabled 节点声明安装能力且已经核实工具缺失。
+			Enabled bool `json:"enabled"`
+
+			// Reason 不能安装时的核对指引。
+			Reason *string `json:"reason,omitempty"`
+		} `json:"install"`
+	} `json:"actions"`
+
+	// Directory 节点报告的有效来源或待核对的配置目录。
+	Directory *string `json:"directory,omitempty"`
+
+	// Reason 当前状态和后续步骤。
+	Reason *string `json:"reason,omitempty"`
+
+	// State 明确缺失、已检测到工具（可能仍需部署探测）、或未能确认可用。
+	State SteamcmdEnvironmentState `json:"state"`
+}
+
+// SteamcmdEnvironmentState 明确缺失、已检测到工具（可能仍需部署探测）、或未能确认可用。
+type SteamcmdEnvironmentState string
+
+// SteamcmdInstallInput defines model for SteamcmdInstallInput.
+type SteamcmdInstallInput struct {
+	// RequestId 本次提交 UUID；回执未知时使用原编号查证。
+	RequestId string `json:"requestId"`
+}
+
 // SystemUpgradeComponent defines model for SystemUpgradeComponent.
 type SystemUpgradeComponent struct {
 	// Dependencies 发行清单声明且已校验的组件依赖。
@@ -7849,6 +7907,9 @@ type InstallNodeJavaJSONRequestBody = JavaInstallInput
 // UninstallNodeJavaJSONRequestBody defines body for UninstallNodeJava for application/json ContentType.
 type UninstallNodeJavaJSONRequestBody = JavaUninstallInput
 
+// InstallNodeSteamcmdJSONRequestBody defines body for InstallNodeSteamcmd for application/json ContentType.
+type InstallNodeSteamcmdJSONRequestBody = SteamcmdInstallInput
+
 // SetNodeFileDownloadSettingsJSONRequestBody defines body for SetNodeFileDownloadSettings for application/json ContentType.
 type SetNodeFileDownloadSettingsJSONRequestBody = NodeFileDownloadSettings
 
@@ -8541,7 +8602,7 @@ type ServerInterface interface {
 	// SetNodeConnection 维护下线或恢复连接
 	// (PUT /api/v1/nodes/{nodeId}/connection)
 	SetNodeConnection(c *gin.Context, nodeId NodePath)
-	// GetNodeEnvironments 读取目标节点的 Java、Docker 和原安装操作
+	// GetNodeEnvironments 读取目标节点的 Java、Docker、SteamCMD 和原安装操作
 	// (GET /api/v1/nodes/{nodeId}/environments)
 	GetNodeEnvironments(c *gin.Context, nodeId NodePath)
 	// InstallNodeDockerImage 提交指定项目镜像的安装、本地核验或显式更新
@@ -8565,6 +8626,9 @@ type ServerInterface interface {
 	// GetNodeEnvironmentOperation 读取原环境操作持久回执
 	// (GET /api/v1/nodes/{nodeId}/environments/operations/{operationId})
 	GetNodeEnvironmentOperation(c *gin.Context, nodeId NodePath, operationId openapi_types.UUID)
+	// InstallNodeSteamcmd 提交目标 Windows 节点的受管 SteamCMD 安装
+	// (POST /api/v1/nodes/{nodeId}/environments/steamcmd/install)
+	InstallNodeSteamcmd(c *gin.Context, nodeId NodePath)
 	// GetNodeFileDownloadSettings 读取该节点的普通用户文件下载限速
 	// (GET /api/v1/nodes/{nodeId}/file-download-settings)
 	GetNodeFileDownloadSettings(c *gin.Context, nodeId NodePath)
@@ -11365,6 +11429,31 @@ func (siw *ServerInterfaceWrapper) GetNodeEnvironmentOperation(c *gin.Context) {
 	siw.Handler.GetNodeEnvironmentOperation(c, nodeId, operationId)
 }
 
+// InstallNodeSteamcmd operation middleware
+func (siw *ServerInterfaceWrapper) InstallNodeSteamcmd(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.InstallNodeSteamcmd(c, nodeId)
+}
+
 // GetNodeFileDownloadSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetNodeFileDownloadSettings(c *gin.Context) {
 
@@ -13020,6 +13109,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/install", wrapper.InstallNodeJava)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/install/operations/:operationId", wrapper.GetNodeJavaInstallOperation)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/java/uninstall", wrapper.UninstallNodeJava)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/steamcmd/install", wrapper.InstallNodeSteamcmd)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/install", wrapper.InstallNodeDockerImage)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/environments/docker/remove", wrapper.RemoveNodeDockerImage)
 	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/environments/operations/:operationId", wrapper.GetNodeEnvironmentOperation)

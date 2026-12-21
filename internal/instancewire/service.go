@@ -178,6 +178,9 @@ func (s *Service) PrepareMinecraftMod(ctx context.Context, node, requestID strin
 }
 
 func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID string, input map[string]any) (string, error) {
+	if plugin == Steam && action == SteamcmdInstallSubmit {
+		return s.SubmitSteam(ctx, node, action, requestID, input)
+	}
 	reply, err := s.invoke(ctx, node, plugin, action, requestID, input)
 	if err != nil {
 		return "", err
@@ -201,7 +204,11 @@ func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID st
 	return "", errors.New("Agent 未返回可信任务编号，请按原提交键核查，不要重新提交")
 }
 
-const Steam = "steam.deployment"
+const (
+	Steam                 = "steam.deployment"
+	SteamcmdInstallSubmit = "environment.install.submit"
+	steamcmdInstall       = "environment.install"
+)
 
 // Steam 的同步提交动作由插件通过 SDK 接入宿主持久任务，回执在 output.task 中。
 func (s *Service) SubmitSteam(ctx context.Context, node, action, requestID string, input map[string]any) (string, error) {
@@ -265,6 +272,8 @@ func taskAction(plugin, action string) string {
 			return "deployment.run"
 		case "environment.probe.submit":
 			return "environment.probe"
+		case SteamcmdInstallSubmit:
+			return steamcmdInstall
 		case "branches.submit":
 			return "branches.list"
 		}
