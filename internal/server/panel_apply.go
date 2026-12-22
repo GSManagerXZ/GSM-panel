@@ -17,6 +17,14 @@ import (
 
 const panelApplyPath = "/api/v1/system-upgrade/inspections/{inspectionID}/apply"
 const panelReceiptWait = 12 * time.Minute
+const panelImageUpdateReason = "容器版面板本体随镜像更新，不能从网页替换本体。"
+
+func (s *Server) panelUpgradeBlockReason() string {
+	if s.ImageManaged {
+		return panelImageUpdateReason
+	}
+	return s.Deployment.Mode().UpgradeBlockReason()
+}
 
 func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 	if !s.sameOrigin(c) {
@@ -32,6 +40,10 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 		return
 	}
 	if s.replyPanelUpgrade(c, inspectionID, actor.ID, http.StatusAccepted) || !s.allowUpgradeWrite(c) {
+		return
+	}
+	if s.ImageManaged {
+		writeError(c, http.StatusForbidden, panelImageUpdateReason)
 		return
 	}
 	if s.PanelUpdater == nil || s.SystemUpgrade == nil {

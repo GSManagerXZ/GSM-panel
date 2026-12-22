@@ -182,7 +182,7 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node, runtime s
 			return c, catalogInvalid("仅 Linux 节点可显式选择宿主 SteamCMD；Windows 直接使用既有原生流程")
 		}
 		c.Runtime = steamNative
-	} else if runtime == steamNative || runtime == steamInstanceNative {
+	} else if runtime == steamNative || runtime == steamInstanceNative || (runtime == "" && c.caps.SteamNativeDefault) {
 		c.Runtime = steamNative
 		if !c.caps.SteamNative {
 			return block("steamNativeUnsupported", "当前节点的 Steam 游戏部署插件不支持 Linux 原生部署，请更新插件后重新检测")

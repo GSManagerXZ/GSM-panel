@@ -3,6 +3,7 @@ import { gameDeploymentsApi, type SteamDeploymentCatalog } from '../../api/gameD
 import { instancesApi, type InstanceNodeOptions } from '../../api/instances';
 import { steamAuthApi, type SteamAccounts } from '../../api/steamAuth';
 import { messageOf } from '../../lib/format';
+import { effectiveSteamNativeRuntime } from './model';
 
 export type NodeResourcePhase = 'idle' | 'loading' | 'ready' | 'error';
 export type ExplicitSteamRuntime = 'native';
@@ -31,8 +32,10 @@ export interface NodeDeployData {
   catalog: SteamDeploymentCatalog | undefined;
   catalogPhase: NodeResourcePhase;
   catalogError: string | undefined;
-  /** 仅 Linux 已确认原生运行后为 native；Windows 与 Docker 保持 undefined */
+  /** 生效的 Linux 原生模式：节点预检直接返回 native，或本次已确认原生回落；其余省略 */
   runtime: ExplicitSteamRuntime | undefined;
+  /** true 表示本次经确认切到原生；节点自身仅提供原生时为 false，不提供恢复默认入口 */
+  runtimeConfirmed: boolean;
   /** 确认风险并对当前节点重新执行 runtime=native 预检；换节点/模式后的迟到结果会被丢弃 */
   confirmNative: () => Promise<NativeConfirmResult>;
   /** 显式退出原生确认并重新执行默认预检；普通重新检测不会调用此入口 */
@@ -356,7 +359,7 @@ export function useNodeDeployData(
     }
   }, [loadCatalog]);
 
-  const runtime =
+  const confirmedRuntime =
     steamEnabled &&
     nodeId !== '' &&
     nativeRuntime !== null &&
@@ -364,10 +367,13 @@ export function useNodeDeployData(
     nativeRuntime.nodeId === nodeId
       ? nativeRuntime.runtime
       : undefined;
-  const expectedCatalogKey = catalogDataKey(nodeId, runtime);
+  const expectedCatalogKey = catalogDataKey(nodeId, confirmedRuntime);
   const catalogMatches = catalogState.dataKey === expectedCatalogKey;
   const catalog =
     steamEnabled && nodeId !== '' && catalogMatches ? catalogState.data : undefined;
+  // 容器节点没有 Docker 时可由节点直接返回 runtime=native；仍只对 Linux 视作原生模式
+  const runtime = effectiveSteamNativeRuntime(catalog, confirmedRuntime === 'native');
+  const runtimeConfirmed = confirmedRuntime === 'native';
   const options = nodeId !== '' && optionsState.dataKey === nodeId ? optionsState.data : undefined;
   const accounts = steamEnabled && nodeId !== '' && accountsState.dataKey === nodeId ? accountsState.data : undefined;
 
@@ -381,6 +387,7 @@ export function useNodeDeployData(
         : 'idle',
     catalogError: steamEnabled && nodeId !== '' && catalogMatches ? catalogState.error : undefined,
     runtime,
+    runtimeConfirmed,
     confirmNative,
     resetNative,
     options,

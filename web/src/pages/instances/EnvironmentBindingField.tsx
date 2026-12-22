@@ -77,7 +77,7 @@ export function EnvironmentBindingField({
         style={{ width: '100%' }}
         optionList={options}
         placeholder="不指定"
-        emptyContent="该节点还没有已安装且就绪的 JDK"
+        emptyContent="该节点暂无可绑定的就绪 JDK"
         aria-describedby={`${id}-help`}
         onChange={(value) => onChange(String(value ?? ''))}
       />

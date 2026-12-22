@@ -677,6 +677,25 @@
   overflow-wrap: anywhere;
 }
 
+/* 合格目标的附加更新提示（如镜像换代会覆盖手工插件）：与不可选原因分开 */
+.noticeLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.noticeIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--semi-color-warning);
+}
+
 /* 步骤三：更新结果 */
 
 .resultHeader {

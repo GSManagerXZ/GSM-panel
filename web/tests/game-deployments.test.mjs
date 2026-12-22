@@ -32,6 +32,7 @@ import {
   deploymentFingerprint,
   deploymentGenerationStale,
   directoryOwnerText,
+  effectiveSteamNativeRuntime,
   environmentCheckView,
   explicitNativeRuntimeOf,
   filterMarketGames,
@@ -1022,6 +1023,13 @@ test('Linux 原生回落：缺 Docker 仅告警，确认前允许下一步但不
   assert.equal(explicitNativeRuntimeOf(catalog({ runtime: 'docker', platform: 'linux' }), 'linux'), undefined);
   assert.equal(explicitNativeRuntimeOf(catalog({ platform: '', runtime: 'native' }), 'linux'), 'native');
   assert.equal(isLinuxSteamEnvironment(catalog({ platform: 'windows' }), 'linux'), false);
+  // 节点直接返回 runtime=native（如只提供原生环境的容器节点）时即为生效原生模式；
+  // 仅 Linux 如此，Windows 与等待原生确认的旧流程保持非原生语义
+  assert.equal(effectiveSteamNativeRuntime(catalog({ runtime: 'native', platform: 'linux' }), false), 'native');
+  assert.equal(effectiveSteamNativeRuntime(catalog({ runtime: 'native', platform: 'windows' }), false), undefined);
+  assert.equal(effectiveSteamNativeRuntime(catalog({ runtime: 'docker', platform: 'linux' }), false), undefined);
+  assert.equal(effectiveSteamNativeRuntime(pending, false), undefined);
+  assert.equal(effectiveSteamNativeRuntime(pending, true), 'native');
 
   assert.deepEqual(catalogWarningViews(pending), [
     { code: 'dockerUnavailable', text: '未检测到可用 Docker 或镜像' },
@@ -1121,11 +1129,18 @@ test('原生回落接线：确认复查、节点隔离、路径透传与维护�
   assert.match(workspace, /onClick=\{onReload\}[\s\S]*?重新检测/);
   assert.match(stepNode, /onResetRuntime=\{onResetRuntime\}/);
   assert.match(hook, /const resetNative = useCallback\(\(\) => \{[\s\S]*?nativeRuntimeRef\.current = null;[\s\S]*?setNativeRuntime\(null\);[\s\S]*?loadCatalog\(target, undefined\);[\s\S]*?\}, \[loadCatalog\]\);/);
+  // 节点直接返回 native 时生效运行方式随之为 native；只有本次确认过才允许「恢复默认检测」
+  assert.match(hook, /const runtime = effectiveSteamNativeRuntime\(catalog, confirmedRuntime === 'native'\);/);
+  assert.match(hook, /const runtimeConfirmed = confirmedRuntime === 'native';/);
+  assert.match(hook, /const expectedCatalogKey = catalogDataKey\(nodeId, confirmedRuntime\);/);
   // 返回改选部署方式/步骤条回跳都经既有入口清除原生确认
   assert.match(page, /const handleReturnToEnvironment = \(\) => \{[\s\S]*?nodeData\.resetNative\(\);[\s\S]*?setStep\(boundTarget \? 0 : 1\);/);
   assert.match(page, /onBack=\{handleReturnToEnvironment\}/);
   assert.match(page, /onBack=\{\(\) => \{[\s\S]*?nodeData\.resetNative\(\);[\s\S]*?setStep\(0\);[\s\S]*?\}\}/);
-  assert.equal((page.match(/onResetRuntime=\{nodeData\.resetNative\}/g) ?? []).length, 2);
+  assert.equal(
+    (page.match(/onResetRuntime=\{nodeData\.runtimeConfirmed \? nodeData\.resetNative : undefined\}/g) ?? []).length,
+    2,
+  );
   assert.equal(
     (page.match(/if \(step > internal && internal <= \(boundTarget \? 0 : 1\)\) \{\s*nodeData\.resetNative\(\);\s*\}/g) ?? []).length,
     2,

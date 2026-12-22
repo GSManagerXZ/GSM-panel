@@ -45,10 +45,10 @@ export interface NodeWorkspaceProps {
   options: InstanceNodeOptions | undefined;
   steamSupported: boolean;
   typesLoading?: boolean;
-  /** 仅 Linux 已确认原生运行后为 native；Windows 与 Docker 为 undefined */
+  /** 生效的 Linux 原生模式（节点预检直接返回，或本次已确认原生回落）；Windows 与 Docker 为 undefined */
   runtime?: 'native';
   onReload: () => void;
-  /** 显式清除本次原生确认并恢复默认检测；仅原生模式下显示入口 */
+  /** 显式清除本次原生确认并恢复默认检测；仅本次确认切到原生时提供 */
   onResetRuntime?: () => void;
   onNavigate: (route: PanelRoute) => void;
   /** 前往当前节点的环境管理安装或核验镜像 */

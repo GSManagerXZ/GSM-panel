@@ -533,6 +533,7 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
     return undefined;
   }
   const reason = optionalTextField(record, 'reason');
+  const updateNotice = optionalTextField(record, 'updateNotice');
   const os = optionalTextField(record, 'os');
   const arch = optionalTextField(record, 'arch');
   const agentVersion = optionalTextField(record, 'agentVersion');
@@ -546,6 +547,7 @@ function parseNodeTarget(raw: unknown): NodeTarget | undefined {
       ? {}
       : { installComponentIds: normalizeComponentIds(installComponentIds) }),
     ...(reason === undefined ? {} : { reason }),
+    ...(updateNotice === undefined ? {} : { updateNotice }),
     ...(os === undefined ? {} : { os }),
     ...(arch === undefined ? {} : { arch }),
     ...(agentVersion === undefined ? {} : { agentVersion }),

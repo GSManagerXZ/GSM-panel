@@ -44,6 +44,11 @@ export interface JavaEnvironment {
   reason?: string;
   /** Runner 是否支持把实例绑定到已安装 JDK；false 时不得保存新绑定 */
   bindingReady: boolean;
+  /**
+   * JDK 由目标节点的当前镜像提供：保留安装清单与实例按主版本绑定，
+   * 不提供在线下载、发行源/星辰 Key 入口与卸载。旧节点可能省略该字段。
+   */
+  imageManaged?: boolean;
   presets: number[];
   providers: JavaProvider[];
   installations: JavaInstallation[];

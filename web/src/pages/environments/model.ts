@@ -74,6 +74,29 @@ export function javaStatusMeta(java: JavaEnvironment | undefined): StatusMeta {
   };
 }
 
+/** 节点由镜像提供内置 JDK；只认节点明确返回 true，缺失或 false 按原有受管下载环境处理 */
+export function javaImageManaged(java: JavaEnvironment | undefined): boolean {
+  return java?.imageManaged === true;
+}
+
+/** Java 区块摘要：镜像内置 JDK 只说明绑定能力，不声称「可安装」 */
+export function javaEnvironmentSummary(java: JavaEnvironment | undefined): string {
+  if (java === undefined) {
+    return javaStatusMeta(undefined).hint;
+  }
+  if (javaImageManaged(java)) {
+    if (java.status.trim() !== 'ready') {
+      return '镜像内置 JDK 当前不可用；请按节点状态处理后重新读取';
+    }
+    return java.bindingReady === true
+      ? '镜像内置 JDK，可在实例中按主版本绑定'
+      : '镜像内置 JDK；当前 Runner 暂不支持绑定，已保存的绑定保持不变';
+  }
+  return java.status.trim() === 'ready' && java.bindingReady === true
+    ? '可安装并按实例绑定'
+    : javaStatusMeta(java).hint;
+}
+
 const DOCKER_STATUS: Readonly<Record<string, { tone: Tone; label: string; hint: string }>> = {
   ready: { tone: 'green', label: '就绪', hint: 'Agent 可访问该节点的 Docker Engine，镜像安装由该 Engine 执行。' },
   notDetected: {
@@ -307,6 +330,8 @@ export function catalogCheckView(
 export interface JavaInstallGateInput {
   /** java.status === 'ready' */
   statusReady: boolean;
+  /** 镜像内置 JDK 不提供在线安装 */
+  imageManaged?: boolean;
   bindable: boolean;
   /** 目标节点不可提交（未确定、撤销、离线或维护下线） */
   blocked: boolean;
@@ -324,6 +349,9 @@ export function javaInstallGate(input: JavaInstallGateInput): { allowed: boolean
   }
   if (input.blocked) {
     return { allowed: false, reason: '目标节点当前不可提交；请先恢复连接或重新确定目标。' };
+  }
+  if (input.imageManaged === true) {
+    return { allowed: false, reason: '当前节点的 JDK 由镜像提供，不提供在线安装。' };
   }
   if (!input.statusReady) {
     return { allowed: false, reason: 'Java 运行环境未就绪；按上方原因处理后重新读取。' };
@@ -416,11 +444,14 @@ export function shortId(value: string): string {
 
 /** 受管 JDK 的可卸载能力；历史旧节点省略该字段时按不支持处理 */
 export function javaUninstallSupported(java: JavaEnvironment | undefined): boolean {
-  return java?.uninstallSupported === true;
+  return java?.imageManaged !== true && java?.uninstallSupported === true;
 }
 
 /** 不可卸载时的说明：优先使用节点给出的脱敏原因，不自行推测插件或平台细节 */
 export function javaUninstallReason(java: JavaEnvironment | undefined): string {
+  if (java?.imageManaged === true) {
+    return '镜像内置 JDK 随镜像提供，不提供网页卸载。';
+  }
   const reason = (java?.uninstallReason ?? '').trim();
   return reason === ''
     ? '节点未声明卸载能力；更新 java.runtime 插件后重新读取。'

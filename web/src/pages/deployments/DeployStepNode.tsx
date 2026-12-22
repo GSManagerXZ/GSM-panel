@@ -38,7 +38,7 @@ export interface DeployStepNodeProps {
   options?: InstanceNodeOptions;
   steamSupported?: boolean;
   typesLoading?: boolean;
-  /** 仅 Linux 已确认原生运行后为 native；用于当前节点的探测与环境面板 */
+  /** 生效的 Linux 原生模式（节点返回或本次确认）；用于当前节点的探测与环境面板 */
   runtime?: 'native';
   onResetRuntime?: () => void;
   onReloadCatalog?: () => void;

@@ -24,6 +24,7 @@ type Config struct {
 	TLSCert            string
 	TLSKey             string
 	ExternalHTTPS      bool
+	ImageManaged       bool
 	PublicOrigin       string
 	TrustedProxies     []string
 	AuditRetentionDays int
@@ -87,6 +88,13 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	var imageManaged bool
+	if value := os.Getenv("GSM_PANEL_IMAGE_MANAGED"); value != "" {
+		imageManaged, err = strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, fmt.Errorf("GSM_PANEL_IMAGE_MANAGED 必须是 true 或 false：%w", err)
+		}
+	}
 	var proxies []string
 	if value := strings.TrimSpace(os.Getenv("GSM_PANEL_TRUSTED_PROXIES")); value != "" {
 		for _, item := range strings.Split(value, ",") {
@@ -104,7 +112,7 @@ func Load() (Config, error) {
 		}
 	}
 	return Config{Listen: listen, DataDir: dataDir, Version: Version, TLSCert: cert, TLSKey: key,
-		ExternalHTTPS: externalHTTPS, PublicOrigin: publicOrigin, TrustedProxies: proxies, AuditRetentionDays: auditDays, LogRetentionDays: logDays}, nil
+		ExternalHTTPS: externalHTTPS, ImageManaged: imageManaged, PublicOrigin: publicOrigin, TrustedProxies: proxies, AuditRetentionDays: auditDays, LogRetentionDays: logDays}, nil
 }
 
 var originHostname = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$`)

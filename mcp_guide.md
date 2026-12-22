@@ -52,6 +52,10 @@
 
 **目录约定：** `getNodeInstanceOptions` 是能力来源，`listNodeInstanceDirectories` 可浏览可用文件视图。Linux 已核实 `fileRoot: "/"`、`directoryBinding: true` 且有当前 `directoryGeneration` 时，可选该授权根下的 `/<独立子目录>`，成对提交 `directoryView: "file"` 与 `directoryGeneration`；不能以 `"/"` 为目录，新目录在已存在的父目录下。使用节点宿主绝对路径时不传文件视图/代次；不要用面板或客户端主机路径。没有目录归属绑定时，实例 `createDirectory: true` 会被拒绝，使用已经存在且经核实的宿主目录。授权换代先重新选目录，不沿用旧草稿。目录起点不是访问白名单，Linux 文件管理仍受节点的宿主授权约束。
 
+**容器更新：** Panel 和 Agent 本体只随各自镜像更新。在 `listNodeUpgradeTargets` 或 `getReleaseUpgradeOptions` 逐节点核对 `eligible`、`reason` 和可选的 `updateNotice`。签名插件仍从网页更新；同一镜像重启或沿用原卷重建保留手工更新，换用不同镜像时以其清单内同 ID 构建为准。文件组件只使用目标明确认可的签名组合包，不分别更新插件或执行器。按原 `batchId` 或 `confirmationID` 查询已提交任务，不对其他节点重发。
+
+**镜像内置 JDK：** `getNodeEnvironments` 返回 `java.imageManaged: true` 时，在 `java.installations` 选择所需主版本且已就绪的 `environmentId`，不调用 `installNodeJava` 或 `uninstallNodeJava`。Minecraft Java 查询和部署仍按同一节点及原任务编号核对。
+
 ### 2.1 为单个实例配置独立游戏预设
 
 1. 先用 `getInstance` 核对面板实例 ID、所属节点、`version` 和当前 `gamePresetId`。要独立于其他实例维护可视化定义，超管应以 `createLocalGamePreset` 新建一条预设，不更新其他实例正在引用的定义。提交 `body: {requestId, typeName, displayName, version, files}`，每个文件填写唯一 `id`、实例工作目录内的相对 `path`、`parser`，可用 `fields` 为现有字段定义 `path`、`label`、`type` 等。定义不包含文件内容或启动命令。保存返回的 `local:` ID；回执不明时先查列表、定义与审计，不另造 UUID。更新或归档本地预设时，用 `getGamePreset` 返回的 `revision` 作 `expectedVersion`；归档保留现有引用，不允许新绑定。

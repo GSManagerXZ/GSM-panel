@@ -5298,6 +5298,9 @@ type JavaEnvironment struct {
 	// BindingReady 节点 Runner 是否实际支持设置和清除 JDK 引用；独立于 Java 下载安装状态。
 	BindingReady bool `json:"bindingReady"`
 
+	// ImageManaged JDK 由目标节点的当前镜像提供，可以绑定已就绪项，不提供在线安装和卸载。
+	ImageManaged *bool `json:"imageManaged,omitempty"`
+
 	// Installations 节点现有安装及可用状态。
 	Installations []JavaInstallation `json:"installations"`
 
@@ -5307,10 +5310,10 @@ type JavaEnvironment struct {
 	// Providers 当前节点声明的发行源。
 	Providers []JavaProvider `json:"providers"`
 
-	// Reason 未就绪时的核对指引。
+	// Reason 节点环境限制或未就绪时的核对指引。
 	Reason *string `json:"reason,omitempty"`
 
-	// Status 当前节点 Java 安装能力状态。
+	// Status 当前节点 Java 环境状态。
 	Status string `json:"status"`
 
 	// UninstallReason 尚无法执行卸载时的脱敏核对指引。
@@ -7028,6 +7031,9 @@ type NodeUpgradeOptions struct {
 		// Reason 离线、维护或不满足选点条件的原因。
 		Reason *string `json:"reason,omitempty"`
 
+		// UpdateNotice 仅合格的容器节点插件目标返回，说明更换镜像对手工更新的影响。
+		UpdateNotice *string `json:"updateNotice,omitempty"`
+
 		// UploadTransport 该节点预检时的传输方式；签票时按实时设置核对。
 		UploadTransport *NodeUpgradeOptionsTargetsUploadTransport `json:"uploadTransport,omitempty"`
 	} `json:"targets"`
@@ -7290,7 +7296,10 @@ type ReleaseUpgradeOptions struct {
 			Operation       *ReleaseUpgradeOptionsNodesPluginsOperation `json:"operation,omitempty"`
 			Reason          *string                                     `json:"reason,omitempty"`
 			Snapshot        string                                      `json:"snapshot"`
-			Version         string                                      `json:"version"`
+
+			// UpdateNotice 仅合格的容器节点插件目标返回，说明更换镜像对手工更新的影响。
+			UpdateNotice *string `json:"updateNotice,omitempty"`
+			Version      string  `json:"version"`
 		} `json:"plugins"`
 	} `json:"nodes"`
 

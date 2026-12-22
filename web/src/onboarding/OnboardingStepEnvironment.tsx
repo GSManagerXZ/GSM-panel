@@ -143,6 +143,7 @@ export function OnboardingStepEnvironment({
   );
 
   const showJavaSection = plan.items.some((item) => item.id === 'java-jdk');
+  const imageManagedJava = envData?.java.imageManaged === true;
   const allowedDockerImageIds = useMemo(
     () =>
       new Set(
@@ -299,7 +300,9 @@ export function OnboardingStepEnvironment({
       ) : (
         <>
           <div className={styles.sectionLabel}>
-            根据节点已选装的插件，可安装 / 需准备以下运行环境：
+            {imageManagedJava
+              ? '根据节点已选装的插件，当前运行环境如下：'
+              : '根据节点已选装的插件，可安装 / 需准备以下运行环境：'}
           </div>
           <div className={styles.envSummaryGrid}>
             {plan.items.map((item) => (
@@ -340,7 +343,11 @@ export function OnboardingStepEnvironment({
       {isPreview ? (
         <InlineNotice
           type="info"
-          description="演示预览模式已锁定安装按钮；真实向导中可在线安装受管 JDK 或拉取项目镜像。"
+          description={
+            imageManagedJava
+              ? '演示预览模式已锁定安装按钮；镜像内置 JDK 随镜像提供。'
+              : '演示预览模式已锁定安装按钮；真实向导中可在线安装受管 JDK 或拉取项目镜像。'
+          }
         />
       ) : null}
 
@@ -393,7 +400,7 @@ export function OnboardingStepEnvironment({
       ) : envData !== undefined ? (
         <>
           {showJavaSection ? (
-            <section className={styles.inlineSectionBox} aria-label="安装 Java 运行环境">
+            <section className={styles.inlineSectionBox} aria-label="Java 运行环境">
               <JavaEnvironmentSection
                 key={`wizard-java:${node.id}:${workspaceKey}`}
                 nodeId={envData.nodeId}

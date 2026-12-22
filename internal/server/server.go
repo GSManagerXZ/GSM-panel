@@ -52,6 +52,7 @@ type Server struct {
 	Version        string
 	WebReady       bool
 	HTTPS          bool
+	ImageManaged   bool
 	PublicOrigin   string
 	MCPTools       []string
 	Assistant      *assistant.Service

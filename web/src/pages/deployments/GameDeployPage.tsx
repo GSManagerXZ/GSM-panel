@@ -711,7 +711,7 @@ export function GameDeployPage({
         typesLoading={typesLoading}
         runtime={nodeData.runtime}
         onReload={nodeData.reloadCatalogAndOptions}
-        onResetRuntime={nodeData.resetNative}
+        onResetRuntime={nodeData.runtimeConfirmed ? nodeData.resetNative : undefined}
         onNavigate={onNavigate}
         onOpenEnvironment={onOpenEnvironment}
         onNotice={showNotice}
@@ -1038,7 +1038,7 @@ export function GameDeployPage({
           steamSupported={steamSupported}
           typesLoading={typesLoading}
           runtime={nodeData.runtime}
-          onResetRuntime={nodeData.resetNative}
+          onResetRuntime={nodeData.runtimeConfirmed ? nodeData.resetNative : undefined}
           onReloadCatalog={nodeData.reloadCatalogAndOptions}
           onNavigate={onNavigate}
           onOpenEnvironment={onOpenEnvironment}

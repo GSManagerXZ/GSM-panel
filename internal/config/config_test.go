@@ -87,6 +87,26 @@ func TestLoadRejectsPartialTLSAndInvalidExternalHTTPS(t *testing.T) {
 	}
 }
 
+func TestLoadPanelImageManagement(t *testing.T) {
+	t.Setenv("GSM_PANEL_DATA_DIR", t.TempDir())
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{"", false}, {"false", false}, {"true", true},
+	} {
+		t.Setenv("GSM_PANEL_IMAGE_MANAGED", tc.value)
+		cfg, err := Load()
+		if err != nil || cfg.ImageManaged != tc.want {
+			t.Fatalf("镜像标志 %q：%t, %v", tc.value, cfg.ImageManaged, err)
+		}
+	}
+	t.Setenv("GSM_PANEL_IMAGE_MANAGED", "maybe")
+	if _, err := Load(); err == nil {
+		t.Fatal("不应忽略格式错误的镜像管理标志")
+	}
+}
+
 func TestLoadPublicOrigin(t *testing.T) {
 	t.Setenv("GSM_PANEL_DATA_DIR", t.TempDir())
 	t.Setenv("GSM_PANEL_SETTINGS", "")

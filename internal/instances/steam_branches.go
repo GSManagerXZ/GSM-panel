@@ -836,6 +836,9 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 	if caps.OS != "linux" && caps.OS != "windows" {
 		return steamBranchesFallback(node.ID, appID, "unsupportedNode"), nil
 	}
+	if runtime == "" && caps.OS == "linux" && caps.SteamNativeDefault {
+		runtime = steamNative
+	}
 	if runtime == steamNative && !caps.SteamNative {
 		return steamBranchesFallback(node.ID, appID, "unsupportedNode"), nil
 	}

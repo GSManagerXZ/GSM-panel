@@ -194,6 +194,20 @@ export function explicitNativeRuntimeOf(
 }
 
 /**
+ * 当前实际生效的 Linux 原生模式：本次已确认原生回落，或节点预检本身只返回原生。
+ * 只认节点返回的 runtime 与 Linux 平台，不凭 OS、同机、地址或标签推断其他节点能力。
+ */
+export function effectiveSteamNativeRuntime(
+  catalog: SteamDeploymentCatalog | undefined,
+  confirmedNative: boolean,
+): 'native' | undefined {
+  if (confirmedNative) {
+    return 'native';
+  }
+  return explicitNativeRuntimeOf(catalog);
+}
+
+/**
  * Linux 缺少 Docker 游戏环境时只告警：允许下一步，但点击前必须确认并做原生复查。
  * 只有 blockers 为空时才允许进入确认；任何真实阻塞项仍须先处理。
  */

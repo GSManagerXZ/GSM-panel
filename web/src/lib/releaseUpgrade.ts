@@ -127,6 +127,7 @@ function parsePlugin(raw: unknown): ReleasePluginCandidate | undefined {
     operationText === 'install' || operationText === 'upgrade' ? operationText : undefined;
   const currentVersion = text(record.currentVersion);
   const reason = text(record.reason);
+  const updateNotice = text(record.updateNotice);
   return {
     id,
     version,
@@ -136,6 +137,7 @@ function parsePlugin(raw: unknown): ReleasePluginCandidate | undefined {
     ...(currentVersion === '' ? {} : { currentVersion }),
     ...(operation === undefined ? {} : { operation }),
     ...(reason === '' ? {} : { reason }),
+    ...(updateNotice === '' ? {} : { updateNotice }),
   };
 }
 

@@ -52,7 +52,7 @@ import styles from './deployments.module.css';
 export interface DeployStepGamesProps {
   node: NodeRecord;
   catalog?: SteamDeploymentCatalog;
-  /** 仅 Linux 已确认原生运行后为 native；部署与分支查询显式携带 */
+  /** 生效的 Linux 原生模式（节点返回或本次确认）；部署与分支查询显式携带 */
   runtime?: 'native';
   catalogPhase: NodeResourcePhase;
   catalogError?: string;

@@ -67,7 +67,7 @@ interface DeployGameDialogProps {
   node: NodeRecord;
   catalog: SteamDeploymentCatalog;
   game: SteamMarketGame;
-  /** 仅 Linux 已确认原生运行后为 native；原生部署无 Docker 网络选项 */
+  /** 生效的 Linux 原生模式（节点返回或本次确认）；原生部署无 Docker 网络选项 */
   runtime?: 'native';
   accounts: SteamAccounts | undefined;
   /** 节点目录选项；Linux 授权根可用时默认使用 / 路径，未读取时退回宿主路径 */

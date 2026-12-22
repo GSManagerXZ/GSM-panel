@@ -149,6 +149,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}
 	if err := app.SystemUpgrade.Finish(inspection, "succeeded", "", "", &systemupgrade.Result{
 		Panel: &systemupgrade.Panel{Version: "0.1.9"}, Distribution: &systemupgrade.Distribution{Main: systemupgrade.ArchiveSlice{Offset: 40, Size: 42, SHA256: strings.Repeat("f", 64)}},
+		TargetOS: "linux", TargetArch: "x86_64", NodeComponents: []systemupgrade.Component{{ID: "gsm-agent", Kind: "agent"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -234,10 +235,12 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(versionResponse), "httpStatus:200") {
 		t.Fatalf("普通用户无法经 MCP 调用只读 REST：status=%d response=%v", status, versionResponse)
 	}
-	if _, guide := call(adminKey.Key, 201, "readMCPGuide", map[string]any{}); !strings.Contains(fmt.Sprint(guide), "getReleaseUpgrade") {
-		t.Fatal("MCP 必读指南没有完整包只读查证流程")
+	if _, guide := call(adminKey.Key, 201, "readMCPGuide", map[string]any{}); !strings.Contains(fmt.Sprint(guide), "getReleaseUpgrade") || !strings.Contains(fmt.Sprint(guide), "updateNotice") {
+		t.Fatal("MCP 必读指南没有完整包只读查证流程或容器提示")
 	}
 	optionsArgs := map[string]any{"pathParams": map[string]any{"inspectionID": inspection}}
+	ambiguousTargetArgs := map[string]any{"pathParams": optionsArgs["pathParams"],
+		"query": map[string]any{"componentId": "gsm-agent", "componentIds": "file.manager,demo.echo"}}
 	readArgs := map[string]any{"pathParams": map[string]any{"confirmationID": releaseID}}
 	for _, check := range []struct {
 		name, key, expect string
@@ -245,6 +248,9 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}{
 		{"getReleaseUpgradeOptions", adminKey.Key, "httpStatus:200", optionsArgs},
 		{"getReleaseUpgradeOptions", ordinaryKey.Key, "httpStatus:403", optionsArgs},
+		{"listNodeUpgradeTargets", adminKey.Key, "httpStatus:200", optionsArgs},
+		{"listNodeUpgradeTargets", ordinaryKey.Key, "httpStatus:403", optionsArgs},
+		{"listNodeUpgradeTargets", adminKey.Key, "httpStatus:400", ambiguousTargetArgs},
 		{"getReleaseUpgrade", adminKey.Key, "status:succeeded", readArgs},
 		{"getReleaseUpgrade", ordinaryKey.Key, "httpStatus:403", readArgs},
 	} {

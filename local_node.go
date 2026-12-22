@@ -22,7 +22,8 @@ func registerLocalNode(cfg config.Config, input io.Reader, output, diagnostics i
 		return errors.New("无法读取安装器提供的节点接入信息")
 	}
 	var request struct {
-		ID string `json:"nodeId"`
+		ID     string `json:"nodeId"`
+		BootID string `json:"bootId"`
 		nodes.Input
 	}
 	if len(raw) > maxInput || json.Unmarshal(raw, &request) != nil {
@@ -38,7 +39,7 @@ func registerLocalNode(cfg config.Config, input io.Reader, output, diagnostics i
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	started := time.Now()
-	n, added, err := nodes.New(db).AddLocal(ctx, request.ID, request.Input)
+	n, added, err := nodes.New(db).AddLocal(ctx, request.ID, request.BootID, request.Input)
 	if err != nil {
 		return fmt.Errorf("登记本机节点失败：%w", err)
 	}

@@ -195,10 +195,10 @@ func TestRegisteredIdentityMaintenanceAndPluginGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := Input{Endpoint: endpoint, Token: &replacement}
-	if _, added, err := restarted.AddLocal(ctx, "wrong-node", local); !errors.Is(err, ErrIdentity) || added {
+	if _, added, err := restarted.AddLocal(ctx, "wrong-node", "", local); !errors.Is(err, ErrIdentity) || added {
 		t.Fatal("安装器报告的身份与 Agent 不符，不能登记", added, err)
 	}
-	if got, added, err := restarted.AddLocal(ctx, "node-a", local); err != nil || !added || got.ID != "node-a" {
+	if got, added, err := restarted.AddLocal(ctx, "node-a", "", local); err != nil || !added || got.ID != "node-a" {
 		t.Fatal(got, added, err)
 	}
 	if mode, err := db.PanelNodeMode(ctx); err != nil || mode.LocalNodeID != "node-a" || mode.SingleNodeID != "node-a" {

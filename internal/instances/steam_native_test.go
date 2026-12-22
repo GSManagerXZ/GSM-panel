@@ -121,6 +121,13 @@ func TestSteamLinuxNativePreflightDeployAndMaintain(t *testing.T) {
 				t.Fatal("旧插件不能误走 Docker", c, err, preflights)
 			}
 			w.c.SteamNative = true
+			if c, err := s.SteamCatalog(ctx, admin, req.NodeID, "Rust"); err != nil || !c.NativeConfirmationRequired || preflights != 0 {
+				t.Fatal("仅支持原生的宿主节点仍需明确确认", c, err)
+			}
+			w.c.SteamNativeDefault = true
+			if c, err := s.steamEnvironment(ctx, admin, req.NodeID, steamDocker); err != nil || c.Runtime != steamDocker || c.NativeConfirmationRequired || preflights != 0 {
+				t.Fatal("原 Docker 实例不得自动改走原生维护", c, err)
+			}
 			confirm := func(want string) {
 				t.Helper()
 				c, err := s.SteamCatalogForRuntime(ctx, admin, req.NodeID, "Rust", steamNative)
@@ -141,16 +148,16 @@ func TestSteamLinuxNativePreflightDeployAndMaintain(t *testing.T) {
 				}
 				return w.task.TaskID, nil
 			}
-			if _, err := s.StartSteam(ctx, admin, SteamRequest{NodeID: req.NodeID, RequestID: operationID(), Action: "probe", Runtime: steamNative}); err != nil {
+			if _, err := s.StartSteam(ctx, admin, SteamRequest{NodeID: req.NodeID, RequestID: operationID(), Action: "probe"}); err != nil {
 				t.Fatal(err)
 			}
 			tool["probeRequired"], tool["ready"] = false, true
-			c, err := s.SteamCatalogForRuntime(ctx, admin, req.NodeID, "Rust", steamNative)
+			c, err := s.SteamCatalog(ctx, admin, req.NodeID, "Rust")
 			if err != nil || !c.Ready || c.Runtime != steamNative || c.SteamCMDDirectory == nil || len(c.Games) != 1 || c.Games[0]["mode"] != "pty" || c.Games[0]["networkModes"] != nil || c.Games[0]["usesCommandLineFallback"] != true || strings.Contains(c.Games[0]["startCommand"].(string), "PowerShell") {
 				t.Fatal("Rust 的镜像专用命令不能直接用在 Linux 宿主", c, err)
 			}
 			w.task.TaskID = operationID()
-			req.Runtime, req.StartCommand = steamNative, new("./server --test")
+			req.StartCommand = new("./server --test")
 			withNetwork := req
 			withNetwork.NetworkMode = new("bridge")
 			if _, err := s.StartSteam(ctx, admin, withNetwork); !errors.Is(err, ErrInvalid) || w.submits != 1 {
@@ -180,6 +187,7 @@ func TestSteamLinuxNativePreflightDeployAndMaintain(t *testing.T) {
 			}
 			w.c.Images = []string{steamImage}
 			w.c.ByMode[steamDocker] = instancewire.ModeCaps{WorkingDir: true, UDP: true}
+			w.c.SteamNativeDefault = false
 			if _, err = s.StartSteam(ctx, admin, SteamRequest{RequestID: operationID(), InstanceID: v.InstanceID, Action: "update"}); err != nil || !slices.Equal(sent, []string{"install", "update"}) {
 				t.Fatal("后装 Docker 也须按原生方式维护", sent, err)
 			}

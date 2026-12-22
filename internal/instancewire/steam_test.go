@@ -1,11 +1,56 @@
 package instancewire
 
 import (
+	"context"
+	"testing"
+
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
-	"testing"
 )
+
+type steamPolicyStub struct {
+	pb.PackageServiceClient
+	managed bool
+	err     error
+}
+
+func (p steamPolicyStub) GetPolicy(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.PackagePolicy, error) {
+	return &pb.PackagePolicy{ContainerManaged: p.managed}, p.err
+}
+
+func TestSteamNativeDefaultRequiresVerifiedContainerPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		advertised, verified bool
+		rpcError             error
+	}{
+		{"容器节点", true, true, nil},
+		{"旧宿主节点", true, false, nil},
+		{"无法核实策略", true, true, status.Error(codes.Unavailable, "暂时失联")},
+		{"旧 Steam 插件", false, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			action := &pb.Action{Name: "environment.get"}
+			if tc.advertised {
+				action.InputSchema = fields(t, `{"properties":{"runtime":{"type":"string","enum":["native"]}}}`)
+			}
+			client := &agentclient.Client{
+				Node:     nodeStub{caps: []*pb.Capability{{PluginId: Steam, Actions: []*pb.Action{action}}}},
+				Plugins:  inventoryStub{inventory: &pb.PluginInventory{NodeTarget: &pb.PluginTarget{Os: "linux", Arch: "x86_64"}}},
+				Packages: steamPolicyStub{managed: tc.verified, err: tc.rpcError},
+			}
+			got, err := local(client).Capabilities(t.Context(), "n")
+			if err != nil || got.SteamNativeDefault != (tc.advertised && tc.verified && tc.rpcError == nil) {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
 
 func TestSteamHostSubmissionKey(t *testing.T) {
 	for action, host := range map[string]string{

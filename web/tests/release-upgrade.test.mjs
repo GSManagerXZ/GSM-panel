@@ -269,6 +269,107 @@ test('候选解析：eligible 项必须带快照，缺编号或摘要整份不�
   assert.ok(parseReleaseOptions(optionsFixture({ nodes: [] })));
 });
 
+test('镜像节点更新提示：合格插件携带 updateNotice，不影响默认选择、指纹与提交体', () => {
+  const notice = '重启同一镜像保留这次手工更新；换用不同镜像时，清单内同 ID 插件以镜像自带版本为准。';
+  const raw = optionsFixture();
+  raw.nodes[0].plugins[0] = { ...raw.nodes[0].plugins[0], updateNotice: ` ${notice} ` };
+  // 兼容：eligible=true 时仍可有 reason（如版本/依赖未知，不默认选择）
+  raw.nodes[0].plugins[1] = { ...raw.nodes[0].plugins[1], reason: '无法确认版本或依赖兼容性，未默认选择' };
+  raw.nodes[0].plugins[2] = { ...raw.nodes[0].plugins[2], updateNotice: notice };
+  const parsed = parseReleaseOptions(raw);
+  const legacy = parseReleaseOptions(optionsFixture());
+  assert.ok(parsed);
+  assert.ok(legacy);
+  assert.equal(parsed.nodes[0].plugins[0].updateNotice, notice);
+  assert.equal(parsed.nodes[0].plugins[0].eligible, true);
+  assert.equal(parsed.nodes[0].plugins[1].updateNotice, undefined);
+  assert.equal(parsed.nodes[0].plugins[1].eligible, true);
+  assert.equal(parsed.nodes[0].plugins[1].reason, '无法确认版本或依赖兼容性，未默认选择');
+  assert.equal(parsed.nodes[0].plugins[2].eligible, false);
+  assert.equal(parsed.nodes[0].plugins[2].reason, '节点不认识本次发行包的插件摘要');
+  assert.equal('updateNotice' in legacy.nodes[0].plugins[0], false);
+  for (const value of ['', '   ', null, 7, {}, []]) {
+    const one = optionsFixture();
+    one.nodes[0].plugins[0] = { ...one.nodes[0].plugins[0], updateNotice: value };
+    const result = parseReleaseOptions(one);
+    assert.ok(result);
+    assert.equal('updateNotice' in result.nodes[0].plugins[0], false);
+  }
+
+  // 提示只是展示信息：不改变默认勾选、选择指纹、提交体或不可选插件判定
+  assert.deepEqual(
+    defaultReleaseSelection(parsed, { lockedNodeId: 'node-a' }),
+    defaultReleaseSelection(legacy, { lockedNodeId: 'node-a' }),
+  );
+  assert.equal(
+    releaseOptionsFingerprint(parsed, { lockedNodeId: 'node-a' }),
+    releaseOptionsFingerprint(legacy, { lockedNodeId: 'node-a' }),
+  );
+  const selection = defaultReleaseSelection(parsed, { lockedNodeId: 'node-a' });
+  assert.deepEqual(releaseSubmitNodes(parsed, selection), [
+    { nodeId: 'node-a', plugins: [{ id: 'process.native', snapshot: SNAP_PROCESS }] },
+  ]);
+  const blocked = setReleasePluginSelected(parsed, selection, 'node-a', 'network.egress', true);
+  assert.equal(blocked, selection, '带提示的不可选插件仍不能勾选');
+  const built = buildReleaseSubmitPayload(parsed, selection, CONFIRMATION, { lockedNodeId: 'node-a' });
+  assert.equal(built.ok, true);
+  assert.doesNotMatch(JSON.stringify(built.payload), /updateNotice/);
+
+  // 释放候选只在合格插件行显示提示；原 reason 原样保留，不改变勾选与禁用逻辑
+  const candidates = readFileSync(
+    new URL('../src/pages/system-upgrade/ReleaseCandidates.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(candidates, /const updateNotice = \(plugin\.updateNotice \?\? ''\)\.trim\(\);/);
+  assert.match(candidates, /plugin\.reason === undefined \? null : \(\s*<p className=\{styles\.componentReason\}>\{plugin\.reason\}<\/p>\s*\)\}/);
+  assert.match(
+    candidates,
+    /plugin\.eligible && updateNotice !== '' \? \([\s\S]*?styles\.noticeLine[\s\S]*?\{updateNotice\}[\s\S]*?\) : null\}/,
+  );
+  assert.match(
+    candidates,
+    /const selected =\s*plugin\.eligible && \(selection\.plugins\[node\.nodeId\] \?\? \[\]\)\.includes\(plugin\.id\);/,
+  );
+  assert.match(candidates, /<Checkbox\s+checked=\{selected\}\s+disabled=\{disabled \|\| !plugin\.eligible\}/);
+  assert.match(candidates, /disabled=\{disabled \|\| !plugin\.eligible\}/);
+});
+
+test('镜像管理的 Panel：release 候选保留不可用原因，不勾选也不发送面板快照', () => {
+  const reason = '容器版面板本体随镜像更新，不能从网页替换本体。';
+  const raw = optionsFixture();
+  raw.panel = {
+    ...raw.panel,
+    available: false,
+    defaultSelected: false,
+    reason,
+    snapshot: '',
+  };
+  const parsed = parseReleaseOptions(raw);
+  assert.ok(parsed);
+  assert.equal(parsed.panel.available, false);
+  assert.equal(parsed.panel.defaultSelected, false);
+  assert.equal(parsed.panel.reason, reason);
+  assert.equal(parsed.panel.snapshot, '');
+  const selection = defaultReleaseSelection(parsed, { lockedNodeId: 'node-a' });
+  assert.equal(selection.panel, false);
+  assert.equal(setReleasePanelSelected(parsed, selection, true), selection);
+  const built = buildReleaseSubmitPayload(parsed, selection, CONFIRMATION, { lockedNodeId: 'node-a' });
+  assert.equal(built.ok, true);
+  assert.equal('panelSnapshot' in built.payload, false);
+  assert.match(reason, /面板本体随镜像更新/);
+
+  const candidates = readFileSync(
+    new URL('../src/pages/system-upgrade/ReleaseCandidates.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    candidates,
+    /if \(\(options\.panel\.reason \?\? ''\)\.trim\(\) !== ''\) \{\s*panelReasonParts\.push\(\(options\.panel\.reason \?\? ''\)\.trim\(\)\);\s*\}/,
+  );
+  assert.match(candidates, /panelReasonParts\.length === 0 \?[\s\S]*?panelReasonParts\.join\('；'\)/);
+  assert.match(candidates, /disabled=\{disabled \|\| !options\.panel\.available\}/);
+});
+
 test('多节点默认不纳入任何节点：节点插件一律不预选，面板仍按后端默认勾选', () => {
   const options = parseReleaseOptions(optionsFixture());
   // 这台节点存在后端判定的默认插件，仍然不预选
@@ -725,6 +826,25 @@ test('Agent 本体：节点收到 main 切片，旧包沿用整包摘要', () =>
   assert.match(agentUploadFile(small, distribution, ARCHIVE_SHA).reason, /重新选择/);
 });
 
+test('完整发行包单独更新 Agent：节点目标按 main 子包摘要校验，不误用外层整包摘要', () => {
+  const page = readFileSync(new URL('../src/pages/system-upgrade/UpgradePage.tsx', import.meta.url), 'utf8');
+  const nodeUpgrade = readFileSync(
+    new URL('../src/pages/system-upgrade/NodeUpgrade.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    page,
+    /<NodeUpgrade\s+inspectionId=\{inspection\.inspectionId\}\s+result=\{inspectionResult\}\s+archiveSha256=\{agentArchive\.sha256\}\s+componentIds=\{\[AGENT_COMPONENT_ID\]\}/,
+  );
+  assert.match(
+    nodeUpgrade,
+    /const expectedArchiveSha256 = \(archiveSha256 \?\? result\.archiveSha256\)\.toLowerCase\(\);/,
+  );
+  assert.match(nodeUpgrade, /if \(data\.archiveSha256\.toLowerCase\(\) !== expectedArchiveSha256\)/);
+  assert.match(nodeUpgrade, /if \(targets\.archiveSha256\.toLowerCase\(\) !== expectedArchiveSha256\)/);
+  assert.doesNotMatch(nodeUpgrade, /archiveSha256\.toLowerCase\(\) !== result\.archiveSha256\.toLowerCase\(\)/);
+});
+
 test('状态口径：中文名、配色、终态与退避', () => {
   assert.equal(releaseStatusMeta('pending').label, '进行中');
   assert.equal(releaseStatusMeta('succeeded').tone, 'green');
@@ -951,6 +1071,8 @@ test('真实契约：三条 release 路径、字段名与快照格式和 api/ope
   ]);
   assert.deepEqual(pluginSchema.properties.operation.enum, ['install', 'upgrade']);
   assert.equal(pluginSchema.properties.snapshot.type, 'string');
+  assert.equal(pluginSchema.properties.updateNotice.type, 'string');
+  assert.ok(!pluginSchema.required.includes('updateNotice'), 'updateNotice 必须为可选字段');
 
   const confirmation = schemas.ReleaseUpgradeConfirmation;
   assert.deepEqual([...confirmation.required].sort(), [

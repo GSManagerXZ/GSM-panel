@@ -213,6 +213,8 @@ export interface NodeTarget {
   installComponentIds?: string[];
   /** 不可选原因必须展示，不依赖悬停 */
   reason?: string;
+  /** 合格目标的附加更新提示（如镜像节点换镜像会覆盖手工插件）；不参与资格与提交 */
+  updateNotice?: string;
   os?: string;
   arch?: string;
   agentVersion?: string;
@@ -287,6 +289,8 @@ export interface ReleasePluginCandidate {
   currentVersion?: string;
   eligible: boolean;
   reason?: string;
+  /** 合格目标的附加更新提示（如镜像节点换镜像会覆盖手工插件）；不参与选择与提交 */
+  updateNotice?: string;
   operation?: ReleasePluginOperation;
   /** 由后端按「已安装、严格更低、预检通过」判定，前端只照它初始化勾选 */
   defaultSelected: boolean;

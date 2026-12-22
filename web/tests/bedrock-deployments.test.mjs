@@ -465,6 +465,21 @@ test('运行方式解析：默认 PTY，缺 PTY 不自动切换，旧面板不�
   assert.equal(noDockerMode.modeAvailable, false);
   assert.match(noDockerMode.requirement ?? '', /未声明支持 Docker/);
 
+  // Linux 容器节点仅声明 PTY、没有 Docker 方式与镜像：保持 PTY 可用，不按 OS 推断 Docker
+  const linuxPtyOnly = resolveBedrockRunner({
+    environment: {
+      ...VALID_ENV,
+      platform: 'linux',
+      modes: ['pty'],
+      dockerImages: [],
+      dockerReason: '容器内不提供 Docker',
+    },
+  });
+  assert.equal(linuxPtyOnly.mode, 'pty');
+  assert.equal(linuxPtyOnly.modeAvailable, true);
+  assert.equal(linuxPtyOnly.ready, true);
+  assert.equal(linuxPtyOnly.docker, undefined);
+
   // 旧面板没有 modes：不声称 PTY，给出更新提示；modes 为空同样不放行
   const legacy = resolveBedrockRunner({
     environment: { ...VALID_ENV, modes: undefined, dockerImages: undefined },

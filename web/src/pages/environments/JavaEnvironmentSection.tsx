@@ -21,6 +21,8 @@ import {
   conflictingJavaUninstall,
   initialJavaSelection,
   installationView,
+  javaEnvironmentSummary,
+  javaImageManaged,
   javaInstallGate,
   javaRequestKey,
   javaStatusMeta,
@@ -76,6 +78,7 @@ export function JavaEnvironmentSection({
   onOpenStarDownloadKey,
 }: JavaEnvironmentSectionProps) {
   const java = env.java;
+  const imageManaged = javaImageManaged(java);
   const providers = java.providers;
   const [selection, setSelection] = useState<JavaSelection>(() => initialJavaSelection(java));
   const [check, setCheck] = useState<CatalogCheck | undefined>(undefined);
@@ -192,6 +195,7 @@ export function JavaEnvironmentSection({
   const conflictingUninstall = conflictingJavaUninstall(env.operations, java.installations, target);
   const gate = javaInstallGate({
     statusReady: status,
+    imageManaged,
     bindable: java.bindingReady === true,
     blocked,
     selection,
@@ -438,7 +442,7 @@ export function JavaEnvironmentSection({
           {binding.label}
         </Tag>
         <span className={styles.rowMeta}>
-          {status && java.bindingReady === true ? '可安装并按实例绑定' : statusMeta.hint}
+          {javaEnvironmentSummary(java)}
         </span>
       </div>
 
@@ -449,38 +453,42 @@ export function JavaEnvironmentSection({
       {status ? null : (
         <InlineNotice
           type="warning"
-          title="当前不能安装 JDK"
+          title={imageManaged ? '当前无法读取镜像内置 JDK' : '当前不能安装 JDK'}
           description="请按上方节点状态处理后重新读取。已保存的实例绑定保持不变。"
         />
       )}
 
-      <div className={styles.queryRow}>
-        {starKeyError === '' ? (
-          <>
-            <span className={styles.rowMeta}>
-              星辰加速源（面板级）：{env.starKeyConfigured ? '已配置' : '未配置'}
-              {env.starKeyConfigured ? ' · 专用通道以实际下载为准' : ' · 使用同源公开通道'}
-            </span>
-            <Tag size="small" type="light" color={env.starKeyConfigured ? 'green' : 'grey'}>
-              {env.starKeyConfigured ? '已配置' : '未配置'}
-            </Tag>
-          </>
-        ) : (
-          <>
-            <Tag size="small" type="light" color="amber">
-              星辰加速源状态未知
-            </Tag>
-            <span className={styles.rowMeta}>
-              无法读取星辰加速 Key 状态：{starKeyError}。这不影响 Java 与 Docker 的读取和安装；
-              没有可用 Key 时，星辰下载会走同源公开通道。
-            </span>
-          </>
-        )}
-        <Button size="small" theme="borderless" onClick={onOpenStarDownloadKey}>
-          前往设置
-        </Button>
-      </div>
+      {imageManaged ? null : (
+        <div className={styles.queryRow}>
+          {starKeyError === '' ? (
+            <>
+              <span className={styles.rowMeta}>
+                星辰加速源（面板级）：{env.starKeyConfigured ? '已配置' : '未配置'}
+                {env.starKeyConfigured ? ' · 专用通道以实际下载为准' : ' · 使用同源公开通道'}
+              </span>
+              <Tag size="small" type="light" color={env.starKeyConfigured ? 'green' : 'grey'}>
+                {env.starKeyConfigured ? '已配置' : '未配置'}
+              </Tag>
+            </>
+          ) : (
+            <>
+              <Tag size="small" type="light" color="amber">
+                星辰加速源状态未知
+              </Tag>
+              <span className={styles.rowMeta}>
+                无法读取星辰加速 Key 状态：{starKeyError}。这不影响 Java 与 Docker 的读取和安装；
+                没有可用 Key 时，星辰下载会走同源公开通道。
+              </span>
+            </>
+          )}
+          <Button size="small" theme="borderless" onClick={onOpenStarDownloadKey}>
+            前往设置
+          </Button>
+        </div>
+      )}
 
+      {imageManaged ? null : (
+        <>
       <div className={styles.formGrid}>
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={`${nodeId}-java-provider`}>
@@ -627,21 +635,23 @@ export function JavaEnvironmentSection({
             : (gate.reason ?? '')}
         </p>
       </div>
+        </>
+      )}
 
       <div className={styles.rowHead}>
-        <span className={styles.rowTitle}>已安装 JDK</span>
+        <span className={styles.rowTitle}>{imageManaged ? '镜像内置 JDK' : '已安装 JDK'}</span>
         <span className={styles.rowMeta}>
           就绪 {readyCount} 项 · 共 {installations.length} 项
         </span>
       </div>
 
-      {!javaUninstallSupported(java) && readyCount > 0 ? (
+      {!imageManaged && !javaUninstallSupported(java) && readyCount > 0 ? (
         <p className={styles.fieldHelp}>
           {javaUninstallReason(java)}已安装清单保持只读，卸载入口未开放。
         </p>
       ) : null}
 
-      {javaUninstallSupported(java) && readyCount > 0 ? (
+      {!imageManaged && javaUninstallSupported(java) && readyCount > 0 ? (
         <p className={styles.fieldHelp}>
           卸载仅移除该受管 JDK；实例仍在使用时节点会拒绝。
         </p>
@@ -650,7 +660,9 @@ export function JavaEnvironmentSection({
       {installations.length === 0 ? (
         <div className={styles.emptyBox}>
           <p className={styles.rowMeta}>
-            暂无受管 JDK。安装后可在实例的「运行环境」中绑定。
+            {imageManaged
+              ? '当前镜像未提供可绑定的内置 JDK；需要时请更换提供内置 JDK 的镜像。'
+              : '暂无受管 JDK。安装后可在实例的「运行环境」中绑定。'}
           </p>
         </div>
       ) : (

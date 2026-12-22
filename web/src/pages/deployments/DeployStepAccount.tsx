@@ -20,7 +20,7 @@ import styles from './deployments.module.css';
 export interface DeployStepAccountProps {
   node: NodeRecord;
   catalog: SteamDeploymentCatalog;
-  /** 仅 Linux 已确认原生运行后为 native；用于认证提交与模式提示 */
+  /** 生效的 Linux 原生模式（节点返回或本次确认）；用于认证提交与模式提示 */
   runtime?: 'native';
   accounts?: SteamAccounts;
   accountsPhase: NodeResourcePhase;

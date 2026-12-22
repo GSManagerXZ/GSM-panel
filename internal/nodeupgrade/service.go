@@ -69,6 +69,7 @@ type TargetOption struct {
 	Operation           string   `json:"operation,omitempty"`
 	InstallComponentIDs []string `json:"installComponentIds,omitempty"`
 	UploadTransport     string   `json:"uploadTransport,omitempty"`
+	UpdateNotice        string   `json:"updateNotice,omitempty"`
 }
 
 type TargetOptions struct {
@@ -241,9 +242,15 @@ func (s *Service) inventoryPolicy(inv *agentv1.PluginInventory, p *agentv1.Packa
 		if componentID == FileBundleID {
 			trusted := p.GetTrustedFileBundleSha256()
 			if len(trusted) == 0 {
+				if p.GetContainerManaged() {
+					return "此容器节点未提供网页文件组件组合更新；请随镜像成对更新文件插件和执行器"
+				}
 				return "节点未就绪或不支持文件组件组合更新；请从节点本机安装入口检查更新能力与现有文件授权"
 			}
 			if !slices.Contains(trusted, i.ArchiveSha256) {
+				if p.GetContainerManaged() {
+					return "容器节点未认可此文件组件包的整包摘要，未提交组合更新"
+				}
 				return "节点未认可此文件组件包的整包摘要；请用同批本机安装入口更新远程文件组件维护能力，或离线更新"
 			}
 		}
@@ -254,6 +261,9 @@ func (s *Service) inventoryPolicy(inv *agentv1.PluginInventory, p *agentv1.Packa
 	t.Operation = operation
 	if len(multiplePlugins(componentID)) != 0 {
 		t.InstallComponentIDs = installIDs
+	}
+	if p.GetContainerManaged() {
+		t.UpdateNotice = "重启同一镜像保留这次手工更新；换用不同镜像时，清单内同 ID 插件以镜像自带版本为准。"
 	}
 	return ""
 }

@@ -287,6 +287,9 @@ func (s *Server) handoffReleasePanel(ctx context.Context, row store.ReleaseUpgra
 	fail := func(reason string) error {
 		return s.Store.AdvanceReleaseUpgrade(ctx, row, "failed", reason, nil, time.Time{}, nil)
 	}
+	if s.ImageManaged {
+		return fail(panelImageUpdateReason)
+	}
 	if reason, err := s.releaseWriteReason(ctx, row); err != nil {
 		return err
 	} else if reason != "" {

@@ -4,6 +4,7 @@ import {
   IconChevronUp,
   IconComponent,
   IconDesktop,
+  IconInfoCircle,
   IconServer,
 } from '@douyinfe/semi-icons';
 import type { InspectionResult, ReleaseOptions } from '../../api/systemUpgrade';
@@ -326,6 +327,7 @@ export function ReleaseCandidates({
                   >
                     {node.plugins.map((plugin) => {
                       const meta = releasePluginMeta(plugin);
+                      const updateNotice = (plugin.updateNotice ?? '').trim();
                       const selected =
                         plugin.eligible && (selection.plugins[node.nodeId] ?? []).includes(plugin.id);
                       return (
@@ -368,6 +370,16 @@ export function ReleaseCandidates({
                                   {plugin.reason === undefined ? null : (
                                     <p className={styles.componentReason}>{plugin.reason}</p>
                                   )}
+                                  {plugin.eligible && updateNotice !== '' ? (
+                                    <p className={styles.noticeLine}>
+                                      <IconInfoCircle
+                                        size="small"
+                                        className={styles.noticeIcon}
+                                        aria-hidden="true"
+                                      />
+                                      <span>{updateNotice}</span>
+                                    </p>
+                                  ) : null}
                                 </span>
                               </span>
                               <span className={styles.componentRight}>

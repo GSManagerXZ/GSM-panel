@@ -40,6 +40,8 @@ import {
   isBlockingEnvironmentPhase,
   isCompleteImageId,
   isSettledEnvironmentPhase,
+  javaEnvironmentSummary,
+  javaImageManaged,
   javaInstallGate,
   javaRequestKey,
   javaStatusMeta,
@@ -263,6 +265,10 @@ const gateInput = (overrides = {}) => ({
 
 test('安装门禁要求状态、目标、选择与查询结论同时成立', () => {
   assert.equal(javaInstallGate(gateInput()).allowed, true);
+  assert.match(
+    javaInstallGate(gateInput({ imageManaged: true })).reason,
+    /镜像提供.*不提供在线安装/,
+  );
   assert.match(javaInstallGate(gateInput({ blocked: true })).reason, /目标节点当前不可提交/);
   assert.match(javaInstallGate(gateInput({ statusReady: false })).reason, /Java 运行环境未就绪/);
   assert.match(javaInstallGate(gateInput({ bindable: false })).reason, /Runner 不支持绑定 JDK/);
@@ -507,6 +513,13 @@ test('JDK 卸载入口只对节点支持且已就绪的受管 JDK 开放', () =>
   const java = javaEnv({ uninstallSupported: true });
   assert.equal(javaUninstallSupported(java), true);
   assert.equal(javaUninstallSupported(javaEnv()), false);
+  const imageManaged = javaEnv({ imageManaged: true, uninstallSupported: true });
+  assert.equal(javaUninstallSupported(imageManaged), false);
+  assert.match(javaUninstallReason(imageManaged), /不提供网页卸载/);
+  assert.equal(
+    javaUninstallGate({ java: imageManaged, installation: READY, submitting: false, blocked: false }).allowed,
+    false,
+  );
   assert.match(javaUninstallReason(javaEnv({ uninstallReason: '节点未授予受管目录卸载' })), /未授予/);
   assert.match(javaUninstallReason(javaEnv()), /未声明卸载能力/);
   const base = { java, installation: READY, submitting: false, blocked: false };
@@ -566,6 +579,103 @@ test('同一 JDK 或在途安装按 UUID/发行项关联，其他目标与终态
     conflictingJavaUninstall([install], [READY], { provider: 'sponsor', major: 21, channel: 'ga' }),
     undefined,
   );
+});
+
+test('镜像内置 JDK：保留清单与绑定，不声称可安装，隐藏下载/星辰 Key/卸载入口', () => {
+  const hosted = javaEnv({
+    imageManaged: true,
+    providers: [],
+    presets: [],
+    reason: '此节点的 JDK 由镜像提供。可绑定列表中已就绪的 JDK；需要其他版本时请更换镜像。',
+  });
+  assert.equal(javaImageManaged(hosted), true);
+  assert.equal(javaImageManaged(javaEnv()), false);
+  assert.equal(javaImageManaged(javaEnv({ imageManaged: false })), false);
+  assert.match(javaEnvironmentSummary(hosted), /镜像内置 JDK.*按主版本绑定/);
+  assert.doesNotMatch(javaEnvironmentSummary(hosted), /可安装|下载|卸载/);
+  assert.match(javaEnvironmentSummary({ ...hosted, bindingReady: false }), /暂不支持绑定/);
+  assert.match(javaEnvironmentSummary({ ...hosted, status: 'offline' }), /当前不可用/);
+  // 原宿主与缺字段保持原摘要与原能力语义
+  assert.equal(javaEnvironmentSummary(javaEnv()), '可安装并按实例绑定');
+  assert.equal(
+    javaEnvironmentSummary(javaEnv({ status: 'offline' })),
+    javaStatusMeta(javaEnv({ status: 'offline' })).hint,
+  );
+  assert.equal(javaInstallGate(gateInput({ imageManaged: false })).allowed, true);
+
+  // providers/presets 为空也不影响已就绪内置 JDK 的实例绑定（创建与编辑同一套选择逻辑）
+  const options = environmentBindingOptions(hosted.installations, hosted.providers, '');
+  assert.deepEqual(options.map((item) => item.value), ['', READY.environmentId]);
+  assert.match(options[1].label, /Java 21/);
+  assert.equal(initialEnvironmentSelection(READY.environmentId, hosted.installations), READY.environmentId);
+  assert.equal(
+    environmentBindingPayload({
+      mode: 'pty',
+      selection: READY.environmentId,
+      saved: '',
+      bindable: hosted.bindingReady,
+    }),
+    READY.environmentId,
+  );
+  assert.equal(
+    environmentBindingPayload({
+      mode: 'pty',
+      selection: READY.environmentId,
+      saved: READY.environmentId,
+      bindable: true,
+    }),
+    undefined,
+  );
+  assert.equal(
+    environmentBindingPayload({
+      mode: 'pty',
+      selection: '',
+      saved: READY.environmentId,
+      bindable: true,
+    }),
+    null,
+  );
+  assert.equal(
+    environmentSelectState({ bindingReady: true, phase: 'ready', statusReady: true }).canBind,
+    true,
+  );
+
+  // 页面：镜像内置时不渲染发行方/主版本/通道、查询可用性、安装 JDK、星辰 Key、卸载与卸载确认
+  const section = readFileSync(
+    new URL('../src/pages/environments/JavaEnvironmentSection.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(section, /const imageManaged = javaImageManaged\(java\);/);
+  assert.match(section, /imageManaged,\s*bindable: java\.bindingReady === true/);
+  assert.match(section, /\{imageManaged \? null : \(\s*<div className=\{styles\.queryRow\}>[\s\S]*?星辰加速源（面板级）/);
+  assert.match(
+    section,
+    /\{imageManaged \? null : \([\s\S]*?<div className=\{styles\.formGrid\}>[\s\S]*?查询可用性[\s\S]*?安装 JDK[\s\S]*?<\/>\s*\)\}/,
+  );
+  assert.match(
+    section,
+    /<span className=\{styles\.rowTitle\}>\{imageManaged \? '镜像内置 JDK' : '已安装 JDK'\}<\/span>/,
+  );
+  assert.match(section, /\{!imageManaged && !javaUninstallSupported\(java\) && readyCount > 0 \? \(/);
+  assert.match(section, /\{!imageManaged && javaUninstallSupported\(java\) && readyCount > 0 \? \(/);
+  assert.match(section, /const uninstallVisible = view\.ready && view\.environmentId !== '' && javaUninstallSupported\(java\);/);
+  assert.match(section, /installationView\(installation, providers\)/);
+  assert.match(section, /\{confirmUninstall === undefined \? null : \(/);
+  assert.match(section, /imageManaged\s*\?\s*'当前镜像未提供可绑定的内置 JDK/);
+
+  // 页面标题辅助说明与引导计划也不把镜像内置 JDK 说成可在线安装
+  const page = readFileSync(
+    new URL('../src/pages/environments/EnvironmentsPage.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(page, /javaImageManaged\(env\.data\?\.java\)/);
+  assert.match(page, /JDK 由镜像提供并随镜像更新，可在实例中绑定/);
+  const onboarding = readFileSync(
+    new URL('../src/onboarding/OnboardingStepEnvironment.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(onboarding, /const imageManagedJava = envData\?\.java\.imageManaged === true;/);
+  assert.match(onboarding, /imageManagedJava\s*\? '根据节点已选装的插件，当前运行环境如下：'/);
 });
 
 test('JDK 卸载确认按当前清单复核，条目消失或回退后不能继续', () => {

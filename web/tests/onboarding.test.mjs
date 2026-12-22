@@ -323,6 +323,62 @@ test('Linux 全套插件正确识别 Java JDK + Steam 镜像 + Minecraft 镜像�
   assert.equal(plan.allReady, false);
 });
 
+test('镜像内置 JDK：引导计划只说明内置清单与绑定，不提示在线安装或待安装', () => {
+  const fixture = PREVIEW_SCENARIOS['linux-full'];
+  const node = fixture.nodes[0];
+  const report = inspectNodePlugins(node, fixture.pluginsByNodeId[node.id]);
+  const baseEnv = fixture.environmentsByNodeId[node.id];
+  const hosted = {
+    ...baseEnv,
+    java: {
+      ...baseEnv.java,
+      imageManaged: true,
+      status: 'ready',
+      bindingReady: true,
+      providers: [],
+      presets: [],
+      reason: '此节点的 JDK 由镜像提供。可绑定列表中已就绪的 JDK；需要其他版本时请更换镜像。',
+      installations: [
+        { environmentId: 'jdk-21', state: 'ready', major: 21, version: '21.0.2' },
+      ],
+    },
+  };
+  const plan = deriveInstallableEnvironments({ pluginReport: report, nodeEnv: hosted });
+  const java = plan.items.find((item) => item.id === 'java-jdk');
+  assert.ok(java);
+  assert.equal(java.state, 'ready');
+  assert.match(java.title, /镜像内置 JDK/);
+  assert.match(java.statusLabel, /镜像内置 1 套/);
+  assert.match(java.statusDetail, /当前可用：JDK 21/);
+  assert.match(java.statusDetail, /按主版本绑定/);
+  const hostedCopy = `${java.title} ${java.purpose} ${java.statusLabel} ${java.statusDetail}`;
+  assert.doesNotMatch(hostedCopy, /在线安装|待安装|可安装/);
+
+  // 镜像未提供可用 JDK 时是阻塞说明，不能退回「待安装」
+  const empty = deriveInstallableEnvironments({
+    pluginReport: report,
+    nodeEnv: { ...hosted, java: { ...hosted.java, installations: [] } },
+  });
+  const emptyJava = empty.items.find((item) => item.id === 'java-jdk');
+  assert.ok(emptyJava);
+  assert.equal(emptyJava.state, 'blocked');
+  assert.match(emptyJava.statusLabel, /未提供可用 JDK/);
+  assert.doesNotMatch(`${emptyJava.statusLabel} ${emptyJava.statusDetail}`, /待安装|在线安装|推荐 JDK/);
+  assert.match(emptyJava.statusDetail, /更换提供内置 JDK 的镜像/);
+
+  // 不可读时保留节点给出的原因，不提示去下载
+  const unavailable = deriveInstallableEnvironments({
+    pluginReport: report,
+    nodeEnv: {
+      ...hosted,
+      java: { ...hosted.java, status: 'offline', reason: '节点当前离线或维护下线；恢复连接后重新读取。' },
+    },
+  });
+  const unavailableJava = unavailable.items.find((item) => item.id === 'java-jdk');
+  assert.equal(unavailableJava.state, 'blocked');
+  assert.equal(unavailableJava.statusDetail, '节点当前离线或维护下线；恢复连接后重新读取。');
+});
+
 /* ------------------------------ 概览「初始配置」卡片完成判定 ------------------------------ */
 
 test('概览初始配置状态：无节点显示未完成，全部配置完毕后 isComplete 为 true', () => {
