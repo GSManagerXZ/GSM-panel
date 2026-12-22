@@ -717,7 +717,7 @@ test('卸载操作与请求键区分，未知结果不能换意图重发', () =>
   );
 });
 
-/* ------------------------------ Windows 受管 SteamCMD ------------------------------ */
+/* ------------------------------ Windows / Linux 受管 SteamCMD ------------------------------ */
 
 const steamcmdEnv = (overrides = {}) => ({
   state: 'missing',
@@ -725,15 +725,17 @@ const steamcmdEnv = (overrides = {}) => ({
   ...overrides,
 });
 
-test('受管 SteamCMD 只属于 Windows x86_64，其他平台与架构不展示', () => {
+test('受管 SteamCMD 支持 Windows 与 Linux x86_64，其他平台与架构不展示', () => {
   assert.equal(steamcmdPlatformSupported('windows', 'x86_64'), true);
   assert.equal(steamcmdPlatformSupported(' Windows ', 'X86_64'), true);
   // 与后端既有 x64 口径和节点名册中的历史 amd64 写法兼容
   assert.equal(steamcmdPlatformSupported('windows', 'amd64'), true);
-  assert.equal(steamcmdPlatformSupported('linux', 'x86_64'), false);
-  assert.equal(steamcmdPlatformSupported('linux', 'amd64'), false);
+  assert.equal(steamcmdPlatformSupported('linux', 'x86_64'), true);
+  assert.equal(steamcmdPlatformSupported(' Linux ', 'AMD64 '), true);
+  assert.equal(steamcmdPlatformSupported('linux', 'arm64'), false);
   assert.equal(steamcmdPlatformSupported('windows', 'arm64'), false);
   assert.equal(steamcmdPlatformSupported('windows', 'x86'), false);
+  assert.equal(steamcmdPlatformSupported('darwin', 'x86_64'), false);
   assert.equal(steamcmdPlatformSupported('', 'x86_64'), false);
   assert.equal(steamcmdPlatformSupported('windows', ''), false);
   assert.equal(steamcmdPlatformSupported(undefined, undefined), false);
@@ -967,7 +969,7 @@ test('SteamCMD 操作使用既有快照、轮询、原号核对与任务标签',
   assert.equal(merged.data.operations[0].operationId, 'steamcmd-op-1');
 });
 
-test('环境页只在 Windows x86_64 挂载 SteamCMD 区，回执、拒绝消息与原号核对接入完整', () => {
+test('环境页只在 Windows/Linux x86_64 挂载 SteamCMD 区，回执、拒绝消息与原号核对接入完整', () => {
   const api = readFileSync(new URL('../src/api/environments.ts', import.meta.url), 'utf8');
   const page = readFileSync(new URL('../src/pages/environments/EnvironmentsPage.tsx', import.meta.url), 'utf8');
   const section = readFileSync(

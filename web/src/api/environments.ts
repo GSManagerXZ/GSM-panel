@@ -1,6 +1,6 @@
 /**
  * 节点环境管理接口封装（Java JDK 安装/卸载、Linux Docker 项目镜像安装/更新/卸载、
- * Windows 受管 SteamCMD 安装、面板级星辰加速 Key）。
+ * Windows 与 Linux 受管 SteamCMD 安装、面板级星辰加速 Key）。
  * 契约以 `api/openapi.json` 的 NodeEnvironments* 为准：浏览器只提交用户选择，
  * 不直连节点、不持有节点令牌，也不把 202 受理当成安装完成。
  */
@@ -97,7 +97,7 @@ export interface SteamcmdInstallAction {
 }
 
 /**
- * Windows x86_64 节点返回的受管 SteamCMD 状态。
+ * Windows 与 Linux x86_64 节点返回的受管 SteamCMD 状态。
  * installed 包含安装已存在但还需在部署时执行探测的情况；unavailable 表示无法确认或操作受限，
  * 都不能按 missing 处理。目录与原因只展示节点回报的值。
  */

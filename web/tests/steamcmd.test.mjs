@@ -58,6 +58,13 @@ test('SteamCMD 路径只拦截非 Windows 绝对路径、无效 UNC 和控制字
   assert.match(validateSteamcmdDirectory('D:\\Steam\u0000CMD'), /控制字符/);
   assert.match(validateSteamcmdDirectory('D:\\Steam\nCMD'), /控制字符/);
   assert.match(validateSteamcmdDirectory('\\\\server\\sha\u007fre'), /控制字符/);
+  // Linux 只接受 POSIX 绝对路径；Windows 盘符或相对路径不作为 Linux 路径提交
+  assert.equal(validateSteamcmdDirectory('/opt/steamcmd', 'linux'), undefined);
+  assert.equal(validateSteamcmdDirectory('/', 'linux'), undefined);
+  assert.equal(validateSteamcmdDirectory('', 'linux'), undefined);
+  assert.match(validateSteamcmdDirectory('D:\\SteamCMD', 'linux') ?? '', /Linux 绝对路径/);
+  assert.match(validateSteamcmdDirectory('opt/steamcmd', 'linux') ?? '', /Linux 绝对路径/);
+  assert.match(validateSteamcmdDirectory('/opt/steam\0cmd', 'linux') ?? '', /控制字符/);
 });
 
 test('默认开启且不把缺省键写成 true；显式 false 保留，未知大整数原文不动', () => {
@@ -179,6 +186,22 @@ test('语义校验拒绝错误类型和错误路径，不覆盖未知字段也�
   });
   assert.equal(relative.ok, false);
   assert.match(relative.errors.steamcmdDirectory, /Windows 绝对路径/);
+  const linuxRelative = composeSteamConfigText([], {
+    directory: 'opt/steamcmd',
+    directoryTouched: true,
+    disableSelfUpdate: true,
+    disableTouched: false,
+  }, 'linux');
+  assert.equal(linuxRelative.ok, false);
+  assert.match(linuxRelative.errors.steamcmdDirectory, /Linux 绝对路径/);
+  const linuxAbsolute = composeSteamConfigText([], {
+    directory: '/opt/steamcmd',
+    directoryTouched: true,
+    disableSelfUpdate: true,
+    disableTouched: false,
+  }, 'linux');
+  assert.equal(linuxAbsolute.ok, true);
+  assert.match(linuxAbsolute.text, /"steamcmdDirectory": "\/opt\/steamcmd"/);
 
   const fields = [
     { key: 'steamcmdDirectory', jsonValue: '"D:\\\\SteamCMD"' },
@@ -273,6 +296,11 @@ test('入口已从节点表单/详情/节点卡片移除；配置与部署仅走
   assert.doesNotMatch(dialog, /savedSelfUpdate === true && steamDraft\.disableSelfUpdate/);
   assert.match(dialog, /expectedRevision: config\.revision/);
   assert.match(dialog, /读取节点当前配置（丢弃本次输入）/);
+  assert.match(dialog, /const steamOs: 'windows' \| 'linux' \| undefined =/);
+  assert.match(dialog, /\{steamOs !== undefined \? \(/);
+  assert.match(dialog, /Linux 节点宿主绝对目录（如 \/opt\/steamcmd），目录内应包含 steamcmd\.sh 与 linux32\/steamcmd/);
+  assert.match(dialog, /通过环境管理受管安装时无需再手工填写相同路径/);
+  assert.match(dialog, /composeSteamConfigText\(fields, steamDraft, steamOs \?\? 'windows'\)/);
   assert.match(pluginSection, /nodeOs=\{node\.os\}/);
   assert.match(pluginSection, /legacySteamcmdDirectory=\{node\.steamcmdDirectory \?\? ''\}/);
   assert.match(apiNodes, /steamcmdDirectory\?: string;[\s\S]*?NodeUpdatePayload/);
@@ -333,19 +361,24 @@ test('Steam 部署只在精确报告 SteamCMD 缺失时引导安装', () => {
   assert.equal(steamcmdMissingOf(catalog([], { steamcmdDirectory: 'D:\\SteamCMD' })), false);
 });
 
-test('SteamCMD 缺失指引只作用于 Windows，并保留旧目录与探测展示', () => {
+test('SteamCMD 缺失指引作用于 Windows 与已确认的 Linux 原生模式，并保留旧目录与探测展示', () => {
   const workspace = source('../src/pages/deployments/NodeWorkspace.tsx');
   const stepNode = source('../src/pages/deployments/DeployStepNode.tsx');
   const page = source('../src/pages/deployments/GameDeployPage.tsx');
   const app = source('../src/App.tsx');
 
-  assert.match(workspace, /const steamcmdMissing = windows && steamcmdMissingOf\(catalog\);/);
+  assert.match(workspace, /const showsSteamcmd = windows \|\| nativeMode;/);
+  assert.match(workspace, /const steamcmdMissing = showsSteamcmd && steamcmdMissingOf\(catalog\);/);
   assert.match(
     workspace,
     /\{steamcmdMissing \? \([\s\S]*?<Button[\s\S]*?onClick=\{\(\) => onOpenEnvironment\(node\.id\)\}[\s\S]*?前往安装 SteamCMD/,
   );
   // 缺镜像指引与旧目录/自更新/持久探测展示保持不变
   assert.match(workspace, /const imageMissing = imageMissingOf\(catalog\);/);
+  assert.match(workspace, /catalogWarningViews\(catalog\)/);
+  assert.match(workspace, /Linux 运行环境警告（不阻塞下一步）/);
+  assert.match(workspace, /onClick=\{\(\) => onOpenEnvironment\(node\.id\)\}/);
+  assert.match(workspace, /\.\.\.\(nativeMode \? \{ runtime: 'native' as const \} : \{\}\)/);
   assert.match(workspace, /steamcmdDirectoryView\(catalog\)/);
   assert.match(workspace, /steamSelfUpdateView\(catalog\)/);
   assert.match(workspace, /\{catalog\?\.probeRequired === true \? \(/);

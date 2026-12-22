@@ -205,6 +205,13 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 	if search := property(t, property(t, catalogQuery, "properties"), "search"); search["type"] != "string" || search["maxLength"] != float64(100) || member(catalogQuery["required"], "search") {
 		t.Fatal("公共 MCP 的游戏关键词必须可选并有长度上限", search)
 	}
+	for tool, container := range map[string]string{"getSteamDeploymentCatalog": "query", "getSteamBranches": "query", "probeSteamDeployment": "body", "deploySteamGame": "body", "addSteamAccount": "body"} {
+		group := property(t, property(t, schemaOf(t, tool), "properties"), container)
+		runtime := property(t, property(t, group, "properties"), "runtime")
+		if runtime["type"] != "string" || fmt.Sprint(runtime["enum"]) != "[native]" || member(group["required"], "runtime") {
+			t.Fatal(tool, "仅可显式选择 Linux 原生，不改变旧调用", runtime)
+		}
+	}
 
 	deleteAccount := schemaOf(t, "deleteSteamAccount")
 	if fmt.Sprint(deleteAccount["required"]) != "[pathParams query]" {

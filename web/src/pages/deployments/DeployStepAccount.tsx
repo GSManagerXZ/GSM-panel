@@ -20,6 +20,8 @@ import styles from './deployments.module.css';
 export interface DeployStepAccountProps {
   node: NodeRecord;
   catalog: SteamDeploymentCatalog;
+  /** 仅 Linux 已确认原生运行后为 native；用于认证提交与模式提示 */
+  runtime?: 'native';
   accounts?: SteamAccounts;
   accountsPhase: NodeResourcePhase;
   accountsError?: string;
@@ -44,6 +46,7 @@ export interface DeployStepAccountProps {
 export function DeployStepAccount({
   node,
   catalog,
+  runtime,
   accounts,
   accountsPhase,
   accountsError,
@@ -78,6 +81,11 @@ export function DeployStepAccount({
         <Tag size="small" type="light" color={catalog.ready ? 'green' : 'amber'}>
           {catalog.ready ? '环境检测：就绪' : '环境检测：未就绪'}
         </Tag>
+        {runtime === 'native' ? (
+          <Tag size="small" type="light" color="blue">
+            Linux 原生运行
+          </Tag>
+        ) : null}
       </div>
 
       <div className={styles.stepHeader}>
@@ -88,6 +96,11 @@ export function DeployStepAccount({
           <p className={styles.stepSubtitle}>
             选择本次部署使用的 Steam 登录方式。匿名适合绝大多数公开专用服务端；需要购买或订阅权限的游戏请选择该节点已绑定的 Steam 账号。
           </p>
+          {runtime === 'native' ? (
+            <p className={pageStyles.fieldDesc}>
+              Linux 原生模式与 Docker 模式分别使用各自的认证缓存；已有节点账号如果尚未在当前模式认证，请在这里重新认证。
+            </p>
+          ) : null}
         </div>
         <Tag size="small" type="light" color="blue">
           {stepText ?? '第 3 步 / 共 4 步'}
@@ -184,6 +197,7 @@ export function DeployStepAccount({
             selectable
             nodeId={node.id}
             nodeName={node.name}
+            runtime={runtime}
             accounts={accounts}
             phase={accountsPhase}
             error={accountsError}

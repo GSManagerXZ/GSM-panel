@@ -49,7 +49,7 @@ interface SaveNotice {
 interface PluginConfigDialogProps {
   visible: boolean;
   nodeId: string;
-  /** 已核实的目标节点平台；只用于判断 Windows 目录与 Linux Docker 自更新设置 */
+  /** 已核实的目标节点平台；用于校验 Windows/Linux SteamCMD 目录形状与自更新能力提示 */
   nodeOs?: string;
   /** 旧节点记录仅用于由管理员明确带入插件配置，不自动迁移或回退 */
   legacySteamcmdDirectory?: string;
@@ -83,6 +83,7 @@ export function PluginConfigDialog({
   const pluginName = installed === null ? '' : pluginDisplayName(installed.metadata);
   const windows = isWindowsNodeOs(nodeOs);
   const linux = isLinuxNodeOs(nodeOs);
+  const steamOs: 'windows' | 'linux' | undefined = windows ? 'windows' : linux ? 'linux' : undefined;
   const steamConfig = isSteamDeploymentPlugin(pluginId) && (windows || linux);
   const legacyDirectory = legacySteamcmdDirectory.trim();
 
@@ -139,7 +140,7 @@ export function PluginConfigDialog({
       setClosePrompt(false);
       const baseline =
         draft !== null
-          ? composeSteamConfigText(rawFields, draft)
+          ? composeSteamConfigText(rawFields, draft, steamOs ?? 'windows')
           : available === undefined
             ? null
             : composeConfigText(available);
@@ -159,7 +160,7 @@ export function PluginConfigDialog({
         setReloading(false);
       }
     }
-  }, [nodeId, pluginId, windows, linux]);
+  }, [nodeId, pluginId, windows, linux, steamOs]);
 
   useEffect(() => {
     if (visible && pluginId !== '') {
@@ -200,7 +201,7 @@ export function PluginConfigDialog({
   const structuredForm = steamDraft !== null || canUseFields;
   const composed =
     steamDraft !== null
-      ? composeSteamConfigText(fields, steamDraft)
+      ? composeSteamConfigText(fields, steamDraft, steamOs ?? 'windows')
       : canUseFields
         ? composeConfigText(fields)
         : null;
@@ -307,7 +308,9 @@ export function PluginConfigDialog({
     let text: string;
     if (editMode === 'form') {
       const result =
-        steamDraft !== null ? composeSteamConfigText(fields, steamDraft) : composeConfigText(fields);
+        steamDraft !== null
+          ? composeSteamConfigText(fields, steamDraft, steamOs ?? 'windows')
+          : composeConfigText(fields);
       if (!result.ok) {
         setFieldErrors(result.errors);
         setGeneralError(
@@ -493,7 +496,7 @@ export function PluginConfigDialog({
           {editMode === 'form' ? (
             steamDraft !== null ? (
               <div className={local.steamSettings}>
-                {windows ? (
+                {steamOs !== undefined ? (
                   <div className={local.steamSetting}>
                     <label className={local.steamSettingTitle} htmlFor="node-steamcmd-directory">
                       SteamCMD 安装目录
@@ -504,6 +507,7 @@ export function PluginConfigDialog({
                       onChange={updateSteamDirectory}
                       disabled={saving}
                       style={{ width: '100%' }}
+                      placeholder={linux ? '例如 /opt/steamcmd' : '例如 D:\\SteamCMD'}
                       autoComplete="off"
                       spellCheck={false}
                       validateStatus={directoryError === undefined ? 'default' : 'error'}
@@ -515,8 +519,10 @@ export function PluginConfigDialog({
                       }
                     />
                     <p id="node-steamcmd-directory-help" className={local.steamSettingHelp}>
-                      Windows 绝对目录，目录内应有 steamcmd.exe，允许合法 UNC 路径。这里只保存配置，不访问节点目录；
-                      是否存在、可执行以及是否已初始化由节点预检确认。
+                      {linux
+                        ? 'Linux 节点宿主绝对目录（如 /opt/steamcmd），目录内应包含 steamcmd.sh 与 linux32/steamcmd。通过环境管理受管安装时无需再手工填写相同路径；只有使用自定义目录时才需要填写。'
+                        : 'Windows 绝对目录，目录内应有 steamcmd.exe，允许合法 UNC 路径。通过环境管理受管安装时无需重复填写同一路径；只有使用自定义目录时才需要填写。'}
+                      这里只保存配置，不访问节点目录；是否存在、可执行以及是否已初始化由节点预检确认。
                       {steamDraft.directoryTouched
                         ? steamDraft.directory.trim() === ''
                           ? ' 保存空值会写入空字符串，明确停用目录且不回退原节点旧设置。'
@@ -534,7 +540,7 @@ export function PluginConfigDialog({
                         {directoryError}
                       </p>
                     )}
-                    {!hasDirectoryKey && legacyDirectory !== '' && !steamDraft.directoryTouched ? (
+                    {windows && !hasDirectoryKey && legacyDirectory !== '' && !steamDraft.directoryTouched ? (
                       <div className={local.steamLegacy}>
                         <p className={local.steamSettingHelp}>
                           插件配置没有目录键，节点按兼容规则采用原节点旧目录：

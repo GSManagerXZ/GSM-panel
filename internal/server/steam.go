@@ -23,6 +23,13 @@ func steamAccountID(id *string) string {
 	return steamOptionalString(id)
 }
 
+func steamOptionalRuntime(value *api.SteamNativeRuntime) string {
+	if value == nil {
+		return ""
+	}
+	return string(*value)
+}
+
 func steamBranchesContext(c *gin.Context) (context.Context, context.CancelFunc) {
 	deadline := time.Now().Add(instances.SteamBranchesBudget + instances.SteamBranchesWaitBudget)
 	_ = http.NewResponseController(c.Writer).SetWriteDeadline(deadline.Add(5 * time.Second))
@@ -44,7 +51,7 @@ func (s *Server) GetSteamDeploymentCatalog(c *gin.Context, p api.GetSteamDeploym
 			writeError(c, http.StatusBadRequest, "Steam 游戏搜索只能提供一个关键词")
 			return
 		}
-		out, err := s.Instances.SteamCatalog(c.Request.Context(), a, p.NodeId, steamOptionalString(p.Search))
+		out, err := s.Instances.SteamCatalogForRuntime(c.Request.Context(), a, p.NodeId, steamOptionalString(p.Search), steamOptionalRuntime(p.Runtime))
 		s.instanceResponse(c, 200, out, err)
 	}
 }
@@ -87,13 +94,14 @@ func (s *Server) GetSteamBranches(c *gin.Context, p api.GetSteamBranchesParams) 
 	if a, ok := s.instanceActor(c, true, false); ok {
 		ctx, cancel := steamBranchesContext(c)
 		defer cancel()
-		out, err := s.Instances.SteamBranches(
+		out, err := s.Instances.SteamBranchesForRuntime(
 			ctx,
 			a,
 			p.NodeId,
 			steamOptionalString(p.AppId),
 			steamOptionalString(p.MarketGameId),
 			p.Refresh != nil && *p.Refresh,
+			steamOptionalRuntime(p.Runtime),
 		)
 		s.instanceResponse(c, 200, out, err)
 	}
@@ -112,7 +120,7 @@ func (s *Server) ProbeSteamDeployment(c *gin.Context) {
 	a, ok := s.instanceActor(c, true, true)
 	var in api.SteamProbeInput
 	if ok && bindJSON(c, &in) {
-		s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: "probe", NodeID: in.NodeId})
+		s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: "probe", NodeID: in.NodeId, Runtime: steamOptionalRuntime(in.Runtime)})
 	}
 }
 func (s *Server) DeploySteamGame(c *gin.Context) {
@@ -121,7 +129,7 @@ func (s *Server) DeploySteamGame(c *gin.Context) {
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory, Branch: steamOptionalString(in.Branch), StartCommand: in.StartCommand}
+	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory, Branch: steamOptionalString(in.Branch), StartCommand: in.StartCommand, Runtime: steamOptionalRuntime(in.Runtime)}
 	r.CatalogSHA256 = steamOptionalString(in.CatalogSha256)
 	if in.NetworkMode != nil {
 		network := string(*in.NetworkMode)
@@ -171,7 +179,7 @@ func (s *Server) AddSteamAccount(c *gin.Context, node string) {
 	a, ok := s.instanceActor(c, true, true)
 	var in api.SteamAuthInput
 	if ok && bindJSON(c, &in) {
-		s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: "auth", NodeID: node, AccountID: steamAccountID(in.AccountId), LoginName: in.LoginName})
+		s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: "auth", NodeID: node, AccountID: steamAccountID(in.AccountId), LoginName: in.LoginName, Runtime: steamOptionalRuntime(in.Runtime)})
 	}
 }
 func (s *Server) DeleteSteamAccount(c *gin.Context, node, account string, p api.DeleteSteamAccountParams) {

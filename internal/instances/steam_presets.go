@@ -19,11 +19,26 @@ type steamPresetsFile struct {
 	Games   map[string]map[string]string `json:"games"`
 }
 
-func steamDefaultLaunchPreset(p market.Preset) market.Preset {
+func (c SteamCatalog) steamLaunchPreset(p market.Preset) market.Preset {
+	if c.Platform != "linux" || !c.native() {
+		return p
+	}
+	p.ProcessType = "pty"
+	// 这些路径只在项目镜像内有定义，不能当成宿主机上的默认路径执行。
+	for _, arg := range append([]string{p.Program}, p.Args...) {
+		if strings.Contains(arg, steamGameDir) || strings.Contains(arg, "/home/steam/") || strings.Contains(arg, steamRunNonRoot) {
+			p.Program, p.Args = "", nil
+			break
+		}
+	}
+	return p
+}
+
+func steamDefaultLaunchPreset(p market.Preset, platform string) market.Preset {
 	if p.Program != "" {
 		return p
 	}
-	if p.ProcessType == "pty" {
+	if platform == "windows" {
 		// 直接使用系统解释器，不能让游戏目录里的同名程序抢先被运行。
 		p.Program = `\\?\GLOBALROOT\SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`
 		p.Args = []string{"-NoLogo", "-NoProfile", "-NoExit", "-Command", "Write-Host '" + steamMissingLaunchNotice + "'"}

@@ -5,18 +5,38 @@ import { steamAuthApi, type SteamAccounts } from '../../api/steamAuth';
 import { messageOf } from '../../lib/format';
 
 export type NodeResourcePhase = 'idle' | 'loading' | 'ready' | 'error';
+export type ExplicitSteamRuntime = 'native';
+
+export interface NativeConfirmResult {
+  ok: boolean;
+  /** 节点或模式已变化，迟到的复查结果被丢弃 */
+  stale?: boolean;
+  catalog?: SteamDeploymentCatalog;
+  error?: string;
+}
 
 interface KeyedResource<T> {
   phase: NodeResourcePhase;
   data?: T;
   dataKey?: string;
   error?: string;
+  runtime?: ExplicitSteamRuntime;
+}
+
+function catalogDataKey(nodeId: string, runtime: ExplicitSteamRuntime | undefined): string {
+  return `${nodeId}|${runtime ?? ''}`;
 }
 
 export interface NodeDeployData {
   catalog: SteamDeploymentCatalog | undefined;
   catalogPhase: NodeResourcePhase;
   catalogError: string | undefined;
+  /** 仅 Linux 已确认原生运行后为 native；Windows 与 Docker 保持 undefined */
+  runtime: ExplicitSteamRuntime | undefined;
+  /** 确认风险并对当前节点重新执行 runtime=native 预检；换节点/模式后的迟到结果会被丢弃 */
+  confirmNative: () => Promise<NativeConfirmResult>;
+  /** 显式退出原生确认并重新执行默认预检；普通重新检测不会调用此入口 */
+  resetNative: () => void;
   options: InstanceNodeOptions | undefined;
   optionsPhase: NodeResourcePhase;
   accounts: SteamAccounts | undefined;
@@ -42,48 +62,76 @@ export function useNodeDeployData(
   nodeId: string,
   reloadSignal: number,
   steamEnabled = true,
+  scopeKey = '',
 ): NodeDeployData {
   const [catalogState, setCatalogState] = useState<KeyedResource<SteamDeploymentCatalog>>(IDLE_STATE);
   const [optionsState, setOptionsState] = useState<KeyedResource<InstanceNodeOptions>>(IDLE_STATE);
   const [accountsState, setAccountsState] = useState<KeyedResource<SteamAccounts>>(IDLE_STATE);
+  const [nativeRuntime, setNativeRuntime] = useState<{
+    scopeKey: string;
+    nodeId: string;
+    runtime: ExplicitSteamRuntime;
+  } | null>(null);
 
   const catalogGenRef = useRef(0);
   const optionsGenRef = useRef(0);
   const accountsGenRef = useRef(0);
   const lastSignalRef = useRef(reloadSignal);
+  const nativeRuntimeRef = useRef<{
+    scopeKey: string;
+    nodeId: string;
+    runtime: ExplicitSteamRuntime;
+  } | null>(null);
   // 供刷新入口读取最新目标：异步回调在换节点后才执行时不会去读旧节点
   const nodeIdRef = useRef(nodeId);
   nodeIdRef.current = nodeId;
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
   const steamEnabledRef = useRef(steamEnabled);
   steamEnabledRef.current = steamEnabled;
 
-  const loadCatalog = useCallback((targetNodeId: string) => {
+  const runtimeFor = useCallback((targetNodeId: string): ExplicitSteamRuntime | undefined => {
+    const saved = nativeRuntimeRef.current;
+    if (saved === null || saved.nodeId !== targetNodeId || saved.scopeKey !== scopeKeyRef.current) {
+      return undefined;
+    }
+    return saved.runtime;
+  }, []);
+
+  const loadCatalog = useCallback((targetNodeId: string, runtime?: ExplicitSteamRuntime) => {
     const gen = ++catalogGenRef.current;
     if (targetNodeId === '') {
       setCatalogState(IDLE_STATE);
       return;
     }
+    const key = catalogDataKey(targetNodeId, runtime);
     setCatalogState((previous) =>
-      previous.dataKey === targetNodeId
-        ? { phase: 'loading', data: previous.data, dataKey: previous.dataKey }
-        : { phase: 'loading' },
+      previous.dataKey === key
+        ? { phase: 'loading', data: previous.data, dataKey: previous.dataKey, runtime }
+        : { phase: 'loading', dataKey: key, runtime },
     );
     gameDeploymentsApi
-      .catalog(targetNodeId)
+      .catalog(targetNodeId, runtime === 'native' ? { runtime } : {})
       .then((data) => {
         if (catalogGenRef.current !== gen) {
           return;
         }
-        setCatalogState({ phase: 'ready', data, dataKey: targetNodeId });
+        setCatalogState({ phase: 'ready', data, dataKey: key, runtime });
       })
       .catch((error: unknown) => {
         if (catalogGenRef.current !== gen) {
           return;
         }
         setCatalogState((previous) =>
-          previous.dataKey === targetNodeId
-            ? { phase: 'error', data: previous.data, dataKey: previous.dataKey, error: messageOf(error) }
-            : { phase: 'error', error: messageOf(error) },
+          previous.dataKey === key
+            ? {
+                phase: 'error',
+                data: previous.data,
+                dataKey: previous.dataKey,
+                runtime,
+                error: messageOf(error),
+              }
+            : { phase: 'error', dataKey: key, runtime, error: messageOf(error) },
         );
       });
   }, []);
@@ -151,6 +199,9 @@ export function useNodeDeployData(
   }, []);
 
   useEffect(() => {
+    // 换节点、换共享模式/目标语境或退出 Steam：清掉上次原生确认，运行新的一轮预检
+    nativeRuntimeRef.current = null;
+    setNativeRuntime(null);
     loadOptions(nodeId);
     if (!steamEnabled) {
       catalogGenRef.current += 1;
@@ -163,14 +214,14 @@ export function useNodeDeployData(
         accountsGenRef.current += 1;
       };
     }
-    loadCatalog(nodeId);
+    loadCatalog(nodeId, undefined);
     loadAccounts(nodeId);
     return () => {
       catalogGenRef.current += 1;
       optionsGenRef.current += 1;
       accountsGenRef.current += 1;
     };
-  }, [nodeId, steamEnabled, loadCatalog, loadOptions, loadAccounts]);
+  }, [nodeId, scopeKey, steamEnabled, loadCatalog, loadOptions, loadAccounts]);
 
   useEffect(() => {
     if (reloadSignal === lastSignalRef.current) {
@@ -180,20 +231,20 @@ export function useNodeDeployData(
     if (nodeId !== '') {
       loadOptions(nodeId);
       if (steamEnabled) {
-        loadCatalog(nodeId);
+        loadCatalog(nodeId, runtimeFor(nodeId));
       }
     }
-  }, [reloadSignal, nodeId, steamEnabled, loadCatalog, loadOptions]);
+  }, [reloadSignal, nodeId, steamEnabled, loadCatalog, loadOptions, runtimeFor]);
 
   // 刷新入口一律读最新渲染的 nodeId/steamEnabled：清单更新、探测完成等异步回调可能
   // 在换节点之后才执行，若沿用旧闭包会去读旧节点，还会让当前节点正在进行的预检换代失效。
   const reloadCatalogAndOptions = useCallback(() => {
     const target = nodeIdRef.current;
     if (steamEnabledRef.current) {
-      loadCatalog(target);
+      loadCatalog(target, runtimeFor(target));
     }
     loadOptions(target);
-  }, [loadCatalog, loadOptions]);
+  }, [loadCatalog, loadOptions, runtimeFor]);
 
   // 面板级清单更新后只刷新当前节点的清单；迟到的旧节点响应仍由各资源代次丢弃
   const reloadCatalog = useCallback(() => {
@@ -204,8 +255,8 @@ export function useNodeDeployData(
     if (target === '') {
       return;
     }
-    loadCatalog(target);
-  }, [loadCatalog]);
+    loadCatalog(target, runtimeFor(target));
+  }, [loadCatalog, runtimeFor]);
 
   const reloadAccounts = useCallback(() => {
     if (!steamEnabledRef.current) {
@@ -217,20 +268,121 @@ export function useNodeDeployData(
   const reloadAll = useCallback(() => {
     const target = nodeIdRef.current;
     if (steamEnabledRef.current) {
-      loadCatalog(target);
+      loadCatalog(target, runtimeFor(target));
       loadAccounts(target);
     }
     loadOptions(target);
-  }, [loadCatalog, loadOptions, loadAccounts]);
+  }, [loadCatalog, loadOptions, loadAccounts, runtimeFor]);
 
-  const catalog = steamEnabled && nodeId !== '' && catalogState.dataKey === nodeId ? catalogState.data : undefined;
+  const confirmNative = useCallback(async (): Promise<NativeConfirmResult> => {
+    const target = nodeIdRef.current;
+    const scope = scopeKeyRef.current;
+    if (target === '' || !steamEnabledRef.current) {
+      return { ok: false, error: '当前没有可复查的目标节点。' };
+    }
+    const gen = ++catalogGenRef.current;
+    try {
+      const data = await gameDeploymentsApi.catalog(target, { runtime: 'native' });
+      const stillCurrent =
+        catalogGenRef.current === gen &&
+        nodeIdRef.current === target &&
+        scopeKeyRef.current === scope &&
+        steamEnabledRef.current;
+      if (!stillCurrent) {
+        return { ok: false, stale: true, error: '节点或模式已变化，本次原生复查结果已丢弃。' };
+      }
+      if ((data.nodeId ?? '') !== '' && data.nodeId !== target) {
+        return { ok: false, error: '节点返回的预检结果不属于当前节点，已丢弃。' };
+      }
+      if (data.runtime !== 'native' || (data.platform ?? '').trim().toLowerCase() !== 'linux') {
+        setCatalogState((previous) =>
+          previous.phase === 'loading'
+            ? previous.data !== undefined
+              ? {
+                  phase: 'ready',
+                  data: previous.data,
+                  dataKey: previous.dataKey,
+                  runtime: previous.runtime,
+                }
+              : IDLE_STATE
+            : previous,
+        );
+        return { ok: false, error: '节点未确认 Linux 原生运行方式，本次未切换运行方式。' };
+      }
+      const saved = { scopeKey: scope, nodeId: target, runtime: 'native' as const };
+      nativeRuntimeRef.current = saved;
+      setNativeRuntime(saved);
+      setCatalogState({
+        phase: 'ready',
+        data,
+        dataKey: catalogDataKey(target, 'native'),
+        runtime: 'native',
+      });
+      return { ok: true, catalog: data };
+    } catch (error: unknown) {
+      const stillCurrent =
+        catalogGenRef.current === gen &&
+        nodeIdRef.current === target &&
+        scopeKeyRef.current === scope &&
+        steamEnabledRef.current;
+      if (!stillCurrent) {
+        return { ok: false, stale: true, error: '节点或模式已变化，本次原生复查结果已丢弃。' };
+      }
+      setCatalogState((previous) =>
+        previous.phase === 'loading'
+          ? previous.data !== undefined
+            ? {
+                phase: 'ready',
+                data: previous.data,
+                dataKey: previous.dataKey,
+                runtime: previous.runtime,
+              }
+            : IDLE_STATE
+          : previous,
+      );
+      return { ok: false, error: messageOf(error) };
+    }
+  }, []);
+
+  const resetNative = useCallback(() => {
+    if (nativeRuntimeRef.current === null) {
+      return;
+    }
+    nativeRuntimeRef.current = null;
+    setNativeRuntime(null);
+    const target = nodeIdRef.current;
+    if (target !== '' && steamEnabledRef.current) {
+      loadCatalog(target, undefined);
+    }
+  }, [loadCatalog]);
+
+  const runtime =
+    steamEnabled &&
+    nodeId !== '' &&
+    nativeRuntime !== null &&
+    nativeRuntime.scopeKey === scopeKey &&
+    nativeRuntime.nodeId === nodeId
+      ? nativeRuntime.runtime
+      : undefined;
+  const expectedCatalogKey = catalogDataKey(nodeId, runtime);
+  const catalogMatches = catalogState.dataKey === expectedCatalogKey;
+  const catalog =
+    steamEnabled && nodeId !== '' && catalogMatches ? catalogState.data : undefined;
   const options = nodeId !== '' && optionsState.dataKey === nodeId ? optionsState.data : undefined;
   const accounts = steamEnabled && nodeId !== '' && accountsState.dataKey === nodeId ? accountsState.data : undefined;
 
   return {
     catalog,
-    catalogPhase: steamEnabled && nodeId !== '' ? catalogState.phase : 'idle',
-    catalogError: steamEnabled && nodeId !== '' ? catalogState.error : undefined,
+    catalogPhase:
+      steamEnabled && nodeId !== ''
+        ? catalogMatches
+          ? catalogState.phase
+          : 'loading'
+        : 'idle',
+    catalogError: steamEnabled && nodeId !== '' && catalogMatches ? catalogState.error : undefined,
+    runtime,
+    confirmNative,
+    resetNative,
     options,
     optionsPhase: nodeId === '' ? 'idle' : optionsState.phase,
     accounts,

@@ -1388,6 +1388,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
           key={`game-deployment-${instance.id}`}
           visible={deploymentOpen}
           instance={instance}
+          nodeOs={directoryOptions.data?.os}
           onClose={() => setDeploymentOpen(false)}
           onRefresh={reload}
         />

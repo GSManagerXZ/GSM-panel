@@ -166,7 +166,8 @@ func (s *Service) Read(ctx context.Context, nodeID string) (View, error) {
 		if v.OS == "linux" {
 			d := s.readDocker(ctx, wire, n, caps)
 			v.Docker = &d
-		} else if v.OS == "windows" && isX64(v.Arch) {
+		}
+		if (v.OS == "windows" || v.OS == "linux") && isX64(v.Arch) {
 			steamcmd := readSteamcmd(ctx, wire, n, caps)
 			v.Steamcmd = &steamcmd
 		}

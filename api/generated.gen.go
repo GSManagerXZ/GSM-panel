@@ -2496,6 +2496,24 @@ func (e SteamChallengeKind) Valid() bool {
 	}
 }
 
+// Defines values for SteamDeploymentCatalogRuntime.
+const (
+	SteamDeploymentCatalogRuntimeDocker SteamDeploymentCatalogRuntime = "docker"
+	SteamDeploymentCatalogRuntimeNative SteamDeploymentCatalogRuntime = "native"
+)
+
+// Valid indicates whether the value is a known member of the SteamDeploymentCatalogRuntime enum.
+func (e SteamDeploymentCatalogRuntime) Valid() bool {
+	switch e {
+	case SteamDeploymentCatalogRuntimeDocker:
+		return true
+	case SteamDeploymentCatalogRuntimeNative:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SteamDeploymentCatalogStatusSource.
 const (
 	Builtin SteamDeploymentCatalogStatusSource = "builtin"
@@ -2583,6 +2601,21 @@ func (e SteamMarketGamePortsProtocol) Valid() bool {
 	case SteamMarketGamePortsProtocolTcp:
 		return true
 	case SteamMarketGamePortsProtocolUdp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamNativeRuntime.
+const (
+	SteamNativeRuntimeNative SteamNativeRuntime = "native"
+)
+
+// Valid indicates whether the value is a known member of the SteamNativeRuntime enum.
+func (e SteamNativeRuntime) Valid() bool {
+	switch e {
+	case SteamNativeRuntimeNative:
 		return true
 	default:
 		return false
@@ -6326,7 +6359,7 @@ type NodeEnvironments struct {
 	// StarKeyError 本地凭据状态无法核实时提供说明；不影响公开下载。
 	StarKeyError *string `json:"starKeyError,omitempty"`
 
-	// Steamcmd 仅已核实为 Windows x86_64 的节点返回。
+	// Steamcmd 已核实为 Windows 或 Linux x86_64 的节点返回宿主 SteamCMD 状态。
 	Steamcmd *SteamcmdEnvironment `json:"steamcmd,omitempty"`
 }
 
@@ -7419,6 +7452,9 @@ type SteamAuthInput struct {
 
 	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
 	RequestId string `json:"requestId"`
+
+	// Runtime 仅 Linux 显式选择宿主 SteamCMD 和原生 PTY；省略沿用既有方式。
+	Runtime *SteamNativeRuntime `json:"runtime,omitempty"`
 }
 
 // SteamAuthResponseInput defines model for SteamAuthResponseInput.
@@ -7528,22 +7564,25 @@ type SteamDeploymentCatalog struct {
 	// HasMoreGames 搜索结果超出 8 项时为真，请用更精确的游戏名或游戏编号缩小范围。
 	HasMoreGames *bool `json:"hasMoreGames,omitempty"`
 
+	// NativeConfirmationRequired Linux 缺少 Docker 游戏环境，仍可确认自行补齐游戏运行库后，显式复查原生 SteamCMD。
+	NativeConfirmationRequired *bool `json:"nativeConfirmationRequired,omitempty"`
+
 	// NodeId 已选目标节点的稳定编号。
 	NodeId string `json:"nodeId"`
 
 	// Platform 目标节点实际操作系统。
 	Platform string `json:"platform"`
 
-	// ProbeRequired Windows SteamCMD 需要运行原生持久探测任务。
+	// ProbeRequired 原生 SteamCMD 需要运行原生持久探测任务。
 	ProbeRequired bool `json:"probeRequired"`
-
-	// PullCommand 缺少 Linux 镜像时供管理员手动执行的命令。
-	PullCommand *string `json:"pullCommand,omitempty"`
 
 	// Ready 已核实目标环境可用。
 	Ready bool `json:"ready"`
 
-	// SteamcmdDirectory 目标 Windows 节点实际选择的 SteamCMD 安装目录；空字符串表示明确清空，未报告时省略。
+	// Runtime 该环境已选定的运行方式；等待确认时省略。
+	Runtime *SteamDeploymentCatalogRuntime `json:"runtime,omitempty"`
+
+	// SteamcmdDirectory 目标原生环境实际选择的 SteamCMD 安装目录；空字符串表示明确清空，未报告时省略。
 	SteamcmdDirectory *string `json:"steamcmdDirectory,omitempty"`
 
 	// SupportsBetaBranch 目标节点插件及运行环境是否支持指定 Steam 分支部署与维护。
@@ -7551,7 +7590,16 @@ type SteamDeploymentCatalog struct {
 
 	// SupportsBranchLookup 目标节点插件及运行环境是否支持自动查询游戏公开分支列表。
 	SupportsBranchLookup *bool `json:"supportsBranchLookup,omitempty"`
+
+	// Warnings 不阻挡下一步的环境提醒。
+	Warnings *[]struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"warnings,omitempty"`
 }
+
+// SteamDeploymentCatalogRuntime 该环境已选定的运行方式；等待确认时省略。
+type SteamDeploymentCatalogRuntime string
 
 // SteamDeploymentCatalogStatus defines model for SteamDeploymentCatalogStatus.
 type SteamDeploymentCatalogStatus struct {
@@ -7618,6 +7666,9 @@ type SteamDeploymentInput struct {
 	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
 	RequestId string `json:"requestId"`
 
+	// Runtime 仅 Linux 显式选择宿主 SteamCMD 和原生 PTY；省略沿用既有方式。
+	Runtime *SteamNativeRuntime `json:"runtime,omitempty"`
+
 	// StartCommand 最终实例的启动命令；省略或留空使用当前平台的游戏预设，缺少预设时使用交互命令行。非空按空白及单双引号解析程序与参数，不隐式经过 Shell；不改变 SteamCMD 安装参数。
 	StartCommand *string `json:"startCommand,omitempty"`
 }
@@ -7654,7 +7705,7 @@ type SteamMarketGame struct {
 	// AppId SteamCMD 服务端应用编号。
 	AppId string `json:"appId"`
 
-	// DefaultNetworkMode 正式模式下可自动选定的网络；须手动选择或 Windows 时省略。
+	// DefaultNetworkMode 正式模式下可自动选定的网络；须手动选择或为原生实例时省略。
 	DefaultNetworkMode *SteamNetworkMode `json:"defaultNetworkMode,omitempty"`
 
 	// DocsUrl 游戏文档链接。
@@ -7672,13 +7723,13 @@ type SteamMarketGame struct {
 	// MarketGameId 内置清单的 steam: 稳定键。
 	MarketGameId string `json:"marketGameId"`
 
-	// Mode 当前平台的运行方式：Windows PTY，Linux Docker。
+	// Mode 当前平台的运行方式：原生 PTY 或 Linux Docker。
 	Mode SteamMarketGameMode `json:"mode"`
 
 	// Name 游戏或待创建实例的名称。
 	Name string `json:"name"`
 
-	// NetworkModes 该游戏当前 Docker 配置实际支持的模式；Windows 省略。
+	// NetworkModes 该游戏当前 Docker 配置实际支持的模式；原生实例省略。
 	NetworkModes *[]SteamNetworkMode `json:"networkModes,omitempty"`
 
 	// Platforms 清单归一化后的候选操作系统。
@@ -7706,11 +7757,14 @@ type SteamMarketGame struct {
 	UsesCommandLineFallback *bool `json:"usesCommandLineFallback,omitempty"`
 }
 
-// SteamMarketGameMode 当前平台的运行方式：Windows PTY，Linux Docker。
+// SteamMarketGameMode 当前平台的运行方式：原生 PTY 或 Linux Docker。
 type SteamMarketGameMode string
 
 // SteamMarketGamePortsProtocol 传输协议。
 type SteamMarketGamePortsProtocol string
+
+// SteamNativeRuntime 仅 Linux 显式选择宿主 SteamCMD 和原生 PTY；省略沿用既有方式。
+type SteamNativeRuntime string
 
 // SteamNetworkMode Linux 最终 Docker 游戏实例的网络模式，与 SteamCMD helper 无关。
 type SteamNetworkMode string
@@ -7757,6 +7811,9 @@ type SteamProbeInput struct {
 
 	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
 	RequestId string `json:"requestId"`
+
+	// Runtime 仅 Linux 显式选择宿主 SteamCMD 和原生 PTY；省略沿用既有方式。
+	Runtime *SteamNativeRuntime `json:"runtime,omitempty"`
 }
 
 // SteamProgress defines model for SteamProgress.
@@ -8207,6 +8264,9 @@ type GetSteamBranchesParams struct {
 
 	// Refresh 为 true 时绕过已有缓存，重新查询公开分支。
 	Refresh *bool `form:"refresh,omitempty" json:"refresh,omitempty"`
+
+	// Runtime Linux 原生预检或查询；省略沿用默认方式。
+	Runtime *SteamNativeRuntime `form:"runtime,omitempty" json:"runtime,omitempty"`
 }
 
 // GetSteamDeploymentCatalogParams defines parameters for GetSteamDeploymentCatalog.
@@ -8216,6 +8276,9 @@ type GetSteamDeploymentCatalogParams struct {
 
 	// Search 游戏中文名、游戏键、marketGameId 或 AppID。精确匹配优先，否则按名称或游戏键搜索，最多返回 8 项；已知目标游戏时请填写。
 	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Runtime Linux 原生预检或查询；省略沿用默认方式。
+	Runtime *SteamNativeRuntime `form:"runtime,omitempty" json:"runtime,omitempty"`
 }
 
 // UpdateSteamDeploymentCatalogJSONBody defines body for UpdateSteamDeploymentCatalog for application/json ContentType.
@@ -9276,7 +9339,7 @@ type ServerInterface interface {
 	// UpdateSteamDeploymentCatalog 从官方地址更新 Steam 部署清单
 	// (POST /api/v1/game-deployments/steam/catalog/update)
 	UpdateSteamDeploymentCatalog(c *gin.Context)
-	// ProbeSteamDeployment 提交 Windows SteamCMD 执行探测
+	// ProbeSteamDeployment 提交 原生 SteamCMD 执行探测
 	// (POST /api/v1/game-deployments/steam/probe)
 	ProbeSteamDeployment(c *gin.Context)
 	// ListGameDeploymentTypes 读取游戏部署类型（超级管理）
@@ -9555,7 +9618,7 @@ type ServerInterface interface {
 	// GetNodeEnvironmentOperation 读取原环境操作持久回执
 	// (GET /api/v1/nodes/{nodeId}/environments/operations/{operationId})
 	GetNodeEnvironmentOperation(c *gin.Context, nodeId NodePath, operationId openapi_types.UUID)
-	// InstallNodeSteamcmd 提交目标 Windows 节点的受管 SteamCMD 安装
+	// InstallNodeSteamcmd 提交目标 Windows 或 Linux 节点的受管 SteamCMD 安装
 	// (POST /api/v1/nodes/{nodeId}/environments/steamcmd/install)
 	InstallNodeSteamcmd(c *gin.Context, nodeId NodePath)
 	// GetNodeFileDownloadSettings 读取该节点的普通用户文件下载限速
@@ -10285,6 +10348,14 @@ func (siw *ServerInterfaceWrapper) GetSteamBranches(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "runtime" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runtime", c.Request.URL.Query(), &params.Runtime, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runtime: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -10317,6 +10388,14 @@ func (siw *ServerInterfaceWrapper) GetSteamDeploymentCatalog(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "search", c.Request.URL.Query(), &params.Search, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter search: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "runtime" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runtime", c.Request.URL.Query(), &params.Runtime, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter runtime: %w", err), http.StatusBadRequest)
 		return
 	}
 

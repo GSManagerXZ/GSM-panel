@@ -194,8 +194,15 @@ func steamBranchKey(node store.Node, appID string) string {
 // SteamBranches 查询目标节点上某 AppID 的 Steam 公开分支。只读，不产生业务审计。
 // 同一登记和 AppID 的并发请求合并为一次节点任务；结果缓存 10 分钟，refresh 绕过缓存。
 func (s *Service) SteamBranches(ctx context.Context, a Actor, nodeID, appID, marketGameID string, refresh bool) (SteamBranchesView, error) {
+	return s.SteamBranchesForRuntime(ctx, a, nodeID, appID, marketGameID, refresh, "")
+}
+
+func (s *Service) SteamBranchesForRuntime(ctx context.Context, a Actor, nodeID, appID, marketGameID string, refresh bool, runtime string) (SteamBranchesView, error) {
 	if err := a.check(true); err != nil {
 		return SteamBranchesView{}, err
+	}
+	if runtime != "" && runtime != steamNative {
+		return SteamBranchesView{}, catalogInvalid("Steam 公开分支仅支持显式选择 Linux 原生环境")
 	}
 	nodeID, marketGameID = strings.TrimSpace(nodeID), strings.TrimSpace(marketGameID)
 	if nodeID == "" {
@@ -229,6 +236,9 @@ func (s *Service) SteamBranches(ctx context.Context, a Actor, nodeID, appID, mar
 		}
 	}
 	key := steamBranchKey(node, resolvedAppID)
+	if runtime != "" {
+		key += ":" + runtime
+	}
 	now := s.now()
 	s.steamBranchMu.Lock()
 	if !refresh {
@@ -259,7 +269,7 @@ func (s *Service) SteamBranches(ctx context.Context, a Actor, nodeID, appID, mar
 		flightCtx, cancel := context.WithCancel(context.Background())
 		flight = &steamBranchFlight{done: make(chan struct{}), waiters: 1, cancel: cancel}
 		s.steamBranchFlights[key] = flight
-		go s.runSteamBranchFlight(flightCtx, key, node, resolvedAppID, flight)
+		go s.runSteamBranchFlight(flightCtx, key, node, resolvedAppID, runtime, flight)
 	}
 	s.steamBranchMu.Unlock()
 
@@ -311,9 +321,9 @@ func (s *Service) detachSteamBranchFlight(key string, flight *steamBranchFlight)
 	}
 }
 
-func (s *Service) runSteamBranchFlight(ctx context.Context, key string, node store.Node, appID string, flight *steamBranchFlight) {
+func (s *Service) runSteamBranchFlight(ctx context.Context, key string, node store.Node, appID, runtime string, flight *steamBranchFlight) {
 	defer flight.cancel()
-	view, err := s.querySteamBranchesOnce(ctx, node, appID)
+	view, err := s.querySteamBranchesOnce(ctx, node, appID, runtime)
 	// 查询上下文只由面板创建；全部等待者离开后的取消不代表节点故障，不写入错误缓存。
 	detached := ctx.Err() != nil
 
@@ -569,6 +579,9 @@ func (s *Service) releaseSteamBranchTaskSlot(gw Gateway, node store.Node, reques
 
 	handleTerminalUnknown := func() {
 		pending.terminalUnknown = true
+		if platform == steamNative {
+			return // Docker 的核对回执不能证明原生私有会话已退出。
+		}
 		if canReconcile && catalogRemoteID(pending.taskID) {
 			if cleaned, _ := reconcileSteamBranchTask(cleanupCtx, gw, nodeID, &pending, interval, cancelTimeout); cleaned {
 				confirmedClean = true
@@ -781,6 +794,9 @@ func (s *Service) verifyPendingSteamBranch(ctx, queryCtx context.Context, gw Gat
 		}
 	}
 
+	if pending.platform == steamNative {
+		return steamBranchPendingError{message: "该节点上一次原生 Steam 分支查询未确认清理，请核对原节点任务或手动输入分支名称"}
+	}
 	if !canReconcile || !catalogRemoteID(pending.taskID) {
 		s.clearSteamBranchPending(nodeID)
 		return nil
@@ -797,7 +813,7 @@ func (s *Service) verifyPendingSteamBranch(ctx, queryCtx context.Context, gw Gat
 	return steamBranchPendingError{message: "该节点上一次 Steam 分支查询尚未确认清理原容器，请稍后重试或手动输入分支名称"}
 }
 
-func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, appID string) (SteamBranchesView, error) {
+func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, appID, runtime string) (SteamBranchesView, error) {
 	gw := s.deploymentWire(node.Registration)
 	if gw == nil {
 		return SteamBranchesView{}, nodesUnavailableSteam()
@@ -820,7 +836,10 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 	if caps.OS != "linux" && caps.OS != "windows" {
 		return steamBranchesFallback(node.ID, appID, "unsupportedNode"), nil
 	}
-	settings := SteamCatalog{Platform: caps.OS, node: node}
+	if runtime == steamNative && !caps.SteamNative {
+		return steamBranchesFallback(node.ID, appID, "unsupportedNode"), nil
+	}
+	settings := SteamCatalog{Platform: caps.OS, Runtime: runtime, node: node}
 	env, err := gw.Call(ctx, node.ID, instancewire.Steam, "environment.get", operationID(), settings.environment())
 	if err != nil {
 		if settings.Platform == "windows" && steamLegacyDirectoryMissing(err) {
@@ -835,10 +854,10 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 		return SteamBranchesView{}, fmt.Errorf("%w：%s", ErrConflict, message)
 	}
 	// Linux 经 Docker helper 读取应用信息；旧镜像没有这项能力时同样降级为手填。
-	if caps.OS == "linux" && env["inspectAppInfo"] != true {
+	if !settings.native() && env["inspectAppInfo"] != true {
 		return steamBranchesFallback(node.ID, appID, "unsupportedDockerHelper"), nil
 	}
-	if caps.OS == "windows" && (env["probeRequired"] == true || env["ready"] != true) {
+	if settings.native() && (env["probeRequired"] == true || env["ready"] != true) {
 		return SteamBranchesView{}, fmt.Errorf("%w：SteamCMD 环境尚未就绪，请先完成环境探测", ErrConflict)
 	}
 
@@ -847,6 +866,10 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 		return SteamBranchesView{}, err
 	}
 	canReconcile := caps.OS == "linux" && caps.SupportsAction(instancewire.Steam, "operation.reconcile", true)
+	cleanupMode := caps.OS
+	if runtime == steamNative {
+		cleanupMode = steamNative
+	}
 	// 已尝试提交 branches.list 后，只有确认明确未派发/明确拒绝或确认任务终态才立即释放名额；
 	// 其余提交结果未知、HTTP 取消、超时、轮询失败或终态未明均把名额转交给独立有界清理协程，避免并行 SteamCMD。
 	var (
@@ -862,7 +885,7 @@ func (s *Service) querySteamBranchesOnce(ctx context.Context, node store.Node, a
 			release()
 			return
 		}
-		s.startSteamBranchCleanup(gw, node, requestID, taskID, caps.OS, canReconcile, terminalUnknown, submittedAt, release)
+		s.startSteamBranchCleanup(gw, node, requestID, taskID, cleanupMode, canReconcile && runtime != steamNative, terminalUnknown, submittedAt, release)
 	}()
 	// 排队不占查询预算；取得名额后才开始计算 90 秒总预算。
 	queryCtx, cancel := context.WithTimeout(ctx, s.steamBranchQueryTimeout())

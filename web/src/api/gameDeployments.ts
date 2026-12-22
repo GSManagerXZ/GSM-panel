@@ -131,6 +131,8 @@ export interface SteamBranchesQuery {
   marketGameId?: string;
   appId?: string;
   refresh?: boolean;
+  /** 仅 Linux 原生模式显式传递；Docker、Windows 与旧调用省略 */
+  runtime?: 'native';
 }
 
 export interface SteamDeploymentCatalog {
@@ -141,6 +143,12 @@ export interface SteamDeploymentCatalog {
   basePath: string;
   ready: boolean;
   probeRequired: boolean;
+  /** 该环境已选定的运行方式；等待确认原生回落时省略 */
+  runtime?: 'docker' | 'native' | string;
+  /** Linux 缺少 Docker 游戏环境，确认自行补齐运行库后可传 runtime=native 复查 */
+  nativeConfirmationRequired?: boolean;
+  /** 不阻挡下一步的环境提醒，未识别代码与原因原样展示 */
+  warnings?: SteamCatalogBlocker[];
   /**
    * 本次读取所依据的面板级清单摘要（ready=true 时返回）。
    * 部署草稿按打开时读到的摘要随请求回送，清单变化后由后端以 409 拒绝旧草稿。
@@ -176,6 +184,8 @@ export interface SteamDeploymentLogin {
 }
 
 export interface SteamDeploymentInput {
+  /** 仅 Linux 显式原生部署传递；省略沿用既有方式 */
+  runtime?: 'native';
   requestId: string;
   nodeId: string;
   marketGameId: string;
@@ -218,6 +228,8 @@ export interface SteamDeploymentInput {
 export type DeploySteamGameInput = SteamDeploymentInput;
 
 export interface SteamProbeInput {
+  /** 仅 Linux 显式原生探测传递；Windows 与 Docker 省略 */
+  runtime?: 'native';
   requestId: string;
   nodeId: string;
 }
@@ -513,8 +525,11 @@ export interface MinecraftBedrockDeploymentInput {
   expectedImageId?: string;
 }
 
-export function steamCatalogPath(nodeId: string): string {
-  return `${GAME_DEPLOYMENTS_PATH}/steam/catalog?nodeId=${encodeURIComponent(nodeId)}`;
+export function steamCatalogPath(nodeId: string, options: { runtime?: 'native' } = {}): string {
+  const query = `nodeId=${encodeURIComponent(nodeId)}`;
+  return options.runtime === 'native'
+    ? `${GAME_DEPLOYMENTS_PATH}/steam/catalog?${query}&runtime=native`
+    : `${GAME_DEPLOYMENTS_PATH}/steam/catalog?${query}`;
 }
 
 /**
@@ -556,6 +571,9 @@ export function steamBranchesPath(nodeId: string, params: SteamBranchesQuery = {
   if (params.refresh === true) {
     query.set('refresh', 'true');
   }
+  if (params.runtime === 'native') {
+    query.set('runtime', 'native');
+  }
   return `${GAME_DEPLOYMENTS_PATH}/steam/branches?${query.toString()}`;
 }
 
@@ -588,8 +606,8 @@ export const gameDeploymentsApi = {
   types: () => requestJson<GameDeploymentTypeList>(`${GAME_DEPLOYMENTS_PATH}/types`),
 
   /** 选定节点后调用；env 未就绪时 games 为空，不能按 OS 名称自行猜测 */
-  catalog: (nodeId: string) =>
-    requestJson<SteamDeploymentCatalog>(steamCatalogPath(nodeId), {
+  catalog: (nodeId: string, options: { runtime?: 'native' } = {}) =>
+    requestJson<SteamDeploymentCatalog>(steamCatalogPath(nodeId, options), {
       timeoutMs: DEPLOYMENT_READ_TIMEOUT_MS,
     }),
 

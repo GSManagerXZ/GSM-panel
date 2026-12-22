@@ -973,13 +973,14 @@ export function dockerRemoveConfirmState(
 /* ------------------------------ 受管 SteamCMD ------------------------------ */
 
 /**
- * 受管 SteamCMD 只属于 Windows x86_64（含历史 amd64 写法）节点。
+ * 受管 SteamCMD 支持 Windows 与 Linux x86_64（含历史 amd64 写法）节点。
  * 平台未知、其他系统或其他架构一律不展示安装入口，也不从阻塞文案推测平台。
  */
 export function steamcmdPlatformSupported(os: string | undefined, arch: string | undefined): boolean {
   const platform = (os ?? '').trim().toLowerCase();
   const architecture = (arch ?? '').trim().toLowerCase();
-  return platform === 'windows' && (architecture === 'x86_64' || architecture === 'amd64');
+  const supportedArchitecture = architecture === 'x86_64' || architecture === 'amd64';
+  return supportedArchitecture && (platform === 'windows' || platform === 'linux');
 }
 
 const STEAMCMD_STATUS: Readonly<Record<string, Omit<StatusMeta, 'tone' | 'ready'> & { tone: Tone; ready: boolean }>> = {

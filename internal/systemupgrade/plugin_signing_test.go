@@ -114,9 +114,19 @@ func TestOwnerSignedReleaseArtifacts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r, err := analyzeWithKeys(t.Context(), file, info.Size(), Target{}, owner, owner)
-			if err != nil || r.NodeSignatureStatus != "verified" || r.SignatureStatus != "verified" || r.NodeSigningKeyID != keyID(owner) || r.TargetOS != target.os || r.TargetArch != "x86_64" {
-				t.Fatalf("实际制品的发行签名或目标不匹配：%+v %v", r, err)
+			r, err := analyzeWithKeys(t.Context(), file, info.Size(), Target{OS: target.os, Arch: "x86_64", Schema: 1}, owner, owner)
+			if err != nil || r.SignatureStatus != "verified" || r.VerifiedSigningKeyID() != keyID(owner) || r.TargetOS != target.os || r.TargetArch != "x86_64" {
+				t.Fatalf("实际制品的发行签名或目标不匹配：签名 %s，目标 %s/%s，%v", r.SignatureStatus, r.TargetOS, r.TargetArch, err)
+			}
+			if len(r.NodeComponents) > 0 {
+				if r.NodeSignatureStatus != "verified" || r.NodeSigningKeyID != keyID(owner) {
+					t.Fatal("节点组件须通过同一发行者的验签")
+				}
+			} else if r.Panel == nil || r.NodeSignatureStatus != "" {
+				t.Fatal("只有面板的归档不得误报节点验签结果")
+			}
+			if r.Panel != nil && (!r.Panel.Compatible || !r.Upgradeable) {
+				t.Fatal("签名面板归档未通过目标平台和数据库版本兼容性检查", r.Panel.Mismatches)
 			}
 		})
 	}

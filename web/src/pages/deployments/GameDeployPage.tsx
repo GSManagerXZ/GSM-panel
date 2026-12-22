@@ -35,6 +35,7 @@ import { DeployStepNode } from './DeployStepNode';
 import { DeployStepAccount } from './DeployStepAccount';
 import { DeployStepGames } from './DeployStepGames';
 import { NodeWorkspace } from './NodeWorkspace';
+import { NativeFallbackDialog } from './NativeFallbackDialog';
 import { MinecraftEnvironmentPanel } from './MinecraftEnvironmentPanel';
 import { MinecraftServerStep } from './MinecraftServerStep';
 import { BedrockEnvironmentPanel } from './BedrockEnvironmentPanel';
@@ -46,6 +47,7 @@ import {
   environmentCheckView,
   isSteamTypeSupported,
   maxReachableDeployStep,
+  nativeFallbackConfirmRequired,
   operationPhaseMeta,
   resolveSelectedAccountId,
   type DeployWizardStep,
@@ -131,6 +133,9 @@ export function GameDeployPage({
   const [probeTitle, setProbeTitle] = useState('');
   const [probeNodeName, setProbeNodeName] = useState('');
   const [catalogSignal, setCatalogSignal] = useState(0);
+  const [nativeConfirmOpen, setNativeConfirmOpen] = useState(false);
+  const [nativeConfirmBusy, setNativeConfirmBusy] = useState(false);
+  const [nativeConfirmError, setNativeConfirmError] = useState<string | null>(null);
   const [lookupValue, setLookupValue] = useState('');
   const [lookupEngine, setLookupEngine] = useState<DeployEngine>('steam');
   const [lookupBusy, setLookupBusy] = useState(false);
@@ -138,6 +143,7 @@ export function GameDeployPage({
   const operationsRef = useRef<HTMLElement | null>(null);
   const appliedContextRef = useRef<string | null>(null);
   const activeNodeIdRef = useRef('');
+  const nativeConfirmScopeRef = useRef('');
 
   // 承接初始向导第 4 步传入的预设游戏类型与节点（一次性消费，不影响常规进入）
   useEffect(() => {
@@ -169,7 +175,7 @@ export function GameDeployPage({
 
   // Steam 资源只在当前类型是 Steam 时读取；目录选项三种类型共用同一份节点设置
   const steamEnabled = !isMinecraft && !isBedrock;
-  const nodeData = useNodeDeployData(activeNodeId, catalogSignal, steamEnabled);
+  const nodeData = useNodeDeployData(activeNodeId, catalogSignal, steamEnabled, contextKey);
   const minecraftEnv = useMinecraftEnvironment(isMinecraft ? activeNodeId : '');
   const bedrockEnv = useBedrockEnvironment(isBedrock ? activeNodeId : '');
   const probeTracker = useSteamOperation(gameDeploymentsApi.operation, true);
@@ -181,6 +187,11 @@ export function GameDeployPage({
   );
 
   const catalogReady = nodeData.catalog?.ready === true;
+  const nativeConfirmRequired =
+    !isNonSteam &&
+    typeId === 'steam' &&
+    steamSupported &&
+    nativeFallbackConfirmRequired(nodeData.catalog, nodeData.runtime, selectedNode?.os);
   // 只有本次读取成功且回执编号匹配时才可信：刷新中/失败不沿用上一次成功
   const minecraftReady = minecraftEnvironmentTrusted(
     minecraftEnv.environment,
@@ -205,6 +216,7 @@ export function GameDeployPage({
     bedrockEnv.error,
   );
 
+  const nodeSelected = activeNodeId !== '' && (selectedNode !== undefined || boundTarget);
   const typeStepReady = isMinecraft
     ? !typesLoading && minecraftSupported
     : isBedrock
@@ -212,17 +224,20 @@ export function GameDeployPage({
       : canProceedFromTypeStep(typeId, steamSupported, typesLoading);
   const canNextFromType =
     typeStepReady &&
-    (!boundTarget || (targetBlockers.length === 0 && selectedNode !== undefined && targetReady));
-  const nodeSelected = activeNodeId !== '' && (selectedNode !== undefined || boundTarget);
+    (!boundTarget ||
+      (targetBlockers.length === 0 &&
+        selectedNode !== undefined &&
+        (targetReady || nativeConfirmRequired)));
   const canNextFromNode = isNonSteam
     ? typeStepReady && nodeSelected && targetReady
     : canProceedFromNodeStep({
-        typeId,
-        steamSupported,
-        typesLoading,
-        nodeSelected,
-        catalogReady,
-      });
+          typeId,
+          steamSupported,
+          typesLoading,
+          nodeSelected,
+          catalogReady,
+        }) ||
+        (typeStepReady && nodeSelected && nativeConfirmRequired);
   const canNextFromAccount = canProceedFromAccountStep(
     loginMode,
     nodeData.accounts,
@@ -238,7 +253,7 @@ export function GameDeployPage({
       return boundTarget ? 3 : canNextFromNode ? 3 : 1;
     }
     return boundTarget
-      ? !canNextFromType
+      ? !canNextFromType || !targetReady
         ? 0
         : canProceedFromAccountStep(loginMode, nodeData.accounts, effectiveAccountId)
           ? 3
@@ -264,9 +279,20 @@ export function GameDeployPage({
     nodeData.accounts,
     nodeSelected,
     steamSupported,
+    targetReady,
     typeId,
     typesLoading,
   ]);
+
+  const nativeConfirmKey = `${contextKey}|${activeNodeId}`;
+
+  // 换节点、换模式或目标上下文变化：关闭确认窗并丢弃未完成的原生确认结果
+  useEffect(() => {
+    nativeConfirmScopeRef.current = '';
+    setNativeConfirmOpen(false);
+    setNativeConfirmBusy(false);
+    setNativeConfirmError(null);
+  }, [nativeConfirmKey]);
   const maxReachableIndex = visibleStepIndex(stepNumbers, maxReachable);
 
   // 后端类型列表加载后若当前 typeId 不在列表中，回落到第一个可用类型
@@ -455,6 +481,10 @@ export function GameDeployPage({
     const internal = stepNumbers[visibleIndex];
     if (internal === undefined || visibleIndex > maxReachableIndex) {
       return;
+    }
+    // 从后续步骤返回类型/环境入口，视为重新选择部署方式：清除原生确认并按默认方式检测
+    if (step > internal && internal <= (boundTarget ? 0 : 1)) {
+      nodeData.resetNative();
     }
     setStep(internal as DeployWizardStep);
   };
@@ -679,7 +709,9 @@ export function GameDeployPage({
         options={nodeData.options}
         steamSupported={steamSupported}
         typesLoading={typesLoading}
+        runtime={nodeData.runtime}
         onReload={nodeData.reloadCatalogAndOptions}
+        onResetRuntime={nodeData.resetNative}
         onNavigate={onNavigate}
         onOpenEnvironment={onOpenEnvironment}
         onNotice={showNotice}
@@ -687,6 +719,86 @@ export function GameDeployPage({
         onBeforeSubmit={() => verifyProbeContext(selectedNode.id)}
       />
     );
+
+  const cancelNativeConfirm = () => {
+    if (nativeConfirmBusy) {
+      return;
+    }
+    nativeConfirmScopeRef.current = '';
+    setNativeConfirmOpen(false);
+    setNativeConfirmError(null);
+  };
+
+  /** 返回环境/类型步骤即退出本次原生确认，便于 Docker 可用后重走默认流程 */
+  const handleReturnToEnvironment = () => {
+    nodeData.resetNative();
+    setStep(boundTarget ? 0 : 1);
+  };
+
+  const openNativeConfirm = () => {
+    nativeConfirmScopeRef.current = `${contextKey}|${activeNodeId}`;
+    setNativeConfirmError(null);
+    setNativeConfirmOpen(true);
+  };
+
+  /** Steam 节点步骤的唯一前进入口：先处理原生回落确认，环境未就绪时不允许越级 */
+  const advanceFromSteamNodeStep = () => {
+    if (nativeConfirmRequired) {
+      openNativeConfirm();
+      return;
+    }
+    if (!catalogReady) {
+      return;
+    }
+    setStep(2);
+  };
+
+  const confirmNativeAndContinue = async () => {
+    if (nativeConfirmBusy) {
+      return;
+    }
+    const expectedKey = `${contextKey}|${activeNodeId}`;
+    if (nativeConfirmScopeRef.current !== expectedKey) {
+      return;
+    }
+    setNativeConfirmBusy(true);
+    setNativeConfirmError(null);
+    const check = await nodeMode.verifyTargetContext(contextKey);
+    if (nativeConfirmScopeRef.current !== expectedKey) {
+      return;
+    }
+    if (!check.ok) {
+      setNativeConfirmBusy(false);
+      setNativeConfirmError(
+        check.reason ?? '核对当前节点模式与目标失败，本次没有复查原生环境，请刷新后重试。',
+      );
+      return;
+    }
+    const result = await nodeData.confirmNative();
+    if (nativeConfirmScopeRef.current !== expectedKey) {
+      return;
+    }
+    setNativeConfirmBusy(false);
+    if (result.ok) {
+      nativeConfirmScopeRef.current = '';
+      setNativeConfirmOpen(false);
+      if (result.catalog?.ready === true) {
+        setStep(2);
+      } else {
+        setNotice({
+          tone: 'info',
+          text: '已确认改用 Linux 原生运行，并已重新检查当前节点；请按环境检测提示完成 SteamCMD 安装、配置或探测后再继续。',
+        });
+      }
+      return;
+    }
+    if (result.stale) {
+      nativeConfirmScopeRef.current = '';
+      setNativeConfirmOpen(false);
+      return;
+    }
+    setNativeConfirmError(result.error ?? '原生环境复查失败，本次未切换运行方式。');
+  };
 
   return (
     <div className={pageStyles.page}>
@@ -835,11 +947,13 @@ export function GameDeployPage({
               : undefined
           }
           readyHint={
-            isBedrock
-              ? 'Minecraft Bedrock 环境已就绪，可继续填写稳定版、目录与设置'
-              : isMinecraft
-                ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
-                : '目标环境已就绪，可继续选择 Steam 账户'
+            nativeConfirmRequired
+              ? '检测到 Linux Docker 环境告警，可继续；下一步需确认改用原生运行并复查环境'
+              : isBedrock
+                ? 'Minecraft Bedrock 环境已就绪，可继续填写稳定版、目录与设置'
+                : isMinecraft
+                  ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
+                  : '目标环境已就绪，可继续选择 Steam 账户'
           }
           blockedHint={
             isBedrock
@@ -852,7 +966,15 @@ export function GameDeployPage({
           targetNode={boundNode}
           targetBlockers={targetBlockers}
           boundEnvironment={isNonSteam ? activeEnvironmentPanel : steamNodeWorkspace}
-          onNext={() => setStep(boundTarget ? (isNonSteam ? 3 : 2) : 1)}
+          onNext={() => {
+            if (!boundTarget) {
+              setStep(1);
+            } else if (isNonSteam) {
+              setStep(3);
+            } else {
+              advanceFromSteamNodeStep();
+            }
+          }}
         />
       ) : null}
 
@@ -866,8 +988,17 @@ export function GameDeployPage({
           canNext={canNextFromNode}
           onSelectNode={handleSwitchNode}
           onReloadNodes={() => nodesResource.reload()}
-          onBack={() => setStep(0)}
-          onNext={() => setStep(isNonSteam ? 3 : 2)}
+          onBack={() => {
+            nodeData.resetNative();
+            setStep(0);
+          }}
+          onNext={() => {
+            if (isNonSteam) {
+              setStep(3);
+            } else {
+              advanceFromSteamNodeStep();
+            }
+          }}
           environment={isNonSteam ? activeEnvironmentPanel : undefined}
           subtitle={
             isBedrock
@@ -885,11 +1016,13 @@ export function GameDeployPage({
                 : '下一步：选择 Steam 账户'
           }
           readyHint={
-            isBedrock
-              ? 'Minecraft Bedrock 环境已就绪，可继续填写稳定版、目录与设置'
-              : isMinecraft
-                ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
-                : '环境检测已就绪，可继续选择 Steam 账户'
+            nativeConfirmRequired
+              ? '检测到 Linux Docker 环境告警，可继续；下一步需确认改用原生运行并复查环境'
+              : isBedrock
+                ? 'Minecraft Bedrock 环境已就绪，可继续填写稳定版、目录与设置'
+                : isMinecraft
+                  ? 'Minecraft 环境已就绪，可继续填写服务器与目录'
+                  : '环境检测已就绪，可继续选择 Steam 账户'
           }
           blockedHint={
             isBedrock
@@ -904,6 +1037,8 @@ export function GameDeployPage({
           options={nodeData.options}
           steamSupported={steamSupported}
           typesLoading={typesLoading}
+          runtime={nodeData.runtime}
+          onResetRuntime={nodeData.resetNative}
           onReloadCatalog={nodeData.reloadCatalogAndOptions}
           onNavigate={onNavigate}
           onOpenEnvironment={onOpenEnvironment}
@@ -917,6 +1052,7 @@ export function GameDeployPage({
         <DeployStepAccount
           node={selectedNode}
           catalog={nodeData.catalog}
+          runtime={nodeData.runtime}
           accounts={nodeData.accounts}
           accountsPhase={nodeData.accountsPhase}
           accountsError={nodeData.accountsError}
@@ -934,7 +1070,7 @@ export function GameDeployPage({
           onNotice={showNotice}
           stepText={`第 ${visibleStepIndex(stepNumbers, 2) + 1} 步 / 共 ${stepNumbers.length} 步`}
           backLabel={boundTarget ? '上一步：类型与环境检测' : undefined}
-          onBack={() => setStep(boundTarget ? 0 : 1)}
+          onBack={handleReturnToEnvironment}
           onNext={() => setStep(3)}
         />
       ) : null}
@@ -943,6 +1079,7 @@ export function GameDeployPage({
         <DeployStepGames
           node={selectedNode}
           catalog={nodeData.catalog}
+          runtime={nodeData.runtime}
           catalogPhase={nodeData.catalogPhase}
           catalogError={nodeData.catalogError}
           options={nodeData.options}
@@ -956,6 +1093,9 @@ export function GameDeployPage({
           onJumpStep={(target) => {
             const internal = boundTarget && target === 1 ? 0 : target;
             if (visibleStepIndex(stepNumbers, internal) <= maxReachableIndex) {
+              if (step > internal && internal <= (boundTarget ? 0 : 1)) {
+                nodeData.resetNative();
+              }
               setStep(internal as DeployWizardStep);
             }
           }}
@@ -1112,6 +1252,16 @@ export function GameDeployPage({
           </p>
         ) : null}
       </section>
+
+      <NativeFallbackDialog
+        visible={nativeConfirmOpen}
+        nodeName={selectedNode?.name ?? ''}
+        warnings={nodeData.catalog?.warnings ?? []}
+        busy={nativeConfirmBusy}
+        error={nativeConfirmError}
+        onCancel={cancelNativeConfirm}
+        onConfirm={() => void confirmNativeAndContinue()}
+      />
     </div>
   );
 }

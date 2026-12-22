@@ -78,8 +78,16 @@ func (c Caps) DeclaresJavaUninstall() bool {
 		property(c.actions[Java][probe].GetOutputSchema().AsMap(), "ready")["type"] == "boolean"
 }
 
+const SteamRuntimeNative = "native"
+
+func (c Caps) declaresSteamNative() bool {
+	runtime := property(c.environmentSchema(Steam, "environment.get"), "runtime")
+	return c.OS == "linux" && c.SupportsAction(Steam, "environment.get", false) &&
+		runtime["type"] == "string" && advertisedEnum(runtime, SteamRuntimeNative)
+}
+
 func (c Caps) DeclaresSteamcmdInstall() bool {
-	return c.OS == "windows" && (c.Architecture == "x86_64" || c.Architecture == "amd64") &&
+	return (c.OS == "windows" || c.SteamNative) && (c.Architecture == "x86_64" || c.Architecture == "amd64") &&
 		c.SupportsAction(Steam, "environment.get", false) && c.SupportsAction(Steam, SteamcmdInstallSubmit, false) && c.SupportsAction(Steam, steamcmdInstall, true)
 }
 

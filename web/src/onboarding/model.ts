@@ -1006,7 +1006,7 @@ export function deriveInstallableEnvironments(input: {
         statusDetail:
           firstBlocker !== undefined && firstBlocker !== ''
             ? firstBlocker
-            : '请先在节点管理的 steam.deployment 插件配置中填写 SteamCMD 目录后再重新检测。',
+            : '请先在环境管理安装受管 SteamCMD，或按节点预检提示补齐 steam.deployment 配置后再重新检测。',
       });
     }
   }

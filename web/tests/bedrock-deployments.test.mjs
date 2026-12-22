@@ -268,7 +268,7 @@ test('单/多节点步骤：Bedrock 复用无 Steam 账户的三步骨架，路�
   assert.match(page, /const isNonSteam = isMinecraft \|\| isBedrock;/);
   assert.match(page, /const stepNumbers = isNonSteam \? minecraftWizardSteps\(boundTarget\)/);
   assert.match(page, /const steamEnabled = !isMinecraft && !isBedrock;/);
-  assert.match(page, /useNodeDeployData\(activeNodeId, catalogSignal, steamEnabled\)/);
+  assert.match(page, /useNodeDeployData\(activeNodeId, catalogSignal, steamEnabled, contextKey\)/);
   assert.match(page, /useMinecraftEnvironment\(isMinecraft \? activeNodeId : ''\)/);
   assert.match(page, /useBedrockEnvironment\(isBedrock \? activeNodeId : ''\)/);
   assert.match(page, /key=\{`bedrock:\$\{selectedNode\.id\}`\}/);

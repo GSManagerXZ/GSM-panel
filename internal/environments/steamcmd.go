@@ -30,8 +30,8 @@ type steamcmdView struct {
 
 func readSteamcmd(ctx context.Context, wire *instancewire.Service, n store.Node, caps instancewire.Caps) steamcmdView {
 	view := steamcmdView{State: "unavailable"}
-	if caps.OS != "windows" || !isX64(caps.Architecture) {
-		view.Reason = "仅 Windows x86_64 节点支持安装受管 SteamCMD"
+	if (caps.OS != "windows" && caps.OS != "linux") || !isX64(caps.Architecture) {
+		view.Reason = "仅 Windows 和 Linux x86_64 节点支持安装受管 SteamCMD"
 		return view
 	}
 	if !caps.SupportsAction(instancewire.Steam, "environment.get", false) {
@@ -40,11 +40,18 @@ func readSteamcmd(ctx context.Context, wire *instancewire.Service, n store.Node,
 		return view
 	}
 	view.input = map[string]any{}
-	if n.SteamCMDDirectory != "" {
+	if caps.OS == "linux" {
+		if !caps.SteamNative {
+			view.Reason = "当前 Steam 游戏部署插件不支持 Linux 原生 SteamCMD，请更新插件后刷新"
+			view.Actions.Install.Reason = view.Reason
+			return view
+		}
+		view.input["runtime"] = instancewire.SteamRuntimeNative
+	} else if n.SteamCMDDirectory != "" {
 		view.input["steamcmdDirectory"] = n.SteamCMDDirectory
 	}
 	report, err := wire.Call(ctx, n.ID, instancewire.Steam, "environment.get", uuid.NewString(), view.input)
-	if err != nil || report["platform"] != "windows" {
+	if err != nil || report["platform"] != caps.OS {
 		view.readFailed = err != nil
 		view.Reason = "无法核实目标节点的 SteamCMD，请检查连接或 Steam 游戏部署插件后刷新"
 		view.Actions.Install.Reason = view.Reason

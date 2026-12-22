@@ -52,6 +52,8 @@ import styles from './deployments.module.css';
 export interface DeployStepGamesProps {
   node: NodeRecord;
   catalog?: SteamDeploymentCatalog;
+  /** 仅 Linux 已确认原生运行后为 native；部署与分支查询显式携带 */
+  runtime?: 'native';
   catalogPhase: NodeResourcePhase;
   catalogError?: string;
   options?: InstanceNodeOptions;
@@ -81,6 +83,7 @@ export interface DeployStepGamesProps {
 export function DeployStepGames({
   node,
   catalog,
+  runtime,
   catalogPhase,
   catalogError,
   options,
@@ -166,6 +169,11 @@ export function DeployStepGames({
             {targetBound ? (
               <Tag size="small" type="ghost" color="grey">
                 自动绑定
+              </Tag>
+            ) : null}
+            {runtime === 'native' ? (
+              <Tag size="small" type="light" color="blue">
+                Linux 原生
               </Tag>
             ) : null}
             <Tag size="small" type="light" color={ready ? 'green' : 'amber'}>
@@ -460,6 +468,7 @@ export function DeployStepGames({
           node={node}
           catalog={catalog}
           game={deployGame}
+          runtime={runtime}
           accounts={accounts}
           options={options}
           suggestion={directorySuggestion}

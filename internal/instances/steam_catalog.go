@@ -16,45 +16,56 @@ import (
 )
 
 const (
-	steamImage      = instancewire.SteamImage
-	steamRunNonRoot = "/usr/local/bin/gsm-run-game"
-	steamRootLayout = "root"
-	steamGameDir    = "/data/server"
-	steamRootUpdate = "节点不支持将 Steam 服务端安装到实例目录本身，请升级 Steam 部署与 Docker 实例插件后重试"
+	steamImage          = instancewire.SteamImage
+	steamRunNonRoot     = "/usr/local/bin/gsm-run-game"
+	steamRootLayout     = "root"
+	steamGameDir        = "/data/server"
+	steamRootUpdate     = "节点不支持将 Steam 服务端安装到实例目录本身，请升级 Steam 部署与 Docker 实例插件后重试"
+	steamDocker         = "docker"
+	steamNative         = instancewire.SteamRuntimeNative
+	steamInstanceNative = "instanceNative"
+	steamNativeNotice   = "不使用 Docker 时，需要自行补齐对应游戏的运行库，否则游戏可能启动失败。"
 )
 
 type SteamCatalog struct {
-	NodeID                  string              `json:"nodeId"`
-	Platform                string              `json:"platform"`
-	Architecture            string              `json:"architecture"`
-	BasePath                string              `json:"basePath"`
-	Ready                   bool                `json:"ready"`
-	ProbeRequired           bool                `json:"probeRequired"`
-	SteamCMDDirectory       *string             `json:"steamcmdDirectory,omitempty"`
-	DisableSelfUpdate       *bool               `json:"disableSteamcmdSelfUpdate,omitempty"`
-	SupportsBetaBranch      bool                `json:"supportsBetaBranch"`
-	BranchUnavailableReason string              `json:"branchUnavailableReason,omitempty"`
-	SupportsBranchLookup    bool                `json:"supportsBranchLookup"`
-	PullCommand             string              `json:"pullCommand,omitempty"`
-	CatalogSHA256           string              `json:"catalogSha256,omitempty"`
-	Blockers                []map[string]string `json:"blockers"`
-	Games                   []map[string]any    `json:"games"`
-	HasMoreGames            bool                `json:"hasMoreGames,omitempty"`
-	node                    store.Node
-	caps                    instancewire.Caps
-	rootLayout              bool
-	steamcmdConfigToken     string
+	NodeID                     string              `json:"nodeId"`
+	Platform                   string              `json:"platform"`
+	Architecture               string              `json:"architecture"`
+	BasePath                   string              `json:"basePath"`
+	Runtime                    string              `json:"runtime,omitempty"`
+	NativeConfirmationRequired bool                `json:"nativeConfirmationRequired,omitempty"`
+	Ready                      bool                `json:"ready"`
+	ProbeRequired              bool                `json:"probeRequired"`
+	SteamCMDDirectory          *string             `json:"steamcmdDirectory,omitempty"`
+	DisableSelfUpdate          *bool               `json:"disableSteamcmdSelfUpdate,omitempty"`
+	SupportsBetaBranch         bool                `json:"supportsBetaBranch"`
+	BranchUnavailableReason    string              `json:"branchUnavailableReason,omitempty"`
+	SupportsBranchLookup       bool                `json:"supportsBranchLookup"`
+	CatalogSHA256              string              `json:"catalogSha256,omitempty"`
+	Blockers                   []map[string]string `json:"blockers"`
+	Warnings                   []map[string]string `json:"warnings,omitempty"`
+	Games                      []map[string]any    `json:"games"`
+	HasMoreGames               bool                `json:"hasMoreGames,omitempty"`
+	node                       store.Node
+	caps                       instancewire.Caps
+	rootLayout                 bool
+	steamcmdConfigToken        string
 }
 
 const (
-	steamToolDirectory     = "请在目标 Windows 节点的「插件 → Steam 游戏部署 → 配置」填写 SteamCMD 安装目录"
-	steamToolMissing       = "目标 Windows 节点未检测到 SteamCMD，请前往该节点的「环境管理」安装后重新检测"
-	steamToolInvalid       = "未能核实 SteamCMD，请检查目标节点插件配置中的安装目录、steamcmd.exe 和执行权限后重试"
-	steamToolNotInit       = "SteamCMD 尚未完成首次初始化；请先初始化安装目录，或明确关闭「禁用 SteamCMD 自身更新」后重试"
-	steamToolHelperOld     = "目标节点的 Docker 实例插件不支持禁用 SteamCMD 自身更新；请升级该插件后重试"
-	steamToolConfigChanged = "SteamCMD 插件配置已变化，未启动工具；请重新预检后发起新操作"
-	steamToolConfigClash   = "私有 SteamCMD 目录已有无法确认归属的 steam.cfg，原配置已保留；请核对后重试"
+	steamToolDirectory      = "请在目标 Windows 节点的「插件 → Steam 游戏部署 → 配置」填写 SteamCMD 安装目录"
+	steamToolMissing        = "目标 Windows 节点未检测到 SteamCMD，请前往该节点的「环境管理」安装后重新检测"
+	steamToolInvalid        = "未能核实 SteamCMD，请检查目标节点插件配置中的安装目录、steamcmd.exe 和执行权限后重试"
+	steamLinuxToolDirectory = "请在目标 Linux 节点的「插件 → Steam 游戏部署 → 配置」填写 SteamCMD 安装绝对目录"
+	steamLinuxToolMissing   = "目标 Linux 节点未检测到 SteamCMD，请前往该节点的「环境管理」安装，或配置手工安装目录后重新检测"
+	steamLinuxToolInvalid   = "未能核实 Linux SteamCMD，请检查插件配置中的目录、steamcmd.sh 及执行权限后重试"
+	steamToolNotInit        = "SteamCMD 尚未完成首次初始化；请先初始化安装目录，或明确关闭「禁用 SteamCMD 自身更新」后重试"
+	steamToolHelperOld      = "目标节点的 Docker 实例插件不支持禁用 SteamCMD 自身更新；请升级该插件后重试"
+	steamToolConfigChanged  = "SteamCMD 插件配置已变化，未启动工具；请重新预检后发起新操作"
+	steamToolConfigClash    = "私有 SteamCMD 目录已有无法确认归属的 steam.cfg，原配置已保留；请核对后重试"
 )
+
+func (c SteamCatalog) native() bool { return c.Platform == "windows" || c.Runtime == steamNative }
 
 func steamHasImage(images []string, ref string) bool {
 	short := strings.TrimPrefix(ref, "docker.io/")
@@ -68,6 +79,9 @@ func (c SteamCatalog) environment() map[string]any {
 	if c.Platform == "windows" && catalogAbsolute(c.Platform, c.node.SteamCMDDirectory) {
 		environment["steamcmdDirectory"] = c.node.SteamCMDDirectory
 	}
+	if c.Platform == "linux" && c.native() {
+		environment["runtime"] = steamNative
+	}
 	if c.steamcmdConfigToken != "" {
 		environment["expectedSteamcmdConfigToken"] = c.steamcmdConfigToken
 	}
@@ -76,7 +90,7 @@ func (c SteamCatalog) environment() map[string]any {
 
 // 配置只由节点解释；旧节点没有策略字段时只沿用旧路径，不推断禁更状态。
 func (c *SteamCatalog) readToolSettings(env map[string]any) (code, message string) {
-	if c.Platform == "windows" {
+	if c.native() {
 		if dir, ok := env["steamcmdDirectory"].(string); ok {
 			c.SteamCMDDirectory = &dir
 		}
@@ -94,11 +108,17 @@ func (c *SteamCatalog) readToolSettings(env map[string]any) (code, message strin
 		if c.Platform == "windows" {
 			return "steamcmdMissing", steamToolMissing
 		}
+		if c.native() {
+			return "steamcmdMissing", steamLinuxToolMissing
+		}
 	case "selfUpdateUnsupported":
 		return "steamcmdSelfUpdateUnsupported", steamToolHelperOld
 	case "notInitialized":
 		return "steamcmdNotInitialized", steamToolNotInit
 	case "directoryInvalid":
+		if c.Platform == "linux" && c.native() {
+			return "steamcmdInvalid", steamLinuxToolInvalid
+		}
 		return "steamcmdInvalid", steamToolInvalid
 	}
 	if c.Platform == "windows" {
@@ -111,11 +131,13 @@ func (c *SteamCatalog) readToolSettings(env map[string]any) (code, message strin
 		if !catalogAbsolute(c.Platform, dir) {
 			return "steamcmdDirectory", steamToolDirectory
 		}
+	} else if c.native() && (c.SteamCMDDirectory == nil || !catalogAbsolute(c.Platform, *c.SteamCMDDirectory)) {
+		return "steamcmdDirectory", steamLinuxToolDirectory
 	}
 	return "", ""
 }
 
-func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (SteamCatalog, error) {
+func (s *Service) steamEnvironment(ctx context.Context, a Actor, node, runtime string) (SteamCatalog, error) {
 	c := SteamCatalog{NodeID: node, Blockers: []map[string]string{}, Games: []map[string]any{}}
 	if err := a.check(true); err != nil {
 		return c, err
@@ -155,16 +177,40 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 	if c.caps.SteamProblem != "" {
 		return block("steamPlugin", c.caps.SteamProblem)
 	}
-	if c.Platform == "linux" {
-		if !c.caps.ByMode["docker"].WorkingDir {
-			return block("docker", "未确认 Docker Engine、工作目录及本地镜像列表可用，请检查 Docker 插件")
+	if c.Platform == "windows" {
+		if runtime == steamNative {
+			return c, catalogInvalid("仅 Linux 节点可显式选择宿主 SteamCMD；Windows 直接使用既有原生流程")
 		}
-		if !steamHasImage(c.caps.Images, steamImage) {
-			c.PullCommand = "docker pull " + steamImage
-			return block("imageMissing", "目标节点缺少指定镜像，请前往该节点的「环境管理」安装或核验后重新检测")
+		c.Runtime = steamNative
+	} else if runtime == steamNative || runtime == steamInstanceNative {
+		c.Runtime = steamNative
+		if !c.caps.SteamNative {
+			return block("steamNativeUnsupported", "当前节点的 Steam 游戏部署插件不支持 Linux 原生部署，请更新插件后重新检测")
+		}
+	} else {
+		c.Runtime = steamDocker
+		var code, message string
+		switch {
+		case !c.caps.ByMode[steamDocker].WorkingDir:
+			code, message = "docker", "未检测到可用的 Docker 游戏容器环境。"
+		case !steamHasImage(c.caps.Images, steamImage):
+			code, message = "imageMissing", "目标节点缺少 Steam Games 镜像；可前往该节点的「环境管理」安装或核验。"
+		}
+		if code != "" {
+			if runtime == steamDocker {
+				return block(code, message+" 此实例仍需使用原 Docker 环境，恢复后重试。")
+			}
+			c.Runtime = ""
+			c.NativeConfirmationRequired = true
+			c.Warnings = append(c.Warnings, map[string]string{"code": code, "message": message + " 可继续检查原生部署环境。"})
+			return c, a.check(true)
 		}
 	}
-	if !c.caps.SteamCreate {
+	canCreate := c.caps.SteamCreate
+	if c.Platform == "linux" && c.native() {
+		canCreate = c.caps.NativeCreate
+	}
+	if !canCreate {
 		return block("createId", "节点实例提供方不支持指定创建编号，请更新相应的实例插件后重试")
 	}
 	if err := a.check(true); err != nil {
@@ -184,26 +230,29 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node string) (S
 			}
 			return block("steamcmdInvalid", steamToolInvalid)
 		}
+		if c.native() {
+			return block("steamcmdInvalid", steamLinuxToolInvalid)
+		}
 		return block("environment", "节点无法确认 Linux 本地镜像和部署环境，请检查插件依赖及镜像架构")
 	}
 	if code, message := c.readToolSettings(env); code != "" {
 		return block(code, message)
 	}
-	if c.Platform == "windows" {
+	if c.native() {
 		if _, ok := c.caps.ByMode["pty"]; !ok {
 			return block("native", "节点未确认原生 PTY 和 Runner 就绪，请检查原生进程插件")
 		}
-		if env["probeRequired"] == true {
-			c.ProbeRequired = true
-			return block("probeRequired", "SteamCMD 需要执行探测；请提交探测并等待原任务完成")
-		}
 	}
-	if env["ready"] != true || c.Platform == "linux" && catalogString(env, "imageId") == "" {
+	if c.native() && env["probeRequired"] == true {
+		c.ProbeRequired = true
+		return block("probeRequired", "SteamCMD 需要执行探测；请提交探测并等待原任务完成")
+	}
+	if env["ready"] != true || !c.native() && catalogString(env, "imageId") == "" {
 		return block("environment", "SteamCMD 环境尚未就绪，请检查节点工具或镜像版本后重试")
 	}
-	c.SupportsBetaBranch = c.caps.SteamBranch && (c.Platform == "windows" || env["betaBranch"] == true)
-	c.rootLayout = c.Platform == "linux" && env["rootLayout"] == true
-	c.SupportsBranchLookup = c.caps.SteamBranchesQuery && (c.Platform == "windows" || env["inspectAppInfo"] == true)
+	c.SupportsBetaBranch = c.caps.SteamBranch && (c.native() || env["betaBranch"] == true)
+	c.rootLayout = !c.native() && env["rootLayout"] == true
+	c.SupportsBranchLookup = c.caps.SteamBranchesQuery && (c.native() || env["inspectAppInfo"] == true)
 	if !c.SupportsBetaBranch {
 		if !c.caps.SteamBranch {
 			c.BranchUnavailableReason = "当前节点 steam.deployment 插件版本较低（需 >= 0.1.8），更新后即可选择 Steam 分支。"
@@ -220,18 +269,25 @@ func steamLegacyDirectoryMissing(err error) bool {
 }
 
 func (s *Service) SteamCatalog(ctx context.Context, a Actor, node, search string) (SteamCatalog, error) {
+	return s.SteamCatalogForRuntime(ctx, a, node, search, "")
+}
+
+func (s *Service) SteamCatalogForRuntime(ctx context.Context, a Actor, node, search, runtime string) (SteamCatalog, error) {
 	if err := a.check(true); err != nil {
 		return SteamCatalog{}, err
+	}
+	if runtime != "" && runtime != steamNative {
+		return SteamCatalog{}, catalogInvalid("Steam 环境仅支持显式选择 Linux 原生部署")
 	}
 	search = strings.ToLower(strings.TrimSpace(search))
 	if utf8.RuneCountInString(search) > 100 || strings.ContainsFunc(search, unicode.IsControl) {
 		return SteamCatalog{}, catalogInvalid("Steam 游戏搜索须为最多 100 个字符的游戏名、游戏编号或 AppID")
 	}
-	c, err := s.steamEnvironment(ctx, a, node)
+	c, err := s.steamEnvironment(ctx, a, node, runtime)
 	if err != nil || !c.Ready {
 		return c, err
 	}
-	if c.Platform == "linux" && !c.rootLayout {
+	if !c.native() && !c.rootLayout {
 		c.Ready = false
 		c.Blockers = append(c.Blockers, map[string]string{"code": "steamRootLayout", "message": steamRootUpdate})
 		return c, nil
@@ -250,7 +306,7 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node, search string
 		} else {
 			sampleDir = c.node.SteamCMDDirectory
 		}
-	} else {
+	} else if !c.native() {
 		mode, err := s.db.PanelNodeMode(ctx)
 		if err != nil {
 			return c, err
@@ -273,8 +329,9 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node, search string
 		if !ok {
 			continue
 		}
+		p = c.steamLaunchPreset(p)
 		fallback := p.Program == ""
-		p = steamDefaultLaunchPreset(p)
+		p = steamDefaultLaunchPreset(p, c.Platform)
 		warning := g.LaunchWarnings[c.Platform]
 		if fallback {
 			warning = strings.TrimSpace("没有游戏启动预设，仍可部署；默认启动只进入命令行。可在部署时填写实际启动命令，或之后在「编辑实例」中修改。使用命令行默认值时，请只把实例分配给可信用户。 " + warning)
@@ -295,7 +352,7 @@ func (s *Service) SteamCatalog(ctx context.Context, a Actor, node, search string
 		} else if instancewire.ValidateConfig(p.ProcessType, steamConfig(c, g, p, sampleDir, ""), c.caps) != nil {
 			continue
 		}
-		if c.Platform == "linux" && g.LinuxNonRoot {
+		if c.Platform == "linux" && !c.native() && g.LinuxNonRoot {
 			warning = strings.TrimSpace(warning + " 游戏以非 root 启动，请确认节点已导入含降权启动器的新版 steam-games-latest 镜像；游戏工作目录和 HOME 均在宿主机持久挂载内。")
 		}
 		item["launchWarning"] = strings.TrimSpace(warning + " 未做实际游戏运行测试，请核对启动参数与运行依赖。")
@@ -348,10 +405,10 @@ func steamDefaultNetwork(panelMode string, modes []string) string {
 }
 
 func steamConfig(c SteamCatalog, g market.Game, p market.Preset, dir, network string) map[string]any {
-	if c.Platform == "windows" {
+	if c.native() {
 		program := p.Program
-		if strings.HasPrefix(program, `.\`) {
-			program = catalogJoin("windows", dir, program[2:])
+		if c.Platform == "windows" && strings.HasPrefix(program, `.\`) || c.Platform == "linux" && strings.HasPrefix(program, "./") {
+			program = catalogJoin(c.Platform, dir, program[2:])
 		}
 		return map[string]any{"mode": "pty", "program": program, "args": p.Args, "cwd": dir, "recordLogs": true}
 	}

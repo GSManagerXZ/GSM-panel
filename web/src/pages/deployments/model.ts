@@ -163,6 +163,57 @@ export function steamcmdMissingOf(catalog: SteamDeploymentCatalog | undefined): 
   );
 }
 
+/** 警告项与阻塞项同形：保留稳定码与原文说明，不作为下一步阻塞条件 */
+export function catalogWarningViews(catalog: SteamDeploymentCatalog | undefined): CatalogBlockerView[] {
+  return catalogBlockerViews(catalog?.warnings);
+}
+
+/** 只按目标节点已核实的平台判断 Linux；旧响应缺平台时才参考节点记录 */
+export function isLinuxSteamEnvironment(
+  catalog: SteamDeploymentCatalog | undefined,
+  nodeOs?: string,
+): boolean {
+  const platform = (catalog?.platform ?? '').trim().toLowerCase();
+  if (platform !== '') {
+    return platform === 'linux';
+  }
+  return isLinuxOs(nodeOs);
+}
+
+/**
+ * 仅 Linux 且节点明确返回 runtime=native 时才向后续请求显式传 runtime。
+ * Windows 的 runtime=native 是默认语义，不发送该字段，避免改变既有 Windows 流程。
+ */
+export function explicitNativeRuntimeOf(
+  catalog: SteamDeploymentCatalog | undefined,
+  nodeOs?: string,
+): 'native' | undefined {
+  return catalog?.runtime === 'native' && isLinuxSteamEnvironment(catalog, nodeOs)
+    ? 'native'
+    : undefined;
+}
+
+/**
+ * Linux 缺少 Docker 游戏环境时只告警：允许下一步，但点击前必须确认并做原生复查。
+ * 只有 blockers 为空时才允许进入确认；任何真实阻塞项仍须先处理。
+ */
+export function nativeFallbackConfirmRequired(
+  catalog: SteamDeploymentCatalog | undefined,
+  runtime: string | undefined,
+  nodeOs?: string,
+): boolean {
+  if (catalog === undefined || catalog.ready === true || runtime === 'native') {
+    return false;
+  }
+  if (catalog.nativeConfirmationRequired !== true) {
+    return false;
+  }
+  if (!isLinuxSteamEnvironment(catalog, nodeOs)) {
+    return false;
+  }
+  return (catalog.blockers ?? []).length === 0;
+}
+
 /** 目录起点：未配置时明确写未配置，不回退到别的节点或浏览器本地路径 */
 export function basePathText(catalog: SteamDeploymentCatalog | undefined): string {
   if (catalog === undefined) {
@@ -752,6 +803,8 @@ export function validateDeploymentDirectory(directory: string, os: string | unde
 
 export interface DeploymentDraftInput {
   nodeId: string;
+  /** 仅 Linux 原生部署传递；省略沿用既有 Docker / Windows 行为 */
+  runtime?: 'native';
   game: Pick<
     SteamMarketGame,
     | 'marketGameId'
@@ -788,6 +841,9 @@ export interface DeploymentDraftInput {
 }
 
 export function validateDeploymentDraft(input: DeploymentDraftInput): string | undefined {
+  if (input.runtime === 'native' && !isLinuxOs(input.nodeOs)) {
+    return 'Linux 原生运行方式仅适用于 Linux 节点。';
+  }
   const nameError = deploymentNameError(input.name);
   if (nameError !== undefined) {
     return nameError;
@@ -861,6 +917,9 @@ export function buildDeploymentInput(
     directory,
     login,
   };
+  if (input.runtime === 'native') {
+    payload.runtime = 'native';
+  }
   // 改写后的非空命令显式提交；留空时省略字段，由后端按目标节点的默认命令处理
   const startCommand = input.startCommand.trim();
   if (startCommand !== '') {
@@ -901,6 +960,7 @@ export function buildDeploymentInput(
 export function deploymentFingerprint(payload: SteamDeploymentInput): string {
   return JSON.stringify([
     payload.nodeId,
+    payload.runtime ?? '',
     payload.marketGameId,
     payload.name,
     payload.directory,
@@ -925,6 +985,17 @@ export function maintenanceFingerprint(input: SteamMaintenanceInput): string {
     input.steamAccountId ?? '',
     input.branch ?? '',
   ]);
+}
+
+/**
+ * 实例维护对话框的公开分支查询：仅在已知实例为 Linux PTY 时显式传 runtime=native。
+ * 维护提交本体不传 runtime，由后端按实例原提供方推导。
+ */
+export function maintenanceExplicitNativeRuntime(
+  mode: string | undefined,
+  nodeOs: string | undefined,
+): 'native' | undefined {
+  return (mode ?? '').trim() === 'pty' && isLinuxOs(nodeOs) ? 'native' : undefined;
 }
 
 export interface OperationPhaseMeta extends DeployToneMeta {
@@ -1379,6 +1450,19 @@ export function environmentCheckView(
     };
   }
   const blockerCount = (catalog?.blockers ?? []).length;
+  const warnings = catalog?.warnings ?? [];
+  if (blockerCount === 0 && (catalog?.nativeConfirmationRequired === true || warnings.length > 0)) {
+    return {
+      status: 'notReady',
+      label: '有警告',
+      headline: '环境检测：有警告，可继续',
+      tone: 'amber',
+      description:
+        catalog?.nativeConfirmationRequired === true
+          ? '未找到可用的 Docker 或 Steam Games 镜像；仅作告警。可继续下一步，并在确认后复查 Linux 原生 SteamCMD 环境。'
+          : `检测到 ${warnings.length} 项环境提醒，不阻塞下一步；请留意下方说明。`,
+    };
+  }
   return {
     status: 'notReady',
     label: '未就绪',

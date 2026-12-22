@@ -38,7 +38,7 @@ export interface DeployStepTypeProps {
   boundEnvironment?: ReactNode;
 }
 
-const STEAM_FEATURES = ['SteamCMD 驱动', '支持匿名与绑定账号', 'Linux Docker · Windows PTY'];
+const STEAM_FEATURES = ['SteamCMD 驱动', '支持匿名与绑定账号', 'Linux Docker / 原生 · Windows PTY'];
 const MINECRAFT_FEATURES = ['原版 / Paper / Fabric / Forge', '原生 Runner · 不使用 Docker', '节点自带 Java'];
 const BEDROCK_FEATURES = ['官方当前稳定版', 'Windows / Linux x86_64', '默认 PTY · Linux 可选 Docker'];
 

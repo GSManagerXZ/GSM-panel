@@ -46,6 +46,7 @@ type Caps struct {
 	Architecture            string              `json:"-"`
 	SteamProblem            string              `json:"-"`
 	SteamCreate             bool                `json:"-"`
+	SteamNative             bool                `json:"-"`
 	SteamBranch             bool                `json:"-"`
 	SteamBranchesQuery      bool                `json:"-"`
 	MinecraftProblem        string              `json:"-"`
@@ -355,6 +356,7 @@ func declaredCapabilities(ctx context.Context, client *agentclient.Client) (Caps
 		c.OS = c.inventory.GetNodeTarget().GetOs()
 		c.Architecture = c.inventory.GetNodeTarget().GetArch()
 	}
+	c.SteamNative = c.declaresSteamNative()
 	return c, streams, nil
 }
 
