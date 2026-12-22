@@ -34,6 +34,8 @@ type OperationView struct {
 	Steps               []OperationStepView `json:"steps"`
 	CanReconcileEdit    bool                `json:"canReconcileEdit,omitempty"`
 	EditReconcileResult string              `json:"editReconcileResult,omitempty"`
+	CanCancel           bool                `json:"canCancel,omitempty"`
+	ClonedInstanceID    string              `json:"clonedInstanceId,omitempty"`
 }
 
 type OperationStepView struct {
@@ -72,6 +74,16 @@ type operationRecord struct {
 	CleanupRetryAt                                                *time.Time    `json:",omitempty"`
 	// 不能证明已派发的步骤可安全继续时，持久保留原清单与关联。
 	Frozen bool
+	// DeleteBatchID 关联批量删除批次；PowerBatchID 关联批量电源批次。
+	DeleteBatchID string `json:",omitempty"`
+	// ClonedInstanceID 是克隆操作正在创建的新面板实例编号。
+	ClonedInstanceID string `json:",omitempty"`
+	// ClonedVersion 是发布新实例时的面板版本；事件同步前据此复核并发修改。
+	ClonedVersion int64 `json:",omitempty"`
+	// ClonePlan 持久保存克隆的派发意图与目标参数；崩溃后只按原编号查证，不重发。
+	ClonePlan *clonePlan `json:",omitempty"`
+	// CancelRequested 表示已向节点发出协作取消请求，等待原任务回执。
+	CancelRequested bool `json:",omitempty"`
 }
 
 func operationID() string { return uuid.NewString() }
@@ -199,16 +211,31 @@ func (s *Service) Operation(ctx context.Context, a Actor, opID string) (Operatio
 func (op operationRecord) view(a Actor) OperationView {
 	v := op.OperationView
 	v.Status = op.visibleStatus()
+	v.ClonedInstanceID = op.ClonedInstanceID
 	if a.User.Role == "admin" {
 		i := op.editRecoveryStep()
 		v.CanReconcileEdit = op.Provider == instancewire.Native && i >= 0 && op.Steps[i].Status == opReview
+		v.CanCancel = op.cloneCanCancel()
 		return v
 	}
 	v.Steps = []OperationStepView{}
+	v.CanCancel = false
 	v.Message = map[string]string{
 		opPending: "等待派发", opRunning: "正在核对运行结果", opReview: "无法核实原操作；不会重新派发", opCompleted: "操作完成", opFailed: "操作未完成，请刷新实例状态",
 	}[v.Status]
 	return v
+}
+
+// cloneCanCancel 仅当克隆仍处于可协作取消的目录复制步骤且已取得原任务编号时为真。
+func (op operationRecord) cloneCanCancel() bool {
+	if op.Action != "clone" || !opLive(op.Status) || op.Frozen {
+		return false
+	}
+	i := nextStep(op)
+	if i != cloneStepCopy || op.Steps[i].TaskID == "" {
+		return false
+	}
+	return op.Steps[i].Status == opRunning || op.Steps[i].Status == opReview
 }
 
 func (op operationRecord) visibleStatus() string {
@@ -244,6 +271,8 @@ func (s *Service) operationAudit(ctx context.Context, op *operationRecord, resul
 		code, label = "expireInstance", "实例到期停机"
 	case "delete":
 		code, label = "deleteInstance", deletionAuditLabel(op, "删除实例")
+	case "clone":
+		code, label = "cloneInstance", cloneAuditLabel(op)
 	}
 	if code == "" {
 		return
@@ -267,10 +296,25 @@ func deletionAuditLabel(op *operationRecord, label string) string {
 	return label + "（手动）"
 }
 
+// cloneAuditLabel 在操作与收尾审计中固定给出源实例、目标目录与新实例编号。
+func cloneAuditLabel(op *operationRecord) string {
+	label := "克隆实例（手动）"
+	if op.ClonePlan != nil && op.ClonePlan.TargetPath != "" {
+		label += "，目标目录 " + op.ClonePlan.TargetPath
+	}
+	if op.ClonedInstanceID != "" {
+		label += "，新实例 " + op.ClonedInstanceID
+	}
+	return label
+}
+
 func (s *Service) writeLifecycleAudit(ctx context.Context, op *operationRecord, code, label, outcome string) {
 	target := op.NodeID + "/" + op.InstanceID + "/" + op.ID
 	if op.PowerBatchID != "" {
 		target += "/" + op.PowerBatchID
+	}
+	if op.DeleteBatchID != "" {
+		target += "/" + op.DeleteBatchID
 	}
 	s.record(ctx, Actor{User: store.User{ID: op.ActorID, Username: op.ActorName}, IP: op.ActorIP, SessionID: op.SessionID, Scheduled: op.ScheduleRunID != "", ViaMCP: op.ViaMCP}, code, label+"："+op.NodeName+" / "+op.Name, target, outcome)
 }

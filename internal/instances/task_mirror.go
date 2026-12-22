@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Service) syncOperationTask(ctx context.Context, op operationRecord) {
-	if s.db == nil || op.ID == "" || op.PowerBatchID != "" {
+	if s.db == nil || op.ID == "" || op.PowerBatchID != "" || op.DeleteBatchID != "" {
 		return
 	}
 	taskType, actionLabel := instanceOperationMeta(op)
@@ -76,6 +76,8 @@ func instanceOperationMeta(op operationRecord) (taskType, label string) {
 			label += "（到期自动）"
 		}
 		return "instance.delete", label
+	case "clone":
+		return "instance.clone", "克隆实例"
 	default:
 		return "", ""
 	}

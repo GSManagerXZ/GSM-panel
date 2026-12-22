@@ -149,8 +149,21 @@ func (s *Service) confirmation(a Actor, id, token string, consume bool) (deleteC
 }
 
 func deleteDigest(r Record, p instancewire.Snapshot, paths []DeletePath, bindings map[int]map[string]any) ([32]byte, error) {
-	b, err := json.Marshal([]any{r.ID, r.Provider, r.NodeID, r.RemoteID, r.Version, p.Revision, p.RunID, snapshotScope(p), r.MemberIDs, r.Directories, paths, bindings})
+	// p.State 纳入摘要：同一 runId 下 running → exited 也是必须重新预览的漂移。
+	b, err := json.Marshal([]any{r.ID, r.Provider, r.NodeID, r.RemoteID, r.Version, p.Revision, p.RunID, p.State, snapshotScope(p), r.MemberIDs, r.Directories, paths, bindings})
 	return sha256.Sum256(b), err
+}
+
+// deletionStateProblem 是删除共用的运行态校验：只有已停止或可归属的运行代次允许删除；
+// 启动中、停止中或未知状态在预览与确认阶段都直接拒绝。
+func deletionStateProblem(p instancewire.Snapshot) error {
+	if stoppedState(p.State) {
+		return nil
+	}
+	if p.State != "running" || p.RunID == "" {
+		return fmt.Errorf("%w：未确认原运行所有者或已停止，不能删除", ErrConflict)
+	}
+	return nil
 }
 
 func dockerDeleteAction(thorough bool) string {
@@ -176,8 +189,8 @@ func (s *Service) deletionPlan(a Actor, r Record, p instancewire.Snapshot, thoro
 	op.Bindings = make(map[int]map[string]any)
 	bindPower(&op, r, p)
 	if !stoppedState(p.State) {
-		if p.State != "running" || p.RunID == "" {
-			return op, fmt.Errorf("%w：未确认原运行所有者或已停止，不能删除", ErrConflict)
+		if err := deletionStateProblem(p); err != nil {
+			return op, err
 		}
 		addStep(&op, stopAction(r.Provider), "")
 	}

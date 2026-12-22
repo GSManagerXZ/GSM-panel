@@ -120,6 +120,24 @@ func (e AssistantTurnInputAction) Valid() bool {
 	}
 }
 
+// Defines values for CloneInstanceInputDirectoryView.
+const (
+	CloneInstanceInputDirectoryViewFile CloneInstanceInputDirectoryView = "file"
+	CloneInstanceInputDirectoryViewHost CloneInstanceInputDirectoryView = "host"
+)
+
+// Valid indicates whether the value is a known member of the CloneInstanceInputDirectoryView enum.
+func (e CloneInstanceInputDirectoryView) Valid() bool {
+	switch e {
+	case CloneInstanceInputDirectoryViewFile:
+		return true
+	case CloneInstanceInputDirectoryViewHost:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ComponentStatusStatus.
 const (
 	ComponentStatusStatusReady       ComponentStatusStatus = "ready"
@@ -2957,21 +2975,24 @@ func (e ListTasksParamsScope) Valid() bool {
 
 // Defines values for ReleaseTaskOperationJSONBodyKind.
 const (
-	ReleaseTaskOperationJSONBodyKindEnvironment        ReleaseTaskOperationJSONBodyKind = "environment"
-	ReleaseTaskOperationJSONBodyKindInstanceOp         ReleaseTaskOperationJSONBodyKind = "instance-op"
-	ReleaseTaskOperationJSONBodyKindInstancePowerBatch ReleaseTaskOperationJSONBodyKind = "instance-power-batch"
-	ReleaseTaskOperationJSONBodyKindMinecraft          ReleaseTaskOperationJSONBodyKind = "minecraft"
-	ReleaseTaskOperationJSONBodyKindMinecraftMod       ReleaseTaskOperationJSONBodyKind = "minecraft-mod"
-	ReleaseTaskOperationJSONBodyKindNodeUpgrade        ReleaseTaskOperationJSONBodyKind = "node-upgrade"
-	ReleaseTaskOperationJSONBodyKindReleaseUpgrade     ReleaseTaskOperationJSONBodyKind = "release-upgrade"
-	ReleaseTaskOperationJSONBodyKindScheduleRun        ReleaseTaskOperationJSONBodyKind = "schedule-run"
-	ReleaseTaskOperationJSONBodyKindSteam              ReleaseTaskOperationJSONBodyKind = "steam"
+	ReleaseTaskOperationJSONBodyKindEnvironment         ReleaseTaskOperationJSONBodyKind = "environment"
+	ReleaseTaskOperationJSONBodyKindInstanceDeleteBatch ReleaseTaskOperationJSONBodyKind = "instance-delete-batch"
+	ReleaseTaskOperationJSONBodyKindInstanceOp          ReleaseTaskOperationJSONBodyKind = "instance-op"
+	ReleaseTaskOperationJSONBodyKindInstancePowerBatch  ReleaseTaskOperationJSONBodyKind = "instance-power-batch"
+	ReleaseTaskOperationJSONBodyKindMinecraft           ReleaseTaskOperationJSONBodyKind = "minecraft"
+	ReleaseTaskOperationJSONBodyKindMinecraftMod        ReleaseTaskOperationJSONBodyKind = "minecraft-mod"
+	ReleaseTaskOperationJSONBodyKindNodeUpgrade         ReleaseTaskOperationJSONBodyKind = "node-upgrade"
+	ReleaseTaskOperationJSONBodyKindReleaseUpgrade      ReleaseTaskOperationJSONBodyKind = "release-upgrade"
+	ReleaseTaskOperationJSONBodyKindScheduleRun         ReleaseTaskOperationJSONBodyKind = "schedule-run"
+	ReleaseTaskOperationJSONBodyKindSteam               ReleaseTaskOperationJSONBodyKind = "steam"
 )
 
 // Valid indicates whether the value is a known member of the ReleaseTaskOperationJSONBodyKind enum.
 func (e ReleaseTaskOperationJSONBodyKind) Valid() bool {
 	switch e {
 	case ReleaseTaskOperationJSONBodyKindEnvironment:
+		return true
+	case ReleaseTaskOperationJSONBodyKindInstanceDeleteBatch:
 		return true
 	case ReleaseTaskOperationJSONBodyKindInstanceOp:
 		return true
@@ -3375,6 +3396,30 @@ type AuditSummary struct {
 	// Username 已认证的操作者用户名；匿名操作省略。
 	Username *string `json:"username,omitempty"`
 }
+
+// CloneInstanceInput defines model for CloneInstanceInput.
+type CloneInstanceInput struct {
+	// DirectoryGeneration file 视图时必填的授权代次，须与节点当前代次一致。
+	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
+
+	// DirectoryView 目标目录视角，省略为 host；file 视图必须配对 directoryGeneration。
+	DirectoryView *CloneInstanceInputDirectoryView `json:"directoryView,omitempty"`
+
+	// ExcludeMinecraftSaves 是否在克隆时排除源目录顶层 .gsm-mc-saves；省略为 true，显式 false 才完整复制。
+	ExcludeMinecraftSaves *bool `json:"excludeMinecraftSaves,omitempty"`
+
+	// Name 新实例名称，非空且不含控制字符。
+	Name string `json:"name"`
+
+	// RequestId 客户端生成的原操作 UUID；同一账号提交完全相同载荷只返回原回执，载荷变化则冲突。
+	RequestId string `json:"requestId"`
+
+	// WorkDir 克隆目标目录：目标节点的绝对路径，不能是授权根，也不得等于源目录、位于源目录内或与其他实例目录重叠。
+	WorkDir string `json:"workDir"`
+}
+
+// CloneInstanceInputDirectoryView 目标目录视角，省略为 host；file 视图必须配对 directoryGeneration。
+type CloneInstanceInputDirectoryView string
 
 // ComponentStatus defines model for ComponentStatus.
 type ComponentStatus struct {
@@ -3987,6 +4032,126 @@ type InstanceCreateInput struct {
 
 // InstanceCreateInputDirectoryView workDir 使用宿主路径还是节点文件视图路径。
 type InstanceCreateInputDirectoryView string
+
+// InstanceDeleteBatch defines model for InstanceDeleteBatch.
+type InstanceDeleteBatch struct {
+	// CreatedAt 批次创建时间。
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id 原批次请求 UUID。
+	Id string `json:"id"`
+
+	// Items 本批全部目标的逐项回执。
+	Items []InstanceDeleteBatchItem `json:"items"`
+
+	// Status 待执行、执行中、完成、失败或待核查。批次 failed 也可能包含成功项，待核查不表示可安全重试。
+	Status InstancePowerBatchStatus `json:"status"`
+
+	// Thorough 本批删除模式。
+	Thorough bool `json:"thorough"`
+
+	// UpdatedAt 批次最近更新时间。
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// InstanceDeleteBatchInput defines model for InstanceDeleteBatchInput.
+type InstanceDeleteBatchInput struct {
+	// RequestId 客户端生成的原批次 UUID；同一请求号幂等返回原批次，不重新派发。
+	RequestId string `json:"requestId"`
+
+	// Token 预览签发的短时确认令牌，绑定操作者与会话，仅可使用一次。
+	Token string `json:"token"`
+}
+
+// InstanceDeleteBatchItem defines model for InstanceDeleteBatchItem.
+type InstanceDeleteBatchItem struct {
+	// InstanceId 本批目标的面板实例编号。
+	InstanceId string `json:"instanceId"`
+
+	// Message 面板核对的逐实例结果，不包含节点任务或请求正文。
+	Message string `json:"message"`
+
+	// Name 受理时核实的实例名称。
+	Name string `json:"name"`
+
+	// OperationId 该实例的标准删除操作编号，可用 getInstanceOperation 按原编号查询。
+	OperationId string `json:"operationId"`
+
+	// Status 待执行、执行中、完成、失败或待核查。批次 failed 也可能包含成功项，待核查不表示可安全重试。
+	Status InstancePowerBatchStatus `json:"status"`
+}
+
+// InstanceDeleteBatchPreview defines model for InstanceDeleteBatchPreview.
+type InstanceDeleteBatchPreview struct {
+	// BlockedCount 阻塞实例数。
+	BlockedCount int `json:"blockedCount"`
+
+	// CanConfirm 仅当全部实例可删除时为 true。
+	CanConfirm bool `json:"canConfirm"`
+
+	// ExpiresAt 本确认令牌的过期时刻。
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Items 逐项范围与阻塞原因。
+	Items []InstanceDeleteBatchPreviewItem `json:"items"`
+
+	// NotBefore 允许确认的最早时刻，由服务端核对。
+	NotBefore time.Time `json:"notBefore"`
+
+	// ReadyCount 可删除实例数。
+	ReadyCount int `json:"readyCount"`
+
+	// Thorough 本次预览选择的删除模式。
+	Thorough bool `json:"thorough"`
+
+	// Token 全部就绪时签发的短时确认令牌；存在阻塞项时为空。
+	Token string `json:"token"`
+}
+
+// InstanceDeleteBatchPreviewInput defines model for InstanceDeleteBatchPreviewInput.
+type InstanceDeleteBatchPreviewInput struct {
+	// InstanceIds 面板实例 UUID，1 到 50 个互不重复；任一不存在整批拒绝。
+	InstanceIds []string `json:"instanceIds"`
+
+	// Thorough 是否彻底删除；必填，语义与单项删除一致。
+	Thorough bool `json:"thorough"`
+}
+
+// InstanceDeleteBatchPreviewItem defines model for InstanceDeleteBatchPreviewItem.
+type InstanceDeleteBatchPreviewItem struct {
+	// Blocked 该实例当前不能进入本批删除。
+	Blocked bool `json:"blocked"`
+
+	// DataScope 本次模式的数据范围说明。
+	DataScope string `json:"dataScope"`
+
+	// InstanceId 面板实例编号。
+	InstanceId string `json:"instanceId"`
+
+	// Mode 实例运行方式。
+	Mode string `json:"mode"`
+
+	// Name 核实的实例名称。
+	Name string `json:"name"`
+
+	// NodeId 目标节点编号。
+	NodeId string `json:"nodeId"`
+
+	// NodeName 目标节点名称。
+	NodeName string `json:"nodeName"`
+
+	// Paths 逐项区分清理与保留的实际范围；始终是数组，阻塞或无清理范围时为空数组。
+	Paths []InstanceDeletePath `json:"paths"`
+
+	// Reason 阻塞原因；可删除时为空。
+	Reason string `json:"reason"`
+
+	// State 节点核实的当前状态。
+	State string `json:"state"`
+
+	// WillStopFirst 删除前是否需要先停止原运行。
+	WillStopFirst bool `json:"willStopFirst"`
+}
 
 // InstanceDeleteInput defines model for InstanceDeleteInput.
 type InstanceDeleteInput struct {
@@ -4683,8 +4848,14 @@ type InstanceOperation struct {
 	// Action 原操作类型。
 	Action string `json:"action"`
 
+	// CanCancel 仅克隆操作处于可协作取消的目录复制阶段且已取得节点任务编号时为 true；前端与 MCP 可据此决定是否调用取消。
+	CanCancel *bool `json:"canCancel,omitempty"`
+
 	// CanReconcileEdit 超级管理可以核对这笔原生实例编辑；能否完成以节点实际能力及原保存核对回执为准。
 	CanReconcileEdit *bool `json:"canReconcileEdit,omitempty"`
+
+	// ClonedInstanceId 克隆操作创建的新面板实例编号；克隆受理即分配，完成后可用 getInstance 查询。
+	ClonedInstanceId *string `json:"clonedInstanceId,omitempty"`
 
 	// CreatedAt 创建操作时间。
 	CreatedAt time.Time `json:"createdAt"`
@@ -6411,6 +6582,9 @@ type NodeInstanceOptions struct {
 
 	// DirectoryBinding 能否核实目录标识与授权代次。
 	DirectoryBinding *bool `json:"directoryBinding,omitempty"`
+
+	// DirectoryClone 节点是否确认支持整目录克隆（file.manager >= 0.2.4 且文件执行器 cloneVersion >= 1）；克隆弹窗据此展示可用性。
+	DirectoryClone *bool `json:"directoryClone,omitempty"`
 
 	// DirectoryGeneration 仅 Linux 授权根核实成功时返回当前代次；根内路径输入和目录预览均须随请求原样提交。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
@@ -8653,6 +8827,12 @@ type ArchiveLocalGamePresetJSONRequestBody ArchiveLocalGamePresetJSONBody
 // CreateInstanceJSONRequestBody defines body for CreateInstance for application/json ContentType.
 type CreateInstanceJSONRequestBody = InstanceCreateInput
 
+// DeleteInstanceBatchJSONRequestBody defines body for DeleteInstanceBatch for application/json ContentType.
+type DeleteInstanceBatchJSONRequestBody = InstanceDeleteBatchInput
+
+// PreviewInstanceDeletionBatchJSONRequestBody defines body for PreviewInstanceDeletionBatch for application/json ContentType.
+type PreviewInstanceDeletionBatchJSONRequestBody = InstanceDeleteBatchPreviewInput
+
 // ActOnInstancePowerBatchJSONRequestBody defines body for ActOnInstancePowerBatch for application/json ContentType.
 type ActOnInstancePowerBatchJSONRequestBody = InstancePowerBatchInput
 
@@ -8661,6 +8841,9 @@ type EditInstanceJSONRequestBody = InstanceEditInput
 
 // SetInstanceAssignmentJSONRequestBody defines body for SetInstanceAssignment for application/json ContentType.
 type SetInstanceAssignmentJSONRequestBody = InstanceAssignmentInput
+
+// CloneInstanceJSONRequestBody defines body for CloneInstance for application/json ContentType.
+type CloneInstanceJSONRequestBody = CloneInstanceInput
 
 // SendInstanceConsoleCommandJSONRequestBody defines body for SendInstanceConsoleCommand for application/json ContentType.
 type SendInstanceConsoleCommandJSONRequestBody = InstanceConsoleInput
@@ -9315,6 +9498,18 @@ type ServerInterface interface {
 	// CreateInstance 创建已停止的实例
 	// (POST /api/v1/instances)
 	CreateInstance(c *gin.Context)
+	// DeleteInstanceBatch 确认批量删除实例
+	// (POST /api/v1/instances/delete-batch)
+	DeleteInstanceBatch(c *gin.Context)
+	// PreviewInstanceDeletionBatch 预览批量删除实例对象
+	// (POST /api/v1/instances/delete-batch/preview)
+	PreviewInstanceDeletionBatch(c *gin.Context)
+	// GetInstanceDeleteBatch 核对实例批量删除批次
+	// (GET /api/v1/instances/delete-batch/{requestId})
+	GetInstanceDeleteBatch(c *gin.Context, requestId string)
+	// CancelInstanceOperation 协作取消克隆的目录复制
+	// (POST /api/v1/instances/operations/{op}/cancel)
+	CancelInstanceOperation(c *gin.Context, op string)
 	// ActOnInstancePowerBatch 提交一批实例电源操作
 	// (POST /api/v1/instances/power)
 	ActOnInstancePowerBatch(c *gin.Context)
@@ -9327,6 +9522,9 @@ type ServerInterface interface {
 	// SetInstanceAssignment 保存实例分配和到期策略
 	// (PUT /api/v1/instances/{id}/assignment)
 	SetInstanceAssignment(c *gin.Context, id InstancePath)
+	// CloneInstance 克隆已停止的实例
+	// (POST /api/v1/instances/{id}/clone)
+	CloneInstance(c *gin.Context, id InstancePath)
 	// SendInstanceConsoleCommand 向运行中实例发送控制台命令
 	// (POST /api/v1/instances/{id}/console-input)
 	SendInstanceConsoleCommand(c *gin.Context, id InstancePath)
@@ -10657,6 +10855,82 @@ func (siw *ServerInterfaceWrapper) CreateInstance(c *gin.Context) {
 	siw.Handler.CreateInstance(c)
 }
 
+// DeleteInstanceBatch operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInstanceBatch(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteInstanceBatch(c)
+}
+
+// PreviewInstanceDeletionBatch operation middleware
+func (siw *ServerInterfaceWrapper) PreviewInstanceDeletionBatch(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PreviewInstanceDeletionBatch(c)
+}
+
+// GetInstanceDeleteBatch operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceDeleteBatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "requestId" -------------
+	var requestId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "requestId", c.Param("requestId"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter requestId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceDeleteBatch(c, requestId)
+}
+
+// CancelInstanceOperation operation middleware
+func (siw *ServerInterfaceWrapper) CancelInstanceOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "op" -------------
+	var op string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CancelInstanceOperation(c, op)
+}
+
 // ActOnInstancePowerBatch operation middleware
 func (siw *ServerInterfaceWrapper) ActOnInstancePowerBatch(c *gin.Context) {
 
@@ -10743,6 +11017,31 @@ func (siw *ServerInterfaceWrapper) SetInstanceAssignment(c *gin.Context) {
 	}
 
 	siw.Handler.SetInstanceAssignment(c, id)
+}
+
+// CloneInstance operation middleware
+func (siw *ServerInterfaceWrapper) CloneInstance(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CloneInstance(c, id)
 }
 
 // SendInstanceConsoleCommand operation middleware
@@ -14704,6 +15003,11 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/instances/:id/schedules/:scheduleId/runs", wrapper.ListInstanceScheduleRuns)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete-preview", wrapper.PreviewInstanceDeletion)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete", wrapper.DeleteInstance)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/clone", wrapper.CloneInstance)
+	router.POST(options.BaseURL+"/api/v1/instances/operations/:op/cancel", wrapper.CancelInstanceOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/delete-batch/preview", wrapper.PreviewInstanceDeletionBatch)
+	router.POST(options.BaseURL+"/api/v1/instances/delete-batch", wrapper.DeleteInstanceBatch)
+	router.GET(options.BaseURL+"/api/v1/instances/delete-batch/:requestId", wrapper.GetInstanceDeleteBatch)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/access", wrapper.CheckInstanceFileAccess)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files", wrapper.ListInstanceFiles)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/files/text", wrapper.ReadInstanceFileText)

@@ -201,6 +201,16 @@ func writeDockerPorts(ctx context.Context, tx *sql.Tx, t PortTarget, bindings ma
 // ReserveCatalogOperation 在同一个 BEGIN IMMEDIATE 事务里读取当前池、写入原操作和新预留。
 // 构造器只做内存运算，不允许 RPC 或另开数据库连接。
 func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op string, version int64, newPreset string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
+	return s.reserveCatalogOperation(ctx, t, t.ID, op, version, newPreset, prepare)
+}
+
+// ReserveCatalogOperationOnBehalfOf 与 ReserveCatalogOperation 相同，但操作行归属另一实例
+// （实例克隆的操作挂在源实例上，端口预占归属新实例）。
+func (s *Store) ReserveCatalogOperationOnBehalfOf(ctx context.Context, t PortTarget, ownerInstance, op string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
+	return s.reserveCatalogOperation(ctx, t, ownerInstance, op, 0, "", prepare)
+}
+
+func (s *Store) reserveCatalogOperation(ctx context.Context, t PortTarget, ownerInstance, op string, version int64, newPreset string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -235,7 +245,7 @@ func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op st
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES(?,?,?,'pending',?)`, op, t.Node, t.ID, data); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES(?,?,?,'pending',?)`, op, t.Node, ownerInstance, data); err != nil {
 		return err
 	}
 	if err := reservePortClaims(ctx, tx, t, op, desired); err != nil {
@@ -273,16 +283,37 @@ func reservePortClaims(ctx context.Context, tx *sql.Tx, t PortTarget, op string,
 
 // PublishCatalogPorts 写入确认的实例和端口终态。没有可信回执时保留原端口。
 func (s *Store) PublishCatalogPorts(ctx context.Context, op string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask) error {
+	return s.publishCatalogPorts(ctx, op, t.ID, t, data, desired, bindings, false)
+}
+
+// PublishCloneCatalogPorts 与 PublishCatalogPorts 相同，但操作行归属另一实例（克隆挂在源实例上）。
+// 克隆发布在崩溃恢复时可重入：同一事务内先核实同编号且同 node/provider/remote 的实例行
+// 是否已发布，已发布就保留记录与端口归属并直接提交（绝不覆写并发保存的成员、到期或端口），
+// 仅等待调用方补写操作步骤确认；未发布时才执行首次插入与端口归属提交。
+func (s *Store) PublishCloneCatalogPorts(ctx context.Context, op, ownerInstance string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask) error {
+	return s.publishCatalogPorts(ctx, op, ownerInstance, t, data, desired, bindings, true)
+}
+
+func (s *Store) publishCatalogPorts(ctx context.Context, op, ownerInstance string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask, keepPublished bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if keepPublished {
+		var published bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?)`, t.ID, t.Node, t.Provider, t.Remote).Scan(&published); err != nil {
+			return err
+		}
+		if published {
+			return tx.Commit()
+		}
+	}
 	if err := checkPortPublication(ctx, tx, t, desired); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
- SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, t.ID, t.Node, t.Provider, t.Remote, data, op, t.Node, t.ID)
+ SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, t.ID, t.Node, t.Provider, t.Remote, data, op, t.Node, ownerInstance)
 	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
 		return err
 	}
@@ -356,12 +387,13 @@ func endPortClaims(ctx context.Context, tx *sql.Tx, node, instance, id, status s
 	var err error
 	switch status {
 	case "failed", "cancelled":
-		if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET pending_operation='',pending_protocols=0 WHERE node_id=? AND instance_id=? AND pending_operation=?`, node, instance, id); err != nil {
+		// 预占只由原操作创建；按操作编号释放，兼容克隆等操作行归属另一实例的场景。
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET pending_operation='',pending_protocols=0 WHERE node_id=? AND pending_operation=?`, node, id); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM panel_port_claims WHERE node_id=? AND instance_id=? AND operation_id=? AND status IN ('reserved','needsReview')`, node, instance, id)
+		_, err = tx.ExecContext(ctx, `DELETE FROM panel_port_claims WHERE node_id=? AND operation_id=? AND status IN ('reserved','needsReview')`, node, id)
 	case "needsReview":
-		_, err = tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE node_id=? AND instance_id=? AND operation_id=? AND status='reserved'`, node, instance, id)
+		_, err = tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE node_id=? AND operation_id=? AND status='reserved'`, node, id)
 	}
 	return err
 }
@@ -449,4 +481,11 @@ func (s PortSnapshot) Page(page, size int, online bool) ports.Page {
 		out.Items = append(out.Items, item)
 	}
 	return out
+}
+
+// InsertPortClaimForTest 仅用于测试登记一个已分配端口占用。
+func (s *Store) InsertPortClaimForTest(node string, port int, instance, name, remote, provider string, protocols int) error {
+	_, err := s.db.Exec(`INSERT INTO panel_port_claims(node_id,port,instance_id,instance_name,remote_id,provider,operation_id,status,protocols,purpose,pending_operation,pending_protocols)
+ VALUES(?,?,?,?,?,?,'seed-op','assigned',?,'game','',0)`, node, port, instance, name, remote, provider, protocols)
+	return err
 }

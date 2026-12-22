@@ -10,6 +10,10 @@ import type { GamePresetSummary } from './gamePresets';
 export { INSTANCES_PATH, instanceListPath };
 
 export const INSTANCE_OPERATIONS_PATH = '/api/v1/instance-operations';
+/** 克隆协作取消挂在实际业务段下，与 instance-operations 查询路径不同源 */
+export const INSTANCE_OPERATIONS_CANCEL_PATH = '/api/v1/instances/operations';
+export const INSTANCE_DELETE_BATCH_PREVIEW_PATH = '/api/v1/instances/delete-batch/preview';
+export const INSTANCE_DELETE_BATCH_PATH = '/api/v1/instances/delete-batch';
 export const DEFAULT_INSTANCE_PAGE_SIZE = 20;
 export const INSTANCE_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
 
@@ -370,6 +374,11 @@ export interface InstanceNodeOptions {
   suggestedFilePath?: string;
   /** 与本次目录建议绑定；创建请求沿用同一个值 */
   requestId?: string;
+  /**
+   * 节点文件执行器是否支持目录克隆（file.manager >= 0.2.4 且 cloneVersion >= 1）。
+   * 缺省或 false 时克隆入口必须给出升级提示并禁用提交。
+   */
+  directoryClone?: boolean;
   modes: string[];
   directoryPreview: boolean;
   /** 是否支持创建绑定目录（无法创建时仍可手填已有宿主目录） */
@@ -449,7 +458,7 @@ export interface InstanceOperationStep {
 }
 
 /**
- * 创建与其它异步操作的视图。
+ * 创建、克隆与其它异步操作的视图。
  * POST 返回 202 受理；只以本视图的终态为准，不把 202 当成功。
  */
 export interface InstanceOperationView {
@@ -462,6 +471,10 @@ export interface InstanceOperationView {
   createdAt?: string;
   updatedAt?: string;
   steps?: InstanceOperationStep[];
+  /** 仅克隆操作处于可协作取消的目录复制阶段且已取得节点任务编号时为 true */
+  canCancel?: boolean;
+  /** 克隆操作创建的新面板实例编号；克隆受理即分配，完成前也可用于跳转 */
+  clonedInstanceId?: string;
 }
 
 /** 浏览器本地等待上限：能力读取与操作查询都可能跨节点 RPC */
@@ -474,6 +487,110 @@ export function instancePath(instanceId: string): string {
 
 export function instanceOperationPath(operationId: string): string {
   return `${INSTANCE_OPERATIONS_PATH}/${encodeURIComponent(operationId)}`;
+}
+
+export function instanceOperationCancelPath(operationId: string): string {
+  return `${INSTANCE_OPERATIONS_CANCEL_PATH}/${encodeURIComponent(operationId)}/cancel`;
+}
+
+export function instanceClonePath(instanceId: string): string {
+  return `${instancePath(instanceId)}/clone`;
+}
+
+export function instanceDeleteBatchPreviewPath(): string {
+  return INSTANCE_DELETE_BATCH_PREVIEW_PATH;
+}
+
+export function instanceDeleteBatchPath(requestId: string): string {
+  return `${INSTANCE_DELETE_BATCH_PATH}/${encodeURIComponent(requestId)}`;
+}
+
+/**
+ * 克隆请求：requestId 即原操作编号，同一载荷幂等返回原回执。
+ * excludeMinecraftSaves 省略即 true；显式 false 才完整复制源目录顶层 .gsm-mc-saves。
+ */
+export interface CloneInstanceInput {
+  requestId: string;
+  name: string;
+  workDir: string;
+  /** 目标目录视角，省略为 host；file 视图必须配对 directoryGeneration */
+  directoryView?: 'file' | 'host';
+  /** file 视图时必填的授权代次，须与节点当前代次一致 */
+  directoryGeneration?: string;
+  excludeMinecraftSaves?: boolean;
+}
+
+/** 批量删除单条路径核对：remove=false 表示保留并给出依据 */
+export interface DeleteBatchPreviewPath {
+  path: string;
+  remove: boolean;
+  reason?: string;
+}
+
+/** 批量删除预览的逐项范围与阻塞原因；blocked=true 时 reason 必有 */
+export interface DeleteBatchPreviewItem {
+  instanceId: string;
+  name: string;
+  nodeId: string;
+  nodeName: string;
+  mode: string;
+  state: string;
+  /** 删除前是否需要先停止原运行 */
+  willStopFirst: boolean;
+  /** 本次模式的数据范围说明 */
+  dataScope: string;
+  paths: DeleteBatchPreviewPath[];
+  blocked: boolean;
+  reason?: string;
+}
+
+/**
+ * 批量删除预览：token 仅在 canConfirm=true 时非空；
+ * notBefore 是服务端最早确认时刻，前端仍叠加本地 3 秒冷静期。
+ */
+export interface DeleteBatchPreview {
+  token: string;
+  thorough: boolean;
+  canConfirm: boolean;
+  notBefore: string;
+  expiresAt: string;
+  readyCount: number;
+  blockedCount: number;
+  items: DeleteBatchPreviewItem[];
+}
+
+export interface DeleteBatchPreviewInput {
+  /** 面板实例 UUID，1 到 50 个互不重复 */
+  instanceIds: string[];
+  /** 是否彻底删除；必填，语义与单项删除一致 */
+  thorough: boolean;
+}
+
+export interface DeleteBatchInput {
+  /** 客户端生成的原批次 UUID；同号幂等返回原批次，不重新派发 */
+  requestId: string;
+  /** 预览签发的短时确认令牌，仅可使用一次 */
+  token: string;
+}
+
+export interface DeleteBatchItem {
+  instanceId: string;
+  name: string;
+  /** 该实例的标准删除操作编号，可按原编号查询 */
+  operationId?: string;
+  /** pending | running | completed | failed | needsReview */
+  status: string;
+  message?: string;
+}
+
+export interface DeleteBatchView {
+  /** 原批次请求 UUID */
+  id: string;
+  thorough: boolean;
+  status: string;
+  createdAt?: string;
+  updatedAt?: string;
+  items: DeleteBatchItem[];
 }
 
 export function instanceOptionsPath(nodeId: string): string {
@@ -503,6 +620,46 @@ export const instancesApi = {
       method: 'POST',
       body: JSON.stringify(payload),
       timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
+    }),
+
+  /**
+   * 克隆已停止的实例：同源提交，202 只代表受理；
+   * 回执不明时按 requestId 原编号查询，绝不重发克隆。
+   */
+  cloneInstance: (instanceId: string, payload: CloneInstanceInput) =>
+    requestJson<InstanceOperationView>(instanceClonePath(instanceId), {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
+    }),
+
+  /** 协作取消克隆的目录复制；仅 canCancel === true 时可用，受理后仍按原编号查询终态 */
+  cancelInstanceOperation: (operationId: string) =>
+    requestJson<InstanceOperationView>(instanceOperationCancelPath(operationId), {
+      method: 'POST',
+      timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
+    }),
+
+  /** 批量删除预览：token 仅全部就绪时签发；存在阻塞项时 canConfirm=false */
+  previewInstanceDeletionBatch: (input: DeleteBatchPreviewInput) =>
+    requestJson<DeleteBatchPreview>(instanceDeleteBatchPreviewPath(), {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
+    }),
+
+  /** 批量删除确认：202 只代表受理，按原 requestId 轮询批次回执 */
+  deleteInstanceBatch: (input: DeleteBatchInput) =>
+    requestJson<DeleteBatchView>(INSTANCE_DELETE_BATCH_PATH, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
+    }),
+
+  /** 按原批次编号只读查询；断线或回执丢失后用它核对，不重发 */
+  getInstanceDeleteBatch: (requestId: string) =>
+    requestJson<DeleteBatchView>(instanceDeleteBatchPath(requestId), {
+      timeoutMs: INSTANCE_READ_TIMEOUT_MS,
     }),
 
   operation: (operationId: string) =>

@@ -196,7 +196,7 @@ func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID st
 		if validID(id) && wireString(task, "pluginId") == plugin && wireString(task, "action") == MinecraftBedrockDeploy && wireString(task, "requestId") == requestID {
 			return id, nil
 		}
-	} else if plugin == Files && (action == boundSubmit || action == SaveAction) {
+	} else if plugin == Files && (action == boundSubmit || action == SaveAction || action == CloneDirectorySubmit) {
 		if id := reply.GetOutput().GetFields()["taskId"].GetStringValue(); id != "" {
 			return id, nil
 		}
@@ -264,6 +264,9 @@ func taskAction(plugin, action string) string {
 	}
 	if plugin == Files && action == SaveAction {
 		return SaveAction + ".task"
+	}
+	if plugin == Files && action == CloneDirectorySubmit {
+		return CloneDirectoryTask
 	}
 	if plugin == Steam {
 		switch action {

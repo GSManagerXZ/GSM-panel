@@ -18,6 +18,7 @@ description: 通过 gsm-test 或任意别名的 GSManager 面板 MCP 查询、�
 5. 只有用户要求开服才另发启动请求；核对原电源操作、当前代次与游戏就绪输出（Minecraft 检查同代次 `Done`）。分开报告「已受理」「已登记停止态实例」「已启动」「游戏已就绪」，给出对应编号与未核实项。
 6. **Minecraft Java 模组与插件**：读在线指南第 5.1 节。按实例游戏预设确认原实例与节点、核心、停止状态和目标 Minecraft 版本（没有原部署或已记住的版本时向用户确认，并在搜索、版本查询和安装中传同一 `minecraftVersion`，不猜测），再确认官方项目、选定文件和依赖。按原操作查证落盘与摘要；取消不等于撤销，不自动启动、替换或执行已装 JAR。
 7. **节点环境和文件传输**：先确认当前面板指南及工具实际支持。镜像或 JDK 维护提交前核对目标节点的实时清单，提交后查原请求号。文件正文用独立 HTTP GET/PUT 流：相对面板代理地址只向同一面板发送原 Key；绝对节点地址只使用节点票据，不带面板凭据。无法安全调用 HTTP 时走网页，不从会话或日志获取 Key。
+8. **实例克隆与批量删除（仅超管）**：克隆前确认源实例已停服且节点 `directoryClone` 可用；`cloneInstance` 带原 UUID `requestId`、新 `name` 与目标 `workDir`，file 视图须配 `directoryGeneration`，`excludeMinecraftSaves` 省略即默认排除顶层 `.gsm-mc-saves`。克隆后新实例保持停止；按 `getInstanceOperation` 查原操作与 `clonedInstanceId`，`needsReview` 只查原号不重发；仅复制阶段 `canCancel: true` 才可 `cancelInstanceOperation`。批量删除先 `previewInstanceDeletionBatch`（1–50 个 UUID、`thorough` 必填）逐项核对，全部就绪取得 `token` 并等 3 秒冷静期后 `deleteInstanceBatch` 提交 `{requestId, token}`；令牌只可用一次，任一实例状态变化须重新预览，绝不部分删除。之后按原 `requestId` 用 `getInstanceDeleteBatch` 逐项核对 `operationId`。
 
 ## Minecraft 存档管理
 

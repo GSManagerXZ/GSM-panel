@@ -46,7 +46,23 @@ func (f cleanupCapsInvoke) Invoke(_ context.Context, req *pb.InvokeRequest, _ ..
 
 type cleanupGateway struct {
 	*lifecycleWire
-	caps *instancewire.Service
+	caps   *instancewire.Service
+	cancel func(action, key, id string) (instancewire.TaskResult, error)
+	get    func(ctx context.Context, node, provider, id string) (instancewire.Snapshot, error)
+}
+
+func (w cleanupGateway) CancelTask(_ context.Context, _, _, action, key, id string) (instancewire.TaskResult, error) {
+	if w.cancel != nil {
+		return w.cancel(action, key, id)
+	}
+	return instancewire.TaskResult{}, errors.New("本测试不支持取消任务")
+}
+
+func (w cleanupGateway) Get(ctx context.Context, node, provider, id string) (instancewire.Snapshot, error) {
+	if w.get != nil {
+		return w.get(ctx, node, provider, id)
+	}
+	return w.lifecycleWire.Get(ctx, node, provider, id)
 }
 
 func (w cleanupGateway) Capabilities(ctx context.Context, node string) (instancewire.Caps, error) {

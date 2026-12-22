@@ -168,6 +168,8 @@ const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'instance.restart.batch': '批量重启实例',
   'instance.force-stop.batch': '批量立即终止',
   'instance.delete': '删除实例',
+  'instance.delete.batch': '批量删除实例',
+  'instance.clone': '克隆实例',
   'instance.expire': '到期停机',
   'instance-file.copy': '复制文件',
   'instance-file.move': '移动文件',

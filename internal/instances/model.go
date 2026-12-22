@@ -119,6 +119,7 @@ type Gateway interface {
 	Call(context.Context, string, string, string, string, map[string]any) (map[string]any, error)
 	Submit(context.Context, string, string, string, string, map[string]any) (string, error)
 	Task(context.Context, string, string, string, string, string) (instancewire.TaskResult, error)
+	CancelTask(context.Context, string, string, string, string, string) (instancewire.TaskResult, error)
 	Directories(context.Context, string, string, string) (any, error)
 }
 
@@ -138,6 +139,7 @@ type Service struct {
 	signal                  chan struct{}
 	deleteMu                sync.Mutex
 	deletePreviews          map[string]deleteConfirmation
+	deleteBatchPreviews     map[string]deleteBatchConfirmation
 	fileProxyTickets        sync.Map // Panel 操作编号 → *fileProxyTicket，只保存未消费的短期票据
 	fileProxyUploads        sync.Map // 批次及节点登记 → 同批非空上传的短期连接池
 	scheduleStartedAt       time.Time
@@ -168,6 +170,25 @@ func New(db *store.Store, wire Gateway, history *audit.Store, logger *slog.Logge
 func (s *Service) ConfigureMinecraftMarket(curseForgeKey string) {
 	s.minecraftMarket = minecraftmarket.New(curseForgeKey)
 }
+
+// lockInstancesAscending 按编号字典序升序依次锁定给定实例并返回成对解锁函数。
+// 所有需要同时持有多个实例锁的路径（克隆事件同步、批量删除预览与确认）都必须经由它，
+// 与 delete_batch.go 的排序加锁保持同一顺序，彻底消除 AB-BA 死锁。
+func (s *Service) lockInstancesAscending(ids ...string) func() {
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+	unlocks := make([]func(), 0, len(sorted))
+	for _, id := range sorted {
+		unlocks = append(unlocks, s.lock(id))
+	}
+	return func() {
+		// 逆序解锁，保持与加锁对称的持有区间。
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
+	}
+}
+
 func (s *Service) lock(key string) func() {
 	s.lockMu.Lock()
 	if s.locks == nil {

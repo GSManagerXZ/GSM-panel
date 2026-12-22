@@ -12,11 +12,15 @@ const taskReleaseMessage = "管理员已解除面板占用；原操作结果未�
 
 const taskReleaseSchema = `
 CREATE TABLE IF NOT EXISTS panel_task_releases (external_key TEXT PRIMARY KEY);
-CREATE VIEW IF NOT EXISTS panel_task_release_candidates AS
+-- 视图定义随版本演进：IF NOT EXISTS 不会更新既有库的旧定义（如缺 instance-delete-batch），
+-- 升级后在迁移事务里先删后建，保证旧库立即生效。
+DROP VIEW IF EXISTS panel_task_release_candidates;
+CREATE VIEW panel_task_release_candidates AS
  SELECT 'environment:'||id AS external_key FROM panel_environment_ops WHERE terminal=0
  UNION ALL SELECT 'node-upgrade:'||batch_id||':'||node_id FROM panel_node_upgrade_targets WHERE ` + activeNodeUpgrade + `
  UNION ALL SELECT 'instance-op:'||id FROM panel_instance_operations WHERE status NOT IN ('completed','failed')
  UNION ALL SELECT 'instance-power-batch:'||id FROM panel_instance_power_batches WHERE settled=0
+ UNION ALL SELECT 'instance-delete-batch:'||id FROM panel_instance_delete_batches WHERE settled=0
  UNION ALL SELECT (CASE WHEN json_extract(CAST(data AS TEXT),'$.action') IN ('minecraftInstall','minecraftBedrockInstall') THEN 'minecraft:' ELSE 'steam:' END)||id
  FROM panel_steam_operations WHERE ` + steamActive + `
  UNION ALL SELECT 'minecraft-mod:'||id FROM panel_minecraft_mod_operations WHERE ` + minecraftModActive + `
@@ -104,7 +108,7 @@ func (s *Store) ReleaseTask(ctx context.Context, taskID int64, key string) (task
 func isReleaseKey(key string) bool {
 	kind, _, _ := strings.Cut(key, ":")
 	switch kind {
-	case "environment", "node-upgrade", "instance-op", "instance-power-batch", "steam", "minecraft", "minecraft-mod", "schedule-run", "release-upgrade":
+	case "environment", "node-upgrade", "instance-op", "instance-power-batch", "instance-delete-batch", "steam", "minecraft", "minecraft-mod", "schedule-run", "release-upgrade":
 		return true
 	}
 	return false
@@ -144,7 +148,7 @@ func releaseTaskSource(ctx context.Context, tx *sql.Tx, key string, now time.Tim
 			return err
 		}
 		if action == "delete" {
-			if _, err := tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_remove(CAST(data AS TEXT),'$.deleting') AS BLOB)
+			if _, err := tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_remove(CAST(data AS TEXT),'$.deleting','$.Deleting') AS BLOB)
  WHERE id=? AND node_id=? AND NOT EXISTS(SELECT 1 FROM panel_instance_operations o WHERE o.instance_id=panel_instances.id
   AND o.node_id=panel_instances.node_id AND o.status NOT IN ('completed','failed') AND json_extract(CAST(o.data AS TEXT),'$.action')='delete')`, instance, node); err != nil {
 				return err
@@ -162,6 +166,25 @@ func releaseTaskSource(ctx context.Context, tx *sql.Tx, key string, now time.Tim
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE panel_instance_power_batches SET settled=1 WHERE id=?`, id)
+		return err
+	case "instance-delete-batch":
+		// 与电源批次同模式：未终态的子删除操作标失败；没有其他存活删除操作的实例解除 deleting，
+		// 批次收口。节点已派发的清理仍可能继续，原编号仅供核对，不重发。
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
+ data=CAST(json_set(CAST(data AS TEXT),'$.status','failed','$.message',?,'$.updatedAt',?) AS BLOB)
+ WHERE id IN (SELECT json_extract(e.value,'$.operationId') FROM panel_instance_delete_batches b,json_each(CAST(b.data AS TEXT),'$.Entries') e WHERE b.id=?)
+ AND json_extract(CAST(data AS TEXT),'$.DeleteBatchID')=? AND status NOT IN ('completed','failed')`, taskReleaseMessage, at, id, id); err != nil {
+			return err
+		}
+		// 列表刷新可能把小写 deleting:true 整行写回为大写 Deleting:true；
+		// 释放时两种大小写键都要清除，实例才能恢复可操作。
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_remove(CAST(data AS TEXT),'$.deleting','$.Deleting') AS BLOB)
+ WHERE id IN (SELECT json_extract(e.value,'$.instanceId') FROM panel_instance_delete_batches b,json_each(CAST(b.data AS TEXT),'$.Entries') e WHERE b.id=?)
+ AND NOT EXISTS(SELECT 1 FROM panel_instance_operations o WHERE o.instance_id=panel_instances.id
+  AND o.node_id=panel_instances.node_id AND o.status NOT IN ('completed','failed') AND json_extract(CAST(o.data AS TEXT),'$.action')='delete')`, id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE panel_instance_delete_batches SET settled=1 WHERE id=?`, id)
 		return err
 	case "steam", "minecraft":
 		var node, instance string
