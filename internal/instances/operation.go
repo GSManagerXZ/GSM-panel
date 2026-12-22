@@ -193,6 +193,10 @@ func (s *Service) Operation(ctx context.Context, a Actor, opID string) (Operatio
 	if err := a.check(false); err != nil {
 		return OperationView{}, err
 	}
+	// 原号查证与正在规划的克隆共用请求锁（Clone 持有 cloneReqLock(请求号) 直到受理入库）：
+	// 规划尚未入库时提前 GET 不再在锁外得到 404，跨标签同步不会把共享待查记录误清空。
+	// 请求锁键空间与实例锁表彻底隔离，opID 是任何字符串都不会与实例锁自锁。
+	defer s.cloneReqLock(opID)()
 	op, err := s.readOperation(ctx, opID)
 	if err != nil {
 		return OperationView{}, err

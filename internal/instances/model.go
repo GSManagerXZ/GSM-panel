@@ -128,13 +128,18 @@ type keyLock struct {
 	refs int
 }
 type Service struct {
-	db                      *store.Store
-	wire                    Gateway
-	history                 *audit.Store
-	logger                  *slog.Logger
-	now                     func() time.Time
-	lockMu                  sync.Mutex
-	locks                   map[string]*keyLock
+	db      *store.Store
+	wire    Gateway
+	history *audit.Store
+	logger  *slog.Logger
+	now     func() time.Time
+	lockMu  sync.Mutex
+	locks   map[string]*keyLock
+	// cloneReqMu/cloneReqs 是与实例锁表完全隔离的克隆请求锁表：键空间只有请求编号，
+	// 任何源实例 ID 字符串都不可能与之碰撞成同一把锁，杜绝同 goroutine
+	// 先取请求锁再取同键实例锁的永久自锁（Clone 与 Operation 共用同一请求锁）。
+	cloneReqMu              sync.Mutex
+	cloneReqs               map[string]*keyLock
 	changesMu               sync.Mutex
 	signal                  chan struct{}
 	deleteMu                sync.Mutex
@@ -210,6 +215,34 @@ func (s *Service) lock(key string) func() {
 			delete(s.locks, key)
 		}
 		s.lockMu.Unlock()
+	}
+}
+
+// cloneReqLock 取克隆请求锁；与 s.lock 的实例锁表完全隔离，键就是请求编号本身。
+// 源实例 ID 无论取什么字符串（含恰好等于「clone:+请求号」）都不会落进这张表，
+// 因此 Clone 先取请求锁、后取源实例锁绝不发生同键自锁；原号查证（Operation）
+// 用同一张表按同一请求号加锁，规划未入库时提前 GET 仍会等待而不是 404。
+func (s *Service) cloneReqLock(requestID string) func() {
+	s.cloneReqMu.Lock()
+	if s.cloneReqs == nil {
+		s.cloneReqs = make(map[string]*keyLock)
+	}
+	l := s.cloneReqs[requestID]
+	if l == nil {
+		l = &keyLock{}
+		s.cloneReqs[requestID] = l
+	}
+	l.refs++
+	s.cloneReqMu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.cloneReqMu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(s.cloneReqs, requestID)
+		}
+		s.cloneReqMu.Unlock()
 	}
 }
 func (s *Service) Changes() <-chan struct{} {

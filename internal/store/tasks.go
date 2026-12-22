@@ -333,6 +333,13 @@ func (s *Store) SyncExternalTask(ctx context.Context, update ExternalTaskUpdate)
 }
 
 func (s *Store) syncExternalTask(ctx context.Context, update ExternalTaskUpdate, saveSource func(*sql.Tx) error) (Task, error) {
+	return s.syncExternalTaskHooked(ctx, update, saveSource, nil)
+}
+
+// syncExternalTaskHooked 与 syncExternalTask 相同，仅多一个 beforeBeginTx 钩子：
+// 在真正 BeginTx（BEGIN IMMEDIATE 取写锁）紧前调用，供并发回归测试把另一连接的
+// 写入精确插进「同步即将取锁」的窗口；只有显式传入钩子的调用路径会触发，生产恒为 nil。
+func (s *Store) syncExternalTaskHooked(ctx context.Context, update ExternalTaskUpdate, saveSource func(*sql.Tx) error, beforeBeginTx func()) (Task, error) {
 	key := strings.TrimSpace(update.ExternalKey)
 	if key == "" {
 		return Task{}, fmt.Errorf("同步异步任务失败：缺少外部任务键")
@@ -366,6 +373,9 @@ func (s *Store) syncExternalTask(ctx context.Context, update ExternalTaskUpdate,
 	}
 	terminal := status == "succeeded" || status == "failed" || status == "interrupted"
 
+	if beforeBeginTx != nil {
+		beforeBeginTx()
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, fmt.Errorf("同步异步任务事务失败：%w", err)

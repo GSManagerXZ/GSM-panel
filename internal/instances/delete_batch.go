@@ -438,11 +438,12 @@ func (s *Service) InstanceDeleteBatch(ctx context.Context, a Actor, id string) (
 		return view, err
 	}
 	// 查询同时让任务中心卡与批次收口保持一致；纯查询不记审计。
+	// 非终态同步与 settled=0 核对在同一写事务内完成，已结算批次跳过迟到的写回。
 	task, settled := view.task(batch.ActorID)
 	if settled {
 		err = s.db.SettleInstanceDeleteBatch(ctx, batch.ID, task)
 	} else {
-		_, err = s.db.SyncExternalTask(ctx, task)
+		err = s.db.SyncInstanceDeleteBatchTask(ctx, batch.ID, task)
 	}
 	s.lifecycleDiagnosticIf(ctx, "同步实例删除批次任务失败", err)
 	return view, nil
@@ -534,7 +535,7 @@ func (s *Service) syncDeleteBatchTasks(ctx context.Context) error {
 		if settled {
 			err = s.db.SettleInstanceDeleteBatch(ctx, batch.ID, task)
 		} else {
-			_, err = s.db.SyncExternalTask(ctx, task)
+			err = s.db.SyncInstanceDeleteBatchTask(ctx, batch.ID, task)
 		}
 		s.lifecycleDiagnosticIf(ctx, "同步实例删除批次任务失败", err)
 	}

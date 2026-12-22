@@ -205,9 +205,10 @@ func (s *Store) ReserveCatalogOperation(ctx context.Context, t PortTarget, op st
 }
 
 // ReserveCatalogOperationOnBehalfOf 与 ReserveCatalogOperation 相同，但操作行归属另一实例
-// （实例克隆的操作挂在源实例上，端口预占归属新实例）。
-func (s *Store) ReserveCatalogOperationOnBehalfOf(ctx context.Context, t PortTarget, ownerInstance, op string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
-	return s.reserveCatalogOperation(ctx, t, ownerInstance, op, 0, "", prepare)
+// （实例克隆的操作挂在源实例上，端口预占归属新实例）。newPreset 是新实例绑定的游戏预设，
+// 与普通创建共用同一「本地预设必须未归档」的事务内复核。
+func (s *Store) ReserveCatalogOperationOnBehalfOf(ctx context.Context, t PortTarget, ownerInstance, op, newPreset string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
+	return s.reserveCatalogOperation(ctx, t, ownerInstance, op, 0, newPreset, prepare)
 }
 
 func (s *Store) reserveCatalogOperation(ctx context.Context, t PortTarget, ownerInstance, op string, version int64, newPreset string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {

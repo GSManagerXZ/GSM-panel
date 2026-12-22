@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -464,6 +466,202 @@ func TestDeleteBatchConcurrentWriterKeepsReceipt(t *testing.T) {
 	tasks, err := f.s.db.ListTasks(ctx, f.admin.User.ID, 0, 10)
 	if err != nil || len(tasks) != 1 {
 		t.Fatal("一次批次仍只对应一条任务卡", tasks, err)
+	}
+}
+
+// ---------- B10：迟到查询不得覆盖已结算任务卡 ----------
+
+func TestDeleteBatchLateSyncSkipsSettledCard(t *testing.T) {
+	f := newBatchFixture(t, 1)
+	ctx := t.Context()
+	preview, err := f.s.PreviewDeleteBatch(ctx, f.admin, DeleteBatchPreviewInput{InstanceIDs: []string{f.rows[0].ID}, Thorough: ptrBool(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	*f.now = f.now.Add(3 * time.Second)
+	batchID := operationID()
+	if _, err := f.s.DeleteInstanceBatch(ctx, f.admin, DeleteBatchInput{RequestID: batchID, Token: preview.Token}); err != nil {
+		t.Fatal(err)
+	}
+	running := store.ExternalTaskUpdate{ExternalKey: "instance-delete-batch:" + batchID, OwnerID: f.admin.User.ID,
+		TaskType: "instance.delete.batch", Title: "批量删除实例（1 个实例，保留游戏数据）", Status: "running"}
+	// 未结算前，查询路径的非终态同步正常推进任务卡。
+	if err := f.s.db.SyncInstanceDeleteBatchTask(ctx, batchID, running); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := f.s.db.ListTasks(ctx, f.admin.User.ID, 0, 10)
+	if err != nil || len(tasks) != 1 || tasks[0].Status != "running" {
+		t.Fatal("未结算批次的运行中同步应生效", tasks, err)
+	}
+	// 复现交错：查询先读到运行中，调度器随后结算成功；迟到的非终态同步必须整体跳过，
+	// 绝不把任务卡改回运行中（settled=1 后后台同步也不再修正）。
+	if err := f.s.db.SettleInstanceDeleteBatch(ctx, batchID, store.ExternalTaskUpdate{ExternalKey: "instance-delete-batch:" + batchID, OwnerID: f.admin.User.ID,
+		TaskType: "instance.delete.batch", Title: "批量删除实例（1 个实例，保留游戏数据）", Status: "succeeded"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.db.SyncInstanceDeleteBatchTask(ctx, batchID, running); err != nil {
+		t.Fatal("迟到的非终态同步应静默跳过而不是报错", err)
+	}
+	tasks, err = f.s.db.ListTasks(ctx, f.admin.User.ID, 0, 10)
+	if err != nil || len(tasks) != 1 || tasks[0].Status != "succeeded" {
+		t.Fatal("已结算任务卡不得被迟到的运行中同步覆盖", tasks, err)
+	}
+	if active, err := f.s.db.ActiveInstanceDeleteBatches(ctx); err != nil || len(active) != 0 {
+		t.Fatal("已结算批次不得重新进入活动列表", active, err)
+	}
+	// 批次记录不存在（孤儿同步）时同样静默跳过，不为它改写任何任务卡。
+	if err := f.s.db.SyncInstanceDeleteBatchTask(ctx, operationID(), running); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err = f.s.db.ListTasks(ctx, f.admin.User.ID, 0, 10)
+	if err != nil || len(tasks) != 1 || tasks[0].Status != "succeeded" {
+		t.Fatal("孤儿同步不得新增或改写任务卡", tasks, err)
+	}
+}
+
+// ---------- 二轮复审 B1：结算与迟到同步双连接并发抢同一写锁 ----------
+
+// 双连接屏障/钩子并发回归：把「非终态 SyncInstanceDeleteBatchTask」用钩子拦在
+// 紧邻 BeginTx（BEGIN IMMEDIATE 取写锁）之前——钩子先经 entered 通道严格证明同步
+// 协程已经停在取锁点（绝不靠 sleep 时长估算），测试才让「SettleInstanceDeleteBatch」
+// 在这一窗口内于另一连接上完整提交；随后释放同步并让两者真枪实弹竞争同一写锁。
+// settled 核对必须留在写事务内：结算先提交时，迟到的同步必须整体跳过，
+// 最终任务卡保持唯一终态成功、批次保持已结算，绝不回退成 running。
+// 若把 settled=0 查询移出写事务，同步会带着停摆前读到的「未结算」结论，
+// 在结算提交后覆盖任务卡，本测试第一段即失败。
+// 无论断言成败，defer 都会释放屏障并 join 全部协程，绝不遗留停在取锁点的协程。
+func TestDeleteBatchSettleAndLateSyncRaceOnWriteLock(t *testing.T) {
+	f := newBatchFixture(t, 1)
+	ctx := t.Context()
+	second, err := store.Open(f.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	preview, err := f.s.PreviewDeleteBatch(ctx, f.admin, DeleteBatchPreviewInput{InstanceIDs: []string{f.rows[0].ID}, Thorough: ptrBool(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	*f.now = f.now.Add(3 * time.Second)
+	batchID := operationID()
+	if _, err := f.s.DeleteInstanceBatch(ctx, f.admin, DeleteBatchInput{RequestID: batchID, Token: preview.Token}); err != nil {
+		t.Fatal(err)
+	}
+	running := store.ExternalTaskUpdate{ExternalKey: "instance-delete-batch:" + batchID, OwnerID: f.admin.User.ID,
+		TaskType: "instance.delete.batch", Title: "批量删除实例（1 个实例，保留游戏数据）", Status: "running"}
+	succeeded := store.ExternalTaskUpdate{ExternalKey: "instance-delete-batch:" + batchID, OwnerID: f.admin.User.ID,
+		TaskType: "instance.delete.batch", Title: "批量删除实例（1 个实例，保留游戏数据）", Status: "succeeded"}
+	assertSettledSuccess := func(stage string) {
+		t.Helper()
+		tasks, err := f.s.db.ListTasks(ctx, f.admin.User.ID, 0, 10)
+		if err != nil || len(tasks) != 1 {
+			t.Fatalf("%s：一次批次仍只对应一条任务卡（%v）：%v", stage, tasks, err)
+		}
+		if tasks[0].Status != "succeeded" {
+			t.Fatalf("%s：任务卡不得回退成 %s", stage, tasks[0].Status)
+		}
+		if active, err := f.s.db.ActiveInstanceDeleteBatches(ctx); err != nil || len(active) != 0 {
+			t.Fatalf("%s：批次应保持已结算：%v %v", stage, active, err)
+		}
+	}
+	// 第一段（屏障钩子）：迟到同步停在紧邻 BeginTx 的屏障上（entered 确认到位），
+	// 结算在窗口内于另一连接完整提交；时序完全由屏障协议保证，不依赖 sleep。
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	var armOnce, releaseOnce sync.Once
+	releaseBarrier := func() { releaseOnce.Do(func() { close(release) }) }
+	f.s.db.SetDeleteBatchSyncBarrierForTest(func() {
+		armOnce.Do(func() { close(entered) })
+		<-release
+	})
+	var syncWG, settleWG sync.WaitGroup
+	defer func() {
+		// 断言失败也要解除屏障、放行并 join 全部协程，绝不遗留停在取锁点的协程。
+		f.s.db.SetDeleteBatchSyncBarrierForTest(nil)
+		releaseBarrier()
+		syncWG.Wait()
+		settleWG.Wait()
+	}()
+	syncDone := make(chan error, 1)
+	syncWG.Add(1)
+	go func() {
+		defer syncWG.Done()
+		syncDone <- f.s.db.SyncInstanceDeleteBatchTask(ctx, batchID, running)
+	}()
+	// 严格等待同步停在取锁点：此刻它尚未碰过写锁与任务卡，结算才开始。
+	<-entered
+	settleDone := make(chan error, 1)
+	settleWG.Add(1)
+	go func() {
+		defer settleWG.Done()
+		settleDone <- second.SettleInstanceDeleteBatch(ctx, batchID, succeeded)
+	}()
+	if err := <-settleDone; err != nil {
+		t.Fatal("同步停在取锁窗口时结算必须能完整提交", err)
+	}
+	// 结算已提交而 release 未关闭：同步仍停在屏障上，不可能已改写任务卡。
+	select {
+	case err := <-syncDone:
+		t.Fatalf("迟到的同步在屏障释放前就完成了：%v", err)
+	default:
+	}
+	assertSettledSuccess("屏障窗口内")
+	releaseBarrier()
+	// 释放后迟到同步在写事务内核对 settled=1，整体跳过且不报错。
+	if err := <-syncDone; err != nil {
+		t.Fatal("迟到的非终态同步应静默跳过而不是报错", err)
+	}
+	assertSettledSuccess("迟到同步跳过后")
+	f.s.db.SetDeleteBatchSyncBarrierForTest(nil)
+	// 第二段（真实竞争）：每轮先把同步停进取锁点，再启动结算并释放屏障，
+	// 两侧必然同时在飞地竞争同一写锁，绝不退化成纯串行；反复交错六轮。
+	runSyncAgainstSettle := func(stage string) {
+		t.Helper()
+		roundRelease := make(chan struct{})
+		roundEntered := make(chan struct{})
+		var roundArmOnce, roundReleaseOnce sync.Once
+		f.s.db.SetDeleteBatchSyncBarrierForTest(func() {
+			roundArmOnce.Do(func() { close(roundEntered) })
+			<-roundRelease
+		})
+		var roundWG sync.WaitGroup
+		defer func() {
+			f.s.db.SetDeleteBatchSyncBarrierForTest(nil)
+			roundReleaseOnce.Do(func() { close(roundRelease) })
+			roundWG.Wait()
+		}()
+		if err := f.s.db.ResetInstanceDeleteBatchForTest(ctx, batchID); err != nil {
+			t.Fatal(err)
+		}
+		raceSync := make(chan error, 1)
+		roundWG.Add(1)
+		go func() {
+			defer roundWG.Done()
+			raceSync <- f.s.db.SyncInstanceDeleteBatchTask(ctx, batchID, running)
+		}()
+		<-roundEntered
+		raceSettle := make(chan error, 1)
+		roundWG.Add(1)
+		go func() {
+			defer roundWG.Done()
+			raceSettle <- second.SettleInstanceDeleteBatch(ctx, batchID, succeeded)
+		}()
+		roundReleaseOnce.Do(func() { close(roundRelease) })
+		if err := <-raceSync; err != nil {
+			t.Fatalf("%s：并发迟到同步不得报错（%v）", stage, err)
+		}
+		if err := <-raceSettle; err != nil {
+			t.Fatalf("%s：并发结算不得报错（%v）", stage, err)
+		}
+		assertSettledSuccess(stage)
+	}
+	for i := range 6 {
+		runSyncAgainstSettle(fmt.Sprintf("并发竞争第 %d 轮", i+1))
+	}
+	// 并发写入不得给批次补出第二条任务卡。
+	tasks, err := f.s.db.ListTasks(ctx, f.admin.User.ID, 0, 10)
+	if err != nil || len(tasks) != 1 {
+		t.Fatal("竞争全程任务卡必须唯一", tasks, err)
 	}
 }
 

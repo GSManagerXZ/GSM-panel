@@ -16,6 +16,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
+	"github.com/GSManagerXZ/GSM-panel/internal/gamepresets"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -298,6 +299,20 @@ func dockerSourceSnapshot(remote string) instancewire.Snapshot {
 			"ports": []any{map[string]any{"hostPort": float64(30000), "containerPort": float64(25565)}}}}
 }
 
+// attachSourcePortsDigest 按当前节点快照补写源实例端口摘要并重新落库，
+// 对应面板端口快照与节点配置一致的正常登记状态；克隆重排前置校验依赖它。
+func attachSourcePortsDigest(t *testing.T, f cloneFixture, snap instancewire.Snapshot) {
+	t.Helper()
+	digest, err := catalogConfigDigest(f.source.Mode, snap.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.source.Ports.Digest = digest
+	if err := f.s.put(t.Context(), f.source); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func savedConfigOf(knobs *cloneKnobs) map[string]any {
 	for _, in := range knobs.saved {
 		saved, _ := in.(map[string]any)
@@ -426,6 +441,7 @@ func TestCloneDockerRewritesMountsAndReallocatesPoolPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wire.snap = dockerSourceSnapshot(f.source.RemoteID)
+	attachSourcePortsDigest(t, f, f.wire.snap)
 	f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
 	in := CloneInput{RequestID: operationID(), Name: "Docker 克隆", WorkDir: cloneTargetDir}
 	view, err := f.s.Clone(ctx, f.admin, f.source.ID, in)
@@ -653,6 +669,7 @@ func TestCloneCancelDuringCopyReleasesPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wire.snap = dockerSourceSnapshot(f.source.RemoteID)
+	attachSourcePortsDigest(t, f, f.wire.snap)
 	f.knobs.taskStates = []instancewire.TaskResult{{State: "running"}}
 	in := CloneInput{RequestID: operationID(), Name: "取消克隆", WorkDir: cloneTargetDir}
 	view, err := f.s.Clone(ctx, f.admin, f.source.ID, in)
@@ -704,6 +721,7 @@ func TestCloneSaveFailureKeepsDirectoryAndReleasesPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wire.snap = dockerSourceSnapshot(f.source.RemoteID)
+	attachSourcePortsDigest(t, f, f.wire.snap)
 	f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
 	call := f.wire.call
 	removed := false
@@ -1000,6 +1018,7 @@ func TestCloneBadReceiptStopsBeforeSaveKeepsPorts(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.wire.snap = dockerSourceSnapshot(f.source.RemoteID)
+			attachSourcePortsDigest(t, f, f.wire.snap)
 			in := CloneInput{RequestID: operationID(), Name: "坏回执", WorkDir: cloneTargetDir, DirectoryView: tc.view}
 			if tc.view == "file" {
 				in.WorkDir = "/srv/file" + cloneTargetDir
@@ -1710,6 +1729,7 @@ func TestCloneNativeReplansCommandVariablesAndDigest(t *testing.T) {
 	// 源节点快照是已展开的旧命令。
 	f.wire.snap.Config = map[string]any{"mode": "pty", "program": "java",
 		"args": []any{"-jar", "server.jar", "--port", "30000"}, "cwd": cloneSourceDir}
+	attachSourcePortsDigest(t, f, f.wire.snap)
 	f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
 	view, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "变量克隆", WorkDir: cloneTargetDir})
 	if err != nil {
@@ -1774,6 +1794,7 @@ func TestCloneDockerCommandOnlyVariableReplans(t *testing.T) {
 		Config: map[string]any{"mode": "docker", "image": "game:1", "networkMode": "bridge",
 			"args":   []any{"--port", "30000"},
 			"mounts": []any{map[string]any{"source": cloneSourceDir, "target": "/data"}}}}
+	attachSourcePortsDigest(t, f, f.wire.snap)
 	f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
 	view, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "命令变量克隆", WorkDir: cloneTargetDir})
 	if err != nil {
@@ -1852,6 +1873,7 @@ func TestCloneRecoveredTaskIDEnablesCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.wire.snap = dockerSourceSnapshot(f.source.RemoteID)
+	attachSourcePortsDigest(t, f, f.wire.snap)
 	var submitKey string
 	f.knobs.submitExtra = func(action, key string, input map[string]any) (string, error) {
 		submitKey = key
@@ -1897,4 +1919,280 @@ func TestCloneRecoveredTaskIDEnablesCancel(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	assertClonePortsReleased(t, f)
+}
+
+// ---------- B10：源工作目录漂移与端口摘要复核 ----------
+
+func TestCloneRejectsDriftedSourceMount(t *testing.T) {
+	f := newCloneFixture(t, true)
+	ctx := t.Context()
+	f.source.ID, f.source.Provider, f.source.Mode = operationID(), instancewire.Docker, "docker"
+	f.source.WorkDir = "/srv/instances/old"
+	f.source.Directories = []Directory{{Path: f.source.WorkDir, Binding: cloneBinding(f.source.WorkDir), Owned: true}}
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	// 节点已把 Docker 主挂载改到新目录、面板尚未刷新：旧目录不得被当作克隆源，
+	// 否则克隆复制旧目录而新实例把新目录当外部挂载保留，克隆与源实例共写同一目录。
+	f.wire.snap = instancewire.Snapshot{ID: f.source.RemoteID, Name: "实例", Mode: "docker", Revision: 6, State: "stopped",
+		Config: map[string]any{"mode": "docker", "image": "game:1", "networkMode": "bridge",
+			"mounts": []any{map[string]any{"source": "/srv/instances/new", "target": "/data"}}}}
+	if _, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "漂移克隆", WorkDir: cloneTargetDir, DirectoryView: "host"}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "不一致") {
+		t.Fatal("节点侧主挂载漂移必须拒绝克隆", err)
+	}
+	if f.knobs.submits != 0 {
+		t.Fatal("拒绝时不得派发任何克隆", f.knobs.submits)
+	}
+}
+
+func TestCloneDispatchAbortsOnSourceConfigDrift(t *testing.T) {
+	f := newCloneFixture(t, true)
+	ctx := t.Context()
+	f.source.ID, f.source.Provider, f.source.Mode = operationID(), instancewire.Docker, "docker"
+	f.source.Ports = &ports.Saved{Assignments: []ports.Assignment{{Port: 30000, Protocols: []string{"tcp"}}}}
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	seedSourcePortClaim(t, f)
+	if _, _, _, err := f.s.db.SetPortPool(ctx, "node", ports.Pool{TCP: []ports.Range{{Start: 30000, End: 30005}}}); err != nil {
+		t.Fatal(err)
+	}
+	snap := dockerSourceSnapshot(f.source.RemoteID)
+	f.wire.snap = snap
+	attachSourcePortsDigest(t, f, snap)
+	f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
+	view, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "派发漂移", WorkDir: cloneTargetDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 派发前节点把主挂载改走（Revision 同步变化）：必须放弃未派发的克隆并释放预占端口。
+	drifted := snap
+	drifted.Revision = 8
+	drifted.Config = map[string]any{"mode": "docker", "image": "game:1", "networkMode": "bridge",
+		"mounts": []any{map[string]any{"source": "/srv/instances/new", "target": "/data"}}}
+	f.wire.snap = drifted
+	if err := f.s.advanceOperation(ctx, view.ID, f.source.ID); err != nil {
+		t.Fatal(err)
+	}
+	op, err := f.s.readOperation(ctx, view.ID)
+	if err != nil || op.Status != opFailed || !strings.Contains(op.Message, "不再克隆") {
+		t.Fatal("派发前源配置漂移必须收口失败", op, err)
+	}
+	if f.knobs.submits != 0 {
+		t.Fatal("漂移后不得提交目录克隆", f.knobs.submits)
+	}
+	assertClonePortsReleased(t, f)
+}
+
+func TestCloneDispatchAbortsOnSourceRevisionBump(t *testing.T) {
+	f := newCloneFixture(t, true)
+	ctx := t.Context()
+	f.source.ID, f.source.Provider, f.source.Mode = operationID(), instancewire.Docker, "docker"
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	snap := dockerSourceSnapshot(f.source.RemoteID)
+	f.wire.snap = snap
+	f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
+	view, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "修订漂移", WorkDir: cloneTargetDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 挂载未变但节点配置修订已前进：规划与派发之间源配置被改过，同样放弃克隆。
+	f.wire.snap = snap
+	f.wire.snap.Revision = 9
+	if err := f.s.advanceOperation(ctx, view.ID, f.source.ID); err != nil {
+		t.Fatal(err)
+	}
+	op, err := f.s.readOperation(ctx, view.ID)
+	if err != nil || op.Status != opFailed || !strings.Contains(op.Message, "不再克隆") {
+		t.Fatal("派发前 Revision 前进必须放弃克隆", op, err)
+	}
+	if f.knobs.submits != 0 {
+		t.Fatal("漂移后不得提交目录克隆", f.knobs.submits)
+	}
+}
+
+// ---------- B11：端口摘要不符时拒绝套用旧模板 ----------
+
+func TestCloneRejectsStalePortsDigestBeforeReplan(t *testing.T) {
+	f := newCloneFixture(t, false)
+	ctx := t.Context()
+	template := "java -jar server.jar --port {gsm_port25565_tcp}"
+	// 面板登记的摘要对应旧启动参数；节点已把参数改为 30001 而面板尚未刷新。
+	f.wire.snap.Config = map[string]any{"mode": "pty", "program": "java",
+		"args": []any{"-jar", "server.jar", "--port", "30001"}, "cwd": cloneSourceDir}
+	staleConfig := map[string]any{"mode": "pty", "program": "java",
+		"args": []any{"-jar", "server.jar", "--port", "30000"}, "cwd": cloneSourceDir}
+	staleDigest, err := catalogConfigDigest("pty", staleConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.source.Ports = &ports.Saved{
+		Assignments: []ports.Assignment{{Port: 30000, Protocols: []string{"tcp"}, Variables: []string{"{gsm_port25565_tcp}"}}},
+		Template:    &template, Digest: staleDigest,
+	}
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "旧摘要克隆", WorkDir: cloneTargetDir}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "重新保存源实例配置") {
+		t.Fatal("端口摘要与节点当前配置不符必须拒绝重排", err)
+	}
+	// 摘要缺失（旧记录无法核实）同样拒绝，绝不用旧模板覆盖当前启动参数。
+	f.source.Ports.Digest = ""
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "缺摘要克隆", WorkDir: cloneTargetDir}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "重新保存源实例配置") {
+		t.Fatal("缺少端口摘要时不得套用旧模板", err)
+	}
+	if f.knobs.submits != 0 {
+		t.Fatal("拒绝时不得派发任何克隆", f.knobs.submits)
+	}
+}
+
+// ---------- B12：已归档游戏预设禁止克隆出新绑定 ----------
+
+func TestCloneRejectsArchivedGamePreset(t *testing.T) {
+	f := newCloneFixture(t, false)
+	ctx := t.Context()
+	presets := gamepresets.New(f.s.db)
+	preset, _, err := presets.Create(ctx, f.admin.User.ID, gamepresets.CreateInput{
+		RequestID: operationID(),
+		Definition: gamepresets.Definition{TypeName: "游戏", DisplayName: "本地预设", Version: "1",
+			Files: []gamepresets.FileDefinition{{ID: "file", Path: "server.properties", Parser: gamepresets.ParserProperties}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.source.GamePresetID = preset.ID
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	// 规划仍可用时先取得派发意图；随后归档预设。
+	op, err := f.s.planClone(ctx, f.admin, f.source, CloneInput{RequestID: operationID(), Name: "预设克隆", WorkDir: cloneTargetDir}, "digest-preset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := presets.Archive(ctx, preset.ID, gamepresets.ArchiveInput{ExpectedRevision: 1}); err != nil {
+		t.Fatal(err)
+	}
+	// 受理前绑定校验：已归档预设不得再克隆出新引用。
+	if _, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "预设克隆二", WorkDir: cloneTargetDir}); !errors.Is(err, gamepresets.ErrArchived) {
+		t.Fatal("已归档预设必须在受理前拒绝克隆", err)
+	}
+	// 规划与受理之间归档：预留事务内的活动预设复核同样拦截。
+	if _, err := f.s.acceptClone(ctx, f.admin, &op); !errors.Is(err, store.ErrGamePresetConflict) {
+		t.Fatal("受理事务必须复核预设仍活动", err)
+	}
+	if ops, err := f.s.operations(ctx, f.source.ID, true); err != nil || len(ops) != 0 {
+		t.Fatal("被拒的克隆不得留下操作", ops, err)
+	}
+}
+
+// ---------- B13：原号查证与规划中的克隆共用请求锁 ----------
+
+func TestCloneOperationQueryWaitsForPlanningClone(t *testing.T) {
+	f := newCloneFixture(t, false)
+	ctx := t.Context()
+	requestID := operationID()
+	planning := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	call := f.wire.call
+	f.wire.call = func(action, key string, input map[string]any) (map[string]any, error) {
+		// 事件策略读取发生在规划收尾：在这里挂起即代表克隆正在预检且持有请求号锁。
+		if action == "instance.events.get" {
+			once.Do(func() { close(planning) })
+			<-release
+		}
+		return call(action, key, input)
+	}
+	cloneDone := make(chan error, 1)
+	go func() {
+		_, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: requestID, Name: "交错克隆", WorkDir: cloneTargetDir})
+		cloneDone <- err
+	}()
+	<-planning
+	verified := make(chan error, 1)
+	viewCh := make(chan OperationView, 1)
+	go func() {
+		view, err := f.s.Operation(ctx, f.admin, requestID)
+		verified <- err
+		viewCh <- view
+	}()
+	// 操作尚未入库：查证绝不能在规划结束前返回，否则这里只会得到 404，
+	// 跨标签同步会把共享待查记录误清空。
+	select {
+	case err := <-verified:
+		t.Fatal("规划中的克隆必须挡住原号查证", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if err := <-cloneDone; err != nil {
+		t.Fatal(err)
+	}
+	// 查证与克隆受理并发返回：先收查证错误，再核对回执内容。
+	if err := <-verified; err != nil {
+		t.Fatal("入库后查证不应失败", err)
+	}
+	select {
+	case view := <-viewCh:
+		if view.ID != requestID || view.Action != "clone" || view.InstanceID != f.source.ID {
+			t.Fatal("入库后查证应返回原克隆操作", view)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("查证未在克隆受理后返回")
+	}
+}
+
+// ---------- B3：源实例编号与请求锁键同形绝不自锁 ----------
+
+// 源实例 ID 恰好等于「clone:+本次请求号」时，旧实现先取请求锁再取同键实例锁，
+// 同一 goroutine 会在第二把锁上永久自锁并阻塞同号 GET。请求锁已迁入与实例锁表
+// 完全隔离的 cloneReqLock：这里用带超时的整链路克隆证明任何源 ID 字符串都不会死锁。
+func TestCloneSourceIDCollidingWithRequestLockKeyDoesNotDeadlock(t *testing.T) {
+	f := newCloneFixture(t, false)
+	ctx := t.Context()
+	requestID := operationID()
+	// 源实例编号与请求锁键同形；连远端编号一起换，避免唯一索引冲突。
+	f.source.ID = "clone:" + requestID
+	f.source.RemoteID = operationID()
+	f.wire.snap.ID = f.source.RemoteID
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: requestID, Name: "同形编号克隆", WorkDir: cloneTargetDir})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal("同形编号的克隆不应失败", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("源实例编号等于 clone:+请求号 时 Clone 自锁死锁")
+	}
+	// 同号原号查证也不得被残留锁阻塞：请求锁已随 Clone 受理释放。
+	viewCh := make(chan OperationView, 1)
+	go func() {
+		view, err := f.s.Operation(ctx, f.admin, requestID)
+		if err != nil {
+			t.Error("受理后的原号查证不应失败", err)
+		}
+		viewCh <- view
+	}()
+	select {
+	case view := <-viewCh:
+		if view.ID != requestID || view.Action != "clone" {
+			t.Fatal("原号查证应返回原克隆操作", view)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("同形编号下原号查证被阻塞")
+	}
+	// 实例锁表可正常获取同键实例锁：锁未泄漏在请求锁键上。
+	unlock := f.s.lock(f.source.ID)
+	unlock()
 }

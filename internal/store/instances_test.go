@@ -402,7 +402,7 @@ func TestClonePublishKeepsAlreadyPublishedInstanceRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	one := []ports.Assignment{{Port: 80, Protocols: []string{"tcp"}}}
-	if err := a.ReserveCatalogOperationOnBehalfOf(ctx, target, "source-inst", "clone-op", func(PortSnapshot) ([]byte, []ports.Assignment, error) {
+	if err := a.ReserveCatalogOperationOnBehalfOf(ctx, target, "source-inst", "clone-op", "", func(PortSnapshot) ([]byte, []ports.Assignment, error) {
 		return []byte("{}"), one, nil
 	}); err != nil {
 		t.Fatal(err)

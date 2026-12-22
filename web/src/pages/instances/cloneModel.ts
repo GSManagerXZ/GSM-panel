@@ -303,6 +303,80 @@ export function cloneVerifyAction(error: unknown): 'reset' | 'keep' {
   return status === 404 ? 'reset' : 'keep';
 }
 
+/** 迟到 404 未清成共享记录时弹窗的目标状态：解锁回表单，或保留/改持编号继续查证 */
+export interface CloneVerifyMissingOutcome {
+  /** 解锁时为 null；继续查证时为保留或改持的编号 */
+  requestId: string | null;
+  verifyState: 'idle' | 'unverified' | 'missing';
+  phase: 'form' | 'unverified';
+  /** 展示给用户的中文说明 */
+  failure: string;
+}
+
+/**
+ * 确定未受理（404）却未能清除共享记录时的弹窗状态转换（纯函数）：
+ * 条件清除真正成功（或重读发现记录已不存在）才允许解锁回表单重新提交；
+ * 记录仍在——同号仍在 submitting（另一标签 POST 在途）或已被其他标签推进——
+ * 则本次 404 不是确定结论：重读当前记录，保留现有编号与查证态，绝不误清、
+ * 绝不误报「可重提」；记录已被换成新编号时改持新编号继续查证。
+ * 发起查询时记录尚在 submitting（snapshotPhase='submitting'）时，即便共享记录
+ * 已在查询在途期间被合法清除（持有标签拿到可信受理回执后清号，重读为空），
+ * 这次 404 也只是「请求尚未到达服务端」的竞态回执，绝不是确定结论：
+ * POST 完全可能在 404 返回之后才被受理——一律保留原编号与查证态，提示按原号
+ * 重新查证（重查能拿到可信回执即接管进度；POST 已死则新快照下的 404 才解锁），
+ * 绝不误报未受理、绝不允许换号重提造成双克隆。
+ * 展示状态与提交前「重读持久化记录」的挡回逻辑严格一致：报可重提的当次重读必为空，
+ * 且发起查询时记录不在提交阶段。
+ */
+export function cloneVerifyMissingOutcome(input: {
+  requestId: string;
+  /** 条件清除是否真正移除了共享记录 */
+  cleared: boolean;
+  /** 清除失败（或未尝试）后重读到的当前共享记录 */
+  stored: ClonePendingRequest | null;
+  /** 发起查询时共享记录的阶段快照；submitting 期间发起的查询，404 绝不是确定结论 */
+  snapshotPhase?: ClonePendingPhase;
+}): CloneVerifyMissingOutcome {
+  const unlock = (prefix: string): CloneVerifyMissingOutcome => ({
+    requestId: null,
+    verifyState: 'missing',
+    phase: 'form',
+    failure: `原编号 ${input.requestId} 未受理（查询返回不存在）；${prefix}已解除锁定，可重新提交克隆。`,
+  });
+  if (input.cleared) {
+    return unlock('');
+  }
+  if (input.snapshotPhase === 'submitting') {
+    return {
+      requestId: input.requestId,
+      verifyState: 'unverified',
+      phase: 'unverified',
+      failure: `原编号 ${input.requestId} 查询返回不存在，但查询是在提交仍在途时发起的；本次 404 不是确定结论，已保留查证态，请按原编号重新查证，确认未受理前不会生成新编号重提。`,
+    };
+  }
+  if (input.stored === null) {
+    return unlock('共享记录已被清除，');
+  }
+  if (input.stored.requestId !== input.requestId) {
+    return {
+      requestId: input.stored.requestId,
+      verifyState: 'unverified',
+      phase: 'unverified',
+      failure: `原编号 ${input.requestId} 查询返回不存在，但共享记录已被换成新编号 ${input.stored.requestId}；请改按新编号查证，确认未受理前不会生成新编号重提。`,
+    };
+  }
+  const stage =
+    input.stored.phase === 'submitting'
+      ? '仍在提交阶段（提交可能尚未到达服务端或另一标签正在提交）'
+      : '已被其他标签页推进';
+  return {
+    requestId: input.stored.requestId,
+    verifyState: 'unverified',
+    phase: 'unverified',
+    failure: `原编号 ${input.requestId} 查询返回不存在，但共享记录${stage}；本次 404 不是确定结论，已保留查证态，请稍后再查，确认未受理前不会生成新编号重提。`,
+  };
+}
+
 /** 后端 InstanceOperation.status 的精确枚举；与 internal/instances/operation.go 的常量一一对应 */
 const CLONE_OPERATION_STATUSES: ReadonlySet<string> = new Set([
   'pending',
@@ -318,6 +392,9 @@ const CLONE_OPERATION_STATUSES: ReadonlySet<string> = new Set([
  * pending/running/completed/failed/needsReview）精确一致才算可信；
  * 空 202、undefined、错号、错源、错动作或未知状态一律拒绝，
  * 由调用方保留原编号锁定在查证态，绝不误解锁进入进度。
+ * 顶层 message 与 steps 按渲染实际读取的字段做最小类型校验：steps 必须是数组
+ * 且元素为非空对象，status/action 必须是字符串、message 出现时必须是字符串；
+ * 畸形嵌套（如 steps:[null] 或数字消息）一律整单拒绝，绝不带病进入渲染崩溃。
  */
 export function isTrustedCloneOperation(
   op: unknown,
@@ -327,18 +404,51 @@ export function isTrustedCloneOperation(
   if (typeof op !== 'object' || op === null) {
     return false;
   }
-  const raw = op as { id?: unknown; action?: unknown; instanceId?: unknown; status?: unknown };
+  const raw = op as {
+    id?: unknown;
+    action?: unknown;
+    instanceId?: unknown;
+    status?: unknown;
+    message?: unknown;
+    steps?: unknown;
+  };
   return (
     typeof raw.id === 'string' &&
     raw.id === expectedRequestId &&
     raw.action === 'clone' &&
     raw.instanceId === expectedSourceInstanceId &&
     typeof raw.status === 'string' &&
-    CLONE_OPERATION_STATUSES.has(raw.status)
+    CLONE_OPERATION_STATUSES.has(raw.status) &&
+    (raw.message === undefined || typeof raw.message === 'string') &&
+    validCloneOperationSteps(raw.steps)
   );
 }
 
+/** cloneProgressView 会读取 step.status/action/message 并直接 trim：类型不合法的步骤整单拒绝 */
+function validCloneOperationSteps(steps: unknown): boolean {
+  if (steps === undefined) {
+    return true;
+  }
+  if (!Array.isArray(steps)) {
+    return false;
+  }
+  return steps.every((step) => {
+    if (typeof step !== 'object' || step === null) {
+      return false;
+    }
+    const raw = step as { status?: unknown; action?: unknown; message?: unknown };
+    return (
+      typeof raw.status === 'string' &&
+      typeof raw.action === 'string' &&
+      (raw.message === undefined || typeof raw.message === 'string')
+    );
+  });
+}
+
 // ---------- 未查证请求编号的持久化保全（B14） ----------
+
+/** 共享记录的提交阶段：submitting = POST 仍在途；verify = POST 已结束但结果未核实 */
+export type ClonePendingPhase = 'submitting' | 'verify';
 
 /** 持久化的未查证克隆请求：按当前账号 + 源实例隔离，断线、关窗重开或刷新后仍可按原编号查证 */
 export interface ClonePendingRequest {
@@ -346,6 +456,14 @@ export interface ClonePendingRequest {
   name: string;
   workDir: string;
   createdAt: string;
+  /** 提交阶段；404 清号必须排除 submitting，避免在途 POST 被并发查询的竞态 404 误判未受理 */
+  phase: ClonePendingPhase;
+  /** 每次阶段推进递增；清除必须与发起查询时读到的快照完全一致 */
+  version: number;
+  /** 写入 submitting 记录的页面随机 ID（每页加载生成一次）；verify 记录不需要。旧载荷缺省 */
+  ownerId?: string;
+  /** submitting 记录最近一次心跳续租时间（epoch 毫秒）；仅 submitting 阶段有意义。旧载荷缺省 */
+  updatedAt?: number;
 }
 
 /**
@@ -390,7 +508,8 @@ export function saveClonePendingRequest(
   clonePendingStorage.write(clonePendingKey(account, instanceId), JSON.stringify(request));
 }
 
-/** 解析持久化载荷：requestId 必须是非空字符串；残缺或无法解析返回 null，不读写存储 */
+/** 解析持久化载荷：requestId 必须是非空字符串；残缺或无法解析返回 null，不读写存储。
+ * 旧版本载荷没有 phase/version 字段：POST 写入即已结束，按 verify + 版本 1 兜底。 */
 export function parseClonePendingPayload(raw: string | null): ClonePendingRequest | null {
   if (raw === null) {
     return null;
@@ -404,16 +523,44 @@ export function parseClonePendingPayload(raw: string | null): ClonePendingReques
   if (typeof parsed !== 'object' || parsed === null) {
     return null;
   }
-  const rawRequest = parsed as { requestId?: unknown; name?: unknown; workDir?: unknown; createdAt?: unknown };
+  const rawRequest = parsed as {
+    requestId?: unknown;
+    name?: unknown;
+    workDir?: unknown;
+    createdAt?: unknown;
+    phase?: unknown;
+    version?: unknown;
+    ownerId?: unknown;
+    updatedAt?: unknown;
+  };
   if (typeof rawRequest.requestId !== 'string' || rawRequest.requestId.trim() === '') {
     return null;
   }
-  return {
+  const request: ClonePendingRequest = {
     requestId: rawRequest.requestId,
     name: typeof rawRequest.name === 'string' ? rawRequest.name : '',
     workDir: typeof rawRequest.workDir === 'string' ? rawRequest.workDir : '',
     createdAt: typeof rawRequest.createdAt === 'string' ? rawRequest.createdAt : '',
+    phase: rawRequest.phase === 'submitting' ? 'submitting' : 'verify',
+    version:
+      typeof rawRequest.version === 'number' &&
+      Number.isSafeInteger(rawRequest.version) &&
+      rawRequest.version >= 1
+        ? rawRequest.version
+        : 1,
   };
+  // 存活字段只在合法时才写入键：旧版本载荷缺省时不新增键，保持与既有快照比对兼容。
+  if (typeof rawRequest.ownerId === 'string' && rawRequest.ownerId.trim() !== '') {
+    request.ownerId = rawRequest.ownerId;
+  }
+  if (
+    typeof rawRequest.updatedAt === 'number' &&
+    Number.isSafeInteger(rawRequest.updatedAt) &&
+    rawRequest.updatedAt > 0
+  ) {
+    request.updatedAt = rawRequest.updatedAt;
+  }
+  return request;
 }
 
 /**
@@ -430,22 +577,420 @@ export function loadClonePendingRequest(account: string, instanceId: string): Cl
   return parsed;
 }
 
+/** 发起查证或提交时读到的共享记录快照；清除时逐项比对，防止迟到响应按同号误删已推进的记录 */
+export type ClonePendingSnapshot = Pick<ClonePendingRequest, 'requestId' | 'phase' | 'version'>;
+
+export function clonePendingSnapshot(request: ClonePendingRequest): ClonePendingSnapshot {
+  return { requestId: request.requestId, phase: request.phase, version: request.version };
+}
+
 /**
  * 只有拿到明确结论时才调用：查证到可信回执（进入进度或已知终态 completed/failed）、
  * 查证明确 404、或首次 POST 得到明确 4xx 拒绝。5xx / 断线绝不调用，持续锁定不换号。
- * 清除按 expectedRequestId 匹配：先重读当前存储值，仅当存储中的编号仍是本次会话
- * 持有的编号时才删除；另一标签页已写入新待查证编号（或记录已不存在）时绝不误删。
+ * 清除按三层核对，任一层不符都保留记录：
+ * ① 存储中的编号仍是本次持有的编号，另一标签页已换新记录时绝不误删；
+ * ② 记录不在 submitting 阶段——POST 在途期间发起的查询拿到的 404 可能只是
+ *    「请求尚未到达服务端」的竞态，绝不能凭它清号解锁（可信回执与明确 4xx
+ *    这类正面结论可经 options 显式放行 submitting）；
+ * ③ 提供快照时，记录的阶段与版本必须与发起查询时读到的快照完全一致，
+ *    迟到的 404 撞上另一标签页推进过的记录（版本已变）时拒绝清除。
+ * 返回是否真正清除。
  */
 export function clearClonePendingRequestIfMatches(
   account: string,
   instanceId: string,
   expectedRequestId: string,
-): void {
+  snapshot?: ClonePendingSnapshot,
+  options?: { allowSubmitting?: boolean },
+): boolean {
   const stored = loadClonePendingRequest(account, instanceId);
   if (stored === null || stored.requestId !== expectedRequestId) {
-    return;
+    return false;
+  }
+  if (stored.phase === 'submitting' && options?.allowSubmitting !== true) {
+    return false;
+  }
+  if (snapshot !== undefined && (stored.phase !== snapshot.phase || stored.version !== snapshot.version)) {
+    return false;
   }
   clonePendingStorage.remove(clonePendingKey(account, instanceId));
+  return true;
+}
+
+/**
+ * 未知结果转查证态时推进共享记录（严格 CAS）：仅当存储记录仍与本请求精确同号、
+ * 同为 submitting、同归属（ownerId）且同版本时，才推进为 verify 并递增版本。
+ * 记录已不存在（另一标签已按可信 GET 清掉本请求）或已被换成其他编号/更高版本时
+ * 一律放弃写回并返回 false——迟到的断线或无效回执绝不是结论，绝不覆盖空记录上的
+ * 已清号或任何其他在途请求，绝不让新请求丢号且无法续租。
+ * 其他标签页在 submitting 阶段发起的迟到 404 查询版本失配后无法清号，
+ * 本机刷新或重开弹窗仍按原编号恢复查证。
+ */
+export function saveClonePendingRequestVerify(
+  account: string,
+  instanceId: string,
+  request: ClonePendingRequest,
+): boolean {
+  const key = clonePendingKey(account, instanceId);
+  const raw = clonePendingStorage.read(key);
+  const current = parseClonePendingPayload(raw);
+  if (
+    current === null ||
+    raw === null ||
+    current.requestId !== request.requestId ||
+    current.phase !== 'submitting' ||
+    current.ownerId !== request.ownerId ||
+    current.version !== request.version
+  ) {
+    return false;
+  }
+  // verify 记录不再需要存活字段：ownerId/updatedAt 是 submitting 专属的租约信息。
+  const advanced: ClonePendingRequest = {
+    requestId: current.requestId,
+    name: current.name,
+    workDir: current.workDir,
+    createdAt: current.createdAt,
+    phase: 'verify',
+    version: current.version + 1,
+  };
+  return compareAndWriteClonePending(key, raw, JSON.stringify(advanced));
+}
+
+// ---------- submitting 在途存活与租约收口（三轮 B2） ----------
+
+/** 在途 POST 的存活心跳间隔：持续为本页拥有的 submitting 记录取续租约 */
+export const CLONE_SUBMIT_HEARTBEAT_MS = 5_000;
+
+/** submitting 记录的存活租约：超过该时长仍无心跳即视为原页面已死亡，可被收口推进 */
+export const CLONE_SUBMIT_LEASE_MS = 30_000;
+
+/**
+ * 每页加载一次的内存随机 ID：标记本页写入的 submitting 记录归属。
+ * pagehide 释放与心跳续租都按它精确匹配，绝不碰其他标签页的在途记录。
+ */
+export function createPageOwnerId(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi !== undefined && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID();
+  }
+  return `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/**
+ * submitting 记录的存活判定：owner 页面靠心跳刷新 updatedAt 续租，
+ * 超过租约仍无心跳即视为原页面已死亡（硬崩溃等无 pagehide 的退出）。
+ * 非 submitting 记录没有租约概念；旧载荷缺 updatedAt 或旧版本遗留的
+ * submitting 记录按已过期兜底，保证重开后总能被收口推进，绝无永久挡回。
+ */
+export function cloneSubmittingLeaseAlive(request: ClonePendingRequest, now: number): boolean {
+  if (request.phase !== 'submitting') {
+    return false;
+  }
+  const updatedAt = typeof request.updatedAt === 'number' ? request.updatedAt : 0;
+  return now - updatedAt < CLONE_SUBMIT_LEASE_MS;
+}
+
+/** 轻量 CAS：仅当存储里的原始载荷仍与读取时完全一致才回写；竞态下宁可放弃也不盲目覆盖 */
+function compareAndWriteClonePending(key: string, expectedRaw: string, next: string): boolean {
+  if (clonePendingStorage.read(key) !== expectedRaw) {
+    return false;
+  }
+  clonePendingStorage.write(key, next);
+  return true;
+}
+
+/**
+ * pagehide（关闭/刷新/跳转）与卸载时的立即释放：仅当记录仍是 submitting 且编号、
+ * ownerId 都与本页一致时，CAS 推进为 verify 并递增版本——页面退出后 POST 生死未知，
+ * 查证语义正确；其他标签页的在途提交不受本页退出影响。返回推进后的记录，未动则 null。
+ * 传入 exact 时（在途生命周期句柄按自身身份释放）：编号与版本还必须与句柄绑定时的
+ * 记录完全一致——一个句柄只处置它自己创建的那条 submitting 记录，同键的后续记录
+ * （另一请求已换号写入）或已推进过的记录都绝不误动。
+ */
+export function releaseOwnedCloneSubmitting(
+  account: string,
+  instanceId: string,
+  ownerId: string,
+  exact?: { requestId?: string; version?: number },
+): ClonePendingRequest | null {
+  const key = clonePendingKey(account, instanceId);
+  const raw = clonePendingStorage.read(key);
+  const current = parseClonePendingPayload(raw);
+  if (current === null || raw === null || current.phase !== 'submitting' || current.ownerId !== ownerId) {
+    return null;
+  }
+  if (exact?.requestId !== undefined && current.requestId !== exact.requestId) {
+    return null;
+  }
+  if (exact?.version !== undefined && current.version !== exact.version) {
+    return null;
+  }
+  const advanced: ClonePendingRequest = {
+    requestId: current.requestId,
+    name: current.name,
+    workDir: current.workDir,
+    createdAt: current.createdAt,
+    phase: 'verify',
+    version: current.version + 1,
+  };
+  if (!compareAndWriteClonePending(key, raw, JSON.stringify(advanced))) {
+    return null;
+  }
+  return advanced;
+}
+
+/**
+ * 在途 POST 心跳：仅刷新本页拥有的 submitting 记录的 updatedAt（续租），
+ * 不改阶段与版本——发起提交的标签页持有的快照仍能精确比对。编号、ownerId、
+ * 阶段任一不符即放弃，绝不碰其他标签页推进过的记录。传入 expectedVersion 时
+ * （在途生命周期心跳按绑定时的版本续租）：版本失配（记录已被推进或已换新请求）
+ * 同样放弃，旧 flight 绝不给同键的新请求续租。
+ */
+export function touchOwnedCloneSubmitting(
+  account: string,
+  instanceId: string,
+  ownerId: string,
+  requestId: string,
+  now: number,
+  expectedVersion?: number,
+): void {
+  const key = clonePendingKey(account, instanceId);
+  const raw = clonePendingStorage.read(key);
+  const current = parseClonePendingPayload(raw);
+  if (current === null || raw === null) {
+    return;
+  }
+  if (
+    current.phase !== 'submitting' ||
+    current.ownerId !== ownerId ||
+    current.requestId !== requestId
+  ) {
+    return;
+  }
+  if (expectedVersion !== undefined && current.version !== expectedVersion) {
+    return;
+  }
+  compareAndWriteClonePending(key, raw, JSON.stringify({ ...current, updatedAt: now }));
+}
+
+/**
+ * 收口租约已过期的遗留 submitting 记录（原页面硬崩溃、无 pagehide）：
+ * 仅当记录仍是 submitting 且租约已死时，CAS 推进为 verify 并递增版本。
+ * 推进后必须按新 verify 快照重新查证——只有新快照下的确定 404 才允许清号解锁。
+ * 返回推进后的记录；记录不存在、已是 verify 或租约未过期时返回 null。
+ */
+export function reclaimExpiredCloneSubmitting(
+  account: string,
+  instanceId: string,
+  now: number,
+): ClonePendingRequest | null {
+  const key = clonePendingKey(account, instanceId);
+  const raw = clonePendingStorage.read(key);
+  const current = parseClonePendingPayload(raw);
+  if (current === null || raw === null || current.phase !== 'submitting') {
+    return null;
+  }
+  if (cloneSubmittingLeaseAlive(current, now)) {
+    return null;
+  }
+  const advanced: ClonePendingRequest = {
+    requestId: current.requestId,
+    name: current.name,
+    workDir: current.workDir,
+    createdAt: current.createdAt,
+    phase: 'verify',
+    version: current.version + 1,
+  };
+  if (!compareAndWriteClonePending(key, raw, JSON.stringify(advanced))) {
+    return null;
+  }
+  return advanced;
+}
+
+/** 弹窗恢复/提交前重读时的存活结算结果 */
+export interface ClonePendingReconcileResult {
+  /** 结算后的当前记录；无记录时为 null */
+  request: ClonePendingRequest | null;
+  /** 本次调用是否把租约已过期的遗留 submitting 记录 CAS 推进成了 verify */
+  reclaimedFromSubmitting: boolean;
+}
+
+/**
+ * 恢复查证态与提交前重读共用的存活结算：submitting 记录租约已过期时
+ * CAS 推进为 verify（递增版本）并如实回报；仍存活的在途提交与 verify 记录原样返回。
+ * 推进后调用方按新快照重新 GET——只有新 verify 快照的确定 404 才能清号解锁。
+ */
+export function reconcileClonePendingRequest(
+  account: string,
+  instanceId: string,
+  now: number,
+): ClonePendingReconcileResult {
+  const current = loadClonePendingRequest(account, instanceId);
+  if (current === null || current.phase !== 'submitting') {
+    return { request: current, reclaimedFromSubmitting: false };
+  }
+  if (cloneSubmittingLeaseAlive(current, now)) {
+    return { request: current, reclaimedFromSubmitting: false };
+  }
+  const reclaimed = reclaimExpiredCloneSubmitting(account, instanceId, now);
+  if (reclaimed !== null) {
+    return { request: reclaimed, reclaimedFromSubmitting: true };
+  }
+  return { request: loadClonePendingRequest(account, instanceId), reclaimedFromSubmitting: false };
+}
+
+// ---------- 四轮收口 B3：模块级在途提交生命周期（弹窗卸载不再推进 verify） ----------
+
+/**
+ * 在途生命周期所需的最小页面能力：定时器、pagehide 监听与当前时钟。
+ * 由弹窗注入真实 window 实现，单测注入假时钟与假监听器，模型本身不依赖 DOM。
+ */
+export interface CloneSubmitFlightHost {
+  setInterval(handler: () => void, ms: number): number;
+  clearInterval(handle: number): void;
+  addPagehideListener(listener: () => void): void;
+  removePagehideListener(listener: () => void): void;
+  now(): number;
+}
+
+/** 绑定一个在途提交生命周期所需的最小描述：句柄续租与释放均按它精确匹配 */
+export interface CloneSubmitFlightSpec {
+  account: string;
+  instanceId: string;
+  requestId: string;
+  /** 发起提交页面的随机归属 ID */
+  ownerId: string;
+  /** 绑定时共享记录的版本：续租与 pagehide 推进只作用于精确同版本的记录 */
+  version: number;
+}
+
+/** 单个在途提交生命周期的句柄：begin 返回、end 凭它收口，多个并发 flight 相互独立 */
+export interface CloneSubmitFlightHandle extends CloneSubmitFlightSpec {
+  /** 唯一实例令牌：区分每一次绑定，旧新句柄（即便同号同归属）也绝不混淆 */
+  readonly token: string;
+}
+
+/** 一条在途克隆提交生命周期：持有在模块级，弹窗组件卸载（SPA 切页）不影响它 */
+interface ActiveCloneSubmitFlight extends CloneSubmitFlightSpec {
+  token: string;
+  heartbeatHandle: number;
+  host: CloneSubmitFlightHost;
+}
+
+/** 本页全部活跃的在途提交生命周期：多并发相互独立，各句柄只作用于自身 */
+const activeCloneSubmitFlights = new Map<string, ActiveCloneSubmitFlight>();
+
+/** 有在途生命周期期间共享注册一次的 pagehide 监听；活跃集合清空后才注销 */
+let cloneSubmitPagehideListener: (() => void) | null = null;
+let cloneSubmitPagehideHost: CloneSubmitFlightHost | null = null;
+
+/**
+ * 收回单个生命周期：只停自己的心跳并把自己移出活跃集合；只有集合清空时才注销
+ * 共享的 pagehide 监听。旧句柄重复收回是空操作，绝不波及同号或异号的其他活跃 flight。
+ */
+function stopCloneSubmitFlight(token: string): void {
+  const flight = activeCloneSubmitFlights.get(token);
+  if (flight === undefined) {
+    return;
+  }
+  activeCloneSubmitFlights.delete(token);
+  flight.host.clearInterval(flight.heartbeatHandle);
+  if (
+    activeCloneSubmitFlights.size === 0 &&
+    cloneSubmitPagehideListener !== null &&
+    cloneSubmitPagehideHost !== null
+  ) {
+    cloneSubmitPagehideHost.removePagehideListener(cloneSubmitPagehideListener);
+    cloneSubmitPagehideListener = null;
+    cloneSubmitPagehideHost = null;
+  }
+}
+
+/**
+ * pagehide（关闭/刷新/跳转）：POST 生死未知，遍历本页全部活跃在途生命周期，
+ * 把每条仍与句柄身份（编号、归属、版本）精确一致的 submitting 记录推进为 verify
+ * 并停掉各自心跳；活跃集合清空后才注销共享监听。这是生命周期在 POST 仍存活时
+ * 唯一允许推进共享记录的路径；硬崩溃（无 pagehide）仍由 30s 租约兜底收口。
+ */
+function releaseCloneSubmitFlightsOnPagehide(): void {
+  for (const flight of [...activeCloneSubmitFlights.values()]) {
+    releaseOwnedCloneSubmitting(flight.account, flight.instanceId, flight.ownerId, {
+      requestId: flight.requestId,
+      version: flight.version,
+    });
+    stopCloneSubmitFlight(flight.token);
+  }
+}
+
+/**
+ * 把在途提交生命周期绑定到模块级（收口 B3）并返回独立句柄：每个 flight 拥有唯一
+ * 实例令牌与独立心跳定时器，POST 未结束前按绑定身份（编号、归属、版本）持续心跳
+ * 续租，续租与结束推进跟随在途请求本身而非弹窗组件——SPA 切页卸载弹窗仅解绑
+ * UI 订阅，绝不推进 verify，也绝不影响同页并发其他 flight 的续租，消除「卸载先
+ * 推进 verify → 重开查证凭先到的 GET 404 清号换号 → 原 POST 到达后又被受理」
+ * 的双克隆。pagehide 退出仍立即把各活跃句柄名下的 submitting 推进为 verify 并
+ * 清理全部定时器；监听只在有活跃请求时注册，集合清空即注销，不泄漏。
+ */
+export function beginCloneSubmitFlight(
+  flight: CloneSubmitFlightSpec,
+  host: CloneSubmitFlightHost,
+): CloneSubmitFlightHandle {
+  // 唯一实例令牌：复用页面归属 ID 的随机生成器（同形状，每次绑定不重复）。
+  const token = createPageOwnerId();
+  const registered: ActiveCloneSubmitFlight = {
+    token,
+    account: flight.account,
+    instanceId: flight.instanceId,
+    requestId: flight.requestId,
+    ownerId: flight.ownerId,
+    version: flight.version,
+    heartbeatHandle: host.setInterval(() => {
+      // 只给与本句柄身份（编号、归属、版本）精确一致的 submitting 记录续租：
+      // 同页其他并发 flight 的记录或已被推进/换号的记录一律不碰。
+      touchOwnedCloneSubmitting(
+        registered.account,
+        registered.instanceId,
+        registered.ownerId,
+        registered.requestId,
+        host.now(),
+        registered.version,
+      );
+    }, CLONE_SUBMIT_HEARTBEAT_MS),
+    host,
+  };
+  activeCloneSubmitFlights.set(token, registered);
+  // 共享 pagehide 监听只在首个活跃生命周期出现时注册，集合清空时统一注销。
+  if (cloneSubmitPagehideListener === null) {
+    cloneSubmitPagehideListener = releaseCloneSubmitFlightsOnPagehide;
+    cloneSubmitPagehideHost = host;
+    host.addPagehideListener(cloneSubmitPagehideListener);
+  }
+  return {
+    token,
+    account: flight.account,
+    instanceId: flight.instanceId,
+    requestId: flight.requestId,
+    ownerId: flight.ownerId,
+    version: flight.version,
+  };
+}
+
+/**
+ * 单个在途提交已确定结束（可信/不可信回执或明确失败）时凭句柄收回该生命周期：
+ * 只停该句柄的心跳并把它移出活跃集合，不碰存储——共享记录已由调用方各分支按结论
+ * 处置（清除或推进 verify），也绝不影响同号或异号的其他活跃 flight。之后页面退出
+ * 不再需要该句柄参与 pagehide 释放；传入 null 或已收回的句柄均为空操作。
+ */
+export function endCloneSubmitFlight(handle: CloneSubmitFlightHandle | null): void {
+  if (handle === null) {
+    return;
+  }
+  stopCloneSubmitFlight(handle.token);
+}
+
+/** 本页当前是否存在未收口的在途提交生命周期（单测断言与防御检查用） */
+export function hasActiveCloneSubmitFlight(): boolean {
+  return activeCloneSubmitFlights.size > 0;
 }
 
 // ---------- 跨标签实时同步（B14b）：storage 事件的最小处置 ----------
@@ -477,6 +1022,8 @@ export interface CloneStorageSyncAction {
  * 另一标签页改动同一持久化键时的最小同步：
  * - 写入/更新：采纳载荷里的编号并进入查证态锁定，本窗口绝不生成新编号重提；
  * - 清空且被删编号正是本弹窗持有的待查证号：同步解除锁定回到表单；
+ * - 被删载荷仍处于 submitting：清除侧本不该放行提交中的记录，这多半是清除方
+ *   在 POST 在途竞态下按迟到 404 误判未受理，本弹窗绝不同步解锁，继续按原编号查证；
  * - 其余事件（无关键、无关阶段、载荷残缺、删除的是别的编号）一律不动本弹窗状态。
  * 返回 null 表示本次事件与本弹窗无关。
  */
@@ -496,6 +1043,9 @@ export function cloneStorageSyncAction(event: CloneStorageSyncEvent): CloneStora
   }
   const removed = parseClonePendingPayload(event.oldValue);
   if (removed === null || event.pendingRequestId === null || removed.requestId !== event.pendingRequestId) {
+    return null;
+  }
+  if (removed.phase === 'submitting') {
     return null;
   }
   return { requestId: null, verifyState: 'idle', phase: 'form' };

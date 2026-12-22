@@ -53,6 +53,8 @@ type clonePlan struct {
 	TargetView string
 	// SourceWorkDir 是源实例核实的宿主工作目录，用于改写 cwd 与 Docker 挂载。
 	SourceWorkDir string
+	// SourceRevision 是规划时核实过的源节点配置修订；派发前复核，期间被节点侧改动即放弃。
+	SourceRevision int64 `json:",omitempty"`
 	// Config 是新实例的完整节点配置；复制完成后改写 cwd / 挂载，端口已按新分配重排。
 	Config map[string]any
 	// Events 是要写入新实例的事件策略；nil 表示无需同步，绝不复制 eventState。
@@ -102,7 +104,8 @@ func (s *Service) Clone(ctx context.Context, a Actor, id string, in CloneInput) 
 	}
 	sum := sha256.Sum256(digest)
 	fingerprint := hex.EncodeToString(sum[:])
-	defer s.lock("clone:" + in.RequestID)()
+	// 请求锁取自与实例锁表隔离的 cloneReqLock：源 ID 恰为「clone:+请求号」时也不会自锁。
+	defer s.cloneReqLock(in.RequestID)()
 	if view, err := s.cloneReplay(ctx, a, id, in.RequestID, fingerprint); !errors.Is(err, ErrNotFound) {
 		return view, err
 	}
@@ -198,8 +201,21 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 	if !stoppedState(p.State) {
 		return operationRecord{}, fmt.Errorf("%w：克隆前请先停止原实例", ErrConflict)
 	}
+	// 克隆出的新实例继承源预设：本地预设必须未归档才能新绑定（与受理事务内
+	// checkActiveGamePreset 同一口径），内置预设引用不在事务守卫范围内，按源现状继承。
+	if strings.HasPrefix(r.GamePresetID, "local:") {
+		if err := s.checkPresetBinding(ctx, r.GamePresetID); err != nil {
+			return operationRecord{}, err
+		}
+	}
 	if !validSnapshotDirectoryData(p) {
 		return operationRecord{}, fmt.Errorf("%w：节点未提供可核实的源工作目录或挂载清单", ErrConflict)
+	}
+	// 与文件窗口同一口径核对节点当前配置：节点已把工作目录或 Docker 主挂载改走、
+	// 面板尚未刷新时，克隆会把旧目录当作源复制、把新目录当外部挂载原样保留，
+	// 克隆与源实例将共同读写同一目录；不符即拒绝，请先重新保存源实例。
+	if !fileWorkDirMatches(r, c.OS, p.Config) {
+		return operationRecord{}, fmt.Errorf("%w：节点当前配置的工作目录或挂载与面板登记不一致，请重新保存源实例后再克隆", ErrConflict)
 	}
 	// 源目录一律按宿主 WorkDir 向节点重新核实：绝不把旧授权根的 filePath 套到新代次上，
 	// 否则授权根换代后旧 filePath 会指向另一个目录，克隆甚至挂载到别人实例的目录。
@@ -268,6 +284,7 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 		TargetPath:            in.WorkDir,
 		TargetView:            view,
 		SourceWorkDir:         source.Path,
+		SourceRevision:        p.Revision,
 		ExcludeMinecraftSaves: cloneExclude(in.ExcludeMinecraftSaves),
 		ReplanPorts:           r.Ports != nil && (len(savedPorts(r).Assignments) > 0 || savedPorts(r).Template != nil),
 	}
@@ -310,6 +327,15 @@ func cloneConfigTemplate(r Record, config map[string]any) (map[string]any, error
 	saved := savedPorts(r)
 	if r.Ports == nil || len(saved.Assignments) == 0 && saved.Template == nil {
 		return maps.Clone(config), nil
+	}
+	// 重排前复用详情读回的摘要口径确认面板端口快照与节点当前配置一致：
+	// 节点已改启动参数、面板刷新滞后时，旧模板会无条件覆盖新 program/args 甚至启动旧程序；
+	// 摘要缺失或不符都先拒绝，请重新保存源实例配置后再克隆。
+	if saved.Digest == "" {
+		return nil, fmt.Errorf("%w：源实例的端口摘要缺失，无法核实端口模板与当前配置一致；请重新保存源实例配置后再克隆", ErrConflict)
+	}
+	if digest, err := catalogConfigDigest(r.Mode, config); err != nil || digest != saved.Digest {
+		return nil, fmt.Errorf("%w：源实例的端口摘要与节点当前配置不一致，启动参数可能已在节点侧变化；请重新保存源实例配置后再克隆", ErrConflict)
 	}
 	template := maps.Clone(config)
 	if r.Provider == instancewire.Docker {
@@ -391,7 +417,7 @@ func eventPolicyCustomized(e EventPolicy) bool {
 func (s *Service) acceptClone(ctx context.Context, a Actor, op *operationRecord) (OperationView, error) {
 	nr := *op.CatalogRecord
 	op.UpdatedAt = s.now().UTC()
-	err := s.db.ReserveCatalogOperationOnBehalfOf(ctx, portTarget(nr), op.InstanceID, op.ID, func(snapshot store.PortSnapshot) ([]byte, []ports.Assignment, error) {
+	err := s.db.ReserveCatalogOperationOnBehalfOf(ctx, portTarget(nr), op.InstanceID, op.ID, nr.GamePresetID, func(snapshot store.PortSnapshot) ([]byte, []ports.Assignment, error) {
 		desired := []ports.Assignment(nil)
 		if op.ClonePlan.ReplanPorts {
 			plan, err := ports.Build(op.ClonePlan.Config, snapshot.Pool, snapshot.Blocked(portTarget(nr)), ports.Saved{}, nil)
@@ -543,6 +569,11 @@ func (s *Service) dispatchCloneStep(ctx context.Context, op *operationRecord, i 
 		}
 		if problem := c.CloneDirectoryProblem(); problem != "" {
 			return s.failClone(ctx, op, i, problem+"；未派发克隆")
+		}
+		// 派发前复核规划时的源快照：工作目录口径与 Revision 都必须与规划一致，
+		// 期间被节点侧改动（改挂载、改配置）即放弃未派发的克隆，绝不复制漂移后的目录。
+		if !fileWorkDirMatches(r, c.OS, p.Config) || p.Revision != op.ClonePlan.SourceRevision {
+			return s.failClone(ctx, op, i, "源实例工作目录或配置已在节点侧变化，不再克隆；请核对后重新发起")
 		}
 		if err := s.actorCanDispatch(ctx, *op, r); err != nil {
 			return s.failClone(ctx, op, i, "原会话或账号已变化，不再派发克隆")

@@ -11,6 +11,7 @@ import {
   batchDeleteCountdown,
   batchDeleteInFlight,
   batchDeleteItemStatusMeta,
+  batchDeleteSubmitFailureAction,
   batchDeleteSummary,
   previewItemPathSummary,
   splitBatchDeletePreview,
@@ -59,6 +60,8 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
   const requestIdRef = useRef('');
   const readLockRef = useRef(false);
   const mountedRef = useRef(true);
+  /** 是否已向页面确认过批次受理：onAccepted（清空勾选并刷新）只执行一次 */
+  const acceptedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -111,6 +114,7 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
     setSubmitFailure(null);
     setRequestId('');
     requestIdRef.current = '';
+    acceptedRef.current = false;
     setBatch(null);
     setBatchError(undefined);
     void loadPreview(false, ids);
@@ -157,7 +161,13 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
       }
       setBatch(result);
       setBatchError(undefined);
-      if (!batchDeleteInFlight(result.status)) {
+      setSubmitFailure(null);
+      if (!acceptedRef.current) {
+        // 首次按原编号查证到本批回执即视为已受理：清空勾选并刷新实例列表与任务中心。
+        acceptedRef.current = true;
+        refreshTasks();
+        onAccepted();
+      } else if (!batchDeleteInFlight(result.status)) {
         refreshTasks();
       }
     } catch (error: unknown) {
@@ -171,7 +181,7 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
         setReading(false);
       }
     }
-  }, [refreshTasks]);
+  }, [refreshTasks, onAccepted]);
 
   // 受理后轮询原批次编号；读取出错时停止自动轮询，保留手动刷新
   useEffect(() => {
@@ -205,6 +215,12 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
       if (!mountedRef.current) {
         return;
       }
+      // 受理回执先过形状与归属核对：空成功正文或错号不作可信批次展示，
+      // 保留原编号进入结果页手动查证，绝不把 undefined 当批次渲染。
+      if (!validBatchDeleteView(accepted, id, targetIdsRef.current)) {
+        throw new Error('受理回执为空或与原请求不一致');
+      }
+      acceptedRef.current = true;
       setRequestId(id);
       setBatch(accepted);
       refreshTasks();
@@ -213,16 +229,23 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
       if (!mountedRef.current) {
         return;
       }
-      // 断线或 5xx 时不知道是否已受理：不自动重发，先按原编号查询
-      const id = requestIdRef.current;
+      if (batchDeleteSubmitFailureAction(error) === 'reset') {
+        // 后端明确拒绝（409 等）：确认未受理，清号并强制重预览，绝不锁死确认入口。
+        requestIdRef.current = '';
+        setSubmitFailure(`提交批量删除被拒绝：${messageOf(error)}。没有提交任何删除；已重新读取预览，请核对后再确认。`);
+        void loadPreview(thoroughRef.current, targetIdsRef.current);
+        return;
+      }
+      // 断线或 5xx 时不知道是否已受理：保留原编号进入结果页，可手动按原编号查证。
+      const pendingId = requestIdRef.current;
       setSubmitFailure(
         `提交批量删除的回执未知：${messageOf(error)}。无法确认面板是否已受理；${
-          id === '' ? '未取得批次编号，请刷新列表核对实例状态后谨慎重试。' : `请用批次编号 ${id} 核对后再决定。`
+          pendingId === '' ? '未取得批次编号，请刷新列表核对实例状态后谨慎重试。' : `请用批次编号 ${pendingId} 核对后再决定。`
         }`,
       );
-      if (id !== '') {
-        setRequestId(id);
-        void refreshBatch(id);
+      if (pendingId !== '') {
+        setRequestId(pendingId);
+        void refreshBatch(pendingId);
       }
     } finally {
       setSubmitting(false);
@@ -231,7 +254,9 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
 
   const split = preview === null ? { ready: [], blocked: [] } : splitBatchDeletePreview(preview);
   const summary = batch === null ? null : batchDeleteSummary(batch);
-  const previewPhase = batch === null;
+  // 已提交的编号（受理成功或回执未知）都进入结果页：批次尚未查到时同样可见
+  // 批次编号、失败原因与「刷新原批次」入口，不再退回预览页造成死锁或重复提交。
+  const previewPhase = batch === null && requestId === '';
 
   return (
     <Modal
@@ -411,6 +436,7 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
           {batchError === undefined ? null : (
             <InlineNotice type="danger" description={batchError} />
           )}
+          {submitFailure === null ? null : <InlineNotice type="danger" description={submitFailure} />}
           {batch === null ? (
             <p>{submitting ? '正在提交批量删除…' : '尚未取得可信回执，请用原批次编号刷新核对。'}</p>
           ) : (

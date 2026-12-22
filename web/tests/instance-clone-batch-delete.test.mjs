@@ -2,28 +2,41 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import {
+  CLONE_SUBMIT_LEASE_MS,
+  beginCloneSubmitFlight,
   clearClonePendingRequestIfMatches,
   cloneCapabilityReason,
   clonePendingKey,
+  clonePendingSnapshot,
   clonePendingStorage,
   cloneProgressView,
   cloneResubmitLocked,
   cloneSourceGates,
   cloneStorageSyncAction,
   cloneSubmitFailureAction,
+  cloneSubmittingLeaseAlive,
   cloneVerifyAction,
+  cloneVerifyMissingOutcome,
   defaultCloneName,
+  endCloneSubmitFlight,
+  hasActiveCloneSubmitFlight,
   isTrustedCloneOperation,
   loadClonePendingRequest,
   parseClonePendingPayload,
+  reconcileClonePendingRequest,
+  reclaimExpiredCloneSubmitting,
+  releaseOwnedCloneSubmitting,
   saveClonePendingRequest,
+  saveClonePendingRequestVerify,
   stopRequirementOf,
   suggestedCloneDirectory,
+  touchOwnedCloneSubmitting,
 } from '../src/pages/instances/cloneModel.ts';
 import {
   batchDeleteCountdown,
   batchDeleteInFlight,
   batchDeleteItemStatusMeta,
+  batchDeleteSubmitFailureAction,
   batchDeleteSummary,
   isBatchDeleteStatus,
   previewItemPathSummary,
@@ -497,6 +510,58 @@ test('编号、动作与源实例全对且状态为后端合法枚举时回执�
   }
 });
 
+// ---------- B4：畸形嵌套回执整单拒绝，绝不带病进入渲染 ----------
+
+test('steps 非数组或元素非空对象（如 steps:[null]）的运行中克隆回执被拒', () => {
+  // 复现：running 克隆带 steps:[null]，渲染读取 null.status 会崩溃。
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ steps: [null] }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ steps: [7] }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ steps: ['copy'] }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ steps: [undefined] }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ steps: 'copying' }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ steps: {} }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+});
+
+test('步骤字段类型不合法（数字状态/动作/消息）的克隆回执被拒', () => {
+  assert.equal(
+    isTrustedCloneOperation(trustedCloneReceipt({ steps: [{ action: CLONE_ACTION, status: 7 }] }), 'req-1', CLONE_RECEIPT_SOURCE),
+    false,
+  );
+  assert.equal(
+    isTrustedCloneOperation(trustedCloneReceipt({ steps: [{ action: 42, status: 'running' }] }), 'req-1', CLONE_RECEIPT_SOURCE),
+    false,
+  );
+  assert.equal(
+    isTrustedCloneOperation(
+      trustedCloneReceipt({ steps: [{ action: CLONE_ACTION, status: 'running', message: 500 }] }),
+      'req-1',
+      CLONE_RECEIPT_SOURCE,
+    ),
+    false,
+  );
+});
+
+test('顶层消息类型不合法的克隆回执被拒；合法步骤齐全的回执仍可信', () => {
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ message: 5 }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ message: null }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  // 后端正常回执：status 必有、message 可省略（202 受理常无 message）。
+  assert.equal(
+    isTrustedCloneOperation(
+      trustedCloneReceipt({
+        steps: [
+          { action: CLONE_ACTION, status: 'running', message: '正在复制目录：copying，已传输 500 / 1000 字节' },
+          { action: 'instance.save', status: 'pending' },
+        ],
+      }),
+      'req-1',
+      CLONE_RECEIPT_SOURCE,
+    ),
+    true,
+  );
+  // steps 缺省（空 202 之外的极简回执）仍按顶层字段判定。
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt(), 'req-1', CLONE_RECEIPT_SOURCE), true);
+});
+
 // ---------- B14：未查证请求编号按账号 + 源实例持久化 ----------
 
 /** 无 DOM 的单测环境：临时挂一个内存 localStorage 再执行断言 */
@@ -524,6 +589,8 @@ test('未查证请求按账号 + 源实例隔离持久化并可恢复', () => {
       name: '生存服 - 副本',
       workDir: '/srv/instances/target-copy',
       createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
     });
     assert.equal(backing.size, 1);
     const restored = loadClonePendingRequest('admin', 'inst-1');
@@ -532,6 +599,8 @@ test('未查证请求按账号 + 源实例隔离持久化并可恢复', () => {
       name: '生存服 - 副本',
       workDir: '/srv/instances/target-copy',
       createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
     });
     // 换账号或换源实例互不可见，绝不把他人的待查编号恢复出来。
     assert.equal(loadClonePendingRequest('root', 'inst-1'), null);
@@ -727,5 +796,838 @@ test('持久化载荷解析：空值与残缺返回 null，完整载荷按原字
     name: '',
     workDir: '',
     createdAt: '',
+    // 旧版本载荷没有 phase/version：按 verify + 版本 1 兜底，404 清除口径不受影响。
+    phase: 'verify',
+    version: 1,
+  });
+  // 畸形的 phase / version 一律按兜底值处理，绝不让坏数据解锁或锁死清除。
+  assert.equal(parseClonePendingPayload(JSON.stringify({ requestId: 'r', phase: 'running' })).phase, 'verify');
+  assert.equal(parseClonePendingPayload(JSON.stringify({ requestId: 'r', version: 0 })).version, 1);
+  assert.equal(parseClonePendingPayload(JSON.stringify({ requestId: 'r', version: 1.5 })).version, 1);
+  assert.equal(parseClonePendingPayload(JSON.stringify({ requestId: 'r', version: '3' })).version, 1);
+  assert.equal(parseClonePendingPayload(JSON.stringify({ requestId: 'r', phase: 'submitting', version: 4 })).version, 4);
+});
+
+// ---------- B15：批删提交 409 清号重预览，回执未知保留编号手动查证 ----------
+
+test('批删提交失败处置：4xx 明确拒绝清号重预览，断线与 5xx 保留编号查证', () => {
+  // 后端在落库前拒绝（确认无效、冷静期、实例漂移）：确认未受理，可清号重预览。
+  assert.equal(batchDeleteSubmitFailureAction({ status: 409, retryable: false }), 'reset');
+  assert.equal(batchDeleteSubmitFailureAction({ status: 400, retryable: false }), 'reset');
+  assert.equal(batchDeleteSubmitFailureAction({ status: 403 }), 'reset');
+  // 断线、超时与 5xx：批次可能已受理，保留原编号进入可手动查证状态。
+  assert.equal(batchDeleteSubmitFailureAction({ status: 0, retryable: true }), 'verify');
+  assert.equal(batchDeleteSubmitFailureAction({ status: 500, retryable: true }), 'verify');
+  assert.equal(batchDeleteSubmitFailureAction({ status: 503 }), 'verify');
+  // 受理回执为空或畸形时按未知结果处置：保留原编号查证，绝不误报成功或未受理。
+  assert.equal(batchDeleteSubmitFailureAction(new TypeError('fetch failed')), 'verify');
+  assert.equal(batchDeleteSubmitFailureAction(new Error('受理回执为空或与原请求不一致')), 'verify');
+});
+
+test('空成功正文与错号批次回执不可信，保留原编号查证', () => {
+  // http 层把空成功正文返回为 undefined：直接写状态会在读取 batch.items 时崩溃。
+  assert.equal(validBatchDeleteView(undefined, 'b-1', ['i-1']), false);
+  assert.equal(validBatchDeleteView(null, 'b-1', ['i-1']), false);
+  assert.equal(validBatchDeleteView('nope', 'b-1', ['i-1']), false);
+  // 错号批次回执同样不可信：不接受成轮询/查证目标。
+  const batch = {
+    id: 'b-other',
+    thorough: false,
+    status: 'running',
+    createdAt: '',
+    updatedAt: '',
+    items: [{ instanceId: 'i-1', name: '甲', status: 'running', message: '' }],
+  };
+  assert.equal(validBatchDeleteView(batch, 'b-1', ['i-1']), false);
+});
+
+// ---------- B4：畸形嵌套批次回执整单拒绝，绝不带病进入渲染 ----------
+
+test('同号同实例但逐项状态为数字的批次回执被拒，不再让 .trim() 崩溃', () => {
+  const ids = ['i-1'];
+  const batch = {
+    id: 'b-1',
+    thorough: false,
+    status: 'running',
+    createdAt: '',
+    updatedAt: '',
+    items: [{ instanceId: 'i-1', name: '甲', status: 5, message: '' }],
+  };
+  // 校验本身不得抛错：畸形回执按不可信整单拒绝，留在手动查证提示里。
+  assert.doesNotThrow(() => validBatchDeleteView(batch, 'b-1', ids));
+  assert.equal(validBatchDeleteView(batch, 'b-1', ids), false);
+  // 消息与顶层状态同理：非字符串一律拒绝。
+  assert.equal(
+    validBatchDeleteView(
+      { ...batch, items: [{ instanceId: 'i-1', name: '甲', status: 'running', message: 9 }] },
+      'b-1',
+      ids,
+    ),
+    false,
+  );
+  assert.equal(validBatchDeleteView({ ...batch, status: 3, items: batch.items }, 'b-1', ids), false);
+  // 缺状态的逐项与空对象逐项同样不可信；合法回执仍通过。
+  assert.equal(
+    validBatchDeleteView({ ...batch, items: [{ instanceId: 'i-1', name: '甲', message: '' }] }, 'b-1', ids),
+    false,
+  );
+  assert.equal(validBatchDeleteView({ ...batch, items: [null] }, 'b-1', ids), false);
+  assert.equal(
+    validBatchDeleteView(
+      { ...batch, items: [{ instanceId: 'i-1', name: '甲', status: 'running', message: '正在删除' }] },
+      'b-1',
+      ids,
+    ),
+    true,
+  );
+  // 通过校验进入渲染的都是可信回执：汇总函数对合法载荷正常推进与收口。
+  const summary = batchDeleteSummary({ status: 'running', items: [{ status: 'running' }] });
+  assert.equal(summary.settled, false);
+  assert.equal(batchDeleteSummary({ status: 'completed', items: [{ status: 'completed' }] }).settled, true);
+});
+
+// ---------- B16/B2：跨标签提前与迟到 404 都不得清空共享待查编号 ----------
+
+test('标签 A 提交在途：标签 B 的提前 404 无法清空 submitting 共享记录，A 转查证后 B 重新锁定', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    const payload = {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+    };
+    saveClonePendingRequest('admin', 'inst-1', payload);
+    // 标签 A 的 POST 仍在途；标签 B 按原号查证拿到 404（请求尚未到达服务端的竞态）：
+    // submitting 期间发起的查询绝不凭 404 清号，共享记录原样保留。
+    assert.equal(cloneVerifyAction({ status: 404 }), 'reset');
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(payload)),
+      false,
+      '提交中的记录不得被提前 404 清除',
+    );
+    assert.equal(backing.has(key), true);
+    // A 的 POST 断线：回执未核实。转查证态并把共享记录推进为 verify + 版本递增。
+    assert.equal(cloneSubmitFailureAction(new TypeError('fetch failed')), 'verify');
+    saveClonePendingRequestVerify('admin', 'inst-1', payload);
+    const advanced = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(advanced?.requestId, 'reqA');
+    assert.equal(advanced?.phase, 'verify');
+    assert.equal(advanced?.version, 2);
+    // B 仍在提交阶段拿到的旧快照：即便记录已是 verify，阶段/版本双重失配也不得清除。
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(payload)),
+      false,
+      '过期快照不得清除已推进的记录',
+    );
+    // B 收到 A 的重新写入事件后重新采纳 reqA 并锁定查证态。
+    assert.deepEqual(
+      cloneStorageSyncAction({
+        phase: 'form',
+        pendingRequestId: null,
+        eventKey: key,
+        storageKey: key,
+        newValue: JSON.stringify({ ...payload, phase: 'verify', version: 2 }),
+        oldValue: null,
+      }),
+      { requestId: 'reqA', verifyState: 'unverified', phase: 'unverified' },
+    );
+    // A 在提交中收到任何清空事件：保持本弹窗状态不动（保留编号，不误解锁）。
+    assert.equal(
+      cloneStorageSyncAction({
+        phase: 'submitting',
+        pendingRequestId: 'reqA',
+        eventKey: key,
+        storageKey: key,
+        newValue: null,
+        oldValue: JSON.stringify(payload),
+      }),
+      null,
+    );
+  });
+});
+
+test('反序响应：B 的迟到 404 撞上 A 已推进的共享记录时清号失败，记录保留且保持锁定', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    // ① 标签 A 提交：持久化 submitting 记录，POST 在途。
+    const submitting = {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+    };
+    saveClonePendingRequest('admin', 'inst-1', submitting);
+    // ② 标签 B 启动查询：固化发起查询时读到的快照（submitting + 版本 1）。
+    const snapshotOfB = clonePendingSnapshot(loadClonePendingRequest('admin', 'inst-1'));
+    assert.deepEqual(snapshotOfB, { requestId: 'reqA', phase: 'submitting', version: 1 });
+    // ③ 标签 A 的 POST 回执未知：转查证态并补写同号（verify + 版本递增）。
+    saveClonePendingRequestVerify('admin', 'inst-1', submitting);
+    // ④ 标签 B 的迟到 404 到达：记录已非发起查询时的快照（阶段与版本都变了），清除被拒。
+    assert.equal(cloneVerifyAction({ status: 404 }), 'reset');
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', snapshotOfB),
+      false,
+      '迟到 404 不得清除已推进的共享记录',
+    );
+    // ⑤ 共享记录仍保留且保持锁定：刷新后仍按原编号恢复查证，无法换号重提。
+    const kept = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(kept?.requestId, 'reqA');
+    assert.equal(kept?.phase, 'verify');
+    assert.equal(kept?.version, 2);
+    assert.equal(backing.has(key), true);
+    // ⑥ 即便记录侥幸被第三方清掉，submitting 阶段的清空事件也不会解锁 B。
+    assert.equal(
+      cloneStorageSyncAction({
+        phase: 'unverified',
+        pendingRequestId: 'reqA',
+        eventKey: key,
+        storageKey: key,
+        newValue: null,
+        oldValue: JSON.stringify(submitting),
+      }),
+      null,
+      'submitting 载荷的清空事件不得触发解锁',
+    );
+  });
+});
+
+test('查证态记录与快照完全一致时，迟到 404 的条件清除才放行', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    const verify = {
+      requestId: 'reqA',
+      name: 'n',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'verify',
+      version: 2,
+    };
+    saveClonePendingRequest('admin', 'inst-1', verify);
+    // 快照阶段/版本与记录一致且非 submitting：确认未受理的 404 可以正常清号。
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(verify)),
+      true,
+    );
+    assert.equal(backing.has(key), false);
+    // submitting 记录即使快照一致，404 清除也必须被拒；只有可信回执这类正面结论可放行。
+    const submitting = { ...verify, phase: 'submitting', version: 1 };
+    saveClonePendingRequest('admin', 'inst-1', submitting);
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(submitting)),
+      false,
+    );
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(submitting), {
+        allowSubmitting: true,
+      }),
+      true,
+      '可信回执可按本标签写入的快照放行提交中记录',
+    );
+    assert.equal(backing.has(key), false);
+  });
+});
+
+// ---------- 三轮收口 B2：迟到 404 清除被拒时的弹窗状态转换 ----------
+
+test('迟到 404 清除被拒：按重读结果保留查证态或改持新号，只有记录消失才解锁', () => {
+  withFakeStorage(() => {
+    const submitting = {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+    };
+    // 清除成功：解锁回表单，可重新提交。
+    assert.deepEqual(cloneVerifyMissingOutcome({ requestId: 'reqA', cleared: true, stored: null }), {
+      requestId: null,
+      verifyState: 'missing',
+      phase: 'form',
+      failure: '原编号 reqA 未受理（查询返回不存在）；已解除锁定，可重新提交克隆。',
+    });
+    // 清除被拒、重读无记录（另一标签已合法清掉）：锁定自然消失，同样解锁。
+    assert.equal(
+      cloneVerifyMissingOutcome({ requestId: 'reqA', cleared: false, stored: null }).requestId,
+      null,
+    );
+    // B 在 A 提交在途时拿到迟到 404：清除被拒，保留编号与查证态，绝不误报可重提。
+    saveClonePendingRequest('admin', 'inst-1', submitting);
+    const outcomeDuringSubmit = cloneVerifyMissingOutcome({
+      requestId: 'reqA',
+      cleared: false,
+      stored: loadClonePendingRequest('admin', 'inst-1'),
+    });
+    assert.equal(outcomeDuringSubmit.requestId, 'reqA');
+    assert.equal(outcomeDuringSubmit.verifyState, 'unverified');
+    assert.equal(outcomeDuringSubmit.phase, 'unverified');
+    assert.ok(outcomeDuringSubmit.failure.includes('保留查证态'));
+    // A 已把记录推进为 verify（版本递增）：同样保留编号与查证态。
+    saveClonePendingRequestVerify('admin', 'inst-1', submitting);
+    const outcomeAdvanced = cloneVerifyMissingOutcome({
+      requestId: 'reqA',
+      cleared: false,
+      stored: loadClonePendingRequest('admin', 'inst-1'),
+    });
+    assert.equal(outcomeAdvanced.requestId, 'reqA');
+    assert.equal(outcomeAdvanced.verifyState, 'unverified');
+    assert.equal(outcomeAdvanced.phase, 'unverified');
+    // 共享记录已被换成新编号：改持新编号继续查证，不解锁也不生成更新编号。
+    saveClonePendingRequest('admin', 'inst-1', { ...submitting, requestId: 'reqB' });
+    const outcomeReplaced = cloneVerifyMissingOutcome({
+      requestId: 'reqA',
+      cleared: false,
+      stored: loadClonePendingRequest('admin', 'inst-1'),
+    });
+    assert.equal(outcomeReplaced.requestId, 'reqB');
+    assert.equal(outcomeReplaced.verifyState, 'unverified');
+    assert.equal(outcomeReplaced.phase, 'unverified');
+  });
+});
+
+// ---------- 三轮收口 B2：submitting 在途存活（ownerId + 心跳续租 + 30s 租约） ----------
+
+test('pagehide 释放：本页拥有的 submitting 立即推进 verify，新快照 404 才能清号解锁', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    saveClonePendingRequest('admin', 'inst-1', {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-A',
+      updatedAt: 1_000,
+    });
+    // 其他页面的在途提交不受本页退出影响：ownerId 不符一律不动。
+    assert.equal(releaseOwnedCloneSubmitting('admin', 'inst-1', 'page-B'), null);
+    assert.equal(loadClonePendingRequest('admin', 'inst-1')?.phase, 'submitting');
+    // 本页 pagehide：立即把同号 submitting 推进为 verify 并递增版本，存活字段随之剥离。
+    const released = releaseOwnedCloneSubmitting('admin', 'inst-1', 'page-A');
+    assert.equal(released?.requestId, 'reqA');
+    assert.equal(released?.phase, 'verify');
+    assert.equal(released?.version, 2);
+    assert.equal(released?.ownerId, undefined);
+    assert.equal(released?.updatedAt, undefined);
+    // 推进后按新 verify 快照重新 GET：确定 404 允许清号解锁。
+    assert.equal(cloneVerifyAction({ status: 404 }), 'reset');
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(released)),
+      true,
+    );
+    assert.equal(backing.has(key), false);
+  });
+});
+
+test('心跳续租只刷新 updatedAt，不改阶段与版本；不属于本页的记录一律不碰', () => {
+  withFakeStorage(() => {
+    saveClonePendingRequest('admin', 'inst-1', {
+      requestId: 'reqA',
+      name: 'n',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-A',
+      updatedAt: 1_000,
+    });
+    // ownerId 或编号不符：心跳放弃，绝不动其他标签页的记录。
+    touchOwnedCloneSubmitting('admin', 'inst-1', 'page-B', 'reqA', 6_000);
+    touchOwnedCloneSubmitting('admin', 'inst-1', 'page-A', 'reqOther', 6_000);
+    let current = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(current?.updatedAt, 1_000);
+    // 本页本号心跳：仅续租，发起提交时的快照字段保持不变。
+    touchOwnedCloneSubmitting('admin', 'inst-1', 'page-A', 'reqA', 6_000);
+    current = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(current?.updatedAt, 6_000);
+    assert.equal(current?.phase, 'submitting');
+    assert.equal(current?.version, 1);
+    // verify 记录没有租约概念：心跳同样不动。
+    saveClonePendingRequestVerify('admin', 'inst-1', current);
+    touchOwnedCloneSubmitting('admin', 'inst-1', 'page-A', 'reqA', 7_000);
+    current = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(current?.phase, 'verify');
+    assert.equal(current?.updatedAt, undefined);
+  });
+});
+
+test('租约未过期的 submitting：收口不动作，迟到的 404 依旧不能清号解锁', () => {
+  withFakeStorage((backing) => {
+    const now = 60_000;
+    saveClonePendingRequest('admin', 'inst-1', {
+      requestId: 'reqA',
+      name: 'n',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-A',
+      updatedAt: now - 1_000,
+    });
+    // 租约边界：不足 30s 仍存活，满 30s 无心跳即视为已死。
+    assert.equal(cloneSubmittingLeaseAlive(loadClonePendingRequest('admin', 'inst-1'), now), true);
+    assert.equal(
+      cloneSubmittingLeaseAlive(
+        loadClonePendingRequest('admin', 'inst-1'),
+        now + CLONE_SUBMIT_LEASE_MS - 2_000,
+      ),
+      true,
+    );
+    assert.equal(
+      cloneSubmittingLeaseAlive(
+        loadClonePendingRequest('admin', 'inst-1'),
+        now + CLONE_SUBMIT_LEASE_MS - 1_000,
+      ),
+      false,
+    );
+    // 存活结算不动作：记录原样保留在 submitting。
+    const settled = reconcileClonePendingRequest('admin', 'inst-1', now);
+    assert.equal(settled.reclaimedFromSubmitting, false);
+    assert.equal(settled.request?.phase, 'submitting');
+    // 提交仍在途：即使 404 与快照完全一致，也不得清号（不是确定结论）。
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(settled.request)),
+      false,
+    );
+    assert.equal(backing.has(clonePendingKey('admin', 'inst-1')), true);
+  });
+});
+
+test('租约过期（硬崩溃无 pagehide）：重开 CAS 推进 verify，新快照 404 才解锁', () => {
+  withFakeStorage((backing) => {
+    const now = 120_000;
+    saveClonePendingRequest('admin', 'inst-1', {
+      requestId: 'reqA',
+      name: 'n',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-dead',
+      updatedAt: now - 31_000,
+    });
+    // 存活结算把遗留 submitting CAS 推进为 verify 并递增版本。
+    const settled = reconcileClonePendingRequest('admin', 'inst-1', now);
+    assert.equal(settled.reclaimedFromSubmitting, true);
+    assert.equal(settled.request?.phase, 'verify');
+    assert.equal(settled.request?.version, 2);
+    // 旧 submitting 快照的 404 依旧被拒：只有推进后新快照的确定 404 才能清号解锁。
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', {
+        requestId: 'reqA',
+        phase: 'submitting',
+        version: 1,
+      }),
+      false,
+    );
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(settled.request)),
+      true,
+    );
+    assert.equal(backing.has(clonePendingKey('admin', 'inst-1')), false);
+  });
+});
+
+test('旧版本遗留的 submitting（无存活字段）按租约已过期兜底收口，绝无永久挡回', () => {
+  withFakeStorage(() => {
+    saveClonePendingRequest('admin', 'inst-1', {
+      requestId: 'reqOld',
+      name: 'n',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+    });
+    const settled = reconcileClonePendingRequest('admin', 'inst-1', Date.now());
+    assert.equal(settled.reclaimedFromSubmitting, true);
+    assert.equal(settled.request?.requestId, 'reqOld');
+    assert.equal(settled.request?.phase, 'verify');
+    assert.equal(settled.request?.version, 2);
+  });
+});
+
+// ---------- B17：克隆轮询与取消回执共用可信校验 ----------
+
+test('克隆轮询与取消的空正文、错号回执不可写状态，保留原编号查证', () => {
+  // 轮询 GET 返回空正文（undefined）：直接写状态会在读取 operation.status 时崩溃。
+  assert.equal(isTrustedCloneOperation(undefined, 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(null, 'req-1', CLONE_RECEIPT_SOURCE), false);
+  // 错号或错源的回执不改变轮询目标：继续按原编号轮询与查证。
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ id: 'req-other' }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ instanceId: 'other-inst' }), 'req-1', CLONE_RECEIPT_SOURCE), false);
+  // 取消回执取消后为 failed（原操作编号、克隆动作与源实例一致）：可信，可写入进度展示。
+  assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ status: 'failed' }), 'req-1', CLONE_RECEIPT_SOURCE), true);
+});
+
+// ---------- 四轮终审收口 ②：submitting 期间发起的查询，迟到 404 撞上受理清号也不得解锁 ----------
+
+test('精确交错：B 在 A 提交在途发起查询，A 拿可信回执清号后 B 的迟到 404 到达——保留原号并提示重新查证，不解锁', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    // ① 标签 A 发起提交：持久化 submitting 记录，POST 在途。
+    const submitting = {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-A',
+      updatedAt: 1_000,
+    };
+    saveClonePendingRequest('admin', 'inst-1', submitting);
+    // ② 标签 B 在 A 仍 submitting 时发起查询：固化发起时的阶段快照。
+    const snapshotOfB = clonePendingSnapshot(loadClonePendingRequest('admin', 'inst-1'));
+    assert.deepEqual(snapshotOfB, { requestId: 'reqA', phase: 'submitting', version: 1 });
+    // ③ A 延迟返回的 POST 拿到可信受理回执：清号解锁（正面结论可放行 submitting）。
+    assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ id: 'reqA' }), 'reqA', CLONE_RECEIPT_SOURCE), true);
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', snapshotOfB, { allowSubmitting: true }),
+      true,
+    );
+    assert.equal(backing.has(key), false);
+    // ④ B 迟到的 404 到达：条件清除返回 false（记录已被合法清掉），重读为空。
+    assert.equal(cloneVerifyAction({ status: 404 }), 'reset');
+    const cleared = clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', snapshotOfB);
+    assert.equal(cleared, false);
+    const stored = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(stored, null);
+    // ⑤ 修复后：查询发起于 submitting，清除失败且重读为空也绝不解锁——保留原
+    // 编号与查证态，提示按原号重新查证，绝不误报未受理、绝不允许换号重提。
+    const outcome = cloneVerifyMissingOutcome({
+      requestId: 'reqA',
+      cleared,
+      stored,
+      snapshotPhase: snapshotOfB.phase,
+    });
+    assert.equal(outcome.requestId, 'reqA');
+    assert.equal(outcome.verifyState, 'unverified');
+    assert.equal(outcome.phase, 'unverified');
+    assert.match(outcome.failure, /提交仍在途时发起/);
+    assert.match(outcome.failure, /按原编号重新查证/);
+    assert.doesNotMatch(outcome.failure, /解除锁定|可重新提交/);
+    // ⑥ B 按原号重新查证：A 的 POST 实际已受理，拿到可信回执即可接管进度，
+    // 全程不会出现第二次克隆。
+    assert.equal(
+      isTrustedCloneOperation(trustedCloneReceipt({ id: 'reqA', status: 'completed' }), 'reqA', CLONE_RECEIPT_SOURCE),
+      true,
+    );
+    // ⑦ 对照：POST 已结束后发起的查询（无 submitting 快照）遇记录为空，仍是正常解锁路径。
+    const afterEnded = cloneVerifyMissingOutcome({ requestId: 'reqA', cleared: false, stored: null });
+    assert.equal(afterEnded.requestId, null);
+    assert.equal(afterEnded.phase, 'form');
+  });
+});
+
+// ---------- 四轮终审收口 ③：在途提交生命周期绑定模块级，弹窗卸载不推进 verify ----------
+
+/** 假页面宿主：可控时钟、可枚举的定时器与 pagehide 监听器（模型不依赖 DOM） */
+function fakeFlightHost() {
+  let now = 1_000;
+  const timers = new Map();
+  const pagehideListeners = new Set();
+  let handleSeq = 1;
+  const host = {
+    setInterval(handler, ms) {
+      const handle = handleSeq++;
+      timers.set(handle, { handler, ms });
+      return handle;
+    },
+    clearInterval(handle) {
+      timers.delete(handle);
+    },
+    addPagehideListener(listener) {
+      pagehideListeners.add(listener);
+    },
+    removePagehideListener(listener) {
+      pagehideListeners.delete(listener);
+    },
+    now: () => now,
+  };
+  return {
+    host,
+    timers,
+    pagehideListeners,
+    fireHeartbeats: () => {
+      for (const timer of [...timers.values()]) {
+        timer.handler();
+      }
+    },
+    firePagehide: () => {
+      for (const listener of [...pagehideListeners]) {
+        listener();
+      }
+    },
+    setNow: (value) => {
+      now = value;
+    },
+  };
+}
+
+test('弹窗卸载时在途 POST 仍心跳续租不推进 verify：重开查证凭提前 404 清不了号，POST 结束后正常收口', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    const page = fakeFlightHost();
+    // ① 弹窗发起提交：写入 submitting 记录并绑定模块级在途生命周期（心跳 + pagehide）。
+    saveClonePendingRequest('admin', 'inst-1', {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-A',
+      updatedAt: 1_000,
+    });
+    const handleA = beginCloneSubmitFlight(
+      { account: 'admin', instanceId: 'inst-1', requestId: 'reqA', ownerId: 'page-A', version: 1 },
+      page.host,
+    );
+    assert.equal(hasActiveCloneSubmitFlight(), true);
+    assert.equal(page.timers.size, 1);
+    assert.equal(page.pagehideListeners.size, 1);
+    // ② SPA 切页卸载弹窗：不推进任何东西（组件卸载只解绑 UI 订阅），
+    // 模块级心跳按真实时钟持续续租，30s 租约始终存活。
+    page.setNow(7_000);
+    page.fireHeartbeats();
+    const duringFlight = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(duringFlight?.phase, 'submitting');
+    assert.equal(duringFlight?.updatedAt, 7_000);
+    assert.equal(cloneSubmittingLeaseAlive(duringFlight, 7_000 + CLONE_SUBMIT_LEASE_MS - 1_000), true);
+    // ③ 重开弹窗查证：POST 仍在途，先到的 GET 404 按发起时快照清不了号（仍是 submitting）。
+    const earlySnapshot = clonePendingSnapshot(loadClonePendingRequest('admin', 'inst-1'));
+    assert.deepEqual(earlySnapshot, { requestId: 'reqA', phase: 'submitting', version: 1 });
+    assert.equal(cloneVerifyAction({ status: 404 }), 'reset');
+    assert.equal(clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', earlySnapshot), false);
+    assert.equal(backing.has(key), true);
+    // ④ POST 在弹窗仍卸载时确定结束（回执未核实）：共享记录推进为 verify，
+    // 生命周期同时收口——心跳停、pagehide 监听注销，无泄漏。
+    saveClonePendingRequestVerify('admin', 'inst-1', duringFlight);
+    endCloneSubmitFlight(handleA);
+    assert.equal(hasActiveCloneSubmitFlight(), false);
+    assert.equal(page.timers.size, 0);
+    assert.equal(page.pagehideListeners.size, 0);
+    const advanced = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(advanced?.phase, 'verify');
+    assert.equal(advanced?.version, 2);
+    // ⑤ 重开查证按新 verify 快照拿到确定 404：正常清号解锁，收口完成。
+    const freshSnapshot = clonePendingSnapshot(loadClonePendingRequest('admin', 'inst-1'));
+    assert.deepEqual(freshSnapshot, { requestId: 'reqA', phase: 'verify', version: 2 });
+    assert.equal(clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', freshSnapshot), true);
+    assert.equal(backing.has(key), false);
+  });
+});
+
+test('pagehide 立即推进本页在途 submitting 为 verify 并清理全部模块级定时器与监听', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    const page = fakeFlightHost();
+    saveClonePendingRequest('admin', 'inst-1', {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-A',
+      updatedAt: 1_000,
+    });
+    const handlePage = beginCloneSubmitFlight(
+      { account: 'admin', instanceId: 'inst-1', requestId: 'reqA', ownerId: 'page-A', version: 1 },
+      page.host,
+    );
+    // 退出/刷新页面（pagehide）：遍历活跃句柄，立即把句柄名下仍精确匹配的
+    // submitting 推进为 verify 并递增版本，同时清理全部模块级定时器与监听；
+    // 硬崩溃（无 pagehide）仍由 30s 租约兜底收口。
+    page.firePagehide();
+    const released = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(released?.phase, 'verify');
+    assert.equal(released?.version, 2);
+    assert.equal(hasActiveCloneSubmitFlight(), false);
+    assert.equal(page.timers.size, 0);
+    assert.equal(page.pagehideListeners.size, 0);
+    // pagehide 已收回全部句柄：对旧句柄重复 end 为空操作，不再有任何副作用。
+    endCloneSubmitFlight(handlePage);
+    assert.equal(hasActiveCloneSubmitFlight(), false);
+    assert.equal(page.timers.size, 0);
+    // 推进后的记录按新快照的确定 404 正常清号解锁。
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(released)),
+      true,
+    );
+    assert.equal(backing.has(key), false);
+  });
+});
+
+// ---------- 五轮终审收口 ③①：多并发 flight 按句柄独立 + 推进 verify 的严格 CAS ----------
+
+test('同页并发 A+B 切页提交：各 flight 按句柄独立续租互不中断，旧句柄重复 end 无副作用', () => {
+  withFakeStorage(() => {
+    const page = fakeFlightHost();
+    // ① 提交实例 A（POST 在途）后 SPA 切页：弹窗卸载，flight A 留在模块级继续续租。
+    const submittingA = {
+      requestId: 'reqA',
+      name: '甲 - 副本',
+      workDir: '/srv/a-copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-1',
+      updatedAt: 1_000,
+    };
+    saveClonePendingRequest('admin', 'inst-1', submittingA);
+    const handleA = beginCloneSubmitFlight(
+      { account: 'admin', instanceId: 'inst-1', requestId: 'reqA', ownerId: 'page-1', version: 1 },
+      page.host,
+    );
+    // ② 切回后为另一源实例提交 B：同页第二个并发 flight，独立句柄与心跳。
+    saveClonePendingRequest('admin', 'inst-2', {
+      ...submittingA,
+      requestId: 'reqB',
+      name: '乙 - 副本',
+      workDir: '/srv/b-copy',
+    });
+    const handleB = beginCloneSubmitFlight(
+      { account: 'admin', instanceId: 'inst-2', requestId: 'reqB', ownerId: 'page-1', version: 1 },
+      page.host,
+    );
+    assert.equal(hasActiveCloneSubmitFlight(), true);
+    assert.equal(page.timers.size, 2);
+    assert.equal(page.pagehideListeners.size, 1, '多 flight 共享一份 pagehide 监听');
+    // ③ B 启动绝不打断 A 的续租：推进时钟触发全部心跳，两条记录都被各自 flight 续租。
+    page.setNow(7_000);
+    page.fireHeartbeats();
+    assert.equal(loadClonePendingRequest('admin', 'inst-1')?.updatedAt, 7_000);
+    assert.equal(loadClonePendingRequest('admin', 'inst-2')?.updatedAt, 7_000);
+    // ④ A 的 POST 先结束：只收回 A 的句柄——B 的心跳与共享 pagehide 监听不受影响。
+    endCloneSubmitFlight(handleA);
+    assert.equal(hasActiveCloneSubmitFlight(), true);
+    assert.equal(page.timers.size, 1);
+    assert.equal(page.pagehideListeners.size, 1);
+    page.setNow(13_000);
+    page.fireHeartbeats();
+    assert.equal(loadClonePendingRequest('admin', 'inst-1')?.updatedAt, 7_000, '已收口的 A 不再续租');
+    assert.equal(loadClonePendingRequest('admin', 'inst-2')?.updatedAt, 13_000, 'B 续租不受 A 收口影响');
+    // ⑤ 旧句柄重复 end 与 null 句柄均为空操作：绝不波及异号的活跃 flight。
+    endCloneSubmitFlight(handleA);
+    endCloneSubmitFlight(null);
+    assert.equal(hasActiveCloneSubmitFlight(), true);
+    assert.equal(page.timers.size, 1);
+    assert.equal(page.pagehideListeners.size, 1);
+    // ⑥ 同号同归属再次绑定获得新令牌：旧句柄再重复 end 也不影响同身份的新 flight。
+    saveClonePendingRequest('admin', 'inst-1', submittingA);
+    const handleA2 = beginCloneSubmitFlight(
+      { account: 'admin', instanceId: 'inst-1', requestId: 'reqA', ownerId: 'page-1', version: 1 },
+      page.host,
+    );
+    assert.notEqual(handleA2.token, handleA.token);
+    assert.equal(page.timers.size, 2);
+    endCloneSubmitFlight(handleA);
+    assert.equal(hasActiveCloneSubmitFlight(), true);
+    assert.equal(page.timers.size, 2, '同身份的新 flight 不受旧句柄重复 end 影响');
+    page.setNow(19_000);
+    page.fireHeartbeats();
+    assert.equal(loadClonePendingRequest('admin', 'inst-1')?.updatedAt, 19_000, '新 flight 正常续租');
+    assert.equal(loadClonePendingRequest('admin', 'inst-2')?.updatedAt, 19_000);
+    // ⑦ 逐个正常收口：活跃集合清空后共享 pagehide 监听才注销，无泄漏。
+    endCloneSubmitFlight(handleA2);
+    assert.equal(page.pagehideListeners.size, 1, '仍有活跃 flight 时不注销监听');
+    endCloneSubmitFlight(handleB);
+    assert.equal(hasActiveCloneSubmitFlight(), false);
+    assert.equal(page.timers.size, 0);
+    assert.equal(page.pagehideListeners.size, 0);
+  });
+});
+
+test('另一标签清掉已受理 A 并提交 B：A 迟到断线与无效回执不覆盖 B，pagehide 多 flight 按句柄独立', () => {
+  withFakeStorage((backing) => {
+    const key = clonePendingKey('admin', 'inst-1');
+    const page = fakeFlightHost();
+    // ① 标签 1（page-1）提交 A：submitting v1，模块级 flight 在途。
+    const requestA = {
+      requestId: 'reqA',
+      name: '生存服 - 副本',
+      workDir: '/srv/copy',
+      createdAt: '2026-12-22T00:00:00.000Z',
+      phase: 'submitting',
+      version: 1,
+      ownerId: 'page-1',
+      updatedAt: 1_000,
+    };
+    saveClonePendingRequest('admin', 'inst-1', requestA);
+    const handleA = beginCloneSubmitFlight(
+      { account: 'admin', instanceId: 'inst-1', requestId: 'reqA', ownerId: 'page-1', version: 1 },
+      page.host,
+    );
+    // ② 另一标签凭可信 GET 查证 A 已受理：按快照条件清除（正面结论可放行 submitting）。
+    assert.equal(isTrustedCloneOperation(trustedCloneReceipt({ id: 'reqA' }), 'reqA', CLONE_RECEIPT_SOURCE), true);
+    assert.equal(
+      clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(requestA), {
+        allowSubmitting: true,
+      }),
+      true,
+    );
+    assert.equal(loadClonePendingRequest('admin', 'inst-1'), null);
+    // ③ 另一标签（page-2）为同源提交 B：submitting v1、归属 page-2。
+    saveClonePendingRequest('admin', 'inst-1', { ...requestA, requestId: 'reqB', ownerId: 'page-2', updatedAt: 2_000 });
+    // ④ 标签 1 的 A 迟到断线（回执未核实）：严格 CAS 推进——存储已换成 reqB
+    //    （编号/归属失配），写回被拒，B 原样保留、不丢号。
+    assert.equal(cloneSubmitFailureAction(new TypeError('fetch failed')), 'verify');
+    assert.equal(saveClonePendingRequestVerify('admin', 'inst-1', requestA), false, '迟到断线不得覆盖 B');
+    const keptB = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(keptB?.requestId, 'reqB');
+    assert.equal(keptB?.phase, 'submitting');
+    assert.equal(keptB?.version, 1);
+    assert.equal(keptB?.ownerId, 'page-2');
+    assert.equal(keptB?.updatedAt, 2_000);
+    // ⑤ A 的无效回执（空 202）按同一 CAS 处置：同样被拒，绝不覆盖。
+    assert.equal(isTrustedCloneOperation(undefined, 'reqA', CLONE_RECEIPT_SOURCE), false);
+    assert.equal(saveClonePendingRequestVerify('admin', 'inst-1', requestA), false, '无效回执不得覆盖 B');
+    assert.equal(loadClonePendingRequest('admin', 'inst-1')?.requestId, 'reqB');
+    // ⑥ B 的续租完全正常；A 的旧 flight 心跳（目标 reqA）与 reqB 编号失配，绝不给 B 续租。
+    touchOwnedCloneSubmitting('admin', 'inst-1', 'page-2', 'reqB', 9_000, 1);
+    assert.equal(loadClonePendingRequest('admin', 'inst-1')?.updatedAt, 9_000);
+    page.setNow(10_000);
+    page.fireHeartbeats();
+    assert.equal(loadClonePendingRequest('admin', 'inst-1')?.updatedAt, 9_000, '旧 flight 心跳不给 B 续租');
+    // ⑦ pagehide 多 flight：本页再为另一源实例提交 C，两个活跃句柄仍共享一份监听。
+    saveClonePendingRequest('admin', 'inst-2', { ...requestA, requestId: 'reqC' });
+    const handleC = beginCloneSubmitFlight(
+      { account: 'admin', instanceId: 'inst-2', requestId: 'reqC', ownerId: 'page-1', version: 1 },
+      page.host,
+    );
+    assert.equal(hasActiveCloneSubmitFlight(), true);
+    assert.equal(page.timers.size, 2);
+    assert.equal(page.pagehideListeners.size, 1);
+    // ⑧ pagehide 遍历全部活跃句柄：A 名下的记录已换成 page-2 的 reqB，绝不推进；
+    //    C 名下的记录精确匹配，推进为 verify v2。集合清空后监听才注销。
+    page.firePagehide();
+    const afterHideB = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(afterHideB?.requestId, 'reqB');
+    assert.equal(afterHideB?.phase, 'submitting', '另一页的在途提交不受本页 pagehide 影响');
+    assert.equal(afterHideB?.version, 1);
+    const afterHideC = loadClonePendingRequest('admin', 'inst-2');
+    assert.equal(afterHideC?.requestId, 'reqC');
+    assert.equal(afterHideC?.phase, 'verify');
+    assert.equal(afterHideC?.version, 2);
+    assert.equal(hasActiveCloneSubmitFlight(), false);
+    assert.equal(page.timers.size, 0);
+    assert.equal(page.pagehideListeners.size, 0);
+    // ⑨ B 仍在提交阶段：旧 flight 的迟到 404 即便拿旧快照也清不了号，绝无换号重提。
+    assert.equal(clearClonePendingRequestIfMatches('admin', 'inst-1', 'reqA', clonePendingSnapshot(requestA)), false);
+    assert.equal(backing.has(key), true);
+    // ⑩ 对照：存储仍是 A 本人的 submitting v1 时，同一写回按 CAS 正常推进为 verify。
+    saveClonePendingRequest('admin', 'inst-1', requestA);
+    assert.equal(saveClonePendingRequestVerify('admin', 'inst-1', requestA), true);
+    const advancedA = loadClonePendingRequest('admin', 'inst-1');
+    assert.equal(advancedA?.phase, 'verify');
+    assert.equal(advancedA?.version, 2);
+    assert.equal(advancedA?.ownerId, undefined);
   });
 });
