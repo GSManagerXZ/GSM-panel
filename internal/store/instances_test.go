@@ -409,7 +409,7 @@ func TestClonePublishKeepsAlreadyPublishedInstanceRow(t *testing.T) {
 	}
 	target.Remote = "clone-remote"
 	v1 := []byte(`{"Version":1,"Name":"克隆实例"}`)
-	if err := a.PublishCloneCatalogPorts(ctx, "clone-op", "source-inst", target, v1, one, map[int]ports.Mask{80: ports.TCP}); err != nil {
+	if err := a.PublishCloneCatalogPorts(ctx, "clone-op", "source-inst", target, v1, one, map[int]ports.Mask{80: ports.TCP}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// 管理员并发保存：添加成员并设置到期，版本推进到 2。
@@ -418,7 +418,7 @@ func TestClonePublishKeepsAlreadyPublishedInstanceRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 带端口的重入发布：版本 1 快照不得覆写已发布记录与端口归属。
-	if err := a.PublishCloneCatalogPorts(ctx, "clone-op", "source-inst", target, v1, one, map[int]ports.Mask{80: ports.TCP}); err != nil {
+	if err := a.PublishCloneCatalogPorts(ctx, "clone-op", "source-inst", target, v1, one, map[int]ports.Mask{80: ports.TCP}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := a.Instance(ctx, target.ID); err != nil || !reflect.DeepEqual(got, v2) {
@@ -436,20 +436,20 @@ func TestClonePublishKeepsAlreadyPublishedInstanceRow(t *testing.T) {
 	}
 
 	// 无端口路径：PublishInstanceOperation 同样保留已发布记录。
-	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":1}`)); err != nil {
+	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":1}`), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.UpdateInstance(ctx, "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":2,"MemberIDs":[3]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":1}`)); err != nil {
+	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":1}`), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := a.Instance(ctx, "clone-new2"); err != nil || !strings.Contains(string(got), `"MemberIDs":[3]`) {
 		t.Fatal("无端口补发布不得覆写已发布记录", string(got), err)
 	}
 	// 首次发布不受影响：未发布过的编号照常落库。
-	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new3", target.Node, "process.native", "remote-3", []byte(`{"Version":1}`)); err != nil {
+	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new3", target.Node, "process.native", "remote-3", []byte(`{"Version":1}`), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := a.Instance(ctx, "clone-new3"); err != nil || !strings.Contains(string(got), `"Version":1`) {
@@ -484,7 +484,7 @@ func TestPublishInstanceOperationAtomicCheckAndInsert(t *testing.T) {
 	// 连接 a 带着过期的 v1 快照补发布：写锁被 b 占用时必须阻塞等待，不得提前返回。
 	done := make(chan error, 1)
 	go func() {
-		done <- a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-x", "port-test", "process.native", "remote-x", []byte(`{"Version":1}`))
+		done <- a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-x", "port-test", "process.native", "remote-x", []byte(`{"Version":1}`), nil)
 	}()
 	select {
 	case err := <-done:
@@ -512,7 +512,7 @@ func TestPublishInstanceOperationAtomicCheckAndInsert(t *testing.T) {
 	if err := a.WriteInstanceOperation(ctx, "clone-op2", "port-test", "source-inst", "running", []byte("{}"), true); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.PublishInstanceOperation(ctx, "clone-op2", "source-inst", "clone-y", "port-test", "process.native", "remote-y", []byte(`{"Version":1}`)); err != nil {
+	if err := a.PublishInstanceOperation(ctx, "clone-op2", "source-inst", "clone-y", "port-test", "process.native", "remote-y", []byte(`{"Version":1}`), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := a.Instance(ctx, "clone-y"); err != nil || !strings.Contains(string(got), `"Version":1`) {

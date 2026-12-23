@@ -218,6 +218,9 @@ func TestDeleteBatchPreviewConfirmAndCompleteLoop(t *testing.T) {
 	if err != nil || accepted.ID != batchID || accepted.Status != opPending || len(accepted.Items) != 2 {
 		t.Fatal(accepted, err)
 	}
+	if accepted.UpdatedAt.IsZero() || !accepted.UpdatedAt.Equal(accepted.CreatedAt) {
+		t.Fatal("受理时间错误", accepted)
+	}
 	for _, item := range accepted.Items {
 		if item.OperationID == "" || item.Status != opPending {
 			t.Fatal(item)
@@ -240,6 +243,7 @@ func TestDeleteBatchPreviewConfirmAndCompleteLoop(t *testing.T) {
 		}
 	}
 	// 驱动删除状态机到终态并收口批次。
+	*f.now = f.now.Add(time.Minute)
 	f.advanceAll(t, ctx, 8)
 	for _, r := range f.rows {
 		if _, err := f.s.load(ctx, r.ID); !errors.Is(err, ErrNotFound) {
@@ -252,6 +256,9 @@ func TestDeleteBatchPreviewConfirmAndCompleteLoop(t *testing.T) {
 	view, err := f.s.InstanceDeleteBatch(ctx, a, batchID)
 	if err != nil || view.Status != opCompleted || view.Thorough {
 		t.Fatal(view, err)
+	}
+	if view.UpdatedAt.IsZero() || view.UpdatedAt.Before(view.CreatedAt) || !view.UpdatedAt.After(accepted.UpdatedAt) || !view.UpdatedAt.Equal(*f.now) {
+		t.Fatal("未跟随子操作更新时间", view)
 	}
 	for _, item := range view.Items {
 		if item.Status != opCompleted {

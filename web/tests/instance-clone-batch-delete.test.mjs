@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -1630,4 +1631,11 @@ test('另一标签清掉已受理 A 并提交 B：A 迟到断线与无效回执�
     assert.equal(advancedA?.version, 2);
     assert.equal(advancedA?.ownerId, undefined);
   });
+});
+
+test('克隆提示区分受管备份库和活动世界', () => {
+  const dialog = readFileSync(new URL('../src/pages/instances/CloneInstanceDialog.tsx', import.meta.url), 'utf8');
+  assert.match(dialog, /仅排除 \.gsm-mc-saves 受管备份库/);
+  assert.match(dialog, /活动世界目录（如 world）仍会完整复制/);
+  assert.doesNotMatch(dialog, /全新存档/);
 });

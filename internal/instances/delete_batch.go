@@ -359,8 +359,9 @@ func (s *Service) DeleteInstanceBatch(ctx context.Context, a Actor, in DeleteBat
 		return DeleteBatchView{}, err
 	}
 	batch := deleteBatchRecord{ID: in.RequestID, Thorough: c.thorough, ActorID: a.User.ID, CreatedAt: s.now().UTC(), Entries: make([]deleteBatchEntry, len(ops))}
+	batch.UpdatedAt = batch.CreatedAt
 	toSave := make([]store.InstanceDeleteBatchOperation, 0, len(ops))
-	out := DeleteBatchView{ID: batch.ID, Thorough: batch.Thorough, CreatedAt: batch.CreatedAt, Items: make([]DeleteBatchItem, len(ops))}
+	out := DeleteBatchView{ID: batch.ID, Thorough: batch.Thorough, CreatedAt: batch.CreatedAt, UpdatedAt: batch.UpdatedAt, Items: make([]DeleteBatchItem, len(ops))}
 	for i, op := range ops {
 		op.UpdatedAt = s.now().UTC()
 		b, err := json.Marshal(op)
@@ -457,6 +458,9 @@ func (s *Service) deleteBatchView(ctx context.Context, batch deleteBatchRecord, 
 			op, err := s.readOperation(ctx, entry.OperationID)
 			if err != nil {
 				return DeleteBatchView{}, err
+			}
+			if op.UpdatedAt.After(out.UpdatedAt) {
+				out.UpdatedAt = op.UpdatedAt
 			}
 			view := op.view(a)
 			item.Status, item.Message = view.Status, view.Message

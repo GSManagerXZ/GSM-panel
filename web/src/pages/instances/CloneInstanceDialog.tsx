@@ -717,11 +717,11 @@ export function CloneInstanceDialog({
                 checked={excludeSaves}
                 onChange={(event) => setExcludeSaves(event.target.checked === true)}
               >
-                排除 .gsm-mc-saves 存档库目录（推荐）
+                排除 Minecraft 受管备份库（推荐）
               </Checkbox>
               <p className={styles.fieldHint}>
-                勾选后源目录顶层的 .gsm-mc-saves 不会被复制，新实例从全新存档开始；
-                取消勾选将完整复制存档库，目录更大、耗时更长。
+                勾选后仅排除 .gsm-mc-saves 受管备份库，活动世界目录（如 world）仍会完整复制。
+                取消勾选会一并复制备份库，耗时可能更长。
               </p>
             </div>
           </>

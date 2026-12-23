@@ -89,7 +89,7 @@ func (s *Store) PublishInstance(ctx context.Context, operation, id, node, provid
 // 同编号且同 node/provider/remote 的实例行已发布时绝不覆写——保留已发布记录及其后续
 // 并发修改的成员分配与到期配置，仅等待调用方补写操作步骤确认；未发布时才在同一事务内插入。
 // 步骤 3 仍按操作里保留的原始版本与新实例当前版本比对，识别发布后的并发修改。
-func (s *Store) PublishInstanceOperation(ctx context.Context, operation, ownerInstance, id, node, provider, remote string, data []byte) error {
+func (s *Store) PublishInstanceOperation(ctx context.Context, operation, ownerInstance, id, node, provider, remote string, data []byte, library *CloneSaveLibrary) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -105,6 +105,9 @@ func (s *Store) PublishInstanceOperation(ctx context.Context, operation, ownerIn
 	r, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
  SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, id, node, provider, remote, data, operation, node, ownerInstance)
 	if err = nodeChanged(r, err, sql.ErrNoRows); err != nil {
+		return err
+	}
+	if err := library.publish(ctx, tx, ownerInstance, id); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -60,6 +60,7 @@ type clonePlan struct {
 	// Events 是要写入新实例的事件策略；nil 表示无需同步，绝不复制 eventState。
 	Events                *EventPolicy `json:",omitempty"`
 	ExcludeMinecraftSaves bool
+	SaveLibrary           *store.CloneSaveLibrary `json:",omitempty"`
 	// ReplanPorts 表示配置模板中的端口池端口须按新分配重排，绝不复用源实例端口。
 	ReplanPorts bool `json:",omitempty"`
 }
@@ -287,6 +288,22 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 		SourceRevision:        p.Revision,
 		ExcludeMinecraftSaves: cloneExclude(in.ExcludeMinecraftSaves),
 		ReplanPorts:           r.Ports != nil && (len(savedPorts(r).Assignments) > 0 || savedPorts(r).Template != nil),
+	}
+	if _, _, supported := minecraftSavePreset(r.GamePresetID); supported && !plan.ExcludeMinecraftSaves {
+		lib, _, _, _, _, err := s.db.SaveLibrary(ctx, r.ID)
+		if err != nil {
+			return operationRecord{}, err
+		}
+		if lib != "" {
+			// 复用存档管理的源库核验；首次操作只登记过面板库、磁盘尚无 library.json 时无需复制索引。
+			saves, err := s.saveContext(ctx, a, r.ID)
+			if err != nil {
+				return operationRecord{}, err
+			}
+			if saves.Library.Exists {
+				plan.SaveLibrary = &store.CloneSaveLibrary{ID: saves.library, Edition: saves.edition, SourceScope: saves.bound.version(r.ID)}
+			}
+		}
 	}
 	if proof, ok := source.Binding["proof"].(map[string]any); ok && str(proof, "identity") != "" {
 		// Agent 端 schema 要求 birth 键存在；无出生信息的文件系统显式序列化为 null。
@@ -601,6 +618,9 @@ func (s *Service) dispatchCloneStep(ctx context.Context, op *operationRecord, i 
 		check, err := s.catalogResolve(ctx, s.cloneActor(ctx, *op, r), nr.NodeID, c, nr.WorkDir, "host", "", false)
 		if err != nil || !catalogSameBinding(nr.Directories[0], check) {
 			return s.failClone(ctx, op, i, "保存前无法核实克隆目标目录对象；未派发实例保存，目录保留")
+		}
+		if library := op.ClonePlan.SaveLibrary; library != nil {
+			library.TargetScope = fileScope{binding: check.Binding}.version(nr.ID)
 		}
 		if err := s.actorCanDispatch(ctx, *op, r); err != nil {
 			return s.failClone(ctx, op, i, "原会话或账号已变化，不再派发实例保存；克隆目录保留")
@@ -1006,10 +1026,14 @@ func (s *Service) clonePublish(ctx context.Context, op *operationRecord, nr Reco
 	if err != nil {
 		return err
 	}
-	if op.PortsTracked && nr.Ports != nil {
-		return s.db.PublishCloneCatalogPorts(ctx, op.ID, op.InstanceID, portTarget(nr), b, nr.Ports.Assignments, op.PortBindings)
+	var library *store.CloneSaveLibrary
+	if op.ClonePlan != nil {
+		library = op.ClonePlan.SaveLibrary
 	}
-	return s.db.PublishInstanceOperation(ctx, op.ID, op.InstanceID, nr.ID, nr.NodeID, nr.Provider, nr.RemoteID, b)
+	if op.PortsTracked && nr.Ports != nil {
+		return s.db.PublishCloneCatalogPorts(ctx, op.ID, op.InstanceID, portTarget(nr), b, nr.Ports.Assignments, op.PortBindings, library)
+	}
+	return s.db.PublishInstanceOperation(ctx, op.ID, op.InstanceID, nr.ID, nr.NodeID, nr.Provider, nr.RemoteID, b, library)
 }
 
 // failClone 收口失败的克隆：释放未入库的预占端口，保留克隆目录，不创建新实例。

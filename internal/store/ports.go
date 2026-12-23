@@ -284,18 +284,18 @@ func reservePortClaims(ctx context.Context, tx *sql.Tx, t PortTarget, op string,
 
 // PublishCatalogPorts 写入确认的实例和端口终态。没有可信回执时保留原端口。
 func (s *Store) PublishCatalogPorts(ctx context.Context, op string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask) error {
-	return s.publishCatalogPorts(ctx, op, t.ID, t, data, desired, bindings, false)
+	return s.publishCatalogPorts(ctx, op, t.ID, t, data, desired, bindings, false, nil)
 }
 
 // PublishCloneCatalogPorts 与 PublishCatalogPorts 相同，但操作行归属另一实例（克隆挂在源实例上）。
 // 克隆发布在崩溃恢复时可重入：同一事务内先核实同编号且同 node/provider/remote 的实例行
 // 是否已发布，已发布就保留记录与端口归属并直接提交（绝不覆写并发保存的成员、到期或端口），
 // 仅等待调用方补写操作步骤确认；未发布时才执行首次插入与端口归属提交。
-func (s *Store) PublishCloneCatalogPorts(ctx context.Context, op, ownerInstance string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask) error {
-	return s.publishCatalogPorts(ctx, op, ownerInstance, t, data, desired, bindings, true)
+func (s *Store) PublishCloneCatalogPorts(ctx context.Context, op, ownerInstance string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask, library *CloneSaveLibrary) error {
+	return s.publishCatalogPorts(ctx, op, ownerInstance, t, data, desired, bindings, true, library)
 }
 
-func (s *Store) publishCatalogPorts(ctx context.Context, op, ownerInstance string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask, keepPublished bool) error {
+func (s *Store) publishCatalogPorts(ctx context.Context, op, ownerInstance string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask, keepPublished bool, library *CloneSaveLibrary) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -316,6 +316,9 @@ func (s *Store) publishCatalogPorts(ctx context.Context, op, ownerInstance strin
 	res, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
  SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, t.ID, t.Node, t.Provider, t.Remote, data, op, t.Node, ownerInstance)
 	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
+		return err
+	}
+	if err := library.publish(ctx, tx, ownerInstance, t.ID); err != nil {
 		return err
 	}
 	if err := publishPortClaims(ctx, tx, op, t, desired, bindings); err != nil {

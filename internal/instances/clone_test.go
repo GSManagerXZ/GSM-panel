@@ -51,6 +51,7 @@ func (n cloneCapsNode) ListCapabilities(context.Context, *emptypb.Empty, ...grpc
 		{PluginId: instancewire.Files, PluginVersion: "0.2.4", Actions: []*pb.Action{
 			{Name: "file.list"}, {Name: "file.directoryCapabilities"}, {Name: "file.resolveDirectory"}, {Name: "file.createBoundDirectory"},
 			{Name: "file.removeBoundDirectory.submit"}, {Name: "file.removeBoundDirectory", Asynchronous: true},
+			{Name: "file.instanceSaveCapabilities"}, {Name: instancewire.SaveAction}, {Name: instancewire.SaveAction + ".task", Asynchronous: true},
 			{Name: instancewire.CloneDirectorySubmit}, {Name: instancewire.CloneDirectoryTask, Asynchronous: true},
 		}},
 	}
@@ -112,6 +113,8 @@ func cloneProbes(t *testing.T) cloneCapsInvoke {
 	return func(req *pb.InvokeRequest) (*pb.InvokeReply, error) {
 		var out map[string]any
 		switch req.GetAction() {
+		case "file.instanceSaveCapabilities":
+			out = map[string]any{"version": 1}
 		case "file.directoryCapabilities":
 			out = map[string]any{"nodeId": "node", "generation": cloneGeneration, "bindingVersion": float64(1), "cloneVersion": float64(1)}
 		case "file.resolveDirectory":
@@ -2195,4 +2198,117 @@ func TestCloneSourceIDCollidingWithRequestLockKeyDoesNotDeadlock(t *testing.T) {
 	// 实例锁表可正常获取同键实例锁：锁未泄漏在请求锁键上。
 	unlock := f.s.lock(f.source.ID)
 	unlock()
+}
+
+func TestCloneMinecraftSaveCatalog(t *testing.T) {
+	for _, scenario := range []string{"include", "exclude", "noLibrary", "noManifest"} {
+		t.Run(scenario, func(t *testing.T) {
+			exclude := scenario == "exclude"
+			ctx := t.Context()
+			f := newCloneFixture(t, false)
+			f.source.GamePresetID = "builtin:minecraft-java"
+			f.source.Directories = []Directory{{Path: cloneSourceDir, Binding: cloneBinding(cloneSourceDir), Owned: true}}
+			if err := f.s.update(ctx, f.source); err != nil {
+				t.Fatal(err)
+			}
+			lib := operationID()
+			save := store.SaveOp{
+				SaveView:   store.SaveView{ID: operationID(), RequestID: operationID(), SaveID: operationID(), Kind: "backup", Status: "queued", Revision: 1},
+				InstanceID: f.source.ID, Library: lib, Edition: "java",
+				Scope: fileScope{binding: cloneBinding(cloneSourceDir)}.version(f.source.ID),
+			}
+			if scenario != "noLibrary" {
+				if err := f.s.db.AddSaveOp(ctx, save); err != nil {
+					t.Fatal(err)
+				}
+				save.Status = "succeeded"
+				item := &store.MCSave{ID: save.SaveID, Source: "manual", Name: "原备份", Level: "world", Layout: "single"}
+				if scenario == "noManifest" {
+					item = nil
+					save.Status = "failed"
+				}
+				if err := f.s.db.CommitSave(ctx, save, item, "", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "noLibrary" || scenario == "noManifest" {
+				lib = ""
+			}
+			call := f.wire.call
+			targetLib := lib
+			f.wire.call = func(action, key string, in map[string]any) (map[string]any, error) {
+				switch action {
+				case "file.instanceCapabilities":
+					return map[string]any{"version": float64(1), "os": "linux", "generation": cloneGeneration, "nodeId": "node"}, nil
+				case instancewire.SaveAction:
+					if in["operation"] != "inspect" {
+						t.Fatal(in)
+					}
+					id := lib
+					if in["scope"].(map[string]any)["hostPath"] == cloneTargetDir {
+						id = targetLib
+						if exclude {
+							id = ""
+						}
+					}
+					return map[string]any{"library": map[string]any{"exists": id != "", "libraryId": id, "edition": "java"}}, nil
+				}
+				return call(action, key, in)
+			}
+			g := f.gateway.(cleanupGateway)
+			g.get = func(_ context.Context, _, _, id string) (instancewire.Snapshot, error) {
+				if saved := f.knobs.saved[id]; saved != nil {
+					return instancewire.Snapshot{ID: id, Config: saved.(map[string]any)["config"].(map[string]any)}, nil
+				}
+				return f.wire.snap, nil
+			}
+			f.s.wire = g
+			f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
+			view, err := f.s.Clone(ctx, f.admin, f.source.ID, CloneInput{RequestID: operationID(), Name: "副本", WorkDir: cloneTargetDir, ExcludeMinecraftSaves: &exclude})
+			if err != nil {
+				t.Fatal(err)
+			}
+			final := f.drive(t, ctx, view.ID, 8)
+			if final.Status != opCompleted {
+				t.Fatal(final)
+			}
+			id := final.ClonedInstanceID
+			list := func(id string) []store.MCSave {
+				t.Helper()
+				out, err := f.s.SaveCatalog(ctx, f.admin, id, "", "", SaveInput{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out.(map[string]any)["items"].([]store.MCSave)
+			}
+			items := list(id)
+			if exclude || lib == "" {
+				if len(items) != 0 {
+					t.Fatal(items)
+				}
+				return
+			}
+			if len(items) != 1 || items[0].ID != save.SaveID {
+				t.Fatal(items)
+			}
+			if _, err := f.s.SaveCatalog(ctx, f.admin, id, save.SaveID, "update", SaveInput{Name: "副本备份", Version: items[0].Version}); err != nil {
+				t.Fatal(err)
+			}
+			// 重放发布不得覆盖副本已经修改的条目。
+			op, err := f.s.readOperation(ctx, view.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.s.clonePublish(ctx, &op, *op.CatalogRecord); err != nil {
+				t.Fatal(err)
+			}
+			if list(id)[0].Name != "副本备份" || list(f.source.ID)[0].Name != "原备份" {
+				t.Fatal("副本修改影响源库")
+			}
+			targetLib = operationID()
+			if _, err := f.s.SaveCatalog(ctx, f.admin, id, "", "", SaveInput{}); !errors.Is(err, ErrConflict) {
+				t.Fatal("篡改库编号后应冲突", err)
+			}
+		})
+	}
 }
