@@ -612,6 +612,7 @@ export function NodeDetail({
             <p className={styles.dialogNote}>
               移除后解除本面板的节点登记，清除接入凭据、本地实例登记与分配、到期策略和目录起点，
               不再通过该登记调度或对账。不会联系远端执行停止、删除、取消或卸载；已发往远端的任务可能继续。
+              节点上运行的穿透不会被停止；请先到内网穿透关闭不再使用的映射。
             </p>
           ) : (
             <p className={styles.dialogNote}>

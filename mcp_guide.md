@@ -49,6 +49,7 @@
 | Minecraft Java 与部署回执 | `getMinecraftEnvironment`、`getMinecraftCatalog`、`deployMinecraftGame`、`getMinecraftOperation` | 超级管理，Java 原生部署按第 5 节操作；最后一个工具也用来查原基岩版部署。 |
 | Minecraft 模组与插件 | `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions`、`installMinecraftMod`、`getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation` | 超级管理或该实例仍有效的受配用户；按实例游戏预设匹配，不要求原部署记录，没有默认版本时须传 `minecraftVersion`。按原登记查证，普通用户只可取消自己发起的安装。见第 5.1 节。 |
 | Minecraft Bedrock | `getMinecraftBedrockEnvironment`、`getMinecraftBedrockCatalog`、`deployMinecraftBedrockServer` | 仅超级管理，所选节点的官方当前稳定版；确认 EULA、独立空目录和服务器设置，查证沿用 Minecraft 部署回执工具，见第 5.2 节。 |
+| 内网穿透（FRP） | `listTunnels`、`listInstanceTunnels`、`getNodeTunnelOptions`、`getInstanceTunnelOptions`、`manageTunnelClient`、`verifyTunnelTarget`、`createInstanceTunnels`、`manageTunnel`、`getTunnelOperation` | 见第 8 节。节点客户端与服务端配置维护仅超级管理；实例隧道按有效受配实例和已核实端口授权。凭据写入只走网页，MCP 沿用已保存的脱敏配置 ID。先查 options，再提交并保存原 `requestId`；202 仅受理，按原编号查 `getTunnelOperation` 并重读列表，`needsReview` 不重发。 |
 
 **目录约定：** `getNodeInstanceOptions` 是能力来源，`listNodeInstanceDirectories` 可浏览可用文件视图。Linux 已核实 `fileRoot: "/"`、`directoryBinding: true` 且有当前 `directoryGeneration` 时，可选该授权根下的 `/<独立子目录>`，成对提交 `directoryView: "file"` 与 `directoryGeneration`；不能以 `"/"` 为目录，新目录在已存在的父目录下。使用节点宿主绝对路径时不传文件视图/代次；不要用面板或客户端主机路径。没有目录归属绑定时，实例 `createDirectory: true` 会被拒绝，使用已经存在且经核实的宿主目录。授权换代先重新选目录，不沿用旧草稿。目录起点不是访问白名单，Linux 文件管理仍受节点的宿主授权约束。
 
@@ -137,6 +138,7 @@
 ## 7. 不支持或不能推断的能力
 
 - 不用 MCP 登录、签发/撤销 API Key，或设置/清除星辰加速 Key。不提供上传离线包做预检、上传升级包正文、通用任务取消、实时 WebSocket 流或 Docker Engine 安装。需要前述功能时依正式网页/本机安装入口操作，不用命令工具绕过；Steam 认证取消仅取消原认证任务。
+- MCP 不提交或修改内网穿透服务端配置及其凭据（`saveTunnelTarget` 仅同源浏览器可用），也不管理上游 `frps` 或自动修改防火墙、云安全组。MCP 只使用已保存的脱敏配置 ID 验证、创建和管理隧道；需要写入配置或凭据时请管理员在网页操作。
 - 工具存在不等于目标节点具有相应插件、目录授权、运行方式或权限。节点文件目录不能核实（例如 409）先检查插件、授权和原登记，不反复试探；未运行实例的停止拒绝也不是故障。节点未确认结果时，用原操作编号和实际状态核对，不用提交成功、下载字节或面板在线代替业务成功。
 
 ## Minecraft 存档管理
@@ -147,3 +149,19 @@
 - `createMinecraftSaveImport` 声明 sizeBytes，用 `issueMinecraftSaveTransfer` 的 importOpId 取得一次性 PUT，上传完用 `finalizeMinecraftSaveImport` 提交 transferId。导出完成用 exportOpId，下载已有存档用 saveId。正文仅走 HTTP GET/PUT，票据保密，勿写入日志。启用面板文件代理的节点，其代理传输仅支持签票的原浏览器会话；API Key/MCP 不能经代理传输，签票前会明确拒绝（请改用浏览器网页按正常流程传输，或在节点设置关闭面板代理后走直连节点），不会签发不可用的代理票据。
 - `previewMinecraftSaveActivation` 后确认停服和旧保护包替换，再向 `activateMinecraftSave` 提交版本和 previewToken。使用 `updateMinecraftSave` 修改名称与备注，`deleteMinecraftSave` 删除指定快照。
 - `getMinecraftBackupLimit` 查看实例上限。仅管理员可用 `setMinecraftBackupLimit`（null 恢复继承），以及 `getMinecraftBackupSettings` 和 `setMinecraftBackupSettings` 维护全局默认值。
+
+## 8. 内网穿透（FRP）
+
+内网穿透由节点插件 `network.tunnel` 提供，FRP 驱动标识为 `frp`。面板管理用户自备的 Frps 服务端配置与节点上的受管 Frpc，不安装上游服务端，不自动修改游戏配置、Docker 端口、防火墙或云安全组。
+
+1. **核对节点与驱动。** 超级管理用 `getNodeTunnelOptions` 传 `pathParams.nodeId`，读取 `providers`（驱动能力）、`client`（`frpc` 安装状态、已装版本与最近查新缓存）、`targets`（已保存服务端配置，脱敏）和 `issue`。`issue` 非空或 `providers` 为空时先按节点插件流程核对 `network.tunnel` 的安装、版本与启用状态，不自行装插件；单节点仍绑定唯一节点，多节点按目标节点分别处理，不跨节点借用客户端。插件缺失或禁用按节点插件入口处理，不把插件安装与 `frpc` 下载混为同一个成功状态。
+2. **管理 `frpc`。** `manageTunnelClient` 的 `pathParams.nodeId` 为原节点，`body: {requestId, providerId: "frp", action}`：
+   - `install`：未安装时由节点核对平台并下载官方最新稳定版；`client.available=false` 表示没有可用的已安装程序，不表示平台不支持。已有正常版本不会隐式升级；已有安装记录但程序异常时，关闭隧道后卸载重装。
+   - `checkUpdate`：只查新，返回候选版本与 `candidateId`（缓存结果，标明查询时间）；没有新版也明确回执。
+   - `update`：必须带 `expectedVersion`（当前已装版本）和 `candidateId`；候选失效或基线变化时重新查新，不静默换版本。
+   - `uninstall`：必须带 `expectedVersion`；该驱动下仍有已开启或待核对的隧道时会被拒绝，先按本节关闭并确认撤销。卸载只清理受管 `frpc` 与自有缓存，不删服务端配置、隧道绑定，也不卸载插件；重装不会自动开启已关闭隧道。
+   每次提交保存 `requestId`，用 `getTunnelOperation` 传 `pathParams.id` 查询；`succeeded` 后重读 `getNodeTunnelOptions` 核对实际版本与状态，`failed` 看原因，`needsReview` 只对账不重发。更新可能让该节点该驱动的在线隧道短暂中断，提交前向用户说明受影响的隧道。
+3. **添加、编辑与验证 Frps。** 新增或修改服务端配置只走同源浏览器：`saveTunnelTarget` 不注册为 MCP 工具。需要修改时，请管理员在网页「内网穿透」中选择原节点，并在该配置上点「编辑」。仍有隧道引用（含已关闭）时请另建配置或先移除关联。MCP 只使用已保存的脱敏配置 ID，不提交或回显 `token`、`caPem`、`serverName`，也不能读取浏览器预填的真实主机。保存后从 `getNodeTunnelOptions.targets` 重新取得当前 `targetId` 和 `revision`，再用 `verifyTunnelTarget` 提交 `pathParams: {nodeId, targetId}` 与 `body: {requestId, providerId: "frp", targetRevision: revision}` 验证登录；按原 `requestId` 查 `getTunnelOperation`，不能把 TCP 可达或任务结束当作认证成功。`tlsMode: "encryptionOnly"` 仅加密、不验证服务端身份，须由管理员在网页明确选择；校验失败不得自动降级。
+4. **查看实例可发布端口。** 实例入口用 `getInstanceTunnelOptions` 传 `pathParams.id`（面板实例 ID），取得同一节点的驱动与配置选项、`nodeAddress`、后端决定的 `localAddress`、`ports`（`verified: true` 为已核实归属，`false` 为建议值）与 `canUseCustomPort`。超级管理可核对未识别的手工端口；普通用户只能发布仍有效受配实例中 `verified: true` 的本机端口与协议，不能发布节点管理面、他人服务或未核实端口。`nodeAddress` 只是登记地址，不等于 `frpc` 的本机目标；`localAddress` 由后端决定，不在请求中提交。端口未核实、实例已到期、实例仍在运行或未分配时先按回执原因处理，不绕过校验。
+5. **创建隧道。** `createInstanceTunnels` 传 `pathParams.id` 与 `body: {requestId, providerId, targetId, targetRevision, rows: [{protocol, localPort, publicPort}]}`；`rows` 每行一条映射（`protocol` 为 `tcp`/`udp`，端口 1–65535），`targetRevision` 取刚读取的配置修订，变化时重读。公网端口可按用户要求手工填写，未指定时随本机端口。返回 202 仅受理；用 `getTunnelOperation` 按原 `requestId` 查逐项 `items`，`partial` 表示部分成功，仅对明确失败且原因已排除的行提交新操作，不对整批重发。
+6. **列表与变更。** `listTunnels`（全局无查询参数；超级管理查看全部隧道，普通用户只看到有效受配实例的隧道）或 `listInstanceTunnels`（`pathParams.id`）读取已有快照，包含 `state`、`enabled`、`revision`、`reason`、`observedAt` 及节点已核实的 `publicHost`/`endpoint`；读取不探测、不恢复、不启动。`state: "online"` 仅表示上游已注册，不保证游戏可达。用 `manageTunnel` 传 `pathParams.tunnelId` 与 `body: {requestId, action: "enable"|"disable"|"delete", expectedRevision}` 精确变更：`disable` 保留配置，`delete` 先核实节点撤销本地代理。回执不明时只按原 `requestId` 查 `getTunnelOperation`，或重读 `listTunnels`/`listInstanceTunnels` 核对实际状态；`revision` 变化时重读，不沿用旧修订。

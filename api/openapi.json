@@ -993,6 +993,200 @@
           "400": { "$ref": "#/components/responses/Error", "description": "北京时间日期无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "仅超级管理可下载" }, "404": { "$ref": "#/components/responses/Error", "description": "日志不存在或已过期" }, "409": { "$ref": "#/components/responses/Error", "description": "日志文件或目录无法核对" }, "503": { "$ref": "#/components/responses/Error", "description": "日志归档不可用" }, "504": { "$ref": "#/components/responses/Error", "description": "下载准备超时" }, "default": { "$ref": "#/components/responses/Error" }
         }
       }
+    },
+    "/api/v1/tunnels": {
+      "get": {
+        "operationId": "listTunnels",
+        "x-mcp-tool": "listTunnels",
+        "summary": "列出当前账号可管理的隧道",
+        "description": "超级管理查看全部隧道的已有状态快照；普通用户仅查看仍有效受配实例的隧道。只读取面板与节点已有快照，不触发探测或恢复。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "按实例归属过滤后的隧道列表",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TunnelList" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/tunnels/{tunnelId}": {
+      "parameters": [
+        { "name": "tunnelId", "in": "path", "required": true, "schema": { "type": "string" }, "description": "面板分配的隧道编号。" }
+      ],
+      "post": {
+        "operationId": "manageTunnel",
+        "x-mcp-tool": "manageTunnel",
+        "summary": "开启、关闭或删除隧道",
+        "description": "超级管理或仍有效的受配普通用户（仅其受配实例的隧道）。按 expectedRevision 精确提交 enable、disable 或 delete；disable 保留配置，delete 须先核实节点已撤销本地代理。返回 202 仅表示受理，结果按原 operation 编号核对；回执不明时不重发。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ManageTunnelInput" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "原操作受理回执，不代表隧道变更已完成",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TunnelOperation" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/tunnel-operations/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "原操作编号，等于提交时的 requestId。" }
+      ],
+      "get": {
+        "operationId": "getTunnelOperation",
+        "x-mcp-tool": "getTunnelOperation",
+        "summary": "按原操作编号查询隧道操作回执",
+        "description": "按原 requestId 核对已受理的客户端维护、服务端验证、创建或隧道变更操作；超级管理可查全部，普通用户仅能查询自己发起且仍有权访问实例的操作。只读持久回执，不重新派发或自动重试。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "原操作的持久回执与逐项结果",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TunnelOperation" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/instances/{id}/tunnels": {
+      "parameters": [{ "$ref": "#/components/parameters/InstancePath" }],
+      "get": {
+        "operationId": "listInstanceTunnels",
+        "x-mcp-tool": "listInstanceTunnels",
+        "summary": "列出实例的隧道及在线公网地址",
+        "description": "超级管理或仍有效的受配普通用户可按实例查看隧道快照与节点已核实的公网端点；不触发探测、恢复或启动。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "该实例的隧道列表",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TunnelList" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createInstanceTunnels",
+        "x-mcp-tool": "createInstanceTunnels",
+        "summary": "为实例创建并发布隧道",
+        "description": "超级管理或仍有效的受配普通用户；普通用户仅可发布该实例经服务端核实归属的本机端口与协议，未核实端口须由超级管理核对。rows 每行一个协议、本机端口和公网端口，localAddress 由后端按实例和已核实端口决定。提交前核对 targetRevision；返回 202 仅表示受理，按原 operation 编号逐行核对回执，部分成功不重发整批。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateInstanceTunnelsInput" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "原操作受理回执，不代表隧道已创建或已上线",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TunnelOperation" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/instances/{id}/tunnels/options": {
+      "parameters": [{ "$ref": "#/components/parameters/InstancePath" }],
+      "get": {
+        "operationId": "getInstanceTunnelOptions",
+        "x-mcp-tool": "getInstanceTunnelOptions",
+        "summary": "读取实例可用的穿透选项与本机端口",
+        "description": "超级管理或仍有效的受配普通用户。按实例所属节点读取驱动与服务端选项，并返回该实例已核实或建议的本机端口规划；普通用户只能发布已核实归属的端口，未识别的端口由超级管理核对。读取不改变实例或隧道状态。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "实例所属节点的驱动、服务端与本机端口选项",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceTunnelOptions" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/nodes/{nodeId}/tunnels/options": {
+      "parameters": [{ "$ref": "#/components/parameters/NodePath" }],
+      "get": {
+        "operationId": "getNodeTunnelOptions",
+        "x-mcp-tool": "getNodeTunnelOptions",
+        "summary": "读取节点穿透驱动、客户端与已保存服务端选项",
+        "description": "仅超级管理。读取所选节点的网络穿透插件能力、Frpc 客户端状态、已保存服务端配置（不含凭据）及阻塞原因。仅浏览器会话可能另外获得同一节点登记及同一修订下经面板核实的编辑用主机；MCP 只读取脱敏配置。此查询不安装、不启动也不验证。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "节点驱动能力、客户端状态、服务端配置与阻塞原因",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NodeTunnelOptions" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/nodes/{nodeId}/tunnels/client": {
+      "parameters": [{ "$ref": "#/components/parameters/NodePath" }],
+      "post": {
+        "operationId": "manageTunnelClient",
+        "x-mcp-tool": "manageTunnelClient",
+        "summary": "安装、查新、更新或卸载节点的穿透客户端",
+        "description": "仅超级管理。按 providerId 操作节点上由 network.tunnel 管理的 frpc，不安装或更新插件本身：install 仅在未安装且可用时解析官方最新稳定版；checkUpdate 只查新不安装；update 须带原 expectedVersion 与候选 candidateId；uninstall 须带 expectedVersion，且该驱动下仍有已开启或待核对的隧道时拒绝。卸载不删服务端配置与隧道绑定，也不卸载插件。返回 202 仅表示受理，结果按原 operation 编号核对。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ManageTunnelClientInput" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "原操作受理回执，不代表客户端操作已完成",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TunnelOperation" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/nodes/{nodeId}/tunnels/targets": {
+      "parameters": [{ "$ref": "#/components/parameters/NodePath" }],
+      "post": {
+        "operationId": "saveTunnelTarget",
+        "summary": "保存节点上的穿透服务端配置（仅浏览器）",
+        "description": "仅超级管理且仅限同源浏览器提交。新建省略 targetId 与 expectedRevision；修改必须同时带读取的 targetId 和 expectedRevision，并提交全量配置。token、caPem 等凭据只经此浏览器入口写入节点私有配置，不回显、不进入审计；省略 token 表示不使用令牌。已被隧道引用（含关闭）的配置不能覆盖。保存只做本地原子写入，不验证连接；回执不明时应先查列表，相同输入沿用原 requestId 查回保存回执。此操作不注册为 MCP 工具，MCP 只使用已保存的脱敏配置 ID 进行验证和管理。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SaveTunnelTargetInput" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "保存后的服务端配置（不含凭据）",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Target" } } }
+          },
+          "409": { "$ref": "#/components/responses/Error", "description": "节点明确拒绝保存，例如修订过期或已有隧道引用。" },
+          "503": { "$ref": "#/components/responses/Error", "description": "保存或面板记录的结果未确认，应刷新列表并沿用原请求号。" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/nodes/{nodeId}/tunnels/targets/{targetId}/verify": {
+      "parameters": [
+        { "$ref": "#/components/parameters/NodePath" },
+        { "name": "targetId", "in": "path", "required": true, "schema": { "type": "string" }, "description": "已保存的节点服务端配置编号。" }
+      ],
+      "post": {
+        "operationId": "verifyTunnelTarget",
+        "x-mcp-tool": "verifyTunnelTarget",
+        "summary": "验证已保存的穿透服务端配置",
+        "description": "仅超级管理。按 providerId、targetId 与当前 targetRevision 让节点实际验证 frpc 登录；凭据沿用节点已保存配置，不在请求中提交。返回 202 仅表示受理，验证结论按原 operation 编号核对，不代表游戏可达。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerifyTunnelTargetInput" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "原操作受理回执，不代表验证已完成",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TunnelOperation" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
@@ -1645,6 +1839,282 @@
           "key": { "type": "string", "description": "仅签发时返回的密钥明文，用于 Bearer 鉴权；请妥善保存。" }
         },
         "additionalProperties": false
+      },
+      "TunnelProtocol": {
+        "type": "string",
+        "enum": ["tcp", "udp"],
+        "description": "穿透协议；首版 FRP 支持 TCP 与 UDP。"
+      },
+      "TunnelState": {
+        "type": "string",
+        "enum": ["pending", "online", "disabled", "offline", "error", "unknown"],
+        "description": "节点报告的实际状态。online 仅表示上游已注册，不保证游戏可达；unknown 表示尚无可信观测。"
+      },
+      "TunnelTlsMode": {
+        "type": "string",
+        "enum": ["system", "customCa", "encryptionOnly"],
+        "description": "TLS 模式：system 校验系统受信证书；customCa 校验指定 CA；encryptionOnly 仅加密、不验证服务端身份，须由管理员明确选择。"
+      },
+      "Tunnel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "instanceId", "instanceName", "nodeId", "providerId", "targetId", "targetName", "protocol", "localAddress", "localPort", "publicPort", "enabled", "state"],
+        "properties": {
+          "id": { "type": "string", "description": "面板分配的稳定隧道编号。" },
+          "instanceId": { "type": "string", "description": "隧道绑定的面板实例编号。" },
+          "instanceName": { "type": "string", "description": "隧道绑定的实例名称。" },
+          "nodeId": { "type": "string", "description": "承载客户端的稳定节点编号。" },
+          "providerId": { "type": "string", "description": "穿透驱动编号，首版为 frp。" },
+          "targetId": { "type": "string", "description": "节点上已保存的服务端配置编号。" },
+          "targetName": { "type": "string", "description": "节点上已保存的服务端配置名称。" },
+          "protocol": { "$ref": "#/components/schemas/TunnelProtocol" },
+          "localAddress": { "type": "string", "description": "frpc 实际访问的本机目标地址，由后端按实例和已核实端口决定。" },
+          "localPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "本机目标端口。" },
+          "publicPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "公网映射端口。" },
+          "publicHost": { "type": "string", "description": "对外展示的公网主机；未配置或未核实时省略。" },
+          "endpoint": { "type": "string", "description": "对外访问端点；未配置或未核实时省略。" },
+          "enabled": { "type": "boolean", "description": "期望开关，不代表实际在线。" },
+          "state": { "$ref": "#/components/schemas/TunnelState" },
+          "reason": { "type": "string", "description": "节点报告的状态原因；无原因时省略。" },
+          "revision": { "type": "string", "description": "配置修订；变更时作为 expectedRevision 提交。" },
+          "observedAt": { "type": "string", "description": "节点观测时间（RFC 3339）；尚无可信观测时省略。" }
+        }
+      },
+      "TunnelList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tunnels"],
+        "properties": {
+          "tunnels": { "type": "array", "items": { "$ref": "#/components/schemas/Tunnel" }, "description": "按实例归属过滤后的隧道；无记录时为空数组。" }
+        }
+      },
+      "Target": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "targetId", "name", "serverAddress", "serverPort", "tlsMode", "revision", "state"],
+        "properties": {
+          "providerId": { "type": "string", "description": "穿透驱动编号，首版为 frp。" },
+          "targetId": { "type": "string", "description": "同一节点上的服务端配置编号。" },
+          "name": { "type": "string", "description": "服务端配置名称。" },
+          "serverAddress": { "type": "string", "description": "Frps 服务端地址（脱敏展示）。" },
+          "verifiedServerAddress": { "type": "string", "description": "仅浏览器超级管理读取节点选项时可能返回：与当前登记、配置和修订匹配的面板核实主机，可用于预填编辑表单。无匹配记录时省略，不得用脱敏地址替代。" },
+          "serverPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "frps 控制端口。" },
+          "tlsMode": { "$ref": "#/components/schemas/TunnelTlsMode" },
+          "revision": { "type": "string", "description": "配置修订；保存、验证和创建时作为预期版本核对。" },
+          "state": { "$ref": "#/components/schemas/TunnelState" },
+          "reason": { "type": "string", "description": "节点报告的状态原因；无原因时省略。" },
+          "warning": { "type": "string", "description": "兼容性或安全提示（例如仅加密、未验证服务端身份）；无提示时省略。" }
+        }
+      },
+      "TunnelProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "protocols", "requiresClient", "requiresTarget", "platforms"],
+        "properties": {
+          "providerId": { "type": "string", "description": "穿透驱动编号，首版为 frp。" },
+          "protocols": { "type": "array", "items": { "$ref": "#/components/schemas/TunnelProtocol" }, "description": "该驱动支持的协议。" },
+          "requiresClient": { "type": "boolean", "description": "是否需要节点上的受管客户端。" },
+          "requiresTarget": { "type": "boolean", "description": "是否需要先保存服务端配置。" },
+          "platforms": { "type": "array", "items": { "type": "string" }, "description": "该驱动支持的节点平台。" }
+        }
+      },
+      "TunnelRelease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "version", "releaseId", "assetId", "asset", "archiveSha256", "size"],
+        "properties": {
+          "tag": { "type": "string", "description": "官方发行标签。" },
+          "version": { "type": "string", "description": "官方发行版本号。" },
+          "releaseId": { "type": "string", "description": "已解析的发行身份。" },
+          "assetId": { "type": "string", "description": "已解析的目标平台资产身份。" },
+          "asset": { "type": "string", "description": "目标平台资产名称。" },
+          "archiveSha256": { "type": "string", "description": "官方提供的归档 SHA-256。" },
+          "size": { "type": "integer", "description": "归档大小（字节）。" }
+        }
+      },
+      "TunnelUpdateCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["release", "candidateId", "checkedAt", "currentVersion", "updateAvailable"],
+        "properties": {
+          "release": { "$ref": "#/components/schemas/TunnelRelease" },
+          "candidateId": { "type": "string", "description": "检查更新得到的候选编号；更新时原样提交。" },
+          "checkedAt": { "type": "string", "description": "上次查新时间（RFC 3339）；是缓存结果，不是实时状态。" },
+          "currentVersion": { "type": "string", "description": "查新时的当前已安装版本。" },
+          "updateAvailable": { "type": "boolean", "description": "是否有可更新的候选版本。" }
+        }
+      },
+      "TunnelClient": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "installed", "available", "version", "sha256", "cleanupPending", "release", "lastCheck"],
+        "properties": {
+          "providerId": { "type": "string", "description": "穿透驱动编号，首版为 frp。" },
+          "installed": { "type": "boolean", "description": "节点上是否已有由插件管理的客户端。" },
+          "available": { "type": "boolean", "description": "当前节点平台是否有可安装的官方资产。" },
+          "version": { "type": "string", "description": "已安装版本；未安装时为空字符串。" },
+          "sha256": { "type": "string", "description": "已安装可执行文件的 SHA-256；未安装时为空字符串。" },
+          "cleanupPending": { "type": "boolean", "description": "是否仍有待清理的客户端文件或下载缓存。" },
+          "release": {
+            "description": "最近解析的官方发行；尚未解析时为 null。",
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/TunnelRelease" }]
+          },
+          "lastCheck": {
+            "description": "上次检查更新的缓存结果；尚未检查时为 null。",
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/TunnelUpdateCandidate" }]
+          }
+        }
+      },
+      "TunnelPort": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["protocol", "localPort", "verified"],
+        "properties": {
+          "protocol": { "$ref": "#/components/schemas/TunnelProtocol" },
+          "localPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "本机目标端口。" },
+          "purpose": { "type": "string", "description": "端口用途说明；无说明时省略。" },
+          "verified": { "type": "boolean", "description": "是否已由服务端核实归属；建议值不代表已核实。" }
+        }
+      },
+      "NodeTunnelOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["nodeId", "providers", "targets"],
+        "properties": {
+          "nodeId": { "type": "string", "description": "所选节点编号。" },
+          "providers": { "type": "array", "items": { "$ref": "#/components/schemas/TunnelProvider" }, "description": "节点已注册的穿透驱动及能力。" },
+          "client": { "$ref": "#/components/schemas/TunnelClient" },
+          "targets": { "type": "array", "items": { "$ref": "#/components/schemas/Target" }, "description": "该节点已保存的服务端配置，不含凭据。" },
+          "issue": { "type": "string", "description": "节点或插件当前不可用的原因；无阻塞时省略。" }
+        }
+      },
+      "InstanceTunnelOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["nodeId", "providers", "targets", "ports", "canUseCustomPort"],
+        "properties": {
+          "nodeId": { "type": "string", "description": "实例所属节点编号。" },
+          "providers": { "type": "array", "items": { "$ref": "#/components/schemas/TunnelProvider" }, "description": "实例所属节点已注册的穿透驱动及能力。" },
+          "client": { "$ref": "#/components/schemas/TunnelClient" },
+          "targets": { "type": "array", "items": { "$ref": "#/components/schemas/Target" }, "description": "该节点已保存的服务端配置，不含凭据。" },
+          "issue": { "type": "string", "description": "节点或插件当前不可用的原因；无阻塞时省略。" },
+          "nodeAddress": { "type": "string", "description": "节点登记地址（展示用，不等同于 frpc 的本机目标地址）。" },
+          "localAddress": { "type": "string", "description": "后端为实例选定的 frpc 本机目标地址。" },
+          "ports": { "type": "array", "items": { "$ref": "#/components/schemas/TunnelPort" }, "description": "实例已核实或建议的本机端口规划。" },
+          "canUseCustomPort": { "type": "boolean", "description": "当前操作者是否可填写未经服务端核实的本机端口；普通用户仅超级管理核对后可发布。" }
+        }
+      },
+      "TunnelOperationPhase": {
+        "type": "string",
+        "enum": ["pending", "running", "succeeded", "failed", "partial", "needsReview", "cancelled"],
+        "description": "原操作的持久阶段。partial 表示部分行成功；needsReview 表示结果未确认，只能核对原操作。"
+      },
+      "TunnelOperationItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["phase"],
+        "properties": {
+          "tunnelId": { "type": "string", "description": "本项对应的隧道编号。" },
+          "taskId": { "type": "string", "description": "本项对应的节点任务编号。" },
+          "phase": { "$ref": "#/components/schemas/TunnelOperationPhase" },
+          "error": { "type": "string", "description": "本项失败原因。" },
+          "output": { "type": "object", "additionalProperties": true, "description": "本项对应的 Agent 脱敏任务结果；无结果时省略。" },
+          "progress": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["phase", "bytesTransferred"],
+            "description": "节点任务的进度快照；字节数与速率为十进制字符串，未知总量时省略 totalBytes。",
+            "properties": {
+              "phase": { "type": "string", "description": "节点报告的当前阶段。" },
+              "bytesTransferred": { "type": "string", "description": "已传输字节数（十进制字符串）。" },
+              "totalBytes": { "type": "string", "description": "总字节数（十进制字符串）；未知总量时省略。" },
+              "bytesPerSecond": { "type": "string", "description": "传输速率（十进制字符串，B/s）。" }
+            }
+          }
+        }
+      },
+      "TunnelOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "phase", "items"],
+        "properties": {
+          "id": { "type": "string", "description": "原操作编号，等于首次提交的 requestId。" },
+          "phase": { "$ref": "#/components/schemas/TunnelOperationPhase" },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/TunnelOperationItem" }, "description": "逐隧道或逐任务的回执。" },
+          "error": { "type": "string", "description": "整个操作的失败原因。" }
+        }
+      },
+      "ManageTunnelClientInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId", "providerId", "action"],
+        "properties": {
+          "requestId": { "type": "string", "description": "调用方生成的操作 UUID；断连后按原操作编号查询。" },
+          "providerId": { "type": "string", "minLength": 1, "description": "穿透驱动编号，首版为 frp。" },
+          "action": { "type": "string", "enum": ["install", "checkUpdate", "update", "uninstall"], "description": "install 仅安装；checkUpdate 只查新；update 须带 expectedVersion 和 candidateId；uninstall 须带 expectedVersion。" },
+          "expectedVersion": { "type": "string", "description": "update 与 uninstall 必填：预期已安装版本。" },
+          "candidateId": { "type": "string", "description": "update 必填：checkUpdate 返回的候选编号。" }
+        }
+      },
+      "SaveTunnelTargetInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId", "providerId", "name", "serverAddress", "serverPort", "tlsMode"],
+        "properties": {
+          "requestId": { "type": "string", "description": "调用方生成的操作 UUID；保存回执不明时按此编号及对象状态核对。" },
+          "providerId": { "type": "string", "minLength": 1, "description": "穿透驱动编号，首版为 frp。" },
+          "targetId": { "type": "string", "description": "修改已有配置时必填；新建时省略。" },
+          "expectedRevision": { "type": "string", "description": "修改已有配置时必填：读取到的配置修订；新建时省略。" },
+          "name": { "type": "string", "minLength": 1, "description": "服务端配置名称。" },
+          "serverAddress": { "type": "string", "minLength": 1, "description": "frps 服务端地址。" },
+          "serverPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "frps 控制端口。" },
+          "tlsMode": { "$ref": "#/components/schemas/TunnelTlsMode" },
+          "serverName": { "type": "string", "writeOnly": true, "description": "TLS 校验使用的服务端名称；可选，仅写入不回显。" },
+          "caPem": { "type": "string", "writeOnly": true, "description": "自定义 CA 证书 PEM；可选，仅写入不回显。" },
+          "token": { "type": "string", "writeOnly": true, "description": "frps 认证 token；可选，仅写入节点私有配置，不回显、不进入审计。" }
+        }
+      },
+      "VerifyTunnelTargetInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId", "providerId", "targetRevision"],
+        "properties": {
+          "requestId": { "type": "string", "description": "调用方生成的操作 UUID；断连后按原操作编号查询。" },
+          "providerId": { "type": "string", "minLength": 1, "description": "穿透驱动编号，首版为 frp。" },
+          "targetRevision": { "type": "string", "description": "读取配置时取得的修订；变化时拒绝按旧修订验证。" }
+        }
+      },
+      "CreateTunnelRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["protocol", "localPort", "publicPort"],
+        "properties": {
+          "protocol": { "$ref": "#/components/schemas/TunnelProtocol" },
+          "localPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "本机目标端口。" },
+          "publicPort": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "公网映射端口。" }
+        }
+      },
+      "CreateInstanceTunnelsInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId", "providerId", "targetId", "targetRevision", "rows"],
+        "properties": {
+          "requestId": { "type": "string", "description": "调用方生成的操作 UUID；断连后按原操作编号查询。" },
+          "providerId": { "type": "string", "minLength": 1, "description": "穿透驱动编号，首版为 frp。" },
+          "targetId": { "type": "string", "minLength": 1, "description": "实例所属节点上已保存的服务端配置编号。" },
+          "targetRevision": { "type": "string", "description": "读取配置时取得的修订；变化时拒绝按旧修订创建。" },
+          "rows": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/CreateTunnelRow" }, "description": "待发布的隧道行；每行一条映射，逐行核对回执。" }
+        }
+      },
+      "ManageTunnelInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId", "action", "expectedRevision"],
+        "properties": {
+          "requestId": { "type": "string", "description": "调用方生成的操作 UUID；断连后按原操作编号查询。" },
+          "action": { "type": "string", "enum": ["enable", "disable", "delete"], "description": "enable 开启、disable 关闭并保留配置、delete 删除。" },
+          "expectedRevision": { "type": "string", "description": "读取隧道时取得的修订；变化时拒绝按旧修订变更。" }
+        }
       }
     }
   }

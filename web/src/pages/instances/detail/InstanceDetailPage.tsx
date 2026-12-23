@@ -16,6 +16,7 @@ import {
   IconEdit,
   IconFolder,
   IconHistory,
+  IconLink,
   IconRefresh,
   IconServer,
   IconSetting,
@@ -51,6 +52,8 @@ import { showTerminal, consoleViewOf, nextTerminalIdentity, type TerminalIdentit
 import { ResourcePanel } from './resources/ResourcePanel';
 import { PowerBar } from './PowerBar';
 import { ConnectionAddresses } from './ConnectionAddresses';
+import { TunnelAddresses } from './TunnelAddresses';
+import { InstanceTunnelsDialog } from '../../tunnels/InstanceTunnelsDialog';
 import { EditInstanceDialog, type EditDraft } from './dialogs/EditInstanceDialog';
 import { AssignDialog } from './dialogs/AssignDialog';
 import { DeleteDialog } from './dialogs/DeleteDialog';
@@ -97,6 +100,8 @@ export interface InstanceDetailPageProps {
   onBack: () => void;
   /** 删除走到可信终态后由列表提示；不传时退回 onBack */
   onDeleted?: (name: string) => void;
+  /** 仅超级管理：前往全局内网穿透页面配置节点上的 Frps 服务端 */
+  onOpenTunnels?: () => void;
 }
 
 type Tone = 'success' | 'warning' | 'danger' | 'info';
@@ -116,7 +121,7 @@ interface PendingOperation {
  * 实例详情：参考翼龙面板的紧凑衔接布局，终端与状态事实卡一体呈现，图标优先、说明收进 ? 浮层。
  * 运行事实来自节点经面板的转发；本页只消费，不自行推断退出、运行代次或资源值。
  */
-export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDetailPageProps) {
+export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnels }: InstanceDetailPageProps) {
   const { state: sessionState } = useSession();
   const isAdmin = sessionState.user?.role === 'admin';
 
@@ -144,6 +149,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
   const [savesOpen, setSavesOpen] = useState(false);
   const [backupDraft, setBackupDraft] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [tunnelsOpen, setTunnelsOpen] = useState(false);
+  const [tunnelsMounted, setTunnelsMounted] = useState(false);
+  const [tunnelRefresh, setTunnelRefresh] = useState(0);
   const [deploymentOpen, setDeploymentOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
   const fileTriggerRef = useRef<HTMLElement | null>(null);
@@ -222,6 +230,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setEventsOpen(false);
     setSavesOpen(false);
     setSchedulesOpen(false);
+    setTunnelsOpen(false);
+    setTunnelsMounted(false);
+    setTunnelRefresh(0);
     setDeploymentOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
@@ -333,6 +344,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
     setFilesOpen(false);
     setEventsOpen(false);
     setSchedulesOpen(false);
+    setTunnelsOpen(false);
+    setTunnelsMounted(false);
     setDeploymentOpen(false);
     setConfirmForce(false);
     setPendingOps([]);
@@ -783,6 +796,20 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
             >
               定时任务 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
             </Button>
+            <Button
+              theme="borderless"
+              icon={<IconLink />}
+              className={styles.railAction}
+              aria-haspopup="dialog"
+              aria-expanded={tunnelsOpen}
+              disabled={extras.deleting}
+              onClick={() => {
+                setTunnelsMounted(true);
+                setTunnelsOpen(true);
+              }}
+            >
+              内网穿透 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+            </Button>
           </div>
           {isAdmin ? (
             <div className={styles.railActions}>
@@ -1115,6 +1142,10 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
 
             <div className={styles.consolePrimary}>
               <ConnectionAddresses connections={instance.connections} state={instance.state} />
+              <TunnelAddresses
+                instanceId={instance.id}
+                refreshKey={`${detail.updatedAt ?? 0}:${tunnelRefresh}`}
+              />
               {consoleDecision.view === 'terminal' ? (
                 <TerminalPanel
                   key={`${terminalIdentity.instanceId}:${terminalIdentity.runId}`}
@@ -1382,6 +1413,26 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted }: InstanceDe
         onClose={() => { setSchedulesOpen(false); setBackupDraft(false); }}
         onChanged={reload}
       />
+
+      {tunnelsMounted ? (
+        <InstanceTunnelsDialog
+          visible={tunnelsOpen}
+          instanceId={instance.id}
+          instanceName={instance.name}
+          nodeId={instance.nodeId}
+          nodeName={instance.nodeName}
+          onClose={() => setTunnelsOpen(false)}
+          onChanged={() => setTunnelRefresh((value) => value + 1)}
+          onOpenGlobal={
+            isAdmin && onOpenTunnels !== undefined
+              ? () => {
+                  setTunnelsOpen(false);
+                  onOpenTunnels();
+                }
+              : undefined
+          }
+        />
+      ) : null}
 
       {isAdmin && marketTag !== undefined ? (
         <GameDeploymentDialog

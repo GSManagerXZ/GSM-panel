@@ -1524,6 +1524,51 @@ func (e MCPStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for ManageTunnelClientInputAction.
+const (
+	ManageTunnelClientInputActionCheckUpdate ManageTunnelClientInputAction = "checkUpdate"
+	ManageTunnelClientInputActionInstall     ManageTunnelClientInputAction = "install"
+	ManageTunnelClientInputActionUninstall   ManageTunnelClientInputAction = "uninstall"
+	ManageTunnelClientInputActionUpdate      ManageTunnelClientInputAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the ManageTunnelClientInputAction enum.
+func (e ManageTunnelClientInputAction) Valid() bool {
+	switch e {
+	case ManageTunnelClientInputActionCheckUpdate:
+		return true
+	case ManageTunnelClientInputActionInstall:
+		return true
+	case ManageTunnelClientInputActionUninstall:
+		return true
+	case ManageTunnelClientInputActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ManageTunnelInputAction.
+const (
+	ManageTunnelInputActionDelete  ManageTunnelInputAction = "delete"
+	ManageTunnelInputActionDisable ManageTunnelInputAction = "disable"
+	ManageTunnelInputActionEnable  ManageTunnelInputAction = "enable"
+)
+
+// Valid indicates whether the value is a known member of the ManageTunnelInputAction enum.
+func (e ManageTunnelInputAction) Valid() bool {
+	switch e {
+	case ManageTunnelInputActionDelete:
+		return true
+	case ManageTunnelInputActionDisable:
+		return true
+	case ManageTunnelInputActionEnable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MinecraftBackupConflictCode.
 const (
 	BackupLimitReached MinecraftBackupConflictCode = "backup_limit_reached"
@@ -2826,6 +2871,108 @@ func (e TaskStatus) Valid() bool {
 	}
 }
 
+// Defines values for TunnelOperationPhase.
+const (
+	TunnelOperationPhaseCancelled   TunnelOperationPhase = "cancelled"
+	TunnelOperationPhaseFailed      TunnelOperationPhase = "failed"
+	TunnelOperationPhaseNeedsReview TunnelOperationPhase = "needsReview"
+	TunnelOperationPhasePartial     TunnelOperationPhase = "partial"
+	TunnelOperationPhasePending     TunnelOperationPhase = "pending"
+	TunnelOperationPhaseRunning     TunnelOperationPhase = "running"
+	TunnelOperationPhaseSucceeded   TunnelOperationPhase = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the TunnelOperationPhase enum.
+func (e TunnelOperationPhase) Valid() bool {
+	switch e {
+	case TunnelOperationPhaseCancelled:
+		return true
+	case TunnelOperationPhaseFailed:
+		return true
+	case TunnelOperationPhaseNeedsReview:
+		return true
+	case TunnelOperationPhasePartial:
+		return true
+	case TunnelOperationPhasePending:
+		return true
+	case TunnelOperationPhaseRunning:
+		return true
+	case TunnelOperationPhaseSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TunnelProtocol.
+const (
+	TunnelProtocolTcp TunnelProtocol = "tcp"
+	TunnelProtocolUdp TunnelProtocol = "udp"
+)
+
+// Valid indicates whether the value is a known member of the TunnelProtocol enum.
+func (e TunnelProtocol) Valid() bool {
+	switch e {
+	case TunnelProtocolTcp:
+		return true
+	case TunnelProtocolUdp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TunnelState.
+const (
+	TunnelStateDisabled TunnelState = "disabled"
+	TunnelStateError    TunnelState = "error"
+	TunnelStateOffline  TunnelState = "offline"
+	TunnelStateOnline   TunnelState = "online"
+	TunnelStatePending  TunnelState = "pending"
+	TunnelStateUnknown  TunnelState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the TunnelState enum.
+func (e TunnelState) Valid() bool {
+	switch e {
+	case TunnelStateDisabled:
+		return true
+	case TunnelStateError:
+		return true
+	case TunnelStateOffline:
+		return true
+	case TunnelStateOnline:
+		return true
+	case TunnelStatePending:
+		return true
+	case TunnelStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TunnelTlsMode.
+const (
+	CustomCa       TunnelTlsMode = "customCa"
+	EncryptionOnly TunnelTlsMode = "encryptionOnly"
+	System         TunnelTlsMode = "system"
+)
+
+// Valid indicates whether the value is a known member of the TunnelTlsMode enum.
+func (e TunnelTlsMode) Valid() bool {
+	switch e {
+	case CustomCa:
+		return true
+	case EncryptionOnly:
+		return true
+	case System:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserSummaryRole.
 const (
 	UserSummaryRoleAdmin UserSummaryRole = "admin"
@@ -3417,6 +3564,36 @@ type ComponentStatus struct {
 
 // ComponentStatusStatus 组件就绪或不可用。
 type ComponentStatusStatus string
+
+// CreateInstanceTunnelsInput defines model for CreateInstanceTunnelsInput.
+type CreateInstanceTunnelsInput struct {
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// RequestId 调用方生成的操作 UUID；断连后按原操作编号查询。
+	RequestId string `json:"requestId"`
+
+	// Rows 待发布的隧道行；每行一条映射，逐行核对回执。
+	Rows []CreateTunnelRow `json:"rows"`
+
+	// TargetId 实例所属节点上已保存的服务端配置编号。
+	TargetId string `json:"targetId"`
+
+	// TargetRevision 读取配置时取得的修订；变化时拒绝按旧修订创建。
+	TargetRevision string `json:"targetRevision"`
+}
+
+// CreateTunnelRow defines model for CreateTunnelRow.
+type CreateTunnelRow struct {
+	// LocalPort 本机目标端口。
+	LocalPort int `json:"localPort"`
+
+	// Protocol 穿透协议；首版 FRP 支持 TCP 与 UDP。
+	Protocol TunnelProtocol `json:"protocol"`
+
+	// PublicPort 公网映射端口。
+	PublicPort int `json:"publicPort"`
+}
 
 // CreateUserRequest defines model for CreateUserRequest.
 type CreateUserRequest struct {
@@ -5148,6 +5325,34 @@ type InstanceTerminalOutputPage struct {
 // InstanceTerminalOutputPageMode 该代次的实际运行方式。
 type InstanceTerminalOutputPageMode string
 
+// InstanceTunnelOptions defines model for InstanceTunnelOptions.
+type InstanceTunnelOptions struct {
+	// CanUseCustomPort 当前操作者是否可填写未经服务端核实的本机端口；普通用户仅超级管理核对后可发布。
+	CanUseCustomPort bool          `json:"canUseCustomPort"`
+	Client           *TunnelClient `json:"client,omitempty"`
+
+	// Issue 节点或插件当前不可用的原因；无阻塞时省略。
+	Issue *string `json:"issue,omitempty"`
+
+	// LocalAddress 后端为实例选定的 frpc 本机目标地址。
+	LocalAddress *string `json:"localAddress,omitempty"`
+
+	// NodeAddress 节点登记地址（展示用，不等同于 frpc 的本机目标地址）。
+	NodeAddress *string `json:"nodeAddress,omitempty"`
+
+	// NodeId 实例所属节点编号。
+	NodeId string `json:"nodeId"`
+
+	// Ports 实例已核实或建议的本机端口规划。
+	Ports []TunnelPort `json:"ports"`
+
+	// Providers 实例所属节点已注册的穿透驱动及能力。
+	Providers []TunnelProvider `json:"providers"`
+
+	// Targets 该节点已保存的服务端配置，不含凭据。
+	Targets []Target `json:"targets"`
+}
+
 // InstanceView defines model for InstanceView.
 type InstanceView struct {
 	// AutoDelete 仅超级管理：是否启用到期彻底删除。
@@ -5425,6 +5630,42 @@ type MCPStatus struct {
 
 // MCPStatusStatus MCP 服务就绪或不可用。
 type MCPStatusStatus string
+
+// ManageTunnelClientInput defines model for ManageTunnelClientInput.
+type ManageTunnelClientInput struct {
+	// Action install 仅安装；checkUpdate 只查新；update 须带 expectedVersion 和 candidateId；uninstall 须带 expectedVersion。
+	Action ManageTunnelClientInputAction `json:"action"`
+
+	// CandidateId update 必填：checkUpdate 返回的候选编号。
+	CandidateId *string `json:"candidateId,omitempty"`
+
+	// ExpectedVersion update 与 uninstall 必填：预期已安装版本。
+	ExpectedVersion *string `json:"expectedVersion,omitempty"`
+
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// RequestId 调用方生成的操作 UUID；断连后按原操作编号查询。
+	RequestId string `json:"requestId"`
+}
+
+// ManageTunnelClientInputAction install 仅安装；checkUpdate 只查新；update 须带 expectedVersion 和 candidateId；uninstall 须带 expectedVersion。
+type ManageTunnelClientInputAction string
+
+// ManageTunnelInput defines model for ManageTunnelInput.
+type ManageTunnelInput struct {
+	// Action enable 开启、disable 关闭并保留配置、delete 删除。
+	Action ManageTunnelInputAction `json:"action"`
+
+	// ExpectedRevision 读取隧道时取得的修订；变化时拒绝按旧修订变更。
+	ExpectedRevision string `json:"expectedRevision"`
+
+	// RequestId 调用方生成的操作 UUID；断连后按原操作编号查询。
+	RequestId string `json:"requestId"`
+}
+
+// ManageTunnelInputAction enable 开启、disable 关闭并保留配置、delete 删除。
+type ManageTunnelInputAction string
 
 // MinecraftBackupConflict defines model for MinecraftBackupConflict.
 type MinecraftBackupConflict struct {
@@ -6904,6 +7145,23 @@ type NodeResourceView struct {
 // NodeResourceViewState 实时可用状态；等待、离线、维护、不可用或过期状态中的样本只能作旧值显示。
 type NodeResourceViewState string
 
+// NodeTunnelOptions defines model for NodeTunnelOptions.
+type NodeTunnelOptions struct {
+	Client *TunnelClient `json:"client,omitempty"`
+
+	// Issue 节点或插件当前不可用的原因；无阻塞时省略。
+	Issue *string `json:"issue,omitempty"`
+
+	// NodeId 所选节点编号。
+	NodeId string `json:"nodeId"`
+
+	// Providers 节点已注册的穿透驱动及能力。
+	Providers []TunnelProvider `json:"providers"`
+
+	// Targets 该节点已保存的服务端配置，不含凭据。
+	Targets []Target `json:"targets"`
+}
+
 // NodeUpgradeBatch defines model for NodeUpgradeBatch.
 type NodeUpgradeBatch struct {
 	// ArchiveSha256 预检中计算的归档 SHA-256；安装插件时使用候选归档的原摘要。
@@ -7372,6 +7630,42 @@ type ReleaseUpgradeReceiptStatus string
 
 // ReleaseUpgradeReceiptStepsKind defines model for ReleaseUpgradeReceipt.Steps.Kind.
 type ReleaseUpgradeReceiptStepsKind string
+
+// SaveTunnelTargetInput defines model for SaveTunnelTargetInput.
+type SaveTunnelTargetInput struct {
+	// CaPem 自定义 CA 证书 PEM；可选，仅写入不回显。
+	CaPem *string `json:"caPem,omitempty"`
+
+	// ExpectedRevision 修改已有配置时必填：读取到的配置修订；新建时省略。
+	ExpectedRevision *string `json:"expectedRevision,omitempty"`
+
+	// Name 服务端配置名称。
+	Name string `json:"name"`
+
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// RequestId 调用方生成的操作 UUID；保存回执不明时按此编号及对象状态核对。
+	RequestId string `json:"requestId"`
+
+	// ServerAddress frps 服务端地址。
+	ServerAddress string `json:"serverAddress"`
+
+	// ServerName TLS 校验使用的服务端名称；可选，仅写入不回显。
+	ServerName *string `json:"serverName,omitempty"`
+
+	// ServerPort frps 控制端口。
+	ServerPort int `json:"serverPort"`
+
+	// TargetId 修改已有配置时必填；新建时省略。
+	TargetId *string `json:"targetId,omitempty"`
+
+	// TlsMode TLS 模式：system 校验系统受信证书；customCa 校验指定 CA；encryptionOnly 仅加密、不验证服务端身份，须由管理员明确选择。
+	TlsMode TunnelTlsMode `json:"tlsMode"`
+
+	// Token frps 认证 token；可选，仅写入节点私有配置，不回显、不进入审计。
+	Token *string `json:"token,omitempty"`
+}
 
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
@@ -8011,6 +8305,42 @@ type SystemUpgradePanelComponent struct {
 	Version string `json:"version"`
 }
 
+// Target defines model for Target.
+type Target struct {
+	// Name 服务端配置名称。
+	Name string `json:"name"`
+
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// Reason 节点报告的状态原因；无原因时省略。
+	Reason *string `json:"reason,omitempty"`
+
+	// Revision 配置修订；保存、验证和创建时作为预期版本核对。
+	Revision string `json:"revision"`
+
+	// ServerAddress Frps 服务端地址（脱敏展示）。
+	ServerAddress string `json:"serverAddress"`
+
+	// ServerPort frps 控制端口。
+	ServerPort int `json:"serverPort"`
+
+	// State 节点报告的实际状态。online 仅表示上游已注册，不保证游戏可达；unknown 表示尚无可信观测。
+	State TunnelState `json:"state"`
+
+	// TargetId 同一节点上的服务端配置编号。
+	TargetId string `json:"targetId"`
+
+	// TlsMode TLS 模式：system 校验系统受信证书；customCa 校验指定 CA；encryptionOnly 仅加密、不验证服务端身份，须由管理员明确选择。
+	TlsMode TunnelTlsMode `json:"tlsMode"`
+
+	// VerifiedServerAddress 仅浏览器超级管理读取节点选项时可能返回：与当前登记、配置和修订匹配的面板核实主机，可用于预填编辑表单。无匹配记录时省略，不得用脱敏地址替代。
+	VerifiedServerAddress *string `json:"verifiedServerAddress,omitempty"`
+
+	// Warning 兼容性或安全提示（例如仅加密、未验证服务端身份）；无提示时省略。
+	Warning *string `json:"warning,omitempty"`
+}
+
 // TaskPage defines model for TaskPage.
 type TaskPage struct {
 	// Items 本页任务，按编号降序。
@@ -8077,6 +8407,229 @@ type TransportStatus struct {
 	Warning *string `json:"warning,omitempty"`
 }
 
+// Tunnel defines model for Tunnel.
+type Tunnel struct {
+	// Enabled 期望开关，不代表实际在线。
+	Enabled bool `json:"enabled"`
+
+	// Endpoint 对外访问端点；未配置或未核实时省略。
+	Endpoint *string `json:"endpoint,omitempty"`
+
+	// Id 面板分配的稳定隧道编号。
+	Id string `json:"id"`
+
+	// InstanceId 隧道绑定的面板实例编号。
+	InstanceId string `json:"instanceId"`
+
+	// InstanceName 隧道绑定的实例名称。
+	InstanceName string `json:"instanceName"`
+
+	// LocalAddress frpc 实际访问的本机目标地址，由后端按实例和已核实端口决定。
+	LocalAddress string `json:"localAddress"`
+
+	// LocalPort 本机目标端口。
+	LocalPort int `json:"localPort"`
+
+	// NodeId 承载客户端的稳定节点编号。
+	NodeId string `json:"nodeId"`
+
+	// ObservedAt 节点观测时间（RFC 3339）；尚无可信观测时省略。
+	ObservedAt *string `json:"observedAt,omitempty"`
+
+	// Protocol 穿透协议；首版 FRP 支持 TCP 与 UDP。
+	Protocol TunnelProtocol `json:"protocol"`
+
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// PublicHost 对外展示的公网主机；未配置或未核实时省略。
+	PublicHost *string `json:"publicHost,omitempty"`
+
+	// PublicPort 公网映射端口。
+	PublicPort int `json:"publicPort"`
+
+	// Reason 节点报告的状态原因；无原因时省略。
+	Reason *string `json:"reason,omitempty"`
+
+	// Revision 配置修订；变更时作为 expectedRevision 提交。
+	Revision *string `json:"revision,omitempty"`
+
+	// State 节点报告的实际状态。online 仅表示上游已注册，不保证游戏可达；unknown 表示尚无可信观测。
+	State TunnelState `json:"state"`
+
+	// TargetId 节点上已保存的服务端配置编号。
+	TargetId string `json:"targetId"`
+
+	// TargetName 节点上已保存的服务端配置名称。
+	TargetName string `json:"targetName"`
+}
+
+// TunnelClient defines model for TunnelClient.
+type TunnelClient struct {
+	// Available 当前节点平台是否有可安装的官方资产。
+	Available bool `json:"available"`
+
+	// CleanupPending 是否仍有待清理的客户端文件或下载缓存。
+	CleanupPending bool `json:"cleanupPending"`
+
+	// Installed 节点上是否已有由插件管理的客户端。
+	Installed bool `json:"installed"`
+
+	// LastCheck 上次检查更新的缓存结果；尚未检查时为 null。
+	LastCheck *TunnelUpdateCandidate `json:"lastCheck"`
+
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// Release 最近解析的官方发行；尚未解析时为 null。
+	Release *TunnelRelease `json:"release"`
+
+	// Sha256 已安装可执行文件的 SHA-256；未安装时为空字符串。
+	Sha256 string `json:"sha256"`
+
+	// Version 已安装版本；未安装时为空字符串。
+	Version string `json:"version"`
+}
+
+// TunnelList defines model for TunnelList.
+type TunnelList struct {
+	// Tunnels 按实例归属过滤后的隧道；无记录时为空数组。
+	Tunnels []Tunnel `json:"tunnels"`
+}
+
+// TunnelOperation defines model for TunnelOperation.
+type TunnelOperation struct {
+	// Error 整个操作的失败原因。
+	Error *string `json:"error,omitempty"`
+
+	// Id 原操作编号，等于首次提交的 requestId。
+	Id string `json:"id"`
+
+	// Items 逐隧道或逐任务的回执。
+	Items []TunnelOperationItem `json:"items"`
+
+	// Phase 原操作的持久阶段。partial 表示部分行成功；needsReview 表示结果未确认，只能核对原操作。
+	Phase TunnelOperationPhase `json:"phase"`
+}
+
+// TunnelOperationItem defines model for TunnelOperationItem.
+type TunnelOperationItem struct {
+	// Error 本项失败原因。
+	Error *string `json:"error,omitempty"`
+
+	// Output 本项对应的 Agent 脱敏任务结果；无结果时省略。
+	Output *map[string]any `json:"output,omitempty"`
+
+	// Phase 原操作的持久阶段。partial 表示部分行成功；needsReview 表示结果未确认，只能核对原操作。
+	Phase TunnelOperationPhase `json:"phase"`
+
+	// Progress 节点任务的进度快照；字节数与速率为十进制字符串，未知总量时省略 totalBytes。
+	Progress *struct {
+		// BytesPerSecond 传输速率（十进制字符串，B/s）。
+		BytesPerSecond *string `json:"bytesPerSecond,omitempty"`
+
+		// BytesTransferred 已传输字节数（十进制字符串）。
+		BytesTransferred string `json:"bytesTransferred"`
+
+		// Phase 节点报告的当前阶段。
+		Phase string `json:"phase"`
+
+		// TotalBytes 总字节数（十进制字符串）；未知总量时省略。
+		TotalBytes *string `json:"totalBytes,omitempty"`
+	} `json:"progress,omitempty"`
+
+	// TaskId 本项对应的节点任务编号。
+	TaskId *string `json:"taskId,omitempty"`
+
+	// TunnelId 本项对应的隧道编号。
+	TunnelId *string `json:"tunnelId,omitempty"`
+}
+
+// TunnelOperationPhase 原操作的持久阶段。partial 表示部分行成功；needsReview 表示结果未确认，只能核对原操作。
+type TunnelOperationPhase string
+
+// TunnelPort defines model for TunnelPort.
+type TunnelPort struct {
+	// LocalPort 本机目标端口。
+	LocalPort int `json:"localPort"`
+
+	// Protocol 穿透协议；首版 FRP 支持 TCP 与 UDP。
+	Protocol TunnelProtocol `json:"protocol"`
+
+	// Purpose 端口用途说明；无说明时省略。
+	Purpose *string `json:"purpose,omitempty"`
+
+	// Verified 是否已由服务端核实归属；建议值不代表已核实。
+	Verified bool `json:"verified"`
+}
+
+// TunnelProtocol 穿透协议；首版 FRP 支持 TCP 与 UDP。
+type TunnelProtocol string
+
+// TunnelProvider defines model for TunnelProvider.
+type TunnelProvider struct {
+	// Platforms 该驱动支持的节点平台。
+	Platforms []string `json:"platforms"`
+
+	// Protocols 该驱动支持的协议。
+	Protocols []TunnelProtocol `json:"protocols"`
+
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// RequiresClient 是否需要节点上的受管客户端。
+	RequiresClient bool `json:"requiresClient"`
+
+	// RequiresTarget 是否需要先保存服务端配置。
+	RequiresTarget bool `json:"requiresTarget"`
+}
+
+// TunnelRelease defines model for TunnelRelease.
+type TunnelRelease struct {
+	// ArchiveSha256 官方提供的归档 SHA-256。
+	ArchiveSha256 string `json:"archiveSha256"`
+
+	// Asset 目标平台资产名称。
+	Asset string `json:"asset"`
+
+	// AssetId 已解析的目标平台资产身份。
+	AssetId string `json:"assetId"`
+
+	// ReleaseId 已解析的发行身份。
+	ReleaseId string `json:"releaseId"`
+
+	// Size 归档大小（字节）。
+	Size int `json:"size"`
+
+	// Tag 官方发行标签。
+	Tag string `json:"tag"`
+
+	// Version 官方发行版本号。
+	Version string `json:"version"`
+}
+
+// TunnelState 节点报告的实际状态。online 仅表示上游已注册，不保证游戏可达；unknown 表示尚无可信观测。
+type TunnelState string
+
+// TunnelTlsMode TLS 模式：system 校验系统受信证书；customCa 校验指定 CA；encryptionOnly 仅加密、不验证服务端身份，须由管理员明确选择。
+type TunnelTlsMode string
+
+// TunnelUpdateCandidate defines model for TunnelUpdateCandidate.
+type TunnelUpdateCandidate struct {
+	// CandidateId 检查更新得到的候选编号；更新时原样提交。
+	CandidateId string `json:"candidateId"`
+
+	// CheckedAt 上次查新时间（RFC 3339）；是缓存结果，不是实时状态。
+	CheckedAt string `json:"checkedAt"`
+
+	// CurrentVersion 查新时的当前已安装版本。
+	CurrentVersion string        `json:"currentVersion"`
+	Release        TunnelRelease `json:"release"`
+
+	// UpdateAvailable 是否有可更新的候选版本。
+	UpdateAvailable bool `json:"updateAvailable"`
+}
+
 // UserPage defines model for UserPage.
 type UserPage struct {
 	// Items 本页账号，按编号降序。
@@ -8106,6 +8659,18 @@ type UserSummary struct {
 
 // UserSummaryRole admin 为超级管理，user 为普通用户。
 type UserSummaryRole string
+
+// VerifyTunnelTargetInput defines model for VerifyTunnelTargetInput.
+type VerifyTunnelTargetInput struct {
+	// ProviderId 穿透驱动编号，首版为 frp。
+	ProviderId string `json:"providerId"`
+
+	// RequestId 调用方生成的操作 UUID；断连后按原操作编号查询。
+	RequestId string `json:"requestId"`
+
+	// TargetRevision 读取配置时取得的修订；变化时拒绝按旧修订验证。
+	TargetRevision string `json:"targetRevision"`
+}
 
 // VersionComponent defines model for VersionComponent.
 type VersionComponent struct {
@@ -8809,6 +9374,9 @@ type DeleteInstanceScheduleJSONRequestBody = InstanceScheduleDeleteInput
 // UpdateInstanceScheduleJSONRequestBody defines body for UpdateInstanceSchedule for application/json ContentType.
 type UpdateInstanceScheduleJSONRequestBody = InstanceScheduleUpdateInput
 
+// CreateInstanceTunnelsJSONRequestBody defines body for CreateInstanceTunnels for application/json ContentType.
+type CreateInstanceTunnelsJSONRequestBody = CreateInstanceTunnelsInput
+
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyRequest
 
@@ -8863,6 +9431,15 @@ type AddSteamAccountJSONRequestBody = SteamAuthInput
 // RespondSteamAuthJSONRequestBody defines body for RespondSteamAuth for application/json ContentType.
 type RespondSteamAuthJSONRequestBody = SteamAuthResponseInput
 
+// ManageTunnelClientJSONRequestBody defines body for ManageTunnelClient for application/json ContentType.
+type ManageTunnelClientJSONRequestBody = ManageTunnelClientInput
+
+// SaveTunnelTargetJSONRequestBody defines body for SaveTunnelTarget for application/json ContentType.
+type SaveTunnelTargetJSONRequestBody = SaveTunnelTargetInput
+
+// VerifyTunnelTargetJSONRequestBody defines body for VerifyTunnelTarget for application/json ContentType.
+type VerifyTunnelTargetJSONRequestBody = VerifyTunnelTargetInput
+
 // SetPanelNodeModeJSONRequestBody defines body for SetPanelNodeMode for application/json ContentType.
 type SetPanelNodeModeJSONRequestBody = PanelNodeModeInput
 
@@ -8889,6 +9466,9 @@ type ReleaseTaskOperationJSONRequestBody ReleaseTaskOperationJSONBody
 
 // ForceCancelTaskJSONRequestBody defines body for ForceCancelTask for application/json ContentType.
 type ForceCancelTaskJSONRequestBody ForceCancelTaskJSONBody
+
+// ManageTunnelJSONRequestBody defines body for ManageTunnel for application/json ContentType.
+type ManageTunnelJSONRequestBody = ManageTunnelInput
 
 // CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
 type CreateUserJSONRequestBody = CreateUserRequest
@@ -9564,6 +10144,15 @@ type ServerInterface interface {
 	// GetInstanceTerminalOutput 分页读取 Docker 或 PTY 终端输出
 	// (GET /api/v1/instances/{id}/terminal-output)
 	GetInstanceTerminalOutput(c *gin.Context, id InstancePath, params GetInstanceTerminalOutputParams)
+	// ListInstanceTunnels 列出实例的隧道及在线公网地址
+	// (GET /api/v1/instances/{id}/tunnels)
+	ListInstanceTunnels(c *gin.Context, id InstancePath)
+	// CreateInstanceTunnels 为实例创建并发布隧道
+	// (POST /api/v1/instances/{id}/tunnels)
+	CreateInstanceTunnels(c *gin.Context, id InstancePath)
+	// GetInstanceTunnelOptions 读取实例可用的穿透选项与本机端口
+	// (GET /api/v1/instances/{id}/tunnels/options)
+	GetInstanceTunnelOptions(c *gin.Context, id InstancePath)
 	// ListAPIKeys 读取当前用户的 API Key 元数据
 	// (GET /api/v1/keys)
 	ListAPIKeys(c *gin.Context)
@@ -9702,6 +10291,18 @@ type ServerInterface interface {
 	// RespondSteamAuth 一次性应答原 Steam 挑战
 	// (POST /api/v1/nodes/{nodeId}/steam-auth/operations/{operationId}/response)
 	RespondSteamAuth(c *gin.Context, nodeId NodePath, operationId SteamOperationPath)
+	// ManageTunnelClient 安装、查新、更新或卸载节点的穿透客户端
+	// (POST /api/v1/nodes/{nodeId}/tunnels/client)
+	ManageTunnelClient(c *gin.Context, nodeId NodePath)
+	// GetNodeTunnelOptions 读取节点穿透驱动、客户端与已保存服务端选项
+	// (GET /api/v1/nodes/{nodeId}/tunnels/options)
+	GetNodeTunnelOptions(c *gin.Context, nodeId NodePath)
+	// SaveTunnelTarget 保存节点上的穿透服务端配置（仅浏览器）
+	// (POST /api/v1/nodes/{nodeId}/tunnels/targets)
+	SaveTunnelTarget(c *gin.Context, nodeId NodePath)
+	// VerifyTunnelTarget 验证已保存的穿透服务端配置
+	// (POST /api/v1/nodes/{nodeId}/tunnels/targets/{targetId}/verify)
+	VerifyTunnelTarget(c *gin.Context, nodeId NodePath, targetId string)
 	// GetOpenAPIDocument 读取当前版本的 API 文档
 	// (GET /api/v1/openapi.json)
 	GetOpenAPIDocument(c *gin.Context)
@@ -9798,6 +10399,15 @@ type ServerInterface interface {
 	// ReleaseTask 解除面板任务占用
 	// (POST /api/v1/tasks/{taskId}/release)
 	ReleaseTask(c *gin.Context, taskId int64)
+	// GetTunnelOperation 按原操作编号查询隧道操作回执
+	// (GET /api/v1/tunnel-operations/{id})
+	GetTunnelOperation(c *gin.Context, id string)
+	// ListTunnels 列出当前账号可管理的隧道
+	// (GET /api/v1/tunnels)
+	ListTunnels(c *gin.Context)
+	// ManageTunnel 开启、关闭或删除隧道
+	// (POST /api/v1/tunnels/{tunnelId})
+	ManageTunnel(c *gin.Context, tunnelId string)
 	// ListUsers 超级管理按固定用户组与编号游标查看账号
 	// (GET /api/v1/users)
 	ListUsers(c *gin.Context, params ListUsersParams)
@@ -12584,6 +13194,81 @@ func (siw *ServerInterfaceWrapper) GetInstanceTerminalOutput(c *gin.Context) {
 	siw.Handler.GetInstanceTerminalOutput(c, id, params)
 }
 
+// ListInstanceTunnels operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceTunnels(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceTunnels(c, id)
+}
+
+// CreateInstanceTunnels operation middleware
+func (siw *ServerInterfaceWrapper) CreateInstanceTunnels(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateInstanceTunnels(c, id)
+}
+
+// GetInstanceTunnelOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceTunnelOptions(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceTunnelOptions(c, id)
+}
+
 // ListAPIKeys operation middleware
 func (siw *ServerInterfaceWrapper) ListAPIKeys(c *gin.Context) {
 
@@ -13850,6 +14535,115 @@ func (siw *ServerInterfaceWrapper) RespondSteamAuth(c *gin.Context) {
 	siw.Handler.RespondSteamAuth(c, nodeId, operationId)
 }
 
+// ManageTunnelClient operation middleware
+func (siw *ServerInterfaceWrapper) ManageTunnelClient(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ManageTunnelClient(c, nodeId)
+}
+
+// GetNodeTunnelOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetNodeTunnelOptions(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetNodeTunnelOptions(c, nodeId)
+}
+
+// SaveTunnelTarget operation middleware
+func (siw *ServerInterfaceWrapper) SaveTunnelTarget(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SaveTunnelTarget(c, nodeId)
+}
+
+// VerifyTunnelTarget operation middleware
+func (siw *ServerInterfaceWrapper) VerifyTunnelTarget(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "targetId" -------------
+	var targetId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "targetId", c.Param("targetId"), &targetId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter targetId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.VerifyTunnelTarget(c, nodeId, targetId)
+}
+
 // GetOpenAPIDocument operation middleware
 func (siw *ServerInterfaceWrapper) GetOpenAPIDocument(c *gin.Context) {
 
@@ -14545,6 +15339,69 @@ func (siw *ServerInterfaceWrapper) ReleaseTask(c *gin.Context) {
 	siw.Handler.ReleaseTask(c, taskId)
 }
 
+// GetTunnelOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetTunnelOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetTunnelOperation(c, id)
+}
+
+// ListTunnels operation middleware
+func (siw *ServerInterfaceWrapper) ListTunnels(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListTunnels(c)
+}
+
+// ManageTunnel operation middleware
+func (siw *ServerInterfaceWrapper) ManageTunnel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tunnelId" -------------
+	var tunnelId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tunnelId", c.Param("tunnelId"), &tunnelId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter tunnelId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ManageTunnel(c, tunnelId)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(c *gin.Context) {
 
@@ -14897,4 +15754,14 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/audit/export", wrapper.ExportAudit)
 	router.GET(options.BaseURL+"/api/v1/logs", wrapper.ListPanelLogs)
 	router.GET(options.BaseURL+"/api/v1/logs/:date", wrapper.DownloadPanelLog)
+	router.GET(options.BaseURL+"/api/v1/tunnels", wrapper.ListTunnels)
+	router.POST(options.BaseURL+"/api/v1/tunnels/:tunnelId", wrapper.ManageTunnel)
+	router.GET(options.BaseURL+"/api/v1/tunnel-operations/:id", wrapper.GetTunnelOperation)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/tunnels", wrapper.ListInstanceTunnels)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/tunnels", wrapper.CreateInstanceTunnels)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/tunnels/options", wrapper.GetInstanceTunnelOptions)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/tunnels/options", wrapper.GetNodeTunnelOptions)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/tunnels/client", wrapper.ManageTunnelClient)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/tunnels/targets", wrapper.SaveTunnelTarget)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/tunnels/targets/:targetId/verify", wrapper.VerifyTunnelTarget)
 }

@@ -179,6 +179,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	}
 	oldImage, oldEnvironment := "", ""
 	clearCPUCores, clearManagedStdin := false, false
+	var oldConfig map[string]any
 	if op.Action == "edit" {
 		snap, err := s.wire.Get(ctx, r.NodeID, r.Provider, r.RemoteID)
 		if err != nil {
@@ -192,6 +193,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 			return OperationView{}, ErrConflict
 		}
 		r = s.catalogObserve(r, snap, c)
+		oldConfig = snap.Config
 		op.RemoteRevision = snap.Revision
 		oldImage = catalogString(snap.Config, "image")
 		oldEnvironment = catalogString(snap.Config, "environmentId")
@@ -242,8 +244,16 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		return OperationView{}, err
 	}
 	newBinding := ""
-	if in.gamePresetID != r.GamePresetID {
+	presetChanged := in.gamePresetID != r.GamePresetID
+	if presetChanged {
 		newBinding = in.gamePresetID
+	}
+	guardedTunnels := false
+	if oldConfig != nil {
+		guardedTunnels, err = s.db.HasGuardedTunnels(ctx, r.ID)
+		if err != nil {
+			return OperationView{}, err
+		}
 	}
 	r.Name, r.Mode, r.WorkDir, r.StopInput, r.GamePresetID = in.name, in.mode, d.Path, in.stopInput, in.gamePresetID
 	op.GamePresetID = r.GamePresetID
@@ -270,6 +280,10 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		}
 		if err := instancewire.ValidateConfig(in.mode, cfg, c); err != nil {
 			return nil, fmt.Errorf("%w：%s", ErrInvalid, err)
+		}
+		// 此回调在端口预留事务内；使用事务前、实例锁保护下的核对值。
+		if guardedTunnels && (presetChanged || in.createDirectory || tunnelDestinationChanged(oldConfig, cfg)) {
+			return nil, tunnelRevocationNeeded()
 		}
 		return cfg, nil
 	})
