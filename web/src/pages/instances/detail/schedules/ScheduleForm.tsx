@@ -11,6 +11,7 @@ import {
 } from '@douyinfe/semi-ui';
 import { IconChevronDown, IconChevronUp, IconDelete, IconPlus } from '@douyinfe/semi-icons';
 import { dateFromPicker } from '../../../../lib/format';
+import { useMinecraftTheme } from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import {
   COMMON_TIME_ZONES,
   MAX_SCHEDULE_ACTIONS,
@@ -190,6 +191,7 @@ export function ScheduleForm({
   count,
   disabled,
 }: ScheduleFormProps) {
+  const mc = useMinecraftTheme();
   const rule = draft.rule;
   const stepLimit = Math.min(maxSteps > 0 ? maxSteps : MAX_SCHEDULE_ACTIONS, MAX_SCHEDULE_ACTIONS);
   const nameError = errors.name;
@@ -411,6 +413,7 @@ export function ScheduleForm({
                 <DatePicker
                   type="date"
                   format="yyyy-MM-dd"
+                  dropdownClassName={mc.active ? mc.datePickerClass : undefined}
                   disabled={disabled}
                   placeholder="选择执行日期"
                   style={{ width: 220 }}
@@ -519,6 +522,7 @@ export function ScheduleForm({
           <div className={styles.zoneRow}>
             <Select
               id="schedule-timezone"
+              dropdownClassName={mc.active ? mc.dropdownClass : undefined}
               value={rule.timeZone}
               disabled={disabled}
               filter
@@ -615,6 +619,7 @@ export function ScheduleForm({
                 <div className={styles.actionBody}>
                   <Select
                     className={styles.actionTypeSelect}
+                    dropdownClassName={mc.active ? mc.dropdownClass : undefined}
                     value={action.type}
                     disabled={disabled}
                     aria-label={`第 ${index + 1} 个动作的类型`}
@@ -641,7 +646,7 @@ export function ScheduleForm({
                   />
 
                   {action.type === 'backup' && (
-                    <Select className={styles.actionParam} aria-label="备份方式" disabled={disabled}
+                    <Select className={styles.actionParam} dropdownClassName={mc.active ? mc.dropdownClass : undefined} aria-label="备份方式" disabled={disabled}
                       optionList={backupOptions(edition)} value={action.mode ?? 'stopped'}
                       onChange={value => setAction(index, { ...action, mode: value as typeof action.mode })} />
                   )}

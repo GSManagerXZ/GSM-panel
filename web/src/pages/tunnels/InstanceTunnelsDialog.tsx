@@ -5,6 +5,10 @@ import { ApiError } from '../../api/http';
 import { tunnelsApi, type TunnelItem, type TunnelOperation } from '../../api/tunnels';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../components/minecraftTheme/MinecraftThemeContext';
 import { useApiResource } from '../../hooks/useApiResource';
 import { messageOf } from '../../lib/format';
 import { InstanceTunnelCreate } from './InstanceTunnelCreate';
@@ -47,6 +51,7 @@ export function InstanceTunnelsDialog({
   onChanged,
   onOpenGlobal,
 }: InstanceTunnelsDialogProps) {
+  const mc = useMinecraftTheme();
   const tunnelsRes = useApiResource(
     useCallback(() => tunnelsApi.listForInstance(instanceId), [instanceId]),
     instanceId,
@@ -182,6 +187,7 @@ export function InstanceTunnelsDialog({
     <Modal
       title={`内网穿透：${instanceName}`}
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc)}
       width={880}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       maskClosable={false}

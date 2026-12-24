@@ -75,6 +75,7 @@ type View struct {
 	MinecraftCore        string                   `json:"minecraftCore,omitempty"`
 	MarketGameID         string                   `json:"marketGameId,omitempty"`
 	MarketGameName       string                   `json:"marketGameName,omitempty"`
+	MarketGameImageURL   string                   `json:"marketGameImageUrl,omitempty"`
 	SteamAppID           string                   `json:"steamAppId,omitempty"`
 	SteamAccountID       string                   `json:"steamAccountId,omitempty"`
 	SteamBranch          string                   `json:"steamBranch,omitempty"`
@@ -123,6 +124,9 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		Version:      r.Version, ObservedAt: r.ObservedAt, ExpiresAt: r.ExpiresAt, Deleting: r.Deleting, GamePresetID: r.GamePresetID}
 	v.MinecraftSaveEdition, _, _ = minecraftSavePreset(r.GamePresetID)
 	v.MarketGameID, v.MarketGameName = r.MarketGameID, r.MarketGameName
+	if r.MarketGameID != "" {
+		v.MarketGameImageURL = s.steamMarketImageURL(r.MarketGameID)
+	}
 	// 模组与插件入口按实例预设匹配显示，不要求原部署记录；删除中或没有有效远端实例编号时不显示，安装资格仍由节点预检核实。
 	if catalogRemoteID(r.RemoteID) && !r.Deleting {
 		v.MinecraftCore = minecraftModCoreFromPreset(r.GamePresetID)

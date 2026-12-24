@@ -2,6 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Empty, Modal, Skeleton, Tag, Toast, Tooltip, Typography } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../components/InlineNotice';
 import { ToastNotice } from '../../../components/ToastNotice';
+import { GameBackdropLayer } from '../../../components/gameBackdrop/GameBackdropLayer';
+import { resolveInstanceBackdrop } from '../../../components/gameBackdrop/model';
+import {
+  MinecraftThemeProvider,
+  joinClassNames,
+} from '../../../components/minecraftTheme/MinecraftThemeContext';
+import {
+  MinecraftBedrockTypeIcon,
+  MinecraftCoreIcon,
+  MinecraftJavaTypeIcon,
+} from '../../deployments/MinecraftCoreIcons';
+import mcStyles from '../../deployments/minecraftTheme.module.css';
 import { TASKS_RELEASED_EVENT } from '../../../api/tasks';
 import {
   IconActivity,
@@ -117,6 +129,18 @@ interface PendingOperation {
   action: PowerAction;
 }
 
+function renderMinecraftAvatarIcon(instance: InstanceDetail) {
+  const core = (instance.minecraftCore ?? '').trim().toLowerCase();
+  if (core === 'vanilla' || core === 'paper' || core === 'fabric' || core === 'forge') {
+    return <MinecraftCoreIcon core={core} size={24} />;
+  }
+  const presetId = (instance.gamePresetId ?? instance.gamePreset?.id ?? '').trim().toLowerCase();
+  if (instance.minecraftSaveEdition === 'bedrock' || presetId.includes('bedrock')) {
+    return <MinecraftBedrockTypeIcon size={24} />;
+  }
+  return <MinecraftJavaTypeIcon size={24} />;
+}
+
 /**
  * 实例详情：参考翼龙面板的紧凑衔接布局，终端与状态事实卡一体呈现，图标优先、说明收进 ? 浮层。
  * 运行事实来自节点经面板的转发；本页只消费，不自行推断退出、运行代次或资源值。
@@ -180,6 +204,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
     () => withPresetOverride(loaded, presetOverride),
     [loaded, presetOverride],
   );
+  const backdropSpec = useMemo(() => resolveInstanceBackdrop(instance), [instance]);
   // 仅管理员读取节点目录选项：把授权根内的旧实例宿主路径呈现为 / 路径；普通用户不请求该接口。
   const directoryOptions = useInstanceOptions(isAdmin && loaded !== undefined ? loaded.nodeId : '');
   const directoryDisplay = useMemo(
@@ -705,8 +730,20 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
     />
   );
 
+  const isMinecraft = backdropSpec.kind === 'minecraft-cave';
+
   return (
-    <div className={styles.page}>
+    <>
+      <GameBackdropLayer spec={backdropSpec} />
+      <MinecraftThemeProvider active={isMinecraft}>
+      <div
+        className={joinClassNames(
+          styles.page,
+          backdropSpec.kind !== 'none' && styles.pageWithBackdrop,
+          isMinecraft && mcStyles.mcDetailScope,
+          isMinecraft && styles.mcDetail,
+        )}
+      >
       <div className={styles.shell}>
         <aside className={styles.rail} aria-label="实例功能">
           <Button
@@ -868,7 +905,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
           <header className={styles.hero}>
             <div className={styles.identity}>
               <span className={styles.avatar} data-tone={stateMeta.tone} aria-hidden="true">
-                <IconServer />
+                {isMinecraft ? renderMinecraftAvatarIcon(instance) : <IconServer />}
               </span>
               <div className={styles.identityText}>
                 <div className={styles.titleRow} ref={headingRef} tabIndex={-1}>
@@ -1367,17 +1404,6 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
         </div>
       </div>
 
-      {/* 与同级存档窗口的 key 必须不同：重复会让 React 丢失挂载记录，关闭后残留不可交互的旧窗口。 */}
-      {filesOpen ? (
-        <FilesDialog
-          key={`files-${instance.id}`}
-          instanceId={instance.id}
-          instanceName={instance.name}
-          focusSignal={filesFocusSignal}
-          onClose={closeFiles}
-        />
-      ) : null}
-
       <EventsDialog
         visible={eventsOpen}
         instanceId={instance.id}
@@ -1448,6 +1474,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
       <Modal
         title={`立即终止：${instance.name}`}
         visible={confirmForce}
+        className={isMinecraft ? mcStyles.mcModal : undefined}
         width={480}
         maskClosable={false}
         onCancel={() => setConfirmForce(false)}
@@ -1520,6 +1547,19 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
           }}
         />
       ) : null}
-    </div>
+      </div>
+      </MinecraftThemeProvider>
+
+      {/* 文件管理保持默认风格，不纳入 MC 局部主题；与同级存档窗口的 key 必须不同。 */}
+      {filesOpen ? (
+        <FilesDialog
+          key={`files-${instance.id}`}
+          instanceId={instance.id}
+          instanceName={instance.name}
+          focusSignal={filesFocusSignal}
+          onClose={closeFiles}
+        />
+      ) : null}
+    </>
   );
 }

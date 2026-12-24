@@ -30,6 +30,7 @@ import {
   matchDocumentPaths,
   type FieldRow,
 } from './model';
+import { useMinecraftTheme } from '../../../components/minecraftTheme/MinecraftThemeContext';
 import styles from './gameConfigs.module.css';
 
 export interface StructuredEditorProps {
@@ -100,6 +101,7 @@ export function StructuredEditor({
   onChange,
   onRevert,
 }: StructuredEditorProps) {
+  const mc = useMinecraftTheme();
   const [query, setQuery] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
@@ -251,6 +253,7 @@ export function StructuredEditor({
           aria-invalid={invalid}
           validateStatus={invalid ? 'error' : 'default'}
           style={{ width: '100%' }}
+          dropdownClassName={mc.active ? mc.dropdownClass : undefined}
           filter={optionList.length > 8}
           optionList={optionList}
           placeholder="请选择"

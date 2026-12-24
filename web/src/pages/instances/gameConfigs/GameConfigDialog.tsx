@@ -37,6 +37,10 @@ import { messageOf } from '../../../lib/format';
 import { copyText } from '../../../lib/clipboard';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { useTheme } from '../../../theme/ThemeProvider';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../components/minecraftTheme/MinecraftThemeContext';
 import { languageForPath, requestId as createRequestId } from '../detail/files/model';
 import { FileTextEditor } from './FileTextEditor';
 import { StructuredEditor } from './StructuredEditor';
@@ -109,6 +113,7 @@ export function GameConfigDialog({
   onClose,
 }: GameConfigDialogProps) {
   const { resolved } = useTheme();
+  const mc = useMinecraftTheme();
   const load = useCallback(() => gameConfigsApi.list(instanceId), [instanceId]);
   const resource = useApiResource(load, instanceId);
   const data = resource.dataKey === instanceId ? resource.data : undefined;
@@ -635,7 +640,10 @@ export function GameConfigDialog({
   }, []);
 
   return (
-    <section className={styles.pageCard} aria-label={`游戏配置：${instanceName}`}>
+    <section
+      className={joinClassNames(styles.pageCard, mc.active && styles.mc)}
+      aria-label={`游戏配置：${instanceName}`}
+    >
       <header className={styles.pageHead}>
         <div className={styles.pageHeadIdentity}>
           <div className={styles.pageTitleRow}>
@@ -972,6 +980,7 @@ export function GameConfigDialog({
       <Modal
         title="放弃未保存的修改？"
         visible={pendingIntent !== null}
+        className={mc.active ? mc.modalClass : undefined}
         width={460}
         maskClosable={false}
         onCancel={() => setPendingIntent(null)}

@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input, Select } from '@douyinfe/semi-ui';
 import { IconArrowLeft, IconSearch } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import { useApiResource } from '../../../../hooks/useApiResource';
 import { formatBytes } from '../../../../lib/format';
 import type { ModApi, ModVersionQuery } from './api';
@@ -127,6 +131,7 @@ function Results(props: MarketProps & { source: string; query: string; minecraft
 
 export function ModMarket(props: MarketProps) {
   const { data, busy } = props;
+  const mc = useMinecraftTheme();
   const sources = (data.sources ?? []).filter(source => source === 'modrinth' || source === 'curseforge');
   const [source, setSource] = useState(() => sources.includes('modrinth') ? 'modrinth' : sources[0]);
   const [query, setQuery] = useState('');
@@ -143,7 +148,7 @@ export function ModMarket(props: MarketProps) {
   }, [version]);
   if (!source) return <InlineNotice type="warning" description="没有可用的官方市场，请检查面板配置后重新核对。" />;
   return (
-    <section className={styles.stack} aria-label="官方市场">
+    <section className={joinClassNames(styles.stack, mc.active && styles.mc)} aria-label="官方市场">
       <div className={styles.line}>
         <strong>官方市场</strong>
         {sources.map(item => <Button key={item} disabled={busy} aria-pressed={source === item}
@@ -155,6 +160,7 @@ export function ModMarket(props: MarketProps) {
         <div className={styles.grow}>
           <span className={styles.note}>目标 Minecraft 版本{folder && ` · 安装到 ${folder}/`}</span>
           <Select aria-label="目标 Minecraft 版本" style={{ width: '100%' }} filter allowCreate showClear
+            dropdownClassName={mc.active ? mc.dropdownClass : undefined}
             value={version || undefined} optionList={options} disabled={busy}
             placeholder={data.build ? '选择或输入其他 Minecraft 版本' : '选择或输入目标 Minecraft 版本'}
             emptyContent="没有匹配的常用版本；继续输入完整版本号即可"

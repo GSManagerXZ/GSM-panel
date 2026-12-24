@@ -38,6 +38,7 @@ import {
   type TrackedOp,
 } from './model';
 import { InlineNotice } from '../../components/InlineNotice';
+import { useMinecraftTheme } from '../../components/minecraftTheme/MinecraftThemeContext';
 import styles from './tunnels.module.css';
 
 interface InstanceTunnelCreateProps {
@@ -87,6 +88,7 @@ export function InstanceTunnelCreate({
   onPostingChange,
   nodeName,
 }: InstanceTunnelCreateProps) {
+  const mc = useMinecraftTheme();
   // 组件实例前缀 + 永不复用的行 key 共同生成 DOM id，避免多行/多实例出现重复 id 导致 label 串行
   const reactId = useId();
   const idPrefix = `tunnel-create-${reactId.replace(/[^A-Za-z0-9_-]/g, '') || 'instance'}`;
@@ -325,6 +327,7 @@ export function InstanceTunnelCreate({
             </label>
             <Select
               id={`${idPrefix}-provider`}
+              dropdownClassName={mc.active ? mc.dropdownClass : undefined}
               value={providerId === '' ? undefined : providerId}
               placeholder="选择穿透服务"
               optionList={providers.map((item: TunnelProvider) => ({
@@ -356,6 +359,7 @@ export function InstanceTunnelCreate({
             </label>
             <Select
               id={`${idPrefix}-target`}
+              dropdownClassName={mc.active ? mc.dropdownClass : undefined}
               value={targetId === '' ? undefined : targetId}
               placeholder={providerId === '' ? '请先选择穿透服务' : '选择该节点上的 Frps 服务端'}
               optionList={targets.map((item: TunnelTarget) => ({
@@ -484,6 +488,7 @@ export function InstanceTunnelCreate({
                       </label>
                       <Select
                         id={ids.protocol}
+                        dropdownClassName={mc.active ? mc.dropdownClass : undefined}
                         value={row.protocol}
                         optionList={protocols.map((item) => ({ value: item, label: protocolLabel(item) }))}
                         style={{ width: '100%' }}
@@ -552,6 +557,7 @@ export function InstanceTunnelCreate({
                       ) : (
                         <Select
                           id={ids.localPort}
+                          dropdownClassName={mc.active ? mc.dropdownClass : undefined}
                           value={row.localPort === '' ? undefined : row.localPort}
                           optionList={verified.map((port) => ({
                             value: String(port.localPort),

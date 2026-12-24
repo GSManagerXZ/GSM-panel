@@ -34,6 +34,8 @@ interface DirectoryPickerProps {
   onCancel: () => void;
   /** 选择已有目录：回传文件视图路径与授权代次，由创建请求原样提交 */
   onSelect: (path: string, generation: string) => void;
+  /** 可选附加样式类，用于局部主题（如 Minecraft 部署体素弹窗） */
+  modalClassName?: string;
 }
 
 interface DirectoryState {
@@ -56,6 +58,7 @@ export function DirectoryPicker({
   initialPath,
   onCancel,
   onSelect,
+  modalClassName,
 }: DirectoryPickerProps) {
   const [path, setPath] = useState(initialPath);
   const [state, setState] = useState<DirectoryState>({ phase: 'loading', loadingMore: false });
@@ -137,6 +140,7 @@ export function DirectoryPicker({
 
   return (
     <Modal
+      className={modalClassName}
       visible={visible}
       title={virtual ? '选择授权根内的目录' : '选择远端目录'}
       width={760}

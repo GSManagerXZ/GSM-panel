@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Modal, Spin, Tag } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import { IconRefresh, IconSearch } from '@douyinfe/semi-icons';
 import { formatChinaTime, messageOf } from '../../../../lib/format';
 import { instanceDetailApi } from '../api';
@@ -49,6 +53,7 @@ function statusMeta(status: string | undefined): { label: string; color: StatusC
  * 只按原编号重读原单，由人决定要不要手动核对，不自动再提交。
  */
 export function OperationDialog({ visible, operationId, onClose, onReconciled }: OperationDialogProps) {
+  const mc = useMinecraftTheme();
   const [operation, setOperation] = useState<OperationView | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -188,6 +193,7 @@ export function OperationDialog({ visible, operationId, onClose, onReconciled }:
     <Modal
       title={`操作 #${operationId}`}
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mcDetail)}
       width={620}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}

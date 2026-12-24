@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Modal, Spin } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import type { InstanceDetail } from '../../../../api/instances';
 import { formatChinaTime, messageOf } from '../../../../lib/format';
 import { instanceDetailApi, previewLists, waitOperation, type DeletePreview } from '../api';
@@ -27,6 +31,7 @@ interface DeleteDialogProps {
  * 不会被当成当前选择，确认前再核对实例与模式，提交后不允许再次确认。
  */
 export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDialogProps) {
+  const mc = useMinecraftTheme();
   const [thorough, setThorough] = useState(false);
   const [preview, setPreview] = useState<DeletePreview | null>(null);
   const [previewSeq, setPreviewSeq] = useState<number | null>(null);
@@ -205,6 +210,7 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
     <Modal
       title={thorough ? `彻底删除实例：${instance.name}` : `删除实例：${instance.name}`}
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mcDetail)}
       width={640}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}

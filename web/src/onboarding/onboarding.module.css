@@ -933,6 +933,25 @@
   background-color: color-mix(in srgb, var(--semi-color-primary) 6%, var(--semi-color-bg-1));
 }
 
+.coreTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.coreIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-fill-0);
+}
+
 /* ==================== 结束步骤 ==================== */
 
 .doneHero {

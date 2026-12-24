@@ -11,6 +11,10 @@ import {
   Tooltip,
 } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import { IconAlertCircle } from '@douyinfe/semi-icons';
 import type {
   InstanceConfig,
@@ -142,6 +146,7 @@ function modeSwitchEffectText(target: NativeMode): string {
  * 重启失败单独报告「配置已保存」，不把两者混成一句话。
  */
 export function EditInstanceDialog({ visible, instance, onClose, onSave, onSavePreset }: EditInstanceDialogProps) {
+  const mc = useMinecraftTheme();
   const [name, setName] = useState(instance.name);
   const [workDir, setWorkDir] = useState(instance.workDir);
   const [workDirView, setWorkDirView] = useState<DirectoryViewMode>('host');
@@ -677,6 +682,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     <Modal
       title={`编辑实例：${instance.name}`}
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mcDetail)}
       width={760}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
@@ -1026,6 +1032,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
             workDirSource={workDirView === 'file' ? 'preview' : 'manual'}
             disabled={submitting !== null}
             idPrefix="edit-config"
+            selectDropdownClassName={mc.active ? mc.dropdownClass : undefined}
             limitsUnsupportedReason={limitsUnsupportedReason}
             {...(targetMode === 'docker'
               ? {}
@@ -1177,6 +1184,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     </Modal>
     {options.data ? <DirectoryPicker
       visible={dirOpen}
+      modalClassName={mc.active ? mc.modalClass : undefined}
       nodeId={instance.nodeId}
       nodeName={instance.nodeName ?? instance.nodeId}
       os={options.data.os}

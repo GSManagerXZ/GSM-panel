@@ -11,6 +11,7 @@ import { InlineNotice } from '../../components/InlineNotice';
 import type { NodeRecord } from '../../api/nodes';
 import type { GameDeploymentType } from '../../api/gameDeployments';
 import { MINECRAFT_BEDROCK_TYPE_ID } from './bedrockModel';
+import { MinecraftBedrockTypeIcon, MinecraftJavaTypeIcon } from './MinecraftCoreIcons';
 import { SteamLogo } from './SteamLogo';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -151,8 +152,10 @@ export function DeployStepType({
                 <div className={`${styles.brandMedallion} ${selected ? styles.brandMedallionActive : ''}`}>
                   {isSteam ? (
                     <SteamLogo size={34} />
+                  ) : isMinecraft ? (
+                    <MinecraftJavaTypeIcon size={36} />
                   ) : isBedrock ? (
-                    <IconServer size="extra-large" />
+                    <MinecraftBedrockTypeIcon size={36} />
                   ) : (
                     <IconApps size="extra-large" />
                   )}

@@ -9,7 +9,6 @@ import {
   Tag,
 } from '@douyinfe/semi-ui';
 import {
-  IconApps,
   IconArrowRight,
   IconRefresh,
   IconSearch,
@@ -29,6 +28,7 @@ import { steamAuthApi, type SteamAccounts } from '../api/steamAuth';
 import { InlineNotice } from '../components/InlineNotice';
 import { messageOf } from '../lib/format';
 import { DeployGameDialog } from '../pages/deployments/DeployGameDialog';
+import { MinecraftCoreIcon, MinecraftJavaTypeIcon } from '../pages/deployments/MinecraftCoreIcons';
 import { SteamLogo } from '../pages/deployments/SteamLogo';
 import {
   MINECRAFT_CORES,
@@ -259,7 +259,7 @@ export function OnboardingStepDeploy({
             }}
           >
             <span className={styles.engineIconBox} aria-hidden="true">
-              <IconApps size="large" />
+              <MinecraftJavaTypeIcon size={24} />
             </span>
             <div className={styles.engineCardBody}>
               <div className={styles.engineCardHead}>
@@ -480,7 +480,12 @@ export function OnboardingStepDeploy({
                       onClick={() => setSelectedCore(core.id)}
                     >
                       <div className={styles.gameCardHead}>
-                        <span className={styles.gameName}>{core.label}</span>
+                        <span className={styles.coreTitleRow}>
+                          <span className={styles.coreIcon} aria-hidden="true">
+                            <MinecraftCoreIcon core={core.id} size={22} />
+                          </span>
+                          <span className={styles.gameName}>{core.label}</span>
+                        </span>
                         <Tag
                           size="small"
                           type="light"

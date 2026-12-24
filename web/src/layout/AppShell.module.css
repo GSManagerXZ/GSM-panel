@@ -229,7 +229,12 @@
   outline: none;
 }
 
-/* 临时预览状态条：无内容时不占位 */
+/* 临时预览状态条：无内容时不占位；保持在动态页面背景层之上 */
+.previewSlot {
+  position: relative;
+  z-index: 1;
+}
+
 .previewSlot:not(:empty) {
   margin-bottom: 16px;
 }

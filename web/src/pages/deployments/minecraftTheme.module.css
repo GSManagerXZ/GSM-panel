@@ -1,0 +1,1679 @@
+/*
+ * Minecraft 官网（minecraft.net）体素风格局部主题：
+ * - 严格作用域限定在 .mcScope / .mcDetailScope / .mcModal / .mcDropdown / .mcDatePicker / .mcPopconfirm 内，
+ *   绝不污染全局 :root 或其他页面（文件管理等默认风格浮窗亦不受影响）；
+ * - 完整适配面板亮色（桦木羊毛 + 草方块绿）与暗色（深板岩 + 荧光青苔绿）双主题；
+ * - 严格依据 Semi UI 真实类名与尺寸系统（Button / Collapse / Steps / Tabs / Switch / Card /
+ *   Input / InputNumber / TextArea / Select / DatePicker / Radio / Checkbox / Tag / Banner /
+ *   Progress / Skeleton / Popconfirm / Modal）精准定制。
+ */
+
+.mcScope,
+.mcDetailScope,
+.mcModal,
+.mcDropdown,
+.mcDatePicker,
+.mcPopconfirm {
+  /* 作用域内覆写 Semi 主色与零圆角体素几何 Token */
+  --semi-color-primary: #3c8527;
+  --semi-color-primary-hover: #499e30;
+  --semi-color-primary-active: #2a641c;
+  --semi-color-primary-disabled: #7d9b74;
+  --semi-color-primary-light-default: rgba(60, 133, 39, 0.14);
+  --semi-color-primary-light-hover: rgba(60, 133, 39, 0.22);
+  --semi-color-primary-light-active: rgba(60, 133, 39, 0.3);
+  --semi-color-focus-border: #52a535;
+  --semi-color-link: #2b6f1a;
+  --semi-color-link-hover: #3c8527;
+  --semi-color-link-active: #1f5012;
+  --semi-border-radius-extra-small: 0px;
+  --semi-border-radius-small: 0px;
+  --semi-border-radius-medium: 0px;
+  --semi-border-radius-large: 0px;
+
+  /* Minecraft 官网材质变量（亮色：桦木羊毛 / 石灰石 / 草方块绿） */
+  --mc-green: #3c8527;
+  --mc-green-bright: #5cc33d;
+  --mc-green-hover: #499e30;
+  --mc-green-deep: #2a641c;
+  --mc-green-ink: #1e5212;
+  --mc-surface: rgba(247, 244, 237, 0.94);
+  --mc-surface-solid: #f7f4ed;
+  --mc-recess: #ece7dc;
+  --mc-recess-deep: #e2dcd0;
+  --mc-input-bg: #ffffff;
+  --mc-border: #3a3632;
+  --mc-border-soft: #bcb3a4;
+  --mc-text-0: #171615;
+  --mc-text-1: #3b3733;
+  --mc-text-2: #5d5750;
+  --mc-bevel-top: rgba(255, 255, 255, 0.85);
+  --mc-bevel-bottom: rgba(23, 22, 21, 0.16);
+  --mc-shadow-drop: rgba(20, 18, 16, 0.22);
+  --mc-stone-btn: #e6e1d7;
+  --mc-stone-btn-hover: #dad3c5;
+  --mc-stone-btn-top: #ffffff;
+  --mc-stone-btn-bottom: #b7afa0;
+  --mc-disabled-primary-bg: #7e9876;
+  --mc-disabled-primary-border: #4e6149;
+  --mc-disabled-primary-bottom: #5d7357;
+  --mc-disabled-primary-text: rgba(255, 255, 255, 0.92);
+}
+
+:global(body[theme-mode='dark']) .mcScope,
+:global(body[theme-mode='dark']) .mcDetailScope,
+:global(body[theme-mode='dark']) .mcModal,
+:global(body[theme-mode='dark']) .mcDropdown,
+:global(body[theme-mode='dark']) .mcDatePicker,
+:global(body[theme-mode='dark']) .mcPopconfirm {
+  --semi-color-primary: #52a535;
+  --semi-color-primary-hover: #64be45;
+  --semi-color-primary-active: #3c8527;
+  --semi-color-primary-light-default: rgba(82, 165, 53, 0.2);
+  --semi-color-primary-light-hover: rgba(82, 165, 53, 0.28);
+  --semi-color-primary-light-active: rgba(82, 165, 53, 0.36);
+  --semi-color-focus-border: #6cc349;
+  --semi-color-link: #7be058;
+  --semi-color-link-hover: #97ec78;
+
+  /* 暗色：深板岩 / 黑曜石 / 荧绿草方块 */
+  --mc-green: #3c8527;
+  --mc-green-bright: #6cc349;
+  --mc-green-hover: #4ca532;
+  --mc-green-deep: #245717;
+  --mc-green-ink: #8ee86d;
+  --mc-surface: rgba(36, 34, 32, 0.94);
+  --mc-surface-solid: #262422;
+  --mc-recess: #1c1a19;
+  --mc-recess-deep: #151413;
+  --mc-input-bg: #161514;
+  --mc-border: #524e4a;
+  --mc-border-soft: #3f3c38;
+  --mc-text-0: #f6f3ec;
+  --mc-text-1: #d4cfc6;
+  --mc-text-2: #a59f95;
+  --mc-bevel-top: rgba(255, 255, 255, 0.08);
+  --mc-bevel-bottom: rgba(0, 0, 0, 0.45);
+  --mc-shadow-drop: rgba(0, 0, 0, 0.5);
+  --mc-stone-btn: #3d3a37;
+  --mc-stone-btn-hover: #4b4743;
+  --mc-stone-btn-top: #5a5550;
+  --mc-stone-btn-bottom: #23211f;
+  --mc-disabled-primary-bg: #364732;
+  --mc-disabled-primary-border: #1e271c;
+  --mc-disabled-primary-bottom: #232e20;
+  --mc-disabled-primary-text: rgba(226, 238, 222, 0.68);
+}
+
+/* ==================== 顶部页面标题石板横幅 ==================== */
+
+.mcScope > :first-child {
+  padding: 16px 22px;
+  border: 2px solid var(--mc-border);
+  border-top: 4px solid var(--mc-green);
+  border-radius: 0;
+  background-color: var(--mc-surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 4px 0 var(--mc-shadow-drop);
+}
+
+.mcScope h1,
+.mcScope h2,
+.mcScope h3 {
+  color: var(--mc-text-0);
+  letter-spacing: 0.015em;
+}
+
+.mcScope h1 {
+  font-weight: 800;
+}
+
+/* ==================== 外层阶段卡片与步骤条（草顶石块结构） ==================== */
+
+.mcScope > section,
+.mcScope > nav[aria-label='游戏部署向导步骤'] {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  border-top: 4px solid var(--mc-green) !important;
+  background-color: var(--mc-surface) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 5px 0 var(--mc-shadow-drop) !important;
+}
+
+.mcScope article {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+  box-shadow: inset 0 2px 0 var(--mc-bevel-top) !important;
+}
+
+.mcScope dl,
+.mcScope [aria-label='Minecraft 目标节点环境'],
+.mcScope [aria-label='Minecraft Bedrock 目标节点环境'] {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+/* ==================== Semi Button：统一高度 + MC 官网 3D 倒角（含真实禁用态类名） ==================== */
+
+.mcScope :global(.semi-button) {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 0 !important;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  transition:
+    transform 80ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 80ms ease;
+}
+
+.mcScope :global(.semi-button-size-small) {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.mcScope :global(.semi-button-size-large) {
+  height: 42px;
+  padding: 0 22px;
+  font-size: 14.5px;
+}
+
+/* 主实心按钮：经典 Minecraft.net 草绿立体按压按钮 */
+.mcScope :global(.semi-button-primary.semi-button-solid) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 3px 0 var(--mc-green-bright),
+    inset 0 -4px 0 var(--mc-green-deep),
+    inset 2px 0 0 rgba(255, 255, 255, 0.16),
+    inset -2px 0 0 rgba(0, 0, 0, 0.18),
+    0 3px 0 rgba(0, 0, 0, 0.22);
+}
+
+.mcScope :global(.semi-button-primary.semi-button-solid:hover) {
+  background-color: var(--mc-green-hover) !important;
+  box-shadow:
+    inset 0 3px 0 #70d64d,
+    inset 0 -4px 0 #2e701e,
+    inset 2px 0 0 rgba(255, 255, 255, 0.22),
+    inset -2px 0 0 rgba(0, 0, 0, 0.18),
+    0 3px 0 rgba(0, 0, 0, 0.26);
+}
+
+.mcScope :global(.semi-button-primary.semi-button-solid:active) {
+  background-color: var(--mc-green-deep) !important;
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 #489d2f,
+    inset 0 -1px 0 #1b4312,
+    0 1px 0 rgba(0, 0, 0, 0.24);
+}
+
+/* Semi Button 在 disabled=true 时移除 .semi-button-primary，改挂 .semi-button-primary-disabled */
+.mcScope :global(.semi-button-primary-disabled.semi-button-solid),
+.mcScope :global(.semi-button-disabled.semi-button-solid) {
+  background-color: var(--mc-disabled-primary-bg) !important;
+  border: 2px solid var(--mc-disabled-primary-border) !important;
+  color: var(--mc-disabled-primary-text) !important;
+  text-shadow: none !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -3px 0 var(--mc-disabled-primary-bottom) !important;
+  cursor: not-allowed;
+}
+
+/* 次要石砖按钮（light / tertiary，含 disabled） */
+.mcScope :global(.semi-button-light:not(.semi-button-danger)),
+.mcScope :global(.semi-button-tertiary:not(.semi-button-borderless)) {
+  background-color: var(--mc-stone-btn) !important;
+  color: var(--mc-text-0) !important;
+  border: 2px solid var(--mc-border) !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-stone-btn-top),
+    inset 0 -3px 0 var(--mc-stone-btn-bottom);
+}
+
+.mcScope :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-disabled):hover),
+.mcScope :global(.semi-button-tertiary:not(.semi-button-borderless):not(.semi-button-disabled):hover) {
+  background-color: var(--mc-stone-btn-hover) !important;
+  border-color: var(--mc-green) !important;
+}
+
+.mcScope :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-disabled):active),
+.mcScope :global(.semi-button-tertiary:not(.semi-button-borderless):not(.semi-button-disabled):active) {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 var(--mc-stone-btn-top),
+    inset 0 -1px 0 var(--mc-stone-btn-bottom);
+}
+
+.mcScope :global(.semi-button-disabled.semi-button-light),
+.mcScope :global(.semi-button-disabled.semi-button-tertiary:not(.semi-button-borderless)) {
+  background-color: var(--mc-recess) !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  color: var(--mc-text-2) !important;
+  opacity: 0.72;
+  box-shadow: inset 0 -2px 0 var(--mc-bevel-bottom);
+}
+
+/* 无边框按钮：方正像素高亮 */
+.mcScope :global(.semi-button-borderless) {
+  border: 1.5px solid transparent !important;
+}
+
+.mcScope :global(.semi-button-borderless:not(.semi-button-disabled):hover) {
+  background-color: rgba(60, 133, 39, 0.14) !important;
+  border-color: var(--mc-green) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+/* 危险按钮：红石/TNT 立体红按钮 */
+.mcScope :global(.semi-button-danger.semi-button-solid) {
+  background-color: #c82e29 !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  box-shadow:
+    inset 0 3px 0 #ee5b56,
+    inset 0 -4px 0 #8a1915,
+    0 3px 0 rgba(0, 0, 0, 0.24);
+}
+
+/* ==================== Semi Steps：方格体素步骤条 ==================== */
+
+.mcScope :global(.semi-steps-item-icon) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+  color: var(--mc-text-2) !important;
+  font-weight: 800;
+}
+
+.mcScope :global(.semi-steps-item-process .semi-steps-item-icon) {
+  background-color: var(--mc-green) !important;
+  border-color: #171615 !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -2px 0 var(--mc-green-deep);
+}
+
+.mcScope :global(.semi-steps-item-finish .semi-steps-item-icon) {
+  background-color: rgba(60, 133, 39, 0.16) !important;
+  border-color: var(--mc-green) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+.mcScope :global(.semi-steps-item-title) {
+  font-weight: 700;
+  color: var(--mc-text-0);
+}
+
+.mcScope :global(.semi-steps-item-finish .semi-steps-item-title::after) {
+  background-color: var(--mc-green) !important;
+  height: 2px !important;
+}
+
+.mcScope :global(.semi-steps-item-description) {
+  color: var(--mc-text-2);
+}
+
+/* ==================== Semi Input / InputNumber / TextArea / Select：统一 38px 稳重比例 ==================== */
+
+.mcScope :global(.semi-input-wrapper),
+.mcScope :global(.semi-select) {
+  min-height: 38px;
+  height: 38px;
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-input-bg) !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.mcScope :global(.semi-input-wrapper-small),
+.mcScope :global(.semi-select-small) {
+  min-height: 30px;
+  height: 30px;
+}
+
+.mcScope :global(.semi-input-wrapper .semi-input) {
+  height: 100%;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.mcScope :global(.semi-select-selection) {
+  font-size: 13.5px;
+}
+
+.mcScope :global(.semi-input-textarea-wrapper) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-input-bg) !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+:global(body[theme-mode='dark']) .mcScope :global(.semi-input-wrapper),
+:global(body[theme-mode='dark']) .mcScope :global(.semi-input-textarea-wrapper),
+:global(body[theme-mode='dark']) .mcScope :global(.semi-select) {
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.mcScope :global(.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled)),
+.mcScope :global(.semi-input-textarea-wrapper:hover:not(.semi-input-textarea-wrapper-disabled)),
+.mcScope :global(.semi-select:hover:not(.semi-select-disabled)) {
+  border-color: var(--mc-green) !important;
+}
+
+.mcScope :global(.semi-input-wrapper-focus),
+.mcScope :global(.semi-input-textarea-wrapper-focus),
+.mcScope :global(.semi-select-focus) {
+  border-color: var(--mc-green-bright) !important;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.06),
+    0 0 0 2px rgba(82, 165, 53, 0.34) !important;
+}
+
+.mcScope :global(.semi-input-wrapper-error),
+.mcScope :global(.semi-input-textarea-wrapper-error),
+.mcScope :global(.semi-select-error) {
+  border-color: #c82e29 !important;
+}
+
+.mcScope :global(.semi-input-number) {
+  width: 100%;
+}
+
+.mcScope :global(.semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)) {
+  margin-left: -2px !important;
+  height: 38px !important;
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+.mcScope :global(.semi-input-number-size-small .semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)) {
+  height: 30px !important;
+}
+
+.mcScope :global(.semi-input-number-suffix-btns-inner) {
+  margin-left: 4px !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  border: none !important;
+  border-left: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+/* ==================== Semi Radio：紧致不拉伸的分段开关与方块卡片 ==================== */
+
+.mcScope :global(.semi-radioGroup-buttonRadio) {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  display: inline-flex !important;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 38px;
+  padding: 3px !important;
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  background-color: var(--mc-recess-deep) !important;
+  box-sizing: border-box;
+}
+
+.mcScope :global(.semi-radio-buttonRadioGroup) {
+  display: inline-flex !important;
+  align-items: stretch;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  min-height: 0;
+}
+
+.mcScope :global(.semi-radio-addon-buttonRadio) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  height: 100%;
+  padding: 0 14px !important;
+  border-radius: 0 !important;
+  font-size: 13px !important;
+  font-weight: 700;
+  line-height: 1.2 !important;
+  color: var(--mc-text-1) !important;
+  white-space: nowrap;
+}
+
+.mcScope :global(.semi-radio-addon-buttonRadio:not(.semi-radio-addon-buttonRadio-checked):hover) {
+  background-color: rgba(60, 133, 39, 0.12) !important;
+  color: var(--mc-text-0) !important;
+}
+
+.mcScope :global(.semi-radio-addon-buttonRadio-checked) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -2px 0 var(--mc-green-deep) !important;
+}
+
+.mcScope :global(.semi-radio-cardRadioGroup) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-surface-solid) !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    inset 0 -3px 0 var(--mc-bevel-bottom);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.mcScope :global(.semi-radio-cardRadioGroup:hover:not(.semi-radio-cardRadioGroup_disabled)) {
+  border-color: var(--mc-green) !important;
+}
+
+.mcScope :global(.semi-radio-cardRadioGroup_checked) {
+  border-color: var(--mc-green) !important;
+  background-color: color-mix(in srgb, var(--mc-green) 11%, var(--mc-surface-solid)) !important;
+  box-shadow:
+    inset 4px 0 0 var(--mc-green),
+    inset 0 2px 0 var(--mc-bevel-top),
+    inset 0 -3px 0 var(--mc-bevel-bottom) !important;
+}
+
+.mcScope :global(.semi-radio-inner-display) {
+  border-radius: 0 !important;
+  border-width: 2px !important;
+  border-color: var(--mc-border-soft) !important;
+}
+
+.mcScope :global(.semi-radio-checked .semi-radio-inner-display),
+.mcScope :global(.semi-radio-inner-checked .semi-radio-inner-display) {
+  background-color: var(--mc-green) !important;
+  border-color: #171615 !important;
+}
+
+/* ==================== Semi Checkbox：18px 清晰黑曜石描边与草绿勾选 ==================== */
+
+.mcScope :global(.semi-checkbox) {
+  align-items: center;
+  column-gap: 10px;
+}
+
+.mcScope :global(.semi-checkbox-inner) {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.mcScope :global(.semi-checkbox-inner-display) {
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 0 !important;
+  background-color: var(--mc-input-bg) !important;
+  box-shadow: inset 0 0 0 2px var(--mc-border) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mcScope :global(.semi-checkbox:hover:not(.semi-checkbox-disabled) .semi-checkbox-inner-display) {
+  box-shadow: inset 0 0 0 2px var(--mc-green) !important;
+}
+
+.mcScope :global(.semi-checkbox-checked .semi-checkbox-inner-display),
+.mcScope :global(.semi-checkbox-inner-checked .semi-checkbox-inner-display) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 0 0 2px #171615,
+    inset 0 3px 0 var(--mc-green-bright),
+    inset 0 -3px 0 var(--mc-green-deep) !important;
+}
+
+.mcScope :global(.semi-checkbox-addon) {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--mc-text-0);
+}
+
+/* ==================== Semi Tag：方角徽章 ==================== */
+
+.mcScope :global(.semi-tag) {
+  border-radius: 0 !important;
+  border: 1.5px solid var(--mc-border-soft);
+  font-weight: 700;
+  letter-spacing: 0.015em;
+}
+
+.mcScope :global(.semi-tag-blue-light) {
+  background-color: rgba(60, 133, 39, 0.16) !important;
+  border-color: var(--mc-green) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+.mcScope :global(.semi-tag-blue-solid) {
+  background-color: var(--mc-green) !important;
+  border-color: #171615 !important;
+  color: #ffffff !important;
+}
+
+/* ==================== Semi Banner：青金石 / 金锭 / 绿宝石 / 红石四色融合 ==================== */
+
+.mcScope :global(.semi-banner) {
+  padding: 11px 15px !important;
+  border-radius: 0 !important;
+  border-width: 2px !important;
+  border-left-width: 5px !important;
+  box-shadow: inset 0 1px 0 var(--mc-bevel-top);
+}
+
+.mcScope :global(.semi-banner-info) {
+  background-color: #ebf3fa !important;
+  border-color: #2f6db5 !important;
+  color: #19375a !important;
+}
+
+.mcScope :global(.semi-banner-warning) {
+  background-color: #fbf3de !important;
+  border-color: #c28512 !important;
+  color: #5c3c05 !important;
+}
+
+.mcScope :global(.semi-banner-success) {
+  background-color: #e9f5e4 !important;
+  border-color: #3c8527 !important;
+  color: #1c4c10 !important;
+}
+
+.mcScope :global(.semi-banner-danger) {
+  background-color: #fceae8 !important;
+  border-color: #c82e29 !important;
+  color: #6b1512 !important;
+}
+
+:global(body[theme-mode='dark']) .mcScope :global(.semi-banner-info) {
+  background-color: rgba(47, 109, 181, 0.2) !important;
+  border-color: #5b9ef0 !important;
+  color: #dcebfb !important;
+}
+
+:global(body[theme-mode='dark']) .mcScope :global(.semi-banner-warning) {
+  background-color: rgba(212, 154, 34, 0.18) !important;
+  border-color: #e6b241 !important;
+  color: #fae8be !important;
+}
+
+:global(body[theme-mode='dark']) .mcScope :global(.semi-banner-success) {
+  background-color: rgba(82, 165, 53, 0.2) !important;
+  border-color: #6cc349 !important;
+  color: #dcf7d0 !important;
+}
+
+:global(body[theme-mode='dark']) .mcScope :global(.semi-banner-danger) {
+  background-color: rgba(200, 46, 41, 0.22) !important;
+  border-color: #ef6460 !important;
+  color: #fdd8d6 !important;
+}
+
+/* ==================== Semi Collapse：高级设置石砖折叠面板 ==================== */
+
+.mcScope :global(.semi-collapse) {
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+  box-shadow: inset 0 2px 0 var(--mc-bevel-top);
+}
+
+.mcScope :global(.semi-collapse-item) {
+  border-bottom: none !important;
+}
+
+.mcScope :global(.semi-collapse-header) {
+  margin: 0 !important;
+  padding: 13px 18px !important;
+  border-radius: 0 !important;
+  background-color: var(--mc-recess);
+  color: var(--mc-text-0);
+  transition: background-color 120ms ease;
+}
+
+.mcScope :global(.semi-collapse-header:hover) {
+  background-color: color-mix(in srgb, var(--mc-green) 8%, var(--mc-recess)) !important;
+}
+
+.mcScope :global(.semi-collapse-content) {
+  padding: 16px 18px 18px !important;
+  border-top: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-surface-solid);
+}
+
+/* ==================== Semi Progress：我的世界经验条质感 ==================== */
+
+.mcScope :global(.semi-progress-track) {
+  border-radius: 0 !important;
+  height: 10px !important;
+  border: 2px solid #171615;
+  background-color: #1d211d !important;
+}
+
+.mcScope :global(.semi-progress-track-inner) {
+  border-radius: 0 !important;
+  background: linear-gradient(180deg, #83e659 0%, #3c8527 62%, #265919 100%) !important;
+}
+
+/* ==================== 可选卡片（类型卡 & 核心卡）方块倒角 ==================== */
+
+.mcScope [role='radio'] {
+  border-radius: 0 !important;
+}
+
+.mcScope button[role='radio'] {
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-surface-solid) !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    inset 0 -4px 0 var(--mc-bevel-bottom);
+}
+
+.mcScope button[role='radio']:hover:not(:disabled) {
+  border-color: var(--mc-green) !important;
+  background-color: color-mix(in srgb, var(--mc-green) 8%, var(--mc-surface-solid)) !important;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    inset 0 -4px 0 var(--mc-bevel-bottom),
+    0 4px 0 rgba(0, 0, 0, 0.18);
+}
+
+.mcScope button[role='radio'][aria-checked='true'] {
+  border-color: var(--mc-green) !important;
+  background-color: color-mix(in srgb, var(--mc-green) 13%, var(--mc-surface-solid)) !important;
+  box-shadow:
+    inset 0 3px 0 var(--mc-green-bright),
+    inset 0 -4px 0 var(--mc-green-deep),
+    0 4px 0 rgba(23, 22, 21, 0.24) !important;
+}
+
+/* ==================== Portal 下拉弹层（Select dropdownClassName） ==================== */
+
+.mcDropdown {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  background-color: var(--mc-surface-solid) !important;
+  box-shadow: 0 6px 0 var(--mc-shadow-drop) !important;
+}
+
+.mcDropdown :global(.semi-select-search-wrapper),
+.mcDropdown :global(.semi-input-wrapper) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-input-bg) !important;
+}
+
+.mcDropdown :global(.semi-select-option) {
+  border-radius: 0 !important;
+  color: var(--mc-text-0);
+}
+
+.mcDropdown :global(.semi-select-option-focused),
+.mcDropdown :global(.semi-select-option:hover) {
+  background-color: rgba(60, 133, 39, 0.14) !important;
+}
+
+.mcDropdown :global(.semi-select-option-selected) {
+  background-color: rgba(60, 133, 39, 0.22) !important;
+  color: var(--mc-green-ink) !important;
+  font-weight: 700;
+}
+
+.mcDropdown :global(.semi-select-option-icon) {
+  color: var(--mc-green) !important;
+}
+
+:global(body[theme-mode='dark']) .mcDropdown :global(.semi-select-option-selected) {
+  background-color: rgba(82, 165, 53, 0.28) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+:global(body[theme-mode='dark']) .mcDropdown :global(.semi-select-option-icon) {
+  color: var(--mc-green-bright) !important;
+}
+
+.mcDropdown :global(.semi-tag) {
+  border-radius: 0 !important;
+  font-weight: 700;
+}
+
+/* ==================== Portal 日期选择弹层（DatePicker dropdownClassName） ==================== */
+
+.mcDatePicker {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  border-top: 3px solid var(--mc-green) !important;
+  background-color: var(--mc-surface-solid) !important;
+  color: var(--mc-text-0);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 6px 0 var(--mc-shadow-drop) !important;
+}
+
+.mcDatePicker :global(.semi-datepicker-navigation),
+.mcDatePicker :global(.semi-datepicker-yearmonth-header),
+.mcDatePicker :global(.semi-datepicker-switch),
+.mcDatePicker :global(.semi-datepicker-footer) {
+  border-color: var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+.mcDatePicker :global(.semi-datepicker-day-main) {
+  border-radius: 0 !important;
+}
+
+.mcDatePicker :global(.semi-datepicker-day:not(.semi-datepicker-day-disabled):hover .semi-datepicker-day-main) {
+  background-color: rgba(60, 133, 39, 0.16) !important;
+  color: var(--mc-text-0);
+}
+
+.mcDatePicker :global(.semi-datepicker-day-today .semi-datepicker-day-main) {
+  border: 2px solid var(--mc-green) !important;
+  font-weight: 700;
+}
+
+.mcDatePicker :global(.semi-datepicker-day-selected .semi-datepicker-day-main),
+.mcDatePicker :global(.semi-datepicker-day-selected-start .semi-datepicker-day-main),
+.mcDatePicker :global(.semi-datepicker-day-selected-end .semi-datepicker-day-main) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  font-weight: 700;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -2px 0 var(--mc-green-deep);
+}
+
+.mcDatePicker :global(.semi-scrolllist-item-sel) {
+  background-color: rgba(60, 133, 39, 0.2) !important;
+  color: var(--mc-green-ink) !important;
+  font-weight: 700;
+}
+
+.mcDatePicker :global(.semi-button) {
+  border-radius: 0 !important;
+  font-weight: 700;
+}
+
+.mcDatePicker :global(.semi-button-primary.semi-button-solid) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -3px 0 var(--mc-green-deep);
+}
+
+/* ==================== Portal 气泡确认框（Popconfirm className） ==================== */
+
+:global(.semi-popconfirm-popover):has(.mcPopconfirm) {
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.mcPopconfirm {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  border-top: 4px solid #d98b18 !important;
+  background-color: var(--mc-surface-solid) !important;
+  color: var(--mc-text-0);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 6px 0 var(--mc-shadow-drop) !important;
+}
+
+.mcPopconfirm :global(.semi-popconfirm-header-title) {
+  color: var(--mc-text-0) !important;
+  font-weight: 800;
+}
+
+.mcPopconfirm :global(.semi-popconfirm-body) {
+  color: var(--mc-text-1) !important;
+}
+
+.mcPopconfirm :global(.semi-button) {
+  border-radius: 0 !important;
+  font-weight: 700;
+}
+
+.mcPopconfirm :global(.semi-button-primary.semi-button-solid) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -3px 0 var(--mc-green-deep);
+}
+
+.mcPopconfirm :global(.semi-button-danger.semi-button-solid) {
+  background-color: #c82e29 !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  box-shadow:
+    inset 0 2px 0 #ee5b56,
+    inset 0 -3px 0 #8a1915;
+}
+
+.mcPopconfirm :global(.semi-button-light:not(.semi-button-danger)),
+.mcPopconfirm :global(.semi-button-tertiary:not(.semi-button-borderless)) {
+  background-color: var(--mc-stone-btn) !important;
+  color: var(--mc-text-0) !important;
+  border: 2px solid var(--mc-border) !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-stone-btn-top),
+    inset 0 -2px 0 var(--mc-stone-btn-bottom);
+}
+
+/* ==================== 实例详情页与业务弹窗共享 MC 官网 Semi 组件样式 ==================== */
+
+.mcDetailScope h1,
+.mcDetailScope h2,
+.mcDetailScope h3,
+.mcDetailScope h4,
+.mcModal h1,
+.mcModal h2,
+.mcModal h3,
+.mcModal h4 {
+  color: var(--mc-text-0);
+  letter-spacing: 0.015em;
+}
+
+/* ---------- Modal 弹窗石块外壳 ---------- */
+
+.mcModal :global(.semi-modal-content) {
+  padding: 0 !important;
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  border-top: 4px solid var(--mc-green) !important;
+  background-color: var(--mc-surface-solid) !important;
+  color: var(--mc-text-0);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 10px 0 rgba(0, 0, 0, 0.34) !important;
+}
+
+:global(body[theme-mode='dark']) .mcModal :global(.semi-modal-content) {
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 10px 0 rgba(0, 0, 0, 0.58) !important;
+}
+
+.mcModal :global(.semi-modal-header) {
+  align-items: center;
+  margin: 0 !important;
+  padding: 14px 20px !important;
+  border-bottom: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+.mcModal :global(.semi-modal-title) {
+  color: var(--mc-text-0) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.015em;
+}
+
+.mcModal :global(.semi-modal-body-wrapper) {
+  margin: 0 !important;
+  padding: 16px 20px !important;
+}
+
+.mcModal :global(.semi-modal-body) {
+  margin: 0 !important;
+  padding: 16px 20px !important;
+  box-sizing: border-box;
+  color: var(--mc-text-0);
+}
+
+.mcModal :global(.semi-modal-body-wrapper .semi-modal-body) {
+  padding: 0 !important;
+}
+
+.mcModal :global(.semi-modal-footer) {
+  margin: 0 !important;
+  padding: 12px 20px !important;
+  border-radius: 0 !important;
+  border-top: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+.mcModal :global(.semi-modal-footer) > div {
+  padding-bottom: 0;
+}
+
+/* ---------- Semi Button（详情页 + 弹窗统一体素按压反馈） ---------- */
+
+.mcDetailScope :global(.semi-button),
+.mcModal :global(.semi-button) {
+  border-radius: 0 !important;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  transition:
+    transform 80ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 80ms ease;
+}
+
+.mcDetailScope :global(.semi-button-size-default:not(.semi-button-borderless)),
+.mcModal :global(.semi-button-size-default:not(.semi-button-borderless)) {
+  min-height: 36px;
+}
+
+.mcDetailScope :global(.semi-button-size-small:not(.semi-button-borderless)),
+.mcModal :global(.semi-button-size-small:not(.semi-button-borderless)) {
+  min-height: 30px;
+}
+
+.mcDetailScope :global(.semi-button-primary.semi-button-solid),
+.mcModal :global(.semi-button-primary.semi-button-solid) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 3px 0 var(--mc-green-bright),
+    inset 0 -4px 0 var(--mc-green-deep),
+    inset 2px 0 0 rgba(255, 255, 255, 0.16),
+    inset -2px 0 0 rgba(0, 0, 0, 0.18),
+    0 2px 0 rgba(0, 0, 0, 0.22);
+}
+
+.mcDetailScope :global(.semi-button-primary.semi-button-solid:hover),
+.mcModal :global(.semi-button-primary.semi-button-solid:hover) {
+  background-color: var(--mc-green-hover) !important;
+  box-shadow:
+    inset 0 3px 0 #70d64d,
+    inset 0 -4px 0 #2e701e,
+    inset 2px 0 0 rgba(255, 255, 255, 0.22),
+    inset -2px 0 0 rgba(0, 0, 0, 0.18),
+    0 2px 0 rgba(0, 0, 0, 0.26);
+}
+
+.mcDetailScope :global(.semi-button-primary.semi-button-solid:active),
+.mcModal :global(.semi-button-primary.semi-button-solid:active) {
+  background-color: var(--mc-green-deep) !important;
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 #489d2f,
+    inset 0 -1px 0 #1b4312,
+    0 1px 0 rgba(0, 0, 0, 0.24);
+}
+
+.mcDetailScope :global(.semi-button-primary-disabled.semi-button-solid),
+.mcDetailScope :global(.semi-button-disabled.semi-button-solid),
+.mcModal :global(.semi-button-primary-disabled.semi-button-solid),
+.mcModal :global(.semi-button-disabled.semi-button-solid) {
+  background-color: var(--mc-disabled-primary-bg) !important;
+  border: 2px solid var(--mc-disabled-primary-border) !important;
+  color: var(--mc-disabled-primary-text) !important;
+  text-shadow: none !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -3px 0 var(--mc-disabled-primary-bottom) !important;
+  cursor: not-allowed;
+}
+
+/* 危险实心按钮：红石 / TNT 3D 按钮 */
+.mcDetailScope :global(.semi-button-danger.semi-button-solid),
+.mcModal :global(.semi-button-danger.semi-button-solid) {
+  background-color: #c82e29 !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  box-shadow:
+    inset 0 3px 0 #ee5b56,
+    inset 0 -4px 0 #8a1915,
+    0 2px 0 rgba(0, 0, 0, 0.24);
+}
+
+.mcDetailScope :global(.semi-button-danger.semi-button-solid:hover),
+.mcModal :global(.semi-button-danger.semi-button-solid:hover) {
+  background-color: #db3b35 !important;
+}
+
+.mcDetailScope :global(.semi-button-danger.semi-button-solid:active),
+.mcModal :global(.semi-button-danger.semi-button-solid:active) {
+  background-color: #9e211d !important;
+  transform: translateY(2px);
+}
+
+/* 警告实心按钮：金锭琥珀 3D 按钮 */
+.mcDetailScope :global(.semi-button-warning.semi-button-solid),
+.mcModal :global(.semi-button-warning.semi-button-solid) {
+  background-color: #d98b18 !important;
+  color: #ffffff !important;
+  border: 2px solid #171615 !important;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 3px 0 #f4b94c,
+    inset 0 -4px 0 #9b5d09,
+    0 2px 0 rgba(0, 0, 0, 0.24);
+}
+
+.mcDetailScope :global(.semi-button-warning.semi-button-solid:hover),
+.mcModal :global(.semi-button-warning.semi-button-solid:hover) {
+  background-color: #e69a24 !important;
+}
+
+.mcDetailScope :global(.semi-button-warning.semi-button-solid:active),
+.mcModal :global(.semi-button-warning.semi-button-solid:active) {
+  background-color: #b4710e !important;
+  transform: translateY(2px);
+}
+
+/* 次要石砖按钮（light / tertiary，排除危险与警告语义按钮） */
+.mcDetailScope :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-warning)),
+.mcDetailScope :global(.semi-button-tertiary:not(.semi-button-borderless)),
+.mcModal :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-warning)),
+.mcModal :global(.semi-button-tertiary:not(.semi-button-borderless)) {
+  background-color: var(--mc-stone-btn) !important;
+  color: var(--mc-text-0) !important;
+  border: 2px solid var(--mc-border) !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-stone-btn-top),
+    inset 0 -3px 0 var(--mc-stone-btn-bottom);
+}
+
+.mcDetailScope :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):hover),
+.mcDetailScope :global(.semi-button-tertiary:not(.semi-button-borderless):not(.semi-button-disabled):hover),
+.mcModal :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):hover),
+.mcModal :global(.semi-button-tertiary:not(.semi-button-borderless):not(.semi-button-disabled):hover) {
+  background-color: var(--mc-stone-btn-hover) !important;
+  border-color: var(--mc-green) !important;
+}
+
+.mcDetailScope :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):active),
+.mcDetailScope :global(.semi-button-tertiary:not(.semi-button-borderless):not(.semi-button-disabled):active),
+.mcModal :global(.semi-button-light:not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):active),
+.mcModal :global(.semi-button-tertiary:not(.semi-button-borderless):not(.semi-button-disabled):active) {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 var(--mc-stone-btn-top),
+    inset 0 -1px 0 var(--mc-stone-btn-bottom);
+}
+
+/* 浅色危险 / 警告按钮：保留红石与金锭语义边框 */
+.mcDetailScope :global(.semi-button-danger.semi-button-light),
+.mcModal :global(.semi-button-danger.semi-button-light) {
+  background-color: rgba(200, 46, 41, 0.13) !important;
+  color: #a8201b !important;
+  border: 2px solid #c82e29 !important;
+  box-shadow: inset 0 -2px 0 rgba(168, 32, 27, 0.18);
+}
+
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-button-danger.semi-button-light),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-button-danger.semi-button-light) {
+  background-color: rgba(239, 100, 96, 0.18) !important;
+  color: #ffb4b0 !important;
+  border-color: #ef6460 !important;
+}
+
+.mcDetailScope :global(.semi-button-warning.semi-button-light),
+.mcModal :global(.semi-button-warning.semi-button-light) {
+  background-color: rgba(217, 139, 24, 0.16) !important;
+  color: #8c5404 !important;
+  border: 2px solid #c28512 !important;
+  box-shadow: inset 0 -2px 0 rgba(155, 93, 9, 0.18);
+}
+
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-button-warning.semi-button-light),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-button-warning.semi-button-light) {
+  background-color: rgba(230, 178, 65, 0.2) !important;
+  color: #fae0a2 !important;
+  border-color: #e6b241 !important;
+}
+
+.mcDetailScope :global(.semi-button-disabled.semi-button-light),
+.mcDetailScope :global(.semi-button-disabled.semi-button-tertiary:not(.semi-button-borderless)),
+.mcModal :global(.semi-button-disabled.semi-button-light),
+.mcModal :global(.semi-button-disabled.semi-button-tertiary:not(.semi-button-borderless)) {
+  background-color: var(--mc-recess) !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  color: var(--mc-text-2) !important;
+  opacity: 0.72;
+  box-shadow: inset 0 -2px 0 var(--mc-bevel-bottom);
+}
+
+/* 无边框按钮：方正像素高亮（危险项保留红石高亮） */
+.mcDetailScope :global(.semi-button-borderless),
+.mcModal :global(.semi-button-borderless) {
+  border: 1.5px solid transparent !important;
+}
+
+.mcDetailScope :global(.semi-button-borderless:not(.semi-button-danger):not(.semi-button-disabled):hover),
+.mcModal :global(.semi-button-borderless:not(.semi-button-danger):not(.semi-button-disabled):hover) {
+  background-color: rgba(60, 133, 39, 0.14) !important;
+  border-color: var(--mc-green) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+.mcDetailScope :global(.semi-button-borderless.semi-button-danger:not(.semi-button-disabled):hover),
+.mcModal :global(.semi-button-borderless.semi-button-danger:not(.semi-button-disabled):hover) {
+  background-color: rgba(200, 46, 41, 0.14) !important;
+  border-color: #c82e29 !important;
+}
+
+/* ---------- Input / InputNumber / TextArea / Select / DatePicker 触发框 ---------- */
+
+.mcDetailScope :global(.semi-input-wrapper),
+.mcDetailScope :global(.semi-select),
+.mcModal :global(.semi-input-wrapper),
+.mcModal :global(.semi-select) {
+  min-height: 36px;
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-input-bg) !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.mcDetailScope :global(.semi-input-wrapper-small),
+.mcDetailScope :global(.semi-select-small),
+.mcModal :global(.semi-input-wrapper-small),
+.mcModal :global(.semi-select-small) {
+  min-height: 30px;
+}
+
+.mcDetailScope :global(.semi-select-multiple),
+.mcModal :global(.semi-select-multiple) {
+  height: auto !important;
+}
+
+.mcDetailScope :global(.semi-input-textarea-wrapper),
+.mcModal :global(.semi-input-textarea-wrapper) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-input-bg) !important;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-input-wrapper),
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-input-textarea-wrapper),
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-select),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-input-wrapper),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-input-textarea-wrapper),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-select) {
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.mcDetailScope :global(.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled)),
+.mcDetailScope :global(.semi-input-textarea-wrapper:hover:not(.semi-input-textarea-wrapper-disabled)),
+.mcDetailScope :global(.semi-select:hover:not(.semi-select-disabled)),
+.mcModal :global(.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled)),
+.mcModal :global(.semi-input-textarea-wrapper:hover:not(.semi-input-textarea-wrapper-disabled)),
+.mcModal :global(.semi-select:hover:not(.semi-select-disabled)) {
+  border-color: var(--mc-green) !important;
+}
+
+.mcDetailScope :global(.semi-input-wrapper-focus),
+.mcDetailScope :global(.semi-input-textarea-wrapper-focus),
+.mcDetailScope :global(.semi-select-focus),
+.mcModal :global(.semi-input-wrapper-focus),
+.mcModal :global(.semi-input-textarea-wrapper-focus),
+.mcModal :global(.semi-select-focus) {
+  border-color: var(--mc-green-bright) !important;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.06),
+    0 0 0 2px rgba(82, 165, 53, 0.34) !important;
+}
+
+.mcDetailScope :global(.semi-input-wrapper-error),
+.mcDetailScope :global(.semi-input-textarea-wrapper-error),
+.mcDetailScope :global(.semi-select-error),
+.mcModal :global(.semi-input-wrapper-error),
+.mcModal :global(.semi-input-textarea-wrapper-error),
+.mcModal :global(.semi-select-error) {
+  border-color: #c82e29 !important;
+}
+
+.mcDetailScope :global(.semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)),
+.mcModal :global(.semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)) {
+  margin-left: -2px !important;
+  height: 36px !important;
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+.mcDetailScope :global(.semi-input-number-size-small .semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)),
+.mcModal :global(.semi-input-number-size-small .semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)) {
+  height: 30px !important;
+}
+
+.mcDetailScope :global(.semi-input-number-size-large .semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)),
+.mcModal :global(.semi-input-number-size-large .semi-input-number-suffix-btns:not(.semi-input-number-suffix-btns-inner)) {
+  height: 40px !important;
+}
+
+.mcDetailScope :global(.semi-input-number-suffix-btns-inner),
+.mcModal :global(.semi-input-number-suffix-btns-inner) {
+  margin-left: 4px !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  border: none !important;
+  border-left: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+.mcDetailScope :global(.semi-input-number-button),
+.mcModal :global(.semi-input-number-button) {
+  width: 20px !important;
+  color: var(--mc-text-1) !important;
+}
+
+.mcDetailScope :global(.semi-input-number-button-up),
+.mcModal :global(.semi-input-number-button-up) {
+  border-bottom: 1px solid var(--mc-border-soft);
+}
+
+.mcDetailScope :global(.semi-input-number-button:not(.semi-input-number-button-up-disabled):not(.semi-input-number-button-down-disabled):hover),
+.mcModal :global(.semi-input-number-button:not(.semi-input-number-button-up-disabled):not(.semi-input-number-button-down-disabled):hover) {
+  background-color: var(--mc-stone-btn-hover) !important;
+  color: var(--mc-text-0) !important;
+}
+
+/* ---------- Radio & Checkbox ---------- */
+
+.mcDetailScope :global(.semi-radioGroup-buttonRadio),
+.mcModal :global(.semi-radioGroup-buttonRadio) {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  display: inline-flex !important;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 36px;
+  padding: 3px !important;
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  background-color: var(--mc-recess-deep) !important;
+  box-sizing: border-box;
+}
+
+.mcDetailScope :global(.semi-radio-buttonRadioGroup),
+.mcModal :global(.semi-radio-buttonRadioGroup) {
+  display: inline-flex !important;
+  align-items: stretch;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  min-height: 0;
+}
+
+.mcDetailScope :global(.semi-radio-addon-buttonRadio),
+.mcModal :global(.semi-radio-addon-buttonRadio) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  height: 100%;
+  padding: 0 12px !important;
+  border-radius: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 700;
+  line-height: 1.2 !important;
+  color: var(--mc-text-1) !important;
+  white-space: nowrap;
+}
+
+.mcDetailScope :global(.semi-radio-addon-buttonRadio:not(.semi-radio-addon-buttonRadio-checked):hover),
+.mcModal :global(.semi-radio-addon-buttonRadio:not(.semi-radio-addon-buttonRadio-checked):hover) {
+  background-color: rgba(60, 133, 39, 0.12) !important;
+  color: var(--mc-text-0) !important;
+}
+
+.mcDetailScope :global(.semi-radio-addon-buttonRadio-checked),
+.mcModal :global(.semi-radio-addon-buttonRadio-checked) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -2px 0 var(--mc-green-deep) !important;
+}
+
+.mcDetailScope :global(.semi-radio-cardRadioGroup),
+.mcModal :global(.semi-radio-cardRadioGroup) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-surface-solid) !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    inset 0 -3px 0 var(--mc-bevel-bottom);
+}
+
+.mcDetailScope :global(.semi-radio-cardRadioGroup_checked),
+.mcModal :global(.semi-radio-cardRadioGroup_checked) {
+  border-color: var(--mc-green) !important;
+  background-color: color-mix(in srgb, var(--mc-green) 11%, var(--mc-surface-solid)) !important;
+  box-shadow:
+    inset 4px 0 0 var(--mc-green),
+    inset 0 2px 0 var(--mc-bevel-top),
+    inset 0 -3px 0 var(--mc-bevel-bottom) !important;
+}
+
+.mcDetailScope :global(.semi-radio-inner-display),
+.mcModal :global(.semi-radio-inner-display) {
+  border-radius: 0 !important;
+  border-width: 2px !important;
+  border-color: var(--mc-border-soft) !important;
+}
+
+.mcDetailScope :global(.semi-radio-checked .semi-radio-inner-display),
+.mcDetailScope :global(.semi-radio-inner-checked .semi-radio-inner-display),
+.mcModal :global(.semi-radio-checked .semi-radio-inner-display),
+.mcModal :global(.semi-radio-inner-checked .semi-radio-inner-display) {
+  background-color: var(--mc-green) !important;
+  border-color: #171615 !important;
+}
+
+.mcDetailScope :global(.semi-checkbox),
+.mcModal :global(.semi-checkbox) {
+  align-items: center;
+  column-gap: 8px;
+}
+
+.mcDetailScope :global(.semi-checkbox-inner),
+.mcModal :global(.semi-checkbox-inner) {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.mcDetailScope :global(.semi-checkbox-inner-display),
+.mcModal :global(.semi-checkbox-inner-display) {
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 0 !important;
+  background-color: var(--mc-input-bg) !important;
+  box-shadow: inset 0 0 0 2px var(--mc-border) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mcDetailScope :global(.semi-checkbox:hover:not(.semi-checkbox-disabled) .semi-checkbox-inner-display),
+.mcModal :global(.semi-checkbox:hover:not(.semi-checkbox-disabled) .semi-checkbox-inner-display) {
+  box-shadow: inset 0 0 0 2px var(--mc-green) !important;
+}
+
+.mcDetailScope :global(.semi-checkbox-checked .semi-checkbox-inner-display),
+.mcDetailScope :global(.semi-checkbox-inner-checked .semi-checkbox-inner-display),
+.mcModal :global(.semi-checkbox-checked .semi-checkbox-inner-display),
+.mcModal :global(.semi-checkbox-inner-checked .semi-checkbox-inner-display) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 0 0 2px #171615,
+    inset 0 3px 0 var(--mc-green-bright),
+    inset 0 -3px 0 var(--mc-green-deep) !important;
+}
+
+/* ---------- Semi Switch：红石拉杆方块开关 ---------- */
+
+.mcDetailScope :global(.semi-switch),
+.mcModal :global(.semi-switch) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border) !important;
+  background-color: var(--mc-recess-deep) !important;
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.2);
+}
+
+.mcDetailScope :global(.semi-switch-checked),
+.mcModal :global(.semi-switch-checked) {
+  background-color: var(--mc-green) !important;
+  border-color: #171615 !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -2px 0 var(--mc-green-deep);
+}
+
+.mcDetailScope :global(.semi-switch-knob),
+.mcModal :global(.semi-switch-knob) {
+  border-radius: 0 !important;
+  background-color: #f7f4ed !important;
+  border: 1.5px solid #171615 !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -2px 0 rgba(0, 0, 0, 0.22) !important;
+}
+
+.mcDetailScope :global(.semi-switch-disabled),
+.mcModal :global(.semi-switch-disabled) {
+  opacity: 0.58;
+}
+
+/* ---------- Semi Tabs：体素标签栏（line / card / button） ---------- */
+
+.mcDetailScope :global(.semi-tabs-bar),
+.mcModal :global(.semi-tabs-bar) {
+  border-bottom: 2px solid var(--mc-border-soft) !important;
+}
+
+.mcDetailScope :global(.semi-tabs-tab),
+.mcModal :global(.semi-tabs-tab) {
+  border-radius: 0 !important;
+  font-weight: 700 !important;
+  color: var(--mc-text-1) !important;
+}
+
+.mcDetailScope :global(.semi-tabs-tab-line.semi-tabs-tab-active),
+.mcModal :global(.semi-tabs-tab-line.semi-tabs-tab-active) {
+  color: var(--mc-green-ink) !important;
+  border-bottom: 3px solid var(--mc-green) !important;
+}
+
+.mcDetailScope :global(.semi-tabs-tab-card.semi-tabs-tab-top),
+.mcModal :global(.semi-tabs-tab-card.semi-tabs-tab-top) {
+  border: 2px solid transparent !important;
+  border-bottom: none !important;
+  background-color: transparent !important;
+}
+
+.mcDetailScope :global(.semi-tabs-tab-card.semi-tabs-tab-top:hover:not(.semi-tabs-tab-active)),
+.mcModal :global(.semi-tabs-tab-card.semi-tabs-tab-top:hover:not(.semi-tabs-tab-active)) {
+  background-color: rgba(60, 133, 39, 0.1) !important;
+  color: var(--mc-text-0) !important;
+}
+
+.mcDetailScope :global(.semi-tabs-tab-card.semi-tabs-tab-top.semi-tabs-tab-active),
+.mcModal :global(.semi-tabs-tab-card.semi-tabs-tab-top.semi-tabs-tab-active) {
+  border: 2px solid var(--mc-border-soft) !important;
+  border-top: 3px solid var(--mc-green) !important;
+  border-bottom: 2px solid var(--mc-surface-solid) !important;
+  background-color: var(--mc-surface-solid) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+.mcDetailScope :global(.semi-tabs-tab-button.semi-tabs-tab-active),
+.mcModal :global(.semi-tabs-tab-button.semi-tabs-tab-active) {
+  background-color: var(--mc-green) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 2px 0 var(--mc-green-bright),
+    inset 0 -2px 0 var(--mc-green-deep);
+}
+
+/* ---------- Semi Tag / Banner / Collapse / Card / Progress / Skeleton ---------- */
+
+.mcDetailScope :global(.semi-tag),
+.mcModal :global(.semi-tag) {
+  border-radius: 0 !important;
+  border: 1.5px solid var(--mc-border-soft);
+  font-weight: 700;
+  letter-spacing: 0.015em;
+}
+
+.mcDetailScope :global(.semi-tag-blue-light),
+.mcModal :global(.semi-tag-blue-light) {
+  background-color: rgba(60, 133, 39, 0.16) !important;
+  border-color: var(--mc-green) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+.mcDetailScope :global(.semi-tag-blue-solid),
+.mcModal :global(.semi-tag-blue-solid) {
+  background-color: var(--mc-green) !important;
+  border-color: #171615 !important;
+  color: #ffffff !important;
+}
+
+.mcDetailScope :global(.semi-tag-blue-ghost),
+.mcModal :global(.semi-tag-blue-ghost) {
+  border-color: var(--mc-green) !important;
+  color: var(--mc-green-ink) !important;
+}
+
+.mcDetailScope :global(.semi-banner),
+.mcModal :global(.semi-banner) {
+  padding: 11px 15px !important;
+  border-radius: 0 !important;
+  border-width: 2px !important;
+  border-left-width: 5px !important;
+  box-shadow: inset 0 1px 0 var(--mc-bevel-top);
+}
+
+.mcDetailScope :global(.semi-banner-info),
+.mcModal :global(.semi-banner-info) {
+  background-color: #ebf3fa !important;
+  border-color: #2f6db5 !important;
+  color: #19375a !important;
+}
+
+.mcDetailScope :global(.semi-banner-warning),
+.mcModal :global(.semi-banner-warning) {
+  background-color: #fbf3de !important;
+  border-color: #c28512 !important;
+  color: #5c3c05 !important;
+}
+
+.mcDetailScope :global(.semi-banner-success),
+.mcModal :global(.semi-banner-success) {
+  background-color: #e9f5e4 !important;
+  border-color: #3c8527 !important;
+  color: #1c4c10 !important;
+}
+
+.mcDetailScope :global(.semi-banner-danger),
+.mcModal :global(.semi-banner-danger) {
+  background-color: #fceae8 !important;
+  border-color: #c82e29 !important;
+  color: #6b1512 !important;
+}
+
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-banner-info),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-banner-info) {
+  background-color: rgba(47, 109, 181, 0.2) !important;
+  border-color: #5b9ef0 !important;
+  color: #dcebfb !important;
+}
+
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-banner-warning),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-banner-warning) {
+  background-color: rgba(212, 154, 34, 0.18) !important;
+  border-color: #e6b241 !important;
+  color: #fae8be !important;
+}
+
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-banner-success),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-banner-success) {
+  background-color: rgba(82, 165, 53, 0.2) !important;
+  border-color: #6cc349 !important;
+  color: #dcf7d0 !important;
+}
+
+:global(body[theme-mode='dark']) .mcDetailScope :global(.semi-banner-danger),
+:global(body[theme-mode='dark']) .mcModal :global(.semi-banner-danger) {
+  background-color: rgba(200, 46, 41, 0.22) !important;
+  border-color: #ef6460 !important;
+  color: #fdd8d6 !important;
+}
+
+.mcDetailScope :global(.semi-collapse-item),
+.mcModal :global(.semi-collapse-item) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-recess) !important;
+}
+
+.mcDetailScope :global(.semi-collapse-header),
+.mcModal :global(.semi-collapse-header) {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background-color: var(--mc-recess) !important;
+  color: var(--mc-text-0);
+}
+
+.mcDetailScope :global(.semi-collapse-header:hover),
+.mcModal :global(.semi-collapse-header:hover) {
+  background-color: color-mix(in srgb, var(--mc-green) 8%, var(--mc-recess)) !important;
+}
+
+.mcDetailScope :global(.semi-collapse-content),
+.mcModal :global(.semi-collapse-content) {
+  border-top: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-surface-solid) !important;
+}
+
+.mcDetailScope :global(.semi-card),
+.mcModal :global(.semi-card) {
+  border-radius: 0 !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  background-color: var(--mc-surface-solid) !important;
+}
+
+.mcDetailScope :global(.semi-progress-track),
+.mcModal :global(.semi-progress-track) {
+  border-radius: 0 !important;
+  height: 10px !important;
+  border: 2px solid #171615;
+  background-color: #1d211d !important;
+}
+
+.mcDetailScope :global(.semi-progress-track-inner),
+.mcModal :global(.semi-progress-track-inner) {
+  border-radius: 0 !important;
+  background: linear-gradient(180deg, #83e659 0%, #3c8527 62%, #265919 100%) !important;
+}
+
+.mcDetailScope :global(.semi-skeleton-title),
+.mcDetailScope :global(.semi-skeleton-button),
+.mcDetailScope :global(.semi-skeleton-image),
+.mcDetailScope :global(.semi-skeleton-paragraph li),
+.mcModal :global(.semi-skeleton-title),
+.mcModal :global(.semi-skeleton-button),
+.mcModal :global(.semi-skeleton-image),
+.mcModal :global(.semi-skeleton-paragraph li) {
+  border-radius: 0 !important;
+}
+
+.mcDetailScope :global(.semi-empty-title),
+.mcModal :global(.semi-empty-title) {
+  color: var(--mc-text-0) !important;
+  font-weight: 700;
+}
+
+.mcDetailScope :global(.semi-empty-description),
+.mcModal :global(.semi-empty-description) {
+  color: var(--mc-text-2) !important;
+}

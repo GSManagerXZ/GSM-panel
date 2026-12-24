@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Modal, Skeleton, Tag } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import { instanceDetailApi } from '../api';
 import { messageOf } from '../../../../lib/format';
 import {
@@ -28,6 +32,7 @@ interface ScheduleRunsDialogProps {
  * 服务端保留最近 100 条已结束执行与所有在途 / 待核查记录；这里不改任何状态，也重试需手动操作派发。
  */
 export function ScheduleRunsDialog({ visible, instanceId, schedule, onClose }: ScheduleRunsDialogProps) {
+  const mc = useMinecraftTheme();
   const [runs, setRuns] = useState<ScheduleRun[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +81,7 @@ export function ScheduleRunsDialog({ visible, instanceId, schedule, onClose }: S
     <Modal
       title={`执行记录：${schedule.name}`}
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc, mc.active && shared.mcDetail)}
       width={720}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '60vh', overflowY: 'auto' }}

@@ -81,6 +81,8 @@ export interface InstanceConfigFieldsProps {
   environment?: Omit<EnvironmentBindingFieldProps, 'idPrefix' | 'mode' | 'disabled'>;
   /** 这些字段由调用方在表单外提供；不渲染对应输入，避免与部署预设冲突 */
   hide?: InstanceConfigFieldVisibility;
+  /** 可选下拉弹层样式类，供局部主题（如 Minecraft 部署）统一下拉面板外观 */
+  selectDropdownClassName?: string;
 }
 
 interface FieldProps {
@@ -193,6 +195,7 @@ export function InstanceConfigFields({
   limitsUnsupportedReason,
   environment,
   hide,
+  selectDropdownClassName,
 }: InstanceConfigFieldsProps) {
   const nativeValue = mode === 'docker' ? undefined : (value as NativeInstanceConfig);
   const dockerValue = mode === 'docker' ? (value as DockerInstanceConfig) : undefined;
@@ -377,6 +380,7 @@ export function InstanceConfigFields({
           >
             <Select
               id={`${prefix}-image`}
+              dropdownClassName={selectDropdownClassName}
               value={docker.image}
               disabled={disabled}
               filter
@@ -485,6 +489,7 @@ export function InstanceConfigFields({
                     />
                     {features.udp ? (
                       <Select
+                        dropdownClassName={selectDropdownClassName}
                         value={port.protocol ?? 'tcp'}
                         disabled={disabled}
                         aria-label={`端口映射 ${index + 1} 的协议`}

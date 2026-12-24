@@ -95,3 +95,37 @@
     flex-basis: 100%;
   }
 }
+
+/* Minecraft 官网体素风格适配 */
+
+.mc {
+  color: var(--mc-text-0);
+}
+
+.mc .heading {
+  font-weight: 800;
+  color: var(--mc-text-0);
+}
+
+.mc .row {
+  border: 2px solid var(--mc-border-soft);
+  padding: 10px 12px;
+  background-color: var(--mc-recess);
+  box-shadow: inset 0 2px 0 var(--mc-bevel-top);
+}
+
+.mc .note {
+  color: var(--mc-text-2);
+}
+
+.mc > section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mc > dl {
+  padding: 10px 12px;
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+}

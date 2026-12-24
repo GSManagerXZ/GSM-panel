@@ -14,6 +14,10 @@ import {
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
 import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
+import {
   instanceDetailApi,
   type InstanceEventPolicy,
   type InstanceEventRecord,
@@ -74,6 +78,7 @@ function outcomeTone(tone: 'green' | 'amber' | 'red' | 'grey'): 'green' | 'amber
  * 每次打开或换实例都重新拉取，防止旧实例状态串台；supported=false 只展示原因，不渲染零值策略。
  */
 export function EventsDialog({ visible, instanceId, instanceName, expired, onClose, onSaved }: EventsDialogProps) {
+  const mc = useMinecraftTheme();
   const [view, setView] = useState<InstanceEventsView | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -222,6 +227,7 @@ export function EventsDialog({ visible, instanceId, instanceName, expired, onClo
         </span>
       }
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc, mc.active && shared.mcDetail)}
       width={640}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}

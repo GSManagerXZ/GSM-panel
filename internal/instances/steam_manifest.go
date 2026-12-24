@@ -34,6 +34,12 @@ type steamManifestState struct {
 	files          sync.RWMutex // Windows 读文件句柄关闭后才能替换同一文件。
 	update         sync.Mutex
 	download       func(context.Context) ([]byte, error) // 默认使用唯一项目发行地址。
+	coverMu        sync.Mutex
+	coverLoaded    bool
+	coverLocal     bool
+	coverModUnix   int64
+	coverSize      int64
+	coverByID      map[string]string
 }
 
 type SteamCatalogStatus struct {
@@ -128,6 +134,59 @@ func validSteamManifestSHA(value string) bool {
 	}
 	_, err := hex.DecodeString(value)
 	return err == nil
+}
+
+func buildSteamCoverIndex(games []market.Game) map[string]string {
+	index := make(map[string]string, len(games))
+	for _, g := range games {
+		url := strings.TrimSpace(g.ImageURL)
+		if url == "" {
+			continue
+		}
+		index[strings.ToLower(g.ID())] = url
+	}
+	return index
+}
+
+// steamMarketImageURL 按当前生效的 Steam 清单（本地更新优先，否则内置清单）返回游戏封面地址；
+// 仅按文件元信息缓存索引，不因列表/详情读取重复解析清单 JSON。
+func (s *Service) steamMarketImageURL(marketGameID string) string {
+	key := strings.ToLower(strings.TrimSpace(marketGameID))
+	if key == "" {
+		return ""
+	}
+	m := &s.steamManifest
+	var hasLocal bool
+	var modUnix, size int64
+	if m.path != "" {
+		if info, err := os.Stat(m.path); err == nil && !info.IsDir() {
+			hasLocal = true
+			modUnix = info.ModTime().UnixNano()
+			size = info.Size()
+		}
+	}
+	m.coverMu.Lock()
+	defer m.coverMu.Unlock()
+	if m.coverLoaded && m.coverLocal == hasLocal && (!hasLocal || (m.coverModUnix == modUnix && m.coverSize == size)) {
+		return m.coverByID[key]
+	}
+	var games []market.Game
+	if hasLocal {
+		if snap, err := m.snapshot(); err == nil && snap.invalid == nil {
+			games = snap.games
+		}
+	}
+	if len(games) == 0 {
+		if builtin, err := market.Catalog(); err == nil {
+			games = builtin
+		}
+	}
+	m.coverByID = buildSteamCoverIndex(games)
+	m.coverLoaded = true
+	m.coverLocal = hasLocal
+	m.coverModUnix = modUnix
+	m.coverSize = size
+	return m.coverByID[key]
 }
 
 func (m *steamManifestState) snapshot() (steamManifestSnapshot, error) {

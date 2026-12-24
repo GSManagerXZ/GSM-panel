@@ -1428,3 +1428,54 @@
     transition: none;
   }
 }
+
+/* ---------- Minecraft 官网体素风格适配（实例内网穿透弹窗） ---------- */
+
+.mc .modalFooter {
+  padding-bottom: 0;
+}
+
+.mc .tunnelCard,
+.mc .targetRow,
+.mc .formCard,
+.mc .rowItem {
+  border-radius: 0;
+  border: 2px solid var(--mc-border);
+  border-top: 3px solid var(--mc-green);
+  background-color: var(--mc-recess);
+  box-shadow: inset 0 2px 0 var(--mc-bevel-top);
+}
+
+.mc .tunnelFacts,
+.mc .factGrid,
+.mc .dialogFacts,
+.mc .addressFacts,
+.mc .emptyBox,
+.mc .pickNodeHint {
+  border-radius: 0;
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-surface-solid);
+}
+
+.mc .portSuggestion {
+  border-radius: 0;
+  border: 1.5px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+}
+
+.mc .formNotice,
+.mc .tlsWarn,
+.mc .missingTarget {
+  border-radius: 0;
+  border: 2px solid #c28512;
+  border-left-width: 5px;
+  background-color: rgba(217, 139, 24, 0.14);
+}
+
+.mc .formError,
+.mc .validationSummary {
+  border-radius: 0;
+  border: 2px solid #c82e29;
+  border-left-width: 5px;
+  background-color: rgba(200, 46, 41, 0.12);
+}

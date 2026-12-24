@@ -240,6 +240,8 @@ export interface InstanceSummary {
   marketGameId?: string;
   /** 市场清单显示名；只用于展示与标签，不参与能力判断 */
   marketGameName?: string;
+  /** 市场清单封面图地址；由后端按当前生效清单解析，普通用户与管理员均可见 */
+  marketGameImageUrl?: string;
   /** 本次部署绑定的节点 Steam 账号；切换节点当前账号不改写它 */
   steamAccountId?: string;
   /** 实例当前核实的 Steam 分支；仅超级管理可见，缺省表示默认主线（public） */

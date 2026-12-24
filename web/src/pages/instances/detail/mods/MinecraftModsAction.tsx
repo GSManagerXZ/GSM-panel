@@ -4,6 +4,10 @@ import { IconBox, IconChevronRight, IconRefresh } from '@douyinfe/semi-icons';
 import type { InstanceDetail } from '../../../../api/instances';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import { useApiResource } from '../../../../hooks/useApiResource';
 import { messageOf } from '../../../../lib/format';
 import { useNodeMode } from '../../../../state/nodeMode/NodeModeProvider';
@@ -68,6 +72,7 @@ function Content(props: Props & { open: boolean }) {
 }
 
 function Workspace({ instance, username, detailError, api, target, open }: Props & { api: ModApi; target: Target; open: boolean }) {
+  const mc = useMinecraftTheme();
   const mode = useNodeMode();
   const [lookup, setLookup] = useState('');
   const key = storageKey(username, target);
@@ -95,7 +100,7 @@ function Workspace({ instance, username, detailError, api, target, open }: Props
   const blocked = problem || detailError || nodeProblem ||
     (data ? installProblem(data, instance.minecraftCore) : '');
   return (
-    <div className={styles.stack} inert={!open}>
+    <div className={joinClassNames(styles.stack, mc.active && styles.mc)} inert={!open}>
       <dl className={detail.dialogFacts}>
         <div><dt>节点</dt><dd>{data?.nodeName || instance.nodeName} <code>{target.nodeId}</code></dd></div>
         <div><dt>实例</dt><dd>{data?.instanceName || instance.name} <code>{target.instanceId}</code></dd></div>
@@ -179,6 +184,7 @@ function Workspace({ instance, username, detailError, api, target, open }: Props
 
 export function MinecraftModsAction(props: Props) {
   const { instance, username } = props;
+  const mc = useMinecraftTheme();
   const [phase, dispatch] = useReducer(modDialogPhase, 'closed');
   const open = phase === 'open';
   const [closingKey, setClosingKey] = useState('');
@@ -204,7 +210,7 @@ export function MinecraftModsAction(props: Props) {
             <DocsGuideButton articleId="minecraft-deploy" variant="icon" tooltipZIndex={1100} />
           </span>
         }
-        centered size="medium" className={styles.dialog} motion maskClosable={false}
+        centered size="medium" className={joinClassNames(styles.dialog, mc.active && mc.modalClass)} motion maskClosable={false}
         style={{ maxWidth: 'calc(100vw - 24px)' }} bodyStyle={{ height: 'min(640px, 70dvh)', overflow: 'auto', overscrollBehavior: 'contain' }}
         footer={null} afterClose={() => dispatch('afterClose')} onCancel={() => {
           if (!open) return;

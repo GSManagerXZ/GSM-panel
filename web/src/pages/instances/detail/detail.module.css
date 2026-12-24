@@ -1,10 +1,26 @@
 /* 实例详情：统一使用 --semi-color-* 变量；仅 .terminal 作用域内固定 #0a0e14 曜石深底 */
 
 .page {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+
+/* 有动态游戏封面/斜面墙/我的世界背景时，前景主卡片带轻度磨砂玻璃层次，兼顾沉浸感与文字对比 */
+.pageWithBackdrop .rail,
+.pageWithBackdrop .hero,
+.pageWithBackdrop .factTile,
+.pageWithBackdrop .statusPanel,
+.pageWithBackdrop .fact,
+.pageWithBackdrop .metric,
+.pageWithBackdrop .panel,
+.pageWithBackdrop .connections {
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .shell {
@@ -2160,4 +2176,305 @@ button.powerBtn:global(.semi-button):disabled {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* ==================== Minecraft 实例详情页体素风容器适配 ==================== */
+
+.mcDetail .rail,
+.mcDetail .hero,
+.mcDetail .statusPanel,
+.mcDetail .panel,
+.mcDetail .offlineBoard,
+.mcDetail .loadingBox {
+  border-radius: 0;
+  border: 2px solid var(--mc-border);
+  border-top: 4px solid var(--mc-green);
+  background-color: var(--mc-surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 5px 0 var(--mc-shadow-drop);
+}
+
+.mcDetail .railNav,
+.mcDetail .railActions {
+  border-top: 2px solid var(--mc-border-soft);
+}
+
+.mcDetail .backButton,
+.mcDetail .railItem,
+.mcDetail .railAction {
+  border-radius: 0;
+  font-weight: 700;
+  color: var(--mc-text-0);
+}
+
+.mcDetail .railItemActive {
+  background-color: color-mix(in srgb, var(--mc-green) 16%, var(--mc-recess)) !important;
+  color: var(--mc-green-ink) !important;
+  border-color: var(--mc-green) !important;
+  box-shadow: inset 4px 0 0 var(--mc-green);
+}
+
+.mcDetail .railChevron {
+  color: var(--mc-text-2);
+}
+
+.mcDetail .avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 0;
+  border: 2px solid var(--mc-border);
+  background-color: var(--mc-recess);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    inset 0 -3px 0 var(--mc-bevel-bottom);
+}
+
+.mcDetail .title {
+  color: var(--mc-text-0);
+  font-weight: 800;
+  letter-spacing: 0.015em;
+}
+
+/* 电源组：草绿启动 / 金锭重启 / 红石停止 / TNT 立即终止 */
+.mcDetail button.powerBtn:global(.semi-button) {
+  border-radius: 0 !important;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  min-height: 36px;
+}
+
+.mcDetail button.powerBtnStart:global(.semi-button):not(:disabled) {
+  background-color: var(--mc-green) !important;
+  border: 2px solid #171615 !important;
+  color: #ffffff !important;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 3px 0 var(--mc-green-bright),
+    inset 0 -4px 0 var(--mc-green-deep),
+    0 2px 0 rgba(0, 0, 0, 0.24);
+}
+
+.mcDetail button.powerBtnStart:global(.semi-button):not(:disabled):hover {
+  background-color: var(--mc-green-hover) !important;
+}
+
+.mcDetail button.powerBtnStart:global(.semi-button):not(:disabled):active {
+  background-color: var(--mc-green-deep) !important;
+  transform: translateY(2px);
+}
+
+.mcDetail button.powerBtnRestart:global(.semi-button):not(:disabled) {
+  background-color: #d98b18 !important;
+  border: 2px solid #171615 !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 3px 0 #f4b94c,
+    inset 0 -4px 0 #9b5d09,
+    0 2px 0 rgba(0, 0, 0, 0.24);
+}
+
+.mcDetail button.powerBtnRestart:global(.semi-button):not(:disabled):hover {
+  background-color: #e69a24 !important;
+}
+
+.mcDetail button.powerBtnRestart:global(.semi-button):not(:disabled):active {
+  background-color: #b4710e !important;
+  transform: translateY(2px);
+}
+
+.mcDetail button.powerBtnStop:global(.semi-button):not(:disabled) {
+  background-color: #f9dfdc !important;
+  border: 2px solid #c82e29 !important;
+  color: #8f1814 !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -3px 0 rgba(168, 32, 27, 0.22);
+}
+
+:global(body[theme-mode='dark']) .mcDetail button.powerBtnStop:global(.semi-button):not(:disabled) {
+  background-color: rgba(200, 46, 41, 0.24) !important;
+  border-color: #ef6460 !important;
+  color: #ffd0cd !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.4);
+}
+
+.mcDetail button.powerBtnStop:global(.semi-button):not(:disabled):hover {
+  background-color: #c82e29 !important;
+  border-color: #171615 !important;
+  color: #ffffff !important;
+}
+
+.mcDetail button.powerBtnForceStop:global(.semi-button):not(:disabled) {
+  background-color: #c82e29 !important;
+  border: 2px solid #171615 !important;
+  color: #ffffff !important;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.34);
+  box-shadow:
+    inset 0 3px 0 #ee5b56,
+    inset 0 -4px 0 #8a1915,
+    0 2px 0 rgba(0, 0, 0, 0.26);
+}
+
+.mcDetail button.powerBtnForceStop:global(.semi-button):not(:disabled):hover {
+  background-color: #db3b35 !important;
+}
+
+.mcDetail button.powerBtn:global(.semi-button):disabled {
+  background-color: var(--mc-recess) !important;
+  border: 2px solid var(--mc-border-soft) !important;
+  color: var(--mc-text-2) !important;
+  text-shadow: none !important;
+  box-shadow: inset 0 -2px 0 var(--mc-bevel-bottom) !important;
+  opacity: 0.72;
+}
+
+/* 实例摘要条与连接地址 */
+.mcDetail .factTile,
+.mcDetail .connections,
+.mcDetail .metric {
+  border-radius: 0;
+  border: 2px solid var(--mc-border);
+  border-top: 3px solid var(--mc-green);
+  background-color: var(--mc-surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 4px 0 var(--mc-shadow-drop);
+}
+
+.mcDetail .factIconBox,
+.mcDetail .connectionsIcon,
+.mcDetail .statusPanelIcon,
+.mcDetail .metricIcon,
+.mcDetail .panelHeadIcon {
+  border-radius: 0;
+  border: 1.5px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+}
+
+.mcDetail .factUptimeChip,
+.mcDetail .ioTotalChip,
+.mcDetail .ioBlockTile,
+.mcDetail .metricEmpty,
+.mcDetail .resourcePlaceholder,
+.mcDetail .resourceStatusPill {
+  border-radius: 0;
+  border: 1.5px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+}
+
+.mcDetail .resourceStatusPill {
+  border: 2px solid var(--mc-border);
+  background-color: var(--mc-surface);
+}
+
+.mcDetail .connectionRow {
+  border-radius: 0;
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+}
+
+/* 终端与日志：黑曜石深底画布 + 草绿顶棱，保持暗底工具栏按钮清晰可读 */
+.mcDetail .terminal,
+.mcDetail .logView {
+  border-radius: 0;
+  border: 2px solid #171615;
+  border-top: 4px solid var(--mc-green);
+  box-shadow: 0 6px 0 var(--mc-shadow-drop);
+}
+
+.mcDetail .terminalBadge {
+  border-radius: 0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.mcDetail .terminalActions :global(.semi-button) {
+  color: var(--gsm-term-text) !important;
+  border-color: transparent !important;
+  background-color: transparent !important;
+}
+
+.mcDetail .terminalActions :global(.semi-button:not(:disabled):hover) {
+  background-color: rgba(82, 165, 53, 0.24) !important;
+  border-color: var(--mc-green-bright) !important;
+  color: #ffffff !important;
+}
+
+.mcDetail .terminalResizerX:hover,
+.mcDetail .terminalResizerXActive,
+.mcDetail .terminalResizer:hover,
+.mcDetail .terminalResizerActive,
+.mcDetail .terminalResizerCorner:hover,
+.mcDetail .terminalResizerCornerActive {
+  background-color: rgba(82, 165, 53, 0.22);
+}
+
+.mcDetail .terminalResizerX:hover .terminalResizerGripX,
+.mcDetail .terminalResizerXActive .terminalResizerGripX,
+.mcDetail .terminalResizer:hover .terminalResizerGrip,
+.mcDetail .terminalResizerActive .terminalResizerGrip {
+  border-radius: 0;
+  background-color: var(--mc-green-bright);
+}
+
+.mcDetail .terminalResizerCorner:hover .terminalResizerCornerDot,
+.mcDetail .terminalResizerCornerActive .terminalResizerCornerDot {
+  border-color: var(--mc-green-bright);
+}
+
+/* 弹窗内部共享事实块与编辑子卡片 */
+.mcDetail .dialogFooter {
+  padding-bottom: 0;
+}
+
+.mcDetail .dialogFacts,
+.mcDetail .assignedPanel,
+.mcDetail .stepList,
+.mcDetail .pathCard,
+.mcDetail .assignmentRow,
+.mcDetail .operationNotice {
+  border-radius: 0;
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+}
+
+.mcDetail .pathCardDanger {
+  border-color: #c82e29;
+  background-color: rgba(200, 46, 41, 0.1);
+}
+
+.mcDetail .nextRunBox {
+  border-radius: 0;
+  border: 2px solid #c28512;
+  border-left-width: 5px;
+  background-color: rgba(217, 139, 24, 0.12);
+}
+
+.mcDetail .assignmentVar {
+  border-radius: 0;
+  border: 1.5px solid var(--mc-border-soft);
+  background-color: var(--mc-surface-solid);
+}
+
+.mcDetail .fieldHint,
+.mcDetail .dialogNote,
+.mcDetail .factSubText,
+.mcDetail .dl dt {
+  color: var(--mc-text-2);
+}
+
+.mcDetail .fieldLabel,
+.mcDetail .subTitle,
+.mcDetail .factValueText,
+.mcDetail .connectionsTitle,
+.mcDetail .statusPanelTitle,
+.mcDetail .dl dd {
+  color: var(--mc-text-0);
 }

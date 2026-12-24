@@ -5,6 +5,10 @@ import type { TunnelControlAction, TunnelItem } from '../../api/tunnels';
 import { formatChinaTime } from '../../lib/format';
 import { copyWithNotice } from '../../lib/clipboard';
 import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../components/minecraftTheme/MinecraftThemeContext';
+import {
   protocolLabel,
   tunnelEndpoint,
   tunnelEndpointHint,
@@ -40,6 +44,7 @@ export function TunnelList({
   onToggle,
   onDelete,
 }: TunnelListProps) {
+  const mc = useMinecraftTheme();
   const [deleteTarget, setDeleteTarget] = useState<TunnelItem | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [copyStatus, setCopyStatus] = useState<Record<string, string>>({});
@@ -234,6 +239,7 @@ export function TunnelList({
       <Modal
         title={deleteTarget === null ? '删除隧道' : `删除隧道：${deleteTarget.instanceName}`}
         visible={deleteTarget !== null}
+        className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc)}
         width={520}
         style={{ maxWidth: 'calc(100vw - 24px)' }}
         maskClosable={false}

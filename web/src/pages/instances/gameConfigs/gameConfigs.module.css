@@ -719,3 +719,68 @@
     height: 52vh;
   }
 }
+
+/* ---------- Minecraft 官网体素风格适配 ---------- */
+
+.mc.pageCard {
+  border-radius: 0;
+  border: 2px solid var(--mc-border);
+  border-top: 4px solid var(--mc-green);
+  background-color: var(--mc-surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 2px 0 var(--mc-bevel-top),
+    0 5px 0 var(--mc-shadow-drop);
+}
+
+.mc .pageHead,
+.mc .fileTabsBar,
+.mc .fileSummaryBar {
+  border-bottom: 2px solid var(--mc-border-soft);
+}
+
+.mc .fileTabsBar {
+  background-color: var(--mc-recess);
+}
+
+.mc .fileSummaryBar {
+  background-color: var(--mc-surface-solid);
+}
+
+.mc .pageTitleIcon {
+  border-radius: 0;
+  border: 1.5px solid var(--mc-green);
+  background-color: rgba(60, 133, 39, 0.16);
+  color: var(--mc-green-ink);
+}
+
+.mc .sectionCollapse :global(.semi-collapse-item),
+.mc .subGroup,
+.mc .rawStage,
+.mc.presetField .presetFiles,
+.mc .presetFiles {
+  border-radius: 0;
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+}
+
+.mc .subGroupToggle {
+  background-color: var(--mc-recess);
+}
+
+.mc .subGroupToggle:hover {
+  background-color: color-mix(in srgb, var(--mc-green) 8%, var(--mc-recess));
+}
+
+.mc .subGroupBody {
+  border-top: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-surface-solid);
+}
+
+.mc .stickyActionBar {
+  border-radius: 0;
+  border-top: 2px solid var(--mc-border);
+  background-color: var(--mc-surface);
+  box-shadow: 0 -4px 0 var(--mc-shadow-drop);
+}

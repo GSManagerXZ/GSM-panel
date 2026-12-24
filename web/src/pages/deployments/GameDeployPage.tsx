@@ -4,6 +4,8 @@ import { IconRefresh, IconSearch } from '@douyinfe/semi-icons';
 import { PageHeader } from '../../components/PageHeader';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
+import { GameBackdropLayer } from '../../components/gameBackdrop/GameBackdropLayer';
+import { resolveDeploymentBackdrop } from '../../components/gameBackdrop/model';
 import { useApiResource } from '../../hooks/useApiResource';
 import { nodesApi } from '../../api/nodes';
 import { TASKS_RELEASED_EVENT } from '../../api/tasks';
@@ -69,6 +71,7 @@ import {
 } from './bedrockModel';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
+import mcStyles from './minecraftTheme.module.css';
 
 type NoticeTone = 'success' | 'warning' | 'danger' | 'info';
 
@@ -164,6 +167,8 @@ export function GameDeployPage({
   const isMinecraft = typeId === MINECRAFT_TYPE_ID;
   const isBedrock = typeId === MINECRAFT_BEDROCK_TYPE_ID;
   const isNonSteam = isMinecraft || isBedrock;
+  const isMinecraftTheme = isMinecraft || isBedrock;
+  const backdropSpec = useMemo(() => resolveDeploymentBackdrop(typeId), [typeId]);
   const steamSupported = isSteamTypeSupported(typesResource.data?.types, typesLoading, typesResource.error);
   const minecraftSupported = isMinecraftTypeSupported(typesResource.data?.types, typesLoading);
   const bedrockSupported = isBedrockTypeSupported(typesResource.data?.types, typesLoading);
@@ -801,7 +806,20 @@ export function GameDeployPage({
   };
 
   return (
-    <div className={pageStyles.page}>
+    <>
+      <GameBackdropLayer spec={backdropSpec} />
+      <div
+        className={[
+          pageStyles.page,
+          styles.deployPage,
+          backdropSpec.kind === 'steam-wall' ? styles.deployWithBackdrop : '',
+          isMinecraftTheme ? styles.deployMinecraft : '',
+          isMinecraftTheme ? mcStyles.mcScope : '',
+        ]
+          .filter((name) => name !== '')
+          .join(' ')}
+        data-deploy-theme={isMinecraftTheme ? 'minecraft' : typeId === 'steam' ? 'steam' : 'default'}
+      >
       <PageHeader
         title="游戏部署"
         guideId={
@@ -1177,6 +1195,7 @@ export function GameDeployPage({
         <div className={styles.lookupRow}>
           <Select
             style={{ width: 184 }}
+            dropdownClassName={isMinecraftTheme ? mcStyles.mcDropdown : undefined}
             value={lookupEngine}
             aria-label="按操作编号查询的部署类型"
             optionList={[
@@ -1262,6 +1281,7 @@ export function GameDeployPage({
         onCancel={cancelNativeConfirm}
         onConfirm={() => void confirmNativeAndContinue()}
       />
-    </div>
+      </div>
+    </>
   );
 }

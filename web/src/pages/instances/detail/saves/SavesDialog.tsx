@@ -35,6 +35,10 @@ import { fileApi } from '../files/api';
 import { resolveTransferUrl, transferUploadInit } from '../files/model';
 import { backupOptions, nextRetirement, orphanHint } from './model';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import styles from './saves.module.css';
 
 type Limit = { version: number; maxBackups: number; override: number | null; used: number };
@@ -333,6 +337,7 @@ export function SavesDialog({
   close: () => void;
   schedule: () => void;
 }) {
+  const mc = useMinecraftTheme();
   const base = instancePath(id) + '/minecraft/saves';
   const [data, setData] = useState<Catalog>();
   const [loading, setLoading] = useState(false);
@@ -566,6 +571,7 @@ export function SavesDialog({
                 needConfirm ? (
                   <Popconfirm
                     key={action}
+                    className={mc.active ? mc.popconfirmClass : undefined}
                     zIndex={1150}
                     title={`确认${title}？`}
                     content={`将对操作 ${o.operationId} 执行「${title}」，请先确认节点当前状态。`}
@@ -612,6 +618,7 @@ export function SavesDialog({
   return (
     <Modal
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc)}
       centered
       title={
         <div className={styles.modalTitleRow}>
@@ -757,6 +764,7 @@ export function SavesDialog({
               <div className={styles.actionBar}>
                 <Select
                   className={styles.modeSelect}
+                  dropdownClassName={mc.active ? mc.dropdownClass : undefined}
                   aria-label="备份和导出方式"
                   value={mode}
                   optionList={backupOptions(edition)}
@@ -931,6 +939,7 @@ export function SavesDialog({
                               改名/备注
                             </Button>
                             <Popconfirm
+                              className={mc.active ? mc.popconfirmClass : undefined}
                               zIndex={1150}
                               title="确认删除存档？"
                               content={`将删除存档「${x.name}」，当前运行中的世界文件不受影响。`}
@@ -997,6 +1006,7 @@ export function SavesDialog({
       <Modal
         title="改名与备注"
         visible={editOpen && edit !== undefined}
+        className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc)}
         centered
         width="min(460px, 92vw)"
         maskClosable={false}
@@ -1050,6 +1060,7 @@ export function SavesDialog({
       <Modal
         title="确认停服切换"
         visible={previewOpen && preview !== undefined}
+        className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc)}
         centered
         width="min(520px, 92vw)"
         maskClosable={false}

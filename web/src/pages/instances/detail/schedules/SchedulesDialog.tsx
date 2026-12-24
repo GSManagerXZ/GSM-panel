@@ -3,6 +3,10 @@ import { Button, Empty, Modal, Skeleton, Tag, Toast } from '@douyinfe/semi-ui';
 import { IconDelete, IconEdit, IconHistory, IconPlus, IconRefresh } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import { ApiError } from '../../../../api/http';
 import { messageOf } from '../../../../lib/format';
 import { createRequestId } from '../../model';
@@ -95,6 +99,7 @@ export function SchedulesDialog({
   onClose,
   onChanged,
 }: SchedulesDialogProps) {
+  const mc = useMinecraftTheme();
   const [view, setView] = useState<'list' | 'form'>('list');
   const [list, setList] = useState<ScheduleList | null>(null);
   const [loading, setLoading] = useState(false);
@@ -383,6 +388,7 @@ export function SchedulesDialog({
           </span>
         }
         visible={visible}
+        className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc, mc.active && shared.mcDetail)}
         width={780}
         style={{ maxWidth: 'calc(100vw - 24px)' }}
         bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
@@ -649,6 +655,7 @@ export function SchedulesDialog({
       <Modal
         title={deleteTarget === null ? '删除定时任务' : `删除定时任务：${deleteTarget.name}`}
         visible={deleteTarget !== null}
+        className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mc, mc.active && shared.mcDetail)}
         width={520}
         style={{ maxWidth: 'calc(100vw - 24px)' }}
         maskClosable={false}

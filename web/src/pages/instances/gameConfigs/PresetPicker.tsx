@@ -7,6 +7,10 @@ import type { ResourcePhase } from '../../../hooks/useApiResource';
 import { InlineNotice } from '../../../components/InlineNotice';
 import { DocsGuideButton } from '../../../components/docsGuide/DocsGuideButton';
 import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../components/minecraftTheme/MinecraftThemeContext';
+import {
   duplicatePresetFilePaths,
   matchesPresetQuery,
   parserLabel,
@@ -103,6 +107,7 @@ export function PresetPicker({
   const labelId = `${idPrefix}-preset-label`;
   const helpId = `${idPrefix}-preset-help`;
   const errorId = `${idPrefix}-preset-error`;
+  const mc = useMinecraftTheme();
 
   const options = useMemo<PresetOption[]>(() => {
     const list = visiblePresets(presets);
@@ -132,7 +137,11 @@ export function PresetPicker({
   const selectedMissing = value !== '' && selected === undefined;
 
   return (
-    <div className={styles.presetField} role="group" aria-labelledby={labelId}>
+    <div
+      className={joinClassNames(styles.presetField, mc.active && styles.mc)}
+      role="group"
+      aria-labelledby={labelId}
+    >
       <span
         className={styles.fieldLabelText}
         id={labelId}
@@ -146,6 +155,7 @@ export function PresetPicker({
         aria-describedby={errorText === undefined ? helpId : `${helpId} ${errorId}`}
         aria-invalid={errorText !== undefined}
         style={{ width: '100%' }}
+        dropdownClassName={mc.active ? mc.dropdownClass : undefined}
         value={value === '' ? undefined : value}
         placeholder="通用（未选择游戏预设）"
         optionList={options}

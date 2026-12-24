@@ -10,6 +10,10 @@ import {
 } from '@douyinfe/semi-ui';
 import { IconClose, IconRefresh, IconUser } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
+import {
+  joinClassNames,
+  useMinecraftTheme,
+} from '../../../../components/minecraftTheme/MinecraftThemeContext';
 import type { InstanceDetail } from '../../../../api/instances';
 import { adminApi, type UserSummary } from '../../../../api/admin';
 import { ApiError } from '../../../../api/http';
@@ -51,6 +55,7 @@ function memberIdsOf(instance: InstanceDetail): string[] {
  * 共享同一个可选到期时间与自动删除策略。只做管理员用；普通用户没有此入口。
  */
 export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDialogProps) {
+  const mc = useMinecraftTheme();
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [nextBefore, setNextBefore] = useState<number | undefined>(undefined);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -192,6 +197,7 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
     <Modal
       title="分配实例"
       visible={visible}
+      className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mcDetail)}
       width={600}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
@@ -224,6 +230,7 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
         </label>
         <Select
           id="assign-members-select"
+          dropdownClassName={mc.active ? mc.dropdownClass : undefined}
           multiple
           filter={filterAssignableOption}
           showClear
@@ -321,6 +328,7 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
           </Checkbox>
           <DatePicker
             type="dateTime"
+            dropdownClassName={mc.active ? mc.datePickerClass : undefined}
             disabled={expiryMode !== 'date'}
             value={expiry}
             placeholder="选择到期时刻"

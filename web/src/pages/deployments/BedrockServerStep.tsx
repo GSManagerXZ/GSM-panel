@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
+  Collapse,
   Input,
   InputNumber,
   Radio,
@@ -30,6 +31,7 @@ import {
 import type { InstanceNodeOptions } from '../../api/instances';
 import { messageOf } from '../../lib/format';
 import { DirectoryPicker } from '../instances/DirectoryPicker';
+import mcStyles from './minecraftTheme.module.css';
 import {
   directoryRootOf,
   directoryViewSwitchNotice,
@@ -157,6 +159,7 @@ export function BedrockServerStep({
   const [draft, setDraft] = useState<BedrockDraft>(() => defaultBedrockDraft(node.id));
   const [catalogState, setCatalogState] = useState<CatalogState>({ key: '', phase: 'idle' });
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [dirSwitchNotice, setDirSwitchNotice] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -404,6 +407,19 @@ export function BedrockServerStep({
                           (draft.acceptEula ? undefined : '请先阅读并勾选同意 Minecraft EULA');
   const formLocked = submitting || acceptedOperation !== undefined || uncertain;
   const canSubmit = submitBlockReason === undefined && !formLocked;
+  const gamemodeLabel =
+    BEDROCK_GAMEMODES.find((item) => item.value === draft.settings.gamemode)?.label ??
+    draft.settings.gamemode;
+  const difficultyLabel =
+    BEDROCK_DIFFICULTIES.find((item) => item.value === draft.settings.difficulty)?.label ??
+    draft.settings.difficulty;
+  const advancedSummary = [
+    gamemodeLabel,
+    difficultyLabel,
+    `${Number.isFinite(draft.settings.serverPort) ? draft.settings.serverPort : '?'}/${Number.isFinite(draft.settings.serverPortV6) ? draft.settings.serverPortV6 : '?'}`,
+    `${Number.isFinite(draft.settings.maxPlayers) ? draft.settings.maxPlayers : '?'} 人`,
+    draft.settings.onlineMode ? '在线验证开启' : '离线模式',
+  ].join(' · ');
 
   const patch = (next: Partial<BedrockDraft>) => {
     setDraft((previous) => ({ ...previous, ...next }));
@@ -509,6 +525,9 @@ export function BedrockServerStep({
         createRequestId,
       );
       if (built.input === undefined || built.request === undefined) {
+        if (settingsIssue !== undefined) {
+          setAdvancedOpen(true);
+        }
         setSubmitError(built.error ?? '部署参数不完整');
         return;
       }
@@ -678,55 +697,63 @@ export function BedrockServerStep({
         )
       ) : null}
 
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor="bedrock-version">
-          官方当前稳定版
-        </label>
-        <div className={styles.directoryRow}>
-          <Input
-            id="bedrock-version"
-            value={serverVersion}
-            readonly
-            disabled={formLocked || !ready}
-            className={pageStyles.mono}
-            placeholder={catalogPending ? '正在读取当前稳定版…' : '尚未读取到当前稳定版'}
-          />
-          <Button
-            icon={<IconRefresh />}
-            loading={catalogPending}
-            disabled={formLocked || !ready || catalogPending}
-            onClick={loadCatalog}
-          >
-            重新读取稳定版
-          </Button>
+      <div className={styles.mcSection}>
+        <div className={styles.mcSectionHead}>
+          <div className={styles.mcSectionTitleGroup}>
+            <span className={styles.mcSectionAccent} aria-hidden="true" />
+            <h3 className={styles.mcSectionTitle}>版本与运行方式</h3>
+          </div>
+          <span className={styles.mcSectionSub}>核实 Mojang 官方当前稳定版与实例运行方式</span>
         </div>
-        <p className={pageStyles.fieldDesc} aria-live="polite">
-          {catalogPending
-            ? '正在向目标节点读取 Mojang 官方当前稳定版；读取成功前不能提交。'
-            : trustedCatalog !== undefined
-              ? `${trustedCatalog.note.trim() === '' ? '仅提供官方当前稳定版，不提供 Preview 或历史版本。' : trustedCatalog.note.trim()} 目标平台包：${trustedCatalog.platform}。`
-              : catalogError !== undefined
-                ? '未读取到可信版本；不会沿用其他节点或上一次的版本。'
-                : '环境检测就绪后才能读取当前稳定版；只提交同一节点本次返回的稳定版。'}
-        </p>
-        {catalogError === undefined ? null : (
-          <InlineNotice
-            type="warning"
-            title="读取 Bedrock 当前稳定版失败"
-            description={`${catalogError}；未读取成功前不能提交，可点击「重新读取稳定版」重试。`}
-          />
-        )}
-      </div>
 
-      <div className={styles.mcInstanceBox}>
-        <h3 className={styles.mcSubsectionTitle}>运行方式与镜像</h3>
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor="bedrock-version">
+            官方当前稳定版
+          </label>
+          <div className={styles.directoryRow}>
+            <Input
+              id="bedrock-version"
+              value={serverVersion}
+              readonly
+              disabled={formLocked || !ready}
+              className={pageStyles.mono}
+              placeholder={catalogPending ? '正在读取当前稳定版…' : '尚未读取到当前稳定版'}
+            />
+            <Button
+              icon={<IconRefresh />}
+              loading={catalogPending}
+              disabled={formLocked || !ready || catalogPending}
+              onClick={loadCatalog}
+            >
+              重新读取稳定版
+            </Button>
+          </div>
+          <p className={pageStyles.fieldDesc} aria-live="polite">
+            {catalogPending
+              ? '正在向目标节点读取 Mojang 官方当前稳定版；读取成功前不能提交。'
+              : trustedCatalog !== undefined
+                ? `${trustedCatalog.note.trim() === '' ? '仅提供官方当前稳定版，不提供 Preview 或历史版本。' : trustedCatalog.note.trim()} 目标平台包：${trustedCatalog.platform}。`
+                : catalogError !== undefined
+                  ? '未读取到可信版本；不会沿用其他节点或上一次的版本。'
+                  : '环境检测就绪后才能读取当前稳定版；只提交同一节点本次返回的稳定版。'}
+          </p>
+          {catalogError === undefined ? null : (
+            <InlineNotice
+              type="warning"
+              title="读取 Bedrock 当前稳定版失败"
+              description={`${catalogError}；未读取成功前不能提交，可点击「重新读取稳定版」重试。`}
+            />
+          )}
+        </div>
+
+        <div className={styles.mcSectionDivider} />
+
         <div className={styles.field}>
           <span className={styles.fieldLabel} id="bedrock-mode-label">
             实例运行方式
           </span>
           <RadioGroup
             type="button"
-            buttonSize="small"
             value={draft.mode}
             aria-labelledby="bedrock-mode-label"
             disabled={formLocked || !ready}
@@ -876,386 +903,432 @@ export function BedrockServerStep({
         ) : null}
       </div>
 
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor="bedrock-name">
-          实例名称
-        </label>
-        <Input
-          id="bedrock-name"
-          value={draft.instanceName}
-          disabled={formLocked}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={64}
-          validateStatus={nameIssue !== undefined ? 'error' : 'default'}
-          aria-invalid={nameIssue !== undefined}
-          onChange={(value: string) => patch({ instanceName: value })}
-        />
-        <p className={pageStyles.fieldDesc}>
-          非空且不超过 64 个 UTF-8 字节（当前{' '}
-          <span className={pageStyles.mono}>{utf8ByteLength(draft.instanceName.trim())}</span>/64）；
-          部署成功后实例保持停止，需手动启动。
-        </p>
-        {fieldError(nameIssue)}
-      </div>
+      <div className={styles.mcSection}>
+        <div className={styles.mcSectionHead}>
+          <div className={styles.mcSectionTitleGroup}>
+            <span className={styles.mcSectionAccent} aria-hidden="true" />
+            <h3 className={styles.mcSectionTitle}>实例与部署目录</h3>
+          </div>
+          <span className={styles.mcSectionSub}>填写实例名称与独立空目录</span>
+        </div>
 
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor="bedrock-directory">
-          {draft.directoryView === 'file'
-            ? '部署目录（授权根内路径）'
-            : windows
-              ? '部署目录（Windows 宿主绝对路径）'
-              : '部署目录（节点宿主绝对路径）'}
-        </label>
-        {directoryRoot === undefined ? null : (
-          <RadioGroup
-            type="button"
-            buttonSize="small"
-            value={draft.directoryView}
-            aria-label="部署目录路径类型"
-            disabled={formLocked}
-            onChange={(event) =>
-              changeDirectoryView(String(event.target.value) === 'file' ? 'file' : 'host')
-            }
-          >
-            <Radio value="file">授权根内（/）</Radio>
-            <Radio value="host">宿主绝对路径（高级）</Radio>
-          </RadioGroup>
-        )}
-        <div className={styles.directoryRow}>
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor="bedrock-name">
+            实例名称
+          </label>
           <Input
-            id="bedrock-directory"
-            value={draft.directory}
+            id="bedrock-name"
+            value={draft.instanceName}
             disabled={formLocked}
             autoComplete="off"
             spellCheck={false}
-            className={pageStyles.mono}
-            placeholder={
-              draft.directoryView === 'file'
-                ? '/bedrock'
-                : windows
-                  ? 'D:\\GSM\\bedrock'
-                  : '/srv/gsm/bedrock'
-            }
-            validateStatus={showDirectoryIssue && directoryIssue !== undefined ? 'error' : 'default'}
-            aria-invalid={showDirectoryIssue && directoryIssue !== undefined}
-            onChange={(value: string) => {
-              dirDirtyRef.current = true;
-              setDirSwitchNotice(null);
-              patch({ directory: value });
-            }}
+            maxLength={64}
+            validateStatus={nameIssue !== undefined ? 'error' : 'default'}
+            aria-invalid={nameIssue !== undefined}
+            onChange={(value: string) => patch({ instanceName: value })}
           />
-          <Button
-            icon={<IconFolderOpen />}
-            disabled={formLocked}
-            onClick={() => setPickerOpen(true)}
-          >
-            {directoryRoot === undefined ? '浏览节点已有目录' : '浏览授权根目录'}
-          </Button>
+          <p className={pageStyles.fieldDesc}>
+            非空且不超过 64 个 UTF-8 字节（当前{' '}
+            <span className={pageStyles.mono}>{utf8ByteLength(draft.instanceName.trim())}</span>/64）；
+            部署成功后实例保持停止，需手动启动。
+          </p>
+          {fieldError(nameIssue)}
         </div>
-        <p className={pageStyles.fieldDesc}>
-          {draft.directoryView === 'file'
-            ? '以 / 为授权根起点；手填或目录选择都会提交 directoryView=file 与授权代次，由面板解析为真实宿主目录。'
-            : '直接使用节点宿主绝对路径，不经过文件授权；授权根外的合法目录仍可填写。'}
-          请使用新建或空的独立目录；已有文件会被节点拒绝，不会覆盖或迁移。
-        </p>
-        {resolvedHostHint === undefined ? null : (
-          <p className={pageStyles.fieldDesc}>
-            预计解析为宿主目录：
-            <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{resolvedHostHint}</span>
-            （提交时再次核实）
-          </p>
-        )}
-        {directoryRoot !== undefined && draft.directoryView === 'file' && draft.directory === '' ? (
-          <p className={pageStyles.fieldDesc}>
-            节点没有返回授权根内建议路径；请浏览授权根或手填 / 路径，或改用宿主绝对路径。
-          </p>
-        ) : null}
-        {showDirectoryIssue ? fieldError(directoryIssue) : null}
-        {generationStale ? (
-          <InlineNotice
-            type="warning"
-            title="文件授权代次已变化"
-            description="当前 / 路径来自旧代次，不能继续提交。请重新检测节点并重新选择目录，或改用宿主绝对路径。"
-          />
-        ) : null}
-        {optionsPhase === 'error' ? (
-          <InlineNotice
-            type="warning"
-            title="读取节点目录选项失败"
-            description="无法核实当前目录授权代次；授权根内路径不能提交，请重新检测节点，或改用并手填宿主绝对路径。"
-          />
-        ) : null}
-        {hostPathMisplaced ? (
-          <InlineNotice
-            type="warning"
-            title="路径类型可能不匹配"
-            description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径；否则它会按 / 视图解析。"
-          />
-        ) : null}
-        {dirSwitchNotice === null ? null : (
-          <InlineNotice type="info" description={dirSwitchNotice} onClose={() => setDirSwitchNotice(null)} />
-        )}
-      </div>
 
-      <div className={styles.mcInstanceBox}>
-        <h3 className={styles.mcSubsectionTitle}>Bedrock 服务端设置</h3>
-        <p className={pageStyles.fieldDesc}>{BEDROCK_SETTINGS_NOTICE}</p>
-
-        <div className={styles.mcFieldRow}>
-          <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="bedrock-server-name">
-              服务器名称
+        <div className={styles.field}>
+          <div className={styles.mcFieldHeader}>
+            <label className={styles.fieldLabel} htmlFor="bedrock-directory">
+              {draft.directoryView === 'file'
+                ? '部署目录（授权根内路径）'
+                : windows
+                  ? '部署目录（Windows 宿主绝对路径）'
+                  : '部署目录（节点宿主绝对路径）'}
             </label>
-            <Input
-              id="bedrock-server-name"
-              value={draft.settings.serverName}
-              disabled={formLocked}
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={64}
-              validateStatus={settingErrors.serverName === undefined ? 'default' : 'error'}
-              aria-invalid={settingErrors.serverName !== undefined}
-              onChange={(value: string) => patchSettings({ serverName: value })}
-            />
-            <p className={pageStyles.fieldDesc}>
-              显示在服务器列表中的名称，最多 64 个 UTF-8 字节（当前{' '}
-              <span className={pageStyles.mono}>{utf8ByteLength(draft.settings.serverName)}</span>/64），
-              不能包含分号或控制字符。
-            </p>
-            {fieldError(settingErrors.serverName)}
+            {directoryRoot === undefined ? null : (
+              <RadioGroup
+                type="button"
+                buttonSize="small"
+                value={draft.directoryView}
+                aria-label="部署目录路径类型"
+                disabled={formLocked}
+                onChange={(event) =>
+                  changeDirectoryView(String(event.target.value) === 'file' ? 'file' : 'host')
+                }
+              >
+                <Radio value="file">授权根内（/）</Radio>
+                <Radio value="host">宿主绝对路径（高级）</Radio>
+              </RadioGroup>
+            )}
           </div>
-
-          <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="bedrock-level-name">
-              世界名称
-            </label>
+          <div className={styles.directoryRow}>
             <Input
-              id="bedrock-level-name"
-              value={draft.settings.levelName}
+              id="bedrock-directory"
+              value={draft.directory}
               disabled={formLocked}
               autoComplete="off"
               spellCheck={false}
               className={pageStyles.mono}
-              maxLength={64}
-              validateStatus={settingErrors.levelName === undefined ? 'default' : 'error'}
-              aria-invalid={settingErrors.levelName !== undefined}
-              onChange={(value: string) => patchSettings({ levelName: value })}
+              placeholder={
+                draft.directoryView === 'file'
+                  ? '/bedrock'
+                  : windows
+                    ? 'D:\\GSM\\bedrock'
+                    : '/srv/gsm/bedrock'
+              }
+              validateStatus={showDirectoryIssue && directoryIssue !== undefined ? 'error' : 'default'}
+              aria-invalid={showDirectoryIssue && directoryIssue !== undefined}
+              onChange={(value: string) => {
+                dirDirtyRef.current = true;
+                setDirSwitchNotice(null);
+                patch({ directory: value });
+              }}
             />
+            <Button
+              icon={<IconFolderOpen />}
+              disabled={formLocked}
+              onClick={() => setPickerOpen(true)}
+            >
+              {directoryRoot === undefined ? '浏览节点已有目录' : '浏览授权根目录'}
+            </Button>
+          </div>
+          <p className={pageStyles.fieldDesc}>
+            {draft.directoryView === 'file'
+              ? '以 / 为授权根起点；手填或目录选择都会提交 directoryView=file 与授权代次，由面板解析为真实宿主目录。'
+              : '直接使用节点宿主绝对路径，不经过文件授权；授权根外的合法目录仍可填写。'}
+            请使用新建或空的独立目录；已有文件会被节点拒绝，不会覆盖或迁移。
+          </p>
+          {resolvedHostHint === undefined ? null : (
             <p className={pageStyles.fieldDesc}>
-              1–64 个字母、数字、空格或 . _ -，不能是 . 或 ..；用于世界目录名。
+              预计解析为宿主目录：
+              <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{resolvedHostHint}</span>
+              （提交时再次核实）
             </p>
-            {fieldError(settingErrors.levelName)}
-          </div>
-        </div>
-
-        <div className={styles.mcFieldRow}>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="bedrock-gamemode-label">
-              游戏模式
-            </span>
-            <Select
-              aria-labelledby="bedrock-gamemode-label"
-              style={{ width: '100%' }}
-              value={draft.settings.gamemode}
-              optionList={BEDROCK_GAMEMODES.map((item) => ({ value: item.value, label: item.label }))}
-              disabled={formLocked}
-              showClear={false}
-              validateStatus={settingErrors.gamemode === undefined ? 'default' : 'error'}
-              onChange={(next) =>
-                patchSettings({
-                  gamemode: textValue(next) as MinecraftBedrockSettings['gamemode'],
-                })
-              }
+          )}
+          {directoryRoot !== undefined && draft.directoryView === 'file' && draft.directory === '' ? (
+            <p className={pageStyles.fieldDesc}>
+              节点没有返回授权根内建议路径；请浏览授权根或手填 / 路径，或改用宿主绝对路径。
+            </p>
+          ) : null}
+          {showDirectoryIssue ? fieldError(directoryIssue) : null}
+          {generationStale ? (
+            <InlineNotice
+              type="warning"
+              title="文件授权代次已变化"
+              description="当前 / 路径来自旧代次，不能继续提交。请重新检测节点并重新选择目录，或改用宿主绝对路径。"
             />
-            {fieldError(settingErrors.gamemode)}
-          </div>
-
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="bedrock-difficulty-label">
-              游戏难度
-            </span>
-            <Select
-              aria-labelledby="bedrock-difficulty-label"
-              style={{ width: '100%' }}
-              value={draft.settings.difficulty}
-              optionList={BEDROCK_DIFFICULTIES.map((item) => ({ value: item.value, label: item.label }))}
-              disabled={formLocked}
-              showClear={false}
-              validateStatus={settingErrors.difficulty === undefined ? 'default' : 'error'}
-              onChange={(next) =>
-                patchSettings({
-                  difficulty: textValue(next) as MinecraftBedrockSettings['difficulty'],
-                })
-              }
+          ) : null}
+          {optionsPhase === 'error' ? (
+            <InlineNotice
+              type="warning"
+              title="读取节点目录选项失败"
+              description="无法核实当前目录授权代次；授权根内路径不能提交，请重新检测节点，或改用并手填宿主绝对路径。"
             />
-            {fieldError(settingErrors.difficulty)}
-          </div>
-
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="bedrock-transport-label">
-              传输协议
-            </span>
-            <Select
-              aria-labelledby="bedrock-transport-label"
-              style={{ width: '100%' }}
-              value={draft.settings.transport}
-              optionList={BEDROCK_TRANSPORTS.map((item) => ({ value: item.value, label: item.label }))}
-              disabled={formLocked}
-              showClear={false}
-              validateStatus={settingErrors.transport === undefined ? 'default' : 'error'}
-              onChange={(next) =>
-                patchSettings({
-                  transport: textValue(next) as MinecraftBedrockSettings['transport'],
-                })
-              }
+          ) : null}
+          {hostPathMisplaced ? (
+            <InlineNotice
+              type="warning"
+              title="路径类型可能不匹配"
+              description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径；否则它会按 / 视图解析。"
             />
-            <p className={pageStyles.fieldDesc}>默认 NetherNet；仅在明确需要时切换为 RakNet。</p>
-            {fieldError(settingErrors.transport)}
-          </div>
-        </div>
-
-        <div className={styles.mcFieldRow}>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="bedrock-port-label">
-              IPv4 端口（server-port）
-            </span>
-            <InputNumber
-              aria-labelledby="bedrock-port-label"
-              style={{ width: '100%' }}
-              min={1}
-              max={65535}
-              precision={0}
-              hideButtons
-              disabled={formLocked}
-              value={draft.settings.serverPort}
-              validateStatus={settingErrors.serverPort === undefined ? 'default' : 'error'}
-              onChange={(value) =>
-                patchSettings({ serverPort: typeof value === 'number' ? value : Number.NaN })
-              }
-            />
-            <p className={pageStyles.fieldDesc}>1–65535 的整数，默认 19132。</p>
-            {fieldError(settingErrors.serverPort)}
-          </div>
-
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="bedrock-port-v6-label">
-              IPv6 端口（server-port-v6）
-            </span>
-            <InputNumber
-              aria-labelledby="bedrock-port-v6-label"
-              style={{ width: '100%' }}
-              min={1}
-              max={65535}
-              precision={0}
-              hideButtons
-              disabled={formLocked}
-              value={draft.settings.serverPortV6}
-              validateStatus={settingErrors.serverPortV6 === undefined ? 'default' : 'error'}
-              onChange={(value) =>
-                patchSettings({ serverPortV6: typeof value === 'number' ? value : Number.NaN })
-              }
-            />
-            <p className={pageStyles.fieldDesc}>1–65535 的整数，默认 19133。</p>
-            {fieldError(settingErrors.serverPortV6)}
-          </div>
-
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="bedrock-players-label">
-              最大玩家数
-            </span>
-            <InputNumber
-              aria-labelledby="bedrock-players-label"
-              style={{ width: '100%' }}
-              min={1}
-              max={1000}
-              precision={0}
-              hideButtons
-              disabled={formLocked}
-              value={draft.settings.maxPlayers}
-              validateStatus={settingErrors.maxPlayers === undefined ? 'default' : 'error'}
-              onChange={(value) =>
-                patchSettings({ maxPlayers: typeof value === 'number' ? value : Number.NaN })
-              }
-            />
-            <p className={pageStyles.fieldDesc}>1–1000 的整数，默认 10。</p>
-            {fieldError(settingErrors.maxPlayers)}
-          </div>
-        </div>
-
-        <div className={styles.mcFieldRow}>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="bedrock-online-mode-label">
-              在线账号验证（online-mode）
-            </span>
-            <RadioGroup
-              type="button"
-              buttonSize="small"
-              value={draft.settings.onlineMode ? 'on' : 'off'}
-              aria-labelledby="bedrock-online-mode-label"
-              disabled={formLocked}
-              onChange={(event) => patchSettings({ onlineMode: String(event.target.value) === 'on' })}
-            >
-              <Radio value="on">开启</Radio>
-              <Radio value="off">关闭</Radio>
-            </RadioGroup>
-            <p className={pageStyles.fieldDesc}>默认开启；关闭后允许未经验证账号的玩家连接。</p>
-          </div>
-
-          <div className={styles.field}>
-            <Checkbox
-              checked={draft.settings.allowCheats}
-              disabled={formLocked}
-              onChange={(event) => patchSettings({ allowCheats: event.target.checked === true })}
-            >
-              允许作弊（allow-cheats）
-            </Checkbox>
-            <p className={pageStyles.fieldDesc}>允许游戏内使用作弊命令；默认关闭。</p>
-          </div>
-
-          <div className={styles.field}>
-            <Checkbox
-              checked={draft.settings.allowList}
-              disabled={formLocked}
-              onChange={(event) => patchSettings({ allowList: event.target.checked === true })}
-            >
-              启用允许列表（allow-list）
-            </Checkbox>
-            <p className={pageStyles.fieldDesc}>仅允许白名单中的玩家加入；默认关闭，部署后可在实例文件中维护名单。</p>
-          </div>
-
-          <div className={styles.field}>
-            <Checkbox
-              checked={draft.settings.enableLanVisibility}
-              disabled={formLocked}
-              onChange={(event) =>
-                patchSettings({ enableLanVisibility: event.target.checked === true })
-              }
-            >
-              在局域网中显示（enable-lan-visibility）
-            </Checkbox>
-            <p className={pageStyles.fieldDesc}>允许局域网内发现该服务器；默认关闭。</p>
-          </div>
+          ) : null}
+          {dirSwitchNotice === null ? null : (
+            <InlineNotice type="info" description={dirSwitchNotice} onClose={() => setDirSwitchNotice(null)} />
+          )}
         </div>
       </div>
 
+      <Collapse
+        keepDOM
+        className={styles.mcAdvancedCollapse}
+        activeKey={advancedOpen ? ['advanced'] : []}
+        onChange={(keys) => {
+          const list = Array.isArray(keys) ? keys : keys === undefined ? [] : [keys];
+          setAdvancedOpen(list.includes('advanced'));
+        }}
+      >
+        <Collapse.Panel
+          itemKey="advanced"
+          header={
+            <div className={styles.mcAdvancedHead}>
+              <div className={styles.mcAdvancedTitleRow}>
+                <span className={styles.mcSectionAccent} aria-hidden="true" />
+                <span className={styles.mcAdvancedTitle}>高级设置</span>
+                <Tag size="small" type="light" color="grey">
+                  选填 · Bedrock 服务端设置
+                </Tag>
+                {settingsIssue !== undefined ? (
+                  <Tag size="small" type="solid" color="red">
+                    有项待修正
+                  </Tag>
+                ) : null}
+              </div>
+              <span className={styles.mcAdvancedMeta}>{advancedSummary}</span>
+            </div>
+          }
+        >
+          <div className={styles.mcAdvancedStack}>
+            <p className={pageStyles.fieldDesc}>{BEDROCK_SETTINGS_NOTICE}</p>
+
+            <div className={styles.mcFieldRow2}>
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="bedrock-server-name">
+                  服务器名称
+                </label>
+                <Input
+                  id="bedrock-server-name"
+                  value={draft.settings.serverName}
+                  disabled={formLocked}
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={64}
+                  validateStatus={settingErrors.serverName === undefined ? 'default' : 'error'}
+                  aria-invalid={settingErrors.serverName !== undefined}
+                  onChange={(value: string) => patchSettings({ serverName: value })}
+                />
+                <p className={pageStyles.fieldDesc}>
+                  显示在服务器列表中的名称，最多 64 个 UTF-8 字节（当前{' '}
+                  <span className={pageStyles.mono}>{utf8ByteLength(draft.settings.serverName)}</span>/64），
+                  不能包含分号或控制字符。
+                </p>
+                {fieldError(settingErrors.serverName)}
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.fieldLabel} htmlFor="bedrock-level-name">
+                  世界名称
+                </label>
+                <Input
+                  id="bedrock-level-name"
+                  value={draft.settings.levelName}
+                  disabled={formLocked}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={pageStyles.mono}
+                  maxLength={64}
+                  validateStatus={settingErrors.levelName === undefined ? 'default' : 'error'}
+                  aria-invalid={settingErrors.levelName !== undefined}
+                  onChange={(value: string) => patchSettings({ levelName: value })}
+                />
+                <p className={pageStyles.fieldDesc}>
+                  1–64 个字母、数字、空格或 . _ -，不能是 . 或 ..；用于世界目录名。
+                </p>
+                {fieldError(settingErrors.levelName)}
+              </div>
+            </div>
+
+            <div className={styles.mcFieldRow3}>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="bedrock-gamemode-label">
+                  游戏模式
+                </span>
+                <Select
+                  aria-labelledby="bedrock-gamemode-label"
+                  dropdownClassName={mcStyles.mcDropdown}
+                  style={{ width: '100%' }}
+                  value={draft.settings.gamemode}
+                  optionList={BEDROCK_GAMEMODES.map((item) => ({ value: item.value, label: item.label }))}
+                  disabled={formLocked}
+                  showClear={false}
+                  validateStatus={settingErrors.gamemode === undefined ? 'default' : 'error'}
+                  onChange={(next) =>
+                    patchSettings({
+                      gamemode: textValue(next) as MinecraftBedrockSettings['gamemode'],
+                    })
+                  }
+                />
+                {fieldError(settingErrors.gamemode)}
+              </div>
+
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="bedrock-difficulty-label">
+                  游戏难度
+                </span>
+                <Select
+                  aria-labelledby="bedrock-difficulty-label"
+                  dropdownClassName={mcStyles.mcDropdown}
+                  style={{ width: '100%' }}
+                  value={draft.settings.difficulty}
+                  optionList={BEDROCK_DIFFICULTIES.map((item) => ({ value: item.value, label: item.label }))}
+                  disabled={formLocked}
+                  showClear={false}
+                  validateStatus={settingErrors.difficulty === undefined ? 'default' : 'error'}
+                  onChange={(next) =>
+                    patchSettings({
+                      difficulty: textValue(next) as MinecraftBedrockSettings['difficulty'],
+                    })
+                  }
+                />
+                {fieldError(settingErrors.difficulty)}
+              </div>
+
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="bedrock-transport-label">
+                  传输协议
+                </span>
+                <Select
+                  aria-labelledby="bedrock-transport-label"
+                  dropdownClassName={mcStyles.mcDropdown}
+                  style={{ width: '100%' }}
+                  value={draft.settings.transport}
+                  optionList={BEDROCK_TRANSPORTS.map((item) => ({ value: item.value, label: item.label }))}
+                  disabled={formLocked}
+                  showClear={false}
+                  validateStatus={settingErrors.transport === undefined ? 'default' : 'error'}
+                  onChange={(next) =>
+                    patchSettings({
+                      transport: textValue(next) as MinecraftBedrockSettings['transport'],
+                    })
+                  }
+                />
+                <p className={pageStyles.fieldDesc}>默认 NetherNet；仅在明确需要时切换为 RakNet。</p>
+                {fieldError(settingErrors.transport)}
+              </div>
+            </div>
+
+            <div className={styles.mcFieldRow3}>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="bedrock-port-label">
+                  IPv4 端口（server-port）
+                </span>
+                <InputNumber
+                  aria-labelledby="bedrock-port-label"
+                  style={{ width: '100%' }}
+                  min={1}
+                  max={65535}
+                  precision={0}
+                  hideButtons
+                  disabled={formLocked}
+                  value={draft.settings.serverPort}
+                  validateStatus={settingErrors.serverPort === undefined ? 'default' : 'error'}
+                  onChange={(value) =>
+                    patchSettings({ serverPort: typeof value === 'number' ? value : Number.NaN })
+                  }
+                />
+                <p className={pageStyles.fieldDesc}>1–65535 的整数，默认 19132。</p>
+                {fieldError(settingErrors.serverPort)}
+              </div>
+
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="bedrock-port-v6-label">
+                  IPv6 端口（server-port-v6）
+                </span>
+                <InputNumber
+                  aria-labelledby="bedrock-port-v6-label"
+                  style={{ width: '100%' }}
+                  min={1}
+                  max={65535}
+                  precision={0}
+                  hideButtons
+                  disabled={formLocked}
+                  value={draft.settings.serverPortV6}
+                  validateStatus={settingErrors.serverPortV6 === undefined ? 'default' : 'error'}
+                  onChange={(value) =>
+                    patchSettings({ serverPortV6: typeof value === 'number' ? value : Number.NaN })
+                  }
+                />
+                <p className={pageStyles.fieldDesc}>1–65535 的整数，默认 19133。</p>
+                {fieldError(settingErrors.serverPortV6)}
+              </div>
+
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="bedrock-players-label">
+                  最大玩家数
+                </span>
+                <InputNumber
+                  aria-labelledby="bedrock-players-label"
+                  style={{ width: '100%' }}
+                  min={1}
+                  max={1000}
+                  precision={0}
+                  hideButtons
+                  disabled={formLocked}
+                  value={draft.settings.maxPlayers}
+                  validateStatus={settingErrors.maxPlayers === undefined ? 'default' : 'error'}
+                  onChange={(value) =>
+                    patchSettings({ maxPlayers: typeof value === 'number' ? value : Number.NaN })
+                  }
+                />
+                <p className={pageStyles.fieldDesc}>1–1000 的整数，默认 10。</p>
+                {fieldError(settingErrors.maxPlayers)}
+              </div>
+            </div>
+
+            <div className={styles.field}>
+              <span className={styles.fieldLabel} id="bedrock-online-mode-label">
+                在线账号验证（online-mode）
+              </span>
+              <RadioGroup
+                type="button"
+                value={draft.settings.onlineMode ? 'on' : 'off'}
+                aria-labelledby="bedrock-online-mode-label"
+                disabled={formLocked}
+                onChange={(event) => patchSettings({ onlineMode: String(event.target.value) === 'on' })}
+              >
+                <Radio value="on">开启</Radio>
+                <Radio value="off">关闭</Radio>
+              </RadioGroup>
+              <p className={pageStyles.fieldDesc}>默认开启；关闭后允许未经验证账号的玩家连接。</p>
+            </div>
+
+            <div className={styles.mcCheckGrid}>
+              <div className={styles.mcCheckCard}>
+                <Checkbox
+                  checked={draft.settings.allowCheats}
+                  disabled={formLocked}
+                  onChange={(event) => patchSettings({ allowCheats: event.target.checked === true })}
+                >
+                  允许作弊（allow-cheats）
+                </Checkbox>
+                <p className={pageStyles.fieldDesc}>允许游戏内使用作弊命令；默认关闭。</p>
+              </div>
+
+              <div className={styles.mcCheckCard}>
+                <Checkbox
+                  checked={draft.settings.allowList}
+                  disabled={formLocked}
+                  onChange={(event) => patchSettings({ allowList: event.target.checked === true })}
+                >
+                  启用允许列表（allow-list）
+                </Checkbox>
+                <p className={pageStyles.fieldDesc}>仅允许白名单中的玩家加入；默认关闭，部署后可在实例文件中维护名单。</p>
+              </div>
+
+              <div className={styles.mcCheckCard}>
+                <Checkbox
+                  checked={draft.settings.enableLanVisibility}
+                  disabled={formLocked}
+                  onChange={(event) =>
+                    patchSettings({ enableLanVisibility: event.target.checked === true })
+                  }
+                >
+                  在局域网中显示（enable-lan-visibility）
+                </Checkbox>
+                <p className={pageStyles.fieldDesc}>允许局域网内发现该服务器；默认关闭。</p>
+              </div>
+            </div>
+          </div>
+        </Collapse.Panel>
+      </Collapse>
+
       <div className={styles.mcEula}>
-        <Checkbox
-          checked={draft.acceptEula}
-          disabled={formLocked}
-          onChange={(event) => patch({ acceptEula: event.target.checked === true })}
-        >
-          我已阅读并同意 Minecraft 最终用户许可协议（EULA）
-        </Checkbox>
-        <a
-          className={styles.attributionLink}
-          href={eulaUrl}
-          target="_blank"
-          rel="noreferrer noopener"
-        >
-          <span>查看官方 EULA 原文</span>
-          <IconExternalOpen size="small" aria-hidden="true" />
-        </a>
+        <div className={styles.mcEulaHead}>
+          <Checkbox
+            checked={draft.acceptEula}
+            disabled={formLocked}
+            onChange={(event) => patch({ acceptEula: event.target.checked === true })}
+          >
+            我已阅读并同意 Minecraft 最终用户许可协议（EULA）
+          </Checkbox>
+          <a
+            className={styles.mcEulaLink}
+            href={eulaUrl}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            <span>查看官方 EULA 原文</span>
+            <IconExternalOpen size="small" aria-hidden="true" />
+          </a>
+        </div>
         <p className={pageStyles.fieldDesc}>
           默认未勾选；只有你明确勾选后才会提交部署，面板不会代你同意。
         </p>
@@ -1328,6 +1401,7 @@ export function BedrockServerStep({
       </div>
 
       <DirectoryPicker
+        modalClassName={mcStyles.mcModal}
         visible={pickerOpen}
         nodeId={node.id}
         nodeName={node.name}

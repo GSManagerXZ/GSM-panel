@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
+	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
 
@@ -231,5 +232,48 @@ func TestFetchSteamManifestOfficialURLAndLimits(t *testing.T) {
 		if tc.want == "" && (err != nil || !bytes.Equal(got, tc.body)) || tc.want != "" && (!errors.Is(err, ErrSteamCatalogDownload) || !strings.Contains(err.Error(), tc.want)) || calls != 1 {
 			t.Fatal(tc.code, tc.want, len(got), err, calls)
 		}
+	}
+}
+
+func TestSteamMarketImageURLResolution(t *testing.T) {
+	s, _, _, _ := steamFixture(t)
+	dir := t.TempDir()
+	if err := s.ConfigureSteamCatalog(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	// 内置清单应为管理员和普通用户统一返回幻兽帕鲁封面图地址
+	palRecord := Record{
+		ID:             "inst-pal",
+		NodeID:         "node-1",
+		Name:           "幻兽帕鲁服",
+		Mode:           "docker",
+		MarketGameID:   "steam:palworld",
+		MarketGameName: "幻兽帕鲁",
+	}
+	adminView := s.catalogView(palRecord, true, nil, instancewire.Caps{})
+	userView := s.catalogView(palRecord, false, nil, instancewire.Caps{})
+	if !strings.Contains(adminView.MarketGameImageURL, "/steam/apps/1623730/") {
+		t.Fatalf("管理员视图缺少幻兽帕鲁封面图：%q", adminView.MarketGameImageURL)
+	}
+	if userView.MarketGameImageURL != adminView.MarketGameImageURL {
+		t.Fatalf("普通用户视图应展示同一游戏封面图：admin=%q user=%q", adminView.MarketGameImageURL, userView.MarketGameImageURL)
+	}
+
+	// 通用实例不返回市场游戏封面图
+	plainView := s.catalogView(Record{ID: "inst-plain", NodeID: "node-1", Name: "通用服", Mode: "pty"}, true, nil, instancewire.Caps{})
+	if plainView.MarketGameImageURL != "" {
+		t.Fatalf("非 Steam 实例不应填充市场封面图：%q", plainView.MarketGameImageURL)
+	}
+
+	// 写入本地清单更新封面图后，缓存应随文件变更刷新
+	customCover := "https://example.test/covers/palworld-custom.jpg"
+	customManifest := `{"source":{"formatVersion":1,"recordCount":1},"games":[{"key":"palworld","name":"幻兽帕鲁","appId":"2394010","storeAppId":"1623730","imageUrl":"` + customCover + `","anonymous":true,"system":["linux"],"ports":[],"launchPresets":{"linux":{"program":"./PalServer.sh","args":[],"processType":"docker","architectures":["amd64"]}}}]}`
+	if err := os.WriteFile(filepath.Join(dir, market.Filename), []byte(customManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	updatedView := s.catalogView(palRecord, false, nil, instancewire.Caps{})
+	if updatedView.MarketGameImageURL != customCover {
+		t.Fatalf("本地清单更新后未刷新封面图缓存：got=%q want=%q", updatedView.MarketGameImageURL, customCover)
 	}
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Checkbox,
+  Collapse,
   Input,
   InputNumber,
   Radio,
@@ -32,6 +33,8 @@ import { messageOf } from '../../lib/format';
 import { DirectoryPicker } from '../instances/DirectoryPicker';
 import { InstanceConfigFields } from '../instances/InstanceConfigFields';
 import { PortPreview } from '../instances/PortPreview';
+import { MinecraftCoreIcon } from './MinecraftCoreIcons';
+import mcStyles from './minecraftTheme.module.css';
 import { featuresForMode } from '../instances/model';
 import {
   directoryRootOf,
@@ -169,6 +172,7 @@ export function MinecraftServerStep({
   const [versionList, setVersionList] = useState<VersionListState>({ key: '', phase: 'idle' });
   const [versionDetail, setVersionDetail] = useState<VersionDetailState>({ key: '', phase: 'idle' });
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [dirSwitchNotice, setDirSwitchNotice] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -339,6 +343,12 @@ export function MinecraftServerStep({
   const nameIssue = validateMinecraftName(draft.instanceName);
   const memoryIssue = validateMinecraftMemory(draft.memoryMinMb, draft.memoryMaxMb);
   const serverIssue = validateMinecraftServer(draft.server);
+  const advancedSummary = [
+    `端口 ${Number.isFinite(draft.server.port) ? draft.server.port : '未填'}`,
+    `${Number.isFinite(draft.server.maxPlayers) ? draft.server.maxPlayers : '?'} 人`,
+    draft.server.onlineMode ? '在线验证开启' : '离线模式',
+    draft.commandCustom ? '自定义启动命令' : '推荐启动命令',
+  ].join(' · ');
   const buildIssue = validateMinecraftBuild(core, draft.build);
   const directoryIssue = validateMinecraftDirectory(draft.directory, draft.directoryView, platform);
   const generationStale = deploymentGenerationStale(
@@ -389,6 +399,10 @@ export function MinecraftServerStep({
   };
   const instanceErrors = mode === undefined ? {} : minecraftInstanceFieldErrors(instanceCheckInput);
   const instanceError = minecraftFirstFieldError(instanceErrors);
+  const hasAdvancedIssue =
+    serverIssue !== undefined ||
+    instanceError !== undefined ||
+    instanceErrors.startCommand !== undefined;
   /** 端口预览只读模拟：镜像与命令按本次草稿合成，不占用端口也不发任务 */
   const dockerPreviewConfig: InstanceConfig | undefined =
     runtimeDraft.config.mode === 'docker'
@@ -479,7 +493,13 @@ export function MinecraftServerStep({
         return;
       }
       if (instanceError !== undefined) {
+        setAdvancedOpen(true);
         setSubmitError(instanceError);
+        return;
+      }
+      if (serverIssue !== undefined) {
+        setAdvancedOpen(true);
+        setSubmitError(serverIssue);
         return;
       }
       const built = buildMinecraftInput({
@@ -681,637 +701,707 @@ export function MinecraftServerStep({
         />
       ) : null}
 
-      <div className={styles.field}>
-        <span className={styles.fieldLabel} id="mc-core-label">
-          服务端核心
-        </span>
-        <div className={styles.typeGrid} role="radiogroup" aria-labelledby="mc-core-label">
-          {MINECRAFT_CORES.map((item) => {
-            const selected = item.id === core;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                className={`${styles.choiceCard} ${selected ? styles.choiceCardSelected : ''}`}
-                disabled={submitting}
-                onClick={() => selectCore(item.id)}
-              >
-                <div className={styles.typeCardBody}>
-                  <div className={styles.choiceHead}>
-                    <span className={styles.choiceTitle}>{item.label}</span>
-                    {selected ? (
-                      <span className={styles.selectedPill}>
-                        <IconTickCircle size="small" aria-hidden="true" />
-                        <span>已选择</span>
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className={styles.choiceDesc}>{item.summary}</p>
-                  <div className={styles.featureChips}>
-                    <span className={styles.featureChip}>{item.buildHint}</span>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className={styles.mcFieldRow}>
-        <div className={styles.field}>
-          <span className={styles.fieldLabel} id="mc-version-label">
-            Minecraft 版本
-          </span>
-          <Select
-            aria-labelledby="mc-version-label"
-            style={{ width: '100%' }}
-            value={draft.minecraftVersion === '' ? undefined : draft.minecraftVersion}
-            placeholder={listLoading ? '正在读取版本清单…' : '选择 Minecraft 版本'}
-            optionList={versions.map((version) => ({ value: version, label: version }))}
-            loading={listLoading}
-            disabled={submitting || listLoading || listFailed}
-            emptyContent="该核心没有返回可用版本；请确认节点联网与插件版本后重新检测。"
-            showClear={false}
-            onChange={(next) => {
-              const picked =
-                typeof next === 'string'
-                  ? next
-                  : next === undefined || next === null
-                    ? ''
-                    : String(next);
-              // 换版本必须丢弃上一版本的构建号与解析结果
-              patch({ minecraftVersion: picked, build: '' });
-            }}
-          />
-          <p className={pageStyles.fieldDesc}>
-            {listFailed
-              ? '读取版本清单失败，可重试或手动选择核心与版本。'
-              : versions.length === 0 && !listLoading
-                ? '该核心没有返回可用版本。'
-                : `来源：${minecraftSourceText(versionList.catalog?.source)}；版本按节点返回的清单原样展示。`}
-          </p>
-          {listFailed ? (
-            <div className={pageStyles.actions}>
-              <Button size="small" loading={listLoading} onClick={() => loadVersions(core)}>
-                重试读取版本
-              </Button>
-            </div>
-          ) : null}
+      <div className={styles.mcSection}>
+        <div className={styles.mcSectionHead}>
+          <div className={styles.mcSectionTitleGroup}>
+            <span className={styles.mcSectionAccent} aria-hidden="true" />
+            <h3 className={styles.mcSectionTitle}>核心、版本与运行环境</h3>
+          </div>
+          <span className={styles.mcSectionSub}>先选服务端核心与 Minecraft 版本，再确认匹配的 Java 环境</span>
         </div>
 
         <div className={styles.field}>
-          <span className={styles.fieldLabel} id="mc-build-label">
-            {coreMeta?.supportsBuild === true ? '构建 / 加载器版本（可选）' : '构建号'}
+          <span className={styles.fieldLabel} id="mc-core-label">
+            服务端核心
           </span>
-          {coreMeta?.supportsBuild === true ? (
-            <Input
-              aria-labelledby="mc-build-label"
-              value={draft.build}
-              disabled={submitting}
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={core === 'paper' ? 9 : 32}
-              className={pageStyles.mono}
-              placeholder={core === 'paper' ? '留空使用上游推荐构建' : '留空使用上游推荐版本'}
-              aria-invalid={buildIssue !== undefined}
-              onChange={(value: string) => patch({ build: value })}
+          <div className={styles.typeGrid} role="radiogroup" aria-labelledby="mc-core-label">
+            {MINECRAFT_CORES.map((item) => {
+              const selected = item.id === core;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`${styles.choiceCard} ${styles.coreCard} ${selected ? styles.choiceCardSelected : ''}`}
+                  disabled={submitting}
+                  onClick={() => selectCore(item.id)}
+                >
+                  <div
+                    className={`${styles.coreIconBox} ${selected ? styles.coreIconBoxActive : ''}`}
+                    data-core={item.id}
+                    aria-hidden="true"
+                  >
+                    <MinecraftCoreIcon core={item.id} size={30} />
+                  </div>
+                  <div className={styles.typeCardBody}>
+                    <div className={styles.choiceHead}>
+                      <span className={styles.choiceTitle}>{item.label}</span>
+                      {selected ? (
+                        <span className={styles.selectedPill}>
+                          <IconTickCircle size="small" aria-hidden="true" />
+                          <span>已选择</span>
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className={styles.choiceDesc}>{item.summary}</p>
+                    <div className={styles.featureChips}>
+                      <span className={styles.featureChip}>{item.buildHint}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className={styles.mcFieldRow2}>
+          <div className={styles.field}>
+            <span className={styles.fieldLabel} id="mc-version-label">
+              Minecraft 版本
+            </span>
+            <Select
+              aria-labelledby="mc-version-label"
+              dropdownClassName={mcStyles.mcDropdown}
+              style={{ width: '100%' }}
+              value={draft.minecraftVersion === '' ? undefined : draft.minecraftVersion}
+              placeholder={listLoading ? '正在读取版本清单…' : '选择 Minecraft 版本'}
+              optionList={versions.map((version) => ({ value: version, label: version }))}
+              loading={listLoading}
+              disabled={submitting || listLoading || listFailed}
+              emptyContent="该核心没有返回可用版本；请确认节点联网与插件版本后重新检测。"
+              showClear={false}
+              onChange={(next) => {
+                const picked =
+                  typeof next === 'string'
+                    ? next
+                    : next === undefined || next === null
+                      ? ''
+                      : String(next);
+                // 换版本必须丢弃上一版本的构建号与解析结果
+                patch({ minecraftVersion: picked, build: '' });
+              }}
             />
-          ) : (
-            <p className={pageStyles.fieldDesc}>原版（Vanilla）不使用构建号。</p>
-          )}
-          <p className={pageStyles.fieldDesc}>
-            {coreMeta?.buildHint ?? '请先选择服务端核心'}
-            {coreMeta?.supportsBuild === true ? '；输入不变时沿用同一请求编号。' : ''}
-          </p>
-          {buildIssue === undefined ? null : (
-            <p className={styles.fieldError} role="alert">
-              {buildIssue}
+            <p className={pageStyles.fieldDesc}>
+              {listFailed
+                ? '读取版本清单失败，可重试或手动选择核心与版本。'
+                : versions.length === 0 && !listLoading
+                  ? '该核心没有返回可用版本。'
+                  : `来源：${minecraftSourceText(versionList.catalog?.source)}；版本按节点返回的清单原样展示。`}
             </p>
-          )}
+            {listFailed ? (
+              <div className={pageStyles.actions}>
+                <Button size="small" loading={listLoading} onClick={() => loadVersions(core)}>
+                  重试读取版本
+                </Button>
+              </div>
+            ) : null}
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.fieldLabel} id="mc-build-label">
+              {coreMeta?.supportsBuild === true ? '构建 / 加载器版本（可选）' : '构建号'}
+            </span>
+            {coreMeta?.supportsBuild === true ? (
+              <Input
+                aria-labelledby="mc-build-label"
+                value={draft.build}
+                disabled={submitting}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={core === 'paper' ? 9 : 32}
+                className={pageStyles.mono}
+                placeholder={core === 'paper' ? '留空使用上游推荐构建' : '留空使用上游推荐版本'}
+                aria-invalid={buildIssue !== undefined}
+                onChange={(value: string) => patch({ build: value })}
+              />
+            ) : (
+              <div className={styles.mcStaticField}>原版（Vanilla）不使用构建号</div>
+            )}
+            <p className={pageStyles.fieldDesc}>
+              {coreMeta?.buildHint ?? '请先选择服务端核心'}
+              {coreMeta?.supportsBuild === true ? '；输入不变时沿用同一请求编号。' : ''}
+            </p>
+            {buildIssue === undefined ? null : (
+              <p className={styles.fieldError} role="alert">
+                {buildIssue}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
 
-      <div className={styles.mcDetailRow} aria-live="polite">
-        {detailLoading ? <Spin size="small" /> : null}
-        <span className={pageStyles.fieldDesc}>
-          {draft.minecraftVersion === ''
-            ? '选择版本后会读取解析后的构建与所需 Java 版本；节点未提供时不猜测。'
-            : `解析版本：${(detail?.catalog?.minecraftVersion ?? '').trim() || '未返回'} · 构建：${minecraftBuildSummary(detail?.catalog)} · 所需 Java：${minecraftJavaMajorText(detail?.catalog)}`}
-        </span>
-      </div>
+        <div className={styles.mcDetailRow} aria-live="polite">
+          {detailLoading ? <Spin size="small" /> : null}
+          <span className={pageStyles.fieldDesc}>
+            {draft.minecraftVersion === ''
+              ? '选择版本后会读取解析后的构建与所需 Java 版本；节点未提供时不猜测。'
+              : `解析版本：${(detail?.catalog?.minecraftVersion ?? '').trim() || '未返回'} · 构建：${minecraftBuildSummary(detail?.catalog)} · 所需 Java：${minecraftJavaMajorText(detail?.catalog)}`}
+          </span>
+        </div>
 
-      {detail?.phase === 'error' ? (
-        <InlineNotice
-          type="warning"
-          title="读取该版本详情失败"
-          description={`${detail.error ?? '节点没有给出原因'}。可以留在当前版本继续填写，或换个版本后重试。`}
-        />
-      ) : null}
-
-      <div className={styles.field}>
-        <span className={styles.fieldLabel} id="mc-runtime-label">
-          运行环境
-        </span>
-        <p className={pageStyles.fieldDesc}>{MINECRAFT_RUNTIME_NOTICE}</p>
-
-        {draft.minecraftVersion === '' ? (
-          <InlineNotice
-            type="info"
-            description="先选择 Minecraft 版本：读取到该版本所需的 Java 版本后，才会列出匹配的运行环境。"
-          />
-        ) : detailLoading || detail === undefined ? (
-          <InlineNotice
-            type="info"
-            description="正在读取该版本所需的 Java 版本；读取完成前不会选择运行环境，也不能提交部署。"
-          />
-        ) : detail.phase === 'error' ? (
+        {detail?.phase === 'error' ? (
           <InlineNotice
             type="warning"
-            description="版本详情读取失败，无法确认所需 Java 版本；请重试读取或改选版本后再选择运行环境。"
+            title="读取该版本详情失败"
+            description={`${detail.error ?? '节点没有给出原因'}。可以留在当前版本继续填写，或换个版本后重试。`}
           />
-        ) : runtimeState.requirement === undefined ? null : (
-          <InlineNotice type="warning" description={runtimeState.requirement} />
-        )}
+        ) : null}
 
-        {runtimeState.candidates.length === 0 ? null : (
-          <RadioGroup
-            type="card"
-            direction="vertical"
-            aria-labelledby="mc-runtime-label"
-            className={styles.runtimeGroup}
-            value={runtimeState.key === '' ? undefined : runtimeState.key}
-            disabled={submitting}
-            onChange={(event) => {
-              const key = String(event.target.value ?? '');
-              const picked = runtimeState.candidates.find(
-                (item) => minecraftRuntimeKeyOf(item) === key,
-              );
-              if (picked === undefined) {
-                return;
-              }
-              setDraft((previous) => minecraftDraftWithRuntime(previous, picked, true));
-              setSubmitError(null);
-            }}
-          >
-            {runtimeState.candidates.map((item) => (
-              <Radio
-                key={minecraftRuntimeKeyOf(item)}
-                value={minecraftRuntimeKeyOf(item)}
-                extra={
-                  <span className={styles.runtimeCardMeta}>
-                    {minecraftRuntimeDetail(item)}
-                    <span className={styles.metaMuted}>
-                      {' '}
-                      · 固定方式：{minecraftRuntimeDeployModeText(item)}
-                    </span>
-                  </span>
-                }
-              >
-                <span className={styles.runtimeCardTitle}>
-                  {minecraftRuntimeTitle(item)}
-                  {!runtimeState.explicit && minecraftRuntimeKeyOf(item) === runtimeState.key ? (
-                    <Tag size="small" type="light" color="amber">
-                      自动推荐
-                    </Tag>
-                  ) : null}
-                </span>
-              </Radio>
-            ))}
-          </RadioGroup>
-        )}
+        <div className={styles.mcSectionDivider} />
 
-        {runtime === undefined || mode === undefined || runtimeState.explicit ? null : (
-          <div className={pageStyles.actions}>
-            <Button
-              size="small"
+        <div className={styles.field}>
+          <span className={styles.fieldLabel} id="mc-runtime-label">
+            运行环境
+          </span>
+          <p className={pageStyles.fieldDesc}>{MINECRAFT_RUNTIME_NOTICE}</p>
+
+          {draft.minecraftVersion === '' ? (
+            <InlineNotice
+              type="info"
+              description="先选择 Minecraft 版本：读取到该版本所需的 Java 版本后，才会列出匹配的运行环境。"
+            />
+          ) : detailLoading || detail === undefined ? (
+            <InlineNotice
+              type="info"
+              description="正在读取该版本所需的 Java 版本；读取完成前不会选择运行环境，也不能提交部署。"
+            />
+          ) : detail.phase === 'error' ? (
+            <InlineNotice
+              type="warning"
+              description="版本详情读取失败，无法确认所需 Java 版本；请重试读取或改选版本后再选择运行环境。"
+            />
+          ) : runtimeState.requirement === undefined ? null : (
+            <InlineNotice type="warning" description={runtimeState.requirement} />
+          )}
+
+          {runtimeState.candidates.length === 0 ? null : (
+            <RadioGroup
+              type="card"
+              direction="vertical"
+              aria-labelledby="mc-runtime-label"
+              className={styles.runtimeGroup}
+              value={runtimeState.key === '' ? undefined : runtimeState.key}
               disabled={submitting}
-              onClick={() => {
-                setDraft((previous) => minecraftDraftWithRuntime(previous, runtime, true));
+              onChange={(event) => {
+                const key = String(event.target.value ?? '');
+                const picked = runtimeState.candidates.find(
+                  (item) => minecraftRuntimeKeyOf(item) === key,
+                );
+                if (picked === undefined) {
+                  return;
+                }
+                setDraft((previous) => minecraftDraftWithRuntime(previous, picked, true));
                 setSubmitError(null);
               }}
             >
-              确认使用该运行环境
-            </Button>
-            <span className={pageStyles.fieldDesc}>
-              当前是唯一候选的自动推荐；确认后写入本次选择。若不确认，之后出现多个候选时须明确选择。
-            </span>
-          </div>
-        )}
+              {runtimeState.candidates.map((item) => (
+                <Radio
+                  key={minecraftRuntimeKeyOf(item)}
+                  value={minecraftRuntimeKeyOf(item)}
+                  extra={
+                    <span className={styles.runtimeCardMeta}>
+                      {minecraftRuntimeDetail(item)}
+                      <span className={styles.metaMuted}>
+                        {' '}
+                        · 固定方式：{minecraftRuntimeDeployModeText(item)}
+                      </span>
+                    </span>
+                  }
+                >
+                  <span className={styles.runtimeCardTitle}>
+                    {minecraftRuntimeTitle(item)}
+                    {!runtimeState.explicit && minecraftRuntimeKeyOf(item) === runtimeState.key ? (
+                      <Tag size="small" type="light" color="amber">
+                        自动推荐
+                      </Tag>
+                    ) : null}
+                  </span>
+                </Radio>
+              ))}
+            </RadioGroup>
+          )}
 
-        {runtime === undefined || mode === undefined ? null : (
-          <div className={styles.field}>
-            <span className={styles.fieldLabel}>运行方式</span>
-            <p className={pageStyles.fieldDesc}>
-              本次运行方式：<strong>{minecraftInstanceModeLabel(mode)}</strong>（固定）。
-              {runtime.kind === 'managedJdk'
-                ? '受管 JDK 只能使用原生 PTY，Linux 与 Windows 相同，不能改选普通原生。'
-                : '项目镜像只能使用 Docker 容器，不能改选其他运行方式。'}
-            </p>
-          </div>
-        )}
+          {runtime === undefined || mode === undefined || runtimeState.explicit ? null : (
+            <div className={pageStyles.actions}>
+              <Button
+                size="small"
+                disabled={submitting}
+                onClick={() => {
+                  setDraft((previous) => minecraftDraftWithRuntime(previous, runtime, true));
+                  setSubmitError(null);
+                }}
+              >
+                确认使用该运行环境
+              </Button>
+              <span className={pageStyles.fieldDesc}>
+                当前是唯一候选的自动推荐；确认后写入本次选择。若不确认，之后出现多个候选时须明确选择。
+              </span>
+            </div>
+          )}
+
+          {runtime === undefined || mode === undefined ? null : (
+            <div className={styles.mcDetailRow}>
+              <span className={pageStyles.fieldDesc}>
+                本次运行方式：<strong>{minecraftInstanceModeLabel(mode)}</strong>（固定）。
+                {runtime.kind === 'managedJdk'
+                  ? '受管 JDK 只能使用原生 PTY，Linux 与 Windows 相同，不能改选普通原生。'
+                  : '项目镜像只能使用 Docker 容器，不能改选其他运行方式。'}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className={styles.field}>
-        <div className={styles.commandHead}>
-          <span className={styles.fieldLabel} id="mc-command-label">
-            启动命令
-          </span>
-          <Tag size="small" type="light" color={draft.commandCustom ? 'blue' : 'grey'}>
-            {draft.commandCustom ? '已改写' : '部署后生成'}
-          </Tag>
+      <div className={styles.mcSection}>
+        <div className={styles.mcSectionHead}>
+          <div className={styles.mcSectionTitleGroup}>
+            <span className={styles.mcSectionAccent} aria-hidden="true" />
+            <h3 className={styles.mcSectionTitle}>实例与部署目录</h3>
+          </div>
+          <span className={styles.mcSectionSub}>填写实例名称、JVM 内存与独立空目录</span>
         </div>
-        <p className={pageStyles.fieldDesc}>{MINECRAFT_COMMAND_NOTICE}</p>
-        <Checkbox
-          checked={draft.commandCustom}
-          disabled={submitting}
-          onChange={(event) => patch({ commandCustom: event.target.checked === true })}
-        >
-          自定义启动命令（覆盖部署推荐的命令）
-        </Checkbox>
-        {draft.commandCustom ? (
-          <>
-            <TextArea
-              aria-labelledby="mc-command-label"
-              value={draft.startCommand}
+
+        <div className={styles.mcIdentityGrid}>
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor="mc-name">
+              实例名称
+            </label>
+            <Input
+              id="mc-name"
+              value={draft.instanceName}
               disabled={submitting}
-              rows={2}
-              autosize={{ minRows: 2, maxRows: 6 }}
               autoComplete="off"
               spellCheck={false}
-              className={styles.commandInput}
-              placeholder={
-                windows
-                  ? 'java.exe -Xms1024M -Xmx4096M -jar server.jar nogui'
-                  : 'java -Xms1024M -Xmx4096M -jar server.jar nogui'
-              }
-              validateStatus={instanceErrors.startCommand === undefined ? 'default' : 'error'}
-              aria-invalid={instanceErrors.startCommand !== undefined}
-              onChange={(value: string) => patch({ startCommand: value })}
+              maxLength={64}
+              aria-invalid={nameIssue !== undefined && draft.instanceName !== ''}
+              onChange={(value: string) => patch({ instanceName: value })}
             />
-            {instanceErrors.startCommand === undefined ? null : (
+            <p className={pageStyles.fieldDesc}>
+              非空且不超过 64 个 UTF-8 字节（当前{' '}
+              <span className={pageStyles.mono}>{utf8ByteLength(draft.instanceName.trim())}</span>/64）；
+              创建后实例保持停止，需手动启动。
+            </p>
+            {nameIssue === undefined ? null : (
               <p className={styles.fieldError} role="alert">
-                {instanceErrors.startCommand}
+                {nameIssue}
               </p>
             )}
-          </>
-        ) : (
-          <div className={styles.commandBlock}>
-            <span className={styles.commandLabel}>推荐启动命令</span>
+          </div>
+
+          <div className={styles.field}>
+            <div className={styles.mcMemoryPair}>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="mc-memory-min-label">
+                  JVM 最小内存（MiB）
+                </span>
+                <InputNumber
+                  aria-labelledby="mc-memory-min-label"
+                  style={{ width: '100%' }}
+                  min={MINECRAFT_MEMORY_MIN_MB}
+                  max={MINECRAFT_MEMORY_MAX_MB}
+                  step={128}
+                  precision={0}
+                  hideButtons
+                  disabled={submitting}
+                  value={draft.memoryMinMb}
+                  onChange={(value) => patch({ memoryMinMb: typeof value === 'number' ? value : undefined })}
+                />
+              </div>
+              <div className={styles.field}>
+                <span className={styles.fieldLabel} id="mc-memory-max-label">
+                  JVM 最大内存（MiB）
+                </span>
+                <InputNumber
+                  aria-labelledby="mc-memory-max-label"
+                  style={{ width: '100%' }}
+                  min={MINECRAFT_MEMORY_MIN_MB}
+                  max={MINECRAFT_MEMORY_MAX_MB}
+                  step={128}
+                  precision={0}
+                  hideButtons
+                  disabled={submitting}
+                  value={draft.memoryMaxMb}
+                  onChange={(value) => patch({ memoryMaxMb: typeof value === 'number' ? value : undefined })}
+                />
+              </div>
+            </div>
             <p className={pageStyles.fieldDesc}>
-              {core === 'forge'
-                ? 'Forge 的启动命令按本次部署产物生成，面板不在页面里猜；'
-                : '由本次部署结果按核心、版本与构建生成，页面不预填具体命令；'}
-              部署完成后可在实例详情查看与修改。安装阶段不会执行该命令。
+              128–262144 MiB 整数，最小不大于最大。
+              {draft.commandCustom
+                ? ' 已启用自定义启动命令，内存参数以自定义命令为准。'
+                : ''}
             </p>
+            {memoryIssue === undefined ? null : (
+              <p className={styles.fieldError} role="alert">
+                {memoryIssue}
+              </p>
+            )}
           </div>
-        )}
-      </div>
+        </div>
 
-      {mode === undefined ? null : (
         <div className={styles.field}>
-          <div className={styles.commandHead}>
-            <span className={styles.fieldLabel}>正常停机</span>
-            <Tag size="small" type="light" color="grey">
-              固定 stop 并回车
-            </Tag>
-          </div>
-          <div className={styles.commandBlock}>
-            <p className={pageStyles.fieldDesc}>{MINECRAFT_FIXED_STOP_NOTICE}</p>
-          </div>
-        </div>
-      )}
-
-      {mode === undefined ? null : (
-        <div className={styles.mcInstanceBox}>
-          <h3 className={styles.mcSubsectionTitle}>实例运行参数</h3>
-          <p className={pageStyles.fieldDesc}>
-            与「创建实例」共用同一套字段和校验，这里只装可选运行参数；程序、参数、镜像、容器内工作目录与{' '}
-            <span className={pageStyles.mono}>/data</span> 主数据挂载由面板按部署结果补齐，不在本表单提交。
-          </p>
-          {options === undefined ? (
-            <InlineNotice
-              type="info"
-              description="正在读取目标节点的实例能力：环境变量、端口协议、限额与网络类型等按能力显示的字段会在读取完成后出现；读取前只提交基础参数。"
-            />
-          ) : null}
-          {mode === 'docker' ? (
-            <p className={pageStyles.fieldDesc}>{MINECRAFT_DOCKER_PORT_NOTICE}</p>
-          ) : null}
-          <InstanceConfigFields
-            mode={mode}
-            value={runtimeDraft.config}
-            features={instanceFeatures}
-            errors={instanceErrors}
-            disabled={submitting}
-            idPrefix="mc-instance"
-            workDir={draft.directory}
-            workDirSource={draft.directoryView === 'file' ? 'preview' : 'manual'}
-            hide={{ image: true, command: true, workingDir: true, environment: true }}
-            cpuCores={
-              mode === 'native' && instanceFeatures.cpuCores
-                ? {
-                    text: draft.cpuCoresText,
-                    onChange: (text: string) => patch({ cpuCoresText: text }),
-                  }
-                : undefined
-            }
-            onChange={(next: InstanceConfig) => patch({ config: next })}
-          />
-          {submitAttempted && instanceError !== undefined ? (
-            <InlineNotice type="danger" description={`运行参数未通过校验：${instanceError}`} />
-          ) : null}
-          {mode === 'docker' && dockerPreviewConfig !== undefined ? (
-            <PortPreview
-              nodeId={node.id}
-              config={dockerPreviewConfig}
-              disabled={submitting}
-              idPrefix="mc-instance"
-            />
-          ) : null}
-        </div>
-      )}
-
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor="mc-name">
-          实例名称
-        </label>
-        <Input
-          id="mc-name"
-          value={draft.instanceName}
-          disabled={submitting}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={64}
-          aria-invalid={nameIssue !== undefined && draft.instanceName !== ''}
-          onChange={(value: string) => patch({ instanceName: value })}
-        />
-        <p className={pageStyles.fieldDesc}>
-          非空且不超过 64 个 UTF-8 字节（当前{' '}
-          <span className={pageStyles.mono}>{utf8ByteLength(draft.instanceName.trim())}</span>/64）；
-          创建后实例保持停止，需手动启动。
-        </p>
-        {nameIssue === undefined ? null : (
-          <p className={styles.fieldError} role="alert">
-            {nameIssue}
-          </p>
-        )}
-      </div>
-
-      <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor="mc-directory">
-          {draft.directoryView === 'file'
-            ? '部署目录（授权根内路径）'
-            : windows
-              ? '部署目录（Windows 宿主绝对路径）'
-              : '部署目录（节点宿主绝对路径）'}
-        </label>
-        {directoryRoot === undefined ? null : (
-          <RadioGroup
-            type="button"
-            buttonSize="small"
-            value={draft.directoryView}
-            aria-label="部署目录路径类型"
-            disabled={submitting}
-            onChange={(event) =>
-              changeDirectoryView(String(event.target.value) === 'file' ? 'file' : 'host')
-            }
-          >
-            <Radio value="file">授权根内（/）</Radio>
-            <Radio value="host">宿主绝对路径（高级）</Radio>
-          </RadioGroup>
-        )}
-        <div className={styles.directoryRow}>
-          <Input
-            id="mc-directory"
-            value={draft.directory}
-            disabled={submitting}
-            autoComplete="off"
-            spellCheck={false}
-            className={pageStyles.mono}
-            placeholder={
-              draft.directoryView === 'file'
-                ? '/minecraft'
+          <div className={styles.mcFieldHeader}>
+            <label className={styles.fieldLabel} htmlFor="mc-directory">
+              {draft.directoryView === 'file'
+                ? '部署目录（授权根内路径）'
                 : windows
-                  ? 'D:\\GSM\\minecraft'
-                  : '/srv/gsm/minecraft'
-            }
-            aria-invalid={showDirectoryIssue && directoryIssue !== undefined}
-            onChange={(value: string) => {
-              dirDirtyRef.current = true;
-              setDirSwitchNotice(null);
-              patch({ directory: value });
-            }}
-          />
-          <Button icon={<IconFolderOpen />} disabled={submitting} onClick={() => setPickerOpen(true)}>
-            {directoryRoot === undefined ? '浏览节点已有目录' : '浏览授权根目录'}
-          </Button>
-        </div>
-        <p className={pageStyles.fieldDesc}>
-          {draft.directoryView === 'file'
-            ? '以 / 为授权根起点；手填或目录选择都会提交 directoryView=file 与授权代次，由面板解析为真实宿主目录。'
-            : '直接使用节点宿主绝对路径，不经过文件授权；授权根外的合法目录仍可填写。'}
-          目录应是空的独立目录；已存在的服务端文件不会被覆盖或迁移。
-        </p>
-        {resolvedHostHint === undefined ? null : (
-          <p className={pageStyles.fieldDesc}>
-            预计解析为宿主目录：
-            <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{resolvedHostHint}</span>
-            （提交时再次核实）
-          </p>
-        )}
-        {directoryRoot !== undefined && draft.directoryView === 'file' && draft.directory === '' ? (
-          <p className={pageStyles.fieldDesc}>
-            节点没有返回授权根内建议路径；请浏览授权根或手填 / 路径，或改用宿主绝对路径。
-          </p>
-        ) : null}
-        {showDirectoryIssue && directoryIssue !== undefined ? (
-          <p className={styles.fieldError} role="alert">
-            {directoryIssue}
-          </p>
-        ) : null}
-        {generationStale ? (
-          <InlineNotice
-            type="warning"
-            title="文件授权代次已变化"
-            description="当前 / 路径来自旧代次，不能继续提交。请重新检测节点并重新选择目录，或改用宿主绝对路径。"
-          />
-        ) : null}
-        {hostPathMisplaced ? (
-          <InlineNotice
-            type="warning"
-            title="路径类型可能不匹配"
-            description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径；否则它会按 / 视图解析。"
-          />
-        ) : null}
-        {dirSwitchNotice === null ? null : (
-          <InlineNotice type="info" description={dirSwitchNotice} onClose={() => setDirSwitchNotice(null)} />
-        )}
-      </div>
-
-      <div className={styles.mcFieldRow}>
-        <div className={styles.field}>
-          <span className={styles.fieldLabel} id="mc-memory-min-label">
-            JVM 最小内存（MiB）
-          </span>
-          <InputNumber
-            aria-labelledby="mc-memory-min-label"
-            style={{ width: '100%' }}
-            min={MINECRAFT_MEMORY_MIN_MB}
-            max={MINECRAFT_MEMORY_MAX_MB}
-            step={128}
-            precision={0}
-            hideButtons
-            disabled={submitting}
-            value={draft.memoryMinMb}
-            onChange={(value) => patch({ memoryMinMb: typeof value === 'number' ? value : undefined })}
-          />
-        </div>
-        <div className={styles.field}>
-          <span className={styles.fieldLabel} id="mc-memory-max-label">
-            JVM 最大内存（MiB）
-          </span>
-          <InputNumber
-            aria-labelledby="mc-memory-max-label"
-            style={{ width: '100%' }}
-            min={MINECRAFT_MEMORY_MIN_MB}
-            max={MINECRAFT_MEMORY_MAX_MB}
-            step={128}
-            precision={0}
-            hideButtons
-            disabled={submitting}
-            value={draft.memoryMaxMb}
-            onChange={(value) => patch({ memoryMaxMb: typeof value === 'number' ? value : undefined })}
-          />
-        </div>
-      </div>
-      <p className={pageStyles.fieldDesc}>
-        只接受 128–262144 之间的 MiB 整数，最小内存不能大于最大内存；按整数 MiB 提交，不换算成字节。
-        {draft.commandCustom
-          ? ' 已改为自定义启动命令：推荐命令不会注入这里的 -Xms/-Xmx，命令里的内存参数以你填写的为准；服务端选项与 EULA 仍然生效。'
-          : ''}
-      </p>
-      {memoryIssue === undefined ? null : (
-        <p className={styles.fieldError} role="alert">
-          {memoryIssue}
-        </p>
-      )}
-
-      <div className={styles.field}>
-        <span className={styles.fieldLabel}>服务端选项</span>
-        <p className={pageStyles.fieldDesc}>{MINECRAFT_SERVER_PROPERTIES_NOTICE}</p>
-        <div className={styles.mcFieldRow}>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="mc-port-label">
-              端口
-            </span>
-            <InputNumber
-              aria-labelledby="mc-port-label"
-              style={{ width: '100%' }}
-              min={1}
-              max={65535}
-              precision={0}
-              hideButtons
-              disabled={submitting}
-              value={draft.server.port}
-              onChange={(value) => changeServerPort(typeof value === 'number' ? value : undefined)}
-            />
-          </div>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="mc-online-label">
-              在线验证（online-mode）
-            </span>
-            <RadioGroup
-              type="button"
-              buttonSize="small"
-              value={draft.server.onlineMode ? 'on' : 'off'}
-              aria-label="在线验证（online-mode）"
-              disabled={submitting}
-              onChange={(event) => patchServer({ onlineMode: String(event.target.value) === 'on' })}
-            >
-              <Radio value="on">开启</Radio>
-              <Radio value="off">关闭</Radio>
-            </RadioGroup>
-          </div>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel} id="mc-players-label">
-              最大玩家数
-            </span>
-            <InputNumber
-              aria-labelledby="mc-players-label"
-              style={{ width: '100%' }}
-              min={1}
-              max={1000}
-              precision={0}
-              hideButtons
-              disabled={submitting}
-              value={draft.server.maxPlayers}
-              onChange={(value) =>
-                patchServer({ maxPlayers: typeof value === 'number' ? value : Number.NaN })
-              }
-            />
-          </div>
-        </div>
-        <div className={styles.mcFieldRow}>
-          <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="mc-motd">
-              服务器描述（MOTD）
+                  ? '部署目录（Windows 宿主绝对路径）'
+                  : '部署目录（节点宿主绝对路径）'}
             </label>
-            <Input
-              id="mc-motd"
-              value={draft.server.motd}
-              disabled={submitting}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(value: string) => patchServer({ motd: value })}
-            />
-            <p className={pageStyles.fieldDesc}>
-              最多 128 个 UTF-8 字节（当前{' '}
-              <span className={pageStyles.mono}>{utf8ByteLength(draft.server.motd)}</span>/128），不能包含控制字符。
-            </p>
+            {directoryRoot === undefined ? null : (
+              <RadioGroup
+                type="button"
+                buttonSize="small"
+                value={draft.directoryView}
+                aria-label="部署目录路径类型"
+                disabled={submitting}
+                onChange={(event) =>
+                  changeDirectoryView(String(event.target.value) === 'file' ? 'file' : 'host')
+                }
+              >
+                <Radio value="file">授权根内（/）</Radio>
+                <Radio value="host">宿主绝对路径（高级）</Radio>
+              </RadioGroup>
+            )}
           </div>
-          <div className={styles.field}>
-            <label className={styles.fieldLabel} htmlFor="mc-level">
-              世界名
-            </label>
+          <div className={styles.directoryRow}>
             <Input
-              id="mc-level"
-              value={draft.server.levelName}
+              id="mc-directory"
+              value={draft.directory}
               disabled={submitting}
               autoComplete="off"
               spellCheck={false}
               className={pageStyles.mono}
-              maxLength={64}
-              onChange={(value: string) => patchServer({ levelName: value })}
+              placeholder={
+                draft.directoryView === 'file'
+                  ? '/minecraft'
+                  : windows
+                    ? 'D:\\GSM\\minecraft'
+                    : '/srv/gsm/minecraft'
+              }
+              aria-invalid={showDirectoryIssue && directoryIssue !== undefined}
+              onChange={(value: string) => {
+                dirDirtyRef.current = true;
+                setDirSwitchNotice(null);
+                patch({ directory: value });
+              }}
             />
-            <p className={pageStyles.fieldDesc}>只能使用字母、数字与 . _ -，长度 1–64，且不能是 . 或 ..。</p>
+            <Button icon={<IconFolderOpen />} disabled={submitting} onClick={() => setPickerOpen(true)}>
+              {directoryRoot === undefined ? '浏览节点已有目录' : '浏览授权根目录'}
+            </Button>
           </div>
-        </div>
-        {serverIssue === undefined ? null : (
-          <p className={styles.fieldError} role="alert">
-            {serverIssue}
+          <p className={pageStyles.fieldDesc}>
+            {draft.directoryView === 'file'
+              ? '以 / 为授权根起点；手填或目录选择都会提交 directoryView=file 与授权代次，由面板解析为真实宿主目录。'
+              : '直接使用节点宿主绝对路径，不经过文件授权；授权根外的合法目录仍可填写。'}
+            目录应是空的独立目录；已存在的服务端文件不会被覆盖或迁移。
           </p>
-        )}
+          {resolvedHostHint === undefined ? null : (
+            <p className={pageStyles.fieldDesc}>
+              预计解析为宿主目录：
+              <span className={`${pageStyles.mono} ${pageStyles.wrapAny}`}>{resolvedHostHint}</span>
+              （提交时再次核实）
+            </p>
+          )}
+          {directoryRoot !== undefined && draft.directoryView === 'file' && draft.directory === '' ? (
+            <p className={pageStyles.fieldDesc}>
+              节点没有返回授权根内建议路径；请浏览授权根或手填 / 路径，或改用宿主绝对路径。
+            </p>
+          ) : null}
+          {showDirectoryIssue && directoryIssue !== undefined ? (
+            <p className={styles.fieldError} role="alert">
+              {directoryIssue}
+            </p>
+          ) : null}
+          {generationStale ? (
+            <InlineNotice
+              type="warning"
+              title="文件授权代次已变化"
+              description="当前 / 路径来自旧代次，不能继续提交。请重新检测节点并重新选择目录，或改用宿主绝对路径。"
+            />
+          ) : null}
+          {hostPathMisplaced ? (
+            <InlineNotice
+              type="warning"
+              title="路径类型可能不匹配"
+              description="当前输入以宿主授权根开头，但路径类型是授权根内（/）。若这是宿主路径，请切换为宿主绝对路径；否则它会按 / 视图解析。"
+            />
+          ) : null}
+          {dirSwitchNotice === null ? null : (
+            <InlineNotice type="info" description={dirSwitchNotice} onClose={() => setDirSwitchNotice(null)} />
+          )}
+        </div>
       </div>
 
+      <Collapse
+        keepDOM
+        className={styles.mcAdvancedCollapse}
+        activeKey={advancedOpen ? ['advanced'] : []}
+        onChange={(keys) => {
+          const list = Array.isArray(keys) ? keys : keys === undefined ? [] : [keys];
+          setAdvancedOpen(list.includes('advanced'));
+        }}
+      >
+        <Collapse.Panel
+          itemKey="advanced"
+          header={
+            <div className={styles.mcAdvancedHead}>
+              <div className={styles.mcAdvancedTitleRow}>
+                <span className={styles.mcSectionAccent} aria-hidden="true" />
+                <span className={styles.mcAdvancedTitle}>高级设置</span>
+                <Tag size="small" type="light" color="grey">
+                  选填
+                </Tag>
+                {hasAdvancedIssue ? (
+                  <Tag size="small" type="solid" color="red">
+                    有项待修正
+                  </Tag>
+                ) : null}
+              </div>
+              <span className={styles.mcAdvancedMeta}>{advancedSummary}</span>
+            </div>
+          }
+        >
+          <div className={styles.mcAdvancedStack}>
+            <div className={styles.mcSubPanel}>
+              <div className={styles.mcSubPanelHead}>
+                <h4 className={styles.mcSubsectionTitle}>服务端选项（server.properties）</h4>
+              </div>
+              <p className={pageStyles.fieldDesc}>{MINECRAFT_SERVER_PROPERTIES_NOTICE}</p>
+              <div className={styles.mcServerSpecGrid}>
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel} id="mc-port-label">
+                    端口
+                  </span>
+                  <InputNumber
+                    aria-labelledby="mc-port-label"
+                    style={{ width: '100%' }}
+                    min={1}
+                    max={65535}
+                    precision={0}
+                    hideButtons
+                    disabled={submitting}
+                    value={draft.server.port}
+                    onChange={(value) => changeServerPort(typeof value === 'number' ? value : undefined)}
+                  />
+                </div>
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel} id="mc-players-label">
+                    最大玩家数
+                  </span>
+                  <InputNumber
+                    aria-labelledby="mc-players-label"
+                    style={{ width: '100%' }}
+                    min={1}
+                    max={1000}
+                    precision={0}
+                    hideButtons
+                    disabled={submitting}
+                    value={draft.server.maxPlayers}
+                    onChange={(value) =>
+                      patchServer({ maxPlayers: typeof value === 'number' ? value : Number.NaN })
+                    }
+                  />
+                </div>
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel} id="mc-online-label">
+                    在线验证（online-mode）
+                  </span>
+                  <RadioGroup
+                    type="button"
+                    value={draft.server.onlineMode ? 'on' : 'off'}
+                    aria-label="在线验证（online-mode）"
+                    disabled={submitting}
+                    onChange={(event) => patchServer({ onlineMode: String(event.target.value) === 'on' })}
+                  >
+                    <Radio value="on">开启</Radio>
+                    <Radio value="off">关闭</Radio>
+                  </RadioGroup>
+                </div>
+              </div>
+              <div className={styles.mcFieldRow2}>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="mc-motd">
+                    服务器描述（MOTD）
+                  </label>
+                  <Input
+                    id="mc-motd"
+                    value={draft.server.motd}
+                    disabled={submitting}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(value: string) => patchServer({ motd: value })}
+                  />
+                  <p className={pageStyles.fieldDesc}>
+                    最多 128 个 UTF-8 字节（当前{' '}
+                    <span className={pageStyles.mono}>{utf8ByteLength(draft.server.motd)}</span>/128），不能包含控制字符。
+                  </p>
+                </div>
+                <div className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor="mc-level">
+                    世界名
+                  </label>
+                  <Input
+                    id="mc-level"
+                    value={draft.server.levelName}
+                    disabled={submitting}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={pageStyles.mono}
+                    maxLength={64}
+                    onChange={(value: string) => patchServer({ levelName: value })}
+                  />
+                  <p className={pageStyles.fieldDesc}>只能使用字母、数字与 . _ -，长度 1–64，且不能是 . 或 ..。</p>
+                </div>
+              </div>
+              {serverIssue === undefined ? null : (
+                <p className={styles.fieldError} role="alert">
+                  {serverIssue}
+                </p>
+              )}
+            </div>
+
+            <div className={styles.mcSubPanel}>
+              <div className={styles.mcSubPanelHead}>
+                <div className={styles.commandHead}>
+                  <h4 className={styles.mcSubsectionTitle} id="mc-command-label">
+                    启动命令与正常停机
+                  </h4>
+                  <Tag size="small" type="light" color={draft.commandCustom ? 'blue' : 'grey'}>
+                    {draft.commandCustom ? '已改写' : '部署后生成'}
+                  </Tag>
+                  {mode === undefined ? null : (
+                    <Tag size="small" type="light" color="grey">
+                      正常停机：固定 stop 并回车
+                    </Tag>
+                  )}
+                </div>
+              </div>
+              <p className={pageStyles.fieldDesc}>{MINECRAFT_COMMAND_NOTICE}</p>
+              <Checkbox
+                checked={draft.commandCustom}
+                disabled={submitting}
+                onChange={(event) => patch({ commandCustom: event.target.checked === true })}
+              >
+                自定义启动命令（覆盖部署推荐的命令）
+              </Checkbox>
+              {draft.commandCustom ? (
+                <>
+                  <TextArea
+                    aria-labelledby="mc-command-label"
+                    value={draft.startCommand}
+                    disabled={submitting}
+                    rows={2}
+                    autosize={{ minRows: 2, maxRows: 6 }}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={styles.commandInput}
+                    placeholder={
+                      windows
+                        ? 'java.exe -Xms1024M -Xmx4096M -jar server.jar nogui'
+                        : 'java -Xms1024M -Xmx4096M -jar server.jar nogui'
+                    }
+                    validateStatus={instanceErrors.startCommand === undefined ? 'default' : 'error'}
+                    aria-invalid={instanceErrors.startCommand !== undefined}
+                    onChange={(value: string) => patch({ startCommand: value })}
+                  />
+                  {instanceErrors.startCommand === undefined ? null : (
+                    <p className={styles.fieldError} role="alert">
+                      {instanceErrors.startCommand}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <div className={styles.commandBlock}>
+                  <span className={styles.commandLabel}>推荐启动命令</span>
+                  <p className={pageStyles.fieldDesc}>
+                    {core === 'forge'
+                      ? 'Forge 的启动命令按本次部署产物生成，面板不在页面里猜；'
+                      : '由本次部署结果按核心、版本与构建生成，页面不预填具体命令；'}
+                    部署完成后可在实例详情查看与修改。安装阶段不会执行该命令。
+                  </p>
+                </div>
+              )}
+              {mode === undefined ? null : (
+                <p className={pageStyles.fieldDesc}>{MINECRAFT_FIXED_STOP_NOTICE}</p>
+              )}
+            </div>
+
+            {mode === undefined ? null : (
+              <div className={styles.mcSubPanel}>
+                <div className={styles.mcSubPanelHead}>
+                  <h4 className={styles.mcSubsectionTitle}>实例运行参数</h4>
+                </div>
+                <p className={pageStyles.fieldDesc}>
+                  与「创建实例」共用同一套字段和校验，这里只装可选运行参数；程序、参数、镜像、容器内工作目录与{' '}
+                  <span className={pageStyles.mono}>/data</span> 主数据挂载由面板按部署结果补齐，不在本表单提交。
+                </p>
+                {options === undefined ? (
+                  <InlineNotice
+                    type="info"
+                    description="正在读取目标节点的实例能力：环境变量、端口协议、限额与网络类型等按能力显示的字段会在读取完成后出现；读取前只提交基础参数。"
+                  />
+                ) : null}
+                {mode === 'docker' ? (
+                  <p className={pageStyles.fieldDesc}>{MINECRAFT_DOCKER_PORT_NOTICE}</p>
+                ) : null}
+                <InstanceConfigFields
+                  mode={mode}
+                  value={runtimeDraft.config}
+                  features={instanceFeatures}
+                  errors={instanceErrors}
+                  disabled={submitting}
+                  idPrefix="mc-instance"
+                  selectDropdownClassName={mcStyles.mcDropdown}
+                  workDir={draft.directory}
+                  workDirSource={draft.directoryView === 'file' ? 'preview' : 'manual'}
+                  hide={{ image: true, command: true, workingDir: true, environment: true }}
+                  cpuCores={
+                    mode === 'native' && instanceFeatures.cpuCores
+                      ? {
+                          text: draft.cpuCoresText,
+                          onChange: (text: string) => patch({ cpuCoresText: text }),
+                        }
+                      : undefined
+                  }
+                  onChange={(next: InstanceConfig) => patch({ config: next })}
+                />
+                {submitAttempted && instanceError !== undefined ? (
+                  <InlineNotice type="danger" description={`运行参数未通过校验：${instanceError}`} />
+                ) : null}
+                {mode === 'docker' && dockerPreviewConfig !== undefined ? (
+                  <PortPreview
+                    nodeId={node.id}
+                    config={dockerPreviewConfig}
+                    disabled={submitting}
+                    idPrefix="mc-instance"
+                  />
+                ) : null}
+              </div>
+            )}
+          </div>
+        </Collapse.Panel>
+      </Collapse>
+
       <div className={styles.mcEula}>
-        <Checkbox
-          checked={draft.acceptEula}
-          disabled={submitting}
-          onChange={(event) => patch({ acceptEula: event.target.checked === true })}
-        >
-          我已阅读并同意 Minecraft 最终用户许可协议（EULA）
-        </Checkbox>
-        <a
-          className={styles.attributionLink}
-          href={MINECRAFT_EULA_URL}
-          target="_blank"
-          rel="noreferrer noopener"
-        >
-          <span>查看 EULA 原文</span>
-          <IconExternalOpen size="small" aria-hidden="true" />
-        </a>
+        <div className={styles.mcEulaHead}>
+          <Checkbox
+            checked={draft.acceptEula}
+            disabled={submitting}
+            onChange={(event) => patch({ acceptEula: event.target.checked === true })}
+          >
+            我已阅读并同意 Minecraft 最终用户许可协议（EULA）
+          </Checkbox>
+          <a
+            className={styles.mcEulaLink}
+            href={MINECRAFT_EULA_URL}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            <span>查看 EULA 原文</span>
+            <IconExternalOpen size="small" aria-hidden="true" />
+          </a>
+        </div>
         <p className={pageStyles.fieldDesc}>默认未勾选；只有显式同意后才会提交部署，面板不代你同意。</p>
       </div>
 
@@ -1399,6 +1489,7 @@ export function MinecraftServerStep({
       </div>
 
       <DirectoryPicker
+        modalClassName={mcStyles.mcModal}
         visible={pickerOpen}
         nodeId={node.id}
         nodeName={node.name}

@@ -533,3 +533,53 @@
     width: 100%;
   }
 }
+
+/* Minecraft 官网体素风格适配 */
+
+.mc .worldCard,
+.mc .settingsCard,
+.mc .saveCard,
+.mc .opCard {
+  border-radius: 0;
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-recess);
+  box-shadow: inset 0 2px 0 var(--mc-bevel-top);
+}
+
+.mc .worldCard {
+  border-color: var(--mc-border);
+  border-top: 3px solid var(--mc-green);
+}
+
+.mc .saveCard:hover {
+  border-color: var(--mc-green);
+}
+
+.mc .worldIcon {
+  border-radius: 0;
+  border: 1.5px solid var(--mc-green);
+  background-color: rgba(60, 133, 39, 0.16);
+  color: var(--mc-green-ink);
+}
+
+.mc .factCell,
+.mc .actionBar,
+.mc .limitBar,
+.mc .previewFacts {
+  border-radius: 0;
+  border: 2px solid var(--mc-border-soft);
+  background-color: var(--mc-surface-solid);
+}
+
+.mc .uploadProgressBox,
+.mc .liveOpSection {
+  border-radius: 0;
+  border: 2px solid var(--mc-green);
+  background-color: color-mix(in srgb, var(--mc-green) 10%, var(--mc-surface-solid));
+}
+
+.mc .idChip {
+  border-radius: 0;
+  border: 1.5px solid var(--mc-border-soft);
+  background-color: var(--mc-surface-solid);
+}
