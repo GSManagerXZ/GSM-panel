@@ -67,6 +67,8 @@ interface DeployGameDialogProps {
   node: NodeRecord;
   catalog: SteamDeploymentCatalog;
   game: SteamMarketGame;
+  /** 生效的 Linux 原生模式（节点返回或本次确认）；原生部署无 Docker 网络选项 */
+  runtime?: 'native';
   accounts: SteamAccounts | undefined;
   /** 节点目录选项；Linux 授权根可用时默认使用 / 路径，未读取时退回宿主路径 */
   options?: InstanceNodeOptions;
@@ -97,6 +99,7 @@ export function DeployGameDialog({
   node,
   catalog,
   game,
+  runtime,
   accounts,
   options,
   suggestion,
@@ -147,7 +150,9 @@ export function DeployGameDialog({
   const accountList = accounts?.accounts ?? [];
   const deploymentMode = nodeMode.view?.mode;
   const previewActive = nodeMode.preview.active;
-  const networkDecision = deployNetworkModeDecision(game, {
+  const runtimeGame: SteamMarketGame =
+    runtime === 'native' ? { ...game, mode: 'pty', networkModes: undefined, defaultNetworkMode: undefined } : game;
+  const networkDecision = deployNetworkModeDecision(runtimeGame, {
     mode: deploymentMode,
     preview: previewActive,
   });
@@ -173,7 +178,7 @@ export function DeployGameDialog({
     setLoginMode(preferred.mode);
     setAccountId(preferred.mode === 'account' ? preferred.accountId : '');
     // 网络类型按打开时的正式模式/预览语境取默认；打开后不因后台刷新偷偷改写已选值
-    const networkDefaults = deployNetworkModeDecision(game, {
+    const networkDefaults = deployNetworkModeDecision(runtimeGame, {
       mode: nodeMode.view?.mode,
       preview: nodeMode.preview.active,
     });
@@ -194,7 +199,7 @@ export function DeployGameDialog({
     openCatalogShaRef.current = catalogShaOf(catalog);
     // 记住打开时依据的模式/目标上下文；提交时比较它，而不是点击时的新上下文
     openContextRef.current = nodeMode.contextSignature();
-  }, [visible, game.marketGameId, game.name, node.id, catalog.platform]);
+  }, [visible, game.marketGameId, game.name, node.id, catalog.platform, runtime]);
 
   const supportsBetaBranch = catalog.supportsBetaBranch === true;
   const supportsBranchLookup = supportsBetaBranch && catalog.supportsBranchLookup === true;
@@ -214,7 +219,12 @@ export function DeployGameDialog({
       setBranchesError(null);
       getSteamBranches(
         node.id,
-        { marketGameId: game.marketGameId, appId: game.appId, refresh },
+        {
+          marketGameId: game.marketGameId,
+          appId: game.appId,
+          refresh,
+          ...(runtime === undefined ? {} : { runtime }),
+        },
         controller.signal,
       )
         .then((response) => {
@@ -246,7 +256,7 @@ export function DeployGameDialog({
           }
         });
     },
-    [visible, supportsBranchLookup, node.id, game.marketGameId, game.appId],
+    [visible, supportsBranchLookup, node.id, game.marketGameId, game.appId, runtime],
   );
 
   useEffect(() => {
@@ -385,7 +395,8 @@ export function DeployGameDialog({
     }
     const draft = {
       nodeId: node.id,
-      game,
+      runtime,
+      game: runtimeGame,
       name,
       directory,
       directoryView,
@@ -526,7 +537,7 @@ export function DeployGameDialog({
         <div>
           <dt>运行方式</dt>
           <dd>
-            {gameModeText(game.mode)}
+            {gameModeText(runtimeGame.mode)}
             <span className={styles.metaMuted}> · {gameLoginText(game)}</span>
           </dd>
         </div>
@@ -656,7 +667,9 @@ export function DeployGameDialog({
             '直接使用节点宿主绝对路径，不经过文件授权；授权根外的合法目录仍可填写。'
           )}
           {linux
-            ? ' 目录会挂载到 helper 容器的 /data，游戏写入 /data/server。'
+            ? runtime === 'native'
+              ? ' 游戏文件直接写入该宿主目录，由节点原生进程运行，不使用 Docker。'
+              : ' 目录会挂载到 helper 容器的 /data，游戏写入 /data/server。'
             : ' SteamCMD 使用该节点 steam.deployment 插件配置的安装目录，游戏写入这里。'}
         </p>
         {resolvedHostHint === undefined ? null : (

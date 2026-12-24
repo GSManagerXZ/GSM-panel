@@ -23,6 +23,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/tasks"
+	"github.com/GSManagerXZ/GSM-panel/internal/tunnels"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,6 +43,7 @@ type Server struct {
 	Deployment     systemupgrade.DeploymentPolicy
 	Instances      *instances.Service
 	Environments   *environments.Service
+	Tunnels        *tunnels.Service
 	GamePresets    *gamepresets.Service
 	Nodes          *nodes.Service
 	NodeUpgrade    *nodeupgrade.Service
@@ -52,6 +54,7 @@ type Server struct {
 	Version        string
 	WebReady       bool
 	HTTPS          bool
+	ImageManaged   bool
 	PublicOrigin   string
 	MCPTools       []string
 	Assistant      *assistant.Service

@@ -308,12 +308,12 @@ func (s *Service) handleTool(ctx context.Context, binding Binding, c *conversati
 
 func (c *conversation) steamCatalogCheck(call ToolCall) (result string, repeated bool) {
 	var args struct {
-		Query struct{ NodeID, Search string }
+		Query struct{ NodeID, Search, Runtime string }
 	}
 	valid := json.Unmarshal(call.Arguments, &args) == nil && validPanelID(args.Query.NodeID)
 	search := strings.TrimSpace(args.Query.Search)
-	// 一轮内按实际目标与关键词去重，空搜索不向 MCP 请求整份清单。
-	key := args.Query.NodeID + "\x00" + strings.ToLower(search)
+	// 原生二次预检不是同一环境的重复查询。
+	key := args.Query.NodeID + "\x00" + strings.ToLower(search) + "\x00" + args.Query.Runtime
 	if c.steamCatalogChecks[key] {
 		return toolError("本轮已核对该节点及关键词；请使用原回执，不要重复查询"), true
 	}

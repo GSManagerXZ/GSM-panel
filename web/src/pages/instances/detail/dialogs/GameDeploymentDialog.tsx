@@ -39,6 +39,7 @@ import {
   maintenanceActionMeta,
   maintenanceBlockers,
   maintenanceConfirmError,
+  maintenanceExplicitNativeRuntime,
   maintenanceFingerprint,
   operationActionLabel,
   operationPhaseMeta,
@@ -52,6 +53,8 @@ import styles from '../detail.module.css';
 interface GameDeploymentDialogProps {
   visible: boolean;
   instance: InstanceDetail;
+  /** 已核实的节点系统；仅用于识别 Linux PTY 实例的分支查询方式 */
+  nodeOs?: string;
   onClose: () => void;
   /** 操作进入终态或回执不明时刷新详情，用节点事实覆盖页面缓存 */
   onRefresh: () => void;
@@ -68,6 +71,7 @@ const ACTIONS: SteamMaintenanceAction[] = ['update', 'validate', 'reinstall'];
 export function GameDeploymentDialog({
   visible,
   instance,
+  nodeOs,
   onClose,
   onRefresh,
 }: GameDeploymentDialogProps) {
@@ -104,6 +108,8 @@ export function GameDeploymentDialog({
   const branchAppId = (instance.steamAppId ?? '').trim();
   const branchMarketId = (instance.marketGameId ?? '').trim();
   const branchQueryReady = branchAppId !== '' || branchMarketId !== '';
+  // 仅公开分支查询按已核实的 Linux PTY 显式传 runtime；维护提交本体不传，由后端按原提供方推导
+  const branchRuntime = maintenanceExplicitNativeRuntime(instance.mode, nodeOs);
   const blockers = maintenanceBlockers({
     status: instance.status,
     state: instance.state,
@@ -153,7 +159,7 @@ export function GameDeploymentDialog({
     }
     let cancelled = false;
     gameDeploymentsApi
-      .catalog(instance.nodeId)
+      .catalog(instance.nodeId, branchRuntime === undefined ? {} : { runtime: branchRuntime })
       .then((catalog) => {
         if (cancelled) {
           return;
@@ -176,7 +182,7 @@ export function GameDeploymentDialog({
     return () => {
       cancelled = true;
     };
-  }, [visible, instance.nodeId, branchQueryReady]);
+  }, [visible, instance.nodeId, branchQueryReady, branchRuntime]);
 
   const loadBranches = useCallback(
     (refresh: boolean) => {
@@ -192,7 +198,15 @@ export function GameDeploymentDialog({
       branchReqSeqRef.current = seq;
       setBranchesLoading(true);
       setBranchesError(null);
-      getSteamBranches(instance.nodeId, { ...query, refresh }, controller.signal)
+      getSteamBranches(
+        instance.nodeId,
+        {
+          ...query,
+          refresh,
+          ...(branchRuntime === undefined ? {} : { runtime: branchRuntime }),
+        },
+        controller.signal,
+      )
         .then((response) => {
           if (!visibleRef.current || branchReqSeqRef.current !== seq || controller.signal.aborted) {
             return;
@@ -219,7 +233,7 @@ export function GameDeploymentDialog({
           }
         });
     },
-    [visible, supportsBranchLookup, instance.nodeId, branchAppId, branchMarketId],
+    [visible, supportsBranchLookup, instance.nodeId, branchAppId, branchMarketId, branchRuntime],
   );
 
   useEffect(() => {

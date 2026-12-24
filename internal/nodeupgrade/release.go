@@ -41,6 +41,7 @@ type ReleasePluginOption struct {
 	CurrentVersion string                `json:"currentVersion,omitempty"`
 	Eligible       bool                  `json:"eligible"`
 	Reason         string                `json:"reason,omitempty"`
+	UpdateNotice   string                `json:"updateNotice,omitempty"`
 	Operation      string                `json:"operation,omitempty"`
 	Default        bool                  `json:"defaultSelected"`
 	Snapshot       string                `json:"snapshot"`
@@ -138,7 +139,7 @@ func (s *Service) ReleaseOptions(ctx context.Context, result systemupgrade.Resul
 			if item.Reason != "" {
 				continue
 			}
-			item.Eligible, item.Operation = true, t.Operation
+			item.Eligible, item.Operation, item.UpdateNotice = true, t.Operation, t.UpdateNotice
 			preflightKnown := knownReleaseCompatibility(result.Requirements(item.ID), inv, old)
 			item.Default = defaultReleasePlugin(*item, preflightKnown)
 			if !preflightKnown {

@@ -677,6 +677,113 @@ test('节点目标解析：完整摘要、大小、资格、不可选原因与�
   );
 });
 
+test('镜像节点更新提示：可选 updateNotice 原样保留，缺失或空白不影响旧接口与资格', () => {
+  const notice = '重启同一镜像保留这次手工更新；换用不同镜像时，清单内同 ID 插件以镜像自带版本为准。';
+  const parsed = parseNodeTargets({
+    ...targetsSample,
+    componentId: 'process.native',
+    targets: [
+      { ...targetsSample.targets[0], updateNotice: `  ${notice}  ` },
+      { ...targetsSample.targets[1], updateNotice: notice },
+    ],
+  });
+  assert.ok(parsed);
+  assert.equal(parsed.targets[0].updateNotice, notice);
+  assert.equal(parsed.targets[0].eligible, true);
+  assert.equal(parsed.targets[0].reason, undefined);
+  // 不可选节点仍以原 reason 为准，提示不改变资格或原因
+  assert.equal(parsed.targets[1].eligible, false);
+  assert.equal(parsed.targets[1].reason, '维护下线，暂停新操作');
+  assert.equal(parsed.targets[1].updateNotice, notice);
+
+  // 旧 API 没有字段、空串、空白或非字符串都不产生提示
+  const legacy = parseNodeTargets(targetsSample);
+  assert.equal('updateNotice' in legacy.targets[0], false);
+  for (const value of ['', '   ', null, 42, {}, []]) {
+    const one = parseNodeTargets({
+      ...targetsSample,
+      targets: [{ ...targetsSample.targets[0], updateNotice: value }],
+    });
+    assert.ok(one);
+    assert.equal('updateNotice' in one.targets[0], false);
+  }
+
+  // 页面只对合格目标展示提示，不改变勾选/禁用与提交字段
+  const page = readFileSync(new URL('../src/pages/system-upgrade/NodeUpgrade.tsx', import.meta.url), 'utf8');
+  assert.match(page, /const updateNotice = \(target\.updateNotice \?\? ''\)\.trim\(\);/);
+  assert.match(
+    page,
+    /eligible && updateNotice !== '' \? \([\s\S]*?styles\.noticeLine[\s\S]*?\{updateNotice\}[\s\S]*?\) : null\}/,
+  );
+  assert.match(page, /reason !== '' \? \([\s\S]*?styles\.nodeReason[\s\S]*?\{reason\}[\s\S]*?\) : !eligible/);
+  assert.match(page, /disabled=\{!eligible \|\| submitting\}/);
+  assert.doesNotMatch(page, /nodeIds[^\n]*updateNotice|updateNotice[^\n]*nodeIds/);
+});
+
+test('镜像管理的 Panel／Agent 本体：服务端不可更新原因原样展示，不误报可更新', () => {
+  const panelReason = '容器版面板本体随镜像更新，不能从网页替换本体。';
+  const items = buildUpgradeComponents({
+    archiveSha256: 'a'.repeat(64),
+    targetOS: 'linux',
+    targetArch: 'x86_64',
+    manifestVersion: 2,
+    signatureStatus: 'verified',
+    applyAvailable: false,
+    applyUnavailableReason: ` ${panelReason} `,
+    upgradeable: false,
+    panel: {
+      version: '0.2.0',
+      panelSchema: 4,
+      currentVersion: '0.1.9',
+      currentSchema: 4,
+      currentOS: 'linux',
+      currentArch: 'x86_64',
+      compatible: true,
+      mismatches: [],
+    },
+    nodeComponents: [],
+    auxiliaryComponents: [],
+  });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].actionable, false);
+  assert.equal(items[0].statusLabel, '不可更新');
+  assert.equal(items[0].reason, panelReason);
+  assert.equal(hasActionableComponent(items), false);
+  // 仅有不可更新的面板时仍保留选中，以展示服务端原因而不是空白确认页
+  assert.deepEqual(resolveDefaultSelection(items), { kind: 'panel' });
+
+  const preview = readFileSync(
+    new URL('../src/pages/system-upgrade/InspectionPreview.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(preview, /item\.reason === undefined \? null : \([\s\S]*?styles\.componentReason[\s\S]*?\{item\.reason\}/);
+  const panelApply = readFileSync(
+    new URL('../src/pages/system-upgrade/PanelApply.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(panelApply, /const applyAvailable = useUpgradeBlockReason\(\) === undefined && result\.applyAvailable === true;/);
+  assert.match(panelApply, /disabled=\{!applyAvailable \|\| submitting\}/);
+
+  // Agent 本体不可选时也展示节点逐台返回的容器原因，且不可勾选、不进入请求
+  const agentReason = '容器节点的 Agent 本体随镜像更新，不能从网页更新本体';
+  const targets = parseNodeTargets({
+    ...targetsSample,
+    componentId: 'gsm-agent',
+    componentIds: undefined,
+    targets: [
+      { ...targetsSample.targets[0], eligible: false, reason: agentReason, updateNotice: undefined },
+      { ...targetsSample.targets[1], eligible: true, updateNotice: agentReason },
+    ],
+  });
+  assert.ok(targets);
+  assert.equal(targets.targets[0].eligible, false);
+  assert.equal(targets.targets[0].reason, agentReason);
+  const page = readFileSync(new URL('../src/pages/system-upgrade/NodeUpgrade.tsx', import.meta.url), 'utf8');
+  assert.match(page, /reason !== '' \? \([\s\S]*?\{reason\}[\s\S]*?\) : !eligible/);
+  assert.match(page, /eligible && updateNotice !== '' \? \([\s\S]*?\{updateNotice\}/);
+  assert.match(page, /const selectedTargets = useMemo\(\(\) => \{[\s\S]*?target\.eligible && selectedIds\.includes\(target\.nodeId\)/);
+});
+
 test('节点批次解析：状态原样保留、任务编号可作参考、缺字段不当作成功', () => {
   const parsed = parseNodeApplicationBatch(batchSample);
   assert.ok(parsed);
@@ -1323,6 +1430,8 @@ test('真实契约：节点升级接口、请求体与批次状态枚举与页�
   assert.equal(options.properties.componentIds.type, 'array', '多选初筛返回 componentIds 数组');
   assert.ok(!options.required.includes('componentIds'));
   assert.equal(options.properties.targets.items.properties.installComponentIds.type, 'array');
+  assert.equal(options.properties.targets.items.properties.updateNotice.type, 'string');
+  assert.ok(!options.required.includes('updateNotice'), 'updateNotice 必须为可选字段');
 
   const confirmation = document.components.schemas.NodeUpgradeConfirmation;
   assert.equal(confirmation.properties.componentId.type, 'string');

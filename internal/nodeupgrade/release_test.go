@@ -7,6 +7,7 @@ import (
 
 	agentv1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
+	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -85,5 +86,81 @@ func TestReleaseTrustedFullPreviewOnlyAppliesSelectedPlugin(t *testing.T) {
 	rows[2].(map[string]any)["currentDigest"] = strings.Repeat("a", 64)
 	if validPreview(preview(), b, n) {
 		t.Fatal("不能在原确认的插件构建变化后应用")
+	}
+}
+
+func TestContainerTargetsFollowEachNodesVerifiedPolicy(t *testing.T) {
+	f := setup(t)
+	const plugin = "demo.echo"
+	a, b := f.nodes["A"], f.nodes["B"]
+	a.policy.ContainerManaged = true
+	a.policy.SupportsAgentUpdate = false
+	a.policy.PluginSigning.CoreUpdateSupported = false
+	a.pluginID, b.pluginID = plugin, plugin
+	nodes, err := f.db.Nodes(f.ctx)
+	if err != nil || len(nodes) != 2 || nodes[0].ID != "A" || nodes[1].ID != "B" {
+		t.Fatal(nodes, err)
+	}
+	got, err := f.s.Targets(f.ctx, inspection(), nodes, false, agentComponentID)
+	if err != nil || got.Targets[0].Eligible || !strings.Contains(got.Targets[0].Reason, "随镜像更新") || !got.Targets[1].Eligible {
+		t.Fatal(got, err)
+	}
+	i := inspection()
+	i.HasAgent, i.PluginIDs = false, []string{plugin}
+	for _, selected := range [][]store.Node{nodes[:1], nodes} {
+		got, err := f.s.Targets(f.ctx, i, selected, false, plugin)
+		if err != nil || !got.Targets[0].Eligible || !strings.Contains(got.Targets[0].UpdateNotice, "换用不同镜像") {
+			t.Fatal(got, err)
+		}
+		if len(got.Targets) == 2 && (!got.Targets[1].Eligible || got.Targets[1].UpdateNotice != "") {
+			t.Fatal("同平台宿主节点不能套用容器更新提示", got)
+		}
+	}
+	for _, component := range []string{filePluginID, plugin + "+" + filePluginID} {
+		if reason := nodePolicyReason(a.policy, testReleaseID, "verified", component); !strings.Contains(reason, "成对更新") {
+			t.Fatal(reason)
+		}
+	}
+	if reason := nodePolicyReason(b.policy, testReleaseID, "verified", filePluginID); reason != "" {
+		t.Fatal("旧宿主不受容器策略影响", reason)
+	}
+	a.pluginID, b.pluginID = filePluginID, filePluginID
+	b.policy.TrustedFileBundleSha256 = []string{hash}
+	i.HasFileExecutor, i.HasFileBundle, i.PluginIDs = true, true, []string{filePluginID}
+	got, err = f.s.Targets(f.ctx, i, nodes, false, FileBundleID)
+	if err != nil || got.Targets[0].Eligible || !strings.Contains(got.Targets[0].Reason, "随镜像成对更新") || !got.Targets[1].Eligible {
+		t.Fatal(got, err)
+	}
+	for _, tc := range []struct {
+		digest   string
+		eligible bool
+	}{
+		{strings.Repeat("b", 64), false},
+		{hash, true},
+	} {
+		a.policy.TrustedFileBundleSha256 = []string{tc.digest}
+		for _, selected := range [][]store.Node{nodes[:1], nodes} {
+			got, err := f.s.Targets(f.ctx, i, selected, false, FileBundleID)
+			if err != nil || len(got.Targets) != len(selected) || got.Targets[0].Eligible != tc.eligible {
+				t.Fatal(got, err)
+			}
+			if !tc.eligible && !strings.Contains(got.Targets[0].Reason, "整包摘要") {
+				t.Fatal(got.Targets[0])
+			}
+			if len(got.Targets) == 2 && !got.Targets[1].Eligible {
+				t.Fatal("容器节点的摘要不能影响另一台宿主节点", got.Targets[1])
+			}
+		}
+	}
+	result := systemupgrade.Result{NodeComponents: []systemupgrade.Component{{ID: plugin, Kind: "plugin"}}}
+	main := inspection()
+	main.FullPlugins, main.PluginIDs = true, []string{plugin}
+	a.pluginID = plugin
+	full, err := f.s.ReleaseOptions(f.ctx, result, main, nil, nodes[0], false)
+	if err != nil || len(full.Plugins) != 1 || !full.Plugins[0].Eligible || !strings.Contains(full.Plugins[0].UpdateNotice, "换用不同镜像") {
+		t.Fatal(full, err)
+	}
+	if history, err := f.log.List(f.ctx, 0, 0, 10); err != nil || len(history) != 0 {
+		t.Fatal("只读目标预检不应产生业务审计", history, err)
 	}
 }

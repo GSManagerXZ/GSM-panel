@@ -1414,6 +1414,28 @@
   gap: 12px;
 }
 
+.nativeConfirmBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nativeConfirmLead {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.nativeConfirmNote {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 /* 响应式断点 */
 
 @media (max-width: 1024px) {

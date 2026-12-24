@@ -501,6 +501,34 @@ func TestEnvironmentRunnerCanClearWithoutJavaPlugin(t *testing.T) {
 	}
 }
 
+func TestImageManagedJavaListsBindingsWithoutOfferingDownload(t *testing.T) {
+	s, a, _, actor := environmentFixture(t)
+	a.actions = a.actions[:1]
+	ctx, jdk := t.Context(), uuid.NewString()
+	a.onInvoke = func(r *pb.InvokeRequest) (*pb.InvokeReply, error) {
+		switch r.Action {
+		case "java.catalog":
+			if len(r.Input.GetFields()) != 0 {
+				return syncReply(r, map[string]any{"available": false, "target": r.Input.AsMap(), "archive": nil}), nil
+			}
+			return syncReply(r, map[string]any{"os": "linux", "arch": "x86_64", "imageManaged": true, "presets": []any{}, "providers": []any{}}), nil
+		case "java.list":
+			return syncReply(r, map[string]any{"installations": []any{javaItem(jdk)}}), nil
+		default:
+			t.Fatalf("镜像 JDK 不应派发管理动作：%s", r.Action)
+			return nil, nil
+		}
+	}
+	v, err := s.Read(ctx, a.node)
+	if err != nil || !v.Java.ImageManaged || v.Java.Status != "ready" || v.Java.UninstallSupported || len(v.Java.Presets) != 0 || len(v.Java.Providers) != 0 ||
+		len(v.Java.Installations) != 1 || v.Java.Installations[0].ID != jdk || v.Java.Installations[0].Major != 21 {
+		t.Fatal(v.Java, err)
+	}
+	if _, err := s.InstallJava(ctx, actor, "", a.node, uuid.NewString(), Target{"sponsor", 21, "ga"}, false, approved); err == nil {
+		t.Fatal("不得提交镜像 JDK 下载")
+	}
+}
+
 func TestEnvironmentDockerStatusAndExactReceipt(t *testing.T) {
 	s, a, _, actor := environmentFixture(t)
 	ctx := t.Context()

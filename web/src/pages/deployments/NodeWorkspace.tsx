@@ -27,6 +27,7 @@ import {
   basePathText,
   catalogBlockerViews,
   catalogPlatformText,
+  catalogWarningViews,
   createRequestId,
   environmentCheckView,
   imageMissingOf,
@@ -44,7 +45,11 @@ export interface NodeWorkspaceProps {
   options: InstanceNodeOptions | undefined;
   steamSupported: boolean;
   typesLoading?: boolean;
+  /** 生效的 Linux 原生模式（节点预检直接返回，或本次已确认原生回落）；Windows 与 Docker 为 undefined */
+  runtime?: 'native';
   onReload: () => void;
+  /** 显式清除本次原生确认并恢复默认检测；仅本次确认切到原生时提供 */
+  onResetRuntime?: () => void;
   onNavigate: (route: PanelRoute) => void;
   /** 前往当前节点的环境管理安装或核验镜像 */
   onOpenEnvironment: (nodeId: string) => void;
@@ -67,7 +72,9 @@ export function NodeWorkspace({
   options,
   steamSupported,
   typesLoading = false,
+  runtime,
   onReload,
+  onResetRuntime,
   onNavigate,
   onOpenEnvironment,
   onNotice,
@@ -83,6 +90,8 @@ export function NodeWorkspace({
   const windows =
     /^win/i.test((node.os ?? '').trim()) ||
     (catalog?.platform ?? '').trim().toLowerCase() === 'windows';
+  const nativeMode = runtime === 'native';
+  const showsSteamcmd = windows || nativeMode;
   const directoryRoot = directoryRootOf(options);
   const suggestedFile = suggestedFilePathOf(options);
 
@@ -101,11 +110,13 @@ export function NodeWorkspace({
 
   const envView = environmentCheckView(catalog, catalogPhase, catalogError);
   const blockers = catalogBlockerViews(catalog?.blockers);
+  const warnings = catalogWarningViews(catalog);
   const platformText = catalogPlatformText(catalog);
   const ready = catalog?.ready === true;
   const imageMissing = imageMissingOf(catalog);
-  const steamcmdMissing = windows && steamcmdMissingOf(catalog);
+  const steamcmdMissing = showsSteamcmd && steamcmdMissingOf(catalog);
   const gameCount = (catalog?.games ?? []).length;
+  const nativeFallbackPending = catalog?.nativeConfirmationRequired === true && !nativeMode;
 
   const saveBasePath = async () => {
     if (savingBasePath) {
@@ -154,6 +165,7 @@ export function NodeWorkspace({
       const accepted = await gameDeploymentsApi.probeSteam({
         requestId: createRequestId(),
         nodeId: node.id,
+        ...(nativeMode ? { runtime: 'native' as const } : {}),
       });
       onProbeSubmitted(accepted);
     } catch (error: unknown) {
@@ -194,20 +206,22 @@ export function NodeWorkspace({
 
   const steamcmdView = steamcmdDirectoryView(catalog);
   const selfUpdateView = steamSelfUpdateView(catalog);
-  const runtimeLabel = windows ? 'SteamCMD 安装目录' : 'Docker 游戏镜像';
-  const runtimeValue = windows
+  const runtimeLabel = showsSteamcmd ? 'SteamCMD 安装目录' : 'Docker 游戏镜像';
+  const runtimeValue = showsSteamcmd
     ? steamcmdView.text
     : catalog === undefined
       ? '检测中'
       : imageMissing
         ? '本地缺失镜像'
-        : ready
-          ? '镜像已就绪'
-          : '等待核验';
+        : nativeFallbackPending
+          ? 'Docker 或镜像不可用'
+          : ready
+            ? '镜像已就绪'
+            : '等待核验';
   const runtimeTone: 'green' | 'amber' | 'grey' =
     catalog === undefined
       ? 'grey'
-      : windows
+      : showsSteamcmd
         ? steamcmdView.configured && ready
           ? 'green'
           : 'amber'
@@ -242,6 +256,16 @@ export function NodeWorkspace({
           >
             重新检测
           </Button>
+          {nativeMode && onResetRuntime !== undefined ? (
+            <Button
+              size="small"
+              theme="borderless"
+              aria-label="清除本次 Linux 原生确认，恢复默认运行方式检测"
+              onClick={onResetRuntime}
+            >
+              恢复默认检测
+            </Button>
+          ) : null}
           <Button
             size="small"
             theme="borderless"
@@ -280,7 +304,7 @@ export function NodeWorkspace({
               <StatusDot tone={runtimeTone} />
               <span className={styles.envCheckItemLabel}>{runtimeLabel}</span>
             </div>
-            <span className={`${styles.envCheckItemValue} ${windows ? pageStyles.mono : ''}`}>
+            <span className={`${styles.envCheckItemValue} ${showsSteamcmd ? pageStyles.mono : ''}`}>
               {runtimeValue}
             </span>
           </div>
@@ -372,7 +396,33 @@ export function NodeWorkspace({
         />
       ) : null}
 
-      {catalog !== undefined && !ready && blockers.length === 0 ? (
+      {warnings.length > 0 ? (
+        <InlineNotice
+          type="warning"
+          title={nativeMode ? '原生运行提醒' : 'Linux 运行环境警告（不阻塞下一步）'}
+          description={
+            <div className={styles.blockerList}>
+              {warnings.map((warning) => (
+                <p key={`${warning.code}:${warning.text}`}>
+                  <span className={pageStyles.mono}>
+                    {warning.code === '' ? '未给出代码' : warning.code}
+                  </span>
+                  {' · '}
+                  {warning.text}
+                </p>
+              ))}
+              {nativeFallbackPending ? (
+                <p>
+                  当前未找到可用的 Docker 或 Steam Games 镜像。可前往当前节点的环境管理安装镜像，
+                  也可以继续下一步并在确认后复查 Linux 原生 SteamCMD 环境。
+                </p>
+              ) : null}
+            </div>
+          }
+        />
+      ) : null}
+
+      {catalog !== undefined && !ready && blockers.length === 0 && warnings.length === 0 && !nativeFallbackPending ? (
         <InlineNotice
           type="warning"
           description="节点预检未通过，但没有返回具体阻塞原因；请检查节点连接与插件状态后重新检测。"
@@ -384,7 +434,9 @@ export function NodeWorkspace({
           <div className={styles.probeCalloutText}>
             <strong>需要执行一次持久环境探测</strong>
             <p className={pageStyles.fieldDesc}>
-              Windows 节点上的 SteamCMD 首次执行可能需要联网初始化；探测为异步任务，完成后将自动刷新环境检测结果。
+              {nativeMode
+                ? 'Linux 原生运行下的 SteamCMD 首次执行可能需要联网初始化；探测为异步任务，完成后将自动刷新环境检测结果。'
+                : 'Windows 节点上的 SteamCMD 首次执行可能需要联网初始化；探测为异步任务，完成后将自动刷新环境检测结果。'}
             </p>
           </div>
           <Button type="primary" theme="solid" loading={probing} onClick={() => void probe()}>
@@ -412,10 +464,29 @@ export function NodeWorkspace({
         </div>
       ) : null}
 
+      {!windows && !nativeMode && nativeFallbackPending ? (
+        <div className={styles.runtimeGuideBlock}>
+          <span className={styles.runtimeGuideLabel}>
+            Docker 或 Steam Games 镜像暂不可用。可在当前节点的「环境管理」安装 Steam Games 镜像，完成后返回本页重新检测。
+          </span>
+          <div className={pageStyles.actions}>
+            <Button
+              size="small"
+              icon={<IconSetting aria-hidden="true" />}
+              onClick={() => onOpenEnvironment(node.id)}
+            >
+              前往当前节点环境管理
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {steamcmdMissing ? (
         <div className={styles.runtimeGuideBlock}>
           <span className={styles.runtimeGuideLabel}>
-            当前节点缺少可用的 SteamCMD。请在当前节点的「环境管理 → SteamCMD 运行环境」安装，完成后返回本页重新检测。
+            {nativeMode
+              ? '当前 Linux 原生运行缺少可用的 SteamCMD。请在当前节点的「环境管理 → SteamCMD 运行环境」安装，完成后返回本页重新检测；受管安装无需再手工填写相同路径。'
+              : '当前节点缺少可用的 SteamCMD。请在当前节点的「环境管理 → SteamCMD 运行环境」安装，完成后返回本页重新检测。'}
           </span>
           <div className={pageStyles.actions}>
             <Button

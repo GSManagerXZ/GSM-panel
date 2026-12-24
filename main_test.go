@@ -58,6 +58,37 @@ func TestManagedStartConsumesReadyMarker(t *testing.T) {
 	}
 }
 
+type steamNativeTransportWire struct {
+	instances.Gateway
+	node, request string
+	submits       int
+}
+
+func (w *steamNativeTransportWire) Capabilities(_ context.Context, node string) (instancewire.Caps, error) {
+	if node != w.node {
+		return instancewire.Caps{}, fmt.Errorf("访问了未选节点 %s", node)
+	}
+	return instancewire.Caps{OS: "linux", Architecture: "amd64", NativeCreate: true, SteamNative: true,
+		Modes: []string{"pty"}, ByMode: map[string]instancewire.ModeCaps{"pty": {Terminal: true}}}, nil
+}
+
+func (w *steamNativeTransportWire) Call(_ context.Context, node, plugin, action, _ string, in map[string]any) (map[string]any, error) {
+	if node != w.node || plugin != instancewire.Steam || action != "environment.get" || in["runtime"] != "native" {
+		return nil, fmt.Errorf("不应访问原生以外的节点能力：%s %s %s", node, plugin, action)
+	}
+	return map[string]any{"platform": "linux", "ready": true, "steamcmdDirectory": "/opt/steamcmd"}, nil
+}
+
+func (w *steamNativeTransportWire) SubmitSteam(_ context.Context, node, action, request string, in map[string]any) (string, error) {
+	env, _ := in["environment"].(map[string]any)
+	game, _ := in["game"].(map[string]any)
+	if node != w.node || action != "deployment.submit" || request != w.request || env["runtime"] != "native" || game["directoryLayout"] != nil {
+		return "", fmt.Errorf("派发未绑定原节点、请求号与原生模式")
+	}
+	w.submits++
+	return "50000000-0000-4000-8000-000000000009", nil
+}
+
 func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	data, err := store.Open(filepath.Join(t.TempDir(), "panel.sqlite"))
@@ -118,6 +149,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}
 	if err := app.SystemUpgrade.Finish(inspection, "succeeded", "", "", &systemupgrade.Result{
 		Panel: &systemupgrade.Panel{Version: "0.1.9"}, Distribution: &systemupgrade.Distribution{Main: systemupgrade.ArchiveSlice{Offset: 40, Size: 42, SHA256: strings.Repeat("f", 64)}},
+		TargetOS: "linux", TargetArch: "x86_64", NodeComponents: []systemupgrade.Component{{ID: "gsm-agent", Kind: "agent"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -203,10 +235,12 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(fmt.Sprint(versionResponse), "httpStatus:200") {
 		t.Fatalf("普通用户无法经 MCP 调用只读 REST：status=%d response=%v", status, versionResponse)
 	}
-	if _, guide := call(adminKey.Key, 201, "readMCPGuide", map[string]any{}); !strings.Contains(fmt.Sprint(guide), "getReleaseUpgrade") {
-		t.Fatal("MCP 必读指南没有完整包只读查证流程")
+	if _, guide := call(adminKey.Key, 201, "readMCPGuide", map[string]any{}); !strings.Contains(fmt.Sprint(guide), "getReleaseUpgrade") || !strings.Contains(fmt.Sprint(guide), "updateNotice") {
+		t.Fatal("MCP 必读指南没有完整包只读查证流程或容器提示")
 	}
 	optionsArgs := map[string]any{"pathParams": map[string]any{"inspectionID": inspection}}
+	ambiguousTargetArgs := map[string]any{"pathParams": optionsArgs["pathParams"],
+		"query": map[string]any{"componentId": "gsm-agent", "componentIds": "file.manager,demo.echo"}}
 	readArgs := map[string]any{"pathParams": map[string]any{"confirmationID": releaseID}}
 	for _, check := range []struct {
 		name, key, expect string
@@ -214,6 +248,9 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	}{
 		{"getReleaseUpgradeOptions", adminKey.Key, "httpStatus:200", optionsArgs},
 		{"getReleaseUpgradeOptions", ordinaryKey.Key, "httpStatus:403", optionsArgs},
+		{"listNodeUpgradeTargets", adminKey.Key, "httpStatus:200", optionsArgs},
+		{"listNodeUpgradeTargets", ordinaryKey.Key, "httpStatus:403", optionsArgs},
+		{"listNodeUpgradeTargets", adminKey.Key, "httpStatus:400", ambiguousTargetArgs},
 		{"getReleaseUpgrade", adminKey.Key, "status:succeeded", readArgs},
 		{"getReleaseUpgrade", ordinaryKey.Key, "httpStatus:403", readArgs},
 	} {
@@ -444,6 +481,42 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		}
 		if wire.submits != 1 {
 			t.Fatalf("丢失受理回执后只能查原号，节点派发次数=%d", wire.submits)
+		}
+	})
+	t.Run("Linux Steam 原生 REST 与 MCP", func(t *testing.T) {
+		const op = "50000000-0000-4000-8000-000000000008"
+		wire := &steamNativeTransportWire{node: nodeID, request: op}
+		original := app.Instances
+		app.Instances = instances.New(data, wire, auditStore, app.Logger)
+		defer func() { app.Instances = original }()
+		rest := httptest.NewRequest(http.MethodGet, "http://panel.example/api/v1/game-deployments/steam/catalog?nodeId="+nodeID, nil)
+		rest.AddCookie(&http.Cookie{Name: "gsm_session", Value: session})
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, rest)
+		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"nativeConfirmationRequired":true`) || !strings.Contains(res.Body.String(), `"blockers":[]`) {
+			t.Fatalf("缺 Docker 只能警告：%d %s", res.Code, res.Body.String())
+		}
+		query := map[string]any{"query": map[string]any{"nodeId": nodeID, "search": "Rust", "runtime": "native"}}
+		submit := map[string]any{"body": map[string]any{"requestId": op, "nodeId": nodeID, "runtime": "native", "marketGameId": "steam:Rust", "name": "原生测试", "directory": "/srv/native-steam"}}
+		lookup := map[string]any{"pathParams": map[string]any{"operationId": op}}
+		for i, tc := range []struct {
+			tool, key, want string
+			args            map[string]any
+		}{
+			{"getSteamDeploymentCatalog", ordinaryKey.Key, "httpStatus:403", query},
+			{"getSteamDeploymentCatalog", adminKey.Key, "runtime:native", query},
+			{"deploySteamGame", ordinaryKey.Key, "httpStatus:403", submit},
+			{"deploySteamGame", adminKey.Key, "phase:pending", submit},
+			{"getSteamDeploymentOperation", adminKey.Key, "phase:pending", lookup},
+			{"deploySteamGame", adminKey.Key, "phase:pending", submit},
+		} {
+			status, got := call(tc.key, 250+i, tc.tool, tc.args)
+			if status != http.StatusOK || !strings.Contains(fmt.Sprint(got), tc.want) {
+				t.Fatalf("%s：需要 %s，得到 %d %v", tc.tool, tc.want, status, got)
+			}
+		}
+		if wire.submits != 1 {
+			t.Fatalf("只能派发一次，实际 %d", wire.submits)
 		}
 	})
 	status, created := call(adminKey.Key, 4, "createUser", map[string]any{

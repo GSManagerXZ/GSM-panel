@@ -20,6 +20,7 @@ import { EnvironmentOperations } from './EnvironmentOperations';
 import {
   environmentTargetNodeId,
   hasActiveOperations,
+  javaImageManaged,
   blockedTarget,
   needsEnvironmentPolling,
   steamcmdPlatformSupported,
@@ -131,7 +132,11 @@ export function EnvironmentsPage({ explicitNodeId, onNavigate, onOpenNode }: Env
           </Tag>
         }
         description="目标节点的 JDK、Docker 与 SteamCMD 环境。"
-        help="JDK、项目镜像与 SteamCMD 由节点任务安装；Docker Engine 由本机安装入口管理。"
+        help={
+          javaImageManaged(env.data?.java)
+            ? 'JDK 由镜像提供并随镜像更新，可在实例中绑定；项目镜像与 SteamCMD 由节点任务管理，Docker Engine 由本机安装入口管理。'
+            : 'JDK、项目镜像与 SteamCMD 由节点任务安装；Docker Engine 由本机安装入口管理。'
+        }
         actions={
           <div className={pageStyles.actions}>
             {targetNodeId === '' ? null : (

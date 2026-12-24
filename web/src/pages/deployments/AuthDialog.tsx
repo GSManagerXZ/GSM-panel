@@ -23,6 +23,8 @@ interface AuthDialogProps {
   visible: boolean;
   nodeId: string;
   nodeName: string;
+  /** 仅 Linux 原生模式认证时显式传递；账号列表与切换删除仍为节点级 */
+  runtime?: 'native';
   /** 重新认证时提供原账号；新增账号为 undefined */
   account?: SteamAccount;
   onClose: () => void;
@@ -39,6 +41,7 @@ export function AuthDialog({
   visible,
   nodeId,
   nodeName,
+  runtime,
   account,
   onClose,
   onFinished,
@@ -100,7 +103,7 @@ export function AuthDialog({
     waitStart === 0 || meta.stopPolling ? 0 : Math.max(0, Math.floor((now - waitStart) / 1_000));
   const canRestart =
     meta.failure || (operation !== undefined && (operation.phase ?? '').trim() === 'cancelled');
-  const targetKey = `${nodeId}:${account?.accountId ?? 'new'}`;
+  const targetKey = `${nodeId}:${runtime ?? ''}:${account?.accountId ?? 'new'}`;
 
   useEffect(() => {
     if (!visible) {
@@ -131,7 +134,7 @@ export function AuthDialog({
     finishedRef.current = '';
     tracker.reset();
     // 只在打开或切换目标账号时重置，避免轮询结果触发整块清空
-  }, [visible, targetKey, account?.loginName]);
+  }, [visible, targetKey, account?.loginName, runtime]);
 
   // 关闭时立即清空秘密输入
   useEffect(() => {
@@ -230,6 +233,7 @@ export function AuthDialog({
     setReceiptNote(null);
     try {
       const accepted = await steamAuthApi.begin(nodeId, {
+        ...(runtime === undefined ? {} : { runtime }),
         requestId: requestIdRef.current,
         loginName: name,
         ...(account === undefined ? {} : { accountId: account.accountId }),

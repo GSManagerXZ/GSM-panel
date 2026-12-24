@@ -3820,8 +3820,10 @@ type PackagePolicy struct {
 	TrustedFileBundleSha256 []string             `protobuf:"bytes,5,rep,name=trusted_file_bundle_sha256,json=trustedFileBundleSha256,proto3" json:"trusted_file_bundle_sha256,omitempty"`
 	PluginSigning           *PluginSigningPolicy `protobuf:"bytes,6,opt,name=plugin_signing,json=pluginSigning,proto3" json:"plugin_signing,omitempty"`
 	OfflineOnly             bool                 `protobuf:"varint,7,opt,name=offline_only,json=offlineOnly,proto3" json:"offline_only,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// 正式容器入口已核验；本体随镜像更新，不表示禁止在线维护签名插件。
+	ContainerManaged bool `protobuf:"varint,8,opt,name=container_managed,json=containerManaged,proto3" json:"container_managed,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *PackagePolicy) Reset() {
@@ -3900,6 +3902,13 @@ func (x *PackagePolicy) GetPluginSigning() *PluginSigningPolicy {
 func (x *PackagePolicy) GetOfflineOnly() bool {
 	if x != nil {
 		return x.OfflineOnly
+	}
+	return false
+}
+
+func (x *PackagePolicy) GetContainerManaged() bool {
+	if x != nil {
+		return x.ContainerManaged
 	}
 	return false
 }
@@ -4546,7 +4555,7 @@ const file_gsm_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"total_size\x18\x04 \x01(\x04H\x00R\ttotalSize\x88\x01\x01\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05errorB\r\n" +
-	"\v_total_size\"\x81\x03\n" +
+	"\v_total_size\"\xae\x03\n" +
 	"\rPackagePolicy\x12*\n" +
 	"\x11max_archive_bytes\x18\x01 \x01(\x04R\x0fmaxArchiveBytes\x122\n" +
 	"\x15supports_agent_update\x18\x02 \x01(\bR\x13supportsAgentUpdate\x12*\n" +
@@ -4554,7 +4563,8 @@ const file_gsm_agent_v1_agent_proto_rawDesc = "" +
 	"\x19accepts_unsigned_archives\x18\x04 \x01(\bR\x17acceptsUnsignedArchives\x12;\n" +
 	"\x1atrusted_file_bundle_sha256\x18\x05 \x03(\tR\x17trustedFileBundleSha256\x12H\n" +
 	"\x0eplugin_signing\x18\x06 \x01(\v2!.gsm.agent.v1.PluginSigningPolicyR\rpluginSigning\x12!\n" +
-	"\foffline_only\x18\a \x01(\bR\vofflineOnly\"\xd9\x01\n" +
+	"\foffline_only\x18\a \x01(\bR\vofflineOnly\x12+\n" +
+	"\x11container_managed\x18\b \x01(\bR\x10containerManaged\"\xd9\x01\n" +
 	"\x13PluginSigningPolicy\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12$\n" +
 	"\x0etrusted_key_id\x18\x02 \x01(\tR\ftrustedKeyId\x12%\n" +

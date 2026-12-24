@@ -38,6 +38,9 @@ export interface DeployStepNodeProps {
   options?: InstanceNodeOptions;
   steamSupported?: boolean;
   typesLoading?: boolean;
+  /** 生效的 Linux 原生模式（节点返回或本次确认）；用于当前节点的探测与环境面板 */
+  runtime?: 'native';
+  onResetRuntime?: () => void;
   onReloadCatalog?: () => void;
   onNavigate?: (route: PanelRoute) => void;
   /** 前往当前节点的环境管理安装或核验镜像 */
@@ -76,6 +79,8 @@ export function DeployStepNode({
   options,
   steamSupported = false,
   typesLoading = false,
+  runtime,
+  onResetRuntime,
   onReloadCatalog,
   onNavigate,
   onOpenEnvironment,
@@ -233,7 +238,9 @@ export function DeployStepNode({
           options={options}
           steamSupported={steamSupported}
           typesLoading={typesLoading}
+          runtime={runtime}
           onReload={onReloadCatalog ?? (() => undefined)}
+          onResetRuntime={onResetRuntime}
           onNavigate={onNavigate ?? (() => undefined)}
           onOpenEnvironment={onOpenEnvironment}
           onNotice={onNotice ?? (() => undefined)}

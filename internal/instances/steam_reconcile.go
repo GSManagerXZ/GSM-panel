@@ -259,6 +259,8 @@ func steamExitMessage(text, message string) string {
 
 func steamToolFailure(message string) string {
 	switch {
+	case strings.Contains(message, "[STEAM_LINUX_RUNTIME]"):
+		return "节点无法执行 Linux SteamCMD；请检查 32 位系统运行库、SteamCMD 文件及执行权限后重试"
 	case strings.HasPrefix(message, "[STEAM_CONFIG_CHANGED]"):
 		return steamToolConfigChanged
 	case strings.HasPrefix(message, "[STEAM_SELF_UPDATE_UNSUPPORTED]"):

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 
@@ -175,6 +177,28 @@ func (s *Service) PrepareMinecraftMod(ctx context.Context, node, requestID strin
 		})
 	})
 	return wire.Call(ctx, node, Minecraft, MinecraftModsPrepare, requestID, input)
+}
+
+var ErrTunnelSecretTransport = errors.New("不能通过非回环明文节点连接发送 FRP 令牌，请启用节点 TLS")
+
+func (s *Service) SaveTunnelTarget(ctx context.Context, node, requestID string, input map[string]any) (map[string]any, error) {
+	wire := s
+	if input["token"] != nil {
+		wire = New(func(ctx context.Context, id string, run func(store.Node, *agentclient.Client) error) error {
+			return s.access(ctx, id, func(n store.Node, c *agentclient.Client) error {
+				u, err := url.Parse(n.Endpoint)
+				if err != nil {
+					return ErrTunnelSecretTransport
+				}
+				ip, _ := netip.ParseAddr(u.Hostname())
+				if u.Scheme != "https" && !ip.IsLoopback() {
+					return ErrTunnelSecretTransport
+				}
+				return run(n, c)
+			})
+		})
+	}
+	return wire.Call(ctx, node, "network.tunnel", "tunnel.target.save", requestID, input)
 }
 
 func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID string, input map[string]any) (string, error) {

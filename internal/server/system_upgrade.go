@@ -284,7 +284,7 @@ func (s *Server) GetSystemUpgradeInspection(c *gin.Context, inspectionID string)
 	}
 	if item.Result != nil {
 		response.Result = toAPIUpgradeResult(*item.Result)
-		if reason := s.Deployment.Mode().UpgradeBlockReason(); reason != "" {
+		if reason := s.panelUpgradeBlockReason(); reason != "" {
 			response.Result.ApplyAvailable = false
 			response.Result.ApplyUnavailableReason = &reason
 		}

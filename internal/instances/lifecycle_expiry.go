@@ -69,6 +69,12 @@ func (s *Service) scheduleExpiry(ctx context.Context, id string) error {
 	if !deletionDue(r, now) {
 		return nil
 	}
+	if err := s.checkTunnelsRevoked(ctx, r.ID); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return nil
+		}
+		return err
+	}
 	call, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	p, err := s.freshInstance(call, r)

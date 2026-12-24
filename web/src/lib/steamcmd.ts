@@ -12,16 +12,24 @@ export function isSteamDeploymentPlugin(pluginId: string): boolean {
 
 /**
  * 仅检查路径形状：Windows 绝对路径（卷根、含上级段、常见斜杠、有效 UNC、
- * 扩展长度路径均按节点可接收的绝对路径处理），留空表示清空。
+ * 扩展长度路径均按节点可接收的绝对路径处理）或 Linux 绝对路径，留空表示清空。
  * 不访问节点文件系统；目录存在、可执行与初始化状态由目标节点预检确认。
  */
-export function validateSteamcmdDirectory(value: string): string | undefined {
+export function validateSteamcmdDirectory(
+  value: string,
+  os: 'windows' | 'linux' = 'windows',
+): string | undefined {
   const text = value.trim();
   if (text === '') {
     return undefined;
   }
   if (/[\u0000-\u001F\u007F-\u009F]/.test(text)) {
     return 'SteamCMD 安装目录不能包含控制字符';
+  }
+  if (os === 'linux') {
+    return text.startsWith('/')
+      ? undefined
+      : '请填写 Linux 绝对路径（如 /opt/steamcmd）';
   }
   if (/^[A-Za-z]:[\\/]/.test(text)) {
     return undefined;
@@ -113,6 +121,7 @@ export function storedSteamSelfUpdate(fields: PluginConfigField[]): boolean | un
 export function composeSteamConfigText(
   fields: PluginConfigField[],
   draft: SteamConfigDraft,
+  os: 'windows' | 'linux' = 'windows',
 ): { ok: true; text: string } | { ok: false; errors: SteamConfigErrors } {
   const errors: SteamConfigErrors = {};
   for (const field of fields) {
@@ -130,7 +139,7 @@ export function composeSteamConfigText(
   if (directoryFields.length > 1) {
     errors[STEAMCMD_DIRECTORY_KEY] = '目录字段重复，请到 JSON 原文修正。';
   } else if (draft.directoryTouched) {
-    const invalid = validateSteamcmdDirectory(draft.directory);
+    const invalid = validateSteamcmdDirectory(draft.directory, os);
     if (invalid !== undefined) {
       errors[STEAMCMD_DIRECTORY_KEY] = invalid;
     }
@@ -143,7 +152,7 @@ export function composeSteamConfigText(
       } else if (parsed.value !== '' && parsed.value.trim() === '') {
         errors[STEAMCMD_DIRECTORY_KEY] = 'SteamCMD 安装目录不能只包含空白字符；请填写路径或明确清空。';
       } else {
-        const invalid = validateSteamcmdDirectory(parsed.value);
+        const invalid = validateSteamcmdDirectory(parsed.value, os);
         if (invalid !== undefined) {
           errors[STEAMCMD_DIRECTORY_KEY] = invalid;
         }

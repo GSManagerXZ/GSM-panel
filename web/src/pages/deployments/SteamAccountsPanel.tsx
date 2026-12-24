@@ -25,6 +25,8 @@ import styles from './deployments.module.css';
 export interface SteamAccountsPanelProps {
   nodeId: string;
   nodeName: string;
+  /** 仅 Linux 原生模式下发起认证时显式传递；列表、选用与删除仍为节点级 */
+  runtime?: 'native';
   accounts: SteamAccounts | undefined;
   phase: 'idle' | 'loading' | 'ready' | 'error';
   error?: string;
@@ -51,6 +53,7 @@ interface DeleteTarget {
 export function SteamAccountsPanel({
   nodeId,
   nodeName,
+  runtime,
   accounts,
   phase,
   error,
@@ -313,10 +316,11 @@ export function SteamAccountsPanel({
       )}
 
       <AuthDialog
-        key={`${nodeId}:${authAccount?.accountId ?? 'new'}`}
+        key={`${nodeId}:${runtime ?? ''}:${authAccount?.accountId ?? 'new'}`}
         visible={authOpen}
         nodeId={nodeId}
         nodeName={nodeName}
+        runtime={runtime}
         account={authAccount}
         onClose={() => setAuthOpen(false)}
         onFinished={() => {

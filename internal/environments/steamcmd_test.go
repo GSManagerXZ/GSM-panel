@@ -16,15 +16,27 @@ import (
 )
 
 func TestSteamcmdConcurrentSubmitAndLostReceipt(t *testing.T) {
+	for _, platform := range []string{"windows", "linux"} {
+		t.Run(platform, func(t *testing.T) { testSteamcmdConcurrentSubmitAndLostReceipt(t, platform) })
+	}
+}
+
+func testSteamcmdConcurrentSubmitAndLostReceipt(t *testing.T, platform string) {
+	t.Helper()
 	s, a, _, actor := environmentFixture(t)
 	ctx := t.Context()
-	a.os = "windows"
+	a.os = platform
+	var schema map[string]any
+	directory := `C:\GSM\SteamCMD`
+	if platform == "linux" {
+		schema = map[string]any{"type": "object", "properties": map[string]any{"runtime": map[string]any{"type": "string", "enum": []any{"native"}}}}
+		directory = "/opt/gsm/steamcmd"
+	}
 	a.actions = []*pb.Capability{{PluginId: instancewire.Steam, Actions: []*pb.Action{
-		ac("environment.get", false, nil), ac(instancewire.SteamcmdInstallSubmit, false, nil), ac("environment.install", true, nil),
+		ac("environment.get", false, schema), ac(instancewire.SteamcmdInstallSubmit, false, nil), ac("environment.install", true, nil),
 	}}}
 	first, second, taskID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	token := strings.Repeat("a", 64)
-	const directory = `C:\GSM\SteamCMD`
 	n, err := s.db.Node(ctx, a.node)
 	if err != nil {
 		t.Fatal(err)
@@ -36,18 +48,24 @@ func TestSteamcmdConcurrentSubmitAndLostReceipt(t *testing.T) {
 	var submitted atomic.Int32
 	var installed atomic.Bool
 	started, resume := make(chan struct{}), make(chan struct{})
+	checkInput := func(in map[string]any) bool {
+		if platform == "linux" {
+			return in["runtime"] == "native" && in["steamcmdDirectory"] == nil
+		}
+		return in["runtime"] == nil && in["steamcmdDirectory"] == n.SteamCMDDirectory
+	}
 	a.onInvoke = func(r *pb.InvokeRequest) (*pb.InvokeReply, error) {
 		switch r.Action {
 		case "environment.get":
-			if r.Input.AsMap()["steamcmdDirectory"] != n.SteamCMDDirectory {
-				t.Error("预检未沿用目标节点的旧配置")
+			if !checkInput(r.Input.AsMap()) {
+				t.Error("预检未沿用目标节点的平台和配置")
 			}
 			if installed.Load() {
-				return syncReply(r, map[string]any{"platform": "windows", "steamcmdDirectory": directory, "steamcmdManaged": true, "probeRequired": true}), nil
+				return syncReply(r, map[string]any{"platform": platform, "steamcmdDirectory": directory, "steamcmdManaged": true, "probeRequired": true}), nil
 			}
-			return syncReply(r, map[string]any{"platform": "windows", "steamcmdProblem": "directoryMissing", "steamcmdConfigToken": token}), nil
+			return syncReply(r, map[string]any{"platform": platform, "steamcmdProblem": "directoryMissing", "steamcmdConfigToken": token}), nil
 		case instancewire.SteamcmdInstallSubmit:
-			if r.RequestId != first || r.Input.AsMap()["expectedSteamcmdConfigToken"] != token || r.Input.AsMap()["steamcmdDirectory"] != n.SteamCMDDirectory {
+			if r.RequestId != first || r.Input.AsMap()["expectedSteamcmdConfigToken"] != token || !checkInput(r.Input.AsMap()) {
 				t.Error("提交未绑定原编号、预检代次和原节点配置")
 			}
 			if submitted.Add(1) == 1 {
@@ -59,8 +77,8 @@ func TestSteamcmdConcurrentSubmitAndLostReceipt(t *testing.T) {
 		return nil, status.Error(codes.Unimplemented, r.Action)
 	}
 	view, err := s.Read(ctx, a.node)
-	if err != nil || view.Steamcmd == nil || view.Steamcmd.State != "missing" || !view.Steamcmd.Actions.Install.Enabled || view.Docker != nil {
-		t.Fatalf("Windows 缺失态不正确：%+v %v", view.Steamcmd, err)
+	if err != nil || view.Steamcmd == nil || view.Steamcmd.State != "missing" || !view.Steamcmd.Actions.Install.Enabled || (view.Docker != nil) != (platform == "linux") {
+		t.Fatalf("%s 缺失态不正确：%+v %v", platform, view.Steamcmd, err)
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -120,7 +138,7 @@ func TestSteamcmdInstallGates(t *testing.T) {
 		name, os, problem, state string
 		capable, existing        bool
 	}{
-		{"Linux 不提供 Windows 安装", "linux", "", "", true, false},
+		{"旧 Linux 插件不宣告原生 SteamCMD", "linux", "", "unavailable", true, false},
 		{"旧 Windows 仍可使用手工 SteamCMD", "windows", "", "installed", false, true},
 		{"目录不可读不是缺失", "windows", "directoryInvalid", "unavailable", true, false},
 		{"安装存在但未初始化不是缺失", "windows", "notInitialized", "unavailable", true, false},

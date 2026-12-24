@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Empty, Skeleton, Tag } from '@douyinfe/semi-ui';
-import { IconAlertCircle, IconAlertTriangle, IconRefresh, IconSend } from '@douyinfe/semi-icons';
+import { IconAlertCircle, IconAlertTriangle, IconInfoCircle, IconRefresh, IconSend } from '@douyinfe/semi-icons';
 import {
   NodeApplicationError,
   createNodeApplication,
@@ -30,6 +30,11 @@ import styles from './upgrade.module.css';
 interface NodeUpgradeProps {
   inspectionId: string;
   result: InspectionResult;
+  /**
+   * 节点目标与待上传归档的期望摘要。完整发行包的 Agent 本体使用 main 子包摘要，
+   * 与当前预检的外层整包摘要不同；省略时沿用预检摘要。
+   */
+  archiveSha256?: string;
   /** 已选组件；独立插件可多选，节点须同时满足所有所选组件 */
   componentIds: string[];
   onBatchCreated: (batch: NodeApplicationBatch) => void;
@@ -62,6 +67,7 @@ type TargetsPhase = 'idle' | 'loading' | 'ready' | 'error';
 export function NodeUpgrade({
   inspectionId,
   result,
+  archiveSha256,
   componentIds,
   onBatchCreated,
   onSubmissionUncertain,
@@ -75,6 +81,7 @@ export function NodeUpgrade({
 }: NodeUpgradeProps) {
   const selectedComponentIds = useMemo(() => normalizeComponentIds(componentIds), [componentIds]);
   const selectionKey = selectedComponentIds.join('+');
+  const expectedArchiveSha256 = (archiveSha256 ?? result.archiveSha256).toLowerCase();
   const targetsEnabled = selectionKey !== '';
   const [targetResult, setTargetResult] = useState<
     { inspectionId: string; selectionKey: string; data: NodeTargetsResponse } | undefined
@@ -164,7 +171,7 @@ export function NodeUpgrade({
         if (cancelled) {
           return;
         }
-        if (data.archiveSha256.toLowerCase() !== result.archiveSha256.toLowerCase()) {
+        if (data.archiveSha256.toLowerCase() !== expectedArchiveSha256) {
           setTargetResult(undefined);
           setTargetsPhase('error');
           setTargetsError('节点目标摘要与当前预检不一致，请刷新重试。');
@@ -190,7 +197,7 @@ export function NodeUpgrade({
     return () => {
       cancelled = true;
     };
-  }, [targetsEnabled, inspectionId, selectedComponentIds, selectionKey, targetsReloadToken, result.archiveSha256]);
+  }, [targetsEnabled, inspectionId, selectedComponentIds, selectionKey, targetsReloadToken, expectedArchiveSha256]);
 
   useEffect(() => {
     setSelectedIds([]);
@@ -326,7 +333,7 @@ export function NodeUpgrade({
     ) {
       return;
     }
-    if (targets.archiveSha256.toLowerCase() !== result.archiveSha256.toLowerCase()) {
+    if (targets.archiveSha256.toLowerCase() !== expectedArchiveSha256) {
       return;
     }
     if (!sameComponentSet(targets.componentIds, selectedComponentIds)) {
@@ -383,7 +390,7 @@ export function NodeUpgrade({
     void runSubmit(record);
   }, [
     inspectionId,
-    result.archiveSha256,
+    expectedArchiveSha256,
     runSubmit,
     selectedComponentIds,
     selectedTargets,
@@ -562,6 +569,7 @@ export function NodeUpgrade({
                     : [lockedTarget]
                 ).map((target) => {
                   const reason = (target.reason ?? '').trim();
+                  const updateNotice = (target.updateNotice ?? '').trim();
                   const eligible = target.eligible;
                   const uploadLabel = target.uploadTransport === 'proxy'
                     ? '面板代理上传'
@@ -603,8 +611,15 @@ export function NodeUpgrade({
                         <span className={styles.nodeReason}>{reason}</span>
                       ) : !eligible ? (
                         <span className={styles.nodeReason}>当前不可选</span>
-                      ) : installText !== '' ? (
+                      ) : null}
+                      {eligible && installText !== '' ? (
                         <span className={`${styles.nodeReason} ${pageStyles.mono}`}>{installText}</span>
+                      ) : null}
+                      {eligible && updateNotice !== '' ? (
+                        <span className={styles.noticeLine}>
+                          <IconInfoCircle size="small" className={styles.noticeIcon} aria-hidden="true" />
+                          <span>{updateNotice}</span>
+                        </span>
                       ) : null}
                     </div>
                   );

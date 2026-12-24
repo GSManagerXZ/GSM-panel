@@ -521,16 +521,17 @@ func TestSteamPlatformPreflight(t *testing.T) {
 	}
 	check(true, 46, "")
 	w.c.Images = []string{steamImage + "-wrong"}
-	check(false, 0, "imageMissing")
 	if missing, e := s.SteamCatalog(ctx, a, in.NodeID, ""); e != nil ||
-		len(missing.Blockers) == 0 || !strings.Contains(missing.Blockers[0]["message"], "环境管理") {
-		t.Fatal("缺镜像应引导前往当前节点的环境管理", missing, e)
+		missing.Ready || !missing.NativeConfirmationRequired || len(missing.Blockers) != 0 || len(missing.Warnings) != 1 ||
+		missing.Warnings[0]["code"] != "imageMissing" || !strings.Contains(missing.Warnings[0]["message"], "环境管理") {
+		t.Fatal("缺镜像只告警，仍可进入原生预检，也可前往当前节点的环境管理", missing, e)
 	}
 	w.c.Architecture = "aarch64"
 	check(false, 0, "architecture")
 	w.c.OS = "windows"
 	w.c.Architecture = "amd64"
 	w.c.Modes = []string{"pty"}
+	w.c.ByMode["pty"] = instancewire.ModeCaps{Terminal: true}
 	check(false, 0, "steamcmdDirectory")
 	n, e := s.db.Node(ctx, in.NodeID)
 	if e != nil {
@@ -589,7 +590,7 @@ func TestSteamToolSettingsFromSelectedNode(t *testing.T) {
 				tt.response["platform"], tt.response["ready"], tt.response["imageId"] = tt.platform, true, "sha256:local"
 				return tt.response, nil
 			}
-			v, err := s.steamEnvironment(ctx, a, in.NodeID)
+			v, err := s.steamEnvironment(ctx, a, in.NodeID, "")
 			code := ""
 			if len(v.Blockers) > 0 {
 				code = v.Blockers[0]["code"]
@@ -726,7 +727,7 @@ func TestSteamNonRootDeploymentUsesSharedImageAndKeepsEditedCommand(t *testing.T
 	req.MarketGameID = "steam:Palworld"
 	req.StartCommand = new(`/bin/bash -lc 'exec ./server --name "two words"'`)
 	w.c.Images = []string{steamImage + "-wrong"}
-	if _, err := s.StartSteam(ctx, a, req); err == nil || !strings.Contains(err.Error(), "缺少指定镜像") || w.submits != 0 {
+	if _, err := s.StartSteam(ctx, a, req); err == nil || !strings.Contains(err.Error(), "请确认原生部署风险") || w.submits != 0 {
 		t.Fatal("缺共享镜像时不应提交游戏下载", err, w.submits)
 	}
 	if _, err := s.db.SteamOperation(ctx, req.RequestID); !errors.Is(err, sql.ErrNoRows) {
@@ -836,6 +837,7 @@ func TestSteamFailureRedaction(t *testing.T) {
 		{"install", "[STEAM_BRANCH_MISMATCH]", "目标 Steam 分支未生效（所选分支不存在或当前账号无权访问）"},
 		{"update", "[STEAM_BRANCH_MISMATCH] raw stderr", "目标 Steam 分支未生效（所选分支不存在或当前账号无权访问）"},
 		{"install", "[STEAM_INSTALL_FAILED] SteamCMD 下载或校验失败（退出码 8）", "退出码 8"},
+		{"probe", "[STEAM_LINUX_RUNTIME] 内部诊断", "32 位系统运行库"},
 		{"install", "[STEAM_INSTALL_FAILED] SteamCMD 下载或校验失败（退出码 secret）", "具体原因未确认"},
 	} {
 		got := steamFailure(tc.action, tc.message+" private-output")

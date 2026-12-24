@@ -23,6 +23,8 @@ export interface SteamAccounts {
 }
 
 export interface SteamAuthInput {
+  /** 仅 Linux 原生模式下发起认证时显式传递；账号列表、选用与删除仍为节点级 */
+  runtime?: 'native';
   requestId: string;
   loginName: string;
   /** 重新认证原账号时提供；新增时省略 */

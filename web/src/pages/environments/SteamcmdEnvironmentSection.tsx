@@ -38,7 +38,7 @@ interface SteamcmdEnvironmentSectionProps {
 }
 
 /**
- * Windows x86_64 的受管 SteamCMD：状态与安装资格由节点回报，页面只提交请求号。
+ * Windows 与 Linux x86_64 的受管 SteamCMD：状态与安装资格由节点回报，页面只提交请求号。
  * 只有节点明确报告 missing 且动作 enabled 时才显示安装；旧插件缺省、unavailable、
  * 未知状态、临时读取失败与在途操作都不能当作缺失重发。
  * 受理只代表进入节点任务；结果沿用环境快照、原操作编号与页面轮询核对。

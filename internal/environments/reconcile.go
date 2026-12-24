@@ -340,6 +340,9 @@ func fallbackLabel(reason string) string {
 func failure(kind, message string) string {
 	// 只投影已知原因，不能将上游 URL、凭据、路径或错误原文写入面板。
 	if kind == steamcmdKind {
+		if strings.Contains(message, "[STEAM_LINUX_RUNTIME]") {
+			return "节点无法启动 Linux SteamCMD，未发布；请检查 32 位系统运行库及执行权限后重试"
+		}
 		if strings.Contains(message, "[STEAM_INSTALL_DOWNLOAD]") && strings.Contains(message, "network.egress 未就绪或不兼容") {
 			return "目标节点的出站联网插件未就绪或不兼容，请安装、启用或升级后重试"
 		}

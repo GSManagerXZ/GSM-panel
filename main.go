@@ -40,6 +40,7 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"github.com/GSManagerXZ/GSM-panel/internal/systemupgrade"
 	"github.com/GSManagerXZ/GSM-panel/internal/tasks"
+	"github.com/GSManagerXZ/GSM-panel/internal/tunnels"
 	"github.com/gin-gonic/gin"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
@@ -173,9 +174,12 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 			logger.Warn("等待面板异步任务退出超时，未结束状态将在下次启动时核对", "error", err)
 		}
 	}()
-	updater, err := systemupgrade.OpenUpdater(os.Getenv(systemupgrade.UpdaterDirEnv))
-	if err != nil {
-		logger.Warn("面板更新执行器不可用，仍支持离线包只读预检", "error", err)
+	var updater *systemupgrade.Updater
+	if !cfg.ImageManaged {
+		updater, err = systemupgrade.OpenUpdater(os.Getenv(systemupgrade.UpdaterDirEnv))
+		if err != nil {
+			logger.Warn("面板更新执行器不可用，仍支持离线包只读预检", "error", err)
+		}
 	}
 	policyPath := os.Getenv(systemupgrade.PluginPolicyPathEnv)
 	signing := systemupgrade.NewPluginSigning(data, systemupgrade.ReleasePublicKeyHex, policyPath)
@@ -194,18 +198,27 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		instanceService.SetSteamBranchFastFetcher(cm)
 	}
 	environmentService := environments.New(data, agentWire, history, logger, cfg.DataDir)
+	tunnelService := tunnels.New(data, instanceService, agentWire, history, logger)
 	if err := instanceService.ConfigureSteamCatalog(cfg.DataDir); err != nil {
 		logger.Warn("Steam 部署清单不可用，修复文件后可继续部署新游戏", "error", err)
 	}
 	presetService := gamepresets.New(data)
-	app := &server.Server{Instances: instanceService, Environments: environmentService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, PluginSigning: signing, Deployment: deployment, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS(), PublicOrigin: cfg.PublicOrigin}
+	app := &server.Server{Instances: instanceService, Environments: environmentService, Tunnels: tunnelService, GamePresets: presetService, Store: data, Tasks: taskRunner, SystemUpgrade: upgradeManager, PanelUpdater: updater, PluginSigning: signing, Deployment: deployment, Nodes: nodeService, NodeUpgrade: nodeUpdates, Audit: history, RunLog: logs, Logger: logger, Version: cfg.Version, WebReady: true, HTTPS: cfg.HTTPS(), PublicOrigin: cfg.PublicOrigin, ImageManaged: cfg.ImageManaged}
 	nodesDone, nodeUpdatesDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(nodesDone); nodeService.Run(ctx) }()
 	go func() { defer close(nodeUpdatesDone); nodeUpdates.Run(ctx) }()
-	instanceDone, environmentsDone := make(chan struct{}), make(chan struct{})
+	instanceDone, environmentsDone, tunnelsDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() { defer close(instanceDone); instanceService.Run(ctx) }()
 	go func() { defer close(environmentsDone); environmentService.Run(ctx) }()
-	defer func() { stop(); <-environmentsDone; <-instanceDone; <-nodeUpdatesDone; <-nodesDone }()
+	go func() { defer close(tunnelsDone); tunnelService.Run(ctx) }()
+	defer func() {
+		stop()
+		<-tunnelsDone
+		<-environmentsDone
+		<-instanceDone
+		<-nodeUpdatesDone
+		<-nodesDone
+	}()
 	if updater != nil || upgradeManager != nil {
 		applicationDone := make(chan struct{})
 		go func() {

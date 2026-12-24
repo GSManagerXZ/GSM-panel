@@ -739,7 +739,7 @@ export function deriveInstallableEnvironments(input: {
   const mcReady = pluginReport.minecraft.ready;
   const egressReady = pluginReport.byId[PLUGIN_NETWORK_EGRESS]?.status === 'ready';
 
-  // 1. Java 受管 JDK：用户安装了 java.runtime 插件时展示
+  // 1. Java 运行环境：用户安装了 java.runtime 插件时展示；镜像内置 JDK 只提示绑定，不提示在线安装
   if (javaPluginReady) {
     const recommendedFor: string[] = [];
     if (mcReady) {
@@ -748,6 +748,7 @@ export function deriveInstallableEnvironments(input: {
     if (recommendedFor.length === 0) {
       recommendedFor.push('Java 类游戏服务端');
     }
+    const imageManaged = nodeEnv?.java.imageManaged === true;
 
     if (nodeEnv === undefined && nodeEnvLoading) {
       items.push({
@@ -755,20 +756,60 @@ export function deriveInstallableEnvironments(input: {
         title: 'Java 运行环境（受管 JDK）',
         sourcePluginId: PLUGIN_JAVA_RUNTIME,
         sourcePluginLabel: 'java.runtime',
-        purpose: '在线安装节点受管 JDK（推荐 21 或 17）；系统 Java 保持不变。',
+        purpose: '读取节点可用的 JDK；系统 Java 保持不变。',
         recommendedFor,
         state: 'loading',
         statusLabel: '正在读取',
-        statusDetail: '正在查询节点当前已安装的受管 JDK 列表…',
+        statusDetail: '正在查询节点可用的 JDK 清单…',
       });
     } else if (nodeEnv !== undefined) {
       const readyJdks = nodeEnv.java.installations.filter((item) => item.state === 'ready');
       const javaReady = nodeEnv.java.status.trim() === 'ready';
-      if (readyJdks.length > 0 && javaReady) {
-        const versions = readyJdks
-          .map((item) => (item.major !== undefined ? `JDK ${item.major}` : item.version ?? 'JDK'))
-          .slice(0, 3)
-          .join('、');
+      const versions = readyJdks
+        .map((item) => (item.major !== undefined ? `JDK ${item.major}` : item.version ?? 'JDK'))
+        .slice(0, 3)
+        .join('、');
+      if (imageManaged) {
+        const purpose = '使用镜像内置 JDK，可在实例的「运行环境」中按主版本绑定；无需在线下载。';
+        if (readyJdks.length > 0 && javaReady) {
+          items.push({
+            id: 'java-jdk',
+            title: 'Java 运行环境（镜像内置 JDK）',
+            sourcePluginId: PLUGIN_JAVA_RUNTIME,
+            sourcePluginLabel: 'java.runtime',
+            purpose,
+            recommendedFor,
+            state: 'ready',
+            statusLabel: `镜像内置 ${readyJdks.length} 套`,
+            statusDetail: `当前可用：${versions}；可在实例的「运行环境」中按主版本绑定。`,
+          });
+        } else if (!javaReady) {
+          items.push({
+            id: 'java-jdk',
+            title: 'Java 运行环境（镜像内置 JDK）',
+            sourcePluginId: PLUGIN_JAVA_RUNTIME,
+            sourcePluginLabel: 'java.runtime',
+            purpose,
+            recommendedFor,
+            state: 'blocked',
+            statusLabel: '暂不可用',
+            statusDetail:
+              (nodeEnv.java.reason ?? '').trim() || '镜像内置 JDK 当前不可用，请检查节点状态后刷新。',
+          });
+        } else {
+          items.push({
+            id: 'java-jdk',
+            title: 'Java 运行环境（镜像内置 JDK）',
+            sourcePluginId: PLUGIN_JAVA_RUNTIME,
+            sourcePluginLabel: 'java.runtime',
+            purpose,
+            recommendedFor,
+            state: 'blocked',
+            statusLabel: '镜像未提供可用 JDK',
+            statusDetail: '当前镜像没有可绑定的内置 JDK；需要时请更换提供内置 JDK 的镜像后重新检测。',
+          });
+        }
+      } else if (readyJdks.length > 0 && javaReady) {
         items.push({
           id: 'java-jdk',
           title: 'Java 运行环境（受管 JDK）',
@@ -816,11 +857,11 @@ export function deriveInstallableEnvironments(input: {
         title: 'Java 运行环境（受管 JDK）',
         sourcePluginId: PLUGIN_JAVA_RUNTIME,
         sourcePluginLabel: 'java.runtime',
-        purpose: '在线安装节点受管 JDK（推荐 21 或 17）；系统 Java 保持不变。',
+        purpose: '读取节点可用的 JDK；可在实例中按主版本绑定，系统 Java 保持不变。',
         recommendedFor,
         state: 'needsInstall',
         statusLabel: '待检测',
-        statusDetail: '点击刷新读取节点已安装的受管 JDK 清单。',
+        statusDetail: '点击刷新读取节点可用的 JDK 清单。',
       });
     }
   }
@@ -1006,7 +1047,7 @@ export function deriveInstallableEnvironments(input: {
         statusDetail:
           firstBlocker !== undefined && firstBlocker !== ''
             ? firstBlocker
-            : '请先在节点管理的 steam.deployment 插件配置中填写 SteamCMD 目录后再重新检测。',
+            : '请先在环境管理安装受管 SteamCMD，或按节点预检提示补齐 steam.deployment 配置后再重新检测。',
       });
     }
   }

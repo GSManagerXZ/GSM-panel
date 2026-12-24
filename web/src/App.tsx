@@ -19,6 +19,7 @@ import { InstanceDetailPage } from './pages/instances/detail/InstanceDetailPage'
 import { NodesPage } from './pages/nodes/NodesPage';
 import { EnvironmentsPage } from './pages/environments/EnvironmentsPage';
 import { GameDeployPage } from './pages/deployments/GameDeployPage';
+import { TunnelsPage } from './pages/tunnels/TunnelsPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { PagePage } from './pages/PagePage';
 import { UsersPage } from './pages/users/UsersPage';
@@ -83,6 +84,7 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
             instanceId={location.instanceId}
             onBack={() => callbacks.onNavigate('instances')}
             onDeleted={(name) => callbacks.onInstanceDeleted(name)}
+            onOpenTunnels={() => callbacks.onNavigate('tunnels')}
           />
         );
       }
@@ -123,6 +125,15 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
           onNavigate={callbacks.onNavigate}
           onOpenInstance={callbacks.onOpenInstance}
           onOpenEnvironment={callbacks.onOpenEnvironment}
+        />
+      ) : (
+        <DashboardPage />
+      );
+    case 'tunnels':
+      return role === 'admin' ? (
+        <TunnelsPage
+          onOpenInstance={callbacks.onOpenInstance}
+          onNavigate={callbacks.onNavigate}
         />
       ) : (
         <DashboardPage />

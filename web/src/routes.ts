@@ -8,6 +8,7 @@ export type PanelRoute =
   | 'tasks'
   | 'instances'
   | 'deployments'
+  | 'tunnels'
   | 'nodes'
   | 'environments'
   | 'config'
@@ -26,6 +27,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
   tasks: '异步任务',
   instances: '实例列表',
   deployments: '游戏部署',
+  tunnels: '内网穿透',
   nodes: '节点管理',
   environments: '环境管理',
   config: '配置验证',
@@ -45,6 +47,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
   tasks: '#/tasks',
   instances: '#/instances',
   deployments: '#/deployments',
+  tunnels: '#/tunnels',
   nodes: '#/nodes',
   environments: '#/environments',
   config: '#/config',
@@ -63,6 +66,7 @@ const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
   'nodes',
   'environments',
   'deployments',
+  'tunnels',
   'users',
   'audit',
   'logs',

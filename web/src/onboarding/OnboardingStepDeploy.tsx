@@ -442,12 +442,12 @@ export function OnboardingStepDeploy({
                         </li>
                       ))
                     ) : (
-                      <li>请先返回上一步安装受管 JDK 或 Linux Docker Java 项目镜像。</li>
+                      <li>请先返回上一步准备可用的 JDK（在线安装或镜像内置）或 Linux Docker Java 项目镜像。</li>
                     )}
                   </ul>
                   <div className={styles.overviewActions}>
                     <Button type="primary" theme="solid" onClick={onBackToEnvironment}>
-                      返回上一步安装 Java / 镜像
+                      返回上一步准备 Java / 镜像
                     </Button>
                     <Button
                       icon={<IconRefresh />}

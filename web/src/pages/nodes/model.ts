@@ -85,12 +85,12 @@ export function locationText(node: { os?: string; arch?: string }): string {
   return os !== '' ? os : arch !== '' ? arch : '—';
 }
 
-/** 只有节点实际报告 Windows 时才提供 SteamCMD 安装目录设置 */
+/** 节点名册/已核实系统为 Windows；仅用于平台文案与路径形状提示 */
 export function isWindowsNodeOs(os?: string): boolean {
   return /^win/i.test((os ?? '').trim());
 }
 
-/** Linux 节点上仅自更新开关适用；SteamCMD 安装目录仍为 Windows 专属。 */
+/** Linux 节点同样支持 steam.deployment 插件配置与 SteamCMD 自定义目录。 */
 export function isLinuxNodeOs(os?: string): boolean {
   return /^linux/i.test((os ?? '').trim());
 }

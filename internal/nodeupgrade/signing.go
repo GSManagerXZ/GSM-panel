@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	agentv1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
@@ -44,6 +45,14 @@ func (s *Service) panelPolicy(ctx context.Context, verdict, key, componentID str
 }
 
 func nodePolicyReason(p *agentv1.PackagePolicy, expectedKey, verdict, componentID string) string {
+	if p.GetContainerManaged() {
+		if componentID == agentComponentID {
+			return "容器节点的 Agent 本体随镜像更新，不能从网页更新本体"
+		}
+		if componentID == filePluginID || slices.Contains(multiplePlugins(componentID), filePluginID) {
+			return "容器节点的文件插件不能单独更新，必须与文件执行器成对更新"
+		}
+	}
 	if p.GetOfflineOnly() {
 		return "目标节点仅支持离线覆盖更新，请使用该节点本机安装入口。"
 	}

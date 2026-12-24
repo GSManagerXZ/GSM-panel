@@ -127,19 +127,19 @@ func checked(n store.Node, in Input) (store.Node, error) {
 }
 
 func (s *Service) Add(ctx context.Context, in Input, authorize func() error) (View, error) {
-	return s.add(ctx, in, "", authorize)
+	return s.add(ctx, in, "", "", authorize)
 }
 
 // AddLocal 由本机安装入口调用。重复登记同一节点时保留管理员的设置。
-func (s *Service) AddLocal(ctx context.Context, id string, in Input) (View, bool, error) {
-	if !nodeKey(id) {
+func (s *Service) AddLocal(ctx context.Context, id, bootID string, in Input) (View, bool, error) {
+	if !nodeKey(id) || (bootID != "" && !nodeKey(bootID)) {
 		return View{}, false, ErrInvalid
 	}
 	if n, err := s.db.Node(ctx, id); !errors.Is(err, store.ErrNodeNotFound) {
 		return View{Node: n}, false, err
 	}
 	in.Name = "本机节点"
-	v, err := s.add(ctx, in, id, func() error { return nil })
+	v, err := s.add(ctx, in, id, bootID, func() error { return nil })
 	if errors.Is(err, store.ErrNodeExists) {
 		n, err := s.db.Node(ctx, id)
 		return View{Node: n}, false, err
@@ -147,7 +147,7 @@ func (s *Service) AddLocal(ctx context.Context, id string, in Input) (View, bool
 	return v, err == nil, err
 }
 
-func (s *Service) add(ctx context.Context, in Input, expectedID string, authorize func() error) (View, error) {
+func (s *Service) add(ctx context.Context, in Input, expectedID, expectedBoot string, authorize func() error) (View, error) {
 	if in.SteamCMDDirectory != nil {
 		return View{}, errors.Join(ErrInvalid, errors.New("先登记节点并核对 Windows 平台，再配置 SteamCMD 目录"))
 	}
@@ -168,6 +168,9 @@ func (s *Service) add(ctx context.Context, in Input, expectedID string, authoriz
 	info, err := readIdentity(ctx, c, expectedID)
 	if err != nil {
 		return View{}, err
+	}
+	if expectedBoot != "" && info.GetBootId() != expectedBoot {
+		return View{}, errors.New("Agent 启动代次已变化；未写入登记，请重新核实节点就绪后重试")
 	}
 	n.ID = info.GetNodeId()
 	defer s.lock(n.ID)()

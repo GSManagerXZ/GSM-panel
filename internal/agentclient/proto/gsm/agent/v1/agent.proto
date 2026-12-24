@@ -368,6 +368,8 @@ message PackagePolicy {
   repeated string trusted_file_bundle_sha256 = 5;
   PluginSigningPolicy plugin_signing = 6;
   bool offline_only = 7;
+  // 正式容器入口已核验；本体随镜像更新，不表示禁止在线维护签名插件。
+  bool container_managed = 8;
 }
 message PluginSigningPolicy {
   uint32 version = 1;

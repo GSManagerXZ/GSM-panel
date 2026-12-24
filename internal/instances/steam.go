@@ -24,6 +24,7 @@ type SteamRequest struct {
 	DirectoryView, DirectoryGeneration                                                                    string
 	RequestID, NodeID, Action, InstanceID, MarketGameID, Name, Directory, LoginName, AccountID, LoginMode string
 	Branch                                                                                                string `json:",omitempty"`
+	Runtime                                                                                               string `json:",omitempty"`
 	ConfirmReinstall                                                                                      bool
 	StartCommand                                                                                          *string `json:",omitempty"`
 	NetworkMode                                                                                           *string `json:",omitempty"`
@@ -184,6 +185,10 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	var defaultPanelMode string
 	var existing Record
 	maintenance := in.Action == "update" || in.Action == "validate" || in.Action == "reinstall"
+	if in.Runtime != "" && (in.Runtime != steamNative || maintenance || in.Action == "deleteAccount") {
+		return SteamView{}, catalogInvalid("仅 Linux 原生部署、探测和认证可显式指定原生环境；维护沿用实例原有方式")
+	}
+	runtime := in.Runtime
 	if in.Branch != "" && in.Action != "install" && !maintenance {
 		return SteamView{}, catalogInvalid("仅首次部署与维护操作支持指定 Steam 分支")
 	}
@@ -207,6 +212,12 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		}
 		op.InstanceID, op.NodeID = existing.ID, existing.NodeID
 		in.MarketGameID, in.Directory, in.Name = existing.MarketGameID, existing.SteamDirectory, existing.Name
+		if existing.Provider == instancewire.Docker {
+			runtime = steamDocker
+		} else {
+			// 原生实例不因为节点随后安装 Docker 而改变维护方式。
+			runtime = steamInstanceNative
+		}
 		if op.AccountID == "" {
 			op.AccountID = existing.SteamAccountID
 		}
@@ -221,11 +232,14 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			return SteamView{}, err
 		}
 	} else {
-		c, err = s.steamEnvironment(ctx, a, op.NodeID)
+		c, err = s.steamEnvironment(ctx, a, op.NodeID, runtime)
 		if err != nil {
 			return SteamView{}, err
 		}
 		if !c.Ready && !(in.Action == "probe" && c.ProbeRequired) {
+			if c.NativeConfirmationRequired {
+				return SteamView{}, catalogInvalid("节点没有可用的 Docker 游戏容器；请确认原生部署风险并重新检测 SteamCMD。" + steamNativeNotice)
+			}
 			return SteamView{}, catalogInvalid(c.Blockers[0]["message"])
 		}
 	}
@@ -233,7 +247,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if !ok {
 		return SteamView{}, nodesUnavailableSteam()
 	}
-	if c.Platform == "linux" && in.Action == "install" {
+	if !c.native() && in.Action == "install" {
 		op.DirectoryLayout = steamRootLayout
 	} else if maintenance {
 		op.DirectoryLayout = existing.SteamDirectoryLayout
@@ -260,7 +274,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	row := store.SteamRow{ID: op.OperationID, OwnerID: a.User.ID, InstanceID: op.InstanceID, NodeID: op.NodeID, Revision: 1, Status: op.Phase, Registration: c.node.Registration}
 	switch in.Action {
 	case "probe":
-		if !c.ProbeRequired || c.Platform != "windows" {
+		if !c.ProbeRequired || !c.native() {
 			return SteamView{}, catalogInvalid("当前环境不需要执行 SteamCMD 探测，请重新校验")
 		}
 		payload = c.environment()
@@ -316,7 +330,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			}
 			op.MarketID, op.GameName, op.AppID = existing.MarketGameID, existing.MarketGameName, existing.SteamAppID
 			mode := "pty"
-			if c.Platform == "linux" {
+			if !c.native() {
 				mode = "docker"
 			}
 			op.Provider = catalogProvider(mode)
@@ -338,6 +352,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			if err != nil {
 				return SteamView{}, catalogInvalid(err.Error())
 			}
+			p = c.steamLaunchPreset(p)
 			op.MarketID, op.GameName, op.AppID = g.ID(), g.Name, g.AppID
 			op.Provider = catalogProvider(p.ProcessType)
 			if op.AccountID == "" && !g.Anonymous {
@@ -369,7 +384,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 					return SteamView{}, err
 				}
 			} else {
-				p = steamDefaultLaunchPreset(p)
+				p = steamDefaultLaunchPreset(p, c.Platform)
 			}
 			if op.Name == "" || len(op.Name) > 512 || strings.IndexFunc(op.Name, unicode.IsControl) >= 0 {
 				return SteamView{}, catalogInvalid("请填写有效的实例名称，不超过 512 字节")
@@ -397,7 +412,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 					return SteamView{}, catalogInvalid("该游戏在目标节点不支持所选网络或所需端口映射；未开始下载，请重新校验后改选")
 				}
 			} else if in.NetworkMode != nil {
-				return SteamView{}, catalogInvalid("Windows 原生游戏实例不支持 Docker 网络选择；请移除网络选项后重试")
+				return SteamView{}, catalogInvalid("原生游戏实例不支持 Docker 网络选择；请移除网络选项后重试")
 			}
 			op.RemoteID = operationID()
 			row.InstanceID = op.RemoteID

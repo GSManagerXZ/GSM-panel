@@ -59,6 +59,7 @@ type javaView struct {
 	Status             string         `json:"status"`
 	Reason             string         `json:"reason,omitempty"`
 	BindingReady       bool           `json:"bindingReady"`
+	ImageManaged       bool           `json:"imageManaged,omitempty"`
 	UninstallSupported bool           `json:"uninstallSupported,omitempty"`
 	UninstallReason    string         `json:"uninstallReason,omitempty"`
 	Presets            []int          `json:"presets"`
@@ -166,7 +167,8 @@ func (s *Service) Read(ctx context.Context, nodeID string) (View, error) {
 		if v.OS == "linux" {
 			d := s.readDocker(ctx, wire, n, caps)
 			v.Docker = &d
-		} else if v.OS == "windows" && isX64(v.Arch) {
+		}
+		if (v.OS == "windows" || v.OS == "linux") && isX64(v.Arch) {
 			steamcmd := readSteamcmd(ctx, wire, n, caps)
 			v.Steamcmd = &steamcmd
 		}
@@ -217,26 +219,31 @@ func readJava(ctx context.Context, wire *instancewire.Service, node string, c in
 		out.Status, out.Reason = "unavailable", "节点未返回匹配的 JDK 目录，请核对 Java 插件后刷新"
 		return out
 	}
-	known := map[string]string{"sponsor": "星辰全球下载源", "adoptium": "Eclipse Temurin", "azul": "Azul Zulu"}
-	for _, p := range pd.Providers {
-		label := known[p.ID]
-		if label == "" {
-			continue
+	out.ImageManaged = catalog["imageManaged"] == true
+	if out.ImageManaged {
+		out.Reason = "此节点的 JDK 由镜像提供。可绑定列表中已就绪的 JDK；需要其他版本时请更换镜像。"
+	} else {
+		known := map[string]string{"sponsor": "星辰全球下载源", "adoptium": "Eclipse Temurin", "azul": "Azul Zulu"}
+		for _, p := range pd.Providers {
+			label := known[p.ID]
+			if label == "" {
+				continue
+			}
+			p.Label = label
+			p.Channels = slices.DeleteFunc(p.Channels, func(ch string) bool { return !((Target{p.ID, 1, ch}).valid()) })
+			if len(p.Channels) != 0 {
+				out.Providers = append(out.Providers, p)
+			}
 		}
-		p.Label = label
-		p.Channels = slices.DeleteFunc(p.Channels, func(ch string) bool { return !((Target{p.ID, 1, ch}).valid()) })
-		if len(p.Channels) != 0 {
-			out.Providers = append(out.Providers, p)
-		}
+		out.Presets = slices.DeleteFunc(pd.Presets, func(n int) bool { return n < 1 || n > 65535 })
 	}
-	out.Presets = slices.DeleteFunc(pd.Presets, func(n int) bool { return n < 1 || n > 65535 })
 	rows, ok := javaInstallations(ctx, wire, node, c.OS, uuid.NewString())
 	if !ok {
 		out.Status, out.Reason = "unavailable", "读取节点已安装 JDK 失败，请刷新后重试"
 		return out
 	}
 	out.Installations = rows
-	if slices.ContainsFunc(rows, func(i installation) bool { return i.State == "ready" }) {
+	if !out.ImageManaged && slices.ContainsFunc(rows, func(i installation) bool { return i.State == "ready" }) {
 		out.UninstallReason = javaUninstallBlocked(ctx, wire, node, c)
 		out.UninstallSupported = out.UninstallReason == ""
 	}

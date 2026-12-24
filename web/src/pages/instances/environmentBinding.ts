@@ -74,7 +74,7 @@ export function environmentBindingOptions(
   const result: EnvironmentBindingOption[] = [
     { value: '', label: '不指定（未绑定 JDK，按节点默认环境运行）' },
   ];
-  // 节点清单未就绪时不列出旧清单里的 JDK，避免把已失效项当成可安装选择
+  // 节点清单未就绪时不列出旧清单里的 JDK，避免把已失效项当成可选绑定
   for (const item of options.allowSelect === false ? [] : (installations ?? [])) {
     if (item.state.trim() !== 'ready') {
       continue;

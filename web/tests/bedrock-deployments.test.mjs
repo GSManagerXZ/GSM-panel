@@ -268,7 +268,7 @@ test('单/多节点步骤：Bedrock 复用无 Steam 账户的三步骨架，路�
   assert.match(page, /const isNonSteam = isMinecraft \|\| isBedrock;/);
   assert.match(page, /const stepNumbers = isNonSteam \? minecraftWizardSteps\(boundTarget\)/);
   assert.match(page, /const steamEnabled = !isMinecraft && !isBedrock;/);
-  assert.match(page, /useNodeDeployData\(activeNodeId, catalogSignal, steamEnabled\)/);
+  assert.match(page, /useNodeDeployData\(activeNodeId, catalogSignal, steamEnabled, contextKey\)/);
   assert.match(page, /useMinecraftEnvironment\(isMinecraft \? activeNodeId : ''\)/);
   assert.match(page, /useBedrockEnvironment\(isBedrock \? activeNodeId : ''\)/);
   assert.match(page, /key=\{`bedrock:\$\{selectedNode\.id\}`\}/);
@@ -464,6 +464,21 @@ test('运行方式解析：默认 PTY，缺 PTY 不自动切换，旧面板不�
   assert.equal(noDockerMode.ready, false);
   assert.equal(noDockerMode.modeAvailable, false);
   assert.match(noDockerMode.requirement ?? '', /未声明支持 Docker/);
+
+  // Linux 容器节点仅声明 PTY、没有 Docker 方式与镜像：保持 PTY 可用，不按 OS 推断 Docker
+  const linuxPtyOnly = resolveBedrockRunner({
+    environment: {
+      ...VALID_ENV,
+      platform: 'linux',
+      modes: ['pty'],
+      dockerImages: [],
+      dockerReason: '容器内不提供 Docker',
+    },
+  });
+  assert.equal(linuxPtyOnly.mode, 'pty');
+  assert.equal(linuxPtyOnly.modeAvailable, true);
+  assert.equal(linuxPtyOnly.ready, true);
+  assert.equal(linuxPtyOnly.docker, undefined);
 
   // 旧面板没有 modes：不声称 PTY，给出更新提示；modes 为空同样不放行
   const legacy = resolveBedrockRunner({

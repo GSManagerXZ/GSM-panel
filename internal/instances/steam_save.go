@@ -40,6 +40,10 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		canCreate := c.SteamCreate
 		mode := catalogString(op.Config, "mode")
 		waiting := "下载已完成，等待原节点、实例提供方或本地镜像恢复；未派发保存"
+		if op.Platform == "linux" && op.Provider == instancewire.Native {
+			canCreate = c.NativeCreate
+			waiting = "下载已完成，等待原节点和原生实例提供方恢复；未派发保存"
+		}
 		if isMinecraftInstall(op.Action) {
 			canCreate = c.NativeCreate
 			waiting = "Minecraft 文件已就绪，等待原节点和原生实例提供方恢复；未派发保存"

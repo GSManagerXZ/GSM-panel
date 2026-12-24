@@ -60,6 +60,9 @@ func (s *Service) PreviewDelete(ctx context.Context, a Actor, id string, thoroug
 	if err = s.ensureInstanceIdle(ctx, id); err != nil {
 		return DeletePreview{}, err
 	}
+	if err = s.checkTunnelsRevoked(ctx, id); err != nil {
+		return DeletePreview{}, err
+	}
 	call, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	p, err := s.freshInstance(call, r)
@@ -98,6 +101,9 @@ func (s *Service) Delete(ctx context.Context, a Actor, id, token string) (Operat
 	}
 	defer s.lock("dirs:" + r.NodeID)()
 	if err = s.ensureInstanceIdle(ctx, id); err != nil {
+		return OperationView{}, err
+	}
+	if err = s.checkTunnelsRevoked(ctx, id); err != nil {
 		return OperationView{}, err
 	}
 	c, err := s.confirmation(a, id, token, false)

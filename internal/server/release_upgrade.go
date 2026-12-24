@@ -139,7 +139,7 @@ func (s *Server) releaseOptions(ctx context.Context, inspectionID string, result
 	if busy {
 		out.Panel.Available, out.Panel.Reason = false, "已有面板升级正在处理或等待原回执"
 	}
-	if reason := s.Deployment.Mode().UpgradeBlockReason(); reason != "" {
+	if reason := s.panelUpgradeBlockReason(); reason != "" {
 		out.Panel.Available, out.Panel.Reason = false, reason
 	}
 	if out.Panel.Available {

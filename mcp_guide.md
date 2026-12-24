@@ -51,8 +51,13 @@
 | Minecraft Java 与部署回执 | `getMinecraftEnvironment`、`getMinecraftCatalog`、`deployMinecraftGame`、`getMinecraftOperation` | 超级管理，Java 原生部署按第 5 节操作；最后一个工具也用来查原基岩版部署。 |
 | Minecraft 模组与插件 | `getMinecraftMaintenance`、`searchMinecraftMods`、`getMinecraftModVersions`、`installMinecraftMod`、`getMinecraftMaintenanceOperation`、`cancelMinecraftMaintenanceOperation` | 超级管理或该实例仍有效的受配用户；按实例游戏预设匹配，不要求原部署记录，没有默认版本时须传 `minecraftVersion`。按原登记查证，普通用户只可取消自己发起的安装。见第 5.1 节。 |
 | Minecraft Bedrock | `getMinecraftBedrockEnvironment`、`getMinecraftBedrockCatalog`、`deployMinecraftBedrockServer` | 仅超级管理，所选节点的官方当前稳定版；确认 EULA、独立空目录和服务器设置，查证沿用 Minecraft 部署回执工具，见第 5.2 节。 |
+| 内网穿透（FRP） | `listTunnels`、`listInstanceTunnels`、`getNodeTunnelOptions`、`getInstanceTunnelOptions`、`manageTunnelClient`、`verifyTunnelTarget`、`createInstanceTunnels`、`manageTunnel`、`getTunnelOperation` | 见第 8 节。节点客户端与服务端配置维护仅超级管理；实例隧道按有效受配实例和已核实端口授权。凭据写入只走网页，MCP 沿用已保存的脱敏配置 ID。先查 options，再提交并保存原 `requestId`；202 仅受理，按原编号查 `getTunnelOperation` 并重读列表，`needsReview` 不重发。 |
 
 **目录约定：** `getNodeInstanceOptions` 是能力来源，`listNodeInstanceDirectories` 可浏览可用文件视图。Linux 已核实 `fileRoot: "/"`、`directoryBinding: true` 且有当前 `directoryGeneration` 时，可选该授权根下的 `/<独立子目录>`，成对提交 `directoryView: "file"` 与 `directoryGeneration`；不能以 `"/"` 为目录，新目录在已存在的父目录下。使用节点宿主绝对路径时不传文件视图/代次；不要用面板或客户端主机路径。没有目录归属绑定时，实例 `createDirectory: true` 会被拒绝，使用已经存在且经核实的宿主目录。授权换代先重新选目录，不沿用旧草稿。目录起点不是访问白名单，Linux 文件管理仍受节点的宿主授权约束。
+
+**容器更新：** Panel 和 Agent 本体只随各自镜像更新。在 `listNodeUpgradeTargets` 或 `getReleaseUpgradeOptions` 逐节点核对 `eligible`、`reason` 和可选的 `updateNotice`。签名插件仍从网页更新；同一镜像重启或沿用原卷重建保留手工更新，换用不同镜像时以其清单内同 ID 构建为准。文件组件只使用目标明确认可的签名组合包，不分别更新插件或执行器。按原 `batchId` 或 `confirmationID` 查询已提交任务，不对其他节点重发。
+
+**镜像内置 JDK：** `getNodeEnvironments` 返回 `java.imageManaged: true` 时，在 `java.installations` 选择所需主版本且已就绪的 `environmentId`，不调用 `installNodeJava` 或 `uninstallNodeJava`。Minecraft Java 查询和部署仍按同一节点及原任务编号核对。
 
 ### 2.1 为单个实例配置独立游戏预设
 
@@ -79,27 +84,27 @@
 
 ## 3. 在目标节点管理受管 JDK、SteamCMD 和项目镜像
 
-1. `getNodeEnvironments` 用 `pathParams.nodeId`，读取 `body.java`、当前平台的 `body.docker` 或 `body.steamcmd`，以及原登记的最近操作。核对平台和版本；`starKeyConfigured` 不代表专用通道在线验证。
+1. `getNodeEnvironments` 用 `pathParams.nodeId`，读取 `body.java`、`body.steamcmd`、Linux 的 `body.docker`，以及原登记的最近操作。核对平台和版本；`starKeyConfigured` 不代表专用通道在线验证。
 2. 按节点目录选择发行源与通道：`sponsor`（星辰）、`adoptium`（Temurin）或 `azul`（Zulu），`ga` 或 `ea` 以实际支持为准。用 `resolveNodeJavaCatalog` 携同一 `pathParams.nodeId` 和 `query: {provider, major, channel}`；`available: true` 仅说明目标平台有匹配资产，不等于已下载或已就绪。
 3. 仅按用户确认的发行源、版本、通道提交 `installNodeJava`：同一 `pathParams.nodeId`，`body: {requestId, target: {provider, major, channel}}`。不提交任意下载 URL 或 Key，不更改系统默认 Java，也不替用户换源。202 仅受理。
 4. `getNodeEnvironmentOperation` 的 `pathParams` 同时传**原** `nodeId` 和 `operationId`（原 `requestId`）；原 JDK 安装也可用 `getNodeJavaInstallOperation`。仅原发起超级管理可查该节点当前登记下的持久回执，不探测节点、不重发。404 不代表安全重试；`pending` / `running` 分段查看，`needsReview` 查原任务及实际清单，`failed` / `cancelled` 报告原因。JDK 安装 `succeeded` 后重读清单并核对 `ready` 与 `environmentId`；实际下载通道看 `downloadChannel` 和 `fallbackReason`。
 5. **卸载 JDK**：先确认目标 `environmentId`、解除实例绑定并核实使用该 JDK 的运行代次已退出，经用户确认后调用 `uninstallNodeJava`，传同一 `nodeId` 和 `body: {requestId, environmentId}`；不会卸载系统 Java。
 6. **安装、核验或更新镜像**：目标 Linux 节点的 Docker Engine 就绪后，从 `body.docker.images` 取项目条目的 `id`，作为 `installNodeDockerImage.body.imageId`，并传 `requestId`。省略 `update` 或使用 `false`：缺少则拉取，已存在则本地核验。仅当用户要求更新当前镜像且 `updateSupported: true` 时传 `update: true`。不接受任意镜像地址，不安装 Engine，不创建、停止或启动容器。
 7. **卸载项目镜像**：核对目标条目及其当前完整镜像 ID，经用户确认后调用 `removeNodeDockerImage`，传 `{requestId, imageId, expectedImageId}`；`imageId` 是项目条目的 `id`，`expectedImageId` 是条目当前的完整 `imageId`（`sha256:…`）。只移除目标标签，不强制删除。各维护动作继续按步骤 4 查原编号，确认终态后重读同一节点的清单再下结论。
-8. **安装 SteamCMD**：仅 Windows x86_64。先确认同一节点的 `steamcmd.state: "missing"` 且 `steamcmd.actions.install.enabled: true`，经用户确认后调用 `installNodeSteamcmd`，`pathParams` 传原节点 `nodeId`，`body` 只传 `{requestId}`，不指定路径或下载地址。按步骤 4 查原编号；确认 `succeeded` 后重新读取同一节点的环境和 Steam 部署清单。不可用不代表缺失；已检测到工具但需探测时，不重复安装。
+8. **安装 SteamCMD**：适用于 Windows 和 Linux x86_64 的宿主环境。先确认同一节点的 `steamcmd.state: "missing"` 且 `steamcmd.actions.install.enabled: true`，经用户确认后调用 `installNodeSteamcmd`，`pathParams` 传原节点 `nodeId`，`body` 只传 `{requestId}`，不指定路径或下载地址。按步骤 4 查原编号；确认 `succeeded` 后重新读取同一节点的环境和 Steam 部署清单（Linux 原生使用 `query.runtime: "native"`）。不可用不代表缺失；已检测到工具但需探测时，不重复安装。
 
 ## 4. Steam 部署与维护
 
-**仅在用户要求修改 SteamCMD 设置时：** 在所选节点对 `steam.deployment` 先用 `listNodePlugins` 核对配置可编辑，再用 `getNodePluginConfig` 读取完整 JSON 和 `revision`；修改指定键，保留其他配置，用 `saveNodePluginConfig` 带原 `expectedRevision` 保存。`steamcmdDirectory` 仅用于 Windows：节点本地绝对目录，支持 UNC；升级后缺少该键才使用原节点登记值，空字符串明确清空。`disableSteamcmdSelfUpdate` 在 Windows 和 Linux Docker 上缺省为 `true`，不影响游戏内容更新；Windows 裸 SteamCMD 必须先完成初始化，或按用户要求明确关闭开关。保存后检查 `outcome`，再读同节点配置与 `getSteamDeploymentCatalog` 的 `steamcmdDirectory`、`disableSteamcmdSelfUpdate` 和 `blockers`；缺少策略字段不是 `false`，而是节点未报告。发生版本冲突或结果未知时先读回，不盲目重发。审计只记配置操作，不含正文。
+**仅在用户要求修改 SteamCMD 设置时：** 在所选节点对 `steam.deployment` 先用 `listNodePlugins` 核对配置可编辑，再用 `getNodePluginConfig` 读取完整 JSON 和 `revision`；修改指定键，保留其他配置，用 `saveNodePluginConfig` 带原 `expectedRevision` 保存。`steamcmdDirectory` 填宿主绝对目录，Windows 支持 UNC 并在缺键时沿用旧登记，Linux 仅在原生方式使用。`disableSteamcmdSelfUpdate` 缺省为 `true`，不影响游戏内容更新；手工安装目录尚未初始化时先初始化，或按用户要求明确关闭开关。保存后检查 `outcome`，再读同节点配置与 `getSteamDeploymentCatalog` 的 `steamcmdDirectory`、`disableSteamcmdSelfUpdate` 和 `blockers`；Linux 原生复查传 `query.runtime: "native"`。缺少策略字段表示节点未报告。发生版本冲突或结果未知时先读回，不盲目重发。审计只记配置操作，不含正文。
 
 **仅在用户要求更新清单时：** 调用 `getSteamDeploymentCatalogStatus` 核对当前 `sha256`、`gameCount` 和 `onlineAllowed`。联系用户确认替换本地默认命令后，用 `updateSteamDeploymentCatalog` 提交 `body: {expectedSha256: <原 sha256>}`，不能传下载地址。新摘要表示清单已切换，相同表示内容不变。断线或 409 先重新读取状态，并用 `listAudit` / `getAudit` 核对 `updateSteamDeploymentCatalog` 的结果及目标内的原摘要和已发布摘要，不自动重发。失败保留原清单；如需回退，由面板管理员通过本机数据目录恢复上一份。清单更新不下载游戏、不改现有实例。
 
-1. 确认目标节点、游戏和实例名称。用 `getSteamDeploymentCatalog` 传该节点的 `query.nodeId`，已知游戏时传 `query.search`（如 `"幻兽帕鲁"`），支持游戏名、游戏键、`marketGameId` 或 AppID。精确匹配优先，筛选最多返回 8 项；`hasMoreGames: true` 时用更精确的关键词，`ready: true` 但无匹配时核对名称和该节点支持范围，不猜内部游戏编号。全量清单仅在确实需要时省略 `search`。`ready: false` 先读 `blockers`：Windows 报告 `steamcmdMissing` 时按第 3 节在该节点安装；仅在 `probeRequired` 时用同节点和原 UUID 提交 `probeSteamDeployment`，以 `getSteamDeploymentOperation` 核对后重新读取。Linux 缺少 Steam 项目镜像时按第 3 节在同一节点准备，核对成功后重新查询。
+1. 确认目标节点、游戏和实例名称。用 `getSteamDeploymentCatalog` 传该节点的 `query.nodeId`，已知游戏时传 `query.search`（如 `"幻兽帕鲁"`），支持游戏名、游戏键、`marketGameId` 或 AppID。精确匹配优先，筛选最多返回 8 项；`hasMoreGames: true` 时用更精确的关键词，`ready: true` 但无匹配时核对名称和该节点支持范围，不猜内部编号。Linux 返回 `nativeConfirmationRequired: true` 时先读 `warnings`，可按第 3 节准备同节点的镜像；若改走原生，告知用户需自行补齐游戏运行库，否则可能启动失败，用户同意后再用同一节点和关键词加 `query.runtime: "native"` 复查。原生报 `steamcmdMissing` 时按第 3 节安装或配置手工目录；仅在 `probeRequired` 时提交 `probeSteamDeployment`，Linux 原生同时传 `body.runtime: "native"`，用 `getSteamDeploymentOperation` 查原 UUID，成功后重新读取环境。
 2. 用清单的 `marketGameId`、`anonymous`、`startCommand`、`usesCommandLineFallback`、`launchWarning`、`networkModes` 和 `defaultNetworkMode` 确认配置及风险。省略或留空 `startCommand` 使用清单返回的默认命令；`usesCommandLineFallback: true` 时仍可部署，之后启动只显示提示并打开交互命令行，不表示游戏已开服。可填写已核实的实际命令或部署后通过 `getInstance` 和 `editInstance` 核对并修改，不猜参数。命令只用于最终实例，不经隐式 Shell，不改变 SteamCMD。匿名不适用则用 `listSteamAccounts` 核实目标节点可用账号，显式传 `login: {mode: "account", accountId}`。需要公开分支时用 `getSteamBranches`，在 `query` 传同一 `nodeId` 和 `appId` 只读查询。面板优先匿名读取 Steam 公开元数据，不可用时按节点能力回退到 SteamCMD；能查到分支不代表节点可切换，以 `supportsBetaBranch` 为准。收到 `fallback: "manual"` 时，只有确认节点支持指定分支才手填已知公开分支。不传私有分支密码。`deploySteamGame` 省略 `branch` 时使用默认主线。
-3. 用户确认目标独立目录和启动配置后调用 `deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory`、节点清单返回的 `catalogSha256` 及适用选项。HTTP 412 表示清单变化，刷新并重新核对，不能沿用旧启动命令；其他冲突沿用原操作回执核对流程。按目录约定使用宿主路径或文件视图；新部署的 Steam 游戏文件直接存入所选实例目录，旧实例保持原布局。Linux 依清单默认（单节点优先可用 Host，多节点有 Bridge 时默认 Bridge）；没有默认时显式选 `networkMode`，不可自动改成 Host。Windows 不传 Docker 网络字段。
+3. 用户确认目标独立目录和启动配置后调用 `deploySteamGame`，`body` 传 `requestId`、`nodeId`、`marketGameId`、`name`、`directory`、节点清单返回的 `catalogSha256` 及适用选项。Linux 原生部署，连同该模式的 `addSteamAccount` 认证和 `getSteamBranches` 查询，均传对应 `body` 或 `query` 的 `runtime: "native"`。原生和 Docker 的 Steam 认证缓存隔离；如提示需要认证，在当前模式对同账号重新认证。HTTP 412 表示清单变化，刷新并重新核对，不沿用旧启动命令。按目录约定使用宿主路径或文件视图。Linux Docker 按清单默认选择网络（单节点优先可用 Host，多节点有 Bridge 时默认 Bridge）；没有默认时显式选择。原生实例不传 `networkMode`。
 4. 用 `getSteamDeploymentOperation` 的 `pathParams.operationId` 查原 `requestId`。读 `progress.phase` 及可信字节数；Linux 首装下载后可能另行校验，不能把下载完或节点任务结束当成实例已创建。`pending` / `running` / `savingInstance` 继续查，`failed` / `cancelled` 报告原因，`needsReview` 不重发。仅在 `phase: "succeeded"` 并取得 `instanceId` 后确认停止态实例已登记。
 5. 仅在用户要求开服时，按第 6 节启动、查电源操作与同代次游戏输出。Linux Host 使用宿主端口；Bridge 核对实际保存的端口映射。只有看到对应游戏明确就绪的输出或其他可靠游戏级证据才报告已开服。
-6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、原新操作 UUID 和 `update` / `validate` / `reinstall`。查询原实例的分支，用 `getInstance` 返回的 `steamAppId` 作为 `getSteamBranches.query.appId`，不使用可能变更的当前市场条目。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行。省略 `branch` 保持原值，显式传 `"public"` 切回默认主线。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
+6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、本次操作 UUID 和 `update` / `validate` / `reinstall`，沿用原实例运行方式，不传 `runtime`。查询原实例的分支，用 `getInstance` 返回的 `steamAppId` 作为 `getSteamBranches.query.appId`（Linux 原生查询加 `query.runtime: "native"`），不使用可能变更的当前市场条目。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行。省略 `branch` 保持原值，显式传 `"public"` 切回默认主线。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
 
 ## 5. Minecraft Java：原生部署（非 Docker）
 
@@ -135,6 +140,7 @@
 ## 7. 不支持或不能推断的能力
 
 - 不用 MCP 登录、签发/撤销 API Key，或设置/清除星辰加速 Key。不提供上传离线包做预检、上传升级包正文、通用任务取消、实时 WebSocket 流或 Docker Engine 安装。需要前述功能时依正式网页/本机安装入口操作，不用命令工具绕过；Steam 认证取消仅取消原认证任务。
+- MCP 不提交或修改内网穿透服务端配置及其凭据（`saveTunnelTarget` 仅同源浏览器可用），也不管理上游 `frps` 或自动修改防火墙、云安全组。MCP 只使用已保存的脱敏配置 ID 验证、创建和管理隧道；需要写入配置或凭据时请管理员在网页操作。
 - 工具存在不等于目标节点具有相应插件、目录授权、运行方式或权限。节点文件目录不能核实（例如 409）先检查插件、授权和原登记，不反复试探；未运行实例的停止拒绝也不是故障。节点未确认结果时，用原操作编号和实际状态核对，不用提交成功、下载字节或面板在线代替业务成功。
 
 ## Minecraft 存档管理
@@ -145,3 +151,19 @@
 - `createMinecraftSaveImport` 声明 sizeBytes，用 `issueMinecraftSaveTransfer` 的 importOpId 取得一次性 PUT，上传完用 `finalizeMinecraftSaveImport` 提交 transferId。导出完成用 exportOpId，下载已有存档用 saveId。正文仅走 HTTP GET/PUT，票据保密，勿写入日志。启用面板文件代理的节点，其代理传输仅支持签票的原浏览器会话；API Key/MCP 不能经代理传输，签票前会明确拒绝（请改用浏览器网页按正常流程传输，或在节点设置关闭面板代理后走直连节点），不会签发不可用的代理票据。
 - `previewMinecraftSaveActivation` 后确认停服和旧保护包替换，再向 `activateMinecraftSave` 提交版本和 previewToken。使用 `updateMinecraftSave` 修改名称与备注，`deleteMinecraftSave` 删除指定快照。
 - `getMinecraftBackupLimit` 查看实例上限。仅管理员可用 `setMinecraftBackupLimit`（null 恢复继承），以及 `getMinecraftBackupSettings` 和 `setMinecraftBackupSettings` 维护全局默认值。
+
+## 8. 内网穿透（FRP）
+
+内网穿透由节点插件 `network.tunnel` 提供，FRP 驱动标识为 `frp`。面板管理用户自备的 Frps 服务端配置与节点上的受管 Frpc，不安装上游服务端，不自动修改游戏配置、Docker 端口、防火墙或云安全组。
+
+1. **核对节点与驱动。** 超级管理用 `getNodeTunnelOptions` 传 `pathParams.nodeId`，读取 `providers`（驱动能力）、`client`（`frpc` 安装状态、已装版本与最近查新缓存）、`targets`（已保存服务端配置，脱敏）和 `issue`。`issue` 非空或 `providers` 为空时先按节点插件流程核对 `network.tunnel` 的安装、版本与启用状态，不自行装插件；单节点仍绑定唯一节点，多节点按目标节点分别处理，不跨节点借用客户端。插件缺失或禁用按节点插件入口处理，不把插件安装与 `frpc` 下载混为同一个成功状态。
+2. **管理 `frpc`。** `manageTunnelClient` 的 `pathParams.nodeId` 为原节点，`body: {requestId, providerId: "frp", action}`：
+   - `install`：未安装时由节点核对平台并下载官方最新稳定版；`client.available=false` 表示没有可用的已安装程序，不表示平台不支持。已有正常版本不会隐式升级；已有安装记录但程序异常时，关闭隧道后卸载重装。
+   - `checkUpdate`：只查新，返回候选版本与 `candidateId`（缓存结果，标明查询时间）；没有新版也明确回执。
+   - `update`：必须带 `expectedVersion`（当前已装版本）和 `candidateId`；候选失效或基线变化时重新查新，不静默换版本。
+   - `uninstall`：必须带 `expectedVersion`；该驱动下仍有已开启或待核对的隧道时会被拒绝，先按本节关闭并确认撤销。卸载只清理受管 `frpc` 与自有缓存，不删服务端配置、隧道绑定，也不卸载插件；重装不会自动开启已关闭隧道。
+   每次提交保存 `requestId`，用 `getTunnelOperation` 传 `pathParams.id` 查询；`succeeded` 后重读 `getNodeTunnelOptions` 核对实际版本与状态，`failed` 看原因，`needsReview` 只对账不重发。更新可能让该节点该驱动的在线隧道短暂中断，提交前向用户说明受影响的隧道。
+3. **添加、编辑与验证 Frps。** 新增或修改服务端配置只走同源浏览器：`saveTunnelTarget` 不注册为 MCP 工具。需要修改时，请管理员在网页「内网穿透」中选择原节点，并在该配置上点「编辑」。仍有隧道引用（含已关闭）时请另建配置或先移除关联。MCP 只使用已保存的脱敏配置 ID，不提交或回显 `token`、`caPem`、`serverName`，也不能读取浏览器预填的真实主机。保存后从 `getNodeTunnelOptions.targets` 重新取得当前 `targetId` 和 `revision`，再用 `verifyTunnelTarget` 提交 `pathParams: {nodeId, targetId}` 与 `body: {requestId, providerId: "frp", targetRevision: revision}` 验证登录；按原 `requestId` 查 `getTunnelOperation`，不能把 TCP 可达或任务结束当作认证成功。`tlsMode: "encryptionOnly"` 仅加密、不验证服务端身份，须由管理员在网页明确选择；校验失败不得自动降级。
+4. **查看实例可发布端口。** 实例入口用 `getInstanceTunnelOptions` 传 `pathParams.id`（面板实例 ID），取得同一节点的驱动与配置选项、`nodeAddress`、后端决定的 `localAddress`、`ports`（`verified: true` 为已核实归属，`false` 为建议值）与 `canUseCustomPort`。超级管理可核对未识别的手工端口；普通用户只能发布仍有效受配实例中 `verified: true` 的本机端口与协议，不能发布节点管理面、他人服务或未核实端口。`nodeAddress` 只是登记地址，不等于 `frpc` 的本机目标；`localAddress` 由后端决定，不在请求中提交。端口未核实、实例已到期、实例仍在运行或未分配时先按回执原因处理，不绕过校验。
+5. **创建隧道。** `createInstanceTunnels` 传 `pathParams.id` 与 `body: {requestId, providerId, targetId, targetRevision, rows: [{protocol, localPort, publicPort}]}`；`rows` 每行一条映射（`protocol` 为 `tcp`/`udp`，端口 1–65535），`targetRevision` 取刚读取的配置修订，变化时重读。公网端口可按用户要求手工填写，未指定时随本机端口。返回 202 仅受理；用 `getTunnelOperation` 按原 `requestId` 查逐项 `items`，`partial` 表示部分成功，仅对明确失败且原因已排除的行提交新操作，不对整批重发。
+6. **列表与变更。** `listTunnels`（全局无查询参数；超级管理查看全部隧道，普通用户只看到有效受配实例的隧道）或 `listInstanceTunnels`（`pathParams.id`）读取已有快照，包含 `state`、`enabled`、`revision`、`reason`、`observedAt` 及节点已核实的 `publicHost`/`endpoint`；读取不探测、不恢复、不启动。`state: "online"` 仅表示上游已注册，不保证游戏可达。用 `manageTunnel` 传 `pathParams.tunnelId` 与 `body: {requestId, action: "enable"|"disable"|"delete", expectedRevision}` 精确变更：`disable` 保留配置，`delete` 先核实节点撤销本地代理。回执不明时只按原 `requestId` 查 `getTunnelOperation`，或重读 `listTunnels`/`listInstanceTunnels` 核对实际状态；`revision` 变化时重读，不沿用旧修订。

@@ -1777,6 +1777,7 @@ export function UpgradePage() {
                               <NodeUpgrade
                                 inspectionId={inspection.inspectionId}
                                 result={inspectionResult}
+                                archiveSha256={agentArchive.sha256}
                                 componentIds={[AGENT_COMPONENT_ID]}
                                 lockedNodeId={undefined}
                                 lockedReason={lockedReason}

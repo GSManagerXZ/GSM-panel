@@ -52,6 +52,8 @@ type Caps struct {
 	Architecture            string              `json:"-"`
 	SteamProblem            string              `json:"-"`
 	SteamCreate             bool                `json:"-"`
+	SteamNative             bool                `json:"-"`
+	SteamNativeDefault      bool                `json:"-"`
 	SteamBranch             bool                `json:"-"`
 	SteamBranchesQuery      bool                `json:"-"`
 	MinecraftProblem        string              `json:"-"`
@@ -363,6 +365,7 @@ func declaredCapabilities(ctx context.Context, client *agentclient.Client) (Caps
 		c.OS = c.inventory.GetNodeTarget().GetOs()
 		c.Architecture = c.inventory.GetNodeTarget().GetArch()
 	}
+	c.SteamNative = c.declaresSteamNative()
 	return c, streams, nil
 }
 
@@ -488,6 +491,12 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		}
 	} else {
 		c.Reasons = append(c.Reasons, c.unavailable(Docker))
+	}
+	if c.OS == "linux" && c.SteamNative && !c.ByMode["docker"].WorkingDir && client.Packages != nil {
+		call, cancel := context.WithTimeout(ctx, rpcTimeout)
+		policy, err := client.Packages.GetPolicy(call, &emptypb.Empty{})
+		cancel()
+		c.SteamNativeDefault = err == nil && policy.GetContainerManaged()
 	}
 	if len(c.Limits) > 0 {
 		c.Reasons = append(c.Reasons, "限额配置可提交；宿主计量及能否执行以 Agent 保存或启动时核验为准")

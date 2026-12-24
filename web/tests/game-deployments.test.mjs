@@ -20,6 +20,7 @@ import {
   canProceedFromTypeStep,
   catalogBlockerViews,
   catalogPlatformText,
+  catalogWarningViews,
   challengeDeadline,
   challengeDeadlineAt,
   challengeExpired,
@@ -31,7 +32,9 @@ import {
   deploymentFingerprint,
   deploymentGenerationStale,
   directoryOwnerText,
+  effectiveSteamNativeRuntime,
   environmentCheckView,
+  explicitNativeRuntimeOf,
   filterMarketGames,
   filterMarketGamesByLogin,
   formatSteamBranchOption,
@@ -41,6 +44,7 @@ import {
   gamePortsText,
   instanceMarketTag,
   instanceBranchQuery,
+  isLinuxSteamEnvironment,
   isCatalogConflictStatus,
   isCatalogMismatchStatus,
   isSteamTypeSupported,
@@ -53,8 +57,10 @@ import {
   maintenanceActionMeta,
   maintenanceBlockers,
   maintenanceConfirmError,
+  maintenanceExplicitNativeRuntime,
   maintenanceFingerprint,
   maxReachableDeployStep,
+  nativeFallbackConfirmRequired,
   normalizeSteamBranch,
   operationActionLabel,
   operationPhaseMeta,
@@ -983,6 +989,177 @@ test('引导向导环境检测状态投影：未拿到当前节点结果前不�
   assert.equal(notReady.status, 'notReady');
   assert.equal(notReady.headline, '环境检测：未就绪');
   assert.equal(notReady.tone, 'amber');
+});
+
+test('Linux 原生回落：缺 Docker 仅告警，确认前允许下一步但不得绕过显式 runtime', () => {
+  const pending = catalog({
+    ready: false,
+    runtime: undefined,
+    nativeConfirmationRequired: true,
+    warnings: [{ code: 'dockerUnavailable', message: '未检测到可用 Docker 或镜像' }],
+    blockers: [],
+    games: [],
+  });
+  assert.equal(nativeFallbackConfirmRequired(pending, undefined, 'linux'), true);
+  assert.equal(nativeFallbackConfirmRequired(pending, 'native', 'linux'), false);
+  assert.equal(nativeFallbackConfirmRequired({ ...pending, ready: true }, undefined, 'linux'), false);
+  assert.equal(
+    nativeFallbackConfirmRequired(
+      { ...pending, blockers: [{ code: 'steamcmdMissing', message: '缺少 SteamCMD' }] },
+      undefined,
+      'linux',
+    ),
+    false,
+  );
+  assert.equal(nativeFallbackConfirmRequired({ ...pending, platform: 'windows' }, undefined, 'windows'), false);
+  assert.equal(
+    nativeFallbackConfirmRequired({ ...pending, nativeConfirmationRequired: false }, undefined, 'linux'),
+    false,
+  );
+  assert.equal(nativeFallbackConfirmRequired(undefined, undefined, 'linux'), false);
+  // 只有 Linux 的 runtime=native 才需要显式发送；Windows 的 native 是默认语义，不发送该字段
+  assert.equal(explicitNativeRuntimeOf(catalog({ runtime: 'native', platform: 'linux' }), 'linux'), 'native');
+  assert.equal(explicitNativeRuntimeOf(catalog({ runtime: 'native', platform: 'windows' }), 'windows'), undefined);
+  assert.equal(explicitNativeRuntimeOf(catalog({ runtime: 'docker', platform: 'linux' }), 'linux'), undefined);
+  assert.equal(explicitNativeRuntimeOf(catalog({ platform: '', runtime: 'native' }), 'linux'), 'native');
+  assert.equal(isLinuxSteamEnvironment(catalog({ platform: 'windows' }), 'linux'), false);
+  // 节点直接返回 runtime=native（如只提供原生环境的容器节点）时即为生效原生模式；
+  // 仅 Linux 如此，Windows 与等待原生确认的旧流程保持非原生语义
+  assert.equal(effectiveSteamNativeRuntime(catalog({ runtime: 'native', platform: 'linux' }), false), 'native');
+  assert.equal(effectiveSteamNativeRuntime(catalog({ runtime: 'native', platform: 'windows' }), false), undefined);
+  assert.equal(effectiveSteamNativeRuntime(catalog({ runtime: 'docker', platform: 'linux' }), false), undefined);
+  assert.equal(effectiveSteamNativeRuntime(pending, false), undefined);
+  assert.equal(effectiveSteamNativeRuntime(pending, true), 'native');
+
+  assert.deepEqual(catalogWarningViews(pending), [
+    { code: 'dockerUnavailable', text: '未检测到可用 Docker 或镜像' },
+  ]);
+  assert.deepEqual(catalogWarningViews(undefined), []);
+  const warned = environmentCheckView(pending, 'ready');
+  assert.equal(warned.status, 'notReady');
+  assert.equal(warned.label, '有警告');
+  assert.equal(warned.tone, 'amber');
+  assert.match(warned.description, /可继续下一步/);
+});
+
+test('原生部署 runtime 只随 Linux 载荷提交并参与请求指纹', () => {
+  const base = {
+    requestId: 'req-native',
+    nodeId: 'node-1',
+    game: { ...GAME, mode: 'pty' },
+    name: 'Terraria',
+    directory: '/srv/gsm/terraria',
+    basePath: '/srv/gsm',
+    loginMode: 'anonymous',
+    accountId: '',
+    startCommand: 'bash start-server.sh',
+    nodeOs: 'linux',
+  };
+  const legacy = buildDeploymentInput(base);
+  assert.equal(legacy.error, undefined);
+  assert.equal('runtime' in (legacy.payload ?? {}), false);
+  assert.equal('networkMode' in (legacy.payload ?? {}), false);
+  const native = buildDeploymentInput({ ...base, runtime: 'native' });
+  assert.equal(native.error, undefined);
+  assert.equal(native.payload?.runtime, 'native');
+  assert.equal('networkMode' in (native.payload ?? {}), false);
+  assert.notEqual(deploymentFingerprint(native.payload), deploymentFingerprint(legacy.payload));
+  const windowsNative = buildDeploymentInput({ ...base, runtime: 'native', nodeOs: 'windows' });
+  assert.match(windowsNative.error ?? '', /仅适用于 Linux/);
+  assert.equal(windowsNative.payload, undefined);
+  // 维护本体不提交 runtime：只有 Linux PTY 实例的分支查询显式传
+  assert.equal(maintenanceExplicitNativeRuntime('pty', 'linux'), 'native');
+  assert.equal(maintenanceExplicitNativeRuntime('pty', 'windows'), undefined);
+  assert.equal(maintenanceExplicitNativeRuntime('docker', 'linux'), undefined);
+  assert.equal(maintenanceExplicitNativeRuntime('native', 'linux'), undefined);
+  assert.equal(maintenanceExplicitNativeRuntime('pty', ''), undefined);
+});
+
+test('原生回落接线：确认复查、节点隔离、路径透传与维护查询均按当前节点与运行方式', () => {
+  const src = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+  const api = src('api/gameDeployments.ts');
+  const authApi = src('api/steamAuth.ts');
+  const page = src('pages/deployments/GameDeployPage.tsx');
+  const hook = src('pages/deployments/useNodeDeployData.ts');
+  const workspace = src('pages/deployments/NodeWorkspace.tsx');
+  const stepNode = src('pages/deployments/DeployStepNode.tsx');
+  const dialog = src('pages/deployments/DeployGameDialog.tsx');
+  const games = src('pages/deployments/DeployStepGames.tsx');
+  const account = src('pages/deployments/DeployStepAccount.tsx');
+  const auth = src('pages/deployments/AuthDialog.tsx');
+  const confirmDialog = src('pages/deployments/NativeFallbackDialog.tsx');
+  const maintenance = src('pages/instances/detail/dialogs/GameDeploymentDialog.tsx');
+
+  // API：catalog、branches 支持 runtime=native，探针/部署/认证输入均有该可选字段
+  assert.match(api, /options\.runtime === 'native'[\s\S]*?runtime=native/);
+  assert.match(api, /query\.set\('runtime', 'native'\)/);
+  assert.match(api, /catalog: \(nodeId: string, options: \{ runtime\?: 'native' \} = \{\}\)/);
+  assert.match(api, /runtime\?: 'native';\s*\n\s*requestId: string;\s*\n\s*nodeId: string;/);
+  assert.match(authApi, /runtime\?: 'native';/);
+
+  // 页面：确认入口只在当前节点/语境上打开；未就绪不越级；成功复查 ready 后才进入下一步
+  assert.match(page, /useNodeDeployData\(activeNodeId, catalogSignal, steamEnabled, contextKey\)/);
+  assert.match(page, /nativeFallbackConfirmRequired\(nodeData\.catalog, nodeData\.runtime, selectedNode\?\.os\)/);
+  assert.match(page, /const advanceFromSteamNodeStep = \(\) => \{[\s\S]*?openNativeConfirm\(\)[\s\S]*?if \(!catalogReady\) \{\s*return;[\s\S]*?setStep\(2\)/);
+  assert.match(page, /const confirmNativeAndContinue = async \(\) => \{[\s\S]*?nativeConfirmScopeRef\.current !== expectedKey[\s\S]*?await nodeData\.confirmNative\(\)[\s\S]*?result\.catalog\?\.ready === true[\s\S]*?setStep\(2\)[\s\S]*?result\.stale/);
+  assert.match(page, /<NativeFallbackDialog[\s\S]*?nodeName=\{selectedNode\?\.name \?\? ''\}[\s\S]*?busy=\{nativeConfirmBusy\}/);
+  assert.match(page, /runtime=\{nodeData\.runtime\}/);
+
+  // 确认弹窗明确运行库责任，取消不越级
+  assert.match(confirmDialog, /自行补齐游戏运行库/);
+  assert.match(confirmDialog, /否则游戏可能启动失败/);
+  assert.match(confirmDialog, /重新检查 SteamCMD 安装与插件配置路径/);
+  assert.match(confirmDialog, /取消不会切换运行方式，也不会进入下一步/);
+  assert.match(confirmDialog, /if \(!busy\) \{\s*onCancel\(\);/);
+
+  // Hook：按节点+语境+请求代次隔离迟到的原生复查，换节点/模式清空确认
+  assert.match(hook, /const gen = \+\+catalogGenRef\.current;[\s\S]*?gameDeploymentsApi\.catalog\(target, \{ runtime: 'native' \}\)/);
+  assert.match(hook, /catalogGenRef\.current === gen &&\s*nodeIdRef\.current === target &&\s*scopeKeyRef\.current === scope &&\s*steamEnabledRef\.current/);
+  assert.match(hook, /data\.nodeId !== target/);
+  assert.match(hook, /nativeRuntimeRef\.current = null;\s*setNativeRuntime\(null\);/);
+  assert.match(hook, /dataKey: catalogDataKey\(target, 'native'\)/);
+  // NodeWorkspace：警告不阻塞、保留当前节点环境管理入口、原生探测带 runtime
+  assert.match(workspace, /catalogWarningViews\(catalog\)/);
+  assert.match(workspace, /当前未找到可用的 Docker 或 Steam Games 镜像/);
+  assert.match(workspace, /onClick=\{\(\) => onOpenEnvironment\(node\.id\)\}/);
+  assert.match(workspace, /\.\.\.\(nativeMode \? \{ runtime: 'native' as const \} : \{\}\)/);
+  // 显式恢复默认检测入口：清除原生确认后走默认 GET；普通重新检测按钮仍保留原生确认
+  assert.match(workspace, /onResetRuntime\?: \(\) => void;/);
+  assert.match(workspace, /nativeMode && onResetRuntime !== undefined \? \([\s\S]*?onClick=\{onResetRuntime\}[\s\S]*?恢复默认检测/);
+  assert.match(workspace, /onClick=\{onReload\}[\s\S]*?重新检测/);
+  assert.match(stepNode, /onResetRuntime=\{onResetRuntime\}/);
+  assert.match(hook, /const resetNative = useCallback\(\(\) => \{[\s\S]*?nativeRuntimeRef\.current = null;[\s\S]*?setNativeRuntime\(null\);[\s\S]*?loadCatalog\(target, undefined\);[\s\S]*?\}, \[loadCatalog\]\);/);
+  // 节点直接返回 native 时生效运行方式随之为 native；只有本次确认过才允许「恢复默认检测」
+  assert.match(hook, /const runtime = effectiveSteamNativeRuntime\(catalog, confirmedRuntime === 'native'\);/);
+  assert.match(hook, /const runtimeConfirmed = confirmedRuntime === 'native';/);
+  assert.match(hook, /const expectedCatalogKey = catalogDataKey\(nodeId, confirmedRuntime\);/);
+  // 返回改选部署方式/步骤条回跳都经既有入口清除原生确认
+  assert.match(page, /const handleReturnToEnvironment = \(\) => \{[\s\S]*?nodeData\.resetNative\(\);[\s\S]*?setStep\(boundTarget \? 0 : 1\);/);
+  assert.match(page, /onBack=\{handleReturnToEnvironment\}/);
+  assert.match(page, /onBack=\{\(\) => \{[\s\S]*?nodeData\.resetNative\(\);[\s\S]*?setStep\(0\);[\s\S]*?\}\}/);
+  assert.equal(
+    (page.match(/onResetRuntime=\{nodeData\.runtimeConfirmed \? nodeData\.resetNative : undefined\}/g) ?? []).length,
+    2,
+  );
+  assert.equal(
+    (page.match(/if \(step > internal && internal <= \(boundTarget \? 0 : 1\)\) \{\s*nodeData\.resetNative\(\);\s*\}/g) ?? []).length,
+    2,
+  );
+  // 普通重新检测仍使用原刷新回调，不改变运行方式
+  assert.match(page, /onReload=\{nodeData\.reloadCatalogAndOptions\}/);
+  assert.match(page, /onReloadAll=\{nodeData\.reloadAll\}/);
+  // 部署弹窗/账号：原生部署与分支、认证显式 runtime，账号列表/选用/删除不传
+  assert.match(dialog, /runtime === 'native' \? \{ \.\.\.game, mode: 'pty', networkModes: undefined, defaultNetworkMode: undefined \} : game/);
+  assert.match(dialog, /\.\.\.\(runtime === undefined \? \{\} : \{ runtime \}\)/);
+  assert.match(dialog, /runtime,\s*\n\s*game: runtimeGame/);
+  assert.match(games, /runtime=\{runtime\}/);
+  assert.match(account, /runtime=\{runtime\}/);
+  assert.match(auth, /\.\.\.\(runtime === undefined \? \{\} : \{ runtime \}\),\s*\n\s*requestId: requestIdRef\.current/);
+  assert.doesNotMatch(auth, /steamAuthApi\.begin\([\s\S]*?runtime[\s\S]*?list\(/);
+  // 维护对话框：仅分支查询（和能力读取）显式 native；维护提交本体不带 runtime
+  assert.match(maintenance, /maintenanceExplicitNativeRuntime\(instance\.mode, nodeOs\)/);
+  assert.match(maintenance, /getSteamBranches\([\s\S]*?\.\.\.\(branchRuntime === undefined \? \{\} : \{ runtime: branchRuntime \}\)/);
+  assert.match(maintenance, /const payload: SteamMaintenanceInput = \{ requestId: '', action \};/);
 });
 
 test('引导向导步骤门控与绑定账号选择规则', () => {
