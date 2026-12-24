@@ -185,12 +185,13 @@ export function BatchDeleteDialog({ visible, selected, onClose, onAccepted }: Ba
 
   // 受理后轮询原批次编号；读取出错时停止自动轮询，保留手动刷新
   useEffect(() => {
-    if (batch === null || !batchDeleteInFlight(batch.status) || batchError !== undefined) {
+    // 关闭后弹窗为退出动画保留挂载，但停止本页轮询；后台批次继续，重开/任务中心按原编号核对
+    if (!visible || batch === null || !batchDeleteInFlight(batch.status) || batchError !== undefined) {
       return;
     }
     const timer = window.setTimeout(() => void refreshBatch(batch.id), POLL_INTERVAL_MS);
     return () => window.clearTimeout(timer);
-  }, [batch, batchError, refreshBatch]);
+  }, [visible, batch, batchError, refreshBatch]);
 
   const confirmAllowed =
     batch === null &&

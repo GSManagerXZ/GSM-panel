@@ -234,21 +234,24 @@
   margin-bottom: 16px;
 }
 
-/* 克制切页淡入上移动效（210ms），reduced-motion 下自动关闭 */
+/* 克制切页淡入上移动效（210ms），reduced-motion 下自动关闭。
+   用 top 做位移而不是 transform：transform 会让本容器成为 fixed 子元素的包含块，
+   使实例右键菜单等页面内 fixed 元素相对页面而不是视口定位。 */
 
 .pageEnter {
+  position: relative;
   animation: pageFadeUp 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes pageFadeUp {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    top: 6px;
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    top: 0;
   }
 }
 

@@ -217,6 +217,17 @@ function shouldIgnoreRowClick(event: MouseEvent): boolean {
 /** 行管理菜单的预估尺寸：用于把右键锚点收进视口，具体渲染交给 Semi 定位 */
 const ROW_MENU_ESTIMATED_SIZE = { width: 168, height: 208 };
 
+/** 关闭过渡期间保留最后一份目标，避免条件卸载直接跳过 Semi Modal 的退出动画 */
+function useRetainedTarget<T>(value: T | null): T | null {
+  const [snapshot, setSnapshot] = useState<T | null>(value);
+  useEffect(() => {
+    if (value !== null) {
+      setSnapshot(value);
+    }
+  }, [value]);
+  return value ?? snapshot;
+}
+
 function rowMenuIcon(action: RowMenuAction) {
   switch (action) {
     case 'edit':
@@ -261,6 +272,10 @@ export function InstancesPage({
   const [appliedQuery, setAppliedQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<InstanceStatusFilter | ''>('');
   const [nodeFilter, setNodeFilter] = useState('');
+  const retainedCloneTarget = useRetainedTarget(cloneTarget);
+  const retainedEditTarget = useRetainedTarget(editTarget);
+  const retainedAssignTarget = useRetainedTarget(assignTarget);
+  const retainedDeleteTarget = useRetainedTarget(deleteTarget);
 
   const headingRef = useRef<HTMLDivElement>(null);
   const wasWizard = useRef(false);
@@ -1408,11 +1423,11 @@ export function InstancesPage({
         </p>
       </Modal>
 
-      {isAdmin && cloneTarget !== null ? (
+      {isAdmin && retainedCloneTarget !== null ? (
         <CloneInstanceDialog
-          key={`clone-${cloneTarget.id}`}
-          visible
-          source={cloneTarget}
+          key={`clone-${retainedCloneTarget.id}`}
+          visible={cloneTarget !== null}
+          source={retainedCloneTarget}
           onClose={() => setCloneTarget(null)}
           onCompleted={({ instanceId, name }) => {
             setCloneTarget(null);
@@ -1428,9 +1443,9 @@ export function InstancesPage({
         />
       ) : null}
 
-      {isAdmin && batchDeleteOpen ? (
+      {isAdmin ? (
         <BatchDeleteDialog
-          visible
+          visible={batchDeleteOpen}
           selected={selected}
           onClose={() => setBatchDeleteOpen(false)}
           onAccepted={() => {
@@ -1440,22 +1455,22 @@ export function InstancesPage({
         />
       ) : null}
 
-      {isAdmin && editTarget !== null ? (
+      {isAdmin && retainedEditTarget !== null ? (
         <EditInstanceDialog
-          key={`edit-${editTarget.id}`}
-          visible
-          instance={editTarget}
+          key={`edit-${retainedEditTarget.id}`}
+          visible={editTarget !== null}
+          instance={retainedEditTarget}
           onClose={() => setEditTarget(null)}
           onSave={handleRowEditSave}
           onSavePreset={handleRowSavePreset}
         />
       ) : null}
 
-      {isAdmin && assignTarget !== null ? (
+      {isAdmin && retainedAssignTarget !== null ? (
         <AssignDialog
-          key={`assign-${assignTarget.id}`}
-          visible
-          instance={assignTarget}
+          key={`assign-${retainedAssignTarget.id}`}
+          visible={assignTarget !== null}
+          instance={retainedAssignTarget}
           onClose={() => setAssignTarget(null)}
           onSaved={(updated) => {
             setAssignTarget(null);
@@ -1465,14 +1480,14 @@ export function InstancesPage({
         />
       ) : null}
 
-      {isAdmin && deleteTarget !== null ? (
+      {isAdmin && retainedDeleteTarget !== null ? (
         <DeleteDialog
-          key={`delete-${deleteTarget.id}`}
-          visible
-          instance={deleteTarget}
+          key={`delete-${retainedDeleteTarget.id}`}
+          visible={deleteTarget !== null}
+          instance={retainedDeleteTarget}
           onClose={() => setDeleteTarget(null)}
           onDeleted={(name) => {
-            const removedId = deleteTarget.id;
+            const removedId = retainedDeleteTarget.id;
             setDeleteTarget(null);
             setSelectedIds((previous) => previous.filter((id) => id !== removedId));
             setNotice({ tone: 'success', text: `已提交并完成删除「${name}」。` });
@@ -1486,7 +1501,8 @@ export function InstancesPage({
         <Dropdown
           trigger="custom"
           visible
-          position="bottomRight"
+          position="bottomLeft"
+          rePosKey={`${rowMenu.x}:${rowMenu.y}`}
           clickToHide
           onVisibleChange={(visible) => {
             if (!visible) {

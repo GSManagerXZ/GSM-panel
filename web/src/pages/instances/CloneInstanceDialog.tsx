@@ -254,7 +254,8 @@ export function CloneInstanceDialog({
 
   // 轮询原操作编号直到可信终态；completed 才回调成功，needsReview 停止轮询等人工核查
   useEffect(() => {
-    if (phase !== 'progress' || operation === null) {
+    // 关闭后弹窗为退出动画保留挂载，但必须停止界面轮询（后台任务继续，重开按原编号恢复）
+    if (!visible || phase !== 'progress' || operation === null) {
       return;
     }
     const status = (operation.status ?? '').trim().toLowerCase();
@@ -301,7 +302,7 @@ export function CloneInstanceDialog({
     return () => {
       stopPolling();
     };
-  }, [phase, operation, name, source.id, source.name, onCompleted, refreshTasks, stopPolling]);
+  }, [visible, phase, operation, name, source.id, source.name, onCompleted, refreshTasks, stopPolling]);
 
   const switchWorkDirView = (next: DirectoryViewMode) => {
     if (next === workDirView) {
