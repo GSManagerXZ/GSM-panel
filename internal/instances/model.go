@@ -119,6 +119,7 @@ type Gateway interface {
 	Call(context.Context, string, string, string, string, map[string]any) (map[string]any, error)
 	Submit(context.Context, string, string, string, string, map[string]any) (string, error)
 	Task(context.Context, string, string, string, string, string) (instancewire.TaskResult, error)
+	CancelTask(context.Context, string, string, string, string, string) (instancewire.TaskResult, error)
 	Directories(context.Context, string, string, string) (any, error)
 }
 
@@ -127,17 +128,23 @@ type keyLock struct {
 	refs int
 }
 type Service struct {
-	db                      *store.Store
-	wire                    Gateway
-	history                 *audit.Store
-	logger                  *slog.Logger
-	now                     func() time.Time
-	lockMu                  sync.Mutex
-	locks                   map[string]*keyLock
+	db      *store.Store
+	wire    Gateway
+	history *audit.Store
+	logger  *slog.Logger
+	now     func() time.Time
+	lockMu  sync.Mutex
+	locks   map[string]*keyLock
+	// cloneReqMu/cloneReqs 是与实例锁表完全隔离的克隆请求锁表：键空间只有请求编号，
+	// 任何源实例 ID 字符串都不可能与之碰撞成同一把锁，杜绝同 goroutine
+	// 先取请求锁再取同键实例锁的永久自锁（Clone 与 Operation 共用同一请求锁）。
+	cloneReqMu              sync.Mutex
+	cloneReqs               map[string]*keyLock
 	changesMu               sync.Mutex
 	signal                  chan struct{}
 	deleteMu                sync.Mutex
 	deletePreviews          map[string]deleteConfirmation
+	deleteBatchPreviews     map[string]deleteBatchConfirmation
 	fileProxyTickets        sync.Map // Panel 操作编号 → *fileProxyTicket，只保存未消费的短期票据
 	fileProxyUploads        sync.Map // 批次及节点登记 → 同批非空上传的短期连接池
 	scheduleStartedAt       time.Time
@@ -168,6 +175,25 @@ func New(db *store.Store, wire Gateway, history *audit.Store, logger *slog.Logge
 func (s *Service) ConfigureMinecraftMarket(curseForgeKey string) {
 	s.minecraftMarket = minecraftmarket.New(curseForgeKey)
 }
+
+// lockInstancesAscending 按编号字典序升序依次锁定给定实例并返回成对解锁函数。
+// 所有需要同时持有多个实例锁的路径（克隆事件同步、批量删除预览与确认）都必须经由它，
+// 与 delete_batch.go 的排序加锁保持同一顺序，彻底消除 AB-BA 死锁。
+func (s *Service) lockInstancesAscending(ids ...string) func() {
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+	unlocks := make([]func(), 0, len(sorted))
+	for _, id := range sorted {
+		unlocks = append(unlocks, s.lock(id))
+	}
+	return func() {
+		// 逆序解锁，保持与加锁对称的持有区间。
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
+	}
+}
+
 func (s *Service) lock(key string) func() {
 	s.lockMu.Lock()
 	if s.locks == nil {
@@ -189,6 +215,34 @@ func (s *Service) lock(key string) func() {
 			delete(s.locks, key)
 		}
 		s.lockMu.Unlock()
+	}
+}
+
+// cloneReqLock 取克隆请求锁；与 s.lock 的实例锁表完全隔离，键就是请求编号本身。
+// 源实例 ID 无论取什么字符串（含恰好等于「clone:+请求号」）都不会落进这张表，
+// 因此 Clone 先取请求锁、后取源实例锁绝不发生同键自锁；原号查证（Operation）
+// 用同一张表按同一请求号加锁，规划未入库时提前 GET 仍会等待而不是 404。
+func (s *Service) cloneReqLock(requestID string) func() {
+	s.cloneReqMu.Lock()
+	if s.cloneReqs == nil {
+		s.cloneReqs = make(map[string]*keyLock)
+	}
+	l := s.cloneReqs[requestID]
+	if l == nil {
+		l = &keyLock{}
+		s.cloneReqs[requestID] = l
+	}
+	l.refs++
+	s.cloneReqMu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		s.cloneReqMu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(s.cloneReqs, requestID)
+		}
+		s.cloneReqMu.Unlock()
 	}
 }
 func (s *Service) Changes() <-chan struct{} {

@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 )
 
 func TestInstanceNodeAndOperationIdentity(t *testing.T) {
@@ -385,5 +388,134 @@ func TestUpdateInstanceWaitsForConcurrentMinecraftModVersionWrite(t *testing.T) 
 	}
 	if err != nil || json.Unmarshal(data, &record) != nil || record.MinecraftModVersion != "1.21.4" || record.Name != "详情回写" || record.Version != 2 {
 		t.Fatalf("后到且带着过期旧版本的整行回写不得回退另一连接已提交的版本记忆：%s %v", data, err)
+	}
+}
+
+// 克隆发布在崩溃恢复时重入：同编号同身份的实例行已发布就绝不覆写，
+// 管理员并发保存的成员、到期与端口归属必须原样保留；未发布过的编号照常首次落库。
+func TestClonePublishKeepsAlreadyPublishedInstanceRow(t *testing.T) {
+	a, _ := portTestStores(t)
+	ctx := t.Context()
+	target := PortTarget{Node: "port-test", ID: "clone-new", Name: "克隆实例", Provider: "process.native"}
+	pool := ports.Pool{TCP: []ports.Range{{Start: 80, End: 81}}}
+	if _, _, _, err := a.SetPortPool(ctx, target.Node, pool); err != nil {
+		t.Fatal(err)
+	}
+	one := []ports.Assignment{{Port: 80, Protocols: []string{"tcp"}}}
+	if err := a.ReserveCatalogOperationOnBehalfOf(ctx, target, "source-inst", "clone-op", "", func(PortSnapshot) ([]byte, []ports.Assignment, error) {
+		return []byte("{}"), one, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	target.Remote = "clone-remote"
+	v1 := []byte(`{"Version":1,"Name":"克隆实例"}`)
+	if err := a.PublishCloneCatalogPorts(ctx, "clone-op", "source-inst", target, v1, one, map[int]ports.Mask{80: ports.TCP}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 管理员并发保存：添加成员并设置到期，版本推进到 2。
+	v2 := []byte(`{"Version":2,"Name":"克隆实例","MemberIDs":[7,9],"ExpiresAt":"2027-01-01T00:00:00Z"}`)
+	if err := a.UpdateInstance(ctx, target.ID, target.Node, target.Provider, target.Remote, v2); err != nil {
+		t.Fatal(err)
+	}
+	// 带端口的重入发布：版本 1 快照不得覆写已发布记录与端口归属。
+	if err := a.PublishCloneCatalogPorts(ctx, "clone-op", "source-inst", target, v1, one, map[int]ports.Mask{80: ports.TCP}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Instance(ctx, target.ID); err != nil || !reflect.DeepEqual(got, v2) {
+		t.Fatal("补发布不得覆写已发布实例行", string(got), err)
+	}
+	snapshot, err := a.PortSnapshot(ctx, target.Node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims := snapshot.Claims[80]; len(claims) != 1 || claims[0].ID != target.ID || claims[0].Status != "assigned" {
+		t.Fatal("补发布不得改写端口归属", claims)
+	}
+	if claims := snapshot.Claims[81]; len(claims) != 0 {
+		t.Fatal("不得借补发布扩大端口占用", claims)
+	}
+
+	// 无端口路径：PublishInstanceOperation 同样保留已发布记录。
+	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.UpdateInstance(ctx, "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":2,"MemberIDs":[3]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new2", target.Node, "process.native", "remote-2", []byte(`{"Version":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Instance(ctx, "clone-new2"); err != nil || !strings.Contains(string(got), `"MemberIDs":[3]`) {
+		t.Fatal("无端口补发布不得覆写已发布记录", string(got), err)
+	}
+	// 首次发布不受影响：未发布过的编号照常落库。
+	if err := a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-new3", target.Node, "process.native", "remote-3", []byte(`{"Version":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Instance(ctx, "clone-new3"); err != nil || !strings.Contains(string(got), `"Version":1`) {
+		t.Fatal("首次发布必须正常落库", string(got), err)
+	}
+}
+
+// 克隆发布的「已发布查验」与「首次插入」必须在同一 BEGIN IMMEDIATE 事务内：
+// 另一连接先开启未提交的写锁事务发布同编号同身份的实例行并把成员、到期并发推进到 v2，
+// 迟到且带着 v1 快照的补发布必须真正阻塞等待写锁（占用期间不得提前返回），
+// 待其提交后不得覆写已发布记录，操作步骤确认照常推进，未发布过的编号首次插入不受影响。
+func TestPublishInstanceOperationAtomicCheckAndInsert(t *testing.T) {
+	a, b := portTestStores(t)
+	ctx := t.Context()
+	if err := b.WriteInstanceOperation(ctx, "clone-op", "port-test", "source-inst", "running", []byte("{}"), true); err != nil {
+		t.Fatal(err)
+	}
+	// 连接 b 先开启未提交的 BEGIN IMMEDIATE 事务：发布同编号实例行，
+	// 并在同一事务里把成员与到期并发推进到 v2（模拟发布与并发保存的真实写锁窗口）。
+	v1 := []byte(`{"Version":1,"Name":"克隆实例"}`)
+	v2 := []byte(`{"Version":2,"Name":"克隆实例","MemberIDs":[7,9],"ExpiresAt":"2027-01-01T00:00:00Z"}`)
+	tx, err := b.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES('clone-x','port-test','process.native','remote-x',?)`, v1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE panel_instances SET data=? WHERE id='clone-x'`, v2); err != nil {
+		t.Fatal(err)
+	}
+	// 连接 a 带着过期的 v1 快照补发布：写锁被 b 占用时必须阻塞等待，不得提前返回。
+	done := make(chan error, 1)
+	go func() {
+		done <- a.PublishInstanceOperation(ctx, "clone-op", "source-inst", "clone-x", "port-test", "process.native", "remote-x", []byte(`{"Version":1}`), nil)
+	}()
+	select {
+	case err := <-done:
+		t.Fatal("另一连接的写锁事务尚未提交，补发布却提前返回：未真正进入写锁窗口", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	// b 提交后 a 才拿到写锁：已发布就跳过实例行，绝不把 v2 覆写回 v1。
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal("写锁占用释放后补发布须成功返回", err)
+	}
+	if got, err := a.Instance(ctx, "clone-x"); err != nil || !reflect.DeepEqual(got, v2) {
+		t.Fatal("迟到补发布不得覆写另一连接并发保存的成员与到期", string(got), err)
+	}
+	// 跳过覆写后调用方仍要补写操作步骤确认：操作完成更新照常成功。
+	if err := a.WriteInstanceOperation(ctx, "clone-op", "port-test", "source-inst", "completed", []byte(`{"Done":true}`), false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.InstanceOperation(ctx, "clone-op"); err != nil || !strings.Contains(string(got), `"Done":true`) {
+		t.Fatal("补发布被跳过后操作完成更新仍须成功", string(got), err)
+	}
+	// 首次插入不受影响：未发布过的编号在另一活跃克隆操作下照常落库。
+	if err := a.WriteInstanceOperation(ctx, "clone-op2", "port-test", "source-inst", "running", []byte("{}"), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.PublishInstanceOperation(ctx, "clone-op2", "source-inst", "clone-y", "port-test", "process.native", "remote-y", []byte(`{"Version":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Instance(ctx, "clone-y"); err != nil || !strings.Contains(string(got), `"Version":1`) {
+		t.Fatal("首次发布必须正常落库", string(got), err)
 	}
 }

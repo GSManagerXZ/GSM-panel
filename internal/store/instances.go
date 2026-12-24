@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS panel_instance_power_batches (
  id TEXT PRIMARY KEY, settled INTEGER NOT NULL, data BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS panel_instance_power_batches_active ON panel_instance_power_batches(id) WHERE settled=0;
+CREATE TABLE IF NOT EXISTS panel_instance_delete_batches (
+ id TEXT PRIMARY KEY, settled INTEGER NOT NULL, data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS panel_instance_delete_batches_active ON panel_instance_delete_batches(id) WHERE settled=0;
 CREATE TABLE IF NOT EXISTS panel_instance_bases (node_id TEXT PRIMARY KEY REFERENCES panel_nodes(id) ON DELETE CASCADE,path TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS panel_instance_file_receipts (
  id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, renew_at INTEGER, data BLOB NOT NULL
@@ -78,6 +82,35 @@ func (s *Store) PublishInstance(ctx context.Context, operation, id, node, provid
 	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
  SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, id, node, provider, remote, data, operation, node, id)
 	return nodeChanged(r, err, sql.ErrNoRows)
+}
+
+// PublishInstanceOperation 与 PublishInstance 相同，但操作行归属另一实例（实例克隆的操作挂在源实例上）。
+// 克隆发布可能因崩溃或写失败重入：已发布查验与首次插入放进同一 BEGIN IMMEDIATE 事务，
+// 同编号且同 node/provider/remote 的实例行已发布时绝不覆写——保留已发布记录及其后续
+// 并发修改的成员分配与到期配置，仅等待调用方补写操作步骤确认；未发布时才在同一事务内插入。
+// 步骤 3 仍按操作里保留的原始版本与新实例当前版本比对，识别发布后的并发修改。
+func (s *Store) PublishInstanceOperation(ctx context.Context, operation, ownerInstance, id, node, provider, remote string, data []byte, library *CloneSaveLibrary) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var published bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?)`, id, node, provider, remote).Scan(&published); err != nil {
+		return err
+	}
+	if published {
+		return tx.Commit()
+	}
+	r, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
+ SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, id, node, provider, remote, data, operation, node, ownerInstance)
+	if err = nodeChanged(r, err, sql.ErrNoRows); err != nil {
+		return err
+	}
+	if err := library.publish(ctx, tx, ownerInstance, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Instance(ctx context.Context, id string) (b []byte, err error) {

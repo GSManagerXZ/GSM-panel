@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Input, Modal, Popover, Tag, Tooltip } from '@douyinfe/semi-ui';
 import {
   IconBolt,
+  IconDelete,
   IconHistory,
   IconPlay,
   IconRefresh,
@@ -44,12 +45,18 @@ function batchActionIcon(action: PowerAction) {
 
 export function BatchPower({
   selected,
+  isAdmin = false,
+  onDelete,
   onClear,
   onRefresh,
   toolbarLeft,
   toolbarMeta,
 }: {
   selected: InstanceSummary[];
+  /** 仅超级管理渲染「批量删除」；普通用户绝不出现该入口 */
+  isAdmin?: boolean;
+  /** 打开批量删除弹窗；由页面负责清空勾选与刷新 */
+  onDelete?: () => void;
   onClear: () => void;
   onRefresh: () => void;
   toolbarLeft?: ReactNode;
@@ -326,6 +333,23 @@ export function BatchPower({
                 </Tooltip>
               );
             })}
+            {isAdmin === true && onDelete !== undefined ? (
+              <Tooltip
+                content={`对所选 ${selected.length} 个实例发起批量删除：先预览逐项影响，冷静期后确认（仅超级管理）`}
+                trigger="hover"
+              >
+                <Button
+                  size="small"
+                  icon={<IconDelete />}
+                  theme="light"
+                  type="danger"
+                  disabled={submitting}
+                  onClick={onDelete}
+                >
+                  批量删除
+                </Button>
+              </Tooltip>
+            ) : null}
           </div>
         </div>
       ) : null}

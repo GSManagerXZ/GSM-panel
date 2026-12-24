@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -176,5 +178,95 @@ func TestReleaseTaskByOriginalOperationWithoutTaskCard(t *testing.T) {
 				t.Fatal(ok, err)
 			}
 		})
+	}
+}
+
+// 旧版本库的候选视图缺少 instance-delete-batch 分支时，升级必须重建视图，
+// 批删卡才能被发现并按业务编号释放；释放同时清除两种大小写的 deleting 标记。
+func TestTaskReleaseViewRebuiltOnUpgradeAndClearsDeletingFlags(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	seed, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.CreateAdmin("admin", "fixture-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟旧版本库：候选视图不含 instance-delete-batch 分支。
+	if _, err := seed.db.Exec(`DROP VIEW panel_task_release_candidates`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seed.db.Exec(`CREATE VIEW panel_task_release_candidates AS
+ SELECT 'environment:'||id AS external_key FROM panel_environment_ops WHERE terminal=0
+ UNION ALL SELECT 'instance-op:'||id FROM panel_instance_operations WHERE status NOT IN ('completed','failed')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// 重新打开触发迁移：视图必须重建，批删卡立刻可释放。
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.AddNode(ctx, Node{ID: "node", Name: "节点"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var owner int64
+	if err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE username='admin'`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveInstance(ctx, "inst-1", "node", "process.native", "remote-1", []byte(`{"ID":"inst-1","NodeID":"node"}`)); err != nil {
+		t.Fatal(err)
+	}
+	batchID := "11111111-1111-4111-8111-111111111111"
+	opID := "22222222-2222-4222-8222-222222222222"
+	batchData, err := json.Marshal(map[string]any{"Entries": []map[string]any{
+		{"instanceId": "inst-1", "operationId": opID, "status": "pending", "message": "等待派发"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opData, err := json.Marshal(map[string]any{"action": "delete", "DeleteBatchID": batchID, "status": "pending"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := ExternalTaskUpdate{ExternalKey: "instance-delete-batch:" + batchID, OwnerID: owner, TaskType: "instance.delete.batch", Status: "queued"}
+	if err := s.CreateInstanceDeleteBatch(ctx, batchID, batchData, []InstanceDeleteBatchOperation{{ID: opID, NodeID: "node", InstanceID: "inst-1", Data: opData}}, false, task); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟实例列表刷新把小写 deleting:true 整行写回为大写 Deleting:true。
+	if _, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CAST('{"ID":"inst-1","NodeID":"node","Deleting":true}' AS BLOB) WHERE id='inst-1'`); err != nil {
+		t.Fatal(err)
+	}
+	card, err := s.SyncExternalTask(ctx, ExternalTaskUpdate{ExternalKey: "instance-delete-batch:" + batchID, OwnerID: owner, TaskType: "instance.delete.batch", Status: "running"})
+	if err != nil || !card.ReleaseSupported {
+		t.Fatal("批删卡应支持管理员释放", card, err)
+	}
+	if _, _, changed, err := s.ReleaseTask(ctx, card.ID, "instance-delete-batch:"+batchID); err != nil || !changed {
+		t.Fatal("按 kind=instance-delete-batch 释放应成功", err, changed)
+	}
+	var data []byte
+	if err := s.db.QueryRowContext(ctx, `SELECT data FROM panel_instances WHERE id='inst-1'`).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]any{}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["deleting"]; ok {
+		t.Fatal("释放后必须清除小写 deleting 标记", fields)
+	}
+	if _, ok := fields["Deleting"]; ok {
+		t.Fatal("释放后必须清除大写 Deleting 标记", fields)
+	}
+	if active, err := s.ActiveInstanceDeleteBatches(ctx); err != nil || len(active) != 0 {
+		t.Fatal("释放后批次应收口", active, err)
+	}
+	var status string
+	if err := s.db.QueryRowContext(ctx, `SELECT status FROM panel_instance_operations WHERE id=?`, opID).Scan(&status); err != nil || status != "failed" {
+		t.Fatal("未终态子删除操作应标失败", status, err)
 	}
 }

@@ -158,6 +158,29 @@ func (s *Server) CreateInstance(c *gin.Context) {
 	s.instanceResponse(c, http.StatusAccepted, out, err)
 }
 
+func (s *Server) CloneInstance(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.CloneInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	ctx, cancel := nodeMutationContext(c)
+	defer cancel()
+	out, err := s.Instances.Clone(ctx, a, id, in)
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) CancelInstanceOperation(c *gin.Context, op string) {
+	a, ok := s.instanceActor(c, true, true)
+	if !ok {
+		return
+	}
+	ctx, cancel := nodeMutationContext(c)
+	defer cancel()
+	out, err := s.Instances.CancelCloneOperation(ctx, a, op)
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
 func (s *Server) EditInstance(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, true, true)
 	var in instances.EditInput
@@ -434,6 +457,35 @@ func (s *Server) DeleteInstance(c *gin.Context, id string) {
 	}
 	out, err := s.Instances.Delete(c.Request.Context(), a, id, in.Token)
 	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) PreviewInstanceDeletionBatch(c *gin.Context) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.DeleteBatchPreviewInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.PreviewDeleteBatch(c.Request.Context(), a, in)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
+func (s *Server) DeleteInstanceBatch(c *gin.Context) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.DeleteBatchInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.DeleteInstanceBatch(c.Request.Context(), a, in)
+	s.instanceResponse(c, http.StatusAccepted, out, err)
+}
+
+func (s *Server) GetInstanceDeleteBatch(c *gin.Context, requestId string) {
+	a, ok := s.instanceActor(c, true, false)
+	if !ok {
+		return
+	}
+	out, err := s.Instances.InstanceDeleteBatch(c.Request.Context(), a, requestId)
+	s.instanceResponse(c, http.StatusOK, out, err)
 }
 
 func (s *Server) GetInstanceOperation(c *gin.Context, op string) {

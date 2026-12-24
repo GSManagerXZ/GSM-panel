@@ -51,6 +51,10 @@ type Store struct {
 	db        *sql.DB
 	taskSubMu sync.RWMutex
 	taskSubs  map[chan Task]struct{}
+	// deleteBatchSyncBarrier 仅由并发回归测试经 SetDeleteBatchSyncBarrierForTest 设置，
+	// 只挂在 SyncInstanceDeleteBatchTask 路径的 BeginTx 紧前钩子上；读写以
+	// 「先设置后启动 goroutine、先 join 后清理」为序，测试与生产路径均无数据竞争。
+	deleteBatchSyncBarrier func()
 }
 
 func Open(path string) (*Store, error) {

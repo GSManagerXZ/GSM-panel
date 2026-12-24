@@ -497,6 +497,99 @@
   gap: 6px;
 }
 
+/* 超管行管理菜单：右键锚点与「更多」触屏入口 */
+
+.rowMenuAnchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.rowMoreCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.rowMoreCell :global(.semi-dropdown-item) {
+  max-width: 260px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rowMenuReason {
+  display: block;
+  margin-top: 2px;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 批量删除预览与结果清单 */
+
+.batchDeleteItems {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 42vh;
+  overflow: auto;
+}
+
+.batchDeleteItem {
+  padding: 9px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.batchDeleteItemBlocked {
+  border-color: color-mix(in srgb, var(--semi-color-danger) 45%, var(--semi-color-border));
+  background-color: color-mix(in srgb, var(--semi-color-danger) 6%, transparent);
+}
+
+.batchDeleteItemHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.batchDeleteScope {
+  margin: 5px 0 0;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.batchDeleteReason {
+  margin: 4px 0 0;
+  color: var(--semi-color-danger);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.batchDeletePaths {
+  margin: 4px 0 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.batchDeletePaths .mono {
+  display: inline-block;
+  margin-right: 10px;
+}
+
 button.powerIconBtn:global(.semi-button) {
   width: 30px;
   height: 30px;

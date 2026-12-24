@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   Button,
+  Dropdown,
   Empty,
   Input,
   Modal,
@@ -22,9 +23,13 @@ import {
 } from '@douyinfe/semi-ui';
 import {
   IconBox,
+  IconCopy,
+  IconDelete,
   IconDesktop,
+  IconEdit,
   IconFolderOpen,
   IconLayers,
+  IconMore,
   IconPlay,
   IconPlus,
   IconRefresh,
@@ -32,11 +37,13 @@ import {
   IconServer,
   IconStop,
   IconTerminal,
+  IconUserAdd,
 } from '@douyinfe/semi-icons';
 import {
   DEFAULT_INSTANCE_PAGE_SIZE,
   INSTANCE_PAGE_SIZE_OPTIONS,
   instancesApi,
+  type InstanceDetail,
   type InstanceStatusFilter,
   type InstanceSummary,
 } from '../../api/instances';
@@ -47,7 +54,12 @@ import { StatusDot } from '../../components/StatusDot';
 import { ToastNotice } from '../../components/ToastNotice';
 import { useApiResource } from '../../hooks/useApiResource';
 import { messageOf } from '../../lib/format';
+import { AssignDialog } from './detail/dialogs/AssignDialog';
+import { DeleteDialog } from './detail/dialogs/DeleteDialog';
+import { EditInstanceDialog, type EditDraft } from './detail/dialogs/EditInstanceDialog';
+import { BatchDeleteDialog } from './BatchDeleteDialog';
 import { BatchPower } from './BatchPower';
+import { CloneInstanceDialog } from './CloneInstanceDialog';
 import { CreateInstanceWizard } from './CreateInstanceWizard';
 import { NodeBasePathDialog } from './NodeBasePathDialog';
 import { instanceMarketTag } from '../deployments/model';
@@ -55,6 +67,7 @@ import { instanceDetailApi, waitOperation } from './detail/api';
 import {
   applyPowerBlocks,
   blockPowerForOffline,
+  describeEditOperation,
   isRunningState,
   operationActive,
   operationDetailText,
@@ -63,8 +76,11 @@ import {
   powerButtons,
   powerResultText,
   powerSuccessText,
+  readSaveReceipt,
+  requireInstanceVersion,
   type PowerAction,
 } from './detail/power';
+import { clampMenuPosition, rowMenuItems, type RowMenuAction } from './rowMenuModel';
 import {
   assignmentText,
   describeInstanceListConditions,
@@ -198,6 +214,22 @@ function shouldIgnoreRowClick(event: MouseEvent): boolean {
   );
 }
 
+/** 行管理菜单的预估尺寸：用于把右键锚点收进视口，具体渲染交给 Semi 定位 */
+const ROW_MENU_ESTIMATED_SIZE = { width: 168, height: 208 };
+
+function rowMenuIcon(action: RowMenuAction) {
+  switch (action) {
+    case 'edit':
+      return <IconEdit />;
+    case 'clone':
+      return <IconCopy />;
+    case 'assign':
+      return <IconUserAdd />;
+    case 'delete':
+      return <IconDelete />;
+  }
+}
+
 /**
  * 实例列表。两种角色都从顶栏进入；超级管理可创建，普通用户只看到有效分配。
  * 分页与搜索均由后端执行（默认每页 20 项）；整行点击（及键盘 Enter/Space）直接进入详情。
@@ -216,6 +248,13 @@ export function InstancesPage({
   const [pendingById, setPendingById] = useState<Record<string, PendingRowOp[]>>({});
   const [forceTarget, setForceTarget] = useState<InstanceSummary | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; instance: InstanceSummary } | null>(null);
+  const [rowActionLoading, setRowActionLoading] = useState<RowMenuAction | null>(null);
+  const [editTarget, setEditTarget] = useState<InstanceDetail | null>(null);
+  const [assignTarget, setAssignTarget] = useState<InstanceDetail | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<InstanceDetail | null>(null);
+  const [cloneTarget, setCloneTarget] = useState<InstanceSummary | null>(null);
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_INSTANCE_PAGE_SIZE);
   const [searchDraft, setSearchDraft] = useState('');
@@ -494,6 +533,189 @@ export function InstancesPage({
       return;
     }
     void runRowPower(record, action);
+  };
+
+  // 右键菜单打开时按 Escape、滚动页面或窗口尺寸变化自动关闭；Semi 已处理点击外部关闭
+  const rowMenuOpen = rowMenu !== null;
+  useEffect(() => {
+    if (!rowMenuOpen) {
+      return;
+    }
+    const close = () => setRowMenu(null);
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        close();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [rowMenuOpen]);
+
+  const openRowContextMenu = (event: MouseEvent, instance: InstanceSummary) => {
+    // 超管才劫持右键；普通用户保留浏览器默认菜单，不渲染任何管理入口
+    event.preventDefault();
+    const clamped = clampMenuPosition(
+      event.clientX,
+      event.clientY,
+      ROW_MENU_ESTIMATED_SIZE.width,
+      ROW_MENU_ESTIMATED_SIZE.height,
+      window.innerWidth,
+      window.innerHeight,
+    );
+    setRowMenu({ x: clamped.x, y: clamped.y, instance });
+  };
+
+  /**
+   * 行内管理动作：编辑/分配/删除需要完整 InstanceDetail（版本、成员与期限），
+   * 先按原实例读取再打开对应弹窗；克隆直接用列表行（目录建议来自 workDir）。
+   * 读取中防重复点击，失败弹错不打开任何弹窗。
+   */
+  const runRowAction = (action: RowMenuAction, record: InstanceSummary) => {
+    setRowMenu(null);
+    setNotice(null);
+    if (action === 'clone') {
+      setCloneTarget(record);
+      return;
+    }
+    if (rowActionLoading !== null) {
+      return;
+    }
+    setRowActionLoading(action);
+    instancesApi
+      .get(record.id)
+      .then((detail) => {
+        if (action === 'edit') {
+          setEditTarget(detail);
+        } else if (action === 'assign') {
+          setAssignTarget(detail);
+        } else {
+          setDeleteTarget(detail);
+        }
+      })
+      .catch((error: unknown) => {
+        setNotice({
+          tone: 'danger',
+          text: `读取实例「${record.name}」详情失败：${messageOf(error)}。请重试；未派发任何操作。`,
+        });
+      })
+      .finally(() => setRowActionLoading(null));
+  };
+
+  // 由列表直接打开的编辑弹窗：保存链路与详情页一致（PUT + 轮询 + 结果口径）
+  const handleRowEditSave = async (draft: EditDraft, restart: boolean) => {
+    const target = editTarget;
+    if (target === null) {
+      return;
+    }
+    const payload = {
+      version: requireInstanceVersion(target.version),
+      name: draft.name,
+      workDir: draft.workDir,
+      directoryView: draft.directoryView,
+      directoryGeneration: draft.directoryGeneration,
+      createDirectory: draft.createDirectory,
+      config: draft.config,
+      restart,
+      stopInput: draft.stopInput,
+      ...(draft.portChanges === undefined || draft.portChanges.length === 0
+        ? {}
+        : { portChanges: draft.portChanges }),
+      ...(draft.gamePresetId === undefined ? {} : { gamePresetId: draft.gamePresetId }),
+    };
+    const saved = await instanceDetailApi.update(target.id, payload);
+    const receipt = readSaveReceipt(saved);
+    if (receipt.kind === 'malformed') {
+      throw new Error('保存回执不完整（缺少操作编号、动作或状态）。请刷新实例后核对配置。');
+    }
+    const operation = receipt.operation;
+    const waited = await waitOperation(operation.id, {
+      isCancelled: () => false,
+      timeoutMs: 30_000,
+    });
+    const outcome = describeEditOperation({
+      action: operation.action,
+      status: waited.operation?.status ?? operation.status,
+      restartRequested: restart,
+      message: operation.message,
+      steps: waited.operation?.steps ?? operation.steps,
+      readError: waited.readError,
+    });
+    if (outcome.saved) {
+      setEditTarget(null);
+      setNotice({ tone: outcome.tone, text: outcome.text });
+      reloadResource();
+      return;
+    }
+    // 保存未确认：抛回弹窗保留输入，由用户核对后再决定
+    throw new Error(outcome.text);
+  };
+
+  const handleRowSavePreset = async (gamePresetId: string) => {
+    const target = editTarget;
+    if (target === null) {
+      return;
+    }
+    const updated = await instanceDetailApi.setGamePreset(target.id, {
+      version: requireInstanceVersion(target.version),
+      gamePresetId,
+    });
+    if (updated === undefined || updated === null || (updated.id ?? '') !== target.id) {
+      throw new Error('游戏预设保存回执与当前实例不符；请刷新后核对。');
+    }
+    setEditTarget(null);
+    setNotice({ tone: 'success', text: '已保存游戏预设：仅更新面板元数据，不影响节点配置与运行代次。' });
+    reloadResource();
+  };
+
+  /** 超管的行管理菜单内容；右键菜单与触屏「更多」下拉共用同一份清单 */
+  const rowMenuRender = (
+    instance: InstanceSummary,
+    busy: boolean,
+    onPick: (action: RowMenuAction) => void,
+  ) => {
+    const items = rowMenuItems(instance);
+    const deletingItem = items.find((item) => item.action === 'delete');
+    const deleteReason = deletingItem?.reason ?? '';
+    return (
+      <Dropdown.Menu>
+        {items
+          .filter((item) => item.action !== 'delete')
+          .map((item) => (
+            <Dropdown.Item
+              key={item.action}
+              icon={rowMenuIcon(item.action)}
+              disabled={item.disabled || busy}
+              onClick={() => onPick(item.action)}
+            >
+              <span
+                title={item.reason === '' ? item.label : `${item.label}（${item.reason}）`}
+              >
+                {item.label}
+                {item.reason === '' ? null : (
+                  <span className={styles.rowMenuReason}>{item.reason}</span>
+                )}
+              </span>
+            </Dropdown.Item>
+          ))}
+        <Dropdown.Divider />
+        <Dropdown.Item
+          icon={rowMenuIcon('delete')}
+          type="danger"
+          disabled={deleteReason !== '' || busy}
+          onClick={() => onPick('delete')}
+        >
+          <span title={deleteReason === '' ? '删除实例' : `删除（${deleteReason}）`}>
+            {deleteReason === '' ? '删除' : `删除（${deleteReason}）`}
+          </span>
+        </Dropdown.Item>
+      </Dropdown.Menu>
+    );
   };
 
   const startCreate = () => {
@@ -802,6 +1024,38 @@ export function InstancesPage({
       },
     },
   ];
+  // 超管在行末追加「更多」触屏入口；普通用户不渲染任何管理操作列
+  if (isAdmin) {
+    columns.push({
+      title: '操作',
+      align: 'right' as const,
+      width: 64,
+      render: (_value: unknown, record: InstanceSummary) => (
+        <div
+          className={styles.rowMoreCell}
+          role="group"
+          aria-label={`实例 ${record.name} 的管理操作`}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Dropdown
+            trigger="click"
+            position="bottomRight"
+            clickToHide
+            render={rowMenuRender(record, rowActionLoading !== null, (action) => runRowAction(action, record))}
+          >
+            <Button
+              size="small"
+              theme="borderless"
+              type="tertiary"
+              icon={<IconMore />}
+              aria-label={`更多操作：实例 ${record.name}`}
+              onClick={(event) => event.stopPropagation()}
+            />
+          </Dropdown>
+        </div>
+      ),
+    });
+  }
 
   const searchControls = (
     <div className={styles.searchCluster} role="search" aria-label="搜索实例">
@@ -1000,6 +1254,8 @@ export function InstancesPage({
         <section className={pageStyles.tableCard} aria-label="实例数据表">
           <BatchPower
             selected={selected}
+            isAdmin={isAdmin}
+            onDelete={isAdmin ? () => setBatchDeleteOpen(true) : undefined}
             onClear={() => setSelectedIds([])}
             onRefresh={reload}
             toolbarLeft={searchControls}
@@ -1043,7 +1299,7 @@ export function InstancesPage({
                 if (record === undefined) {
                   return {};
                 }
-                return {
+                const rowProps: Record<string, unknown> = {
                   className: styles.clickableRow,
                   tabIndex: 0,
                   'aria-label': `打开实例 ${record.name}`,
@@ -1062,7 +1318,14 @@ export function InstancesPage({
                       onOpenInstance(record.id);
                     }
                   },
-                } as Record<string, unknown>;
+                };
+                // 超管右键打开行管理菜单：阻止默认菜单，且不触发行点击跳转
+                if (isAdmin) {
+                  rowProps.onContextMenu = (event: MouseEvent) => {
+                    openRowContextMenu(event, record);
+                  };
+                }
+                return rowProps;
               }}
               empty={
                 <div className={styles.emptyBox}>
@@ -1144,6 +1407,109 @@ export function InstancesPage({
           可能丢失未保存的游戏进度；退出结果以节点返回的原代次状态为准。
         </p>
       </Modal>
+
+      {isAdmin && cloneTarget !== null ? (
+        <CloneInstanceDialog
+          key={`clone-${cloneTarget.id}`}
+          visible
+          source={cloneTarget}
+          onClose={() => setCloneTarget(null)}
+          onCompleted={({ instanceId, name }) => {
+            setCloneTarget(null);
+            setNotice({
+              tone: 'success',
+              text:
+                instanceId === ''
+                  ? `已克隆出实例「${name}」，新实例保持停止。`
+                  : `已克隆出实例「${name}」（ID ${instanceId}），新实例保持停止；可在详情中配置分配与启动。`,
+            });
+            reloadResource();
+          }}
+        />
+      ) : null}
+
+      {isAdmin && batchDeleteOpen ? (
+        <BatchDeleteDialog
+          visible
+          selected={selected}
+          onClose={() => setBatchDeleteOpen(false)}
+          onAccepted={() => {
+            setSelectedIds([]);
+            reloadResource();
+          }}
+        />
+      ) : null}
+
+      {isAdmin && editTarget !== null ? (
+        <EditInstanceDialog
+          key={`edit-${editTarget.id}`}
+          visible
+          instance={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSave={handleRowEditSave}
+          onSavePreset={handleRowSavePreset}
+        />
+      ) : null}
+
+      {isAdmin && assignTarget !== null ? (
+        <AssignDialog
+          key={`assign-${assignTarget.id}`}
+          visible
+          instance={assignTarget}
+          onClose={() => setAssignTarget(null)}
+          onSaved={(updated) => {
+            setAssignTarget(null);
+            setNotice({ tone: 'success', text: `已更新「${updated.name}」的分配与期限。` });
+            reloadResource();
+          }}
+        />
+      ) : null}
+
+      {isAdmin && deleteTarget !== null ? (
+        <DeleteDialog
+          key={`delete-${deleteTarget.id}`}
+          visible
+          instance={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(name) => {
+            const removedId = deleteTarget.id;
+            setDeleteTarget(null);
+            setSelectedIds((previous) => previous.filter((id) => id !== removedId));
+            setNotice({ tone: 'success', text: `已提交并完成删除「${name}」。` });
+            reloadResource();
+          }}
+        />
+      ) : null}
+
+      {/* 超管右键菜单：锚点固定在鼠标位置，Semi 以 Portal 渲染菜单，不在 tbody 内插入节点 */}
+      {isAdmin && rowMenu !== null ? (
+        <Dropdown
+          trigger="custom"
+          visible
+          position="bottomRight"
+          clickToHide
+          onVisibleChange={(visible) => {
+            if (!visible) {
+              setRowMenu(null);
+            }
+          }}
+          onClickOutSide={() => setRowMenu(null)}
+          render={rowMenuRender(
+            rowMenu.instance,
+            rowActionLoading !== null,
+            (action) => {
+              const instance = rowMenu.instance;
+              runRowAction(action, instance);
+            },
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={styles.rowMenuAnchor}
+            style={{ left: rowMenu.x, top: rowMenu.y }}
+          />
+        </Dropdown>
+      ) : null}
 
       {isAdmin && basePathOpen ? (
         <NodeBasePathDialog visible onClose={() => setBasePathOpen(false)} />

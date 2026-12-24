@@ -28,6 +28,7 @@ func (s *Service) Run(ctx context.Context) {
 		wake := s.Changes()
 		s.reconcileLifecycle(ctx)
 		s.lifecycleDiagnosticIf(ctx, "读取需跟踪的实例电源批次失败", s.syncPowerBatchTasks(ctx))
+		s.lifecycleDiagnosticIf(ctx, "读取需跟踪的实例删除批次失败", s.syncDeleteBatchTasks(ctx))
 		select {
 		case <-ctx.Done():
 			return
@@ -77,7 +78,7 @@ func (s *Service) reconcileInstance(ctx context.Context, id string) {
 		}
 	}
 	for _, op := range ops {
-		if !queuedBatchForce(op) && (isPower(op.Action) || op.Action == "expire" || op.Action == "delete") {
+		if !queuedBatchForce(op) && (isPower(op.Action) || op.Action == "expire" || op.Action == "delete" || op.Action == "clone") {
 			s.lifecycleDiagnosticIf(ctx, "核对实例原操作失败", s.advanceOperation(ctx, op.ID, id))
 		}
 	}
@@ -114,6 +115,11 @@ func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
 	if !opLive(op.Status) || op.Frozen || op.CleanupRetryAt != nil && s.now().Before(*op.CleanupRetryAt) {
 		unlock()
 		return nil
+	}
+	if op.Action == "clone" {
+		// 克隆有独立的步骤语义（复制任务、新实例发布与事件策略），走专属状态机。
+		unlock()
+		return s.advanceClone(ctx, opID, id)
 	}
 	i := nextStep(op)
 	if i < 0 {

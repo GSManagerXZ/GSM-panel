@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -85,6 +86,11 @@ func (g *saveServerGateway) Submit(context.Context, string, string, string, stri
 func (g *saveServerGateway) Task(context.Context, string, string, string, string, string) (instancewire.TaskResult, error) {
 	return instancewire.TaskResult{State: "failed"}, nil
 }
+
+func (g *saveServerGateway) CancelTask(context.Context, string, string, string, string, string) (instancewire.TaskResult, error) {
+	return instancewire.TaskResult{}, errors.New("本测试不支持取消任务")
+}
+
 func (g *saveServerGateway) Directories(context.Context, string, string, string) (any, error) {
 	return nil, nil
 }

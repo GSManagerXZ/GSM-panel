@@ -3,6 +3,7 @@ package instancewire
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,11 @@ const (
 	terminalMethod = "/gsm.agent.v1.TerminalService/Attach"
 	resourceMethod = "/gsm.agent.v1.ResourceService/Watch"
 	resourceGet    = "instance.resources.get"
+
+	// CloneDirectorySubmit 是同步受理动作，回执只给持久任务编号；CloneDirectoryTask
+	// 是宿主持久异步任务，支持协作取消与标准 TaskProgress。
+	CloneDirectorySubmit = "file.cloneDirectory.submit"
+	CloneDirectoryTask   = "file.cloneDirectory"
 )
 
 type ModeCaps struct {
@@ -55,6 +61,8 @@ type Caps struct {
 	MinecraftDockerCreate   bool                `json:"-"`
 	BedrockDockerInspect    bool                `json:"-"`
 	NativeCreate            bool                `json:"-"`
+	CloneVersion            int                 `json:"-"`
+	DirectoryClone          bool                `json:"directoryClone"`
 	Modes                   []string            `json:"modes"`
 	DirectoryPreview        bool                `json:"directoryPreview"`
 	DirectoryBinding        bool                `json:"directoryBinding"`
@@ -501,9 +509,14 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		data, err := probe(Files, "file.directoryCapabilities", nil)
 		if err == nil && MatchesDirectoryNode(node, wireString(data, "nodeId")) && wireString(data, "generation") != "" {
 			c.DirectoryGeneration = wireString(data, "generation")
+			// 旧版执行器不返回 cloneVersion 或返回 0；只有确认执行器已升级才开放克隆。
+			if v, ok := data["cloneVersion"].(float64); ok && v >= 1 && v < 1<<53 && math.Trunc(v) == v {
+				c.CloneVersion = int(v)
+			}
 			c.DirectoryBinding = data["bindingVersion"] == float64(1) &&
 				c.SupportsAction(Files, "file.resolveDirectory", false) && c.SupportsAction(Files, "file.createBoundDirectory", false) &&
 				c.SupportsAction(Files, boundSubmit, false) && c.SupportsAction(Files, boundTask, true)
+			c.DirectoryClone = c.CloneDirectoryProblem() == "" && c.DirectoryBinding
 		} else {
 			c.DirectoryPreview, c.FileRoot = false, ""
 			c.Reasons = append(c.Reasons, "无法核实文件视图的节点身份或授权代次；请重试")
@@ -586,6 +599,23 @@ const SaveAction = "file.instanceSave"
 func (c Caps) MinecraftSavesProblem() string {
 	if !stableVersionAtLeast(c.pluginVersions[Files], [3]uint64{0, 2, 3}) || !c.SupportsAction(Files, "file.instanceSaveCapabilities", false) || !c.SupportsAction(Files, SaveAction, false) || !c.SupportsAction(Files, SaveAction+".task", true) || c.SaveVersion != 1 {
 		return "请升级并启用 file.manager >= 0.2.3（存档协议 v1；Linux 需同步更新文件执行器）"
+	}
+	return ""
+}
+
+// CloneDirectoryProblem 返回节点当前不能执行实例克隆的具体原因；空串表示全部门通过。
+func (c Caps) CloneDirectoryProblem() string {
+	if _, ready := c.actions[Files]; !ready {
+		return c.unavailable(Files)
+	}
+	if !stableVersionAtLeast(c.pluginVersions[Files], [3]uint64{0, 2, 4}) {
+		return "实例克隆需要 file.manager 0.2.4 或更高版本，请更新并启用节点文件插件后重试"
+	}
+	if !c.SupportsAction(Files, CloneDirectorySubmit, false) || !c.SupportsAction(Files, CloneDirectoryTask, true) {
+		return "节点文件插件未提供兼容的目录克隆动作，请更新 file.manager 后重试"
+	}
+	if c.CloneVersion < 1 {
+		return "节点文件执行器未确认支持目录克隆（cloneVersion 缺失或低于 1），请升级文件执行器后重试"
 	}
 	return ""
 }

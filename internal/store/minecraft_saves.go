@@ -605,3 +605,28 @@ func (s *Store) CleanupSaveOpsAfter(ctx context.Context, afterRowID int64, limit
 	}
 	return ops, next, rows.Err()
 }
+
+// CloneSaveLibrary 随克隆步骤持久化。磁盘 libraryId 随目录复制，面板按实例编号隔离库和条目。
+type CloneSaveLibrary struct {
+	ID, Edition, SourceScope, TargetScope string
+}
+
+// publish 只在首次发布实例的事务内执行，恢复重入不能覆盖副本后续的修改。
+func (l *CloneSaveLibrary) publish(ctx context.Context, tx *sql.Tx, source, target string) error {
+	if l == nil {
+		return nil
+	}
+	if l.TargetScope == "" || l.SourceScope == l.TargetScope || source == target {
+		return ErrSaveConflict
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO mc_save_libraries(instance_id,library_id,edition,scope_digest,active_origin_id,active_level,active_at,revision)
+ SELECT ?,library_id,edition,?,active_origin_id,active_level,active_at,revision FROM mc_save_libraries
+ WHERE instance_id=? AND library_id=? AND edition=? AND scope_digest=?`, target, l.TargetScope, source, l.ID, l.Edition, l.SourceScope)
+	if err = nodeChanged(result, err, ErrSaveConflict); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO mc_saves(instance_id,id,library_id,source,name,note,created_at_utc,creation_seq,size_bytes,unpacked_bytes,sha256,edition,layout,original_level,creator_id,schedule_run_id,state,revision)
+ SELECT ?,id,library_id,source,name,note,created_at_utc,creation_seq,size_bytes,unpacked_bytes,sha256,edition,layout,original_level,creator_id,schedule_run_id,state,revision
+ FROM mc_saves WHERE instance_id=? AND library_id=?`, target, source, l.ID)
+	return err
+}
