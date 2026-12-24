@@ -79,9 +79,12 @@ const EMPTY_HISTORY_DETAIL: HistoryDetailState = {
  */
 export function AssistantProvider({
   children,
+  dockVisible = true,
   onOpenInstance,
 }: {
   children: ReactNode;
+  /** 个人中心可关闭右下角常驻入口；关闭不卸载配置、历史与当前对话状态 */
+  dockVisible?: boolean;
   /** 复用面板的实例详情导航（与实例列表进入同一入口） */
   onOpenInstance: (instanceId: string) => void;
 }) {
@@ -141,6 +144,13 @@ export function AssistantProvider({
       deleteInFlightRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!dockVisible) {
+      setOpen(false);
+      setFullscreen(false);
+    }
+  }, [dockVisible]);
 
   const commitConversation = useCallback((next: ConversationState) => {
     conversationRef.current = next;
@@ -739,7 +749,7 @@ export function AssistantProvider({
   return (
     <AssistantContext.Provider value={value}>
       {children}
-      <AssistantDock skipFocusOnCloseRef={skipDockFocusRef} />
+      {dockVisible ? <AssistantDock skipFocusOnCloseRef={skipDockFocusRef} /> : null}
     </AssistantContext.Provider>
   );
 }

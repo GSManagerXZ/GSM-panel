@@ -977,6 +977,27 @@
         }
       }
     },
+    "/api/v1/me/assistant-dock": {
+      "put": {
+        "operationId": "setAssistantDockVisibility", "summary": "设置个人中心的 AI 助手右下角常驻入口",
+        "description": "仅同源的登录浏览器会话。默认开启；关闭只隐藏右下角常驻入口，不删除模型配置、历史对话、专用 MCP Key 或已提交任务。回执不明时读取 GET /api/v1/auth/session 的 assistantDockVisible 核对，不自动重发。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssistantDockVisibility" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存的入口显示状态",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AssistantDockVisibility" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/audit/export": {
       "get": {
         "operationId": "exportAudit", "summary": "超级管理导出当前筛选结果",
@@ -1438,6 +1459,7 @@
       "MinecraftMaintenance":{"type":"object","required":["eligible","canInstall","nodeId","instanceId","runningState","sources","operations","entries"],"properties":{"eligible":{"type":"boolean","description":"是否已按实例预设核实节点能力、目标目录及当前清单；没有默认 Minecraft 版本时也可为 true。"},"canInstall":{"type":"boolean","description":"当前可请求安装；实际派发仍重新检查。目标版本为空时须在搜索和安装时显式提供。"},"reason":{"type":"string","description":"不能安装时的可见原因。"},"nodeId":{"type":"string","description":"实例绑定的实际节点编号。"},"nodeName":{"type":"string","description":"目标节点的显示名称。"},"instanceId":{"type":"string","description":"面板实例编号。"},"instanceName":{"type":"string","description":"目标实例的显示名称。"},"core":{"$ref":"#/components/schemas/MinecraftModCore"},"minecraftVersion":{"type":"string","description":"默认使用的 Minecraft Java 版本：原部署版本或实例最近一次安装所选版本；手工或独立实例可能省略，此时搜索和安装须显式传 minecraftVersion。"},"build":{"type":"string","description":"沿用的原部署核心或加载器构建；按预设匹配且没有原部署时省略，不表示不可安装。"},"runningState":{"type":"string","description":"当前节点运行事实；无法读取时为 unknown。"},"folder":{"type":"string","enum":["mods","plugins"],"description":"由预设加载器类别决定的目标子目录。"},"sources":{"type":"array","description":"面板可查询的官方来源，不代表每种来源均能安装。","items":{"$ref":"#/components/schemas/MinecraftModSource"}},"entries":{"type":"array","nullable":true,"description":"null 表示未核实；空数组表示已核实无 JAR。","items":{"type":"object","required":["name","sha256","installed"],"properties":{"name":{"type":"string","description":"目标目录中的 JAR 文件名。"},"sha256":{"type":"string","description":"未核实时为空。"},"installed":{"allOf":[{"$ref":"#/components/schemas/MinecraftModInstalled"}],"nullable":true,"description":"无法核实来源或文件身份时为 null。"}}}},"operations":{"type":"array","description":"此实例最近安装原操作，先列尚待查证的操作。","items":{"$ref":"#/components/schemas/MinecraftModOperation"}}}},
       "AssistantSettingsInput":{"type":"object","additionalProperties":false,"required":["protocol","requestUrl","model"],"properties":{"protocol":{"type":"string","enum":["openai","anthropic"],"description":"OpenAI Chat Completions 或 Anthropic Messages。"},"requestUrl":{"type":"string","description":"公网 HTTPS 模型服务完整请求地址；不跟随重定向。"},"model":{"type":"string","description":"上游支持工具调用的模型名称。"},"apiKey":{"type":"string","writeOnly":true,"description":"模型服务密钥。已有配置未换协议、地址时省略或留空以保留。"}}},
       "AssistantSettingsView":{"type":"object","required":["configured","hasApiKey","mcpReady"],"properties":{"configured":{"type":"boolean","description":"本人已保存配置。"},"protocol":{"type":"string","description":"已选的模型协议。"},"requestUrl":{"type":"string","description":"本人保存的完整模型请求地址。"},"model":{"type":"string","description":"已选的模型名称。"},"hasApiKey":{"type":"boolean","description":"模型密钥已保存且可用于助手。"},"mcpReady":{"type":"boolean","description":"助手专用的内部 MCP Key 有效。"}}},
+      "AssistantDockVisibility":{"type":"object","additionalProperties":false,"required":["visible"],"properties":{"visible":{"type":"boolean","description":"是否在右下角显示常驻 AI 助手入口；默认 true。"}}},
       "AssistantTurnInput":{"type":"object","additionalProperties":false,"properties":{"conversationId":{"type":"string","description":"原对话编号；发送新对话首条消息时省略。"},"message":{"type":"string","description":"给助手的文本消息，不含凭据。"},"abandonPending":{"type":"boolean","description":"手动停止后随原对话的新消息传 true，结束上轮助手的续步、未提交交互与跟踪，不撤回已提交任务。不可与继续处理或回答交互同时使用。"},"continue":{"type":"boolean","description":"响应要求继续处理时传 true。"},"interactionId":{"type":"string","description":"原交互编号，只能回答一次。"},"action":{"type":"string","enum":["submit","skip","approve","deny"],"description":"提交或跳过普通交互；批准或拒绝风险项。"},"value":{"type":"string","description":"文本输入组件提交的非敏感值。"},"selected":{"type":"array","items":{"type":"string"},"description":"选择组件提交的原选项值，允许多选时传多项。"}}},
       "AssistantOption":{"type":"object","required":["value","label"],"properties":{"value":{"type":"string","description":"提交时使用的选项值。"},"label":{"type":"string","description":"供用户识别的选项名称。"}}},
       "AssistantInteraction":{"type":"object","required":["id","kind","prompt"],"properties":{"id":{"type":"string","description":"不可跨会话使用的交互编号。"},"kind":{"type":"string","enum":["input","select","risk"],"description":"输入、选择或风险确认。"},"prompt":{"type":"string","description":"用户要回答的问题或确认提醒。"},"options":{"type":"array","items":{"$ref":"#/components/schemas/AssistantOption"},"description":"仅选择组件提供。"},"multiple":{"type":"boolean","description":"为 true 允许多选。"},"target":{"type":"string","description":"风险操作所针对的面板或由面板核实的实例及节点。"},"operation":{"type":"string","description":"计划提交的工具动作。"},"consequence":{"type":"string","description":"批准后的实际影响。"},"details":{"type":"string","description":"以纯文本展示的原请求参数和已核实的预览。"}}},
@@ -1523,10 +1545,11 @@
       },
       "SessionResponse": {
         "type": "object",
-        "required": ["username", "role"],
+        "required": ["username", "role", "assistantDockVisible"],
         "properties": {
           "username": { "type": "string", "description": "当前登录账号的用户名。" },
-          "role": { "type": "string", "enum": ["admin", "user"], "description": "账号的角色：admin 为超级管理，user 为普通用户。" }
+          "role": { "type": "string", "enum": ["admin", "user"], "description": "账号的角色：admin 为超级管理，user 为普通用户。" },
+          "assistantDockVisible": { "type": "boolean", "description": "是否在右下角显示常驻 AI 助手入口，默认开启。" }
         },
         "additionalProperties": false
       },

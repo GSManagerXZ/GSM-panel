@@ -30,6 +30,10 @@ export interface APIKeyPage {
   items: APIKeySummary[];
 }
 
+export interface AssistantDockVisibility {
+  visible: boolean;
+}
+
 /** 仅签发响应包含明文密钥，列表接口永远不返回 */
 export interface CreatedAPIKey {
   id: string;
@@ -131,6 +135,12 @@ export const adminApi = {
     requestJson<void>(`/api/v1/users/${userID}/ban`, { method: 'DELETE' }),
 
   listKeys: () => requestJson<APIKeyPage>('/api/v1/keys'),
+
+  setAssistantDockVisible: (visible: boolean) =>
+    requestJson<AssistantDockVisibility>('/api/v1/me/assistant-dock', {
+      method: 'PUT',
+      body: JSON.stringify({ visible }),
+    }),
 
   createKey: (name: string) =>
     requestJson<CreatedAPIKey>('/api/v1/keys', {

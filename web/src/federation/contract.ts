@@ -75,6 +75,8 @@ export interface PanelStatus {
 export interface SessionUser {
   username: string;
   role: string;
+  /** 个人中心控制右下角常驻 AI 助手入口，默认开启 */
+  assistantDockVisible: boolean;
 }
 
 /** 宿主提供给 Remote 的共享模块实例，用于核对单例是否真正复用 */

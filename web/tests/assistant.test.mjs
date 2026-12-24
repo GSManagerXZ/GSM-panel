@@ -947,7 +947,7 @@ test('源码约定：助手只在已认证分支挂载，跨页不卸载，退�
   assert.equal(app.slice(anonymousIndex, authenticatedIndex).includes('<AssistantProvider'), false, '登录前不渲染助手');
   assert.match(
     app,
-    /<AssistantProvider\s+key=\{`\$\{user\.username\}:\$\{user\.role\}`\}\s+onOpenInstance=\{handleOpenInstance\}\s*>/,
+    /<AssistantProvider\s+key=\{`\$\{user\.username\}:\$\{user\.role\}`\}\s+dockVisible=\{user\.assistantDockVisible !== false\}\s+onOpenInstance=\{handleOpenInstance\}\s*>/,
   );
   assert.match(app, /<AsyncTasksProvider onNavigate=\{handleNavigate\}>\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)?<AssistantProvider/);
   // Provider 在 AppShell 外、路由内容之外：切换页面只替换 children，不卸载 Provider
@@ -2894,12 +2894,34 @@ test('源码约定：历史读取有票号与中止控制，删除成功后同�
   assert.match(provider, /setFullscreen\(false\)/);
   assert.match(provider, /onOpenInstance\(target\)/);
   assert.match(provider, /skipDockFocusRef\.current = true/);
-  assert.match(provider, /<AssistantDock skipFocusOnCloseRef=\{skipDockFocusRef\} \/>/);
+  assert.match(provider, /\{dockVisible \? <AssistantDock skipFocusOnCloseRef=\{skipDockFocusRef\} \/> : null\}/);
   assert.match(provider, /setHistoryDetail\(EMPTY_HISTORY_DETAIL\)/);
   assert.match(
     provider,
     /useEffect\(\(\) => \{[\s\S]*?mountedRef\.current = false;[\s\S]*?historyAbortRef\.current\?\.abort\(\);[\s\S]*?historyDetailAbortRef\.current\?\.abort\(\);[\s\S]*?deleteInFlightRef\.current = false;[\s\S]*?\}, \[\]\);/,
   );
+});
+
+test('源码约定：个人中心控制 AI 助手常驻入口，默认开启，关闭只隐藏入口并保留会话状态', () => {
+  const profile = readSource('src/pages/ProfilePage.tsx');
+  const provider = readSource('src/assistant/AssistantProvider.tsx');
+  const session = readSource('src/auth/SessionProvider.tsx');
+  const adminApi = readSource('src/api/admin.ts');
+  const contract = readSource('src/federation/contract.ts');
+  const app = readSource('src/App.tsx');
+
+  assert.match(contract, /assistantDockVisible: boolean;/);
+  assert.match(app, /dockVisible=\{user\.assistantDockVisible !== false\}/);
+  assert.match(provider, /dockVisible = true/);
+  assert.match(provider, /if \(!dockVisible\) \{\s*setOpen\(false\);\s*setFullscreen\(false\);\s*\}/);
+  assert.match(provider, /\{dockVisible \? <AssistantDock skipFocusOnCloseRef=\{skipDockFocusRef\} \/> : null\}/);
+  assert.match(profile, /const assistantDockVisible = user\.assistantDockVisible !== false;/);
+  assert.match(profile, /<Switch[\s\S]*?checked=\{assistantDockVisible\}[\s\S]*?loading=\{assistantDockSaving\}[\s\S]*?aria-label="显示右下角 AI 助手常驻入口"/);
+  assert.match(profile, /默认开启。关闭后右下角不再显示常驻的 AI 助手/);
+  assert.match(profile, /已保存的模型配置、历史对话、专用 MCP Key 和已提交任务不受影响/);
+  assert.match(adminApi, /setAssistantDockVisible: \(visible: boolean\)/);
+  assert.match(adminApi, /'\/api\/v1\/me\/assistant-dock'/);
+  assert.match(session, /setState\(\(previous\) => \{[\s\S]*?assistantDockVisible: saved\.visible/);
 });
 
 test('源码约定：只对助手消息做安全 Markdown，无 HTML 注入、无远程资源与模型链接导航', () => {

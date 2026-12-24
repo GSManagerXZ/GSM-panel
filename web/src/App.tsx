@@ -281,6 +281,7 @@ function SessionGate() {
           {/* AI 助手只挂在已认证分支：登录前不渲染，退出或切换账号即卸载清空；两种用户组共用 */}
           <AssistantProvider
             key={`${user.username}:${user.role}`}
+            dockVisible={user.assistantDockVisible !== false}
             onOpenInstance={handleOpenInstance}
           >
             <NodeModeProvider role={user.role}>

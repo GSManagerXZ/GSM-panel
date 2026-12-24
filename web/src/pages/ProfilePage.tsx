@@ -5,6 +5,7 @@ import {
   Empty,
   Input,
   Skeleton,
+  Switch,
   Table,
   Tag,
   Toast,
@@ -32,11 +33,11 @@ interface ProfilePageProps {
 }
 
 /**
- * 个人中心：本人账号、API 与 MCP 对接快捷卡（一键前往 #/api）、API Key 管理与本人活动记录。
+ * 个人中心：本人账号、AI 助手常驻入口、API 与 MCP 对接快捷卡（一键前往 #/api）、API Key 管理与本人活动记录。
  * 明文密钥只保存在本组件内存里，离开页面即销毁；不写 localStorage、不放进 URL。
  */
 export function ProfilePage({ onNavigate }: ProfilePageProps) {
-  const { state: sessionState } = useSession();
+  const { state: sessionState, setAssistantDockVisible } = useSession();
   const user = sessionState.user;
 
   const [keyName, setKeyName] = useState('');
@@ -47,6 +48,8 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   const [revokingID, setRevokingID] = useState<string | null>(null);
   const [revokeFailure, setRevokeFailure] = useState<string | null>(null);
+  const [assistantDockSaving, setAssistantDockSaving] = useState(false);
+  const [assistantDockError, setAssistantDockError] = useState<string | null>(null);
 
   const [auditCursor, setAuditCursor] = useState<number | undefined>(undefined);
   const [detailID, setDetailID] = useState<number | null>(null);
@@ -124,6 +127,25 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
       keysResource.reload();
     } finally {
       setRevokingID(null);
+    }
+  };
+
+  const updateAssistantDockVisibility = async (visible: boolean) => {
+    if (assistantDockSaving) return;
+    setAssistantDockSaving(true);
+    setAssistantDockError(null);
+    try {
+      const saved = await setAssistantDockVisible(visible);
+      Toast.success({
+        content: saved ? '已开启右下角 AI 助手入口' : '已关闭右下角 AI 助手入口',
+        duration: 2.5,
+      });
+    } catch (error: unknown) {
+      setAssistantDockError(
+        `保存 AI 助手入口设置失败：${messageOf(error)}。开关继续显示面板已确认的状态，请刷新后重试。`,
+      );
+    } finally {
+      setAssistantDockSaving(false);
     }
   };
 
@@ -221,6 +243,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
   const auditFirstLoading = auditResource.error === undefined && auditPage === undefined;
   const keysFirstLoadFailed = keysResource.error !== undefined && keysResource.data === undefined;
   const auditFirstLoadFailed = auditResource.error !== undefined && auditPage === undefined;
+  const assistantDockVisible = user.assistantDockVisible !== false;
 
   return (
     <div className={styles.page}>
@@ -232,7 +255,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
             {roleLabel(user.role)}
           </Tag>
         }
-        description="账号信息、API Key 与对接入口。"
+        description="账号信息、AI 助手入口、API Key 与对接入口。"
         help="明文密钥仅在签发成功时显示一次。"
       />
 
@@ -321,6 +344,38 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
           </div>
         </Card>
       </div>
+
+      <Card className={styles.card} title="AI 助手">
+        <div className={styles.assistantSettingRow}>
+          <div className={styles.assistantSettingCopy}>
+            <span className={styles.assistantSettingTitle}>右下角常驻入口</span>
+            <p className={styles.note}>
+              默认开启。关闭后右下角不再显示常驻的 AI 助手；已保存的模型配置、历史对话、专用 MCP Key 和已提交任务不受影响，可随时重新开启。
+            </p>
+          </div>
+          <div className={styles.assistantSettingControl}>
+            <span className={styles.metaText} role="status" aria-live="polite">
+              {assistantDockVisible ? '已开启' : '已关闭'}
+            </span>
+            <Switch
+              checked={assistantDockVisible}
+              loading={assistantDockSaving}
+              onChange={(checked) => {
+                void updateAssistantDockVisibility(checked);
+              }}
+              aria-label="显示右下角 AI 助手常驻入口"
+            />
+          </div>
+        </div>
+        {assistantDockError === null ? null : (
+          <InlineNotice
+            type="danger"
+            title="保存 AI 助手入口设置失败"
+            description={assistantDockError}
+            onClose={() => setAssistantDockError(null)}
+          />
+        )}
+      </Card>
 
       <Card
         className={styles.card}

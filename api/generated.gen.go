@@ -3270,6 +3270,12 @@ type APIKeySummary struct {
 	Revoked bool `json:"revoked"`
 }
 
+// AssistantDockVisibility defines model for AssistantDockVisibility.
+type AssistantDockVisibility struct {
+	// Visible 是否在右下角显示常驻 AI 助手入口；默认 true。
+	Visible bool `json:"visible"`
+}
+
 // AssistantHistoryDetail defines model for AssistantHistoryDetail.
 type AssistantHistoryDetail struct {
 	// Entries 只读历史记录，不包含可执行交互。
@@ -7843,6 +7849,9 @@ type SaveTunnelTargetInput struct {
 
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
+	// AssistantDockVisible 是否在右下角显示常驻 AI 助手入口，默认开启。
+	AssistantDockVisible bool `json:"assistantDockVisible"`
+
 	// Role 账号的角色：admin 为超级管理，user 为普通用户。
 	Role SessionResponseRole `json:"role"`
 
@@ -9563,6 +9572,9 @@ type CreateInstanceTunnelsJSONRequestBody = CreateInstanceTunnelsInput
 // CreateAPIKeyJSONRequestBody defines body for CreateAPIKey for application/json ContentType.
 type CreateAPIKeyJSONRequestBody = APIKeyRequest
 
+// SetAssistantDockVisibilityJSONRequestBody defines body for SetAssistantDockVisibility for application/json ContentType.
+type SetAssistantDockVisibilityJSONRequestBody = AssistantDockVisibility
+
 // AddNodeJSONRequestBody defines body for AddNode for application/json ContentType.
 type AddNodeJSONRequestBody = NodeRegistration
 
@@ -10366,6 +10378,9 @@ type ServerInterface interface {
 	// DownloadPanelLog 超级管理下载指定北京时间日期的面板运行日志
 	// (GET /api/v1/logs/{date})
 	DownloadPanelLog(c *gin.Context, date string)
+	// SetAssistantDockVisibility 设置个人中心的 AI 助手右下角常驻入口
+	// (PUT /api/v1/me/assistant-dock)
+	SetAssistantDockVisibility(c *gin.Context)
 	// ListMyAudit 分页读取当前会话用户的操作审计
 	// (GET /api/v1/me/audit)
 	ListMyAudit(c *gin.Context, params ListMyAuditParams)
@@ -13657,6 +13672,19 @@ func (siw *ServerInterfaceWrapper) DownloadPanelLog(c *gin.Context) {
 	siw.Handler.DownloadPanelLog(c, date)
 }
 
+// SetAssistantDockVisibility operation middleware
+func (siw *ServerInterfaceWrapper) SetAssistantDockVisibility(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetAssistantDockVisibility(c)
+}
+
 // ListMyAudit operation middleware
 func (siw *ServerInterfaceWrapper) ListMyAudit(c *gin.Context) {
 
@@ -16055,6 +16083,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/audit/:auditID", wrapper.GetAudit)
 	router.GET(options.BaseURL+"/api/v1/me/audit", wrapper.ListMyAudit)
 	router.GET(options.BaseURL+"/api/v1/me/audit/:auditID", wrapper.GetMyAudit)
+	router.PUT(options.BaseURL+"/api/v1/me/assistant-dock", wrapper.SetAssistantDockVisibility)
 	router.GET(options.BaseURL+"/api/v1/audit/export", wrapper.ExportAudit)
 	router.GET(options.BaseURL+"/api/v1/logs", wrapper.ListPanelLogs)
 	router.GET(options.BaseURL+"/api/v1/logs/:date", wrapper.DownloadPanelLog)

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { adminApi } from '../api/admin';
 import { ApiError, SESSION_EXPIRED_EVENT, api } from '../api/http';
 import type { SessionUser } from '../federation/contract';
 
@@ -15,6 +16,7 @@ interface SessionContextValue {
   state: SessionState;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<string | null>;
+  setAssistantDockVisible: (visible: boolean) => Promise<boolean>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -87,7 +89,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return failure;
   }, []);
 
-  const value = useMemo<SessionContextValue>(() => ({ state, login, logout }), [state, login, logout]);
+  const setAssistantDockVisible = useCallback(async (visible: boolean) => {
+    const saved = await adminApi.setAssistantDockVisible(visible);
+    if (typeof saved?.visible !== 'boolean') {
+      throw new Error('面板响应缺少入口显示状态，未确认保存结果；请刷新页面核对');
+    }
+    setState((previous) => {
+      if (previous.phase !== 'authenticated' || previous.user === undefined) return previous;
+      return { ...previous, user: { ...previous.user, assistantDockVisible: saved.visible } };
+    });
+    return saved.visible;
+  }, []);
+
+  const value = useMemo<SessionContextValue>(
+    () => ({ state, login, logout, setAssistantDockVisible }),
+    [state, login, logout, setAssistantDockVisible],
+  );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

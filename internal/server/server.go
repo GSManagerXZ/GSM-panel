@@ -110,9 +110,13 @@ func (s *Server) Login(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "登录失败：无法校验凭据或保存会话，可重试")
 		return
 	}
+	payload, ok := s.sessionPayload(c, user)
+	if !ok {
+		return
+	}
 	s.recordOperation(c, user, started, "login", "登录面板", "", "success")
 	setSessionCookie(c, token, s.HTTPS)
-	c.JSON(http.StatusOK, sessionResponse(user))
+	c.JSON(http.StatusOK, payload)
 }
 
 func (s *Server) GetSession(c *gin.Context) {
@@ -120,7 +124,11 @@ func (s *Server) GetSession(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, sessionResponse(user))
+	payload, ok := s.sessionPayload(c, user)
+	if !ok {
+		return
+	}
+	c.JSON(http.StatusOK, payload)
 }
 
 func (s *Server) Logout(c *gin.Context) {
@@ -313,8 +321,20 @@ func setSessionCookieValue(c *gin.Context, token string, maxAge int, secure bool
 	c.SetCookie(sessionCookie, token, maxAge, "/", "", secure, true)
 }
 
-func sessionResponse(user store.User) api.SessionResponse {
-	return api.SessionResponse{Username: user.Username, Role: api.SessionResponseRole(user.Role)}
+func (s *Server) sessionPayload(c *gin.Context, user store.User) (api.SessionResponse, bool) {
+	visible, err := s.Store.AssistantDockVisible(c.Request.Context(), user.ID)
+	if err != nil {
+		if s.Logger != nil {
+			s.Logger.Error("读取个人偏好失败", "userID", user.ID, "error", err)
+		}
+		writeError(c, http.StatusInternalServerError, "读取个人偏好失败，可重试")
+		return api.SessionResponse{}, false
+	}
+	return api.SessionResponse{
+		Username:             user.Username,
+		Role:                 api.SessionResponseRole(user.Role),
+		AssistantDockVisible: visible,
+	}, true
 }
 
 func componentStatus(ready bool) api.ComponentStatusStatus {
