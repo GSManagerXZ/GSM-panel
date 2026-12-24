@@ -106,6 +106,21 @@ import {
   virtualPathFromHost,
 } from '../src/pages/instances/directoryModel.ts';
 import { presetEditDiff } from '../src/pages/instances/gameConfigs/model.ts';
+import {
+  formatInstanceResourceSummary,
+  instanceListExpiryView,
+  instanceListPlatformView,
+  instanceListStatusView,
+  instanceResourceKey,
+} from '../src/pages/instances/listModel.ts';
+import {
+  buildAssignableOptions,
+  filterAssignableOption,
+  mergeUsersById,
+  normalizeSelectedMemberIds,
+  removeAssignedMember,
+  resolveAssignedMembers,
+} from '../src/pages/instances/detail/dialogs/assignModel.ts';
 import { instanceListPath } from '../src/api/instanceListPath.ts';
 import { submissionConfig } from '../src/pages/instances/portModel.ts';
 import { resolveLocation, locationHash } from '../src/routes.ts';
@@ -2161,4 +2176,372 @@ test('Docker 网络：能力声明时可选 bridge/host 并真实提交，host �
 
   // 换节点回到默认 bridge，不把旧节点的 host 带过去
   assert.equal(draftWithNode(hostDraft).config.networkMode, 'bridge');
+});
+
+test('实例列表状态符号：正常只显示电源状态图标，维护异常切换异常图标并给悬停原因', () => {
+  const running = instanceListStatusView({ status: 'normal', state: 'running', observedAt: '2026-12-08T04:00:00Z' });
+  assert.equal(running.category, 'power');
+  assert.equal(running.symbol, 'running');
+  assert.equal(running.tone, 'green');
+  assert.equal(running.title, '运行中');
+  assert.match(running.detail, /2026-12-08 12:00:00/);
+
+  const stopped = instanceListStatusView({ status: 'normal', state: 'stopped' });
+  assert.equal(stopped.category, 'power');
+  assert.equal(stopped.symbol, 'stopped');
+  assert.equal(stopped.title, '已停止');
+
+  const starting = instanceListStatusView({ status: 'normal', state: 'starting' });
+  assert.equal(starting.category, 'power');
+  assert.equal(starting.symbol, 'transitioning');
+  assert.equal(starting.spin, true);
+
+  const unknown = instanceListStatusView({ status: 'normal', state: 'unknown' });
+  assert.equal(unknown.category, 'power');
+  assert.equal(unknown.symbol, 'unknown');
+  assert.match(unknown.detail, /不能当作已停止/);
+
+  // 实例维护状态不正常：优先显示异常符号并带真实原因
+  const offline = instanceListStatusView({ status: 'nodeOffline', state: 'running' });
+  assert.equal(offline.category, 'anomaly');
+  assert.equal(offline.symbol, 'anomaly-error');
+  assert.equal(offline.title, '节点离线');
+  assert.match(offline.detail, /节点离线/);
+  assert.doesNotMatch(offline.detail, /当前进程：运行中/);
+
+  const deployFailed = instanceListStatusView({
+    status: 'deploymentFailed',
+    state: 'stopped',
+    deploymentError: 'SteamCMD 校验失败：磁盘空间不足',
+  });
+  assert.equal(deployFailed.category, 'anomaly');
+  assert.equal(deployFailed.symbol, 'anomaly-error');
+  assert.equal(deployFailed.title, '部署失败');
+  assert.match(deployFailed.detail, /磁盘空间不足/);
+  assert.match(deployFailed.detail, /当前进程：已停止/);
+
+  const creating = instanceListStatusView({ status: 'creating', state: 'unknown' });
+  assert.equal(creating.category, 'anomaly');
+  assert.equal(creating.symbol, 'anomaly-working');
+  assert.equal(creating.title, '创建中');
+
+  const deleting = instanceListStatusView({ status: 'deleting', state: 'running' });
+  assert.equal(deleting.category, 'anomaly');
+  assert.equal(deleting.symbol, 'anomaly-error');
+  assert.equal(deleting.title, '删除中');
+
+  const pendingExpiry = instanceListStatusView({ status: 'normal', state: 'running', expiryPending: true });
+  assert.equal(pendingExpiry.category, 'anomaly');
+  assert.equal(pendingExpiry.symbol, 'anomaly-warning');
+  assert.equal(pendingExpiry.title, '已到期，待停机');
+
+  const needsReview = instanceListStatusView({ status: 'normal', state: 'stopped', operationStatus: 'needsReview' });
+  assert.equal(needsReview.category, 'anomaly');
+  assert.equal(needsReview.symbol, 'anomaly-warning');
+  assert.equal(needsReview.title, '操作待核查');
+
+  const procErr = instanceListStatusView({ status: 'normal', state: 'error' });
+  assert.equal(procErr.category, 'anomaly');
+  assert.equal(procErr.symbol, 'anomaly-error');
+});
+
+test('实例列表到期时间：有到期时间显示北京时间，没有则显示横杠 —', () => {
+  const unset = instanceListExpiryView({ memberIds: [] }, true);
+  assert.equal(unset.text, '—');
+  assert.equal(unset.empty, true);
+  assert.equal(unset.expired, false);
+  assert.match(unset.tooltip, /不限期/);
+
+  const active = instanceListExpiryView(
+    { expiresAt: '2026-12-30T00:00:00Z', autoDelete: true, deleteAfterDays: 5, memberIds: [1, 2] },
+    true,
+    new Date('2026-12-24T00:00:00Z'),
+  );
+  assert.equal(active.text, '2026-12-30 08:00:00');
+  assert.equal(active.empty, false);
+  assert.equal(active.expired, false);
+  assert.match(active.tooltip, /已分配给 2 个普通用户/);
+  assert.match(active.tooltip, /到期后 5 天彻底删除/);
+
+  const expired = instanceListExpiryView(
+    { expiresAt: '2026-12-20T00:00:00Z' },
+    false,
+    new Date('2026-12-24T00:00:00Z'),
+  );
+  assert.equal(expired.text, '2026-12-20 08:00:00');
+  assert.equal(expired.expired, true);
+  assert.match(expired.tooltip, /已到期/);
+});
+
+test('实例列表一次性资源快照：仅运行中且支持资源时采样，缺失项不补 0', () => {
+  assert.equal(
+    instanceResourceKey({ id: 'inst-1', status: 'normal', state: 'running', resources: true, runId: 'run-9' }),
+    'inst-1:run-9',
+  );
+  assert.equal(
+    instanceResourceKey({ id: 'inst-1', status: 'normal', state: 'stopped', resources: true, runId: 'run-9' }),
+    null,
+  );
+  assert.equal(
+    instanceResourceKey({ id: 'inst-1', status: 'normal', state: 'running', resources: false, runId: 'run-9' }),
+    null,
+  );
+  assert.equal(
+    instanceResourceKey({ id: 'inst-1', status: 'nodeOffline', state: 'running', resources: true, runId: 'run-9' }),
+    null,
+  );
+  assert.equal(
+    instanceResourceKey({ id: 'inst-1', status: 'normal', state: 'running', resources: true, runId: '' }),
+    null,
+  );
+
+  const summary = formatInstanceResourceSummary(
+    {
+      sampledAtUnixMs: Date.parse('2026-12-24T04:20:00Z'),
+      cpuPercent: 35.6,
+      memoryBytes: 512 * 1024 * 1024,
+      memoryKind: 'cgroup_usage',
+      taskCount: 24,
+      taskKind: 'cgroup_tasks',
+      rxBytes: 1024 * 1024,
+      txBytes: 2048 * 1024,
+      readBytes: 4096,
+      writeBytes: 8192,
+      limits: { cpuMillicores: null, memoryBytes: 2 * 1024 * 1024 * 1024, taskLimit: 128 },
+    },
+    'docker',
+  );
+  assert.ok(summary !== null);
+  assert.equal(summary.cpu, '35.6%');
+  assert.equal(summary.memory, '512 MiB / 2.0 GiB');
+  assert.equal(summary.tasks, '24 / 128');
+  assert.ok(summary.tooltipLines.some((line) => line.includes('不自动刷新')));
+  assert.ok(summary.tooltipLines.some((line) => line.includes('网络累计')));
+  assert.ok(summary.tooltipLines.some((line) => line.includes('块 I/O')));
+
+  const emptySample = formatInstanceResourceSummary(
+    {
+      sampledAtUnixMs: null,
+      cpuPercent: null,
+      memoryBytes: null,
+      memoryKind: '',
+      taskCount: null,
+      taskKind: '',
+      rxBytes: null,
+      txBytes: null,
+      readBytes: null,
+      writeBytes: null,
+      limits: { cpuMillicores: null, memoryBytes: null, taskLimit: null },
+    },
+    'native',
+  );
+  assert.equal(emptySample, null);
+});
+
+test('分配实例弹窗纯逻辑：可输入多选、封禁禁用、选择后才展示已分配列表', () => {
+  const page1 = [
+    { id: 10, username: 'alice', banned: false },
+    { id: 11, username: 'bob', banned: true },
+  ];
+  const merged = mergeUsersById(
+    page1,
+    [
+      { id: 11, username: 'bob', banned: true },
+      { id: 12, username: 'charlie', banned: false },
+    ],
+    false,
+  );
+  assert.deepEqual(
+    merged.map((user) => user.id),
+    [10, 11, 12],
+  );
+
+  // 未选任何用户时，已分配列表为空
+  assert.deepEqual(resolveAssignedMembers(merged, []), []);
+
+  const options = buildAssignableOptions(merged, ['10', '99']);
+  const bob = options.find((item) => item.value === '11');
+  assert.equal(bob?.disabled, true);
+  assert.match(bob?.label ?? '', /已封禁/);
+  const missing = options.find((item) => item.value === '99');
+  assert.equal(missing?.missing, true);
+  assert.equal(missing?.disabled, false);
+
+  assert.equal(filterAssignableOption('ALI', options[0]), true);
+  assert.equal(filterAssignableOption('char', options[0]), false);
+  assert.equal(filterAssignableOption('10', options[0]), true);
+
+  assert.deepEqual(normalizeSelectedMemberIds(['10', '12', '10', '']), ['10', '12']);
+  const assigned = resolveAssignedMembers(merged, ['10', '99']);
+  assert.deepEqual(assigned, [
+    { id: '10', displayName: 'alice', banned: false, missing: false },
+    { id: '99', displayName: '未核实账号 #99', banned: false, missing: true },
+  ]);
+  assert.deepEqual(removeAssignedMember(['10', '99'], '10'), ['99']);
+});
+
+test('实例列表平台图标判定：Steam 独有 marketGameId 优先，我的世界按游戏预设识别，不按实例名称猜测', () => {
+  // Steam 部署独有标识：steam:<key>（大小写不敏感，带/不带显示名）
+  const palworld = instanceListPlatformView({
+    marketGameId: 'steam:Palworld',
+    marketGameName: 'Palworld',
+  });
+  assert.equal(palworld.platform, 'steam');
+  assert.equal(palworld.label, 'Steam');
+  assert.equal(palworld.tooltip, 'Steam · Palworld');
+  assert.equal(palworld.ariaLabel, 'Steam 平台：Palworld');
+
+  const steamNoName = instanceListPlatformView({ marketGameId: 'STEAM:cs2' });
+  assert.equal(steamNoName.platform, 'steam');
+  assert.equal(steamNoName.tooltip, 'Steam 部署实例');
+
+  // Steam 部署的 Terraria 同时绑定内置 Terraria 预设时仍归属 Steam
+  const steamTerraria = instanceListPlatformView({
+    marketGameId: 'steam:Terraria',
+    marketGameName: 'Terraria',
+    gamePresetId: 'builtin:terraria',
+    gamePreset: { id: 'builtin:terraria', source: 'builtin', typeName: 'Terraria', displayName: 'Terraria' },
+  });
+  assert.equal(steamTerraria.platform, 'steam');
+  assert.equal(steamTerraria.tooltip, 'Steam · Terraria');
+
+  // 非 steam: 前缀或空后缀的 marketGameId 不能误判为 Steam
+  assert.equal(instanceListPlatformView({ marketGameId: 'steam:' }).platform, 'generic');
+  assert.equal(instanceListPlatformView({ marketGameId: 'other:demo' }).platform, 'generic');
+
+  // 全部 19 个内置我的世界相关预设（含 Java / 模组 / 插件 / 代理 / MCDR / 基岩版）均识别为我的世界
+  const builtinMinecraftIds = [
+    'builtin:minecraft-java',
+    'builtin:bukkit',
+    'builtin:spigot',
+    'builtin:paper',
+    'builtin:folia',
+    'builtin:leaves',
+    'builtin:pufferfish',
+    'builtin:purpur',
+    'builtin:forge',
+    'builtin:neoforge',
+    'builtin:fabric',
+    'builtin:sponge',
+    'builtin:mohist',
+    'builtin:bungeecord',
+    'builtin:velocity',
+    'builtin:geyser',
+    'builtin:mcdr',
+    'builtin:minecraft-bedrock',
+    'builtin:bds',
+  ];
+  for (const presetId of builtinMinecraftIds) {
+    const view = instanceListPlatformView({ gamePresetId: presetId });
+    assert.equal(view.platform, 'minecraft', `${presetId} 应识别为我的世界平台`);
+    assert.equal(view.label, '我的世界');
+  }
+
+  // 带预设摘要时悬停文案展示预设名
+  const paper = instanceListPlatformView({
+    gamePresetId: 'builtin:paper',
+    minecraftSaveEdition: 'java',
+    gamePreset: {
+      id: 'builtin:paper',
+      source: 'builtin',
+      typeName: 'Minecraft（Paper）',
+      displayName: 'Minecraft（Paper）',
+    },
+  });
+  assert.equal(paper.platform, 'minecraft');
+  assert.equal(paper.tooltip, '我的世界 · Minecraft（Paper）');
+  assert.equal(paper.ariaLabel, '我的世界平台：Minecraft（Paper）');
+
+  // 仅返回 minecraftSaveEdition 时也能识别并展示版本
+  const bedrockByEdition = instanceListPlatformView({ minecraftSaveEdition: 'bedrock' });
+  assert.equal(bedrockByEdition.platform, 'minecraft');
+  assert.equal(bedrockByEdition.tooltip, '我的世界 · Bedrock');
+
+  // 本地自定义我的世界预设按预设元数据识别
+  const localMc = instanceListPlatformView({
+    gamePresetId: 'local:custom-1',
+    gamePreset: {
+      id: 'local:custom-1',
+      source: 'local',
+      typeName: 'Minecraft（Arclight）',
+      displayName: '我的世界整合包',
+    },
+  });
+  assert.equal(localMc.platform, 'minecraft');
+  assert.equal(localMc.tooltip, '我的世界 · 我的世界整合包');
+
+  // 非我的世界预设（Terraria / Hytale / 其他本地预设）归为通用并保留预设提示
+  const manualTerraria = instanceListPlatformView({
+    gamePresetId: 'builtin:terraria',
+    gamePreset: { id: 'builtin:terraria', source: 'builtin', typeName: 'Terraria', displayName: 'Terraria' },
+  });
+  assert.equal(manualTerraria.platform, 'generic');
+  assert.equal(manualTerraria.tooltip, '游戏预设：Terraria');
+
+  const hytale = instanceListPlatformView({
+    gamePresetId: 'builtin:hytale',
+    gamePreset: { id: 'builtin:hytale', source: 'builtin', typeName: 'Hytale', displayName: 'Hytale' },
+  });
+  assert.equal(hytale.platform, 'generic');
+
+  // 未选预设、非 Steam 部署的实例归为通用（绝不按实例名称猜测）
+  const generic = instanceListPlatformView({});
+  assert.equal(generic.platform, 'generic');
+  assert.equal(generic.tooltip, '通用实例');
+  assert.equal(generic.ariaLabel, '通用实例');
+});
+
+test('源码结构核验：实例列表 6 列无 ID、平台图标、状态图标无呼吸灯、Docker Logo、一次性资源采样与分配多选弹窗', () => {
+  const listPage = readFileSync(new URL('../src/pages/instances/InstancesPage.tsx', import.meta.url), 'utf8');
+  const statusSymbol = readFileSync(new URL('../src/pages/instances/StatusSymbol.tsx', import.meta.url), 'utf8');
+  const modeVisual = readFileSync(new URL('../src/pages/instances/ModeVisual.tsx', import.meta.url), 'utf8');
+  const platformVisual = readFileSync(
+    new URL('../src/pages/instances/PlatformVisual.tsx', import.meta.url),
+    'utf8',
+  );
+  const listResources = readFileSync(
+    new URL('../src/pages/instances/useInstanceListResources.ts', import.meta.url),
+    'utf8',
+  );
+  const assignDialog = readFileSync(
+    new URL('../src/pages/instances/detail/dialogs/AssignDialog.tsx', import.meta.url),
+    'utf8',
+  );
+
+  // 实例列表严格 6 列：实例名称 / 状态 / 所属节点 / 运行方式 / 到期时间 / 电源，且不显示 ID
+  assert.match(listPage, /title:\s*'实例名称'/);
+  assert.match(listPage, /title:\s*'状态'/);
+  assert.match(listPage, /title:\s*'所属节点'/);
+  assert.match(listPage, /title:\s*'运行方式'/);
+  assert.match(listPage, /title:\s*'到期时间'/);
+  assert.match(listPage, /title:\s*'电源'/);
+  assert.doesNotMatch(listPage, /title:\s*'操作'/);
+  assert.doesNotMatch(listPage, /shortInstanceId/);
+  assert.doesNotMatch(listPage, /StatusDot/);
+  assert.match(listPage, /useInstanceListResources\(/);
+
+  // 实例名称前展示平台图标徽章（内置我的世界与 Steam 矢量图标，经 Semi Icon + Tooltip 渲染）
+  assert.match(listPage, /<InstancePlatformBadge view=\{platformView\} \/>[\s\S]*?<Typography\.Text/);
+  assert.match(platformVisual, /<Icon svg=\{<MinecraftLogoSvg \/>\}/);
+  assert.match(platformVisual, /svg=\{<SteamMarkSvg size="1em" \/>\}/);
+  assert.match(platformVisual, /<Tooltip content=\{view\.tooltip\}/);
+
+  // 状态符号用图标而非呼吸灯
+  assert.match(statusSymbol, /IconPlayCircle/);
+  assert.match(statusSymbol, /IconMinusCircle/);
+  assert.match(statusSymbol, /IconAlertTriangle/);
+  assert.doesNotMatch(statusSymbol, /pulse|StatusDot/);
+
+  // Docker 使用自定义 SVG Logo 经 Semi Icon 渲染
+  assert.match(modeVisual, /<Icon svg=\{<DockerLogoSvg \/>\}/);
+
+  // 列表资源一次性采样：收到首条 sample 即关闭连接，不设周期自动刷新
+  assert.match(listResources, /setSnapshots[\s\S]*finish\(\)/);
+  assert.doesNotMatch(listResources, /setInterval/);
+
+  // 分配弹窗：去掉原搜索框与勾选列表，改为可输入多选 Select，选择后再展示已分配列表
+  assert.match(assignDialog, /<Select[\s\S]*multiple[\s\S]*filter=\{filterAssignableOption\}/);
+  assert.match(assignDialog, /assignedMembers\.length > 0 \?/);
+  assert.doesNotMatch(assignDialog, /assign-search/);
+  assert.doesNotMatch(assignDialog, /memberList/);
 });

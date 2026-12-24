@@ -1,18 +1,20 @@
-/* 登录页：全屏点阵舞台 + 居中玻璃卡片。
+/* 登录页：Steam + Minecraft 游戏服务器融合交互舞台 + 居中毛玻璃登录卡片。
    颜色全部来自 --semi-* 设计变量，明暗两套色盘自动跟随，不覆写 Semi 变量、不改全局选择器。 */
 
 .stage {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --hud-line: color-mix(in srgb, var(--semi-color-primary) 45%, transparent);
+  --hud-line: color-mix(in srgb, var(--semi-color-primary) 42%, var(--semi-color-success) 18%);
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
   overflow: hidden;
   background-color: var(--semi-color-bg-0);
+  /* 双生态氛围光晕：左上 Steam 钢蓝/青色 + 右下 Minecraft 绿宝石青绿，在中央柔和交汇 */
   background-image:
-    radial-gradient(ellipse 64% 46% at 50% 0%, var(--semi-color-primary-light-default), transparent 72%),
-    radial-gradient(ellipse 42% 38% at 84% 94%, var(--semi-color-info-light-default), transparent 70%);
+    radial-gradient(ellipse 58% 50% at 16% 18%, var(--semi-color-primary-light-default), transparent 72%),
+    radial-gradient(ellipse 56% 48% at 84% 82%, var(--semi-color-success-light-default), transparent 72%),
+    radial-gradient(ellipse 40% 34% at 82% 16%, var(--semi-color-info-light-default), transparent 70%);
   color: var(--semi-color-text-0);
 }
 
@@ -29,44 +31,20 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   height: 56px;
   padding: 0 20px;
 }
 
-.brand {
+.themeTrigger {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.brandMark {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  object-fit: cover;
-  flex: 0 0 auto;
-  box-shadow: 0 2px 8px var(--semi-color-shadow);
-}
-
-.brandName {
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  color: var(--semi-color-text-0);
-}
-
-.versionChip {
-  font-size: 11px;
-  line-height: 16px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px solid var(--semi-color-border);
-  background-color: var(--semi-color-fill-0);
-  color: var(--semi-color-text-2);
-  white-space: nowrap;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-border) 72%, transparent);
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 58%, transparent);
+  backdrop-filter: blur(12px) saturate(145%);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
 }
 
 .center {
@@ -89,28 +67,28 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  width: 404px;
+  width: 408px;
   max-width: 100%;
-  padding: 24px 24px 20px;
-  border: 1px solid color-mix(in srgb, var(--semi-color-white) 38%, var(--semi-color-border));
-  border-radius: 16px;
-  /* 毛玻璃：半透明底色 + 背景模糊，点阵与光晕会隐约透出，状态信息和提示文字都在这层玻璃上 */
-  background-color: color-mix(in srgb, var(--semi-color-bg-1) 52%, transparent);
+  padding: 24px 24px 22px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-white) 36%, var(--semi-color-border));
+  border-radius: 18px;
+  /* 毛玻璃：半透明底色 + 背景模糊，后方 Steam 齿轮与 MC 方块光晕隐约透出 */
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 58%, transparent);
   background-image: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--semi-color-white) 22%, transparent),
-    color-mix(in srgb, var(--semi-color-white) 4%, transparent) 55%
+    color-mix(in srgb, var(--semi-color-white) 20%, transparent),
+    color-mix(in srgb, var(--semi-color-white) 4%, transparent) 58%
   );
   box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--semi-color-white) 40%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--semi-color-white) 42%, transparent),
     var(--semi-shadow-elevated),
-    0 24px 60px color-mix(in srgb, var(--semi-color-black) 12%, transparent);
-  backdrop-filter: blur(22px) saturate(170%);
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
+    0 24px 60px color-mix(in srgb, var(--semi-color-black) 14%, transparent);
+  backdrop-filter: blur(22px) saturate(168%);
+  -webkit-backdrop-filter: blur(22px) saturate(168%);
   animation: cardIn 0.28s var(--ease-out) both;
 }
 
-/* 顶部一道细渐变强调线，颜色只走 primary/info */
+/* 顶部双生态渐变强调线：Steam 主蓝 -> 青色 -> Minecraft 翠绿 */
 .card::before {
   content: '';
   position: absolute;
@@ -119,18 +97,25 @@
   right: 14%;
   height: 2px;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent, var(--semi-color-primary), var(--semi-color-info), transparent);
-  opacity: 0.85;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--semi-color-primary),
+    var(--semi-color-info),
+    var(--semi-color-success),
+    transparent
+  );
+  opacity: 0.88;
   pointer-events: none;
 }
 
-/* 四角 HUD 角标：唯一的游戏化装饰，纯线条，不占布局 */
+/* 四角 HUD 角标：轻量化游戏控制台线条装饰，不占布局 */
 .card::after {
   content: '';
   position: absolute;
   inset: 8px;
   pointer-events: none;
-  opacity: 0.55;
+  opacity: 0.52;
   background:
     linear-gradient(var(--hud-line), var(--hud-line)) left top / 14px 1px no-repeat,
     linear-gradient(var(--hud-line), var(--hud-line)) left top / 1px 14px no-repeat,
@@ -147,17 +132,21 @@
   .card {
     background-color: color-mix(in srgb, var(--semi-color-bg-1) 94%, transparent);
   }
+
+  .themeTrigger {
+    background-color: color-mix(in srgb, var(--semi-color-bg-1) 92%, transparent);
+  }
 }
 
-/* 输入框跟随玻璃：半透明底，不再是一块不透明色块 */
+/* 输入框跟随玻璃：半透明底，保持与 Semi 主题边框一致 */
 .form :global(.semi-input-wrapper) {
-  background-color: color-mix(in srgb, var(--semi-color-bg-0) 38%, transparent);
-  border: 1px solid color-mix(in srgb, var(--semi-color-border) 80%, transparent);
+  background-color: color-mix(in srgb, var(--semi-color-bg-0) 42%, transparent);
+  border: 1px solid color-mix(in srgb, var(--semi-color-border) 82%, transparent);
 }
 
 .form :global(.semi-input-wrapper:hover),
 .form :global(.semi-input-wrapper-focus) {
-  background-color: color-mix(in srgb, var(--semi-color-bg-0) 55%, transparent);
+  background-color: color-mix(in srgb, var(--semi-color-bg-0) 62%, transparent);
 }
 
 @keyframes cardIn {
@@ -175,25 +164,45 @@
 .header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
-.headerIcon {
+.brandBadge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--semi-color-primary) 24%, var(--semi-color-border));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--semi-color-bg-0) 76%, transparent),
+    color-mix(in srgb, var(--semi-color-primary-light-default) 52%, transparent)
+  );
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--semi-color-black) 10%, transparent);
+}
+
+.brandMark {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background-color: var(--semi-color-primary-light-default);
-  color: var(--semi-color-primary);
-  font-size: 16px;
+  object-fit: cover;
+  display: block;
 }
 
 .headerText {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .title {
@@ -205,22 +214,28 @@
   color: var(--semi-color-text-0);
 }
 
+.versionTag {
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 16px;
+}
+
 .subtitle {
   margin: 3px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
-  color: var(--semi-color-text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--semi-color-text-2);
 }
 
 .transportTag {
   flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: 2px;
 }
 
-.banner {
-  margin: 0;
+.headerDivider {
+  margin: -2px 0 0;
+  opacity: 0.72;
 }
 
 .form {
@@ -232,65 +247,6 @@
 .submit {
   margin-top: 2px;
   font-weight: 600;
-}
-
-.statusStrip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--semi-color-border) 70%, transparent);
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: var(--semi-color-text-1);
-}
-
-.fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.fact b {
-  font-weight: 600;
-  color: var(--semi-color-text-1);
-}
-
-.dot {
-  display: inline-block;
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.dotOk {
-  background-color: var(--semi-color-success);
-}
-
-.dotWarn {
-  background-color: var(--semi-color-warning);
-}
-
-.dotBad {
-  background-color: var(--semi-color-danger);
-}
-
-.dotIdle {
-  background-color: var(--semi-color-text-3);
-}
-
-.footer {
-  position: relative;
-  z-index: 3;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 40px;
-  font-size: 11.5px;
-  color: var(--semi-color-text-3);
 }
 
 .mono {
@@ -310,6 +266,18 @@
   .card {
     padding: 20px 18px 18px;
     gap: 14px;
+  }
+
+  .brandBadge {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .brandMark {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
   }
 
   .title {

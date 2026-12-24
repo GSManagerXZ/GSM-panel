@@ -3,14 +3,13 @@ import {
   Button,
   Checkbox,
   DatePicker,
-  Input,
   InputNumber,
   Modal,
-  Spin,
+  Select,
   Tag,
 } from '@douyinfe/semi-ui';
+import { IconClose, IconRefresh, IconUser } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
-import { IconRefresh } from '@douyinfe/semi-icons';
 import type { InstanceDetail } from '../../../../api/instances';
 import { adminApi, type UserSummary } from '../../../../api/admin';
 import { ApiError } from '../../../../api/http';
@@ -22,6 +21,14 @@ import {
   messageOf,
 } from '../../../../lib/format';
 import { instanceDetailApi, memberIdsAsNumbers, requireInstanceVersion } from '../api';
+import {
+  buildAssignableOptions,
+  filterAssignableOption,
+  mergeUsersById,
+  normalizeSelectedMemberIds,
+  removeAssignedMember,
+  resolveAssignedMembers,
+} from './assignModel';
 import styles from '../detail.module.css';
 
 interface AssignDialogProps {
@@ -33,28 +40,21 @@ interface AssignDialogProps {
 
 type ExpiryMode = 'none' | 'date';
 
-interface UserOption {
-  id: string;
-  username: string;
-  banned: boolean;
-  /** 已分配但当前用户列表里没有（可能已删除），仍允许撤销 */
-  missing?: boolean;
-}
+const USER_FETCH_LIMIT = 100;
 
 function memberIdsOf(instance: InstanceDetail): string[] {
   return (instance.memberIds ?? []).map((id) => String(id));
 }
 
 /**
- * 分配实例：一次选多个普通用户，共享同一个可选到期时间与自动删除策略。
- * 只做管理员用；普通用户没有此入口，也不请求用户列表。
+ * 分配实例：通过可输入多选下拉框选择普通用户，选择后再展示已分配列表，
+ * 共享同一个可选到期时间与自动删除策略。只做管理员用；普通用户没有此入口。
  */
 export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDialogProps) {
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [nextBefore, setNextBefore] = useState<number | undefined>(undefined);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [userError, setUserError] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
 
   const [selected, setSelected] = useState<string[]>(memberIdsOf(instance));
   const [expiryMode, setExpiryMode] = useState<ExpiryMode>(
@@ -79,19 +79,8 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
     setLoadingUsers(true);
     setUserError(null);
     try {
-      const page = await adminApi.listUsers({ role: 'user', before });
-      setUsers((previous) => {
-        const merged = before === undefined ? page.items : [...previous, ...page.items];
-        const seen = new Set<string>();
-        return merged.filter((user) => {
-          const key = String(user.id);
-          if (seen.has(key)) {
-            return false;
-          }
-          seen.add(key);
-          return true;
-        });
-      });
+      const page = await adminApi.listUsers({ role: 'user', before, limit: USER_FETCH_LIMIT });
+      setUsers((previous) => mergeUsersById(previous, page.items, before === undefined));
       setNextBefore(page.nextBefore);
     } catch (error: unknown) {
       setUserError(`读取普通用户列表失败：${messageOf(error)}。已选成员与期限仍可提交，只是暂时不能增选。`);
@@ -116,38 +105,21 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
         : 7,
     );
     setFailure(null);
-    setQuery('');
     setUsers([]);
     setNextBefore(undefined);
     void loadUsers(undefined);
     // 只在实例身份或版本变化时重置；instance 对象每次刷新都会变，不能作为依赖
   }, [visible, instance.id, instance.version, loadUsers]);
 
-  const options = useMemo<UserOption[]>(() => {
-    const known = users.map((user) => ({
-      id: String(user.id),
-      username: user.username,
-      banned: user.banned,
-    }));
-    const knownIds = new Set(known.map((user) => user.id));
-    const missing = selected
-      .filter((id) => !knownIds.has(id))
-      .map((id) => ({ id, username: '', banned: false, missing: true }));
-    return [...known, ...missing];
-  }, [selected, users]);
+  const selectOptions = useMemo(
+    () => buildAssignableOptions(users, selected),
+    [users, selected],
+  );
 
-  const filtered = useMemo(() => {
-    const keyword = query.trim().toLowerCase();
-    if (keyword === '') {
-      return options;
-    }
-    return options.filter(
-      (option) =>
-        option.username.toLowerCase().includes(keyword) ||
-        option.id === keyword ||
-        `#${option.id}`.includes(keyword),
-    );
-  }, [options, query]);
+  const assignedMembers = useMemo(
+    () => resolveAssignedMembers(users, selected),
+    [users, selected],
+  );
 
   const expiryIso =
     expiryMode === 'date' && expiry !== undefined ? beijingWallClockToIso(expiry) : null;
@@ -198,11 +170,29 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
     }
   };
 
+  const loadMoreSlot =
+    nextBefore === undefined ? undefined : (
+      <div
+        className={styles.assignSelectSlot}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <Button
+          theme="borderless"
+          size="small"
+          icon={<IconRefresh />}
+          loading={loadingUsers}
+          onClick={() => void loadUsers(nextBefore)}
+        >
+          加载更多普通用户
+        </Button>
+      </div>
+    );
+
   return (
     <Modal
       title="分配实例"
       visible={visible}
-      width={620}
+      width={600}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
       maskClosable={false}
@@ -225,28 +215,29 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
       </p>
 
       {failure === null ? null : (
-        <InlineNotice
-          type="danger"
-          description={failure}
-        />
+        <InlineNotice type="danger" description={failure} />
       )}
 
       <div className={styles.field}>
-        <label className={styles.fieldLabel} htmlFor="assign-search">
-          普通用户
+        <label className={styles.fieldLabel} htmlFor="assign-members-select">
+          分配给普通用户
         </label>
-        <Input
-          id="assign-search"
-          value={query}
-          placeholder="按用户名或用户 ID 过滤"
-          onChange={(value) => setQuery(value)}
+        <Select
+          id="assign-members-select"
+          multiple
+          filter={filterAssignableOption}
+          showClear
+          maxTagCount={4}
+          showRestTagsPopover
+          style={{ width: '100%' }}
+          value={selected}
+          optionList={selectOptions}
+          loading={loadingUsers && users.length === 0}
+          placeholder="输入用户名搜索并多选普通用户"
+          emptyContent={loadingUsers ? '正在读取普通用户…' : '没有可匹配的普通用户'}
+          outerBottomSlot={loadMoreSlot}
+          onChange={(value) => setSelected(normalizeSelectedMemberIds(value))}
         />
-      </div>
-
-      <fieldset className={styles.memberBox}>
-        <legend className={styles.fieldLabel}>
-          已选 {selected.length} 人{selected.length === 0 ? '（未分配时仅超级管理可访问）' : ''}
-        </legend>
         {userError === null ? null : (
           <p className={styles.fieldError} role="alert">
             {userError}{' '}
@@ -255,60 +246,60 @@ export function AssignDialog({ visible, instance, onClose, onSaved }: AssignDial
             </button>
           </p>
         )}
-        {loadingUsers && options.length === 0 ? (
-          <div className={styles.memberLoading} role="status" aria-live="polite">
-            <Spin size="small" /> 正在读取普通用户…
+        {assignedMembers.length === 0 ? (
+          <p className={styles.fieldHint}>未分配时仅超级管理可访问此实例。</p>
+        ) : null}
+      </div>
+
+      {assignedMembers.length > 0 ? (
+        <section className={styles.assignedPanel} aria-label="已分配用户列表">
+          <div className={styles.assignedHeader}>
+            <span className={styles.fieldLabel}>
+              已分配列表（{assignedMembers.length} 人）
+            </span>
+            <Button
+              size="small"
+              theme="borderless"
+              type="tertiary"
+              disabled={submitting}
+              onClick={() => setSelected([])}
+            >
+              清空
+            </Button>
           </div>
-        ) : filtered.length === 0 ? (
-          <p className={styles.note}>没有匹配的普通用户。可以先在用户管理里创建普通账号。</p>
-        ) : (
-          <ul className={styles.memberList}>
-            {filtered.map((option) => {
-              const checked = selected.includes(option.id);
-              return (
-                <li key={option.id} className={styles.memberRow}>
-                  <Checkbox
-                    checked={checked}
-                    disabled={option.banned}
-                    onChange={(event) => {
-                      const next = event.target.checked
-                        ? [...selected, option.id]
-                        : selected.filter((id) => id !== option.id);
-                      setSelected(next);
-                    }}
-                  >
-                    <span className={styles.memberName}>
-                      {option.missing ? `用户 #${option.id}（不在当前用户列表）` : option.username}
-                      <span className={styles.mono}>#{option.id}</span>
-                    </span>
-                  </Checkbox>
-                  {option.banned ? (
+          <ul className={styles.assignedList}>
+            {assignedMembers.map((member) => (
+              <li key={member.id} className={styles.assignedRow}>
+                <span className={styles.assignedUser}>
+                  <IconUser size="small" className={styles.assignedUserIcon} aria-hidden="true" />
+                  <span className={styles.assignedUserName}>
+                    {member.missing && loadingUsers ? '正在读取账号信息…' : member.displayName}
+                  </span>
+                  {member.banned ? (
                     <Tag size="small" color="grey">
                       已封禁
                     </Tag>
                   ) : null}
-                  {option.missing ? (
+                  {member.missing && !loadingUsers ? (
                     <Tag size="small" color="amber">
                       未核实账号
                     </Tag>
                   ) : null}
-                </li>
-              );
-            })}
+                </span>
+                <Button
+                  size="small"
+                  theme="borderless"
+                  type="danger"
+                  icon={<IconClose />}
+                  disabled={submitting}
+                  aria-label={`移除已分配用户 ${member.displayName}`}
+                  onClick={() => setSelected((previous) => removeAssignedMember(previous, member.id))}
+                />
+              </li>
+            ))}
           </ul>
-        )}
-        {nextBefore === undefined ? null : (
-          <Button
-            theme="borderless"
-            size="small"
-            icon={<IconRefresh />}
-            loading={loadingUsers}
-            onClick={() => void loadUsers(nextBefore)}
-          >
-            加载更多用户
-          </Button>
-        )}
-      </fieldset>
+        </section>
+      ) : null}
 
       <div className={styles.field}>
         <span className={styles.fieldLabel}>到期时间</span>

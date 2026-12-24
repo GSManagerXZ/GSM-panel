@@ -3,7 +3,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type ComponentProps,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
@@ -22,21 +21,23 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import {
-  IconBox,
+  IconActivity,
+  IconAlertTriangle,
+  IconBolt,
   IconCopy,
   IconDelete,
-  IconDesktop,
   IconEdit,
   IconFolderOpen,
   IconLayers,
+  IconMinusCircle,
   IconMore,
   IconPlay,
+  IconPlayCircle,
   IconPlus,
   IconRefresh,
   IconSearch,
   IconServer,
   IconStop,
-  IconTerminal,
   IconUserAdd,
 } from '@douyinfe/semi-icons';
 import {
@@ -50,7 +51,6 @@ import {
 import { TASKS_RELEASED_EVENT } from '../../api/tasks';
 import { InlineNotice } from '../../components/InlineNotice';
 import { PageHeader } from '../../components/PageHeader';
-import { StatusDot } from '../../components/StatusDot';
 import { ToastNotice } from '../../components/ToastNotice';
 import { useApiResource } from '../../hooks/useApiResource';
 import { messageOf } from '../../lib/format';
@@ -68,7 +68,6 @@ import {
   applyPowerBlocks,
   blockPowerForOffline,
   describeEditOperation,
-  isRunningState,
   operationActive,
   operationDetailText,
   operationInFlight,
@@ -80,26 +79,29 @@ import {
   requireInstanceVersion,
   type PowerAction,
 } from './detail/power';
-import { clampMenuPosition, rowMenuItems, type RowMenuAction } from './rowMenuModel';
 import {
-  assignmentText,
+  formatInstanceResourceSummary,
+  instanceListExpiryView,
+  instanceListPlatformView,
+  instanceListStatusView,
+  instanceResourceKey,
+} from './listModel';
+import { InstanceModeCell } from './ModeVisual';
+import { InstancePlatformBadge } from './PlatformVisual';
+import { clampMenuPosition, rowMenuItems, type RowMenuAction } from './rowMenuModel';
+import { InstanceStatusSymbol } from './StatusSymbol';
+import { useInstanceListResources } from './useInstanceListResources';
+import {
   describeInstanceListConditions,
-  expiryPolicyText,
   INSTANCE_STATUS_FILTER_OPTIONS,
-  instanceExpiryMeta,
-  instanceModeMeta,
   instancePageRangeText,
-  instanceStateMeta,
-  instanceStatusNote,
   instanceStatusOf,
   isInstanceListFiltered,
   isInstanceStatusFilter,
   nodeFilterOptions,
   normalizeInstanceListPage,
   resolveOutOfRangePage,
-  shortInstanceId,
   showNodeFilter,
-  type Tone,
 } from './model';
 import pageStyles from '../page.module.css';
 import styles from './instances.module.css';
@@ -157,47 +159,6 @@ function powerButtonClass(action: PowerAction): string {
   }
 }
 
-function modeIcon(mode: string | undefined, size: 'small' | 'default' = 'small') {
-  switch ((mode ?? '').trim()) {
-    case 'docker':
-      return <IconBox size={size} />;
-    case 'pty':
-      return <IconTerminal size={size} />;
-    case 'native':
-      return <IconDesktop size={size} />;
-    default:
-      return <IconServer size={size} />;
-  }
-}
-
-function modeTagColor(mode: string | undefined): ComponentProps<typeof Tag>['color'] {
-  switch ((mode ?? '').trim()) {
-    case 'docker':
-      return 'cyan';
-    case 'pty':
-      return 'blue';
-    case 'native':
-      return 'indigo';
-    default:
-      return 'grey';
-  }
-}
-
-function avatarToneClass(tone: Tone): string {
-  switch (tone) {
-    case 'green':
-      return styles.avatarGreen;
-    case 'amber':
-      return styles.avatarAmber;
-    case 'red':
-      return styles.avatarRed;
-    case 'blue':
-      return styles.avatarBlue;
-    default:
-      return styles.avatarGrey;
-  }
-}
-
 function shouldIgnoreRowClick(event: MouseEvent): boolean {
   const selection = window.getSelection?.()?.toString() ?? '';
   if (selection.trim() !== '') {
@@ -209,7 +170,7 @@ function shouldIgnoreRowClick(event: MouseEvent): boolean {
   }
   return (
     target.closest(
-      'button, a, input, select, textarea, label, [role="button"], .semi-button, .semi-checkbox',
+      'button, a, input, select, textarea, label, [role="button"], .semi-button, .semi-checkbox, .semi-dropdown',
     ) !== null
   );
 }
@@ -244,7 +205,7 @@ function rowMenuIcon(action: RowMenuAction) {
 /**
  * 实例列表。两种角色都从顶栏进入；超级管理可创建，普通用户只看到有效分配。
  * 分页与搜索均由后端执行（默认每页 20 项）；整行点击（及键盘 Enter/Space）直接进入详情。
- * 列表不订阅资源流，状态是最近一次节点读取的运行事实；未知不等于已停止。
+ * 对运行中且支持资源统计的实例按当前页拉取一次最新快照，不做持续自动刷新。
  */
 export function InstancesPage({
   role,
@@ -266,6 +227,7 @@ export function InstancesPage({
   const [deleteTarget, setDeleteTarget] = useState<InstanceDetail | null>(null);
   const [cloneTarget, setCloneTarget] = useState<InstanceSummary | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [resourceRefreshNonce, setResourceRefreshNonce] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_INSTANCE_PAGE_SIZE);
   const [searchDraft, setSearchDraft] = useState('');
@@ -310,6 +272,11 @@ export function InstancesPage({
     ? pageInstances.filter((instance) => selectedIds.includes(instance.id))
     : [];
   const isAdmin = role === 'admin';
+  const resourceSnapshots = useInstanceListResources(
+    pageInstances,
+    view === 'list' && isCurrentData && resource.phase !== 'loading',
+    resourceRefreshNonce,
+  );
 
   // 列表里有实例的操作仍在正常推进（普通暂断时后端保持在途）时，页面可见则只读刷新列表，
   // 让终态与自动释放后的可派发状态自动显示；页面隐藏时暂停，不发送任何写请求。
@@ -747,10 +714,10 @@ export function InstancesPage({
     return (
       <CreateInstanceWizard
         onCancel={finishCancel}
-        onCreated={(instanceId, name) => {
+        onCreated={(_instanceId, name) => {
           setNotice({
             tone: 'success',
-            text: `已创建实例「${name}」（ID ${instanceId}），当前为已停止状态；可在详情中配置分配与启动。`,
+            text: `已创建实例「${name}」，当前为已停止状态；可在详情中配置分配与启动。`,
           });
           setView('list');
         }}
@@ -786,63 +753,91 @@ export function InstancesPage({
 
   const columns = [
     {
-      title: '实例',
+      title: '实例名称',
       dataIndex: 'name',
-      width: 280,
       render: (_value: unknown, record: InstanceSummary) => {
-        const stateMeta = instanceStateMeta(record.state);
         const statusMeta = instanceStatusOf(record);
         const marketTag = instanceMarketTag(record);
-        // 创建中/删除中已由状态标签表达，不再叠加「操作中」；待核查是独立语义，照旧保留
+        const platformView = instanceListPlatformView(record);
         const opActive =
           statusMeta.kind === 'normal' &&
           record.operationId !== undefined &&
-          operationInFlight(record.operationStatus);
-        const opReview = (record.operationStatus ?? '').trim().toLowerCase() === 'needsreview';
+          operationActive(record.operationStatus);
+        const snapshotKey = instanceResourceKey(record);
+        const resourceSummary =
+          snapshotKey === null
+            ? null
+            : formatInstanceResourceSummary(
+                resourceSnapshots[snapshotKey],
+                record.runMode ?? record.mode,
+              );
+
         return (
-          <div className={styles.instanceCell}>
-            <span
-              className={`${styles.instanceAvatar} ${avatarToneClass(stateMeta.tone)}`}
-              aria-hidden="true"
-            >
-              {modeIcon(record.mode, 'default')}
-            </span>
-            <div className={styles.compactCell}>
-              <div className={styles.instanceNameRow}>
-                <Typography.Text
-                  strong
-                  className={styles.instanceNameLink}
-                  ellipsis={{ showTooltip: true }}
-                  style={{ maxWidth: 196 }}
-                >
-                  {record.name}
-                </Typography.Text>
-                {record.external === true ? (
-                  <Tag size="small" type="ghost" color="grey">
-                    外部
+          <div className={styles.instanceNameCell}>
+            <div className={styles.instanceNameRow}>
+              <InstancePlatformBadge view={platformView} />
+              <Typography.Text
+                strong
+                className={styles.instanceNameLink}
+                ellipsis={{ showTooltip: true }}
+              >
+                {record.name}
+              </Typography.Text>
+              {record.external === true ? (
+                <Tag size="small" type="ghost" color="grey">
+                  外部
+                </Tag>
+              ) : null}
+              {marketTag === undefined ? null : (
+                <Tooltip content={`游戏部署：${marketTag.label}`} trigger="hover">
+                  <Tag size="small" type="light" color="teal">
+                    {marketTag.label}
                   </Tag>
-                ) : null}
-                {marketTag === undefined ? null : (
-                  <Tooltip content={`市场游戏 ID：${marketTag.id}`} trigger="hover">
-                    <Tag size="small" type="light" color="teal">
-                      {marketTag.label}
-                    </Tag>
-                  </Tooltip>
-                )}
-                {opActive ? (
-                  <Tag size="small" type="light" color="blue">
-                    操作中
-                  </Tag>
-                ) : opReview ? (
-                  <Tag size="small" type="light" color="amber">
-                    待核查
-                  </Tag>
-                ) : null}
-              </div>
-              <span className={`${styles.mono} ${styles.compactMeta}`} title={record.id}>
-                {shortInstanceId(record.id)}
-              </span>
+                </Tooltip>
+              )}
+              {opActive ? (
+                <Tag size="small" type="light" color="blue">
+                  操作中
+                </Tag>
+              ) : null}
             </div>
+            {resourceSummary === null ? null : (
+              <Tooltip
+                content={
+                  <div className={styles.resourceTooltip}>
+                    {resourceSummary.tooltipLines.map((line) => (
+                      <div key={line}>{line}</div>
+                    ))}
+                  </div>
+                }
+                trigger="hover"
+                position="bottomLeft"
+              >
+                <div className={styles.resourceInlineBar} aria-label={resourceSummary.ariaLabel}>
+                  {resourceSummary.cpu === null ? null : (
+                    <span className={styles.resourceInlineItem}>
+                      <IconBolt size="extra-small" className={styles.resourceCpuIcon} aria-hidden="true" />
+                      <span className={styles.resourceInlineLabel}>CPU</span>
+                      <span className={styles.resourceInlineVal}>{resourceSummary.cpu}</span>
+                    </span>
+                  )}
+                  {resourceSummary.memory === null ? null : (
+                    <span className={styles.resourceInlineItem}>
+                      <IconLayers size="extra-small" className={styles.resourceMemIcon} aria-hidden="true" />
+                      <span className={styles.resourceInlineLabel}>内存</span>
+                      <span className={styles.resourceInlineVal}>{resourceSummary.memory}</span>
+                    </span>
+                  )}
+                  {resourceSummary.tasks === null ? null : (
+                    <span className={styles.resourceInlineItem}>
+                      <IconActivity size="extra-small" className={styles.resourceTaskIcon} aria-hidden="true" />
+                      <span className={styles.resourceInlineLabel}>任务</span>
+                      <span className={styles.resourceInlineVal}>{resourceSummary.tasks}</span>
+                    </span>
+                  )}
+                </div>
+              </Tooltip>
+            )}
           </div>
         );
       },
@@ -850,117 +845,64 @@ export function InstancesPage({
     {
       title: '状态',
       dataIndex: 'status',
-      width: 224,
-      render: (_value: unknown, record: InstanceSummary) => {
-        const statusMeta = instanceStatusOf(record);
-        const stateMeta = instanceStateMeta(record.state);
-        const note = instanceStatusNote(record);
-        return (
-          <div className={styles.compactCell}>
-            <span className={styles.statusLine}>
-              <Tag
-                size="small"
-                type={statusMeta.kind === 'normal' ? 'ghost' : 'light'}
-                color={statusMeta.tone}
-              >
-                {statusMeta.label}
-              </Tag>
-              {statusMeta.showState ? (
-                <>
-                  <StatusDot tone={stateMeta.tone} pulse={isRunningState(record.state)} />
-                  <Tag size="small" type="light" color={stateMeta.tone}>
-                    {stateMeta.label}
-                  </Tag>
-                </>
-              ) : null}
-              {record.expiryPending === true ? (
-                <Tag size="small" type="light" color="amber">
-                  待停机
-                </Tag>
-              ) : null}
-            </span>
-            {note === '' ? null : (
-              <span className={styles.compactMetaSingle} title={note}>
-                {note}
-              </span>
-            )}
-          </div>
-        );
-      },
+      align: 'center' as const,
+      width: 76,
+      render: (_value: unknown, record: InstanceSummary) => (
+        <div className={styles.statusCell}>
+          <InstanceStatusSymbol view={instanceListStatusView(record)} />
+        </div>
+      ),
     },
     {
       title: '所属节点',
       dataIndex: 'nodeName',
-      width: 184,
+      width: 176,
       render: (_value: unknown, record: InstanceSummary) => (
-        <div className={styles.compactCell}>
-          <span className={styles.nodeNameLine}>
-            <IconServer size="small" className={styles.nodeInlineIcon} aria-hidden="true" />
-            <Typography.Text ellipsis={{ showTooltip: true }} style={{ maxWidth: 146 }}>
-              {record.nodeName === undefined || record.nodeName === '' ? '节点名称未返回' : record.nodeName}
-            </Typography.Text>
-          </span>
-          <span className={`${styles.mono} ${styles.compactMeta}`} title={record.nodeId}>
-            {shortInstanceId(record.nodeId)}
-          </span>
-        </div>
+        <span className={styles.nodeNameLine}>
+          <IconServer size="small" className={styles.nodeInlineIcon} aria-hidden="true" />
+          <Typography.Text ellipsis={{ showTooltip: true }} style={{ maxWidth: 136 }}>
+            {record.nodeName === undefined || record.nodeName.trim() === ''
+              ? '节点名称未返回'
+              : record.nodeName}
+          </Typography.Text>
+        </span>
       ),
     },
     {
       title: '运行方式',
       dataIndex: 'mode',
-      width: 152,
+      width: 164,
+      render: (_value: unknown, record: InstanceSummary) => (
+        <InstanceModeCell mode={record.mode} runMode={record.runMode} />
+      ),
+    },
+    {
+      title: '到期时间',
+      width: 172,
       render: (_value: unknown, record: InstanceSummary) => {
-        const mode = instanceModeMeta(record.mode);
+        const expiry = instanceListExpiryView(record, isAdmin);
         return (
-          <div className={styles.compactCell}>
-            <Tag
-              size="small"
-              type="light"
-              color={modeTagColor(record.mode)}
-              prefixIcon={modeIcon(record.mode, 'small')}
+          <Tooltip content={expiry.tooltip} trigger="hover">
+            <span
+              className={
+                expiry.empty
+                  ? styles.expiryDash
+                  : expiry.expired
+                    ? `${styles.expiryText} ${styles.warningText}`
+                    : styles.expiryText
+              }
+              aria-label={expiry.ariaLabel}
             >
-              {mode.label}
-            </Tag>
-            {record.runMode !== undefined &&
-            record.runMode !== '' &&
-            record.runMode !== record.mode ? (
-              <span className={styles.compactMeta}>
-                当前运行 {instanceModeMeta(record.runMode).label}
-              </span>
-            ) : null}
-          </div>
+              {expiry.text}
+            </span>
+          </Tooltip>
         );
       },
     },
     {
-      title: isAdmin ? '到期与归属' : '到期策略',
-      width: 216,
-      render: (_value: unknown, record: InstanceSummary) => {
-        const expiry = instanceExpiryMeta(record);
-        const subText = isAdmin
-          ? `${assignmentText(record.memberIds)} · ${expiryPolicyText(expiry)}`
-          : expiry.at === undefined
-            ? '不限期'
-            : expiry.expired
-              ? '已到期，不能继续访问'
-              : '到期后不能继续访问';
-        return (
-          <div className={styles.compactCell}>
-            <span className={expiry.tone === 'amber' ? styles.warningText : styles.compactPrimary}>
-              {expiry.label}
-            </span>
-            <span className={styles.compactMetaSingle} title={subText}>
-              {subText}
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      title: '快捷电源',
+      title: '电源',
       align: 'right' as const,
-      width: 118,
+      width: isAdmin ? 160 : 120,
       render: (_value: unknown, record: InstanceSummary) => {
         const hasRun = record.runId !== undefined && record.runId.trim() !== '';
         const rowDispatching = dispatchingById[record.id];
@@ -997,87 +939,77 @@ export function InstancesPage({
           : applyPowerBlocks(baseButtons, [...blocked]);
 
         return (
-          <div
-            className={styles.powerIconGroup}
-            role="group"
-            aria-label={`实例 ${record.name} 的电源操作`}
-            onClick={(event) => event.stopPropagation()}
-          >
-            {buttons.map((button) => {
-              const tip = statusMeta.offline
-                ? '节点离线，不能派发电源操作；打开详情或联系管理员核实节点连接。'
-                : record.deleting === true
-                  ? '实例正在删除流程中，不能派发电源操作。'
-                  : `${button.label}：${button.hint}`;
-              return (
-                <Tooltip key={button.action} content={tip} trigger="hover">
+          <div className={styles.powerCellWrap} onClick={(event) => event.stopPropagation()}>
+            <div
+              className={styles.powerIconGroup}
+              role="group"
+              aria-label={`实例 ${record.name} 的电源操作`}
+            >
+              {buttons.map((button) => {
+                const tip = statusMeta.offline
+                  ? '节点离线，不能派发电源操作；打开详情或联系管理员核实节点连接。'
+                  : record.deleting === true
+                    ? '实例正在删除流程中，不能派发电源操作。'
+                    : `${button.label}：${button.hint}`;
+                return (
+                  <Tooltip key={button.action} content={tip} trigger="hover">
+                    <Button
+                      size="small"
+                      type={
+                        button.action === 'restart'
+                          ? 'warning'
+                          : button.action === 'stop' || button.action === 'forceStop'
+                            ? 'danger'
+                            : 'tertiary'
+                      }
+                      theme={button.action === 'forceStop' ? 'solid' : 'light'}
+                      icon={powerButtonIcon(button.action)}
+                      className={powerButtonClass(button.action)}
+                      loading={rowDispatching === button.action}
+                      disabled={button.disabled}
+                      aria-label={`${button.label}实例 ${record.name}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleRowPowerClick(record, button.action);
+                      }}
+                    />
+                  </Tooltip>
+                );
+              })}
+            </div>
+            {isAdmin ? (
+              <>
+                <span className={styles.powerDivider} aria-hidden="true" />
+                <Dropdown
+                  trigger="click"
+                  position="bottomRight"
+                  clickToHide
+                  render={rowMenuRender(record, rowActionLoading !== null, (action) => runRowAction(action, record))}
+                >
                   <Button
                     size="small"
-                    type={
-                      button.action === 'restart'
-                        ? 'warning'
-                        : button.action === 'stop' || button.action === 'forceStop'
-                          ? 'danger'
-                          : 'tertiary'
-                    }
-                    theme={button.action === 'forceStop' ? 'solid' : 'light'}
-                    icon={powerButtonIcon(button.action)}
-                    className={powerButtonClass(button.action)}
-                    loading={rowDispatching === button.action}
-                    disabled={button.disabled}
-                    aria-label={`${button.label}实例 ${record.name}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      handleRowPowerClick(record, button.action);
-                    }}
+                    theme="borderless"
+                    type="tertiary"
+                    icon={<IconMore />}
+                    className={styles.rowMoreBtn}
+                    aria-label={`更多操作：实例 ${record.name}`}
+                    onClick={(event) => event.stopPropagation()}
                   />
-                </Tooltip>
-              );
-            })}
+                </Dropdown>
+              </>
+            ) : null}
           </div>
         );
       },
     },
   ];
-  // 超管在行末追加「更多」触屏入口；普通用户不渲染任何管理操作列
-  if (isAdmin) {
-    columns.push({
-      title: '操作',
-      align: 'right' as const,
-      width: 64,
-      render: (_value: unknown, record: InstanceSummary) => (
-        <div
-          className={styles.rowMoreCell}
-          role="group"
-          aria-label={`实例 ${record.name} 的管理操作`}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <Dropdown
-            trigger="click"
-            position="bottomRight"
-            clickToHide
-            render={rowMenuRender(record, rowActionLoading !== null, (action) => runRowAction(action, record))}
-          >
-            <Button
-              size="small"
-              theme="borderless"
-              type="tertiary"
-              icon={<IconMore />}
-              aria-label={`更多操作：实例 ${record.name}`}
-              onClick={(event) => event.stopPropagation()}
-            />
-          </Dropdown>
-        </div>
-      ),
-    });
-  }
 
   const searchControls = (
     <div className={styles.searchCluster} role="search" aria-label="搜索实例">
       <Input
         className={styles.searchInput}
         prefix={<IconSearch />}
-        placeholder="搜索实例名称、实例 ID 或所属节点"
+        placeholder="搜索实例名称或所属节点"
         aria-label="搜索实例关键词"
         value={searchDraft}
         showClear
@@ -1160,6 +1092,7 @@ export function InstancesPage({
                 loading={resource.phase === 'loading'}
                 onClick={() => {
                   setNotice(null);
+                  setResourceRefreshNonce((value) => value + 1);
                   reload();
                 }}
               >
@@ -1227,7 +1160,13 @@ export function InstancesPage({
           <div className={styles.statCard}>
             <div className={styles.statLabelRow}>
               <span className={styles.statLabel}>运行中</span>
-              <StatusDot tone="green" pulse={pageData.summary.running > 0} />
+              <IconPlayCircle
+                size="small"
+                className={
+                  pageData.summary.running > 0 ? styles.statIconRunning : styles.statIcon
+                }
+                aria-hidden="true"
+              />
             </div>
             <div
               className={`${styles.statValue} ${pageData.summary.running > 0 ? styles.statValueRunning : ''}`}
@@ -1240,7 +1179,7 @@ export function InstancesPage({
           <div className={styles.statCard}>
             <div className={styles.statLabelRow}>
               <span className={styles.statLabel}>已停止</span>
-              <StatusDot tone="grey" />
+              <IconMinusCircle size="small" className={styles.statIcon} aria-hidden="true" />
             </div>
             <div className={styles.statValue}>{pageData.summary.stopped}</div>
             <div className={styles.statSub}>已停止或已退出</div>
@@ -1249,7 +1188,13 @@ export function InstancesPage({
           <div className={styles.statCard}>
             <div className={styles.statLabelRow}>
               <span className={styles.statLabel}>需关注 / 其它</span>
-              <StatusDot tone={pageData.summary.other > 0 ? 'amber' : 'grey'} />
+              <IconAlertTriangle
+                size="small"
+                className={
+                  pageData.summary.other > 0 ? styles.statIconAttention : styles.statIcon
+                }
+                aria-hidden="true"
+              />
             </div>
             <div
               className={`${styles.statValue} ${pageData.summary.other > 0 ? styles.statValueAttention : ''}`}
@@ -1429,14 +1374,11 @@ export function InstancesPage({
           visible={cloneTarget !== null}
           source={retainedCloneTarget}
           onClose={() => setCloneTarget(null)}
-          onCompleted={({ instanceId, name }) => {
+          onCompleted={({ name }) => {
             setCloneTarget(null);
             setNotice({
               tone: 'success',
-              text:
-                instanceId === ''
-                  ? `已克隆出实例「${name}」，新实例保持停止。`
-                  : `已克隆出实例「${name}」（ID ${instanceId}），新实例保持停止；可在详情中配置分配与启动。`,
+              text: `已克隆出实例「${name}」，新实例保持停止；可在详情中配置分配与启动。`,
             });
             reloadResource();
           }}

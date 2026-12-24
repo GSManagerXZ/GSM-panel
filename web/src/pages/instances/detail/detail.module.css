@@ -1706,23 +1706,40 @@ button.powerBtn:global(.semi-button):disabled {
   margin-bottom: 12px;
 }
 
-.memberBox {
+.assignSelectSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  border-top: 1px solid var(--semi-color-border);
+  background-color: var(--semi-color-bg-1);
+}
+
+.assignedPanel {
   margin: 0 0 14px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--semi-color-border);
   border-radius: 10px;
   background-color: var(--semi-color-fill-0);
 }
 
-.memberList {
-  margin: 6px 0;
+.assignedHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.assignedList {
+  margin: 0;
   padding: 0;
-  max-height: 240px;
+  max-height: 200px;
   overflow: auto;
   list-style: none;
 }
 
-.memberRow {
+.assignedRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1731,20 +1748,28 @@ button.powerBtn:global(.semi-button):disabled {
   border-bottom: 1px solid var(--semi-color-border);
 }
 
-.memberRow:last-child {
+.assignedRow:last-child {
   border-bottom: none;
 }
 
-.memberName {
+.assignedUser {
   display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
   flex-wrap: wrap;
 }
 
-.memberName .mono {
+.assignedUserIcon {
+  flex: none;
   color: var(--semi-color-text-2);
-  font-size: 11.5px;
+}
+
+.assignedUserName {
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .memberLoading {

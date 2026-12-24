@@ -12,7 +12,7 @@ interface SteamLogoProps {
  * Steam 矢量徽标：继承当前文字颜色，经 Semi Icon 容器包装，
  * 明暗主题与不同尺寸下保持锐利对比度。
  */
-function SteamMarkSvg({ size }: { size: number }) {
+export function SteamMarkSvg({ size = 24 }: { size?: number | string }) {
   return (
     <svg
       width={size}

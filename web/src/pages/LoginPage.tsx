@@ -1,35 +1,20 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Button, Input, Tag, Toast } from '@douyinfe/semi-ui';
-import { IconLock, IconShield, IconUser } from '@douyinfe/semi-icons';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Button, Divider, Input, Tag, Toast } from '@douyinfe/semi-ui';
+import { IconShield, IconUser } from '@douyinfe/semi-icons';
 import { ApiError, api } from '../api/http';
-import type { HealthResponse } from '../federation/contract';
 import { useSession } from '../auth/SessionProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { statusText } from '../status/labels';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { InlineNotice } from '../components/InlineNotice';
 import { CopyrightFooter } from '../components/CopyrightFooter';
-import { LoginDotRippleCanvas } from './LoginDotRippleCanvas';
+import { LoginGameServerCanvas } from './login/LoginGameServerCanvas';
 import styles from './LoginPage.module.css';
 
 interface LoginPageProps {
   /** 会话校验失败的说明；401 不算错误，不传 */
   initialError?: string;
 }
-
-type HealthState =
-  | { phase: 'loading' }
-  | { phase: 'ready'; data: HealthResponse }
-  | { phase: 'error'; error: string };
-
-type DotTone = 'ok' | 'warn' | 'bad' | 'idle';
-
-const DOT_CLASS: Record<DotTone, string> = {
-  ok: styles.dotOk,
-  warn: styles.dotWarn,
-  bad: styles.dotBad,
-  idle: styles.dotIdle,
-};
 
 function messageOf(error: unknown): string {
   if (error instanceof ApiError) {
@@ -69,15 +54,11 @@ function useTransport(): { label: string; color: 'green' | 'amber' | 'grey'; ins
   }, []);
 }
 
-function Dot({ tone }: { tone: DotTone }) {
-  return <span className={`${styles.dot} ${DOT_CLASS[tone]}`} aria-hidden="true" />;
-}
-
 export function LoginPage({ initialError }: LoginPageProps) {
   const { login } = useSession();
   const { resolved } = useTheme();
   const transport = useTransport();
-  const [health, setHealth] = useState<HealthState>({ phase: 'loading' });
+  const [version, setVersion] = useState<string>('—');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [missing, setMissing] = useState<{ username: boolean; password: boolean }>({
@@ -86,23 +67,28 @@ export function LoginPage({ initialError }: LoginPageProps) {
   });
   const [submitting, setSubmitting] = useState(false);
 
-  const loadHealth = useCallback(() => {
-    setHealth({ phase: 'loading' });
+  useEffect(() => {
+    let active = true;
     api
       .health()
-      .then((data) => setHealth({ phase: 'ready', data }))
-      .catch((reason: unknown) => setHealth({ phase: 'error', error: messageOf(reason) }));
+      .then((data) => {
+        if (active) {
+          setVersion(statusText(data.version));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setVersion('—');
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, []);
-
-  useEffect(() => {
-    loadHealth();
-  }, [loadHealth]);
 
   useEffect(() => {
     document.title = '登录 · GSM 4.0 面板';
   }, []);
-
-  const version = health.phase === 'ready' ? statusText(health.data.version) : '—';
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -129,56 +115,42 @@ export function LoginPage({ initialError }: LoginPageProps) {
     }
   };
 
-  const facts =
-    health.phase === 'ready' ? (
-      <>
-        <span className={styles.fact}>
-          <Dot tone="ok" />
-          面板
-          <b className={styles.mono}>{statusText(health.data.version)}</b>
-        </span>
-        <span className={styles.fact}>
-          <Dot tone={health.data.initialized === true ? 'ok' : health.data.initialized === false ? 'warn' : 'idle'} />
-          数据库
-          <b>{health.data.initialized === true ? '已初始化' : health.data.initialized === false ? '未初始化' : '未返回'}</b>
-        </span>
-        <span className={styles.fact}>
-          <Dot tone={health.data.webReady === true ? 'ok' : health.data.webReady === false ? 'bad' : 'idle'} />
-          前端资源
-          <b>{health.data.webReady === true ? '已就绪' : health.data.webReady === false ? '未就绪' : '未返回'}</b>
-        </span>
-      </>
-    ) : null;
-
   return (
     <div className={styles.stage}>
-      <LoginDotRippleCanvas theme={resolved} className={styles.canvas} />
+      <LoginGameServerCanvas theme={resolved} className={styles.canvas} />
 
       <header className={styles.topbar}>
-        <div className={styles.brand}>
-          <img className={styles.brandMark} src="/logo/logo2.png" alt="" width={28} height={28} />
-          <span className={styles.brandName}>GSManager</span>
-          <span className={`${styles.versionChip} ${styles.mono}`}>v{version}</span>
+        <div className={styles.themeTrigger} data-login-surface="true">
+          <ThemeMenu />
         </div>
-        <ThemeMenu />
       </header>
 
       <main className={styles.center}>
-        <section className={styles.card} aria-label="面板登录">
+        <section className={styles.card} data-login-surface="true" aria-label="面板登录">
           <div className={styles.header}>
-            <span className={styles.headerIcon} aria-hidden="true">
-              <IconLock />
-            </span>
+            <div className={styles.brandBadge}>
+              <img className={styles.brandMark} src="/logo/logo2.png" alt="" width={36} height={36} />
+            </div>
             <div className={styles.headerText}>
-              <h1 className={styles.title}>登录面板</h1>
-              <p className={`${styles.subtitle} ${styles.mono}`}>
-                {window.location.host} · 会话 Cookie
-              </p>
+              <div className={styles.brandRow}>
+                <h1 className={styles.title}>GSManager</h1>
+                <Tag
+                  size="small"
+                  type="light"
+                  color="blue"
+                  className={`${styles.versionTag} ${styles.mono}`}
+                >
+                  v{version}
+                </Tag>
+              </div>
+              <p className={styles.subtitle}>登录面板</p>
             </div>
             <Tag size="small" type="ghost" color={transport.color} className={styles.transportTag}>
               {transport.label}
             </Tag>
           </div>
+
+          <Divider className={styles.headerDivider} />
 
           {initialError === undefined ? null : (
             <InlineNotice type="warning" description={initialError} />
@@ -232,8 +204,6 @@ export function LoginPage({ initialError }: LoginPageProps) {
               登录
             </Button>
           </form>
-
-          {facts === null ? null : <div className={styles.statusStrip}>{facts}</div>}
         </section>
       </main>
 

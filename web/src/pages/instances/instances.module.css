@@ -45,6 +45,14 @@
   color: var(--semi-color-text-2);
 }
 
+.statIconRunning {
+  color: var(--semi-color-success);
+}
+
+.statIconAttention {
+  color: var(--semi-color-warning);
+}
+
 .statValue {
   color: var(--semi-color-text-0);
   font-size: 22px;
@@ -332,11 +340,15 @@
   min-width: 0;
 }
 
-/* 清晰列表行 + 整行点击 + 语义电源图标按钮 */
+/* 清晰列表行 + 整行点击 + 符号状态 + 紧凑资源副行 + 语义电源图标按钮 */
+
+.instanceTableWrap :global(.semi-table-thead > .semi-table-row > .semi-table-row-head) {
+  white-space: nowrap;
+}
 
 .instanceTableWrap :global(.semi-table-tbody > .semi-table-row > .semi-table-row-cell) {
-  padding-top: 11px;
-  padding-bottom: 11px;
+  padding-top: 10px;
+  padding-bottom: 10px;
   vertical-align: middle;
 }
 
@@ -354,59 +366,11 @@
   outline-offset: -2px;
 }
 
-.instanceCell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.instanceAvatar {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-}
-
-.avatarGreen {
-  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
-  border-color: color-mix(in srgb, var(--semi-color-success) 30%, transparent);
-  color: var(--semi-color-success);
-}
-
-.avatarAmber {
-  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
-  border-color: color-mix(in srgb, var(--semi-color-warning) 32%, transparent);
-  color: var(--semi-color-warning);
-}
-
-.avatarRed {
-  background-color: color-mix(in srgb, var(--semi-color-danger) 13%, transparent);
-  border-color: color-mix(in srgb, var(--semi-color-danger) 30%, transparent);
-  color: var(--semi-color-danger);
-}
-
-.avatarBlue {
-  background-color: var(--semi-color-primary-light-default);
-  border-color: color-mix(in srgb, var(--semi-color-primary) 26%, transparent);
-  color: var(--semi-color-primary);
-}
-
-.avatarGrey {
-  background-color: var(--semi-color-fill-0);
-  border-color: var(--semi-color-border);
-  color: var(--semi-color-text-2);
-}
-
-.compactCell {
+.instanceNameCell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   line-height: 1.35;
 }
@@ -414,13 +378,62 @@
 .instanceNameRow {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  flex-wrap: wrap;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+
+/* 实例名称前平台图标徽章（严格使用 Semi 语义色，兼容明暗主题） */
+
+.platformBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  line-height: 1;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.platformBadge:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.platformBadgeMinecraft {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-success) 30%, transparent);
+  color: var(--semi-color-success);
+}
+
+.platformBadgeSteam {
+  background-color: color-mix(in srgb, var(--semi-color-primary) 13%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-primary) 28%, transparent);
+  color: var(--semi-color-primary);
+}
+
+.platformBadgeGeneric {
+  background-color: var(--semi-color-fill-0);
+  border-color: var(--semi-color-border);
+  color: var(--semi-color-text-2);
+}
+
+.platformGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
 }
 
 .instanceNameLink {
   color: var(--semi-color-text-0);
+  min-width: 0;
   transition: color 140ms ease;
 }
 
@@ -428,11 +441,179 @@
   color: var(--semi-color-primary);
 }
 
-.nodeNameLine {
+/* 运行中实例的一次性资源快照副行（不自动刷新） */
+
+.resourceInlineBar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-width: 100%;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.resourceInlineItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.resourceInlineLabel {
+  color: var(--semi-color-text-2);
+}
+
+.resourceInlineVal {
+  color: var(--semi-color-text-1);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-weight: 550;
+}
+
+.resourceCpuIcon {
+  color: var(--semi-color-primary);
+}
+
+.resourceMemIcon {
+  color: var(--semi-color-info);
+}
+
+.resourceTaskIcon {
+  color: var(--semi-color-success);
+}
+
+.resourceTooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 状态列纯符号徽章 */
+
+.statusCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.statusSymbol {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  cursor: default;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.statusSymbol:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.statusSymbolRunning {
+  background-color: color-mix(in srgb, var(--semi-color-success) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-success) 30%, transparent);
+  color: var(--semi-color-success);
+}
+
+.statusSymbolTransitioning {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 32%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.statusSymbolStopped {
+  background-color: var(--semi-color-fill-0);
+  border-color: var(--semi-color-border);
+  color: var(--semi-color-text-2);
+}
+
+.statusSymbolUnknown {
+  background-color: var(--semi-color-fill-0);
+  border-color: var(--semi-color-border);
+  color: var(--semi-color-text-2);
+}
+
+.statusSymbolError {
+  background-color: color-mix(in srgb, var(--semi-color-danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-danger) 34%, transparent);
+  color: var(--semi-color-danger);
+}
+
+.statusSymbolWarning {
+  background-color: color-mix(in srgb, var(--semi-color-warning) 16%, transparent);
+  border-color: color-mix(in srgb, var(--semi-color-warning) 36%, transparent);
+  color: var(--semi-color-warning);
+}
+
+.statusSymbolWorking {
+  background-color: var(--semi-color-primary-light-default);
+  border-color: color-mix(in srgb, var(--semi-color-primary) 28%, transparent);
+  color: var(--semi-color-primary);
+}
+
+.statusTooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+}
+
+.statusTooltipTitle {
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.statusTooltipDetail {
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.9;
+  overflow-wrap: anywhere;
+}
+
+/* 运行方式与 Docker Logo */
+
+.modeCellWrap {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
+}
+
+.modeTag {
+  font-weight: 500;
+}
+
+.dockerLogoIcon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+}
+
+.modeDiffDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--semi-color-warning);
+  flex: none;
+}
+
+/* 所属节点与到期时间 */
+
+.nodeNameLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
+  max-width: 100%;
   color: var(--semi-color-text-0);
 }
 
@@ -441,17 +622,20 @@
   color: var(--semi-color-text-2);
 }
 
-.compactPrimary {
-  color: var(--semi-color-text-0);
-  font-size: 13px;
-  line-height: 1.35;
+.expiryText {
+  display: inline-block;
+  color: var(--semi-color-text-1);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.compactMeta {
-  color: var(--semi-color-text-2);
-  font-size: 11.5px;
-  line-height: 1.35;
+.expiryDash {
+  display: inline-block;
+  color: var(--semi-color-text-3);
+  font-size: 13px;
+  user-select: none;
 }
 
 .compactMetaSingle {
@@ -490,11 +674,31 @@
   color: var(--semi-color-text-3);
 }
 
+.powerCellWrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .powerIconGroup {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.powerDivider {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background-color: var(--semi-color-border);
+  flex: none;
+}
+
+.rowMoreBtn {
+  flex: none;
 }
 
 /* 超管行管理菜单：右键锚点与「更多」触屏入口 */
@@ -504,18 +708,6 @@
   width: 1px;
   height: 1px;
   pointer-events: none;
-}
-
-.rowMoreCell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.rowMoreCell :global(.semi-dropdown-item) {
-  max-width: 260px;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .rowMenuReason {
