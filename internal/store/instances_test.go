@@ -78,7 +78,7 @@ func TestRemoveNodeClearsLocalManagementOnExistingDatabase(t *testing.T) {
 		_ = s.Close()
 		t.Fatal(err)
 	}
-	_, err = s.db.ExecContext(ctx, `CREATE TRIGGER panel_node_pending_instance BEFORE DELETE ON panel_nodes
+	_, err = s.sql.Exec(ctx, "TestFixture", `CREATE TRIGGER panel_node_pending_instance BEFORE DELETE ON panel_nodes
  WHEN EXISTS(SELECT 1 FROM panel_instance_operations WHERE node_id=OLD.id AND status NOT IN ('completed','failed'))
  BEGIN SELECT RAISE(ABORT,'节点仍有未核实的实例操作'); END;`)
 	if closeErr := s.Close(); err != nil || closeErr != nil {
@@ -354,7 +354,7 @@ func TestUpdateInstanceWaitsForConcurrentMinecraftModVersionWrite(t *testing.T) 
 		t.Fatal(err)
 	}
 	// 连接 a 模拟安装流程：先取得写锁并把记住的版本更新为 1.21.4，尚未提交。
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := testWritePool(t, a).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +471,7 @@ func TestPublishInstanceOperationAtomicCheckAndInsert(t *testing.T) {
 	// 并在同一事务里把成员与到期并发推进到 v2（模拟发布与并发保存的真实写锁窗口）。
 	v1 := []byte(`{"Version":1,"Name":"克隆实例"}`)
 	v2 := []byte(`{"Version":2,"Name":"克隆实例","MemberIDs":[7,9],"ExpiresAt":"2027-01-01T00:00:00Z"}`)
-	tx, err := b.db.BeginTx(ctx, nil)
+	tx, err := testWritePool(t, b).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

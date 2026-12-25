@@ -39,7 +39,7 @@ func TestNodeFileProxySettingsPersistAndFollowRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟升级前已存在节点、但尚没有文件代理设置表的数据库。
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE panel_node_file_transfer`); err != nil {
+	if _, err := s.sql.Exec(ctx, "TestFixture", `DROP TABLE panel_node_file_transfer`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

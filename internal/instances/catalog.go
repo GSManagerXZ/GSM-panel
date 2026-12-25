@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -761,12 +762,13 @@ func (s *Service) Assign(ctx context.Context, actor Actor, id string, in Assignm
 	members := !slices.Equal(r.MemberIDs, next.MemberIDs)
 	expiry := !catalogSameTime(r.ExpiresAt, next.ExpiresAt) || r.AutoDelete != next.AutoDelete || r.DeleteAfterDays != next.DeleteAfterDays
 	if members || expiry {
-		next.Version++
-		var err error
+		update := store.InstanceAssignmentUpdate{Version: r.Version, UpdateExpiry: expiry, ExpiresAt: next.ExpiresAt, AutoDelete: next.AutoDelete, DeleteAfterDays: next.DeleteAfterDays}
 		if members {
-			err = s.updateAssignment(ctx, next)
-		} else {
-			err = s.update(ctx, next)
+			update.MemberIDs = next.MemberIDs
+		}
+		data, err := s.db.UpdateInstanceAndInvalidateSchedules(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, update, s.now().UTC())
+		if errors.Is(err, sql.ErrNoRows) {
+			return View{}, ErrConflict
 		}
 		if err != nil {
 			return View{}, err
@@ -777,6 +779,10 @@ func (s *Service) Assign(ctx context.Context, actor Actor, id string, in Assignm
 		}
 		if expiry {
 			s.record(ctx, actor, "setInstanceExpiry", "设置实例到期：「"+r.Name+"」", id, "success")
+		}
+		next, err = decodeRecord(data, nil)
+		if err != nil {
+			return View{}, err
 		}
 	}
 	return s.catalogView(catalogUnverified(next), true, nil, instancewire.Caps{}), nil

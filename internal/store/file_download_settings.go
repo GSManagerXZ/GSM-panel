@@ -4,13 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const MaxUserFileDownloadLimitKiBps = 2147483647
 
 var ErrInvalidFileDownloadLimit = errors.New("普通用户文件下载限速须为 0 到 2147483647 的整数（KiB/s），请修改后重试")
 
-func migrateNodeFileDownloadSettings(tx *sql.Tx) error {
+func migrateNodeFileDownloadSettings(tx paneldb.Tx) error {
 	var hasColumn bool
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('panel_nodes') WHERE name='user_file_download_limit_kibps')`).Scan(&hasColumn); err != nil {
 		return err
@@ -50,24 +52,24 @@ func (s *Store) SetNodeUserFileDownloadLimit(ctx context.Context, node string, v
 	if value < 0 || value > MaxUserFileDownloadLimitKiBps {
 		return "", false, ErrInvalidFileDownloadLimit
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	updated := false
+	err = s.sql.Write(ctx, "SetNodeUserFileDownloadLimit", func(tx paneldb.Tx) error {
+		var current int64
+		err := tx.QueryRowContext(ctx, `SELECT name,user_file_download_limit_kibps FROM panel_nodes WHERE id=?`, node).Scan(&name, &current)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNodeNotFound
+		}
+		if err != nil || current == value {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_nodes SET user_file_download_limit_kibps=? WHERE id=?`, value, node); err != nil {
+			return err
+		}
+		updated = true
+		return nil
+	})
 	if err != nil {
-		return "", false, err
-	}
-	defer tx.Rollback()
-	var current int64
-	err = tx.QueryRowContext(ctx, `SELECT name,user_file_download_limit_kibps FROM panel_nodes WHERE id=?`, node).Scan(&name, &current)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, ErrNodeNotFound
-	}
-	if err != nil || current == value {
 		return name, false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE panel_nodes SET user_file_download_limit_kibps=? WHERE id=?`, value, node); err != nil {
-		return name, false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return name, false, err
-	}
-	return name, true, nil
+	return name, updated, nil
 }

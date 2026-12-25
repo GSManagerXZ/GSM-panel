@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 // InstanceDeleteBatchOperation 是批量删除批次里的一个标准实例删除操作。
@@ -15,7 +17,7 @@ var errDeleteBatchSettled = errors.New("实例删除批次已结算，跳过迟�
 // CreateInstanceDeleteBatch 在同一 BEGIN IMMEDIATE 事务里写入批次、逐项删除操作，
 // 并把每个目标实例标记 deleting=true。任一实例不存在时整体回退。
 func (s *Store) CreateInstanceDeleteBatch(ctx context.Context, id string, data []byte, ops []InstanceDeleteBatchOperation, settled bool, task ExternalTaskUpdate) error {
-	_, err := s.syncExternalTask(ctx, task, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTask(ctx, task, func(tx paneldb.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_delete_batches(id,settled,data) VALUES(?,?,?)`, id, settled, data); err != nil {
 			return err
 		}
@@ -46,7 +48,7 @@ func (s *Store) ActiveInstanceDeleteBatches(ctx context.Context) ([][]byte, erro
 }
 
 func (s *Store) SettleInstanceDeleteBatch(ctx context.Context, id string, task ExternalTaskUpdate) error {
-	_, err := s.syncExternalTask(ctx, task, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTask(ctx, task, func(tx paneldb.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE panel_instance_delete_batches SET settled=1 WHERE id=?`, id)
 		return err
 	})
@@ -63,7 +65,7 @@ func (s *Store) SetDeleteBatchSyncBarrierForTest(barrier func()) { s.deleteBatch
 // ResetInstanceDeleteBatchForTest 仅用于并发回归测试把批次恢复为未结算，
 // 让同一批次可以反复演练「结算 vs 迟到同步」竞争同一写锁。
 func (s *Store) ResetInstanceDeleteBatchForTest(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_instance_delete_batches SET settled=0 WHERE id=?`, id)
+	_, err := s.sql.Exec(ctx, "ResetInstanceDeleteBatchForTest", `UPDATE panel_instance_delete_batches SET settled=0 WHERE id=?`, id)
 	return err
 }
 
@@ -73,7 +75,7 @@ func (s *Store) ResetInstanceDeleteBatchForTest(ctx context.Context, id string) 
 // settled 核对与任务卡写入同事务提交；测试屏障注入在本路径专属的 BeginTx 紧前钩子上，
 // 把「结算先提交」精确插进取锁窗口——任何把 settled 读取移到写事务之外的改动都会在该窗口被抓住。
 func (s *Store) SyncInstanceDeleteBatchTask(ctx context.Context, id string, update ExternalTaskUpdate) error {
-	_, err := s.syncExternalTaskHooked(ctx, update, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTaskHooked(ctx, update, func(tx paneldb.Tx) error {
 		var settled bool
 		switch scanErr := tx.QueryRowContext(ctx, `SELECT settled FROM panel_instance_delete_batches WHERE id=?`, id).Scan(&settled); {
 		case errors.Is(scanErr, sql.ErrNoRows):

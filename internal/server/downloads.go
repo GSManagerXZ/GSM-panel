@@ -45,11 +45,6 @@ func (s *Server) ExportAudit(c *gin.Context, params api.ExportAuditParams) {
 	}
 	prepare, cancelPrepare := context.WithTimeout(ctx, downloadPrepareTimeout)
 	defer cancelPrepare()
-	snapshot, err := s.Audit.Snapshot(prepare, filter)
-	if err != nil {
-		s.downloadError(c, err)
-		return
-	}
 	file, err := os.CreateTemp("", "gsm-audit-*.jsonl")
 	if err != nil {
 		s.downloadError(c, err)
@@ -57,7 +52,7 @@ func (s *Server) ExportAudit(c *gin.Context, params api.ExportAuditParams) {
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	size, err := s.stageAudit(prepare, file, snapshot, auditExportLimit)
+	size, err := s.stageAudit(prepare, file, filter, auditExportLimit)
 	if err != nil {
 		s.downloadError(c, err)
 		return
@@ -77,40 +72,34 @@ func (s *Server) ExportAudit(c *gin.Context, params api.ExportAuditParams) {
 	s.recordOperation(c, actor, started, "exportAudit", label, target, outcome)
 }
 
-func (s *Server) stageAudit(ctx context.Context, dst io.Writer, snapshot audit.Snapshot, maxBytes int64) (int64, error) {
-	const batchSize = 100
-	var size, before int64
-	for {
-		entries, err := s.Audit.ListSnapshot(ctx, snapshot, before, batchSize)
+func (s *Server) stageAudit(ctx context.Context, dst io.Writer, filter audit.Filter, maxBytes int64) (int64, error) {
+	var size int64
+	err := s.Audit.VisitSnapshot(ctx, filter, func(entry audit.Entry) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		line, err := json.Marshal(auditDetail(entry))
 		if err != nil {
-			return 0, err
+			return err
 		}
-		for _, entry := range entries {
-			if err := ctx.Err(); err != nil {
-				return 0, err
-			}
-			line, err := json.Marshal(auditDetail(entry))
-			if err != nil {
-				return 0, err
-			}
-			line = append(line, '\n')
-			if int64(len(line)) > maxBytes-size {
-				return 0, errAuditExportTooLarge
-			}
-			n, err := dst.Write(line)
-			if err != nil {
-				return 0, err
-			}
-			if n != len(line) {
-				return 0, io.ErrShortWrite
-			}
-			size += int64(n)
-			before = entry.ID
+		line = append(line, '\n')
+		if int64(len(line)) > maxBytes-size {
+			return errAuditExportTooLarge
 		}
-		if len(entries) < batchSize {
-			return size, ctx.Err()
+		n, err := dst.Write(line)
+		if err != nil {
+			return err
 		}
+		if n != len(line) {
+			return io.ErrShortWrite
+		}
+		size += int64(n)
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
+	return size, nil
 }
 
 func (s *Server) ListPanelLogs(c *gin.Context) {

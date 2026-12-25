@@ -2,8 +2,9 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const releaseUpgradeSchema = `
@@ -83,32 +84,29 @@ const releaseSessionActive = `EXISTS(SELECT 1 FROM sessions se JOIN users u ON u
  WHERE se.id=? AND u.id=? AND u.role='admin' AND se.revoked=0 AND se.expires_at>unixepoch() AND st.locked_password_hash IS NULL)`
 
 func (s *Store) InsertReleaseUpgrade(ctx context.Context, r ReleaseUpgrade, nodes []string, children []ReleaseChild, deadline time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO panel_release_upgrades (`+releaseCols+`)
+	return s.sql.Write(ctx, "InsertReleaseUpgrade", func(tx paneldb.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO panel_release_upgrades (`+releaseCols+`)
  SELECT ?,?,?,?,?,?,?,?,? WHERE `+releaseSessionActive+`
  AND (?=0 OR NOT EXISTS(SELECT 1 FROM panel_upgrades WHERE status='pending')) ON CONFLICT DO NOTHING`,
-		r.ID, r.OwnerID, r.Username, r.Session, r.Phase, r.PanelSelected, r.Payload, r.Message, r.CreatedAtNS, r.Session, r.OwnerID, r.PanelSelected)
-	if err := nodeChanged(res, err, ErrNodeUpgradeConflict); err != nil {
-		return err
-	}
-	for _, node := range nodes {
-		res, err := tx.ExecContext(ctx, `INSERT INTO panel_release_nodes (node_id,release_id) SELECT n.id,? FROM panel_nodes n
- WHERE n.id=? AND n.maintenance=0 AND NOT EXISTS(SELECT 1 FROM panel_node_upgrade_targets t WHERE t.node_id=n.id AND `+activeNodeUpgrade+`) ON CONFLICT DO NOTHING`, r.ID, node)
+			r.ID, r.OwnerID, r.Username, r.Session, r.Phase, r.PanelSelected, r.Payload, r.Message, r.CreatedAtNS, r.Session, r.OwnerID, r.PanelSelected)
 		if err := nodeChanged(res, err, ErrNodeUpgradeConflict); err != nil {
 			return err
 		}
-	}
-	if err := insertReleaseChildren(ctx, tx, r, children, deadline); err != nil {
-		return err
-	}
-	return tx.Commit()
+		for _, node := range nodes {
+			res, err := tx.ExecContext(ctx, `INSERT INTO panel_release_nodes (node_id,release_id) SELECT n.id,? FROM panel_nodes n
+ WHERE n.id=? AND n.maintenance=0 AND NOT EXISTS(SELECT 1 FROM panel_node_upgrade_targets t WHERE t.node_id=n.id AND `+activeNodeUpgrade+`) ON CONFLICT DO NOTHING`, r.ID, node)
+			if err := nodeChanged(res, err, ErrNodeUpgradeConflict); err != nil {
+				return err
+			}
+		}
+		if err := insertReleaseChildren(ctx, tx, r, children, deadline); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
-func insertReleaseChildren(ctx context.Context, tx *sql.Tx, r ReleaseUpgrade, children []ReleaseChild, deadline time.Time) error {
+func insertReleaseChildren(ctx context.Context, tx paneldb.Tx, r ReleaseUpgrade, children []ReleaseChild, deadline time.Time) error {
 	for _, child := range children {
 		b, id := child.Batch, child.NodeID
 		b.ReleaseID, b.OwnerID = r.ID, r.OwnerID
@@ -125,46 +123,43 @@ func insertReleaseChildren(ctx context.Context, tx *sql.Tx, r ReleaseUpgrade, ch
 // AdvanceReleaseUpgrade 在短写事务内切换阶段，重复对账不会创建第二个子任务。
 // 已失败、已成功的子回执不可写回活动状态；上层只按这些回执做阶段判定。
 func (s *Store) AdvanceReleaseUpgrade(ctx context.Context, r ReleaseUpgrade, next, message string, children []ReleaseChild, deadline time.Time, panel *PanelUpgrade) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	query := `UPDATE panel_release_upgrades SET phase=?,message=? WHERE id=? AND phase=?`
-	args := []any{next, message, r.ID, r.Phase}
-	if panel != nil {
-		query = `UPDATE panel_release_upgrades SET phase=?,message=?,panel_child_id=? WHERE id=? AND phase=?`
-		args = []any{next, message, panel.ID, r.ID, r.Phase}
-	}
-	if next == "files" || next == "panelReady" || next == "panelHandoff" {
-		query += ` AND ` + releaseSessionActive + ` AND NOT EXISTS(SELECT 1 FROM panel_release_children c
+	return s.sql.Write(ctx, "AdvanceReleaseUpgrade", func(tx paneldb.Tx) error {
+		query := `UPDATE panel_release_upgrades SET phase=?,message=? WHERE id=? AND phase=?`
+		args := []any{next, message, r.ID, r.Phase}
+		if panel != nil {
+			query = `UPDATE panel_release_upgrades SET phase=?,message=?,panel_child_id=? WHERE id=? AND phase=?`
+			args = []any{next, message, panel.ID, r.ID, r.Phase}
+		}
+		if next == "files" || next == "panelReady" || next == "panelHandoff" {
+			query += ` AND ` + releaseSessionActive + ` AND NOT EXISTS(SELECT 1 FROM panel_release_children c
  JOIN panel_node_upgrade_targets t ON t.batch_id=c.batch_id WHERE c.release_id=panel_release_upgrades.id AND t.status NOT IN ('updated','alreadyCurrent'))`
-		args = append(args, r.Session, r.OwnerID)
-	}
-	res, err := tx.ExecContext(ctx, query, args...)
-	if err := nodeChanged(res, err, ErrNodeUpgradeConflict); err != nil {
-		return err
-	}
-	if panel != nil {
-		res, err := tx.ExecContext(ctx, `INSERT INTO panel_upgrades (`+panelUpgradeColumns+`)
- VALUES (?, ?, ?, 'pending', ?, ?, ?) ON CONFLICT DO NOTHING`, panel.ID, panel.ArchiveSHA256, panel.Version, panel.OwnerID, panel.SubmittedAtNS, panel.Username)
+			args = append(args, r.Session, r.OwnerID)
+		}
+		res, err := tx.ExecContext(ctx, query, args...)
 		if err := nodeChanged(res, err, ErrNodeUpgradeConflict); err != nil {
 			return err
 		}
-	}
-	if err := insertReleaseChildren(ctx, tx, r, children, deadline); err != nil {
-		return err
-	}
-	if next == "failed" || next == "succeeded" {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM panel_release_nodes WHERE release_id=?`, r.ID); err != nil {
+		if panel != nil {
+			res, err := tx.ExecContext(ctx, `INSERT INTO panel_upgrades (`+panelUpgradeColumns+`)
+ VALUES (?, ?, ?, 'pending', ?, ?, ?) ON CONFLICT DO NOTHING`, panel.ID, panel.ArchiveSHA256, panel.Version, panel.OwnerID, panel.SubmittedAtNS, panel.Username)
+			if err := nodeChanged(res, err, ErrNodeUpgradeConflict); err != nil {
+				return err
+			}
+		}
+		if err := insertReleaseChildren(ctx, tx, r, children, deadline); err != nil {
 			return err
 		}
-	}
-	return tx.Commit()
+		if next == "failed" || next == "succeeded" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM panel_release_nodes WHERE release_id=?`, r.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) MarkReleaseUpgradeSynced(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_release_upgrades SET synced=1 WHERE id=? AND phase IN ('succeeded','failed')`, id)
+	_, err := s.sql.Exec(ctx, "MarkReleaseUpgradeSynced", `UPDATE panel_release_upgrades SET synced=1 WHERE id=? AND phase IN ('succeeded','failed')`, id)
 	return err
 }
 
@@ -183,10 +178,4 @@ func (s *Store) ReleaseArchiveNeeded(ctx context.Context, id string) (bool, erro
 
 func (s *Store) ReleaseChildren(ctx context.Context, id string) ([]NodeUpgradeRow, error) {
 	return s.nodeUpgradeRows(ctx, `rc.release_id=? ORDER BY b.id`, id)
-}
-
-func (s *Store) IsReleasePanelChild(ctx context.Context, id string) (bool, error) {
-	var child bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_release_upgrades WHERE panel_child_id=?)`, id).Scan(&child)
-	return child, err
 }

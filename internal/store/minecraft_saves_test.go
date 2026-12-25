@@ -173,7 +173,7 @@ func TestSaveBeginImportTaskRechecksAuthorization(t *testing.T) {
 			t.Fatal(e)
 		}
 		e := s.BeginSaveTask(ctx, o, now)
-		if _, u := s.db.ExecContext(ctx, `UPDATE mc_save_ops SET status='failed', phase='failed' WHERE id=?`, id); u != nil {
+		if _, u := s.sql.Exec(ctx, "TestFixture", `UPDATE mc_save_ops SET status='failed', phase='failed' WHERE id=?`, id); u != nil {
 			t.Fatal(u)
 		}
 		return e
@@ -196,40 +196,40 @@ func TestSaveBeginImportTaskRechecksAuthorization(t *testing.T) {
 		t.Fatalf("会话不存在必须拒绝派发：%v", e)
 	}
 	// 有效会话可派发。
-	if _, e := s.db.ExecContext(ctx, `INSERT INTO sessions(id,token_hash,user_id,expires_at,revoked,created_at) VALUES('sess-live', x'0011', 1, ?, 0, 0)`, deadline); e != nil {
+	if _, e := s.sql.Exec(ctx, "TestFixture", `INSERT INTO sessions(id,token_hash,user_id,expires_at,revoked,created_at) VALUES('sess-live', x'0011', 1, ?, 0, 0)`, deadline); e != nil {
 		t.Fatal(e)
 	}
 	if e := run("live-session", func(o SaveOp) SaveOp { o.Session = "sess-live"; return o }); e != nil {
 		t.Fatalf("有效会话必须可派发：%v", e)
 	}
 	// 会话被撤销（登出）。
-	if _, e := s.db.ExecContext(ctx, `UPDATE sessions SET revoked=1 WHERE id='sess-live'`); e != nil {
+	if _, e := s.sql.Exec(ctx, "TestFixture", `UPDATE sessions SET revoked=1 WHERE id='sess-live'`); e != nil {
 		t.Fatal(e)
 	}
 	if e := run("revoked-session", func(o SaveOp) SaveOp { o.Session = "sess-live"; return o }); !errors.Is(e, ErrSaveAuthorization) {
 		t.Fatalf("会话撤销后必须拒绝派发：%v", e)
 	}
 	// API Key 撤销同样拒绝。
-	if _, e := s.db.ExecContext(ctx, `INSERT INTO api_keys(id,user_id,name,key_hash,revoked,created_at) VALUES('key-1', 1, 'mcp', x'0022', 0, 0)`); e != nil {
+	if _, e := s.sql.Exec(ctx, "TestFixture", `INSERT INTO api_keys(id,user_id,name,key_hash,revoked,created_at) VALUES('key-1', 1, 'mcp', x'0022', 0, 0)`); e != nil {
 		t.Fatal(e)
 	}
 	if e := run("live-key", func(o SaveOp) SaveOp { o.Session = "key:key-1"; return o }); e != nil {
 		t.Fatalf("有效 API Key 必须可派发：%v", e)
 	}
-	if _, e := s.db.ExecContext(ctx, `UPDATE api_keys SET revoked=1 WHERE id='key-1'`); e != nil {
+	if _, e := s.sql.Exec(ctx, "TestFixture", `UPDATE api_keys SET revoked=1 WHERE id='key-1'`); e != nil {
 		t.Fatal(e)
 	}
 	if e := run("revoked-key", func(o SaveOp) SaveOp { o.Session = "key:key-1"; return o }); !errors.Is(e, ErrSaveAuthorization) {
 		t.Fatalf("API Key 撤销后必须拒绝派发：%v", e)
 	}
 	// 角色变化。
-	if _, e := s.db.ExecContext(ctx, `UPDATE users SET role='admin' WHERE id=1`); e != nil {
+	if _, e := s.sql.Exec(ctx, "TestFixture", `UPDATE users SET role='admin' WHERE id=1`); e != nil {
 		t.Fatal(e)
 	}
 	if e := run("role-changed", nil); !errors.Is(e, ErrSaveAuthorization) {
 		t.Fatalf("发起人角色变化必须拒绝派发：%v", e)
 	}
-	if _, e := s.db.ExecContext(ctx, `UPDATE users SET role='user' WHERE id=1`); e != nil {
+	if _, e := s.sql.Exec(ctx, "TestFixture", `UPDATE users SET role='user' WHERE id=1`); e != nil {
 		t.Fatal(e)
 	}
 	// 撤销实例授权（移出成员）。

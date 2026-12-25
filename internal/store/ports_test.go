@@ -37,7 +37,7 @@ func TestNodePortSchemaMigrationRetainsOldInstanceBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if _, err := old.db.ExecContext(ctx, `DROP TABLE panel_docker_port_bindings; DROP TABLE panel_port_claims; DROP TABLE panel_node_port_pools`); err != nil {
+	if _, err := old.sql.Exec(ctx, "TestFixture", `DROP TABLE panel_docker_port_bindings; DROP TABLE panel_port_claims; DROP TABLE panel_node_port_pools`); err != nil {
 		t.Fatal(err)
 	}
 	if err := old.AddNode(ctx, Node{ID: "legacy", Name: "旧节点"}, time.Now()); err != nil {

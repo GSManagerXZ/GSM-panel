@@ -135,6 +135,8 @@ func run() error {
 		}
 	}()
 	logger := newLogger(logs)
+	// SQLite 数据库层的慢写和 WAL 回退诊断使用同一运行日志。
+	slog.SetDefault(logger)
 	if err := servePanel(cfg, logs, logger); err != nil {
 		logger.Error("面板无法继续运行", "error", err)
 		return err

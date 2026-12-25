@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const nodeSchema = `
@@ -97,103 +99,89 @@ func (s *Store) AddNode(ctx context.Context, n Node, seen time.Time) error {
 
 // verifiedLocal 仅由已通过身份核对的本机安装路径传入。
 func (s *Store) RegisterNode(ctx context.Context, n Node, seen time.Time, verifiedLocal bool) (switchedToMulti bool, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	r, err := tx.ExecContext(ctx, `INSERT INTO panel_nodes(id,name,endpoint,token,fingerprint,last_seen_ns) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, n.ID, n.Name, n.Endpoint, n.Token, n.Fingerprint, seen.UnixNano())
-	if err := nodeChanged(r, err, ErrNodeExists); err != nil {
-		return false, err
-	}
-	if verifiedLocal {
-		if _, err := tx.ExecContext(ctx, `UPDATE panel_node_mode SET local_node_id=? WHERE id=1`, n.ID); err != nil {
-			return false, err
+	err = s.sql.Write(ctx, "RegisterNode", func(tx paneldb.Tx) error {
+		r, err := tx.ExecContext(ctx, `INSERT INTO panel_nodes(id,name,endpoint,token,fingerprint,last_seen_ns) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, n.ID, n.Name, n.Endpoint, n.Token, n.Fingerprint, seen.UnixNano())
+		if err := nodeChanged(r, err, ErrNodeExists); err != nil {
+			return err
 		}
-	}
-	r, err = tx.ExecContext(ctx, `UPDATE panel_node_mode SET multi=1 WHERE id=1 AND multi=0 AND (SELECT COUNT(*) FROM panel_nodes)>1`)
+		if verifiedLocal {
+			if _, err := tx.ExecContext(ctx, `UPDATE panel_node_mode SET local_node_id=? WHERE id=1`, n.ID); err != nil {
+				return err
+			}
+		}
+		r, err = tx.ExecContext(ctx, `UPDATE panel_node_mode SET multi=1 WHERE id=1 AND multi=0 AND (SELECT COUNT(*) FROM panel_nodes)>1`)
+		if err != nil {
+			return err
+		}
+		changed, err := r.RowsAffected()
+		if err != nil {
+			return err
+		}
+		switchedToMulti = changed > 0
+		return nil
+	})
 	if err != nil {
 		return false, err
 	}
-	changed, err := r.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	return changed > 0, nil
+	return switchedToMulti, nil
 }
 
 func (s *Store) UpdateNode(ctx context.Context, n Node) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	return s.sql.Write(ctx, "UpdateNode", func(tx paneldb.Tx) error {
+		r, err := tx.ExecContext(ctx, `UPDATE panel_nodes SET name=?,endpoint=?,token=?,fingerprint=? WHERE id=?`, n.Name, n.Endpoint, n.Token, n.Fingerprint, n.ID)
+		if err := nodeChanged(r, err, ErrNodeNotFound); err != nil {
+			return err
+		}
+		if n.SteamCMDDirectory == "" {
+			_, err = tx.ExecContext(ctx, `DELETE FROM panel_node_steamcmd WHERE node_id=?`, n.ID)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO panel_node_steamcmd(node_id,directory) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET directory=excluded.directory`, n.ID, n.SteamCMDDirectory)
+		}
 		return err
-	}
-	defer tx.Rollback()
-	r, err := tx.ExecContext(ctx, `UPDATE panel_nodes SET name=?,endpoint=?,token=?,fingerprint=? WHERE id=?`, n.Name, n.Endpoint, n.Token, n.Fingerprint, n.ID)
-	if err := nodeChanged(r, err, ErrNodeNotFound); err != nil {
-		return err
-	}
-	if n.SteamCMDDirectory == "" {
-		_, err = tx.ExecContext(ctx, `DELETE FROM panel_node_steamcmd WHERE node_id=?`, n.ID)
-	} else {
-		_, err = tx.ExecContext(ctx, `INSERT INTO panel_node_steamcmd(node_id,directory) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET directory=excluded.directory`, n.ID, n.SteamCMDDirectory)
-	}
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
 func (s *Store) SetNodeMaintenance(ctx context.Context, id string, maintenance bool) error {
-	r, err := s.db.ExecContext(ctx, `UPDATE panel_nodes SET maintenance=? WHERE id=?`, maintenance, id)
+	r, err := s.sql.Exec(ctx, "SetNodeMaintenance", `UPDATE panel_nodes SET maintenance=? WHERE id=?`, maintenance, id)
 	return nodeChanged(r, err, ErrNodeNotFound)
 }
 
 func (s *Store) ObserveNode(ctx context.Context, id string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_nodes SET last_seen_ns=? WHERE id=?`, at.UnixNano(), id)
+	_, err := s.sql.Exec(ctx, "ObserveNode", `UPDATE panel_nodes SET last_seen_ns=? WHERE id=?`, at.UnixNano(), id)
 	return err
 }
 
 func (s *Store) RemoveNode(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	// 仅解除本地管理。保留原操作及任务编号，不将停止跟踪当作远端已结束。
-	const detached = "节点已从本面板移除，停止跟踪；未核实远端结果"
-	if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
+	return s.sql.Write(ctx, "RemoveNode", func(tx paneldb.Tx) error {
+		// 仅解除本地管理。保留原操作及任务编号，不将停止跟踪当作远端已结束。
+		const detached = "节点已从本面板移除，停止跟踪；未核实远端结果"
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
  data=CASE WHEN json_valid(CAST(data AS TEXT)) THEN CAST(json_set(CAST(data AS TEXT), '$.status', 'failed', '$.message', ?, '$.updatedAt', ?) AS BLOB) ELSE data END
  WHERE node_id=? AND status NOT IN ('completed','failed')`, detached, time.Now().UTC().Format(time.RFC3339Nano), id); err != nil {
-		return err
-	}
-	// 本次解除登记只记 removeNode，不以原升级发起人的身份记录远端结果。
-	if _, err := tx.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET
+			return err
+		}
+		// 本次解除登记只记 removeNode，不以原升级发起人的身份记录远端结果。
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET
  status=CASE WHEN apply_key='' THEN 'notSubmitted' ELSE 'failed' END,
  message=CASE WHEN apply_key='' THEN '节点已从本面板移除，未提交应用' ELSE ? END,
  revision=revision+1, terminal_audited=1 WHERE node_id=? AND `+activeNodeUpgrade, detached, id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE node_id=?`, id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE panel_docker_port_bindings SET instance_id='' WHERE node_id=?`, id); err != nil {
-		return err
-	}
-	if err := detachInstanceSchedules(ctx, tx, true, id, time.Now()); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM panel_instances WHERE node_id=?`, id); err != nil {
-		return err
-	}
-	r, err := tx.ExecContext(ctx, `DELETE FROM panel_nodes WHERE id=?`, id)
-	if err := nodeChanged(r, err, ErrNodeNotFound); err != nil {
-		return err
-	}
-	return tx.Commit()
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE node_id=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_docker_port_bindings SET instance_id='' WHERE node_id=?`, id); err != nil {
+			return err
+		}
+		if err := detachInstanceSchedules(ctx, tx, true, id, time.Now()); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM panel_instances WHERE node_id=?`, id); err != nil {
+			return err
+		}
+		r, err := tx.ExecContext(ctx, `DELETE FROM panel_nodes WHERE id=?`, id)
+		return nodeChanged(r, err, ErrNodeNotFound)
+	})
 }
 
 func nodeChanged(r sql.Result, err, missing error) error {

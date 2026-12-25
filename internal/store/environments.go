@@ -2,9 +2,10 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const environmentSchema = `
@@ -53,19 +54,19 @@ func (s *Store) OwnedCurrentEnvironmentOperation(ctx context.Context, nodeID, id
 
 func (s *Store) ClaimEnvironment(ctx context.Context, op EnvironmentOperation, next time.Time) error {
 	// 检查当前登记及写入唯一占用在同一个 SQLite 写语句完成。
-	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_environment_ops(id,node_id,registration,target,owner_id,next_ns,data)
+	r, err := s.sql.Exec(ctx, "ClaimEnvironment", `INSERT INTO panel_environment_ops(id,node_id,registration,target,owner_id,next_ns,data)
  SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM panel_node_registrations WHERE node_id=? AND registration=?)
  ON CONFLICT DO NOTHING`, op.ID, op.NodeID, op.Registration, op.Target, op.OwnerID, next.UnixNano(), op.Data, op.NodeID, op.Registration)
 	return nodeChanged(r, err, ErrEnvironmentClaim)
 }
 
 func (s *Store) UpdateEnvironment(ctx context.Context, op EnvironmentOperation, next time.Time) error {
-	r, err := s.db.ExecContext(ctx, `UPDATE panel_environment_ops SET data=?,terminal=?,next_ns=?,revision=revision+1,mirrored=0 WHERE id=? AND revision=? AND terminal=0`, op.Data, op.Terminal, next.UnixNano(), op.ID, op.Revision)
+	r, err := s.sql.Exec(ctx, "UpdateEnvironment", `UPDATE panel_environment_ops SET data=?,terminal=?,next_ns=?,revision=revision+1,mirrored=0 WHERE id=? AND revision=? AND terminal=0`, op.Data, op.Terminal, next.UnixNano(), op.ID, op.Revision)
 	return nodeChanged(r, err, ErrEnvironmentClaim)
 }
 
 func (s *Store) SyncEnvironmentTask(ctx context.Context, op EnvironmentOperation, update ExternalTaskUpdate) error {
-	_, err := s.syncExternalTask(ctx, update, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTask(ctx, update, func(tx paneldb.Tx) error {
 		var revision int64
 		if err := tx.QueryRowContext(ctx, `SELECT revision FROM panel_environment_ops WHERE id=?`, op.ID).Scan(&revision); err != nil {
 			return err
@@ -79,7 +80,7 @@ func (s *Store) SyncEnvironmentTask(ctx context.Context, op EnvironmentOperation
 }
 
 func (s *Store) MarkEnvironmentMirrored(ctx context.Context, op EnvironmentOperation, next time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_environment_ops SET mirrored=1,next_ns=? WHERE id=? AND revision=?`, next.UnixNano(), op.ID, op.Revision)
+	_, err := s.sql.Exec(ctx, "MarkEnvironmentMirrored", `UPDATE panel_environment_ops SET mirrored=1,next_ns=? WHERE id=? AND revision=?`, next.UnixNano(), op.ID, op.Revision)
 	return err
 }
 

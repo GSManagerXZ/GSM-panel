@@ -76,7 +76,7 @@ func TestPanelNodeModeLegacyMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if _, err := old.db.ExecContext(ctx, `DROP TABLE panel_node_mode;
+	if _, err := old.sql.Exec(ctx, "TestFixture", `DROP TABLE panel_node_mode;
  INSERT INTO panel_nodes(id,name,endpoint,token) VALUES ('a','本机节点','',''),('b','另一个节点','','')`); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestMultiNodeAdminBootstrapRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.db.Exec(`CREATE TRIGGER reject_pin BEFORE UPDATE OF multi ON panel_node_mode
+	if _, err := db.sql.Exec(t.Context(), "TestFixture", `CREATE TRIGGER reject_pin BEFORE UPDATE OF multi ON panel_node_mode
  BEGIN SELECT RAISE(ABORT, 'fixture'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestMultiNodeAdminBootstrapConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	gate, err := first.db.BeginTx(ctx, nil)
+	gate, err := testWritePool(t, first).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestPanelNodeModeConcurrentEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 两个调用在不同连接争用同一写锁，最终状态必须等价于任一串行顺序。
-	gate, err := a.db.BeginTx(ctx, nil)
+	gate, err := testWritePool(t, a).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

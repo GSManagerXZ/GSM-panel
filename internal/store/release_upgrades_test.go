@@ -99,7 +99,7 @@ func TestReleaseUpgradeOccupancyAcrossConnections(t *testing.T) {
 	if err := b.InsertNodeUpgrade(ctx, old.Batch, []string{node}, nil, nil, now.Add(time.Minute)); !errors.Is(err, ErrNodeUpgradeConflict) {
 		t.Fatal("子项成功后到面板交接前仍须占用同一节点", err)
 	}
-	if _, err := a.db.Exec(`CREATE TRIGGER test_release_task_failure BEFORE INSERT ON panel_tasks BEGIN SELECT RAISE(ABORT,'测试任务卡写入失败'); END`); err != nil {
+	if _, err := a.sql.Exec(ctx, "TestFixture", `CREATE TRIGGER test_release_task_failure BEFORE INSERT ON panel_tasks BEGIN SELECT RAISE(ABORT,'测试任务卡写入失败'); END`); err != nil {
 		t.Fatal(err)
 	}
 	mirror := ExternalTaskUpdate{ExternalKey: "release-upgrade:" + r.ID, OwnerID: owner.ID, TaskType: "release-upgrade.apply", Title: "完整发行包升级", Status: "running", Progress: 20}
@@ -109,7 +109,7 @@ func TestReleaseUpgradeOccupancyAcrossConnections(t *testing.T) {
 	if err := b.AdvanceReleaseUpgrade(ctx, r, "panelReady", "原回执已核对", nil, time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.db.Exec(`DROP TRIGGER test_release_task_failure`); err != nil {
+	if _, err := a.sql.Exec(ctx, "TestFixture", `DROP TRIGGER test_release_task_failure`); err != nil {
 		t.Fatal(err)
 	}
 	firstCard, err := a.SyncExternalTask(ctx, mirror)
@@ -167,7 +167,7 @@ func TestReleaseSessionRevocationBlocksDispatch(t *testing.T) {
 	if err := s.InsertReleaseUpgrade(ctx, r, []string{"node"}, []ReleaseChild{{Batch: b, NodeID: "node"}}, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE sessions SET revoked=1 WHERE id=?`, session); err != nil {
+	if _, err := s.sql.Exec(ctx, "TestFixture", `UPDATE sessions SET revoked=1 WHERE id=?`, session); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := s.ReleaseChildren(ctx, r.ID)

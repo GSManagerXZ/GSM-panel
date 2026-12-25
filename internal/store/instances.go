@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 // 实例定义由节点保存。面板记录跨重启需要的身份、分配、目录归属和原操作回执。
@@ -63,7 +65,7 @@ DROP TRIGGER IF EXISTS panel_node_pending_instance;
 const instanceIdentityUpsert = ` ON CONFLICT(id) DO UPDATE SET remote_id=excluded.remote_id,data=excluded.data WHERE node_id=excluded.node_id AND provider=excluded.provider AND (remote_id='' OR remote_id=excluded.remote_id)`
 
 func (s *Store) SaveInstance(ctx context.Context, id, node, provider, remote string, data []byte) error {
-	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?)`+instanceIdentityUpsert, id, node, provider, remote, data)
+	r, err := s.sql.Exec(ctx, "SaveInstance", `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?)`+instanceIdentityUpsert, id, node, provider, remote, data)
 	return nodeChanged(r, err, errors.New("已记录的实例身份不匹配，拒绝更换目标"))
 }
 
@@ -72,7 +74,7 @@ func (s *Store) SaveInstance(ctx context.Context, id, node, provider, remote str
 // 避免读取节点快照期间并发安装刚记下的版本被覆盖或回退。
 func (s *Store) UpdateInstance(ctx context.Context, id, node, provider, remote string, data []byte) error {
 	const remembered = `json_extract(CAST(data AS TEXT),'$.minecraftModVersion')`
-	r, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CASE
+	r, err := s.sql.Exec(ctx, "UpdateInstance", `UPDATE panel_instances SET data=CASE
  WHEN NOT json_valid(CAST(data AS TEXT)) OR `+remembered+` IS NULL THEN ?
  ELSE CAST(json_set(CAST(? AS TEXT),'$.minecraftModVersion',`+remembered+`) AS BLOB) END
  WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, data, data, id, node, provider, remote)
@@ -80,7 +82,7 @@ func (s *Store) UpdateInstance(ctx context.Context, id, node, provider, remote s
 }
 
 func (s *Store) PublishInstance(ctx context.Context, operation, id, node, provider, remote string, data []byte) error {
-	r, err := s.db.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
+	r, err := s.sql.Exec(ctx, "PublishInstance", `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
  SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, id, node, provider, remote, data, operation, node, id)
 	return nodeChanged(r, err, sql.ErrNoRows)
 }
@@ -91,27 +93,24 @@ func (s *Store) PublishInstance(ctx context.Context, operation, id, node, provid
 // 并发修改的成员分配与到期配置，仅等待调用方补写操作步骤确认；未发布时才在同一事务内插入。
 // 步骤 3 仍按操作里保留的原始版本与新实例当前版本比对，识别发布后的并发修改。
 func (s *Store) PublishInstanceOperation(ctx context.Context, operation, ownerInstance, id, node, provider, remote string, data []byte, library *CloneSaveLibrary) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var published bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?)`, id, node, provider, remote).Scan(&published); err != nil {
-		return err
-	}
-	if published {
-		return tx.Commit()
-	}
-	r, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
+	return s.sql.Write(ctx, "PublishInstanceOperation", func(tx paneldb.Tx) error {
+		var published bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?)`, id, node, provider, remote).Scan(&published); err != nil {
+			return err
+		}
+		if published {
+			return nil
+		}
+		r, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
  SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, id, node, provider, remote, data, operation, node, ownerInstance)
-	if err = nodeChanged(r, err, sql.ErrNoRows); err != nil {
-		return err
-	}
-	if err := library.publish(ctx, tx, ownerInstance, id); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if err = nodeChanged(r, err, sql.ErrNoRows); err != nil {
+			return err
+		}
+		if err := library.publish(ctx, tx, ownerInstance, id); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 func (s *Store) Instance(ctx context.Context, id string) (b []byte, err error) {
@@ -122,7 +121,7 @@ func (s *Store) Instance(ctx context.Context, id string) (b []byte, err error) {
 // RememberMinecraftModVersion 只记录实例最近一次安装所选的 Minecraft 版本；
 // 不改写实例策略版本，也不覆盖并发写入的其他实例字段。
 func (s *Store) RememberMinecraftModVersion(ctx context.Context, id, version string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.minecraftModVersion',?) AS BLOB)
+	_, err := s.sql.Exec(ctx, "RememberMinecraftModVersion", `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.minecraftModVersion',?) AS BLOB)
  WHERE id=? AND COALESCE(json_extract(CAST(data AS TEXT),'$.minecraftModVersion'),'')<>?`, version, id, version)
 	return err
 }
@@ -152,9 +151,9 @@ func (s *Store) WriteInstanceOperation(ctx context.Context, id, node, instance, 
 	var r sql.Result
 	var err error
 	if insert {
-		r, err = s.db.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_nodes WHERE id=?)`, id, node, instance, status, data, node)
+		r, err = s.sql.Exec(ctx, "WriteInstanceOperation", `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_nodes WHERE id=?)`, id, node, instance, status, data, node)
 	} else {
-		r, err = s.db.ExecContext(ctx, `UPDATE panel_instance_operations SET status=?,data=?,instance_id=? WHERE id=? AND node_id=? AND (instance_id='' OR instance_id=?) AND status NOT IN ('completed','failed')`, status, data, instance, id, node, instance)
+		r, err = s.sql.Exec(ctx, "WriteInstanceOperation", `UPDATE panel_instance_operations SET status=?,data=?,instance_id=? WHERE id=? AND node_id=? AND (instance_id='' OR instance_id=?) AND status NOT IN ('completed','failed')`, status, data, instance, id, node, instance)
 	}
 	return nodeChanged(r, err, sql.ErrNoRows)
 }
@@ -164,7 +163,7 @@ func (s *Store) SetInstanceDeleting(ctx context.Context, id, node, instance stri
 	if deleting {
 		flag = "true"
 	}
-	r, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.deleting',json(?)) AS BLOB)
+	r, err := s.sql.Exec(ctx, "SetInstanceDeleting", `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.deleting',json(?)) AS BLOB)
  WHERE id=? AND node_id=? AND EXISTS(SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`, flag, instance, node, id, node, instance)
 	return nodeChanged(r, err, sql.ErrNoRows)
 }
@@ -193,7 +192,7 @@ func (s *Store) InstanceBase(ctx context.Context, node string) (path string, err
 	return
 }
 func (s *Store) SetInstanceBase(ctx context.Context, node, path string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO panel_instance_bases(node_id,path) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET path=excluded.path`, node, path)
+	_, err := s.sql.Exec(ctx, "SetInstanceBase", `INSERT INTO panel_instance_bases(node_id,path) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET path=excluded.path`, node, path)
 	return err
 }
 

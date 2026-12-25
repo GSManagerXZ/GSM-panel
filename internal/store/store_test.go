@@ -12,6 +12,21 @@ import (
 	"time"
 )
 
+// testWritePool 模拟另一个进程持有数据库写锁，不占用面板内部队列。
+func testWritePool(t *testing.T, s *Store) *sql.DB {
+	t.Helper()
+	var path string
+	if err := s.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
 func TestAdminSessionAndAPIKeyLifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.sqlite")
 	store, err := Open(path)
@@ -103,7 +118,7 @@ func TestSessionDatabaseFailureIsNotReportedAsExpired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec("DROP TABLE sessions"); err != nil {
+	if _, err := store.sql.Exec(t.Context(), "TestFixture", "DROP TABLE sessions"); err != nil {
 		t.Fatal(err)
 	}
 	_, err = store.Session(token)

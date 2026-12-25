@@ -43,7 +43,7 @@ func NodeResourceWindow(now time.Time) (from, to time.Time) {
 
 func (s *Store) SaveNodeResourceMinute(ctx context.Context, id, registration string, p NodeResourcePoint) error {
 	// 不持锁等待节点：即便另一个数据库连接此刻删除并重登同 ID，旧采样也不会写入。
-	_, err := s.db.ExecContext(ctx, `INSERT INTO panel_node_resource_minutes(node_id,minute,cpu,memory,received,sent,disk_read,disk_written)
+	_, err := s.sql.Exec(ctx, "SaveNodeResourceMinute", `INSERT INTO panel_node_resource_minutes(node_id,minute,cpu,memory,received,sent,disk_read,disk_written)
  SELECT node_id,?,?,?,?,?,?,? FROM panel_node_registrations WHERE node_id=? AND registration=?
  AND EXISTS(SELECT 1 FROM panel_nodes WHERE id=? AND maintenance=0)
  ON CONFLICT(node_id,minute) DO NOTHING`, p.At.Unix(), p.CPUUsagePercent, p.MemoryUsagePercent, p.ReceiveBytesPerSecond, p.SendBytesPerSecond, p.ReadBytesPerSecond, p.WriteBytesPerSecond, id, registration, id)
@@ -72,6 +72,6 @@ func (s *Store) NodeResourceMinutes(ctx context.Context, id, registration string
 }
 
 func (s *Store) PruneNodeResourceMinutes(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM panel_node_resource_minutes WHERE minute<?`, before.Unix())
+	_, err := s.sql.Exec(ctx, "PruneNodeResourceMinutes", `DELETE FROM panel_node_resource_minutes WHERE minute<?`, before.Unix())
 	return err
 }

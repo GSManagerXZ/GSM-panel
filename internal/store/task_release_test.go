@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 func TestReleaseTaskConcurrentProjectionCannotReopenDeletion(t *testing.T) {
@@ -37,7 +39,7 @@ func TestReleaseTaskConcurrentProjectionCannotReopenDeletion(t *testing.T) {
 	if err := a.WriteInstanceOperation(ctx, "op", "offline", "game", "needsReview", old, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.db.ExecContext(ctx, `INSERT INTO panel_port_claims(node_id,port,instance_id,instance_name,remote_id,provider,operation_id,status,protocols,purpose,pending_operation,pending_protocols) VALUES
+	if _, err := a.sql.Exec(ctx, "TestFixture", `INSERT INTO panel_port_claims(node_id,port,instance_id,instance_name,remote_id,provider,operation_id,status,protocols,purpose,pending_operation,pending_protocols) VALUES
  ('offline',10001,'game','game','remote','docker','op','needsReview',1,'game','',0),
  ('offline',10002,'game','game','remote','docker','old','assigned',1,'game','op',2),
  ('offline',10003,'other','other','other','docker','unrelated','reserved',1,'game','',0)`); err != nil {
@@ -52,7 +54,7 @@ func TestReleaseTaskConcurrentProjectionCannotReopenDeletion(t *testing.T) {
 	defer stop()
 	inside, resume, synced := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
-		_, err := b.syncExternalTask(ctx, u, func(*sql.Tx) error { close(inside); <-resume; return nil })
+		_, err := b.syncExternalTask(ctx, u, func(paneldb.Tx) error { close(inside); <-resume; return nil })
 		synced <- err
 	}()
 	select {
@@ -145,7 +147,7 @@ func TestReleaseTaskByOriginalOperationWithoutTaskCard(t *testing.T) {
  ('p1','a','other','running','{"PowerBatchID":"power","status":"running"}'),
  ('p2','b','third','completed','{"PowerBatchID":"power","status":"completed"}');
  INSERT INTO panel_instance_power_batches(id,settled,data) VALUES ('power',0,'{"Entries":[{"OperationID":"p1"},{"OperationID":"p2"}]}');`
-	if _, err := s.db.ExecContext(ctx, setup); err != nil {
+	if _, err := s.sql.Exec(ctx, "TestFixture", setup); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := s.ReleaseTask(ctx, 0, "release-upgrade:updater"); !errors.Is(err, ErrTaskReleaseUnsupported) {
@@ -194,10 +196,10 @@ func TestTaskReleaseViewRebuiltOnUpgradeAndClearsDeletingFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟旧版本库：候选视图不含 instance-delete-batch 分支。
-	if _, err := seed.db.Exec(`DROP VIEW panel_task_release_candidates`); err != nil {
+	if _, err := seed.sql.Exec(ctx, "TestFixture", `DROP VIEW panel_task_release_candidates`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := seed.db.Exec(`CREATE VIEW panel_task_release_candidates AS
+	if _, err := seed.sql.Exec(ctx, "TestFixture", `CREATE VIEW panel_task_release_candidates AS
  SELECT 'environment:'||id AS external_key FROM panel_environment_ops WHERE terminal=0
  UNION ALL SELECT 'instance-op:'||id FROM panel_instance_operations WHERE status NOT IN ('completed','failed')`); err != nil {
 		t.Fatal(err)
@@ -238,7 +240,7 @@ func TestTaskReleaseViewRebuiltOnUpgradeAndClearsDeletingFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟实例列表刷新把小写 deleting:true 整行写回为大写 Deleting:true。
-	if _, err := s.db.ExecContext(ctx, `UPDATE panel_instances SET data=CAST('{"ID":"inst-1","NodeID":"node","Deleting":true}' AS BLOB) WHERE id='inst-1'`); err != nil {
+	if _, err := s.sql.Exec(ctx, "TestFixture", `UPDATE panel_instances SET data=CAST('{"ID":"inst-1","NodeID":"node","Deleting":true}' AS BLOB) WHERE id='inst-1'`); err != nil {
 		t.Fatal(err)
 	}
 	card, err := s.SyncExternalTask(ctx, ExternalTaskUpdate{ExternalKey: "instance-delete-batch:" + batchID, OwnerID: owner, TaskType: "instance.delete.batch", Status: "running"})

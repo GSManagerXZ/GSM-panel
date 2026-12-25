@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const tunnelSchema = `
@@ -44,7 +46,7 @@ type TunnelBinding struct {
 
 // RememberTunnelHost 只保存管理员提交并由节点配置回执绑定的主机，不保存上游凭据。
 func (s *Store) RememberTunnelHost(ctx context.Context, n Node, provider, target, revision, host string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO tunnel_public_targets (node_id,registration,provider_id,target_id,revision,host) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`, n.ID, n.Registration, provider, target, revision, host)
+	_, err := s.sql.Exec(ctx, "RememberTunnelHost", `INSERT INTO tunnel_public_targets (node_id,registration,provider_id,target_id,revision,host) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`, n.ID, n.Registration, provider, target, revision, host)
 	return err
 }
 
@@ -125,46 +127,49 @@ func (s *Store) HasGuardedTunnels(ctx context.Context, instance string) (bool, e
 
 // BeginTunnelOperation 在取得写锁后一次性登记原编号、节点身份和各行占用；提交以后才可调用节点。
 func (s *Store) BeginTunnelOperation(ctx context.Context, op TunnelOperation, create []TunnelBinding, manage string, enable bool) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	created := false
+	err := s.sql.Write(ctx, "BeginTunnelOperation", func(tx paneldb.Tx) error {
+		var fingerprint, registration string
+		var owner int64
+		err := tx.QueryRowContext(ctx, `SELECT fingerprint,registration,owner_id FROM tunnel_operations WHERE id=?`, op.ID).Scan(&fingerprint, &registration, &owner)
+		if err == nil {
+			if fingerprint != op.Fingerprint || registration != op.Registration || owner != op.OwnerID {
+				return ErrTunnelConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err = tx.QueryRowContext(ctx, `SELECT registration FROM panel_node_registrations WHERE node_id=?`, op.NodeID).Scan(&registration); errors.Is(err, sql.ErrNoRows) || err == nil && registration != op.Registration {
+			return ErrTunnelConflict
+		} else if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO tunnel_operations(id,instance_id,node_id,owner_id,registration,fingerprint,data) VALUES(?,?,?,?,?,?,?)`, op.ID, op.InstanceID, op.NodeID, op.OwnerID, op.Registration, op.Fingerprint, op.Data); err != nil {
+			return err
+		}
+		for _, b := range create {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO tunnel_bindings (`+tunnelBindingColumns+`) VALUES(?,?,?,?,?,1,?)`, b.ID, op.InstanceID, op.NodeID, op.Registration, op.ID, b.Data); err != nil {
+				return err
+			}
+		}
+		if manage != "" {
+			r, err := tx.ExecContext(ctx, `UPDATE tunnel_bindings SET lock_op=?,guarded=(guarded OR ?) WHERE id=? AND instance_id=? AND node_id=? AND registration=? AND lock_op=''`, op.ID, enable, manage, op.InstanceID, op.NodeID, op.Registration)
+			if err != nil {
+				return err
+			}
+			if n, err := r.RowsAffected(); err != nil || n != 1 {
+				return ErrTunnelConflict
+			}
+		}
+		created = true
+		return nil
+	})
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
-	var fingerprint, registration string
-	var owner int64
-	err = tx.QueryRowContext(ctx, `SELECT fingerprint,registration,owner_id FROM tunnel_operations WHERE id=?`, op.ID).Scan(&fingerprint, &registration, &owner)
-	if err == nil {
-		if fingerprint != op.Fingerprint || registration != op.Registration || owner != op.OwnerID {
-			return false, ErrTunnelConflict
-		}
-		return false, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	if err = tx.QueryRowContext(ctx, `SELECT registration FROM panel_node_registrations WHERE node_id=?`, op.NodeID).Scan(&registration); errors.Is(err, sql.ErrNoRows) || err == nil && registration != op.Registration {
-		return false, ErrTunnelConflict
-	} else if err != nil {
-		return false, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO tunnel_operations(id,instance_id,node_id,owner_id,registration,fingerprint,data) VALUES(?,?,?,?,?,?,?)`, op.ID, op.InstanceID, op.NodeID, op.OwnerID, op.Registration, op.Fingerprint, op.Data); err != nil {
-		return false, err
-	}
-	for _, b := range create {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO tunnel_bindings (`+tunnelBindingColumns+`) VALUES(?,?,?,?,?,1,?)`, b.ID, op.InstanceID, op.NodeID, op.Registration, op.ID, b.Data); err != nil {
-			return false, err
-		}
-	}
-	if manage != "" {
-		r, err := tx.ExecContext(ctx, `UPDATE tunnel_bindings SET lock_op=?,guarded=(guarded OR ?) WHERE id=? AND instance_id=? AND node_id=? AND registration=? AND lock_op=''`, op.ID, enable, manage, op.InstanceID, op.NodeID, op.Registration)
-		if err != nil {
-			return false, err
-		}
-		if n, err := r.RowsAffected(); err != nil || n != 1 {
-			return false, ErrTunnelConflict
-		}
-	}
-	return true, tx.Commit()
+	return created, nil
 }
 
 type TunnelBindingChange struct {
@@ -174,28 +179,34 @@ type TunnelBindingChange struct {
 
 // SaveTunnelOperation 防止慢对账覆盖较新的回执；只释放仍归该次操作所有的隧道。
 func (s *Store) SaveTunnelOperation(ctx context.Context, prior TunnelOperation, data []byte, settled bool, changes []TunnelBindingChange) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	r, err := tx.ExecContext(ctx, `UPDATE tunnel_operations SET data=?,settled=? WHERE id=? AND data=? AND settled=0`, data, settled, prior.ID, prior.Data)
-	if err != nil {
-		return false, err
-	}
-	n, err := r.RowsAffected()
-	if err != nil || n != 1 {
-		return false, err
-	}
-	for _, b := range changes {
-		if b.Remove {
-			_, err = tx.ExecContext(ctx, `DELETE FROM tunnel_bindings WHERE id=? AND lock_op=?`, b.ID, prior.ID)
-		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE tunnel_bindings SET guarded=?,lock_op='' WHERE id=? AND lock_op=?`, b.Guarded, b.ID, prior.ID)
-		}
+	saved := false
+	err := s.sql.Write(ctx, "SaveTunnelOperation", func(tx paneldb.Tx) error {
+		r, err := tx.ExecContext(ctx, `UPDATE tunnel_operations SET data=?,settled=? WHERE id=? AND data=? AND settled=0`, data, settled, prior.ID, prior.Data)
 		if err != nil {
-			return false, err
+			return err
 		}
+		n, err := r.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return nil
+		}
+		for _, b := range changes {
+			if b.Remove {
+				_, err = tx.ExecContext(ctx, `DELETE FROM tunnel_bindings WHERE id=? AND lock_op=?`, b.ID, prior.ID)
+			} else {
+				_, err = tx.ExecContext(ctx, `UPDATE tunnel_bindings SET guarded=?,lock_op='' WHERE id=? AND lock_op=?`, b.Guarded, b.ID, prior.ID)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		saved = true
+		return nil
+	})
+	if err != nil {
+		return false, err
 	}
-	return true, tx.Commit()
+	return saved, nil
 }

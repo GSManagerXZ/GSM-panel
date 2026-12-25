@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 var ErrInvalidPanelDownloadLimit = errors.New("面板下载限速须为 0 到 2147483647 的整数（KiB/s），请修改后重试")
@@ -32,21 +34,25 @@ func (s *Store) SetNodeFileTransferSettings(ctx context.Context, id string, enab
 	if limit < 0 || limit > MaxUserFileDownloadLimitKiBps {
 		return "", false, ErrInvalidPanelDownloadLimit
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	updated := false
+	err = s.sql.Write(ctx, "SetNodeFileTransferSettings", func(tx paneldb.Tx) error {
+		n, err := scanNode(tx.QueryRowContext(ctx, `SELECT `+nodeFields+` FROM panel_nodes WHERE id=?`, id))
+		if err != nil {
+			return err
+		}
+		name = n.Name
+		if n.fileProxyOverride.Valid && n.fileProxyOverride.Bool == enabled && n.PanelDownloadLimitKiBps == limit {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_node_file_transfer(node_id,proxy_enabled,panel_download_limit_kibps) VALUES(?,?,?)
+ ON CONFLICT(node_id) DO UPDATE SET proxy_enabled=excluded.proxy_enabled,panel_download_limit_kibps=excluded.panel_download_limit_kibps`, id, enabled, limit); err != nil {
+			return err
+		}
+		updated = true
+		return nil
+	})
 	if err != nil {
 		return "", false, err
 	}
-	defer tx.Rollback()
-	n, err := scanNode(tx.QueryRowContext(ctx, `SELECT `+nodeFields+` FROM panel_nodes WHERE id=?`, id))
-	if err != nil || (n.fileProxyOverride.Valid && n.fileProxyOverride.Bool == enabled && n.PanelDownloadLimitKiBps == limit) {
-		return n.Name, false, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO panel_node_file_transfer(node_id,proxy_enabled,panel_download_limit_kibps) VALUES(?,?,?)
- ON CONFLICT(node_id) DO UPDATE SET proxy_enabled=excluded.proxy_enabled,panel_download_limit_kibps=excluded.panel_download_limit_kibps`, id, enabled, limit); err != nil {
-		return "", false, err
-	}
-	if err = tx.Commit(); err != nil {
-		return "", false, err
-	}
-	return n.Name, true, nil
+	return name, updated, nil
 }

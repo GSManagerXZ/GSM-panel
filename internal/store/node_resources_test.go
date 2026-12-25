@@ -164,7 +164,7 @@ func TestNodeDownloadSettingConcurrentWriters(t *testing.T) {
 	if _, changed, err := a.SetNodeUserFileDownloadLimit(ctx, "a", 0); err != nil || changed {
 		t.Fatal(changed, err)
 	}
-	first, err := a.db.BeginTx(ctx, nil)
+	first, err := testWritePool(t, a).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestNodeDownloadSettingConcurrentWriters(t *testing.T) {
 	if v, err := b.NodeUserFileDownloadLimit(ctx, "a"); err != nil || v != 123 {
 		t.Fatal(v, err)
 	}
-	if _, err := a.db.ExecContext(ctx, `ALTER TABLE panel_nodes DROP COLUMN user_file_download_limit_kibps`); err != nil {
+	if _, err := a.sql.Exec(ctx, "TestFixture", `ALTER TABLE panel_nodes DROP COLUMN user_file_download_limit_kibps`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.NodeUserFileDownloadLimit(ctx, "a"); err == nil {

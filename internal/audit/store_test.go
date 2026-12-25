@@ -152,6 +152,54 @@ func TestExpirationAndPrune(t *testing.T) {
 	}
 }
 
+func TestExportSnapshotDoesNotShiftDuringConcurrentWriteAndPrune(t *testing.T) {
+	s := openTestStore(t, filepath.Join(t.TempDir(), "audit.sqlite"))
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	for range 3 {
+		if err := s.Record(ctx, Entry{OperationLabel: "原记录"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	var ids []int64
+	go func() {
+		done <- s.VisitSnapshot(ctx, Filter{}, func(entry Entry) error {
+			ids = append(ids, entry.ID)
+			if len(ids) == 1 {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			return nil
+		})
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := s.sql.Exec(ctx, "TestFixture", `UPDATE entries SET occurred_at_ns=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Record(ctx, Entry{OperationLabel: "新记录"}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err != nil || !slices.Equal(ids, []int64{3, 2, 1}) {
+		t.Fatalf("导出在新增和清理时必须保留原快照：%v，%v", ids, err)
+	}
+}
+
 func TestLegacyRequestRecordsArePreservedButHidden(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.sqlite")
 	db, err := sql.Open("sqlite", path)

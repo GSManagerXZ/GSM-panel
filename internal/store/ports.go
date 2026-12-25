@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 )
 
@@ -123,42 +124,42 @@ func (s *Store) NodePortPool(ctx context.Context, node string) (pool ports.Pool,
 }
 
 func (s *Store) SetPortPool(ctx context.Context, node string, in ports.Pool) (old, result ports.Pool, name string, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return old, result, "", err
-	}
-	defer tx.Rollback()
-	snapshot, err := portSnapshot(ctx, tx, node)
-	if err != nil {
-		return old, result, "", err
-	}
-	old, name = snapshot.Pool, snapshot.Name
-	if in.Version != old.Version {
-		return old, result, name, ports.Conflict("节点端口池版本已变化；请刷新设置后重试")
-	}
-	if old.DisplayHost == in.DisplayHost && slices.Equal(old.TCP, in.TCP) && slices.Equal(old.UDP, in.UDP) {
-		return old, old, name, nil
-	}
-	before, after := old.Space(), in.Space()
-	for port, claims := range snapshot.Claims {
-		if before[port] == 0 {
-			continue
+	err = s.sql.Write(ctx, "SetPortPool", func(tx paneldb.Tx) error {
+		snapshot, err := portSnapshot(ctx, tx, node)
+		if err != nil {
+			return err
 		}
-		for _, claim := range claims {
-			if after[port] == 0 || (claim.Protocols&before[port])&^after[port] != 0 {
-				return old, result, name, ports.Conflict("端口 %d 仍有占用或待核查；请先迁移或释放相关分配，再缩小范围", port)
+		old, name = snapshot.Pool, snapshot.Name
+		if in.Version != old.Version {
+			return ports.Conflict("节点端口池版本已变化；请刷新设置后重试")
+		}
+		if old.DisplayHost == in.DisplayHost && slices.Equal(old.TCP, in.TCP) && slices.Equal(old.UDP, in.UDP) {
+			result = old
+			return nil
+		}
+		before, after := old.Space(), in.Space()
+		for port, claims := range snapshot.Claims {
+			if before[port] == 0 {
+				continue
+			}
+			for _, claim := range claims {
+				if after[port] == 0 || (claim.Protocols&before[port])&^after[port] != 0 {
+					return ports.Conflict("端口 %d 仍有占用或待核查；请先迁移或释放相关分配，再缩小范围", port)
+				}
 			}
 		}
-	}
-	in.Version++
-	data, err := json.Marshal(in)
-	if err != nil {
-		return old, result, name, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO panel_node_port_pools(node_id,data) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET data=excluded.data`, node, data); err != nil {
-		return old, result, name, err
-	}
-	return old, in, name, tx.Commit()
+		in.Version++
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO panel_node_port_pools(node_id,data) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET data=excluded.data`, node, data); err != nil {
+			return err
+		}
+		result = in
+		return nil
+	})
+	return old, result, name, err
 }
 
 // Docker 旧配置只保存端口、协议和实例身份；外部变化不能当作已确认的面板释放。
@@ -166,18 +167,12 @@ func (s *Store) ObserveDockerPorts(ctx context.Context, target PortTarget, bindi
 	if len(bindings) == 0 {
 		return nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := writeDockerPorts(ctx, tx, target, bindings, false); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.sql.Write(ctx, "ObserveDockerPorts", func(tx paneldb.Tx) error {
+		return writeDockerPorts(ctx, tx, target, bindings, false)
+	})
 }
 
-func writeDockerPorts(ctx context.Context, tx *sql.Tx, t PortTarget, bindings map[int]ports.Mask, replace bool) error {
+func writeDockerPorts(ctx context.Context, tx paneldb.Tx, t PortTarget, bindings map[int]ports.Mask, replace bool) error {
 	if t.Provider != "process.docker" || t.Remote == "" {
 		return nil
 	}
@@ -212,50 +207,47 @@ func (s *Store) ReserveCatalogOperationOnBehalfOf(ctx context.Context, t PortTar
 }
 
 func (s *Store) reserveCatalogOperation(ctx context.Context, t PortTarget, ownerInstance, op string, version int64, newPreset string, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var operationExists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instance_operations WHERE id=?)`, op).Scan(&operationExists); err != nil {
-		return err
-	}
-	if operationExists {
-		return ErrCatalogOperationExists
-	}
-	snapshot, err := portSnapshot(ctx, tx, t.Node)
-	if err != nil {
-		return err
-	}
-	if t.Remote != "" {
-		var current bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?
- AND json_extract(CAST(data AS TEXT),'$.Version')=? AND COALESCE(json_extract(CAST(data AS TEXT),'$.Deleting'),0)=0)
- AND NOT EXISTS(SELECT 1 FROM panel_instance_operations WHERE instance_id=? AND status NOT IN ('completed','failed'))`, t.ID, t.Node, t.Provider, t.Remote, version, t.ID).Scan(&current); err != nil {
+	return s.sql.Write(ctx, "ReserveCatalogOperation", func(tx paneldb.Tx) error {
+		var operationExists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instance_operations WHERE id=?)`, op).Scan(&operationExists); err != nil {
 			return err
 		}
-		if !current {
-			return ports.Conflict("实例版本或在途操作已变化；请刷新后重试")
+		if operationExists {
+			return ErrCatalogOperationExists
 		}
-	}
-	if err := checkActiveGamePreset(ctx, tx, newPreset); err != nil {
-		return err
-	}
-	data, desired, err := prepare(snapshot)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES(?,?,?,'pending',?)`, op, t.Node, ownerInstance, data); err != nil {
-		return err
-	}
-	if err := reservePortClaims(ctx, tx, t, op, desired); err != nil {
-		return err
-	}
-	return tx.Commit()
+		snapshot, err := portSnapshot(ctx, tx, t.Node)
+		if err != nil {
+			return err
+		}
+		if t.Remote != "" {
+			var current bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?
+ AND json_extract(CAST(data AS TEXT),'$.Version')=? AND COALESCE(json_extract(CAST(data AS TEXT),'$.Deleting'),0)=0)
+ AND NOT EXISTS(SELECT 1 FROM panel_instance_operations WHERE instance_id=? AND status NOT IN ('completed','failed'))`, t.ID, t.Node, t.Provider, t.Remote, version, t.ID).Scan(&current); err != nil {
+				return err
+			}
+			if !current {
+				return ports.Conflict("实例版本或在途操作已变化；请刷新后重试")
+			}
+		}
+		if err := checkActiveGamePreset(ctx, tx, newPreset); err != nil {
+			return err
+		}
+		data, desired, err := prepare(snapshot)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES(?,?,?,'pending',?)`, op, t.Node, ownerInstance, data); err != nil {
+			return err
+		}
+		if err := reservePortClaims(ctx, tx, t, op, desired); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
-func reservePortClaims(ctx context.Context, tx *sql.Tx, t PortTarget, op string, desired []ports.Assignment) error {
+func reservePortClaims(ctx context.Context, tx paneldb.Tx, t PortTarget, op string, desired []ports.Assignment) error {
 	for _, a := range desired {
 		var existing string
 		var mask ports.Mask
@@ -296,38 +288,35 @@ func (s *Store) PublishCloneCatalogPorts(ctx context.Context, op, ownerInstance 
 }
 
 func (s *Store) publishCatalogPorts(ctx context.Context, op, ownerInstance string, t PortTarget, data []byte, desired []ports.Assignment, bindings map[int]ports.Mask, keepPublished bool, library *CloneSaveLibrary) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if keepPublished {
-		var published bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?)`, t.ID, t.Node, t.Provider, t.Remote).Scan(&published); err != nil {
+	return s.sql.Write(ctx, "PublishCatalogPorts", func(tx paneldb.Tx) error {
+		if keepPublished {
+			var published bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?)`, t.ID, t.Node, t.Provider, t.Remote).Scan(&published); err != nil {
+				return err
+			}
+			if published {
+				return nil
+			}
+		}
+		if err := checkPortPublication(ctx, tx, t, desired); err != nil {
 			return err
 		}
-		if published {
-			return tx.Commit()
-		}
-	}
-	if err := checkPortPublication(ctx, tx, t, desired); err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
+		res, err := tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data)
  SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_instance_operations WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed'))`+instanceIdentityUpsert, t.ID, t.Node, t.Provider, t.Remote, data, op, t.Node, ownerInstance)
-	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
-		return err
-	}
-	if err := library.publish(ctx, tx, ownerInstance, t.ID); err != nil {
-		return err
-	}
-	if err := publishPortClaims(ctx, tx, op, t, desired, bindings); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
+			return err
+		}
+		if err := library.publish(ctx, tx, ownerInstance, t.ID); err != nil {
+			return err
+		}
+		if err := publishPortClaims(ctx, tx, op, t, desired, bindings); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
-func checkPortPublication(ctx context.Context, tx *sql.Tx, t PortTarget, desired []ports.Assignment) error {
+func checkPortPublication(ctx context.Context, tx paneldb.Tx, t PortTarget, desired []ports.Assignment) error {
 	if len(desired) == 0 {
 		return nil
 	}
@@ -345,7 +334,7 @@ func checkPortPublication(ctx context.Context, tx *sql.Tx, t PortTarget, desired
 	return nil
 }
 
-func publishPortClaims(ctx context.Context, tx *sql.Tx, op string, t PortTarget, desired []ports.Assignment, bindings map[int]ports.Mask) error {
+func publishPortClaims(ctx context.Context, tx paneldb.Tx, op string, t PortTarget, desired []ports.Assignment, bindings map[int]ports.Mask) error {
 	keys := []any{t.Node, t.ID}
 	query := `DELETE FROM panel_port_claims WHERE node_id=? AND instance_id=?`
 	if len(desired) > 0 {
@@ -372,22 +361,16 @@ func publishPortClaims(ctx context.Context, tx *sql.Tx, op string, t PortTarget,
 }
 
 func (s *Store) EndCatalogPorts(ctx context.Context, id, node, instance, status string, data []byte) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status=?,data=? WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed')`, status, data, id, node, instance)
-	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
-		return err
-	}
-	if err := endPortClaims(ctx, tx, node, instance, id, status); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.sql.Write(ctx, "EndCatalogPorts", func(tx paneldb.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status=?,data=? WHERE id=? AND node_id=? AND instance_id=? AND status NOT IN ('completed','failed')`, status, data, id, node, instance)
+		if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
+			return err
+		}
+		return endPortClaims(ctx, tx, node, instance, id, status)
+	})
 }
 
-func endPortClaims(ctx context.Context, tx *sql.Tx, node, instance, id, status string) error {
+func endPortClaims(ctx context.Context, tx paneldb.Tx, node, instance, id, status string) error {
 	var err error
 	switch status {
 	case "failed", "cancelled":
@@ -489,7 +472,7 @@ func (s PortSnapshot) Page(page, size int, online bool) ports.Page {
 
 // InsertPortClaimForTest 仅用于测试登记一个已分配端口占用。
 func (s *Store) InsertPortClaimForTest(node string, port int, instance, name, remote, provider string, protocols int) error {
-	_, err := s.db.Exec(`INSERT INTO panel_port_claims(node_id,port,instance_id,instance_name,remote_id,provider,operation_id,status,protocols,purpose,pending_operation,pending_protocols)
+	_, err := s.sql.Exec(context.Background(), "InsertPortClaimForTest", `INSERT INTO panel_port_claims(node_id,port,instance_id,instance_name,remote_id,provider,operation_id,status,protocols,purpose,pending_operation,pending_protocols)
  VALUES(?,?,?,?,?,?,'seed-op','assigned',?,'game','',0)`, node, port, instance, name, remote, provider, protocols)
 	return err
 }

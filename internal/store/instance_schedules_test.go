@@ -2,9 +2,12 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -19,13 +22,13 @@ func scheduleStoreFixture(t *testing.T) (*Store, string, time.Time) {
 	t.Cleanup(func() { _ = s.Close() })
 	now := time.Date(2300, 1, 1, 0, 0, 0, 12345, time.UTC)
 	ctx := t.Context()
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO users(id,username,password_hash,role,created_at) VALUES(1,'owner','fixture','user',0),(2,'admin','fixture','admin',0)`); err != nil {
+	if _, err := s.sql.Exec(ctx, "TestFixture", `INSERT INTO users(id,username,password_hash,role,created_at) VALUES(1,'owner','fixture','user',0),(2,'admin','fixture','admin',0)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AddNode(ctx, Node{ID: "node", Name: "节点"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveInstance(ctx, "instance", "node", "process.native", "remote", []byte(`{"MemberIDs":[1]}`)); err != nil {
+	if err := s.SaveInstance(ctx, "instance", "node", "process.native", "remote", []byte(`{"Version":1,"MemberIDs":[1]}`)); err != nil {
 		t.Fatal(err)
 	}
 	return s, path, now
@@ -76,7 +79,7 @@ func TestInstanceScheduleClaimConcurrentSameTrigger(t *testing.T) {
 	if due, err := other.DueInstanceSchedules(ctx, now.Add(-time.Nanosecond), 2); err != nil || len(due) != 0 {
 		t.Fatalf("不得把同秒内未来的点提前认领：%+v %v", due, err)
 	}
-	writer, err := s.db.BeginTx(ctx, nil)
+	writer, err := testWritePool(t, s).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,12 +182,9 @@ func TestInstanceScheduleDispatchAuthAndStickyRevocation(t *testing.T) {
 	admin := storeScheduleRule("admin-plan", now)
 	admin.OwnerID, admin.OwnerRole = 2, "admin"
 	mustCreateSchedule(t, s, admin)
-	for _, members := range [][]int64{nil, {1}} {
-		data := []byte(`{}`)
-		if len(members) > 0 {
-			data = []byte(`{"MemberIDs":[1]}`)
-		}
-		if err := s.UpdateInstanceAndInvalidateSchedules(ctx, "instance", "node", "process.native", "remote", data, members, now); err != nil {
+	for i, members := range [][]int64{{}, {1}} {
+		update := InstanceAssignmentUpdate{Version: int64(i + 1), MemberIDs: members}
+		if _, err := s.UpdateInstanceAndInvalidateSchedules(ctx, "instance", "node", "process.native", "remote", update, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -210,6 +210,59 @@ func TestInstanceScheduleDispatchAuthAndStickyRevocation(t *testing.T) {
 	}
 	if got, err := s.InstanceSchedule(ctx, p.InstanceID, p.ID); err != nil || got.Status != "paused" || *got.Remaining != 2 {
 		t.Fatalf("封禁计划应暂停且原次数不变：%+v %v", got, err)
+	}
+}
+
+func TestUpdateInstanceAssignmentPreservesConcurrentFieldsAndChecksVersion(t *testing.T) {
+	s, path, now := scheduleStoreFixture(t)
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close() })
+	ctx := t.Context()
+	// 模拟管理员读取分配记录后，另一连接先记下 Minecraft 版本。
+	if err := s.RememberMinecraftModVersion(ctx, "instance", "1.21.4"); err != nil {
+		t.Fatal(err)
+	}
+	expiry := now.Add(time.Hour).UTC()
+	assigned := InstanceAssignmentUpdate{Version: 1, MemberIDs: []int64{2}, UpdateExpiry: true, ExpiresAt: &expiry, AutoDelete: true, DeleteAfterDays: 7}
+	raw, err := other.UpdateInstanceAndInvalidateSchedules(ctx, "instance", "node", "process.native", "remote", assigned, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Version, DeleteAfterDays int64
+		MemberIDs                []int64
+		ExpiresAt                *time.Time
+		AutoDelete               bool
+		MinecraftModVersion      string
+	}
+	if err != nil || json.Unmarshal(raw, &got) != nil {
+		t.Fatal(err, string(raw))
+	}
+	if got.Version != 2 || len(got.MemberIDs) != 1 || got.MemberIDs[0] != 2 || got.ExpiresAt == nil || !got.ExpiresAt.Equal(expiry) ||
+		!got.AutoDelete || got.DeleteAfterDays != 7 || got.MinecraftModVersion != "1.21.4" {
+		t.Fatalf("分配只应更新分配字段并保留并发版本记录：%+v %s", got, raw)
+	}
+	// 旧记录以同一原版本再次回写必须失败，不能覆盖新分配。
+	stale := InstanceAssignmentUpdate{Version: 1, MemberIDs: []int64{1}}
+	if _, err := s.UpdateInstanceAndInvalidateSchedules(ctx, "instance", "node", "process.native", "remote", stale, now); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("陈旧版本回写应失败：%v", err)
+	}
+	raw, err = s.Instance(ctx, "instance")
+	if err != nil || json.Unmarshal(raw, &got) != nil {
+		t.Fatal(err, string(raw))
+	}
+	if got.Version != 2 || len(got.MemberIDs) != 1 || got.MemberIDs[0] != 2 || !got.AutoDelete || got.MinecraftModVersion != "1.21.4" {
+		t.Fatalf("陈旧回写不得改变实例记录：%+v %s", got, raw)
+	}
+	if err := s.RememberMinecraftModVersion(ctx, "instance", "1.21.5"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = other.UpdateInstanceAndInvalidateSchedules(ctx, "instance", "node", "process.native", "remote", InstanceAssignmentUpdate{Version: 2, UpdateExpiry: true}, now)
+	if err != nil || json.Unmarshal(raw, &got) != nil || got.Version != 3 || got.ExpiresAt != nil || got.AutoDelete || !slices.Equal(got.MemberIDs, []int64{2}) || got.MinecraftModVersion != "1.21.5" {
+		t.Fatal("只改到期时间不能覆盖成员或新模组版本", string(raw), err)
 	}
 }
 
@@ -439,7 +492,7 @@ func TestInstanceScheduleFinishRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 让第二次写入失败，验证执行状态与 revision 都不能提前提交。
-	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER reject_finish BEFORE UPDATE OF status ON panel_instance_schedules
+	if _, err := s.sql.Exec(ctx, "TestFixture", `CREATE TRIGGER reject_finish BEFORE UPDATE OF status ON panel_instance_schedules
  WHEN NEW.status='completed' BEGIN SELECT RAISE(ABORT, 'reject finish'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +503,7 @@ func TestInstanceScheduleFinishRollback(t *testing.T) {
 	if got, err := s.InstanceScheduleRun(ctx, r.ID); err != nil || got.Status != "running" || got.Revision != r.Revision {
 		t.Fatalf("执行记录没有回滚：%+v %v", got, err)
 	}
-	if _, err := s.db.ExecContext(ctx, "DROP TRIGGER reject_finish"); err != nil {
+	if _, err := s.sql.Exec(ctx, "TestFixture", "DROP TRIGGER reject_finish"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpdateInstanceScheduleRun(ctx, r); err != nil {
@@ -474,7 +527,7 @@ func TestInstanceScheduleConcurrentFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 暂时占住写锁，让两个恢复任务争用同一 revision。此时只读快照仍应能读取原状态。
-	writer, err := s.db.BeginTx(ctx, nil)
+	writer, err := testWritePool(t, s).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +592,7 @@ func TestInstanceScheduleFinishBoundaries(t *testing.T) {
 				}
 			case "legacy":
 				// 旧版本可能在写回执行终态后退出，保留启动恢复路径。
-				if _, err := s.db.ExecContext(ctx, "UPDATE panel_instance_schedule_runs SET status='completed' WHERE id=?", r.ID); err != nil {
+				if _, err := s.sql.Exec(ctx, "TestFixture", "UPDATE panel_instance_schedule_runs SET status='completed' WHERE id=?", r.ID); err != nil {
 					t.Fatal(err)
 				}
 				if err := s.CompleteExhaustedInstanceSchedules(ctx, now); err != nil {

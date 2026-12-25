@@ -40,7 +40,7 @@ func TestEnvironmentTaskProjectionRejectsStaleConcurrentWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 后台已经读到旧回执时，另一连接持有真正的 SQLite 写锁并写入新终态。
-	tx, err := b.db.BeginTx(ctx, nil)
+	tx, err := testWritePool(t, b).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

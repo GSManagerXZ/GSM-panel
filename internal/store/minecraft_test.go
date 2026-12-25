@@ -119,7 +119,7 @@ func TestMinecraftDeploymentClaimAndTaskProjectionAcrossConnections(t *testing.T
 	}
 	steam := SteamRow{ID: "steam", NodeID: row.NodeID, DirectoryKey: row.DirectoryKey + "/child", Status: "pending", OwnerID: 1, Revision: 1, Data: []byte(`{"phase":"pending","action":"install"}`)}
 	// 两个独立数据库连接竞争同节点祖孙目录，先提交的一方决定结果。
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := testWritePool(t, a).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

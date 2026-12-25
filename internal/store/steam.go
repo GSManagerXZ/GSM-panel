@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 )
 
@@ -66,75 +67,60 @@ type DeployPortResult struct {
 
 // 只有持有原操作版本的一方可以写实例；失败时连同终态和端口发布一起回滚。
 func (s *Store) FinishSteamGame(ctx context.Context, row SteamRow, provider, remote string, creation []byte, account, branch string, port *DeployPortResult) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE panel_steam_operations SET status='succeeded',revision=revision+1,data=? WHERE id=? AND revision=? AND `+steamActive, row.Data, row.ID, row.Revision)
-	if err := nodeChanged(res, err, ErrSteamBusy); err != nil {
-		return err
-	}
-	if creation != nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?)`, row.InstanceID, row.NodeID, provider, remote, creation)
-	} else if branch != "" {
-		res, err = tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.steamAccountId',?,'$.steamBranch',?) AS BLOB) WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, account, branch, row.InstanceID, row.NodeID, provider, remote)
-		err = nodeChanged(res, err, ErrSteamBusy)
-	} else {
-		res, err = tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.steamAccountId',?) AS BLOB) WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, account, row.InstanceID, row.NodeID, provider, remote)
-		err = nodeChanged(res, err, ErrSteamBusy)
-	}
-	if err != nil {
-		return err
-	}
-	if port != nil {
-		if err := checkPortPublication(ctx, tx, port.Target, port.Assignments); err != nil {
+	return s.sql.Write(ctx, "FinishSteamGame", func(tx paneldb.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE panel_steam_operations SET status='succeeded',revision=revision+1,data=? WHERE id=? AND revision=? AND `+steamActive, row.Data, row.ID, row.Revision)
+		if err := nodeChanged(res, err, ErrSteamBusy); err != nil {
 			return err
 		}
-		if err := publishPortClaims(ctx, tx, row.ID, port.Target, port.Assignments, port.Bindings); err != nil {
+		if creation != nil {
+			_, err = tx.ExecContext(ctx, `INSERT INTO panel_instances(id,node_id,provider,remote_id,data) VALUES(?,?,?,?,?)`, row.InstanceID, row.NodeID, provider, remote, creation)
+		} else if branch != "" {
+			res, err = tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.steamAccountId',?,'$.steamBranch',?) AS BLOB) WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, account, branch, row.InstanceID, row.NodeID, provider, remote)
+			err = nodeChanged(res, err, ErrSteamBusy)
+		} else {
+			res, err = tx.ExecContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT),'$.steamAccountId',?) AS BLOB) WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, account, row.InstanceID, row.NodeID, provider, remote)
+			err = nodeChanged(res, err, ErrSteamBusy)
+		}
+		if err != nil {
 			return err
 		}
-	}
-	return tx.Commit()
+		if port != nil {
+			if err := checkPortPublication(ctx, tx, port.Target, port.Assignments); err != nil {
+				return err
+			}
+			if err := publishPortClaims(ctx, tx, row.ID, port.Target, port.Assignments, port.Bindings); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) InsertSteamOperation(ctx context.Context, row SteamRow, legacySteamcmd *string, defaultPanelMode string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := insertSteamOperation(ctx, tx, &row, legacySteamcmd, defaultPanelMode, nil); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.sql.Write(ctx, "InsertSteamOperation", func(tx paneldb.Tx) error {
+		return insertSteamOperation(ctx, tx, &row, legacySteamcmd, defaultPanelMode, nil)
+	})
 }
 
 // ReserveSteamPorts 把目录认领、操作和端口预留写入同一短事务。prepare 只计算内存数据。
 func (s *Store) ReserveSteamPorts(ctx context.Context, row *SteamRow, target PortTarget, prepare func(PortSnapshot) ([]byte, []ports.Assignment, error)) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := insertSteamOperation(ctx, tx, row, nil, "", func() error {
-		snapshot, err := portSnapshot(ctx, tx, row.NodeID)
-		if err != nil {
-			return err
-		}
-		data, desired, err := prepare(snapshot)
-		if err != nil {
-			return err
-		}
-		row.Data = data
-		return reservePortClaims(ctx, tx, target, row.ID, desired)
-	}); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.sql.Write(ctx, "ReserveSteamPorts", func(tx paneldb.Tx) error {
+		return insertSteamOperation(ctx, tx, row, nil, "", func() error {
+			snapshot, err := portSnapshot(ctx, tx, row.NodeID)
+			if err != nil {
+				return err
+			}
+			data, desired, err := prepare(snapshot)
+			if err != nil {
+				return err
+			}
+			row.Data = data
+			return reservePortClaims(ctx, tx, target, row.ID, desired)
+		})
+	})
 }
 
-func insertSteamOperation(ctx context.Context, tx *sql.Tx, row *SteamRow, legacySteamcmd *string, defaultPanelMode string, prepare func() error) error {
+func insertSteamOperation(ctx context.Context, tx paneldb.Tx, row *SteamRow, legacySteamcmd *string, defaultPanelMode string, prepare func() error) error {
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_steam_operations WHERE id=?)`, row.ID).Scan(&exists); err != nil {
 		return err
@@ -227,29 +213,36 @@ func (s *Store) UpdateSteamOperation(ctx context.Context, row SteamRow) (bool, e
 	update := `UPDATE panel_steam_operations SET status=?,data=?,revision=revision+1 WHERE id=? AND revision=? AND ` + steamActive
 	args := []any{row.Status, row.Data, row.ID, row.Revision}
 	if row.InstanceID == "" || row.Status != "failed" && row.Status != "cancelled" && row.Status != "needsReview" {
-		result, err := s.db.ExecContext(ctx, update, args...)
+		result, err := s.sql.Exec(ctx, "UpdateSteamOperation", update, args...)
 		if err != nil {
 			return false, err
 		}
 		n, err := result.RowsAffected()
 		return n == 1, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	updated := false
+	err := s.sql.Write(ctx, "UpdateSteamOperation", func(tx paneldb.Tx) error {
+		result, err := tx.ExecContext(ctx, update, args...)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return nil
+		}
+		if err := endPortClaims(ctx, tx, row.NodeID, row.InstanceID, row.ID, row.Status); err != nil {
+			return err
+		}
+		updated = true
+		return nil
+	})
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, update, args...)
-	if err != nil {
-		return false, err
-	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return false, err
-	}
-	if err := endPortClaims(ctx, tx, row.NodeID, row.InstanceID, row.ID, row.Status); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
+	return updated, nil
 }
 
 func (s *Store) DueSteamOperations(ctx context.Context) ([]SteamRow, error) {
@@ -270,7 +263,7 @@ func (s *Store) DueSteamOperations(ctx context.Context) ([]SteamRow, error) {
 }
 
 func (s *Store) SyncSteamTask(ctx context.Context, row SteamRow, update ExternalTaskUpdate) error {
-	_, err := s.syncExternalTask(ctx, update, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTask(ctx, update, func(tx paneldb.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE panel_steam_operations SET mirrored_revision=? WHERE id=? AND revision=? AND owner_id=?`, row.Revision, row.ID, row.Revision, update.OwnerID)
 		return nodeChanged(res, err, ErrSteamBusy)
 	})

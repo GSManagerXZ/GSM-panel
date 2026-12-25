@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const (
@@ -50,31 +52,33 @@ func (s *Store) SetPanelNodeMode(ctx context.Context, requested string) (PanelNo
 	if requested != SingleNode && requested != MultiNode {
 		return PanelNodeMode{}, false, ErrInvalidNodeMode
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	var mode PanelNodeMode
+	changed := false
+	err := s.sql.Write(ctx, "SetPanelNodeMode", func(tx paneldb.Tx) error {
+		m, pinnedMulti, err := readPanelNodeMode(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if requested == SingleNode && m.NodeCount != 1 {
+			return ErrSingleNodeCount
+		}
+		pin := requested == MultiNode
+		if pin == pinnedMulti {
+			mode = m
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_node_mode SET multi=? WHERE id=1`, pin); err != nil {
+			return err
+		}
+		m, _, err = readPanelNodeMode(ctx, tx)
+		if err != nil {
+			return err
+		}
+		mode, changed = m, true
+		return nil
+	})
 	if err != nil {
 		return PanelNodeMode{}, false, err
 	}
-	defer tx.Rollback()
-	mode, pinnedMulti, err := readPanelNodeMode(ctx, tx)
-	if err != nil {
-		return PanelNodeMode{}, false, err
-	}
-	if requested == SingleNode && mode.NodeCount != 1 {
-		return PanelNodeMode{}, false, ErrSingleNodeCount
-	}
-	pin := requested == MultiNode
-	if pin == pinnedMulti {
-		return mode, false, nil
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE panel_node_mode SET multi=? WHERE id=1`, pin); err != nil {
-		return PanelNodeMode{}, false, err
-	}
-	mode, _, err = readPanelNodeMode(ctx, tx)
-	if err != nil {
-		return PanelNodeMode{}, false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return PanelNodeMode{}, false, err
-	}
-	return mode, true, nil
+	return mode, changed, nil
 }

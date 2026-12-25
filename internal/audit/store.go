@@ -3,13 +3,11 @@ package audit
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"net/url"
-	"os"
-	"path/filepath"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const (
@@ -37,6 +35,7 @@ type Entry struct {
 
 type Store struct {
 	db        *sql.DB
+	sql       *paneldb.DB
 	retention time.Duration
 }
 
@@ -47,37 +46,16 @@ func Open(path string, retention time.Duration) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("打开审计数据库失败：未指定数据库路径")
 	}
-	path, err := filepath.Abs(path)
+	writer, reader, err := paneldb.Open(path, initSchema)
 	if err != nil {
-		return nil, fmt.Errorf("解析审计数据库路径失败：%w", err)
+		return nil, fmt.Errorf("打开审计数据库失败：%w", err)
 	}
-	// Windows 原样路径中的问号和文件名中的 URI 特殊字符必须按路径编码。
-	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=secure_delete(ON)&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("打开审计数据库 %q 失败：%w", path, err)
-	}
-	db.SetMaxOpenConns(1)
-	if err := initSchema(db); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("初始化审计数据库 %q 失败：%w", path, err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("设置审计数据库文件权限失败：%w", err)
-	}
-	return &Store{db: db, retention: retention}, nil
+	return &Store{db: reader, sql: writer, retention: retention}, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.db.Close(), s.sql.Close()) }
 
-func initSchema(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return fmt.Errorf("开始审计库迁移事务失败：%w", err)
-	}
-	defer tx.Rollback()
-
+func initSchema(tx paneldb.Tx) error {
 	var appID, version int
 	if err := tx.QueryRow(`PRAGMA application_id`).Scan(&appID); err != nil {
 		return fmt.Errorf("读取审计库标识失败：%w", err)
@@ -96,7 +74,6 @@ func initSchema(db *sql.DB) error {
 			if _, err := tx.Exec(`ALTER TABLE entries ADD COLUMN operation_label TEXT NOT NULL DEFAULT ''`); err != nil {
 				return fmt.Errorf("新增审计库事件字段失败：%w", err)
 			}
-			return tx.Commit()
 		}
 		return nil
 	case appID != 0 && appID != applicationID:
@@ -138,9 +115,6 @@ CREATE INDEX entries_occurred_at ON entries(occurred_at_ns);
 	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA application_id = %d; PRAGMA user_version = %d`, applicationID, schemaVersion)); err != nil {
 		return fmt.Errorf("写入审计库标识和版本失败：%w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交审计库迁移失败：%w", err)
-	}
 	return nil
 }
 
@@ -174,7 +148,11 @@ func (s *Store) record(ctx context.Context, entry Entry, once bool) error {
 		query += ` WHERE NOT EXISTS (SELECT 1 FROM entries WHERE operation=? AND target_id=?)`
 		args = append(args, entry.Operation, entry.TargetID)
 	}
-	_, err := s.db.ExecContext(ctx, query, args...)
+	operation := "Record"
+	if once {
+		operation = "RecordOnce"
+	}
+	_, err := s.sql.Exec(ctx, operation, query, args...)
 	if err != nil {
 		return fmt.Errorf("写入审计记录失败：%w", err)
 	}
@@ -195,82 +173,76 @@ func (f Filter) Valid() bool {
 	return f.From == nil || f.To == nil || f.From.Before(*f.To)
 }
 
-// Snapshot 固定导出的留存起点和记录上界，各批独立读取。
-type Snapshot struct {
-	Filter
-	cutoff, maxID int64
-}
-
-func (s *Store) Snapshot(ctx context.Context, filter Filter) (Snapshot, error) {
-	snapshot := Snapshot{Filter: filter, cutoff: s.cutoff()}
-	err := s.db.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM entries`).Scan(&snapshot.maxID)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("读取审计记录导出上界失败：%w", err)
-	}
-	return snapshot, nil
-}
-
 func (s *Store) List(ctx context.Context, userID, before int64, limit int) ([]Entry, error) {
 	return s.ListFiltered(ctx, Filter{UserID: userID}, before, limit)
 }
 
 func (s *Store) ListFiltered(ctx context.Context, filter Filter, before int64, limit int) ([]Entry, error) {
-	return s.list(ctx, Snapshot{Filter: filter, cutoff: s.cutoff()}, before, limit, false)
-}
-
-func (s *Store) ListSnapshot(ctx context.Context, snapshot Snapshot, before int64, limit int) ([]Entry, error) {
-	return s.list(ctx, snapshot, before, limit, true)
-}
-
-func (s *Store) list(ctx context.Context, snapshot Snapshot, before int64, limit int, detail bool) ([]Entry, error) {
 	if limit < 1 || limit > 101 {
 		return nil, fmt.Errorf("查询审计记录失败：单次查询条数必须在 1 至 101 之间")
 	}
-	from := snapshot.cutoff
-	if snapshot.From != nil {
-		from = max(from, snapshot.From.UnixNano())
+	entries := make([]Entry, 0, limit)
+	err := s.visit(ctx, filter, before, limit, func(entry Entry) error {
+		entries = append(entries, entry)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+// VisitSnapshot 用一次 SELECT 固定导出快照；调用方仅暂存到本地，不向客户端传输。
+func (s *Store) VisitSnapshot(ctx context.Context, filter Filter, visit func(Entry) error) error {
+	return s.visit(ctx, filter, 0, 0, visit)
+}
+
+func (s *Store) visit(ctx context.Context, filter Filter, before int64, limit int, visit func(Entry) error) error {
+	from := s.cutoff()
+	if filter.From != nil {
+		from = max(from, filter.From.UnixNano())
 	}
 	target := `''`
-	if detail {
+	if limit == 0 {
 		target = `target_id`
 	}
 	query := `SELECT ` + entryColumns + `, ` + target + ` FROM entries WHERE occurred_at_ns >= ? AND operation_label <> ''`
 	args := []any{from}
-	if snapshot.To != nil {
+	if filter.To != nil {
 		query += ` AND occurred_at_ns < ?`
-		args = append(args, snapshot.To.UnixNano())
+		args = append(args, filter.To.UnixNano())
 	}
-	if snapshot.UserID != 0 {
+	if filter.UserID != 0 {
 		query += ` AND user_id = ?`
-		args = append(args, snapshot.UserID)
-	}
-	if detail {
-		query += ` AND id <= ?`
-		args = append(args, snapshot.maxID)
+		args = append(args, filter.UserID)
 	}
 	if before != 0 {
 		query += ` AND id < ?`
 		args = append(args, before)
 	}
-	query += ` ORDER BY id DESC LIMIT ?`
-	args = append(args, limit)
+	query += ` ORDER BY id DESC`
+	if limit != 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("查询审计记录失败：%w", err)
+		return fmt.Errorf("查询审计记录失败：%w", err)
 	}
 	defer rows.Close()
-	entries := make([]Entry, 0, limit)
 	for rows.Next() {
 		entry, err := scanEntry(rows)
 		if err != nil {
-			return nil, fmt.Errorf("读取审计记录失败：%w", err)
+			return fmt.Errorf("读取审计记录失败：%w", err)
 		}
-		entries = append(entries, entry)
+		if err := visit(entry); err != nil {
+			return err
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("遍历审计记录失败：%w", err)
+		return fmt.Errorf("遍历审计记录失败：%w", err)
 	}
-	return entries, nil
+	return ctx.Err()
 }
 
 func (s *Store) Get(ctx context.Context, id, userID int64) (Entry, error) {
@@ -298,7 +270,7 @@ func scanEntry(row interface{ Scan(...any) error }) (Entry, error) {
 func (s *Store) cutoff() int64 { return time.Now().Add(-s.retention).UnixNano() }
 
 func (s *Store) Prune(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM entries WHERE occurred_at_ns < ?`, s.cutoff()); err != nil {
+	if _, err := s.sql.Exec(ctx, "Prune", `DELETE FROM entries WHERE occurred_at_ns < ?`, s.cutoff()); err != nil {
 		return fmt.Errorf("清理过期审计记录失败：%w", err)
 	}
 	return nil

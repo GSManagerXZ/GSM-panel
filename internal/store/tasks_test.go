@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 func TestSlowTaskSubscriptionClosesInsteadOfDroppingTerminalUpdate(t *testing.T) {
@@ -241,6 +243,74 @@ func TestTaskHistoryRetainsLatest100PerOwner(t *testing.T) {
 	}
 }
 
+func TestUnchangedTaskProgressBypassesTheWriter(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	owner, err := s.CreateUser("owner", "test-task-password", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := s.CreateTask(ctx, owner.ID, "test.task", "本地任务")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartTask(ctx, local.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateTaskProgress(ctx, local.ID, 50, "第一阶段"); err != nil {
+		t.Fatal(err)
+	}
+	local, err = s.GetTask(ctx, local.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := ExternalTaskUpdate{ExternalKey: "test:original", OwnerID: owner.ID, TaskType: "test.task", Title: "外部任务", Status: "running", Progress: 50, Message: "第一阶段"}
+	external, err := s.SyncExternalTask(ctx, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locker, err := testWritePool(t, s).BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locker.Rollback()
+	events, stop := s.SubscribeTasks()
+	defer stop()
+	fast, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := s.UpdateTaskProgress(fast, local.ID, 50, "第一阶段"); err != nil {
+		t.Fatal("重复本地进度不应等待写锁", err)
+	}
+	if got, err := s.SyncExternalTask(fast, update); err != nil || got.ID != external.ID || !got.UpdatedAt.Equal(external.UpdatedAt) {
+		t.Fatal("重复外部快照不应等待写锁或刷新时间", got, err)
+	}
+	select {
+	case event := <-events:
+		t.Fatal("重复更新不应广播通知", event)
+	default:
+	}
+	if err := locker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetTask(ctx, local.ID); err != nil || !got.UpdatedAt.Equal(local.UpdatedAt) {
+		t.Fatal("重复本地进度不应刷新时间", got, err)
+	}
+	if err := s.UpdateTaskProgress(ctx, local.ID, 50, "第二阶段"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetTask(ctx, local.ID); err != nil || got.Message != "第二阶段" {
+		t.Fatal("进度相同但说明有变化仍要写入", got, err)
+	}
+	update.Status = "failed"
+	if got, err := s.SyncExternalTask(ctx, update); err != nil || got.ID != external.ID || got.Status != "failed" {
+		t.Fatal("进度相同但终态变化仍要写入", got, err)
+	}
+}
+
 func TestTaskHistoryPrunedOnStartup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.sqlite")
 	data, err := Open(path)
@@ -252,7 +322,7 @@ func TestTaskHistoryPrunedOnStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	_, err = data.db.ExecContext(ctx, `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 101)
+	_, err = data.sql.Exec(ctx, "TestFixture", `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 101)
  INSERT INTO panel_tasks(owner_id, task_type, title, status, created_at_ns, updated_at_ns)
  SELECT 1, 'test.task', '存量任务', 'queued', n, n FROM seq`)
 	if err != nil {
@@ -299,7 +369,7 @@ func TestFileReceiptAndExternalTaskRollBackTogether(t *testing.T) {
 	events, stop := data.SubscribeTasks()
 	defer stop()
 	// 注入任务表写入失败，确保已经执行的回执 UPDATE 也回滚。
-	if _, err := data.db.ExecContext(ctx, `CREATE TRIGGER reject_task_update BEFORE UPDATE ON panel_tasks BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+	if _, err := data.sql.Exec(ctx, "TestFixture", `CREATE TRIGGER reject_task_update BEFORE UPDATE ON panel_tasks BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 	update.Status = "succeeded"
@@ -318,7 +388,7 @@ func TestFileReceiptAndExternalTaskRollBackTogether(t *testing.T) {
 		t.Fatal("回滚不得发送状态事件", event)
 	default:
 	}
-	if _, err := data.db.ExecContext(ctx, `DROP TRIGGER reject_task_update`); err != nil {
+	if _, err := data.sql.Exec(ctx, "TestFixture", `DROP TRIGGER reject_task_update`); err != nil {
 		t.Fatal(err)
 	}
 	if err := data.UpdateInstanceFileReceipt(ctx, "original", nil, []byte("completed"), &update); err != nil {
@@ -364,7 +434,7 @@ func TestRemoveTaskRacesWithExternalReceiptAndPreventsResync(t *testing.T) {
 	writing, release := make(chan struct{}), make(chan struct{})
 	synced := make(chan error, 1)
 	go func() {
-		_, err := data.syncExternalTask(ctx, update, func(tx *sql.Tx) error {
+		_, err := data.syncExternalTask(ctx, update, func(tx paneldb.Tx) error {
 			if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_file_receipts SET renew_at=NULL, data=? WHERE id='original'`, []byte("completed")); err != nil {
 				return err
 			}
@@ -447,7 +517,7 @@ func TestSyncExternalTaskWaitsForConcurrentInstanceWrite(t *testing.T) {
 	}
 
 	// 保持另一连接的实例回执写事务，覆盖已有批次卡片的进度更新。
-	writer, err := data.db.BeginTx(ctx, nil)
+	writer, err := testWritePool(t, data).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +571,7 @@ func TestInstanceFileBatchReceiptAndCardWaitForConcurrentWriter(t *testing.T) {
 	if err != nil || len(before) != 1 {
 		t.Fatal(before, err)
 	}
-	writer, err := data.db.BeginTx(ctx, nil)
+	writer, err := testWritePool(t, data).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +641,7 @@ func TestInstanceUploadBatchMirrorRejectsStaleSnapshotAfterClose(t *testing.T) {
 	if err != nil || len(before) != 1 {
 		t.Fatal(before, err)
 	}
-	writer, err := a.db.BeginTx(ctx, nil)
+	writer, err := testWritePool(t, a).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

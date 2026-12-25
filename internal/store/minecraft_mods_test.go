@@ -37,7 +37,7 @@ func TestMinecraftModClaimAndMirrorAcrossConnections(t *testing.T) {
 		OwnerID: 1, Revision: 1, Status: "queued", Data: []byte(`{"status":"queued"}`)}
 	duplicate := row
 	duplicate.ID = "different-request"
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := testWritePool(t, a).BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,8 +2,9 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const minecraftModsSchema = `
@@ -40,36 +41,30 @@ func (s *Store) MinecraftModOperation(ctx context.Context, id string) (Minecraft
 
 // 认领在 RPC 前完成。跨面板连接、配置变更或重复点击都不能绕过此处。
 func (s *Store) ClaimMinecraftMod(ctx context.Context, r MinecraftModRow, provider, remoteID string, version int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var eligible bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+	return s.sql.Write(ctx, "ClaimMinecraftMod", func(tx paneldb.Tx) error {
+		var eligible bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(
  SELECT 1 FROM panel_instances i JOIN panel_nodes n ON n.id=i.node_id
  JOIN panel_node_registrations nr ON nr.node_id=n.id
  WHERE i.id=? AND n.id=? AND nr.registration=? AND n.maintenance=0 AND i.provider=? AND i.remote_id=?
  AND json_extract(CAST(i.data AS TEXT),'$.Version')=? AND COALESCE(json_extract(CAST(i.data AS TEXT),'$.Deleting'),0)=0
  ) AND NOT EXISTS(SELECT 1 FROM panel_instance_operations WHERE instance_id=? AND status NOT IN ('completed','failed'))`,
-		r.InstanceID, r.NodeID, r.Registration, provider, remoteID, version, r.InstanceID).Scan(&eligible)
-	if err != nil {
-		return err
-	}
-	if !eligible {
-		return ErrMinecraftModConflict
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO panel_minecraft_mod_operations (`+minecraftModFields+`) VALUES(?,?,?,?,?,?,1,?) ON CONFLICT DO NOTHING`,
-		r.ID, r.NodeID, r.Registration, r.InstanceID, r.OwnerID, r.Status, r.Data)
-	if err := nodeChanged(res, err, ErrMinecraftModConflict); err != nil {
-		return err
-	}
-	return tx.Commit()
+			r.InstanceID, r.NodeID, r.Registration, provider, remoteID, version, r.InstanceID).Scan(&eligible)
+		if err != nil {
+			return err
+		}
+		if !eligible {
+			return ErrMinecraftModConflict
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO panel_minecraft_mod_operations (`+minecraftModFields+`) VALUES(?,?,?,?,?,?,1,?) ON CONFLICT DO NOTHING`,
+			r.ID, r.NodeID, r.Registration, r.InstanceID, r.OwnerID, r.Status, r.Data)
+		return nodeChanged(res, err, ErrMinecraftModConflict)
+	})
 }
 
 // QueueMinecraftMod 在同一条写语句中复核认领时的实例，票据 RPC 期间不占数据库锁。
 func (s *Store) QueueMinecraftMod(ctx context.Context, r MinecraftModRow, remoteID string, version int64, presetID string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE panel_minecraft_mod_operations SET status='queued',data=?,revision=revision+1
+	res, err := s.sql.Exec(ctx, "QueueMinecraftMod", `UPDATE panel_minecraft_mod_operations SET status='queued',data=?,revision=revision+1
  WHERE id=? AND revision=? AND status='preparing' AND EXISTS (
  SELECT 1 FROM panel_instances i JOIN panel_nodes n ON n.id=i.node_id
  JOIN panel_node_registrations nr ON nr.node_id=n.id
@@ -82,7 +77,7 @@ func (s *Store) QueueMinecraftMod(ctx context.Context, r MinecraftModRow, remote
 }
 
 func (s *Store) UpdateMinecraftMod(ctx context.Context, r MinecraftModRow) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE panel_minecraft_mod_operations SET status=?,data=?,revision=revision+1 WHERE id=? AND revision=? AND `+minecraftModActive,
+	res, err := s.sql.Exec(ctx, "UpdateMinecraftMod", `UPDATE panel_minecraft_mod_operations SET status=?,data=?,revision=revision+1 WHERE id=? AND revision=? AND `+minecraftModActive,
 		r.Status, r.Data, r.ID, r.Revision)
 	return nodeChanged(res, err, ErrMinecraftModConflict)
 }
@@ -121,7 +116,7 @@ func (s *Store) minecraftMods(ctx context.Context, query string, args ...any) ([
 }
 
 func (s *Store) SyncMinecraftModTask(ctx context.Context, r MinecraftModRow, update ExternalTaskUpdate) error {
-	_, err := s.syncExternalTask(ctx, update, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTask(ctx, update, func(tx paneldb.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE panel_minecraft_mod_operations SET mirrored_revision=? WHERE id=? AND revision=? AND owner_id=?`, r.Revision, r.ID, r.Revision, r.OwnerID)
 		return nodeChanged(res, err, ErrMinecraftModConflict)
 	})

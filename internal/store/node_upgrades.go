@@ -2,10 +2,11 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const activeNodeUpgrade = `status IN ('pending','uploading','preparing','applying','needsReview')`
@@ -94,18 +95,12 @@ func (s *Store) HasActiveNodeUpgrade(nodeID string) (bool, error) {
 }
 
 func (s *Store) InsertNodeUpgrade(ctx context.Context, b NodeUpgradeBatch, nodeIDs []string, installNodes map[string]bool, installComponents map[string][]string, deadline time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := insertNodeUpgrade(ctx, tx, b, nodeIDs, installNodes, installComponents, deadline); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.sql.Write(ctx, "InsertNodeUpgrade", func(tx paneldb.Tx) error {
+		return insertNodeUpgrade(ctx, tx, b, nodeIDs, installNodes, installComponents, deadline)
+	})
 }
 
-func insertNodeUpgrade(ctx context.Context, tx *sql.Tx, b NodeUpgradeBatch, nodeIDs []string, installNodes map[string]bool, installComponents map[string][]string, deadline time.Time) error {
+func insertNodeUpgrade(ctx context.Context, tx paneldb.Tx, b NodeUpgradeBatch, nodeIDs []string, installNodes map[string]bool, installComponents map[string][]string, deadline time.Time) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO panel_node_upgrade_batches (id,owner_id,username,inspection_id,archive_sha256,archive_size,target_os,target_arch,signing_key_id,created_at_ns)
  SELECT ?,u.id,u.username,?,?,?,?,?,?,? FROM users u LEFT JOIN user_login_state st ON u.id=st.user_id
  WHERE u.id=? AND u.role='admin' AND st.locked_password_hash IS NULL ON CONFLICT DO NOTHING`,
@@ -207,7 +202,7 @@ func (s *Store) UnloggedNodeUpgrades(ctx context.Context) ([]NodeUpgradeRow, err
 }
 
 func (s *Store) MarkNodeUpgradeLogged(ctx context.Context, t NodeUpgradeTarget) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET terminal_audited=1 WHERE batch_id=? AND node_id=? AND revision=?`, t.BatchID, t.NodeID, t.Revision)
+	_, err := s.sql.Exec(ctx, "MarkNodeUpgradeLogged", `UPDATE panel_node_upgrade_targets SET terminal_audited=1 WHERE batch_id=? AND node_id=? AND revision=?`, t.BatchID, t.NodeID, t.Revision)
 	return err
 }
 
@@ -222,7 +217,9 @@ func (s *Store) ClaimNodeUpgradeDispatch(ctx context.Context, t NodeUpgradeTarge
 
 func (s *Store) saveNodeUpgradeTarget(ctx context.Context, t NodeUpgradeTarget, dispatch bool) (bool, error) {
 	where := activeNodeUpgrade
+	operation := "SaveNodeUpgradeTarget"
 	if dispatch {
+		operation = "ClaimNodeUpgradeDispatch"
 		where += ` AND EXISTS(SELECT 1 FROM panel_node_upgrade_signatures sig JOIN panel_node_upgrade_batches b ON b.id=sig.batch_id
  JOIN users u ON u.id=b.owner_id WHERE sig.batch_id=panel_node_upgrade_targets.batch_id AND u.role='admin'
  AND NOT EXISTS(SELECT 1 FROM user_login_state st WHERE st.user_id=u.id AND st.locked_password_hash IS NOT NULL)
@@ -231,7 +228,7 @@ func (s *Store) saveNodeUpgradeTarget(ctx context.Context, t NodeUpgradeTarget, 
  WHERE rc.batch_id=panel_node_upgrade_targets.batch_id AND NOT EXISTS(SELECT 1 FROM sessions s
  WHERE s.id=r.session_id AND s.user_id=r.owner_id AND s.revoked=0 AND s.expires_at>unixepoch()))`
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE panel_node_upgrade_targets SET status=?,message=?,upload_id=?,upload_key=?,prepare_task_id=?,prepare_key=?,apply_task_id=?,apply_key=?,deadline_ns=?,revision=revision+1
+	result, err := s.sql.Exec(ctx, operation, `UPDATE panel_node_upgrade_targets SET status=?,message=?,upload_id=?,upload_key=?,prepare_task_id=?,prepare_key=?,apply_task_id=?,apply_key=?,deadline_ns=?,revision=revision+1
  WHERE batch_id=? AND node_id=? AND revision=? AND `+where,
 		t.Status, t.Message, t.UploadID, t.UploadKey, t.PrepareTaskID, t.PrepareKey, t.ApplyTaskID, t.ApplyKey, t.Deadline.UnixNano(), t.BatchID, t.NodeID, t.Revision)
 	if err != nil {

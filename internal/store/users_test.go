@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -96,7 +97,7 @@ func TestUserChangesRollbackOnCredentialWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`CREATE TRIGGER fail_key BEFORE UPDATE ON api_keys BEGIN SELECT RAISE(ABORT, 'test'); END`); err != nil {
+	if _, err := s.sql.Exec(context.Background(), "TestFixture", `CREATE TRIGGER fail_key BEFORE UPDATE ON api_keys BEGIN SELECT RAISE(ABORT, 'test'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.BanUser(u.ID); err == nil {
@@ -105,7 +106,7 @@ func TestUserChangesRollbackOnCredentialWriteFailure(t *testing.T) {
 	if _, err := s.APIKey(key.Key); err != nil {
 		t.Fatalf("封禁回滚未保留 Key：%v", err)
 	}
-	if _, err := s.db.Exec(`CREATE TRIGGER fail_session BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'test'); END`); err != nil {
+	if _, err := s.sql.Exec(context.Background(), "TestFixture", `CREATE TRIGGER fail_session BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'test'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ResetUserPassword(u.ID, newTestPassword); err == nil {

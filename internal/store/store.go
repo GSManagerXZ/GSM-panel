@@ -10,16 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 	"golang.org/x/crypto/argon2"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const SchemaVersion = 1
@@ -53,6 +50,7 @@ type APIKey struct {
 
 type Store struct {
 	db        *sql.DB
+	sql       *paneldb.DB
 	taskSubMu sync.Mutex
 	taskSubs  map[chan Task]struct{}
 	// deleteBatchSyncBarrier 仅由并发回归测试经 SetDeleteBatchSyncBarrierForTest 设置，
@@ -62,46 +60,20 @@ type Store struct {
 }
 
 func Open(path string) (*Store, error) {
-	// Windows 原样路径中的 ? 及文件名中的 URI 字符不能被当作连接参数。
-	// 显式事务都有写入意图；先等待写锁，避免读后升级遇到 SQLITE_BUSY 而绕过 busy_timeout。
-	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=secure_delete(ON)&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn)
+	writer, reader, err := paneldb.Open(path, migrate)
 	if err != nil {
-		return nil, fmt.Errorf("打开 SQLite 数据库 %q 失败：%w", path, err)
+		return nil, err
 	}
-	store := &Store{db: db}
-	if err := store.migrate(); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("初始化 SQLite 数据库 %q 失败：%w", path, err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("设置 SQLite 数据库文件权限失败：%w", err)
-	}
-	// SQLite 按主库权限创建 sidecar；只切换一次持久 journal 模式，不在连接初始化时争锁。
-	var journal string
-	if err := db.QueryRow(`PRAGMA journal_mode=WAL`).Scan(&journal); err != nil || !strings.EqualFold(journal, "wal") {
-		slog.Warn("面板 SQLite 未能启用 WAL；继续沿用数据库的日志模式", "mode", journal, "error", err)
-	}
-	return store, nil
+	return &Store{db: reader, sql: writer}, nil
 }
 
-func SQLiteErrorCode(err error) int {
-	var e *sqlite.Error
-	if errors.As(err, &e) {
-		return e.Code()
-	}
-	return 0
-}
+func SQLiteErrorCode(err error) int { return paneldb.ErrorCode(err) }
 
-func IsSQLiteBusy(err error) bool {
-	code := SQLiteErrorCode(err) & 0xff // 扩展错误码保留低位主码。
-	return code == sqlite3.SQLITE_BUSY || code == sqlite3.SQLITE_LOCKED
-}
+func IsSQLiteBusy(err error) bool { return paneldb.IsBusy(err) }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.db.Close(), s.sql.Close()) }
 
-func (s *Store) migrate() error {
+func migrate(tx paneldb.Tx) error {
 	const schema = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -171,11 +143,6 @@ CREATE TABLE IF NOT EXISTS user_login_state (
  generation INTEGER NOT NULL
 );
 `
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("开始 SQLite 迁移事务失败：%w", err)
-	}
-	defer tx.Rollback()
 	if _, err := tx.Exec(schema + nodeSchema + nodeResourcesSchema + nodeUpgradeSchema + releaseUpgradeSchema + pluginSigningSchema + instanceSchema + portSchema + gamePresetSchema + steamSchema + environmentSchema + minecraftModsSchema + taskReleaseSchema + minecraftSavesSchema + assistantSchema + tunnelSchema + userPreferencesSchema); err != nil {
 		return fmt.Errorf("初始化 SQLite 表失败：%w", err)
 	}
@@ -199,9 +166,6 @@ CREATE TABLE IF NOT EXISTS user_login_state (
 	}
 	if _, err := tx.Exec("DELETE FROM schema_version WHERE rowid NOT IN (SELECT MIN(rowid) FROM schema_version)"); err != nil {
 		return fmt.Errorf("清理重复的 SQLite 迁移标记失败：%w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交 SQLite 迁移失败：%w", err)
 	}
 	return nil
 }
@@ -234,30 +198,24 @@ func (s *Store) createAdmin(username, password string, pinMulti bool) error {
 	if err != nil {
 		return fmt.Errorf("生成密码摘要失败：%w", err)
 	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("开始初始化事务失败：%w", err)
-	}
-	defer tx.Rollback()
-	var count int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
-		return fmt.Errorf("检查初始化状态失败：%w", err)
-	}
-	if count != 0 {
-		return ErrAlreadyInitialized
-	}
-	if _, err := tx.Exec("INSERT INTO users(username, password_hash, role, created_at) VALUES (?, ?, 'admin', ?)", username, hash, time.Now().Unix()); err != nil {
-		return fmt.Errorf("保存管理员失败：%w", err)
-	}
-	if pinMulti {
-		if _, err := tx.Exec("UPDATE panel_node_mode SET multi=1 WHERE id=1"); err != nil {
-			return fmt.Errorf("保存多节点模式失败：%w", err)
+	return s.sql.Write(context.Background(), "CreateAdmin", func(tx paneldb.Tx) error {
+		var count int
+		if err := tx.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
+			return fmt.Errorf("检查初始化状态失败：%w", err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交管理员初始化失败：%w", err)
-	}
-	return nil
+		if count != 0 {
+			return ErrAlreadyInitialized
+		}
+		if _, err := tx.Exec("INSERT INTO users(username, password_hash, role, created_at) VALUES (?, ?, 'admin', ?)", username, hash, time.Now().Unix()); err != nil {
+			return fmt.Errorf("保存管理员失败：%w", err)
+		}
+		if pinMulti {
+			if _, err := tx.Exec("UPDATE panel_node_mode SET multi=1 WHERE id=1"); err != nil {
+				return fmt.Errorf("保存多节点模式失败：%w", err)
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) Login(username, password string, ttl time.Duration) (User, string, error) {
@@ -303,7 +261,7 @@ func (s *Store) createSession(userID int64, verifiedHash string, generation int6
 	}
 	now := time.Now()
 	// 核对已验证的摘要仍有效，防止重置密码后用旧验证结果写入新会话。
-	result, err := s.db.Exec(`INSERT INTO sessions(id, token_hash, user_id, expires_at, created_at)
+	result, err := s.sql.Exec(context.Background(), "CreateSession", `INSERT INTO sessions(id, token_hash, user_id, expires_at, created_at)
 SELECT ?, ?, u.id, ?, ? FROM users u LEFT JOIN user_login_state st ON st.user_id = u.id
 WHERE u.id = ? AND u.password_hash = ? AND st.locked_password_hash IS NULL AND COALESCE(st.generation, 0) = ?`, id, tokenHash(token), now.Add(ttl).Unix(), now.Unix(), userID, verifiedHash, generation)
 	if err != nil {
@@ -338,14 +296,16 @@ WHERE s.token_hash = ? AND s.revoked = 0
 		return User{}, fmt.Errorf("读取会话失败：%w", err)
 	}
 	if time.Now().Unix() >= expires {
-		_, _ = s.db.ExecContext(ctx, "UPDATE sessions SET revoked = 1 WHERE token_hash = ?", tokenHash(token))
+		if _, err := s.sql.Exec(ctx, "RevokeExpiredSession", "UPDATE sessions SET revoked = 1 WHERE token_hash = ? AND revoked = 0", tokenHash(token)); err != nil {
+			slog.DebugContext(ctx, "标记已过期会话失败；会话仍不可使用", "sqliteCode", SQLiteErrorCode(err))
+		}
 		return User{}, ErrSessionNotFound
 	}
 	return user, nil
 }
 
 func (s *Store) RevokeSession(token string) error {
-	if _, err := s.db.Exec("UPDATE sessions SET revoked = 1 WHERE token_hash = ?", tokenHash(token)); err != nil {
+	if _, err := s.sql.Exec(context.Background(), "RevokeSession", "UPDATE sessions SET revoked = 1 WHERE token_hash = ? AND revoked = 0", tokenHash(token)); err != nil {
 		return fmt.Errorf("撤销会话失败：%w", err)
 	}
 	return nil
@@ -366,7 +326,7 @@ func (s *Store) CreateAPIKey(userID int64, sessionToken, name string) (APIKey, e
 	}
 	now := time.Now().Unix()
 	// 在写入时再次校验同一个会话，防止已撤销的会话在解禁后继续签发。
-	result, err := s.db.Exec(`INSERT INTO api_keys(id, user_id, name, key_hash, created_at)
+	result, err := s.sql.Exec(context.Background(), "CreateAPIKey", `INSERT INTO api_keys(id, user_id, name, key_hash, created_at)
 SELECT ?, user_id, ?, ?, ? FROM sessions
 WHERE token_hash = ? AND user_id = ? AND revoked = 0 AND expires_at > ?
  AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = sessions.user_id AND locked_password_hash IS NOT NULL)`, id, name, tokenHash(key), now, tokenHash(sessionToken), userID, now)
@@ -383,7 +343,9 @@ WHERE token_hash = ? AND user_id = ? AND revoked = 0 AND expires_at > ?
 
 func (s *Store) RevokeAPIKey(userID int64, id string) (string, error) {
 	var name string
-	err := s.db.QueryRow(`UPDATE api_keys SET revoked = 1 WHERE id = ? AND user_id = ? AND revoked = 0 RETURNING name`, id, userID).Scan(&name)
+	err := s.sql.Write(context.Background(), "RevokeAPIKey", func(tx paneldb.Tx) error {
+		return tx.QueryRow(`UPDATE api_keys SET revoked = 1 WHERE id = ? AND user_id = ? AND revoked = 0 RETURNING name`, id, userID).Scan(&name)
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrKeyNotFound
 	}

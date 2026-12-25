@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +19,130 @@ import (
 	"github.com/GSManagerXZ/GSM-panel/internal/config"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 )
+
+func TestResetAdminCLIWhilePanelWrites(t *testing.T) {
+	const childPath = "GSM_TEST_LOCAL_ADMIN_SQLITE_DIR"
+	const original = "test-original-password"
+	const replacement = "test-replacement-password"
+	if dir := os.Getenv(childPath); dir != "" {
+		var prompts int
+		in := bufio.NewReader(os.Stdin)
+		var out bytes.Buffer
+		if err := resetAdminPassword(config.Config{DataDir: dir, AuditRetentionDays: 7}, strings.NewReader("1\n"), &out, os.Stderr, func() ([]byte, error) {
+			prompts++
+			if prompts == 2 {
+				fmt.Println("ready")
+				if _, err := in.ReadString('\n'); err != nil {
+					return nil, err
+				}
+			}
+			return []byte(replacement), nil
+		}); err != nil || !strings.Contains(out.String(), "已重置") {
+			t.Fatalf("维护子进程未完成：%v", err)
+		}
+		return
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "panel.sqlite")
+	panel, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer panel.Close()
+	if err := panel.CreateAdmin("admin", original); err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := panel.Login("admin", original, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestResetAdminCLIWhilePanelWrites$")
+	cmd.Env = append(os.Environ(), childPath+"="+dir)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	ready := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		scanner.Scan()
+		ready <- scanner.Text()
+		for scanner.Scan() {
+		}
+		done <- cmd.Wait()
+	}()
+	joined := false
+	defer func() {
+		if !joined {
+			cancel()
+			<-done
+		}
+	}()
+	select {
+	case line := <-ready:
+		if line != "ready" {
+			t.Fatalf("子进程没有到达确认屏障：%q", line)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	lock, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	tx, err := lock.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO users(username,password_hash,role,created_at) VALUES('manual','fixture','user',0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintln(stdin); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		joined = true
+		t.Fatalf("竞争写入提交前维护进程不应结束：%v，%s", err, stderr.String())
+	case <-time.After(250 * time.Millisecond):
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	err = <-done
+	joined = true
+	if err != nil {
+		t.Fatalf("维护进程未能在写锁释放后完成：%v，%s", err, stderr.String())
+	}
+	if _, err := panel.Session(token); !errors.Is(err, store.ErrSessionNotFound) {
+		t.Fatal("重置后原会话仍有效", err)
+	}
+	if _, _, err := panel.Login("admin", replacement, time.Minute); err != nil {
+		t.Fatal("修改后的密码不可用", err)
+	}
+	if name, err := panel.UserName(2); err != nil || name != "manual" {
+		t.Fatal("竞争写入不能被维护进程覆盖", name, err)
+	}
+}
 
 func TestResetLocalAdminPassword(t *testing.T) {
 	cfg := config.Config{DataDir: t.TempDir(), AuditRetentionDays: 7}

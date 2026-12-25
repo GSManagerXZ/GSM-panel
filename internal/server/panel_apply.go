@@ -129,7 +129,9 @@ func (s *Server) ApplyPanelUpgrade(c *gin.Context, inspectionID string) {
 	}
 	s.logPanelUpgradeError(err)
 	s.logPanelUpgradeError(s.SystemUpgrade.ConsumeArchive(inspectionID))
-	s.syncPanelUpgradeTask(ctx, application)
+	syncCtx, cancelSync := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	s.logPanelUpgradeError(s.Store.SyncPendingPanelUpgradeTask(syncCtx, application))
+	cancelSync()
 	c.JSON(http.StatusAccepted, panelUpgradeApplication(application))
 	// 先尝试发送回执；即使连接断开，已持久化的交接仍由独立执行器处理。
 	_ = http.NewResponseController(c.Writer).Flush()
@@ -221,12 +223,11 @@ func (s *Server) ReconcilePanelUpgrade(ctx context.Context) {
 		return
 	}
 	s.recordUpgradeAudit(ctx, item, false)
-	s.recordUpgradeAudit(ctx, item, true)
 	if err := s.Store.FinishPanelUpgrade(ctx, item.ID, item.Status); err != nil {
 		s.logPanelUpgradeError(err)
 		return
 	}
-	s.syncPanelUpgradeTask(ctx, item)
+	s.recordUpgradeAudit(ctx, item, true)
 	if wasDraft {
 		s.logPanelUpgradeError(s.PanelUpdater.RemoveDraftMarker(item.ID))
 	}
@@ -248,46 +249,4 @@ func (s *Server) recordUpgradeAudit(ctx context.Context, item store.PanelUpgrade
 		}
 	}
 	s.logPanelUpgradeError(s.Audit.RecordOnce(ctx, entry))
-}
-
-func (s *Server) syncPanelUpgradeTask(ctx context.Context, item store.PanelUpgrade) {
-	if s.Store == nil || item.ID == "" {
-		return
-	}
-	child, err := s.Store.IsReleasePanelChild(ctx, item.ID)
-	if err != nil || child {
-		s.logPanelUpgradeError(err)
-		return
-	}
-	status := "running"
-	progress := 50
-	msg := "已交接至独立更新执行器，等待重启回执"
-	errText := ""
-	switch item.Status {
-	case "succeeded":
-		status, progress, msg = "succeeded", 100, "新版面板已启动并通过就绪检查"
-	case "failed":
-		status, progress, msg, errText = "failed", 50, "", "本次升级未应用，请检查本机安装入口的状态与日志"
-	case "rolled_back":
-		status, progress, msg, errText = "failed", 50, "", "升级失败，原面板已恢复"
-	case "recovery_required":
-		status, progress, msg, errText = "interrupted", 50, "", "升级结果尚未安全确认，请使用同批本机安装入口恢复并核对"
-	}
-	title := "应用面板升级"
-	if item.Version != "" {
-		title += "：" + item.Version
-	}
-	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	_, err = s.Store.SyncExternalTask(syncCtx, store.ExternalTaskUpdate{
-		ExternalKey: "panel-upgrade:" + item.ID,
-		OwnerID:     item.OwnerID,
-		TaskType:    "panel-upgrade.apply",
-		Title:       title,
-		Status:      status,
-		Progress:    progress,
-		Message:     msg,
-		Error:       errText,
-	})
-	s.logPanelUpgradeError(err)
 }

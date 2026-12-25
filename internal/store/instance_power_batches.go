@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 type InstancePowerBatchOperation struct {
@@ -11,7 +13,7 @@ type InstancePowerBatchOperation struct {
 }
 
 func (s *Store) CreateInstancePowerBatch(ctx context.Context, id string, data []byte, ops []InstancePowerBatchOperation, settled bool, task ExternalTaskUpdate) error {
-	_, err := s.syncExternalTask(ctx, task, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTask(ctx, task, func(tx paneldb.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_power_batches(id,settled,data) VALUES(?,?,?)`, id, settled, data); err != nil {
 			return err
 		}
@@ -38,7 +40,7 @@ func (s *Store) ActiveInstancePowerBatches(ctx context.Context) ([][]byte, error
 }
 
 func (s *Store) SettleInstancePowerBatch(ctx context.Context, id string, task ExternalTaskUpdate) error {
-	_, err := s.syncExternalTask(ctx, task, func(tx *sql.Tx) error {
+	_, err := s.syncExternalTask(ctx, task, func(tx paneldb.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE panel_instance_power_batches SET settled=1 WHERE id=?`, id)
 		return err
 	})

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const taskReleaseMessage = "管理员已解除面板占用；原操作结果未确认，节点仍可能执行。请核对现场，不要直接重发。"
@@ -31,78 +33,79 @@ var ErrTaskReleaseUnsupported = errors.New("该任务没有可解除的面板业
 
 // ReleaseTask 同一事务结束原业务占用并保存任务卡。业务编号入口不依赖任务卡保留策略。
 func (s *Store) ReleaseTask(ctx context.Context, taskID int64, key string) (task Task, target string, changed bool, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return task, key, false, err
-	}
-	defer tx.Rollback()
-	if taskID != 0 {
-		err := tx.QueryRowContext(ctx, `SELECT COALESCE(l.external_key,'') FROM panel_tasks t LEFT JOIN panel_task_links l ON l.task_id=t.id WHERE t.id=?`, taskID).Scan(&key)
-		if errors.Is(err, sql.ErrNoRows) {
-			return task, "", false, ErrTaskNotFound
-		}
-		if err != nil {
-			return task, "", false, err
-		}
-		if key == "" {
-			return task, "", false, ErrTaskReleaseUnsupported
-		}
-	}
-	var active, released bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_task_release_candidates WHERE external_key=?1),
- EXISTS(SELECT 1 FROM panel_task_releases WHERE external_key=?1)`, key).Scan(&active, &released); err != nil {
-		return task, key, false, err
-	}
-	if !active && !released {
-		if id, ok := strings.CutPrefix(key, "release-upgrade:"); ok {
-			var handoff bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_release_upgrades WHERE id=? AND phase='panelHandoff')`, id).Scan(&handoff); err != nil {
-				return task, key, false, err
+	err = s.sql.Write(ctx, "ReleaseTask", func(tx paneldb.Tx) error {
+		if taskID != 0 {
+			err := tx.QueryRowContext(ctx, `SELECT COALESCE(l.external_key,'') FROM panel_tasks t LEFT JOIN panel_task_links l ON l.task_id=t.id WHERE t.id=?`, taskID).Scan(&key)
+			if errors.Is(err, sql.ErrNoRows) {
+				key = ""
+				return ErrTaskNotFound
 			}
-			if handoff {
-				return task, key, false, ErrTaskReleaseUnsupported
+			if err != nil {
+				key = ""
+				return err
+			}
+			if key == "" {
+				return ErrTaskReleaseUnsupported
+			}
+		}
+		var active, released bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_task_release_candidates WHERE external_key=?1),
+ EXISTS(SELECT 1 FROM panel_task_releases WHERE external_key=?1)`, key).Scan(&active, &released); err != nil {
+			return err
+		}
+		if !active && !released {
+			if id, ok := strings.CutPrefix(key, "release-upgrade:"); ok {
+				var handoff bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_release_upgrades WHERE id=? AND phase='panelHandoff')`, id).Scan(&handoff); err != nil {
+					return err
+				}
+				if handoff {
+					return ErrTaskReleaseUnsupported
+				}
+			}
+			if taskID == 0 {
+				return ErrTaskNotFound
+			}
+			if !isReleaseKey(key) {
+				return ErrTaskReleaseUnsupported
+			}
+		}
+		now := time.Now().UTC()
+		if active {
+			if err := releaseTaskSource(ctx, tx, key, now); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO panel_task_releases(external_key) VALUES (?)`, key); err != nil {
+				return err
+			}
+			_, operationID, _ := strings.Cut(key, ":")
+			if _, err := tx.ExecContext(ctx, `UPDATE panel_tasks SET status='interrupted',progress=min(progress,99),message=?,error=?,updated_at_ns=?,finished_at_ns=?
+ WHERE id=(SELECT task_id FROM panel_task_links WHERE external_key=?)`, "原业务编号："+operationID, taskReleaseMessage, now.UnixNano(), now.UnixNano(), key); err != nil {
+				return err
 			}
 		}
 		if taskID == 0 {
-			return task, key, false, ErrTaskNotFound
+			err = tx.QueryRowContext(ctx, `SELECT task_id FROM panel_task_links WHERE external_key=?`, key).Scan(&taskID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
-		if !isReleaseKey(key) {
-			return task, key, false, ErrTaskReleaseUnsupported
+		if taskID != 0 {
+			task, err = scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM panel_tasks t JOIN users u ON u.id=t.owner_id WHERE t.id=?`, taskID))
+			if err != nil {
+				return err
+			}
 		}
-	}
-	now := time.Now().UTC()
-	if active {
-		if err := releaseTaskSource(ctx, tx, key, now); err != nil {
-			return task, key, false, err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_task_releases(external_key) VALUES (?)`, key); err != nil {
-			return task, key, false, err
-		}
-		_, operationID, _ := strings.Cut(key, ":")
-		if _, err := tx.ExecContext(ctx, `UPDATE panel_tasks SET status='interrupted',progress=min(progress,99),message=?,error=?,updated_at_ns=?,finished_at_ns=?
- WHERE id=(SELECT task_id FROM panel_task_links WHERE external_key=?)`, "原业务编号："+operationID, taskReleaseMessage, now.UnixNano(), now.UnixNano(), key); err != nil {
-			return task, key, false, err
-		}
-	}
-	if taskID == 0 {
-		err = tx.QueryRowContext(ctx, `SELECT task_id FROM panel_task_links WHERE external_key=?`, key).Scan(&taskID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return task, key, false, err
-		}
-	}
-	if taskID != 0 {
-		task, err = scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM panel_tasks t JOIN users u ON u.id=t.owner_id WHERE t.id=?`, taskID))
-		if err != nil {
-			return task, key, false, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
+		changed = active
+		return nil
+	})
+	if err != nil {
 		return task, key, false, err
 	}
-	if active {
+	if changed {
 		s.emitTask(ctx, task)
 	}
-	return task, key, active, nil
+	return task, key, changed, nil
 }
 
 func isReleaseKey(key string) bool {
@@ -114,7 +117,7 @@ func isReleaseKey(key string) bool {
 	return false
 }
 
-func releaseTaskSource(ctx context.Context, tx *sql.Tx, key string, now time.Time) error {
+func releaseTaskSource(ctx context.Context, tx paneldb.Tx, key string, now time.Time) error {
 	kind, id, _ := strings.Cut(key, ":")
 	at := now.Format(time.RFC3339Nano)
 	switch kind {
@@ -203,7 +206,7 @@ func releaseTaskSource(ctx context.Context, tx *sql.Tx, key string, now time.Tim
 	return ErrTaskReleaseUnsupported
 }
 
-func releaseScheduleRun(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
+func releaseScheduleRun(ctx context.Context, tx paneldb.Tx, id string, now time.Time) error {
 	at := now.Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
  data=CAST(json_set(CAST(data AS TEXT),'$.status','failed','$.message',?,'$.updatedAt',?) AS BLOB)

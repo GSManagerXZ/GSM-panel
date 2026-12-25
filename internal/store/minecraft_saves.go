@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 const minecraftSavesSchema = `
@@ -23,7 +25,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS mc_one_writer ON mc_save_ops(instance_id) WHER
 CREATE INDEX IF NOT EXISTS mc_queue ON mc_save_ops(node_id,registration,status);
 `
 
-func migrateMinecraftSaveOverrides(tx *sql.Tx) error {
+func migrateMinecraftSaveOverrides(tx paneldb.Tx) error {
 	var notNull int
 	err := tx.QueryRow(`SELECT "notnull" FROM pragma_table_info('mc_save_overrides') WHERE name='max_backups'`).Scan(&notNull)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && notNull == 0 {
@@ -80,36 +82,33 @@ func (s *Store) BackupLimit(ctx context.Context, id string) (BackupLimit, error)
 }
 
 func (s *Store) SetBackupLimit(ctx context.Context, id string, max *int64, version int64) (BackupLimit, error) {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return BackupLimit{}, e
-	}
-	defer tx.Rollback()
-	b, e := backupLimit(ctx, tx, id)
-	if e != nil {
-		return b, e
-	}
-	if b.Version != version || max != nil && *max < 1 || id == "" && max == nil {
-		return b, ErrSaveConflict
-	}
-	switch {
-	case id == "":
-		_, e = tx.ExecContext(ctx, "UPDATE mc_save_settings SET max_backups=?,version=version+1", max)
-	case max == nil:
-		_, e = tx.ExecContext(ctx, `INSERT INTO mc_save_overrides(instance_id,max_backups,version) VALUES(?,NULL,1)
+	var b BackupLimit
+	e := s.sql.Write(ctx, "SetBackupLimit", func(tx paneldb.Tx) error {
+		var e error
+		b, e = backupLimit(ctx, tx, id)
+		if e != nil {
+			return e
+		}
+		if b.Version != version || max != nil && *max < 1 || id == "" && max == nil {
+			return ErrSaveConflict
+		}
+		switch {
+		case id == "":
+			_, e = tx.ExecContext(ctx, "UPDATE mc_save_settings SET max_backups=?,version=version+1", max)
+		case max == nil:
+			_, e = tx.ExecContext(ctx, `INSERT INTO mc_save_overrides(instance_id,max_backups,version) VALUES(?,NULL,1)
  ON CONFLICT(instance_id) DO UPDATE SET max_backups=NULL,version=mc_save_overrides.version+1`, id)
-	default:
-		_, e = tx.ExecContext(ctx, `INSERT INTO mc_save_overrides(instance_id,max_backups,version) VALUES(?,?,1)
+		default:
+			_, e = tx.ExecContext(ctx, `INSERT INTO mc_save_overrides(instance_id,max_backups,version) VALUES(?,?,1)
  ON CONFLICT(instance_id) DO UPDATE SET max_backups=excluded.max_backups,version=mc_save_overrides.version+1`, id, max)
-	}
-	if e != nil {
-		return b, e
-	}
-	b, e = backupLimit(ctx, tx, id)
-	if e != nil {
-		return b, e
-	}
-	return b, tx.Commit()
+		}
+		if e != nil {
+			return e
+		}
+		b, e = backupLimit(ctx, tx, id)
+		return e
+	})
+	return b, e
 }
 
 type MCSave struct {
@@ -182,7 +181,7 @@ func (s *Store) Saves(ctx context.Context, id string) ([]MCSave, error) {
 }
 
 func (s *Store) RenameSave(ctx context.Context, id, key, name, note string, version int64) error {
-	res, e := s.db.ExecContext(ctx, "UPDATE mc_saves SET name=?,note=?,revision=revision+1 WHERE instance_id=? AND id=? AND revision=? AND state='ready'", name, note, id, key, version)
+	res, e := s.sql.Exec(ctx, "RenameSave", "UPDATE mc_saves SET name=?,note=?,revision=revision+1 WHERE instance_id=? AND id=? AND revision=? AND state='ready'", name, note, id, key, version)
 	return nodeChanged(res, e, ErrSaveConflict)
 }
 
@@ -252,7 +251,7 @@ func checkLimit(ctx context.Context, q saveReader, o SaveOp) error {
 	return nil
 }
 
-func insertSaveOp(ctx context.Context, tx *sql.Tx, o SaveOp) error {
+func insertSaveOp(ctx context.Context, tx paneldb.Tx, o SaveOp) error {
 	if e := checkLimit(ctx, tx, o); e != nil {
 		return e
 	}
@@ -268,7 +267,7 @@ func insertSaveOp(ctx context.Context, tx *sql.Tx, o SaveOp) error {
 	return nodeChanged(res, e, ErrSaveConflict)
 }
 
-func checkSaveScheduleIntent(ctx context.Context, tx *sql.Tx, o SaveOp, now time.Time) error {
+func checkSaveScheduleIntent(ctx context.Context, tx paneldb.Tx, o SaveOp, now time.Time) error {
 	if o.RunID == "" {
 		return nil
 	}
@@ -285,7 +284,7 @@ func checkSaveScheduleIntent(ctx context.Context, tx *sql.Tx, o SaveOp, now time
 // checkSaveImportAuthorization 在派发意图的同一事务内原子复核普通导入的发起人：
 // 网络回执期间账号、会话或实例授权被撤销时拒绝派发 normalize，避免失权后仍
 // 消费暂存文件。校验语义与 authorized / CheckInstanceSession 一致。
-func checkSaveImportAuthorization(ctx context.Context, tx *sql.Tx, o SaveOp, now time.Time) error {
+func checkSaveImportAuthorization(ctx context.Context, tx paneldb.Tx, o SaveOp, now time.Time) error {
 	if o.Recovery != "" || o.Retiring != "" || o.RunID != "" || o.Kind != "import" {
 		return nil
 	}
@@ -340,68 +339,72 @@ func checkSaveImportAuthorization(ctx context.Context, tx *sql.Tx, o SaveOp, now
 
 // Check the live limit and schedule authorization in the same transaction as the durable dispatch intent.
 func (s *Store) BeginSaveTask(ctx context.Context, o SaveOp, now time.Time) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback()
-	if o.Recovery != "" && o.Journal != "" {
-		// 恢复已有私有日志：只核验原目录绑定仍一致，不要求旧计划仍活跃（计划可能已被暂停或修改）。
-		var bound int
-		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_save_libraries WHERE instance_id=? AND library_id=? AND edition=? AND scope_digest=?`, o.InstanceID, o.Library, o.Edition, o.Scope).Scan(&bound); e != nil {
+	paused := false
+	err := s.sql.Write(ctx, "BeginSaveTask", func(tx paneldb.Tx) error {
+		var e error
+		if o.Recovery != "" && o.Journal != "" {
+			// 恢复已有私有日志：只核验原目录绑定仍一致，不要求旧计划仍活跃（计划可能已被暂停或修改）。
+			var bound int
+			if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_save_libraries WHERE instance_id=? AND library_id=? AND edition=? AND scope_digest=?`, o.InstanceID, o.Library, o.Edition, o.Scope).Scan(&bound); e != nil {
+				return e
+			}
+			if bound == 0 {
+				return ErrSaveConflict
+			}
+		} else if o.Retiring != "" {
+			// 已入库备份的淘汰收尾：事务内核实旧包仍处于 retiring 后跳过旧计划的
+			// 版本/状态/主人授权校验——计划可能已被修改或原主人已被撤权，而旧包
+			// 淘汰必须继续完成。普通新备份与停服/复开仍走完整计划授权校验。
+			var retiring int
+			if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_saves WHERE instance_id=? AND id=? AND state='retiring'`, o.InstanceID, o.Retiring).Scan(&retiring); e != nil {
+				return e
+			}
+			if retiring == 0 {
+				return ErrSaveConflict
+			}
+		} else if o.Recovery != "cleanup" {
+			if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
+				if errors.Is(e, ErrInstanceScheduleAuthorization) {
+					paused = true
+					return nil
+				}
+				return e
+			}
+		}
+		if o.Recovery == "" {
+			if e = checkLimit(ctx, tx, o); e != nil {
+				return e
+			}
+		}
+		// 普通导入在派发 normalize 前原子复核发起人授权（RPC 期间可能已撤权/登出）。
+		if e = checkSaveImportAuthorization(ctx, tx, o, now); e != nil {
 			return e
 		}
-		if bound == 0 {
-			return ErrSaveConflict
-		}
-	} else if o.Retiring != "" {
-		// 已入库备份的淘汰收尾：事务内核实旧包仍处于 retiring 后跳过旧计划的
-		// 版本/状态/主人授权校验——计划可能已被修改或原主人已被撤权，而旧包
-		// 淘汰必须继续完成。普通新备份与停服/复开仍走完整计划授权校验。
-		var retiring int
-		if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_saves WHERE instance_id=? AND id=? AND state='retiring'`, o.InstanceID, o.Retiring).Scan(&retiring); e != nil {
+		if e = updateSaveOp(ctx, tx, o); e != nil {
 			return e
 		}
-		if retiring == 0 {
-			return ErrSaveConflict
-		}
-	} else if o.Recovery != "cleanup" {
-		if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
-			return e
-		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	if o.Recovery == "" {
-		if e = checkLimit(ctx, tx, o); e != nil {
-			return e
-		}
+	if paused {
+		return ErrInstanceScheduleAuthorization
 	}
-	// 普通导入在派发 normalize 前原子复核发起人授权（RPC 期间可能已撤权/登出）。
-	if e = checkSaveImportAuthorization(ctx, tx, o, now); e != nil {
-		return e
-	}
-	if e = updateSaveOp(ctx, tx, o); e != nil {
-		return e
-	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) AddSaveOp(ctx context.Context, o SaveOp) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback()
-	if e = insertSaveOp(ctx, tx, o); e != nil {
-		return e
-	}
-	return tx.Commit()
+	return s.sql.Write(ctx, "AddSaveOp", func(tx paneldb.Tx) error {
+		return insertSaveOp(ctx, tx, o)
+	})
 }
 
 func (s *Store) SaveInstanceScheduleBackup(ctx context.Context, run InstanceScheduleRun, o SaveOp) error {
 	return s.saveInstanceScheduleRun(ctx, run, true, nil, &o)
 }
 
-func updateSaveOp(ctx context.Context, tx *sql.Tx, o SaveOp) error {
+func updateSaveOp(ctx context.Context, tx paneldb.Tx, o SaveOp) error {
 	o.Revision++
 	b, e := json.Marshal(o)
 	if e != nil {
@@ -413,54 +416,52 @@ func updateSaveOp(ctx context.Context, tx *sql.Tx, o SaveOp) error {
 
 // CommitSave publishes metadata, rotates backups and advances the receipt atomically.
 func (s *Store) CommitSave(ctx context.Context, o SaveOp, item *MCSave, remove string, activate bool) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback()
-	if item != nil {
-		if e = checkLimit(ctx, tx, o); e != nil {
-			return e
-		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO mc_saves SELECT ?,?,?,?,?,?,?,revision,?,?,?,?,?,?,?,?,'ready',1 FROM mc_save_libraries WHERE instance_id=?`, o.InstanceID, item.ID, o.Library, item.Source, item.Name, item.Note, time.Now().UTC().Format(time.RFC3339Nano), item.Size, item.Unpacked, item.SHA, o.Edition, item.Layout, item.Level, o.ActorID, o.RunID, o.InstanceID)
-		if e != nil {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, "UPDATE mc_save_libraries SET revision=revision+1 WHERE instance_id=?", o.InstanceID); e != nil {
-			return e
-		}
-		if item.Source == "scheduled" {
-			b, e := backupLimit(ctx, tx, o.InstanceID)
+	return s.sql.Write(ctx, "CommitSave", func(tx paneldb.Tx) error {
+		var e error
+		if item != nil {
+			if e = checkLimit(ctx, tx, o); e != nil {
+				return e
+			}
+			_, e = tx.ExecContext(ctx, `INSERT INTO mc_saves SELECT ?,?,?,?,?,?,?,revision,?,?,?,?,?,?,?,?,'ready',1 FROM mc_save_libraries WHERE instance_id=?`, o.InstanceID, item.ID, o.Library, item.Source, item.Name, item.Note, time.Now().UTC().Format(time.RFC3339Nano), item.Size, item.Unpacked, item.SHA, o.Edition, item.Layout, item.Level, o.ActorID, o.RunID, o.InstanceID)
 			if e != nil {
 				return e
 			}
-			_, e = tx.ExecContext(ctx, `UPDATE mc_saves SET state='retiring',revision=revision+1 WHERE instance_id=? AND id IN (SELECT id FROM mc_saves WHERE instance_id=? AND source IN ('manual','scheduled') AND state='ready' ORDER BY creation_seq DESC,id DESC LIMIT -1 OFFSET ?)`, o.InstanceID, o.InstanceID, b.Max)
+			if _, e = tx.ExecContext(ctx, "UPDATE mc_save_libraries SET revision=revision+1 WHERE instance_id=?", o.InstanceID); e != nil {
+				return e
+			}
+			if item.Source == "scheduled" {
+				b, e := backupLimit(ctx, tx, o.InstanceID)
+				if e != nil {
+					return e
+				}
+				_, e = tx.ExecContext(ctx, `UPDATE mc_saves SET state='retiring',revision=revision+1 WHERE instance_id=? AND id IN (SELECT id FROM mc_saves WHERE instance_id=? AND source IN ('manual','scheduled') AND state='ready' ORDER BY creation_seq DESC,id DESC LIMIT -1 OFFSET ?)`, o.InstanceID, o.InstanceID, b.Max)
+				if e != nil {
+					return e
+				}
+			}
+		}
+		if remove != "" {
+			if _, e = tx.ExecContext(ctx, "DELETE FROM mc_saves WHERE instance_id=? AND id=?", o.InstanceID, remove); e != nil {
+				return e
+			}
+		}
+		if activate {
+			_, e = tx.ExecContext(ctx, "UPDATE mc_save_libraries SET active_origin_id=?,active_level=?,active_at=?,revision=revision+1 WHERE instance_id=?", o.SaveID, o.Level, time.Now().UTC(), o.InstanceID)
 			if e != nil {
 				return e
 			}
 		}
-	}
-	if remove != "" {
-		if _, e = tx.ExecContext(ctx, "DELETE FROM mc_saves WHERE instance_id=? AND id=?", o.InstanceID, remove); e != nil {
+		if remove != "" || item != nil || activate {
+			_, e = tx.ExecContext(ctx, `UPDATE mc_save_libraries SET active_origin_id=NULL,revision=revision+1 WHERE instance_id=? AND active_origin_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM mc_saves WHERE instance_id=? AND id=active_origin_id AND state='ready')`, o.InstanceID, o.InstanceID)
+			if e != nil {
+				return e
+			}
+		}
+		if e = updateSaveOp(ctx, tx, o); e != nil {
 			return e
 		}
-	}
-	if activate {
-		_, e = tx.ExecContext(ctx, "UPDATE mc_save_libraries SET active_origin_id=?,active_level=?,active_at=?,revision=revision+1 WHERE instance_id=?", o.SaveID, o.Level, time.Now().UTC(), o.InstanceID)
-		if e != nil {
-			return e
-		}
-	}
-	if remove != "" || item != nil || activate {
-		_, e = tx.ExecContext(ctx, `UPDATE mc_save_libraries SET active_origin_id=NULL,revision=revision+1 WHERE instance_id=? AND active_origin_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM mc_saves WHERE instance_id=? AND id=active_origin_id AND state='ready')`, o.InstanceID, o.InstanceID)
-		if e != nil {
-			return e
-		}
-	}
-	if e = updateSaveOp(ctx, tx, o); e != nil {
-		return e
-	}
-	return tx.Commit()
+		return nil
+	})
 }
 
 func (s *Store) ActiveSaveFile(ctx context.Context, id, path string, now time.Time) (bool, error) {
@@ -470,83 +471,99 @@ func (s *Store) ActiveSaveFile(ctx context.Context, id, path string, now time.Ti
 }
 
 func (s *Store) ReconcileSaveStates(ctx context.Context, id string, states map[string]string) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback()
-	for key, state := range states {
-		if _, e = tx.ExecContext(ctx, "UPDATE mc_saves SET state=?,revision=revision+1 WHERE instance_id=? AND id=? AND state NOT IN ('retiring',?)", state, id, key, state); e != nil {
-			return e
+	return s.sql.Write(ctx, "ReconcileSaveStates", func(tx paneldb.Tx) error {
+		for key, state := range states {
+			if _, e := tx.ExecContext(ctx, "UPDATE mc_saves SET state=?,revision=revision+1 WHERE instance_id=? AND id=? AND state NOT IN ('retiring',?)", state, id, key, state); e != nil {
+				return e
+			}
 		}
-	}
-	return tx.Commit()
+		return nil
+	})
 }
 
 // SavePowerIntent links the lifecycle child before either worker can observe it.
 func (s *Store) SavePowerIntent(ctx context.Context, o SaveOp, data []byte, now time.Time) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
-	}
-	defer tx.Rollback()
-	if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
-		return e
-	}
-	if o.Phase == "stop" {
-		if e = checkLimit(ctx, tx, o); e != nil {
+	paused := false
+	err := s.sql.Write(ctx, "SavePowerIntent", func(tx paneldb.Tx) error {
+		var e error
+		if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
+			if errors.Is(e, ErrInstanceScheduleAuthorization) {
+				paused = true
+				return nil
+			}
 			return e
 		}
+		if o.Phase == "stop" {
+			if e = checkLimit(ctx, tx, o); e != nil {
+				return e
+			}
+		}
+		busy, e := schedulePowerBusy(ctx, tx, o.InstanceID, "", "")
+		if e != nil {
+			return e
+		}
+		if busy {
+			return ErrSaveConflict
+		}
+		if e = updateSaveOp(ctx, tx, o); e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, "INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES(?,?,?,'pending',?)", o.Power, o.NodeID, o.InstanceID, data)
+		if e != nil {
+			return e
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	busy, e := schedulePowerBusy(ctx, tx, o.InstanceID, "", "")
-	if e != nil {
-		return e
+	if paused {
+		return ErrInstanceScheduleAuthorization
 	}
-	if busy {
-		return ErrSaveConflict
-	}
-	if e = updateSaveOp(ctx, tx, o); e != nil {
-		return e
-	}
-	_, e = tx.ExecContext(ctx, "INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data) VALUES(?,?,?,'pending',?)", o.Power, o.NodeID, o.InstanceID, data)
-	if e != nil {
-		return e
-	}
-	return tx.Commit()
+	return nil
 }
 
 // WriteSaveScheduleOperationIntent rechecks the original save schedule binding in the same
 // transaction that first dispatches the child power step; it never claims the plan's own
 // operation slot. Authorization loss pauses the plan and aborts the dispatch.
 func (s *Store) WriteSaveScheduleOperationIntent(ctx context.Context, instanceID, saveOpID, opID, node, status string, data []byte, now time.Time) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return e
+	paused := false
+	err := s.sql.Write(ctx, "WriteSaveScheduleOperationIntent", func(tx paneldb.Tx) error {
+		var raw []byte
+		e := tx.QueryRowContext(ctx, `SELECT data FROM mc_save_ops WHERE instance_id=? AND id=?`, instanceID, saveOpID).Scan(&raw)
+		if errors.Is(e, sql.ErrNoRows) {
+			return ErrSaveConflict
+		}
+		if e != nil {
+			return e
+		}
+		var o SaveOp
+		if e = json.Unmarshal(raw, &o); e != nil {
+			return e
+		}
+		if o.InstanceID != instanceID || o.ID != saveOpID {
+			return ErrSaveConflict
+		}
+		if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
+			if errors.Is(e, ErrInstanceScheduleAuthorization) {
+				paused = true
+				return nil
+			}
+			return e
+		}
+		res, e := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status=?,data=? WHERE id=? AND node_id=? AND (instance_id='' OR instance_id=?) AND status NOT IN ('completed','failed')`, status, data, opID, node, instanceID)
+		if e = nodeChanged(res, e, sql.ErrNoRows); e != nil {
+			return e
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	defer tx.Rollback()
-	var raw []byte
-	e = tx.QueryRowContext(ctx, `SELECT data FROM mc_save_ops WHERE instance_id=? AND id=?`, instanceID, saveOpID).Scan(&raw)
-	if errors.Is(e, sql.ErrNoRows) {
-		return ErrSaveConflict
+	if paused {
+		return ErrInstanceScheduleAuthorization
 	}
-	if e != nil {
-		return e
-	}
-	var o SaveOp
-	if e = json.Unmarshal(raw, &o); e != nil {
-		return e
-	}
-	if o.InstanceID != instanceID || o.ID != saveOpID {
-		return ErrSaveConflict
-	}
-	if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
-		return e
-	}
-	res, e := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status=?,data=? WHERE id=? AND node_id=? AND (instance_id='' OR instance_id=?) AND status NOT IN ('completed','failed')`, status, data, opID, node, instanceID)
-	if e = nodeChanged(res, e, sql.ErrNoRows); e != nil {
-		return e
-	}
-	return tx.Commit()
+	return nil
 }
 
 // ExpiredSaveTransfersAfter lists abandoned imports and expired exports for the
@@ -612,7 +629,7 @@ type CloneSaveLibrary struct {
 }
 
 // publish 只在首次发布实例的事务内执行，恢复重入不能覆盖副本后续的修改。
-func (l *CloneSaveLibrary) publish(ctx context.Context, tx *sql.Tx, source, target string) error {
+func (l *CloneSaveLibrary) publish(ctx context.Context, tx paneldb.Tx, source, target string) error {
 	if l == nil {
 		return nil
 	}

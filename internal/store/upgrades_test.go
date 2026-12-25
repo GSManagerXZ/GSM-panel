@@ -52,3 +52,51 @@ func TestPanelUpgradePersistsAndSerializesAcrossReopen(t *testing.T) {
 		t.Fatalf("异主回执可查询：%v", err)
 	}
 }
+
+func TestPanelUpgradeReceiptAndCardCommitTogether(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.CreateAdmin("admin", "test-upgrade-password"); err != nil {
+		t.Fatal(err)
+	}
+	item := PanelUpgrade{ID: "prior-id", Version: "fixture", OwnerID: 1, Username: "admin", SubmittedAtNS: time.Now().UnixNano()}
+	if ok, err := s.ReservePanelUpgrade(ctx, item); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := s.SyncPendingPanelUpgradeTask(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.ListTasks(ctx, 1, 0, 10)
+	if err != nil || len(before) != 1 || before[0].Status != "running" {
+		t.Fatal(before, err)
+	}
+	if _, err := s.sql.Exec(ctx, "TestFixture", `CREATE TRIGGER block_card BEFORE UPDATE ON panel_tasks
+ BEGIN SELECT RAISE(ABORT, '测试任务卡写入失败'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishPanelUpgrade(ctx, item.ID, "succeeded"); err == nil {
+		t.Fatal("同事务任务卡写入失败时不能提交升级回执")
+	}
+	if pending, err := s.PendingPanelUpgrade(ctx); err != nil || pending.ID != item.ID || pending.Status != "pending" {
+		t.Fatal(pending, err)
+	}
+	if _, err := s.sql.Exec(ctx, "TestFixture", `DROP TRIGGER block_card`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishPanelUpgrade(ctx, item.ID, "succeeded"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SyncPendingPanelUpgradeTask(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := s.PanelUpgrade(ctx, item.ID, 1); err != nil || receipt.Status != "succeeded" {
+		t.Fatal(receipt, err)
+	}
+	if after, err := s.ListTasks(ctx, 1, 0, 10); err != nil || len(after) != 1 || after[0].ID != before[0].ID || after[0].Status != "succeeded" {
+		t.Fatal("旧投影不能覆盖原任务终态", after, err)
+	}
+}

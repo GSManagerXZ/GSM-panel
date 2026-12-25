@@ -120,25 +120,19 @@ func TestStageAuditBoundsBeforeAttachment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	snapshot, err := f.app.Audit.Snapshot(ctx, audit.Filter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.app.Audit.Record(ctx, audit.Entry{Operation: "after-snapshot", OperationLabel: "快照后操作"}); err != nil {
-		t.Fatal(err)
-	}
+	filter := audit.Filter{}
 	var buf bytes.Buffer
-	if _, err := f.app.stageAudit(ctx, &buf, snapshot, 1000); !errors.Is(err, errAuditExportTooLarge) || buf.Len() > 1000 {
+	if _, err := f.app.stageAudit(ctx, &buf, filter, 1000); !errors.Is(err, errAuditExportTooLarge) || buf.Len() > 1000 {
 		t.Fatalf("导出暂存未限制大小：%d %v", buf.Len(), err)
 	}
 	buf.Reset()
-	size, err := f.app.stageAudit(ctx, &buf, snapshot, auditExportLimit)
-	if err != nil || int64(buf.Len()) != size || bytes.Count(buf.Bytes(), []byte{'\n'}) != 104 || bytes.Contains(buf.Bytes(), []byte("after-snapshot")) {
-		t.Fatalf("快照范围或分批读取错误：%d %v", size, err)
+	size, err := f.app.stageAudit(ctx, &buf, filter, auditExportLimit)
+	if err != nil || int64(buf.Len()) != size || bytes.Count(buf.Bytes(), []byte{'\n'}) != 104 {
+		t.Fatalf("快照范围错误：%d %v", size, err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := f.app.stageAudit(cancelled, io.Discard, snapshot, auditExportLimit); !errors.Is(err, context.Canceled) {
+	if _, err := f.app.stageAudit(cancelled, io.Discard, filter, auditExportLimit); !errors.Is(err, context.Canceled) {
 		t.Fatalf("取消导出返回：%v", err)
 	}
 }

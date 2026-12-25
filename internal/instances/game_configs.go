@@ -2,7 +2,6 @@ package instances
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 
@@ -74,25 +73,23 @@ func (s *Service) SetGamePreset(ctx context.Context, a Actor, id string, in SetG
 		}
 		summary = &p.Summary
 	}
-	oldVersion := r.Version
-	r.GamePresetID = *in.GamePresetID
-	r.Version++
-	data, err := json.Marshal(r)
-	if err != nil {
-		return View{}, err
-	}
 	if err := a.check(true); err != nil {
 		return View{}, err
 	}
-	if err := s.db.UpdateInstanceGamePreset(ctx, id, r.GamePresetID, oldVersion, data); err != nil {
+	data, err := s.db.UpdateInstanceGamePreset(ctx, id, *in.GamePresetID, r.Version)
+	if err != nil {
 		if errors.Is(err, store.ErrGamePresetConflict) {
 			return View{}, fileConflict("实例版本、在途操作或游戏预设状态已变化，请刷新")
 		}
 		return View{}, err
 	}
 	s.record(ctx, a, "editInstance", "编辑实例游戏预设：「"+r.Name+"」", id, "success")
+	committed, err := decodeRecord(data, nil)
+	if err != nil {
+		return View{}, err
+	}
 	// 只改变面板元数据，无需通知权限变更或唤醒节点任务调度。
-	v := s.catalogView(r, true, nil, instancewire.Caps{})
+	v := s.catalogView(committed, true, nil, instancewire.Caps{})
 	v.GamePreset = summary
 	return v, nil
 }

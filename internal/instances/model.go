@@ -314,13 +314,6 @@ func (s *Service) update(ctx context.Context, r Record) error {
 	}
 	return err
 }
-func (s *Service) updateAssignment(ctx context.Context, r Record) error {
-	b, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	return s.db.UpdateInstanceAndInvalidateSchedules(ctx, r.ID, r.NodeID, r.Provider, r.RemoteID, b, r.MemberIDs, s.now().UTC())
-}
 func (s *Service) getBase(ctx context.Context, node string) (string, error) {
 	return s.db.InstanceBase(ctx, node)
 }

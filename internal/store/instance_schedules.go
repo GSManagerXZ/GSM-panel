@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
 )
 
 var (
@@ -194,78 +197,74 @@ func (s *Store) ActiveInstanceScheduleRuns(ctx context.Context) ([]InstanceSched
 }
 
 func (s *Store) CreateInstanceSchedule(ctx context.Context, p InstanceSchedule) (InstanceSchedule, bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	result := p
+	created := false
+	err := s.sql.Write(ctx, "CreateInstanceSchedule", func(tx paneldb.Tx) error {
+		prior, err := scanInstanceSchedule(tx.QueryRowContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules WHERE instance_id=? AND request_id=?`, p.InstanceID, p.RequestID))
+		switch {
+		case err == nil:
+			var requestOwner int64
+			if err := tx.QueryRowContext(ctx, `SELECT request_owner_id FROM panel_instance_schedules WHERE id=?`, prior.ID).Scan(&requestOwner); err != nil {
+				return err
+			}
+			if prior.PayloadDigest != p.PayloadDigest || prior.NodeID != p.NodeID || requestOwner != p.OwnerID {
+				return ErrInstanceScheduleRequest
+			}
+			if _, err := scheduleAccess(ctx, tx, &p, p.UpdatedAt, true); err != nil {
+				return err
+			}
+			result = prior
+			return nil
+		case !errors.Is(err, ErrInstanceScheduleNotFound):
+			return err
+		}
+		p.Version = 1
+		if err := checkScheduleWrite(ctx, tx, &p); err != nil {
+			return err
+		}
+		sec, nano := scheduleTime(p.NextAt)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_schedules(`+scheduleColumns+`,request_owner_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			p.ID, p.InstanceID, p.NodeID, p.OwnerID, p.OwnerRole, p.OwnerGeneration, p.Version, p.Name, p.NameKey, p.RequestID, p.PayloadDigest, p.Status, sec, nano, p.Remaining,
+			p.CreatedAt.Unix(), p.CreatedAt.Nanosecond(), p.UpdatedAt.Unix(), p.UpdatedAt.Nanosecond(), p.Data, p.OwnerID); err != nil {
+			return err
+		}
+		result = p
+		created = true
+		return nil
+	})
 	if err != nil {
 		return p, false, err
 	}
-	defer tx.Rollback()
-	prior, err := scanInstanceSchedule(tx.QueryRowContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules WHERE instance_id=? AND request_id=?`, p.InstanceID, p.RequestID))
-	switch {
-	case err == nil:
-		var requestOwner int64
-		if err := tx.QueryRowContext(ctx, `SELECT request_owner_id FROM panel_instance_schedules WHERE id=?`, prior.ID).Scan(&requestOwner); err != nil {
-			return p, false, err
-		}
-		if prior.PayloadDigest != p.PayloadDigest || prior.NodeID != p.NodeID || requestOwner != p.OwnerID {
-			return p, false, ErrInstanceScheduleRequest
-		}
-		if _, err := scheduleAccess(ctx, tx, &p, p.UpdatedAt, true); err != nil {
-			return p, false, err
-		}
-		return prior, false, nil
-	case !errors.Is(err, ErrInstanceScheduleNotFound):
-		return p, false, err
-	}
-	p.Version = 1
-	if err := checkScheduleWrite(ctx, tx, &p); err != nil {
-		return p, false, err
-	}
-	sec, nano := scheduleTime(p.NextAt)
-	_, err = tx.ExecContext(ctx, `INSERT INTO panel_instance_schedules(`+scheduleColumns+`,request_owner_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		p.ID, p.InstanceID, p.NodeID, p.OwnerID, p.OwnerRole, p.OwnerGeneration, p.Version, p.Name, p.NameKey, p.RequestID, p.PayloadDigest, p.Status, sec, nano, p.Remaining,
-		p.CreatedAt.Unix(), p.CreatedAt.Nanosecond(), p.UpdatedAt.Unix(), p.UpdatedAt.Nanosecond(), p.Data, p.OwnerID)
-	if err != nil {
-		return p, false, err
-	}
-	if err = tx.Commit(); err != nil {
-		return p, false, err
-	}
-	return p, true, nil
+	return result, created, nil
 }
 
 func (s *Store) UpdateInstanceSchedule(ctx context.Context, p InstanceSchedule) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	prior, err := scanInstanceSchedule(tx.QueryRowContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules WHERE id=? AND instance_id=?`, p.ID, p.InstanceID))
-	if err != nil {
-		return err
-	}
-	if prior.Version != p.Version || prior.NodeID != p.NodeID || prior.Status == "deleted" || prior.Status == "detached" {
-		return ErrInstanceScheduleConflict
-	}
-	if err = checkScheduleWrite(ctx, tx, &p); err != nil {
-		return err
-	}
-	sec, nano := scheduleTime(p.NextAt)
-	res, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedules SET owner_id=?,owner_role=?,owner_generation=?,version=version+1,name=?,name_key=?,
+	return s.sql.Write(ctx, "UpdateInstanceSchedule", func(tx paneldb.Tx) error {
+		prior, err := scanInstanceSchedule(tx.QueryRowContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules WHERE id=? AND instance_id=?`, p.ID, p.InstanceID))
+		if err != nil {
+			return err
+		}
+		if prior.Version != p.Version || prior.NodeID != p.NodeID || prior.Status == "deleted" || prior.Status == "detached" {
+			return ErrInstanceScheduleConflict
+		}
+		if err = checkScheduleWrite(ctx, tx, &p); err != nil {
+			return err
+		}
+		sec, nano := scheduleTime(p.NextAt)
+		res, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedules SET owner_id=?,owner_role=?,owner_generation=?,version=version+1,name=?,name_key=?,
  status=?,next_sec=?,next_nano=?,remaining_count=?,updated_sec=?,updated_nano=?,data=? WHERE id=? AND instance_id=? AND version=?`,
-		p.OwnerID, p.OwnerRole, p.OwnerGeneration, p.Name, p.NameKey, p.Status, sec, nano, p.Remaining, p.UpdatedAt.Unix(), p.UpdatedAt.Nanosecond(), p.Data, p.ID, p.InstanceID, p.Version)
-	if err = nodeChanged(res, err, ErrInstanceScheduleConflict); err != nil {
-		return err
-	}
-	return tx.Commit()
+			p.OwnerID, p.OwnerRole, p.OwnerGeneration, p.Name, p.NameKey, p.Status, sec, nano, p.Remaining, p.UpdatedAt.Unix(), p.UpdatedAt.Nanosecond(), p.Data, p.ID, p.InstanceID, p.Version)
+		return nodeChanged(res, err, ErrInstanceScheduleConflict)
+	})
 }
 
 func (s *Store) DeleteInstanceSchedule(ctx context.Context, instanceID, id string, version int64, now time.Time) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE panel_instance_schedules SET status='deleted',version=version+1,next_sec=NULL,next_nano=NULL,updated_sec=?,updated_nano=?
+	res, err := s.sql.Exec(ctx, "DeleteInstanceSchedule", `UPDATE panel_instance_schedules SET status='deleted',version=version+1,next_sec=NULL,next_nano=NULL,updated_sec=?,updated_nano=?
  WHERE id=? AND instance_id=? AND version=? AND status NOT IN ('deleted','detached')`, now.Unix(), now.Nanosecond(), id, instanceID, version)
 	return nodeChanged(res, err, ErrInstanceScheduleConflict)
 }
 
-func checkScheduleWrite(ctx context.Context, tx *sql.Tx, p *InstanceSchedule) error {
+func checkScheduleWrite(ctx context.Context, tx paneldb.Tx, p *InstanceSchedule) error {
 	if _, err := scheduleAccess(ctx, tx, p, p.UpdatedAt, true); err != nil {
 		return err
 	}
@@ -290,7 +289,7 @@ func checkScheduleWrite(ctx context.Context, tx *sql.Tx, p *InstanceSchedule) er
 }
 
 // 在调用方的主库写事务内读取当前节点、授权账号和实例绑定，不使用原登录会话。
-func scheduleAccess(ctx context.Context, tx *sql.Tx, p *InstanceSchedule, now time.Time, saving bool) (offline bool, err error) {
+func scheduleAccess(ctx context.Context, tx paneldb.Tx, p *InstanceSchedule, now time.Time, saving bool) (offline bool, err error) {
 	var raw []byte
 	var role string
 	var generation int64
@@ -323,96 +322,98 @@ func scheduleAccess(ctx context.Context, tx *sql.Tx, p *InstanceSchedule, now ti
 
 // ClaimInstanceSchedule 在短写事务内认领一个已到时点。Plan.NextAt 是预期原时点，NextAt 是推进后的时点。
 func (s *Store) ClaimInstanceSchedule(ctx context.Context, in InstanceScheduleClaim) (InstanceScheduleRun, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return InstanceScheduleRun{}, err
-	}
-	defer tx.Rollback()
-	p, err := scanInstanceSchedule(tx.QueryRowContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules WHERE id=? AND instance_id=?`, in.Plan.ID, in.Plan.InstanceID))
-	if err != nil {
-		return InstanceScheduleRun{}, err
-	}
-	now := in.Run.UpdatedAt
-	if p.Status != "active" || p.Version != in.Plan.Version || p.NodeID != in.Plan.NodeID || p.NextAt == nil || in.Plan.NextAt == nil ||
-		!p.NextAt.Equal(*in.Plan.NextAt) || p.NextAt.After(now) || in.NextAt != nil && !in.NextAt.After(*p.NextAt) || p.Remaining != nil && *p.Remaining <= 0 {
-		return InstanceScheduleRun{}, ErrInstanceScheduleConflict
-	}
-	offline, err := scheduleAccess(ctx, tx, &p, now, false)
-	if errors.Is(err, ErrInstanceScheduleAuthorization) {
-		if err := pauseSchedule(ctx, tx, p.ID, now); err != nil {
-			return InstanceScheduleRun{}, err
+	var result InstanceScheduleRun
+	paused, seen := false, false
+	err := s.sql.Write(ctx, "ClaimInstanceSchedule", func(tx paneldb.Tx) error {
+		p, err := scanInstanceSchedule(tx.QueryRowContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules WHERE id=? AND instance_id=?`, in.Plan.ID, in.Plan.InstanceID))
+		if err != nil {
+			return err
 		}
-		if err := tx.Commit(); err != nil {
-			return InstanceScheduleRun{}, err
+		now := in.Run.UpdatedAt
+		if p.Status != "active" || p.Version != in.Plan.Version || p.NodeID != in.Plan.NodeID || p.NextAt == nil || in.Plan.NextAt == nil ||
+			!p.NextAt.Equal(*in.Plan.NextAt) || p.NextAt.After(now) || in.NextAt != nil && !in.NextAt.After(*p.NextAt) || p.Remaining != nil && *p.Remaining <= 0 {
+			return ErrInstanceScheduleConflict
 		}
-		return InstanceScheduleRun{}, ErrInstanceScheduleAuthorization
-	}
-	if err != nil {
-		return InstanceScheduleRun{}, err
-	}
-	var busy, seen bool
-	err = tx.QueryRowContext(ctx, `SELECT
+		offline, err := scheduleAccess(ctx, tx, &p, now, false)
+		if errors.Is(err, ErrInstanceScheduleAuthorization) {
+			if err := pauseSchedule(ctx, tx, p.ID, now); err != nil {
+				return err
+			}
+			paused = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var busy bool
+		err = tx.QueryRowContext(ctx, `SELECT
  (EXISTS(SELECT 1 FROM panel_instance_schedule_runs WHERE instance_id=? AND `+scheduleRunInFlight+`)
  OR EXISTS(SELECT 1 FROM panel_instance_operations WHERE instance_id=? AND status NOT IN ('completed','failed'))),
  EXISTS(SELECT 1 FROM panel_instance_schedules WHERE id=? AND (last_sec,last_nano)>=(?,?))`,
-		p.InstanceID, p.InstanceID, p.ID, p.NextAt.Unix(), p.NextAt.Nanosecond()).Scan(&busy, &seen)
-	if err != nil {
-		return InstanceScheduleRun{}, err
-	}
+			p.InstanceID, p.InstanceID, p.ID, p.NextAt.Unix(), p.NextAt.Nanosecond()).Scan(&busy, &seen)
+		if err != nil {
+			return err
+		}
 
-	r := in.Run
-	if busy || offline || in.Offline {
-		r = in.Skip
-		r.Status = "skipped"
-	}
-	r.ScheduleID, r.InstanceID, r.NodeID, r.ScheduleVersion, r.Revision = p.ID, p.InstanceID, p.NodeID, p.Version, 1
-	r.TriggerAt, r.UpdatedAt, r.OperationID = *p.NextAt, now, ""
-	if !seen {
-		res, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_schedule_runs(`+scheduleRunColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+		r := in.Run
+		if busy || offline || in.Offline {
+			r = in.Skip
+			r.Status = "skipped"
+		}
+		r.ScheduleID, r.InstanceID, r.NodeID, r.ScheduleVersion, r.Revision = p.ID, p.InstanceID, p.NodeID, p.Version, 1
+		r.TriggerAt, r.UpdatedAt, r.OperationID = *p.NextAt, now, ""
+		if !seen {
+			res, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_schedule_runs(`+scheduleRunColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
  ON CONFLICT(schedule_id,trigger_sec,trigger_nano) DO NOTHING`,
-			r.ID, r.ScheduleID, r.InstanceID, r.NodeID, r.ScheduleVersion, r.TriggerAt.Unix(), r.TriggerAt.Nanosecond(), r.Status,
-			r.Revision, now.Unix(), now.Nanosecond(), r.OperationID, r.Data)
-		if err != nil {
-			return InstanceScheduleRun{}, err
+				r.ID, r.ScheduleID, r.InstanceID, r.NodeID, r.ScheduleVersion, r.TriggerAt.Unix(), r.TriggerAt.Nanosecond(), r.Status,
+				r.Revision, now.Unix(), now.Nanosecond(), r.OperationID, r.Data)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			seen = n == 0
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return InstanceScheduleRun{}, err
-		}
-		seen = n == 0
-	}
 
-	if !seen && r.Status != "skipped" && p.Remaining != nil {
-		*p.Remaining--
-	}
-	next := in.NextAt
-	if p.Remaining != nil && *p.Remaining == 0 {
-		next = nil
-	}
-	// 不再到期不等于执行已结束；最后一次仍在途时继续占用名称与配额。
-	sec, nano := scheduleTime(next)
-	_, err = tx.ExecContext(ctx, `UPDATE panel_instance_schedules SET next_sec=?,next_nano=?,remaining_count=?,updated_sec=?,updated_nano=?,
+		if !seen && r.Status != "skipped" && p.Remaining != nil {
+			*p.Remaining--
+		}
+		next := in.NextAt
+		if p.Remaining != nil && *p.Remaining == 0 {
+			next = nil
+		}
+		// 不再到期不等于执行已结束；最后一次仍在途时继续占用名称与配额。
+		sec, nano := scheduleTime(next)
+		_, err = tx.ExecContext(ctx, `UPDATE panel_instance_schedules SET next_sec=?,next_nano=?,remaining_count=?,updated_sec=?,updated_nano=?,
  last_sec=CASE WHEN ? THEN last_sec ELSE ? END,last_nano=CASE WHEN ? THEN last_nano ELSE ? END WHERE id=?`,
-		sec, nano, p.Remaining, now.Unix(), now.Nanosecond(), seen, r.TriggerAt.Unix(), seen, r.TriggerAt.Nanosecond(), p.ID)
+			sec, nano, p.Remaining, now.Unix(), now.Nanosecond(), seen, r.TriggerAt.Unix(), seen, r.TriggerAt.Nanosecond(), p.ID)
+		if err != nil {
+			return err
+		}
+		if !seen {
+			if err := finishInstanceScheduleRun(ctx, tx, r); err != nil {
+				return err
+			}
+		}
+		result = r
+		return nil
+	})
 	if err != nil {
 		return InstanceScheduleRun{}, err
 	}
-	if !seen {
-		if err := finishInstanceScheduleRun(ctx, tx, r); err != nil {
-			return InstanceScheduleRun{}, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return InstanceScheduleRun{}, err
+	if paused {
+		return InstanceScheduleRun{}, ErrInstanceScheduleAuthorization
 	}
 	if seen {
 		// 规则编辑或墙钟回拨指回曾消费的时点；只推进，不再次记录或扣次。
 		return InstanceScheduleRun{}, ErrInstanceScheduleConflict
 	}
-	return r, nil
+	return result, nil
 }
 
-func pauseSchedule(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
+func pauseSchedule(ctx context.Context, tx paneldb.Tx, id string, now time.Time) error {
 	_, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedules SET status='paused',version=version+1,next_sec=NULL,next_nano=NULL,updated_sec=?,updated_nano=?
  WHERE id=? AND status='active'`, now.Unix(), now.Nanosecond(), id)
 	return err
@@ -426,7 +427,7 @@ func scheduleRunIsLive(status string) bool {
 	return true
 }
 
-func trimInstanceScheduleRuns(ctx context.Context, tx *sql.Tx, scheduleID string) error {
+func trimInstanceScheduleRuns(ctx context.Context, tx paneldb.Tx, scheduleID string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM panel_instance_schedule_runs WHERE id IN
  (SELECT id FROM panel_instance_schedule_runs WHERE schedule_id=? AND NOT (`+scheduleRunLive+`)
   ORDER BY trigger_sec DESC,trigger_nano DESC,id DESC LIMIT -1 OFFSET 100)`, scheduleID)
@@ -442,7 +443,7 @@ const exhaustedSchedule = `p.status='active' AND p.next_sec IS NULL AND NOT EXIS
 
 // 在插入或按 revision 更新执行记录的同一事务中收尾，避免终态可见后计划仍占用名称与配额。
 // needsReview 是否还在途由 exhaustedSchedule 按 finishedAt 判断，待核查记录始终保留。
-func finishInstanceScheduleRun(ctx context.Context, tx *sql.Tx, run InstanceScheduleRun) error {
+func finishInstanceScheduleRun(ctx context.Context, tx paneldb.Tx, run InstanceScheduleRun) error {
 	live := scheduleRunIsLive(run.Status)
 	if live && run.Status != "needsReview" {
 		return nil
@@ -458,7 +459,7 @@ func finishInstanceScheduleRun(ctx context.Context, tx *sql.Tx, run InstanceSche
 
 // CompleteExhaustedInstanceSchedules 恢复执行终态已持久、但面板来不及标记计划结束的记录。
 func (s *Store) CompleteExhaustedInstanceSchedules(ctx context.Context, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE panel_instance_schedules AS p SET status='completed',updated_sec=?,updated_nano=? WHERE `+exhaustedSchedule,
+	_, err := s.sql.Exec(ctx, "CompleteExhaustedInstanceSchedules", `UPDATE panel_instance_schedules AS p SET status='completed',updated_sec=?,updated_nano=? WHERE `+exhaustedSchedule,
 		now.Unix(), now.Nanosecond())
 	return err
 }
@@ -497,56 +498,65 @@ func (s *Store) WriteScheduledInstanceOperationIntent(ctx context.Context, runID
 	if runID == "" || next.ScheduleRunID != runID || next.ID != op.ID || next.InstanceID != op.InstanceID || next.NodeID != op.NodeID || next.Status != "running" {
 		return ErrInstanceScheduleConflict
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	r, err := scanInstanceScheduleRun(tx.QueryRowContext(ctx, `SELECT `+scheduleRunColumns+` FROM panel_instance_schedule_runs WHERE id=?`, runID))
-	if err != nil {
-		return err
-	}
-	if r.InstanceID != op.InstanceID || r.NodeID != op.NodeID || r.OperationID != op.ID || !scheduleRunIsLive(r.Status) {
-		return ErrInstanceScheduleConflict
-	}
-	if err := checkScheduleDispatch(ctx, tx, r, now); err != nil {
-		return err
-	}
-	var priorData []byte
-	var priorStatus string
-	err = tx.QueryRowContext(ctx, `SELECT o.data,o.status FROM panel_instance_operations o
+	paused := false
+	err := s.sql.Write(ctx, "WriteScheduledInstanceOperationIntent", func(tx paneldb.Tx) error {
+		r, err := scanInstanceScheduleRun(tx.QueryRowContext(ctx, `SELECT `+scheduleRunColumns+` FROM panel_instance_schedule_runs WHERE id=?`, runID))
+		if err != nil {
+			return err
+		}
+		if r.InstanceID != op.InstanceID || r.NodeID != op.NodeID || r.OperationID != op.ID || !scheduleRunIsLive(r.Status) {
+			return ErrInstanceScheduleConflict
+		}
+		if err := checkScheduleDispatch(ctx, tx, r, now); err != nil {
+			if errors.Is(err, ErrInstanceScheduleAuthorization) {
+				paused = true
+				return nil
+			}
+			return err
+		}
+		var priorData []byte
+		var priorStatus string
+		err = tx.QueryRowContext(ctx, `SELECT o.data,o.status FROM panel_instance_operations o
  JOIN panel_instances i ON i.id=o.instance_id AND i.node_id=o.node_id
  WHERE o.id=? AND o.instance_id=? AND o.node_id=? AND i.provider=? AND i.remote_id=? AND o.status IN ('pending','running')`,
-		op.ID, op.InstanceID, op.NodeID, next.Provider, next.RemoteID).Scan(&priorData, &priorStatus)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInstanceScheduleConflict
-	}
+			op.ID, op.InstanceID, op.NodeID, next.Provider, next.RemoteID).Scan(&priorData, &priorStatus)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInstanceScheduleConflict
+		}
+		if err != nil {
+			return err
+		}
+		var prior scheduledPowerRecord
+		if err := json.Unmarshal(priorData, &prior); err != nil {
+			return err
+		}
+		i := scheduledOperationNext(prior)
+		if prior.ID != next.ID || prior.InstanceID != next.InstanceID || prior.NodeID != next.NodeID || prior.ScheduleRunID != runID || prior.Action != next.Action ||
+			prior.OriginalOperationID != next.OriginalOperationID || prior.Provider != next.Provider || prior.RemoteID != next.RemoteID || prior.RunID != next.RunID || prior.RunMode != next.RunMode ||
+			i < 0 || i != scheduledOperationNext(next) || prior.Steps[i].Status != "pending" || next.Steps[i].Status != "needsReview" ||
+			prior.Steps[i].RequestID == "" || prior.Steps[i].RequestID != next.Steps[i].RequestID || prior.Steps[i].Action != next.Steps[i].Action {
+			return ErrInstanceScheduleConflict
+		}
+		if err := checkScheduledPowerCollision(ctx, tx, next, op.ID); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='running',data=? WHERE id=? AND node_id=? AND instance_id=? AND status=?`,
+			op.Data, op.ID, op.NodeID, op.InstanceID, priorStatus)
+		if err = nodeChanged(res, err, ErrInstanceScheduleConflict); err != nil {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	var prior scheduledPowerRecord
-	if err := json.Unmarshal(priorData, &prior); err != nil {
-		return err
+	if paused {
+		return ErrInstanceScheduleAuthorization
 	}
-	i := scheduledOperationNext(prior)
-	if prior.ID != next.ID || prior.InstanceID != next.InstanceID || prior.NodeID != next.NodeID || prior.ScheduleRunID != runID || prior.Action != next.Action ||
-		prior.OriginalOperationID != next.OriginalOperationID || prior.Provider != next.Provider || prior.RemoteID != next.RemoteID || prior.RunID != next.RunID || prior.RunMode != next.RunMode ||
-		i < 0 || i != scheduledOperationNext(next) || prior.Steps[i].Status != "pending" || next.Steps[i].Status != "needsReview" ||
-		prior.Steps[i].RequestID == "" || prior.Steps[i].RequestID != next.Steps[i].RequestID || prior.Steps[i].Action != next.Steps[i].Action {
-		return ErrInstanceScheduleConflict
-	}
-	if err := checkScheduledPowerCollision(ctx, tx, next, op.ID); err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='running',data=? WHERE id=? AND node_id=? AND instance_id=? AND status=?`,
-		op.Data, op.ID, op.NodeID, op.InstanceID, priorStatus)
-	if err = nodeChanged(res, err, ErrInstanceScheduleConflict); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return nil
 }
 
-func checkScheduleDispatch(ctx context.Context, tx *sql.Tx, run InstanceScheduleRun, now time.Time) error {
+func checkScheduleDispatch(ctx context.Context, tx paneldb.Tx, run InstanceScheduleRun, now time.Time) error {
 	p, err := scanInstanceSchedule(tx.QueryRowContext(ctx, `SELECT `+scheduleColumns+` FROM panel_instance_schedules WHERE id=? AND instance_id=?`, run.ScheduleID, run.InstanceID))
 	if err != nil {
 		return err
@@ -557,9 +567,6 @@ func checkScheduleDispatch(ctx context.Context, tx *sql.Tx, run InstanceSchedule
 	offline, err := scheduleAccess(ctx, tx, &p, now, false)
 	if errors.Is(err, ErrInstanceScheduleAuthorization) {
 		if err := pauseSchedule(ctx, tx, p.ID, now); err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
 			return err
 		}
 		return ErrInstanceScheduleAuthorization
@@ -573,7 +580,7 @@ func checkScheduleDispatch(ctx context.Context, tx *sql.Tx, run InstanceSchedule
 	return nil
 }
 
-func checkScheduledPowerCollision(ctx context.Context, tx *sql.Tx, op scheduledPowerRecord, self string) error {
+func checkScheduledPowerCollision(ctx context.Context, tx paneldb.Tx, op scheduledPowerRecord, self string) error {
 	parent := ""
 	if op.Action == "forceStop" || op.Action == "kill" && op.OriginalOperationID != "" {
 		parent = op.OriginalOperationID
@@ -613,117 +620,161 @@ func checkScheduledPowerCollision(ctx context.Context, tx *sql.Tx, op scheduledP
 	return nil
 }
 
-func schedulePowerBusy(ctx context.Context, tx *sql.Tx, instance, self, parent string) (busy bool, err error) {
+func schedulePowerBusy(ctx context.Context, tx paneldb.Tx, instance, self, parent string) (busy bool, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instance_operations
  WHERE instance_id=? AND status NOT IN ('completed','failed') AND id<>? AND id<>?)`, instance, self, parent).Scan(&busy)
 	return busy, err
 }
 
 func (s *Store) saveInstanceScheduleRun(ctx context.Context, run InstanceScheduleRun, dispatch bool, op *InstancePowerBatchOperation, backup *SaveOp) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if dispatch {
-		if err := checkScheduleDispatch(ctx, tx, run, run.UpdatedAt); err != nil {
-			return err
-		}
-		if op == nil {
-			busy, err := schedulePowerBusy(ctx, tx, run.InstanceID, "", "")
-			if err != nil {
+	paused := false
+	err := s.sql.Write(ctx, "SaveInstanceScheduleRun", func(tx paneldb.Tx) error {
+		if dispatch {
+			if err := checkScheduleDispatch(ctx, tx, run, run.UpdatedAt); err != nil {
+				if errors.Is(err, ErrInstanceScheduleAuthorization) {
+					paused = true
+					return nil
+				}
 				return err
 			}
-			if busy {
-				return ErrInstanceScheduleBusy
+			if op == nil {
+				busy, err := schedulePowerBusy(ctx, tx, run.InstanceID, "", "")
+				if err != nil {
+					return err
+				}
+				if busy {
+					return ErrInstanceScheduleBusy
+				}
 			}
 		}
-	}
-	if backup != nil {
-		if backup.RunID != run.ID || backup.InstanceID != run.InstanceID || backup.NodeID != run.NodeID || backup.Kind != "backup" {
-			return ErrInstanceScheduleConflict
+		if backup != nil {
+			if backup.RunID != run.ID || backup.InstanceID != run.InstanceID || backup.NodeID != run.NodeID || backup.Kind != "backup" {
+				return ErrInstanceScheduleConflict
+			}
+			if err := insertSaveOp(ctx, tx, *backup); err != nil {
+				return err
+			}
 		}
-		if err := insertSaveOp(ctx, tx, *backup); err != nil {
-			return err
-		}
-	}
-	childID := ""
-	if op != nil {
-		var child scheduledPowerRecord
-		if err := json.Unmarshal(op.Data, &child); err != nil {
-			return err
-		}
-		if op.ID == "" || op.ID != child.ID || op.InstanceID != run.InstanceID || op.InstanceID != child.InstanceID || op.NodeID != run.NodeID ||
-			op.NodeID != child.NodeID || child.ScheduleRunID != run.ID || child.Status != "pending" {
-			return ErrInstanceScheduleConflict
-		}
-		if err := checkScheduledPowerCollision(ctx, tx, child, ""); err != nil {
-			return err
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data)
+		childID := ""
+		if op != nil {
+			var child scheduledPowerRecord
+			if err := json.Unmarshal(op.Data, &child); err != nil {
+				return err
+			}
+			if op.ID == "" || op.ID != child.ID || op.InstanceID != run.InstanceID || op.InstanceID != child.InstanceID || op.NodeID != run.NodeID ||
+				op.NodeID != child.NodeID || child.ScheduleRunID != run.ID || child.Status != "pending" {
+				return ErrInstanceScheduleConflict
+			}
+			if err := checkScheduledPowerCollision(ctx, tx, child, ""); err != nil {
+				return err
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO panel_instance_operations(id,node_id,instance_id,status,data)
  SELECT ?,?,?,'pending',? WHERE EXISTS(SELECT 1 FROM panel_instances WHERE id=? AND node_id=? AND provider=? AND remote_id=?)`,
-			op.ID, op.NodeID, op.InstanceID, op.Data, op.InstanceID, op.NodeID, child.Provider, child.RemoteID)
+				op.ID, op.NodeID, op.InstanceID, op.Data, op.InstanceID, op.NodeID, child.Provider, child.RemoteID)
+			if err = nodeChanged(res, err, ErrInstanceScheduleConflict); err != nil {
+				return err
+			}
+			childID = op.ID
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedule_runs SET status=?,revision=revision+1,updated_sec=?,updated_nano=?,
+ operation_id=CASE WHEN ?<>'' THEN ? ELSE operation_id END,data=? WHERE id=? AND schedule_id=? AND instance_id=? AND node_id=? AND schedule_version=? AND revision=? AND `+scheduleRunLive+`
+ AND EXISTS(SELECT 1 FROM panel_instance_schedules p WHERE p.id=schedule_id AND p.status<>'detached')`,
+			run.Status, run.UpdatedAt.Unix(), run.UpdatedAt.Nanosecond(), childID, childID, run.Data, run.ID,
+			run.ScheduleID, run.InstanceID, run.NodeID, run.ScheduleVersion, run.Revision)
 		if err = nodeChanged(res, err, ErrInstanceScheduleConflict); err != nil {
 			return err
 		}
-		childID = op.ID
-	}
-	res, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedule_runs SET status=?,revision=revision+1,updated_sec=?,updated_nano=?,
- operation_id=CASE WHEN ?<>'' THEN ? ELSE operation_id END,data=? WHERE id=? AND schedule_id=? AND instance_id=? AND node_id=? AND schedule_version=? AND revision=? AND `+scheduleRunLive+`
- AND EXISTS(SELECT 1 FROM panel_instance_schedules p WHERE p.id=schedule_id AND p.status<>'detached')`,
-		run.Status, run.UpdatedAt.Unix(), run.UpdatedAt.Nanosecond(), childID, childID, run.Data, run.ID,
-		run.ScheduleID, run.InstanceID, run.NodeID, run.ScheduleVersion, run.Revision)
-	if err = nodeChanged(res, err, ErrInstanceScheduleConflict); err != nil {
-		return err
-	}
-	if err := finishInstanceScheduleRun(ctx, tx, run); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// UpdateInstanceAndInvalidateSchedules 原子保存实例分配并撤销被移除成员的计划授权。
-func (s *Store) UpdateInstanceAndInvalidateSchedules(ctx context.Context, id, node, provider, remote string, data []byte, members []int64, now time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+		if err := finishInstanceScheduleRun(ctx, tx, run); err != nil {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE panel_instances SET data=? WHERE id=? AND node_id=? AND provider=? AND remote_id=?`, data, id, node, provider, remote)
-	if err = nodeChanged(res, err, sql.ErrNoRows); err != nil {
-		return err
+	if paused {
+		return ErrInstanceScheduleAuthorization
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.owner_id FROM panel_instance_schedules p WHERE p.instance_id=? AND p.node_id=? AND p.owner_role='user'
+	return nil
+}
+
+type InstanceAssignmentUpdate struct {
+	Version         int64
+	MemberIDs       []int64 // nil 保留原分配，空切片清空分配。
+	UpdateExpiry    bool
+	ExpiresAt       *time.Time
+	AutoDelete      bool
+	DeleteAfterDays int
+}
+
+// UpdateInstanceAndInvalidateSchedules 只改本次编辑的字段，并同时撤销已移除成员的计划授权。
+func (s *Store) UpdateInstanceAndInvalidateSchedules(ctx context.Context, id, node, provider, remote string, update InstanceAssignmentUpdate, now time.Time) ([]byte, error) {
+	fields := `,'$.Version',?`
+	args := []any{update.Version + 1}
+	if update.MemberIDs != nil {
+		members, err := json.Marshal(update.MemberIDs)
+		if err != nil {
+			return nil, err
+		}
+		fields += `,'$.MemberIDs',json(?)`
+		args = append(args, string(members))
+	}
+	if update.UpdateExpiry {
+		expiry, err := json.Marshal(update.ExpiresAt)
+		if err != nil {
+			return nil, err
+		}
+		fields += `,'$.ExpiresAt',json(?),'$.AutoDelete',json(?),'$.DeleteAfterDays',?`
+		args = append(args, string(expiry), strconv.FormatBool(update.AutoDelete), update.DeleteAfterDays)
+	}
+	args = append(args, id, node, provider, remote, update.Version)
+	var committed []byte
+	err := s.sql.Write(ctx, "UpdateInstanceAndInvalidateSchedules", func(tx paneldb.Tx) error {
+		if err := tx.QueryRowContext(ctx, `UPDATE panel_instances SET data=CAST(json_set(CAST(data AS TEXT)`+fields+`) AS BLOB)
+ WHERE id=? AND node_id=? AND provider=? AND remote_id=?
+	AND CASE WHEN json_valid(CAST(data AS TEXT)) THEN COALESCE(json_extract(CAST(data AS TEXT),'$.Version'),0) END=?
+ RETURNING data`, args...).Scan(&committed); err != nil {
+			return err
+		}
+		if update.MemberIDs == nil {
+			return nil
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT p.id,p.owner_id FROM panel_instance_schedules p WHERE p.instance_id=? AND p.node_id=? AND p.owner_role='user'
  AND (p.status='active' OR (p.status='completed' AND EXISTS(SELECT 1 FROM panel_instance_schedule_runs r WHERE r.schedule_id=p.id AND r.schedule_version=p.version AND `+scheduleRunLive+`)))`, id, node)
-	if err != nil {
-		return err
-	}
-	var revoked []string
-	for rows.Next() {
-		var plan string
-		var owner int64
-		if err := rows.Scan(&plan, &owner); err != nil {
-			rows.Close()
+		if err != nil {
 			return err
 		}
-		if !slices.Contains(members, owner) {
-			revoked = append(revoked, plan)
+		var revoked []string
+		for rows.Next() {
+			var plan string
+			var owner int64
+			if err := rows.Scan(&plan, &owner); err != nil {
+				rows.Close()
+				return err
+			}
+			if !slices.Contains(update.MemberIDs, owner) {
+				revoked = append(revoked, plan)
+			}
 		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, plan := range revoked {
-		if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedules SET status=CASE WHEN status='active' THEN 'paused' ELSE status END,
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, plan := range revoked {
+			if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_schedules SET status=CASE WHEN status='active' THEN 'paused' ELSE status END,
  version=version+1,next_sec=NULL,next_nano=NULL,updated_sec=?,updated_nano=? WHERE id=?`, now.Unix(), now.Nanosecond(), plan); err != nil {
-			return err
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return tx.Commit()
+	return committed, nil
 }
 
-func detachInstanceSchedules(ctx context.Context, tx *sql.Tx, byNode bool, id string, now time.Time) error {
+func detachInstanceSchedules(ctx context.Context, tx paneldb.Tx, byNode bool, id string, now time.Time) error {
 	column := "instance_id"
 	if byNode {
 		column = "node_id"
