@@ -35,20 +35,21 @@ var (
 
 type SteamRow struct {
 	ID, NodeID, InstanceID, DirectoryKey, Status string
-	OwnerID, Revision                            int64
+	OwnerID, Revision, MirroredRevision          int64
 	Data                                         []byte
 	Registration                                 string // 非空时，事务内核实目标仍属原登记。
 }
 
 func scanSteam(row interface{ Scan(...any) error }) (r SteamRow, err error) {
-	err = row.Scan(&r.ID, &r.NodeID, &r.OwnerID, &r.InstanceID, &r.DirectoryKey, &r.Status, &r.Revision, &r.Data)
+	err = row.Scan(&r.ID, &r.NodeID, &r.OwnerID, &r.InstanceID, &r.DirectoryKey, &r.Status, &r.Revision, &r.Data, &r.MirroredRevision)
 	return
 }
 
 const steamFields = `id,node_id,owner_id,instance_id,directory_key,status,revision,data`
+const steamReadFields = steamFields + `,mirrored_revision`
 
 func (s *Store) SteamOperation(ctx context.Context, id string) (SteamRow, error) {
-	return scanSteam(s.db.QueryRowContext(ctx, `SELECT `+steamFields+` FROM panel_steam_operations WHERE id=?`, id))
+	return scanSteam(s.db.QueryRowContext(ctx, `SELECT `+steamReadFields+` FROM panel_steam_operations WHERE id=?`, id))
 }
 
 func (s *Store) SteamCreating(ctx context.Context, node, id string) (bool, error) {
@@ -252,7 +253,7 @@ func (s *Store) UpdateSteamOperation(ctx context.Context, row SteamRow) (bool, e
 }
 
 func (s *Store) DueSteamOperations(ctx context.Context) ([]SteamRow, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+steamFields+` FROM panel_steam_operations WHERE `+steamActive+` OR mirrored_revision<>revision ORDER BY rowid`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+steamReadFields+` FROM panel_steam_operations WHERE `+steamActive+` OR mirrored_revision<>revision ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}

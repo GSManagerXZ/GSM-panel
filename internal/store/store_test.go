@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -109,6 +111,57 @@ func TestSessionDatabaseFailureIsNotReportedAsExpired(t *testing.T) {
 		t.Fatalf("数据库错误被当成过期会话：%v", err)
 	}
 	_ = store.Close()
+}
+
+func TestSessionBusyInFallbackJournalModeIsRecoverable(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	data, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	if err := data.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	actor, token, err := data.Login("admin", "correct horse battery staple", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := data.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// 用与生产相同的读取逻辑，但用较短超时模拟 WAL 未能启用的存储。
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=busy_timeout(25)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	data = &Store{db: db}
+	writer, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.ExecContext(ctx, `PRAGMA journal_mode=DELETE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.ExecContext(ctx, `BEGIN EXCLUSIVE`); err != nil {
+		t.Fatal(err)
+	}
+	defer writer.ExecContext(ctx, `ROLLBACK`)
+	if _, err := data.SessionContext(ctx, token); !errors.Is(err, ErrSessionUnavailable) || errors.Is(err, ErrSessionNotFound) || !IsSQLiteBusy(err) {
+		t.Fatal("SQLite 忙不能当成无效会话", err)
+	}
+	if _, err := data.InstanceSessionID(ctx, token, actor.ID); !errors.Is(err, ErrSessionUnavailable) {
+		t.Fatal("二次校验也应区分会话读取争用", err)
+	}
+	if _, err := writer.ExecContext(ctx, `ROLLBACK`); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := data.SessionContext(ctx, token); err != nil || again.ID != actor.ID {
+		t.Fatal("数据库恢复后原会话不可用", again, err)
+	}
 }
 
 func TestPasswordLimitsCountUnicodeCharacters(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"github.com/GSManagerXZ/GSM-panel/internal/audit"
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
@@ -26,7 +27,8 @@ type steamWire struct {
 	task           instancewire.TaskResult
 	submits, saves int
 	submit         func(string, string, map[string]any) (string, error)
-	readTask       func() instancewire.TaskResult
+	readTask       func(node, request, id string) (instancewire.TaskResult, error)
+	readSaved      func(node, provider, id string) (instancewire.Snapshot, error)
 }
 
 func (w *steamWire) SubmitSteam(_ context.Context, node, action, id string, in map[string]any) (string, error) {
@@ -35,9 +37,16 @@ func (w *steamWire) SubmitSteam(_ context.Context, node, action, id string, in m
 }
 func (w *steamWire) Task(_ context.Context, node, plugin, action, request, id string) (instancewire.TaskResult, error) {
 	if w.readTask != nil {
-		return w.readTask(), nil
+		return w.readTask(node, request, id)
 	}
 	return w.task, nil
+}
+
+func (w *steamWire) Get(ctx context.Context, node, provider, id string) (instancewire.Snapshot, error) {
+	if w.readSaved != nil {
+		return w.readSaved(node, provider, id)
+	}
+	return w.catalogTestWire.Get(ctx, node, provider, id)
 }
 
 func steamFixture(t *testing.T) (*Service, *steamWire, Actor, SteamRequest) {
@@ -374,10 +383,10 @@ func TestSteamQueuedTaskAndTerminalRace(t *testing.T) {
 
 	entered, release := make(chan struct{}), make(chan struct{})
 	stale := *w
-	stale.readTask = func() instancewire.TaskResult {
+	stale.readTask = func(_, _, _ string) (instancewire.TaskResult, error) {
 		close(entered)
 		<-release
-		return instancewire.TaskResult{TaskID: w.task.TaskID, State: "running", Queued: true}
+		return instancewire.TaskResult{}, agentclient.ErrUnresponsive
 	}
 	old := New(primary, &stale, nil, nil)
 	done := make(chan error, 1)
@@ -401,8 +410,269 @@ func TestSteamQueuedTaskAndTerminalRace(t *testing.T) {
 	}
 	view, err = s.SteamStatus(ctx, actor, req.RequestID)
 	cards, cardErr := primary.ListTasks(ctx, actor.User.ID, 0, 10)
-	if err != nil || cardErr != nil || view.Phase != "failed" || len(cards) != 1 || cards[0].Status != "failed" || w.submits != 1 || w.saves != 0 {
+	if err != nil || cardErr != nil || view.Phase != "failed" || view.NodeUnresponsive || len(cards) != 1 || cards[0].Status != "failed" || cards[0].NodeUnresponsive || w.submits != 1 || w.saves != 0 {
 		t.Fatal(view, cards, err, cardErr, w.submits, w.saves)
+	}
+}
+
+func TestSteamOriginalTaskSurvivesNodeDisconnect(t *testing.T) {
+	s, w, a, req := steamFixture(t)
+	ctx := t.Context()
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	w.submit = func(string, string, map[string]any) (string, error) {
+		return "", status.Error(codes.DeadlineExceeded, "受理回执超时")
+	}
+	first, err := s.StartSteam(ctx, a, req)
+	if err != nil || first.Phase != "pending" || first.TaskID != "" || !first.NodeUnresponsive {
+		t.Fatal(first, err)
+	}
+	events, unsubscribe := s.db.SubscribeTasks()
+	defer unsubscribe()
+	cardEvent := func() store.Task {
+		t.Helper()
+		select {
+		case task := <-events:
+			return task
+		case <-time.After(2 * time.Second):
+			t.Fatal("未收到原任务卡变更")
+			return store.Task{}
+		}
+	}
+	poll := func() SteamView {
+		t.Helper()
+		if err := s.reconcileSteam(ctx, req.RequestID); err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.SteamStatus(ctx, a, req.RequestID)
+		if err != nil || v.OperationID != req.RequestID || v.NodeID != req.NodeID {
+			t.Fatal(v, err)
+		}
+		return v
+	}
+	var wantID string
+	var taskErr error
+	w.readTask = func(node, request, id string) (instancewire.TaskResult, error) {
+		if node != req.NodeID || request != req.RequestID || id != wantID {
+			t.Fatal("没有按原节点、提交键或任务编号回读", node, request, id)
+		}
+		return w.task, taskErr
+	}
+	w.task.Progress = &pb.TaskProgress{Phase: "downloading", BytesTransferred: 5, TotalBytes: new(uint64(10))}
+	v := poll()
+	if v.NodeUnresponsive || v.Phase != "running" || v.TaskID != w.task.TaskID || v.Progress == nil || v.Progress.Bytes != "5" {
+		t.Fatal(v)
+	}
+	wantID, taskErr = v.TaskID, status.Error(codes.Unavailable, "error reading from server: EOF")
+	base := cardEvent()
+	if v = poll(); !v.NodeUnresponsive || v.Phase != "running" || v.Progress == nil || v.Progress.Bytes != "5" {
+		t.Fatal(v)
+	}
+	offline := cardEvent()
+	if offline.ID != base.ID || !offline.NodeUnresponsive || offline.Progress != base.Progress || !strings.Contains(offline.Message, req.RequestID) {
+		t.Fatal(offline, base)
+	}
+	before, err := s.db.SteamOperation(ctx, req.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	poll()
+	after, err := s.db.SteamOperation(ctx, req.RequestID)
+	if err != nil || before.Revision != after.Revision || after.MirroredRevision != after.Revision {
+		t.Fatal("相同的掉线结果不应反复写入或同步", before.Revision, after.Revision, after.MirroredRevision, err)
+	}
+	taskErr = status.Error(codes.Unavailable, "plugin is not ready; call not dispatched")
+	if v = poll(); v.NodeUnresponsive || v.Phase != "running" {
+		t.Fatal(v)
+	}
+	_ = cardEvent()
+	taskErr = status.Error(codes.NotFound, "未找到原任务")
+	poll()
+	taskErr = agentclient.ErrUnresponsive
+	now = now.Add(2 * time.Minute)
+	if v = poll(); !v.NodeUnresponsive {
+		t.Fatal(v)
+	}
+	_ = cardEvent()
+	taskErr = status.Error(codes.NotFound, "未找到原任务")
+	if v = poll(); v.NodeUnresponsive || v.Phase == "needsReview" {
+		t.Fatal("离线时段不计入持续查无回执", v)
+	}
+	_ = cardEvent()
+	taskErr = nil
+	w.task.Progress.BytesTransferred = 8
+	if v = poll(); v.NodeUnresponsive || v.Progress == nil || v.Progress.Bytes != "8" {
+		t.Fatal(v)
+	}
+	if latest := cardEvent(); latest.ID != base.ID || latest.Progress != 80 || latest.NodeUnresponsive {
+		t.Fatal(latest)
+	}
+	taskErr = agentclient.ErrUnresponsive
+	poll()
+	_ = cardEvent()
+	taskErr = nil
+	w.task.State, w.task.Message = "failed", "[STEAM_DISK_FULL]"
+	if v = poll(); v.Phase != "failed" || v.NodeUnresponsive || !strings.Contains(v.Error, "空间不足") || w.submits != 1 || w.saves != 0 {
+		t.Fatal(v, w.submits, w.saves)
+	}
+	if latest := cardEvent(); latest.ID != base.ID || latest.Status != "failed" || latest.NodeUnresponsive {
+		t.Fatal(latest)
+	}
+}
+
+func TestSteamSaveDistinguishesNotDispatchedFromLostReply(t *testing.T) {
+	s, w, a, req := steamFixture(t)
+	ctx := t.Context()
+	if _, err := s.StartSteam(ctx, a, req); err != nil {
+		t.Fatal(err)
+	}
+	w.task.State = "succeeded"
+	w.task.Result = map[string]any{"appId": "258550", "directory": req.Directory, "accountId": nil, "completed": true, "directoryLayout": steamRootLayout}
+	beforeDispatch := instancewire.New(func(context.Context, string, func(store.Node, *agentclient.Client) error) error {
+		return agentclient.ErrUnresponsive
+	})
+	call := w.call
+	var remoteID string
+	attempts := 0
+	w.call = func(action, key string, in map[string]any) (map[string]any, error) {
+		if action == "instance.save" {
+			attempts++
+			if attempts == 1 {
+				remoteID = catalogString(in, "createId")
+				return beforeDispatch.Call(ctx, req.NodeID, instancewire.Docker, action, key, in)
+			}
+			if key != req.RequestID || in["createId"] != remoteID {
+				t.Fatal("首次保存资格恢复后修改了原编号", in)
+			}
+		}
+		return call(action, key, in)
+	}
+	poll := func(phase string, disconnected bool) steamOperation {
+		t.Helper()
+		if err := s.reconcileSteam(ctx, req.RequestID); err != nil {
+			t.Fatal(err)
+		}
+		op, err := s.deploymentStatus(ctx, a, req.RequestID, false)
+		if err != nil || op.Phase != phase || op.view().NodeUnresponsive != disconnected || op.RemoteID != remoteID {
+			t.Fatal(op.view(), err)
+		}
+		return op
+	}
+	if op := poll("savingInstance", true); op.SaveSent || w.saves != 0 {
+		t.Fatal("未派发证明未持久化", op.SaveSent, w.saves)
+	}
+	if op := poll("savingInstance", true); !op.SaveSent || w.saves != 1 {
+		t.Fatal("保存回执超时并不证明未派发", op.SaveSent, w.saves)
+	}
+	w.readSaved = func(node, provider, id string) (instancewire.Snapshot, error) {
+		if node != req.NodeID || provider != instancewire.Docker || id != remoteID {
+			t.Fatal("只允许按原实例编号核对", node, provider, id)
+		}
+		return instancewire.Snapshot{}, agentclient.ErrUnresponsive
+	}
+	poll("savingInstance", true)
+	w.readSaved = nil
+	op := poll("succeeded", false)
+	items, err := s.all(ctx)
+	if err != nil || len(items) != 1 || items[0].ID != op.InstanceID || items[0].State != "stopped" || w.saves != 1 || attempts != 2 || w.submits != 1 {
+		t.Fatal(items, err, attempts, w.saves, w.submits)
+	}
+}
+
+func TestSteamOtherNodeKeepsProgressWhileOriginalNodeTimesOut(t *testing.T) {
+	s, w, a, first := steamFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	second := first
+	second.NodeID, second.RequestID = operationID(), operationID()
+	if err := s.db.AddNode(ctx, store.Node{ID: second.NodeID, Name: "另一节点"}, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.SetInstanceBase(ctx, second.NodeID, "/base"); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{first.RequestID: operationID(), second.RequestID: operationID()}
+	w.submit = func(_, key string, _ map[string]any) (string, error) { return ids[key], nil }
+	for _, req := range []SteamRequest{first, second} {
+		if _, err := s.StartSteam(ctx, a, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entered, disconnect := make(chan struct{}, 1), make(chan struct{})
+	w.readTask = func(node, key, id string) (instancewire.TaskResult, error) {
+		if node == first.NodeID && key == first.RequestID && id == ids[key] {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			select {
+			case <-disconnect:
+				return instancewire.TaskResult{}, agentclient.ErrUnresponsive
+			case <-ctx.Done():
+				return instancewire.TaskResult{}, ctx.Err()
+			}
+		}
+		if node == second.NodeID && key == second.RequestID && id == ids[key] {
+			return instancewire.TaskResult{TaskID: id, State: "running", Progress: &pb.TaskProgress{Phase: "downloading", BytesTransferred: 3, TotalBytes: new(uint64(10))}}, nil
+		}
+		return instancewire.TaskResult{}, errors.New("操作串到了另一节点或编号")
+	}
+	events, unsub := s.db.SubscribeTasks()
+	defer unsub()
+	done := make(chan struct{})
+	go func() { defer close(done); s.runSteam(ctx) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("原节点未进入读回执等待")
+	}
+	select {
+	case event := <-events:
+		if event.NodeUnresponsive || event.Progress != 30 || !strings.Contains(event.Message, second.RequestID) {
+			t.Fatal(event)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("在线节点的进度不应等原节点读超时")
+	}
+	close(disconnect)
+	select {
+	case event := <-events:
+		if !event.NodeUnresponsive || !strings.Contains(event.Message, first.RequestID) || w.submits != 2 {
+			t.Fatal(event, w.submits)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("没有同步断线提示到原节点任务")
+	}
+}
+
+func TestSteamReleasedWhileOfflineDoesNotExposeStaleNodeFlag(t *testing.T) {
+	s, w, a, req := steamFixture(t)
+	ctx := t.Context()
+	w.submit = func(string, string, map[string]any) (string, error) { return "", context.DeadlineExceeded }
+	if _, err := s.StartSteam(ctx, a, req); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := s.db.SteamOperation(ctx, req.RequestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, _, changed, err := s.db.ReleaseTask(ctx, 0, "steam:"+req.RequestID)
+	if err != nil || !changed || card.NodeUnresponsive || card.Status != "interrupted" {
+		t.Fatal(card, changed, err)
+	}
+	if updated, err := s.db.UpdateSteamOperation(ctx, stale); err != nil || updated {
+		t.Fatal("晚到回执不能恢复已解除的原操作", updated, err)
+	}
+	if err := s.reconcileSteam(ctx, req.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.SteamStatus(ctx, a, req.RequestID)
+	if err != nil || view.Phase != "failed" || view.NodeUnresponsive || !strings.Contains(view.Error, "已解除面板占用") {
+		t.Fatal(view, err)
+	}
+	if got, err := s.db.GetTask(ctx, card.ID); err != nil || got.Status != "interrupted" || got.NodeUnresponsive || w.submits != 1 {
+		t.Fatal(got, w.submits, err)
 	}
 }
 

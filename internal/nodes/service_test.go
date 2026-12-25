@@ -204,4 +204,13 @@ func TestRegisteredIdentityMaintenanceAndPluginGuards(t *testing.T) {
 	if mode, err := db.PanelNodeMode(ctx); err != nil || mode.LocalNodeID != "node-a" || mode.SingleNodeID != "node-a" {
 		t.Fatal("已核实的本机节点未持久登记", mode, err)
 	}
+	unexpectedAccess := func(store.Node, *agentclient.Client) error { t.Fatal("未验证连接不应运行回调"); return nil }
+	m.token.Store("test-token-different")
+	if err := restarted.Access(ctx, "node-a", unexpectedAccess); !errors.Is(err, ErrOffline) || agentclient.TransportUnavailable(ctx, err) {
+		t.Fatal("认证失败不应标为节点无响应", err)
+	}
+	gs.Stop()
+	if err := restarted.Access(ctx, "node-a", unexpectedAccess); !errors.Is(err, ErrOffline) || !agentclient.TransportUnavailable(ctx, err) {
+		t.Fatal("真实连接中断应保留传输类别", err)
+	}
 }

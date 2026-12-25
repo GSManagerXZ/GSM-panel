@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -270,17 +271,33 @@ func (s *Server) session(c *gin.Context) (store.User, bool) {
 		writeError(c, http.StatusUnauthorized, "需要有效的浏览器会话")
 		return store.User{}, false
 	}
-	user, err := s.Store.Session(token)
+	user, err := s.Store.SessionContext(c.Request.Context(), token)
 	if errors.Is(err, store.ErrSessionNotFound) {
 		setSessionCookieValue(c, "", -1, s.HTTPS)
 		writeError(c, http.StatusUnauthorized, "会话无效或已过期，请重新登录")
 		return store.User{}, false
 	}
+	if errors.Is(err, store.ErrSessionUnavailable) {
+		writeSessionUnavailable(c)
+		return store.User{}, false
+	}
 	if err != nil {
+		s.logSessionReadError("读取浏览器会话失败", err)
 		writeError(c, http.StatusInternalServerError, "读取会话失败，可重试")
 		return store.User{}, false
 	}
 	return user, true
+}
+
+func writeSessionUnavailable(c *gin.Context) {
+	c.Header("Retry-After", "1")
+	writeError(c, http.StatusServiceUnavailable, "面板会话数据库暂时繁忙，请稍后重试，无需重新登录")
+}
+
+func (s *Server) logSessionReadError(operation string, err error) {
+	if s.Logger != nil {
+		s.Logger.Error(operation, "sqliteCode", store.SQLiteErrorCode(err), "errorType", fmt.Sprintf("%T", err))
+	}
 }
 
 func bearerKey(value string) string {

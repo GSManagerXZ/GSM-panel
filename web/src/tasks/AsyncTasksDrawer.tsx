@@ -24,6 +24,9 @@ import { DocsGuideButton } from '../components/docsGuide/DocsGuideButton';
 import { formatBytes, formatChinaTime } from '../lib/format';
 import {
   isActiveTaskStatus,
+  isTaskNodeUnresponsive,
+  NODE_UNRESPONSIVE_TEXT,
+  taskProgressIndeterminate,
   taskProgressStroke,
   taskProgressView,
   taskStatusMeta,
@@ -211,7 +214,8 @@ export function AsyncTasksDrawer() {
             const meta = taskStatusMeta(task.status);
             const active = isActiveTaskStatus(task.status);
             const { message, percent } = taskProgressView(task, formatBytes);
-            const progressUnknown = percent === undefined && active;
+            const nodeUnresponsive = isTaskNodeUnresponsive(task);
+            const progressUnknown = taskProgressIndeterminate(task, percent);
             const detailText = task.error.trim() || message;
             const updatedText = formatChinaTime(task.updatedAt);
 
@@ -242,7 +246,11 @@ export function AsyncTasksDrawer() {
                       indeterminate
                       stroke={taskProgressStroke(task.status)}
                       size="small"
-                      aria-label={`任务 #${task.id} 进度（后台未提供可信字节进度）`}
+                      aria-label={
+                        nodeUnresponsive
+                          ? `任务 #${task.id} 节点无响应，暂时无法取得最新进度`
+                          : `任务 #${task.id} 进度（后台未提供可信字节进度）`
+                      }
                     />
                   ) : percent === undefined ? (
                     <Typography.Text type="secondary" size="small">
@@ -259,6 +267,12 @@ export function AsyncTasksDrawer() {
                   )}
                 </div>
 
+                {nodeUnresponsive ? (
+                  <p className={`${styles.cardDetail} ${styles.cardDetailWarning}`}>
+                    {NODE_UNRESPONSIVE_TEXT}
+                  </p>
+                ) : null}
+
                 {detailText === '' ? null : (
                   <p
                     className={
@@ -270,7 +284,7 @@ export function AsyncTasksDrawer() {
                     }
                     title={detailText}
                   >
-                    {detailText}
+                    {nodeUnresponsive ? `最后已知：${detailText}` : detailText}
                   </p>
                 )}
 

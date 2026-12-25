@@ -26,7 +26,7 @@ import { steamAuthApi, type SteamAccount } from '../../../../api/steamAuth';
 import type { InstanceDetail } from '../../../../api/instances';
 import { copyWithNotice } from '../../../../lib/clipboard';
 import { formatBytes, messageOf } from '../../../../lib/format';
-import { steamOperationProgressView } from '../../../../lib/tasks';
+import { NODE_UNRESPONSIVE_TEXT, steamOperationProgressView } from '../../../../lib/tasks';
 import {
   BRANCH_SWITCH_VALIDATE_NOTICE,
   branchSwitchTriggersValidate,
@@ -35,6 +35,7 @@ import {
   formatSteamBranchOption,
   instanceMarketTag,
   instanceBranchQuery,
+  isOperationNodeUnresponsive,
   isUncertainSubmitStatus,
   maintenanceActionMeta,
   maintenanceBlockers,
@@ -43,6 +44,7 @@ import {
   maintenanceFingerprint,
   operationActionLabel,
   operationPhaseMeta,
+  operationProgressIndeterminate,
   operationTaskNote,
   steamBranchDisplayLabel,
   steamBranchFallbackNotice,
@@ -118,6 +120,8 @@ export function GameDeploymentDialog({
   const meta = maintenanceActionMeta(action);
   const phaseMeta = operationPhaseMeta(operation?.phase);
   const { percent, message: progressCopy } = steamOperationProgressView(operation?.progress, formatBytes);
+  const nodeUnresponsive = isOperationNodeUnresponsive(operation ?? undefined);
+  const progressIndeterminate = operationProgressIndeterminate(operation ?? undefined, percent);
   const operationId = operation?.operationId ?? '';
   const targetRef = useRef('');
 
@@ -739,13 +743,33 @@ export function GameDeploymentDialog({
             />
           </div>
 
-          {percent === undefined ? (
-            <Progress indeterminate size="small" aria-label="Steam 操作进行中" />
-          ) : (
+          {progressIndeterminate ? (
+            <Progress
+              indeterminate
+              size="small"
+              aria-label={
+                nodeUnresponsive
+                  ? 'Steam 操作节点无响应，暂时无法取得最新进度'
+                  : 'Steam 操作进行中'
+              }
+            />
+          ) : percent === undefined ? null : (
             <Progress percent={percent} showInfo size="small" aria-label="Steam 操作进度" />
           )}
           <p className={styles.fieldHint}>
-            {progressCopy === '' ? '节点尚未给出可解析的下载/校验字节；这里不显示估算百分比。' : progressCopy}
+            {nodeUnresponsive ? (
+              <>
+                <Typography.Text type="warning" size="small">
+                  {NODE_UNRESPONSIVE_TEXT}
+                </Typography.Text>
+                <br />
+              </>
+            ) : null}
+            {progressCopy === ''
+              ? '节点尚未给出可解析的下载/校验字节；这里不显示估算百分比。'
+              : nodeUnresponsive
+                ? `最后已知：${progressCopy}`
+                : progressCopy}
           </p>
 
           {copyNote === '' ? null : (

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -68,8 +69,20 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 	}
 	wire := s.deploymentWire(op.registration())
 	result, err := wire.Task(ctx, row.NodeID, op.plugin(), steamActions[op.Action].submit, id, op.TaskID)
-	op.Progress = nil
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if op.tracksNodeResponse() && agentclient.TransportUnavailable(ctx, err) {
+		op.NodeUnresponsive = true
+		op.ReceiptMissingSince = nil
+		return s.writeSteam(ctx, &row, op)
+	}
+	op.NodeUnresponsive = false
 	if err != nil || !catalogRemoteID(result.TaskID) || op.TaskID != "" && result.TaskID != op.TaskID {
+		if op.Phase == "needsReview" {
+			s.mirrorSteam(ctx, row, op)
+			return nil
+		}
 		op.waitTask()
 		if errors.Is(err, instancewire.ErrRegistrationChanged) {
 			op.unconfirmedTask()
@@ -80,10 +93,13 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 			} else if !now.Before(op.ReceiptMissingSince.Add(time.Minute)) {
 				op.unconfirmedTask()
 			}
+		} else {
+			op.ReceiptMissingSince = nil
 		}
 		return s.writeSteam(ctx, &row, op)
 	}
 	op.ReceiptMissingSince = nil
+	op.Progress = nil
 	op.TaskID, op.Error = result.TaskID, ""
 	switch result.State {
 	case "running":
@@ -348,6 +364,7 @@ func steamFailure(action, message string) string {
 func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamOperation) error {
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
+	op.SteamView = op.view()
 	b, err := json.Marshal(op)
 	if err != nil {
 		return err
@@ -416,6 +433,9 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 }
 
 func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamOperation) {
+	if row.MirroredRevision == row.Revision {
+		return
+	}
 	spec := steamActions[op.Action]
 	title := []rune(strings.TrimSpace(spec.label + "：" + op.NodeName + " " + op.Name))
 	key, kind := "steam:"+row.ID, "steam."+strings.ToLower(op.Action)
@@ -450,6 +470,9 @@ func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamO
 	}
 	if (op.Phase == "pending" || op.Phase == "running") && op.Error != "" {
 		update.Message = op.Error
+	}
+	if op.view().NodeUnresponsive {
+		update.Message += " · 节点无响应"
 	}
 	update.Message = strings.TrimSpace(update.Message + " 操作编号：" + row.ID)
 	s.lifecycleDiagnosticIf(ctx, "同步游戏部署任务卡失败，稍后只重试同步", s.db.SyncSteamTask(ctx, row, update))

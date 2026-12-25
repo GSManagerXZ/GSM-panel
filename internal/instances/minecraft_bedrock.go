@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -243,6 +244,7 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 			op.Phase, op.Error = "failed", "节点拒绝受理 Bedrock 部署，请检查目标、参数和插件状态后使用新操作重试"
 		case err != nil || !catalogRemoteID(task):
 			op.Phase, op.Error = "pending", "尚未收到节点受理回执；按原编号查询，不会重发"
+			op.NodeUnresponsive = agentclient.TransportUnavailable(persist, err)
 		default:
 			op.TaskID = task
 		}

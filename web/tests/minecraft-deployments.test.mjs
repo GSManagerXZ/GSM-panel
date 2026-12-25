@@ -1597,5 +1597,5 @@ test('源码约定：Minecraft 与 Steam 互不触发对方探测，迟到查询
   assert.match(card, /无法确认原操作当前状态/);
   assert.doesNotMatch(card, /操作仍在节点上执行/);
   assert.match(card, /回执缺少实例编号/);
-  assert.match(card, /meta\.stopPolling \? null/);
+  assert.match(card, /\{progressIndeterminate \?[\s\S]*?: percent === undefined \?[\s\S]*?: \(/);
 });

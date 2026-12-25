@@ -2,9 +2,11 @@ import { Button, Descriptions, Modal, Progress, Tag, Typography } from '@douyinf
 import type { TaskSummary } from '../api/tasks';
 import { formatBytes, formatChinaTime } from '../lib/format';
 import {
-  isActiveTaskStatus,
+  isTaskNodeUnresponsive,
+  NODE_UNRESPONSIVE_TEXT,
   taskErrorMeta,
   taskOwnerLabel,
+  taskProgressIndeterminate,
   taskProgressStroke,
   taskProgressView,
   taskStatusMeta,
@@ -27,7 +29,8 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
   const errorMeta = taskErrorMeta(task.status);
   const { message, percent } = taskProgressView(task, formatBytes);
   const error = task.error.trim();
-  const progressUnknown = percent === undefined && isActiveTaskStatus(task.status);
+  const nodeUnresponsive = isTaskNodeUnresponsive(task);
+  const progressUnknown = taskProgressIndeterminate(task, percent);
   const facts = [
     { key: '标题', value: <span className={styles.wrapAny}>{taskTitleText(task)}</span> },
     { key: '编号', value: <span className={styles.mono}>{task.id}</span> },
@@ -50,12 +53,22 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
           <Progress
             indeterminate
             stroke={taskProgressStroke(task.status)}
-            aria-label={`任务 #${task.id} 进度（后台未提供可信字节进度）`}
+            aria-label={
+              nodeUnresponsive
+                ? `任务 #${task.id} 节点无响应，暂时无法取得最新进度`
+                : `任务 #${task.id} 进度（后台未提供可信字节进度）`
+            }
             style={{ maxWidth: 240 }}
           />
-          <Typography.Text type="secondary" size="small">
-            Steam 任务暂无可信的已传/总量，不显示百分比。
-          </Typography.Text>
+          {nodeUnresponsive ? (
+            <Typography.Text type="warning" size="small">
+              {NODE_UNRESPONSIVE_TEXT}
+            </Typography.Text>
+          ) : (
+            <Typography.Text type="secondary" size="small">
+              Steam 任务暂无可信的已传/总量，不显示百分比。
+            </Typography.Text>
+          )}
         </div>
       ) : percent === undefined ? (
         <Typography.Text type="secondary">
@@ -98,7 +111,7 @@ function TaskDetailFacts({ task }: { task: TaskSummary }) {
       {message === '' ? null : (
         <section className={styles.detailSection}>
           <Typography.Title heading={6} component="h3" className={styles.sectionTitle}>
-            进度说明
+            {nodeUnresponsive ? '最后已知进度说明' : '进度说明'}
           </Typography.Title>
           <p className={styles.detailText}>{message}</p>
         </section>

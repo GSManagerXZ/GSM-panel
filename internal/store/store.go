@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -8,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"strings"
@@ -16,7 +18,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const SchemaVersion = 1
@@ -25,6 +28,7 @@ const dummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA
 var (
 	ErrInvalidCredentials = errors.New("用户名或密码不正确")
 	ErrSessionNotFound    = errors.New("会话无效或已过期")
+	ErrSessionUnavailable = errors.New("会话数据库暂时繁忙")
 	ErrKeyNotFound        = errors.New("API Key 不存在或不属于当前用户")
 	ErrAlreadyInitialized = errors.New("面板已经初始化管理员")
 	ErrUsernameTaken      = errors.New("用户名已存在，请换一个用户名")
@@ -49,7 +53,7 @@ type APIKey struct {
 
 type Store struct {
 	db        *sql.DB
-	taskSubMu sync.RWMutex
+	taskSubMu sync.Mutex
 	taskSubs  map[chan Task]struct{}
 	// deleteBatchSyncBarrier 仅由并发回归测试经 SetDeleteBatchSyncBarrierForTest 设置，
 	// 只挂在 SyncInstanceDeleteBatchTask 路径的 BeginTx 紧前钩子上；读写以
@@ -74,7 +78,25 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("设置 SQLite 数据库文件权限失败：%w", err)
 	}
+	// SQLite 按主库权限创建 sidecar；只切换一次持久 journal 模式，不在连接初始化时争锁。
+	var journal string
+	if err := db.QueryRow(`PRAGMA journal_mode=WAL`).Scan(&journal); err != nil || !strings.EqualFold(journal, "wal") {
+		slog.Warn("面板 SQLite 未能启用 WAL；继续沿用数据库的日志模式", "mode", journal, "error", err)
+	}
 	return store, nil
+}
+
+func SQLiteErrorCode(err error) int {
+	var e *sqlite.Error
+	if errors.As(err, &e) {
+		return e.Code()
+	}
+	return 0
+}
+
+func IsSQLiteBusy(err error) bool {
+	code := SQLiteErrorCode(err) & 0xff // 扩展错误码保留低位主码。
+	return code == sqlite3.SQLITE_BUSY || code == sqlite3.SQLITE_LOCKED
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -296,9 +318,13 @@ WHERE u.id = ? AND u.password_hash = ? AND st.locked_password_hash IS NULL AND C
 }
 
 func (s *Store) Session(token string) (User, error) {
+	return s.SessionContext(context.Background(), token)
+}
+
+func (s *Store) SessionContext(ctx context.Context, token string) (User, error) {
 	var user User
 	var expires int64
-	err := s.db.QueryRow(`SELECT u.id, u.username, u.role, s.expires_at
+	err := s.db.QueryRowContext(ctx, `SELECT u.id, u.username, u.role, s.expires_at
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ? AND s.revoked = 0
  AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = u.id AND locked_password_hash IS NOT NULL)`, tokenHash(token)).Scan(&user.ID, &user.Username, &user.Role, &expires)
@@ -306,10 +332,13 @@ WHERE s.token_hash = ? AND s.revoked = 0
 		return User{}, ErrSessionNotFound
 	}
 	if err != nil {
+		if IsSQLiteBusy(err) {
+			return User{}, fmt.Errorf("%w：%w", ErrSessionUnavailable, err)
+		}
 		return User{}, fmt.Errorf("读取会话失败：%w", err)
 	}
 	if time.Now().Unix() >= expires {
-		_, _ = s.db.Exec("UPDATE sessions SET revoked = 1 WHERE token_hash = ?", tokenHash(token))
+		_, _ = s.db.ExecContext(ctx, "UPDATE sessions SET revoked = 1 WHERE token_hash = ?", tokenHash(token))
 		return User{}, ErrSessionNotFound
 	}
 	return user, nil

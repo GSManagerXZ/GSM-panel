@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -201,6 +202,8 @@ func (s *Store) InstanceSessionID(ctx context.Context, token string, userID int6
 	err = s.db.QueryRowContext(ctx, `SELECT id FROM sessions WHERE token_hash=? AND user_id=? AND revoked=0 AND expires_at>unixepoch()`, tokenHash(token), userID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrSessionNotFound
+	} else if IsSQLiteBusy(err) {
+		err = fmt.Errorf("%w：%w", ErrSessionUnavailable, err)
 	}
 	return
 }

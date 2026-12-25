@@ -371,10 +371,13 @@ func view(n store.Node, c *connection) View {
 }
 
 func readIdentity(ctx context.Context, c *agentclient.Client, id string) (*pb.NodeInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+	call, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	info, err := c.Node.GetNodeInfo(ctx, &emptypb.Empty{})
+	info, err := c.Node.GetNodeInfo(call, &emptypb.Empty{})
 	if err != nil {
+		if agentclient.TransportUnavailable(ctx, err) {
+			return nil, errors.Join(ErrOffline, agentclient.ErrUnresponsive)
+		}
 		return nil, rpcFailure(err, false)
 	}
 	if !nodeKey(info.GetNodeId()) || !nodeKey(info.GetBootId()) {

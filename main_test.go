@@ -288,6 +288,33 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if err := data.AddNode(t.Context(), store.Node{ID: nodeID, Name: "Steam 节点"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	const disconnectedSteam = "50000000-0000-4000-8000-000000000019"
+	steamLookup := map[string]any{"pathParams": map[string]any{"operationId": disconnectedSteam}}
+	receipt, err := json.Marshal(instances.SteamView{OperationID: disconnectedSteam, NodeID: nodeID, Action: "install", Phase: "running", NodeUnresponsive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steamRow := store.SteamRow{ID: disconnectedSteam, NodeID: nodeID, OwnerID: admin.ID, Status: "running", Revision: 1, Data: receipt}
+	if err := data.InsertSteamOperation(t.Context(), steamRow, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.SyncSteamTask(t.Context(), steamRow, store.ExternalTaskUpdate{ExternalKey: "steam:" + disconnectedSteam, OwnerID: admin.ID,
+		TaskType: "steam.install", Title: "查证原 Steam 部署", Status: "running", Message: disconnectedSteam}); err != nil {
+		t.Fatal(err)
+	}
+	for i, check := range []struct {
+		tool, key, want string
+		args            map[string]any
+	}{
+		{"getSteamDeploymentOperation", adminKey.Key, "nodeUnresponsive:true", steamLookup},
+		{"getSteamDeploymentOperation", ordinaryKey.Key, "httpStatus:403", steamLookup},
+		{"listTasks", adminKey.Key, "nodeUnresponsive:true", nil},
+		{"listTasks", ordinaryKey.Key, "items:[]", nil},
+	} {
+		if status, got := call(check.key, 300+i, check.tool, check.args); status != http.StatusOK || !strings.Contains(fmt.Sprint(got), check.want) {
+			t.Fatalf("%s 未按 MCP 身份返回原回执：%d %v", check.tool, status, got)
+		}
+	}
 	status, branches := call(ordinaryKey.Key, 7, "getSteamBranches", map[string]any{
 		"query": map[string]any{"nodeId": nodeID, "appId": "1026340"},
 	})

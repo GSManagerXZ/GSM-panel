@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   advanceTaskRetention,
+  compareTaskUpdatedAt,
   canConfirmForceCancel,
   classifyReleaseFailure,
   classifyTaskNotification,
@@ -20,16 +21,22 @@ import {
   interpretForceCancelProbe,
   isActiveTaskStatus,
   isRetainedTask,
+  isTaskNodeUnresponsive,
+  isTaskUpdatedEarlier,
   mergeConcurrentTaskUpdates,
+  mergeSnapshotTasks,
   mergeTaskPage,
+  NODE_UNRESPONSIVE_TEXT,
   parseTaskStreamEvent,
   releaseOccupancyAllowed,
   releaseReceiptMatches,
   retainedTaskDetail,
   TASKS_RELEASED_EVENT,
   taskErrorMeta,
+  taskProgressIndeterminate,
   taskProgressView,
   taskStatusMeta,
+  taskStreamErrorStopsReconnect,
   tasksStreamUrl,
   taskTypeLabel,
   upsertTaskList,
@@ -757,4 +764,403 @@ test('强制取消入口收敛到任务详情：全页与抽屉只开详情、�
   // 确认窗由 Provider 统一渲染，全页/抽屉/详情共享同一份任务数据
   assert.match(provider, /<ForceCancelTaskModal/);
   assert.match(provider, /task=\{forceCancelTarget\}/);
+});
+
+test('节点无响应仅在途展示：字段严格为 true、终态残留不覆盖，且不按文案推断', () => {
+  assert.equal(NODE_UNRESPONSIVE_TEXT, '节点无响应 · 恢复后自动核对原任务');
+  const running = sampleTask({
+    id: 41,
+    type: 'steam.install',
+    status: 'running',
+    progress: 37,
+    message: '正在下载游戏（37/100 字节）',
+  });
+
+  assert.equal(isTaskNodeUnresponsive(running), false);
+  // 文案即使写着节点无响应也不能代替结构化字段
+  assert.equal(
+    isTaskNodeUnresponsive({ ...running, message: NODE_UNRESPONSIVE_TEXT }),
+    false,
+  );
+  for (const value of ['true', 1, {}, null, undefined]) {
+    assert.equal(isTaskNodeUnresponsive({ ...running, nodeUnresponsive: value }), false);
+  }
+  assert.equal(isTaskNodeUnresponsive({ ...running, nodeUnresponsive: true }), true);
+  for (const status of ['succeeded', 'failed', 'interrupted', 'needsReview']) {
+    assert.equal(
+      isTaskNodeUnresponsive({ ...running, status, nodeUnresponsive: true }),
+      false,
+      `${status} 即使残留旧标记也不能显示节点无响应`,
+    );
+  }
+
+  // 在途任务有最后已知百分比时，不把该百分比继续当作当前进度；恢复后立即回到普通进度判断
+  assert.equal(taskProgressIndeterminate(running, 37), false);
+  assert.equal(taskProgressIndeterminate({ ...running, nodeUnresponsive: true }, 37), true);
+  assert.equal(taskProgressIndeterminate(running, undefined), true);
+  assert.equal(
+    taskProgressIndeterminate({ ...running, status: 'succeeded', nodeUnresponsive: true }, 100),
+    false,
+  );
+  assert.equal(
+    taskProgressIndeterminate({ ...running, status: 'failed', nodeUnresponsive: true }, undefined),
+    false,
+  );
+});
+
+test('任务流解析保留可选 nodeUnresponsive，旧服务与非法值仍按普通任务处理', () => {
+  const hinted = sampleTask({ id: 42, nodeUnresponsive: true });
+  const frame = parseTaskStreamEvent(JSON.stringify({ type: 'task', task: hinted }));
+  assert.equal(frame?.type, 'task');
+  assert.equal(frame.task.nodeUnresponsive, true);
+
+  const snapshot = parseTaskStreamEvent(
+    JSON.stringify({ type: 'snapshot', items: [hinted, sampleTask({ id: 43 })] }),
+  );
+  assert.equal(snapshot?.type, 'snapshot');
+  assert.equal(snapshot.items[0].nodeUnresponsive, true);
+  assert.equal('nodeUnresponsive' in snapshot.items[1], false);
+
+  const falseField = parseTaskStreamEvent(
+    JSON.stringify({ type: 'task', task: { ...hinted, nodeUnresponsive: false } }),
+  );
+  assert.equal(falseField?.type, 'task');
+  assert.equal(falseField.task.nodeUnresponsive, false);
+
+  for (const value of ['true', 1, null, undefined]) {
+    const parsed = parseTaskStreamEvent(
+      JSON.stringify({ type: 'task', task: { ...hinted, nodeUnresponsive: value } }),
+    );
+    assert.equal(parsed?.type, 'task');
+    assert.equal('nodeUnresponsive' in parsed.task, false);
+  }
+});
+
+test('同编号新结果覆盖节点无响应提示：并发刷新、翻页与通知不被旧状态拖回', () => {
+  const base = sampleTask({
+    id: 44,
+    type: 'steam.install',
+    status: 'running',
+    progress: 20,
+    message: '正在下载游戏',
+  });
+  const unresponsive = { ...base, nodeUnresponsive: true };
+  const { nodeUnresponsive: _hint, ...withoutHint } = unresponsive;
+  const restored = {
+    ...withoutHint,
+    progress: 35,
+    message: '正在下载游戏（35/100 字节）',
+  };
+  assert.equal('nodeUnresponsive' in restored, false);
+
+  // 请求期间到达的较新 WS 结果覆盖迟到的 REST 响应
+  const refreshed = mergeConcurrentTaskUpdates(
+    [unresponsive],
+    new Map([[44, restored]]),
+  );
+  assert.equal('nodeUnresponsive' in refreshed[0], false);
+  assert.equal(refreshed[0].progress, 35);
+
+  // 同编号更新替换旧标记；翻页的旧条目不能倒灌覆盖新结果
+  const updated = upsertTaskList([unresponsive], restored);
+  assert.equal('nodeUnresponsive' in updated[0], false);
+  const paged = mergeTaskPage([restored], [unresponsive]);
+  assert.equal('nodeUnresponsive' in paged[0], false);
+  assert.equal(paged[0].progress, 35);
+
+  // 仅提示变化不重复通知；真实进入终态时仍只按状态迁移触发原通知
+  assert.equal(classifyTaskNotification('running', unresponsive), null);
+  assert.equal(classifyTaskNotification('running', restored), null);
+  assert.equal(
+    classifyTaskNotification('running', { ...restored, status: 'succeeded', progress: 100 })?.level,
+    'success',
+  );
+});
+
+test('任务流区分暂时读会话失败与真实会话失效，并拒绝旧连接帧', () => {
+  assert.equal(taskStreamErrorStopsReconnect('sessionExpired'), true);
+  for (const code of ['sessionUnavailable', 'accessDenied', '']) {
+    assert.equal(taskStreamErrorStopsReconnect(code), false);
+  }
+  const unavailable = parseTaskStreamEvent(
+    JSON.stringify({
+      type: 'error',
+      code: 'sessionUnavailable',
+      message: '面板暂时无法读取会话',
+    }),
+  );
+  assert.deepEqual(unavailable, {
+    type: 'error',
+    code: 'sessionUnavailable',
+    message: '面板暂时无法读取会话',
+  });
+
+  const provider = fs.readFileSync(
+    path.join(SRC_ROOT, 'tasks', 'AsyncTasksProvider.tsx'),
+    'utf8',
+  );
+  assert.match(provider, /let connectionSeq = 0;/);
+  assert.match(provider, /const connection = \+\+connectionSeq;/);
+  assert.ok(
+    (provider.match(/connection !== connectionSeq/g) ?? []).length >= 3,
+    'onmessage/onerror/onclose 都应拒绝旧连接事件',
+  );
+  assert.match(provider, /taskStreamErrorStopsReconnect\(frame\.code\)/);
+  assert.match(provider, /面板暂时无法读取会话，正在重新连接/);
+  assert.doesNotMatch(provider, /frame\.code === 'sessionExpired'/);
+
+  // 暂时不可用只报同步状态并等待重连；不清空列表、不写节点提示、不发任务通知
+  const errorBranch = provider.slice(
+    provider.indexOf("frame.type === 'error'"),
+    provider.indexOf('ws.onerror'),
+  );
+  assert.match(errorBranch, /setStreamState\('reconnecting'\)/);
+  assert.doesNotMatch(errorBranch, /setTasks\(|nodeUnresponsive|Notification/);
+});
+
+test('任务流打开不等于恢复：只有当前代次收到并应用有效快照才清零退避并标已连接', () => {
+  const provider = fs.readFileSync(
+    path.join(SRC_ROOT, 'tasks', 'AsyncTasksProvider.tsx'),
+    'utf8',
+  );
+  // 半开或短命连接不会在 open/close 时清零退避；非法帧在解析处返回，同样不会触发恢复
+  assert.doesNotMatch(provider, /ws\.onopen\s*=/);
+  assert.equal((provider.match(/setStreamState\('live'\)/g) ?? []).length, 1);
+  assert.equal((provider.match(/setStreamError\(null\)/g) ?? []).length, 1);
+  assert.equal((provider.match(/reconnectAttemptRef\.current = 0;/g) ?? []).length, 2);
+
+  const snapshotStart = provider.indexOf("if (frame.type === 'snapshot')");
+  const snapshotEnd = provider.indexOf("} else if (frame.type === 'task')");
+  assert.ok(snapshotStart > 0 && snapshotEnd > snapshotStart);
+  const snapshotBranch = provider.slice(snapshotStart, snapshotEnd);
+  const applyIndex = snapshotBranch.indexOf('applySnapshot(frame.items, frame.nextBefore);');
+  const resetIndex = snapshotBranch.indexOf('reconnectAttemptRef.current = 0;');
+  const liveIndex = snapshotBranch.indexOf("setStreamState('live');");
+  const clearIndex = snapshotBranch.indexOf('setStreamError(null);');
+  assert.ok(applyIndex >= 0, '有效快照必须先应用任务列表');
+  assert.ok(resetIndex > applyIndex, '应用有效快照后才清零重连退避');
+  assert.ok(liveIndex > applyIndex, '应用有效快照后才标记已连接');
+  assert.ok(clearIndex > applyIndex, '应用有效快照后才清除流错误');
+  assert.match(snapshotBranch, /setRequestError\(null\);/);
+
+  // 连接关闭安排下一次退避，尝试计数在未取得有效快照前递增
+  assert.match(
+    provider,
+    /ws\.onclose = \(\) => \{[\s\S]*?scheduleReconnect\(\);/,
+  );
+  assert.match(
+    provider,
+    /reconnectAttemptRef\.current \+= 1;[\s\S]*?window\.setTimeout\(connect, delay\);/,
+  );
+
+  // 普通 REST 刷新成功只清请求错误，不能顺手清掉流错误或把流标成已连接
+  const refreshStart = provider.indexOf('const refresh = useCallback');
+  const refreshEnd = provider.indexOf('const submitReleaseOccupancy', refreshStart);
+  const refreshSource = provider.slice(refreshStart, refreshEnd);
+  assert.match(refreshSource, /setRequestError\(null\);/);
+  assert.doesNotMatch(refreshSource, /setStreamError\(null\)|setStreamState\('live'\)/);
+
+  const applyStart = provider.indexOf('const applySnapshot = useCallback');
+  const applyEnd = provider.indexOf('const applyReleasedTask', applyStart);
+  assert.doesNotMatch(provider.slice(applyStart, applyEnd), /set(?:Request|Stream)?Error\(null\)/);
+  assert.match(provider, /const error = streamError \?\? requestError;/);
+});
+
+test('任务抽屉、完整列表与详情接线节点提示，不把最后已知百分比显示为当前', () => {
+  const read = (...parts) => fs.readFileSync(path.join(SRC_ROOT, ...parts), 'utf8');
+  const drawer = read('tasks', 'AsyncTasksDrawer.tsx');
+  const page = read('pages', 'TasksPage.tsx');
+  const detail = read('components', 'TaskDetailModal.tsx');
+
+  for (const source of [drawer, page, detail]) {
+    assert.match(source, /NODE_UNRESPONSIVE_TEXT/);
+    assert.match(source, /isTaskNodeUnresponsive\(/);
+    assert.match(source, /taskProgressIndeterminate\(/);
+    assert.match(source, /indeterminate/);
+    assert.match(source, /aria-label=\{[\s\S]*?节点无响应/);
+  }
+  assert.match(
+    drawer,
+    /const progressUnknown = taskProgressIndeterminate\(task, percent\);/,
+  );
+  assert.doesNotMatch(drawer, /const progressUnknown = percent === undefined && active;/);
+  assert.match(
+    drawer,
+    /nodeUnresponsive \? \(\s*<p className=\{`\$\{styles\.cardDetail\} \$\{styles\.cardDetailWarning\}`\}>\s*\{NODE_UNRESPONSIVE_TEXT\}/,
+  );
+  assert.match(page, /const indeterminate = taskProgressIndeterminate\(record, percent\);/);
+  assert.match(
+    page,
+    /if \(nodeUnresponsive\) \{[\s\S]*?<Progress\s+indeterminate[\s\S]*?\{NODE_UNRESPONSIVE_TEXT\}/
+  );
+  assert.match(
+    detail,
+    /const progressUnknown = taskProgressIndeterminate\(task, percent\);/,
+  );
+  assert.match(
+    detail,
+    /nodeUnresponsive \? \(\s*<Typography\.Text type="warning" size="small">\s*\{NODE_UNRESPONSIVE_TEXT\}/,
+  );
+  assert.match(drawer, /\{nodeUnresponsive \? `最后已知：\$\{detailText\}` : detailText\}/);
+  assert.match(page, /\{nodeUnresponsive \? `最后已知：\$\{msg\}` : msg\}/);
+  assert.match(detail, /\{nodeUnresponsive \? '最后已知进度说明' : '进度说明'\}/);
+});
+
+test('任务更新时间按 UTC RFC3339Nano 纳秒时刻比较，不按字符串长度或毫秒截断', () => {
+  const whole = '2026-12-25T10:00:00Z';
+  assert.equal(compareTaskUpdatedAt(whole, '2026-12-25T10:00:00.000000000Z'), 0);
+  assert.equal(compareTaskUpdatedAt('2026-12-25T10:00:00.1Z', '2026-12-25T10:00:00.100000000Z'), 0);
+  assert.equal(compareTaskUpdatedAt('2026-12-25T10:00:00.123000Z', '2026-12-25T10:00:00.123Z'), 0);
+  assert.equal(compareTaskUpdatedAt('2026-12-25T10:00:00.000000001Z', whole), 1);
+  assert.equal(compareTaskUpdatedAt(whole, '2026-12-25T10:00:00.000000001Z'), -1);
+  // 同一毫秒内纳秒不同也必须区分
+  assert.equal(
+    compareTaskUpdatedAt('2026-12-25T10:00:00.123456789Z', '2026-12-25T10:00:00.123456788Z'),
+    1,
+  );
+  assert.equal(
+    compareTaskUpdatedAt('2026-12-25T10:00:00.123456788Z', '2026-12-25T10:00:00.123456789Z'),
+    -1,
+  );
+  assert.equal(compareTaskUpdatedAt('2026-12-25T10:00:00.999999999Z', '2026-12-25T10:00:01Z'), -1);
+  for (const invalid of [
+    'not-a-time',
+    '2026-12-25T24:00:00Z',
+    '2026-02-30T10:00:00Z',
+    '2026-12-25T10:00:00.1234567890Z',
+  ]) {
+    assert.equal(compareTaskUpdatedAt(invalid, whole), null);
+  }
+  assert.equal(
+    isTaskUpdatedEarlier(
+      { updatedAt: '2026-12-25T10:00:00.000000001Z' },
+      { updatedAt: '2026-12-25T10:00:00.000000002Z' },
+    ),
+    true,
+  );
+  assert.equal(
+    isTaskUpdatedEarlier({ updatedAt: whole }, { updatedAt: '2026-12-25T10:00:00.000Z' }),
+    false,
+  );
+  assert.equal(isTaskUpdatedEarlier({ updatedAt: 'bad' }, { updatedAt: whole }), false);
+});
+
+test('同号旧任务不覆盖新进度或恢复字段，新快照与更新帧两个方向都按 updatedAt 保留新记录', () => {
+  const older = sampleTask({
+    id: 61,
+    type: 'steam.install',
+    status: 'running',
+    progress: 10,
+    message: '正在下载游戏',
+    nodeUnresponsive: true,
+    updatedAt: '2026-12-25T10:00:10.099999999Z',
+  });
+  const recovered = sampleTask({
+    id: 61,
+    type: 'steam.install',
+    status: 'running',
+    progress: 25,
+    message: '正在下载游戏（25/100 字节）',
+    updatedAt: '2026-12-25T10:00:10.100Z',
+  });
+  const latest = sampleTask({
+    ...recovered,
+    progress: 40,
+    message: '正在下载游戏（40/100 字节）',
+    updatedAt: '2026-12-25T10:00:10.100000001Z',
+  });
+  const equalAlt = sampleTask({
+    ...recovered,
+    progress: 28,
+    message: '正在下载游戏（28/100 字节）',
+    updatedAt: '2026-12-25T10:00:10.100000000Z',
+  });
+
+  // 新快照应用后到达的旧缓冲帧不得覆盖，也不得把同状态恢复字段改回无响应
+  const snapshot = upsertTaskList([], recovered);
+  assert.equal('nodeUnresponsive' in snapshot[0], false);
+  const afterOldFrame = upsertTaskList(snapshot, older);
+  assert.equal(afterOldFrame, snapshot);
+  assert.equal(afterOldFrame[0], recovered);
+  assert.equal('nodeUnresponsive' in afterOldFrame[0], false);
+  assert.equal(afterOldFrame[0].progress, 25);
+
+  // REST 响应与请求期间 WS 更新合并：旧帧不能覆盖新结果；反向的新状态可纠正旧帧
+  assert.equal(mergeConcurrentTaskUpdates(snapshot, new Map([[61, older]]))[0], recovered);
+  assert.equal(upsertTaskList([older], recovered)[0], recovered);
+  assert.equal('nodeUnresponsive' in upsertTaskList([older], recovered)[0], false);
+  assert.equal(upsertTaskList([recovered], latest)[0], latest);
+
+  // 旧翻页不得覆盖；更新的翻页记录可替换；同一时刻替代表达不视为更旧，翻页则保留已有
+  assert.equal(mergeTaskPage(snapshot, [older])[0], recovered);
+  assert.equal(mergeTaskPage(snapshot, [latest])[0], latest);
+  assert.equal(upsertTaskList([recovered], equalAlt)[0], equalAlt);
+  assert.equal(mergeTaskPage([recovered], [equalAlt])[0], recovered);
+
+  // 同状态恢复/迟到的旧错误字段均不产生重复失败、中断或入队通知
+  assert.equal(classifyTaskNotification('running', older), null);
+  assert.equal(classifyTaskNotification('running', recovered), null);
+  assert.equal(classifyTaskNotification('running', equalAlt), null);
+});
+
+test('迟到较旧快照不回退同号新记录，但快照成员、删除与游标仍以快照为准', () => {
+  const recovered = sampleTask({
+    id: 71,
+    status: 'running',
+    progress: 60,
+    message: '恢复后的进度',
+    updatedAt: '2026-12-25T10:00:20.2Z',
+  });
+  const notInSnapshot = sampleTask({
+    id: 72,
+    status: 'running',
+    updatedAt: '2026-12-25T10:00:20.2Z',
+  });
+  const staleSnapshotItem = sampleTask({
+    id: 71,
+    status: 'running',
+    progress: 20,
+    message: '正在下载游戏',
+    nodeUnresponsive: true,
+    updatedAt: '2026-12-25T10:00:20.1Z',
+  });
+  const snapshotOnly = sampleTask({
+    id: 70,
+    status: 'queued',
+    updatedAt: '2026-12-25T10:00:20.15Z',
+  });
+
+  const merged = mergeSnapshotTasks([staleSnapshotItem, snapshotOnly], [recovered, notInSnapshot]);
+  // 重叠同号保留新记录和已恢复状态；不因时间比较丢掉快照独有成员或加回快照缺席成员
+  assert.deepEqual(merged.map((item) => item.id), [71, 70]);
+  assert.equal(merged[0], recovered);
+  assert.equal('nodeUnresponsive' in merged[0], false);
+  assert.equal(merged[0].progress, 60);
+  assert.equal(merged[1], snapshotOnly);
+  assert.equal(merged.some((item) => item.id === 72), false);
+  assert.equal(classifyTaskNotification('running', merged[0]), null);
+
+  const provider = fs.readFileSync(
+    path.join(SRC_ROOT, 'tasks', 'AsyncTasksProvider.tsx'),
+    'utf8',
+  );
+  const incoming = provider.slice(
+    provider.indexOf('const applyIncomingTask = useCallback'),
+    provider.indexOf('const applySnapshot = useCallback'),
+  );
+  const earlierIndex = incoming.indexOf('isTaskUpdatedEarlier(incoming, currentTask)');
+  const knownIndex = incoming.indexOf('knownStatusRef.current.set(incoming.id, incoming.status)');
+  const refreshIndex = incoming.indexOf('refreshUpdatesRef.current?.set(incoming.id, incoming)');
+  const notifyIndex = incoming.indexOf('emitNotification(incoming, prev)');
+  assert.ok(earlierIndex >= 0 && earlierIndex < refreshIndex);
+  assert.ok(earlierIndex < knownIndex && knownIndex < notifyIndex, '过滤必须发生在改 known 状态和通知之前');
+
+  const snapshot = provider.slice(
+    provider.indexOf('const applySnapshot = useCallback'),
+    provider.indexOf('const applyReleasedTask = useCallback'),
+  );
+  assert.match(snapshot, /items = mergeSnapshotTasks\(items, tasksRef\.current\);/);
+  assert.ok(snapshot.indexOf('mergeSnapshotTasks') < snapshot.indexOf('knownStatusRef.current = nextMap'));
+  assert.match(snapshot, /commitTasks\(items\);\s*setNextBefore\(cursor\);/);
+  assert.doesNotMatch(snapshot, /return;|continue;/);
 });

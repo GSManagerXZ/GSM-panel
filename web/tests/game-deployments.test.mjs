@@ -44,6 +44,7 @@ import {
   gamePortsText,
   instanceMarketTag,
   instanceBranchQuery,
+  isOperationNodeUnresponsive,
   isLinuxSteamEnvironment,
   isCatalogConflictStatus,
   isCatalogMismatchStatus,
@@ -64,6 +65,7 @@ import {
   normalizeSteamBranch,
   operationActionLabel,
   operationPhaseMeta,
+  operationProgressIndeterminate,
   operationTaskNote,
   pollRetryDelayMs,
   resolveDeploySteamBranchForSelect,
@@ -84,7 +86,7 @@ import {
   validateLaunchCommand,
   validateSteamBranch,
 } from '../src/pages/deployments/model.ts';
-import { steamOperationProgressView } from '../src/lib/tasks.ts';
+import { NODE_UNRESPONSIVE_TEXT, steamOperationProgressView } from '../src/lib/tasks.ts';
 import {
   instanceStatusMeta,
   instanceStatusNote,
@@ -1791,4 +1793,111 @@ test('真实契约：面板级清单状态/更新端点与摘要字段和 api/op
   assert.match(String(deployPost.responses['412']?.description ?? ''), /清单摘要已变化/);
   assert.match(String(deployPost.responses['409']?.description ?? ''), /冲突|模式/);
   assert.equal(isCatalogMismatchStatus(412), true);
+});
+
+test('操作连接提示仅在途生效并优先覆盖最后已知百分比，终态与待核查不沿用', () => {
+  const base = {
+    operationId: 'op-node-loss',
+    nodeId: 'node-a',
+    phase: 'running',
+    action: 'install',
+  };
+  assert.equal(isOperationNodeUnresponsive(undefined), false);
+  assert.equal(isOperationNodeUnresponsive(base), false);
+  for (const value of ['true', 1, {}, null]) {
+    assert.equal(isOperationNodeUnresponsive({ ...base, nodeUnresponsive: value }), false);
+  }
+  for (const phase of ['pending', 'running', 'savingInstance']) {
+    assert.equal(
+      isOperationNodeUnresponsive({ ...base, phase, nodeUnresponsive: true }),
+      true,
+      `${phase} 在途且实测无响应时应显示提示`,
+    );
+  }
+  for (const phase of ['succeeded', 'failed', 'cancelled', 'needsReview']) {
+    assert.equal(
+      isOperationNodeUnresponsive({ ...base, phase, nodeUnresponsive: true }),
+      false,
+      `${phase} 不得沿用掉线提示`,
+    );
+  }
+
+  // 最后已知 25% 不再作为当前进度：无响应时给不确定进度，恢复后才回到百分比
+  assert.equal(operationProgressIndeterminate({ ...base, nodeUnresponsive: true }, 25), true);
+  assert.equal(operationProgressIndeterminate(base, 25), false);
+  assert.equal(operationProgressIndeterminate(base, undefined), true);
+  assert.equal(operationProgressIndeterminate({ ...base, nodeUnresponsive: true }, undefined), true);
+  for (const phase of ['succeeded', 'failed', 'cancelled', 'needsReview']) {
+    assert.equal(
+      operationProgressIndeterminate({ ...base, phase, nodeUnresponsive: true }, 25),
+      false,
+      `${phase} 即使残留旧百分比或提示也不能显示为进行中`,
+    );
+    assert.equal(
+      operationProgressIndeterminate({ ...base, phase, nodeUnresponsive: true }, undefined),
+      false,
+    );
+  }
+});
+
+test('部署卡与实例维护弹窗接线节点无响应，保留原编号、阶段说明与既有轮询重试', () => {
+  const card = readFileSync(
+    new URL('../src/pages/deployments/OperationCard.tsx', import.meta.url),
+    'utf8',
+  );
+  const maintain = readFileSync(
+    new URL('../src/pages/instances/detail/dialogs/GameDeploymentDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  const hook = readFileSync(
+    new URL('../src/pages/deployments/useSteamOperation.ts', import.meta.url),
+    'utf8',
+  );
+  const api = readFileSync(
+    new URL('../src/api/gameDeployments.ts', import.meta.url),
+    'utf8',
+  );
+
+  assert.ok((api.match(/nodeUnresponsive\?: boolean;/g) ?? []).length >= 2);
+  assert.match(
+    card,
+    /const nodeUnresponsive = isOperationNodeUnresponsive\(operation\);[\s\S]*?const progressIndeterminate = operationProgressIndeterminate\(operation, percent\);/,
+  );
+  assert.match(
+    card,
+    /\{progressIndeterminate \? \([\s\S]*?<Progress\s+indeterminate[\s\S]*?\) : percent === undefined \?/,
+  );
+  assert.match(
+    card,
+    /\{nodeUnresponsive \? \([\s\S]*?NODE_UNRESPONSIVE_TEXT[\s\S]*?progressCopy === ''/,
+  );
+  assert.match(
+    card,
+    /: nodeUnresponsive\s*\?\s*`最后已知：\$\{progressCopy\}`\s*:\s*progressCopy\}/,
+  );
+  assert.match(card, /operation\.operationId/);
+  assert.match(card, /tracker\.readError === undefined/);
+
+  assert.match(
+    maintain,
+    /const nodeUnresponsive = isOperationNodeUnresponsive\(operation \?\? undefined\);[\s\S]*?const progressIndeterminate = operationProgressIndeterminate\(operation \?\? undefined, percent\);/,
+  );
+  assert.match(
+    maintain,
+    /\{progressIndeterminate \? \([\s\S]*?<Progress\s+indeterminate[\s\S]*?\) : percent === undefined \? null :/,
+  );
+  assert.match(
+    maintain,
+    /\{nodeUnresponsive \? \([\s\S]*?NODE_UNRESPONSIVE_TEXT[\s\S]*?progressCopy === ''/,
+  );
+  assert.match(
+    maintain,
+    /: nodeUnresponsive\s*\?\s*`最后已知：\$\{progressCopy\}`\s*:\s*progressCopy\}/,
+  );
+  assert.match(maintain, /operation\.operationId/);
+  assert.match(maintain, /setPollError\(messageOf\(error\)\);\s+timer = window\.setTimeout\(tick, 4_000\);/);
+  assert.match(
+    hook,
+    /const retryMs = pollRetryDelayMs\(stopPolling\);[\s\S]*?timer = window\.setTimeout\(tick, retryMs\);/,
+  );
 });

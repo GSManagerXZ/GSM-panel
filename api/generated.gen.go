@@ -5578,6 +5578,9 @@ type InstanceView struct {
 	// MarketGameId 内置清单的 steam: 稳定键。
 	MarketGameId *string `json:"marketGameId,omitempty"`
 
+	// MarketGameImageUrl 市场清单中该游戏的封面图地址；管理员与普通用户均可见，用于详情页展示。
+	MarketGameImageUrl *string `json:"marketGameImageUrl,omitempty"`
+
 	// MarketGameName 部署时绑定的市场游戏名。
 	MarketGameName *string `json:"marketGameName,omitempty"`
 
@@ -6454,6 +6457,9 @@ type MinecraftOperation struct {
 
 	// NodeId 与原操作绑定的目标节点编号。
 	NodeId string `json:"nodeId"`
+
+	// NodeUnresponsive 为 true 时暂不能从原节点读取，保留原阶段和最后已知进度，连接恢复后继续按原编号核对。
+	NodeUnresponsive *bool `json:"nodeUnresponsive,omitempty"`
 
 	// OperationId 面板操作 UUID，等于首次提交的 requestId。
 	OperationId string `json:"operationId"`
@@ -8273,6 +8279,9 @@ type SteamOperation struct {
 	// NodeId 已选目标节点的稳定编号。
 	NodeId string `json:"nodeId"`
 
+	// NodeUnresponsive 仅在途游戏部署或维护可返回 true；进度为最后已知值，连接恢复后按原编号核对，不重发。
+	NodeUnresponsive *bool `json:"nodeUnresponsive,omitempty"`
+
 	// OperationId 面板操作 UUID，等于首次受理的 requestId。
 	OperationId string `json:"operationId"`
 
@@ -8552,6 +8561,9 @@ type TaskSummary struct {
 
 	// Message 当前阶段说明；业务代码不得写入凭据或敏感正文。
 	Message string `json:"message"`
+
+	// NodeUnresponsive 仅在支持的在途游戏部署原节点连接中断时为 true，此时进度为最后已知值，不代表任务失败。
+	NodeUnresponsive *bool `json:"nodeUnresponsive,omitempty"`
 
 	// OwnerId 创建任务的账号编号。
 	OwnerId int64 `json:"ownerId"`

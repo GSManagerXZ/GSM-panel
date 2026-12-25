@@ -296,6 +296,11 @@ export interface SteamOperation {
   challenge?: SteamChallenge;
   error?: string;
   progress?: SteamProgress;
+  /**
+   * 原操作仍在途、节点传输实测无响应时为 true；终态或待核查时省略。
+   * 不能据此改变业务阶段或推断操作失败。
+   */
+  nodeUnresponsive?: boolean;
 }
 
 /**
@@ -313,6 +318,11 @@ export interface DeployOperationView {
   error?: string;
   progress?: SteamProgress;
   serverPropertiesPreserved?: true;
+  /**
+   * 共享 Minecraft/Bedrock 部署回执沿用同一连接提示：仅在途且节点无响应时为 true，
+   * 终态或待核查时省略；不改变 phase 或原操作编号。
+   */
+  nodeUnresponsive?: boolean;
 }
 
 export type MinecraftCore = 'vanilla' | 'paper' | 'fabric' | 'forge';

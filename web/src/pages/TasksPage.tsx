@@ -16,8 +16,10 @@ import { StatusDot } from '../components/StatusDot';
 import { InlineNotice } from '../components/InlineNotice';
 import { formatBytes, formatChinaTime } from '../lib/format';
 import {
-  isActiveTaskStatus,
+  isTaskNodeUnresponsive,
+  NODE_UNRESPONSIVE_TEXT,
   taskErrorMeta,
+  taskProgressIndeterminate,
   taskProgressStroke,
   taskProgressView,
   taskStatusMeta,
@@ -92,7 +94,23 @@ export function TasksPage() {
         width: 150,
         render: (_value: unknown, record: TaskSummary) => {
           const { percent } = taskProgressView(record, formatBytes);
-          return percent === undefined && isActiveTaskStatus(record.status) ? (
+          const nodeUnresponsive = isTaskNodeUnresponsive(record);
+          const indeterminate = taskProgressIndeterminate(record, percent);
+          if (nodeUnresponsive) {
+            return (
+              <div className={styles.stackTight}>
+                <Progress
+                  indeterminate
+                  stroke={taskProgressStroke(record.status)}
+                  aria-label={`任务 #${record.id} 节点无响应，暂时无法取得最新进度`}
+                />
+                <Typography.Text type="warning" size="small">
+                  {NODE_UNRESPONSIVE_TEXT}
+                </Typography.Text>
+              </div>
+            );
+          }
+          return indeterminate ? (
             <Progress
               indeterminate
               stroke={taskProgressStroke(record.status)}
@@ -144,6 +162,7 @@ export function TasksPage() {
           const err = record.error.trim();
           const { message: msg } = taskProgressView(record, formatBytes);
           const errMeta = taskErrorMeta(record.status);
+          const nodeUnresponsive = isTaskNodeUnresponsive(record);
           return (
             <div className={styles.stackTight}>
               {err === '' ? null : (
@@ -156,7 +175,7 @@ export function TasksPage() {
               )}
               {msg === '' ? null : (
                 <Typography.Text type="secondary" className={`${styles.cellWrap} ${styles.clampTwo}`}>
-                  {msg}
+                  {nodeUnresponsive ? `最后已知：${msg}` : msg}
                 </Typography.Text>
               )}
             </div>

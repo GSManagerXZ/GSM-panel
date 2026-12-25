@@ -1053,6 +1053,33 @@ export function operationPhaseMeta(phase: string | undefined): OperationPhaseMet
   }
 }
 
+/**
+ * 原操作仍在途且后端实测节点传输无响应时显示连接提示；
+ * 成功、失败、取消、待核查等停止轮询的阶段残留旧标记时一律不沿用。
+ */
+export function isOperationNodeUnresponsive(
+  operation: Pick<SteamOperation, 'phase' | 'nodeUnresponsive'> | undefined,
+): boolean {
+  return operation?.nodeUnresponsive === true && !operationPhaseMeta(operation.phase).stopPolling;
+}
+
+/**
+ * 仅活动阶段的无百分比回执或节点无响应提示显示不确定进度；
+ * 节点无响应优先于最后已知百分比，终态/待核查不再显示为进行中。
+ */
+export function operationProgressIndeterminate(
+  operation: Pick<SteamOperation, 'phase' | 'nodeUnresponsive'> | undefined,
+  percent: number | undefined,
+): boolean {
+  if (operation === undefined) {
+    return false;
+  }
+  return (
+    isOperationNodeUnresponsive(operation) ||
+    (percent === undefined && !operationPhaseMeta(operation.phase).stopPolling)
+  );
+}
+
 export function operationActionLabel(action: string | undefined): string {
   switch ((action ?? '').trim()) {
     case 'probe':

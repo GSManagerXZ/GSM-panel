@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	market "github.com/GSManagerXZ/GSM-panel/internal/gamedeployments"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -52,16 +53,17 @@ func normalizeSteamBranch(branch string) string {
 }
 
 type SteamView struct {
-	OperationID string          `json:"operationId"`
-	NodeID      string          `json:"nodeId"`
-	Phase       string          `json:"phase"`
-	Action      string          `json:"action"`
-	TaskID      string          `json:"taskId,omitempty"`
-	InstanceID  string          `json:"instanceId,omitempty"`
-	AccountID   string          `json:"accountId,omitempty"`
-	Error       string          `json:"error,omitempty"`
-	Challenge   *SteamChallenge `json:"challenge,omitempty"`
-	Progress    *SteamProgress  `json:"progress,omitempty"`
+	OperationID      string          `json:"operationId"`
+	NodeID           string          `json:"nodeId"`
+	Phase            string          `json:"phase"`
+	Action           string          `json:"action"`
+	TaskID           string          `json:"taskId,omitempty"`
+	InstanceID       string          `json:"instanceId,omitempty"`
+	AccountID        string          `json:"accountId,omitempty"`
+	Error            string          `json:"error,omitempty"`
+	Challenge        *SteamChallenge `json:"challenge,omitempty"`
+	Progress         *SteamProgress  `json:"progress,omitempty"`
+	NodeUnresponsive bool            `json:"nodeUnresponsive,omitempty"`
 }
 
 type SteamProgress struct {
@@ -84,6 +86,22 @@ type steamOperation struct {
 	SaveSent                                                                               bool
 	Minecraft                                                                              *minecraftOperation `json:",omitempty"`
 	ReceiptMissingSince                                                                    *time.Time          `json:",omitempty"`
+	SteamRegistration                                                                      string              `json:",omitempty"`
+}
+
+func (op steamOperation) tracksNodeResponse() bool {
+	switch op.Action {
+	case "install", "update", "validate", "reinstall", minecraftInstall, minecraftBedrockInstall:
+		return op.Phase == "pending" || op.Phase == "running" || op.Phase == "savingInstance"
+	default:
+		return false
+	}
+}
+
+func (op steamOperation) view() SteamView {
+	v := op.SteamView
+	v.NodeUnresponsive = v.NodeUnresponsive && op.tracksNodeResponse()
+	return v
 }
 
 func (op steamOperation) plugin() string {
@@ -97,7 +115,7 @@ func (op steamOperation) registration() string {
 	if op.Minecraft != nil {
 		return op.Minecraft.Registration
 	}
-	return ""
+	return op.SteamRegistration
 }
 
 var steamActions = map[string]struct{ submit, code, label string }{
@@ -118,7 +136,7 @@ type steamSubmitter interface {
 
 func (s *Service) SteamStatus(ctx context.Context, a Actor, id string) (SteamView, error) {
 	op, err := s.deploymentStatus(ctx, a, id, false)
-	return op.SteamView, err
+	return op.view(), err
 }
 
 func (s *Service) deploymentStatus(ctx context.Context, a Actor, id string, minecraft bool) (steamOperation, error) {
@@ -171,7 +189,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		if row.OwnerID != a.User.ID || old.Digest != op.Digest {
 			return SteamView{}, ErrConflict
 		}
-		return old.SteamView, a.check(true)
+		return old.view(), a.check(true)
 	}
 	if v, err := replay(); !errors.Is(err, sql.ErrNoRows) {
 		return v, err
@@ -244,6 +262,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		}
 	}
 	wire, ok := s.deploymentWire(c.node.Registration).(steamSubmitter)
+	if op.tracksNodeResponse() {
+		op.SteamRegistration = c.node.Registration
+	}
 	if !ok {
 		return SteamView{}, nodesUnavailableSteam()
 	}
@@ -520,6 +541,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			}
 		case e != nil || !catalogRemoteID(task):
 			op.Phase, op.Error = "pending", "尚未收到节点受理回执；按原编号查询，不会重发"
+			op.NodeUnresponsive = op.tracksNodeResponse() && agentclient.TransportUnavailable(persist, e)
 		default:
 			op.TaskID, op.Phase = task, "pending"
 		}
@@ -527,7 +549,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if err := s.writeSteam(ctx, &row, op); err != nil {
 		return SteamView{}, err
 	}
-	return op.SteamView, nil
+	return op.view(), nil
 }
 
 func nodesUnavailableSteam() error {

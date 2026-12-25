@@ -25,12 +25,14 @@ type downloadFixture struct {
 	router                    *gin.Engine
 	admin, user               store.User
 	adminSession, userSession string
+	databasePath              string
 }
 
 func newDownloadFixture(t *testing.T) downloadFixture {
 	t.Helper()
 	dir := t.TempDir()
-	data, err := store.Open(filepath.Join(dir, "panel.sqlite"))
+	databasePath := filepath.Join(dir, "panel.sqlite")
+	data, err := store.Open(databasePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +66,7 @@ func newDownloadFixture(t *testing.T) downloadFixture {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	api.RegisterHandlers(router, app)
-	return downloadFixture{app, router, admin, user, adminSession, userSession}
+	return downloadFixture{app, router, admin, user, adminSession, userSession, databasePath}
 }
 
 func downloadRequest(path, session string) *http.Request {

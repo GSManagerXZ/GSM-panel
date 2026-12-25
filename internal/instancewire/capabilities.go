@@ -82,9 +82,16 @@ type Caps struct {
 	actions                 map[string]map[string]*pb.Action
 	pluginVersions          map[string]string
 	inventory               *pb.PluginInventory
+	inventoryInterrupted    bool
+	nativeInterrupted       bool
+	dockerInterrupted       bool
 }
 
 func (c Caps) InventoryKnown() bool { return c.inventory != nil }
+
+func (c Caps) ConnectionInterrupted(provider string) bool {
+	return c.inventoryInterrupted || provider == Native && c.nativeInterrupted || provider == Docker && c.dockerInterrupted
+}
 
 func (c Caps) HasProvider(plugin string) bool {
 	if _, ready := c.actions[plugin]; ready {
@@ -328,14 +335,10 @@ func (s *Service) Capabilities(ctx context.Context, node string) (Caps, error) {
 	return out, err
 }
 
-func readInventory(ctx context.Context, c *agentclient.Client) *pb.PluginInventory {
+func readInventory(ctx context.Context, c *agentclient.Client) (*pb.PluginInventory, error) {
 	call, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
-	inventory, err := c.Plugins.ListPlugins(call, &emptypb.Empty{})
-	if err != nil {
-		return nil
-	}
-	return inventory
+	return c.Plugins.ListPlugins(call, &emptypb.Empty{})
 }
 
 func declaredCapabilities(ctx context.Context, client *agentclient.Client) (Caps, map[string][]string, error) {
@@ -361,7 +364,8 @@ func declaredCapabilities(ctx context.Context, client *agentclient.Client) (Caps
 		}
 	}
 	if client.Plugins != nil {
-		c.inventory = readInventory(ctx, client)
+		c.inventory, err = readInventory(ctx, client)
+		c.inventoryInterrupted = agentclient.TransportUnavailable(ctx, err)
 		c.OS = c.inventory.GetNodeTarget().GetOs()
 		c.Architecture = c.inventory.GetNodeTarget().GetArch()
 	}
@@ -416,11 +420,13 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 	if ready(Native) {
 		config := property(c.actions[Native]["instance.save"].GetInputSchema().AsMap(), "config")
 		control, err := probe(Native, "instance.list", nil)
+		c.nativeInterrupted = agentclient.TransportUnavailable(ctx, err)
 		_, listed := control["instances"].([]any)
 		if err == nil && listed {
 			var probeControl map[string]any
 			if c.SupportsAction(Native, "instance.controlCapabilities", false) {
 				probeControl, err = probe(Native, "instance.controlCapabilities", nil)
+				c.nativeInterrupted = agentclient.TransportUnavailable(ctx, err)
 				if err != nil {
 					c.Reasons = append(c.Reasons, "无法核实原生 Runner 控制能力；请重试")
 				}
@@ -465,6 +471,7 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 		config := property(c.actions[Docker]["instance.save"].GetInputSchema().AsMap(), "config")
 		if advertisedEnum(property(config, "mode"), "docker") {
 			data, err := probe(Docker, "image.list", nil)
+			c.dockerInterrupted = agentclient.TransportUnavailable(ctx, err)
 			images, valid := imageNames(data)
 			if err == nil && valid {
 				c.Images = images

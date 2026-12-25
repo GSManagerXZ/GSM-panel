@@ -31,6 +31,11 @@ export interface TaskSummary {
   finishedAt?: string;
   /** 后端声明该业务任务支持超级管理手动解除占用；省略或 false 不显示入口 */
   releaseSupported?: boolean;
+  /**
+   * 面板仅在原任务仍在途、与节点的传输实测无响应时为 true；
+   * 终态或待核查时省略。只作连接展示，不改变 status 或通知分类。
+   */
+  nodeUnresponsive?: boolean;
 }
 
 export interface TaskPage {

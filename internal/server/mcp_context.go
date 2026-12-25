@@ -52,7 +52,7 @@ func (s *Server) recheckActor(c *gin.Context, actor store.User) func() error {
 				return store.ErrSessionNotFound
 			}
 		} else {
-			user, err = s.Store.Session(token)
+			user, err = s.Store.SessionContext(ctx, token)
 		}
 		if err != nil {
 			return err

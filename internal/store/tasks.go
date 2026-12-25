@@ -36,6 +36,7 @@ type Task struct {
 	StartedAt        *time.Time
 	FinishedAt       *time.Time
 	ReleaseSupported bool
+	NodeUnresponsive bool
 
 	// 只随实时通知携带；编号小于此值的同账号任务不再显示。
 	RetainedFromID int64
@@ -44,7 +45,12 @@ type Task struct {
 
 const taskColumns = `t.id,t.owner_id,u.username,t.task_type,t.title,t.status,t.progress,t.message,t.error,
  t.created_at_ns,t.updated_at_ns,t.started_at_ns,t.finished_at_ns,
- EXISTS(SELECT 1 FROM panel_task_links l JOIN panel_task_release_candidates a ON a.external_key=l.external_key WHERE l.task_id=t.id)`
+ EXISTS(SELECT 1 FROM panel_task_links l JOIN panel_task_release_candidates a ON a.external_key=l.external_key WHERE l.task_id=t.id),
+ t.status IN ('queued','running') AND EXISTS(
+  SELECT 1 FROM panel_task_links l JOIN panel_steam_operations d ON d.id=substr(l.external_key,instr(l.external_key,':')+1)
+  WHERE l.task_id=t.id AND substr(l.external_key,1,instr(l.external_key,':')-1) IN ('steam','minecraft')
+    AND d.status IN ('pending','running','savingInstance') AND d.mirrored_revision=d.revision
+    AND json_type(CAST(d.data AS TEXT),'$.nodeUnresponsive')='true')`
 
 func (s *Store) CreateTask(ctx context.Context, ownerID int64, taskType, title string) (Task, error) {
 	if ownerID < 1 {
@@ -228,11 +234,12 @@ func (s *Store) SubscribeTasks() (<-chan Task, func()) {
 	}
 }
 
-func (s *Store) hasTaskSubscribers() bool {
-	s.taskSubMu.RLock()
-	n := len(s.taskSubs)
-	s.taskSubMu.RUnlock()
-	return n > 0
+// 调用方持有 taskSubMu；无法完整发送后只能从持久快照恢复。
+func (s *Store) closeTaskSubscriptions() {
+	for ch := range s.taskSubs {
+		close(ch)
+		delete(s.taskSubs, ch)
+	}
 }
 
 func (s *Store) emitTask(ctx context.Context, task Task) {
@@ -249,6 +256,9 @@ func (s *Store) emitTask(ctx context.Context, task Task) {
 		defer cancel()
 		current, err := s.GetTask(readCtx, task.ID)
 		if err != nil {
+			if !errors.Is(err, ErrTaskNotFound) {
+				s.closeTaskSubscriptions()
+			}
 			return
 		}
 		task = current
@@ -256,6 +266,9 @@ func (s *Store) emitTask(ctx context.Context, task Task) {
 		err = s.db.QueryRowContext(readCtx, `SELECT `+taskHistoryFloor+` FROM users u WHERE u.id = ?
  AND EXISTS (SELECT 1 FROM panel_tasks WHERE id = ? AND owner_id = u.id)`, taskHistoryLimit-1, task.OwnerID, task.ID).Scan(&firstID)
 		if err != nil || task.ID < firstID.Int64 {
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				s.closeTaskSubscriptions()
+			}
 			return
 		}
 		task.RetainedFromID = firstID.Int64
@@ -264,24 +277,15 @@ func (s *Store) emitTask(ctx context.Context, task Task) {
 		select {
 		case ch <- task:
 		default:
-			// 移除通知不可丢弃；积压的订阅重新连接后将读取最新快照。
-			if task.Removed {
-				delete(s.taskSubs, ch)
-				close(ch)
-			}
+			// 不静默丢掉恢复、终态或移除通知；断开后以新快照重新对账。
+			delete(s.taskSubs, ch)
+			close(ch)
 		}
 	}
 }
 
 func (s *Store) notifyTaskByID(ctx context.Context, id int64) {
-	if !s.hasTaskSubscribers() {
-		return
-	}
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-	defer cancel()
-	if task, err := s.GetTask(readCtx, id); err == nil {
-		s.emitTask(readCtx, task)
-	}
+	s.emitTask(ctx, Task{ID: id})
 }
 
 func (s *Store) GetTask(ctx context.Context, id int64) (Task, error) {
@@ -442,8 +446,8 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		if err != nil {
 			return Task{}, fmt.Errorf("读取已有外部异步任务失败：%w", err)
 		}
-		// Steam 和环境安装的总量只代表当前阶段；下一阶段可能没有可信总量。
-		if status != "succeeded" && progress < curProgress && !strings.HasPrefix(key, "steam:") && !strings.HasPrefix(key, "environment:") {
+		// 游戏部署和环境安装的总量只代表当前阶段；下一阶段可能没有可信总量。
+		if status != "succeeded" && progress < curProgress && !strings.HasPrefix(key, "steam:") && !strings.HasPrefix(key, "minecraft:") && !strings.HasPrefix(key, "environment:") {
 			progress = curProgress
 		}
 		if message == "" {
@@ -627,7 +631,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var createdAt, updatedAt int64
 	var startedAt, finishedAt sql.NullInt64
 	if err := row.Scan(&task.ID, &task.OwnerID, &task.Username, &task.Type, &task.Title, &task.Status, &task.Progress,
-		&task.Message, &task.Error, &createdAt, &updatedAt, &startedAt, &finishedAt, &task.ReleaseSupported); err != nil {
+		&task.Message, &task.Error, &createdAt, &updatedAt, &startedAt, &finishedAt, &task.ReleaseSupported, &task.NodeUnresponsive); err != nil {
 		return Task{}, err
 	}
 	task.CreatedAt = time.Unix(0, createdAt).UTC()

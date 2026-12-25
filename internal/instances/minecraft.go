@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -60,6 +61,7 @@ type MinecraftView struct {
 	InstanceID                string         `json:"instanceId,omitempty"`
 	Error                     string         `json:"error,omitempty"`
 	Progress                  *SteamProgress `json:"progress,omitempty"`
+	NodeUnresponsive          bool           `json:"nodeUnresponsive,omitempty"`
 	ServerPropertiesPreserved bool           `json:"serverPropertiesPreserved,omitempty"`
 }
 
@@ -79,9 +81,9 @@ type minecraftOperation struct {
 }
 
 func (op steamOperation) minecraftView() MinecraftView {
-	v := op.SteamView
+	v := op.view()
 	return MinecraftView{OperationID: v.OperationID, NodeID: v.NodeID, Phase: v.Phase, TaskID: v.TaskID,
-		InstanceID: v.InstanceID, Error: v.Error, Progress: v.Progress,
+		InstanceID: v.InstanceID, Error: v.Error, Progress: v.Progress, NodeUnresponsive: v.NodeUnresponsive,
 		ServerPropertiesPreserved: op.Minecraft != nil && op.Minecraft.ServerPropertiesPreserved}
 }
 
@@ -305,6 +307,7 @@ func (s *Service) StartMinecraft(ctx context.Context, a Actor, in MinecraftReque
 			op.Phase, op.Error = "failed", "节点拒绝受理 Minecraft 部署，请检查目标、参数和插件状态后重试"
 		case err != nil || !catalogRemoteID(task):
 			op.Phase, op.Error = "pending", "尚未收到节点受理回执；按原编号查询，不会重发"
+			op.NodeUnresponsive = agentclient.TransportUnavailable(persist, err)
 		default:
 			op.TaskID = task
 		}

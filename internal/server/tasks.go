@@ -42,6 +42,9 @@ func toAPITaskSummary(task store.Task, admin bool) api.TaskSummary {
 	if admin && task.ReleaseSupported {
 		item.ReleaseSupported = new(true)
 	}
+	if task.NodeUnresponsive {
+		item.NodeUnresponsive = new(true)
+	}
 	return item
 }
 
@@ -83,6 +86,11 @@ func (s *Server) ListTasks(c *gin.Context, params api.ListTasksParams) {
 
 	tasks, err := s.Store.ListTasks(c.Request.Context(), ownerID, before, limit+1)
 	if err != nil {
+		if store.IsSQLiteBusy(err) {
+			c.Header("Retry-After", "1")
+			writeError(c, http.StatusServiceUnavailable, "面板任务数据库暂时繁忙，请稍后重试")
+			return
+		}
 		if s.Logger != nil {
 			s.Logger.Error("查询面板任务失败", "error", err)
 		}
@@ -251,6 +259,11 @@ func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 
 	initial, err := s.Store.ListTasks(c.Request.Context(), ownerID, 0, tasksSnapshotLimit+1)
 	if err != nil {
+		if store.IsSQLiteBusy(err) {
+			c.Header("Retry-After", "1")
+			writeError(c, http.StatusServiceUnavailable, "面板任务快照暂时无法读取，请稍后重试")
+			return
+		}
 		if s.Logger != nil {
 			s.Logger.Error("读取异步任务实时快照失败", "error", err)
 		}
@@ -326,8 +339,19 @@ func (s *Server) StreamTasks(c *gin.Context, params api.StreamTasksParams) {
 				return
 			}
 		case <-sessionTicker.C:
-			current, sessionErr := s.Store.Session(token)
-			if sessionErr != nil || current.ID != user.ID || (scope == api.StreamTasksParamsScopeAll && current.Role != "admin") {
+			current, sessionErr := s.Store.SessionContext(ctx, token)
+			if ctx.Err() != nil {
+				return
+			}
+			if sessionErr != nil && !errors.Is(sessionErr, store.ErrSessionNotFound) {
+				if !errors.Is(sessionErr, store.ErrSessionUnavailable) {
+					s.logSessionReadError("重新核对任务实时流会话失败", sessionErr)
+				}
+				_ = writeFrame(taskStreamFrame{Type: "error", Code: "sessionUnavailable", Message: "面板暂时无法核对会话，将重连并读取最新任务"})
+				_ = ws.Close(websocket.StatusTryAgainLater, "sessionUnavailable")
+				return
+			}
+			if sessionErr != nil || current.ID != user.ID || current.Role != user.Role {
 				_ = writeFrame(taskStreamFrame{
 					Type:    "error",
 					Code:    "sessionExpired",

@@ -4,10 +4,16 @@ import { IconCopy, IconDelete } from '@douyinfe/semi-icons';
 import type { DeployOperationView } from '../../api/gameDeployments';
 import { copyWithNotice } from '../../lib/clipboard';
 import { formatBytes } from '../../lib/format';
-import { steamOperationProgressView } from '../../lib/tasks';
+import { NODE_UNRESPONSIVE_TEXT, steamOperationProgressView } from '../../lib/tasks';
 import { InlineNotice } from '../../components/InlineNotice';
 import { useSteamOperation } from './useSteamOperation';
-import { operationActionLabel, operationPhaseMeta, operationTaskNote } from './model';
+import {
+  isOperationNodeUnresponsive,
+  operationActionLabel,
+  operationPhaseMeta,
+  operationProgressIndeterminate,
+  operationTaskNote,
+} from './model';
 import { minecraftPreservedNote } from './minecraftModel';
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
@@ -61,6 +67,8 @@ export function OperationCard({
   const operation = tracker.operation ?? initial;
   const meta = operationPhaseMeta(operation.phase);
   const { percent, message: progressCopy } = steamOperationProgressView(operation.progress, formatBytes);
+  const nodeUnresponsive = isOperationNodeUnresponsive(operation);
+  const progressIndeterminate = operationProgressIndeterminate(operation, percent);
   const label = actionLabel ?? operationActionLabel(operation.action);
   const preservedNote = minecraftPreservedNote(operation);
 
@@ -111,20 +119,37 @@ export function OperationCard({
         )}
       </p>
 
-      {percent === undefined ? (
-        // 终态/待核查没有可信总量时不显示“进行中”的不确定进度，避免把已结束说成还在跑
-        meta.stopPolling ? null : (
-          <Progress indeterminate size="small" aria-label={`${title} 操作进行中`} />
-        )
+      {progressIndeterminate ? (
+        // 节点无响应时最后已知百分比不再代表当前进度，改为与原阶段说明并列的不确定进度
+        <Progress
+          indeterminate
+          size="small"
+          aria-label={
+            nodeUnresponsive
+              ? `${title} 节点无响应，暂时无法取得最新进度`
+              : `${title} 操作进行中`
+          }
+        />
+      ) : percent === undefined ? (
+        // 终态/待核查已由 operationProgressIndeterminate 排除，无可信总量时不显示进行中
+        null
       ) : (
         <Progress percent={percent} showInfo size="small" aria-label={`${title} 操作进度`} />
       )}
       <p className={styles.operationMeta}>
+        {nodeUnresponsive ? (
+          <>
+            <span className={pageStyles.detailWarning}>{NODE_UNRESPONSIVE_TEXT}</span>
+            <br />
+          </>
+        ) : null}
         {progressCopy === ''
           ? meta.stopPolling
             ? '节点没有返回阶段或字节进度；以回执阶段与原文为准，不显示估算百分比。'
             : '节点尚未返回阶段或字节进度；页面会继续查询原操作，不显示估算百分比。'
-          : progressCopy}
+          : nodeUnresponsive
+            ? `最后已知：${progressCopy}`
+            : progressCopy}
       </p>
 
       {copyNote === '' ? null : (

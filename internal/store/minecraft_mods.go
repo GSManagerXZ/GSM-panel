@@ -129,6 +129,6 @@ func (s *Store) SyncMinecraftModTask(ctx context.Context, r MinecraftModRow, upd
 }
 
 func (s *Store) MinecraftModDeployment(ctx context.Context, instanceID string) (SteamRow, error) {
-	return scanSteam(s.db.QueryRowContext(ctx, `SELECT `+steamFields+` FROM panel_steam_operations WHERE instance_id=? AND status='succeeded'
+	return scanSteam(s.db.QueryRowContext(ctx, `SELECT `+steamReadFields+` FROM panel_steam_operations WHERE instance_id=? AND status='succeeded'
  AND json_extract(CAST(data AS TEXT),'$.action')='minecraftInstall' ORDER BY rowid DESC LIMIT 1`, instanceID))
 }

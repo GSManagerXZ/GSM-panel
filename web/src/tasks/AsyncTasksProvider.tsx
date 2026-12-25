@@ -35,12 +35,15 @@ import {
   interpretForceCancelProbe,
   isActiveTaskStatus,
   isRetainedTask,
+  isTaskUpdatedEarlier,
   mergeConcurrentTaskUpdates,
+  mergeSnapshotTasks,
   mergeTaskPage,
   releaseOccupancyAllowed,
   releaseReceiptMatches,
   retainedTaskDetail,
   taskStatusMeta,
+  taskStreamErrorStopsReconnect,
   upsertTaskList,
 } from '../lib/tasks';
 import type { ForceCancelCheckResult } from '../lib/tasks';
@@ -98,7 +101,9 @@ export function AsyncTasksProvider({
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
   const [nextBefore, setNextBefore] = useState<number | undefined>(undefined);
   const [streamState, setStreamState] = useState<TaskStreamState>('connecting');
-  const [error, setError] = useState<string | null>(null);
+  /** 读取/翻页错误与实时连接错误分开持有，连接恢复的清错只能由当前代次的有效快照完成 */
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -124,6 +129,16 @@ export function AsyncTasksProvider({
   const releasingTaskIdRef = useRef<number | null>(null);
   /** 登录身份、角色或任务范围变化时递增；迟到的取消响应与只读核对不得修改新会话状态 */
   const viewEpochRef = useRef(0);
+  /** 同步保存最近一次已应用的任务列表，供同号 updatedAt 比较在更新 knownStatus/通知之前完成 */
+  const tasksRef = useRef<TaskSummary[]>([]);
+  const commitTasks = useCallback(
+    (update: TaskSummary[] | ((current: TaskSummary[]) => TaskSummary[])) => {
+      const next = typeof update === 'function' ? update(tasksRef.current) : update;
+      tasksRef.current = next;
+      setTasks(next);
+    },
+    [],
+  );
 
   const openDrawer = useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -227,7 +242,7 @@ export function AsyncTasksProvider({
       if (!alreadyRemoved) {
         removedTaskIdsRef.current.add(taskId);
         refreshUpdatesRef.current?.delete(taskId);
-        setTasks((current) => filterRemovedTasks(current, removedTaskIdsRef.current));
+        commitTasks((current) => filterRemovedTasks(current, removedTaskIdsRef.current));
         if (selfAction) {
           Notification.success({
             id: `force-cancel-${taskId}`,
@@ -256,7 +271,7 @@ export function AsyncTasksProvider({
         }
       }
     },
-    [],
+    [commitTasks],
   );
 
   const submitForceCancel = useCallback(
@@ -343,16 +358,21 @@ export function AsyncTasksProvider({
         return;
       }
       advanceTaskRetention(retentionRef.current, incoming.ownerId, retainedFromId);
-      setTasks((current) =>
+      commitTasks((current) =>
         filterRemovedTasks(filterRetainedTasks(current, retentionRef.current), removedTaskIdsRef.current),
       );
       if (!isRetainedTask(incoming, retentionRef.current)) {
         return;
       }
+      const currentTask = tasksRef.current.find((item) => item.id === incoming.id);
+      if (currentTask !== undefined && isTaskUpdatedEarlier(incoming, currentTask)) {
+        // 同连接更晚快照之后的旧缓冲帧：在更新 knownStatus/刷新合并/通知之前丢弃
+        return;
+      }
       refreshUpdatesRef.current?.set(incoming.id, incoming);
       const prev = knownStatusRef.current.get(incoming.id);
       knownStatusRef.current.set(incoming.id, incoming.status);
-      setTasks((current) =>
+      commitTasks((current) =>
         filterRemovedTasks(
           filterRetainedTasks(upsertTaskList(current, incoming), retentionRef.current),
           removedTaskIdsRef.current,
@@ -362,12 +382,14 @@ export function AsyncTasksProvider({
         emitNotification(incoming, prev);
       }
     },
-    [emitNotification],
+    [commitTasks, emitNotification],
   );
 
   const applySnapshot = useCallback(
     (items: TaskSummary[], cursor: number | undefined) => {
       items = filterRemovedTasks(filterRetainedTasks(items, retentionRef.current), removedTaskIdsRef.current);
+      // 快照决定成员、删除与游标；同号记录保留本地更新时间更晚的版本，避免迟到旧快照回退
+      items = mergeSnapshotTasks(items, tasksRef.current);
       if (!initializedRef.current) {
         const nextMap = new Map<number, TaskStatus>();
         for (const item of items) {
@@ -383,24 +405,27 @@ export function AsyncTasksProvider({
           emitNotification(item, prev);
         }
       }
-      setTasks(items);
+      commitTasks(items);
       setNextBefore(cursor);
-      setError(null);
     },
-    [emitNotification],
+    [commitTasks, emitNotification],
   );
 
   /** 解除占用只更新原任务卡（保留编号/类型/业务目标），不触发「已中断」之外的自动通知或移除 */
   const applyReleasedTask = useCallback((updated: TaskSummary) => {
+    const currentTask = tasksRef.current.find((item) => item.id === updated.id);
+    if (currentTask !== undefined && isTaskUpdatedEarlier(updated, currentTask)) {
+      return;
+    }
     knownStatusRef.current.set(updated.id, updated.status);
     refreshUpdatesRef.current?.set(updated.id, updated);
-    setTasks((current) =>
+    commitTasks((current) =>
       filterRemovedTasks(
         filterRetainedTasks(upsertTaskList(current, updated), retentionRef.current),
         removedTaskIdsRef.current,
       ),
     );
-  }, []);
+  }, [commitTasks]);
 
   const setScope = useCallback(
     (next: TaskScope) => {
@@ -415,7 +440,7 @@ export function AsyncTasksProvider({
       removingTaskIdRef.current = null;
       releasingTaskIdRef.current = null;
       setReleaseTarget(null);
-      setTasks([]);
+      commitTasks([]);
       setNextBefore(undefined);
       setSelectedDetail(null);
       setForceCancelTarget(null);
@@ -428,7 +453,7 @@ export function AsyncTasksProvider({
         return next;
       });
     },
-    [isAdmin, effectiveScope],
+    [commitTasks, isAdmin, effectiveScope],
   );
 
   const refresh = useCallback(async () => {
@@ -444,10 +469,11 @@ export function AsyncTasksProvider({
         loadMoreRequestRef.current = null;
         setLoadingMore(false);
         applySnapshot(mergeConcurrentTaskUpdates(page.items, updates), page.nextBefore);
+        setRequestError(null);
       }
     } catch (err: unknown) {
       if (refreshUpdatesRef.current === updates) {
-        setError(`读取异步任务失败：${messageOf(err)}`);
+        setRequestError(`读取异步任务失败：${messageOf(err)}`);
       }
     } finally {
       if (refreshUpdatesRef.current === updates) {
@@ -539,22 +565,24 @@ export function AsyncTasksProvider({
         return;
       }
       const retainedItems = filterRetainedTasks(page.items, retentionRef.current);
+      const merged = filterRemovedTasks(
+        filterRetainedTasks(mergeTaskPage(tasksRef.current, retainedItems), retentionRef.current),
+        removedTaskIdsRef.current,
+      );
       for (const item of retainedItems) {
         if (!knownStatusRef.current.has(item.id)) {
-          knownStatusRef.current.set(item.id, item.status);
+          const chosen = merged.find((entry) => entry.id === item.id);
+          if (chosen !== undefined) {
+            knownStatusRef.current.set(chosen.id, chosen.status);
+          }
         }
       }
-      setTasks((prev) =>
-        filterRemovedTasks(
-          filterRetainedTasks(mergeTaskPage(prev, retainedItems), retentionRef.current),
-          removedTaskIdsRef.current,
-        ),
-      );
+      commitTasks(merged);
       setNextBefore(page.nextBefore);
-      setError(null);
+      setRequestError(null);
     } catch (err: unknown) {
       if (loadMoreRequestRef.current === request) {
-        setError(`加载更多任务失败：${messageOf(err)}`);
+        setRequestError(`加载更多任务失败：${messageOf(err)}`);
       }
     } finally {
       if (loadMoreRequestRef.current === request) {
@@ -562,7 +590,7 @@ export function AsyncTasksProvider({
         setLoadingMore(false);
       }
     }
-  }, [authenticated, effectiveScope, loadingMore, nextBefore]);
+  }, [authenticated, commitTasks, effectiveScope, loadingMore, nextBefore]);
 
   // 登录态与范围变更时建立实时 WebSocket 订阅，并在断线后指数退避重连
   useEffect(() => {
@@ -576,7 +604,7 @@ export function AsyncTasksProvider({
       removedTaskIdsRef.current = new Set();
       setForceCancelTarget(null);
       setReleaseTarget(null);
-      setTasks([]);
+      commitTasks([]);
       setNextBefore(undefined);
       setDrawerOpen(false);
       setSelectedDetail(null);
@@ -595,6 +623,8 @@ export function AsyncTasksProvider({
     let socket: WebSocket | null = null;
     let reconnectTimer = 0;
     let stopReconnect = false;
+    /** 仅接收当前连接的事件；旧连接迟到的快照或任务帧不能覆盖新连接结果 */
+    let connectionSeq = 0;
     initializedRef.current = false;
     knownStatusRef.current = new Map();
     reconnectAttemptRef.current = 0;
@@ -603,6 +633,7 @@ export function AsyncTasksProvider({
       if (disposed || stopReconnect) {
         return;
       }
+      const connection = ++connectionSeq;
       setStreamState(reconnectAttemptRef.current === 0 ? 'connecting' : 'reconnecting');
       let ws: WebSocket;
       try {
@@ -612,21 +643,13 @@ export function AsyncTasksProvider({
         );
       } catch (err: unknown) {
         setStreamState('error');
-        setError(`无法建立实时任务连接：${messageOf(err)}`);
+        setStreamError(`无法建立实时任务连接：${messageOf(err)}`);
         scheduleReconnect();
         return;
       }
       socket = ws;
-      ws.onopen = () => {
-        if (disposed) {
-          return;
-        }
-        reconnectAttemptRef.current = 0;
-        setStreamState('live');
-        setError(null);
-      };
       ws.onmessage = (event: MessageEvent) => {
-        if (disposed || typeof event.data !== 'string') {
+        if (disposed || connection !== connectionSeq || typeof event.data !== 'string') {
           return;
         }
         const frame = parseTaskStreamEvent(event.data);
@@ -639,26 +662,41 @@ export function AsyncTasksProvider({
           setRefreshing(false);
           setLoadingMore(false);
           applySnapshot(frame.items, frame.nextBefore);
+          // 只有当前连接收到有效快照才算恢复；半开短命连接不能清零退避
+          reconnectAttemptRef.current = 0;
+          setStreamState('live');
+          setStreamError(null);
+          setRequestError(null);
         } else if (frame.type === 'task') {
           applyIncomingTask(frame.task, frame.retainedFromId);
         } else if (frame.type === 'removed') {
           applyRemovedTask(frame.taskId, 'stream');
         } else if (frame.type === 'error') {
-          setStreamState('error');
-          setError(frame.message === '' ? '实时任务连接已中断' : frame.message);
-          if (frame.code === 'sessionExpired') {
+          if (taskStreamErrorStopsReconnect(frame.code)) {
             stopReconnect = true;
+            setStreamState('error');
+            setStreamError(frame.message === '' ? '实时任务连接已中断' : frame.message);
+          } else {
+            // 面板读会话暂时不可用：保留现有任务，等连接关闭后按退避重连并由新快照恢复
+            setStreamState('reconnecting');
+            setStreamError(
+              frame.message === ''
+                ? frame.code === 'sessionUnavailable'
+                  ? '面板暂时无法读取会话，正在重新连接'
+                  : '实时任务连接已中断，正在重新连接'
+                : frame.message,
+            );
           }
         }
       };
       ws.onerror = () => {
-        if (disposed) {
+        if (disposed || connection !== connectionSeq) {
           return;
         }
         setStreamState('reconnecting');
       };
       ws.onclose = () => {
-        if (disposed || stopReconnect) {
+        if (disposed || stopReconnect || connection !== connectionSeq) {
           return;
         }
         setStreamState('reconnecting');
@@ -686,7 +724,6 @@ export function AsyncTasksProvider({
       setLoadingMore(false);
       window.clearTimeout(reconnectTimer);
       if (socket !== null) {
-        socket.onopen = null;
         socket.onmessage = null;
         socket.onerror = null;
         socket.onclose = null;
@@ -701,6 +738,7 @@ export function AsyncTasksProvider({
     applyIncomingTask,
     applyRemovedTask,
     applySnapshot,
+    commitTasks,
   ]);
 
   const activeCount = useMemo(
@@ -716,6 +754,7 @@ export function AsyncTasksProvider({
   }, [selectedDetail, tasks]);
 
   const upgradeBlockReason = useUpgradeBlockReason();
+  const error = streamError ?? requestError;
   const resumeUpgrade =
     isAdmin &&
     onNavigate !== undefined &&

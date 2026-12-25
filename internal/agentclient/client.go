@@ -17,8 +17,10 @@ import (
 
 	agentv1 "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 type Client struct {
@@ -89,6 +91,30 @@ func Dial(endpoint, token, fingerprint string) (*Client, error) {
 }
 
 func (c *Client) Close() error { return c.conn.Close() }
+
+var ErrUnresponsive = errors.New("节点连接超时或中断")
+
+// TransportUnavailable 区分 RPC 传输失败与服务端主动返回的 Unavailable。
+func TransportUnavailable(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, ErrUnresponsive) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	s := status.Convert(err)
+	switch s.Code() {
+	case codes.DeadlineExceeded:
+		return true
+	case codes.Unavailable:
+		text := s.Message()
+		return strings.HasPrefix(text, "connection error: desc = ") && !strings.Contains(text, "authentication handshake failed") ||
+			strings.HasPrefix(text, "error reading from server: ") ||
+			strings.HasPrefix(text, "closing transport due to: ") || text == "transport is closing"
+	default:
+		return false
+	}
+}
 
 // Validate 只检查配置格式，不访问网络。
 func Validate(endpoint, token, fingerprint string) error {

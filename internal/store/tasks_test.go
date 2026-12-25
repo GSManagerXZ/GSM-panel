@@ -9,6 +9,53 @@ import (
 	"time"
 )
 
+func TestSlowTaskSubscriptionClosesInsteadOfDroppingTerminalUpdate(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.CreateAdmin("admin", "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	task, err := db.CreateTask(ctx, 1, "test.task", "原任务")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.StartTask(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	updates, stop := db.SubscribeTasks()
+	defer stop()
+	for i := range cap(updates) {
+		if err := db.UpdateTaskProgress(ctx, task.ID, i, "进行中"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.CompleteTask(ctx, task.ID, "已完成"); err != nil {
+		t.Fatal(err)
+	}
+	for range cap(updates) {
+		select {
+		case <-updates:
+		default:
+			t.Fatal("已提交的更新没有进入订阅队列")
+		}
+	}
+	select {
+	case _, open := <-updates:
+		if open {
+			t.Fatal("积压订阅未关闭")
+		}
+	default:
+		t.Fatal("终态被静默丢弃")
+	}
+	if tasks, err := db.ListTasks(ctx, 1, 0, 2); err != nil || len(tasks) != 1 || tasks[0].ID != task.ID || tasks[0].Status != "succeeded" {
+		t.Fatal("新快照没有取得同号终态", tasks, err)
+	}
+}
+
 func TestTaskLifecycleAndOwnerFilteredPagination(t *testing.T) {
 	data, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
 	if err != nil {

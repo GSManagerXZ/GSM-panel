@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -226,6 +227,103 @@ func TestTaskStreamPushesRealtimeUpdatesWithRoleIsolation(t *testing.T) {
 	snap = taskStreamFrame{}
 	if err := json.Unmarshal(raw, &snap); err != nil || snap.Type != "snapshot" || snap.Items == nil || len(snap.Items) != 0 {
 		t.Fatalf("移除最后一条任务后，重连应收到空数组快照：%s，%v", raw, err)
+	}
+}
+
+func TestTaskSessionReadsDuringWriteAndReconnectsWithOriginalCookie(t *testing.T) {
+	f := newDownloadFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	db, err := sql.Open("sqlite", f.databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	second, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	exec := func(stmt string) {
+		t.Helper()
+		if _, err := second.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(stmt, err)
+		}
+	}
+	task, err := f.app.Store.CreateTask(ctx, f.user.ID, "test.task", "核对原任务")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`BEGIN IMMEDIATE`)
+	defer second.ExecContext(context.Background(), `ROLLBACK`)
+	exec(`UPDATE panel_tasks SET progress=10 WHERE task_type='test.task'`)
+	for _, path := range []string{"/api/v1/tasks?scope=mine&limit=50", "/api/v1/status"} {
+		if response := f.get(t, path, f.userSession, http.StatusOK); len(response.Result().Cookies()) != 0 {
+			t.Fatal("并发写入不应更换会话 Cookie", response.Result().Cookies())
+		}
+	}
+	exec(`ROLLBACK`)
+
+	srv := httptest.NewServer(f.router)
+	defer srv.Close()
+	dial := func() *websocket.Conn {
+		t.Helper()
+		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/v1/tasks/stream", &websocket.DialOptions{
+			Subprotocols: []string{tasksStreamProtocol},
+			HTTPHeader:   http.Header{"Origin": {srv.URL}, "Cookie": {sessionCookie + "=" + f.userSession}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.CloseNow() })
+		return conn
+	}
+	read := func(conn *websocket.Conn) taskStreamFrame {
+		t.Helper()
+		_, raw, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frame taskStreamFrame
+		if err := json.Unmarshal(raw, &frame); err != nil {
+			t.Fatal(err)
+		}
+		return frame
+	}
+	conn := dial()
+	if snap := read(conn); snap.Type != "snapshot" || len(snap.Items) != 1 || snap.Items[0].Id != task.ID {
+		t.Fatal(snap)
+	}
+	// 可恢复的读取错误不等于会话被撤销；临时移开表，不修改会话内容。
+	exec(`ALTER TABLE sessions RENAME TO sessions_fixture`)
+	if response := f.get(t, "/api/v1/tasks", f.userSession, http.StatusInternalServerError); len(response.Result().Cookies()) != 0 {
+		t.Fatal("读取异常不应清除 Cookie")
+	}
+	if frame := read(conn); frame.Type != "error" || frame.Code != "sessionUnavailable" {
+		t.Fatal(frame)
+	}
+	if _, _, err := conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusTryAgainLater {
+		t.Fatal(err)
+	}
+	exec(`ALTER TABLE sessions_fixture RENAME TO sessions`)
+	if err := f.app.Store.StartTask(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	conn = dial()
+	if snap := read(conn); snap.Type != "snapshot" || len(snap.Items) != 1 || snap.Items[0].Id != task.ID || snap.Items[0].Status != "running" {
+		t.Fatal(snap)
+	}
+	if err := f.app.Store.RevokeSession(f.userSession); err != nil {
+		t.Fatal(err)
+	}
+	if frame := read(conn); frame.Type != "error" || frame.Code != "sessionExpired" {
+		t.Fatal(frame)
+	}
+	if _, _, err := conn.Read(ctx); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatal(err)
+	}
+	if response := f.get(t, "/api/v1/tasks", f.userSession, http.StatusUnauthorized); len(response.Result().Cookies()) != 1 || response.Result().Cookies()[0].MaxAge >= 0 {
+		t.Fatal("明确撤销后应清除 Cookie")
 	}
 }
 

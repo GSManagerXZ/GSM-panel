@@ -68,6 +68,9 @@ func (s *Server) instanceError(c *gin.Context, err error) {
 	case errors.Is(err, store.ErrSessionNotFound):
 		setSessionCookieValue(c, "", -1, s.HTTPS)
 		status, message = http.StatusUnauthorized, "会话无效或已过期，请重新登录"
+	case errors.Is(err, store.ErrSessionUnavailable):
+		writeSessionUnavailable(c)
+		return
 	case errors.Is(err, instances.ErrInvalid), errors.Is(err, nodes.ErrInvalid):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, instances.ErrForbidden):

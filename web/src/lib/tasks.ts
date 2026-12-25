@@ -60,6 +60,7 @@ function readTaskSummary(raw: unknown): TaskSummary | null {
     startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : undefined,
     finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : undefined,
     ...(typeof raw.releaseSupported === 'boolean' ? { releaseSupported: raw.releaseSupported } : {}),
+    ...(typeof raw.nodeUnresponsive === 'boolean' ? { nodeUnresponsive: raw.nodeUnresponsive } : {}),
   };
 }
 
@@ -209,6 +210,80 @@ export function taskStatusMeta(status: string): TaskStatusMeta {
 
 export function isActiveTaskStatus(status: string): boolean {
   return status === 'queued' || status === 'running';
+}
+
+export const NODE_UNRESPONSIVE_TEXT = '节点无响应 · 恢复后自动核对原任务';
+
+/**
+ * 连接提示只属于仍在途的原任务；终态/待核查残留的旧标记不覆盖最新结果。
+ * 只接受后端结构化布尔字段，不按 message/error 文案判断。
+ */
+export function isTaskNodeUnresponsive(
+  task: Pick<TaskSummary, 'status' | 'nodeUnresponsive'>,
+): boolean {
+  return task.nodeUnresponsive === true && isActiveTaskStatus(task.status);
+}
+
+/** 节点无响应时覆盖最后已知百分比，仍用不确定进度条等待恢复。 */
+export function taskProgressIndeterminate(
+  task: Pick<TaskSummary, 'status' | 'nodeUnresponsive'>,
+  percent: number | undefined,
+): boolean {
+  return isTaskNodeUnresponsive(task) || (percent === undefined && isActiveTaskStatus(task.status));
+}
+
+/** 只有明确会话失效停止任务流重连；面板短时读会话失败仍可建立新连接取快照。 */
+export function taskStreamErrorStopsReconnect(code: string): boolean {
+  return code === 'sessionExpired';
+}
+
+function parseUtcRfc3339Nanos(value: string): bigint | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z$/.exec(value);
+  if (match === null) {
+    return null;
+  }
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+  const millis = Date.UTC(year, month - 1, day, hour, minute, second);
+  if (!Number.isFinite(millis)) {
+    return null;
+  }
+  const check = new Date(millis);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hour ||
+    check.getUTCMinutes() !== minute ||
+    check.getUTCSeconds() !== second
+  ) {
+    return null;
+  }
+  const fraction = (match[7] ?? '').padEnd(9, '0');
+  return BigInt(millis) * 1_000_000n + BigInt(fraction);
+}
+
+/**
+ * 比较两个后端 UTC RFC3339Nano 时间：按实际纳秒时刻，不按字符串长度或毫秒截断。
+ * 同一时刻的不同小数写法（整秒/省略尾零/补零）返回 0；任一值不可解析时返回 null。
+ */
+export function compareTaskUpdatedAt(left: string, right: string): number | null {
+  const leftNanos = parseUtcRfc3339Nanos(left);
+  const rightNanos = parseUtcRfc3339Nanos(right);
+  if (leftNanos === null || rightNanos === null) {
+    return null;
+  }
+  return leftNanos < rightNanos ? -1 : leftNanos > rightNanos ? 1 : 0;
+}
+
+/** 候选记录是否严格旧于已有同号记录；无法比较时保留既有兼容行为，不据此丢弃。 */
+export function isTaskUpdatedEarlier(
+  candidate: Pick<TaskSummary, 'updatedAt'>,
+  existing: Pick<TaskSummary, 'updatedAt'>,
+): boolean {
+  return compareTaskUpdatedAt(candidate.updatedAt, existing.updatedAt) === -1;
 }
 
 /** 仅超级管理、且后端明确声明支持解除占用的业务任务展示入口 */
@@ -561,10 +636,13 @@ export function retainedTaskDetail(
   return task !== null && task.id === id && isRetainedTask(task, boundaries) ? task : null;
 }
 
-/** 插入或更新单条任务，保持按编号降序且无重复 */
+/** 插入或更新单条任务，保持按编号降序且无重复；较旧更新时间的同号迟到结果不覆盖新记录 */
 export function upsertTaskList(items: TaskSummary[], incoming: TaskSummary): TaskSummary[] {
   const index = items.findIndex((item) => item.id === incoming.id);
   if (index >= 0) {
+    if (isTaskUpdatedEarlier(incoming, items[index])) {
+      return items;
+    }
     const next = items.slice();
     next[index] = incoming;
     return next;
@@ -586,19 +664,37 @@ export function mergeConcurrentTaskUpdates(
   return merged;
 }
 
-/** 合并翻页加载的更早任务，保留已有实时更新记录 */
+/** 合并翻页加载的更早任务，保留已有实时更新记录；仅在翻页同号记录更新时间更晚时替换 */
 export function mergeTaskPage(existing: TaskSummary[], older: TaskSummary[]): TaskSummary[] {
   if (older.length === 0) {
     return existing;
   }
   const byId = new Map<number, TaskSummary>();
-  for (const item of older) {
-    byId.set(item.id, item);
-  }
   for (const item of existing) {
     byId.set(item.id, item);
   }
+  for (const item of older) {
+    const current = byId.get(item.id);
+    if (current === undefined || compareTaskUpdatedAt(item.updatedAt, current.updatedAt) === 1) {
+      byId.set(item.id, item);
+    }
+  }
   return [...byId.values()].sort((a, b) => b.id - a.id);
+}
+
+/**
+ * 快照的成员与顺序以传入条目为准；同号记录若本地已有更新时间更晚的版本则保留本地版本。
+ * 不把本地有而快照没有的任务加回，也不因条目较旧而阻塞快照成员或删除生效。
+ */
+export function mergeSnapshotTasks(
+  items: TaskSummary[],
+  current: readonly TaskSummary[],
+): TaskSummary[] {
+  const currentById = new Map(current.map((item) => [item.id, item]));
+  return items.map((item) => {
+    const existing = currentById.get(item.id);
+    return existing !== undefined && isTaskUpdatedEarlier(item, existing) ? existing : item;
+  });
 }
 
 /**

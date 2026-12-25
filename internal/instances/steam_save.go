@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
 	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -16,6 +17,10 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 	defer s.lock(row.InstanceID)()
 	defer s.lock("dirs:" + row.NodeID)()
 	fail := func(phase, message string) error {
+		if op.Phase == "needsReview" && phase == "savingInstance" {
+			s.mirrorSteam(ctx, *row, *op)
+			return nil
+		}
 		op.Phase, op.Error = phase, message
 		return s.writeSteam(ctx, row, *op)
 	}
@@ -37,6 +42,12 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 			return fail("failed", "原管理员已失去权限；下载已保留，未创建实例")
 		}
 		c, e := wire.Capabilities(ctx, row.NodeID)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(e, instancewire.ErrRegistrationChanged) {
+			return fail("needsReview", "原节点登记已变化；下载结果已确认，不向新登记派发保存")
+		}
 		canCreate := c.SteamCreate
 		mode := catalogString(op.Config, "mode")
 		waiting := "下载已完成，等待原节点、实例提供方或本地镜像恢复；未派发保存"
@@ -56,9 +67,10 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 			}
 		}
 		if e != nil || !canCreate || c.OS != op.Platform || instancewire.ValidateConfig(mode, op.Config, c) != nil || op.Provider == instancewire.Docker && minecraftRuntime == nil && !steamHasImage(c.Images, catalogString(op.Config, "image")) {
+			op.NodeUnresponsive = agentclient.TransportUnavailable(ctx, e) || c.ConnectionInterrupted(op.Provider)
 			return fail("savingInstance", waiting)
 		}
-		op.Error = ""
+		op.Error, op.NodeUnresponsive = "", false
 		op.SaveSent = true
 		if err = s.writeSteam(ctx, row, *op); err != nil {
 			return err
@@ -69,11 +81,18 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 		}
 		var out map[string]any
 		out, err = wire.Call(ctx, row.NodeID, op.Provider, "instance.save", op.OperationID, in)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err == nil {
 			snap, err = instancewire.DecodeSnapshot(op.Provider, out)
 			if (minecraftRuntime != nil || op.Action == minecraftBedrockInstall) && err == nil && steamMatchesSaved(op, snap) {
 				snap, err = wire.Get(ctx, row.NodeID, op.Provider, op.RemoteID)
 			}
+		} else if agentclient.TransportUnavailable(ctx, err) && instancewire.NotDispatched(err) {
+			// 连接核验失败时没有调用 instance.save；只恢复原首次保存资格。
+			op.SaveSent, op.NodeUnresponsive = false, true
+			return fail("savingInstance", "下载已完成，等待原节点恢复；未派发保存")
 		} else if instancewire.DefiniteRejection(err) {
 			if minecraftRuntime != nil || op.Action == minecraftBedrockInstall {
 				st := status.Convert(err)
@@ -89,6 +108,10 @@ func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op
 			return fail("failed", "游戏下载已完成，节点拒绝保存实例；文件已保留，请核查原实例及提供方版本")
 		}
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	op.NodeUnresponsive = agentclient.TransportUnavailable(ctx, err)
 	if err != nil {
 		if status.Code(err) != codes.NotFound && !errors.Is(err, instancewire.ErrRegistrationChanged) {
 			return fail("savingInstance", "尚未读到原实例保存回执；按原编号核对，不重新创建")
