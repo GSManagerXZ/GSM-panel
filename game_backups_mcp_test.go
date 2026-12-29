@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,19 @@ func TestDirectoryBackupMCPByInstanceAndOriginalRequest(t *testing.T) {
 			}
 			call(admin, mcpGuideTool, nil, 0)
 			call(ordinary, mcpGuideTool, nil, 0)
+			// 直接执行在线指南中的双组示例，避免示例与工具契约各自演进。
+			_, section, _ := strings.Cut(mcpGuide, "### 一次定义配置文件和备份目录")
+			_, block, _ := strings.Cut(section, "```json")
+			example, _, closed := strings.Cut(block, "```")
+			var argsExample map[string]any
+			if !closed || json.Unmarshal([]byte(strings.Replace(example, "<UUID v4>", uuid.NewString(), 1)), &argsExample) != nil {
+				t.Fatal("预设指南必须提供可解析的创建示例")
+			}
+			call(ordinary, "createLocalGamePreset", argsExample, 403)
+			created := call(admin, "createLocalGamePreset", argsExample, 201)
+			if !strings.HasPrefix(created["id"].(string), "local:") {
+				t.Fatal("创建示例应直接返回本地预设编号", created)
+			}
 			p := call(admin, "createLocalGamePreset", map[string]any{"body": map[string]any{"requestId": uuid.NewString(), "typeName": "Terraria", "displayName": "目录备份", "version": "1", "backupDirectories": []string{"worlds", "players"}}}, 201)
 			preset := p["id"].(string)
 			targets := []instances.Record{}
@@ -301,6 +315,17 @@ func TestDirectoryBackupMCPByInstanceAndOriginalRequest(t *testing.T) {
 			}
 			if err != nil || edits != 2 {
 				t.Fatal(edits, err)
+			}
+
+			// 已知预设编号时只读一次完整定义，再一次提交；不需要重新列出或绑定预设。
+			examplePath := map[string]any{"id": created["id"]}
+			current := call(admin, "getGamePreset", map[string]any{"pathParams": examplePath}, 200)
+			directories := append(current["backupDirectories"].([]any), "players")
+			updated := call(admin, "patchLocalGamePreset", map[string]any{"pathParams": examplePath,
+				"body": map[string]any{"expectedVersion": current["revision"], "backupDirectories": directories}}, 200)
+			if !reflect.DeepEqual(updated["backupDirectories"], []any{"worlds", "players"}) || updated["revision"] != float64(2) ||
+				!reflect.DeepEqual(updated["files"], argsExample["body"].(map[string]any)["files"]) {
+				t.Fatal("添加目录后应直接返回新修订，并保留完整配置字段", updated)
 			}
 		})
 	}

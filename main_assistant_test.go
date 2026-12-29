@@ -173,6 +173,13 @@ func TestAssistantRealMCPAuthorizationAndApproval(t *testing.T) {
 			t.Error("模型未收到约定的密钥、指南或工具范围")
 		}
 		last := messages[len(messages)-1]
+		if len(messages) == 1 {
+			for _, want := range []string{"网页没有本地预设编辑器", "backupDirectories", "maxPlayers", "patchLocalGamePreset", "setInstanceGamePreset"} {
+				if !strings.Contains(prompt, want) {
+					t.Errorf("首次提示缺少预设边界或调用示例：%s", want)
+				}
+			}
+		}
 		if last.Role == "tool" {
 			return assistant.Message{Role: "assistant", Text: last.Text}
 		}
@@ -253,6 +260,20 @@ func TestAssistantRealMCPAuthorizationAndApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 		return reply
+	}
+	for group, names := range map[string][]string{
+		"GamePreset":     {"getGamePreset", "createLocalGamePreset", "patchLocalGamePreset", "setInstanceGamePreset"},
+		"GameConfig":     {"getInstanceGameConfigs", "saveInstanceGameConfig"},
+		"InstanceBackup": {"getInstanceBackupOptions", "createInstanceBackup", "getInstanceBackupOperation"},
+	} {
+		first := step("admin", assistant.TurnInput{Message: `find_panel_tools {"query":"` + group + `"}`})
+		result := step("admin", assistant.TurnInput{ConversationID: first.ConversationID, Continue: true})
+		content := strings.Join(result.Messages, "")
+		for _, name := range names {
+			if !strings.Contains(content, `"name":"`+name+`"`) {
+				t.Errorf("按 %s 一次查找未返回 %s", group, name)
+			}
+		}
 	}
 	readOnly := func(user, target string) string {
 		r := step(user, assistant.TurnInput{Message: `getInstance {"pathParams":{"id":"` + target + `"}}`})
