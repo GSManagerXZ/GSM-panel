@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Button, Skeleton, Tag } from '@douyinfe/semi-ui';
+import { Button, Skeleton, Tag, Tooltip } from '@douyinfe/semi-ui';
 import {
   IconArrowRight,
   IconApps,
+  IconCommentStroked,
   IconRefresh,
   IconServer,
   IconTickCircle,
@@ -37,6 +38,15 @@ export interface DeployStepTypeProps {
   targetBlockers?: string[];
   /** 已绑定目标的环境检测面板：Steam 与 Minecraft 由页面各自组合，本组件不内置探测 */
   boundEnvironment?: ReactNode;
+  /**
+   * 单节点语境的「交给 AI 部署」：只放在「下一步」左边；不受环境就绪门槛限制。
+   * 多节点不在类型页渲染，改在目标节点页。
+   */
+  aiHandoff?: {
+    onClick: () => void;
+    disabled: boolean;
+    reason?: string;
+  };
 }
 
 const STEAM_FEATURES = ['SteamCMD 驱动', '支持匿名与绑定账号', 'Linux Docker / 原生 · Windows PTY'];
@@ -77,6 +87,7 @@ export function DeployStepType({
   targetNode,
   targetBlockers = [],
   boundEnvironment,
+  aiHandoff,
 }: DeployStepTypeProps) {
   // 读取类型接口报错时按既有口径允许沿用默认 Steam 类型继续（最终仍由后端预检校验）
   const displayedTypes: GameDeploymentType[] =
@@ -250,6 +261,24 @@ export function DeployStepType({
           {targetBound ? (canNext ? (readyHint ?? defaultHint) : (blockedHint ?? defaultHint)) : defaultHint}
         </span>
         <div className={styles.stepFooterActions}>
+          {aiHandoff === undefined ? null : (
+            <Tooltip
+              content={
+                aiHandoff.disabled
+                  ? (aiHandoff.reason ?? '当前暂不能交给 AI 部署')
+                  : '把所选游戏与目标节点交给 AI 助手：助手先复核环境与阻塞项，再按原确认与审批流程部署'
+              }
+              trigger="hover"
+            >
+              <Button
+                icon={<IconCommentStroked aria-hidden="true" />}
+                disabled={aiHandoff.disabled}
+                onClick={aiHandoff.onClick}
+              >
+                交给 AI 部署
+              </Button>
+            </Tooltip>
+          )}
           <Button
             type="primary"
             theme="solid"

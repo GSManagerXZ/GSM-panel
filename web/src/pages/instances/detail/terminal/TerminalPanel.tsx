@@ -3,6 +3,7 @@ import { Button, Tooltip } from '@douyinfe/semi-ui';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import {
   IconChevronDown,
+  IconCommentStroked,
   IconCopy,
   IconExpand,
   IconRefresh,
@@ -48,15 +49,25 @@ import {
   saveTerminalWidth,
 } from './terminalSize';
 import { loadTerminalModules } from './xterm';
+import { ConsoleSelectionDialog, type ConsoleSelectionSnapshot } from '../ConsoleSelectionDialog';
 import styles from '../detail.module.css';
 
 const encoder = new TextEncoder();
+
+/**
+ * 终端全屏（.terminalFullscreen）的 z-index 是 1050，高于 Semi Modal 默认的 1000：
+ * 只在全屏时把选区弹窗的 Semi zIndex 提到终端之上；非全屏沿用默认 1000，不改任何层级。
+ */
+const FULLSCREEN_SELECTION_MODAL_Z_INDEX = 1100;
 
 type Phase = 'loading' | 'idle' | 'connecting' | 'attached' | 'closed' | 'error' | 'exited';
 
 interface TerminalPanelProps {
   instanceId: string;
   instanceName: string;
+  /** 归属节点：随选区快照交给助手时固定为当前实例所在节点 */
+  nodeId: string;
+  nodeName?: string;
   state: string;
   /** 已核实的运行代次；没有代次时不连接 */
   runId?: string;
@@ -84,6 +95,8 @@ interface AppliedSize {
 export function TerminalPanel({
   instanceId,
   instanceName,
+  nodeId,
+  nodeName,
   state,
   runId,
   runMode,
@@ -93,6 +106,9 @@ export function TerminalPanel({
   onStale,
 }: TerminalPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  /** 选区弹窗是否打开：全屏 Esc 捕获监听据此让位给弹窗，先收弹窗而不是退出终端全屏 */
+  const aiDialogOpenRef = useRef(false);
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -121,6 +137,11 @@ export function TerminalPanel({
   const [size, setSize] = useState<AppliedSize | null>(null);
   const [outstanding, setOutstanding] = useState(0);
   const [selection, setSelection] = useState('');
+  /** 终端选区上方「询问 AI」按钮的定位（相对 .terminalScreen） */
+  const [aiAnchor, setAiAnchor] = useState<{ top: number; right: number; placement: 'above' | 'below' } | null>(null);
+  /** 点击「询问 AI」时固定的选区快照；关闭后丢弃，重新选择会生成新快照 */
+  const [aiSnapshot, setAiSnapshot] = useState<ConsoleSelectionSnapshot | null>(null);
+  aiDialogOpenRef.current = aiSnapshot !== null;
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const [statusNotice, setStatusNotice] = useState('');
   const [lastSeqText, setLastSeqText] = useState<string | null>(null);
@@ -232,6 +253,34 @@ export function TerminalPanel({
     sentSizeRef.current = { ...clamped, id };
   }, []);
 
+  /**
+   * 读取 xterm 自己渲染的选区层，得到选区在终端画面里的像素包围盒：
+   * 取所有选区片段的最上边与最右边，把「询问 AI」按钮贴到选区右上方。
+   * 选区滚动出可视区（片段为空）时返回 null，不悬空显示按钮。
+   */
+  const measureAiAnchor = useCallback((): { top: number; right: number; placement: 'above' | 'below' } | null => {
+    const host = hostRef.current;
+    const screen = screenRef.current;
+    if (host === null || screen === null) return null;
+    const layer = host.querySelector<HTMLElement>('.xterm-selection');
+    if (layer === null) return null;
+    const screenRect = screen.getBoundingClientRect();
+    let minTop = Number.POSITIVE_INFINITY;
+    let maxRight = Number.NEGATIVE_INFINITY;
+    for (const child of Array.from(layer.children)) {
+      const rect = child.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      minTop = Math.min(minTop, rect.top);
+      maxRight = Math.max(maxRight, rect.right);
+    }
+    if (!Number.isFinite(minTop) || !Number.isFinite(maxRight)) return null;
+    const top = minTop - screenRect.top;
+    const right = Math.max(4, screenRect.right - maxRight + 2);
+    // 选区在第一行附近时上方放不下按钮，改为贴在选区右上角内侧；其余情况悬在选区上边缘上方
+    const above = top >= 40;
+    return { top: above ? top - 6 : Math.max(4, top + 2), right, placement: above ? 'above' : 'below' };
+  }, []);
+
   // 全屏模式：Esc 退出全屏，锁定页面滚动并重新拟合终端尺寸
   useEffect(() => {
     if (!fullscreen) {
@@ -241,6 +290,8 @@ export function TerminalPanel({
     document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // 选区弹窗打开时不拦截 Esc：让 Semi Modal 先关闭弹窗并保持终端全屏；弹窗关闭后 Esc 再退出全屏
+        if (aiDialogOpenRef.current) return;
         event.preventDefault();
         event.stopPropagation();
         setFullscreen(false);
@@ -332,6 +383,12 @@ export function TerminalPanel({
         });
         term.onSelectionChange(() => {
           setSelection(term.getSelection());
+          // 选区层在 xterm 下一次渲染时才更新；等一帧再量选区位置
+          window.requestAnimationFrame(() => {
+            const current = termRef.current?.getSelection() ?? '';
+            setSelection(current);
+            setAiAnchor(current === '' ? null : measureAiAnchor());
+          });
         });
         setReady(true);
         setPhase('idle');
@@ -353,7 +410,36 @@ export function TerminalPanel({
       fitRef.current = null;
       term?.dispose();
     };
-  }, [sendBytes, fitAndSend]);
+  }, [sendBytes, fitAndSend, measureAiAnchor]);
+
+  // 终端滚动或窗口尺寸变化时重新量选区位置；选区滚出可视区则收起按钮
+  useEffect(() => {
+    if (!ready) return undefined;
+    const host = hostRef.current;
+    if (host === null) return undefined;
+    const viewport = host.querySelector<HTMLElement>('.xterm-viewport');
+    const sync = () => {
+      const current = termRef.current?.getSelection() ?? '';
+      setSelection(current);
+      setAiAnchor(current === '' ? null : measureAiAnchor());
+    };
+    const onScroll = () => {
+      window.requestAnimationFrame(sync);
+    };
+    viewport?.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      viewport?.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [ready, measureAiAnchor]);
+
+  // 换实例或换运行代次：丢弃旧选区与旧弹窗快照，绝不把上一代的内容发出去
+  useEffect(() => {
+    setAiSnapshot(null);
+    setAiAnchor(null);
+    setSelection('');
+  }, [instanceId, runId]);
 
   // 拟合跟随容器尺寸；只在布局稳定后发一次，避免拖动窗口时刷帧
   useEffect(() => {
@@ -625,6 +711,26 @@ export function TerminalPanel({
     setStatusNotice(await copyWithNotice(text, '终端选中内容', hostRef.current));
   };
 
+  /** 点击浮出的「询问 AI」：把此刻的选区原文与可用原运行代次固定为快照；打开弹窗本身不发请求 */
+  const openAiSelection = () => {
+    if (selection === '') return;
+    setAiSnapshot({
+      text: selection,
+      source: 'terminal',
+      ...(runId === undefined || runId === '' ? {} : { runId }),
+    });
+  };
+
+  /** 关闭弹窗或重新选择：丢弃已固定的快照，按当前选区重新决定是否显示入口按钮 */
+  const closeAiSelection = () => {
+    setAiSnapshot(null);
+    window.requestAnimationFrame(() => {
+      const current = termRef.current?.getSelection() ?? '';
+      setSelection(current);
+      setAiAnchor(current === '' ? null : measureAiAnchor());
+    });
+  };
+
   const measureContainerWidth = () => {
     const parent = panelRef.current?.parentElement;
     if (parent !== null && parent !== undefined && parent.clientWidth > 0) {
@@ -811,6 +917,7 @@ export function TerminalPanel({
   }
 
   return (
+    <>
     <section
       ref={panelRef}
       className={fullscreen ? `${styles.terminal} ${styles.terminalFullscreen}` : styles.terminal}
@@ -921,6 +1028,7 @@ export function TerminalPanel({
 
       <div className={styles.terminalStage}>
         <div
+          ref={screenRef}
           className={styles.terminalScreen}
           style={fullscreen ? undefined : { height: `${terminalHeight}px` }}
         >
@@ -931,6 +1039,23 @@ export function TerminalPanel({
             aria-label={`${instanceName} 的终端输出`}
           />
           {overlay === null ? null : <p className={styles.terminalOverlay}>{overlay}</p>}
+          {aiSnapshot === null && selection !== '' && aiAnchor !== null ? (
+            <div
+              className={styles.aiSelectionAnchor}
+              data-placement={aiAnchor.placement}
+              style={{ top: aiAnchor.top, right: aiAnchor.right }}
+            >
+              <Button
+                size="small"
+                theme="solid"
+                type="primary"
+                icon={<IconCommentStroked size="small" aria-hidden="true" />}
+                onClick={openAiSelection}
+              >
+                询问 AI
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         {fullscreen ? null : (
@@ -1018,5 +1143,18 @@ export function TerminalPanel({
         </div>
       )}
     </section>
+    <ConsoleSelectionDialog
+      visible={aiSnapshot !== null}
+      snapshot={aiSnapshot}
+      instanceId={instanceId}
+      instanceName={instanceName}
+      nodeId={nodeId}
+      nodeName={nodeName}
+      zIndex={fullscreen ? FULLSCREEN_SELECTION_MODAL_Z_INDEX : undefined}
+      onSubmitted={() => setFullscreen(false)}
+      onClose={closeAiSelection}
+      onReselect={closeAiSelection}
+    />
+    </>
   );
 }

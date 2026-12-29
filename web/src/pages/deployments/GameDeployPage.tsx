@@ -38,6 +38,8 @@ import { DeployStepAccount } from './DeployStepAccount';
 import { DeployStepGames } from './DeployStepGames';
 import { NodeWorkspace } from './NodeWorkspace';
 import { NativeFallbackDialog } from './NativeFallbackDialog';
+import { DeployAiHandoffDialog } from './DeployAiHandoffDialog';
+import type { DeployEnvironmentInput } from './deployHandoff';
 import { MinecraftEnvironmentPanel } from './MinecraftEnvironmentPanel';
 import { MinecraftServerStep } from './MinecraftServerStep';
 import { BedrockEnvironmentPanel } from './BedrockEnvironmentPanel';
@@ -90,6 +92,14 @@ interface TrackedOperation {
   engine: DeployEngine;
 }
 
+/** 节点阻塞项只取后端口径：优先 message，缺说明时保留稳定码，不编造语义 */
+function blockerText(blocker: { code?: string; message?: string }): string {
+  const message = (blocker.message ?? '').trim();
+  if (message !== '') return message;
+  const code = (blocker.code ?? '').trim();
+  return code === '' ? '' : `节点给出阻塞码 ${code}`;
+}
+
 export interface GameDeployPageProps {
   onNavigate: (route: PanelRoute) => void;
   onOpenInstance: (instanceId: string) => void;
@@ -137,6 +147,7 @@ export function GameDeployPage({
   const [probeNodeName, setProbeNodeName] = useState('');
   const [catalogSignal, setCatalogSignal] = useState(0);
   const [nativeConfirmOpen, setNativeConfirmOpen] = useState(false);
+  const [aiHandoffOpen, setAiHandoffOpen] = useState(false);
   const [nativeConfirmBusy, setNativeConfirmBusy] = useState(false);
   const [nativeConfirmError, setNativeConfirmError] = useState<string | null>(null);
   const [lookupValue, setLookupValue] = useState('');
@@ -482,6 +493,11 @@ export function GameDeployPage({
     }
   }, [probeOperation, activeNodeId]);
 
+  // 目标上下文、节点或部署类型变化时收起「交给 AI 部署」弹窗；已提交操作仍按原编号保留
+  useEffect(() => {
+    setAiHandoffOpen(false);
+  }, [contextKey, activeNodeId, typeId]);
+
   const handleStepSelect = (visibleIndex: number) => {
     const internal = stepNumbers[visibleIndex];
     if (internal === undefined || visibleIndex > maxReachableIndex) {
@@ -583,6 +599,49 @@ export function GameDeployPage({
     types.find((item) => item.id === typeId)?.label ??
     (isBedrock ? 'Minecraft Bedrock' : isMinecraft ? 'Minecraft Java' : 'Steam');
   const selectedEnvView = isBedrock ? bedrockEnvView : isMinecraft ? minecraftEnvView : envView;
+
+  // 「交给 AI 部署」的入口快照：只用当前节点、当前类型已读到的有限结论；读不到就如实标为检测中/失败
+  const aiEnvironment: DeployEnvironmentInput = isMinecraft
+    ? {
+        status: minecraftEnvView.status,
+        label: minecraftEnvView.label,
+        summary: minecraftEnvView.description,
+        blockers: (minecraftEnv.environment?.blockers ?? []).map(blockerText).filter((item) => item !== ''),
+        platform: minecraftEnv.environment?.platform,
+      }
+    : isBedrock
+      ? {
+          status: bedrockEnvView.status,
+          label: bedrockEnvView.label,
+          summary: bedrockEnvView.description,
+          blockers: (bedrockEnv.environment?.blockers ?? []).map(blockerText).filter((item) => item !== ''),
+          platform: bedrockEnv.environment?.platform,
+        }
+      : {
+          status: envView.status,
+          label: envView.label,
+          summary: envView.description,
+          blockers: (nodeData.catalog?.blockers ?? []).map(blockerText).filter((item) => item !== ''),
+          warnings: (nodeData.catalog?.warnings ?? []).map(blockerText).filter((item) => item !== ''),
+          runtime: nodeData.runtime ?? nodeData.catalog?.runtime,
+          platform: nodeData.catalog?.platform,
+        };
+  // 只要求「类型已就绪 + 目标节点明确」；环境未就绪也可以交给 AI，由助手先处理阻塞项
+  const aiHandoffNodeReady = selectedNode !== undefined && activeNodeId !== '';
+  const aiHandoffAvailable = typeStepReady && aiHandoffNodeReady;
+  const aiHandoffReason =
+    !aiHandoffNodeReady
+      ? '请先选择明确的目标节点'
+      : !typeStepReady
+        ? typesLoading
+          ? '正在读取部署类型，稍后再试'
+          : '当前部署类型不可用或尚未就绪'
+        : undefined;
+  const aiHandoffEntry = {
+    onClick: () => setAiHandoffOpen(true),
+    disabled: !aiHandoffAvailable,
+    ...(aiHandoffReason === undefined ? {} : { reason: aiHandoffReason }),
+  };
 
   const targetStepDesc =
     selectedNode === undefined
@@ -984,6 +1043,7 @@ export function GameDeployPage({
           targetNode={boundNode}
           targetBlockers={targetBlockers}
           boundEnvironment={isNonSteam ? activeEnvironmentPanel : steamNodeWorkspace}
+          aiHandoff={boundTarget ? aiHandoffEntry : undefined}
           onNext={() => {
             if (!boundTarget) {
               setStep(1);
@@ -1018,6 +1078,7 @@ export function GameDeployPage({
             }
           }}
           environment={isNonSteam ? activeEnvironmentPanel : undefined}
+          aiHandoff={aiHandoffEntry}
           subtitle={
             isBedrock
               ? 'Minecraft Bedrock 环境、独立空目录与服务器设置均绑定所选节点；选定节点后读取该节点的平台、可用运行方式、Docker 镜像与联网状态。'
@@ -1280,6 +1341,24 @@ export function GameDeployPage({
         error={nativeConfirmError}
         onCancel={cancelNativeConfirm}
         onConfirm={() => void confirmNativeAndContinue()}
+      />
+      <DeployAiHandoffDialog
+        visible={aiHandoffOpen}
+        onClose={() => setAiHandoffOpen(false)}
+        nodeMode={boundTarget ? 'single' : 'multi'}
+        node={
+          selectedNode === undefined
+            ? null
+            : {
+                id: selectedNode.id,
+                name: selectedNode.name,
+                os: selectedNode.os,
+                blockers: boundTarget ? targetBlockers : [],
+              }
+        }
+        gameType={typeId}
+        gameLabel={selectedTypeLabel}
+        environment={aiEnvironment}
       />
       </div>
     </>

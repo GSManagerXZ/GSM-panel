@@ -39,6 +39,7 @@
     "test:docs-guide": "node --test tests/docs-guide.test.mjs",
     "test:onboarding": "node --test tests/onboarding.test.mjs",
     "test:assistant": "node --test tests/assistant.test.mjs",
+    "test:assistant-scenarios": "node --test tests/assistant-scenarios.test.mjs",
     "test:user-background": "node --test tests/user-background.test.mjs",
     "test:tunnels": "node --test tests/tunnels.test.mjs"
   },

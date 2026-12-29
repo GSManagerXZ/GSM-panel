@@ -340,11 +340,20 @@ test('批次状态汇总与逐项中文文案', () => {
 
 // ---------- 行管理菜单模型 ----------
 
-test('超管行菜单固定为编辑、克隆、分配、删除四项', () => {
+test('超管行菜单固定为询问 AI、编辑、克隆、分配、删除五项', () => {
   const items = rowMenuItems({ status: 'normal', state: 'stopped' });
-  assert.deepEqual(items.map((item) => item.action), ['edit', 'clone', 'assign', 'delete']);
-  assert.deepEqual(items.map((item) => item.label), ['编辑', '克隆', '分配', '删除']);
+  assert.deepEqual(items.map((item) => item.action), ['ask', 'edit', 'clone', 'assign', 'delete']);
+  assert.deepEqual(items.map((item) => item.label), ['询问 AI', '编辑', '克隆', '分配', '删除']);
   assert.equal(items.every((item) => !item.disabled), true);
+});
+
+test('普通用户行菜单只有询问 AI，且离线或删除中仍可用', () => {
+  const items = rowMenuItems({ status: 'nodeOffline', deleting: true }, 'user');
+  assert.deepEqual(items.map((item) => item.action), ['ask']);
+  assert.deepEqual(items.map((item) => item.label), ['询问 AI']);
+  assert.equal(items[0].disabled, false);
+  assert.equal(items[0].reason, '');
+  assert.equal(rowMenuItems({ status: 'deleting' }, 'admin').find((item) => item.action === 'ask').disabled, false);
 });
 
 test('离线与删除中禁用克隆并给出原因', () => {

@@ -1696,3 +1696,344 @@
 .panelFullscreen .chatWithInteraction .interactionAnchor {
   max-height: 78%;
 }
+
+/* ---------- 场景入口（实例询问 / 控制台选区 / 交给 AI 部署）与实例详情默认上下文 ---------- */
+
+.scenarioDialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.scenarioNotice {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.scenarioForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scenarioMeta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 16px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.scenarioMeta > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scenarioMeta dt {
+  flex: none;
+  color: var(--semi-color-text-2);
+}
+
+.scenarioMeta dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+}
+
+.scenarioMetaMono {
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.scenarioLabel {
+  display: block;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.scenarioFieldHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.scenarioIncomplete {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background-color: var(--semi-color-warning-light-default);
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.scenarioPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.scenarioPreviewHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scenarioBytes {
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.scenarioBytes[data-over='true'] {
+  color: var(--semi-color-danger);
+  font-weight: 600;
+}
+
+.scenarioPreviewBody {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 210px;
+  overflow: auto;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.scenarioPreviewBody:focus-visible,
+.scenarioSelectionText:focus-visible,
+.pendingPreview:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
+.scenarioPreviewEmpty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 8px;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.scenarioLimitHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.scenarioSelection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scenarioSelectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scenarioSelectionText {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.scenarioPolicy {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.scenarioEnvBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  color: var(--semi-color-text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.scenarioEnvBox p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.scenarioEnvList {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--semi-color-text-1);
+  overflow-wrap: anywhere;
+}
+
+/* 保留的场景请求（聊天面板内；当前不能发送时仍可见，由用户手动发送或丢弃） */
+
+.pendingQueue {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 40%;
+  margin: 8px 12px 0;
+  overflow-y: auto;
+}
+
+.pendingCard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.pendingHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pendingIcon {
+  flex: none;
+  color: var(--semi-color-primary);
+}
+
+.pendingTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--semi-color-text-0);
+  font-size: 12.5px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.pendingCount {
+  flex: none;
+  color: var(--semi-color-text-2);
+  font-size: 11.5px;
+}
+
+.pendingReason {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.pendingDetails {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.pendingDetails summary {
+  cursor: pointer;
+  line-height: 1.6;
+}
+
+.pendingDetails summary:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.pendingPreview {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  background-color: var(--semi-color-bg-1);
+  color: var(--semi-color-text-0);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pendingActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.detailScopeHint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-text-1);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.detailScopeIcon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--semi-color-primary);
+}

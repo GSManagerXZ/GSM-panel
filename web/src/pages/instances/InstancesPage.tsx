@@ -24,6 +24,7 @@ import {
   IconActivity,
   IconAlertTriangle,
   IconBolt,
+  IconCommentStroked,
   IconCopy,
   IconDelete,
   IconEdit,
@@ -89,6 +90,7 @@ import {
 import { InstanceModeCell } from './ModeVisual';
 import { InstancePlatformBadge } from './PlatformVisual';
 import { clampMenuPosition, rowMenuItems, type RowMenuAction } from './rowMenuModel';
+import { InstanceAskDialog } from './InstanceAskDialog';
 import { InstanceStatusSymbol } from './StatusSymbol';
 import { useInstanceListResources } from './useInstanceListResources';
 import {
@@ -191,6 +193,8 @@ function useRetainedTarget<T>(value: T | null): T | null {
 
 function rowMenuIcon(action: RowMenuAction) {
   switch (action) {
+    case 'ask':
+      return <IconCommentStroked />;
     case 'edit':
       return <IconEdit />;
     case 'clone':
@@ -222,6 +226,7 @@ export function InstancesPage({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; instance: InstanceSummary } | null>(null);
   const [rowActionLoading, setRowActionLoading] = useState<RowMenuAction | null>(null);
+  const [askTarget, setAskTarget] = useState<InstanceSummary | null>(null);
   const [editTarget, setEditTarget] = useState<InstanceDetail | null>(null);
   const [assignTarget, setAssignTarget] = useState<InstanceDetail | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InstanceDetail | null>(null);
@@ -238,6 +243,7 @@ export function InstancesPage({
   const retainedEditTarget = useRetainedTarget(editTarget);
   const retainedAssignTarget = useRetainedTarget(assignTarget);
   const retainedDeleteTarget = useRetainedTarget(deleteTarget);
+  const retainedAskTarget = useRetainedTarget(askTarget);
 
   const headingRef = useRef<HTMLDivElement>(null);
   const wasWizard = useRef(false);
@@ -540,7 +546,7 @@ export function InstancesPage({
   }, [rowMenuOpen]);
 
   const openRowContextMenu = (event: MouseEvent, instance: InstanceSummary) => {
-    // 超管才劫持右键；普通用户保留浏览器默认菜单，不渲染任何管理入口
+    // 两种角色都可右键打开菜单使用「询问 AI」；编辑、克隆、分配、删除只对超管返回
     event.preventDefault();
     const clamped = clampMenuPosition(
       event.clientX,
@@ -561,6 +567,11 @@ export function InstancesPage({
   const runRowAction = (action: RowMenuAction, record: InstanceSummary) => {
     setRowMenu(null);
     setNotice(null);
+    if (action === 'ask') {
+      // 打开询问弹窗（本地状态，不发 API 请求）；实例与节点的名称编号在弹窗内固定
+      setAskTarget(record);
+      return;
+    }
     if (action === 'clone') {
       setCloneTarget(record);
       return;
@@ -661,7 +672,7 @@ export function InstancesPage({
     busy: boolean,
     onPick: (action: RowMenuAction) => void,
   ) => {
-    const items = rowMenuItems(instance);
+    const items = rowMenuItems(instance, isAdmin ? 'admin' : 'user');
     const deletingItem = items.find((item) => item.action === 'delete');
     const deleteReason = deletingItem?.reason ?? '';
     return (
@@ -685,17 +696,21 @@ export function InstancesPage({
               </span>
             </Dropdown.Item>
           ))}
-        <Dropdown.Divider />
-        <Dropdown.Item
-          icon={rowMenuIcon('delete')}
-          type="danger"
-          disabled={deleteReason !== '' || busy}
-          onClick={() => onPick('delete')}
-        >
-          <span title={deleteReason === '' ? '删除实例' : `删除（${deleteReason}）`}>
-            {deleteReason === '' ? '删除' : `删除（${deleteReason}）`}
-          </span>
-        </Dropdown.Item>
+        {isAdmin ? (
+          <>
+            <Dropdown.Divider />
+            <Dropdown.Item
+              icon={rowMenuIcon('delete')}
+              type="danger"
+              disabled={deleteReason !== '' || busy}
+              onClick={() => onPick('delete')}
+            >
+              <span title={deleteReason === '' ? '删除实例' : `删除（${deleteReason}）`}>
+                {deleteReason === '' ? '删除' : `删除（${deleteReason}）`}
+              </span>
+            </Dropdown.Item>
+          </>
+        ) : null}
       </Dropdown.Menu>
     );
   };
@@ -902,7 +917,7 @@ export function InstancesPage({
     {
       title: '电源',
       align: 'right' as const,
-      width: isAdmin ? 160 : 120,
+      width: isAdmin ? 160 : 152,
       render: (_value: unknown, record: InstanceSummary) => {
         const hasRun = record.runId !== undefined && record.runId.trim() !== '';
         const rowDispatching = dispatchingById[record.id];
@@ -977,27 +992,23 @@ export function InstancesPage({
                 );
               })}
             </div>
-            {isAdmin ? (
-              <>
-                <span className={styles.powerDivider} aria-hidden="true" />
-                <Dropdown
-                  trigger="click"
-                  position="bottomRight"
-                  clickToHide
-                  render={rowMenuRender(record, rowActionLoading !== null, (action) => runRowAction(action, record))}
-                >
-                  <Button
-                    size="small"
-                    theme="borderless"
-                    type="tertiary"
-                    icon={<IconMore />}
-                    className={styles.rowMoreBtn}
-                    aria-label={`更多操作：实例 ${record.name}`}
-                    onClick={(event) => event.stopPropagation()}
-                  />
-                </Dropdown>
-              </>
-            ) : null}
+            <span className={styles.powerDivider} aria-hidden="true" />
+            <Dropdown
+              trigger="click"
+              position="bottomRight"
+              clickToHide
+              render={rowMenuRender(record, rowActionLoading !== null, (action) => runRowAction(action, record))}
+            >
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                icon={<IconMore />}
+                className={styles.rowMoreBtn}
+                aria-label={`更多操作：实例 ${record.name}`}
+                onClick={(event) => event.stopPropagation()}
+              />
+            </Dropdown>
           </div>
         );
       },
@@ -1279,12 +1290,10 @@ export function InstancesPage({
                     }
                   },
                 };
-                // 超管右键打开行管理菜单：阻止默认菜单，且不触发行点击跳转
-                if (isAdmin) {
-                  rowProps.onContextMenu = (event: MouseEvent) => {
-                    openRowContextMenu(event, record);
-                  };
-                }
+                // 右键打开行菜单（含「询问 AI」；管理项仅超管）：阻止默认菜单，且不触发行点击跳转
+                rowProps.onContextMenu = (event: MouseEvent) => {
+                  openRowContextMenu(event, record);
+                };
                 return rowProps;
               }}
               empty={
@@ -1438,8 +1447,8 @@ export function InstancesPage({
         />
       ) : null}
 
-      {/* 超管右键菜单：锚点固定在鼠标位置，Semi 以 Portal 渲染菜单，不在 tbody 内插入节点 */}
-      {isAdmin && rowMenu !== null ? (
+      {/* 右键菜单：锚点固定在鼠标位置，Semi 以 Portal 渲染菜单，不在 tbody 内插入节点 */}
+      {rowMenu !== null ? (
         <Dropdown
           trigger="custom"
           visible
@@ -1467,6 +1476,14 @@ export function InstancesPage({
             style={{ left: rowMenu.x, top: rowMenu.y }}
           />
         </Dropdown>
+      ) : null}
+
+      {retainedAskTarget !== null ? (
+        <InstanceAskDialog
+          visible={askTarget !== null}
+          instance={retainedAskTarget}
+          onClose={() => setAskTarget(null)}
+        />
       ) : null}
 
       {isAdmin && basePathOpen ? (

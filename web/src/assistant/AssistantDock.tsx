@@ -67,9 +67,12 @@ function statusBadge(phase: AssistantSettingsPhase, settings: AssistantSettingsV
  */
 export function AssistantDock({
   skipFocusOnCloseRef,
+  showFab = true,
 }: {
   /** 点击实例入口导航时置位：关闭面板后不把焦点从目标页标题抢回入口按钮 */
   skipFocusOnCloseRef?: { current: boolean };
+  /** 个人中心关闭常驻入口后只隐藏右下角按钮；场景入口仍可打开同一面板 */
+  showFab?: boolean;
 }) {
   const {
     open,
@@ -301,7 +304,7 @@ export function AssistantDock({
         </section>
       ) : null}
 
-      {open && fullscreen ? null : (
+      {showFab && !(open && fullscreen) ? (
         <div className={styles.fabWrap}>
           <Button
             id={FAB_ID}
@@ -318,7 +321,7 @@ export function AssistantDock({
             AI 助手
           </Button>
         </div>
-      )}
+      ) : null}
     </>
   );
 }

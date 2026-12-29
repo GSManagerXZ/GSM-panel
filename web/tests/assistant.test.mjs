@@ -2898,7 +2898,11 @@ test('源码约定：历史读取有票号与中止控制，删除成功后同�
   assert.match(provider, /setFullscreen\(false\)/);
   assert.match(provider, /onOpenInstance\(target\)/);
   assert.match(provider, /skipDockFocusRef\.current = true/);
-  assert.match(provider, /\{dockVisible \? <AssistantDock skipFocusOnCloseRef=\{skipDockFocusRef\} \/> : null\}/);
+  assert.match(
+    provider,
+    /<AssistantDock skipFocusOnCloseRef=\{skipDockFocusRef\} showFab=\{dockVisible\} \/>/,
+    '面板始终挂载，常驻入口只控制按钮显示，场景入口仍可打开面板',
+  );
   assert.match(provider, /setHistoryDetail\(EMPTY_HISTORY_DETAIL\)/);
   assert.match(
     provider,
@@ -2918,7 +2922,7 @@ test('源码约定：个人中心控制 AI 助手常驻入口，默认开启，�
   assert.match(app, /dockVisible=\{user\.assistantDockVisible !== false\}/);
   assert.match(provider, /dockVisible = true/);
   assert.match(provider, /if \(!dockVisible\) \{\s*setOpen\(false\);\s*setFullscreen\(false\);\s*\}/);
-  assert.match(provider, /\{dockVisible \? <AssistantDock skipFocusOnCloseRef=\{skipDockFocusRef\} \/> : null\}/);
+  assert.match(provider, /<AssistantDock skipFocusOnCloseRef=\{skipDockFocusRef\} showFab=\{dockVisible\} \/>/);
   assert.match(profile, /const assistantDockVisible = user\.assistantDockVisible !== false;/);
   assert.match(profile, /<Switch[\s\S]*?checked=\{assistantDockVisible\}[\s\S]*?loading=\{assistantDockSaving\}[\s\S]*?aria-label="显示右下角 AI 助手常驻入口"/);
   assert.match(profile, /默认开启。关闭后右下角不再显示常驻的 AI 助手/);
@@ -3030,7 +3034,8 @@ test('源码约定：助手全屏与历史视图交互可达，键盘 Esc 先退
   assert.match(dock, /<AssistantHistoryList \/>/);
   assert.match(dock, /<AssistantHistoryDetail \/>/);
   assert.match(dock, /历史只读/);
-  assert.match(dock, /open && fullscreen \? null : \(/);
+  assert.match(dock, /showFab && !\(open && fullscreen\) \? \(/);
+  assert.match(dock, /showFab\?: boolean;/);
   assert.match(dock, /if \(!skipFocus\) \{\s*document\.getElementById\(FAB_ID\)\?\.focus/);
   assert.match(dock, /aria-label="历史对话"/);
   assert.match(dock, /aria-label="返回当前对话"/);
@@ -3100,7 +3105,11 @@ test('源码约定：工具进度标题可访问且默认折叠，停止只在�
   // 旧驱动收尾受代次保护：停止后迟到的 finally 不能解开新一轮的 busy 或清掉新请求的 abortRef
   assert.match(provider, /if \(generationRef\.current === generation\) \{\s*if \(abortRef\.current === controller\) abortRef\.current = null;\s*inFlightRef\.current = false;/);
   // 手动停止后首条新消息用停止意图构造 abandonPending，不另存状态；成功响应前 stopped 已清，但请求在发送时已构造
-  assert.match(provider, /buildMessageRequest\(current\.conversationId, messageDraft, current\.stopped\)/);
+  assert.match(
+    provider,
+    /const withDetail = activeInstanceDetailMessage\(detailScopeRef\.current, draft\);\s*const outbound = withDetail \?\? messageDraft;/,
+  );
+  assert.match(provider, /buildMessageRequest\(current\.conversationId, outbound, current\.stopped\)/);
   assert.match(modelSource, /return abandonPending \? \{ conversationId, message, abandonPending: true \} : \{ conversationId, message \};/);
   // 受理竞争 409：只在首请求调用失败时交给 recover，回滚到停止后的状态并回填草稿，不自动重发、不改写旧工具记录
   assert.match(modelSource, /if \(request === runner\.initialRequest && runner\.recover !== undefined && runner\.recover\(error\) === true\) \{\s*return;\s*\}/);

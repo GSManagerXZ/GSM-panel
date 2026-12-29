@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { Button, TextArea, Tooltip } from '@douyinfe/semi-ui';
 import {
   IconAlertCircle,
+  IconCommentStroked,
   IconHistory,
   IconInfoCircle,
   IconPlus,
@@ -17,6 +18,7 @@ import { AssistantRiskApproval } from './AssistantRiskApproval';
 import { AssistantTaskWait } from './AssistantTaskWait';
 import { AssistantTranscript } from './AssistantTranscript';
 import { retryDisplayText, type ConversationState, type InteractionAction } from './model';
+import { SCENARIO_MESSAGE_MAX_BYTES, scenarioByteLength } from './scenario';
 import { isTranscriptAtBottom } from './scrollFollow';
 import styles from './assistant.module.css';
 
@@ -68,6 +70,10 @@ export function AssistantChat() {
     canReset,
     canStop,
     interactionLocked,
+    pendingScenarios,
+    sendPendingScenario,
+    discardPendingScenario,
+    instanceDetailScope,
   } = useAssistant();
 
   const [interactionValue, setInteractionValue] = useState('');
@@ -160,6 +166,22 @@ export function AssistantChat() {
   const riskFailed = error !== null && interaction?.kind === 'risk' && interactionLocked;
   const composerDisabled = interaction !== null || error !== null || !settings.mcpReady;
   const hasTurnTools = conversation.toolEntryId !== null;
+
+  /** 保留请求当前为何仍不能手动发送（与 Provider 的 canSend 条件一致）；未保留或可发送时为 null */
+  let pendingBlockedHint: string | null = null;
+  if (pendingScenarios.length > 0 && !canSend) {
+    if (!settings.configured) {
+      pendingBlockedHint = '先在助手设置中保存模型配置；请求不会丢失。';
+    } else if (!settings.mcpReady) {
+      pendingBlockedHint = '内部 MCP 接入未就绪，请到设置中重新保存配置。';
+    } else if (conversation.busy) {
+      pendingBlockedHint = '助手正在处理当前请求；可等待完成或点「停止」后再手动发送。';
+    } else if (conversation.interaction !== null) {
+      pendingBlockedHint = '请先处理上方的回复或审批。';
+    } else if (conversation.error !== null) {
+      pendingBlockedHint = '上一次请求未完成；请先点「新建对话」，再手动发送保留的请求。';
+    }
+  }
 
   let placeholder = '输入消息，Enter 发送，Shift+Enter 换行';
   if (interaction !== null) {
@@ -319,7 +341,73 @@ export function AssistantChat() {
         </div>
       ) : null}
 
+      {pendingScenarios.length === 0 ? null : (
+        <section className={styles.pendingQueue} aria-label="保留的助手请求">
+          {pendingScenarios.map((item, index) => (
+            <article key={`${item.request.kind}:${index}:${item.request.text.length}`} className={styles.pendingCard}>
+              <div className={styles.pendingHead}>
+                <IconCommentStroked size="small" aria-hidden="true" className={styles.pendingIcon} />
+                <span className={styles.pendingTitle}>保留的请求：{item.request.title}</span>
+                {pendingScenarios.length > 1 ? (
+                  <span className={styles.pendingCount}>
+                    {index + 1} / {pendingScenarios.length}
+                  </span>
+                ) : null}
+              </div>
+              <p className={styles.pendingReason}>{item.reason}</p>
+              {pendingBlockedHint === null ? null : (
+                <p className={styles.pendingReason}>当前还不能发送：{pendingBlockedHint}</p>
+              )}
+              <details className={styles.pendingDetails}>
+                <summary>
+                  查看将发送的完整内容（{scenarioByteLength(item.request.text)} / {SCENARIO_MESSAGE_MAX_BYTES} 字节）
+                </summary>
+                <pre className={styles.pendingPreview} tabIndex={0} role="region" aria-label="保留请求将发送的完整内容">
+                  {item.request.text}
+                </pre>
+              </details>
+              <div className={styles.pendingActions}>
+                <Button
+                  size="small"
+                  theme="solid"
+                  type="primary"
+                  disabled={!canSend}
+                  onClick={() => sendPendingScenario(index)}
+                >
+                  发送保留的请求
+                </Button>
+                <Button
+                  size="small"
+                  theme="borderless"
+                  type="tertiary"
+                  onClick={() => discardPendingScenario(index)}
+                >
+                  丢弃
+                </Button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
       <div className={styles.composerArea}>
+        {instanceDetailScope === null ? null : (
+          <p className={styles.detailScopeHint} role="status">
+            <IconCommentStroked size="small" aria-hidden="true" className={styles.detailScopeIcon} />
+            {instanceDetailScope.snapshot === null ? (
+              <span>当前实例详情尚未核实成功，普通消息暂不附带实例上下文。</span>
+            ) : (
+              <span>
+                默认实例：
+                {instanceDetailScope.snapshot.name ?? instanceDetailScope.snapshot.id}
+                {instanceDetailScope.snapshot.nodeName !== undefined
+                  ? `（${instanceDetailScope.snapshot.nodeName}）`
+                  : ''}
+                · 普通消息仅在本轮附带该实例的标识与已知状态，不发送配置、路径或日志。
+              </span>
+            )}
+          </p>
+        )}
         {sendNotice !== null ? (
           <div className={styles.stopNotice} role="status">
             <IconInfoCircle size="small" aria-hidden="true" className={styles.stopNoticeIcon} />

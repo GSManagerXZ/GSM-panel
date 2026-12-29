@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Tag, Tooltip } from '@douyinfe/semi-ui';
-import { IconChevronDown, IconCopy, IconRefresh } from '@douyinfe/semi-icons';
+import { IconChevronDown, IconCommentStroked, IconCopy, IconRefresh } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../../../components/InlineNotice';
 import { ApiError } from '../../../../api/http';
 import { copyWithNotice } from '../../../../lib/clipboard';
 import { InfoHint } from '../InfoHint';
+import { ConsoleSelectionDialog, type ConsoleSelectionSnapshot } from '../ConsoleSelectionDialog';
 import {
   appendLogPage,
   createLogBuffer,
@@ -29,6 +30,9 @@ import styles from '../detail.module.css';
 export interface LogsPanelProps {
   instanceId: string;
   instanceName: string;
+  /** 归属节点：随选区快照交给助手时固定为当前实例所在节点 */
+  nodeId: string;
+  nodeName?: string;
   /**
    * 已核实的普通进程代次：活动代次（或退出快照里明确为 native 的原代次）必须绑定它，
    * 不允许先按 latest 读；没有核实代次时省略，由首次请求取最新一代。
@@ -107,7 +111,7 @@ function overlayTextOf(state: LogState): string | null {
  * 事实口径：只读、不伪装成可输入 PTY；有已核实代次就绑定它（不先读 latest），之后只按序号向前读；
  * stdout/stderr 按到达顺序合并显示，只当纯文本；401/403/404 立即停读，离开页面则取消在途请求。
  */
-export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: LogsPanelProps) {
+export function LogsPanel({ instanceId, instanceName, nodeId, nodeName, runId, live, onSettled }: LogsPanelProps) {
   const bufferRef = useRef<LogBuffer | null>(null);
   if (bufferRef.current === null) {
     bufferRef.current = createLogBuffer();
@@ -116,6 +120,7 @@ export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: 
   const runIdRef = useRef<string | undefined>(runId === '' ? undefined : runId);
   /** 已读到的最后序号；null 表示还没读过（首次请求不带 afterSeq） */
   const cursorRef = useRef<string | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLPreElement>(null);
   const liveRef = useRef(live);
   liveRef.current = live;
@@ -132,6 +137,53 @@ export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: 
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   /** 手动重试时递增：重建轮询循环，已绑定代次与游标保留在 ref 里 */
   const [nonce, setNonce] = useState(0);
+  /** 日志选区右上方「询问 AI」按钮（相对 .logStage）；只在 <pre> 内的有效选区出现 */
+  const [aiTrigger, setAiTrigger] = useState<{
+    text: string;
+    top: number;
+    right: number;
+    placement: 'above' | 'below';
+  } | null>(null);
+  /** 点击「询问 AI」时固定的选区快照；关闭后丢弃，重新选择会生成新快照 */
+  const [aiSnapshot, setAiSnapshot] = useState<ConsoleSelectionSnapshot | null>(null);
+
+  /**
+   * 读取当前 DOM 选区：必须非空且完全位于日志 <pre> 内；位置取所有行片段的最上边与最右边，
+   * 把按钮放在选区右上方。选区滚出日志可视区时返回 null，不悬空显示。
+   */
+  const readTextSelection = useCallback((): {
+    text: string;
+    top: number;
+    right: number;
+    placement: 'above' | 'below';
+  } | null => {
+    const pre = bodyRef.current;
+    const stage = stageRef.current;
+    const selection = window.getSelection();
+    if (pre === null || stage === null || selection === null || selection.rangeCount === 0 || selection.isCollapsed) {
+      return null;
+    }
+    const range = selection.getRangeAt(0);
+    if (!pre.contains(range.commonAncestorContainer)) return null;
+    const text = range.toString();
+    if (text === '') return null;
+    const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
+    if (rects.length === 0) return null;
+    const preRect = pre.getBoundingClientRect();
+    const minTop = Math.min(...rects.map((rect) => rect.top));
+    const maxBottom = Math.max(...rects.map((rect) => rect.bottom));
+    if (minTop >= preRect.bottom || maxBottom <= preRect.top) return null;
+    const stageRect = stage.getBoundingClientRect();
+    const top = Math.max(preRect.top, minTop) - stageRect.top;
+    const maxRight = Math.max(...rects.map((rect) => rect.right));
+    const right = Math.max(4, stageRect.right - Math.min(preRect.right, maxRight) + 2);
+    const above = top >= 40;
+    return { text, top: above ? top - 6 : Math.max(4, top + 2), right, placement: above ? 'above' : 'below' };
+  }, []);
+
+  const syncTextSelection = useCallback(() => {
+    setAiTrigger(readTextSelection());
+  }, [readTextSelection]);
 
   /**
    * 清空已显示与可复制的日志，并解除代次绑定：401/403/404 与重新定位时用。
@@ -143,7 +195,28 @@ export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: 
     runIdRef.current = undefined;
     cursorRef.current = null;
     settledRef.current = false;
+    setAiSnapshot(null);
+    setAiTrigger(null);
   }, []);
+
+  // 选区变化（拖选、键盘选择、点击别处或日志更新导致选区塌缩）时同步按钮；滚动时重新量位置
+  useEffect(() => {
+    const onSelectionChange = () => {
+      window.requestAnimationFrame(syncTextSelection);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    window.addEventListener('resize', onSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange);
+      window.removeEventListener('resize', onSelectionChange);
+    };
+  }, [syncTextSelection]);
+
+  // 换实例或换已绑定代次：丢弃旧选区与旧弹窗快照，绝不把上一代日志的选区发出去
+  useEffect(() => {
+    setAiSnapshot(null);
+    setAiTrigger(null);
+  }, [instanceId, runId]);
 
   // 标签页隐藏时停在这里：可见时才发请求，回到可见再继续读
   useEffect(() => {
@@ -409,7 +482,25 @@ export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: 
   // 已核实的代次在读第一页之前就显示出来，说明读的是哪一代
   const runIdText = snapshot.runId ?? (runId === '' ? undefined : runId);
 
+  /** 点击浮出的「询问 AI」：固定此刻的选区原文与该日志代次；打开弹窗本身不发请求 */
+  const openLogAiSelection = () => {
+    if (aiTrigger === null) return;
+    const boundRunId = runIdText === undefined || runIdText === '' ? undefined : runIdText;
+    setAiSnapshot({
+      text: aiTrigger.text,
+      source: 'processLog',
+      ...(boundRunId === undefined ? {} : { runId: boundRunId }),
+    });
+  };
+
+  /** 关闭弹窗或重新选择：丢弃已固定的快照，按当前选区重新决定是否显示入口按钮 */
+  const closeLogAiSelection = () => {
+    setAiSnapshot(null);
+    window.requestAnimationFrame(syncTextSelection);
+  };
+
   return (
+    <>
     <section className={styles.logView} aria-label="实例进程日志">
       <div className={styles.terminalBar}>
         <span className={styles.terminalPhaseWrap}>
@@ -496,7 +587,7 @@ export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: 
         </div>
       )}
 
-      <div className={styles.logStage}>
+      <div ref={stageRef} className={styles.logStage}>
         <pre
           ref={bodyRef}
           className={styles.logBody}
@@ -504,11 +595,34 @@ export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: 
           role="region"
           aria-label={`${instanceName} 的进程日志（只读）`}
           aria-busy={!snapshot.ready && snapshot.error === null}
-          onScroll={handleScroll}
+          onMouseUp={syncTextSelection}
+          onKeyUp={syncTextSelection}
+          onScroll={() => {
+            handleScroll();
+            window.requestAnimationFrame(syncTextSelection);
+          }}
         >
           {snapshot.text}
         </pre>
         {overlay === null ? null : <p className={styles.terminalOverlay}>{overlay}</p>}
+        {aiSnapshot === null && aiTrigger !== null ? (
+          <div
+            className={styles.aiSelectionAnchor}
+            data-placement={aiTrigger.placement}
+            style={{ top: aiTrigger.top, right: aiTrigger.right }}
+          >
+            <Button
+              size="small"
+              theme="solid"
+              type="primary"
+              icon={<IconCommentStroked size="small" aria-hidden="true" />}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={openLogAiSelection}
+            >
+              询问 AI
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {statusNotice === '' ? null : (
@@ -517,5 +631,16 @@ export function LogsPanel({ instanceId, instanceName, runId, live, onSettled }: 
         </p>
       )}
     </section>
+    <ConsoleSelectionDialog
+      visible={aiSnapshot !== null}
+      snapshot={aiSnapshot}
+      instanceId={instanceId}
+      instanceName={instanceName}
+      nodeId={nodeId}
+      nodeName={nodeName}
+      onClose={closeLogAiSelection}
+      onReselect={closeLogAiSelection}
+    />
+    </>
   );
 }

@@ -92,6 +92,8 @@ import {
   type PresetOverride,
 } from '../gameConfigs/model';
 import { useApiResource } from '../../../hooks/useApiResource';
+import { useInstanceDetailContext } from '../../../assistant/useInstanceDetailContext';
+import { instanceDetailSnapshot } from '../../../assistant/instanceContext';
 import { useInstanceOptions } from '../useInstanceOptions';
 import { instanceDirectoryDisplay } from '../directoryModel.ts';
 import { useSession } from '../../../auth/SessionProvider';
@@ -212,6 +214,46 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
     () => withPresetOverride(loaded, presetOverride),
     [loaded, presetOverride],
   );
+  /**
+   * AI 助手默认操作对象：只取当前详情页已授权读取成功、仍属于本路由实例的快照。
+   * 用原始字段作依赖，避免每次详情刷新（即使内容相同）都重复占用作用域。
+   * 权限撤销、切换实例、加载未成功时 instance 缺失或不匹配，快照为 null，绝不沿用上一实例。
+   */
+  const detailContextId = instance?.id;
+  const detailContextName = instance?.name;
+  const detailContextNodeId = instance?.nodeId;
+  const detailContextNodeName = instance?.nodeName;
+  const detailContextMode = instance?.mode;
+  const detailContextState = instance?.state;
+  const detailContextRunMode = instance?.runMode;
+  const detailContextRunId = instance?.runId;
+  const detailContext = useMemo(
+    () =>
+      detailContextId === undefined || detailContextId !== instanceId
+        ? null
+        : instanceDetailSnapshot({
+            id: detailContextId,
+            name: detailContextName,
+            nodeId: detailContextNodeId,
+            nodeName: detailContextNodeName,
+            mode: detailContextMode,
+            state: detailContextState,
+            runMode: detailContextRunMode,
+            runId: detailContextRunId,
+          }),
+    [
+      detailContextId,
+      detailContextName,
+      detailContextNodeId,
+      detailContextNodeName,
+      detailContextMode,
+      detailContextState,
+      detailContextRunMode,
+      detailContextRunId,
+      instanceId,
+    ],
+  );
+  useInstanceDetailContext(instanceId, detailContext);
   const backdropSpec = useMemo(() => resolveInstanceBackdrop(instance), [instance]);
   // 首次读取实例详情期间先占位，避免 MC/Steam 等自带背景的实例在结果到达前短暂闪现个人兜底背景
   const resolvingInitialBackdrop = detail.phase === 'loading' && loaded === undefined;
@@ -1226,6 +1268,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                   key={`${terminalIdentity.instanceId}:${terminalIdentity.runId}`}
                   instanceId={instance.id}
                   instanceName={instance.name}
+                  nodeId={instance.nodeId}
+                  nodeName={instance.nodeName}
                   state={instance.state}
                   runId={terminalIdentity.runId === '' ? undefined : terminalIdentity.runId}
                   runMode={terminalIdentity.runMode === '' ? undefined : terminalIdentity.runMode}
@@ -1240,6 +1284,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                   key={`${instance.id}:log:${consoleDecision.logRunId ?? 'latest'}`}
                   instanceId={instance.id}
                   instanceName={instance.name}
+                  nodeId={instance.nodeId}
+                  nodeName={instance.nodeName}
                   runId={consoleDecision.logRunId}
                   live={running || isStoppingState(instance.state)}
                   onSettled={reload}

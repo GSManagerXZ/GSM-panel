@@ -2478,3 +2478,18 @@ button.powerBtn:global(.semi-button):disabled {
 .mcDetail .dl dd {
   color: var(--mc-text-0);
 }
+
+/* 终端/日志选区右上方的「询问 AI」入口：跟随 xterm 选区层或 DOM 选区矩形定位 */
+.aiSelectionAnchor {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+}
+
+.aiSelectionAnchor[data-placement='above'] {
+  transform: translateY(-100%);
+}
+
+.aiSelectionAnchor :global(.semi-button) {
+  box-shadow: var(--semi-shadow-elevated);
+}

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Button, Empty, Radio, RadioGroup, Skeleton, Tag } from '@douyinfe/semi-ui';
-import { IconArrowLeft, IconArrowRight, IconRefresh, IconServer } from '@douyinfe/semi-icons';
+import { Button, Empty, Radio, RadioGroup, Skeleton, Tag, Tooltip } from '@douyinfe/semi-ui';
+import { IconArrowLeft, IconArrowRight, IconCommentStroked, IconRefresh, IconServer } from '@douyinfe/semi-icons';
 import { InlineNotice } from '../../components/InlineNotice';
 import { StatusDot } from '../../components/StatusDot';
 import type { NodeRecord } from '../../api/nodes';
@@ -49,6 +49,15 @@ export interface DeployStepNodeProps {
   onProbeSubmitted?: (operation: SteamOperation) => void;
   /** 提交前核对节点模式/目标上下文（仅新的探测提交） */
   onBeforeProbe?: () => Promise<{ ok: boolean; reason?: string }>;
+  /**
+   * 多节点：放在「下一步」左边的「交给 AI 部署」；明确目标节点缺失时禁用。
+   * 不经过环境就绪门槛，环境结论由页面交给助手复核。
+   */
+  aiHandoff?: {
+    onClick: () => void;
+    disabled: boolean;
+    reason?: string;
+  };
 }
 
 /**
@@ -87,6 +96,7 @@ export function DeployStepNode({
   onNotice,
   onProbeSubmitted,
   onBeforeProbe,
+  aiHandoff,
 }: DeployStepNodeProps) {
   const envView = environmentCheckView(catalog, catalogPhase, catalogError);
   const hint =
@@ -255,6 +265,24 @@ export function DeployStepNode({
         </Button>
         <div className={styles.stepFooterRight}>
           <span className={styles.stepFooterHint}>{hint}</span>
+          {aiHandoff === undefined ? null : (
+            <Tooltip
+              content={
+                aiHandoff.disabled
+                  ? (aiHandoff.reason ?? '当前暂不能交给 AI 部署')
+                  : '把所选游戏与目标节点交给 AI 助手：助手先复核环境与阻塞项，再按原确认与审批流程部署'
+              }
+              trigger="hover"
+            >
+              <Button
+                icon={<IconCommentStroked aria-hidden="true" />}
+                disabled={aiHandoff.disabled}
+                onClick={aiHandoff.onClick}
+              >
+                交给 AI 部署
+              </Button>
+            </Tooltip>
+          )}
           <Button
             type="primary"
             theme="solid"

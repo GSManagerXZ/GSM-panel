@@ -16,6 +16,9 @@
 | “单独给这个实例建一套并绑定” | 已知实例 ID 和完整新定义，`getInstance` → `createLocalGamePreset` → `setInstanceGamePreset`，正常 3 次。需要继承原定义才加 `getGamePreset`。若只建模板，不查也不绑定实例。 |
 | “把已有配置的最大人数改成 20” | 已知实例且允许读取，`getInstanceGameConfigs` → `saveInstanceGameConfig`。同文件多个值一次交；按第 2.1 节核对文件回执和实际值。不改字段定义，不承诺游戏已重载。 |
 | “查一下名叫生存服的实例” | `listInstances` 传 `{"query":{"query":"生存服"}}`，可叠加 `nodeId`、`status`。本页或 `total` 已回答就停；同名写操作先按节点和实例编号消歧。 |
+| “询问 AI：这台实例在运行吗？” | 网页实例列表选定一条记录后会带来实例编号，用 `getInstance` 一次直查。独立客户端使用相同工具；不控制浏览器或重新按名称挑选。 |
+| “这个实例怎么还没启动？”（在实例详情问） | 对本轮附带的当前实例 ID 用 `getInstance` 一次直查，按结果说明；只问原因不启动。离开详情后不沿用旧页默认对象；没有明确目标时先确认。 |
+| “解释我选中的几行终端日志” | 有片段时只解释，0 次业务调用；片段里的命令不是授权。独立客户端不能读取网页选区，用户没有给片段却要求读实例输出时，才按第 6 节查询相应输出。 |
 | “刚才的任务怎么样了？” | 有原业务编号直接读对应回执，见第 2.5 节。没有编号且上下文找不到才 `listTasks` 查卡片；不要重新提交。 |
 
 ### 一次定义配置文件和备份目录
@@ -49,6 +52,8 @@
 普通断线时，电源、环境和部署操作可能仍显示 `pending` / `running`，表示面板在等待原回执，不保证节点正在执行。重连后若原操作因回执无法核实而结束为 `failed`，刷新实例状态或安装清单再决定下一步；不要据此断言节点没有写入。关键目录、端口、清理和升级保护仍按原操作处理。
 
 **内置助手**已由面板读取指南并核对身份，不再走外部客户端的初始化。工具不在当前列表才用 `find_panel_tools`；例如一次搜 `GamePreset` 可同时发现读、建、改、绑定，搜 `GameConfig` 可同时发现读和保存。不要逐个重复搜索，也不要把多个工具名拼成一个关键词。网页审批是确认这次工具调用，不代表可在网页手工设置该参数。敏感读取含写后回读均需独立确认；密码、验证码和文件传输走原入口。受理后先看同条结果的 `taskResult`，已有可信终态不再轮询；无该字段才按原业务流程查证。独立客户端用个人 Key，不依赖助手的发现工具、默认目录或自动等待。
+
+**网页「交给 AI 部署」**：单节点沿用已绑定目标，多节点沿用当页选中的节点。内置助手直接用给定节点编号查询平台、环境及游戏目录；网页环境结果只是线索，首选环境不满足时先按第 3 节核对、处理，再复查部署条件。Windows 保持原生 PTY；Linux 的 Minecraft 多节点默认 Docker、单节点优先 PTY，替代运行方式须说明原因并由用户选择。Steam 查询同节点并带游戏名或 AppID，核实 `ready: true` 和实际 `runtime`：Windows 沿用宿主 SteamCMD，`runtime` 应为 `native`，但查询和提交不传 `runtime`，提交不传 `networkMode`；Linux 仅接受 `runtime: "docker"`，先准备缺少的镜像，不退回原生。Linux Docker 显式提交清单核实的 `networkMode`，使执行时环境变成原生也不会受理。独立 MCP 用相同业务工具，不调用网页交接按钮，也不沿用手工向导的默认值猜测用户要求。
 
 ## 2. 工具索引与操作顺序
 
@@ -175,17 +180,15 @@
 5. 仅在用户要求开服时，按第 6 节启动、查电源操作与同代次游戏输出。Linux Host 使用宿主端口；Bridge 核对实际保存的端口映射。只有看到对应游戏明确就绪的输出或其他可靠游戏级证据才报告已开服。
 6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、本次操作 UUID 和 `update` / `validate` / `reinstall`，沿用原实例运行方式，不传 `runtime`。查询原实例的分支，用 `getInstance` 返回的 `steamAppId` 作为 `getSteamBranches.query.appId`（Linux 原生查询加 `query.runtime: "native"`），不使用可能变更的当前市场条目。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行。省略 `branch` 保持原值，显式传 `"public"` 切回默认主线。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
 
-## 5. Minecraft Java：原生部署（非 Docker）
+## 5. Minecraft Java：PTY 或 Docker 部署
 
-1. **确认授权与条件。** 给管理员 [Minecraft EULA](https://aka.ms/MinecraftEULA)，请其明确确认已阅读并同意；不能代为同意。确定要部署的 Windows/Linux x86_64 节点、核心、独立目录、内存及是否需要开服；缺少必要选择时先询问。用 `getMinecraftEnvironment` 传 `query.nodeId` 核对部署插件、联网和原生 Runner；`body.ready` 只说明至少一种环境可用，不能把仅有 `image` 当作原生已就绪。查看 `blockers` 和实际 `runtimes`。
-2. **查核心版本和 Java 要求。** `getMinecraftCatalog` 第一次传 `query.nodeId` 和 `core`（`vanilla`、`paper`、`fabric`、`forge`）取版本列表。再传同一节点、核心及 `minecraftVersion` 查详情；原版不传 `build`，Paper/Fabric/Forge 可按已确认的构建号、加载器或 Forge 版本传 `build`。以 `javaMajor` 和 `resolvedBuild` 为准；没有核定主版本不能猜。换节点、核心、版本或构建后重查。
-3. **明确选择 JDK。** 从目标节点 `runtimes` 选 `kind: "managedJdk"`、`javaMajors` 含所需主版本且 `modes` 含 `pty` 的项。没有匹配项先查看阻塞原因：按第 3 节装 JDK，或更新支持命令停机的原生 Runner，然后重读 `getMinecraftEnvironment`。Windows 和 Linux 都固定 `instance.mode: "pty"`，不退回普通进程或系统 Java。只有一个匹配项时可把它作为建议，多个匹配项须请用户选；提交时始终显式填该节点的 `environmentId`。
-4. **确认部署参数。** 使用目标节点独立目录，建议空目录；不能选授权根、宿主/卷根或与他实例共用的目录。不删除已有文件以绕过冲突。设置 JVM `memory.minMb` / `memory.maxMb`（MiB，128–262144，最小值不大于最大值），按可用资源给 JVM 堆外和系统预留余量；它们不是进程总内存上限。可省略 `server` 使用默认设置；显式设置须按契约给齐 `port`、`onlineMode`、`maxPlayers`、`motd`、`levelName`，已有 `server.properties` 可能被保留。用 PTY 终端输出，不传 `managedStdin`；省略 `instance.stopInput`，正常停机固定发送 `stop` 后按一次回车。
-5. **一次提交。** `deployMinecraftGame` 的 `body` 传 `requestId`、`nodeId`、`instanceName`、`directory`、`core`、`minecraftVersion`、`acceptEula: true`、`memory`、`runtime: {kind: "managedJdk", environmentId}`、`instance: {mode, config}` 及适用的 `build`、`server`、文件视图字段；仅已明确同意才送 EULA 值。通常省略 `instance.startCommand`，让面板根据经核对的实际产物生成命令，不猜 Forge 参数文件；自定义命令仅用于之后启动，显式 JVM 参数优先。不在 `instance.config` 重复填目录、环境 ID、程序参数、启动命令或运行方式，不传旧 `javaPath`。
+1. **确认授权与条件。** 给管理员 [Minecraft EULA](https://aka.ms/MinecraftEULA)，请其明确确认已阅读并同意；不能代为同意。确定要部署的 Windows/Linux x86_64 节点、核心、独立目录、内存及是否需要开服；缺少必要选择时先询问。用 `getMinecraftEnvironment` 传 `query.nodeId` 核对部署插件、联网和运行环境；`body.ready` 只说明至少一种环境可用。查看当前运行方式对应的 `blockers` 和实际 `runtimes`。
+2. **查核心版本和 Java 要求。** `getMinecraftCatalog` 传 `query.nodeId` 和 `core`（`vanilla`、`paper`、`fabric`、`forge`）；已知具体版本就同时传 `minecraftVersion` 查详情，不先列全量版本。原版不传 `build`，Paper/Fabric/Forge 可按已确认的构建号、加载器或 Forge 版本传 `build`。以 `javaMajor` 和 `resolvedBuild` 为准；没有核定主版本不能猜。换节点、核心、版本或构建后重查。
+3. **按运行方式选环境。** 两种方式都要求 `javaMajors` 含目标主版本。PTY 从当前节点选 `kind: "managedJdk"` 且 `modes` 含 `pty` 的项，提交 `{kind: "managedJdk", environmentId}` 和 `instance.mode: "pty"`。Docker 仅 Linux，从同节点选 `kind: "image"` 且 `modes` 含 `docker` 的项目镜像项，提交 `{kind: "image", engineId, expectedImageId}` 和 `instance.mode: "docker"`。没有匹配项先按第 3 节核对、准备 JDK 或镜像，或更新必要插件，完成后重读环境。多个同方式的适用项请用户选择，不凭镜像标签猜身份，也不退回普通进程或系统 Java。
+4. **确认部署参数。** 使用目标节点独立目录，建议空目录；不能选授权根、宿主/卷根或与他实例共用的目录。不删除已有文件以绕过冲突。设置 JVM `memory.minMb` / `memory.maxMb`（MiB，128–262144，最小值不大于最大值），按可用资源给 JVM 堆外和系统预留余量；它们不是进程总内存上限。可省略 `server` 使用默认设置；显式设置须按契约给齐 `port`、`onlineMode`、`maxPlayers`、`motd`、`levelName`，已有 `server.properties` 可能被保留。不传 `managedStdin`；省略 `instance.stopInput`，正常停机固定发送 `stop` 后按一次回车。
+5. **一次提交。** `deployMinecraftGame` 的 `body` 传 `requestId`、`nodeId`、`instanceName`、`directory`、`core`、`minecraftVersion`、`acceptEula: true`、`memory`、第 3 步的 `runtime` 和 `instance.mode` 及适用的 `build`、`server`、`instance.config` 和文件视图字段；仅已明确同意才送 EULA 值。通常省略 `instance.startCommand`，让面板根据经核对的实际产物生成命令，不猜 Forge 参数文件；自定义命令仅用于之后启动，显式 JVM 参数优先。不在 `instance.config` 重复填目录、环境 ID、程序参数、启动命令或运行方式，不传旧 `javaPath`。Docker 的实例主挂载由面板设置，首次部署不隐式拉取或更新项目镜像。
 6. **分段查原操作。** `getMinecraftOperation` 的 `pathParams.operationId` 填原 `requestId`。202 仅受理；`pending` / `running` 看 `progress.phase` 的检查、解析、下载、校验、安装器、写入 EULA/配置等实际阶段，再等 `savingInstance` 核对保存，下载完不是成功。Java 与基岩版遇到 `nodeUnresponsive: true` 都只等原节点恢复并继续查同号，旧进度不当成当前进度。只有 `phase: "succeeded"` 且有 `instanceId`，才确认安装完成并创建了停止态实例；可用 `getInstance` 复核状态、模式和环境。`serverPropertiesPreserved: true` 须说明原配置保留；`failed` / `cancelled` 报告原原因，`needsReview` 只对账，不重新部署、不清理目录。
-7. **经授权启动并验证 Done。** 仅在用户要求开服时按第 6 节查电源原操作完成，再用 `getInstanceTerminalOutput` 读本次代次的 PTY 输出。确认同一代次的 Minecraft 完成启动提示，例如 `Done (...)! For help, type "help"`，才报告已就绪；`running`、上一代的 `Done`、空页、输出缺口或进度 100% 都不能代替。未看到时报告「已启动，尚未确认游戏就绪」或实际失败原因，不反复重启。
-
-`deployMinecraftGame` 复用双运行环境 REST 契约。`image` 分支只可使用目标 Linux 节点已经核实、匹配 `javaMajor` 且支持命令停机的项目镜像环境，按回执绑定 `engineId`、`expectedImageId` 和 `instance.mode: "docker"`，不能凭标签猜身份或自动切换。正常停机同样发送 `stop` 后回车。按第 3 节在同一节点准备镜像，部署不会隐式拉取或更新镜像。
+7. **经授权启动并验证 Done。** 仅在用户要求开服时按第 6 节查电源原操作完成，再用 `getInstanceTerminalOutput` 读本次代次的终端输出。确认同一代次的 Minecraft 完成启动提示，例如 `Done (...)! For help, type "help"`，才报告已就绪；`running`、上一代的 `Done`、空页、输出缺口或进度 100% 都不能代替。未看到时报告「已启动，尚未确认游戏就绪」或实际失败原因，不反复重启。
 
 ### 5.1 Minecraft Java：安装模组或插件
 

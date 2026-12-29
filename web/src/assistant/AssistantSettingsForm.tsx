@@ -28,6 +28,7 @@ export function AssistantSettingsForm() {
     saveSettings,
     cancelEditSettings,
     conversation,
+    pendingScenarios,
   } = useAssistant();
 
   const configured = settings?.configured === true;
@@ -68,6 +69,14 @@ export function AssistantSettingsForm() {
             密钥等秘密。密钥只保存在面板后端，保存后不再显示。
           </span>
         </p>
+
+        {pendingScenarios.length === 0 ? null : (
+          <InlineNotice
+            type="info"
+            title={`有 ${pendingScenarios.length} 条保留的场景请求尚未发送`}
+            description="保存或取消设置后，在对话输入框上方可以查看完整内容并手动发送；请求已保留，不会丢失，也不会自动重发。"
+          />
+        )}
 
         {configured && !hasApiKey ? (
           <InlineNotice

@@ -53,6 +53,27 @@ import {
   type SettingsFieldErrors,
 } from './model';
 import { AssistantDock } from './AssistantDock';
+import {
+  discardPendingAt,
+  enqueuePendingScenario,
+  measureScenarioMessage,
+  removePendingScenario,
+  scenarioByteLength,
+  scenarioBlock,
+  scenarioBlockNotice,
+  type PendingScenario,
+  type ScenarioInstanceRef,
+  type ScenarioRequest,
+  type ScenarioSendOutcome,
+} from './scenario';
+import {
+  activeInstanceDetailMessage,
+  closeInstanceDetailScope,
+  instanceDetailScopeView,
+  openInstanceDetailScope,
+  updateInstanceDetailScope,
+  type InstanceDetailScope,
+} from './instanceContext';
 
 const EMPTY_HISTORY_LIST: HistoryListState = {
   phase: 'idle',
@@ -105,12 +126,23 @@ export function AssistantProvider({
   const [messageDraft, setMessageDraft] = useState('');
   const [flowNotice, setFlowNotice] = useState<string | null>(null);
   const [sendNotice, setSendNotice] = useState<string | null>(null);
+  /** 场景入口未能立即发送的请求队列：手动发送或丢弃前一直保留，不自动重发 */
+  const [pendingScenarios, setPendingScenarios] = useState<PendingScenario[]>([]);
+  /** 实例详情页的默认上下文作用域；离开详情页或被后来者占用后失效 */
+  const [detailScope, setDetailScope] = useState<InstanceDetailScope | null>(null);
   const [history, setHistory] = useState<HistoryListState>(EMPTY_HISTORY_LIST);
   const [historyDetail, setHistoryDetail] = useState<HistoryDetailState>(EMPTY_HISTORY_DETAIL);
 
   const mountedRef = useRef(true);
   const settingsRef = useRef<AssistantSettingsView | null>(null);
+  const settingsPhaseRef = useRef<AssistantSettingsPhase>('idle');
   const conversationRef = useRef(conversation);
+  const pendingScenariosRef = useRef<PendingScenario[]>([]);
+  const detailScopeRef = useRef<InstanceDetailScope | null>(null);
+  const detailScopeTokenRef = useRef(0);
+  /** 正在作为初始消息派发的场景请求；用于重复点击去重与失败后放回保留队列 */
+  const scenarioInFlightRef = useRef<{ token: number; text: string } | null>(null);
+  const scenarioTicketRef = useRef(0);
   /** 对话代次：手动新建、设置保存成功或卸载时递增；迟到的旧响应按代次丢弃 */
   const generationRef = useRef(0);
   /** 同步防重入锁：请求在途时禁止再次派发消息、继续或交互动作 */
@@ -157,6 +189,21 @@ export function AssistantProvider({
     setConversation(next);
   }, []);
 
+  const commitPendingScenarios = useCallback((next: PendingScenario[]) => {
+    pendingScenariosRef.current = next;
+    setPendingScenarios(next);
+  }, []);
+
+  const commitDetailScope = useCallback((next: InstanceDetailScope | null) => {
+    detailScopeRef.current = next;
+    setDetailScope(next);
+  }, []);
+
+  const commitSettingsPhase = useCallback((phase: AssistantSettingsPhase) => {
+    settingsPhaseRef.current = phase;
+    setSettingsPhase(phase);
+  }, []);
+
   const applyConversationAction = useCallback(
     (action: ConversationAction): ConversationState => {
       const next = conversationReducer(conversationRef.current, action);
@@ -176,7 +223,7 @@ export function AssistantProvider({
   const loadSettings = useCallback(async () => {
     const ticket = settingsLoadRef.current + 1;
     settingsLoadRef.current = ticket;
-    setSettingsPhase('loading');
+    commitSettingsPhase('loading');
     setSettingsError(null);
     try {
       const raw = await assistantApi.getSettings();
@@ -187,14 +234,14 @@ export function AssistantProvider({
       setDraft(draftFromSettings(view));
       setFieldErrors({});
       setSaveError(null);
-      setSettingsPhase('ready');
+      commitSettingsPhase('ready');
       setViewMode(view.configured ? 'chat' : 'settings');
     } catch (error) {
       if (!mountedRef.current || settingsLoadRef.current !== ticket) return;
       setSettingsError(messageOf(error));
-      setSettingsPhase('error');
+      commitSettingsPhase('error');
     }
-  }, []);
+  }, [commitSettingsPhase]);
 
   useEffect(() => {
     if (open && settingsPhase === 'idle') {
@@ -574,6 +621,170 @@ export function AssistantProvider({
     applyConversationAction({ type: 'stop' });
   }, [applyConversationAction]);
 
+  /** 场景入口打开助手：不重置任何已有视图；正在编辑设置时不抢走未保存的配置草稿 */
+  const openAssistantForScenario = useCallback(() => {
+    setFullscreen(false);
+    setOpen(true);
+    setViewMode((previous) => (previous === 'settings' ? previous : 'chat'));
+  }, []);
+
+  /**
+   * 保留一条场景请求（忙、未配置、读取失败、待交互或上次未完成）：
+   * 同一正文只保留一条并更新原因；不覆盖聊天输入框草稿，也不自动重发。
+   */
+  const retainScenario = useCallback(
+    (request: ScenarioRequest, reason: string, message: string): ScenarioSendOutcome => {
+      openAssistantForScenario();
+      const existing = pendingScenariosRef.current;
+      const entry: PendingScenario = { request, reason: message };
+      commitPendingScenarios(enqueuePendingScenario(existing, entry));
+      return { status: 'retained', reason, message };
+    },
+    [commitPendingScenarios, openAssistantForScenario],
+  );
+
+  /**
+   * 场景请求的唯一发送路径：与普通聊天共用助手轮次驱动，但不读写 messageDraft。
+   * 场景消息原样发送（不叠加实例详情默认上下文）；发送前核对 UTF-8 字节上限，超限绝不截断。
+   */
+  const dispatchScenario = useCallback(
+    (request: ScenarioRequest): ScenarioSendOutcome => {
+      const text = request.text;
+      if (text.trim() === '') {
+        return { status: 'rejected', message: '没有可发送的内容。' };
+      }
+      const budget = measureScenarioMessage(text);
+      if (budget.exceeds) {
+        return {
+          status: 'rejected',
+          message: `这条消息共 ${budget.bytes} 字节，超过单条消息 ${budget.limit} 字节上限 ${budget.overBy} 字节；没有发送，也没有截断。请缩短内容后重试。`,
+        };
+      }
+      if (inFlightRef.current && scenarioInFlightRef.current?.text === text) {
+        // 同一场景请求的首次发送仍在进行：重复点击按已发送处理，不再次入队或派发
+        return { status: 'sent' };
+      }
+      const current = conversationRef.current;
+      const view = settingsRef.current;
+      const block = scenarioBlock({
+        inFlight: inFlightRef.current,
+        settingsPhase: settingsPhaseRef.current,
+        configured: view?.configured === true,
+        mcpReady: view?.mcpReady === true,
+        conversation: current,
+      });
+      if (block !== null) {
+        const notice = scenarioBlockNotice(block);
+        return retainScenario(request, notice.reason, notice.message);
+      }
+      const next = conversationReducer(current, { type: 'message', text });
+      if (next === current) {
+        return retainScenario(
+          request,
+          'busy',
+          '助手暂时无法受理新消息；请求已保留，没有发送。请在助手里核对当前状态后手动发送。',
+        );
+      }
+      const requestBody = buildMessageRequest(current.conversationId, text, current.stopped);
+      const generationBefore = generationRef.current;
+      const entriesBefore = current.entries.length;
+      const ticket = scenarioTicketRef.current + 1;
+      scenarioTicketRef.current = ticket;
+      conversationRef.current = next;
+      setConversation(next);
+      setFlowNotice(null);
+      setSendNotice(null);
+      openAssistantForScenario();
+      commitPendingScenarios(removePendingScenario(pendingScenariosRef.current, text));
+      scenarioInFlightRef.current = { token: ticket, text };
+      void runTurn(requestBody, {
+        recover: (error) => {
+          // 服务端说上一条请求未退出：回滚到派发前状态，请求进入保留队列，等用户手动再发
+          if (!isAssistantBusyConflict(error)) return false;
+          if (generationRef.current !== generationBefore) return true;
+          commitConversation(current);
+          retainScenario(
+            request,
+            'busy',
+            '上一条处理还没有结束，这条消息没有被受理，已保留；没有自动重发，请稍后手动发送。',
+          );
+          return true;
+        },
+      }).then(() => {
+        if (scenarioInFlightRef.current?.token === ticket) scenarioInFlightRef.current = null;
+        if (!mountedRef.current || generationRef.current !== generationBefore) return;
+        const after = conversationRef.current;
+        // 仅首个请求就失败（只新增了这条用户消息、没有任何助手回复）时把请求放回保留队列
+        if (after.error !== null && after.entries.length === entriesBefore + 1) {
+          retainScenario(
+            request,
+            'error',
+            '上次发送未完成，网络结果未明（助手可能已收到，也可能没有）；请求已保留，没有自动重发，请核对后再手动发送。',
+          );
+        }
+      });
+      return { status: 'sent' };
+    },
+    [commitConversation, commitPendingScenarios, openAssistantForScenario, retainScenario, runTurn],
+  );
+
+  const sendScenarioRequest = useCallback(
+    (request: ScenarioRequest): ScenarioSendOutcome => dispatchScenario(request),
+    [dispatchScenario],
+  );
+
+  const sendPendingScenario = useCallback(
+    (index: number): ScenarioSendOutcome => {
+      const pending = pendingScenariosRef.current[index];
+      if (pending === undefined) {
+        return { status: 'rejected', message: '没有这条保留的请求。' };
+      }
+      return dispatchScenario(pending.request);
+    },
+    [dispatchScenario],
+  );
+
+  const discardPendingScenario = useCallback(
+    (index: number) => {
+      const list = pendingScenariosRef.current;
+      const next = discardPendingAt(list, index);
+      if (next !== list) commitPendingScenarios(next);
+    },
+    [commitPendingScenarios],
+  );
+
+  // -------------------------------------------------------------------------
+  // 实例详情页默认上下文：作用域令牌由 Provider 持有，被抢占或离开后旧令牌失效
+  // -------------------------------------------------------------------------
+
+  const openDetailScope = useCallback(
+    (instanceId: string): number => {
+      detailScopeTokenRef.current += 1;
+      const token = detailScopeTokenRef.current;
+      commitDetailScope(openInstanceDetailScope(detailScopeRef.current, token, instanceId));
+      return token;
+    },
+    [commitDetailScope],
+  );
+
+  const updateDetailScope = useCallback(
+    (token: number, snapshot: ScenarioInstanceRef | null) => {
+      const current = detailScopeRef.current;
+      const next = updateInstanceDetailScope(current, token, snapshot);
+      if (next !== current) commitDetailScope(next);
+    },
+    [commitDetailScope],
+  );
+
+  const closeDetailScope = useCallback(
+    (token: number) => {
+      const current = detailScopeRef.current;
+      const next = closeInstanceDetailScope(current, token);
+      if (next !== current) commitDetailScope(next);
+    },
+    [commitDetailScope],
+  );
+
   const sendMessage = useCallback(() => {
     if (inFlightRef.current) return;
     const view = settingsRef.current;
@@ -582,8 +793,23 @@ export function AssistantProvider({
     if (!canSendMessage(current, view.mcpReady)) return;
     if (messageDraft.trim() === '') return;
     const draft = messageDraft;
+    // 普通聊天：仅当当前仍占用已核实的实例详情作用域时，把该实例作为本轮默认目标附带；
+    // 离开详情页、权限撤销、加载未成功或作用域已被抢占时 withDetail 为 null，发送原文。
+    const withDetail = activeInstanceDetailMessage(detailScopeRef.current, draft);
+    const outbound = withDetail ?? messageDraft;
+    const budget = measureScenarioMessage(outbound);
+    if (budget.exceeds) {
+      // 超出服务端单条消息上限：不发送、不截断，保留输入框原文并说明超出量
+      const overhead = withDetail === null ? 0 : scenarioByteLength(withDetail) - scenarioByteLength(draft.trim());
+      setSendNotice(
+        withDetail === null
+          ? `这条消息共 ${budget.bytes} 字节，超过单条消息 ${budget.limit} 字节上限 ${budget.overBy} 字节。没有发送，也没有截断；请缩短输入后重试。`
+          : `这条消息连同实例详情上下文共 ${budget.bytes} 字节（其中实例上下文约 ${overhead} 字节），超过单条消息 ${budget.limit} 字节上限 ${budget.overBy} 字节。没有发送，也没有截断；请缩短输入后重试。`,
+      );
+      return;
+    }
     // 手动停止后（stopped 仍为真）的首条新消息在原对话内提交 abandonPending；新对话与普通消息不携带
-    const request = buildMessageRequest(current.conversationId, messageDraft, current.stopped);
+    const request = buildMessageRequest(current.conversationId, outbound, current.stopped);
     const next = conversationReducer(current, { type: 'message', text: messageDraft });
     if (next === current) return;
     conversationRef.current = next;
@@ -643,6 +869,7 @@ export function AssistantProvider({
   const canReset = canResetConversation(conversation);
   const canStop = canStopConversation(conversation);
   const interactionLocked = isInteractionLocked(conversation);
+  const instanceDetailScope = useMemo(() => instanceDetailScopeView(detailScope), [detailScope]);
 
   const value = useMemo<AssistantContextValue>(
     () => ({
@@ -696,6 +923,14 @@ export function AssistantProvider({
       reloadHistoryDetail,
       deleteHistoryItem,
       openInstanceLink,
+      sendScenarioRequest,
+      sendPendingScenario,
+      discardPendingScenario,
+      pendingScenarios,
+      instanceDetailScope,
+      openInstanceDetailScope: openDetailScope,
+      updateInstanceDetailScope: updateDetailScope,
+      closeInstanceDetailScope: closeDetailScope,
     }),
     [
       open,
@@ -743,13 +978,22 @@ export function AssistantProvider({
       reloadHistoryDetail,
       deleteHistoryItem,
       openInstanceLink,
+      sendScenarioRequest,
+      sendPendingScenario,
+      discardPendingScenario,
+      pendingScenarios,
+      instanceDetailScope,
+      openDetailScope,
+      updateDetailScope,
+      closeDetailScope,
     ],
   );
 
   return (
     <AssistantContext.Provider value={value}>
       {children}
-      {dockVisible ? <AssistantDock skipFocusOnCloseRef={skipDockFocusRef} /> : null}
+      {/* 面板始终可被场景入口打开；关闭右下角常驻入口只隐藏按钮，不卸载面板 */}
+      <AssistantDock skipFocusOnCloseRef={skipDockFocusRef} showFab={dockVisible} />
     </AssistantContext.Provider>
   );
 }

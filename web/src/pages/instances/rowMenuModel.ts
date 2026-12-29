@@ -4,7 +4,7 @@
  * 不依赖 React、不发请求，便于用 `node --test` 直接覆盖。
  */
 
-export type RowMenuAction = 'edit' | 'clone' | 'assign' | 'delete';
+export type RowMenuAction = 'ask' | 'edit' | 'clone' | 'assign' | 'delete';
 
 export interface RowMenuItem {
   action: RowMenuAction;
@@ -18,12 +18,17 @@ export interface RowMenuItem {
  * 行内管理菜单的可用性：
  * - 离线与删除中禁用克隆（读不到能力、不能在删除流程中再派生实例）；
  * - 删除中禁用再次删除；其余入口保持可用，错误由各弹窗按后端回执说明；
- * - 普通用户完全不返回管理项（调用方不渲染菜单与「更多」按钮）。
+ * - 「询问 AI」对有权限看到该实例的两种角色都可用，且不依赖节点在线、删除中等等待状态；
+ * - 普通用户只返回「询问 AI」，不返回任何管理项。
  */
 export function rowMenuItems(instance: {
   status?: string;
   deleting?: boolean;
-}): RowMenuItem[] {
+}, role: 'admin' | 'user' = 'admin'): RowMenuItem[] {
+  const ask: RowMenuItem = { action: 'ask', label: '询问 AI', disabled: false, reason: '' };
+  if (role !== 'admin') {
+    return [ask];
+  }
   const status = (instance.status ?? '').trim().toLowerCase();
   const deleting = status === 'deleting' || instance.deleting === true;
   const offline = status === 'nodeoffline';
@@ -33,6 +38,7 @@ export function rowMenuItems(instance: {
       ? '节点离线，不能读取目录能力或派发克隆。'
       : '';
   return [
+    ask,
     { action: 'edit', label: '编辑', disabled: false, reason: '' },
     { action: 'clone', label: '克隆', disabled: cloneReason !== '', reason: cloneReason },
     { action: 'assign', label: '分配', disabled: false, reason: '' },
