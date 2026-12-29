@@ -24,6 +24,7 @@ import { copyWithNotice } from '../lib/clipboard';
 import { formatChinaTime, messageOf } from '../lib/format';
 import type { PanelRoute } from '../routes';
 import { roleLabel } from '../status/labels';
+import { PageBackgroundCard } from './profile/PageBackgroundCard';
 import styles from './page.module.css';
 
 const KEY_NAME_MAX = 64;
@@ -255,7 +256,7 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
             {roleLabel(user.role)}
           </Tag>
         }
-        description="账号信息、AI 助手入口、API Key 与对接入口。"
+        description="账号信息、页面背景、AI 助手入口、API Key 与对接入口。"
         help="明文密钥仅在签发成功时显示一次。"
       />
 
@@ -344,6 +345,8 @@ export function ProfilePage({ onNavigate }: ProfilePageProps) {
           </div>
         </Card>
       </div>
+
+      <PageBackgroundCard />
 
       <Card className={styles.card} title="AI 助手">
         <div className={styles.assistantSettingRow}>

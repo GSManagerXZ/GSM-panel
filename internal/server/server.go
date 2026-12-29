@@ -339,7 +339,7 @@ func setSessionCookieValue(c *gin.Context, token string, maxAge int, secure bool
 }
 
 func (s *Server) sessionPayload(c *gin.Context, user store.User) (api.SessionResponse, bool) {
-	visible, err := s.Store.AssistantDockVisible(c.Request.Context(), user.ID)
+	prefs, err := s.Store.UserPreferences(c.Request.Context(), user.ID)
 	if err != nil {
 		if s.Logger != nil {
 			s.Logger.Error("读取个人偏好失败", "userID", user.ID, "error", err)
@@ -350,7 +350,8 @@ func (s *Server) sessionPayload(c *gin.Context, user store.User) (api.SessionRes
 	return api.SessionResponse{
 		Username:             user.Username,
 		Role:                 api.SessionResponseRole(user.Role),
-		AssistantDockVisible: visible,
+		AssistantDockVisible: prefs.AssistantDockVisible,
+		PageBackgroundUrl:    prefs.PageBackgroundURL,
 	}, true
 }
 

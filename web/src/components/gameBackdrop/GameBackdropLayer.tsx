@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useClaimPageBackdrop } from '../userBackground/UserBackgroundContext';
 import { SteamWallBackdrop } from './SteamWallBackdrop';
 import type { GameBackdropSpec } from './model';
 import styles from './GameBackdropLayer.module.css';
@@ -223,6 +224,8 @@ export function GameBackdropLayer({ spec }: GameBackdropLayerProps) {
     spec,
   });
   const [exiting, setExiting] = useState<{ key: string; spec: GameBackdropSpec } | null>(null);
+  const ownsPageBackdrop = spec.kind !== 'none' || active.spec.kind !== 'none' || exiting !== null;
+  useClaimPageBackdrop(ownsPageBackdrop);
 
   useEffect(() => {
     if (nextKey === active.key) {

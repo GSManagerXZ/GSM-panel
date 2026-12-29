@@ -5,6 +5,10 @@ import { ToastNotice } from '../../../components/ToastNotice';
 import { GameBackdropLayer } from '../../../components/gameBackdrop/GameBackdropLayer';
 import { resolveInstanceBackdrop } from '../../../components/gameBackdrop/model';
 import {
+  useClaimPageBackdrop,
+  useUserBackground,
+} from '../../../components/userBackground/UserBackgroundContext';
+import {
   MinecraftThemeProvider,
   joinClassNames,
 } from '../../../components/minecraftTheme/MinecraftThemeContext';
@@ -209,6 +213,10 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
     [loaded, presetOverride],
   );
   const backdropSpec = useMemo(() => resolveInstanceBackdrop(instance), [instance]);
+  // 首次读取实例详情期间先占位，避免 MC/Steam 等自带背景的实例在结果到达前短暂闪现个人兜底背景
+  const resolvingInitialBackdrop = detail.phase === 'loading' && loaded === undefined;
+  useClaimPageBackdrop(resolvingInitialBackdrop);
+  const { active: userBackdropActive } = useUserBackground();
   // 仅管理员读取节点目录选项：把授权根内的旧实例宿主路径呈现为 / 路径；普通用户不请求该接口。
   const directoryOptions = useInstanceOptions(isAdmin && loaded !== undefined ? loaded.nodeId : '');
   const directoryDisplay = useMemo(
@@ -756,7 +764,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
       <div
         className={joinClassNames(
           styles.page,
-          backdropSpec.kind !== 'none' && styles.pageWithBackdrop,
+          (backdropSpec.kind !== 'none' || userBackdropActive) && styles.pageWithBackdrop,
           isMinecraft && mcStyles.mcDetailScope,
           isMinecraft && styles.mcDetail,
         )}

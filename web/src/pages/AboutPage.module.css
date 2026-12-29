@@ -263,3 +263,9 @@
     transform: none;
   }
 }
+
+:global([data-user-backdrop='true']) .linkCard {
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}

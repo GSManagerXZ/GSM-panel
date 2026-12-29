@@ -17,6 +17,7 @@ interface SessionContextValue {
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<string | null>;
   setAssistantDockVisible: (visible: boolean) => Promise<boolean>;
+  setPageBackgroundUrl: (url: string) => Promise<string>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -101,9 +102,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return saved.visible;
   }, []);
 
+  const setPageBackgroundUrl = useCallback(async (url: string) => {
+    const saved = await adminApi.setPageBackground(url);
+    if (typeof saved?.url !== 'string') {
+      throw new Error('面板响应缺少页面背景地址，未确认保存结果；请刷新页面核对');
+    }
+    setState((previous) => {
+      if (previous.phase !== 'authenticated' || previous.user === undefined) return previous;
+      return { ...previous, user: { ...previous.user, pageBackgroundUrl: saved.url } };
+    });
+    return saved.url;
+  }, []);
+
   const value = useMemo<SessionContextValue>(
-    () => ({ state, login, logout, setAssistantDockVisible }),
-    [state, login, logout, setAssistantDockVisible],
+    () => ({ state, login, logout, setAssistantDockVisible, setPageBackgroundUrl }),
+    [state, login, logout, setAssistantDockVisible, setPageBackgroundUrl],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

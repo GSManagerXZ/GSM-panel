@@ -164,6 +164,9 @@ CREATE TABLE IF NOT EXISTS user_login_state (
 	if err := migrateMinecraftSaveOverrides(tx); err != nil {
 		return fmt.Errorf("迁移 Minecraft 备份覆盖表失败：%w", err)
 	}
+	if err := migrateUserPreferences(tx); err != nil {
+		return fmt.Errorf("迁移个人偏好表失败：%w", err)
+	}
 	if _, err := tx.Exec("DELETE FROM schema_version WHERE rowid NOT IN (SELECT MIN(rowid) FROM schema_version)"); err != nil {
 		return fmt.Errorf("清理重复的 SQLite 迁移标记失败：%w", err)
 	}

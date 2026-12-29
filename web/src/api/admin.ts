@@ -34,6 +34,10 @@ export interface AssistantDockVisibility {
   visible: boolean;
 }
 
+export interface PageBackgroundPreference {
+  url: string;
+}
+
 /** 仅签发响应包含明文密钥，列表接口永远不返回 */
 export interface CreatedAPIKey {
   id: string;
@@ -140,6 +144,12 @@ export const adminApi = {
     requestJson<AssistantDockVisibility>('/api/v1/me/assistant-dock', {
       method: 'PUT',
       body: JSON.stringify({ visible }),
+    }),
+
+  setPageBackground: (url: string) =>
+    requestJson<PageBackgroundPreference>('/api/v1/me/page-background', {
+      method: 'PUT',
+      body: JSON.stringify({ url }),
     }),
 
   createKey: (name: string) =>

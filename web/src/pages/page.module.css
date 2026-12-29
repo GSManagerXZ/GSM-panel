@@ -1200,3 +1200,25 @@
     min-width: 48px;
   }
 }
+
+/* 当当前账号启用了兜底页面背景时，通用卡片与面板表面转为轻度磨砂通透质感，保证文字清晰同时透出背景 */
+:global([data-user-backdrop='true']) .card,
+:global([data-user-backdrop='true']) .surfaceCard,
+:global([data-user-backdrop='true']) .kpiCard,
+:global([data-user-backdrop='true']) .filterPanel,
+:global([data-user-backdrop='true']) .exportBar,
+:global([data-user-backdrop='true']) .tableCard,
+:global([data-user-backdrop='true']) .tableStandalone,
+:global([data-user-backdrop='true']) .quickCard,
+:global([data-user-backdrop='true']) .details,
+:global([data-user-backdrop='true']) .skeletonBox {
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+:global([data-user-backdrop='true']) .tableCardHeader,
+:global([data-user-backdrop='true']) .tableCardFooter,
+:global([data-user-backdrop='true']) .table {
+  background-color: transparent;
+}

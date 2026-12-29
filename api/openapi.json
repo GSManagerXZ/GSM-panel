@@ -1009,6 +1009,27 @@
         }
       }
     },
+    "/api/v1/me/page-background": {
+      "put": {
+        "operationId": "setPageBackground", "summary": "设置个人中心的页面背景图片地址",
+        "description": "仅同源的登录浏览器会话。仅作用于当前账号，用于面板中本身没有专属背景的页面。接受 http 或 https 图片地址（不含内嵌凭据、空白或控制字符），空字符串表示恢复默认背景。回执不明时读取 GET /api/v1/auth/session 的 pageBackgroundUrl 核对，不自动重发。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PageBackgroundPreference" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存的页面背景图片地址",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PageBackgroundPreference" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/audit/export": {
       "get": {
         "operationId": "exportAudit", "summary": "超级管理导出当前筛选结果",
@@ -1477,6 +1498,7 @@
       "AssistantSettingsInput":{"type":"object","additionalProperties":false,"required":["protocol","requestUrl","model"],"properties":{"protocol":{"type":"string","enum":["openai","anthropic"],"description":"OpenAI Chat Completions 或 Anthropic Messages。"},"requestUrl":{"type":"string","description":"公网 HTTPS 模型服务完整请求地址；不跟随重定向。"},"model":{"type":"string","description":"上游支持工具调用的模型名称。"},"apiKey":{"type":"string","writeOnly":true,"description":"模型服务密钥。已有配置未换协议、地址时省略或留空以保留。"}}},
       "AssistantSettingsView":{"type":"object","required":["configured","hasApiKey","mcpReady"],"properties":{"configured":{"type":"boolean","description":"本人已保存配置。"},"protocol":{"type":"string","description":"已选的模型协议。"},"requestUrl":{"type":"string","description":"本人保存的完整模型请求地址。"},"model":{"type":"string","description":"已选的模型名称。"},"hasApiKey":{"type":"boolean","description":"模型密钥已保存且可用于助手。"},"mcpReady":{"type":"boolean","description":"助手专用的内部 MCP Key 有效。"}}},
       "AssistantDockVisibility":{"type":"object","additionalProperties":false,"required":["visible"],"properties":{"visible":{"type":"boolean","description":"是否在右下角显示常驻 AI 助手入口；默认 true。"}}},
+      "PageBackgroundPreference":{"type":"object","additionalProperties":false,"required":["url"],"properties":{"url":{"type":"string","maxLength":2048,"description":"无专属背景页面的背景图片地址（http 或 https）；为空字符串时恢复默认背景。"}}},
       "AssistantTurnInput":{"type":"object","additionalProperties":false,"properties":{"conversationId":{"type":"string","description":"原对话编号；发送新对话首条消息时省略。"},"message":{"type":"string","description":"给助手的文本消息，不含凭据。"},"abandonPending":{"type":"boolean","description":"手动停止后随原对话的新消息传 true，结束上轮助手的续步、未提交交互与跟踪，不撤回已提交任务。不可与继续处理或回答交互同时使用。"},"continue":{"type":"boolean","description":"响应要求继续处理时传 true。"},"interactionId":{"type":"string","description":"原交互编号，只能回答一次。"},"action":{"type":"string","enum":["submit","skip","approve","deny"],"description":"提交或跳过普通交互；批准或拒绝风险项。"},"value":{"type":"string","description":"文本输入组件提交的非敏感值。"},"selected":{"type":"array","items":{"type":"string"},"description":"选择组件提交的原选项值，允许多选时传多项。"}}},
       "AssistantOption":{"type":"object","required":["value","label"],"properties":{"value":{"type":"string","description":"提交时使用的选项值。"},"label":{"type":"string","description":"供用户识别的选项名称。"}}},
       "AssistantInteraction":{"type":"object","required":["id","kind","prompt"],"properties":{"id":{"type":"string","description":"不可跨会话使用的交互编号。"},"kind":{"type":"string","enum":["input","select","risk"],"description":"输入、选择或风险确认。"},"prompt":{"type":"string","description":"用户要回答的问题或确认提醒。"},"options":{"type":"array","items":{"$ref":"#/components/schemas/AssistantOption"},"description":"仅选择组件提供。"},"multiple":{"type":"boolean","description":"为 true 允许多选。"},"target":{"type":"string","description":"风险操作所针对的面板或由面板核实的实例及节点。"},"operation":{"type":"string","description":"计划提交的工具动作。"},"consequence":{"type":"string","description":"批准后的实际影响。"},"details":{"type":"string","description":"以纯文本展示的原请求参数和已核实的预览。"}}},
@@ -1562,11 +1584,12 @@
       },
       "SessionResponse": {
         "type": "object",
-        "required": ["username", "role", "assistantDockVisible"],
+        "required": ["username", "role", "assistantDockVisible", "pageBackgroundUrl"],
         "properties": {
           "username": { "type": "string", "description": "当前登录账号的用户名。" },
           "role": { "type": "string", "enum": ["admin", "user"], "description": "账号的角色：admin 为超级管理，user 为普通用户。" },
-          "assistantDockVisible": { "type": "boolean", "description": "是否在右下角显示常驻 AI 助手入口，默认开启。" }
+          "assistantDockVisible": { "type": "boolean", "description": "是否在右下角显示常驻 AI 助手入口，默认开启。" },
+          "pageBackgroundUrl": { "type": "string", "description": "当前账号用于无专属背景页面的自定义背景图片地址；为空字符串时使用默认背景。" }
         },
         "additionalProperties": false
       },

@@ -77,6 +77,8 @@ export interface SessionUser {
   role: string;
   /** 个人中心控制右下角常驻 AI 助手入口，默认开启 */
   assistantDockVisible: boolean;
+  /** 个人中心设置的无专属背景页面背景图片 URL；空字符串表示使用默认背景 */
+  pageBackgroundUrl?: string;
 }
 
 /** 宿主提供给 Remote 的共享模块实例，用于核对单例是否真正复用 */

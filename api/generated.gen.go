@@ -7845,6 +7845,12 @@ type NodeUploadTicket struct {
 // NodeUploadTicketTransport proxy 仅使用原面板会话，direct 不带浏览器凭据。旧服务缺省为 direct。
 type NodeUploadTicketTransport string
 
+// PageBackgroundPreference defines model for PageBackgroundPreference.
+type PageBackgroundPreference struct {
+	// Url 无专属背景页面的背景图片地址（http 或 https）；为空字符串时恢复默认背景。
+	Url string `json:"url"`
+}
+
 // PanelLogEntry defines model for PanelLogEntry.
 type PanelLogEntry struct {
 	// Date 北京时间日期，格式 YYYY-MM-DD。
@@ -8195,6 +8201,9 @@ type SaveTunnelTargetInput struct {
 type SessionResponse struct {
 	// AssistantDockVisible 是否在右下角显示常驻 AI 助手入口，默认开启。
 	AssistantDockVisible bool `json:"assistantDockVisible"`
+
+	// PageBackgroundUrl 当前账号用于无专属背景页面的自定义背景图片地址；为空字符串时使用默认背景。
+	PageBackgroundUrl string `json:"pageBackgroundUrl"`
 
 	// Role 账号的角色：admin 为超级管理，user 为普通用户。
 	Role SessionResponseRole `json:"role"`
@@ -9949,6 +9958,9 @@ type CreateAPIKeyJSONRequestBody = APIKeyRequest
 // SetAssistantDockVisibilityJSONRequestBody defines body for SetAssistantDockVisibility for application/json ContentType.
 type SetAssistantDockVisibilityJSONRequestBody = AssistantDockVisibility
 
+// SetPageBackgroundJSONRequestBody defines body for SetPageBackground for application/json ContentType.
+type SetPageBackgroundJSONRequestBody = PageBackgroundPreference
+
 // AddNodeJSONRequestBody defines body for AddNode for application/json ContentType.
 type AddNodeJSONRequestBody = NodeRegistration
 
@@ -10791,6 +10803,9 @@ type ServerInterface interface {
 	// GetMyAudit 读取当前会话用户的一条操作审计详情
 	// (GET /api/v1/me/audit/{auditID})
 	GetMyAudit(c *gin.Context, auditID int64)
+	// SetPageBackground 设置个人中心的页面背景图片地址
+	// (PUT /api/v1/me/page-background)
+	SetPageBackground(c *gin.Context)
 	// ListNodes 读取节点名册
 	// (GET /api/v1/nodes)
 	ListNodes(c *gin.Context)
@@ -14455,6 +14470,19 @@ func (siw *ServerInterfaceWrapper) GetMyAudit(c *gin.Context) {
 	siw.Handler.GetMyAudit(c, auditID)
 }
 
+// SetPageBackground operation middleware
+func (siw *ServerInterfaceWrapper) SetPageBackground(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetPageBackground(c)
+}
+
 // ListNodes operation middleware
 func (siw *ServerInterfaceWrapper) ListNodes(c *gin.Context) {
 
@@ -16804,6 +16832,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/me/audit", wrapper.ListMyAudit)
 	router.GET(options.BaseURL+"/api/v1/me/audit/:auditID", wrapper.GetMyAudit)
 	router.PUT(options.BaseURL+"/api/v1/me/assistant-dock", wrapper.SetAssistantDockVisibility)
+	router.PUT(options.BaseURL+"/api/v1/me/page-background", wrapper.SetPageBackground)
 	router.GET(options.BaseURL+"/api/v1/audit/export", wrapper.ExportAudit)
 	router.GET(options.BaseURL+"/api/v1/logs", wrapper.ListPanelLogs)
 	router.GET(options.BaseURL+"/api/v1/logs/:date", wrapper.DownloadPanelLog)

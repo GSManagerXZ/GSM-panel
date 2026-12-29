@@ -8,6 +8,7 @@ import { NodeModeProvider } from './state/nodeMode/NodeModeProvider';
 import { OnboardingProvider } from './onboarding/OnboardingProvider';
 import { InitialSetupWizard } from './onboarding/InitialSetupWizard';
 import { ThemeProvider } from './theme/ThemeProvider';
+import { UserBackgroundProvider } from './components/userBackground/UserBackgroundContext';
 import { DocsGuideProvider } from './components/docsGuide/DocsGuideProvider';
 import { TopLoadingBar } from './components/TopLoadingBar';
 import { AppShell } from './layout/AppShell';
@@ -286,27 +287,29 @@ function SessionGate() {
           >
             <NodeModeProvider role={user.role}>
               <OnboardingProvider role={user.role} onNavigate={handleNavigate}>
-                <AppShell
-                  route={location.route}
-                  transitionKey={transitionKey}
-                  title={title}
-                  role={user.role}
-                  onNavigate={handleNavigate}
-                >
-                  {renderPanelPage(location, user.role, {
-                    onOpenInstance: handleOpenInstance,
-                    onOpenNode: handleOpenNode,
-                    onOpenEnvironment: handleOpenEnvironment,
-                    onSelectNode: handleSelectNode,
-                    onInstanceDeleted: (name) => {
-                      setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
-                      navigate({ route: 'instances' });
-                    },
-                    onNavigate: handleNavigate,
-                    instanceNotice,
-                    onInstanceNoticeHandled: () => setInstanceNotice(null),
-                  })}
-                </AppShell>
+                <UserBackgroundProvider url={user.pageBackgroundUrl ?? ''}>
+                  <AppShell
+                    route={location.route}
+                    transitionKey={transitionKey}
+                    title={title}
+                    role={user.role}
+                    onNavigate={handleNavigate}
+                  >
+                    {renderPanelPage(location, user.role, {
+                      onOpenInstance: handleOpenInstance,
+                      onOpenNode: handleOpenNode,
+                      onOpenEnvironment: handleOpenEnvironment,
+                      onSelectNode: handleSelectNode,
+                      onInstanceDeleted: (name) => {
+                        setInstanceNotice({ tone: 'success', text: `已删除实例「${name}」。` });
+                        navigate({ route: 'instances' });
+                      },
+                      onNavigate: handleNavigate,
+                      instanceNotice,
+                      onInstanceNoticeHandled: () => setInstanceNotice(null),
+                    })}
+                  </AppShell>
+                </UserBackgroundProvider>
                 <InitialSetupWizard
                   onNavigate={handleNavigate}
                   onOpenNode={handleOpenNode}

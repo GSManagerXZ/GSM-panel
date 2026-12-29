@@ -12,6 +12,8 @@ import { defaultGuideForRoute } from '../lib/docsGuide';
 import { NodePreviewBanner } from '../components/NodePreviewBanner';
 import { CopyrightFooter } from '../components/CopyrightFooter';
 import { GlobalSponsorModal } from '../components/GlobalSponsorModal';
+import { useUserBackground } from '../components/userBackground/UserBackgroundContext';
+import { UserBackgroundLayer } from '../components/userBackground/UserBackgroundLayer';
 import { TopNav } from './TopNav';
 import styles from './AppShell.module.css';
 
@@ -58,6 +60,7 @@ export function AppShell({
 }: AppShellProps) {
   const { state, logout } = useSession();
   const { activeCount, drawerOpen, toggleDrawer } = useAsyncTasks();
+  const { active: userBackdropActive } = useUserBackground();
   const compact = useCompactLayout();
   const pageTitle = title ?? ROUTE_TITLES[route];
 
@@ -82,7 +85,11 @@ export function AppShell({
   const initial = user.username.trim().slice(0, 1).toUpperCase() || 'U';
 
   return (
-    <Layout className={styles.shell}>
+    <Layout
+      className={styles.shell}
+      data-user-backdrop={userBackdropActive ? 'true' : undefined}
+    >
+      <UserBackgroundLayer />
       <a className={styles.skipLink} href="#panel-main">
         跳到主要内容
       </a>

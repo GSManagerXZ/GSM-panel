@@ -843,3 +843,39 @@
     display: none;
   }
 }
+
+/* 当当前账号启用了兜底页面背景时，概览卡片采用轻度磨砂通透表面，兼顾背景观感与可读性 */
+:global([data-user-backdrop='true']) .healthCard,
+:global([data-user-backdrop='true']) .clockCard,
+:global([data-user-backdrop='true']) .kpiCard,
+:global([data-user-backdrop='true']) .nodeCard,
+:global([data-user-backdrop='true']) .singleNodeSurface,
+:global([data-user-backdrop='true']) .userInstanceCard {
+  background-color: color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+:global([data-user-backdrop='true']) .healthCard[data-tone='healthy'] {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--semi-color-success) 10%, color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent)) 0%,
+    color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent) 62%
+  );
+}
+
+:global([data-user-backdrop='true']) .healthCard[data-tone='warning'] {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--semi-color-warning) 12%, color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent)) 0%,
+    color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent) 62%
+  );
+}
+
+:global([data-user-backdrop='true']) .healthCard[data-tone='danger'] {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--semi-color-danger) 11%, color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent)) 0%,
+    color-mix(in srgb, var(--semi-color-bg-1) 86%, transparent) 62%
+  );
+}
