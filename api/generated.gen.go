@@ -399,6 +399,159 @@ func (e HealthResponseStatus) Valid() bool {
 	}
 }
 
+// Defines values for InstanceBackupItemEdition.
+const (
+	InstanceBackupItemEditionBedrock     InstanceBackupItemEdition = "bedrock"
+	InstanceBackupItemEditionDirectories InstanceBackupItemEdition = "directories"
+	InstanceBackupItemEditionJava        InstanceBackupItemEdition = "java"
+)
+
+// Valid indicates whether the value is a known member of the InstanceBackupItemEdition enum.
+func (e InstanceBackupItemEdition) Valid() bool {
+	switch e {
+	case InstanceBackupItemEditionBedrock:
+		return true
+	case InstanceBackupItemEditionDirectories:
+		return true
+	case InstanceBackupItemEditionJava:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceBackupItemSource.
+const (
+	Manual    InstanceBackupItemSource = "manual"
+	Scheduled InstanceBackupItemSource = "scheduled"
+)
+
+// Valid indicates whether the value is a known member of the InstanceBackupItemSource enum.
+func (e InstanceBackupItemSource) Valid() bool {
+	switch e {
+	case Manual:
+		return true
+	case Scheduled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceBackupItemState.
+const (
+	InstanceBackupItemStateCorrupt     InstanceBackupItemState = "corrupt"
+	InstanceBackupItemStateMissing     InstanceBackupItemState = "missing"
+	InstanceBackupItemStateReady       InstanceBackupItemState = "ready"
+	InstanceBackupItemStateRetiring    InstanceBackupItemState = "retiring"
+	InstanceBackupItemStateUnavailable InstanceBackupItemState = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the InstanceBackupItemState enum.
+func (e InstanceBackupItemState) Valid() bool {
+	switch e {
+	case InstanceBackupItemStateCorrupt:
+		return true
+	case InstanceBackupItemStateMissing:
+		return true
+	case InstanceBackupItemStateReady:
+		return true
+	case InstanceBackupItemStateRetiring:
+		return true
+	case InstanceBackupItemStateUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceBackupMode.
+const (
+	InstanceBackupModeJavaBestEffort InstanceBackupMode = "javaBestEffort"
+	InstanceBackupModeStopAndResume  InstanceBackupMode = "stopAndResume"
+	InstanceBackupModeStopped        InstanceBackupMode = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the InstanceBackupMode enum.
+func (e InstanceBackupMode) Valid() bool {
+	switch e {
+	case InstanceBackupModeJavaBestEffort:
+		return true
+	case InstanceBackupModeStopAndResume:
+		return true
+	case InstanceBackupModeStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceBackupOperationKind.
+const (
+	InstanceBackupOperationKindBackup InstanceBackupOperationKind = "backup"
+	InstanceBackupOperationKindDelete InstanceBackupOperationKind = "delete"
+)
+
+// Valid indicates whether the value is a known member of the InstanceBackupOperationKind enum.
+func (e InstanceBackupOperationKind) Valid() bool {
+	switch e {
+	case InstanceBackupOperationKindBackup:
+		return true
+	case InstanceBackupOperationKindDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceBackupOperationStatus.
+const (
+	InstanceBackupOperationStatusCanceled    InstanceBackupOperationStatus = "canceled"
+	InstanceBackupOperationStatusFailed      InstanceBackupOperationStatus = "failed"
+	InstanceBackupOperationStatusNeedsReview InstanceBackupOperationStatus = "needsReview"
+	InstanceBackupOperationStatusQueued      InstanceBackupOperationStatus = "queued"
+	InstanceBackupOperationStatusRunning     InstanceBackupOperationStatus = "running"
+	InstanceBackupOperationStatusSucceeded   InstanceBackupOperationStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the InstanceBackupOperationStatus enum.
+func (e InstanceBackupOperationStatus) Valid() bool {
+	switch e {
+	case InstanceBackupOperationStatusCanceled:
+		return true
+	case InstanceBackupOperationStatusFailed:
+		return true
+	case InstanceBackupOperationStatusNeedsReview:
+		return true
+	case InstanceBackupOperationStatusQueued:
+		return true
+	case InstanceBackupOperationStatusRunning:
+		return true
+	case InstanceBackupOperationStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceBackupOptionsKind.
+const (
+	InstanceBackupOptionsKindDirectories InstanceBackupOptionsKind = "directories"
+	InstanceBackupOptionsKindMinecraft   InstanceBackupOptionsKind = "minecraft"
+)
+
+// Valid indicates whether the value is a known member of the InstanceBackupOptionsKind enum.
+func (e InstanceBackupOptionsKind) Valid() bool {
+	switch e {
+	case InstanceBackupOptionsKindDirectories:
+		return true
+	case InstanceBackupOptionsKindMinecraft:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceConfigNetworkMode.
 const (
 	InstanceConfigNetworkModeBridge InstanceConfigNetworkMode = "bridge"
@@ -1161,27 +1314,6 @@ func (e InstanceScheduleStatus) Valid() bool {
 	}
 }
 
-// Defines values for InstanceScheduleActionMode.
-const (
-	InstanceScheduleActionModeJavaBestEffort InstanceScheduleActionMode = "javaBestEffort"
-	InstanceScheduleActionModeStopAndResume  InstanceScheduleActionMode = "stopAndResume"
-	InstanceScheduleActionModeStopped        InstanceScheduleActionMode = "stopped"
-)
-
-// Valid indicates whether the value is a known member of the InstanceScheduleActionMode enum.
-func (e InstanceScheduleActionMode) Valid() bool {
-	switch e {
-	case InstanceScheduleActionModeJavaBestEffort:
-		return true
-	case InstanceScheduleActionModeStopAndResume:
-		return true
-	case InstanceScheduleActionModeStopped:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for InstanceScheduleActionType.
 const (
 	InstanceScheduleActionTypeBackup  InstanceScheduleActionType = "backup"
@@ -1386,6 +1518,24 @@ func (e InstanceTerminalOutputPageMode) Valid() bool {
 	case InstanceTerminalOutputPageModeDocker:
 		return true
 	case InstanceTerminalOutputPageModePty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceViewBackupKind.
+const (
+	InstanceViewBackupKindDirectories InstanceViewBackupKind = "directories"
+	InstanceViewBackupKindMinecraft   InstanceViewBackupKind = "minecraft"
+)
+
+// Valid indicates whether the value is a known member of the InstanceViewBackupKind enum.
+func (e InstanceViewBackupKind) Valid() bool {
+	switch e {
+	case InstanceViewBackupKindDirectories:
+		return true
+	case InstanceViewBackupKindMinecraft:
 		return true
 	default:
 		return false
@@ -3591,7 +3741,7 @@ type CloneInstanceInput struct {
 	// DirectoryView 目标目录视角，省略为 host；file 视图必须配对 directoryGeneration。
 	DirectoryView *CloneInstanceInputDirectoryView `json:"directoryView,omitempty"`
 
-	// ExcludeMinecraftSaves 是否在克隆时排除源目录顶层 .gsm-mc-saves；省略为 true，显式 false 才完整复制。
+	// ExcludeMinecraftSaves 默认排除顶层 .gsm-mc-saves；false 保留。始终排除 .gsm-game-backups。
 	ExcludeMinecraftSaves *bool `json:"excludeMinecraftSaves,omitempty"`
 
 	// Name 新实例名称，非空且不含控制字符。
@@ -3615,6 +3765,29 @@ type ComponentStatus struct {
 
 // ComponentStatusStatus 组件就绪或不可用。
 type ComponentStatusStatus string
+
+// CreateInstanceBackupRequest defines model for CreateInstanceBackupRequest.
+type CreateInstanceBackupRequest struct {
+	Mode *InstanceBackupMode `json:"mode,omitempty"`
+
+	// Name 备份名称
+	Name *string `json:"name,omitempty"`
+
+	// Note 备注
+	Note *string `json:"note,omitempty"`
+
+	// PresetId 备份选项的预设编号
+	PresetId string `json:"presetId"`
+
+	// PresetRevision 备份选项的预设修订
+	PresetRevision int64 `json:"presetRevision"`
+
+	// RequestId UUID v4；超时查原请求
+	RequestId string `json:"requestId"`
+
+	// ScopeVersion 备份选项的目录绑定版本
+	ScopeVersion string `json:"scopeVersion"`
+}
 
 // CreateInstanceTunnelsInput defines model for CreateInstanceTunnelsInput.
 type CreateInstanceTunnelsInput struct {
@@ -3889,6 +4062,9 @@ type GamePreset struct {
 	// Archived 是否已归档。
 	Archived *bool `json:"archived,omitempty"`
 
+	// BackupDirectories 预设备份的实例内相对存档目录。
+	BackupDirectories []string `json:"backupDirectories"`
+
 	// DisplayName 显示名称。
 	DisplayName string `json:"displayName"`
 
@@ -3922,11 +4098,14 @@ type GamePresetConflict struct {
 
 // GamePresetCreate defines model for GamePresetCreate.
 type GamePresetCreate struct {
+	// BackupDirectories 实例内相对存档目录，1 至 64 个；与 files 至少一项非空。
+	BackupDirectories *[]string `json:"backupDirectories,omitempty"`
+
 	// DisplayName 显示名称。
 	DisplayName string `json:"displayName"`
 
-	// Files 声明式配置文件定义。
-	Files []GamePresetFile `json:"files"`
+	// Files 声明式配置文件定义；与 backupDirectories 至少一项非空。
+	Files *[]GamePresetFile `json:"files,omitempty"`
 
 	// RequestId 创建请求 UUID。
 	RequestId string `json:"requestId"`
@@ -3986,6 +4165,18 @@ type GamePresetFile struct {
 // GamePresetFileParser 解析器 ID。
 type GamePresetFileParser string
 
+// GamePresetPatch 至少提供 files 或 backupDirectories 其中一项；合并后的完整定义仍须至少一项非空。
+type GamePresetPatch struct {
+	// BackupDirectories 要完整替换的备份目录；省略保留，空数组清空，不接受 null。
+	BackupDirectories *[]string `json:"backupDirectories,omitempty"`
+
+	// ExpectedVersion 已读取的预设版本。
+	ExpectedVersion int64 `json:"expectedVersion"`
+
+	// Files 要完整替换的配置文件定义；省略保留，空数组清空，不接受 null。
+	Files *[]GamePresetFile `json:"files,omitempty"`
+}
+
 // GamePresetSummary defines model for GamePresetSummary.
 type GamePresetSummary struct {
 	// Archived 是否已归档。
@@ -4012,14 +4203,17 @@ type GamePresetSummary struct {
 
 // GamePresetUpdate defines model for GamePresetUpdate.
 type GamePresetUpdate struct {
+	// BackupDirectories 实例内相对存档目录，1 至 64 个；与 files 至少一项非空。
+	BackupDirectories *[]string `json:"backupDirectories,omitempty"`
+
 	// DisplayName 显示名称。
 	DisplayName string `json:"displayName"`
 
 	// ExpectedVersion 已读取的预设版本。
 	ExpectedVersion int64 `json:"expectedVersion"`
 
-	// Files 声明式配置文件定义。
-	Files []GamePresetFile `json:"files"`
+	// Files 声明式配置文件定义；与 backupDirectories 至少一项非空。
+	Files *[]GamePresetFile `json:"files,omitempty"`
 
 	// TypeName 游戏或核心类型名。
 	TypeName string `json:"typeName"`
@@ -4063,6 +4257,135 @@ type InstanceAssignmentInput struct {
 	// Version 实例读取时的策略版本。
 	Version int64 `json:"version"`
 }
+
+// InstanceBackupItem defines model for InstanceBackupItem.
+type InstanceBackupItem struct {
+	// CreatedAt 入库时间
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Edition 通用目录或 Minecraft 版别
+	Edition InstanceBackupItemEdition `json:"edition"`
+
+	// Id 备份包编号
+	Id string `json:"id"`
+
+	// Layout 归档布局
+	Layout *string `json:"layout,omitempty"`
+
+	// Name 备份名称
+	Name string `json:"name"`
+
+	// Note 备注
+	Note string `json:"note"`
+
+	// OriginalLevel Minecraft 原世界名称
+	OriginalLevel *string `json:"originalLevel,omitempty"`
+
+	// Sha256 ZIP 的 SHA-256 摘要
+	Sha256 string `json:"sha256"`
+
+	// SizeBytes ZIP 字节数
+	SizeBytes int64 `json:"sizeBytes"`
+
+	// Source 手动或定时备份
+	Source InstanceBackupItemSource `json:"source"`
+
+	// State 备份条目状态
+	State InstanceBackupItemState `json:"state"`
+
+	// UnpackedBytes 未压缩内容字节数
+	UnpackedBytes *int64 `json:"unpackedBytes,omitempty"`
+
+	// Version 条目当前版本
+	Version int64 `json:"version"`
+}
+
+// InstanceBackupItemEdition 通用目录或 Minecraft 版别
+type InstanceBackupItemEdition string
+
+// InstanceBackupItemSource 手动或定时备份
+type InstanceBackupItemSource string
+
+// InstanceBackupItemState 备份条目状态
+type InstanceBackupItemState string
+
+// InstanceBackupMode defines model for InstanceBackupMode.
+type InstanceBackupMode string
+
+// InstanceBackupOperation defines model for InstanceBackupOperation.
+type InstanceBackupOperation struct {
+	// BackupId 计划或已登记的备份编号，是否可下载需查列表
+	BackupId *string `json:"backupId,omitempty"`
+
+	// BackupResult 与正常停服后复开结果分开报告
+	BackupResult *string `json:"backupResult,omitempty"`
+
+	// Id 备份操作编号，不是备份包编号
+	Id string `json:"id"`
+
+	// Kind 创建备份或删除备份
+	Kind InstanceBackupOperationKind `json:"kind"`
+
+	// Message 已核实结果或待核查原因
+	Message *string `json:"message,omitempty"`
+
+	// Phase 当前处理阶段
+	Phase string `json:"phase"`
+
+	// RequestId 提交时的原请求号
+	RequestId string `json:"requestId"`
+
+	// Resume 正常停服后的独立复开结果
+	Resume *string `json:"resume,omitempty"`
+
+	// Status 操作当前状态
+	Status InstanceBackupOperationStatus `json:"status"`
+
+	// Version 回执版本
+	Version int64 `json:"version"`
+}
+
+// InstanceBackupOperationKind 创建备份或删除备份
+type InstanceBackupOperationKind string
+
+// InstanceBackupOperationStatus 操作当前状态
+type InstanceBackupOperationStatus string
+
+// InstanceBackupOptions defines model for InstanceBackupOptions.
+type InstanceBackupOptions struct {
+	// AllowedModes 备份来源支持的模式
+	AllowedModes []InstanceBackupMode `json:"allowedModes"`
+
+	// BackupDirectories 通用备份的相对来源目录
+	BackupDirectories []string `json:"backupDirectories"`
+
+	// Kind 预设指定的归档来源
+	Kind *InstanceBackupOptionsKind `json:"kind,omitempty"`
+
+	// Limit 当前库有效配额
+	Limit int64 `json:"limit"`
+
+	// PresetId 当前预设编号
+	PresetId string `json:"presetId"`
+
+	// PresetRevision 当前预设修订
+	PresetRevision int64 `json:"presetRevision"`
+
+	// Reason 未能备份的原因
+	Reason *string `json:"reason,omitempty"`
+
+	// ScopeVersion 原工作目录绑定版本
+	ScopeVersion *string `json:"scopeVersion,omitempty"`
+
+	// Supported 能否核实本实例的备份条件
+	Supported bool `json:"supported"`
+
+	// Used 当前库中计入配额的份数
+	Used int64 `json:"used"`
+}
+
+// InstanceBackupOptionsKind 预设指定的归档来源
+type InstanceBackupOptionsKind string
 
 // InstanceCapabilities defines model for InstanceCapabilities.
 type InstanceCapabilities struct {
@@ -5257,8 +5580,8 @@ type InstanceScheduleAction struct {
 	// DelayMs 延迟毫秒，非负整数且须在可表示范围内。
 	DelayMs *int64 `json:"delayMs,omitempty"`
 
-	// Mode 默认仅停服，Java 热备可能不一致。
-	Mode *InstanceScheduleActionMode `json:"mode,omitempty"`
+	// Mode 默认仅停服，只有 Minecraft Java 可使用尽力热备。
+	Mode *InstanceBackupMode `json:"mode,omitempty"`
 
 	// Text 发送给当前代次的 1–4095 字节 UTF-8 单行输入，不含 NUL、CR 或 LF。原生受管 stdin 追加 LF；PTY 和 Docker 追加 CR，单独的 ^c 转为 Ctrl+C。
 	Text *string `json:"text,omitempty"`
@@ -5267,14 +5590,14 @@ type InstanceScheduleAction struct {
 	Type InstanceScheduleActionType `json:"type"`
 }
 
-// InstanceScheduleActionMode 默认仅停服，Java 热备可能不一致。
-type InstanceScheduleActionMode string
-
 // InstanceScheduleActionType 按数组顺序执行的动作。
 type InstanceScheduleActionType string
 
 // InstanceScheduleActionCapability defines model for InstanceScheduleActionCapability.
 type InstanceScheduleActionCapability struct {
+	// AllowedModes 仅备份动作返回，取决于实例当前备份来源。
+	AllowedModes *[]InstanceBackupMode `json:"allowedModes,omitempty"`
+
 	// Reason 不支持或未能核实时的具体原因。
 	Reason *string `json:"reason,omitempty"`
 
@@ -5533,8 +5856,11 @@ type InstanceTunnelOptions struct {
 // InstanceView defines model for InstanceView.
 type InstanceView struct {
 	// AutoDelete 仅超级管理：是否启用到期彻底删除。
-	AutoDelete   *bool                `json:"autoDelete,omitempty"`
-	Capabilities InstanceCapabilities `json:"capabilities"`
+	AutoDelete *bool `json:"autoDelete,omitempty"`
+
+	// BackupKind 预设声明的备份来源，并非节点在线能力证明。
+	BackupKind   *InstanceViewBackupKind `json:"backupKind,omitempty"`
+	Capabilities InstanceCapabilities    `json:"capabilities"`
 
 	// Config 仅超级管理：已保存的配置。
 	Config *InstanceConfig `json:"config,omitempty"`
@@ -5571,6 +5897,12 @@ type InstanceView struct {
 
 	// GracefulStop 当前已核实的运行代次支持正常停止；未核实时为 false，实际提交还须核对状态及权限。
 	GracefulStop bool `json:"gracefulStop"`
+
+	// HasDirectoryBackups 实例已有通用备份或原操作，保留历史入口。
+	HasDirectoryBackups *bool `json:"hasDirectoryBackups,omitempty"`
+
+	// HasGameConfigFiles 绑定预设是否声明配置文件。
+	HasGameConfigFiles *bool `json:"hasGameConfigFiles,omitempty"`
 
 	// Id 面板实例编号。
 	Id string `json:"id"`
@@ -5659,6 +5991,9 @@ type InstanceView struct {
 	// WorkDir 仅超级管理：宿主工作目录。
 	WorkDir *string `json:"workDir,omitempty"`
 }
+
+// InstanceViewBackupKind 预设声明的备份来源，并非节点在线能力证明。
+type InstanceViewBackupKind string
 
 // InstanceViewMinecraftSaveEdition 支持存档管理的游戏版别
 type InstanceViewMinecraftSaveEdition string
@@ -9089,6 +9424,21 @@ type ListInstancesParams struct {
 	NodeId *string `form:"nodeId,omitempty" json:"nodeId,omitempty"`
 }
 
+// ListInstanceBackupOperationsParams defines parameters for ListInstanceBackupOperations.
+type ListInstanceBackupOperationsParams struct {
+	// RequestId 原请求 UUID
+	RequestId *string `form:"requestId,omitempty" json:"requestId,omitempty"`
+}
+
+// DeleteInstanceBackupJSONBody defines body for DeleteInstanceBackup for application/json ContentType.
+type DeleteInstanceBackupJSONBody struct {
+	// RequestId 提交用 UUID v4
+	RequestId string `json:"requestId"`
+
+	// Version 刚读取的备份版本
+	Version int64 `json:"version"`
+}
+
 // ListInstanceFilesParams defines parameters for ListInstanceFiles.
 type ListInstanceFilesParams struct {
 	// Path 实例内 / 分隔的相对路径，根为空。
@@ -9476,6 +9826,9 @@ type ProbeSteamDeploymentJSONRequestBody = SteamProbeInput
 // CreateLocalGamePresetJSONRequestBody defines body for CreateLocalGamePreset for application/json ContentType.
 type CreateLocalGamePresetJSONRequestBody = GamePresetCreate
 
+// PatchLocalGamePresetJSONRequestBody defines body for PatchLocalGamePreset for application/json ContentType.
+type PatchLocalGamePresetJSONRequestBody = GamePresetPatch
+
 // UpdateLocalGamePresetJSONRequestBody defines body for UpdateLocalGamePreset for application/json ContentType.
 type UpdateLocalGamePresetJSONRequestBody = GamePresetUpdate
 
@@ -9499,6 +9852,12 @@ type EditInstanceJSONRequestBody = InstanceEditInput
 
 // SetInstanceAssignmentJSONRequestBody defines body for SetInstanceAssignment for application/json ContentType.
 type SetInstanceAssignmentJSONRequestBody = InstanceAssignmentInput
+
+// CreateInstanceBackupJSONRequestBody defines body for CreateInstanceBackup for application/json ContentType.
+type CreateInstanceBackupJSONRequestBody = CreateInstanceBackupRequest
+
+// DeleteInstanceBackupJSONRequestBody defines body for DeleteInstanceBackup for application/json ContentType.
+type DeleteInstanceBackupJSONRequestBody DeleteInstanceBackupJSONBody
 
 // CloneInstanceJSONRequestBody defines body for CloneInstance for application/json ContentType.
 type CloneInstanceJSONRequestBody = CloneInstanceInput
@@ -10147,6 +10506,9 @@ type ServerInterface interface {
 	// CreateLocalGamePreset 创建本地游戏预设
 	// (POST /api/v1/game-presets/local)
 	CreateLocalGamePreset(c *gin.Context)
+	// PatchLocalGamePreset 按版本局部更新本地游戏预设
+	// (PATCH /api/v1/game-presets/local/{id})
+	PatchLocalGamePreset(c *gin.Context, id string)
 	// UpdateLocalGamePreset 按版本更新本地游戏预设
 	// (PUT /api/v1/game-presets/local/{id})
 	UpdateLocalGamePreset(c *gin.Context, id string)
@@ -10198,6 +10560,33 @@ type ServerInterface interface {
 	// SetInstanceAssignment 保存实例分配和到期策略
 	// (PUT /api/v1/instances/{id}/assignment)
 	SetInstanceAssignment(c *gin.Context, id InstancePath)
+	// ListInstanceBackups 列出实例备份
+	// (GET /api/v1/instances/{id}/backups)
+	ListInstanceBackups(c *gin.Context, id InstancePath)
+	// CreateInstanceBackup 创建实例本地存档备份
+	// (POST /api/v1/instances/{id}/backups)
+	CreateInstanceBackup(c *gin.Context, id InstancePath)
+	// ListInstanceBackupOperations 查询备份操作与原请求号
+	// (GET /api/v1/instances/{id}/backups/operations)
+	ListInstanceBackupOperations(c *gin.Context, id InstancePath, params ListInstanceBackupOperationsParams)
+	// GetInstanceBackupOperation 按原操作编号读取备份状态
+	// (GET /api/v1/instances/{id}/backups/operations/{operationId})
+	GetInstanceBackupOperation(c *gin.Context, id InstancePath, operationId string)
+	// CancelInstanceBackupOperation 请求取消原备份操作
+	// (POST /api/v1/instances/{id}/backups/operations/{operationId}/cancel)
+	CancelInstanceBackupOperation(c *gin.Context, id InstancePath, operationId string)
+	// RecheckInstanceBackupOperation 重新核查原备份操作
+	// (POST /api/v1/instances/{id}/backups/operations/{operationId}/recheck)
+	RecheckInstanceBackupOperation(c *gin.Context, id InstancePath, operationId string)
+	// GetInstanceBackupOptions 读取实例存档备份选项
+	// (GET /api/v1/instances/{id}/backups/options)
+	GetInstanceBackupOptions(c *gin.Context, id InstancePath)
+	// DeleteInstanceBackup 删除指定实例备份
+	// (DELETE /api/v1/instances/{id}/backups/{backupId})
+	DeleteInstanceBackup(c *gin.Context, id InstancePath, backupId string)
+	// IssueInstanceBackupDownload 签发备份下载票据
+	// (POST /api/v1/instances/{id}/backups/{backupId}/download)
+	IssueInstanceBackupDownload(c *gin.Context, id InstancePath, backupId string)
 	// CloneInstance 克隆已停止的实例
 	// (POST /api/v1/instances/{id}/clone)
 	CloneInstance(c *gin.Context, id InstancePath)
@@ -11345,6 +11734,31 @@ func (siw *ServerInterfaceWrapper) CreateLocalGamePreset(c *gin.Context) {
 	siw.Handler.CreateLocalGamePreset(c)
 }
 
+// PatchLocalGamePreset operation middleware
+func (siw *ServerInterfaceWrapper) PatchLocalGamePreset(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PatchLocalGamePreset(c, id)
+}
+
 // UpdateLocalGamePreset operation middleware
 func (siw *ServerInterfaceWrapper) UpdateLocalGamePreset(c *gin.Context) {
 
@@ -11742,6 +12156,287 @@ func (siw *ServerInterfaceWrapper) SetInstanceAssignment(c *gin.Context) {
 	}
 
 	siw.Handler.SetInstanceAssignment(c, id)
+}
+
+// ListInstanceBackups operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceBackups(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceBackups(c, id)
+}
+
+// CreateInstanceBackup operation middleware
+func (siw *ServerInterfaceWrapper) CreateInstanceBackup(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateInstanceBackup(c, id)
+}
+
+// ListInstanceBackupOperations operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceBackupOperations(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInstanceBackupOperationsParams
+
+	// ------------- Optional query parameter "requestId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "requestId", c.Request.URL.Query(), &params.RequestId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter requestId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceBackupOperations(c, id, params)
+}
+
+// GetInstanceBackupOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceBackupOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceBackupOperation(c, id, operationId)
+}
+
+// CancelInstanceBackupOperation operation middleware
+func (siw *ServerInterfaceWrapper) CancelInstanceBackupOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CancelInstanceBackupOperation(c, id, operationId)
+}
+
+// RecheckInstanceBackupOperation operation middleware
+func (siw *ServerInterfaceWrapper) RecheckInstanceBackupOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", c.Param("operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter operationId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RecheckInstanceBackupOperation(c, id, operationId)
+}
+
+// GetInstanceBackupOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceBackupOptions(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceBackupOptions(c, id)
+}
+
+// DeleteInstanceBackup operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInstanceBackup(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "backupId" -------------
+	var backupId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "backupId", c.Param("backupId"), &backupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter backupId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteInstanceBackup(c, id, backupId)
+}
+
+// IssueInstanceBackupDownload operation middleware
+func (siw *ServerInterfaceWrapper) IssueInstanceBackupDownload(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "backupId" -------------
+	var backupId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "backupId", c.Param("backupId"), &backupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter backupId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.IssueInstanceBackupDownload(c, id, backupId)
 }
 
 // CloneInstance operation middleware
@@ -15944,6 +16639,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/game-presets", wrapper.ListGamePresets)
 	router.GET(options.BaseURL+"/api/v1/game-presets/:id", wrapper.GetGamePreset)
 	router.POST(options.BaseURL+"/api/v1/game-presets/local", wrapper.CreateLocalGamePreset)
+	router.PATCH(options.BaseURL+"/api/v1/game-presets/local/:id", wrapper.PatchLocalGamePreset)
 	router.PUT(options.BaseURL+"/api/v1/game-presets/local/:id", wrapper.UpdateLocalGamePreset)
 	router.POST(options.BaseURL+"/api/v1/game-presets/local/:id/archive", wrapper.ArchiveLocalGamePreset)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/game-preset", wrapper.SetInstanceGamePreset)
@@ -15980,6 +16676,15 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PUT(options.BaseURL+"/api/v1/settings/minecraft-backups", wrapper.SetMinecraftBackupSettings)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/minecraft/backup-limit", wrapper.GetMinecraftBackupLimit)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/minecraft/backup-limit", wrapper.SetMinecraftBackupLimit)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/backups/options", wrapper.GetInstanceBackupOptions)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/backups", wrapper.ListInstanceBackups)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/backups", wrapper.CreateInstanceBackup)
+	router.DELETE(options.BaseURL+"/api/v1/instances/:id/backups/:backupId", wrapper.DeleteInstanceBackup)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/backups/:backupId/download", wrapper.IssueInstanceBackupDownload)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/backups/operations", wrapper.ListInstanceBackupOperations)
+	router.GET(options.BaseURL+"/api/v1/instances/:id/backups/operations/:operationId", wrapper.GetInstanceBackupOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/backups/operations/:operationId/cancel", wrapper.CancelInstanceBackupOperation)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/backups/operations/:operationId/recheck", wrapper.RecheckInstanceBackupOperation)
 	router.GET(options.BaseURL+"/api/v1/instances/:id/schedules", wrapper.ListInstanceSchedules)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/schedules", wrapper.CreateInstanceSchedule)
 	router.DELETE(options.BaseURL+"/api/v1/instances/:id/schedules/:scheduleId", wrapper.DeleteInstanceSchedule)

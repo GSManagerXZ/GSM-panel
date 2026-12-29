@@ -1,8 +1,11 @@
 package gamepresets
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"regexp"
 	"slices"
@@ -51,14 +54,16 @@ type Summary struct {
 
 type Preset struct {
 	Summary
-	Files []FileDefinition `json:"files"`
+	Files             []FileDefinition `json:"files"`
+	BackupDirectories []string         `json:"backupDirectories"`
 }
 
 type Definition struct {
-	TypeName    string           `json:"typeName"`
-	DisplayName string           `json:"displayName"`
-	Version     string           `json:"version"`
-	Files       []FileDefinition `json:"files"`
+	TypeName          string           `json:"typeName"`
+	DisplayName       string           `json:"displayName"`
+	Version           string           `json:"version"`
+	Files             []FileDefinition `json:"files"`
+	BackupDirectories []string         `json:"backupDirectories,omitempty"`
 }
 
 type CreateInput struct {
@@ -74,6 +79,66 @@ type UpdateInput struct {
 type ArchiveInput struct {
 	ExpectedRevision int64 `json:"expectedVersion"`
 	Archived         *bool `json:"archived,omitempty"`
+}
+
+// PatchInput 只携带要替换的区；字段省略表示保留，空数组表示清空。
+type PatchInput struct {
+	ExpectedRevision  int64             `json:"expectedVersion"`
+	Files             *[]FileDefinition `json:"files,omitempty"`
+	BackupDirectories *[]string         `json:"backupDirectories,omitempty"`
+	invalid           error
+}
+
+func (in *PatchInput) UnmarshalJSON(data []byte) error {
+	var fields struct {
+		ExpectedRevision  int64           `json:"expectedVersion"`
+		Files             json.RawMessage `json:"files"`
+		BackupDirectories json.RawMessage `json:"backupDirectories"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&fields); err != nil {
+		return err
+	}
+	*in = PatchInput{ExpectedRevision: fields.ExpectedRevision}
+	if fields.Files != nil {
+		if bytes.Equal(bytes.TrimSpace(fields.Files), []byte("null")) {
+			in.invalid = fmt.Errorf("%w：files 不能为 null；清空请传 []，保留请省略该字段", ErrInvalid)
+		} else {
+			var files []FileDefinition
+			if err := decodeStrict(fields.Files, &files); err != nil {
+				return err
+			}
+			in.Files = &files
+		}
+	}
+	if fields.BackupDirectories != nil {
+		if bytes.Equal(bytes.TrimSpace(fields.BackupDirectories), []byte("null")) {
+			if in.invalid == nil {
+				in.invalid = fmt.Errorf("%w：backupDirectories 不能为 null；清空请传 []，保留请省略该字段", ErrInvalid)
+			}
+		} else {
+			var directories []string
+			if err := decodeStrict(fields.BackupDirectories, &directories); err != nil {
+				return err
+			}
+			in.BackupDirectories = &directories
+		}
+	}
+	return nil
+}
+
+func decodeStrict(raw json.RawMessage, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return errors.New("JSON 值后存在多余内容")
+	}
+	return nil
 }
 
 var (
@@ -108,6 +173,95 @@ func validRelativePath(path string) bool {
 		}
 	}
 	return true
+}
+
+func validRelativePathLimits(path string) bool {
+	if !cleanText(path, 4096) {
+		return false
+	}
+	levels := 0
+	for part := range strings.SplitSeq(path, "/") {
+		levels++
+		if part == "" || len(part) > 255 {
+			return false
+		}
+	}
+	return levels <= 64
+}
+
+func reservedBackupName(part string) bool {
+	lower := strings.ToLower(part)
+	return lower == ".gsm-game-backups" || lower == ".gsm-mc-saves"
+}
+
+func windowsDeviceName(part string) bool {
+	stem, _, _ := strings.Cut(part, ".")
+	stem = strings.ToUpper(strings.TrimRightFunc(stem, unicode.IsSpace))
+	switch stem {
+	case "CON", "AUX", "PRN", "NUL", "CONIN$", "CONOUT$", "CLOCK$":
+		return true
+	}
+	if strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT") {
+		suffix := stem[3:]
+		return utf8.RuneCountInString(suffix) == 1 && strings.Contains("123456789¹²³", suffix)
+	}
+	return false
+}
+
+func validBackupDirectory(path string) bool {
+	if !validRelativePathLimits(path) || strings.ContainsAny(path, `\:*?"<>|[]`) {
+		return false
+	}
+	for part := range strings.SplitSeq(path, "/") {
+		if part == "" || part == "." || part == ".." || strings.TrimRight(part, ".") != part || strings.TrimSpace(part) != part {
+			return false
+		}
+		if reservedBackupName(part) || windowsDeviceName(part) {
+			return false
+		}
+	}
+	return true
+}
+
+func implicitAncestorSpellingConflict(a, b []string) bool {
+	for i := range min(len(a), len(b)) {
+		if a[i] == b[i] {
+			continue
+		}
+		return strings.EqualFold(a[i], b[i])
+	}
+	return false
+}
+
+func validateBackupDirectories(directories []string) error {
+	if len(directories) == 0 {
+		return nil
+	}
+	if len(directories) > 64 {
+		return fmt.Errorf("备份目录最多 64 个")
+	}
+	type seenDirectory struct {
+		lower string
+		parts []string
+	}
+	seen := make([]seenDirectory, 0, len(directories))
+	for i, directory := range directories {
+		if !validBackupDirectory(directory) {
+			return fmt.Errorf("第 %d 个备份目录不是有效的实例内相对路径（最多 4096 字节、64 层，单段最多 255 字节），或使用了保留目录、通配符、Windows 设备名", i+1)
+		}
+		normalized := strings.ToLower(directory)
+		parts := strings.Split(directory, "/")
+		for j, previous := range seen {
+			if normalized == previous.lower || strings.HasPrefix(normalized, previous.lower+"/") || strings.HasPrefix(previous.lower, normalized+"/") {
+				return fmt.Errorf("第 %d 个备份目录与第 %d 个重复或互为父子目录", i+1, j+1)
+			}
+			if implicitAncestorSpellingConflict(parts, previous.parts) {
+				return fmt.Errorf("第 %d 个备份目录与第 %d 个存在大小写等价但拼写不同的共同上级目录，输出归档会冲突", i+1, j+1)
+			}
+		}
+		seen = append(seen, seenDirectory{lower: normalized, parts: parts})
+	}
+	return nil
 }
 
 func cleanText(text string, limit int) bool {
@@ -165,7 +319,15 @@ func (d Definition) validate() error {
 	if !cleanText(d.TypeName, 512) || !cleanText(d.DisplayName, 1024) || !cleanText(d.Version, 64) {
 		return fmt.Errorf("请提供有效的游戏类型、显示名称及定义版本")
 	}
-	return ValidateDefinitions(d.Files)
+	if len(d.Files) == 0 && len(d.BackupDirectories) == 0 {
+		return fmt.Errorf("至少需要 1 个配置文件定义或 1 个备份目录")
+	}
+	if len(d.Files) > 0 {
+		if err := ValidateDefinitions(d.Files); err != nil {
+			return err
+		}
+	}
+	return validateBackupDirectories(d.BackupDirectories)
 }
 
 func checkField(field Field, node *Node, value any) error {

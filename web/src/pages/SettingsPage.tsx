@@ -83,7 +83,7 @@ const OPS_ENTRIES: QuickEntry[] = [
 /**
  * 面板设置：
  * 启动配置（监听地址、TLS、数据目录、可信反代）仍由安装入口或环境变量管理，只读展示；
- * 本页只做运维入口与运行环境事实汇总，支持维护 Minecraft 备份默认值。节点级设置
+ * 本页只做运维入口与运行环境事实汇总，支持维护备份默认上限。节点级设置
  * （文件传输代理、节点与面板下载限速、端口池等）在各节点详情中维护，写入绑定具体节点 ID。
  */
 export function SettingsPage({ onNavigate }: SettingsPageProps) {

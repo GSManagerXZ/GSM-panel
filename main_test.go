@@ -708,7 +708,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if status, logs := call(ordinaryKey.Key, 14, "getInstanceLogs", logArgs); status != http.StatusOK || !strings.Contains(fmt.Sprint(logs), "httpStatus:503") {
 		t.Fatalf("已分配用户经 MCP 读取原生实例日志：%d %+v", status, logs)
 	}
-	for _, tool := range []string{"listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "archiveLocalGamePreset",
+	for _, tool := range []string{"listGamePresets", "getGamePreset", "createLocalGamePreset", "updateLocalGamePreset", "patchLocalGamePreset", "archiveLocalGamePreset",
 		"setInstanceGamePreset", "getInstanceGameConfigs", "saveInstanceGameConfig"} {
 		if !slices.Contains(tools, tool) {
 			t.Fatal("MCP 游戏预设工具缺失", tool)
@@ -760,6 +760,17 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	if got := toolCall(adminKey.Key, "updateLocalGamePreset", edit, 409); got["currentVersion"] != float64(2) {
 		t.Fatal(got)
 	}
+	patch := map[string]any{"pathParams": pathParams, "body": map[string]any{"expectedVersion": 2, "backupDirectories": []string{"world", "saves"}}}
+	toolCall(ordinaryKey.Key, "patchLocalGamePreset", patch, 403)
+	patched := toolCall(adminKey.Key, "patchLocalGamePreset", patch, 200)
+	directories, _ := patched["backupDirectories"].([]any)
+	files, _ := patched["files"].([]any)
+	if patched["revision"] != float64(3) || len(files) != 1 || len(directories) != 2 || directories[0] != "world" {
+		t.Fatalf("PATCH 应只补备份目录并保留原配置文件：%v", patched)
+	}
+	if got := toolCall(adminKey.Key, "patchLocalGamePreset", patch, 409); got["currentVersion"] != float64(3) {
+		t.Fatal("旧版本 PATCH 应返回当前版本：", got)
+	}
 	bind := map[string]any{"pathParams": logArgs["pathParams"], "body": map[string]any{"version": instance.Version, "gamePresetId": presetID}}
 	toolCall(ordinaryKey.Key, "setInstanceGamePreset", bind, 403)
 	if got := toolCall(adminKey.Key, "setInstanceGamePreset", bind, 200); got["gamePresetId"] != presetID || got["version"] != float64(instance.Version+1) {
@@ -780,7 +791,7 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 	// 受配用户到达原文件服务的目录校验，而不是被 MCP 另行限制角色。
 	toolCall(ordinaryKey.Key, "getInstanceGameConfigs", logArgs, 409)
 	toolCall(ordinaryKey.Key, "saveInstanceGameConfig", writeConfig, 409)
-	archive := map[string]any{"pathParams": pathParams, "body": map[string]any{"expectedVersion": 2}}
+	archive := map[string]any{"pathParams": pathParams, "body": map[string]any{"expectedVersion": 3}}
 	toolCall(ordinaryKey.Key, "archiveLocalGamePreset", archive, 403)
 	if got := toolCall(adminKey.Key, "archiveLocalGamePreset", archive, 200); got["archived"] != true {
 		t.Fatal(got)
@@ -789,10 +800,10 @@ func TestMCPUsesOpenAPIAndDispatchesAsAPIKeyPrincipal(t *testing.T) {
 		t.Fatal(got)
 	}
 	entries, err = auditStore.List(t.Context(), admin.ID, 0, 10)
-	if err != nil || len(entries) != 5 {
+	if err != nil || len(entries) != 6 {
 		t.Fatal(entries, err)
 	}
-	for i, action := range []string{"archiveLocalGamePreset", "editInstance", "updateLocalGamePreset", "createLocalGamePreset"} {
+	for i, action := range []string{"archiveLocalGamePreset", "editInstance", "patchLocalGamePreset", "updateLocalGamePreset", "createLocalGamePreset"} {
 		entry, err := auditStore.Get(t.Context(), entries[i].ID, admin.ID)
 		wantTarget := presetID
 		if action == "editInstance" {

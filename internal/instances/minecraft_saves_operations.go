@@ -108,6 +108,19 @@ func saveOperationView(a Actor, o store.SaveOp) store.SaveView {
 
 func (s *Service) SaveOperations(ctx context.Context, a Actor, id, key, action string, in SaveInput) (any, error) {
 	defer s.lock(id)()
+	return s.saveOperations(ctx, a, id, key, action, in, false)
+}
+
+func (s *Service) saveOperations(ctx context.Context, a Actor, id, key, action string, in SaveInput, generic bool) (any, error) {
+	if generic {
+		if _, e := s.authorized(ctx, a, id, false); e != nil {
+			return nil, e
+		}
+		o, e := s.findSaveOp(ctx, id, key)
+		if e != nil || !publicBackupOperation(o) {
+			return nil, ErrNotFound
+		}
+	}
 	// 管理员核查恢复暂存清理、或查看操作详情时，不要求实例当前工作目录仍是原目录：
 	// 工作目录在非独占期从 A 切到 B 后，原 A 清理的恢复必须仍按原登记与原目录绑定
 	// 执行，绝不被当前目录作用域拒绝而与独占锁互相卡死。
@@ -130,6 +143,9 @@ func (s *Service) SaveOperations(ctx context.Context, a Actor, id, key, action s
 		ops, e := s.db.SaveOps(ctx, id, key)
 		views := []store.SaveView{}
 		for _, o := range ops {
+			if o.Edition == store.DirectoryBackupEdition {
+				continue
+			}
 			views = append(views, saveOperationView(a, o))
 		}
 		return map[string]any{"items": views}, e
@@ -137,6 +153,9 @@ func (s *Service) SaveOperations(ctx context.Context, a Actor, id, key, action s
 	o, e := s.findSaveOp(ctx, id, key)
 	if e != nil {
 		return nil, e
+	}
+	if !generic && o.Edition == store.DirectoryBackupEdition {
+		return nil, ErrNotFound
 	}
 	if action == "get" {
 		return saveOperationView(a, o), nil
@@ -184,6 +203,9 @@ func (s *Service) SaveOperations(ctx context.Context, a Actor, id, key, action s
 		code = "finalizeMinecraftSaveImport"
 	case "cancel":
 		code = "cancelMinecraftSaveOperation"
+		if generic {
+			code = "cancelInstanceBackupOperation"
+		}
 		if o.Status == "queued" && (o.Phase == "waiting" || o.Phase == "upload") {
 			if o.Kind == "import" {
 				if e = s.queueImportCleanup(ctx, o, "canceled", "导入已取消"); e != nil {
@@ -226,6 +248,9 @@ func (s *Service) SaveOperations(ctx context.Context, a Actor, id, key, action s
 			return nil, ErrConflict
 		}
 		code = "recoverMinecraftSaveOperation"
+		if generic {
+			code = "recheckInstanceBackupOperation"
+		}
 		if o.RunID == "" && o.ActorID == a.User.ID {
 			o.Session = a.SessionID
 		}
@@ -254,7 +279,13 @@ func (s *Service) SaveOperations(ctx context.Context, a Actor, id, key, action s
 			break
 		}
 		o.Status = "queued"
-		if o.ReviewPhase == "rotate" {
+		if generic && o.Edition == store.DirectoryBackupEdition && o.ReviewPhase == "cleanup" && o.Published && o.Journal != "" {
+			// 只有已确认提交且仅欠收尾的原日志才可清理；普通待核查不执行删除。
+			o.Phase, o.Recovery = "recover", "finishCleanup"
+		} else if o.Edition == store.DirectoryBackupEdition && o.ReviewPhase == "poll" && o.Journal != "" && o.Recovery == "" {
+			// 先查原宿主任务，再结合该任务的插件日志处理终态未知。
+			o.Phase = "verifyBackup"
+		} else if o.ReviewPhase == "rotate" {
 			// 已入库备份的收尾轮换待核查：只允许 recheck 切回 rotate 重新核验并
 			// 派发删除。此时库内 retiring 行对应的删除提交键尚未生成（或已随退回
 			// 清空），o.Journal 仍是上一步打包日志编号；finishCleanup/rollback 绝
@@ -286,7 +317,17 @@ func (s *Service) SaveOperations(ctx context.Context, a Actor, id, key, action s
 }
 
 func (s *Service) queueScheduleBackup(ctx context.Context, p store.InstanceSchedule, row store.InstanceScheduleRun, run scheduleRunRecord, step *ScheduleRunStep, a Actor, action ScheduleAction) error {
-	o, e := s.prepareSave(ctx, a, row.InstanceID, "", "backup", SaveInput{Mode: action.Mode, RequestID: uuid.NewString()}, run.ID, run.Cursor)
+	var o store.SaveOp
+	var e error
+	if run.DirectoryBackup == nil {
+		o, e = s.prepareSave(ctx, a, row.InstanceID, "", "backup", SaveInput{Mode: action.Mode, RequestID: uuid.NewString()}, run.ID, run.Cursor)
+	} else {
+		r, authErr := s.authorized(ctx, a, row.InstanceID, false)
+		if authErr != nil || s.verifyDirectoryBackupPreset(ctx, r, run.DirectoryBackup.PresetID, run.DirectoryBackup.PresetRevision) != nil {
+			return s.failScheduleStep(ctx, p, row, run, "备份预设或实例绑定已变化，请核对目录并重新保存定时任务")
+		}
+		o, e = s.prepareDirectoryBackup(ctx, a, row.InstanceID, "", "backup", BackupInput{BackupPresetRef: *run.DirectoryBackup, Mode: action.Mode, RequestID: uuid.NewString()}, 0, run.ID, run.Cursor)
+	}
 	if e != nil || o.Generation != run.RunID {
 		return s.failScheduleStep(ctx, p, row, run, "无法确认备份条件、原运行代次或存档库权限")
 	}
@@ -301,6 +342,9 @@ func (s *Service) queueScheduleBackup(ctx context.Context, p store.InstanceSched
 			return e
 		}
 		step.SaveOperationID = ""
+		if errors.Is(e, store.ErrGamePresetConflict) {
+			return s.failScheduleStep(ctx, p, row, run, "备份预设或实例绑定已变化，请核对目录并重新保存定时任务")
+		}
 		return s.failScheduleStep(ctx, p, row, run, "计划授权或实例状态已变化")
 	}
 	s.saveAudit(ctx, a, o)

@@ -152,7 +152,8 @@ func (in FileOperationInput) params() (map[string]any, bool, error) {
 			return invalid("目标须在实例内，且不能是原路径或其子路径")
 		}
 		params["target"] = in.Target
-		task = in.Action != "move"
+		// 新插件的目录移动须先异步核对后代；旧插件及普通文件仍可能同步完成。
+		task = true
 		if in.Action == "archive" || in.Action == "extract" {
 			if !fileArchiveFormat(in.Action, in.Format) {
 				return invalid("请选择节点支持的归档格式")
@@ -275,7 +276,7 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	case catalogString(out, "taskId") != "" && task:
 		receipt.TaskID = catalogString(out, "taskId")
 		receipt.Status, receipt.Message = opPending, "节点已受理文件任务"
-	case in.Action == "writeText" && catalogString(out, "revision") != "", !task && in.Action != "writeText" && out != nil && len(out) == 0:
+	case in.Action == "writeText" && catalogString(out, "revision") != "", (!task || in.Action == "move" && len(in.Items) == 0) && in.Action != "writeText" && out != nil && len(out) == 0:
 		receipt.Status, receipt.Message, receipt.CheckTask = opCompleted, "节点已确认文件操作完成", false
 	}
 	persist, cancel := operationPersist(ctx)

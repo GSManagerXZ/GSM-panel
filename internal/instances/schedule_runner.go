@@ -189,7 +189,7 @@ func (s *Service) claimSchedule(ctx context.Context, row store.InstanceSchedule,
 		Status: status, Message: message, StartedAt: started, FinishedAt: finished, Steps: steps},
 		InstanceID: row.InstanceID, NodeID: row.NodeID, Provider: record.Provider, RemoteID: record.RemoteID, Name: record.Name,
 		ScheduleVersion: row.Version, OwnerID: row.OwnerID, OwnerRole: row.OwnerRole, OwnerName: actor.User.Username,
-		Actions: append([]ScheduleAction(nil), plan.Actions...), UpdatedAt: now}
+		Actions: append([]ScheduleAction(nil), plan.Actions...), DirectoryBackup: plan.DirectoryBackup, UpdatedAt: now}
 	run.RunID, run.RunMode = snapshot.RunID, snapshot.RunMode
 	runRow, err := scheduleRunToRow(run, 0, "")
 	if err != nil {

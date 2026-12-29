@@ -69,6 +69,9 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	if !filePath(in.Path, false) || (in.Direction != "upload" && in.Direction != "download") {
 		return FileTransferTicket{}, catalogInvalid("请选择上传或下载及实例内的相对文件路径")
 	}
+	if directoryBackupPathProtected(in.Path) {
+		return FileTransferTicket{}, fileConflict("请通过「存档备份」下载受管备份，不允许普通上传或下载")
+	}
 	if in.Revision != "" && (in.Direction != "upload" || !fileBatchRevision(in.Revision)) {
 		return FileTransferTicket{}, catalogInvalid("仅上传替换可携带预检取得的目标文件版本")
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -70,8 +71,9 @@ func (a ScheduleAction) MarshalJSON() ([]byte, error) {
 }
 
 type ScheduleActionCapability struct {
-	Supported bool   `json:"supported"`
-	Reason    string `json:"reason,omitempty"`
+	Supported    bool     `json:"supported"`
+	Reason       string   `json:"reason,omitempty"`
+	AllowedModes []string `json:"allowedModes,omitempty"`
 }
 
 type ScheduleCapabilities struct {
@@ -156,11 +158,12 @@ type ScheduleRunsView struct {
 
 type scheduleRecord struct {
 	ScheduleView
-	Anchor        time.Time `json:"anchor"`
-	PayloadDigest string    `json:"payloadDigest"`
-	OwnerID       int64     `json:"ownerId"`
-	OwnerRole     string    `json:"ownerRole"`
-	OwnerName     string    `json:"ownerName"`
+	DirectoryBackup *BackupPresetRef `json:"directoryBackup,omitempty"`
+	Anchor          time.Time        `json:"anchor"`
+	PayloadDigest   string           `json:"payloadDigest"`
+	OwnerID         int64            `json:"ownerId"`
+	OwnerRole       string           `json:"ownerRole"`
+	OwnerName       string           `json:"ownerName"`
 }
 
 type scheduleRunRecord struct {
@@ -172,6 +175,7 @@ type scheduleRunRecord struct {
 	UpdatedAt                                                    time.Time
 	OwnerRole                                                    string
 	Actions                                                      []ScheduleAction
+	DirectoryBackup                                              *BackupPresetRef `json:"directoryBackup,omitempty"`
 	Cursor                                                       int
 }
 
@@ -334,7 +338,7 @@ func scheduleNodeReason(err error) string {
 	return "节点失联或暂不能核实动作能力；可查看、刷新和删除既有计划"
 }
 
-func (s *Service) scheduleCapabilities(record Record, observation scheduleObservation) ScheduleCapabilities {
+func (s *Service) scheduleCapabilities(record Record, observation scheduleObservation, backupKind string) ScheduleCapabilities {
 	actions := map[string]ScheduleActionCapability{}
 	set := func(name string, ok bool, reason string) {
 		if ok {
@@ -344,11 +348,18 @@ func (s *Service) scheduleCapabilities(record Record, observation scheduleObserv
 		}
 	}
 	set("delay", true, "")
-	reason := observation.caps.MinecraftSavesProblem()
-	if _, _, ok := minecraftSavePreset(record.GamePresetID); !ok {
-		reason = "当前预设不支持 Minecraft 存档"
+	edition, _, _ := minecraftSavePreset(record.GamePresetID)
+	reason := "当前预设未声明存档备份"
+	switch backupKind {
+	case "minecraft":
+		reason = observation.caps.MinecraftSavesProblem()
+	case store.DirectoryBackupEdition:
+		reason = observation.caps.DirectoryBackupsProblem()
 	}
-	set("backup", reason == "", reason)
+	if reason == "" && observation.snapshot == nil {
+		reason = observation.reason
+	}
+	actions["backup"] = ScheduleActionCapability{Supported: reason == "", Reason: reason, AllowedModes: backupModes(edition)}
 	if observation.snapshot == nil {
 		for _, action := range []string{"command", "stop", "start", "restart", "kill"} {
 			set(action, false, observation.reason)
@@ -400,6 +411,10 @@ func (s *Service) ListSchedules(ctx context.Context, actor Actor, instanceID str
 		return ScheduleListView{}, err
 	}
 	observation := s.scheduleObservation(ctx, record)
+	backupKind, _, err := s.backupDefinition(ctx, record)
+	if err != nil {
+		return ScheduleListView{}, err
+	}
 	rows, err := s.db.InstanceScheduleSummaries(ctx, instanceID, nil)
 	if err != nil {
 		return ScheduleListView{}, err
@@ -416,7 +431,7 @@ func (s *Service) ListSchedules(ctx context.Context, actor Actor, instanceID str
 		return ScheduleListView{}, err
 	}
 	return ScheduleListView{InstanceID: instanceID, MaxActive: maxInstanceSchedules, MaxSteps: maxScheduleActions,
-		Capabilities: s.scheduleCapabilities(record, observation), Schedules: views}, nil
+		Capabilities: s.scheduleCapabilities(record, observation, backupKind), Schedules: views}, nil
 }
 
 func (s *Service) GetSchedule(ctx context.Context, actor Actor, instanceID, scheduleID string) (ScheduleView, error) {
@@ -459,16 +474,21 @@ func scheduleSummaryView(row store.InstanceScheduleSummary) (ScheduleView, error
 	return plan.ScheduleView, nil
 }
 
-func (s *Service) schedulePayload(ctx context.Context, record Record, payload SchedulePayload, now time.Time) (SchedulePayload, ScheduleCapabilities, error) {
+func (s *Service) schedulePayload(ctx context.Context, record Record, payload SchedulePayload, now time.Time) (SchedulePayload, *BackupPresetRef, error) {
 	validated, err := validateSchedulePayload(payload, now)
 	if err != nil {
-		return SchedulePayload{}, ScheduleCapabilities{}, err
+		return SchedulePayload{}, nil, err
 	}
 	observation := s.scheduleObservation(ctx, record)
-	capabilities := s.scheduleCapabilities(record, observation)
+	backupKind, preset, err := s.backupDefinition(ctx, record)
+	if err != nil {
+		return SchedulePayload{}, nil, err
+	}
+	capabilities := s.scheduleCapabilities(record, observation, backupKind)
+	var ref *BackupPresetRef
 	for i, action := range validated.Actions {
-		if ed, _, _ := minecraftSavePreset(record.GamePresetID); action.Type == "backup" && !validSaveMode(ed, action.Mode) {
-			return SchedulePayload{}, capabilities, scheduleError("基岩版不支持运行中热备")
+		if action.Type == "backup" && !slices.Contains(capabilities.Actions["backup"].AllowedModes, action.Mode) {
+			return SchedulePayload{}, nil, scheduleError("当前存档来源不支持该备份模式；只有 Minecraft Java 可使用尽力热备")
 		}
 		capability, ok := capabilities.Actions[action.Type]
 		if !ok || !capability.Supported {
@@ -476,10 +496,13 @@ func (s *Service) schedulePayload(ctx context.Context, record Record, payload Sc
 			if ok && capability.Reason != "" {
 				reason = capability.Reason
 			}
-			return SchedulePayload{}, capabilities, fmt.Errorf("%w：第 %d 步%s不可用：%s", ErrConflict, i+1, scheduleActionLabel(action.Type), reason)
+			return SchedulePayload{}, nil, fmt.Errorf("%w：第 %d 步%s不可用：%s", ErrConflict, i+1, scheduleActionLabel(action.Type), reason)
+		}
+		if action.Type == "backup" && backupKind == store.DirectoryBackupEdition {
+			ref = &BackupPresetRef{preset.ID, preset.Revision}
 		}
 	}
-	return validated, capabilities, nil
+	return validated, ref, nil
 }
 
 func scheduleActionLabel(action string) string {
@@ -511,7 +534,7 @@ func (s *Service) CreateSchedule(ctx context.Context, actor Actor, instanceID st
 	if record.RemoteID == "" || record.Deleting || expiredAt(record, s.now()) {
 		return ScheduleView{}, fmt.Errorf("%w：实例未完整核实、正在删除或已到期，不能新建定时任务", ErrConflict)
 	}
-	payload, _, err := s.schedulePayload(ctx, record, input.SchedulePayload, s.now().UTC())
+	payload, directoryBackup, err := s.schedulePayload(ctx, record, input.SchedulePayload, s.now().UTC())
 	if err != nil {
 		return ScheduleView{}, err
 	}
@@ -527,7 +550,7 @@ func (s *Service) CreateSchedule(ctx context.Context, actor Actor, instanceID st
 	id := uuid.NewString()
 	view := ScheduleView{ID: id, InstanceID: instanceID, Version: 1, Name: payload.Name, Rule: payload.Rule, RemainingRuns: payload.RemainingRuns,
 		Actions: payload.Actions, Status: "active", PauseReason: "", NextRunAt: &next, LastRun: nil, CreatedAt: now, UpdatedAt: now}
-	stored := scheduleRecord{ScheduleView: view, Anchor: anchor, PayloadDigest: digest, OwnerID: actor.User.ID, OwnerRole: actor.User.Role, OwnerName: actor.User.Username}
+	stored := scheduleRecord{ScheduleView: view, DirectoryBackup: directoryBackup, Anchor: anchor, PayloadDigest: digest, OwnerID: actor.User.ID, OwnerRole: actor.User.Role, OwnerName: actor.User.Username}
 	data, err := scheduleViewToData(stored)
 	if err != nil {
 		return ScheduleView{}, err
@@ -571,7 +594,7 @@ func (s *Service) UpdateSchedule(ctx context.Context, actor Actor, instanceID, s
 	if row.Version != input.Version || row.Status == "deleted" || row.Status == "detached" {
 		return ScheduleView{}, store.ErrInstanceScheduleConflict
 	}
-	payload, _, err := s.schedulePayload(ctx, record, input.SchedulePayload, s.now().UTC())
+	payload, directoryBackup, err := s.schedulePayload(ctx, record, input.SchedulePayload, s.now().UTC())
 	if err != nil {
 		return ScheduleView{}, err
 	}
@@ -587,7 +610,7 @@ func (s *Service) UpdateSchedule(ctx context.Context, actor Actor, instanceID, s
 	view := ScheduleView{ID: row.ID, InstanceID: instanceID, Version: row.Version + 1, Name: payload.Name, Rule: payload.Rule,
 		RemainingRuns: payload.RemainingRuns, Actions: payload.Actions, Status: "active", PauseReason: "", NextRunAt: &next,
 		LastRun: nil, CreatedAt: row.CreatedAt, UpdatedAt: now}
-	stored := scheduleRecord{ScheduleView: view, Anchor: anchor, OwnerID: actor.User.ID, OwnerRole: actor.User.Role, OwnerName: actor.User.Username}
+	stored := scheduleRecord{ScheduleView: view, DirectoryBackup: directoryBackup, Anchor: anchor, OwnerID: actor.User.ID, OwnerRole: actor.User.Role, OwnerName: actor.User.Username}
 	data, err := scheduleViewToData(stored)
 	if err != nil {
 		return ScheduleView{}, err

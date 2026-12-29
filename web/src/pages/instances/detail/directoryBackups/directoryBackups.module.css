@@ -1,0 +1,51 @@
+/* 通用目录备份弹窗的局部排版；通用容器与状态卡片复用存档窗口的 --semi-* 样式。 */
+
+.optionalFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1 1 340px;
+  min-width: 0;
+}
+
+.pendingActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -6px;
+}
+
+.queryRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.queryInput {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.directoryPath {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .optionalFields {
+    grid-template-columns: minmax(0, 1fr);
+    flex-basis: 100%;
+  }
+
+  .queryRow {
+    align-items: stretch;
+  }
+
+  .queryInput {
+    flex-basis: 100%;
+  }
+}

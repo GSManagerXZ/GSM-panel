@@ -23,16 +23,20 @@ import {
   effectiveControlType,
   filterGamePresets,
   formatInputNumberChange,
+  hasGameConfigEntry,
   isSafeInputNumber,
   isUuidV4,
   matchChangedPaths,
   matchDocumentPaths,
   normalizeDocument,
   parserLabel,
+  presetBackupDirectories,
+  presetBackupDirectoryCount,
   presetBindingPayload,
   presetBindingText,
   presetEditDiff,
   presetLabel,
+  presetSearchText,
   presetSaveGate,
   preferredEditorMode,
   rawEditable,
@@ -176,6 +180,33 @@ test('预设检索：游戏名、核心类型与配置文件名，多个关键�
   );
   assert.equal(filterGamePresets(list, '').length, 2);
   assert.equal(filterGamePresets(list, '不存在').length, 0);
+});
+
+test('本地预设备份目录参与检索与计数，未带该字段的旧预设保持兼容', () => {
+  const local = preset({
+    id: 'local:backup-only',
+    source: 'local',
+    displayName: '任意游戏',
+    typeName: '任意游戏',
+    files: [],
+    backupDirectories: ['saves', 'config/world', '  '],
+  });
+  assert.deepEqual(presetBackupDirectories(local), ['saves', 'config/world']);
+  assert.equal(presetBackupDirectoryCount(local), 2);
+  assert.match(presetSearchText(local), /saves/);
+  assert.match(presetSearchText(local), /config\/world/);
+  assert.equal(filterGamePresets([local], 'config/world').length, 1);
+  assert.equal(presetBackupDirectoryCount(preset()), 0);
+  assert.deepEqual(presetBackupDirectories(undefined), []);
+});
+
+test('游戏配置入口优先使用明确能力；旧载荷缺字段时仍按是否绑定回退', () => {
+  assert.equal(hasGameConfigEntry({ gamePresetId: 'local:a' }), true);
+  assert.equal(hasGameConfigEntry({ gamePresetId: 'local:a', hasGameConfigFiles: false }), false);
+  assert.equal(hasGameConfigEntry({ hasGameConfigFiles: true }), true);
+  assert.equal(hasGameConfigEntry({ gamePreset: preset() }), true);
+  assert.equal(hasGameConfigEntry({}), false);
+  assert.equal(hasGameConfigEntry(undefined), false);
 });
 
 test('归档预设不进入新选项，但实例绑定仍能显示名称', () => {
@@ -619,6 +650,9 @@ test('只改预设：局部合并回执元数据，保留实时字段且更新�
     version: 8,
     gamePresetId: 'builtin:x',
     gamePreset: preset,
+    backupKind: 'directories',
+    hasGameConfigFiles: false,
+    hasDirectoryBackups: true,
   });
   assert.equal(merged.version, 8);
   assert.equal(merged.gamePresetId, 'builtin:x');
@@ -627,6 +661,9 @@ test('只改预设：局部合并回执元数据，保留实时字段且更新�
   assert.equal(merged.state, 'running');
   assert.equal(merged.runId, 'run-9');
   assert.equal(merged.resources, true);
+  assert.equal(merged.backupKind, 'directories');
+  assert.equal(merged.hasGameConfigFiles, false);
+  assert.equal(merged.hasDirectoryBackups, true);
   assert.equal(base.version, 7);
   // 清空预设时移除摘要
   const cleared = withPresetOverride(merged, {
@@ -636,6 +673,9 @@ test('只改预设：局部合并回执元数据，保留实时字段且更新�
   });
   assert.equal(cleared.gamePresetId, '');
   assert.equal('gamePreset' in cleared, false);
+  assert.equal('backupKind' in cleared, false);
+  assert.equal('hasGameConfigFiles' in cleared, false);
+  assert.equal('hasDirectoryBackups' in cleared, false);
   // 同版本或更新的 GET 结果以 GET 为准
   assert.equal(
     withPresetOverride({ ...base, version: 8 }, {
@@ -836,4 +876,3 @@ test('仅看已修改筛选与分组修改计数保留祖先路径', () => {
   assert.equal(countGroupChanges(settingsNode, changed), 1);
   assert.equal(countGroupChanges(settingsNode, {}), 0);
 });
-

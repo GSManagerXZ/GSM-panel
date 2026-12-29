@@ -48,6 +48,7 @@ type ModeCaps struct {
 
 type Caps struct {
 	SaveVersion             int                 `json:"-"`
+	DirectoryBackupVersion  int                 `json:"-"`
 	JavaHome                bool                `json:"-"`
 	Architecture            string              `json:"-"`
 	SteamProblem            string              `json:"-"`
@@ -411,6 +412,9 @@ func probeCapabilities(ctx context.Context, node string, client *agentclient.Cli
 	if c.SupportsAction(Files, "file.instanceSaveCapabilities", false) {
 		if out, err := probe(Files, "file.instanceSaveCapabilities", map[string]any{}); err == nil && out["version"] == float64(1) {
 			c.SaveVersion = 1
+			if out["directoryBackupVersion"] == float64(1) {
+				c.DirectoryBackupVersion = 1
+			}
 		}
 	}
 	ready := func(plugin string) bool {
@@ -602,6 +606,13 @@ func imageNames(data map[string]any) ([]string, bool) {
 }
 
 const SaveAction = "file.instanceSave"
+
+func (c Caps) DirectoryBackupsProblem() string {
+	if c.DirectoryBackupVersion != 1 || !c.SupportsAction(Files, SaveAction, false) || !c.SupportsAction(Files, SaveAction+".task", true) {
+		return "节点未提供目录备份能力，请更新并启用文件管理插件（Linux 同时核对文件执行器）"
+	}
+	return ""
+}
 
 func (c Caps) MinecraftSavesProblem() string {
 	if !stableVersionAtLeast(c.pluginVersions[Files], [3]uint64{0, 2, 3}) || !c.SupportsAction(Files, "file.instanceSaveCapabilities", false) || !c.SupportsAction(Files, SaveAction, false) || !c.SupportsAction(Files, SaveAction+".task", true) || c.SaveVersion != 1 {

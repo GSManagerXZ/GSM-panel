@@ -152,6 +152,9 @@ func (s *Service) fileRoot(ctx context.Context, a Actor, id string) (Record, fil
 		return r, fileScope{}, fileConflict("实例工作目录对象已被替换；请管理员重新保存工作目录")
 	}
 	scope := fileScope{binding: bound.Binding, os: os, canonical: catalogString(out, "canonicalHostPath")}
+	if directoryBackupPathProtected(strings.ReplaceAll(r.WorkDir, `\`, "/")) || directoryBackupPathProtected(strings.ReplaceAll(scope.canonical, `\`, "/")) {
+		return r, fileScope{}, fileConflict("实例工作目录不能指向受管备份库")
+	}
 	if probe["batchVersion"] == float64(1) {
 		scope.batchVersion = 1
 	}
@@ -243,6 +246,9 @@ func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version
 	if !filePath(p, true) || len(cursor) > 16<<10 || (p != "" || cursor != "") && version == "" {
 		return FilePage{}, catalogInvalid("请提供实例内的相对目录及有效分页游标")
 	}
+	if directoryBackupPathProtected(p) {
+		return FilePage{}, fileConflict("请通过「存档备份」访问受管备份库")
+	}
 	defer s.lock(id)()
 	ctx, checkNode := nodes.WithFileAccess(ctx)
 	r, bound, err := s.fileRoot(ctx, a, id)
@@ -269,6 +275,11 @@ func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version
 		return FilePage{}, err
 	}
 	page, err := filePage(out)
+	for i := len(page.Entries) - 1; i >= 0; i-- {
+		if directoryBackupPathProtected(page.Entries[i].Name) {
+			page.Entries = append(page.Entries[:i], page.Entries[i+1:]...)
+		}
+	}
 	page.ScopeVersion = bound.version(id)
 	page.BatchVersion = bound.batchVersion
 	return page, err
@@ -325,6 +336,9 @@ func (s *Service) ReadFileText(ctx context.Context, a Actor, id, p, version stri
 }
 
 func (s *Service) readBoundText(ctx context.Context, r Record, bound fileScope, p string) (FileText, error) {
+	if directoryBackupPathProtected(p) {
+		return FileText{}, fileConflict("请通过「存档备份」访问受管备份库")
+	}
 	out, err := s.wire.Call(ctx, r.NodeID, instancewire.Files, fileAction, uuid.NewString(), map[string]any{"scope": bound.binding, "operation": "readText", "path": p})
 	if err != nil {
 		return FileText{}, err
@@ -342,6 +356,9 @@ func (s *Service) readBoundText(ctx context.Context, r Record, bound fileScope, 
 
 func (s *Service) saveWriteGuard(ctx context.Context, id string, paths ...string) error {
 	for _, path := range paths {
+		if directoryBackupPathProtected(path) {
+			return fileConflict("请通过「存档备份」修改受管备份库")
+		}
 		for part := range strings.SplitSeq(path, "/") {
 			if strings.EqualFold(strings.TrimRight(part, " ."), ".gsm-mc-saves") {
 				return fileConflict("存档库受保护，请通过「存档管理」操作")
@@ -356,4 +373,13 @@ func (s *Service) saveWriteGuard(ctx context.Context, id string, paths ...string
 		return fileConflict("存档管理操作尚未结束，请先核对原操作")
 	}
 	return nil
+}
+
+func directoryBackupPathProtected(p string) bool {
+	for part := range strings.SplitSeq(p, "/") {
+		if strings.EqualFold(strings.TrimRight(part, " ."), directoryBackupRoot) {
+			return true
+		}
+	}
+	return false
 }

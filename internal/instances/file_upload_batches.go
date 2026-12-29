@@ -104,6 +104,9 @@ func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string,
 	if len(in.DirectoryRequestIDs) > 0 && bound.batchVersion != 1 {
 		return FileOperationView{}, fileConflict("当前节点不支持批量准备上传目录；请更新文件管理组件")
 	}
+	if err := s.saveWriteGuard(ctx, id, in.Paths...); err != nil {
+		return FileOperationView{}, err
+	}
 	now := s.now()
 	deadline, err := s.fileTransferDeadline(ctx, a, id, now)
 	if err != nil {

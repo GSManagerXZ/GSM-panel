@@ -711,11 +711,11 @@ func (s *Service) dispatchCloneCopy(ctx context.Context, op *operationRecord, i 
 	if plan.SourceProof != nil {
 		input["expectedSourceProof"] = plan.SourceProof
 	}
+	exclude := []any{directoryBackupRoot}
 	if plan.ExcludeMinecraftSaves {
-		input["excludeTopLevel"] = []any{cloneExcludeTopLevel}
-	} else {
-		input["excludeTopLevel"] = []any{}
+		exclude = append(exclude, cloneExcludeTopLevel)
 	}
+	input["excludeTopLevel"] = exclude
 	if err := s.persistCloneIntent(ctx, op, i, "已写入原派发意图，尚未确认回执"); err != nil {
 		return err
 	}

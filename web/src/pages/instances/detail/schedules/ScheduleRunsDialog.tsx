@@ -24,6 +24,7 @@ interface ScheduleRunsDialogProps {
   visible: boolean;
   instanceId: string;
   schedule: Schedule;
+  genericBackup?: boolean;
   onClose: () => void;
 }
 
@@ -31,7 +32,13 @@ interface ScheduleRunsDialogProps {
  * 执行记录：只读查询该任务的历史与在途执行。
  * 服务端保留最近 100 条已结束执行与所有在途 / 待核查记录；这里不改任何状态，也重试需手动操作派发。
  */
-export function ScheduleRunsDialog({ visible, instanceId, schedule, onClose }: ScheduleRunsDialogProps) {
+export function ScheduleRunsDialog({
+  visible,
+  instanceId,
+  schedule,
+  genericBackup = false,
+  onClose,
+}: ScheduleRunsDialogProps) {
   const mc = useMinecraftTheme();
   const [runs, setRuns] = useState<ScheduleRun[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -170,7 +177,7 @@ export function ScheduleRunsDialog({ visible, instanceId, schedule, onClose }: S
                                 <span className={styles.mono}>
                                   第 {step.index !== undefined ? step.index + 1 : stepIndex + 1} 步
                                 </span>
-                                <span>{actionLabel(step.type)}</span>
+                                <span>{actionLabel(step.type, genericBackup)}</span>
                                 <Tag size="small" type="light" color={stepMeta.tone}>
                                   {stepMeta.label}
                                 </Tag>

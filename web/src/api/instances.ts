@@ -234,6 +234,12 @@ export interface InstanceSummary {
   /** Panel 元数据里的游戏预设；缺省表示通用（未选择预设） */
   gamePresetId?: string;
   minecraftSaveEdition?: 'java' | 'bedrock';
+  /** 当前绑定的备份类型；目录备份只在非 Minecraft 实例出现 */
+  backupKind?: 'directories' | 'minecraft';
+  /** 当前预设是否声明了配置文件；缺省时兼容旧版「已绑定即有入口」 */
+  hasGameConfigFiles?: boolean;
+  /** 解绑或更换预设后仍有历史目录备份时保留入口 */
+  hasDirectoryBackups?: boolean;
   /** 预设摘要；归档或被删定义的实例仍可能返回，界面不据此猜可编辑性 */
   gamePreset?: GamePresetSummary;
   /** 市场游戏稳定 ID（首期 steam:<清单键>）；手动创建或旧实例省略，不按名称/路径推断 */

@@ -84,6 +84,24 @@ func (s *Server) UpdateLocalGamePreset(c *gin.Context, id string) {
 	}
 }
 
+func (s *Server) PatchLocalGamePreset(c *gin.Context, id string) {
+	u, ok := s.presetActor(c, true)
+	var in gamepresets.PatchInput
+	if !ok || !bindJSONLimit(c, &in, 256<<10, "游戏预设定义超过 256 KiB，请减少字段说明后重试") {
+		return
+	}
+	started := time.Now()
+	if err := s.recheckActor(c, u)(); err != nil {
+		s.instanceError(c, err)
+		return
+	}
+	p, err := s.GamePresets.Patch(c.Request.Context(), id, in)
+	s.instanceResponse(c, http.StatusOK, p, err)
+	if err == nil {
+		s.recordOperation(c, u, started, "patchLocalGamePreset", "修改本地游戏预设：「"+p.TypeName+"」", p.ID, "success")
+	}
+}
+
 func (s *Server) ArchiveLocalGamePreset(c *gin.Context, id string) {
 	u, ok := s.presetActor(c, true)
 	var in gamepresets.ArchiveInput

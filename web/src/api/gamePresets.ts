@@ -53,6 +53,8 @@ export interface GamePreset {
   revision?: number;
   archived?: boolean;
   files: GamePresetFile[];
+  /** 预设声明可备份的相对目录；缺省兼容未带此字段的旧后端/旧预设 */
+  backupDirectories?: string[];
 }
 
 /** 实例列表与详情里的预设摘要：只保证标识与名称，不保证带文件定义 */
@@ -63,6 +65,7 @@ export interface GamePresetSummary {
   displayName: string;
   version?: string;
   archived?: boolean;
+  backupDirectories?: string[];
 }
 
 export type GameConfigFileStatus =

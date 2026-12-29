@@ -83,6 +83,9 @@ export function presetSearchText(preset: GamePreset): string {
       parts.push(field.label, field.path);
     }
   }
+  for (const directory of presetBackupDirectories(preset)) {
+    parts.push(directory);
+  }
   return parts.filter((part) => typeof part === 'string' && part !== '').join(' ').toLowerCase();
 }
 
@@ -121,6 +124,42 @@ export function presetDocumentCount(preset: Pick<GamePreset, 'files'> | undefine
   return presetFilePaths(preset).length;
 }
 
+export function presetBackupDirectories(
+  preset: Pick<GamePreset, 'backupDirectories'> | undefined,
+): string[] {
+  return (preset?.backupDirectories ?? []).filter(
+    (path): path is string => typeof path === 'string' && path.trim() !== '',
+  );
+}
+
+export function presetBackupDirectoryCount(
+  preset: Pick<GamePreset, 'backupDirectories'> | undefined,
+): number {
+  return presetBackupDirectories(preset).length;
+}
+
+/**
+ * 「游戏配置」入口：新后端按是否声明配置文件明确给出；旧后端缺字段时保留已绑定即显示。
+ * 只声明备份目录的预设不应再进入空配置页。
+ */
+export function hasGameConfigEntry(
+  instance:
+    | {
+        gamePresetId?: string;
+        gamePreset?: GamePresetSummary;
+        hasGameConfigFiles?: boolean;
+      }
+    | undefined,
+): boolean {
+  if (instance === undefined) {
+    return false;
+  }
+  if (typeof instance.hasGameConfigFiles === 'boolean') {
+    return instance.hasGameConfigFiles;
+  }
+  return (instance.gamePresetId ?? '') !== '' || instance.gamePreset !== undefined;
+}
+
 /** 实例详情里的预设绑定文案；没有 ID 与摘要都表示通用；已归档的既有绑定明确标注 */
 export function presetBindingText(instance: {
   gamePresetId?: string;
@@ -139,6 +178,9 @@ export interface InstancePresetCarrier {
   version?: number;
   gamePresetId?: string;
   gamePreset?: GamePresetSummary;
+  backupKind?: 'directories' | 'minecraft';
+  hasGameConfigFiles?: boolean;
+  hasDirectoryBackups?: boolean;
 }
 
 /** 只改预设后的局部覆盖：带实例 ID 与 PUT 回执版本，避免整份替换实时详情 */
@@ -147,6 +189,9 @@ export interface PresetOverride {
   version?: number;
   gamePresetId?: string;
   gamePreset?: GamePresetSummary;
+  backupKind?: 'directories' | 'minecraft';
+  hasGameConfigFiles?: boolean;
+  hasDirectoryBackups?: boolean;
 }
 
 /**
@@ -180,6 +225,21 @@ export function withPresetOverride<T extends InstancePresetCarrier>(
     delete merged.gamePreset;
   } else {
     merged.gamePreset = override.gamePreset;
+  }
+  if (override.backupKind === undefined) {
+    delete merged.backupKind;
+  } else {
+    merged.backupKind = override.backupKind;
+  }
+  if (override.hasGameConfigFiles === undefined) {
+    delete merged.hasGameConfigFiles;
+  } else {
+    merged.hasGameConfigFiles = override.hasGameConfigFiles;
+  }
+  if (override.hasDirectoryBackups === undefined) {
+    delete merged.hasDirectoryBackups;
+  } else {
+    merged.hasDirectoryBackups = override.hasDirectoryBackups;
   }
   return merged;
 }

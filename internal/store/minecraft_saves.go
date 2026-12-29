@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS mc_save_ops(id TEXT PRIMARY KEY,instance_id TEXT REFE
 CREATE UNIQUE INDEX IF NOT EXISTS mc_run_step ON mc_save_ops(run_id,step_index) WHERE run_id IS NOT NULL AND run_id!='';
 CREATE UNIQUE INDEX IF NOT EXISTS mc_one_writer ON mc_save_ops(instance_id) WHERE status IN ('queued','running','needsReview');
 CREATE INDEX IF NOT EXISTS mc_queue ON mc_save_ops(node_id,registration,status);
-`
+` + directoryBackupSchema
 
 func migrateMinecraftSaveOverrides(tx paneldb.Tx) error {
 	var notNull int
@@ -153,6 +153,10 @@ type SaveOp struct {
 	Stopped, Published, Rotate                                                                                                bool
 	Journal, ReviewPhase                                                                                                      string
 	Binding                                                                                                                   map[string]any
+	GenericBackup                                                                                                             bool
+	PresetID, BackupWorkDir, BackupRemoteID, BackupInstanceName                                                               string
+	PresetRevision                                                                                                            int64
+	BackupDirectories                                                                                                         []string
 }
 
 func (s *Store) SaveLibrary(ctx context.Context, id string) (lib, edition, scope, active, level string, e error) {
@@ -238,10 +242,10 @@ func (s *Store) SaveOps(ctx context.Context, id, key string) ([]SaveOp, error) {
 }
 
 func checkLimit(ctx context.Context, q saveReader, o SaveOp) error {
-	if o.Kind != "backup" || o.RunID != "" {
+	if o.Kind != "backup" || o.RunID != "" || o.Retiring != "" {
 		return nil
 	}
-	b, e := backupLimit(ctx, q, o.InstanceID)
+	b, e := saveOpLimit(ctx, q, o)
 	if e != nil {
 		return e
 	}
@@ -254,6 +258,17 @@ func checkLimit(ctx context.Context, q saveReader, o SaveOp) error {
 func insertSaveOp(ctx context.Context, tx paneldb.Tx, o SaveOp) error {
 	if e := checkLimit(ctx, tx, o); e != nil {
 		return e
+	}
+	if e := checkBackupTarget(ctx, tx, o, true); e != nil {
+		return e
+	}
+	if o.Edition == DirectoryBackupEdition {
+		b, e := json.Marshal(o)
+		if e != nil {
+			return e
+		}
+		res, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO mc_save_ops(id,instance_id,node_id,registration,actor_id,channel,request_id,digest,kind,phase,status,scope_digest,task_id,save_id,run_id,step_index,deadline,revision,data) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, o.ID, o.InstanceID, o.NodeID, o.Registration, o.ActorID, o.Channel, o.RequestID, o.Digest, o.Kind, o.Phase, o.Status, o.Scope, o.TaskID, o.SaveID, o.RunID, o.StepIndex, o.Deadline, o.Revision, b)
+		return nodeChanged(res, e, ErrSaveConflict)
 	}
 	_, e := tx.ExecContext(ctx, "INSERT OR IGNORE INTO mc_save_libraries(instance_id,library_id,edition,scope_digest,revision) VALUES(?,?,?,?,1)", o.InstanceID, o.Library, o.Edition, o.Scope)
 	if e != nil {
@@ -285,7 +300,7 @@ func checkSaveScheduleIntent(ctx context.Context, tx paneldb.Tx, o SaveOp, now t
 // 网络回执期间账号、会话或实例授权被撤销时拒绝派发 normalize，避免失权后仍
 // 消费暂存文件。校验语义与 authorized / CheckInstanceSession 一致。
 func checkSaveImportAuthorization(ctx context.Context, tx paneldb.Tx, o SaveOp, now time.Time) error {
-	if o.Recovery != "" || o.Retiring != "" || o.RunID != "" || o.Kind != "import" {
+	if o.Recovery != "" || o.Retiring != "" || o.RunID != "" || o.Kind != "import" && !o.GenericBackup && o.Edition != DirectoryBackupEdition {
 		return nil
 	}
 	// 发起人账号仍存在、未被封禁且角色未变化。
@@ -342,10 +357,15 @@ func (s *Store) BeginSaveTask(ctx context.Context, o SaveOp, now time.Time) erro
 	paused := false
 	err := s.sql.Write(ctx, "BeginSaveTask", func(tx paneldb.Tx) error {
 		var e error
+		if e = checkBackupTarget(ctx, tx, o, o.Recovery == "" && o.Retiring == ""); e != nil {
+			return e
+		}
 		if o.Recovery != "" && o.Journal != "" {
 			// 恢复已有私有日志：只核验原目录绑定仍一致，不要求旧计划仍活跃（计划可能已被暂停或修改）。
 			var bound int
-			if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_save_libraries WHERE instance_id=? AND library_id=? AND edition=? AND scope_digest=?`, o.InstanceID, o.Library, o.Edition, o.Scope).Scan(&bound); e != nil {
+			if o.Edition == DirectoryBackupEdition {
+				bound = 1 // 通用操作的原绑定由已持久化意图和插件日志确认。
+			} else if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_save_libraries WHERE instance_id=? AND library_id=? AND edition=? AND scope_digest=?`, o.InstanceID, o.Library, o.Edition, o.Scope).Scan(&bound); e != nil {
 				return e
 			}
 			if bound == 0 {
@@ -356,7 +376,12 @@ func (s *Store) BeginSaveTask(ctx context.Context, o SaveOp, now time.Time) erro
 			// 版本/状态/主人授权校验——计划可能已被修改或原主人已被撤权，而旧包
 			// 淘汰必须继续完成。普通新备份与停服/复开仍走完整计划授权校验。
 			var retiring int
-			if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_saves WHERE instance_id=? AND id=? AND state='retiring'`, o.InstanceID, o.Retiring).Scan(&retiring); e != nil {
+			if o.Edition == DirectoryBackupEdition {
+				e = tx.QueryRowContext(ctx, `SELECT count(*) FROM panel_directory_backups WHERE instance_id=? AND node_id=? AND registration=? AND scope_digest=? AND id=? AND sha256=? AND state='retiring'`, o.InstanceID, o.NodeID, o.Registration, o.Scope, o.Retiring, o.SHA).Scan(&retiring)
+			} else {
+				e = tx.QueryRowContext(ctx, `SELECT count(*) FROM mc_saves WHERE instance_id=? AND id=? AND state='retiring'`, o.InstanceID, o.Retiring).Scan(&retiring)
+			}
+			if e != nil {
 				return e
 			}
 			if retiring == 0 {
@@ -417,6 +442,9 @@ func updateSaveOp(ctx context.Context, tx paneldb.Tx, o SaveOp) error {
 // CommitSave publishes metadata, rotates backups and advances the receipt atomically.
 func (s *Store) CommitSave(ctx context.Context, o SaveOp, item *MCSave, remove string, activate bool) error {
 	return s.sql.Write(ctx, "CommitSave", func(tx paneldb.Tx) error {
+		if o.Edition == DirectoryBackupEdition {
+			return commitDirectoryBackup(ctx, tx, o, item, remove)
+		}
 		var e error
 		if item != nil {
 			if e = checkLimit(ctx, tx, o); e != nil {
@@ -486,6 +514,14 @@ func (s *Store) SavePowerIntent(ctx context.Context, o SaveOp, data []byte, now 
 	paused := false
 	err := s.sql.Write(ctx, "SavePowerIntent", func(tx paneldb.Tx) error {
 		var e error
+		if e = checkBackupTarget(ctx, tx, o, o.Phase == "stop"); e != nil {
+			return e
+		}
+		if (o.GenericBackup || o.Edition == DirectoryBackupEdition) && o.Phase == "stop" {
+			if e = checkSaveImportAuthorization(ctx, tx, o, now); e != nil {
+				return e
+			}
+		}
 		if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
 			if errors.Is(e, ErrInstanceScheduleAuthorization) {
 				paused = true
@@ -543,6 +579,14 @@ func (s *Store) WriteSaveScheduleOperationIntent(ctx context.Context, instanceID
 		}
 		if o.InstanceID != instanceID || o.ID != saveOpID {
 			return ErrSaveConflict
+		}
+		if e = checkBackupTarget(ctx, tx, o, o.Phase == "stop"); e != nil {
+			return e
+		}
+		if (o.GenericBackup || o.Edition == DirectoryBackupEdition) && e == nil {
+			if e = checkSaveImportAuthorization(ctx, tx, o, now); e != nil {
+				return e
+			}
 		}
 		if e = checkSaveScheduleIntent(ctx, tx, o, now); e != nil {
 			if errors.Is(e, ErrInstanceScheduleAuthorization) {

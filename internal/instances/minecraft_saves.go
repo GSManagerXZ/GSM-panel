@@ -107,7 +107,11 @@ func (c saveContext) guard() string {
 }
 
 func (s *Service) inspectSave(ctx context.Context, w Gateway, nodeID string, binding map[string]any, edition, hint string) (insp saveInspection, out map[string]any, e error) {
-	out, e = w.Call(ctx, nodeID, instancewire.Files, instancewire.SaveAction, uuid.NewString(), map[string]any{"operation": "inspect", "scope": binding, "edition": edition, "layoutHint": hint})
+	return s.inspectSaveRequest(ctx, w, nodeID, map[string]any{"operation": "inspect", "scope": binding, "edition": edition, "layoutHint": hint})
+}
+
+func (s *Service) inspectSaveRequest(ctx context.Context, w Gateway, nodeID string, req map[string]any) (insp saveInspection, out map[string]any, e error) {
+	out, e = w.Call(ctx, nodeID, instancewire.Files, instancewire.SaveAction, uuid.NewString(), req)
 	if e != nil {
 		return saveInspection{}, nil, fileRootError(e)
 	}
@@ -242,7 +246,11 @@ func (s *Service) BackupSettings(ctx context.Context, a Actor, id string, in *Sa
 		if id == "" {
 			code = "setMinecraftBackupSettings"
 		}
-		s.record(ctx, a, code, "设置 Minecraft 最大备份数量", id, "succeeded")
+		label := "设置 Minecraft 最大备份数量"
+		if id == "" {
+			label = "设置默认最大备份数量"
+		}
+		s.record(ctx, a, code, label, id, "succeeded")
 	}
 	return b, e
 }
@@ -471,5 +479,13 @@ func (s *Service) CreateSave(ctx context.Context, a Actor, id, key, kind string,
 
 func (s *Service) saveAudit(ctx context.Context, a Actor, o store.SaveOp) {
 	code := map[string]string{"backup": "createMinecraftBackup", "import": "createMinecraftSaveImport", "export": "exportMinecraftCurrentSave", "delete": "deleteMinecraftSave", "activate": "activateMinecraftSave"}[o.Kind]
+	if o.GenericBackup || o.Edition == store.DirectoryBackupEdition {
+		code = "createInstanceBackup"
+		if o.Kind == "delete" {
+			code = "deleteInstanceBackup"
+		}
+		s.record(ctx, a, code, "提交实例备份操作："+o.BackupInstanceName, o.InstanceID+"/"+o.ID+"/"+o.SaveID, o.Status)
+		return
+	}
 	s.record(ctx, a, code, "提交 Minecraft 存档操作："+o.Name, o.InstanceID+"/"+o.ID, o.Status)
 }

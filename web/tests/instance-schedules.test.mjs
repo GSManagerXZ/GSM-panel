@@ -625,6 +625,8 @@ test('状态与文案：任务、执行、动作', () => {
   assert.equal(actionLabel('delay'), '延迟');
   assert.equal(actionLabel('kill'), '终止实例');
   assert.equal(actionLabel('mystery'), 'mystery');
+  assert.equal(actionLabel('backup'), '备份存档');
+  assert.equal(actionLabel('backup', true), '备份游戏');
   assert.equal(actionSummary({ type: 'delay', delayMs: 5000 }), '延迟 5 秒');
   // 零延迟由服务端显式返回 0；旧数据缺字段也按 0 毫秒回显
   assert.equal(actionSummary({ type: 'delay', delayMs: 0 }), '延迟 0 毫秒');
@@ -635,6 +637,7 @@ test('状态与文案：任务、执行、动作', () => {
   assert.equal(actionSummary({ type: 'command', text: 'stop' }), '发送命令「stop」');
   assert.match(actionSummary({ type: 'command', text: 'x'.repeat(60) }), /…」$/);
   assert.equal(actionSummary({ type: 'restart' }), '重启实例');
+  assert.equal(actionSummary({ type: 'backup', mode: 'stopped' }, true), '备份游戏 · 仅停服');
 
   assert.equal(weekdayLabel(0), '周日');
   assert.equal(weekdayLabel(6), '周六');
@@ -725,5 +728,22 @@ test('定时备份回显与缺省停服',()=>{
  assert.deepEqual(actionFromDraft({type:'backup',text:''}),{type:'backup',mode:'stopped'});
  const hot={type:'backup',mode:'javaBestEffort'};
  assert.deepEqual(actionFromDraft(actionDraftFromAction(hot)),hot);
- assert.match(actionSummary(hot),/可能不一致/);
+  assert.match(actionSummary(hot),/可能不一致/);
+});
+
+test('定时备份方式按 allowedModes 校验，通用实例不接受热备模式', () => {
+  const backupDraft = draftOf({ actions: [{ type: 'backup', mode: 'stopped', text: '' }] });
+  const allowed = {
+    actions: {
+      ...ALL_SUPPORTED.actions,
+      backup: { supported: true, allowedModes: ['stopped', 'stopAndResume'] },
+    },
+  };
+  assert.equal(validateScheduleDraft(backupDraft, contextOf({ capabilities: allowed })).ok, true);
+  const hotDraft = draftOf({ actions: [{ type: 'backup', mode: 'javaBestEffort', text: '' }] });
+  const invalid = validateScheduleDraft(hotDraft, contextOf({ capabilities: allowed }));
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.fields['action.0.mode'], /不允许该备份方式/);
+  const legacy = validateScheduleDraft(hotDraft, contextOf());
+  assert.equal(legacy.ok, true);
 });

@@ -428,6 +428,10 @@ func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) 
 	}
 	if intentErr != nil {
 		switch {
+		case op.SaveOperationID != "" && (errors.Is(intentErr, store.ErrGamePresetConflict) || errors.Is(intentErr, store.ErrSaveAuthorization) || errors.Is(intentErr, store.ErrSaveConflict)):
+			message := "原备份预设、目录或授权已变化，本电源步骤未派发"
+			step.Status, step.Message = opFailed, message
+			return s.recordOperationState(ctx, op, opFailed, message)
 		case errors.Is(intentErr, store.ErrInstanceScheduleBusy), errors.Is(intentErr, store.ErrInstanceScheduleAuthorization), errors.Is(intentErr, store.ErrInstanceScheduleConflict), errors.Is(intentErr, store.ErrNodeMaintenance):
 			message := "定时任务或原运行状态已变化，本步骤未派发"
 			if errors.Is(intentErr, store.ErrInstanceScheduleBusy) {

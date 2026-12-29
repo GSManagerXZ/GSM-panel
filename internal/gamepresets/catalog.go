@@ -77,7 +77,7 @@ func Catalog() []Preset {
 	}
 	out := make([]Preset, 0, len(groups))
 	for _, g := range groups {
-		p := Preset{Summary: Summary{ID: "builtin:" + g.id, Source: "builtin", TypeName: g.name, DisplayName: g.name, Version: "mcsm-da1cb823", Revision: 1}}
+		p := Preset{Summary: Summary{ID: "builtin:" + g.id, Source: "builtin", TypeName: g.name, DisplayName: g.name, Version: "mcsm-da1cb823", Revision: 1}, BackupDirectories: []string{}}
 		for _, i := range g.indices {
 			p.Files = append(p.Files, files[i-1])
 		}
@@ -88,6 +88,7 @@ func Catalog() []Preset {
 
 func clonePreset(p Preset) Preset {
 	p.Files = slices.Clone(p.Files)
+	p.BackupDirectories = normalizedBackupDirectories(p.BackupDirectories)
 	for i := range p.Files {
 		p.Files[i].Fields = slices.Clone(p.Files[i].Fields)
 		for j := range p.Files[i].Fields {

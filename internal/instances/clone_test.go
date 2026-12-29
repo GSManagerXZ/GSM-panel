@@ -287,7 +287,7 @@ func cloneReceipt(path string) map[string]any {
 		"canonicalHostPath": path,
 		"entries":           float64(12),
 		"bytes":             float64(3456),
-		"excludedTopLevel":  []any{cloneExcludeTopLevel},
+		"excludedTopLevel":  []any{directoryBackupRoot, cloneExcludeTopLevel},
 	}
 }
 
@@ -772,8 +772,8 @@ func TestCloneLostReceiptNeverResubmits(t *testing.T) {
 		if str(proof, "identity") != "inode:"+cloneSourceDir || str(proof, "birth") != "birth:"+cloneSourceDir {
 			t.Fatal("必须携带源目录身份证明", input)
 		}
-		if exclude, ok := input["excludeTopLevel"].([]any); !ok || len(exclude) != 1 || exclude[0] != cloneExcludeTopLevel {
-			t.Fatal("默认必须排除 .gsm-mc-saves", input)
+		if exclude, ok := input["excludeTopLevel"].([]any); !ok || len(exclude) != 2 || exclude[0] != directoryBackupRoot || exclude[1] != cloneExcludeTopLevel {
+			t.Fatal("默认必须排除两类受管存档库", input)
 		}
 		return "", status.Error(codes.Unavailable, "transport disconnected")
 	}

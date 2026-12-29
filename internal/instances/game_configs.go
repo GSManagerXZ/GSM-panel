@@ -59,19 +59,20 @@ func (s *Service) SetGamePreset(ctx context.Context, a Actor, id string, in SetG
 	}
 	if r.GamePresetID == *in.GamePresetID {
 		v := s.catalogView(r, true, nil, instancewire.Caps{})
-		err := s.setGamePresetSummary(ctx, &v)
+		if err := s.setGamePresetSummary(ctx, &v); err != nil {
+			return View{}, err
+		}
+		err := s.setBackupHistory(ctx, &v)
 		return v, err
 	}
 	if err := s.ensureInstanceIdle(ctx, id); err != nil {
 		return View{}, err
 	}
-	var summary *gamepresets.Summary
 	if *in.GamePresetID != "" {
-		p, err := gamepresets.New(s.db).Get(ctx, *in.GamePresetID, false)
+		_, err := gamepresets.New(s.db).Get(ctx, *in.GamePresetID, false)
 		if err != nil {
 			return View{}, err
 		}
-		summary = &p.Summary
 	}
 	if err := a.check(true); err != nil {
 		return View{}, err
@@ -90,21 +91,36 @@ func (s *Service) SetGamePreset(ctx context.Context, a Actor, id string, in SetG
 	}
 	// 只改变面板元数据，无需通知权限变更或唤醒节点任务调度。
 	v := s.catalogView(committed, true, nil, instancewire.Caps{})
-	v.GamePreset = summary
-	return v, nil
+	if err := s.setGamePresetSummary(ctx, &v); err != nil {
+		return View{}, err
+	}
+	err = s.setBackupHistory(ctx, &v)
+	return v, err
 }
 
 func (s *Service) setGamePresetSummary(ctx context.Context, v *View) error {
 	if v.GamePresetID == "" {
 		return nil
 	}
-	p, err := gamepresets.New(s.db).LookupSummary(ctx, v.GamePresetID)
+	p, err := gamepresets.New(s.db).Get(ctx, v.GamePresetID, true)
 	if errors.Is(err, gamepresets.ErrNotFound) {
 		return nil
 	}
 	if err == nil {
-		v.GamePreset = &p
+		v.GamePreset = &p.Summary
+		v.HasGameConfigFiles = new(len(p.Files) != 0)
+		if v.MinecraftSaveEdition != "" {
+			v.BackupKind = "minecraft"
+		} else if !p.Archived && len(p.BackupDirectories) != 0 {
+			v.BackupKind = store.DirectoryBackupEdition
+		}
 	}
+	return err
+}
+
+func (s *Service) setBackupHistory(ctx context.Context, v *View) error {
+	exists, err := s.db.HasDirectoryBackups(ctx, v.ID)
+	v.HasDirectoryBackups = exists
 	return err
 }
 

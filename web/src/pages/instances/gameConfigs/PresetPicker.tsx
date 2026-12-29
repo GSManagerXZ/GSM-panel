@@ -14,6 +14,8 @@ import {
   duplicatePresetFilePaths,
   matchesPresetQuery,
   parserLabel,
+  presetBackupDirectories,
+  presetBackupDirectoryCount,
   presetDocumentCount,
   presetLabel,
   presetSearchText,
@@ -61,6 +63,7 @@ function archivedSummary(value: GamePresetSummary): GamePreset {
 function optionLabel(preset: GamePreset): ReactNode {
   const local = preset.source === 'local';
   const files = presetDocumentCount(preset);
+  const backups = presetBackupDirectoryCount(preset);
   return (
     <span className={styles.presetOption}>
       <span className={styles.presetOptionTitle}>
@@ -78,8 +81,8 @@ function optionLabel(preset: GamePreset): ReactNode {
       </span>
       <span className={styles.presetOptionMeta}>
         {preset.typeName === preset.displayName || preset.typeName === ''
-          ? `${files} 个配置文件`
-          : `${preset.typeName} · ${files} 个配置文件`}
+          ? `${files} 个配置文件${backups > 0 ? ` · ${backups} 个备份目录` : ''}`
+          : `${preset.typeName} · ${files} 个配置文件${backups > 0 ? ` · ${backups} 个备份目录` : ''}`}
         {preset.version.trim() === '' ? '' : ` · 定义 ${preset.version}`}
       </span>
     </span>
@@ -132,6 +135,7 @@ export function PresetPicker({
     () => visiblePresets(presets).find((preset) => preset.id === value),
     [presets, value],
   );
+  const selectedBackupDirectories = selected === undefined ? [] : presetBackupDirectories(selected);
   const duplicates = selected === undefined ? [] : duplicatePresetFilePaths(selected);
   const loading = phase === 'loading' && presets.length === 0;
   const selectedMissing = value !== '' && selected === undefined;
@@ -186,7 +190,7 @@ export function PresetPicker({
 
       <p className={styles.presetHint} id={helpId}>
         默认「通用」，不按名称、镜像或启动命令猜游戏。预设只作为面板元数据保存，不改变运行方式、启动命令或节点配置；
-        关联的配置文件在实例详情的「游戏配置」中查看和编辑。
+        关联的配置文件在实例详情的「游戏配置」中查看和编辑；声明的备份目录在「游戏备份」中手动或定时备份。
         {hint === undefined ? '' : ` ${hint}`}
       </p>
 
@@ -233,7 +237,11 @@ export function PresetPicker({
             )}
           </div>
           {(selected.files ?? []).length === 0 ? (
-            <p className={styles.presetHint}>该预设没有声明配置文件；仍可绑定，但不提供「游戏配置」入口。</p>
+            <p className={styles.presetHint}>
+              {selectedBackupDirectories.length > 0
+                ? '该预设只声明了备份目录；仍可绑定，配置编辑请使用「文件管理」。'
+                : '该预设没有声明配置文件或备份目录；仍可绑定，但不会提供「游戏配置」或「游戏备份」入口。'}
+            </p>
           ) : (
             <ul className={styles.presetFileList}>
               {(selected.files ?? []).map((file) => (
@@ -251,6 +259,28 @@ export function PresetPicker({
                 </li>
               ))}
             </ul>
+          )}
+          {selectedBackupDirectories.length === 0 ? null : (
+            <>
+              <div className={styles.presetFilesHead}>
+                <Typography.Text strong>
+                  备份目录（{selectedBackupDirectories.length}）
+                </Typography.Text>
+                <Typography.Text type="tertiary" size="small">
+                  相对实例工作目录
+                </Typography.Text>
+              </div>
+              <ul className={styles.presetFileList}>
+                {selectedBackupDirectories.map((directory, index) => (
+                  <li className={styles.presetFileRow} key={`${directory}-${index}`}>
+                    <span className={styles.presetFilePath}>{directory}</span>
+                    <Tag size="small" type="ghost" color="grey">
+                      备份目录
+                    </Tag>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {duplicates.length === 0 ? null : (
             <p className={styles.presetWarn} role="alert">

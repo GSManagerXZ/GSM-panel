@@ -439,7 +439,7 @@ func (s *Service) pendingSaveJournal(ctx context.Context, o store.SaveOp, w Gate
 	if len(o.Binding) == 0 {
 		return true
 	}
-	insp, _, err := s.inspectSave(ctx, w, o.NodeID, o.Binding, o.Edition, o.Hint)
+	insp, _, err := s.inspectSaveRequest(ctx, w, o.NodeID, saveNodeRequest(o, "inspect"))
 	if err != nil {
 		return !strings.Contains(message, "缺少插件私有事务日志")
 	}
@@ -489,7 +489,7 @@ func (s *Service) finishSave(ctx context.Context, o store.SaveOp, status, msg st
 		return e
 	}
 	a := Actor{User: store.User{ID: o.ActorID, Username: o.Username}, Scheduled: o.RunID != "", ViaMCP: o.Channel == "mcp"}
-	s.record(ctx, a, "finishMinecraftSaveOperation", "完成 Minecraft 存档操作："+o.Name, o.InstanceID+"/"+o.ID+"/"+o.SaveID, status)
+	s.backupFinishAudit(ctx, o, a, status)
 	return nil
 }
 
@@ -522,7 +522,7 @@ func (s *Service) savePower(ctx context.Context, o store.SaveOp, c saveContext, 
 		return e
 	}
 	if e = s.db.SavePowerIntent(ctx, o, data, s.now()); e != nil {
-		if errors.Is(e, store.ErrInstanceScheduleAuthorization) || errors.Is(e, store.ErrInstanceScheduleConflict) || errors.Is(e, store.ErrNodeMaintenance) {
+		if errors.Is(e, store.ErrInstanceScheduleAuthorization) || errors.Is(e, store.ErrInstanceScheduleConflict) || errors.Is(e, store.ErrNodeMaintenance) || errors.Is(e, store.ErrGamePresetConflict) || errors.Is(e, store.ErrSaveAuthorization) || o.GenericBackup && errors.Is(e, store.ErrSaveConflict) {
 			if action == "start" {
 				o.Stopped = false
 				o.Resume = "原服未自动恢复：计划授权或实例状态已变化"
@@ -539,6 +539,20 @@ func (s *Service) savePower(ctx context.Context, o store.SaveOp, c saveContext, 
 
 func (s *Service) advanceSave(ctx context.Context, o store.SaveOp) error {
 	w := s.deploymentWire(o.Registration)
+	if o.Edition == store.DirectoryBackupEdition && o.Phase == "verifyBackup" {
+		result, e := w.Task(ctx, o.NodeID, instancewire.Files, instancewire.SaveAction, o.Dispatch, o.TaskID)
+		if e != nil {
+			return s.finishSave(ctx, o, "needsReview", "无法读取原节点备份回执，请稍后重新核查")
+		}
+		o.Phase, o.Status = "poll", "running"
+		if result.State != "unknown" && result.State != "running" {
+			return s.saveResult(ctx, o, result)
+		}
+		if result.TerminalUnknown {
+			o.Phase, o.Recovery = "recover", "recheck"
+		}
+		return s.persistSave(ctx, o)
+	}
 	if o.Phase == "upload" || o.Status == "succeeded" {
 		if o.Recovery == "" && s.now().Before(o.Deadline) {
 			return nil
@@ -636,7 +650,12 @@ func (s *Service) advanceSave(ctx context.Context, o store.SaveOp) error {
 		}
 		return s.finishSave(ctx, o, "failed", "原授权或计划已失效")
 	}
-	c, e := s.saveContext(ctx, a, o.InstanceID)
+	var c saveContext
+	if o.Edition == store.DirectoryBackupEdition {
+		c, e = s.directoryBackupContext(ctx, a, o.InstanceID)
+	} else {
+		c, e = s.saveContext(ctx, a, o.InstanceID)
+	}
 	if e != nil || c.node.Registration != o.Registration || c.r.NodeID != o.NodeID || c.bound.version(o.InstanceID) != o.Scope || c.library != o.Library || c.hint != o.Hint {
 		if o.Stopped || o.Recovery != "" || o.Phase == "rotate" {
 			return s.finishSave(ctx, o, "needsReview", "无法核实原目录或节点，请核查")
@@ -665,6 +684,11 @@ func (s *Service) advanceSave(ctx context.Context, o store.SaveOp) error {
 		}
 		return s.savePower(ctx, o, c, a, "start")
 	}
+	if o.Edition == store.DirectoryBackupEdition && o.Kind == "backup" && o.Recovery == "" {
+		if e := s.verifyDirectoryBackupPreset(ctx, c.r, o.PresetID, o.PresetRevision); e != nil {
+			return s.finishSave(ctx, o, "failed", "预设或绑定已变化，未执行备份；请重新读预设，定时任务需重新保存")
+		}
+	}
 	if o.Phase == "rotate" {
 		o.Retiring = ""
 		for _, x := range c.items {
@@ -684,7 +708,7 @@ func (s *Service) advanceSave(ctx context.Context, o store.SaveOp) error {
 			return s.finishSave(ctx, o, "failed", "排队时间过长，请重新提交")
 		}
 		if o.Kind == "backup" && o.RunID == "" {
-			b, e := s.db.BackupLimit(ctx, o.InstanceID)
+			b, e := s.limitForSave(ctx, o)
 			if e != nil {
 				return e
 			}
@@ -726,7 +750,7 @@ func (s *Service) advanceSave(ctx context.Context, o store.SaveOp) error {
 func (s *Service) advanceRotate(ctx context.Context, o store.SaveOp) error {
 	// 先查库内 retiring 旧包：已无淘汰目标时直接按已入库结果收尾，
 	// 绝不因正式实例登记只存目录路径（无目录绑定对象）等结构差异卡死已入库备份。
-	items, e := s.db.Saves(ctx, o.InstanceID)
+	items, e := s.rotationItems(ctx, o)
 	if e != nil {
 		return e
 	}
@@ -779,7 +803,7 @@ func (s *Service) advanceRotate(ctx context.Context, o store.SaveOp) error {
 	if scope != o.Scope || !reflect.DeepEqual(proof, current) || host != currentHost {
 		return s.finishSave(ctx, o, "needsReview", "原目录或节点已变化，请核查")
 	}
-	busy, e := s.db.ActiveSaveFile(ctx, o.InstanceID, savePath(retiringID), s.now())
+	busy, e := s.db.ActiveSaveFile(ctx, o.InstanceID, saveOperationPath(o, retiringID), s.now())
 	if e != nil {
 		return e
 	}
@@ -796,11 +820,9 @@ func (s *Service) advanceRotate(ctx context.Context, o store.SaveOp) error {
 	// 淘汰删除的私有日志编号同步指向新提交键：恢复核查按删除编号进行，
 	// 绝不误用已入库备份的原打包编号。
 	o.Journal = o.Dispatch
-	m := map[string]any{
-		"scope": o.Binding, "edition": o.Edition, "layoutHint": o.Hint, "libraryId": o.Library,
-		"operation": "delete", "saveId": o.Retiring, "expectedSha256": o.SHA,
-		"requestId": o.Dispatch, "opId": o.Dispatch,
-	}
+	m := saveNodeRequest(o, "delete")
+	m["saveId"], m["expectedSha256"] = o.Retiring, o.SHA
+	m["requestId"], m["opId"] = o.Dispatch, o.Dispatch
 	o.Status, o.Phase, o.TaskID = "running", "poll", ""
 	if e := s.db.BeginSaveTask(ctx, o, s.now()); e != nil {
 		o.Retiring = ""
@@ -847,7 +869,7 @@ func (s *Service) reissueRotateDelete(ctx context.Context, o store.SaveOp, w Gat
 	if len(o.Binding) == 0 {
 		return stay("原目录绑定缺失，请核查")
 	}
-	insp, _, e := s.inspectSave(ctx, w, o.NodeID, o.Binding, o.Edition, o.Hint)
+	insp, _, e := s.inspectSaveRequest(ctx, w, o.NodeID, saveNodeRequest(o, "inspect"))
 	if e != nil {
 		return stay("无法核实节点未决事务日志，请稍后重新核查")
 	}
@@ -878,7 +900,7 @@ func (s *Service) reissueRotateDelete(ctx context.Context, o store.SaveOp, w Gat
 		return stay("原目录或节点已变化，请核查")
 	}
 	// 复核库内 retiring 旧包仍与原删除意图一致且无活跃下载引用。
-	items, e := s.db.Saves(ctx, o.InstanceID)
+	items, e := s.rotationItems(ctx, o)
 	if e != nil {
 		return stay("无法核实库内 retiring 旧包，请核查")
 	}
@@ -892,7 +914,7 @@ func (s *Service) reissueRotateDelete(ctx context.Context, o store.SaveOp, w Gat
 	if !matched {
 		return stay("库内 retiring 旧包已变化，请核查")
 	}
-	busy, e := s.db.ActiveSaveFile(ctx, o.InstanceID, savePath(o.Retiring), s.now())
+	busy, e := s.db.ActiveSaveFile(ctx, o.InstanceID, saveOperationPath(o, o.Retiring), s.now())
 	if e != nil {
 		return false, e
 	}
@@ -902,11 +924,9 @@ func (s *Service) reissueRotateDelete(ctx context.Context, o store.SaveOp, w Gat
 	// 全部复核通过：按原删除键与完全相同的删除参数幂等补交。
 	o.Recovery, o.Dispatch, o.TaskID = "", o.Journal, ""
 	o.Status, o.Phase = "running", "poll"
-	m := map[string]any{
-		"scope": o.Binding, "edition": o.Edition, "layoutHint": o.Hint, "libraryId": o.Library,
-		"operation": "delete", "saveId": o.Retiring, "expectedSha256": o.SHA,
-		"requestId": o.Dispatch, "opId": o.Dispatch,
-	}
+	m := saveNodeRequest(o, "delete")
+	m["saveId"], m["expectedSha256"] = o.Retiring, o.SHA
+	m["requestId"], m["opId"] = o.Dispatch, o.Dispatch
 	if e := s.db.BeginSaveTask(ctx, o, s.now()); e != nil {
 		return stay("淘汰删除补交未能落盘，请核查节点与计划状态")
 	}
@@ -960,7 +980,8 @@ func savePath(id string) string { return ".gsm-mc-saves/items/" + id + "/world.z
 
 func (s *Service) submitSave(ctx context.Context, o store.SaveOp, c saveContext, w Gateway) error {
 	o.Dispatch = o.ID
-	m := map[string]any{"scope": c.bound.binding, "edition": o.Edition, "layoutHint": o.Hint, "libraryId": o.Library}
+	m := saveNodeRequest(o, "")
+	m["scope"] = c.bound.binding
 	switch {
 	case o.Recovery == "cleanup":
 		o.Dispatch = uuid.NewString()
@@ -974,7 +995,7 @@ func (s *Service) submitSave(ctx context.Context, o store.SaveOp, c saveContext,
 			key = o.Retiring
 			o.Dispatch = uuid.NewString()
 		}
-		busy, e := s.db.ActiveSaveFile(ctx, o.InstanceID, savePath(key), s.now())
+		busy, e := s.db.ActiveSaveFile(ctx, o.InstanceID, saveOperationPath(o, key), s.now())
 		if e != nil || busy {
 			return e
 		}
@@ -1017,6 +1038,14 @@ func (s *Service) submitSave(ctx context.Context, o store.SaveOp, c saveContext,
 		if o.Kind == "backup" {
 			m["saveId"] = o.SaveID
 		}
+		if o.Edition == store.DirectoryBackupEdition {
+			delete(m, "expectedLevelName")
+			directories := make([]any, len(o.BackupDirectories))
+			for i, p := range o.BackupDirectories {
+				directories[i] = p
+			}
+			m["backupDirectories"] = directories
+		}
 	}
 	m["requestId"], m["opId"] = o.Dispatch, o.Dispatch
 	if o.Recovery == "" {
@@ -1044,9 +1073,18 @@ func (s *Service) submitSave(ctx context.Context, o store.SaveOp, c saveContext,
 			return s.finishSave(ctx, o, "failed", "计划授权或实例已到期，已暂停计划并中止派发")
 		}
 		if errors.Is(e, store.ErrSaveAuthorization) {
+			if o.Kind != "import" {
+				return s.finishSave(ctx, o, "failed", "原授权或会话已失效，未派发备份操作")
+			}
 			// 派发事务复核发现原授权或会话已失效（如 RPC 期间登出/撤权）：
 			// 保持失败结果并由后台按原绑定回收暂存文件，绝不派发 normalize。
 			return s.queueImportCleanup(ctx, o, "failed", "原授权或会话已失效，暂存文件待清理")
+		}
+		if errors.Is(e, store.ErrGamePresetConflict) || (o.GenericBackup || o.Edition == store.DirectoryBackupEdition) && errors.Is(e, store.ErrSaveConflict) {
+			if o.Recovery != "" || o.Retiring != "" {
+				return s.finishSave(ctx, o, "needsReview", "原目录、实例或备份已变化，未派发核查")
+			}
+			return s.finishSave(ctx, o, "failed", "预设、实例或目录绑定已变化，未派发备份操作")
 		}
 		return e
 	}
@@ -1062,6 +1100,9 @@ func (s *Service) submitSave(ctx context.Context, o store.SaveOp, c saveContext,
 			}
 			if o.Kind == "import" {
 				return s.queueImportCleanup(ctx, o, "failed", "节点拒绝存档操作")
+			}
+			if o.Edition == store.DirectoryBackupEdition {
+				return s.finishSave(ctx, o, "failed", "节点拒绝备份操作："+fileReason(e))
 			}
 			return s.finishSave(ctx, o, "failed", "节点拒绝存档操作")
 		}
@@ -1079,6 +1120,9 @@ func decodeSaveItem(o store.SaveOp, out map[string]any, key, source string) (*st
 	}
 	digest, e := hex.DecodeString(x.SHA)
 	if e != nil || len(digest) != 32 || out["saveId"] != key || out["libraryId"] != o.Library || x.Edition != o.Edition || x.Size <= 0 || x.Size > maxSaveBytes {
+		return nil, ErrConflict
+	}
+	if o.Edition == store.DirectoryBackupEdition && !validDirectoryPackReceipt(o, out, x, source) {
 		return nil, ErrConflict
 	}
 	x.ID, x.Name, x.Note, x.Source = key, o.Name, o.Note, source
@@ -1157,9 +1201,23 @@ func (s *Service) saveResult(ctx context.Context, o store.SaveOp, r instancewire
 			}
 			return s.finishSave(ctx, o, "failed", "节点拒绝切换操作，请重新预览")
 		}
+		if o.Edition == store.DirectoryBackupEdition {
+			return s.finishSave(ctx, o, "failed", directoryBackupFailure(r.Message))
+		}
 		return s.finishSave(ctx, o, "failed", "节点未能生成有效存档，请检查世界、压缩包和可用空间")
 	}
 	out := r.Result
+	if o.Edition == store.DirectoryBackupEdition && (o.Kind == "delete" || o.Retiring != "") && out["committed"] == true && !validDirectoryDeleteReceipt(o, out) {
+		return s.finishSave(ctx, o, "needsReview", "节点删除回执与原备份、摘要或操作编号不一致")
+	}
+	if o.Edition == store.DirectoryBackupEdition && o.Recovery == "" && out["committed"] != true {
+		return s.finishSave(ctx, o, "needsReview", "节点未确认原备份操作提交")
+	}
+	if o.Edition == store.DirectoryBackupEdition && o.Retiring != "" && out["committed"] == true && out["cleanupPending"] == true {
+		// 保留原淘汰目标和日志编号，收尾确认后再删除面板条目。
+		o.ReviewPhase, o.Phase = "cleanup", "cleanup"
+		return s.finishSave(ctx, o, "needsReview", "旧备份删除已提交，等待核查并清理原暂存")
+	}
 	if o.Recovery != "" && o.Published {
 		if o.Retiring != "" {
 			// 已入库备份的淘汰删除恢复回执：绝不把已入库操作改为 failed。
@@ -1176,7 +1234,7 @@ func (s *Service) saveResult(ctx context.Context, o store.SaveOp, r instancewire
 					return e
 				}
 				a := Actor{User: store.User{ID: o.ActorID, Username: o.Username}, Scheduled: o.RunID != "", ViaMCP: o.Channel == "mcp"}
-				s.record(ctx, a, "rotateMinecraftSave", "移除存档："+o.Name, o.InstanceID+"/"+remove, "succeeded")
+				s.backupRotateAudit(ctx, o, a, remove)
 				return nil
 			}
 			if out["phase"] == "rolledBack" || out["rolledBack"] == true {
@@ -1276,10 +1334,12 @@ func (s *Service) saveResult(ctx context.Context, o store.SaveOp, r instancewire
 	}
 	a := Actor{User: store.User{ID: o.ActorID, Username: o.Username}, Scheduled: o.RunID != "", ViaMCP: o.Channel == "mcp"}
 	if remove != "" {
-		s.record(ctx, a, "rotateMinecraftSave", "移除存档："+o.Name, o.InstanceID+"/"+remove, "succeeded")
+		if o.Kind != "delete" || !o.GenericBackup {
+			s.backupRotateAudit(ctx, o, a, remove)
+		}
 	}
 	if o.Status != "running" {
-		s.record(ctx, a, "finishMinecraftSaveOperation", "完成存档操作："+o.Name, o.InstanceID+"/"+o.ID, o.Status)
+		s.backupFinishAudit(ctx, o, a, o.Status)
 	}
 	return nil
 }

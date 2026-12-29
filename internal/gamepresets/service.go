@@ -39,6 +39,7 @@ func (s *Service) List(ctx context.Context, includeArchived bool) ([]Preset, err
 		for i := range p.Files {
 			p.Files[i].Fields = nil
 		}
+		p.BackupDirectories = normalizedBackupDirectories(p.BackupDirectories)
 		out = append(out, p)
 	}
 	for _, p := range builtin {
@@ -114,6 +115,7 @@ func (s *Service) Create(ctx context.Context, owner int64, in CreateInput) (Pres
 	if err := json.Unmarshal(data, &p); err != nil {
 		return Preset{}, false, fmt.Errorf("读取原预设创建回执失败：%w", err)
 	}
+	p.BackupDirectories = normalizedBackupDirectories(p.BackupDirectories)
 	return p, created, nil
 }
 
@@ -129,6 +131,36 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Preset
 		return Preset{}, err
 	}
 	return s.update(ctx, localPreset(id, old.Revision+1, old.Archived, in.Definition))
+}
+
+func (s *Service) Patch(ctx context.Context, id string, in PatchInput) (Preset, error) {
+	if !strings.HasPrefix(id, "local:") {
+		return Preset{}, fmt.Errorf("%w：只能修改本地预设", ErrInvalid)
+	}
+	if in.invalid != nil {
+		return Preset{}, in.invalid
+	}
+	if in.Files == nil && in.BackupDirectories == nil {
+		return Preset{}, fmt.Errorf("%w：至少提供 files 或 backupDirectories 其中一项；省略字段表示保留原值", ErrInvalid)
+	}
+	old, err := s.expected(ctx, id, in.ExpectedRevision)
+	if err != nil {
+		return Preset{}, err
+	}
+	next := old
+	if in.Files != nil {
+		next.Files = slices.Clone(*in.Files)
+	}
+	if in.BackupDirectories != nil {
+		next.BackupDirectories = slices.Clone(*in.BackupDirectories)
+	}
+	d := Definition{TypeName: next.TypeName, DisplayName: next.DisplayName, Version: next.Version, Files: next.Files, BackupDirectories: next.BackupDirectories}
+	if err := d.validate(); err != nil {
+		return Preset{}, fmt.Errorf("%w：%s", ErrInvalid, err)
+	}
+	next.Revision = old.Revision + 1
+	next.BackupDirectories = normalizedBackupDirectories(next.BackupDirectories)
+	return s.update(ctx, next)
 }
 
 func (s *Service) Archive(ctx context.Context, id string, in ArchiveInput) (Preset, bool, error) {
@@ -180,7 +212,18 @@ func (s *Service) update(ctx context.Context, p Preset) (Preset, error) {
 }
 
 func localPreset(id string, revision int64, archived bool, d Definition) Preset {
-	return Preset{Summary: Summary{ID: id, Source: "local", TypeName: strings.TrimSpace(d.TypeName), DisplayName: strings.TrimSpace(d.DisplayName), Version: d.Version, Revision: revision, Archived: archived}, Files: d.Files}
+	return Preset{
+		Summary:           Summary{ID: id, Source: "local", TypeName: strings.TrimSpace(d.TypeName), DisplayName: strings.TrimSpace(d.DisplayName), Version: d.Version, Revision: revision, Archived: archived},
+		Files:             d.Files,
+		BackupDirectories: normalizedBackupDirectories(d.BackupDirectories),
+	}
+}
+
+func normalizedBackupDirectories(directories []string) []string {
+	if directories == nil {
+		return []string{}
+	}
+	return slices.Clone(directories)
 }
 
 func presetRecord(p Preset) (store.GamePresetRecord, error) {
@@ -196,5 +239,6 @@ func decodeRecord(row store.GamePresetRecord) (Preset, error) {
 	if p.ID != row.ID || p.Source != "local" || p.Revision != row.Revision || p.Archived != row.Archived {
 		return Preset{}, fmt.Errorf("游戏预设持久数据不一致")
 	}
+	p.BackupDirectories = normalizedBackupDirectories(p.BackupDirectories)
 	return p, nil
 }

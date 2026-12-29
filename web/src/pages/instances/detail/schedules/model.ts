@@ -75,6 +75,8 @@ export type ScheduleAction = { type: 'backup'; mode?: BackupMode } | DelayAction
 export interface ActionCapability {
   supported: boolean;
   reason?: string;
+  /** 后端声明当前可用的备份方式；缺省时兼容旧后端按 edition 判断 */
+  allowedModes?: BackupMode[];
 }
 
 export interface ScheduleCapabilities {
@@ -286,7 +288,10 @@ export function weekdayLabel(value: number): string {
   return WEEKDAY_LABELS[value] ?? `星期${value}`;
 }
 
-export function actionLabel(type: string): string {
+export function actionLabel(type: string, genericBackup = false): string {
+  if (type === 'backup' && genericBackup) {
+    return '备份游戏';
+  }
   return ACTION_LABELS[type as ScheduleActionType] ?? type;
 }
 
@@ -742,15 +747,21 @@ function truncate(text: string, max: number): string {
   return value.length <= max ? value : `${value.slice(0, max)}…`;
 }
 
-export function actionSummary(action: ScheduleAction): string {
+export function actionSummary(action: ScheduleAction, genericBackup = false): string {
   if (action.type === 'delay') {
     return `延迟 ${delayText(action.delayMs)}`;
   }
   if (action.type === 'command') {
     return `发送命令「${truncate(action.text, 40)}」`;
   }
-  if (action.type === 'backup') return '备份存档 · ' + ({stopped: '仅停服', stopAndResume: '正常停服并自动复开', javaBestEffort: '运行中热备，可能不一致'}[action.mode ?? 'stopped']);
-  return actionLabel(action.type);
+  if (action.type === 'backup') {
+    return `${actionLabel(action.type, genericBackup)} · ${
+      { stopped: '仅停服', stopAndResume: '正常停服并自动复开', javaBestEffort: '运行中热备，可能不一致'}[
+        action.mode ?? 'stopped'
+      ]
+    }`;
+  }
+  return actionLabel(action.type, genericBackup);
 }
 
 function weekdayListText(weekdays: number[]): string {
@@ -1017,6 +1028,8 @@ export interface DraftContext {
   nowMs: number;
   expired: boolean;
   deleting: boolean;
+  /** 通用实例的备份动作使用「备份游戏」文案；Minecraft 保持「备份存档」 */
+  genericBackup?: boolean;
 }
 
 export interface DraftValidation {
@@ -1158,9 +1171,9 @@ export function validateScheduleDraft(draft: ScheduleDraft, context: DraftContex
     } else if (support.state === 'unsupported') {
       const keepable = originalTypes.includes(action.type);
       if (keepable) {
-        warnings.push(`第 ${index + 1} 步「${actionLabel(action.type)}」当前节点不支持：${support.reason ?? '原因未给出'}；仍会保存，执行时会按结果说明。`);
+        warnings.push(`第 ${index + 1} 步「${actionLabel(action.type, context.genericBackup)}」当前节点不支持：${support.reason ?? '原因未给出'}；仍会保存，执行时会按结果说明。`);
       } else {
-        fields[`action.${index}.type`] = `节点不支持「${actionLabel(action.type)}」：${support.reason ?? '原因未给出'}`;
+        fields[`action.${index}.type`] = `节点不支持「${actionLabel(action.type, context.genericBackup)}」：${support.reason ?? '原因未给出'}`;
       }
     }
     if (action.type === 'delay') {
@@ -1173,6 +1186,12 @@ export function validateScheduleDraft(draft: ScheduleDraft, context: DraftContex
         fields[`action.${index}.text`] = '请填写要发送的命令';
       } else if (/[\r\n]/.test(action.text)) {
         fields[`action.${index}.text`] = '命令只支持单行，请去掉换行';
+      }
+    } else if (action.type === 'backup') {
+      const allowed = context.capabilities?.actions?.backup?.allowedModes;
+      const selected = action.mode ?? 'stopped';
+      if (Array.isArray(allowed) && !allowed.includes(selected)) {
+        fields[`action.${index}.mode`] = '当前节点不允许该备份方式，请选择可用方式';
       }
     }
   });

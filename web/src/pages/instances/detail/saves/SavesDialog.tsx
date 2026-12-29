@@ -237,7 +237,8 @@ export function BackupLimitCard({ id, changed }: { id?: string; changed?: () => 
             ) : null}
           </div>
           <span className={styles.meta}>
-            手动和定时备份共享上限；定时备份成功后按创建顺序回收旧备份，导入和切换保护不计入。
+            Minecraft 存档与目录备份共用此上限；各备份库分别计数和回收，定时备份成功后按创建顺序回收旧备份，
+            导入和切换保护不计入。
           </span>
         </div>
         <div className={styles.limitControls}>
@@ -277,7 +278,7 @@ export function BackupLimitCard({ id, changed }: { id?: string; changed?: () => 
   return (
     <Card
       className={styles.settingsCard}
-      title="Minecraft 全局最大备份数量"
+      title="全局最大备份数量"
       headerExtraContent={
         <Tag size="small" type="light" color="grey">
           全局默认值
@@ -315,7 +316,8 @@ export function BackupLimitCard({ id, changed }: { id?: string; changed?: () => 
           ) : null}
         </div>
         <div className={styles.meta}>
-          手动和定时备份共享上限。定时备份成功后按创建顺序回收旧备份，导入和切换保护不计入。
+          Minecraft 存档与目录备份共用此上限，实例可单独覆盖；各备份库分别计数和回收。
+          定时备份成功后按创建顺序回收旧备份，导入和切换保护不计入。
         </div>
       </div>
     </Card>

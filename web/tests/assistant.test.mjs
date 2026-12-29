@@ -1217,6 +1217,10 @@ test('工具展示名：已知面板工具显示中文，未收录的已注册�
   // 后端可选中文标题：优先显示实际调用标题；旧数据/非法标题回退现有工具名中文标签
   assert.equal(toolActivityTitle({ name: 'getMinecraftCatalog', title: '查询 Minecraft Java 版本目录' }), '查询 Minecraft Java 版本目录');
   assert.equal(toolActivityTitle({ name: 'getMinecraftCatalog' }), '查询 Minecraft Java 版本目录');
+  assert.equal(toolActivityTitle({ name: 'patchLocalGamePreset' }), '修改游戏预设分区');
+  assert.equal(toolActivityTitle({ name: 'getInstanceBackupOptions' }), '查询实例备份选项');
+  assert.equal(toolActivityTitle({ name: 'createInstanceBackup' }), '创建实例备份');
+  assert.equal(toolActivityTitle({ name: 'recheckInstanceBackupOperation' }), '重新核对备份操作');
   assert.equal(toolActivityTitle({ name: 'futurePanelTool' }), 'futurePanelTool');
   assert.equal(toolActivityTitle({ name: 'getInstance', title: '  ' }), '查询实例详情');
   assert.equal(toolActivityTitle({ name: 'getInstance', title: '\u0000\u202e' }), '查询实例详情');

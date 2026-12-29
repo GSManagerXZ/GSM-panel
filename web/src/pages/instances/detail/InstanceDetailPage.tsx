@@ -74,11 +74,14 @@ import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
 import { GameDeploymentDialog } from './dialogs/GameDeploymentDialog';
 import { SavesDialog } from './saves/SavesDialog';
+import { DirectoryBackupsDialog } from './directoryBackups/DirectoryBackupsDialog';
+import { directoryBackupEntryVisible } from './directoryBackups/model';
 import { SchedulesDialog } from './schedules/SchedulesDialog';
 import { MinecraftModsAction } from './mods/MinecraftModsAction';
 import { instanceMarketTag, steamBranchDisplayLabel } from '../../deployments/model';
 import { GameConfigDialog } from '../gameConfigs/GameConfigDialog';
 import {
+  hasGameConfigEntry,
   presetBindingText,
   presetLabel,
   withPresetOverride,
@@ -171,6 +174,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
   const [activeView, setActiveView] = useState<'console' | 'configs'>('console');
   const [eventsOpen, setEventsOpen] = useState(false);
   const [savesOpen, setSavesOpen] = useState(false);
+  const [directoryBackupsOpen, setDirectoryBackupsOpen] = useState(false);
   const [backupDraft, setBackupDraft] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
   const [tunnelsOpen, setTunnelsOpen] = useState(false);
@@ -254,6 +258,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
     setActiveView('console');
     setEventsOpen(false);
     setSavesOpen(false);
+    setDirectoryBackupsOpen(false);
     setSchedulesOpen(false);
     setTunnelsOpen(false);
     setTunnelsMounted(false);
@@ -267,11 +272,19 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
 
   const hasPresetBound =
     (instance?.gamePresetId ?? '') !== '' || instance?.gamePreset !== undefined;
+  const gameConfigEntryVisible = hasGameConfigEntry(instance);
+  const directoryBackupsVisible = directoryBackupEntryVisible(instance);
   useEffect(() => {
-    if (instance !== undefined && !hasPresetBound && activeView === 'configs') {
+    if (instance !== undefined && !gameConfigEntryVisible && activeView === 'configs') {
       setActiveView('console');
     }
-  }, [activeView, hasPresetBound, instance]);
+  }, [activeView, gameConfigEntryVisible, instance]);
+
+  useEffect(() => {
+    if (instance !== undefined && !directoryBackupsVisible) {
+      setDirectoryBackupsOpen(false);
+    }
+  }, [directoryBackupsVisible, instance]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -597,7 +610,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
       version: updated.version,
       gamePresetId: updated.gamePresetId ?? '',
       gamePreset: updated.gamePreset,
+      backupKind: updated.backupKind,
+      hasGameConfigFiles: updated.hasGameConfigFiles,
+      hasDirectoryBackups: updated.hasDirectoryBackups,
     });
+    setDirectoryBackupsOpen(false);
     showNotice(
       'success',
       `已保存游戏预设「${applied}」：仅更新面板元数据。`,
@@ -717,10 +734,10 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
     expiryPending: extras.expiryPending === true,
   });
   const configRows = savedConfigRows(instance.config);
-  // 只有绑定了预设的实例才有「游戏配置」入口；未选择预设时仍用「文件管理」手动处理
+  // 游戏配置入口优先按后端明确的配置文件能力；旧后端缺字段时保留已绑定即显示。
   const presetBound = hasPresetBound;
   const presetText = presetBindingText(instance);
-  const showingConfigs = activeView === 'configs' && presetBound;
+  const showingConfigs = activeView === 'configs' && gameConfigEntryVisible;
   const modsAction = sessionState.user && !extras.deleting && (
     <MinecraftModsAction
       key={JSON.stringify([sessionState.user.username, sessionState.user.role, instance.nodeId, instance.id])}
@@ -765,7 +782,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
             >
               控制台
             </Button>
-            {presetBound ? (
+            {gameConfigEntryVisible ? (
               <Button
                 theme="borderless"
                 icon={<IconCode />}
@@ -788,6 +805,19 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                 onClick={() => setSavesOpen(true)}
               >
                 存档管理 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+              </Button>
+            ) : null}
+            {directoryBackupsVisible ? (
+              <Button
+                theme="borderless"
+                icon={<IconHistory />}
+                className={styles.railAction}
+                aria-haspopup="dialog"
+                aria-expanded={directoryBackupsOpen}
+                disabled={extras.deleting}
+                onClick={() => setDirectoryBackupsOpen(true)}
+              >
+                游戏备份 <IconChevronRight className={styles.railChevron} aria-hidden="true" />
               </Button>
             ) : null}
             {modsAction}
@@ -1423,6 +1453,20 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
           close={() => setSavesOpen(false)}
           schedule={() => {
             setSavesOpen(false);
+            setBackupDraft(true);
+            setSchedulesOpen(true);
+          }}
+        />
+      ) : null}
+      {directoryBackupsVisible ? (
+        <DirectoryBackupsDialog
+          key={`directory-backups-${instance.id}`}
+          visible={directoryBackupsOpen}
+          instanceId={instance.id}
+          instanceName={instance.name}
+          close={() => setDirectoryBackupsOpen(false)}
+          schedule={() => {
+            setDirectoryBackupsOpen(false);
             setBackupDraft(true);
             setSchedulesOpen(true);
           }}

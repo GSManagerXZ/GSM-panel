@@ -108,6 +108,9 @@ type View struct {
 	DeleteAfterDays      int                      `json:"deleteAfterDays,omitempty"`
 	Config               map[string]any           `json:"config,omitempty"`
 	MinecraftSaveEdition string                   `json:"minecraftSaveEdition,omitempty"`
+	BackupKind           string                   `json:"backupKind,omitempty"`
+	HasGameConfigFiles   *bool                    `json:"hasGameConfigFiles,omitempty"`
+	HasDirectoryBackups  bool                     `json:"hasDirectoryBackups,omitempty"`
 	GamePresetID         string                   `json:"gamePresetId,omitempty"`
 	GamePreset           *gamepresets.Summary     `json:"gamePreset,omitempty"`
 	Connections          []ports.Connection       `json:"connections,omitempty"`
@@ -590,6 +593,9 @@ func (s *Service) detail(ctx context.Context, actor Actor, id string, withApprov
 	}
 	view.markNodeOffline(nodeErrors[r.NodeID])
 	if err := s.setGamePresetSummary(ctx, &view); err != nil {
+		return View{}, err
+	}
+	if err := s.setBackupHistory(ctx, &view); err != nil {
 		return View{}, err
 	}
 	if err := s.setPortConnections(ctx, r, &view, admin); err != nil {

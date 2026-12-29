@@ -205,6 +205,58 @@ func TestInstanceFileUnknownCopyReconcilesOriginalTaskAndAudits(t *testing.T) {
 	}
 }
 
+func TestInstanceFileMoveAcceptsSyncAndAsyncReceipts(t *testing.T) {
+	s, w, a, _, r, binding := fileFixture(t)
+	ctx := t.Context()
+	calls, checks := 0, 0
+	var directoryRequest string
+	w.call = func(action, key string, m map[string]any) (map[string]any, error) {
+		switch action {
+		case "file.instanceCapabilities":
+			return map[string]any{"version": float64(1), "nodeId": r.NodeID, "generation": "authorized", "os": "linux"}, nil
+		case "file.resolveDirectory":
+			return map[string]any{"nodeId": r.NodeID, "binding": binding}, nil
+		case fileAction:
+			calls++
+			if m["operation"] != "move" || m["target"] != "new/"+str(m, "path") {
+				t.Fatal(m)
+			}
+			if m["path"] == "directory" {
+				directoryRequest = key
+				return map[string]any{"taskId": "node-move-task"}, nil
+			}
+			return map[string]any{}, nil
+		}
+		t.Fatalf("非预期的节点操作：%s", action)
+		return nil, nil
+	}
+	w.task = func(node, plugin, action, request, task string) (instancewire.TaskResult, error) {
+		checks++
+		if node != r.NodeID || plugin != instancewire.Files || action != fileTask || request != directoryRequest || task != "node-move-task" {
+			t.Fatal(node, plugin, action, request, task)
+		}
+		return instancewire.TaskResult{State: "succeeded", TaskID: task}, nil
+	}
+	for _, path := range []string{"file.cfg", "directory"} {
+		in := FileOperationInput{RequestID: uuid.NewString(), ScopeVersion: (fileScope{binding: binding}).version(r.ID), Action: "move", Path: path, Target: "new/" + path}
+		want := opCompleted
+		if path == "directory" {
+			want = opPending
+		}
+		for range 2 {
+			if v, err := s.FileOperation(ctx, a, r.ID, in); err != nil || v.ID != in.RequestID || v.Status != want {
+				t.Fatal(v, err)
+			}
+		}
+		if v, err := s.FileOperationStatus(ctx, a, r.ID, in.RequestID); err != nil || v.Status != opCompleted {
+			t.Fatal(v, err)
+		}
+	}
+	if calls != 2 || checks != 1 {
+		t.Fatal("同步不轮询、异步仅核对原号，均不重复派发", calls, checks)
+	}
+}
+
 func TestInstanceFilePollingDoesNotDeferBackgroundCheck(t *testing.T) {
 	s, w, a, _, record, _ := fileFixture(t)
 	ctx := t.Context()

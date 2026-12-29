@@ -9,6 +9,22 @@ test('仅 Java 可选热备，默认停服', () => {
   );
   assert.equal(backupOptions('java')[2].value, 'javaBestEffort');
 });
+test('备份方式尊重后端 allowedModes，旧后端缺字段时保留原有 edition 口径', () => {
+  assert.deepEqual(
+    backupOptions('java', ['stopped', 'stopAndResume']).map((item) => item.value),
+    ['stopped', 'stopAndResume'],
+  );
+  assert.deepEqual(
+    backupOptions('java', ['javaBestEffort', 'stopped']).map((item) => item.value),
+    ['stopped', 'javaBestEffort'],
+  );
+  assert.deepEqual(
+    backupOptions('bedrock', ['stopped', 'stopAndResume', 'javaBestEffort']).map((item) => item.value),
+    ['stopped', 'stopAndResume'],
+  );
+  assert.deepEqual(backupOptions(undefined).map((item) => item.value), ['stopped', 'stopAndResume']);
+  assert.deepEqual(backupOptions('java', []), []);
+});
 test('滚动提示排除导入、保护与待回收项', () => {
   const items = ['import', 'manual', 'switchGuard', 'scheduled'].map((source) => ({
     source,

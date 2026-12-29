@@ -100,6 +100,7 @@ export function SchedulesDialog({
   onChanged,
 }: SchedulesDialogProps) {
   const mc = useMinecraftTheme();
+  const genericBackup = edition === undefined;
   const [view, setView] = useState<'list' | 'form'>('list');
   const [list, setList] = useState<ScheduleList | null>(null);
   const [loading, setLoading] = useState(false);
@@ -208,8 +209,9 @@ export function SchedulesDialog({
       nowMs: now,
       expired,
       deleting,
+      genericBackup,
     });
-  }, [capabilities, deleting, draft, expired, formMode, now, unfinished]);
+  }, [capabilities, deleting, draft, expired, formMode, genericBackup, now, unfinished]);
 
   useEffect(() => {
     if (!visible || view !== 'list') {
@@ -291,6 +293,7 @@ export function SchedulesDialog({
       nowMs: checkedAt,
       expired,
       deleting,
+      genericBackup,
     });
     if (!current.ok) {
       setSaveError(
@@ -491,7 +494,7 @@ export function SchedulesDialog({
                       type="warning"
                       title="当前节点并非支持全部动作"
                       description={`${unsupported
-                        .map((item) => `${actionLabel(item.type)}：${item.reason}`)
+                        .map((item) => `${actionLabel(item.type, genericBackup)}：${item.reason}`)
                         .join('；')}。新建时可选项里这些动作不可选；已存在的任务仍可查看与删除。`}
                     />
                   </div>
@@ -629,7 +632,7 @@ export function SchedulesDialog({
                                   const support = actionSupport(capabilities, action.type);
                                   return (
                                     <li className={styles.actionItem} key={`${schedule.id}-action-${index}`}>
-                                      {actionSummary(action)}
+                                      {actionSummary(action, genericBackup)}
                                       {support.state === 'supported' ? null : (
                                         <span className={styles.actionUnsupported}>
                                           （当前节点不支持：{support.reason ?? '原因未给出'}）
@@ -720,6 +723,7 @@ export function SchedulesDialog({
           visible={runsTarget !== null}
           instanceId={instanceId}
           schedule={runsTarget}
+          genericBackup={genericBackup}
           onClose={() => setRunsTarget(null)}
         />
       )}

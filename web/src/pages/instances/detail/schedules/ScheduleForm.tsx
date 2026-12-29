@@ -1,4 +1,4 @@
-import { backupOptions } from '../saves/model';
+import { backupModeLabel, backupOptions } from '../saves/model';
 import {
   Button,
   Checkbox,
@@ -192,11 +192,19 @@ export function ScheduleForm({
   disabled,
 }: ScheduleFormProps) {
   const mc = useMinecraftTheme();
+  const genericBackup = edition === undefined;
   const rule = draft.rule;
   const stepLimit = Math.min(maxSteps > 0 ? maxSteps : MAX_SCHEDULE_ACTIONS, MAX_SCHEDULE_ACTIONS);
   const nameError = errors.name;
   const unsupported = unsupportedActionTypes(capabilities);
   const allUnknown = unsupported.length > 0 && unsupported.every((item) => item.unknown);
+  const allowedBackupModes = backupOptions(
+    edition,
+    capabilities?.actions?.backup?.allowedModes,
+  );
+  const backupHint = genericBackup
+    ? '通用目录备份只生成可下载的 ZIP，不提供原位恢复和运行中热备；成功后按上限回收较早备份。'
+    : ACTION_HINTS.backup;
   const duplicate = (() => {
     const name = draft.name.trim();
     if (name === '') {
@@ -593,7 +601,7 @@ export function ScheduleForm({
             {allUnknown
               ? '没有取得节点动作能力：无法确认任何动作可执行，请刷新或更新节点插件后再保存。'
               : `当前节点不支持这些动作，新建时不可选：${unsupported
-                  .map((item) => `${actionLabel(item.type)}（${item.reason}）`)
+                  .map((item) => `${actionLabel(item.type, genericBackup)}（${item.reason}）`)
                   .join('；')}。`}
           </p>
         )}
@@ -611,6 +619,18 @@ export function ScheduleForm({
             const typeError = errors[`action.${index}.type`];
             const delayError = errors[`action.${index}.delay`];
             const textError = errors[`action.${index}.text`];
+            const modeError = errors[`action.${index}.mode`];
+            const selectedMode = action.mode ?? 'stopped';
+            const backupModeOptionList = allowedBackupModes.some((item) => item.value === selectedMode)
+              ? allowedBackupModes
+              : [
+                  ...allowedBackupModes,
+                  {
+                    value: selectedMode,
+                    label: `${backupModeLabel(selectedMode)}（当前节点未允许）`,
+                    disabled: true,
+                  },
+                ];
             return (
               <div className={styles.actionRow} key={`action-${index}`}>
                 <span className={styles.actionIndex} aria-hidden="true">
@@ -631,7 +651,9 @@ export function ScheduleForm({
                         item === action.type;
                       return {
                         value: item,
-                        label: usable ? actionLabel(item) : `${actionLabel(item)}（节点不支持）`,
+                        label: usable
+                          ? actionLabel(item, genericBackup)
+                          : `${actionLabel(item, genericBackup)}（节点不支持）`,
                         disabled: !usable,
                       };
                     })}
@@ -646,9 +668,29 @@ export function ScheduleForm({
                   />
 
                   {action.type === 'backup' && (
-                    <Select className={styles.actionParam} dropdownClassName={mc.active ? mc.dropdownClass : undefined} aria-label="备份方式" disabled={disabled}
-                      optionList={backupOptions(edition)} value={action.mode ?? 'stopped'}
-                      onChange={value => setAction(index, { ...action, mode: value as typeof action.mode })} />
+                    <>
+                      <Select
+                        className={styles.actionParam}
+                        dropdownClassName={mc.active ? mc.dropdownClass : undefined}
+                        aria-label="备份方式"
+                        disabled={disabled}
+                        optionList={backupModeOptionList}
+                        value={selectedMode}
+                        validateStatus={modeError === undefined ? 'default' : 'error'}
+                        onChange={(value) =>
+                          setAction(index, { ...action, mode: value as typeof action.mode })
+                        }
+                      />
+                      {modeError === undefined ? null : (
+                        <p
+                          className={styles.actionErrorRow}
+                          id={`schedule-action-${index}-mode-error`}
+                          role="alert"
+                        >
+                          {modeError}
+                        </p>
+                      )}
+                    </>
                   )}
                   {action.type === 'delay' ? (
                     <InputNumber
@@ -725,7 +767,15 @@ export function ScheduleForm({
                   {typeError === undefined ? null : <p className={styles.actionErrorRow}>{typeError}</p>}
                   {delayError === undefined ? null : <p className={styles.actionErrorRow}>{delayError}</p>}
                   {textError === undefined ? null : <p className={styles.actionErrorRow}>{textError}</p>}
-                  <p className={styles.actionHint}>{ACTION_HINTS[action.type]}</p>
+                  <p className={styles.actionHint}>
+                    {action.type === 'backup' ? backupHint : ACTION_HINTS[action.type]}
+                  </p>
+                  {action.type === 'backup' && selectedMode === 'stopAndResume' ? (
+                    <p className={styles.actionHint}>
+                      复开风险：会先正常停服，备份完成后尝试复开；打包期间服务不可用，
+                      失败或结果不明时实例可能保持停服，需要手动核对并启动。
+                    </p>
+                  ) : null}
                 </div>
               </div>
             );
