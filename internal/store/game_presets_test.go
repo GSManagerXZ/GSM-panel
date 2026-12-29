@@ -128,18 +128,18 @@ func TestGamePresetCreateReplayAndUpdateConflictWithinWrite(t *testing.T) {
 	next := row
 	next.Revision = 2
 	next.Data = []byte(`{"id":"local:sample","revision":2}`)
-	if err := s.UpdateGamePreset(ctx, next, 0); !errors.Is(err, ErrGamePresetConflict) {
+	if err := s.UpdateGamePreset(ctx, next, 0, false); !errors.Is(err, ErrGamePresetConflict) {
 		t.Fatalf("过期版本应冲突：%v", err)
 	}
-	if err := s.UpdateGamePreset(ctx, next, 1); err != nil {
+	if err := s.UpdateGamePreset(ctx, next, 1, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateGamePreset(ctx, next, 1); !errors.Is(err, ErrGamePresetConflict) {
+	if err := s.UpdateGamePreset(ctx, next, 1, false); !errors.Is(err, ErrGamePresetConflict) {
 		t.Fatalf("已提交后的旧版本应冲突：%v", err)
 	}
 	missing := next
 	missing.ID = "local:missing"
-	if err := s.UpdateGamePreset(ctx, missing, 2); !errors.Is(err, ErrGamePresetNotFound) {
+	if err := s.UpdateGamePreset(ctx, missing, 2, false); !errors.Is(err, ErrGamePresetNotFound) {
 		t.Fatalf("不存在的预设应报告不存在：%v", err)
 	}
 	stored, err := s.GamePresetRecord(ctx, row.ID)
@@ -207,7 +207,7 @@ func TestGamePresetConcurrentCreateAndUpdate(t *testing.T) {
 		go func(s *Store) {
 			defer wg.Done()
 			<-start
-			errs <- s.UpdateGamePreset(ctx, next, 1)
+			errs <- s.UpdateGamePreset(ctx, next, 1, false)
 		}(s)
 	}
 	close(start)
@@ -229,5 +229,55 @@ func TestGamePresetConcurrentCreateAndUpdate(t *testing.T) {
 	stored, err := a.GamePresetRecord(ctx, row.ID)
 	if err != nil || stored.Revision != 2 || string(stored.Data) != string(next.Data) {
 		t.Fatalf("并发后的预设 = %+v，错误 %v", stored, err)
+	}
+}
+
+func TestGamePresetBackupDirectoryEditRacesWithBackupAdmission(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "panel.sqlite")
+	editDB, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer editDB.Close()
+	backupDB, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backupDB.Close()
+	if err := editDB.AddNode(ctx, Node{ID: "node"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	row := GamePresetRecord{ID: "local:sample", Source: "local", Revision: 1, Data: []byte(`{"backupDirectories":["old"]}`)}
+	if _, _, err = editDB.CreateGamePreset(ctx, 1, "request-create", []byte("digest"), row); err != nil {
+		t.Fatal(err)
+	}
+	if err := editDB.SaveInstance(ctx, "instance", "node", "native", "remote", []byte(`{"gamePresetId":"local:sample","WorkDir":"/work","RemoteID":"remote"}`)); err != nil {
+		t.Fatal(err)
+	}
+	op := SaveOp{SaveView: SaveView{ID: "op", RequestID: "request-backup", Kind: "backup", Status: "queued", Revision: 1, SaveID: "entry"},
+		InstanceID: "instance", NodeID: "node", Edition: DirectoryBackupEdition, PresetID: row.ID, PresetRevision: row.Revision, BackupWorkDir: "/work", BackupRemoteID: "remote"}
+	next := row
+	next.Revision++
+	next.Data = []byte(`{"backupDirectories":["new"]}`)
+	start := make(chan struct{})
+	editResult, backupResult := make(chan error, 1), make(chan error, 1)
+	go func() { <-start; editResult <- editDB.UpdateGamePreset(ctx, next, row.Revision, true) }()
+	go func() { <-start; backupResult <- backupDB.AddSaveOp(ctx, op) }()
+	close(start)
+	editErr, backupErr := <-editResult, <-backupResult
+	stored, err := editDB.GamePresetRecord(ctx, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if editErr == nil {
+		if stored.Revision != next.Revision || !errors.Is(backupErr, ErrGamePresetConflict) {
+			t.Fatal("先提交目录更新不得再受理旧目录", stored, backupErr)
+		}
+	} else {
+		var blocked *GamePresetBackupConflict
+		if backupErr != nil || !errors.As(editErr, &blocked) || blocked.InstanceID != op.InstanceID || stored.Revision != row.Revision {
+			t.Fatal("先受理备份必须回滚整个预设更新", editErr, backupErr, stored)
+		}
 	}
 }

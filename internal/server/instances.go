@@ -55,9 +55,13 @@ func (s *Server) instanceError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
 	message := "实例操作未取得可用结果；请先查询原操作或实例状态，不要重复提交"
 	var conflict *gamepresets.VersionConflict
+	var backupConflict *store.GamePresetBackupConflict
 	switch {
 	case errors.As(err, &conflict):
 		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": conflict.Error(), "currentVersion": conflict.CurrentVersion})
+		return
+	case errors.As(err, &backupConflict):
+		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": backupConflict.Error(), "currentVersion": backupConflict.CurrentVersion, "blockingInstanceId": backupConflict.InstanceID})
 		return
 	case errors.Is(err, gamepresets.ErrInvalid):
 		status, message = http.StatusBadRequest, err.Error()

@@ -125,7 +125,7 @@ func TestDirectoryBackupMCPByInstanceAndOriginalRequest(t *testing.T) {
 				}
 				return u, key.Key
 			}
-			_, admin := identity("备份管理员", "admin")
+			adminUser, admin := identity("备份管理员", "admin")
 			owner, ordinary := identity("受配用户", "user")
 			call := func(key, name string, args any, want int) map[string]any {
 				t.Helper()
@@ -146,7 +146,7 @@ func TestDirectoryBackupMCPByInstanceAndOriginalRequest(t *testing.T) {
 					t.Fatalf("%s: %d %s", name, res.Code, res.Body.String())
 				}
 				if name == mcpGuideTool {
-					if !strings.Contains(res.Body.String(), "getInstanceBackupOptions") || !strings.Contains(res.Body.String(), "patchLocalGamePreset") {
+					if !strings.Contains(res.Body.String(), "getInstanceBackupOptions") || !strings.Contains(res.Body.String(), "blockingInstanceId") {
 						t.Fatal("同一面板的指南未开放这组工具")
 					}
 					return nil
@@ -221,6 +221,86 @@ func TestDirectoryBackupMCPByInstanceAndOriginalRequest(t *testing.T) {
 			events, err := history.List(ctx, owner.ID, 0, 10)
 			if err != nil || len(events) != 2 || events[0].Operation != "cancelInstanceBackupOperation" || events[1].Operation != "createInstanceBackup" || events[0].Transport != "mcp" || events[1].Transport != "mcp" {
 				t.Fatal("仅记录有真实副作用的 MCP 操作", events, err)
+			}
+
+			// 双节点时只让第二个实例持有备份，防止只检查首个或当前默认节点。
+			target := targets[len(targets)-1].ID
+			targetPath := map[string]any{"pathParams": map[string]any{"id": target}}
+			options = call(admin, "getInstanceBackupOptions", targetPath, 200)
+			request = uuid.NewString()
+			call(admin, "createInstanceBackup", map[string]any{"pathParams": targetPath["pathParams"], "body": map[string]any{
+				"requestId": request, "presetId": preset, "presetRevision": options["presetRevision"], "scopeVersion": options["scopeVersion"],
+			}}, 202)
+			edit := func(key, tool string, body map[string]any, want int) map[string]any {
+				t.Helper()
+				return call(key, tool, map[string]any{"pathParams": map[string]any{"id": preset}, "body": body}, want)
+			}
+			dirs := map[string]any{"expectedVersion": 1, "backupDirectories": []string{"new-world"}}
+			edit(ordinary, "patchLocalGamePreset", dirs, 403)
+			if blocked := edit(admin, "patchLocalGamePreset", dirs, 409); blocked["blockingInstanceId"] != target || blocked["currentVersion"] != float64(1) {
+				t.Fatal("未结案操作必须返回阻塞实例和当前修订", blocked)
+			}
+			op, err := db.SaveOperationByRequest(ctx, target, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			op.Status = "succeeded"
+			// 用可控存储夹具模拟原节点确认 ZIP 入库，不访问真实节点文件。
+			if err = db.CommitSave(ctx, op, &store.MCSave{ID: op.SaveID, Name: op.Name, Source: "manual", SHA: strings.Repeat("a", 64), Size: 10}, "", false); err != nil {
+				t.Fatal(err)
+			}
+			files := []map[string]any{{"id": "settings", "path": "settings.json", "parser": "json"}}
+			if edited := edit(admin, "patchLocalGamePreset", map[string]any{"expectedVersion": 1, "files": files}, 200); edited["revision"] != float64(2) {
+				t.Fatal("备份存在时应能修改文件定义", edited)
+			}
+			// 整份更新省略目录等同清空；整个请求失败，不能部分更新配置文件。
+			whole := map[string]any{"expectedVersion": 2, "typeName": "Terraria", "displayName": "新名称", "version": "2", "files": files}
+			if blocked := edit(admin, "updateLocalGamePreset", whole, 409); blocked["blockingInstanceId"] != target || blocked["currentVersion"] != float64(2) {
+				t.Fatal("整份更新不能绕过目录保护", blocked)
+			}
+			call(admin, "setInstanceGamePreset", map[string]any{"pathParams": targetPath["pathParams"], "body": map[string]any{"version": 2, "gamePresetId": ""}}, 200)
+			dirs["expectedVersion"] = 2
+			if blocked := edit(admin, "patchLocalGamePreset", dirs, 409); blocked["blockingInstanceId"] != target {
+				t.Fatal("解绑不能绕过原备份保护", blocked)
+			}
+			presetPath := map[string]any{"pathParams": map[string]any{"id": preset}}
+			if current := call(admin, "getGamePreset", presetPath, 200); current["revision"] != float64(2) || current["displayName"] != "目录备份" {
+				t.Fatal("拒绝不应改动定义或修订", current)
+			}
+			backups := call(admin, "listInstanceBackups", targetPath, 200)["backups"].([]any)
+			if len(backups) != 1 || backups[0].(map[string]any)["id"] != op.SaveID {
+				t.Fatal("拒绝应保留原备份", backups)
+			}
+			deletion := uuid.NewString()
+			removed := call(admin, "deleteInstanceBackup", map[string]any{"pathParams": map[string]any{"id": target, "backupId": op.SaveID},
+				"body": map[string]any{"requestId": deletion, "version": backups[0].(map[string]any)["version"]}}, 202)
+			deleteOp, err := db.SaveOperationByRequest(ctx, target, deletion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			deleteOp.Status = "succeeded"
+			if err = db.CommitSave(ctx, deleteOp, nil, op.SaveID, false); err != nil {
+				t.Fatal(err)
+			}
+			if receipt := call(admin, "getInstanceBackupOperation", map[string]any{"pathParams": map[string]any{"id": target, "operationId": removed["id"]}}, 200); receipt["status"] != "succeeded" {
+				t.Fatal("必须按原删除编号确认已清空", receipt)
+			}
+			if edited := edit(admin, "patchLocalGamePreset", dirs, 200); edited["revision"] != float64(3) || edited["backupDirectories"].([]any)[0] != "new-world" {
+				t.Fatal("确认清理后应允许修改", edited)
+			}
+			events, err = history.List(ctx, adminUser.ID, 0, 20)
+			edits := 0
+			for _, event := range events {
+				if event.Operation == "patchLocalGamePreset" || event.Operation == "updateLocalGamePreset" {
+					edits++
+					detail, detailErr := history.Get(ctx, event.ID, adminUser.ID)
+					if detailErr != nil || event.Operation != "patchLocalGamePreset" || event.Transport != "mcp" || detail.TargetID != preset {
+						t.Fatal("只有提交成功的预设修改才记入业务审计", detail, detailErr)
+					}
+				}
+			}
+			if err != nil || edits != 2 {
+				t.Fatal(edits, err)
 			}
 		})
 	}

@@ -4089,10 +4089,13 @@ type GamePreset struct {
 
 // GamePresetConflict defines model for GamePresetConflict.
 type GamePresetConflict struct {
+	// BlockingInstanceId 备份目录变更受阻时返回一个需要核对的面板实例编号；可能不止一个。
+	BlockingInstanceId *string `json:"blockingInstanceId,omitempty"`
+
 	// CurrentVersion 当前持久预设的版本。
 	CurrentVersion int64 `json:"currentVersion"`
 
-	// Error 版本冲突说明。
+	// Error 版本冲突或备份目录变更受阻的原因。
 	Error string `json:"error"`
 }
 

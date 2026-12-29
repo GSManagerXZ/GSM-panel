@@ -16,6 +16,15 @@ var (
 	ErrGamePresetConflict = errors.New("游戏预设版本冲突")
 )
 
+type GamePresetBackupConflict struct {
+	InstanceID     string
+	CurrentVersion int64
+}
+
+func (*GamePresetBackupConflict) Error() string {
+	return "未修改备份目录：仍有受管备份或未结案的目录备份操作。请先核对阻塞实例的原操作并清空受管备份，再重试"
+}
+
 type GamePresetRecord struct {
 	ID        string
 	Source    string
@@ -110,7 +119,7 @@ func (s *Store) CreateGamePreset(ctx context.Context, owner int64, requestID str
 	return result, created, nil
 }
 
-func (s *Store) UpdateGamePreset(ctx context.Context, row GamePresetRecord, expected int64) error {
+func (s *Store) UpdateGamePreset(ctx context.Context, row GamePresetRecord, expected int64, backupDirectoriesChanged bool) error {
 	// 保存与冲突判定共用同一写事务，避免写后读看到另一版本的状态。
 	return s.sql.Write(ctx, "UpdateGamePreset", func(tx paneldb.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE panel_game_presets SET revision=?,archived=?,updated_at=?,data=? WHERE id=? AND source='local' AND revision=?`, row.Revision, boolInt(row.Archived), row.UpdatedAt, row.Data, row.ID, expected)
@@ -129,6 +138,9 @@ func (s *Store) UpdateGamePreset(ctx context.Context, row GamePresetRecord, expe
 				return fmt.Errorf("核对本地游戏预设是否存在失败：%w", scanErr)
 			}
 			return ErrGamePresetConflict
+		}
+		if backupDirectoriesChanged {
+			return checkGamePresetBackups(ctx, tx, row.ID, expected)
 		}
 		return nil
 	})

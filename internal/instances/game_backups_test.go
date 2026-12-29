@@ -163,7 +163,8 @@ func TestDirectoryBackupDispatchAfterConcurrentPresetEditOrRevocation(t *testing
 				t.Fatal("派发前检查未进入")
 			}
 			if edit == "preset" {
-				_, err = gamepresets.New(s.db).Patch(ctx, in.PresetID, gamepresets.PatchInput{ExpectedRevision: in.PresetRevision, BackupDirectories: new([]string{"different"})})
+				_, err = gamepresets.New(s.db).Patch(ctx, in.PresetID, gamepresets.PatchInput{ExpectedRevision: in.PresetRevision,
+					Files: new([]gamepresets.FileDefinition{{ID: "settings", Path: "settings.json", Parser: "json"}})})
 			} else {
 				r.MemberIDs = nil
 				err = s.update(ctx, r)
@@ -251,7 +252,8 @@ func TestDirectoryBackupScheduleRotationAndStalePreset(t *testing.T) {
 	if err != nil || len(after) != 1 || after[0].ID != before[0].ID {
 		t.Fatal("只保留新提交的定时备份", after, err)
 	}
-	if _, err := gamepresets.New(s.db).Patch(ctx, in.PresetID, gamepresets.PatchInput{ExpectedRevision: in.PresetRevision, BackupDirectories: new([]string{"changed"})}); err != nil {
+	if _, err := gamepresets.New(s.db).Patch(ctx, in.PresetID, gamepresets.PatchInput{ExpectedRevision: in.PresetRevision,
+		Files: new([]gamepresets.FileDefinition{{ID: "settings", Path: "settings.json", Parser: "json"}})}); err != nil {
 		t.Fatal(err)
 	}
 	stale, err := scheduleRunFromRow(claim())

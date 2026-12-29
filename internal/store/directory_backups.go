@@ -41,6 +41,31 @@ func (s *Store) HasDirectoryBackup(ctx context.Context, instanceID, key string) 
 	return exists, err
 }
 
+// 与备份受理、入库和删除共用写锁；换绑不能掩盖原预设生成的备份。
+func checkGamePresetBackups(ctx context.Context, tx paneldb.Tx, presetID string, version int64) error {
+	var instanceID string
+	err := tx.QueryRowContext(ctx, `WITH bound AS (
+ SELECT id FROM panel_instances WHERE json_extract(CAST(data AS TEXT),'$.gamePresetId')=?1
+ )
+ SELECT b.instance_id FROM panel_directory_backups b
+ WHERE b.instance_id IN (SELECT id FROM bound) OR EXISTS (
+  SELECT 1 FROM mc_save_ops o WHERE o.instance_id=b.instance_id AND o.save_id=b.id AND o.kind='backup'
+  AND json_extract(CAST(o.data AS TEXT),'$.PresetID')=?1
+ )
+ UNION ALL
+ SELECT o.instance_id FROM mc_save_ops o WHERE o.status IN ('queued','running','needsReview')
+ AND json_extract(CAST(o.data AS TEXT),'$.Edition')='directories'
+ AND (o.instance_id IN (SELECT id FROM bound) OR json_extract(CAST(o.data AS TEXT),'$.PresetID')=?1)
+ LIMIT 1`, presetID).Scan(&instanceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return &GamePresetBackupConflict{InstanceID: instanceID, CurrentVersion: version}
+}
+
 func (s *Store) SaveOperationByRequest(ctx context.Context, id, request string) (SaveOp, error) {
 	var data []byte
 	var o SaveOp

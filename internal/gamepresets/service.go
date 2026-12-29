@@ -130,7 +130,8 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Preset
 	if err != nil {
 		return Preset{}, err
 	}
-	return s.update(ctx, localPreset(id, old.Revision+1, old.Archived, in.Definition))
+	next := localPreset(id, old.Revision+1, old.Archived, in.Definition)
+	return s.update(ctx, next, !slices.Equal(old.BackupDirectories, next.BackupDirectories))
 }
 
 func (s *Service) Patch(ctx context.Context, id string, in PatchInput) (Preset, error) {
@@ -160,7 +161,7 @@ func (s *Service) Patch(ctx context.Context, id string, in PatchInput) (Preset, 
 	}
 	next.Revision = old.Revision + 1
 	next.BackupDirectories = normalizedBackupDirectories(next.BackupDirectories)
-	return s.update(ctx, next)
+	return s.update(ctx, next, !slices.Equal(old.BackupDirectories, next.BackupDirectories))
 }
 
 func (s *Service) Archive(ctx context.Context, id string, in ArchiveInput) (Preset, bool, error) {
@@ -177,7 +178,7 @@ func (s *Service) Archive(ctx context.Context, id string, in ArchiveInput) (Pres
 	}
 	old.Revision++
 	old.Archived = archived
-	p, err := s.update(ctx, old)
+	p, err := s.update(ctx, old, false)
 	return p, err == nil, err
 }
 
@@ -192,12 +193,12 @@ func (s *Service) expected(ctx context.Context, id string, version int64) (Prese
 	return p, err
 }
 
-func (s *Service) update(ctx context.Context, p Preset) (Preset, error) {
+func (s *Service) update(ctx context.Context, p Preset, backupDirectoriesChanged bool) (Preset, error) {
 	row, err := presetRecord(p)
 	if err != nil {
 		return Preset{}, err
 	}
-	err = s.db.UpdateGamePreset(ctx, row, p.Revision-1)
+	err = s.db.UpdateGamePreset(ctx, row, p.Revision-1, backupDirectoriesChanged)
 	if errors.Is(err, store.ErrGamePresetConflict) {
 		current, e := s.Get(ctx, p.ID, true)
 		if e != nil {
