@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Button, Divider, Input, Tag, Toast } from '@douyinfe/semi-ui';
+import { Button, Checkbox, Divider, Input, Tag, Toast } from '@douyinfe/semi-ui';
 import { IconShield, IconUser } from '@douyinfe/semi-icons';
 import { ApiError, api } from '../api/http';
 import { useSession } from '../auth/SessionProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { statusText } from '../status/labels';
+import { PROJECT_LINKS } from '../lib/projectInfo';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { InlineNotice } from '../components/InlineNotice';
 import { CopyrightFooter } from '../components/CopyrightFooter';
 import { LoginGameServerCanvas } from './login/LoginGameServerCanvas';
+import {
+  agreementStorage,
+  readAgreementAccepted,
+  saveAgreementAccepted,
+} from './login/agreement';
 import styles from './LoginPage.module.css';
 
 interface LoginPageProps {
@@ -65,6 +71,7 @@ export function LoginPage({ initialError }: LoginPageProps) {
     username: false,
     password: false,
   });
+  const [agreed, setAgreed] = useState<boolean>(() => readAgreementAccepted(agreementStorage()));
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -93,6 +100,10 @@ export function LoginPage({ initialError }: LoginPageProps) {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (submitting) {
+      return;
+    }
+    if (!agreed) {
+      Toast.warning({ content: '请先阅读并同意《用户使用协议》', duration: 2.5, stack: true });
       return;
     }
     const cleanUsername = username.trim();
@@ -199,10 +210,31 @@ export function LoginPage({ initialError }: LoginPageProps) {
               size="large"
               block
               loading={submitting}
+              disabled={!agreed}
               className={styles.submit}
             >
               登录
             </Button>
+            <Checkbox
+              checked={agreed}
+              onChange={(event) => {
+                const next = event.target.checked === true;
+                setAgreed(next);
+                saveAgreementAccepted(agreementStorage(), next);
+              }}
+              className={styles.agreement}
+            >
+              我已阅读并同意
+              <a
+                className={styles.agreementLink}
+                href={PROJECT_LINKS.userAgreement}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => event.stopPropagation()}
+              >
+                《用户使用协议》
+              </a>
+            </Checkbox>
           </form>
         </section>
       </main>

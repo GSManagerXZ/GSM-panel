@@ -8,6 +8,7 @@
 export const PROJECT_LINKS = {
   github: 'https://github.com/GSManagerXZ/GameServerManager',
   docs: 'https://docs.gsm.xiaozhuhouses.asia/',
+  userAgreement: 'https://docs.gsm.xiaozhuhouses.asia/user-agreement/',
   website: 'https://www.gsmanager.cn/',
   sponsorPersonal: 'https://ifdian.net/a/xiaozhuhouses',
   sponsorBenefits:

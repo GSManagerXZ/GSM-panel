@@ -249,6 +249,31 @@
   font-weight: 600;
 }
 
+/* 协议勾选：Semi 的标签是 flex 容器，改为块级让文案和链接自然换行 */
+.agreement :global(.semi-checkbox-addon) {
+  display: block;
+}
+
+.agreement :global(.semi-checkbox-inner) {
+  margin-top: 2px;
+}
+
+.agreementLink {
+  color: var(--semi-color-link);
+  text-decoration: none;
+  border-radius: 4px;
+}
+
+.agreementLink:hover {
+  color: var(--semi-color-link-hover);
+  text-decoration: underline;
+}
+
+.agreementLink:focus-visible {
+  outline: 2px solid var(--semi-color-focus-border);
+  outline-offset: 2px;
+}
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
