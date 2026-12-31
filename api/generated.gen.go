@@ -7919,7 +7919,7 @@ type PanelUpgradeApplicationStatus string
 
 // PasswordRequest defines model for PasswordRequest.
 type PasswordRequest struct {
-	// Password 目标普通用户的新密码，区分大小写。
+	// Password 目标账号的新密码，区分大小写。
 	Password *string `json:"password,omitempty"`
 }
 
@@ -9200,6 +9200,9 @@ type UserSummary struct {
 
 	// Id 账号唯一编号，用于后续查询和管理。
 	Id int64 `json:"id"`
+
+	// PrimaryAdmin 是否为系统首位管理员。首位管理员具有最高权限，其他管理员不能封禁、解禁或重置该账号。
+	PrimaryAdmin bool `json:"primaryAdmin"`
 
 	// Role admin 为超级管理，user 为普通用户。
 	Role UserSummaryRole `json:"role"`
@@ -11061,13 +11064,13 @@ type ServerInterface interface {
 	// CreateUser 超级管理创建用户
 	// (POST /api/v1/users)
 	CreateUser(c *gin.Context)
-	// UnbanUser 超级管理解除普通用户封禁
+	// UnbanUser 超级管理解除非首位账号的封禁
 	// (DELETE /api/v1/users/{userID}/ban)
 	UnbanUser(c *gin.Context, userID UserIDPath)
-	// BanUser 超级管理封禁普通用户并撤销其浏览器会话与 API Key
+	// BanUser 超级管理封禁非首位账号并撤销其浏览器会话与 API Key
 	// (PUT /api/v1/users/{userID}/ban)
 	BanUser(c *gin.Context, userID UserIDPath)
-	// ResetUserPassword 超级管理重置普通用户密码并撤销其浏览器会话
+	// ResetUserPassword 超级管理重置非首位账号密码并撤销其浏览器会话
 	// (PUT /api/v1/users/{userID}/password)
 	ResetUserPassword(c *gin.Context, userID UserIDPath)
 	// GetPanelVersion 读取面板版本

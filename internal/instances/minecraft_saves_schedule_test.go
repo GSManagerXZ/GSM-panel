@@ -215,6 +215,10 @@ func TestMinecraftSaveScheduledChildStopRechecksPlanAtDispatch(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	managerUser, e := db.CreateUser("管理员", "fixture-manager-password", "admin")
+	if e != nil {
+		t.Fatal(e)
+	}
 	record := Record{ID: instanceID, NodeID: nodeID, NodeName: "调度节点", Provider: instancewire.Native, RemoteID: remoteID, Name: "测试实例",
 		Mode: "native", WorkDir: workDir, GamePresetID: "builtin:paper", State: "running", RunID: original, RunMode: "native", Version: 1, Revision: 1,
 		MemberIDs: []int64{ownerUser.ID}, Directories: []Directory{{Path: workDir, Binding: binding}}, ExpiresAt: new(now.Add(time.Hour))}
@@ -291,10 +295,10 @@ func TestMinecraftSaveScheduledChildStopRechecksPlanAtDispatch(t *testing.T) {
 		t.Fatal("定时 stopAndResume 应先生成 pending 的子停服意图")
 	}
 	// 计划主人（普通用户）封禁再解封：登录代次变化，原计划绑定失效。
-	if e = db.BanUser(ownerUser.ID); e != nil {
+	if e = db.BanUser(managerUser.ID, ownerUser.ID); e != nil {
 		t.Fatal(e)
 	}
-	if e = db.UnbanUser(ownerUser.ID); e != nil {
+	if e = db.UnbanUser(managerUser.ID, ownerUser.ID); e != nil {
 		t.Fatal(e)
 	}
 	// 派发子停服：意图写事务复核计划绑定失败，必须中止派发并暂停计划。
@@ -802,7 +806,7 @@ func TestMinecraftSaveRotateFinishesAfterOwnerBanned(t *testing.T) {
 		t.Fatal(added, e)
 	}
 	// 原计划主人被封禁后释放引用：收尾淘汰必须在无授权依赖的情况下完成。
-	if e = f.db.BanUser(f.owner.ID); e != nil {
+	if e = f.db.BanUser(f.admin.ID, f.owner.ID); e != nil {
 		t.Fatal(e)
 	}
 	receipt.TransferState.Status = "completed"

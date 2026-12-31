@@ -109,7 +109,7 @@ func TestTaskLifecycleAndOwnerFilteredPagination(t *testing.T) {
 	if _, err := data.CreateTask(ctx, 9999, "task", "无效用户"); !errors.Is(err, ErrTaskOwnerInactive) {
 		t.Fatalf("不存在的任务创建者应被拒绝：%v", err)
 	}
-	if err := data.BanUser(user.ID); err != nil {
+	if err := data.BanUser(admin.ID, user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := data.CreateTask(ctx, user.ID, "task", "封禁用户"); !errors.Is(err, ErrTaskOwnerInactive) {

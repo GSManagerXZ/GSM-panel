@@ -220,7 +220,7 @@ export function CreateUserDialog({
                 <span className={local.roleTitle}>超级管理</span>
               </div>
               <p className={local.roleDesc}>
-                可管理节点、插件、全部实例与账号，并使用升级/安装插件、查看操作审计与面板日志。
+                可管理节点、插件、全部实例与账号（首位管理员除外），并使用升级/安装插件、查看操作审计与面板日志。
               </p>
             </button>
           </div>

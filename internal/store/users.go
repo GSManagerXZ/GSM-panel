@@ -17,8 +17,9 @@ const lockedPassword = "disabled"
 
 type UserSummary struct {
 	User
-	CreatedAt time.Time
-	Banned    bool
+	CreatedAt    time.Time
+	Banned       bool
+	PrimaryAdmin bool
 }
 
 type APIKeySummary struct {
@@ -46,7 +47,8 @@ func ValidatePassword(password string) error {
 }
 
 func (s *Store) ListUsers(role string, before int64, limit int) ([]UserSummary, error) {
-	rows, err := s.db.Query(`SELECT u.id, u.username, u.role, u.created_at, st.locked_password_hash IS NOT NULL
+	rows, err := s.db.Query(`SELECT u.id, u.username, u.role, u.created_at, st.locked_password_hash IS NOT NULL,
+ COALESCE(u.id = (SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1), 0)
 FROM users u LEFT JOIN user_login_state st ON st.user_id = u.id
 WHERE (? = '' OR u.role = ?) AND (? = 0 OR u.id < ?) ORDER BY u.id DESC LIMIT ?`, role, role, before, before, limit)
 	if err != nil {
@@ -57,7 +59,7 @@ WHERE (? = '' OR u.role = ?) AND (? = 0 OR u.id < ?) ORDER BY u.id DESC LIMIT ?`
 	for rows.Next() {
 		var user UserSummary
 		var created int64
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &created, &user.Banned); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &created, &user.Banned, &user.PrimaryAdmin); err != nil {
 			return nil, err
 		}
 		user.CreatedAt = time.Unix(created, 0).UTC()
@@ -100,7 +102,7 @@ ON CONFLICT(username) DO NOTHING RETURNING id`, username, hash, role, created.Un
 	return user, nil
 }
 
-func (s *Store) ResetUserPassword(id int64, password string) error {
+func (s *Store) ResetUserPassword(actorID, id int64, password string) error {
 	if err := ValidatePassword(password); err != nil {
 		return err
 	}
@@ -108,7 +110,7 @@ func (s *Store) ResetUserPassword(id int64, password string) error {
 	if err != nil {
 		return fmt.Errorf("生成密码摘要失败：%w", err)
 	}
-	return s.changeUser("ResetUserPassword", id, func(tx paneldb.Tx) error {
+	return s.changeUser("ResetUserPassword", actorID, id, func(tx paneldb.Tx) error {
 		if _, err := tx.Exec(`UPDATE users SET password_hash = ? WHERE id = ?
  AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = ? AND locked_password_hash IS NOT NULL)`, hash, id, id); err != nil {
 			return err
@@ -189,8 +191,8 @@ func (s *Store) ResetAdminPassword(id int64, password string) error {
 	})
 }
 
-func (s *Store) BanUser(id int64) error {
-	return s.changeUser("BanUser", id, func(tx paneldb.Tx) error {
+func (s *Store) BanUser(actorID, id int64) error {
+	return s.changeUser("BanUser", actorID, id, func(tx paneldb.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO user_login_state(user_id, locked_password_hash, generation)
  SELECT id, password_hash, 1 FROM users WHERE id = ?
  ON CONFLICT(user_id) DO UPDATE SET locked_password_hash = excluded.locked_password_hash, generation = user_login_state.generation + 1
@@ -208,8 +210,8 @@ func (s *Store) BanUser(id int64) error {
 	})
 }
 
-func (s *Store) UnbanUser(id int64) error {
-	return s.changeUser("UnbanUser", id, func(tx paneldb.Tx) error {
+func (s *Store) UnbanUser(actorID, id int64) error {
+	return s.changeUser("UnbanUser", actorID, id, func(tx paneldb.Tx) error {
 		if _, err := tx.Exec(`UPDATE users SET password_hash = COALESCE(
  (SELECT locked_password_hash FROM user_login_state WHERE user_id = ?), password_hash) WHERE id = ?`, id, id); err != nil {
 			return err
@@ -219,35 +221,56 @@ func (s *Store) UnbanUser(id int64) error {
 	})
 }
 
-func (s *Store) changeUser(operation string, id int64, change func(paneldb.Tx) error) error {
+func (s *Store) changeUser(operation string, actorID, id int64, change func(paneldb.Tx) error) error {
 	return s.sql.Write(context.Background(), operation, func(tx paneldb.Tx) error {
 		// 写池事务在第一次读取前已取得写锁，避免读写凭据状态与另一写入竞态。
-		var found int64
-		err := tx.QueryRow(`UPDATE users SET role = role WHERE id = ? AND role = 'user' RETURNING id`, id).Scan(&found)
+		var actorRole string
+		err := tx.QueryRow(`SELECT role FROM users WHERE id = ?`, actorID).Scan(&actorRole)
 		if errors.Is(err, sql.ErrNoRows) {
-			var role string
-			err = tx.QueryRow(`SELECT role FROM users WHERE id = ?`, id).Scan(&role)
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrUserNotFound
-			}
-			if err == nil {
-				return ErrOrdinaryUserOnly
-			}
+			return ErrAdminRequired
 		}
 		if err != nil {
 			return err
+		}
+		if actorRole != "admin" {
+			return ErrAdminRequired
+		}
+		if actorID == id {
+			return ErrCannotManageSelf
+		}
+		var targetRole string
+		err = tx.QueryRow(`SELECT role FROM users WHERE id = ?`, id).Scan(&targetRole)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if targetRole == "admin" {
+			var primaryID int64
+			if err := tx.QueryRow(`SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1`).Scan(&primaryID); err != nil {
+				return err
+			}
+			if id == primaryID {
+				return ErrPrimaryAdminProtected
+			}
 		}
 		return change(tx)
 	})
 }
 
-func (s *Store) UserName(id int64) (string, error) {
-	var username string
-	err := s.db.QueryRow(`SELECT username FROM users WHERE id = ?`, id).Scan(&username)
+func (s *Store) UserAccount(id int64) (User, error) {
+	var user User
+	err := s.db.QueryRow(`SELECT id, username, role FROM users WHERE id = ?`, id).Scan(&user.ID, &user.Username, &user.Role)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrUserNotFound
+		return User{}, ErrUserNotFound
 	}
-	return username, err
+	return user, err
+}
+
+func (s *Store) UserName(id int64) (string, error) {
+	user, err := s.UserAccount(id)
+	return user.Username, err
 }
 
 func (s *Store) ListAPIKeys(userID int64) ([]APIKeySummary, error) {

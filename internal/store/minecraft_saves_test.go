@@ -182,13 +182,13 @@ func TestSaveBeginImportTaskRechecksAuthorization(t *testing.T) {
 		t.Fatalf("合法普通导入必须可派发：%v", e)
 	}
 	// 发起人被封禁。
-	if e := s.BanUser(1); e != nil {
+	if e := s.BanUser(2, 1); e != nil {
 		t.Fatal(e)
 	}
 	if e := run("banned", nil); !errors.Is(e, ErrSaveAuthorization) {
 		t.Fatalf("发起人被封禁必须拒绝派发：%v", e)
 	}
-	if e := s.UnbanUser(1); e != nil {
+	if e := s.UnbanUser(2, 1); e != nil {
 		t.Fatal(e)
 	}
 	// 会话不存在。
@@ -252,7 +252,7 @@ func TestSaveBeginImportTaskRechecksAuthorization(t *testing.T) {
 		t.Fatalf("管理员普通导入必须可派发：%v", e)
 	}
 	// 非 import 类型不在本复核范围（封禁的 backup 由 runner saveActor 兜底）。
-	if e := s.BanUser(1); e != nil {
+	if e := s.BanUser(2, 1); e != nil {
 		t.Fatal(e)
 	}
 	backup := saveFixtureOp("backup-skipped")
@@ -299,10 +299,10 @@ func TestSaveInstanceScheduleIntentChecksAuthorizationAndExpiry(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = s.BanUser(plan.OwnerID); e != nil {
+	if e = s.BanUser(2, plan.OwnerID); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.UnbanUser(plan.OwnerID); e != nil {
+	if e = s.UnbanUser(2, plan.OwnerID); e != nil {
 		t.Fatal(e)
 	}
 	o := saveFixtureOp("ban-roundtrip")

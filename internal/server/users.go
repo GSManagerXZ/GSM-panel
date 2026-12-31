@@ -156,7 +156,7 @@ func (s *Server) ResetUserPassword(c *gin.Context, userID int64) {
 	started := time.Now()
 	username, err := s.Store.UserName(userID)
 	if err == nil {
-		err = s.Store.ResetUserPassword(userID, *body.Password)
+		err = s.Store.ResetUserPassword(actor.ID, userID, *body.Password)
 	}
 	s.userChangeResult(c, actor, started, userID, "resetUserPassword", "重置密码", username, err)
 }
@@ -215,11 +215,11 @@ func (s *Server) BanUser(c *gin.Context, userID int64) {
 	actor, ok := s.allowUserChange(c, userID)
 	if ok {
 		started := time.Now()
-		username, err := s.Store.UserName(userID)
+		target, err := s.Store.UserAccount(userID)
 		if err == nil {
-			err = s.Store.BanUser(userID)
+			err = s.Store.BanUser(actor.ID, userID)
 		}
-		s.userChangeResult(c, actor, started, userID, "banUser", "封禁普通用户", username, err)
+		s.userChangeResult(c, actor, started, userID, "banUser", "封禁"+managementRoleLabel(target.Role), target.Username, err)
 	}
 }
 
@@ -227,11 +227,11 @@ func (s *Server) UnbanUser(c *gin.Context, userID int64) {
 	actor, ok := s.allowUserChange(c, userID)
 	if ok {
 		started := time.Now()
-		username, err := s.Store.UserName(userID)
+		target, err := s.Store.UserAccount(userID)
 		if err == nil {
-			err = s.Store.UnbanUser(userID)
+			err = s.Store.UnbanUser(actor.ID, userID)
 		}
-		s.userChangeResult(c, actor, started, userID, "unbanUser", "解除普通用户封禁", username, err)
+		s.userChangeResult(c, actor, started, userID, "unbanUser", "解除"+managementRoleLabel(target.Role)+"封禁", target.Username, err)
 	}
 }
 
@@ -254,7 +254,7 @@ func (s *Server) userChangeResult(c *gin.Context, actor store.User, started time
 	if err != nil {
 		if errors.Is(err, store.ErrUserNotFound) {
 			writeError(c, http.StatusNotFound, err.Error())
-		} else if errors.Is(err, store.ErrOrdinaryUserOnly) {
+		} else if errors.Is(err, store.ErrAdminRequired) || errors.Is(err, store.ErrPrimaryAdminProtected) || errors.Is(err, store.ErrCannotManageSelf) {
 			writeError(c, http.StatusForbidden, err.Error())
 		} else {
 			writeError(c, http.StatusInternalServerError, action+"失败，请先核对账号和会话状态再重试")
@@ -267,7 +267,18 @@ func (s *Server) userChangeResult(c *gin.Context, actor store.User, started time
 }
 
 func userSummary(user store.UserSummary) api.UserSummary {
-	return api.UserSummary{Id: user.ID, Username: user.Username, Role: api.UserSummaryRole(user.Role), CreatedAt: user.CreatedAt, Banned: user.Banned}
+	return api.UserSummary{Id: user.ID, Username: user.Username, Role: api.UserSummaryRole(user.Role), CreatedAt: user.CreatedAt, Banned: user.Banned, PrimaryAdmin: user.PrimaryAdmin}
+}
+
+func managementRoleLabel(role string) string {
+	switch role {
+	case "admin":
+		return "超级管理"
+	case "user":
+		return "普通用户"
+	default:
+		return "账号"
+	}
 }
 
 func (s *Server) ListAPIKeys(c *gin.Context) {

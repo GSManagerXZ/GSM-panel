@@ -35,7 +35,9 @@ var (
 	ErrPasswordUnchanged      = errors.New("新密码不能与当前密码相同")
 	ErrPasswordChanged        = errors.New("当前密码已变化，请重新登录后再试")
 	ErrInvalidRole            = errors.New("用户组必须是超级管理或普通用户")
-	ErrOrdinaryUserOnly       = errors.New("只能修改普通用户账号")
+	ErrAdminRequired          = errors.New("只有超级管理可以执行此操作")
+	ErrPrimaryAdminProtected  = errors.New("首位管理员账号受保护，不能封禁、解禁或重置密码")
+	ErrCannotManageSelf       = errors.New("不能在用户管理中封禁、解禁或重置当前登录账号")
 	ErrUserNotFound           = errors.New("账号不存在")
 )
 

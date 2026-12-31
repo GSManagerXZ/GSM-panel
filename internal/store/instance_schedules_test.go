@@ -199,10 +199,10 @@ func TestInstanceScheduleDispatchAuthAndStickyRevocation(t *testing.T) {
 		t.Fatalf("分配变化不能禁用管理员计划：%+v %v", got, err)
 	}
 	p = mustCreateSchedule(t, s, storeScheduleRule("ban-roundtrip", now))
-	if err := s.BanUser(p.OwnerID); err != nil {
+	if err := s.BanUser(2, p.OwnerID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UnbanUser(p.OwnerID); err != nil {
+	if err := s.UnbanUser(2, p.OwnerID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ClaimInstanceSchedule(ctx, storeScheduleClaim(p, "banned", now)); !errors.Is(err, ErrInstanceScheduleAuthorization) {
@@ -405,10 +405,10 @@ func TestInstanceScheduleQueuedPowerDoesNotDispatchAfterAuthorizationChange(t *t
 	if err := s.SaveInstanceSchedulePower(ctx, r, op); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BanUser(p.OwnerID); err != nil {
+	if err := s.BanUser(2, p.OwnerID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UnbanUser(p.OwnerID); err != nil {
+	if err := s.UnbanUser(2, p.OwnerID); err != nil {
 		t.Fatal(err)
 	}
 	intent := storeSchedulePower(r, "start", "start", "instance.start", "", true)

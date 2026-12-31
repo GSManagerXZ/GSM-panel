@@ -45,7 +45,7 @@ description: 通过任意别名（如 gsm-test）的 GSManager 面板 MCP 查询
 | Steam 游戏 | `getSteamDeploymentCatalog` 带 `query.nodeId`、`query.search`；按需才查分支、账号或探测。部署和维护查 `getSteamDeploymentOperation`。改用 Linux 原生前明确运行库风险并征得同意。 |
 | Minecraft 部署、模组 | Java 用 `getMinecraftEnvironment`、`getMinecraftCatalog`：PTY 绑定匹配的 `managedJdk`，Docker 绑定同节点核实的 Java 项目镜像；基岩版用 `getMinecraftBedrockEnvironment`、`getMinecraftBedrockCatalog`，不装 JDK。须本人明确同意 EULA，均查 `getMinecraftOperation`。模组从 `getMinecraftMaintenance` 核实预设、版本、停止状态，安装落盘不等于加载。 |
 | 端口、隧道、插件、升级 | 分配台账 `listNodePorts` 不证明监听；发布先 `getInstanceTunnelOptions`，已有隧道查 `listInstanceTunnels`，服务端凭据只走网页。插件查 `listNodePlugins`；发行包上传与确认在网页，MCP 只查候选和回执。 |
-| 面板、账号、任务 | 版本 `getPanelVersion`，身份 `getSession`，健康 `getHealth`，用户 `listUsers`，本人审计 `listMyAudit`，任务 `listTasks`。解除面板占用或移除任务卡都不等于停止节点任务。 |
+| 面板、账号、任务 | 版本 `getPanelVersion`，身份 `getSession`，健康 `getHealth`，用户 `listUsers`，本人审计 `listMyAudit`，任务 `listTasks`。用户管理先看 `primaryAdmin`：首位管理员是最高权限，不能被其他管理员封禁、解禁或重置；后续管理员可管理其他管理员和普通用户，所有管理员都不能在用户管理中管理本人。解除面板占用或移除任务卡都不等于停止节点任务。 |
 
 ## 不为省调用跳过这些步骤
 

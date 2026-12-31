@@ -494,7 +494,7 @@ func TestBlockerStopAndResumeFullBackupLosesAuthorizationStillRotates(t *testing
 					t.Fatal(e)
 				}
 			case "ban":
-				if e := f.db.BanUser(f.owner.ID); e != nil {
+				if e := f.db.BanUser(f.admin.ID, f.owner.ID); e != nil {
 					t.Fatal(e)
 				}
 			}

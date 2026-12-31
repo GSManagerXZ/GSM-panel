@@ -12,6 +12,8 @@ export interface UserSummary {
   role: Role | string;
   createdAt: string;
   banned: boolean;
+  /** 系统首位管理员，具有最高权限，不能被其他管理员管理 */
+  primaryAdmin: boolean;
 }
 
 export interface UserPage {

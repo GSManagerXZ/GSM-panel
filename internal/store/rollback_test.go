@@ -50,10 +50,10 @@ func TestAccountStateAcrossRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BanUser(user.ID); err != nil {
+	if err := s.BanUser(admin.ID, user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ResetUserPassword(user.ID, newTestPassword); err != nil {
+	if err := s.ResetUserPassword(admin.ID, user.ID, newTestPassword); err != nil {
 		t.Fatal(err)
 	}
 	var hash string
@@ -90,7 +90,7 @@ func TestAccountStateAcrossRollback(t *testing.T) {
 	if _, err := s.APIKey(adminKey.Key); err != nil {
 		t.Fatalf("未受影响的管理员 Key 无效：%v", err)
 	}
-	if err := s.UnbanUser(user.ID); err != nil {
+	if err := s.UnbanUser(admin.ID, user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.Login("sample", newTestPassword, time.Hour); err != nil {

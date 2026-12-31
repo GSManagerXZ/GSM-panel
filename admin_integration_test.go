@@ -76,7 +76,7 @@ func TestAdminAccountAPI(t *testing.T) {
 	w := call("POST", users, body, admin, "", origin, 201)
 	var created api.UserSummary
 	decodeAuditTest(t, w, &created)
-	if created.Id <= 1 || created.Username != "sample" || created.Role != "user" || created.Banned || created.CreatedAt.IsZero() || strings.Contains(w.Body.String(), "password") {
+	if created.Id <= 1 || created.Username != "sample" || created.Role != "user" || created.Banned || created.PrimaryAdmin || created.CreatedAt.IsZero() || strings.Contains(w.Body.String(), "password") {
 		t.Fatalf("普通账号回执不正确：%+v", created)
 	}
 	call("POST", users, body, admin, "", origin, 409)
@@ -85,10 +85,10 @@ func TestAdminAccountAPI(t *testing.T) {
 	adminCreatedResponse := call("POST", users, fmt.Sprintf(`{"username":"newadmin","password":%q,"role":"admin"}`, oldPassword), admin, "", origin, 201)
 	var createdAdmin api.UserSummary
 	decodeAuditTest(t, adminCreatedResponse, &createdAdmin)
-	if createdAdmin.Role != "admin" || createdAdmin.Username != "newadmin" {
+	if createdAdmin.Role != "admin" || createdAdmin.Username != "newadmin" || createdAdmin.PrimaryAdmin {
 		t.Fatalf("超级管理账号回执不正确：%+v", createdAdmin)
 	}
-	login("newadmin", oldPassword, 200)
+	newAdmin := login("newadmin", oldPassword, 200)
 	auditBeforeRead, err := history.List(context.Background(), 0, 0, 100)
 	if err != nil {
 		t.Fatal(err)
@@ -105,17 +105,49 @@ func TestAdminAccountAPI(t *testing.T) {
 		t.Fatalf("账号分页错误：%+v", page)
 	}
 	decodeAuditTest(t, call("GET", fmt.Sprintf("%s?role=admin&before=%d", users, *page.NextBefore), "", admin, "", "", 200), &page)
-	if len(page.Items) != 1 || page.Items[0].Role != "admin" {
+	if len(page.Items) != 1 || page.Items[0].Role != "admin" || !page.Items[0].PrimaryAdmin {
 		t.Fatalf("固定用户组过滤错误：%+v", page)
 	}
 	call("GET", users+"?role=operator", "", admin, "", "", 400)
-	u := login("sample", oldPassword, 200)
-	call("GET", users, "", u, "", "", 403)
-	call("POST", users, body, u, "", origin, 403)
 	call("PUT", users+"/1/ban", "", admin, "", origin, 403)
 	call("DELETE", users+"/1/ban", "", admin, "", origin, 403)
 	call("PUT", users+"/1/password", `{"password":"valid-test-password"}`, admin, "", origin, 403)
+	call("PUT", users+"/1/ban", "", newAdmin, "", origin, 403)
+	call("DELETE", users+"/1/ban", "", newAdmin, "", origin, 403)
+	call("PUT", users+"/1/password", fmt.Sprintf(`{"password":%q}`, newPassword), newAdmin, "", origin, 403)
 	call("PUT", users+"/999999/ban", "", admin, "", origin, 404)
+
+	// 后续管理员可以管理普通用户和其他后续管理员，但不能管理首位管理员。
+	call("PUT", fmt.Sprintf("%s/%d/ban", users, created.Id), "", newAdmin, "", origin, 204)
+	call("DELETE", fmt.Sprintf("%s/%d/ban", users, created.Id), "", newAdmin, "", origin, 204)
+	thirdResponse := call("POST", users, fmt.Sprintf(`{"username":"thirdadmin","password":%q,"role":"admin"}`, oldPassword), admin, "", origin, 201)
+	var thirdAdmin api.UserSummary
+	decodeAuditTest(t, thirdResponse, &thirdAdmin)
+	if thirdAdmin.Role != "admin" || thirdAdmin.PrimaryAdmin {
+		t.Fatalf("后续超级管理账号回执不正确：%+v", thirdAdmin)
+	}
+	thirdTarget := fmt.Sprintf("%s/%d", users, thirdAdmin.Id)
+	call("PUT", thirdTarget+"/password", fmt.Sprintf(`{"password":%q}`, newPassword), newAdmin, "", origin, 204)
+	login("thirdadmin", oldPassword, 401)
+	thirdSession := login("thirdadmin", newPassword, 200)
+	call("PUT", thirdTarget+"/ban", "", newAdmin, "", origin, 204)
+	call("GET", "/api/v1/auth/session", "", thirdSession, "", "", 401)
+	login("thirdadmin", newPassword, 401)
+	call("DELETE", thirdTarget+"/ban", "", newAdmin, "", origin, 204)
+	login("thirdadmin", newPassword, 200)
+
+	// 首位管理员可以管理它之后创建的超级管理。
+	call("PUT", thirdTarget+"/password", fmt.Sprintf(`{"password":%q}`, latestPassword), admin, "", origin, 204)
+	login("thirdadmin", newPassword, 401)
+	login("thirdadmin", latestPassword, 200)
+	call("PUT", thirdTarget+"/ban", "", admin, "", origin, 204)
+	login("thirdadmin", latestPassword, 401)
+	call("DELETE", thirdTarget+"/ban", "", admin, "", origin, 204)
+	login("thirdadmin", latestPassword, 200)
+
+	u := login("sample", oldPassword, 200)
+	call("GET", users, "", u, "", "", 403)
+	call("POST", users, body, u, "", origin, 403)
 	const keys = "/api/v1/keys"
 	var key api.APIKeyResponse
 	decodeAuditTest(t, call("POST", keys, `{"name":"own"}`, u, "", origin, 201), &key)
@@ -160,7 +192,7 @@ func TestAdminAccountAPI(t *testing.T) {
 
 	var auditPage api.AuditPage
 	decodeAuditTest(t, call("GET", "/api/v1/me/audit", "", admin, "", "", 200), &auditPage)
-	found, createdAdminAudited, createdUserAudited := false, false, false
+	found, createdAdminAudited, createdUserAudited, thirdAdminResetAudited := false, false, false, false
 	for _, record := range auditPage.Items {
 		if record.OperationCode == "createUser" && record.Outcome == "success" {
 			var expectedID int64
@@ -185,16 +217,26 @@ func TestAdminAccountAPI(t *testing.T) {
 			w = call("GET", fmt.Sprintf("/api/v1/me/audit/%d", record.Id), "", admin, "", "", 200)
 			var detail api.AuditDetail
 			decodeAuditTest(t, w, &detail)
-			if detail.TargetId == nil || *detail.TargetId != fmt.Sprint(created.Id) || detail.Request.Operation != "重置密码：「sample」" || strings.Contains(w.Body.String(), latestPassword) {
+			var expectedID int64
+			switch detail.Request.Operation {
+			case "重置密码：「sample」":
+				expectedID = created.Id
+				found = true
+			case "重置密码：「thirdadmin」":
+				expectedID = thirdAdmin.Id
+				thirdAdminResetAudited = true
+			default:
+				t.Fatalf("意外出现未覆盖的重置密码审计：%s", detail.Request.Operation)
+			}
+			if detail.TargetId == nil || *detail.TargetId != fmt.Sprint(expectedID) || strings.Contains(w.Body.String(), latestPassword) {
 				t.Fatal("重置密码审计对象错误，或意外记录了密码")
 			}
-			found = true
 		}
 	}
 	if !found {
 		t.Fatal("缺少重置密码审计")
 	}
-	if !createdAdminAudited || !createdUserAudited {
-		t.Fatalf("缺少包含两种目标用户组和账号对象的创建审计：admin=%t user=%t", createdAdminAudited, createdUserAudited)
+	if !createdAdminAudited || !createdUserAudited || !thirdAdminResetAudited {
+		t.Fatalf("审计缺少目标账号：admin=%t user=%t thirdAdminReset=%t", createdAdminAudited, createdUserAudited, thirdAdminResetAudited)
 	}
 }

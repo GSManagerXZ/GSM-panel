@@ -575,7 +575,7 @@
       "get": {
         "operationId": "listUsers",
         "summary": "超级管理按固定用户组与编号游标查看账号",
-        "description": "仅超级管理。按账号编号降序分页；不返回密码、会话令牌或 API Key。",
+        "description": "仅超级管理。按账号编号降序分页；不返回密码、会话令牌或 API Key。响应通过 primaryAdmin 标出系统首位管理员。",
         "security": [{ "sessionCookie": [] }],
         "parameters": [
           { "name": "role", "in": "query", "description": "用户组过滤：admin 为超级管理，user 为普通用户；省略时查询两个用户组。", "schema": { "type": "string", "enum": ["admin", "user"] } },
@@ -602,14 +602,14 @@
     "/api/v1/users/{userID}/password": {
       "put": {
         "operationId": "resetUserPassword",
-        "summary": "超级管理重置普通用户密码并撤销其浏览器会话",
-        "description": "仅超级管理，要求 Origin 同源。无需旧密码；现有 API Key 与封禁状态不变。响应中断时先核对账号状态再决定是否重试。",
+        "summary": "超级管理重置非首位账号密码并撤销其浏览器会话",
+        "description": "仅超级管理，要求 Origin 同源。目标为普通用户或其他超级管理，首位管理员和当前登录账号不能通过此接口管理。无需旧密码；现有 API Key 与封禁状态不变。响应中断时先核对账号状态再决定是否重试。",
         "security": [{ "sessionCookie": [] }],
         "parameters": [{ "$ref": "#/components/parameters/UserIDPath" }],
         "requestBody": { "description": "要设置的新密码。", "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PasswordRequest" } } } },
         "responses": {
           "204": { "description": "密码已重置" },
-          "400": { "$ref": "#/components/responses/Error", "description": "用户编号、密码或 JSON 格式不正确" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标不是普通用户或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" },
+          "400": { "$ref": "#/components/responses/Error", "description": "用户编号、密码或 JSON 格式不正确" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标为本人或首位管理员，或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" },
           "413": { "$ref": "#/components/responses/BodyTooLarge" }, "429": { "$ref": "#/components/responses/PasswordBusy" }, "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -617,24 +617,24 @@
     "/api/v1/users/{userID}/ban": {
       "put": {
         "operationId": "banUser",
-        "summary": "超级管理封禁普通用户并撤销其浏览器会话与 API Key",
-        "description": "仅超级管理，要求 Origin 同源。封禁后账号不能登录，会话与 Key 一并失效。不停止游戏进程；响应中断时可先刷新状态。",
+        "summary": "超级管理封禁非首位账号并撤销其浏览器会话与 API Key",
+        "description": "仅超级管理，要求 Origin 同源。目标为普通用户或其他超级管理，首位管理员和当前登录账号不能通过此接口管理。封禁后账号不能登录，会话与 Key 一并失效。不停止游戏进程；响应中断时可先刷新状态。",
         "security": [{ "sessionCookie": [] }],
         "parameters": [{ "$ref": "#/components/parameters/UserIDPath" }],
         "responses": {
           "204": { "description": "账号处于封禁状态" },
-          "400": { "$ref": "#/components/responses/Error", "description": "用户编号无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标不是普通用户或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" }, "default": { "$ref": "#/components/responses/Error" }
+          "400": { "$ref": "#/components/responses/Error", "description": "用户编号无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标为本人或首位管理员，或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" }, "default": { "$ref": "#/components/responses/Error" }
         }
       },
       "delete": {
         "operationId": "unbanUser",
-        "summary": "超级管理解除普通用户封禁",
-        "description": "仅超级管理，要求 Origin 同源。允许目标账号重新登录；被撤销的会话和 Key 不会恢复。响应中断时可先刷新状态。",
+        "summary": "超级管理解除非首位账号的封禁",
+        "description": "仅超级管理，要求 Origin 同源。目标为普通用户或其他超级管理，首位管理员和当前登录账号不能通过此接口管理。允许目标账号重新登录；被撤销的会话和 Key 不会恢复。响应中断时可先刷新状态。",
         "security": [{ "sessionCookie": [] }],
         "parameters": [{ "$ref": "#/components/parameters/UserIDPath" }],
         "responses": {
           "204": { "description": "账号处于未封禁状态" },
-          "400": { "$ref": "#/components/responses/Error", "description": "用户编号无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标不是普通用户或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" }, "default": { "$ref": "#/components/responses/Error" }
+          "400": { "$ref": "#/components/responses/Error", "description": "用户编号无效" }, "401": { "$ref": "#/components/responses/SessionRequired" }, "403": { "$ref": "#/components/responses/Error", "description": "角色不足、目标为本人或首位管理员，或 Origin 校验失败" }, "404": { "$ref": "#/components/responses/Error", "description": "目标账号不存在" }, "default": { "$ref": "#/components/responses/Error" }
         }
       }
     },
@@ -1291,7 +1291,7 @@
       "PluginPath": {"name":"pluginId","in":"path","required":true,"schema":{"type":"string"},"description":"目标插件在节点清单中的编号。"},
       "NodeInspectionPath": {"name":"inspectionID","in":"path","required":true,"schema":{"type":"string"},"description":"成功的面板归档预检编号。"},
       "NodeBatchPath": {"name":"batchId","in":"path","required":true,"schema":{"type":"string"},"description":"本人确认的原升级批次编号。"},
-      "UserIDPath": { "name": "userID", "in": "path", "required": true, "description": "用户列表返回的目标普通用户 id。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
+      "UserIDPath": { "name": "userID", "in": "path", "required": true, "description": "用户列表返回的目标账号 id；首位管理员和当前登录账号不能通过用户管理接口修改。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
       "TaskScope": { "name": "scope", "in": "query", "description": "查询范围，省略或 mine 仅看本人；仅超级管理可指定 all 查看全部用户。", "schema": { "type": "string", "enum": ["mine", "all"], "default": "mine" } },
       "UserIDQuery": { "name": "userId", "in": "query", "description": "按操作者的用户编号筛选。超级管理省略时不限制用户；普通用户只能查询自己。", "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
       "From": { "name": "from", "in": "query", "description": "包含该时刻的 RFC 3339 时间下界，按 UTC 比较，须早于 to（如提供）。", "schema": { "type": "string", "format": "date-time" } },
@@ -1689,7 +1689,7 @@
       },
       "PasswordRequest": {
         "type": "object", "required": ["password"],
-        "properties": { "password": { "type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true, "description": "目标普通用户的新密码，区分大小写。" } },
+        "properties": { "password": { "type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true, "description": "目标账号的新密码，区分大小写。" } },
         "additionalProperties": false
       },
       "ChangeOwnPasswordRequest": {
@@ -1701,13 +1701,14 @@
         "additionalProperties": false
       },
       "UserSummary": {
-        "type": "object", "required": ["id", "username", "role", "createdAt", "banned"],
+        "type": "object", "required": ["id", "username", "role", "createdAt", "banned", "primaryAdmin"],
         "properties": {
           "id": { "type": "integer", "format": "int64", "description": "账号唯一编号，用于后续查询和管理。" },
           "username": { "type": "string", "description": "账号的登录用户名。" },
           "role": { "type": "string", "enum": ["admin", "user"], "description": "admin 为超级管理，user 为普通用户。" },
           "createdAt": { "type": "string", "format": "date-time", "description": "账号创建时间。" },
-          "banned": { "type": "boolean", "description": "该账号是否处于封禁状态。" }
+          "banned": { "type": "boolean", "description": "该账号是否处于封禁状态。" },
+          "primaryAdmin": { "type": "boolean", "description": "是否为系统首位管理员。首位管理员具有最高权限，其他管理员不能封禁、解禁或重置该账号。" }
         },
         "additionalProperties": false
       },

@@ -15,6 +15,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { StatusDot } from '../../components/StatusDot';
 import { InlineNotice } from '../../components/InlineNotice';
 import { ToastNotice } from '../../components/ToastNotice';
+import { useSession } from '../../auth/SessionProvider';
 import { useApiResource } from '../../hooks/useApiResource';
 import { formatChinaTime } from '../../lib/format';
 import { roleLabel } from '../../status/labels';
@@ -58,8 +59,8 @@ const columnsBase = [
     width: 120,
     render: (_value: unknown, record: UserSummary) =>
       record.role === 'admin' ? (
-        <Tag size="small" type="light" color="blue">
-          {roleLabel(record.role)}
+        <Tag size="small" type="light" color={record.primaryAdmin ? 'amber' : 'blue'}>
+          {record.primaryAdmin ? '首位管理员' : roleLabel(record.role)}
         </Tag>
       ) : record.role === 'user' ? (
         <Tag size="small" type="light" color="grey">
@@ -104,8 +105,10 @@ const columnsBase = [
   },
 ];
 
-/** 账号管理：固定两个用户组；只对普通用户开放重置密码、封禁与解禁 */
+/** 账号管理：首位管理员可管理其他管理员；后续管理员可管理其他管理员和普通用户；首位管理员与本人不可管理 */
 export function UsersPage() {
+  const { state: sessionState } = useSession();
+  const currentUsername = sessionState.user?.username;
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [cursor, setCursor] = useState<number | undefined>(undefined);
   const [createOpen, setCreateOpen] = useState(false);
@@ -167,10 +170,17 @@ export function UsersPage() {
         title: '操作',
         width: 220,
         render: (_value: unknown, record: UserSummary) => {
-          if (record.role !== 'user') {
+          if (record.username === currentUsername) {
             return (
               <Typography.Text type="secondary" size="small">
-                仅普通用户可管理
+                当前登录账号，请在个人中心管理
+              </Typography.Text>
+            );
+          }
+          if (record.primaryAdmin) {
+            return (
+              <Typography.Text type="secondary" size="small">
+                首位管理员不可被管理
               </Typography.Text>
             );
           }
@@ -210,7 +220,7 @@ export function UsersPage() {
         },
       },
     ],
-    [],
+    [currentUsername],
   );
 
   const emptyText =
@@ -226,8 +236,8 @@ export function UsersPage() {
         title="用户管理"
         guideId="accounts-and-audit"
         badge={page === undefined ? null : <span className={styles.countBadge}>本页 {users.length} 个账号</span>}
-        description="管理账号、角色与密码。"
-        help="角色固定为超级管理与普通用户。封禁会撤销该账号的会话与 API Key，解禁后需重新登录并签发。"
+        description="管理账号、角色、密码与封禁状态。"
+        help="首位管理员具有最高权限，不能被其他管理员封禁、解禁或重置密码；后续管理员可管理其他管理员和普通用户。封禁会撤销该账号的会话与 API Key，解禁后需重新登录并签发。"
         actions={
           <>
             <Button icon={<IconRefresh />} loading={resource.phase === 'loading'} onClick={refresh}>

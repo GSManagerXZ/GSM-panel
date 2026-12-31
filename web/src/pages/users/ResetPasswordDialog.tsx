@@ -6,6 +6,7 @@ import { adminApi, type UserSummary } from '../../api/admin';
 import { InlineNotice } from '../../components/InlineNotice';
 import { copyWithNotice } from '../../lib/clipboard';
 import { messageOf } from '../../lib/format';
+import { roleLabel } from '../../status/labels';
 import { evaluatePasswordStrength, generateStrongPassword, type StrengthTone } from './passwordUtils';
 import styles from '../page.module.css';
 import local from './userDialogs.module.css';
@@ -25,7 +26,7 @@ const SEGMENT_CLASS: Record<StrengthTone, string> = {
   green: local.segGreen,
 };
 
-/** 超级管理直接设置普通用户的新密码，不需要旧密码；提交后撤销该用户全部浏览器会话 */
+/** 超级管理直接设置可管理账号的新密码，不需要旧密码；提交后撤销该账号全部浏览器会话 */
 export function ResetPasswordDialog({
   target,
   onClose,
@@ -138,8 +139,12 @@ export function ResetPasswordDialog({
               <Typography.Text strong>{target.username}</Typography.Text>
               <span className={styles.mono}>#{target.id}</span>
             </div>
-            <Tag size="small" type="light" color="grey">
-              普通用户
+            <Tag
+              size="small"
+              type="light"
+              color={target.primaryAdmin ? 'amber' : target.role === 'admin' ? 'blue' : 'grey'}
+            >
+              {target.primaryAdmin ? '首位管理员' : roleLabel(target.role)}
             </Tag>
           </div>
 

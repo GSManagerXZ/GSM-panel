@@ -127,11 +127,14 @@ func TestCatalogCreateUsesPersistedKeyAndNeverReplaysUnknown(t *testing.T) {
 
 func TestCatalogRecoverConfirmedReceiptRechecksMembers(t *testing.T) {
 	s, w, actor, in := catalogFixture(t)
+	if err := s.db.CreateAdmin("admin", "fixture-long-password"); err != nil {
+		t.Fatal(err)
+	}
 	member, err := s.db.CreateUser("封禁成员", "test-password-2026", "user")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.db.BanUser(member.ID); err != nil {
+	if err = s.db.BanUser(1, member.ID); err != nil {
 		t.Fatal(err)
 	}
 	rec := Record{ID: uuid.NewString(), NodeID: in.NodeID, RemoteID: w.saveID, Provider: instancewire.Native, Name: in.Name, Version: 1, MemberIDs: []int64{member.ID}}

@@ -3,6 +3,7 @@ import { Modal, Tag, Toast, Typography } from '@douyinfe/semi-ui';
 import { adminApi, type UserSummary } from '../../api/admin';
 import { InlineNotice } from '../../components/InlineNotice';
 import { messageOf } from '../../lib/format';
+import { roleLabel } from '../../status/labels';
 import styles from '../page.module.css';
 
 export type BanMode = 'ban' | 'unban';
@@ -76,9 +77,18 @@ export function BanUserDialog({ target, mode, onClose, onDone, onUncertain }: Ba
               <Typography.Text strong>{target.username}</Typography.Text>
               <span className={styles.mono}>#{target.id}</span>
             </div>
-            <Tag size="small" type="light" color={target.banned ? 'red' : 'green'}>
-              {target.banned ? '当前已封禁' : '当前正常'}
-            </Tag>
+            <span className={styles.statusInline}>
+              <Tag
+                size="small"
+                type="light"
+                color={target.primaryAdmin ? 'amber' : target.role === 'admin' ? 'blue' : 'grey'}
+              >
+                {target.primaryAdmin ? '首位管理员' : roleLabel(target.role)}
+              </Tag>
+              <Tag size="small" type="light" color={target.banned ? 'red' : 'green'}>
+                {target.banned ? '当前已封禁' : '当前正常'}
+              </Tag>
+            </span>
           </div>
           {mode === 'ban' ? (
             <InlineNotice
