@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "GSManager Panel API",
-    "version": "0.1.12",
+    "version": "1.0",
     "description": "GSManager 面板 REST 接口。仅标记为 API Key 的操作使用与 MCP 共用的 Authorization: Bearer <API_KEY>；会话接口不能用 API Key 代替。浏览器登录和写操作要求 Origin 与面板地址同源。JSON 请求体上限通常为 16 KiB；实例文件操作的 UTF-8 文本可达 256 KiB，包含 JSON 转义后的请求上限为 1600 KiB。"
   },
   "servers": [{ "url": "/" }],
