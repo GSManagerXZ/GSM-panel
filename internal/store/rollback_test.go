@@ -81,7 +81,7 @@ func TestAccountStateAcrossRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Login("sample", newTestPassword, time.Hour); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := s.Login("sample", newTestPassword, time.Hour); !errors.Is(err, ErrAccountBanned) {
 		t.Fatalf("重新打开数据库后封禁状态丢失：%v", err)
 	}
 	if _, err := s.Session(adminCookie); err != nil {

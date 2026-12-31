@@ -24,6 +24,7 @@ const dummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA
 
 var (
 	ErrInvalidCredentials     = errors.New("用户名或密码不正确")
+	ErrAccountBanned          = errors.New("账号已被封禁，请联系管理员")
 	ErrSessionNotFound        = errors.New("会话无效或已过期")
 	ErrSessionUnavailable     = errors.New("会话数据库暂时繁忙")
 	ErrKeyNotFound            = errors.New("API Key 不存在或不属于当前用户")
@@ -241,16 +242,25 @@ func (s *Store) Login(username, password string, ttl time.Duration) (User, strin
 func (s *Store) verifyLogin(username, password string) (User, string, int64, error) {
 	var user User
 	var hash string
+	var lockedHash sql.NullString
 	var generation int64
-	err := s.db.QueryRow(`SELECT u.id, u.username, u.role, u.password_hash, COALESCE(st.generation, 0)
+	err := s.db.QueryRow(`SELECT u.id, u.username, u.role, u.password_hash, COALESCE(st.generation, 0), st.locked_password_hash
 FROM users u LEFT JOIN user_login_state st ON st.user_id = u.id
-WHERE u.username = ? AND st.locked_password_hash IS NULL`, strings.TrimSpace(username)).Scan(&user.ID, &user.Username, &user.Role, &hash, &generation)
+WHERE u.username = ?`, strings.TrimSpace(username)).Scan(&user.ID, &user.Username, &user.Role, &hash, &generation, &lockedHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = verifyPassword(password, dummyPasswordHash)
 		return User{}, "", 0, ErrInvalidCredentials
 	}
 	if err != nil {
 		return User{}, "", 0, fmt.Errorf("读取用户失败：%w", err)
+	}
+	// 封禁账号的当前密码摘要保存在 locked_password_hash，先用它核对密码，
+	// 密码正确才提示封禁；密码不对仍按凭据无效处理，避免泄露账号状态。
+	if lockedHash.Valid {
+		if !verifyPassword(password, lockedHash.String) {
+			return User{}, "", 0, ErrInvalidCredentials
+		}
+		return User{}, "", 0, ErrAccountBanned
 	}
 	if !verifyPassword(password, hash) {
 		return User{}, "", 0, ErrInvalidCredentials

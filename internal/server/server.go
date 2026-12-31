@@ -101,6 +101,12 @@ func (s *Server) Login(c *gin.Context) {
 	defer func() { <-loginSlots }()
 	started := time.Now()
 	user, token, err := s.Store.Login(request.Username, request.Password, sessionTTL)
+	if errors.Is(err, store.ErrAccountBanned) {
+		c.Status(http.StatusUnauthorized)
+		s.recordOperation(c, store.User{}, started, "login", "登录面板（账号已封禁）", "", "failure")
+		writeError(c, http.StatusUnauthorized, "账号已被封禁，请联系管理员")
+		return
+	}
 	if errors.Is(err, store.ErrInvalidCredentials) {
 		c.Status(http.StatusUnauthorized)
 		s.recordOperation(c, store.User{}, started, "login", "登录面板（凭据无效）", "", "failure")

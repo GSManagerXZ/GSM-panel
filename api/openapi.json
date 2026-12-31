@@ -473,7 +473,7 @@
       "post": {
         "operationId": "login",
         "summary": "创建浏览器会话",
-        "description": "使用面板用户名和密码登录，无需已有会话。要求 Origin 同源；登录成功设置 HttpOnly 会话 Cookie，HTTPS 时额外设置 Secure。被封禁账号不能登录。",
+        "description": "使用面板用户名和密码登录，无需已有会话。要求 Origin 同源；登录成功设置 HttpOnly 会话 Cookie，HTTPS 时额外设置 Secure。被封禁账号不能登录：密码正确时返回 401 并提示「账号已被封禁，请联系管理员」，密码不正确时仍按凭据无效提示。",
         "requestBody": {
           "description": "登录账号凭据。",
           "required": true,
@@ -486,7 +486,7 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionResponse" } } }
           },
           "400": { "$ref": "#/components/responses/Error", "description": "账号输入或 JSON 格式不正确" },
-          "401": { "$ref": "#/components/responses/Error", "description": "凭据无效或账号不可登录" },
+          "401": { "$ref": "#/components/responses/Error", "description": "凭据无效；或账号已被封禁（密码正确时提示联系管理员）" },
           "403": { "$ref": "#/components/responses/Error", "description": "Origin 缺失或不同源" },
           "409": { "$ref": "#/components/responses/Error", "description": "面板尚未初始化管理员" },
           "413": { "$ref": "#/components/responses/BodyTooLarge" },

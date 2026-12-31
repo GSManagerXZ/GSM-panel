@@ -83,6 +83,42 @@ func TestResetAndBanInvalidatePendingCredentialWrites(t *testing.T) {
 	}
 }
 
+func TestBannedAccountLoginReportsBanned(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.CreateAdmin("admin", oldTestPassword); err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.CreateUser("blocked", oldTestPassword, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BanUser(1, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Login(u.Username, oldTestPassword, time.Hour); !errors.Is(err, ErrAccountBanned) {
+		t.Fatalf("封禁账号用正确密码登录应提示封禁：%v", err)
+	}
+	if _, _, err := s.Login(u.Username, "wrong password value", time.Hour); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("封禁账号用错误密码登录应仍提示凭据无效：%v", err)
+	}
+	if err := s.ResetUserPassword(1, u.ID, newTestPassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Login(u.Username, newTestPassword, time.Hour); !errors.Is(err, ErrAccountBanned) {
+		t.Fatalf("封禁期间重置密码后登录应提示封禁：%v", err)
+	}
+	if err := s.UnbanUser(1, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Login(u.Username, newTestPassword, time.Hour); err != nil {
+		t.Fatalf("解禁后无法用当前密码登录：%v", err)
+	}
+}
+
 func TestUserChangesRollbackOnCredentialWriteFailure(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
 	if err != nil {
