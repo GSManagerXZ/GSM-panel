@@ -1009,6 +1009,26 @@
         }
       }
     },
+    "/api/v1/me/password": {
+      "put": {
+        "operationId": "changeOwnPassword", "summary": "本人重置密码并撤销账号的全部浏览器会话",
+        "description": "两种角色的登录浏览器会话均可同源提交。必须提供当前密码；新密码 12–128 个字符且不能与当前密码相同。成功后撤销该账号全部浏览器会话并清除当前 Cookie，需用新密码重新登录；API Key 与封禁状态不变。结果不明时先尝试用新密码登录确认，不要连续重试。",
+        "security": [{ "sessionCookie": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChangeOwnPasswordRequest" } } }
+        },
+        "responses": {
+          "204": { "description": "密码已重置，当前会话已退出" },
+          "400": { "$ref": "#/components/responses/Error", "description": "当前密码不正确、新密码不符合规则或 JSON 格式不正确" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "Origin 校验失败" },
+          "413": { "$ref": "#/components/responses/BodyTooLarge" },
+          "429": { "$ref": "#/components/responses/PasswordBusy" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/me/page-background": {
       "put": {
         "operationId": "setPageBackground", "summary": "设置个人中心的页面背景图片地址",
@@ -1670,6 +1690,14 @@
       "PasswordRequest": {
         "type": "object", "required": ["password"],
         "properties": { "password": { "type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true, "description": "目标普通用户的新密码，区分大小写。" } },
+        "additionalProperties": false
+      },
+      "ChangeOwnPasswordRequest": {
+        "type": "object", "required": ["currentPassword", "newPassword"],
+        "properties": {
+          "currentPassword": { "type": "string", "minLength": 1, "maxLength": 128, "writeOnly": true, "description": "当前账号正在使用的密码，区分大小写。" },
+          "newPassword": { "type": "string", "minLength": 12, "maxLength": 128, "writeOnly": true, "description": "新密码，12–128 个字符，区分大小写，不能与当前密码相同。" }
+        },
         "additionalProperties": false
       },
       "UserSummary": {

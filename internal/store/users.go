@@ -121,6 +121,49 @@ func (s *Store) ResetUserPassword(id int64, password string) error {
 	})
 }
 
+// ChangeOwnPassword 校验当前密码后以条件更新写入新摘要，并在同一事务中撤销该账号的全部浏览器会话。
+// 摘要校验与 Argon2 计算在写事务外完成；若期间密码已被其他请求修改，条件更新失败而不是覆盖新密码。
+func (s *Store) ChangeOwnPassword(userID int64, currentPassword, newPassword string) error {
+	if err := ValidatePassword(newPassword); err != nil {
+		return err
+	}
+	var currentHash string
+	err := s.db.QueryRow(`SELECT u.password_hash FROM users u LEFT JOIN user_login_state st ON st.user_id = u.id
+ WHERE u.id = ? AND st.locked_password_hash IS NULL`, userID).Scan(&currentHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInvalidCurrentPassword
+	}
+	if err != nil {
+		return fmt.Errorf("读取当前密码摘要失败：%w", err)
+	}
+	if !verifyPassword(currentPassword, currentHash) {
+		return ErrInvalidCurrentPassword
+	}
+	if newPassword == currentPassword {
+		return ErrPasswordUnchanged
+	}
+	newHash, err := hashPassword(newPassword)
+	if err != nil {
+		return fmt.Errorf("生成密码摘要失败：%w", err)
+	}
+	return s.sql.Write(context.Background(), "ChangeOwnPassword", func(tx paneldb.Tx) error {
+		result, err := tx.Exec(`UPDATE users SET password_hash = ?
+ WHERE id = ? AND password_hash = ?
+ AND NOT EXISTS (SELECT 1 FROM user_login_state WHERE user_id = ? AND locked_password_hash IS NOT NULL)`,
+			newHash, userID, currentHash, userID)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil {
+			return err
+		} else if n != 1 {
+			return ErrPasswordChanged
+		}
+		_, err = tx.Exec(`UPDATE sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0`, userID)
+		return err
+	})
+}
+
 // ResetAdminPassword 供本机管理入口使用，写密码与撤销会话在同一事务中完成。
 func (s *Store) ResetAdminPassword(id int64, password string) error {
 	if err := ValidatePassword(password); err != nil {

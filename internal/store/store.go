@@ -23,17 +23,20 @@ const SchemaVersion = 1
 const dummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 var (
-	ErrInvalidCredentials = errors.New("用户名或密码不正确")
-	ErrSessionNotFound    = errors.New("会话无效或已过期")
-	ErrSessionUnavailable = errors.New("会话数据库暂时繁忙")
-	ErrKeyNotFound        = errors.New("API Key 不存在或不属于当前用户")
-	ErrAlreadyInitialized = errors.New("面板已经初始化管理员")
-	ErrUsernameTaken      = errors.New("用户名已存在，请换一个用户名")
-	ErrInvalidUsername    = errors.New("用户名去除首尾空白后须为 1 到 64 个字符")
-	ErrInvalidPassword    = errors.New("密码长度必须为 12 到 128 个字符")
-	ErrInvalidRole        = errors.New("用户组必须是超级管理或普通用户")
-	ErrOrdinaryUserOnly   = errors.New("只能修改普通用户账号")
-	ErrUserNotFound       = errors.New("账号不存在")
+	ErrInvalidCredentials     = errors.New("用户名或密码不正确")
+	ErrSessionNotFound        = errors.New("会话无效或已过期")
+	ErrSessionUnavailable     = errors.New("会话数据库暂时繁忙")
+	ErrKeyNotFound            = errors.New("API Key 不存在或不属于当前用户")
+	ErrAlreadyInitialized     = errors.New("面板已经初始化管理员")
+	ErrUsernameTaken          = errors.New("用户名已存在，请换一个用户名")
+	ErrInvalidUsername        = errors.New("用户名去除首尾空白后须为 1 到 64 个字符")
+	ErrInvalidPassword        = errors.New("密码长度必须为 12 到 128 个字符")
+	ErrInvalidCurrentPassword = errors.New("当前密码不正确")
+	ErrPasswordUnchanged      = errors.New("新密码不能与当前密码相同")
+	ErrPasswordChanged        = errors.New("当前密码已变化，请重新登录后再试")
+	ErrInvalidRole            = errors.New("用户组必须是超级管理或普通用户")
+	ErrOrdinaryUserOnly       = errors.New("只能修改普通用户账号")
+	ErrUserNotFound           = errors.New("账号不存在")
 )
 
 type User struct {

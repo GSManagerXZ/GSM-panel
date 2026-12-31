@@ -16,6 +16,7 @@ interface SessionContextValue {
   state: SessionState;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<string | null>;
+  clearSession: () => void;
   setAssistantDockVisible: (visible: boolean) => Promise<boolean>;
   setPageBackgroundUrl: (url: string) => Promise<string>;
 }
@@ -90,6 +91,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return failure;
   }, []);
 
+  /** 服务端已撤销当前会话（如本人重置密码成功）时，直接回到登录页，不再请求退出接口 */
+  const clearSession = useCallback(() => {
+    generation.current += 1;
+    setState({ phase: 'anonymous' });
+  }, []);
+
   const setAssistantDockVisible = useCallback(async (visible: boolean) => {
     const saved = await adminApi.setAssistantDockVisible(visible);
     if (typeof saved?.visible !== 'boolean') {
@@ -115,8 +122,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ state, login, logout, setAssistantDockVisible, setPageBackgroundUrl }),
-    [state, login, logout, setAssistantDockVisible, setPageBackgroundUrl],
+    () => ({ state, login, logout, clearSession, setAssistantDockVisible, setPageBackgroundUrl }),
+    [state, login, logout, clearSession, setAssistantDockVisible, setPageBackgroundUrl],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

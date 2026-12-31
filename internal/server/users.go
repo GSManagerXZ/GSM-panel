@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/GSManagerXZ/GSM-panel/api"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
@@ -158,6 +159,56 @@ func (s *Server) ResetUserPassword(c *gin.Context, userID int64) {
 		err = s.Store.ResetUserPassword(userID, *body.Password)
 	}
 	s.userChangeResult(c, actor, started, userID, "resetUserPassword", "重置密码", username, err)
+}
+
+func (s *Server) ChangeOwnPassword(c *gin.Context) {
+	if !s.sameOrigin(c) {
+		return
+	}
+	user, ok := s.session(c)
+	if !ok {
+		return
+	}
+	var body api.ChangeOwnPasswordJSONRequestBody
+	if !bindJSON(c, &body) {
+		return
+	}
+	if body.CurrentPassword == nil || *body.CurrentPassword == "" {
+		writeError(c, http.StatusBadRequest, "请输入当前密码")
+		return
+	}
+	if body.NewPassword == nil {
+		writeError(c, http.StatusBadRequest, store.ErrInvalidPassword.Error())
+		return
+	}
+	if err := store.ValidatePassword(*body.NewPassword); err != nil {
+		writeError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !utf8.ValidString(*body.CurrentPassword) || len(*body.CurrentPassword) > 512 {
+		writeError(c, http.StatusBadRequest, store.ErrInvalidCurrentPassword.Error())
+		return
+	}
+	if !acquirePasswordSlot(c) {
+		return
+	}
+	defer func() { <-loginSlots }()
+	started := time.Now()
+	err := s.Store.ChangeOwnPassword(user.ID, *body.CurrentPassword, *body.NewPassword)
+	if errors.Is(err, store.ErrInvalidCurrentPassword) || errors.Is(err, store.ErrPasswordUnchanged) || errors.Is(err, store.ErrPasswordChanged) {
+		writeError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		if s.Logger != nil {
+			s.Logger.Error("更改本人密码失败", "userID", user.ID, "error", err)
+		}
+		writeError(c, http.StatusInternalServerError, "重置密码失败：无法保存新密码，请刷新页面核对后再试")
+		return
+	}
+	setSessionCookieValue(c, "", -1, s.HTTPS)
+	c.Status(http.StatusNoContent)
+	s.recordOperation(c, user, started, "changeOwnPassword", "重置密码：「"+user.Username+"」", strconv.FormatInt(user.ID, 10), "success")
 }
 
 func (s *Server) BanUser(c *gin.Context, userID int64) {

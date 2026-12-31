@@ -3733,6 +3733,15 @@ type AuditSummary struct {
 	Username *string `json:"username,omitempty"`
 }
 
+// ChangeOwnPasswordRequest defines model for ChangeOwnPasswordRequest.
+type ChangeOwnPasswordRequest struct {
+	// CurrentPassword 当前账号正在使用的密码，区分大小写。
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+
+	// NewPassword 新密码，12–128 个字符，区分大小写，不能与当前密码相同。
+	NewPassword *string `json:"newPassword,omitempty"`
+}
+
 // CloneInstanceInput defines model for CloneInstanceInput.
 type CloneInstanceInput struct {
 	// DirectoryGeneration file 视图时必填的授权代次，须与节点当前代次一致。
@@ -9961,6 +9970,9 @@ type SetAssistantDockVisibilityJSONRequestBody = AssistantDockVisibility
 // SetPageBackgroundJSONRequestBody defines body for SetPageBackground for application/json ContentType.
 type SetPageBackgroundJSONRequestBody = PageBackgroundPreference
 
+// ChangeOwnPasswordJSONRequestBody defines body for ChangeOwnPassword for application/json ContentType.
+type ChangeOwnPasswordJSONRequestBody = ChangeOwnPasswordRequest
+
 // AddNodeJSONRequestBody defines body for AddNode for application/json ContentType.
 type AddNodeJSONRequestBody = NodeRegistration
 
@@ -10806,6 +10818,9 @@ type ServerInterface interface {
 	// SetPageBackground 设置个人中心的页面背景图片地址
 	// (PUT /api/v1/me/page-background)
 	SetPageBackground(c *gin.Context)
+	// ChangeOwnPassword 本人重置密码并撤销账号的全部浏览器会话
+	// (PUT /api/v1/me/password)
+	ChangeOwnPassword(c *gin.Context)
 	// ListNodes 读取节点名册
 	// (GET /api/v1/nodes)
 	ListNodes(c *gin.Context)
@@ -14483,6 +14498,19 @@ func (siw *ServerInterfaceWrapper) SetPageBackground(c *gin.Context) {
 	siw.Handler.SetPageBackground(c)
 }
 
+// ChangeOwnPassword operation middleware
+func (siw *ServerInterfaceWrapper) ChangeOwnPassword(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ChangeOwnPassword(c)
+}
+
 // ListNodes operation middleware
 func (siw *ServerInterfaceWrapper) ListNodes(c *gin.Context) {
 
@@ -16832,6 +16860,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/me/audit", wrapper.ListMyAudit)
 	router.GET(options.BaseURL+"/api/v1/me/audit/:auditID", wrapper.GetMyAudit)
 	router.PUT(options.BaseURL+"/api/v1/me/assistant-dock", wrapper.SetAssistantDockVisibility)
+	router.PUT(options.BaseURL+"/api/v1/me/password", wrapper.ChangeOwnPassword)
 	router.PUT(options.BaseURL+"/api/v1/me/page-background", wrapper.SetPageBackground)
 	router.GET(options.BaseURL+"/api/v1/audit/export", wrapper.ExportAudit)
 	router.GET(options.BaseURL+"/api/v1/logs", wrapper.ListPanelLogs)

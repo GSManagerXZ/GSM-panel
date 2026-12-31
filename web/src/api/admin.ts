@@ -132,6 +132,12 @@ export const adminApi = {
       body: JSON.stringify({ password }),
     }),
 
+  changeOwnPassword: (currentPassword: string, newPassword: string) =>
+    requestJson<void>('/api/v1/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+
   banUser: (userID: number) =>
     requestJson<void>(`/api/v1/users/${userID}/ban`, { method: 'PUT' }),
 

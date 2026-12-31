@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -117,5 +118,73 @@ func TestUserChangesRollbackOnCredentialWriteFailure(t *testing.T) {
 	}
 	if _, _, err := s.Login(u.Username, oldTestPassword, time.Hour); err != nil {
 		t.Fatalf("失败的封禁或重置未保留旧密码：%v", err)
+	}
+}
+
+func TestChangeOwnPasswordConcurrentCallsKeepWinner(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "panel.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	u, err := s.CreateUser("sample", oldTestPassword, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, cookie, err := s.Login(u.Username, oldTestPassword, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := s.CreateAPIKey(u.ID, cookie, "保留")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacements := []string{"first replacement password 123", "second replacement password 456"}
+	errs := make([]error, len(replacements))
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, replacement := range replacements {
+		wg.Add(1)
+		go func(index int, password string) {
+			defer wg.Done()
+			<-start
+			errs[index] = s.ChangeOwnPassword(u.ID, oldTestPassword, password)
+		}(i, replacement)
+	}
+	close(start)
+	wg.Wait()
+	winner := -1
+	for i, err := range errs {
+		if err == nil {
+			if winner != -1 {
+				t.Fatal("同一当前密码的并发改密出现多个成功结果")
+			}
+			winner = i
+			continue
+		}
+		if !errors.Is(err, ErrInvalidCurrentPassword) && !errors.Is(err, ErrPasswordChanged) {
+			t.Fatalf("并发失败的请求返回了非预期错误：%v", err)
+		}
+	}
+	if winner == -1 {
+		t.Fatalf("并发改密没有成功结果：%v", errs)
+	}
+	if _, _, err := s.Login(u.Username, oldTestPassword, time.Hour); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("并发改密后旧密码仍可登录：%v", err)
+	}
+	if _, _, err := s.Login(u.Username, replacements[winner], time.Hour); err != nil {
+		t.Fatalf("并发改密后无法用成功请求的新密码登录：%v", err)
+	}
+	if loser := 1 - winner; func() bool {
+		_, _, err := s.Login(u.Username, replacements[loser], time.Hour)
+		return err == nil
+	}() {
+		t.Fatal("并发改密后失败请求的新密码也可登录")
+	}
+	if _, err := s.Session(cookie); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("改密后旧会话未撤销：%v", err)
+	}
+	if _, err := s.APIKey(key.Key); err != nil {
+		t.Fatalf("改密误撤销 API Key：%v", err)
 	}
 }
