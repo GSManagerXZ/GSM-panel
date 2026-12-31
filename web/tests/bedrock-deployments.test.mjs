@@ -1209,6 +1209,6 @@ test('帮助目录：新增 Bedrock 指南 ID、标题、路径并从前端页�
   assert.equal(docsGuideArticle('minecraft-bedrock-deploy').title, '部署 Minecraft 基岩版服务端');
   assert.equal(
     docsGuideUrl('minecraft-bedrock-deploy'),
-    'https://docs4.gsm.xiaozhuhouses.asia/docs/deploy/usage/minecraft-bedrock-deploy/',
+    'https://docs.gsm.xiaozhuhouses.asia/docs/deploy/usage/minecraft-bedrock-deploy/',
   );
 });

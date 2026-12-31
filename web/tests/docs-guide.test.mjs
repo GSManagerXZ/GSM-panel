@@ -33,7 +33,7 @@ function collectTsxFiles(dir) {
 }
 
 test('使用指南基地址与全部文章 URL 均规范指向 docs4.gsm.xiaozhuhouses.asia 且带末尾斜杠', () => {
-  assert.equal(DOCS_GUIDE_BASE_URL, 'https://docs4.gsm.xiaozhuhouses.asia');
+  assert.equal(DOCS_GUIDE_BASE_URL, 'https://docs.gsm.xiaozhuhouses.asia');
 
   const seenIds = new Set();
   const seenPaths = new Set();
@@ -76,13 +76,13 @@ test('使用指南分类完整覆盖 GSM-Docs/docs-deploy/usage 全部 14 篇文
     assert.ok(USAGE_GUIDE_IDS.includes(id), `缺少使用指南文章: ${id}`);
     assert.equal(
       docsGuideUrl(id),
-      `https://docs4.gsm.xiaozhuhouses.asia/docs/deploy/usage/${id}/`,
+      `https://docs.gsm.xiaozhuhouses.asia/docs/deploy/usage/${id}/`,
     );
   }
   assert.equal(docsGuideArticle('ai-assistant').title, '使用内置 AI 助手');
   assert.equal(
     docsGuideUrl('ai-assistant'),
-    'https://docs4.gsm.xiaozhuhouses.asia/docs/deploy/usage/ai-assistant/',
+    'https://docs.gsm.xiaozhuhouses.asia/docs/deploy/usage/ai-assistant/',
   );
 });
 

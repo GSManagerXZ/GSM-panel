@@ -1,7 +1,7 @@
 import type { PanelRoute } from '../routes';
 
 /** 内嵌使用指南文档站根地址（不含末尾斜杠） */
-export const DOCS_GUIDE_BASE_URL = 'https://docs4.gsm.xiaozhuhouses.asia';
+export const DOCS_GUIDE_BASE_URL = 'https://docs.gsm.xiaozhuhouses.asia';
 
 export type DocsGuideCategory = 'usage' | 'deploy';
 
