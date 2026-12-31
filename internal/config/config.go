@@ -15,10 +15,11 @@ import (
 )
 
 // Version 是当前二进制的发行版本，不受运行环境覆盖。
-var Version = "1.0"
+var Version = "1.0.1"
 
 type Config struct {
 	Listen             string
+	ListenNetwork      string
 	DataDir            string
 	Version            string
 	TLSCert            string
@@ -73,6 +74,15 @@ func Load() (Config, error) {
 	if listen == "" {
 		listen = "127.0.0.1:2080"
 	}
+	listenNetwork := "tcp"
+	if address, onlyIPv4 := strings.CutPrefix(listen, "tcp4://"); onlyIPv4 {
+		host, port, err := net.SplitHostPort(address)
+		ip, ipErr := netip.ParseAddr(host)
+		if err != nil || ipErr != nil || !ip.Is4() || port == "" {
+			return Config{}, fmt.Errorf("IPv4 监听地址无效，请使用 tcp4://IPv4地址:端口")
+		}
+		listen, listenNetwork = address, "tcp4"
+	}
 	if (cert == "") != (key == "") {
 		return Config{}, fmt.Errorf("HTTPS 配置不完整：GSM_PANEL_TLS_CERT 和 GSM_PANEL_TLS_KEY 必须同时设置")
 	}
@@ -111,7 +121,7 @@ func Load() (Config, error) {
 			proxies = append(proxies, item)
 		}
 	}
-	return Config{Listen: listen, DataDir: dataDir, Version: Version, TLSCert: cert, TLSKey: key,
+	return Config{Listen: listen, ListenNetwork: listenNetwork, DataDir: dataDir, Version: Version, TLSCert: cert, TLSKey: key,
 		ExternalHTTPS: externalHTTPS, ImageManaged: imageManaged, PublicOrigin: publicOrigin, TrustedProxies: proxies, AuditRetentionDays: auditDays, LogRetentionDays: logDays}, nil
 }
 

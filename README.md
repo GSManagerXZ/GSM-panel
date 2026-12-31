@@ -49,6 +49,18 @@ go vet ./...
 go build .
 ```
 
+### 修改面板版本号
+
+在面板仓根目录运行（需要 Node.js）：
+
+```sh
+node scripts/set-version.mjs 1.0        # 直接设为指定版本号，省略版本号则打开中文交互菜单
+node scripts/set-version.mjs --check    # 只校验两处版本号是否一致
+node scripts/set-version.mjs 1.0 --dry-run   # 只预览修改，不写文件
+```
+
+脚本会同时更新 `internal/config/config.go` 的 `Version` 和 `api/openapi.json` 的 `info.version`，保留原文件排版并在写入后回读核对。版本号只能包含字母、数字和 `. + _ -`；面板升级预选只识别 `主.次.修订` 三段式版本号。
+
 开始修改前先读[当轮开发入口](docs/development.md)和[项目规则](AGENTS.md)。登录、节点接入及运行参数见[部署与使用公开文档](../GSM-Docs/docs-deploy/)；构建完整安装套件从[主仓发布文档](https://github.com/GSManagerXZ/GSManager4/blob/main/docs/release.md)开始。
 
 ## 开源许可

@@ -19,11 +19,32 @@ func TestLoadExternalHTTPSAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.HTTPS() || cfg.NativeHTTPS() || cfg.Listen != "127.0.0.1:2090" || cfg.Version != Version {
+	if !cfg.HTTPS() || cfg.NativeHTTPS() || cfg.Listen != "127.0.0.1:2090" || cfg.ListenNetwork != "tcp" || cfg.Version != Version {
 		t.Fatalf("外部 HTTPS 配置错误：%+v", cfg)
 	}
 	if cfg.DatabasePath() != filepath.Join(dataDir, "panel.sqlite") {
 		t.Fatalf("数据库路径错误：%s", cfg.DatabasePath())
+	}
+}
+
+func TestLoadIPv4OnlyListener(t *testing.T) {
+	t.Setenv("GSM_PANEL_DATA_DIR", t.TempDir())
+	t.Setenv("GSM_PANEL_SETTINGS", "")
+	t.Setenv("GSM_PANEL_LISTEN", "tcp4://0.0.0.0:2080")
+	cfg, err := Load()
+	if err != nil || cfg.ListenNetwork != "tcp4" || cfg.Listen != "0.0.0.0:2080" {
+		t.Fatalf("仅 IPv4 监听配置不符：%+v %v", cfg, err)
+	}
+	for _, address := range []string{"tcp4://[::]:2080", "tcp4://:2080", "tcp4://0.0.0.0"} {
+		t.Setenv("GSM_PANEL_LISTEN", address)
+		if _, err := Load(); err == nil {
+			t.Fatalf("应拒绝无效的仅 IPv4 监听地址：%q", address)
+		}
+	}
+	t.Setenv("GSM_PANEL_LISTEN", "[::]:2080")
+	cfg, err = Load()
+	if err != nil || cfg.ListenNetwork != "tcp" || cfg.Listen != "[::]:2080" {
+		t.Fatalf("双栈监听配置不符：%+v %v", cfg, err)
 	}
 }
 

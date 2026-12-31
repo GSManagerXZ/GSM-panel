@@ -61,7 +61,7 @@ func main() {
 func run() error {
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed [--multi-node]] | reset-admin-password | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_PUBLIC_ORIGIN、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
+		fmt.Println("GSManager 面板\n用法：gsm-panel [init-admin [--if-needed [--multi-node]] | reset-admin-password | release-info | probe <PID> <版本>]\n环境变量：GSM_PANEL_LISTEN（仅监听 IPv4 时使用 tcp4://IPv4地址:端口）、GSM_PANEL_DATA_DIR、GSM_PANEL_TLS_CERT、GSM_PANEL_TLS_KEY、GSM_PANEL_EXTERNAL_HTTPS、GSM_PANEL_PUBLIC_ORIGIN、GSM_PANEL_TRUSTED_PROXIES、GSM_PANEL_AUDIT_RETENTION_DAYS、GSM_PANEL_LOG_RETENTION_DAYS")
 		return nil
 	}
 	if len(args) == 1 && args[0] == "release-info" {
@@ -282,13 +282,18 @@ func servePanel(cfg config.Config, logs *runlog.Writer, logger *slog.Logger) err
 		defer cancel()
 		shutdownDone <- httpServer.Shutdown(shutdownCtx)
 	}()
-	logger.Info("启动面板监听", "version", cfg.Version, "scheme", scheme(cfg.NativeHTTPS()), "listen", cfg.Listen,
+	listener, err := net.Listen(cfg.ListenNetwork, cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("启动面板监听失败：%w", err)
+	}
+	defer listener.Close()
+	logger.Info("启动面板监听", "version", cfg.Version, "scheme", scheme(cfg.NativeHTTPS()), "listen", cfg.Listen, "network", cfg.ListenNetwork,
 		"webContract", webBuildMeta.UIContractVersion, "webSrcSha", webBuildMeta.SrcSHA256[:12], "webBuiltAt", webBuildMeta.BuiltAt)
 	var serveErr error
 	if cfg.NativeHTTPS() {
-		serveErr = httpServer.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+		serveErr = httpServer.ServeTLS(listener, cfg.TLSCert, cfg.TLSKey)
 	} else {
-		serveErr = httpServer.ListenAndServe()
+		serveErr = httpServer.Serve(listener)
 	}
 	if errors.Is(serveErr, http.ErrServerClosed) {
 		if err := <-shutdownDone; err != nil {
