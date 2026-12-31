@@ -10824,6 +10824,9 @@ type ServerInterface interface {
 	// ChangeOwnPassword 本人重置密码并撤销账号的全部浏览器会话
 	// (PUT /api/v1/me/password)
 	ChangeOwnPassword(c *gin.Context)
+	// RevokeOwnSessions 撤销本人账号的全部浏览器会话
+	// (DELETE /api/v1/me/sessions)
+	RevokeOwnSessions(c *gin.Context)
 	// ListNodes 读取节点名册
 	// (GET /api/v1/nodes)
 	ListNodes(c *gin.Context)
@@ -14514,6 +14517,19 @@ func (siw *ServerInterfaceWrapper) ChangeOwnPassword(c *gin.Context) {
 	siw.Handler.ChangeOwnPassword(c)
 }
 
+// RevokeOwnSessions operation middleware
+func (siw *ServerInterfaceWrapper) RevokeOwnSessions(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RevokeOwnSessions(c)
+}
+
 // ListNodes operation middleware
 func (siw *ServerInterfaceWrapper) ListNodes(c *gin.Context) {
 
@@ -16864,6 +16880,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/me/audit/:auditID", wrapper.GetMyAudit)
 	router.PUT(options.BaseURL+"/api/v1/me/assistant-dock", wrapper.SetAssistantDockVisibility)
 	router.PUT(options.BaseURL+"/api/v1/me/password", wrapper.ChangeOwnPassword)
+	router.DELETE(options.BaseURL+"/api/v1/me/sessions", wrapper.RevokeOwnSessions)
 	router.PUT(options.BaseURL+"/api/v1/me/page-background", wrapper.SetPageBackground)
 	router.GET(options.BaseURL+"/api/v1/audit/export", wrapper.ExportAudit)
 	router.GET(options.BaseURL+"/api/v1/logs", wrapper.ListPanelLogs)

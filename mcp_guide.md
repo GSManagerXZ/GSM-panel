@@ -62,7 +62,7 @@
 | 领域 | 工具 | 顺序与关键边界 |
 | --- | --- | --- |
 | 指南、身份与健康 | `readMCPGuide`、`getPanelVersion`、`get_panel_version`、`getSession`、`getHealth`、`getStatus`、`getOpenAPIDocument` | 指南返回文本。只问版本选一种版本工具；`get_panel_version` 是兼容入口，直接返回版本，不按 REST 回执包装解析。健康/状态只说明面板相应组件，不能证明 Agent 或游戏健康。 |
-| 账号 | `listUsers`、`createUser`、`resetUserPassword`、`banUser`、`unbanUser` | 仅超级管理。先按用户 ID 核实对象、角色和 `primaryAdmin`：不能在用户管理中管理本人；后续管理员可管理其他管理员和普通用户，但首位管理员是最高权限，不能被其他管理员封禁、解禁或重置。凭据优先由用户在网页提交。本人重置密码只在个人中心网页用当前密码提交，不是 MCP 工具。写回执中断先查用户列表/原状态，不自动重试。封禁使会话和 API Key 失效，但不停止游戏；解禁不恢复旧会话和 Key。 |
+| 账号 | `listUsers`、`createUser`、`resetUserPassword`、`banUser`、`unbanUser` | 仅超级管理。先按用户 ID 核实对象、角色和 `primaryAdmin`：不能在用户管理中管理本人；后续管理员可管理其他管理员和普通用户，但首位管理员是最高权限，不能被其他管理员封禁、解禁或重置。凭据优先由用户在网页提交。本人重置密码和撤销所有设备会话只在个人中心网页提交，不是 MCP 工具。写回执中断先查用户列表/原状态，不自动重试。封禁使会话和 API Key 失效，但不停止游戏；解禁不恢复旧会话和 Key。 |
 | 节点登记与目录 | `listNodes`、`getNode`、`addNode`、`updateNode`、`removeNode`、`setNodeConnection`、`getNodeInstanceOptions`、`setNodeInstanceOptions`、`listNodeInstanceDirectories` | 仅超级管理。登记/更新前核实实际稳定节点身份、地址与 TLS 信任/指纹；不在对话传接入令牌。维护仅断开当前面板，移除仅清除本面板的登记及管理关系，不停进程、不取消已派任务。目录选项用实际能力；`setNodeInstanceOptions` 只改 Windows 建议起点，不创建目录也不是白名单。 |
 | 节点端口 | `getNodePortPool`、`setNodePortPool`、`listNodePorts`、`previewNodePorts` | 仅超级管理。改池先读取版本，保存完整 TCP/UDP 池及显示主机；缩池不释放已有分配。预览不占位，台账不等于宿主监听，最终写入重新校验。 |
 | 节点插件 | `listNodePlugins`、`actOnNodePlugin`、`getNodePluginConfig`、`saveNodePluginConfig` | 仅超级管理。先查状态及可执行动作，再启用/禁用/重载/强停/卸载；`forceStop` 必带准确 `bootId` 与 Worker `generation`（十进制字符串），可能中断任务；判断 `applied` / `problem`，不只看 HTTP。配置保存带原 `expectedRevision` 和完整 JSON，检查 `outcome`；`restored` / `needsReview` 不代表生效。旧 `install` 动作返回 409，安装走升级入口。 |

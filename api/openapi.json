@@ -1029,6 +1029,19 @@
         }
       }
     },
+    "/api/v1/me/sessions": {
+      "delete": {
+        "operationId": "revokeOwnSessions", "summary": "撤销本人账号的全部浏览器会话",
+        "description": "两种角色的登录浏览器会话均可同源提交。无需请求体；成功后该账号已有的全部浏览器会话立即失效（包括当前浏览器），服务端清除当前 Cookie，各浏览器需要重新登录；API Key、封禁状态与其他账号不受影响。结果不明时先刷新或用当前账号重新登录确认，不要连续重试。",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "204": { "description": "全部浏览器会话已撤销，当前会话已退出" },
+          "401": { "$ref": "#/components/responses/SessionRequired" },
+          "403": { "$ref": "#/components/responses/Error", "description": "Origin 校验失败或使用了非浏览器会话" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/me/page-background": {
       "put": {
         "operationId": "setPageBackground", "summary": "设置个人中心的页面背景图片地址",

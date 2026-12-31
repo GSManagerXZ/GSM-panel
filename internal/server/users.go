@@ -211,6 +211,32 @@ func (s *Server) ChangeOwnPassword(c *gin.Context) {
 	s.recordOperation(c, user, started, "changeOwnPassword", "重置密码：「"+user.Username+"」", strconv.FormatInt(user.ID, 10), "success")
 }
 
+func (s *Server) RevokeOwnSessions(c *gin.Context) {
+	if _, fromMCP := mcpPrincipal(c.Request.Context()); fromMCP {
+		writeError(c, http.StatusForbidden, "撤销所有设备会话仅支持面板浏览器会话")
+		return
+	}
+	if !s.sameOrigin(c) {
+		return
+	}
+	user, ok := s.session(c)
+	if !ok {
+		return
+	}
+	started := time.Now()
+	if err := s.Store.RevokeOwnSessions(user.ID); err != nil {
+		if s.Logger != nil {
+			s.Logger.Error("撤销本人设备会话失败", "userID", user.ID, "error", err)
+		}
+		writeError(c, http.StatusInternalServerError, "撤销所有设备会话失败：无法更新会话状态，请刷新页面核对后再试")
+		return
+	}
+	s.Instances.NotifyAccessChange()
+	setSessionCookieValue(c, "", -1, s.HTTPS)
+	c.Status(http.StatusNoContent)
+	s.recordOperation(c, user, started, "revokeOwnSessions", "撤销所有设备会话：「"+user.Username+"」", strconv.FormatInt(user.ID, 10), "success")
+}
+
 func (s *Server) BanUser(c *gin.Context, userID int64) {
 	actor, ok := s.allowUserChange(c, userID)
 	if ok {

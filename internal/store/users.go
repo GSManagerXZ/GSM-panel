@@ -166,6 +166,12 @@ func (s *Store) ChangeOwnPassword(userID int64, currentPassword, newPassword str
 	})
 }
 
+// RevokeOwnSessions 撤销该账号的全部浏览器会话；API Key 不受影响。
+func (s *Store) RevokeOwnSessions(userID int64) error {
+	_, err := s.sql.Exec(context.Background(), "RevokeOwnSessions", `UPDATE sessions SET revoked = 1 WHERE user_id = ? AND revoked = 0`, userID)
+	return err
+}
+
 // ResetAdminPassword 供本机管理入口使用，写密码与撤销会话在同一事务中完成。
 func (s *Store) ResetAdminPassword(id int64, password string) error {
 	if err := ValidatePassword(password); err != nil {

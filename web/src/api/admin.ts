@@ -140,6 +140,8 @@ export const adminApi = {
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
 
+  revokeOwnSessions: () => requestJson<void>('/api/v1/me/sessions', { method: 'DELETE' }),
+
   banUser: (userID: number) =>
     requestJson<void>(`/api/v1/users/${userID}/ban`, { method: 'PUT' }),
 

@@ -98,6 +98,11 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	operations := mcpOperations(spec)
+	for _, id := range []string{"changeOwnPassword", "revokeOwnSessions", "setPageBackground"} {
+		if _, ok := operations[id]; ok {
+			t.Errorf("%s 属于本人浏览器会话或界面偏好操作，不应注册为 MCP 工具", id)
+		}
+	}
 	schemaOf := func(t *testing.T, id string) map[string]any {
 		t.Helper()
 		raw, err := mcpToolSchema(spec, operations[id])
