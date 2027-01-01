@@ -31,66 +31,6 @@ var providerTestSchema = json.RawMessage(
 	`{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`,
 )
 
-var providerPublicIPs = []string{
-	"8.8.8.8",
-	"1.1.1.1",
-	"93.184.216.34",
-	"2606:4700:4700::1111",
-	"2001:4860:4860::8888",
-	"2a00:1450:4001:81b::200e",
-	"::ffff:8.8.8.8",
-	"::ffff:1.1.1.1",
-}
-
-var providerBlockedIPs = []string{
-	"127.0.0.1",
-	"127.255.255.254",
-	"10.0.0.1",
-	"172.16.0.1",
-	"172.31.255.255",
-	"192.168.1.1",
-	"100.64.0.1",
-	"100.127.255.254",
-	"169.254.169.254",
-	"169.254.1.1",
-	"0.0.0.0",
-	"0.1.2.3",
-	"224.0.0.1",
-	"240.0.0.1",
-	"255.255.255.255",
-	"192.0.0.1",
-	"192.0.2.1",
-	"192.88.99.1",
-	"198.18.0.1",
-	"198.51.100.1",
-	"203.0.113.1",
-	"::",
-	"::1",
-	"::7f00:1",
-	"fc00::1",
-	"fd00:ec2::254",
-	"fe00::1",
-	"fe7f::1",
-	"fe80::1",
-	"fec0::1",
-	"ff02::1",
-	"100::1",
-	"64:ff9b::a9fe:a9fe",
-	"64:ff9b:1::a9fe:a9fe",
-	"2001::1",
-	"2001:2::1",
-	"2001:db8::1",
-	"2002::1",
-	"3fff::1",
-	"5f00::1",
-	"::ffff:127.0.0.1",
-	"::ffff:10.0.0.1",
-	"::ffff:169.254.169.254",
-	"::ffff:100.64.0.1",
-	"::ffff:192.168.1.1",
-	"::ffff:0:808:808",
-}
-
 type providerRoundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f providerRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
@@ -218,6 +158,36 @@ func TestProviderNormalizeSettings(t *testing.T) {
 				in:   Settings{"anthropic", "https://models.example.test/custom%2Fmodels", "claude-test", "key"},
 				want: Settings{ProtocolAnthropic, "https://models.example.test/custom%2Fmodels", "claude-test", "key"},
 			},
+			{
+				name: "HTTP 公网地址",
+				in:   Settings{"openai", "http://api.openai.com/v1/chat/completions", "model-e", "key"},
+				want: Settings{ProtocolOpenAI, "http://api.openai.com/v1/chat/completions", "model-e", "key"},
+			},
+			{
+				name: "HTTP 本机地址带端口",
+				in:   Settings{"openai", "http://127.0.0.1:11434/v1/chat/completions", "model-f", ""},
+				want: Settings{ProtocolOpenAI, "http://127.0.0.1:11434/v1/chat/completions", "model-f", ""},
+			},
+			{
+				name: "内网 IPv4 地址",
+				in:   Settings{"anthropic", "http://192.168.1.20:8080/v1/messages", "model-g", "key"},
+				want: Settings{ProtocolAnthropic, "http://192.168.1.20:8080/v1/messages", "model-g", "key"},
+			},
+			{
+				name: "localhost 主机名",
+				in:   Settings{"openai", "http://localhost:8000/v1/chat", "model-h", "key"},
+				want: Settings{ProtocolOpenAI, "http://localhost:8000/v1/chat", "model-h", "key"},
+			},
+			{
+				name: "单标签内网主机名",
+				in:   Settings{"openai", "http://ollama:11434/v1/chat", "model-i", ""},
+				want: Settings{ProtocolOpenAI, "http://ollama:11434/v1/chat", "model-i", ""},
+			},
+			{
+				name: "回环 IPv6 字面地址",
+				in:   Settings{"openai", "http://[::1]:8000/v1/chat", "model-j", ""},
+				want: Settings{ProtocolOpenAI, "http://[::1]:8000/v1/chat", "model-j", ""},
+			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -246,7 +216,6 @@ func TestProviderNormalizeSettings(t *testing.T) {
 		{"密钥过长", Settings{"openai", "https://models.example.test/v1", "model", strings.Repeat("k", maxAPIKeyBytes+1)}},
 		{"空地址", Settings{"openai", "", "model", "key"}},
 		{"相对地址", Settings{"openai", "/v1/chat", "model", "key"}},
-		{"HTTP 明文", Settings{"openai", "http://models.example.test/v1", "model", "key"}},
 		{"FTP 协议", Settings{"openai", "ftp://models.example.test/v1", "model", "key"}},
 		{"不透明 URL", Settings{"openai", "https:models.example.test/v1", "model", "key"}},
 		{"含用户名和密码", Settings{"openai", "https://user:pass@models.example.test/v1", "model", "key"}},
@@ -261,17 +230,6 @@ func TestProviderNormalizeSettings(t *testing.T) {
 		{"过大端口", Settings{"openai", "https://models.example.test:65536/v1", "model", "key"}},
 		{"地址含空白", Settings{"openai", "https://models.example.test/a b", "model", "key"}},
 		{"地址过长", Settings{"openai", longURL, "model", "key"}},
-		{"localhost 主机名", Settings{"openai", "https://localhost/v1", "model", "key"}},
-		{"localhost 子域", Settings{"openai", "https://api.localhost/v1", "model", "key"}},
-		{"回环 IPv4 字面地址", Settings{"openai", "https://127.0.0.1/v1", "model", "key"}},
-		{"私网 IPv4 字面地址", Settings{"openai", "https://10.0.0.1/v1", "model", "key"}},
-		{"CGNAT 字面地址", Settings{"openai", "https://100.64.0.1/v1", "model", "key"}},
-		{"元数据字面地址", Settings{"openai", "https://169.254.169.254/latest", "model", "key"}},
-		{"文档网段字面地址", Settings{"openai", "https://203.0.113.5/v1", "model", "key"}},
-		{"回环 IPv6 字面地址", Settings{"openai", "https://[::1]/v1", "model", "key"}},
-		{"ULA IPv6 字面地址", Settings{"openai", "https://[fd00:ec2::254]/v1", "model", "key"}},
-		{"链路本地 IPv6 字面地址", Settings{"openai", "https://[fe80::1]/v1", "model", "key"}},
-		{"文档 IPv6 字面地址", Settings{"openai", "https://[2001:db8::1]/v1", "model", "key"}},
 		{"主机名标签非法", Settings{"openai", "https://-bad.example.test/v1", "model", "key"}},
 		{"主机名非 ASCII", Settings{"openai", "https://例子.example.test/v1", "model", "key"}},
 		{"主机名尾点", Settings{"openai", "https://models.example.test./v1", "model", "key"}},
@@ -295,33 +253,14 @@ func TestProviderNormalizeSettings(t *testing.T) {
 	}
 }
 
-func TestProviderPublicIPPolicy(t *testing.T) {
-	for _, value := range providerPublicIPs {
-		if !isPublicIP(netip.MustParseAddr(value)) {
-			t.Errorf("公网地址被错误拒绝：%s", value)
-		}
-	}
-	for _, value := range providerBlockedIPs {
-		if isPublicIP(netip.MustParseAddr(value)) {
-			t.Errorf("非公网地址未被拒绝：%s", value)
-		}
-	}
-	if isPublicIP(netip.Addr{}) {
-		t.Error("无效地址不应通过公网校验")
-	}
-	if isPublicIP(netip.MustParseAddr("2606:4700:4700::1111%eth0")) {
-		t.Error("带区域标识的地址不应通过公网校验")
-	}
-}
-
-func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
+func TestProviderDialerResolvesAndDialsAddresses(t *testing.T) {
 	errDialStop := errors.New("测试拨号在此停止")
 	public4 := netip.MustParseAddr("8.8.8.8")
 	public6 := netip.MustParseAddr("2606:4700:4700::1111")
 
-	t.Run("公网多地址逐个拨号且只拨字面 IP", func(t *testing.T) {
+	t.Run("多地址逐个拨号且只拨字面 IP", func(t *testing.T) {
 		var lookupHosts, dialed []string
-		d := &publicDialer{
+		d := &upstreamDialer{
 			lookup: func(_ context.Context, host string) ([]netip.Addr, error) {
 				lookupHosts = append(lookupHosts, host)
 				return []netip.Addr{public4, public6}, nil
@@ -332,8 +271,8 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 			},
 		}
 		_, err := d.DialContext(context.Background(), "tcp", "models.example.test:443")
-		if !errors.Is(err, errDialStop) || errors.Is(err, errBlockedAddress) {
-			t.Fatalf("应尝试已校验的公网地址并返回拨号失败，实际：%v", err)
+		if !errors.Is(err, errDialStop) {
+			t.Fatalf("应依次尝试解析地址并返回拨号失败，实际：%v", err)
 		}
 		if !reflect.DeepEqual(lookupHosts, []string{"models.example.test"}) {
 			t.Fatalf("DNS 查询目标错误：%v", lookupHosts)
@@ -346,7 +285,7 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 
 	t.Run("IPv4 映射 IPv6 解除映射后拨号", func(t *testing.T) {
 		var dialed []string
-		d := &publicDialer{
+		d := &upstreamDialer{
 			lookup: func(context.Context, string) ([]netip.Addr, error) {
 				return []netip.Addr{netip.MustParseAddr("::ffff:8.8.8.8")}, nil
 			},
@@ -361,33 +300,33 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 		}
 	})
 
-	t.Run("任一解析结果非公网则整域拒绝", func(t *testing.T) {
-		for _, value := range providerBlockedIPs {
+	t.Run("本机与内网解析地址照常拨号", func(t *testing.T) {
+		for _, value := range []string{"127.0.0.1", "::1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "fd00:ec2::254"} {
 			t.Run(value, func(t *testing.T) {
-				dialed := false
-				d := &publicDialer{
+				var dialed []string
+				d := &upstreamDialer{
 					lookup: func(context.Context, string) ([]netip.Addr, error) {
-						return []netip.Addr{public4, netip.MustParseAddr(value)}, nil
+						return []netip.Addr{netip.MustParseAddr(value)}, nil
 					},
-					dial: func(context.Context, string, string) (net.Conn, error) {
-						dialed = true
+					dial: func(_ context.Context, _ string, address string) (net.Conn, error) {
+						dialed = append(dialed, address)
 						return nil, errDialStop
 					},
 				}
 				_, err := d.DialContext(context.Background(), "tcp", "models.example.test:443")
-				if !errors.Is(err, errBlockedAddress) {
-					t.Fatalf("混合解析结果应被拒绝：%v", err)
+				if !errors.Is(err, errDialStop) {
+					t.Fatalf("应尝试拨号解析地址：%v", err)
 				}
-				if dialed {
-					t.Fatal("校验失败前不应发起任何连接")
+				if len(dialed) != 1 {
+					t.Fatalf("应拨号一次，实际 %v", dialed)
 				}
 			})
 		}
 	})
 
-	t.Run("字面 IP 不经 DNS 且同样校验", func(t *testing.T) {
+	t.Run("字面 IP 不经 DNS", func(t *testing.T) {
 		lookupCalled, dialed := false, false
-		d := &publicDialer{
+		d := &upstreamDialer{
 			lookup: func(context.Context, string) ([]netip.Addr, error) {
 				lookupCalled = true
 				return nil, errors.New("不应查询 DNS")
@@ -402,24 +341,27 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 		}
 		_, _ = d.DialContext(context.Background(), "tcp", "8.8.8.8:8443")
 		if lookupCalled || !dialed {
-			t.Fatalf("公网字面 IP lookup=%v dialed=%v", lookupCalled, dialed)
+			t.Fatalf("字面 IP lookup=%v dialed=%v", lookupCalled, dialed)
 		}
 		dialed = false
-		d.dial = func(context.Context, string, string) (net.Conn, error) {
+		d.dial = func(_ context.Context, _ string, address string) (net.Conn, error) {
 			dialed = true
+			if address != "127.0.0.1:11434" {
+				t.Errorf("拨号目标错误：%s", address)
+			}
 			return nil, errDialStop
 		}
-		if _, err := d.DialContext(context.Background(), "tcp", "169.254.169.254:443"); !errors.Is(err, errBlockedAddress) {
-			t.Fatalf("元数据字面 IP 应被拒绝：%v", err)
+		if _, err := d.DialContext(context.Background(), "tcp", "127.0.0.1:11434"); !errors.Is(err, errDialStop) {
+			t.Fatalf("本机字面 IP 应直接拨号：%v", err)
 		}
-		if dialed {
-			t.Fatal("被拒绝的字面 IP 不应发起连接")
+		if !dialed {
+			t.Fatal("本机字面 IP 应发起连接")
 		}
 	})
 
 	t.Run("DNS 失败或空结果不拨号", func(t *testing.T) {
 		dialed := false
-		d := &publicDialer{
+		d := &upstreamDialer{
 			lookup: func(context.Context, string) ([]netip.Addr, error) {
 				return nil, errors.New("DNS 测试失败")
 			},
@@ -428,7 +370,7 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 				return nil, errDialStop
 			},
 		}
-		if _, err := d.DialContext(context.Background(), "tcp", "models.example.test:443"); err == nil || errors.Is(err, errBlockedAddress) {
+		if _, err := d.DialContext(context.Background(), "tcp", "models.example.test:443"); err == nil {
 			t.Fatalf("DNS 失败应原样归为解析失败：%v", err)
 		}
 		d.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, nil }
@@ -436,16 +378,16 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 			t.Fatalf("空解析结果应报无地址：%v", err)
 		}
 		if dialed {
-			t.Fatal("没有已校验地址时不应拨号")
+			t.Fatal("没有解析地址时不应拨号")
 		}
 	})
 
-	t.Run("首个公网地址失败后回退到下一个已校验地址", func(t *testing.T) {
+	t.Run("首个地址失败后回退到下一个解析地址", func(t *testing.T) {
 		clientConn, serverConn := net.Pipe()
 		defer clientConn.Close()
 		defer serverConn.Close()
 		var dialed []string
-		d := &publicDialer{
+		d := &upstreamDialer{
 			lookup: func(context.Context, string) ([]netip.Addr, error) {
 				return []netip.Addr{public4, public6}, nil
 			},
@@ -459,7 +401,7 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 		}
 		conn, err := d.DialContext(context.Background(), "tcp", "models.example.test:8443")
 		if err != nil || conn != clientConn {
-			t.Fatalf("未回退到第二个公网地址：conn=%v err=%v", conn, err)
+			t.Fatalf("未回退到第二个解析地址：conn=%v err=%v", conn, err)
 		}
 		if len(dialed) != 2 || dialed[1] != "[2606:4700:4700::1111]:8443" {
 			t.Fatalf("回退拨号目标不正确：%v", dialed)
@@ -468,7 +410,7 @@ func TestProviderDialerChecksEveryResolvedIP(t *testing.T) {
 
 	t.Run("非法网络、地址与端口不解析不拨号", func(t *testing.T) {
 		called := false
-		d := &publicDialer{
+		d := &upstreamDialer{
 			lookup: func(context.Context, string) ([]netip.Addr, error) {
 				called = true
 				return []netip.Addr{public4}, nil
@@ -1103,20 +1045,6 @@ func TestProviderUpstreamErrorsAreSanitizedAndClassified(t *testing.T) {
 			}
 			providerTestAssertNoLeak(t, err, forbidden...)
 		}
-	})
-
-	t.Run("公网地址策略错误不重试", func(t *testing.T) {
-		p := NewProvider()
-		p.transport = providerRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			return nil, &url.Error{Op: "Post", URL: req.URL.String(), Err: errBlockedAddress}
-		})
-		_, err := p.Complete(context.Background(), cfg, "", messages, nil)
-		providerErr := providerTestRequireError(t, err)
-		if providerErr.Phase != phaseSend || providerErr.Status != 0 || providerErr.Retryable ||
-			!strings.Contains(providerErr.Detail, "公网") {
-			t.Fatalf("地址策略错误分类不正确：%+v", providerErr)
-		}
-		providerTestAssertNoLeak(t, err, forbidden...)
 	})
 
 	t.Run("TLS 校验错误不重试", func(t *testing.T) {

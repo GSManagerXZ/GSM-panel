@@ -143,7 +143,8 @@ export function AssistantSettingsForm() {
             </p>
           ) : null}
           <p className={styles.fieldHelp} id="assistant-url-help">
-            填写完整的公网 HTTPS 请求地址（包含接口路径），可替换为其他兼容服务；地址不能包含查询参数、片段或中文域名。
+            填写完整的请求地址（包含接口路径），支持 http:// 与 https://，可指向本机、内网或公网服务；地址不能包含查询参数、片段或中文域名。使用
+            http:// 时对话和密钥以明文传输，请仅用于可信网络。
             <span className={styles.defaultUrlLine}>
               官方默认：
               <code className={styles.mono}>{defaultUrl}</code>

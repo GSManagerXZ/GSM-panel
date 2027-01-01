@@ -3542,7 +3542,7 @@ type AssistantSettingsInput struct {
 	// Protocol OpenAI Chat Completions 或 Anthropic Messages。
 	Protocol AssistantSettingsInputProtocol `json:"protocol"`
 
-	// RequestUrl 公网 HTTPS 模型服务完整请求地址；不跟随重定向。
+	// RequestUrl HTTP 或 HTTPS 模型服务完整请求地址，可使用本机、内网或公网地址；不跟随重定向。
 	RequestUrl string `json:"requestUrl"`
 }
 

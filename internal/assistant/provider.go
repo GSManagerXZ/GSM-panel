@@ -141,8 +141,8 @@ func validateRequestURL(raw string) string {
 	if err != nil || !u.IsAbs() || u.Opaque != "" {
 		return "请求地址必须是完整的绝对 URL"
 	}
-	if !strings.EqualFold(u.Scheme, "https") {
-		return "请求地址只支持 HTTPS"
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return "请求地址只支持 HTTP 或 HTTPS"
 	}
 	if u.User != nil {
 		return "请求地址不能包含用户名或密码"
@@ -160,11 +160,7 @@ func validateRequestURL(raw string) string {
 	if strings.Contains(host, "%") {
 		return "请求地址不能包含 IPv6 区域标识"
 	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if !isPublicIP(ip) {
-			return "请求地址只支持公网 IP"
-		}
-	} else if !validHostname(host) {
+	if _, err := netip.ParseAddr(host); err != nil && !validHostname(host) {
 		return "请求地址的主机名无效；国际化域名请使用 ASCII/Punycode 形式"
 	}
 	return ""
@@ -172,10 +168,6 @@ func validateRequestURL(raw string) string {
 
 func validHostname(host string) bool {
 	if host == "" || len(host) > 253 || strings.HasSuffix(host, ".") {
-		return false
-	}
-	lower := strings.ToLower(host)
-	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
 		return false
 	}
 	for _, label := range strings.Split(host, ".") {
@@ -192,64 +184,17 @@ func validHostname(host string) bool {
 	return true
 }
 
-var nonPublicPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("192.88.99.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("224.0.0.0/4"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("::/96"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("100::/64"),
-	netip.MustParsePrefix("2001::/23"),
-	netip.MustParsePrefix("2001:db8::/32"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("3fff::/20"),
-	netip.MustParsePrefix("5f00::/16"),
-	netip.MustParsePrefix("fec0::/10"),
-}
+var errNoAddress = errors.New("上游域名没有可用地址")
 
-var publicIPv6 = netip.MustParsePrefix("2000::/3")
-
-func isPublicIP(addr netip.Addr) bool {
-	if !addr.IsValid() || addr.Zone() != "" {
-		return false
-	}
-	addr = addr.Unmap()
-	if addr.Is6() && !publicIPv6.Contains(addr) {
-		return false
-	}
-	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsUnspecified() ||
-		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() {
-		return false
-	}
-	for _, prefix := range nonPublicPrefixes {
-		if prefix.Contains(addr) {
-			return false
-		}
-	}
-	return true
-}
-
-var (
-	errBlockedAddress = errors.New("上游地址不在允许的公网范围")
-	errNoAddress      = errors.New("上游域名没有可用地址")
-)
-
-type publicDialer struct {
+// upstreamDialer 解析上游域名并只拨号解析出的字面 IP；地址范围不限本机、内网或公网。
+type upstreamDialer struct {
 	lookup func(context.Context, string) ([]netip.Addr, error)
 	dial   func(context.Context, string, string) (net.Conn, error)
 }
 
-func newPublicDialer() *publicDialer {
+func newUpstreamDialer() *upstreamDialer {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	return &publicDialer{
+	return &upstreamDialer{
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
@@ -257,8 +202,8 @@ func newPublicDialer() *publicDialer {
 	}
 }
 
-// DialContext 只拨号经过校验的字面 IP；tls 仍由 Transport 使用 URL 中的原域名校验。
-func (d *publicDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+// DialContext 只拨号解析出的字面 IP；tls 仍由 Transport 使用 URL 中的原域名校验。
+func (d *upstreamDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	if d == nil || d.lookup == nil || d.dial == nil {
 		return nil, errors.New("上游拨号器未配置")
 	}
@@ -287,12 +232,6 @@ func (d *publicDialer) DialContext(ctx context.Context, network, address string)
 			return nil, errNoAddress
 		}
 	}
-	for _, ip := range ips {
-		if !isPublicIP(ip) {
-			return nil, errBlockedAddress
-		}
-	}
-
 	var lastErr error
 	for _, ip := range ips {
 		ip = ip.Unmap()
@@ -315,7 +254,7 @@ func (d *publicDialer) DialContext(ctx context.Context, network, address string)
 }
 
 func newSecureTransport() *http.Transport {
-	dialer := newPublicDialer()
+	dialer := newUpstreamDialer()
 	return &http.Transport{
 		Proxy:                  nil,
 		DialContext:            dialer.DialContext,
@@ -442,8 +381,6 @@ func (p *Provider) Complete(ctx context.Context, cfg Settings, system string, me
 
 func classifyRequestError(ctx context.Context, err error) *Error {
 	switch {
-	case errors.Is(err, errBlockedAddress):
-		return providerError(phaseSend, "上游地址不属于公网范围，已拒绝连接", 0, false)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
 		return providerError(phaseSend, "等待上游响应超时", 0, true)
 	case errors.Is(ctx.Err(), context.Canceled), errors.Is(err, context.Canceled):

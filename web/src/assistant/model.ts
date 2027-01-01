@@ -1,5 +1,5 @@
 /**
- * 内置 AI 助手纯逻辑：设置草稿校验、公网 HTTPS 地址预检、turn 响应运行时校验、
+ * 内置 AI 助手纯逻辑：设置草稿校验、请求地址预检、turn 响应运行时校验、
  * 对话/交互状态机与请求体构造。零 React / DOM / Semi 依赖，可用 `node --test` 直接回归。
  *
  * 安全边界：
@@ -31,7 +31,7 @@ export interface AssistantProtocolMeta {
   defaultUrl: string;
 }
 
-/** 两种协议与官方默认的完整请求地址；仅作提示与一键填入，用户可改为其他公网 HTTPS 兼容地址 */
+/** 两种协议与官方默认的完整请求地址；仅作提示与一键填入，用户可改为其他 HTTP(S) 兼容地址 */
 export const ASSISTANT_PROTOCOLS: readonly AssistantProtocolMeta[] = [
   {
     value: 'openai',
@@ -98,8 +98,6 @@ export function isAssistantProtocol(value: unknown): value is AssistantProtocol 
 // 请求地址预检（最终以后端连接时校验为准）
 // ---------------------------------------------------------------------------
 
-const PUBLIC_HTTPS_REQUIRED = '请求地址必须是指向公网主机的 https:// 完整地址，不能使用本机、回环或内网地址。';
-
 function normalizeHost(rawHost: string): string {
   let host = rawHost.trim().toLowerCase();
   if (host.startsWith('[') && host.endsWith(']')) {
@@ -115,24 +113,9 @@ function looksLikeIpv4(host: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 }
 
-/** 非公网 IPv4 字面量：本网、私网、环回、链路本地、CGNAT、文档/基准测试段、组播与保留段 */
-function isBlockedIpv4(host: string): boolean {
+function isValidIpv4(host: string): boolean {
   const nums = host.split('.').map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN));
-  if (nums.length !== 4 || nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return true;
-  }
-  const [a, b, c] = nums;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
-  if (a === 198 && b === 51 && c === 100) return true;
-  if (a === 203 && b === 0 && c === 113) return true;
-  if (a >= 224) return true;
-  return false;
+  return nums.length === 4 && nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
 }
 
 function expandIpv6(host: string): number[] | null {
@@ -156,21 +139,6 @@ function expandIpv6(host: string): number[] | null {
   return nums.some((n) => Number.isNaN(n)) ? null : nums;
 }
 
-/** 非公网 IPv6：未指定、环回、IPv4 映射/兼容、ULA、链路本地、组播、文档段与无法解析的字面量 */
-function isBlockedIpv6(host: string): boolean {
-  const groups = expandIpv6(host);
-  if (groups === null) return true;
-  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
-  if (groups.every((g) => g === 0)) return true;
-  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 1) return true;
-  if ((g0 & 0xfe00) === 0xfc00) return true;
-  if ((g0 & 0xffc0) === 0xfe80) return true;
-  if ((g0 & 0xff00) === 0xff00) return true;
-  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && (g5 === 0xffff || g6 !== 0)) return true;
-  if (g0 === 0x2001 && g1 === 0x0db8) return true;
-  return false;
-}
-
 /** 后端只接受 ASCII 主机名标签（国际化域名须为 Punycode）；这里在提交前先给出同样的提示 */
 function isValidDnsName(host: string): boolean {
   if (host === '' || host.length > 253 || host.endsWith('.')) return false;
@@ -184,8 +152,8 @@ function isValidDnsName(host: string): boolean {
 
 /**
  * 校验用户填写的请求地址。返回 null 表示通过前端预检。
- * 规则与后端保存配置时的校验对齐：公网 HTTPS、无内嵌凭据、无查询参数或片段、ASCII 主机名；
- * 仅做字面量判断，不解析 DNS，域名最终解析到内网地址的情况由后端在连接时拒绝。
+ * 规则与后端保存配置时的校验对齐：HTTP 或 HTTPS 完整地址（可为公网、本机或内网主机）、
+ * 无内嵌凭据、无查询参数或片段、ASCII 主机名；仅做字面量判断，不解析 DNS。
  */
 export function validateRequestUrl(raw: string): string | null {
   const value = raw.trim();
@@ -199,32 +167,23 @@ export function validateRequestUrl(raw: string): string | null {
   try {
     url = new URL(value);
   } catch {
-    return '请求地址不是完整的 URL，请包含 https:// 与主机名。';
+    return '请求地址不是完整的 URL，请包含 http:// 或 https:// 与主机名。';
   }
-  if (url.protocol !== 'https:') return '请求地址必须使用 https://。';
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return '请求地址必须使用 http:// 或 https://。';
   if (url.username !== '' || url.password !== '') return '请求地址不能包含用户名或密码。';
   if (url.hostname.endsWith('.')) return '请求地址的主机名无效，请去掉末尾的点。';
   const host = normalizeHost(url.hostname);
   if (host === '') return '请求地址缺少主机名。';
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.home.arpa')
-  ) {
-    return PUBLIC_HTTPS_REQUIRED;
-  }
   if (host.includes(':')) {
-    if (isBlockedIpv6(host)) return PUBLIC_HTTPS_REQUIRED;
+    if (expandIpv6(host) === null) return '请求地址的 IPv6 地址无效。';
     return null;
   }
   if (looksLikeIpv4(host)) {
-    if (isBlockedIpv4(host)) return PUBLIC_HTTPS_REQUIRED;
+    if (!isValidIpv4(host)) return '请求地址的 IPv4 地址无效。';
     return null;
   }
-  if (!host.includes('.') || !isValidDnsName(host)) {
-    return '请求地址的主机名无效；请填写公网域名或公网 IP，国际化域名请使用 Punycode 形式。';
+  if (!isValidDnsName(host)) {
+    return '请求地址的主机名无效；国际化域名请使用 Punycode 形式。';
   }
   return null;
 }

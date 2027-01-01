@@ -2,7 +2,7 @@
  * 内置 AI 助手前端纯逻辑与源码约定测试：
  * node --test tests/assistant.test.mjs
  *
- * 覆盖：公网 HTTPS 地址预检、按账号配置校验与密钥保留规则、turn 响应运行时校验、
+ * 覆盖：HTTP/HTTPS 地址预检（含本机与内网）、按账号配置校验与密钥保留规则、turn 响应运行时校验、
  * 输入/单选/多选的提交与跳过、高风险审批不接受跳过与聊天文本、审批派发后封存且失败不解锁、
  * 自动续发不设上限、临时失败延迟重试、手动停止后保留记录并直接发送新消息（abandonPending）、
  * 受理竞争 409 回填草稿与迟到旧驱动隔离、同轮工具进度聚合、请求体精确形状、
@@ -117,7 +117,7 @@ function withInteraction(interaction) {
 // 请求地址预检
 // ---------------------------------------------------------------------------
 
-test('请求地址预检：接受公网 HTTPS 完整地址（含路径与端口）', () => {
+test('请求地址预检：接受 HTTP 与 HTTPS 完整地址（含路径与端口）', () => {
   assert.equal(validateRequestUrl('https://api.openai.com/v1/chat/completions'), null);
   assert.equal(validateRequestUrl('  https://api.anthropic.com/v1/messages  '), null);
   assert.equal(validateRequestUrl('https://gateway.example.com:8443/openai/v1/chat/completions'), null);
@@ -125,14 +125,21 @@ test('请求地址预检：接受公网 HTTPS 完整地址（含路径与端口�
   assert.equal(validateRequestUrl('https://[2606:4700:4700::1111]/v1/messages'), null);
   assert.equal(validateRequestUrl('https://172.32.0.1/v1'), null);
   assert.equal(validateRequestUrl('https://100.128.0.1/v1'), null);
+  assert.equal(validateRequestUrl('http://api.openai.com/v1/chat/completions'), null);
+  assert.equal(validateRequestUrl('http://localhost:11434/v1/chat/completions'), null);
+  assert.equal(validateRequestUrl('http://127.0.0.1:11434/v1/chat/completions'), null);
+  assert.equal(validateRequestUrl('http://192.168.1.20:8080/v1/messages'), null);
+  assert.equal(validateRequestUrl('http://10.0.0.5/v1'), null);
+  assert.equal(validateRequestUrl('http://[::1]:8000/v1/chat'), null);
+  assert.equal(validateRequestUrl('https://nas.home.arpa/v1'), null);
 });
 
-test('请求地址预检：拒绝非 HTTPS、相对地址、空白字符、查询参数/片段、非 ASCII 与内嵌凭据', () => {
+test('请求地址预检：拒绝非 HTTP(S)、相对地址、空白字符、查询参数/片段、非 ASCII 与内嵌凭据', () => {
   const rejected = [
     '',
     '   ',
-    'http://api.openai.com/v1/chat/completions',
     'ftp://api.openai.com/v1',
+    'file:///v1/chat/completions',
     '/v1/chat/completions',
     'api.openai.com/v1',
     'not a url',
@@ -151,43 +158,14 @@ test('请求地址预检：拒绝非 HTTPS、相对地址、空白字符、查�
   }
 });
 
-test('请求地址预检：拒绝本机、回环、内网、保留段与单标签主机', () => {
+test('请求地址预检：拒绝非法主机名与 IP 字面量', () => {
   const hosts = [
-    'localhost',
-    'api.localhost',
-    'localhost.',
     'api.openai.com.',
     'bad_label.example.com',
     '-bad.example.com',
-    'foo.local',
-    'printer.internal',
-    'nas.home.arpa',
-    'api',
-    '127.0.0.1',
-    '127.8.8.8',
-    '10.0.0.1',
-    '172.16.0.1',
-    '172.31.255.255',
-    '192.168.1.1',
-    '169.254.1.1',
-    '100.64.0.1',
-    '100.127.255.255',
-    '0.0.0.0',
-    '192.0.2.1',
-    '198.18.0.1',
-    '198.51.100.1',
-    '203.0.113.5',
-    '224.0.0.1',
-    '255.255.255.255',
-    '[::1]',
-    '[::]',
-    '[fc00::1]',
-    '[fd12:3456::1]',
-    '[fe80::1]',
-    '[ff02::1]',
-    '[::ffff:127.0.0.1]',
-    '[::ffff:8.8.8.8]',
-    '[2001:db8::1]',
+    'api..example.com',
+    '999.999.999.999',
+    '[fe80::1%25eth0]',
   ];
   for (const host of hosts) {
     assert.notEqual(validateRequestUrl(`https://${host}/v1/chat/completions`), null, `应拒绝主机：${host}`);
@@ -274,7 +252,7 @@ test('设置草稿：已保存且协议与地址未变时留空保留密钥；�
 test('设置草稿：非法地址、空模型与未知协议在提交前被拦截', () => {
   const badUrl = validateSettingsDraft(
     null,
-    draftOf({ requestUrl: 'http://api.openai.com/v1/chat/completions', apiKey: 'k' }),
+    draftOf({ requestUrl: 'ftp://api.openai.com/v1/chat/completions', apiKey: 'k' }),
   );
   assert.equal(badUrl.ok, false);
   assert.ok(badUrl.errors.requestUrl);
