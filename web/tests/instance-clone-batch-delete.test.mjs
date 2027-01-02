@@ -30,7 +30,6 @@ import {
   saveClonePendingRequest,
   saveClonePendingRequestVerify,
   stopRequirementOf,
-  suggestedCloneDirectory,
   touchOwnedCloneSubmitting,
 } from '../src/pages/instances/cloneModel.ts';
 import {
@@ -48,28 +47,12 @@ import {
 import { clampMenuPosition, rowMenuItems } from '../src/pages/instances/rowMenuModel.ts';
 import { taskTypeLabel } from '../src/lib/tasks.ts';
 
-// ---------- 克隆模型：默认名称与目标目录建议 ----------
+// ---------- 克隆模型：默认名称 ----------
 
 test('克隆默认名称为原实例名加「 - 副本」', () => {
   assert.equal(defaultCloneName('mc-1'), 'mc-1 - 副本');
   assert.equal(defaultCloneName('  生存服  '), '生存服 - 副本');
   assert.equal(defaultCloneName('   '), '');
-});
-
-test('克隆目标目录建议保留路径分隔符并追加 -copy', () => {
-  assert.equal(suggestedCloneDirectory('/srv/mc-1'), '/srv/mc-1-copy');
-  assert.equal(suggestedCloneDirectory('/mc-1'), '/mc-1-copy');
-  assert.equal(suggestedCloneDirectory('D:\\servers\\mc-1'), 'D:\\servers\\mc-1-copy');
-  assert.equal(suggestedCloneDirectory('\\\\nas\\share\\mc-1'), '\\\\nas\\share\\mc-1-copy');
-});
-
-test('克隆目标目录建议剔除末尾斜杠，授权根与盘符根不给建议', () => {
-  assert.equal(suggestedCloneDirectory('/srv/mc-1/'), '/srv/mc-1-copy');
-  assert.equal(suggestedCloneDirectory('/srv/mc-1//'), '/srv/mc-1-copy');
-  assert.equal(suggestedCloneDirectory('D:\\servers\\mc-1\\'), 'D:\\servers\\mc-1-copy');
-  assert.equal(suggestedCloneDirectory('/'), '');
-  assert.equal(suggestedCloneDirectory('C:\\'), '');
-  assert.equal(suggestedCloneDirectory('   '), '');
 });
 
 // ---------- 克隆模型：源实例前置判定 ----------

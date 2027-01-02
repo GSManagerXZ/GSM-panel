@@ -1,5 +1,5 @@
 /**
- * 实例克隆弹窗的纯逻辑：源实例可克隆性判定、默认名称与目标目录建议、
+ * 实例克隆弹窗的纯逻辑：源实例可克隆性判定、默认名称、
  * 克隆进度的阶段与字节换算、协作取消可用性。
  * 不依赖 React、不发请求，便于用 `node --test` 直接覆盖。
  */
@@ -119,33 +119,6 @@ export function cloneCapabilityReason(
 export function defaultCloneName(sourceName: string): string {
   const value = sourceName.trim();
   return value === '' ? '' : `${value} - 副本`;
-}
-
-/** 末尾分隔符剔除：保留根目录形状（/ 与 C:\ 原样返回） */
-function stripTrailingSeparators(path: string): string {
-  if (path === '/' || /^[A-Za-z]:[\\/]$/.test(path)) {
-    return path;
-  }
-  const stripped = path.replace(/[\\/]+$/, '');
-  return stripped;
-}
-
-/**
- * 克隆目标目录建议：源目录的兄弟目录，后缀 `-copy`。
- * Linux 授权根视角 `/mc-1` → `/mc-1-copy`；宿主 `/srv/mc-1` → `/srv/mc-1-copy`；
- * Windows `D:\servers\mc-1` → `D:\servers\mc-1-copy`；末尾分隔符先剔除避免拼错。
- * 授权根本身或盘符根不能给出建议（返回空串），它们本就不能作为实例目录。
- */
-export function suggestedCloneDirectory(sourceWorkDir: string): string {
-  const value = sourceWorkDir.trim();
-  if (value === '') {
-    return '';
-  }
-  const stripped = stripTrailingSeparators(value);
-  if (stripped === '' || stripped === '/' || /^[A-Za-z]:[\\/]$/.test(stripped)) {
-    return '';
-  }
-  return `${stripped}-copy`;
 }
 
 export interface CloneProgressView {

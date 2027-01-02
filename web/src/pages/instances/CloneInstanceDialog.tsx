@@ -67,7 +67,9 @@ import {
   buildClonePayload,
   buildClonePrefill,
   cloneNeedsConnectivity,
+  cloneWorkDirHostDirectory,
   isTrustedCloneConnectivity,
+  reconcileCloneWorkDirChange,
 } from './cloneDraft';
 import {
   beginCloneSubmitFlight,
@@ -212,6 +214,8 @@ export function CloneInstanceDialog({
   draftRef.current = draft;
   const userEditedRef = useRef(false);
   const prefillRef = useRef<PrefillRef>({ identity: '', signature: '' });
+  /** 最近一次可确定的克隆新目录宿主路径：目录被清空或暂时无法映射时，据此继续迁移派生子路径挂载 */
+  const lastCloneWorkDirHostRef = useRef('');
 
   const [excludeSaves, setExcludeSaves] = useState(true);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -353,6 +357,7 @@ export function CloneInstanceDialog({
 
   // 打开时重置表单与预检状态，并按源实例恢复未查证的持久化请求编号（只查证，不重发）
   useEffect(() => {
+    lastCloneWorkDirHostRef.current = '';
     if (!visible) {
       return;
     }
@@ -457,6 +462,7 @@ export function CloneInstanceDialog({
     }
     prefillRef.current = { identity: '', signature: '' };
     userEditedRef.current = false;
+    lastCloneWorkDirHostRef.current = '';
     invalidatePrecheck(true);
     setTargetNodeId('');
     setTargetError(null);
@@ -563,11 +569,12 @@ export function CloneInstanceDialog({
     prefillRef.current = { identity: prefillIdentity, signature: prefillSignature };
     userEditedRef.current = false;
     setDraft(prefill.draft);
+    lastCloneWorkDirHostRef.current = cloneWorkDirHostDirectory(prefill.draft, targetData);
     setExcludeSaves(true);
     setErrors({});
     setErrorSummary(null);
     setPathSwitchNotice(null);
-  }, [prefill, prefillIdentity, prefillSignature, phase]);
+  }, [prefill, prefillIdentity, prefillSignature, phase, targetData]);
 
   useEffect(
     () => () => {
@@ -680,6 +687,19 @@ export function CloneInstanceDialog({
     setDraft(updater);
   }, []);
 
+  // 换新工作目录时，把派生自上一个新目录宿主路径的子路径挂载一起迁移，避免仍指向旧目录
+  const changeCloneWorkDir = (updater: (previous: WizardDraft) => WizardDraft) => {
+    const previous = draftRef.current;
+    const result = reconcileCloneWorkDirChange(
+      previous,
+      updater(previous),
+      lastCloneWorkDirHostRef.current,
+      targetData,
+    );
+    lastCloneWorkDirHostRef.current = result.lastHostDir;
+    editDraft(() => result.draft);
+  };
+
   const capabilityBlockers: string[] = [];
   if (effectiveTargetId === '') {
     capabilityBlockers.push(
@@ -735,6 +755,7 @@ export function CloneInstanceDialog({
       return;
     }
     invalidatePrecheck(true);
+    lastCloneWorkDirHostRef.current = '';
     setTargetNodeId(nextTargetId);
     setTargetError(null);
     setFailure(null);
@@ -1137,10 +1158,13 @@ export function CloneInstanceDialog({
       return;
     }
     setPathSwitchNotice(null);
-    const switched = draftWithWorkDirView(draft, next, targetData);
-    editDraft(() => ({ ...switched.draft, createDirectory: true }));
-    if (switched.notice !== undefined) {
-      setPathSwitchNotice(switched.notice);
+    const notice = draftWithWorkDirView(draft, next, targetData).notice;
+    changeCloneWorkDir((previous) => {
+      const switched = draftWithWorkDirView(previous, next, targetData);
+      return { ...switched.draft, createDirectory: true };
+    });
+    if (notice !== undefined) {
+      setPathSwitchNotice(notice);
     }
   };
 
@@ -1149,7 +1173,7 @@ export function CloneInstanceDialog({
       return;
     }
     setPathSwitchNotice(null);
-    editDraft((previous) => ({
+    changeCloneWorkDir((previous) => ({
       ...draftWithSuggestedWorkDir(previous, targetData, canCreateDirectory),
       createDirectory: true,
     }));
@@ -1458,7 +1482,7 @@ export function CloneInstanceDialog({
               aria-invalid={errors.workDir !== undefined}
               onChange={(value) => {
                 setPathSwitchNotice(null);
-                editDraft((previous) => ({
+                changeCloneWorkDir((previous) => ({
                   ...previous,
                   workDir: value,
                   workDirSource: 'manual',

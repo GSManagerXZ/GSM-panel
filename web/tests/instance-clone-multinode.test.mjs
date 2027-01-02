@@ -5,8 +5,12 @@ import {
   buildClonePayload,
   buildClonePrefill,
   cloneNeedsConnectivity,
+  cloneWorkDirHostDirectory,
   isTrustedCloneConnectivity,
+  normalizeCloneDockerMounts,
   osFamily,
+  rebaseCloneWorkDirMounts,
+  reconcileCloneWorkDirChange,
   samePlatform,
 } from '../src/pages/instances/cloneDraft.ts';
 import { cloneProgressView } from '../src/pages/instances/cloneModel.ts';
@@ -215,7 +219,7 @@ test('跨节点克隆预填：目标全新目录、名称/预设/同平台参数
   assert.equal(draft.deleteAfterDays, '7');
 });
 
-test('同节点克隆保留源环境与核心绑定，目标目录为源目录兄弟目录并强制新建', () => {
+test('同节点克隆保留源环境与核心绑定，目标目录取目标节点本次创建建议并强制新建', () => {
   const prefill = buildClonePrefill({
     source,
     detail: nativeDetail,
@@ -225,7 +229,9 @@ test('同节点克隆保留源环境与核心绑定，目标目录为源目录�
   });
   assert.equal(prefill.sameNode, true);
   const { draft } = prefill;
-  assert.equal(draft.workDir, '/srv/gsm/game-copy');
+  // 同节点也直接用目标节点本次请求的创建建议目录，不再从源目录拼接 -copy
+  assert.equal(draft.workDir, '/srv/gsm/instance-target');
+  assert.notEqual(draft.workDir, source.workDir);
   assert.equal(draft.workDirSource, 'suggested');
   assert.equal(draft.createDirectory, true);
   assert.equal(draft.workDirView, 'host');
@@ -236,7 +242,7 @@ test('同节点克隆保留源环境与核心绑定，目标目录为源目录�
   assert.equal(draft.autoDelete, false);
 });
 
-test('Linux 授权根内同节点克隆：兄弟路径保持在 file 视图并携带目标代次', () => {
+test('Linux 授权根内同节点克隆：默认目录取建议的 / 路径并携带目标代次', () => {
   const virtualSource = { ...source, workDir: '/srv/gsm-root/game' };
   const prefill = buildClonePrefill({
     source: virtualSource,
@@ -246,10 +252,27 @@ test('Linux 授权根内同节点克隆：兄弟路径保持在 file 视图并�
     sourceOptions: virtualOptions,
   });
   assert.equal(prefill.draft.workDirView, 'file');
-  assert.equal(prefill.draft.workDir, '/game-copy');
+  // 不再从源目录派生 /game-copy，而是使用目标节点返回的 file 视图创建建议
+  assert.equal(prefill.draft.workDir, '/req-new');
+  assert.notEqual(prefill.draft.workDir, '/game-copy');
   assert.equal(prefill.draft.directoryGeneration, 'gen-1');
   assert.equal(prefill.draft.createDirectory, true);
   assert.equal(prefill.draft.workDirSource, 'suggested');
+});
+
+test('同节点建议目录缺失时不回退到源目录拼接：目录留空待手填，仍要求创建新目录', () => {
+  const missingSuggestion = options('node-a', 'linux', { suggestedPath: '' });
+  const prefill = buildClonePrefill({
+    source,
+    detail: nativeDetail,
+    targetNodeId: 'node-a',
+    targetOptions: missingSuggestion,
+    sourceOptions: missingSuggestion,
+  });
+  assert.equal(prefill.sameNode, true);
+  assert.equal(prefill.draft.workDir, '');
+  assert.equal(prefill.draft.workDirSource, 'manual');
+  assert.equal(prefill.draft.createDirectory, true);
 });
 
 test('跨平台原生克隆：保留可移植限额与名称/预设，清空命令、路径、环境 ID 与核心绑定', () => {
@@ -344,6 +367,639 @@ test('同平台跨节点 Docker 克隆：保留使用工作目录的挂载，不
   assert.equal(draft.config.ports.length, 2);
   assert.ok(prefill.notes.some((note) => note.includes('宿主绝对路径挂载')));
   assert.ok(prefill.notes.some((note) => note.includes('CPU 核心绑定')));
+});
+
+// ---------- Docker 详情回显挂载：工作目录挂载归一化 ----------
+
+/** 详情回显形状：工作目录挂载只剩实际宿主 source，没有写入时的 useWorkDir 标记 */
+function echoedDockerDetail(patch = {}) {
+  return {
+    ...dockerSource,
+    version: 1,
+    config: {
+      mode: 'docker',
+      image: 'game/server:1',
+      startCommand: 'sh start.sh',
+      ports: [],
+      mounts: [
+        { source: '/srv/gsm/game', target: '/game' },
+        { source: '/srv/gsm/game/', target: '/game-ro', readOnly: true },
+        { source: '/srv/gsm/game/data', target: '/data', readOnly: true },
+        { source: '/srv/gsm/game2/extra', target: '/extra' },
+        { source: '/srv/data', target: '/external' },
+        { useWorkDir: true, target: '/explicit' },
+      ],
+      networkMode: 'bridge',
+    },
+    stopInput: '',
+    ...patch,
+  };
+}
+
+test('同节点 Docker 克隆：回显的工作目录挂载恢复为 useWorkDir，子路径挂载改到新建议目录，外部与同前缀兄弟路径不动', () => {
+  const prefill = buildClonePrefill({
+    source: dockerSource,
+    detail: echoedDockerDetail(),
+    targetNodeId: 'node-a',
+    targetOptions: sourceOptions,
+    sourceOptions,
+  });
+  const { draft } = prefill;
+  assert.equal(draft.workDir, '/srv/gsm/instance-target');
+  assert.equal(draft.workDirView, 'host');
+  assert.deepEqual(draft.config.mounts, [
+    { source: '', useWorkDir: true, target: '/game', readOnly: false },
+    { source: '', useWorkDir: true, target: '/game-ro', readOnly: true },
+    { source: '/srv/gsm/instance-target/data', useWorkDir: false, target: '/data', readOnly: true },
+    { source: '/srv/gsm/game2/extra', useWorkDir: false, target: '/extra', readOnly: false },
+    { source: '/srv/data', useWorkDir: false, target: '/external', readOnly: false },
+    { source: '', useWorkDir: true, target: '/explicit', readOnly: false },
+  ]);
+  // 不再有任何挂载指向源工作目录本身或其内部
+  for (const mount of draft.config.mounts) {
+    if (mount.useWorkDir === true) continue;
+    assert.ok(
+      mount.source !== '/srv/gsm/game' && !mount.source.startsWith('/srv/gsm/game/'),
+      `挂载仍指向源工作目录：${mount.source}`,
+    );
+  }
+  assert.ok(prefill.notes.some((note) => note.includes('使用工作目录')));
+  assert.ok(prefill.notes.some((note) => note.includes('子路径挂载')));
+
+  const built = buildClonePayload(draft, 'req-clone-docker', true, {
+    options: sourceOptions,
+    nodeOs: 'linux',
+    javaBindable: false,
+  });
+  assert.equal(built.ok, true, JSON.stringify(built.errors ?? {}));
+  assert.equal(built.payload.workDir, '/srv/gsm/instance-target');
+  assert.deepEqual(built.payload.config.mounts, [
+    { useWorkDir: true, target: '/game' },
+    { useWorkDir: true, target: '/game-ro', readOnly: true },
+    { source: '/srv/gsm/instance-target/data', target: '/data', readOnly: true },
+    { source: '/srv/gsm/game2/extra', target: '/extra' },
+    { source: '/srv/data', target: '/external' },
+    { useWorkDir: true, target: '/explicit' },
+  ]);
+});
+
+test('同平台跨节点 Docker 克隆：回显的工作目录挂载恢复为 useWorkDir 并保留，子路径与其他宿主挂载按既有规则不跨节点沿用', () => {
+  const prefill = buildClonePrefill({
+    source: dockerSource,
+    detail: echoedDockerDetail(),
+    targetNodeId: 'node-b',
+    targetOptions,
+    sourceOptions,
+  });
+  assert.equal(prefill.sameNode, false);
+  assert.equal(prefill.draft.workDir, '/srv/gsm/instance-target');
+  // 只保留真正跟随工作目录的挂载：回显为源工作目录路径的条目已归一化为 useWorkDir
+  assert.deepEqual(prefill.draft.config.mounts, [
+    { source: '', useWorkDir: true, target: '/game', readOnly: false },
+    { source: '', useWorkDir: true, target: '/game-ro', readOnly: true },
+    { source: '', useWorkDir: true, target: '/explicit', readOnly: false },
+  ]);
+  assert.ok(prefill.notes.some((note) => note.includes('使用工作目录')));
+  assert.ok(prefill.notes.some((note) => note.includes('宿主绝对路径挂载只在源节点有效')));
+  // 跨节点不改写子路径到目标建议目录，也不报「无法确认新工作目录」
+  assert.ok(!prefill.notes.some((note) => note.includes('按新工作目录的实际宿主路径改写')));
+  assert.ok(!prefill.notes.some((note) => note.includes('无法确认新工作目录的宿主路径')));
+});
+
+test('跨平台 Docker 克隆：即使回显 source 等于源工作目录也不恢复 useWorkDir，挂载一律不预填', () => {
+  const prefill = buildClonePrefill({
+    source: dockerSource,
+    detail: echoedDockerDetail(),
+    targetNodeId: 'node-win',
+    targetOptions: windowsOptions,
+    sourceOptions,
+  });
+  assert.equal(prefill.samePlatform, false);
+  assert.equal(prefill.draft.workDir, 'D:\\GSM\\instance-target');
+  assert.deepEqual(prefill.draft.config.mounts, []);
+  assert.ok(prefill.notes.some((note) => note.includes('跨平台未预填挂载')));
+  assert.ok(!prefill.notes.some((note) => note.includes('使用工作目录')));
+  assert.ok(!prefill.notes.some((note) => note.includes('子路径挂载')));
+});
+
+test('Linux 授权根内同节点 Docker 克隆：新目录用建议的 / 路径，子路径挂载改写到对应宿主目录', () => {
+  const virtualDockerSource = { ...dockerSource, workDir: '/srv/gsm-root/game' };
+  const detail = {
+    ...virtualDockerSource,
+    version: 1,
+    config: {
+      mode: 'docker',
+      image: 'game/server:1',
+      startCommand: 'sh start.sh',
+      ports: [],
+      mounts: [
+        { source: '/srv/gsm-root/game', target: '/game' },
+        { source: '/srv/gsm-root/game/data', target: '/data', readOnly: true },
+        { source: '/srv/other', target: '/external' },
+      ],
+      networkMode: 'bridge',
+    },
+    stopInput: '',
+  };
+  const prefill = buildClonePrefill({
+    source: virtualDockerSource,
+    detail,
+    targetNodeId: 'node-a',
+    targetOptions: virtualOptions,
+    sourceOptions: virtualOptions,
+  });
+  const { draft } = prefill;
+  assert.equal(draft.workDir, '/req-new');
+  assert.equal(draft.workDirView, 'file');
+  assert.equal(draft.directoryGeneration, 'gen-1');
+  assert.deepEqual(draft.config.mounts, [
+    { source: '', useWorkDir: true, target: '/game', readOnly: false },
+    { source: '/srv/gsm-root/req-new/data', useWorkDir: false, target: '/data', readOnly: true },
+    { source: '/srv/other', useWorkDir: false, target: '/external', readOnly: false },
+  ]);
+  // 新工作目录实际宿主路径由目标授权根映射得出，file 视图与代次照常提交
+  assert.equal(cloneWorkDirHostDirectory(draft, virtualOptions), '/srv/gsm-root/req-new');
+  const built = buildClonePayload(draft, 'req-clone-docker-file', true, {
+    options: virtualOptions,
+    nodeOs: 'linux',
+    javaBindable: false,
+  });
+  assert.equal(built.ok, true, JSON.stringify(built.errors ?? {}));
+  assert.equal(built.payload.workDir, '/req-new');
+  assert.equal(built.payload.directoryView, 'file');
+  assert.equal(built.payload.directoryGeneration, 'gen-1');
+  assert.deepEqual(built.payload.config.mounts, [
+    { useWorkDir: true, target: '/game' },
+    { source: '/srv/gsm-root/req-new/data', target: '/data', readOnly: true },
+    { source: '/srv/other', target: '/external' },
+  ]);
+});
+
+test('同节点 Docker 克隆无法确定新目录宿主路径时：根挂载仍跟随工作目录，子路径挂载不保留源路径并提示', () => {
+  const noSuggestion = options('node-a', 'linux', { suggestedPath: '' });
+  const prefill = buildClonePrefill({
+    source: dockerSource,
+    detail: echoedDockerDetail(),
+    targetNodeId: 'node-a',
+    targetOptions: noSuggestion,
+    sourceOptions: noSuggestion,
+  });
+  assert.equal(prefill.draft.workDir, '');
+  assert.equal(prefill.draft.workDirSource, 'manual');
+  assert.equal(prefill.draft.createDirectory, true);
+  assert.deepEqual(prefill.draft.config.mounts, [
+    { source: '', useWorkDir: true, target: '/game', readOnly: false },
+    { source: '', useWorkDir: true, target: '/game-ro', readOnly: true },
+    { source: '/srv/gsm/game2/extra', useWorkDir: false, target: '/extra', readOnly: false },
+    { source: '/srv/data', useWorkDir: false, target: '/external', readOnly: false },
+    { source: '', useWorkDir: true, target: '/explicit', readOnly: false },
+  ]);
+  assert.ok(prefill.notes.some((note) => note.includes('无法确认新工作目录的宿主路径')));
+});
+
+test('normalizeCloneDockerMounts：按路径分段识别工作目录与子路径，不误伤同前缀兄弟路径和外部挂载', () => {
+  const mounts = [
+    { source: '/srv/game/', useWorkDir: false, target: '/a', readOnly: false },
+    { source: '/srv/game/mods', useWorkDir: false, target: '/b', readOnly: true },
+    { source: '/srv/game/mods/config', useWorkDir: false, target: '/c', readOnly: false },
+    { source: '/srv/game2', useWorkDir: false, target: '/d', readOnly: false },
+    { source: '/srv/game2/mods', useWorkDir: false, target: '/e', readOnly: false },
+    { source: '/srv/other', useWorkDir: false, target: '/f', readOnly: false },
+    { useWorkDir: true, target: '/g', readOnly: false },
+  ];
+  const adjusted = normalizeCloneDockerMounts(mounts, {
+    sourceWorkDir: '/srv/game',
+    sameNode: true,
+    newHostDir: '/srv/new-game/',
+  });
+  assert.deepEqual(adjusted, {
+    mounts: [
+      { source: '', useWorkDir: true, target: '/a', readOnly: false },
+      { source: '/srv/new-game/mods', useWorkDir: false, target: '/b', readOnly: true },
+      { source: '/srv/new-game/mods/config', useWorkDir: false, target: '/c', readOnly: false },
+      { source: '/srv/game2', useWorkDir: false, target: '/d', readOnly: false },
+      { source: '/srv/game2/mods', useWorkDir: false, target: '/e', readOnly: false },
+      { source: '/srv/other', useWorkDir: false, target: '/f', readOnly: false },
+      { useWorkDir: true, target: '/g', readOnly: false },
+    ],
+    followed: 1,
+    rebased: 2,
+    dropped: 0,
+  });
+});
+
+test('normalizeCloneDockerMounts：跨节点只恢复根挂载，子路径不改写也不丢弃（交由跨节点规则处理）', () => {
+  const mounts = [
+    { source: '/srv/game', useWorkDir: false, target: '/a', readOnly: false },
+    { source: '/srv/game/mods', useWorkDir: false, target: '/b', readOnly: false },
+  ];
+  const adjusted = normalizeCloneDockerMounts(mounts, {
+    sourceWorkDir: '/srv/game',
+    sameNode: false,
+    newHostDir: '',
+  });
+  assert.deepEqual(adjusted, {
+    mounts: [
+      { source: '', useWorkDir: true, target: '/a', readOnly: false },
+      { source: '/srv/game/mods', useWorkDir: false, target: '/b', readOnly: false },
+    ],
+    followed: 1,
+    rebased: 0,
+    dropped: 0,
+  });
+});
+
+test('normalizeCloneDockerMounts：同节点新宿主路径不可用时丢弃子路径挂载，根挂载与外部挂载保留', () => {
+  const mounts = [
+    { source: '/srv/game', useWorkDir: false, target: '/a', readOnly: false },
+    { source: '/srv/game/mods', useWorkDir: false, target: '/b', readOnly: false },
+    { source: '/srv/other', useWorkDir: false, target: '/c', readOnly: false },
+  ];
+  for (const newHostDir of ['', '/']) {
+    const adjusted = normalizeCloneDockerMounts(mounts, {
+      sourceWorkDir: '/srv/game',
+      sameNode: true,
+      newHostDir,
+    });
+    assert.deepEqual(adjusted, {
+      mounts: [
+        { source: '', useWorkDir: true, target: '/a', readOnly: false },
+        { source: '/srv/other', useWorkDir: false, target: '/c', readOnly: false },
+      ],
+      followed: 1,
+      rebased: 0,
+      dropped: 1,
+    });
+  }
+});
+
+/** 更换新工作目录前后的最小 Docker 草稿：根挂载已归一化，子路径挂载派生自旧的新目录宿主路径 */
+function dockerDraftForRebase(patch = {}) {
+  return {
+    nodeId: 'node-a',
+    mode: 'docker',
+    name: '生存服 - 副本',
+    workDir: '/srv/gsm/instance-next',
+    workDirSource: 'manual',
+    workDirView: 'host',
+    createDirectory: true,
+    config: {
+      startCommand: 'sh start.sh',
+      recordLogs: true,
+      managedStdin: false,
+      cols: '',
+      rows: '',
+      image: 'game/server:1',
+      ports: [],
+      env: [],
+      workingDir: '',
+      cpuMillicores: '',
+      memoryMiB: '',
+      taskLimit: '',
+      cpuCores: '',
+      networkMode: 'bridge',
+      environmentId: '',
+      stopInput: '',
+      mounts: [
+        { source: '', useWorkDir: true, target: '/game', readOnly: false },
+        { source: '/srv/gsm/instance-old/data', useWorkDir: false, target: '/data', readOnly: true },
+        { source: '/srv/data', useWorkDir: false, target: '/external', readOnly: false },
+        { source: '/srv/gsm/instance-old2/x', useWorkDir: false, target: '/sibling', readOnly: false },
+      ],
+    },
+    gamePresetId: '',
+    memberIds: [],
+    autoDelete: false,
+    deleteAfterDays: '7',
+    ...patch,
+  };
+}
+
+test('rebaseCloneWorkDirMounts：用户换成另一个新目录后派生挂载迁到新宿主路径，useWorkDir/外部/同前缀兄弟挂载不动', () => {
+  const draft = dockerDraftForRebase();
+  const rebased = rebaseCloneWorkDirMounts(draft, '/srv/gsm/instance-old/', sourceOptions);
+  assert.notEqual(rebased, draft);
+  assert.deepEqual(rebased.config.mounts, [
+    { source: '', useWorkDir: true, target: '/game', readOnly: false },
+    { source: '/srv/gsm/instance-next/data', useWorkDir: false, target: '/data', readOnly: true },
+    { source: '/srv/data', useWorkDir: false, target: '/external', readOnly: false },
+    { source: '/srv/gsm/instance-old2/x', useWorkDir: false, target: '/sibling', readOnly: false },
+  ]);
+  // 原草稿不被就地修改
+  assert.equal(draft.config.mounts[1].source, '/srv/gsm/instance-old/data');
+});
+
+test('rebaseCloneWorkDirMounts：新宿主目录无法确定、非 Docker 或没有可迁移挂载时原样返回', () => {
+  const draft = dockerDraftForRebase();
+  // 清空目录或只剩无法映射的代次时不能确定新宿主目录，保持原样（输入途中不丢挂载）
+  const empty = dockerDraftForRebase({ workDir: '' });
+  assert.equal(rebaseCloneWorkDirMounts(empty, '/srv/gsm/instance-old', sourceOptions), empty);
+  const stale = dockerDraftForRebase({
+    workDir: '/req-next',
+    workDirSource: 'preview',
+    workDirView: 'file',
+    directoryGeneration: 'gen-old',
+  });
+  assert.equal(rebaseCloneWorkDirMounts(stale, '/srv/gsm/root-old', virtualOptions), stale);
+  const native = dockerDraftForRebase({ mode: 'native' });
+  assert.equal(rebaseCloneWorkDirMounts(native, '/srv/gsm/instance-old', sourceOptions), native);
+  const unrelated = dockerDraftForRebase({
+    config: {
+      ...dockerDraftForRebase().config,
+      mounts: [{ source: '/srv/data', useWorkDir: false, target: '/external', readOnly: false }],
+    },
+  });
+  assert.equal(rebaseCloneWorkDirMounts(unrelated, '/srv/gsm/instance-old', sourceOptions), unrelated);
+});
+
+test('rebaseCloneWorkDirMounts：file 视图按目标授权根把派生挂载迁到新 / 路径对应的宿主目录', () => {
+  const draft = dockerDraftForRebase({
+    workDir: '/req-next',
+    workDirSource: 'preview',
+    workDirView: 'file',
+    directoryGeneration: 'gen-1',
+    config: {
+      ...dockerDraftForRebase().config,
+      mounts: [
+        { source: '', useWorkDir: true, target: '/game', readOnly: false },
+        { source: '/srv/gsm-root/req-new/data', useWorkDir: false, target: '/data', readOnly: true },
+        { source: '/srv/gsm-root/req-new2/data', useWorkDir: false, target: '/sibling', readOnly: false },
+      ],
+    },
+  });
+  const rebased = rebaseCloneWorkDirMounts(draft, '/srv/gsm-root/req-new', virtualOptions);
+  assert.deepEqual(rebased.config.mounts, [
+    { source: '', useWorkDir: true, target: '/game', readOnly: false },
+    { source: '/srv/gsm-root/req-next/data', useWorkDir: false, target: '/data', readOnly: true },
+    { source: '/srv/gsm-root/req-new2/data', useWorkDir: false, target: '/sibling', readOnly: false },
+  ]);
+  // commit 时仍按 file 视图提交新的 / 路径与目标代次
+  const built = buildClonePayload(rebased, 'req-clone-rebase', true, {
+    options: virtualOptions,
+    nodeOs: 'linux',
+    javaBindable: false,
+  });
+  assert.equal(built.ok, true, JSON.stringify(built.errors ?? {}));
+  assert.equal(built.payload.workDir, '/req-next');
+  assert.equal(built.payload.directoryView, 'file');
+  assert.equal(built.payload.directoryGeneration, 'gen-1');
+  assert.deepEqual(built.payload.config.mounts, [
+    { useWorkDir: true, target: '/game' },
+    { source: '/srv/gsm-root/req-next/data', target: '/data', readOnly: true },
+    { source: '/srv/gsm-root/req-new2/data', target: '/sibling' },
+  ]);
+});
+
+test('reconcileCloneWorkDirChange：同节点 Docker 先清空目录再输入新目录，派生子路径挂载仍迁到新目录', () => {
+  const prefill = buildClonePrefill({
+    source: dockerSource,
+    detail: echoedDockerDetail(),
+    targetNodeId: 'node-a',
+    targetOptions: sourceOptions,
+    sourceOptions,
+  });
+  let draft = prefill.draft;
+  // 预填应用后以该目录的宿主路径初始化记忆
+  let memory = cloneWorkDirHostDirectory(draft, sourceOptions);
+  assert.equal(memory, '/srv/gsm/instance-target');
+
+  // 用户先清空输入：派生挂载暂不改写，但记忆保留上一次可确定的宿主路径
+  const cleared = reconcileCloneWorkDirChange(
+    draft,
+    { ...draft, workDir: '', workDirSource: 'manual' },
+    memory,
+    sourceOptions,
+  );
+  draft = cleared.draft;
+  memory = cleared.lastHostDir;
+  assert.equal(draft.workDir, '');
+  assert.equal(memory, '/srv/gsm/instance-target');
+  assert.equal(
+    draft.config.mounts.find((mount) => mount.target === '/data').source,
+    '/srv/gsm/instance-target/data',
+  );
+
+  // 再输入新目录：previous 当前路径为空时回退记忆，把派生挂载迁到新目录
+  const typed = reconcileCloneWorkDirChange(
+    draft,
+    { ...draft, workDir: '/srv/gsm/instance-typed', workDirSource: 'manual' },
+    memory,
+    sourceOptions,
+  );
+  draft = typed.draft;
+  memory = typed.lastHostDir;
+  assert.equal(draft.workDir, '/srv/gsm/instance-typed');
+  assert.equal(memory, '/srv/gsm/instance-typed');
+  assert.deepEqual(draft.config.mounts, [
+    { source: '', useWorkDir: true, target: '/game', readOnly: false },
+    { source: '', useWorkDir: true, target: '/game-ro', readOnly: true },
+    { source: '/srv/gsm/instance-typed/data', useWorkDir: false, target: '/data', readOnly: true },
+    { source: '/srv/gsm/game2/extra', useWorkDir: false, target: '/extra', readOnly: false },
+    { source: '/srv/data', useWorkDir: false, target: '/external', readOnly: false },
+    { source: '', useWorkDir: true, target: '/explicit', readOnly: false },
+  ]);
+
+  // 继续修改目录时也会把当前有效路径作为基准继续迁移
+  const more = reconcileCloneWorkDirChange(
+    draft,
+    { ...draft, workDir: '/srv/gsm/instance-typed-2', workDirSource: 'manual' },
+    memory,
+    sourceOptions,
+  );
+  assert.equal(
+    more.draft.config.mounts.find((mount) => mount.target === '/data').source,
+    '/srv/gsm/instance-typed-2/data',
+  );
+  assert.equal(more.lastHostDir, '/srv/gsm/instance-typed-2');
+
+  // 提交载荷指向最终目录，不残留源目录或中间输入路径
+  const built = buildClonePayload(more.draft, 'req-clone-typed', true, {
+    options: sourceOptions,
+    nodeOs: 'linux',
+    javaBindable: false,
+  });
+  assert.equal(built.ok, true, JSON.stringify(built.errors ?? {}));
+  assert.equal(built.payload.workDir, '/srv/gsm/instance-typed-2');
+  assert.deepEqual(built.payload.config.mounts, [
+    { useWorkDir: true, target: '/game' },
+    { useWorkDir: true, target: '/game-ro', readOnly: true },
+    { source: '/srv/gsm/instance-typed-2/data', target: '/data', readOnly: true },
+    { source: '/srv/gsm/game2/extra', target: '/extra' },
+    { source: '/srv/data', target: '/external' },
+    { useWorkDir: true, target: '/explicit' },
+  ]);
+});
+
+test('reconcileCloneWorkDirChange：file 视图清空后重新输入 / 路径，派生挂载按新路径对应宿主目录迁移；暂时无法映射时保留记忆', () => {
+  const virtualDockerSource = { ...dockerSource, workDir: '/srv/gsm-root/game' };
+  const detail = {
+    ...virtualDockerSource,
+    version: 1,
+    config: {
+      mode: 'docker',
+      image: 'game/server:1',
+      startCommand: 'sh start.sh',
+      ports: [],
+      mounts: [
+        { source: '/srv/gsm-root/game', target: '/game' },
+        { source: '/srv/gsm-root/game/data', target: '/data', readOnly: true },
+      ],
+      networkMode: 'bridge',
+    },
+    stopInput: '',
+  };
+  const prefill = buildClonePrefill({
+    source: virtualDockerSource,
+    detail,
+    targetNodeId: 'node-a',
+    targetOptions: virtualOptions,
+    sourceOptions: virtualOptions,
+  });
+  let draft = prefill.draft;
+  let memory = cloneWorkDirHostDirectory(draft, virtualOptions);
+  assert.equal(memory, '/srv/gsm-root/req-new');
+
+  // 清空：file 视图路径为空无法映射；记忆保留上一次宿主目录，派生挂载不被丢弃
+  const cleared = reconcileCloneWorkDirChange(
+    draft,
+    { ...draft, workDir: '', workDirSource: 'manual' },
+    memory,
+    virtualOptions,
+  );
+  draft = cleared.draft;
+  memory = cleared.lastHostDir;
+  assert.equal(memory, '/srv/gsm-root/req-new');
+  assert.equal(
+    draft.config.mounts.find((mount) => mount.target === '/data').source,
+    '/srv/gsm-root/req-new/data',
+  );
+
+  // 输入非法中间态（不是 / 路径）：不改写、不丢失记忆
+  const invalid = reconcileCloneWorkDirChange(
+    draft,
+    { ...draft, workDir: 'req-next', workDirSource: 'manual' },
+    memory,
+    virtualOptions,
+  );
+  assert.equal(
+    invalid.draft.config.mounts.find((mount) => mount.target === '/data').source,
+    '/srv/gsm-root/req-new/data',
+  );
+  assert.equal(invalid.lastHostDir, '/srv/gsm-root/req-new');
+
+  // 输入完整的新 / 路径：回退记忆作基准，按目标授权根迁到 /srv/gsm-root/req-next 下的对应宿主目录
+  const typed = reconcileCloneWorkDirChange(
+    invalid.draft,
+    { ...invalid.draft, workDir: '/req-next', workDirSource: 'manual', workDirView: 'file', directoryGeneration: 'gen-1' },
+    invalid.lastHostDir,
+    virtualOptions,
+  );
+  assert.equal(typed.lastHostDir, '/srv/gsm-root/req-next');
+  assert.equal(
+    typed.draft.config.mounts.find((mount) => mount.target === '/data').source,
+    '/srv/gsm-root/req-next/data',
+  );
+  assert.equal(typed.draft.config.mounts.find((mount) => mount.target === '/game').useWorkDir, true);
+  assert.equal(typed.draft.workDir, '/req-next');
+  assert.equal(typed.draft.workDirView, 'file');
+});
+
+test('reconcileCloneWorkDirChange：当前路径可确定时以当前宿主路径为迁移基准，新路径为空或无法映射时保留原记忆', () => {
+  const draft = dockerDraftForRebase();
+  // previous 当前路径 /srv/gsm/instance-old 可确定：以它为准迁移，不采用过期的记忆
+  const withMemory = reconcileCloneWorkDirChange(
+    { ...draft, workDir: '/srv/gsm/instance-old' },
+    draft,
+    '/stale/other',
+    sourceOptions,
+  );
+  assert.equal(
+    withMemory.draft.config.mounts.find((mount) => mount.target === '/data').source,
+    '/srv/gsm/instance-next/data',
+  );
+  assert.equal(withMemory.lastHostDir, '/srv/gsm/instance-next');
+
+  // 新路径为空：不改写派生挂载，记忆保持原值
+  const cleared = reconcileCloneWorkDirChange(
+    draft,
+    { ...draft, workDir: '' },
+    '/srv/gsm/instance-next',
+    sourceOptions,
+  );
+  assert.equal(
+    cleared.draft.config.mounts.find((mount) => mount.target === '/data').source,
+    '/srv/gsm/instance-old/data',
+  );
+  assert.equal(cleared.lastHostDir, '/srv/gsm/instance-next');
+});
+
+test('cloneWorkDirHostDirectory：host 视图原样返回，file 视图按授权根与当前代次映射，其余返回空串', () => {
+  const hostDraft = dockerDraftForRebase();
+  assert.equal(cloneWorkDirHostDirectory(hostDraft, sourceOptions), '/srv/gsm/instance-next');
+  // 文件视图：路径不是 / 路径或代次不匹配时都不能确定宿主目录
+  const fileDraft = dockerDraftForRebase({
+    workDir: '/req-next',
+    workDirSource: 'preview',
+    workDirView: 'file',
+    directoryGeneration: 'gen-1',
+  });
+  assert.equal(cloneWorkDirHostDirectory(fileDraft, virtualOptions), '/srv/gsm-root/req-next');
+  assert.equal(cloneWorkDirHostDirectory({ ...fileDraft, directoryGeneration: 'gen-old' }, virtualOptions), '');
+  assert.equal(cloneWorkDirHostDirectory({ ...fileDraft, workDir: '' }, virtualOptions), '');
+  // host 视图的目录为空时同样没有可用的宿主路径
+  assert.equal(cloneWorkDirHostDirectory(dockerDraftForRebase({ workDir: '' }), sourceOptions), '');
+});
+
+test('克隆弹窗的工作目录输入、视图切换与「使用建议目录」统一经 changeCloneWorkDir 迁移派生挂载，并记忆最近一次可确定的新目录宿主路径', () => {
+  const dialog = readFileSync(
+    new URL('../src/pages/instances/CloneInstanceDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(dialog.includes("const lastCloneWorkDirHostRef = useRef('');"));
+  const changeStart = dialog.indexOf('const changeCloneWorkDir = ');
+  const changeEnd = dialog.indexOf('};', changeStart);
+  assert.ok(changeStart >= 0 && changeEnd > changeStart, '未定位到 changeCloneWorkDir');
+  const changeBody = dialog.slice(changeStart, changeEnd);
+  assert.ok(changeBody.includes('const previous = draftRef.current;'));
+  assert.ok(changeBody.includes('reconcileCloneWorkDirChange('));
+  assert.ok(changeBody.includes('lastCloneWorkDirHostRef.current = result.lastHostDir;'));
+  // 预填应用后初始化记忆为预填目录的实际宿主路径
+  const prefillStart = dialog.indexOf(
+    'prefillRef.current = { identity: prefillIdentity, signature: prefillSignature };',
+  );
+  const prefillEnd = dialog.indexOf('}, [prefill, prefillIdentity, prefillSignature, phase, targetData]);', prefillStart);
+  assert.ok(prefillStart >= 0 && prefillEnd > prefillStart, '未定位到预填应用逻辑');
+  assert.ok(
+    dialog
+      .slice(prefillStart, prefillEnd)
+      .includes('lastCloneWorkDirHostRef.current = cloneWorkDirHostDirectory(prefill.draft, targetData);'),
+  );
+  // 打开/换源重置：在 !visible 提前返回之前清理，避免沿用上一个源实例的记忆
+  const resetStart = dialog.indexOf('// 打开时重置表单与预检状态');
+  const resetGuard = dialog.indexOf('if (!visible) {', resetStart);
+  assert.ok(resetStart >= 0 && resetGuard > resetStart, '未定位到打开重置逻辑');
+  assert.ok(dialog.slice(resetStart, resetGuard).includes("lastCloneWorkDirHostRef.current = '';"));
+  // 节点模式上下文切换时清理
+  const switchStart = dialog.indexOf('// 多节点↔单节点/预览上下文切换');
+  const switchEnd = dialog.indexOf('}, [boundTarget, visible, invalidatePrecheck]);', switchStart);
+  assert.ok(switchStart >= 0 && switchEnd > switchStart, '未定位到节点模式上下文切换逻辑');
+  assert.ok(dialog.slice(switchStart, switchEnd).includes("lastCloneWorkDirHostRef.current = '';"));
+  // 换目标节点时清理
+  const targetStart = dialog.indexOf('const handleTargetChange = ');
+  const targetEnd = dialog.indexOf('};', targetStart);
+  assert.ok(targetStart >= 0 && targetEnd > targetStart, '未定位到目标节点切换处理');
+  assert.ok(dialog.slice(targetStart, targetEnd).includes("lastCloneWorkDirHostRef.current = '';"));
+  const onChangeStart = dialog.indexOf('id="clone-workdir"');
+  const onChangeEnd = dialog.indexOf('使用建议目录', onChangeStart);
+  assert.ok(onChangeStart >= 0 && onChangeEnd > onChangeStart, '未定位到克隆工作目录输入框');
+  assert.ok(dialog.slice(onChangeStart, onChangeEnd).includes('changeCloneWorkDir('));
+  const viewStart = dialog.indexOf('const handleWorkDirViewChange =');
+  const viewEnd = dialog.indexOf('const useSuggestedWorkDir =', viewStart);
+  assert.ok(viewStart >= 0 && viewEnd > viewStart, '未定位到路径类型切换处理');
+  assert.ok(dialog.slice(viewStart, viewEnd).includes('changeCloneWorkDir('));
+  const suggestEnd = dialog.indexOf('const canSubmit =', viewEnd);
+  assert.ok(suggestEnd > viewEnd, '未定位到使用建议目录处理');
+  assert.ok(dialog.slice(viewEnd, suggestEnd).includes('changeCloneWorkDir('));
 });
 
 test('目标能力不足时清洗预填：缺镜像/UDP/环境变量/工作目录/限额/网络类型/停止命令/核心绑定', () => {
@@ -554,7 +1210,7 @@ test('file 视图克隆载荷携带 directoryView 与目标授权代次', () => 
     javaBindable: true,
   });
   assert.equal(built.ok, true, JSON.stringify(built.errors ?? {}));
-  assert.equal(built.payload.workDir, '/game-copy');
+  assert.equal(built.payload.workDir, '/req-new');
   assert.equal(built.payload.directoryView, 'file');
   assert.equal(built.payload.directoryGeneration, 'gen-1');
   assert.equal(built.payload.createDirectory, true);

@@ -133,7 +133,7 @@ func cloneProbes(t *testing.T) cloneCapsInvoke {
 		case "instance.list":
 			out = map[string]any{"instances": []any{}}
 		case "image.list":
-			out = map[string]any{"images": []any{}}
+			out = map[string]any{"images": []any{map[string]any{"id": "game:1", "tags": []any{"game:1"}}}}
 		case "instance.controlCapabilities":
 			out = map[string]any{"gracefulStop": true, "eventPolicy": true, "forceStop": true, "kill": true, "managedStdin": true, "stopOnStdinEof": true, "cpuCores": true}
 		default:
@@ -499,6 +499,56 @@ func TestCloneDockerRewritesMountsAndReallocatesPoolPorts(t *testing.T) {
 	}
 	if claims := snapshot.Claims[30000]; len(claims) != 1 || claims[0].ID != f.source.ID {
 		t.Fatal("源实例端口不得被克隆占用或释放", snapshot.Claims[30000])
+	}
+}
+
+func TestCloneDockerExplicitConfigSyncsHostMountsToNewWorkDir(t *testing.T) {
+	f := newCloneFixture(t, true)
+	ctx := t.Context()
+	f.source.ID, f.source.Provider, f.source.Mode = operationID(), instancewire.Docker, "docker"
+	f.source.Ports = &ports.Saved{}
+	if err := f.s.put(ctx, f.source); err != nil {
+		t.Fatal(err)
+	}
+	f.wire.snap = dockerSourceSnapshot(f.source.RemoteID)
+	attachSourcePortsDigest(t, f, f.wire.snap)
+	f.knobs.taskStates = []instancewire.TaskResult{{State: "succeeded", TaskID: "clone-task-1", Result: cloneReceipt(cloneTargetDir)}}
+
+	var inputConfig map[string]any
+	in := CloneInput{
+		RequestID: operationID(), Name: "显式 Docker 克隆", WorkDir: cloneTargetDir,
+		Mode: "docker", Config: map[string]any{
+			"mode": "docker", "image": "game:1",
+			"mounts": []any{
+				map[string]any{"source": cloneSourceDir, "target": "/data"},
+				map[string]any{"source": cloneSourceDir + "/sub", "target": "/sub"},
+				map[string]any{"source": "/srv/external", "target": "/ext", "readOnly": true},
+			},
+		},
+	}
+	originalCall := f.wire.call
+	f.wire.call = func(action, key string, input map[string]any) (map[string]any, error) {
+		if action == "instance.save" {
+			inputConfig, _ = input["config"].(map[string]any)
+		}
+		return originalCall(action, key, input)
+	}
+	view, err := f.s.Clone(ctx, f.admin, f.source.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := f.drive(t, ctx, view.ID, 10)
+	if final.Status != opCompleted {
+		t.Fatal(final)
+	}
+	mounts, _ := inputConfig["mounts"].([]any)
+	var sources []string
+	for _, raw := range mounts {
+		m, _ := raw.(map[string]any)
+		sources = append(sources, str(m, "source"))
+	}
+	if want := []string{cloneTargetDir, cloneTargetDir + "/sub", "/srv/external"}; !reflect.DeepEqual(sources, want) {
+		t.Fatal("显式 Docker 克隆未同步工作目录下的宿主挂载", sources)
 	}
 }
 

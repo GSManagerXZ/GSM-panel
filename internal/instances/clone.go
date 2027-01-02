@@ -407,7 +407,14 @@ func (s *Service) planCloneDefinition(ctx context.Context, a Actor, r Record, in
 		if mode == "docker" && !slices.Contains(targetCaps.Images, catalogString(in.Config, "image")) {
 			return operationRecord{}, catalogInvalid("目标节点未列出所选 Docker 镜像；不会自动拉取")
 		}
-		if plan.Config, err = catalogWithDirectory(targetCaps.OS, mode, in.WorkDir, targetHost, in.Config); err != nil {
+		config := in.Config
+		// Docker 详情回显的是已经解析过的宿主路径，无法保留前端提交时的
+		// useWorkDir 标记。仅同节点克隆时，把源工作目录及其子路径挂载
+		// 先同步到新的目标宿主路径，再交给统一目录处理；外部挂载保持不变。
+		if mode == "docker" && !cross {
+			config = cloneRewriteConfig(targetCaps.OS, mode, config, source.Path, targetHost)
+		}
+		if plan.Config, err = catalogWithDirectory(targetCaps.OS, mode, in.WorkDir, targetHost, config); err != nil {
 			return operationRecord{}, err
 		}
 		_, refs := catalogReferences(targetCaps.OS, plan.Config, &Directory{Path: targetHost})

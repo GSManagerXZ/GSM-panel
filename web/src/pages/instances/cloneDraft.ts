@@ -1,10 +1,12 @@
 /**
- * 跨节点克隆的草稿预填与载荷组装纯逻辑（不依赖 React、不发请求）。
+ * 实例克隆的草稿预填与载荷组装纯逻辑（不依赖 React、不发请求）。
  *
  * 目标节点按自身能力独立选择运行方式、目录、镜像与参数；只在新目录里创建，
- * 不复用源目录。同平台时可以源实例的配置作为默认值，但必须按目标能力清洗；
- * 跨平台时不把源启动命令、停止命令、宿主挂载、路径与 JDK 环境 ID 当作已适配值。
- * 成员、到期与自动删除策略默认不继承，只有用户在克隆表单里明确填写才提交。
+ * 目录默认取目标节点本次给出的创建建议，不复用源目录。同平台时可以源实例的配置
+ * 作为默认值，但必须按目标能力清洗；Docker 详情回显里只剩宿主 source 的工作目录
+ * 挂载会恢复为跟随工作目录或改写到新目录，不继续指向源目录。跨平台时不把源启动
+ * 命令、停止命令、宿主挂载、路径与 JDK 环境 ID 当作已适配值。成员、到期与自动
+ * 删除策略默认不继承，只有用户在克隆表单里明确填写才提交。
  */
 import type {
   CloneConnectivityResult,
@@ -15,7 +17,7 @@ import type {
   InstanceNodeOptions,
   InstanceSummary,
 } from '../../api/instances';
-import { defaultCloneName, suggestedCloneDirectory } from './cloneModel.ts';
+import { defaultCloneName } from './cloneModel.ts';
 import {
   availableModes,
   buildCreatePayload,
@@ -24,15 +26,18 @@ import {
   emptyConfigDraft,
   featuresForMode,
   newWizardDraft,
+  trimTrailingSeparators,
   validateWorkDir,
+  workDirViewOf,
   type ConfigDraft,
   type FieldErrors,
+  type MountDraft,
   type StepContext,
   type WizardDraft,
 } from './model.ts';
 import {
   defaultDirectoryView,
-  editableInstanceDirectory,
+  effectiveHostDirectory,
   suggestedFilePathOf,
   validateVirtualDirectory,
 } from './directoryModel.ts';
@@ -84,45 +89,24 @@ function hasLimits(config: ConfigDraft): boolean {
 }
 
 /**
- * 在目标节点上给出一个全新的建议目录：
- * - 同节点：沿用源目录的兄弟目录（追加 -copy），仍是原视图；
- * - 跨节点或同节点无法映射时：使用目标节点自己生成的新目录建议（/ 视图优先，否则宿主路径）；
- * - 目录永远不是源目录本身，且 createDirectory 恒为 true（克隆不接受已有目录）。
+ * 在目标节点上给出一个全新的建议目录，与创建实例同一规则：
+ * - 默认视图由目标节点能力决定；file 视图只取 suggestedFilePath，宿主视图只取 suggestedPath，
+ *   两者都是目标节点本次 RequestID 对应的创建建议，同一节点克隆也不再从源目录拼接新名字；
+ * - 建议缺失或未通过当前视图校验时留空，交给用户手填；
+ * - createDirectory 恒为 true（克隆不接受已有目录）。
  */
 function initWithNewWorkDir(
   draft: WizardDraft,
-  sourceWorkDir: string,
-  targetNodeId: string,
-  sourceNodeId: string,
   targetOptions: InstanceNodeOptions | undefined,
 ): void {
-  const sameNode = targetNodeId !== '' && targetNodeId === sourceNodeId;
-  let view: 'file' | 'host' = defaultDirectoryView(targetOptions);
+  const view: 'file' | 'host' = defaultDirectoryView(targetOptions);
   let path = '';
-  if (sameNode && sourceWorkDir.trim() !== '') {
-    const initial = editableInstanceDirectory(sourceWorkDir, targetOptions);
-    const sibling = suggestedCloneDirectory(initial.path);
-    if (sibling !== '') {
-      if (initial.view === 'file') {
-        if (validateVirtualDirectory(sibling) === undefined) {
-          path = sibling;
-          view = 'file';
-        }
-      } else if (validateWorkDir(sibling, targetOptions?.os) === undefined) {
-        path = sibling;
-        view = 'host';
-      }
-    }
-  }
-  if (path === '') {
-    view = defaultDirectoryView(targetOptions);
-    if (view === 'file') {
-      const suggested = suggestedFilePathOf(targetOptions) ?? '';
-      path = validateVirtualDirectory(suggested) === undefined ? suggested : '';
-    } else {
-      const suggested = targetOptions?.suggestedPath ?? '';
-      path = suggested !== '' && validateWorkDir(suggested, targetOptions?.os) === undefined ? suggested : '';
-    }
+  if (view === 'file') {
+    const suggested = suggestedFilePathOf(targetOptions) ?? '';
+    path = validateVirtualDirectory(suggested) === undefined ? suggested : '';
+  } else {
+    const suggested = targetOptions?.suggestedPath ?? '';
+    path = suggested !== '' && validateWorkDir(suggested, targetOptions?.os) === undefined ? suggested : '';
   }
   draft.workDir = path;
   draft.workDirView = view;
@@ -130,6 +114,168 @@ function initWithNewWorkDir(
   draft.createDirectory = true;
   const generation = (targetOptions?.directoryGeneration ?? '').trim();
   draft.directoryGeneration = view === 'file' && generation !== '' ? generation : undefined;
+}
+
+/**
+ * 挂载源相对工作目录的位置：等于工作目录返回空串，严格位于其下返回以 / 开头的相对后缀；
+ * 其余（含仅前缀相同的兄弟路径，如 /srv/game2 之于 /srv/game）返回 undefined。
+ */
+function workDirRelativePart(source: string, workDir: string): string | undefined {
+  const base = trimTrailingSeparators(workDir);
+  const value = trimTrailingSeparators(source);
+  if (base === '' || base === '/' || value === '') {
+    return undefined;
+  }
+  if (value === base) {
+    return '';
+  }
+  const prefix = `${base}/`;
+  return value.startsWith(prefix) ? value.slice(base.length) : undefined;
+}
+
+export interface CloneWorkDirMountContext {
+  /** 源实例已保存的工作目录（宿主路径） */
+  sourceWorkDir: string;
+  /** 克隆目标与源是否同一节点；跨节点不改写源工作目录下的子路径挂载 */
+  sameNode: boolean;
+  /** 新工作目录在目标节点上的实际宿主路径；无法确定时为空串 */
+  newHostDir: string;
+}
+
+export interface CloneWorkDirMountAdjustment {
+  mounts: MountDraft[];
+  /** source 等于源工作目录、恢复为 useWorkDir: true 的挂载数量 */
+  followed: number;
+  /** 位于源工作目录下、已改写到新宿主目录对应位置的挂载数量 */
+  rebased: number;
+  /** 位于源工作目录下、无法映射到新宿主目录而丢弃的挂载数量（仅同节点） */
+  dropped: number;
+}
+
+/**
+ * 归一化克隆草稿的 Docker 挂载。详情回显只给出解析后的宿主 source，写入时的 useWorkDir
+ * 标记已不可见，这里按源工作目录反推每个挂载是否跟随工作目录：
+ * - source 等于源工作目录：恢复为 useWorkDir: true，提交时由目标节点解析为最终的新目录，
+ *   之后用户在表单里改新目录也会自动跟随；
+ * - source 严格位于源工作目录下：仅同节点可改写到新工作目录的实际宿主路径 + 相同相对后缀，
+ *   不保留指向源目录的路径；新宿主路径无法确定时丢弃该挂载，由调用方提示重新添加；
+ *   跨节点沿用既有规则，交由调用方按宿主绝对路径挂载处理；
+ * - 仅前缀相同的兄弟路径与其他外部挂载保持原样。
+ */
+export function normalizeCloneDockerMounts(
+  mounts: readonly MountDraft[],
+  context: CloneWorkDirMountContext,
+): CloneWorkDirMountAdjustment {
+  const result: CloneWorkDirMountAdjustment = { mounts: [], followed: 0, rebased: 0, dropped: 0 };
+  const newBase = trimTrailingSeparators(context.newHostDir);
+  const canRebase = newBase !== '' && newBase !== '/';
+  for (const mount of mounts) {
+    if (mount.useWorkDir === true) {
+      result.mounts.push(mount);
+      continue;
+    }
+    const relative = workDirRelativePart(mount.source, context.sourceWorkDir);
+    if (relative === undefined) {
+      result.mounts.push(mount);
+      continue;
+    }
+    if (relative === '') {
+      result.followed += 1;
+      result.mounts.push({ ...mount, source: '', useWorkDir: true });
+      continue;
+    }
+    if (!context.sameNode) {
+      result.mounts.push(mount);
+      continue;
+    }
+    if (canRebase) {
+      result.rebased += 1;
+      result.mounts.push({ ...mount, source: `${newBase}${relative}` });
+      continue;
+    }
+    result.dropped += 1;
+  }
+  return result;
+}
+
+/**
+ * 克隆草稿的新工作目录在目标节点上的实际宿主路径：host 视图原样返回；
+ * file 视图只在授权根与代次均可核实且匹配时按宿主根确定性映射；
+ * 无法确定（空路径、代次失效、未映射）时返回空串，调用方不得据此改写挂载。
+ */
+export function cloneWorkDirHostDirectory(
+  draft: Pick<WizardDraft, 'workDir' | 'workDirView' | 'workDirSource' | 'directoryGeneration'>,
+  options: InstanceNodeOptions | undefined,
+): string {
+  if (draft.workDir.trim() === '') {
+    return '';
+  }
+  return (
+    effectiveHostDirectory(draft.workDir, workDirViewOf(draft), draft.directoryGeneration, options) ?? ''
+  );
+}
+
+/**
+ * 克隆草稿换了新工作目录后，把派生自上一个新目录宿主路径的挂载迁移到当前目录：
+ * source 等于旧宿主目录或严格位于其下时，按相同相对位置改写为新宿主目录；
+ * useWorkDir 挂载与外部挂载不动；新宿主目录无法确定时保持原样，避免输入途中丢失挂载。
+ */
+export function rebaseCloneWorkDirMounts(
+  draft: WizardDraft,
+  previousHostDir: string,
+  options: InstanceNodeOptions | undefined,
+): WizardDraft {
+  if (draft.mode !== 'docker' || draft.config.mounts.length === 0) {
+    return draft;
+  }
+  const oldBase = trimTrailingSeparators(previousHostDir);
+  const newBase = trimTrailingSeparators(cloneWorkDirHostDirectory(draft, options));
+  if (
+    oldBase === '' ||
+    oldBase === '/' ||
+    newBase === '' ||
+    newBase === '/' ||
+    newBase === oldBase
+  ) {
+    return draft;
+  }
+  let changed = false;
+  const mounts = draft.config.mounts.map((mount) => {
+    if (mount.useWorkDir === true) {
+      return mount;
+    }
+    const relative = workDirRelativePart(mount.source, oldBase);
+    if (relative === undefined) {
+      return mount;
+    }
+    changed = true;
+    return { ...mount, source: `${newBase}${relative}` };
+  });
+  return changed ? { ...draft, config: { ...draft.config, mounts } } : draft;
+}
+
+export interface CloneWorkDirChangeResult {
+  draft: WizardDraft;
+  /** 本次变更后应记住的最近一次可确定的新目录宿主路径 */
+  lastHostDir: string;
+}
+
+/**
+ * 克隆弹窗一次工作目录变更的完整状态转换：
+ * - 迁移基准优先取当前草稿能确定的宿主路径；用户清空输入或路径/代次暂时无法映射时，
+ *   回退到上一次记住的宿主路径，使「先清空再输入新目录」仍能把派生挂载迁到新目录；
+ * - 新路径可确定时更新记忆；仍为空或无法映射时保留原记忆，供后续输入继续使用。
+ */
+export function reconcileCloneWorkDirChange(
+  previousDraft: WizardDraft,
+  nextDraft: WizardDraft,
+  lastHostDir: string,
+  options: InstanceNodeOptions | undefined,
+): CloneWorkDirChangeResult {
+  const previousHostDir = cloneWorkDirHostDirectory(previousDraft, options) || lastHostDir;
+  const draft = rebaseCloneWorkDirMounts(nextDraft, previousHostDir, options);
+  const nextHostDir = cloneWorkDirHostDirectory(draft, options);
+  return { draft, lastHostDir: nextHostDir !== '' ? nextHostDir : lastHostDir };
 }
 
 function clearUnsupportedConfig(
@@ -202,13 +348,8 @@ export function buildClonePrefill(params: ClonePrefillParams): ClonePrefill {
   draft.nodeId = targetNodeId;
   draft.name = defaultCloneName(detail?.name ?? source.name ?? '');
   draft.gamePresetId = (detail?.gamePresetId ?? source.gamePresetId ?? '').trim();
-  initWithNewWorkDir(
-    draft,
-    detail?.workDir ?? source.workDir ?? '',
-    targetNodeId,
-    sourceNodeId,
-    targetOptions,
-  );
+  const sourceWorkDir = detail?.workDir ?? source.workDir ?? '';
+  initWithNewWorkDir(draft, targetOptions);
 
   if (targetOptions === undefined) {
     notes.push('尚未读取目标节点能力，运行方式与参数未预填。');
@@ -294,6 +435,27 @@ export function buildClonePrefill(params: ClonePrefillParams): ClonePrefill {
       notes.push('跨平台未沿用 host 网络，按 bridge 预填；请按目标节点能力确认。');
     }
   } else {
+    if (rawMode === 'docker') {
+      // 详情回显的挂载只有已解析的宿主 source；按源工作目录恢复「跟随工作目录」语义。
+      // 同节点才能把源工作目录下的子路径改写到新目录；跨节点仍由下面的既有规则只保留 useWorkDir 挂载。
+      const adjusted = normalizeCloneDockerMounts(config.mounts, {
+        sourceWorkDir,
+        sameNode,
+        newHostDir: sameNode ? cloneWorkDirHostDirectory(draft, targetOptions) : '',
+      });
+      config.mounts = adjusted.mounts;
+      if (adjusted.followed > 0) {
+        notes.push('源实例指向工作目录的挂载已恢复为「使用工作目录」，克隆后跟随新的工作目录。');
+      }
+      if (adjusted.rebased > 0) {
+        notes.push('源工作目录下的子路径挂载已按新工作目录的实际宿主路径改写，不再指向源目录。');
+      }
+      if (adjusted.dropped > 0) {
+        notes.push(
+          `有 ${adjusted.dropped} 个源工作目录下的子路径挂载无法确认新工作目录的宿主路径，未预填；请在新工作目录确认后重新添加。`,
+        );
+      }
+    }
     if (!sameNode && rawMode === 'docker') {
       const dropped = config.mounts.filter((mount) => mount.useWorkDir !== true).length;
       config.mounts = config.mounts.filter((mount) => mount.useWorkDir === true);
