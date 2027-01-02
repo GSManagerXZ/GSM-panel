@@ -27,6 +27,7 @@ type SteamRequest struct {
 	Branch                                                                                                string `json:",omitempty"`
 	Runtime                                                                                               string `json:",omitempty"`
 	ConfirmReinstall                                                                                      bool
+	DeleteAppManifest                                                                                     bool    `json:",omitempty"`
 	StartCommand                                                                                          *string `json:",omitempty"`
 	NetworkMode                                                                                           *string `json:",omitempty"`
 	CatalogSHA256                                                                                         string  `json:",omitempty"`
@@ -88,6 +89,8 @@ type steamOperation struct {
 	Ports                                                                                  []market.Port  `json:",omitempty"`
 	SaveSent                                                                               bool
 	Minecraft                                                                              *minecraftOperation `json:",omitempty"`
+	DeleteAppManifest                                                                      bool                `json:",omitempty"`
+	ViaMCP                                                                                 bool                `json:",omitempty"`
 	ReceiptMissingSince                                                                    *time.Time          `json:",omitempty"`
 	SteamRegistration                                                                      string              `json:",omitempty"`
 	Template                                                                               *templateDeployment `json:",omitempty"`
@@ -186,7 +189,7 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if err != nil {
 		return SteamView{}, err
 	}
-	op := steamOperation{SteamView: SteamView{OperationID: in.RequestID, Action: in.Action, NodeID: in.NodeID, Phase: "pending", AccountID: in.AccountID}, User: a.User, IP: a.IP, Digest: sha256.Sum256(raw)}
+	op := steamOperation{SteamView: SteamView{OperationID: in.RequestID, Action: in.Action, NodeID: in.NodeID, Phase: "pending", AccountID: in.AccountID}, User: a.User, IP: a.IP, Digest: sha256.Sum256(raw), DeleteAppManifest: in.DeleteAppManifest, ViaMCP: a.ViaMCP || store.IsInstanceAPIKeyID(a.SessionID)}
 	replay := func() (SteamView, error) {
 		row, err := s.db.SteamOperation(ctx, in.RequestID)
 		if err != nil {
@@ -221,6 +224,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	var defaultPanelMode string
 	var existing Record
 	maintenance := in.Action == "update" || in.Action == "validate" || in.Action == "reinstall"
+	if in.DeleteAppManifest && in.Action != "update" && in.Action != "validate" {
+		return SteamView{}, catalogInvalid("仅 Steam 实例的更新或校验完整性可删除游戏文件清单")
+	}
 	if in.Runtime != "" && (in.Runtime != steamNative || maintenance || in.Action == "deleteAccount") {
 		return SteamView{}, catalogInvalid("仅 Linux 原生部署、探测和认证可显式指定原生环境；维护沿用实例原有方式")
 	}
@@ -281,6 +287,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			}
 			return SteamView{}, catalogInvalid(c.Blockers[0]["message"])
 		}
+	}
+	if in.DeleteAppManifest && !c.SupportsDeleteAppManifest {
+		return SteamView{}, catalogInvalid("目标节点不支持删除 Steam 游戏文件清单；请升级该节点的 Steam 部署插件，或取消勾选后重试")
 	}
 	wire, ok := s.deploymentWire(c.node.Registration).(steamSubmitter)
 	if op.tracksNodeResponse() {
@@ -537,6 +546,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			}
 			if in.Action == "reinstall" {
 				game["confirmReinstall"] = true
+			}
+			if in.DeleteAppManifest {
+				game["deleteAppManifest"] = true
 			}
 		}
 		records, e := s.all(ctx)

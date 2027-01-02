@@ -170,6 +170,11 @@ export interface SteamDeploymentCatalog {
   branchUnavailableReason?: string;
   /** 目标节点插件及运行环境是否支持自动查询游戏公开分支列表 */
   supportsBranchLookup?: boolean;
+  /**
+   * 目标节点插件是否支持在 Steam 更新/校验前移出当前游戏旧清单。
+   * 旧节点可能缺省或返回非布尔值；仅严格 true 才允许勾选并提交。
+   */
+  supportsDeleteAppManifest?: boolean;
   pullCommand?: string;
   blockers: SteamCatalogBlocker[];
   games: SteamMarketGame[];
@@ -245,6 +250,11 @@ export interface SteamMaintenanceInput {
   steamAccountId?: string;
   /** 可选目标 Steam 分支；省略保持当前分支，显式 public 可切回默认分支 */
   branch?: string;
+  /**
+   * 仅 update / validate 且用户本次明确勾选、当前实例绑定节点严格支持时发送 true；
+   * 默认省略，不向重装等其它动作发送。
+   */
+  deleteAppManifest?: boolean;
 }
 
 export type MaintainSteamGameInput = SteamMaintenanceInput;

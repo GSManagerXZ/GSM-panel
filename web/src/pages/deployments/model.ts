@@ -998,13 +998,66 @@ export function deploymentFingerprint(payload: SteamDeploymentInput): string {
   ]);
 }
 
-/** 实例维护载荷指纹：动作、重装确认、账号与分支都参与比较 */
+/** 仅更新与校验允许删除 Steam 游戏文件清单；重装等其它动作一律不提供、不提交 */
+export function deleteAppManifestActionSupported(action: SteamMaintenanceAction): boolean {
+  return action === 'update' || action === 'validate';
+}
+
+/** 只认预检返回的严格 true；缺省、false 与非布尔值都按不支持处理 */
+export function catalogSupportsDeleteAppManifest(
+  catalog: Pick<SteamDeploymentCatalog, 'supportsDeleteAppManifest'> | undefined,
+): boolean {
+  return catalog?.supportsDeleteAppManifest === true;
+}
+
+export interface MaintenanceDraftInput {
+  requestId: string;
+  action: SteamMaintenanceAction;
+  /** 重装确认已通过 maintenanceConfirmError 校验后原样发送 */
+  confirmReinstall?: boolean;
+  steamAccountId?: string;
+  branch?: string;
+  /** 用户本次是否勾选删除 Steam 游戏文件清单 */
+  deleteAppManifest?: boolean;
+  /** 当前实例绑定节点的预检是否严格支持该选项 */
+  supportsDeleteAppManifest?: boolean;
+}
+
+/**
+ * 组维护请求体：默认省略删除清单字段；仅更新/校验、用户明确勾选且节点严格支持时发送 true。
+ * 不向重装或其它动作透传该字段，由后端继续按同一规则校验。
+ */
+export function buildMaintenanceInput(input: MaintenanceDraftInput): SteamMaintenanceInput {
+  const payload: SteamMaintenanceInput = { requestId: input.requestId, action: input.action };
+  if (input.action === 'reinstall' && input.confirmReinstall === true) {
+    payload.confirmReinstall = true;
+  }
+  const accountId = (input.steamAccountId ?? '').trim();
+  if (accountId !== '') {
+    payload.steamAccountId = accountId;
+  }
+  const branch = (input.branch ?? '').trim();
+  if (branch !== '') {
+    payload.branch = branch;
+  }
+  if (
+    deleteAppManifestActionSupported(input.action) &&
+    input.deleteAppManifest === true &&
+    input.supportsDeleteAppManifest === true
+  ) {
+    payload.deleteAppManifest = true;
+  }
+  return payload;
+}
+
+/** 实例维护载荷指纹：动作、重装确认、账号、分支与删除清单选项都参与比较 */
 export function maintenanceFingerprint(input: SteamMaintenanceInput): string {
   return JSON.stringify([
     input.action,
     input.confirmReinstall === true,
     input.steamAccountId ?? '',
     input.branch ?? '',
+    deleteAppManifestActionSupported(input.action) && input.deleteAppManifest === true,
   ]);
 }
 

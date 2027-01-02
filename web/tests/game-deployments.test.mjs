@@ -14,8 +14,10 @@ import {
   basePathText,
   branchSwitchTriggersValidate,
   buildDeploymentInput,
+  buildMaintenanceInput,
   canProceedFromAccountStep,
   catalogShaOf,
+  catalogSupportsDeleteAppManifest,
   canProceedFromNodeStep,
   canProceedFromTypeStep,
   catalogBlockerViews,
@@ -31,6 +33,7 @@ import {
   deploymentDirectorySuggestion,
   deploymentFingerprint,
   deploymentGenerationStale,
+  deleteAppManifestActionSupported,
   directoryOwnerText,
   effectiveSteamNativeRuntime,
   environmentCheckView,
@@ -606,6 +609,81 @@ test('请求指纹区分节点、目录、名称、登录方式与启动命令',
     maintenanceFingerprint({ requestId: 'a', action: 'update', steamAccountId: 'acc-1' }),
     maintenanceFingerprint({ requestId: 'b', action: 'update', steamAccountId: 'acc-1' }),
   );
+  // 删除清单选项与默认省略必须区分，同一请求号不能覆盖不同原载荷
+  assert.notEqual(
+    maintenanceFingerprint({ requestId: 'a', action: 'update' }),
+    maintenanceFingerprint({ requestId: 'a', action: 'update', deleteAppManifest: true }),
+  );
+  assert.notEqual(
+    maintenanceFingerprint({ requestId: 'a', action: 'validate' }),
+    maintenanceFingerprint({ requestId: 'a', action: 'validate', deleteAppManifest: true }),
+  );
+  assert.equal(
+    maintenanceFingerprint({ requestId: 'a', action: 'update' }),
+    maintenanceFingerprint({ requestId: 'b', action: 'update', deleteAppManifest: false }),
+  );
+});
+
+test('删除 Steam 游戏文件清单：仅更新/校验、用户明确勾选且节点严格支持时提交 true', () => {
+  assert.equal(catalogSupportsDeleteAppManifest(undefined), false);
+  assert.equal(catalogSupportsDeleteAppManifest({ supportsDeleteAppManifest: undefined }), false);
+  assert.equal(catalogSupportsDeleteAppManifest({ supportsDeleteAppManifest: false }), false);
+  assert.equal(catalogSupportsDeleteAppManifest({ supportsDeleteAppManifest: 'true' }), false);
+  assert.equal(catalogSupportsDeleteAppManifest({ supportsDeleteAppManifest: 1 }), false);
+  assert.equal(catalogSupportsDeleteAppManifest({ supportsDeleteAppManifest: true }), true);
+  assert.equal(deleteAppManifestActionSupported('update'), true);
+  assert.equal(deleteAppManifestActionSupported('validate'), true);
+  assert.equal(deleteAppManifestActionSupported('reinstall'), false);
+
+  const draft = {
+    requestId: 'req-delete-manifest',
+    action: 'update',
+    confirmReinstall: false,
+    steamAccountId: '  acc-1  ',
+    branch: '  staging  ',
+    deleteAppManifest: false,
+    supportsDeleteAppManifest: true,
+  };
+  // 默认未勾选：字段必须省略，不能发送 false；账号与分支保持既有 trim 规则
+  const byDefault = buildMaintenanceInput(draft);
+  assert.deepEqual(byDefault, {
+    requestId: 'req-delete-manifest',
+    action: 'update',
+    steamAccountId: 'acc-1',
+    branch: 'staging',
+  });
+  assert.equal('deleteAppManifest' in byDefault, false);
+
+  for (const action of ['update', 'validate']) {
+    const selected = buildMaintenanceInput({ ...draft, action, deleteAppManifest: true });
+    assert.equal(selected.deleteAppManifest, true, `${action} 勾选且支持时应提交 true`);
+    assert.equal('confirmReinstall' in selected, false);
+  }
+  for (const supports of [false, undefined, 'true', 1]) {
+    const unsupported = buildMaintenanceInput({
+      ...draft,
+      action: 'validate',
+      deleteAppManifest: true,
+      supportsDeleteAppManifest: supports,
+    });
+    assert.equal('deleteAppManifest' in unsupported, false, '节点未严格返回 true 时不能提交');
+  }
+  // 重装不提供该选项：即使调用方误传勾选与支持，也不得把字段带给后端
+  const reinstall = buildMaintenanceInput({
+    ...draft,
+    action: 'reinstall',
+    confirmReinstall: true,
+    deleteAppManifest: true,
+  });
+  assert.equal(reinstall.confirmReinstall, true);
+  assert.equal('deleteAppManifest' in reinstall, false);
+  // 重装确认未显式成立时不生成确认字段
+  const unconfirmedReinstall = buildMaintenanceInput({
+    ...draft,
+    action: 'reinstall',
+    confirmReinstall: false,
+  });
+  assert.equal('confirmReinstall' in unconfirmedReinstall, false);
 });
 
 test('操作阶段映射覆盖终态与需要人工核查的情况', () => {
@@ -1181,7 +1259,7 @@ test('原生回落接线：确认复查、节点隔离、路径透传与维护�
   // 维护对话框：仅分支查询（和能力读取）显式 native；维护提交本体不带 runtime
   assert.match(maintenance, /maintenanceExplicitNativeRuntime\(instance\.mode, nodeOs\)/);
   assert.match(maintenance, /getSteamBranches\([\s\S]*?\.\.\.\(branchRuntime === undefined \? \{\} : \{ runtime: branchRuntime \}\)/);
-  assert.match(maintenance, /const payload: SteamMaintenanceInput = \{ requestId: '', action \};/);
+  assert.match(maintenance, /const draft = buildMaintenanceInput\(\{/);
 });
 
 test('引导向导步骤门控与绑定账号选择规则', () => {
@@ -1544,10 +1622,14 @@ test('真实契约：Steam 公开分支端点、能力位与字段和 api/openap
 
   assert.equal(schemas.SteamDeploymentCatalog.properties.supportsBetaBranch?.type, 'boolean');
   assert.equal(schemas.SteamDeploymentCatalog.properties.supportsBranchLookup?.type, 'boolean');
+  assert.equal(schemas.SteamDeploymentCatalog.properties.supportsDeleteAppManifest?.type, 'boolean');
+  assert.ok(!schemas.SteamDeploymentCatalog.required.includes('supportsDeleteAppManifest'));
   assert.equal(schemas.SteamDeploymentCatalog.properties.branchUnavailableReason?.type, 'string');
   assert.ok(!schemas.SteamDeploymentCatalog.required.includes('branchUnavailableReason'));
   assert.equal(schemas.SteamDeploymentInput.properties.branch?.type, 'string');
   assert.equal(schemas.SteamMaintenanceInput.properties.branch?.type, 'string');
+  assert.equal(schemas.SteamMaintenanceInput.properties.deleteAppManifest?.type, 'boolean');
+  assert.ok(!schemas.SteamMaintenanceInput.required.includes('deleteAppManifest'));
   assert.equal(schemas.InstanceView.properties.steamBranch?.type, 'string');
 
   // 校验部署与维护弹窗接入自动查询取消控制、刷新按钮及切换校验提示。
@@ -1920,4 +2002,141 @@ test('部署卡与实例维护弹窗接线节点无响应，保留原编号、�
     hook,
     /const retryMs = pollRetryDelayMs\(stopPolling\);[\s\S]*?timer = window\.setTimeout\(tick, retryMs\);/,
   );
+});
+
+test('实例维护弹窗接线删除 Steam 游戏文件清单：默认未选、动作与新请求重置、实例节点预检与未知回执锁定', () => {
+  const maintain = readFileSync(
+    new URL('../src/pages/instances/detail/dialogs/GameDeploymentDialog.tsx', import.meta.url),
+    'utf8',
+  );
+
+  // 默认不勾选；只在更新/校验显示单一复选框，并说明只移出旧清单、保留备份且不删除游戏数据
+  assert.match(maintain, /const \[deleteAppManifest, setDeleteAppManifest\] = useState\(false\);/);
+  assert.match(
+    maintain,
+    /if \(!submitting && !deleteManifestLookupOnly && !manifestSupported\) \{\s*setDeleteAppManifest\(false\);/,
+  );
+  assert.match(
+    maintain,
+    /\{deleteAppManifestActionSupported\(action\) \? \(\s*<div className=\{styles\.field\}>\s*<Checkbox[\s\S]*?删除 Steam 游戏文件清单[\s\S]*?<\/Checkbox>[\s\S]*?<\/div>\s*\) : null\}/,
+  );
+  assert.equal((maintain.match(/删除 Steam 游戏文件清单\s*<\/Checkbox>/g) ?? []).length, 1);
+  assert.match(maintain, /aria-describedby="steam-maintenance-delete-manifest-hint"/);
+  assert.match(
+    maintain,
+    /只移出当前游戏的旧 Steam 安装清单，并在原目录保留备份；不会删除游戏文件、存档或配置。Steam 可能因此重新校验或下载较多文件。/,
+  );
+  assert.match(maintain, /当前节点不支持此选项，请升级节点后重试；不勾选仍可正常更新或校验。/);
+  assert.match(maintain, /未能确认当前节点是否支持此选项/);
+  // 旧节点只禁用该复选框；提交按钮仍只受原有阻塞项、分支校验与在途状态约束
+  assert.match(maintain, /disabled=\{formLocked \|\| !manifestSupported\}/);
+  assert.match(
+    maintain,
+    /const primaryActionDisabled = deleteManifestLookupOnly\s*\?\s*submitting\s*:\s*busy \|\| blockers\.length > 0 \|\| branchIssue !== undefined;/,
+  );
+
+  // 同一实例绑定预检请求复用；能力状态绑定实例/节点/运行方式，迟到的其它节点回执不生效
+  assert.equal((maintain.match(/gameDeploymentsApi\s*\.\s*catalog\(/g) ?? []).length, 1);
+  assert.match(
+    maintain,
+    /gameDeploymentsApi\s*\.catalog\(instance\.nodeId, branchRuntime === undefined \? \{\} : \{ runtime: branchRuntime \}\)/,
+  );
+  assert.match(
+    maintain,
+    /const deleteAppManifestScope = `\$\{instance\.id\}\\n\$\{instance\.nodeId\}\\n\$\{branchRuntime \?\? ''\}`;/,
+  );
+  assert.match(
+    maintain,
+    /const scope = `\$\{instance\.id\}\\n\$\{instance\.nodeId\}\\n\$\{branchRuntime \?\? ''\}`;/,
+  );
+  assert.match(maintain, /if \(cancelled\) \{\s*return;\s*\}/);
+  assert.match(maintain, /if \(catalog\.nodeId !== instance\.nodeId\) \{[\s\S]*?status: 'error'/);
+  assert.match(maintain, /deleteAppManifestCapability\?\.scope === deleteAppManifestScope/);
+  assert.match(maintain, /catalogSupportsDeleteAppManifest\(catalog\) \? 'supported' : 'unsupported'/);
+  // 切换操作、切实例/新请求、终态失败后重新选择均清掉勾选
+  assert.match(maintain, /setAction\(value\);\s*setConfirmed\(false\);\s*setDeleteAppManifest\(false\);/);
+  assert.match(maintain, /setDeleteAppManifest\(false\);\s*setDeleteAppManifestCapability\(null\);\s*setOperation\(null\);/);
+  assert.match(
+    maintain,
+    /requestRef\.current = null;\s*frozenSubmissionRef\.current = null;\s*setDeleteAppManifest\(false\);\s*setOperation\(null\);/,
+  );
+  assert.match(
+    maintain,
+    /else \{\s*const confirmError = maintenanceConfirmError\(action, confirmed\);[\s\S]*?const draft = buildMaintenanceInput\(\{[\s\S]*?deleteAppManifest,\s*supportsDeleteAppManifest: manifestSupported,\s*\}\);[\s\S]*?const fingerprint = maintenanceFingerprint\(draft\);/,
+  );
+
+  // 未知回执锁定表单与原载荷；普通维护保留人工同号原载荷重试，不在 uncertain 分支换新请求
+  assert.match(maintain, /const formLocked = submitting \|\| uncertain;/);
+  assert.ok((maintain.match(/disabled=\{formLocked(?:\s*\|\|[^}]*)?\}/g) ?? []).length >= 8);
+  assert.match(
+    maintain,
+    /if \(uncertain\) \{[\s\S]*?const frozen = frozenSubmissionRef\.current;[\s\S]*?payload = frozen\.payload;\s*\} else \{/,
+  );
+  assert.match(
+    maintain,
+    /frozenSubmissionRef\.current = \{ instanceId: instance\.id, nodeId: instance\.nodeId, payload \};\s*setUncertain\(true\);/,
+  );
+  assert.match(maintain, /if \(uncertain\) \{[\s\S]*?payload = frozen\.payload;\s*\} else \{[\s\S]*?createRequestId\(\)/);
+  assert.match(maintain, /已锁定并继续沿用。请刷新实例详情与「异步任务」核对实际状态，再决定是否用同一请求号重试。/);
+
+  // checked 隔离绑定原提交所属实例/节点；切换节点后不继承旧勾选，也不把旧回执显示为新节点请求
+  assert.match(
+    maintain,
+    /const deleteManifestLookupOnly =\s*uncertain &&\s*frozenSubmission !== null &&\s*frozenSubmission\.instanceId === instance\.id &&\s*frozenSubmission\.nodeId === instance\.nodeId &&\s*frozenSubmission\.payload\.deleteAppManifest === true;/,
+  );
+  assert.match(
+    maintain,
+    /const deleteAppManifestChecked = deleteAppManifest && \(manifestSupported \|\| deleteManifestLookupOnly\);/,
+  );
+  assert.match(maintain, /const targetKey = `\$\{instance\.id\}\\n\$\{instance\.nodeId\}`;/);
+  assert.match(maintain, /if \(targetRef\.current === targetKey\)/);
+  assert.match(maintain, /targetRef\.current = targetKey;/);
+});
+
+test('删除 Steam 游戏文件清单未知回执只读核对原操作：不 POST、不换号，404/失败保持待核查', () => {
+  const maintain = readFileSync(
+    new URL('../src/pages/instances/detail/dialogs/GameDeploymentDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  const lookupStart = maintain.indexOf('const lookupOriginalOperation = async () => {');
+  const submitStart = maintain.indexOf('const submit = async () => {', lookupStart);
+  assert.ok(lookupStart > 0 && submitStart > lookupStart);
+  const lookupBody = maintain.slice(lookupStart, submitStart);
+
+  // 核对动作只调用按原 requestId 的 GET；不调用提交接口、不生成新请求号、不改请求引用
+  assert.match(lookupBody, /gameDeploymentsApi\.operation\(requestId\)/);
+  assert.doesNotMatch(lookupBody, /gameDeploymentsApi\.instanceAction|createRequestId|requestRef\.current\s*=|method:\s*'POST'/);
+  // 只读回执必须命中同一操作编号、同一节点；允许后端将切换分支的 update 自动升级为 validate
+  assert.match(lookupBody, /next\.operationId !== requestId/);
+  assert.match(lookupBody, /next\.action === frozen\.payload\.action \|\|\s*\(frozen\.payload\.action === 'update' && next\.action === 'validate'\)/);
+  assert.match(lookupBody, /next\.nodeId !== instance\.nodeId/);
+  assert.match(lookupBody, /setOperation\(next\)/);
+  assert.match(lookupBody, /setUncertain\(false\)/);
+
+  // catch 只记录失败并保留 uncertain/原载荷/原请求号；404 明确指出可能尚未入库
+  const catchStart = lookupBody.indexOf('} catch (error: unknown) {');
+  const finallyStart = lookupBody.indexOf('} finally {', catchStart);
+  assert.ok(catchStart > 0 && finallyStart > catchStart);
+  const catchBody = lookupBody.slice(catchStart, finallyStart);
+  assert.match(catchBody, /error instanceof ApiError && error\.status === 404/);
+  assert.match(catchBody, /尚未查到原请求的回执/);
+  assert.match(catchBody, /setFailure\(/);
+  assert.doesNotMatch(
+    catchBody,
+    /setUncertain|setOperation|setFailure\(null\)|instanceAction|createRequestId|requestRef\.current\s*=|frozenSubmissionRef\.current\s*=/,
+  );
+
+  // 行动按钮在删除清单未知回执时只读核对；submit 入口本身也拒绝再次 POST 该路径
+  assert.match(maintain, /disabled=\{primaryActionDisabled\}/);
+  assert.match(
+    maintain,
+    /onClick=\{\(\) => void \(deleteManifestLookupOnly \? lookupOriginalOperation\(\) : submit\(\)\)\}/,
+  );
+  assert.match(maintain, /\{deleteManifestLookupOnly \? '核对原操作' : meta\.label\}/);
+  const submitBody = maintain.slice(submitStart, maintain.indexOf('const busy =', submitStart));
+  assert.match(submitBody, /if \(deleteManifestLookupOnly\) \{\s*return;\s*\}[\s\S]*?if \(uncertain\)/);
+  // 待核查提示明确不会重新提交，404/失败时保留请求号
+  assert.match(maintain, /删除 Steam 游戏文件清单不会自动重试或重新提交/);
+  assert.match(maintain, /未查到回执时仍保持待核查，不会换号重发/);
+  assert.match(maintain, /未重新提交，请求号 \$\{requestId\} 保持不变/);
 });

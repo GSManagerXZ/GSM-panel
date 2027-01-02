@@ -12,6 +12,8 @@
 
 **编辑 Linux 文件权限。** 先用列表核对 `permissionsVersion: 1`、原 `mode` 和 `revision`，再提交 `setPermissions`。只改三位八进制普通权限，不支持 Windows、旧节点或用 Shell 绕过。仅用户明确要求递归时设置 `recursive:true`，先核清范围以及 `fileMode`、`directoryMode`（省略的类型不改）。递归受理或回执不明时只查原 `requestId`，失败可能部分生效，不自动重发或回滚。参数见第 2.2 节。
 
+**更新或校验前删除 Steam 游戏文件清单。** 仅直接用 Steam 部署的停止态实例，单节点、多节点都查实例绑定节点。`getInstance` → `getSteamDeploymentCatalog` 核对原运行方式和 `supportsDeleteAppManifest: true` → 用户明确同意后用 `maintainSteamGame` 传 `deleteAppManifest: true` → 按原号 `getSteamDeploymentOperation`。默认省略，仅移出本游戏旧安装清单并保留备份，Steam 可能重新下载较多文件；不改用重装或任意文件操作，回执不明不重发。
+
 | 用户原话 | 最短路径（已核实目标、身份及必要前提；只执行所问的部分） |
 | --- | --- |
 | “网页能给预设加一个配置文件吗？” | 0 次业务调用。说明上面的区别，给出下方定义示例；不查实例、文件或账号。 |
@@ -225,6 +227,7 @@
 4. 用 `getSteamDeploymentOperation` 的 `pathParams.operationId` 查原 `requestId`。读 `progress.phase` 及可信字节数；`nodeUnresponsive: true` 时只报告原节点无响应，字节数不是实时进度，等恢复后继续查同一编号。Linux 首装下载后可能另行校验，不能把下载完或节点任务结束当成实例已创建。`pending` / `running` / `savingInstance` 继续查，`failed` / `cancelled` 报告原因，`needsReview` 不重发。仅在 `phase: "succeeded"` 并取得 `instanceId` 后确认停止态实例已登记；模板目的地改看 `destination: "template"` 且 `templateId` 非空，`instanceId` 为空不是失败，模板没有实例、端口，也不自动开服。
 5. 仅在用户要求开服时，按第 6 节启动、查电源操作与同代次游戏输出。Linux Host 使用宿主端口；Bridge 核对实际保存的端口映射。只有看到对应游戏明确就绪的输出或其他可靠游戏级证据才报告已开服。
 6. 维护先用原电源操作与实例状态确认已停止，再向 `maintainSteamGame` 传实例 ID、本次操作 UUID 和 `update` / `validate` / `reinstall`，沿用原实例运行方式，不传 `runtime`。查询原实例的分支，用 `getInstance` 返回的 `steamAppId` 作为 `getSteamBranches.query.appId`（Linux 原生查询加 `query.runtime: "native"`），不使用可能变更的当前市场条目。校验可覆盖改过的原版文件；切换分支的 `update` 会按校验执行。省略 `branch` 保持原值，显式传 `"public"` 切回默认主线。重装清空原目录全部内容，先确认备份及范围，再明确传 `confirmReinstall: true`。仍查 `getSteamDeploymentOperation` 原编号；不自动启动。
+7. 用户明确要求移出旧安装清单时，若能力未核实，先以原 `query.nodeId` 和 `query.search`（实际 AppID）查询 `getSteamDeploymentCatalog`（Linux 原生传 `query.runtime: "native"`），只在 `supportsDeleteAppManifest: true` 后提交。例如 `{"pathParams":{"id":"<实例编号>"},"body":{"requestId":"<本次操作 UUID>","action":"validate","deleteAppManifest":true}}`。只移出本 AppID 的旧清单并保留备份，不是重装；旧节点、模板或重装不适用。若报告无法确认旧清单分支，选择明确的目标分支前不要重试；若回执不明，只用同一 `requestId` 作为 `getSteamDeploymentOperation.pathParams.operationId`，不换号、不再次提交移出请求。`succeeded` 且实例编号匹配才算完成。
 
 ## 5. Minecraft Java：PTY 或 Docker 部署
 

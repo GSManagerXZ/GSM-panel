@@ -331,6 +331,98 @@ func TestSteamRootLayoutRequiresCapabilityButKeepsLegacyMaintenance(t *testing.T
 	}
 }
 
+func TestSteamDeleteAppManifestUsesOriginalNodeAndRequest(t *testing.T) {
+	s, w, a, req := steamFixture(t)
+	ctx := t.Context()
+	a.ViaMCP = true
+	w.c.SteamBranch = true
+	var capability any = "true"
+	w.call = func(action, _ string, _ map[string]any) (map[string]any, error) {
+		if action != "environment.get" {
+			t.Fatal(action)
+		}
+		return map[string]any{"ready": true, "platform": "linux", "imageId": "sha256:local", "rootLayout": true, "betaBranch": true, "deleteAppManifest": capability}, nil
+	}
+	r := Record{ID: operationID(), NodeID: req.NodeID, RemoteID: operationID(), Name: req.Name, Provider: instancewire.Docker,
+		Mode: "docker", WorkDir: req.Directory, SteamDirectory: req.Directory, SteamDirectoryLayout: steamRootLayout,
+		MarketGameID: req.MarketGameID, SteamAppID: "258550", SteamBranch: "experimental", State: "stopped", Version: 1, Revision: 1}
+	w.snap = instancewire.Snapshot{ID: r.RemoteID, Mode: "docker", State: "stopped", Revision: 1}
+	if err := s.put(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	reset := SteamRequest{RequestID: operationID(), InstanceID: r.ID, Action: "update", DeleteAppManifest: true}
+	if c, err := s.SteamCatalog(ctx, a, r.NodeID, "Rust"); err != nil || c.SupportsDeleteAppManifest {
+		t.Fatalf("旧回执不得宣告支持：%+v %v", c, err)
+	}
+	if _, err := s.StartSteam(ctx, a, reset); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "升级") || w.submits != 0 {
+		t.Fatal(err, w.submits)
+	}
+	if _, err := s.db.SteamOperation(ctx, reset.RequestID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("旧节点不能留下已受理的回执", err)
+	}
+	capability = true
+	if c, err := s.SteamCatalog(ctx, a, r.NodeID, "Rust"); err != nil || !c.SupportsDeleteAppManifest {
+		t.Fatalf("应返回目标节点已确认能力：%+v %v", c, err)
+	}
+	for _, action := range []string{"install", "reinstall"} {
+		in := reset
+		in.Action, in.ConfirmReinstall = action, action == "reinstall"
+		if _, err := s.StartSteam(ctx, a, in); !errors.Is(err, ErrInvalid) || w.submits != 0 {
+			t.Fatal(action, err, w.submits)
+		}
+	}
+	for i, action := range []string{"update", "validate"} {
+		mode := store.SingleNode
+		if i != 0 {
+			if err := s.db.AddNode(ctx, store.Node{ID: operationID(), Name: "其他节点"}, s.now()); err != nil {
+				t.Fatal(err)
+			}
+			mode = store.MultiNode
+		}
+		if m, err := s.db.PanelNodeMode(ctx); err != nil || m.Mode != mode {
+			t.Fatal(m, err)
+		}
+		in := reset
+		in.Action, in.RequestID = action, operationID()
+		w.task.TaskID = operationID()
+		w.submit = func(operation, request string, payload map[string]any) (string, error) {
+			game := payload["game"].(map[string]any)
+			if operation != "deployment.submit" || request != in.RequestID || game["deleteAppManifest"] != true || game["action"] != action || game["branch"] != "experimental" || game["directory"] != r.SteamDirectory || game["appId"] != r.SteamAppID || game["instanceId"] != r.RemoteID {
+				t.Fatal(operation, request, game)
+			}
+			return w.task.TaskID, nil
+		}
+		v, err := s.StartSteam(ctx, a, in)
+		if err != nil || v.NodeID != r.NodeID || v.TaskID != w.task.TaskID {
+			t.Fatal(v, err)
+		}
+		if replay, err := s.StartSteam(ctx, a, in); err != nil || replay != v || w.submits != i+1 {
+			t.Fatal(replay, err, w.submits)
+		}
+		in.DeleteAppManifest = false
+		if _, err := s.StartSteam(ctx, a, in); !errors.Is(err, ErrConflict) || w.submits != i+1 {
+			t.Fatal(err, w.submits)
+		}
+		w.task.State = "succeeded"
+		w.task.Result = map[string]any{"appId": r.SteamAppID, "directory": r.SteamDirectory, "branch": r.SteamBranch, "directoryLayout": steamRootLayout, "accountId": nil, "completed": true}
+		if err := s.reconcileSteam(ctx, in.RequestID); err != nil {
+			t.Fatal(err)
+		}
+		if final, err := s.SteamStatus(ctx, a, in.RequestID); err != nil || final.Phase != "succeeded" || final.InstanceID != r.ID {
+			t.Fatal(final, err)
+		}
+	}
+	audits, err := s.history.List(ctx, 0, 0, 10)
+	if err != nil || len(audits) != 2 || audits[0].Operation != "validateSteamGame" || audits[1].Operation != "updateSteamGame" {
+		t.Fatal(audits, err)
+	}
+	for _, entry := range audits {
+		if entry.Transport != "mcp" || entry.Outcome != "success" || !strings.Contains(entry.OperationLabel, "选中删除 Steam 游戏文件清单") {
+			t.Fatal(entry)
+		}
+	}
+}
+
 func TestSteamQueuedTaskAndTerminalRace(t *testing.T) {
 	s, w, actor, req := steamFixture(t)
 	ctx := t.Context()

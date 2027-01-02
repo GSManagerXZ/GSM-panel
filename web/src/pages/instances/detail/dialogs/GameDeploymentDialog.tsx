@@ -30,7 +30,10 @@ import { NODE_UNRESPONSIVE_TEXT, steamOperationProgressView } from '../../../../
 import {
   BRANCH_SWITCH_VALIDATE_NOTICE,
   branchSwitchTriggersValidate,
+  buildMaintenanceInput,
+  catalogSupportsDeleteAppManifest,
   createRequestId,
+  deleteAppManifestActionSupported,
   directoryOwnerText,
   formatSteamBranchOption,
   instanceMarketTag,
@@ -64,6 +67,14 @@ interface GameDeploymentDialogProps {
 
 const ACTIONS: SteamMaintenanceAction[] = ['update', 'validate', 'reinstall'];
 
+type DeleteAppManifestCapabilityStatus = 'checking' | 'supported' | 'unsupported' | 'error';
+
+interface FrozenSubmission {
+  instanceId: string;
+  nodeId: string;
+  payload: SteamMaintenanceInput;
+}
+
 /**
  * 实例的 Steam 更新 / 校验 / 重装入库。
  * 要求实例绑定可直接维护的 Steam 部署（不是仅有展示用的市场标识）且确实已停止；
@@ -80,6 +91,11 @@ export function GameDeploymentDialog({
 }: GameDeploymentDialogProps) {
   const [action, setAction] = useState<SteamMaintenanceAction>('update');
   const [confirmed, setConfirmed] = useState(false);
+  const [deleteAppManifest, setDeleteAppManifest] = useState(false);
+  const [deleteAppManifestCapability, setDeleteAppManifestCapability] = useState<{
+    scope: string;
+    status: DeleteAppManifestCapabilityStatus;
+  } | null>(null);
   const [accounts, setAccounts] = useState<SteamAccount[]>([]);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountOverride, setAccountOverride] = useState('');
@@ -98,6 +114,8 @@ export function GameDeploymentDialog({
   const [pollError, setPollError] = useState<string | null>(null);
   const [copyNote, setCopyNote] = useState('');
   const requestRef = useRef<{ id: string; fingerprint: string } | null>(null);
+  /** 回执不明时冻结本次原始载荷与所属实例/节点；删除清单路径只读核对，不重新提交 */
+  const frozenSubmissionRef = useRef<FrozenSubmission | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const successNotifiedRef = useRef('');
@@ -126,19 +144,37 @@ export function GameDeploymentDialog({
   const progressIndeterminate = operationProgressIndeterminate(operation ?? undefined, percent);
   const operationId = operation?.operationId ?? '';
   const targetRef = useRef('');
+  const targetKey = `${instance.id}\n${instance.nodeId}`;
+  const formLocked = submitting || uncertain;
+  const deleteAppManifestScope = `${instance.id}\n${instance.nodeId}\n${branchRuntime ?? ''}`;
+  const deleteAppManifestStatus =
+    deleteAppManifestCapability?.scope === deleteAppManifestScope
+      ? deleteAppManifestCapability.status
+      : 'checking';
+  const manifestSupported = deleteAppManifestStatus === 'supported';
+  const frozenSubmission = frozenSubmissionRef.current;
+  const deleteManifestLookupOnly =
+    uncertain &&
+    frozenSubmission !== null &&
+    frozenSubmission.instanceId === instance.id &&
+    frozenSubmission.nodeId === instance.nodeId &&
+    frozenSubmission.payload.deleteAppManifest === true;
+  const deleteAppManifestChecked = deleteAppManifest && (manifestSupported || deleteManifestLookupOnly);
 
   useEffect(() => {
     if (!visible) {
       return;
     }
-    // 同一实例重开：保留原操作继续查询，避免在节点任务未结束时再起一次
-    if (targetRef.current === instance.id) {
+    // 同一实例与绑定节点重开：保留原操作继续查询，避免在节点任务未结束时再起一次
+    if (targetRef.current === targetKey) {
       setCopyNote('');
       return;
     }
-    targetRef.current = instance.id;
+    targetRef.current = targetKey;
     setAction('update');
     setConfirmed(false);
+    setDeleteAppManifest(false);
+    setDeleteAppManifestCapability(null);
     setOperation(null);
     setFailure(null);
     setUncertain(false);
@@ -152,16 +188,24 @@ export function GameDeploymentDialog({
     setBranchesLoading(false);
     branchDirtyRef.current = false;
     requestRef.current = null;
+    frozenSubmissionRef.current = null;
     successNotifiedRef.current = '';
-  }, [visible, instance.id]);
+  }, [visible, targetKey]);
 
-  // 检测节点分支能力；旧节点不阻塞原有更新/校验/重装流程
+  // 同一预检请求同时检测节点分支与删除清单能力；旧节点或读取失败不阻塞既有维护流程
   useEffect(() => {
     setBranchUnavailableReason('');
-    if (!visible || !branchQueryReady) {
+    if (!visible) {
       setSupportsBetaBranch(false);
       setSupportsBranchLookup(false);
+      setDeleteAppManifestCapability(null);
       return;
+    }
+    const scope = `${instance.id}\n${instance.nodeId}\n${branchRuntime ?? ''}`;
+    setDeleteAppManifestCapability({ scope, status: 'checking' });
+    if (!branchQueryReady) {
+      setSupportsBetaBranch(false);
+      setSupportsBranchLookup(false);
     }
     let cancelled = false;
     gameDeploymentsApi
@@ -170,25 +214,44 @@ export function GameDeploymentDialog({
         if (cancelled) {
           return;
         }
-        const canBranch = catalog.supportsBetaBranch === true;
+        // 只采用当前实例绑定节点的回执，迟到的其它节点能力一律丢弃
+        if (catalog.nodeId !== instance.nodeId) {
+          setSupportsBetaBranch(false);
+          setSupportsBranchLookup(false);
+          setDeleteAppManifestCapability({ scope, status: 'error' });
+          return;
+        }
+        const canBranch = branchQueryReady && catalog.supportsBetaBranch === true;
         const canLookup = canBranch && catalog.supportsBranchLookup === true;
         setSupportsBetaBranch(canBranch);
         setBranchUnavailableReason((catalog.branchUnavailableReason ?? '').trim());
         setSupportsBranchLookup(canLookup);
-        if (!canLookup) {
+        if (branchQueryReady && !canLookup) {
           setBranchMode('manual');
         }
+        setDeleteAppManifestCapability({
+          scope,
+          status: catalogSupportsDeleteAppManifest(catalog) ? 'supported' : 'unsupported',
+        });
       })
       .catch(() => {
         if (!cancelled) {
           setSupportsBetaBranch(false);
           setSupportsBranchLookup(false);
+          setDeleteAppManifestCapability({ scope, status: 'error' });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, instance.nodeId, branchQueryReady, branchRuntime]);
+  }, [visible, instance.id, instance.nodeId, branchQueryReady, branchRuntime]);
+
+  // 未确认支持或预检失败时不保留勾选；仅当前实例/节点的删除清单待核查请求保留锁定显示
+  useEffect(() => {
+    if (!submitting && !deleteManifestLookupOnly && !manifestSupported) {
+      setDeleteAppManifest(false);
+    }
+  }, [manifestSupported, submitting, deleteManifestLookupOnly]);
 
   const loadBranches = useCallback(
     (refresh: boolean) => {
@@ -338,36 +401,110 @@ export function GameDeploymentDialog({
     setCopyNote(await copyWithNotice(operationId, '操作编号', null));
   }, [operationId]);
 
+  /** 删除清单的未知回执只按原请求号只读核对；无回执或失败保持待核查，绝不重新提交或换号 */
+  const lookupOriginalOperation = async () => {
+    if (!deleteManifestLookupOnly || submitting) {
+      return;
+    }
+    const frozen = frozenSubmissionRef.current;
+    const requestId = requestRef.current?.id ?? '';
+    if (
+      frozen === null ||
+      requestId === '' ||
+      frozen.instanceId !== instance.id ||
+      frozen.nodeId !== instance.nodeId ||
+      frozen.payload.requestId !== requestId
+    ) {
+      setFailure('原请求号不可用，无法核对原操作；请刷新实例详情与「异步任务」核对，不会重新提交。');
+      return;
+    }
+    setSubmitting(true);
+    setFailure(null);
+    try {
+      const next = await gameDeploymentsApi.operation(requestId);
+      if (!visibleRef.current) {
+        return;
+      }
+      const actionMatches =
+        next.action === frozen.payload.action ||
+        (frozen.payload.action === 'update' && next.action === 'validate');
+      if (
+        next.operationId !== requestId ||
+        !actionMatches ||
+        next.nodeId !== instance.nodeId
+      ) {
+        setFailure(
+          `核对原操作失败：返回的回执与原请求不一致。未重新提交，请求号 ${requestId} 保持不变；请刷新实例详情与「异步任务」核对。`,
+        );
+        return;
+      }
+      frozenSubmissionRef.current = null;
+      setUncertain(false);
+      setPollError(null);
+      setCopyNote('');
+      setOperation(next);
+    } catch (error: unknown) {
+      if (!visibleRef.current) {
+        return;
+      }
+      const notFound = error instanceof ApiError && error.status === 404;
+      setFailure(
+        notFound
+          ? `尚未查到原请求的回执：${messageOf(error)}。操作可能尚未入库或已经受理；未重新提交，请求号 ${requestId} 保持不变。请稍后再次「核对原操作」或刷新「异步任务」。`
+          : `核对原操作失败：${messageOf(error)}。未重新提交，请求号 ${requestId} 保持不变；请稍后再次核对或刷新「异步任务」。`,
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const submit = async () => {
     if (submitting || (operation !== null && !phaseMeta.stopPolling)) {
       return;
     }
-    const confirmError = maintenanceConfirmError(action, confirmed);
-    if (confirmError !== undefined) {
-      setFailure(confirmError);
+    if (deleteManifestLookupOnly) {
       return;
     }
-    const branchError = supportsBetaBranch ? validateSteamBranch(selectedBranch) : undefined;
-    if (branchError !== undefined) {
-      setFailure(branchError);
-      return;
+    let payload: SteamMaintenanceInput;
+    if (uncertain) {
+      const frozen = frozenSubmissionRef.current;
+      if (
+        frozen === null ||
+        frozen.instanceId !== instance.id ||
+        frozen.nodeId !== instance.nodeId ||
+        requestRef.current === null
+      ) {
+        setFailure('原提交内容不可用，无法按原请求核对重试；请刷新实例详情与「异步任务」核对状态。');
+        return;
+      }
+      // 未知回执只允许按原请求号、原载荷人工重试；不因节点能力重读或界面锁定而改写原提交
+      payload = frozen.payload;
+    } else {
+      const confirmError = maintenanceConfirmError(action, confirmed);
+      if (confirmError !== undefined) {
+        setFailure(confirmError);
+        return;
+      }
+      const branchError = supportsBetaBranch ? validateSteamBranch(selectedBranch) : undefined;
+      if (branchError !== undefined) {
+        setFailure(branchError);
+        return;
+      }
+      const draft = buildMaintenanceInput({
+        requestId: '',
+        action,
+        confirmReinstall: action === 'reinstall',
+        steamAccountId: accountOverride,
+        branch: supportsBetaBranch ? selectedBranch.trim() : '',
+        deleteAppManifest,
+        supportsDeleteAppManifest: manifestSupported,
+      });
+      const fingerprint = maintenanceFingerprint(draft);
+      if (requestRef.current === null || requestRef.current.fingerprint !== fingerprint) {
+        requestRef.current = { id: createRequestId(), fingerprint };
+      }
+      payload = { ...draft, requestId: requestRef.current.id };
     }
-    const payload: SteamMaintenanceInput = { requestId: '', action };
-    if (action === 'reinstall') {
-      payload.confirmReinstall = true;
-    }
-    if (accountOverride.trim() !== '') {
-      payload.steamAccountId = accountOverride.trim();
-    }
-    const trimmedBranch = supportsBetaBranch ? selectedBranch.trim() : '';
-    if (trimmedBranch !== '') {
-      payload.branch = trimmedBranch;
-    }
-    const fingerprint = maintenanceFingerprint(payload);
-    if (requestRef.current === null || requestRef.current.fingerprint !== fingerprint) {
-      requestRef.current = { id: createRequestId(), fingerprint };
-    }
-    payload.requestId = requestRef.current.id;
 
     setSubmitting(true);
     setFailure(null);
@@ -379,15 +516,18 @@ export function GameDeploymentDialog({
       if (!visibleRef.current) {
         return;
       }
+      frozenSubmissionRef.current = null;
       setOperation(accepted);
     } catch (error: unknown) {
       if (!visibleRef.current) {
         return;
       }
       if (error instanceof ApiError && isUncertainSubmitStatus(error.status)) {
+        frozenSubmissionRef.current = { instanceId: instance.id, nodeId: instance.nodeId, payload };
         setUncertain(true);
         onRefresh();
       } else {
+        frozenSubmissionRef.current = null;
         setFailure(`提交${meta.label}失败：${messageOf(error)}`);
       }
     } finally {
@@ -417,6 +557,9 @@ export function GameDeploymentDialog({
     : undefined;
   const willAutoValidate =
     supportsBetaBranch && branchSwitchTriggersValidate(action, instance.steamBranch, selectedBranch);
+  const primaryActionDisabled = deleteManifestLookupOnly
+    ? submitting
+    : busy || blockers.length > 0 || branchIssue !== undefined;
 
   return (
     <Modal
@@ -445,10 +588,10 @@ export function GameDeploymentDialog({
             type={meta.danger ? 'danger' : 'primary'}
             theme="solid"
             loading={submitting}
-            disabled={busy || blockers.length > 0 || branchIssue !== undefined}
-            onClick={() => void submit()}
+            disabled={primaryActionDisabled}
+            onClick={() => void (deleteManifestLookupOnly ? lookupOriginalOperation() : submit())}
           >
-            {meta.label}
+            {deleteManifestLookupOnly ? '核对原操作' : meta.label}
           </Button>
         </div>
       }
@@ -509,11 +652,19 @@ export function GameDeploymentDialog({
           type="danger"
           title="提交回执未确认"
           description={
-            <div>
-              网络中断或后端未确认，操作可能已经受理。面板没有自动重发；请求号{' '}
-              <span className={styles.mono}>{requestRef.current?.id ?? '未生成'}</span>{' '}
-              在输入不变时会继续沿用。请刷新实例详情与「异步任务」核对实际状态，再决定是否用同一请求号重试。
-            </div>
+            deleteManifestLookupOnly ? (
+              <div>
+                网络中断或后端未确认，操作可能已经受理。删除 Steam 游戏文件清单不会自动重试或重新提交；请求号{' '}
+                <span className={styles.mono}>{requestRef.current?.id ?? '未生成'}</span>{' '}
+                与原提交内容保持锁定。请点击「核对原操作」或刷新实例详情与「异步任务」核对实际状态；未查到回执时仍保持待核查，不会换号重发。
+              </div>
+            ) : (
+              <div>
+                网络中断或后端未确认，操作可能已经受理。面板没有自动重发；请求号{' '}
+                <span className={styles.mono}>{requestRef.current?.id ?? '未生成'}</span>{' '}
+                与原提交内容已锁定并继续沿用。请刷新实例详情与「异步任务」核对实际状态，再决定是否用同一请求号重试。
+              </div>
+            )
           }
         />
       ) : null}
@@ -527,12 +678,13 @@ export function GameDeploymentDialog({
               direction="vertical"
               value={action}
               aria-label="选择 Steam 维护操作"
-              disabled={submitting}
+              disabled={formLocked}
               onChange={(event) => {
                 const value = String(event.target.value ?? '');
                 if (value === 'update' || value === 'validate' || value === 'reinstall') {
                   setAction(value);
                   setConfirmed(false);
+                  setDeleteAppManifest(false);
                   setFailure(null);
                 }
               }}
@@ -552,6 +704,38 @@ export function GameDeploymentDialog({
               })}
             </RadioGroup>
           </div>
+
+          {deleteAppManifestActionSupported(action) ? (
+            <div className={styles.field}>
+              <Checkbox
+                checked={deleteAppManifestChecked}
+                disabled={formLocked || !manifestSupported}
+                aria-describedby="steam-maintenance-delete-manifest-hint"
+                onChange={(event) => {
+                  if (formLocked || !manifestSupported) {
+                    return;
+                  }
+                  setDeleteAppManifest(Boolean(event.target.checked));
+                  setFailure(null);
+                }}
+              >
+                删除 Steam 游戏文件清单
+              </Checkbox>
+              <p id="steam-maintenance-delete-manifest-hint" className={styles.fieldHint} role="status">
+                {deleteManifestLookupOnly
+                  ? '回执未确认，本选项已随原请求锁定；不会重新提交。'
+                  : uncertain
+                    ? '回执未确认，本选项已随原请求锁定。'
+                  : deleteAppManifestStatus === 'supported'
+                    ? '只移出当前游戏的旧 Steam 安装清单，并在原目录保留备份；不会删除游戏文件、存档或配置。Steam 可能因此重新校验或下载较多文件。'
+                    : deleteAppManifestStatus === 'checking'
+                      ? '正在核对当前节点是否支持此选项；普通更新和校验不受影响。'
+                      : deleteAppManifestStatus === 'unsupported'
+                        ? '当前节点不支持此选项，请升级节点后重试；不勾选仍可正常更新或校验。'
+                        : '未能确认当前节点是否支持此选项，请稍后重新打开弹窗或升级节点；不勾选仍可正常更新或校验。'}
+              </p>
+            </div>
+          ) : null}
 
           {supportsBetaBranch ? (
             <div className={styles.field}>
@@ -577,7 +761,7 @@ export function GameDeploymentDialog({
                     size="small"
                     icon={<IconRefresh />}
                     loading={branchesLoading}
-                    disabled={submitting || branchesLoading}
+                    disabled={formLocked || branchesLoading}
                     onClick={() => loadBranches(true)}
                   >
                     刷新分支
@@ -591,7 +775,7 @@ export function GameDeploymentDialog({
                   buttonSize="small"
                   value={branchMode}
                   aria-label="选择维护目标分支输入方式"
-                  disabled={submitting}
+                  disabled={formLocked}
                   onChange={(event) => {
                     const next = String(event.target.value) === 'manual' ? 'manual' : 'select';
                     branchDirtyRef.current = true;
@@ -615,7 +799,7 @@ export function GameDeploymentDialog({
                 <Select
                   id="steam-maintenance-branch"
                   value={selectedBranch}
-                  disabled={submitting}
+                  disabled={formLocked}
                   filter
                   style={{ width: '100%' }}
                   optionList={maintenanceBranchOptions}
@@ -628,7 +812,7 @@ export function GameDeploymentDialog({
                 <Input
                   id="steam-maintenance-branch"
                   value={selectedBranch}
-                  disabled={submitting}
+                  disabled={formLocked}
                   autoComplete="off"
                   spellCheck={false}
                   maxLength={64}
@@ -684,6 +868,7 @@ export function GameDeploymentDialog({
             <Select
               id="steam-maintenance-account"
               value={accountOverride}
+              disabled={formLocked}
               showClear
               placeholder={
                 (instance.steamAccountId ?? '').trim() === ''
@@ -717,6 +902,7 @@ export function GameDeploymentDialog({
               />
               <Checkbox
                 checked={confirmed}
+                disabled={formLocked}
                 onChange={(event) => setConfirmed(Boolean(event.target.checked))}
               >
                 我已核对节点、游戏、实例和部署目录，确认清空该目录并重装
@@ -837,6 +1023,8 @@ export function GameDeploymentDialog({
                   onClick={() => {
                     // 终态失败后再次提交属于新的业务尝试，必须换新请求号
                     requestRef.current = null;
+                    frozenSubmissionRef.current = null;
+                    setDeleteAppManifest(false);
                     setOperation(null);
                     setFailure(null);
                     setUncertain(false);

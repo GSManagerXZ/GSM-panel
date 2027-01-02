@@ -336,6 +336,10 @@ func steamFailure(action, message string) string {
 		return "Docker 插件未确认目标目录可用。请核查插件、容器状态和挂载占用后重试"
 	case strings.HasPrefix(message, "[STEAM_LAYOUT_MISMATCH]"):
 		return "部署目录布局与原实例不符，未清理或写入文件；请核对面板和节点插件版本，不要手动移动目录"
+	case strings.HasPrefix(message, "[STEAM_APP_MANIFEST_BRANCH_REQUIRED]"):
+		return "无法确认旧 Steam 游戏文件清单的分支，未移出清单或启动下载；请明确选择原分支或默认分支后重新提交"
+	case strings.HasPrefix(message, "[STEAM_APP_MANIFEST_MOVE_FAILED]"):
+		return "节点未能安全移出旧 Steam 游戏文件清单，未开始下载；请检查清单所在目录的访问权限和备份状态，再按原任务核对"
 	case strings.HasPrefix(message, "[STEAM_BRANCH_MISMATCH]"):
 		return "目标 Steam 分支未生效（所选分支不存在或当前账号无权访问）"
 	case strings.HasPrefix(message, "[STEAM_MISSING_CONFIGURATION]"):
@@ -438,13 +442,16 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 				// 模板部署没有实例身份；审计以原操作、节点和模板对象核对结果。
 				code, label, target = "deployAsInstanceTemplate", "部署为实例模板", strings.Join([]string{op.NodeID, op.Template.ID, op.OperationID}, "/")
 			}
+			if op.DeleteAppManifest {
+				label += "（选中删除 Steam 游戏文件清单）"
+			}
 			outcome := "failure"
 			if op.Phase == "succeeded" {
 				outcome = "success"
 			} else if op.Phase == "cancelled" {
 				outcome = "cancelled"
 			}
-			s.record(persist, Actor{User: op.User, IP: op.IP, ViaMCP: op.Minecraft != nil && op.Minecraft.ViaMCP}, code, label+"："+strings.TrimSpace(op.NodeName+" "+op.GameName+" "+op.Name), target, outcome)
+			s.record(persist, Actor{User: op.User, IP: op.IP, ViaMCP: op.ViaMCP || op.Minecraft != nil && op.Minecraft.ViaMCP}, code, label+"："+strings.TrimSpace(op.NodeName+" "+op.GameName+" "+op.Name), target, outcome)
 			s.changed()
 		}
 	}

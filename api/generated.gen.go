@@ -8940,6 +8940,9 @@ type SteamDeploymentCatalog struct {
 	// SupportsBranchLookup 目标节点插件及运行环境是否支持自动查询游戏公开分支列表。
 	SupportsBranchLookup *bool `json:"supportsBranchLookup,omitempty"`
 
+	// SupportsDeleteAppManifest 仅为 true 时可在该节点的 Steam 实例更新或校验中请求移出旧安装清单；省略表示未确认支持。
+	SupportsDeleteAppManifest *bool `json:"supportsDeleteAppManifest,omitempty"`
+
 	// Warnings 不阻挡下一步的环境提醒。
 	Warnings *[]struct {
 		Code    string `json:"code"`
@@ -9041,6 +9044,9 @@ type SteamMaintenanceInput struct {
 
 	// ConfirmReinstall 只有重装传 true，确认删除原目录全部内容。
 	ConfirmReinstall *bool `json:"confirmReinstall,omitempty"`
+
+	// DeleteAppManifest 默认 false。仅 update/validate 且用户明确要求时传 true；先确认 getSteamDeploymentCatalog 返回 supportsDeleteAppManifest: true。节点只移出本 AppID 的 Steam 安装清单并在同目录保留备份，不清空实例；Steam 可能重新校验或下载较多文件。
+	DeleteAppManifest *bool `json:"deleteAppManifest,omitempty"`
 
 	// RequestId 调用方生成的操作 UUID；相同载荷幂等，断线后按此编号查询。
 	RequestId string `json:"requestId"`

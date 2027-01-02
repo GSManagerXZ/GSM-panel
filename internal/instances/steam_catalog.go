@@ -41,6 +41,7 @@ type SteamCatalog struct {
 	SupportsBetaBranch         bool                `json:"supportsBetaBranch"`
 	BranchUnavailableReason    string              `json:"branchUnavailableReason,omitempty"`
 	SupportsBranchLookup       bool                `json:"supportsBranchLookup"`
+	SupportsDeleteAppManifest  bool                `json:"supportsDeleteAppManifest,omitempty"`
 	CatalogSHA256              string              `json:"catalogSha256,omitempty"`
 	Blockers                   []map[string]string `json:"blockers"`
 	Warnings                   []map[string]string `json:"warnings,omitempty"`
@@ -254,6 +255,7 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node, runtime s
 	c.SupportsBetaBranch = c.caps.SteamBranch && (c.native() || env["betaBranch"] == true)
 	c.rootLayout = !c.native() && env["rootLayout"] == true
 	c.templateUpdate = env["templateUpdate"] == true
+	c.SupportsDeleteAppManifest = env["deleteAppManifest"] == true
 	c.SupportsBranchLookup = c.caps.SteamBranchesQuery && (c.native() || env["inspectAppInfo"] == true)
 	if !c.SupportsBetaBranch {
 		if !c.caps.SteamBranch {

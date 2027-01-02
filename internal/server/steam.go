@@ -164,7 +164,12 @@ func (s *Server) MaintainSteamGame(c *gin.Context, id string) {
 		writeError(c, 400, "请选择更新、校验完整性或重装")
 		return
 	}
-	s.startSteam(c, a, instances.SteamRequest{RequestID: in.RequestId, Action: string(in.Action), InstanceID: id, AccountID: steamAccountID(in.SteamAccountId), Branch: steamOptionalString(in.Branch), ConfirmReinstall: in.ConfirmReinstall != nil && *in.ConfirmReinstall})
+	s.startSteam(c, a, instances.SteamRequest{
+		RequestID: in.RequestId, Action: string(in.Action), InstanceID: id,
+		AccountID: steamAccountID(in.SteamAccountId), Branch: steamOptionalString(in.Branch),
+		ConfirmReinstall:  in.ConfirmReinstall != nil && *in.ConfirmReinstall,
+		DeleteAppManifest: in.DeleteAppManifest != nil && *in.DeleteAppManifest,
+	})
 }
 func (s *Server) GetSteamDeploymentOperation(c *gin.Context, id string) {
 	if a, ok := s.instanceActor(c, true, false); ok {
