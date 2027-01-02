@@ -149,17 +149,22 @@ func (s *Store) SetPortPool(ctx context.Context, node string, in ports.Pool) (ol
 			}
 		}
 		in.Version++
-		data, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO panel_node_port_pools(node_id,data) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET data=excluded.data`, node, data); err != nil {
+		if err := writePortPool(ctx, tx, node, in); err != nil {
 			return err
 		}
 		result = in
 		return nil
 	})
 	return old, result, name, err
+}
+
+func writePortPool(ctx context.Context, tx paneldb.Tx, node string, pool ports.Pool) error {
+	data, err := json.Marshal(pool)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO panel_node_port_pools(node_id,data) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET data=excluded.data`, node, data)
+	return err
 }
 
 // Docker 旧配置只保存端口、协议和实例身份；外部变化不能当作已确认的面板释放。

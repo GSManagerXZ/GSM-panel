@@ -32,6 +32,7 @@ import (
 type cloneCapsNode struct {
 	pb.NodeServiceClient
 	docker bool
+	cross  bool
 }
 
 func (n cloneCapsNode) ListCapabilities(context.Context, *emptypb.Empty, ...grpc.CallOption) (*pb.CapabilityList, error) {
@@ -54,6 +55,11 @@ func (n cloneCapsNode) ListCapabilities(context.Context, *emptypb.Empty, ...grpc
 			{Name: "file.instanceSaveCapabilities"}, {Name: instancewire.SaveAction}, {Name: instancewire.SaveAction + ".task", Asynchronous: true},
 			{Name: instancewire.CloneDirectorySubmit}, {Name: instancewire.CloneDirectoryTask, Asynchronous: true},
 		}},
+	}
+	if n.cross {
+		plugins[1].Actions = append(plugins[1].Actions, &pb.Action{Name: instancewire.CloneDirectoryProbe},
+			&pb.Action{Name: instancewire.CloneExportSubmit}, &pb.Action{Name: instancewire.CloneExportTask, Asynchronous: true},
+			&pb.Action{Name: instancewire.CloneImportSubmit}, &pb.Action{Name: instancewire.CloneImportTask, Asynchronous: true})
 	}
 	if n.docker {
 		dockerSchema, err := structpb.NewStruct(map[string]any{"properties": map[string]any{
@@ -2073,7 +2079,7 @@ func TestCloneRejectsArchivedGamePreset(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 规划仍可用时先取得派发意图；随后归档预设。
-	op, err := f.s.planClone(ctx, f.admin, f.source, CloneInput{RequestID: operationID(), Name: "预设克隆", WorkDir: cloneTargetDir}, "digest-preset")
+	op, caps, err := f.s.planClone(ctx, f.admin, f.source, CloneInput{RequestID: operationID(), Name: "预设克隆", WorkDir: cloneTargetDir}, "digest-preset", f.source.NodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2085,7 +2091,7 @@ func TestCloneRejectsArchivedGamePreset(t *testing.T) {
 		t.Fatal("已归档预设必须在受理前拒绝克隆", err)
 	}
 	// 规划与受理之间归档：预留事务内的活动预设复核同样拦截。
-	if _, err := f.s.acceptClone(ctx, f.admin, &op); !errors.Is(err, store.ErrGamePresetConflict) {
+	if _, err := f.s.acceptClone(ctx, f.admin, &op, caps); !errors.Is(err, store.ErrGamePresetConflict) {
 		t.Fatal("受理事务必须复核预设仍活动", err)
 	}
 	if ops, err := f.s.operations(ctx, f.source.ID, true); err != nil || len(ops) != 0 {

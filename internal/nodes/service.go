@@ -13,6 +13,7 @@ import (
 
 	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	pb "github.com/GSManagerXZ/GSM-panel/internal/agentclient/proto"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -46,6 +47,7 @@ type Input struct {
 	Endpoint          string  `json:"endpoint"`
 	Token             *string `json:"token"`
 	Fingerprint       *string `json:"fingerprint"`
+	DisplayHost       *string `json:"displayHost"`
 	SteamCMDDirectory *string `json:"steamcmdDirectory"`
 }
 
@@ -116,6 +118,13 @@ func checked(n store.Node, in Input) (store.Node, error) {
 	}
 	if in.Fingerprint != nil {
 		n.Fingerprint = strings.ToLower(strings.TrimSpace(*in.Fingerprint))
+	}
+	if in.DisplayHost != nil {
+		host, err := ports.NormalizeHost(*in.DisplayHost)
+		if err != nil {
+			return n, errors.Join(ErrInvalid, err)
+		}
+		n.DisplayHost = host
 	}
 	if len(n.Endpoint) > 2048 || len(n.Token) > 8192 {
 		return n, ErrInvalid
@@ -246,7 +255,7 @@ func (s *Service) Update(ctx context.Context, id string, in Input, authorize fun
 			err = authorize()
 		}
 		if err == nil {
-			err = s.db.UpdateNode(ctx, next)
+			err = s.db.UpdateNodeAccess(ctx, next, in.DisplayHost != nil)
 		}
 		if err != nil {
 			_ = client.Close()
@@ -267,7 +276,7 @@ func (s *Service) Update(ctx context.Context, id string, in Input, authorize fun
 		if err := authorize(); err != nil {
 			return View{}, err
 		}
-		if err := s.db.UpdateNode(ctx, next); err != nil {
+		if err := s.db.UpdateNodeAccess(ctx, next, in.DisplayHost != nil); err != nil {
 			return View{}, err
 		}
 	}

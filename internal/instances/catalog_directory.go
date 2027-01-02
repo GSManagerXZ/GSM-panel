@@ -351,6 +351,22 @@ func resolveCatalogDirectory(ctx context.Context, wire Gateway, actor Actor, nod
 }
 
 func (s *Service) catalogDirectoryGuards(ctx context.Context, r Record, os string, refs []Directory) error {
+	if len(refs) != 0 {
+		ops, err := s.operations(ctx, "", true)
+		if err != nil {
+			return err
+		}
+		for _, op := range ops {
+			if op.Action != "clone" || op.ClonePlan == nil || op.CatalogRecord == nil || op.CatalogRecord.NodeID != r.NodeID || op.ClonedInstanceID == r.ID {
+				continue
+			}
+			for _, d := range refs {
+				if catalogOverlap(os, d.Path, op.ClonePlan.TargetHost) {
+					return catalogInvalid("工作目录或挂载与在途克隆目标重叠；请先核对原克隆操作")
+				}
+			}
+		}
+	}
 	for _, d := range refs {
 		busy, err := s.db.SteamDirectoryBusy(ctx, r.NodeID, catalogPathKey(os, d.Path), "")
 		if err != nil {

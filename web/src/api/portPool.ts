@@ -40,7 +40,11 @@ export interface NodePortPoolInput {
   version: number;
   tcp: PortRange[];
   udp: PortRange[];
-  displayHost: string;
+  /**
+   * 旧字段兼容：旧后端仍接受原字段；Web 已把对外显示地址移到节点接入信息，
+   * 保存端口池时省略该字段，避免覆盖节点接入信息中保存的值。
+   */
+  displayHost?: string;
 }
 
 /** 已知状态：available / reserved / assigned / needsReview；未识别值原样展示 */

@@ -18,6 +18,8 @@ export interface NodeRecord {
   id: string;
   name: string;
   endpoint: string;
+  /** 对外显示地址：只接受主机名或 IP；空串或省略表示使用接入地址的主机 */
+  displayHost?: string;
   /** 证书指纹；缺省表示校验系统信任 */
   fingerprint?: string;
   status: string;
@@ -45,14 +47,20 @@ export interface NodeCreatePayload {
   endpoint: string;
   token: string;
   fingerprint?: string;
+  /** 对外显示地址（可选）：只填主机名或 IP */
+  displayHost?: string;
 }
 
-/** 编辑时 token 缺省保留、fingerprint 缺省保留，空串表示删除指纹 */
+/**
+ * 编辑时 token 缺省保留、fingerprint 缺省保留，空串表示删除指纹；
+ * displayHost 省略表示保留，空串表示清除，非空表示设置新的对外显示地址。
+ */
 export interface NodeUpdatePayload {
   name: string;
   endpoint: string;
   token?: string;
   fingerprint?: string;
+  displayHost?: string;
 }
 
 export interface NodeConnectionPayload {

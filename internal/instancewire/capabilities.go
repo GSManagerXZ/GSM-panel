@@ -25,6 +25,11 @@ const (
 	// 是宿主持久异步任务，支持协作取消与标准 TaskProgress。
 	CloneDirectorySubmit = "file.cloneDirectory.submit"
 	CloneDirectoryTask   = "file.cloneDirectory"
+	CloneDirectoryProbe  = "file.cloneDirectory.probe"
+	CloneExportSubmit    = "file.cloneDirectory.export.submit"
+	CloneExportTask      = "file.cloneDirectory.export"
+	CloneImportSubmit    = "file.cloneDirectory.import.submit"
+	CloneImportTask      = "file.cloneDirectory.import"
 )
 
 type ModeCaps struct {

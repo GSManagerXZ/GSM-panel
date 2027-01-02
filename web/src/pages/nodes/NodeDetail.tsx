@@ -400,6 +400,15 @@ export function NodeDetail({
                 </span>
               ),
             },
+            {
+              key: '对外显示地址',
+              value:
+                node.displayHost === undefined || node.displayHost.trim() === '' ? (
+                  <span>未配置（使用接入地址的主机）</span>
+                ) : (
+                  <span className={`${styles.mono} ${styles.wrapAny}`}>{node.displayHost}</span>
+                ),
+            },
             { key: 'Agent 版本', value: <span className={styles.mono}>{node.agentVersion ?? '未读取'}</span> },
             { key: 'API 版本', value: apiVersionText(node.apiMajor, node.apiMinor) },
             { key: '系统 / 架构', value: locationText(node) },

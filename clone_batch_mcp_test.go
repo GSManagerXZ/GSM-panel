@@ -399,22 +399,38 @@ func TestCloneBatchMCPContract(t *testing.T) {
 	// readMCPGuide 必须索引克隆与批量删除流程。
 	guide := s.admin("readMCPGuide", map[string]any{})
 	text := fmt.Sprint(guide)
-	if !strings.Contains(text, "cloneInstance") || !strings.Contains(text, "previewInstanceDeletionBatch") || !strings.Contains(text, "deleteInstanceBatch") {
+	if !strings.Contains(text, "checkInstanceCloneConnectivity") || !strings.Contains(text, "cloneInstance") || !strings.Contains(text, "previewInstanceDeletionBatch") || !strings.Contains(text, "deleteInstanceBatch") {
 		t.Fatal("使用指南缺少克隆或批量删除工具索引")
 	}
 
 	// 普通用户 API Key 一律 403（带齐合法参数，命中实例服务的超管校验）。
 	ordinaryArgs := map[string]map[string]any{
-		"cloneInstance":                {"pathParams": map[string]any{"id": cloneBatchSourceID}, "body": map[string]any{"requestId": "0f0f2c3a-0000-4000-8000-000000000009", "name": "x", "workDir": cloneBatchTarget}},
-		"cancelInstanceOperation":      {"pathParams": map[string]any{"op": "0f0f2c3a-0000-4000-8000-00000000000a"}},
-		"previewInstanceDeletionBatch": {"body": map[string]any{"instanceIds": []string{cloneBatchSourceID}, "thorough": false}},
-		"deleteInstanceBatch":          {"body": map[string]any{"requestId": "0f0f2c3a-0000-4000-8000-00000000000b", "token": "x"}},
-		"getInstanceDeleteBatch":       {"pathParams": map[string]any{"requestId": "0f0f2c3a-0000-4000-8000-00000000000c"}},
+		"checkInstanceCloneConnectivity": {"pathParams": map[string]any{"id": cloneBatchSourceID}, "body": map[string]any{"nodeId": "mcp-node"}},
+		"cloneInstance":                  {"pathParams": map[string]any{"id": cloneBatchSourceID}, "body": map[string]any{"requestId": "0f0f2c3a-0000-4000-8000-000000000009", "name": "x", "workDir": cloneBatchTarget}},
+		"cancelInstanceOperation":        {"pathParams": map[string]any{"op": "0f0f2c3a-0000-4000-8000-00000000000a"}},
+		"previewInstanceDeletionBatch":   {"body": map[string]any{"instanceIds": []string{cloneBatchSourceID}, "thorough": false}},
+		"deleteInstanceBatch":            {"body": map[string]any{"requestId": "0f0f2c3a-0000-4000-8000-00000000000b", "token": "x"}},
+		"getInstanceDeleteBatch":         {"pathParams": map[string]any{"requestId": "0f0f2c3a-0000-4000-8000-00000000000c"}},
 	}
 	for tool, arguments := range ordinaryArgs {
 		status, out := s.invoke("ordinary", tool, arguments)
 		if status != http.StatusOK || mcpHTTPStatus(t, out) != http.StatusForbidden {
 			t.Fatalf("%s 普通用户应 403：%d %v", tool, status, out)
+		}
+	}
+	for _, tc := range []struct {
+		node string
+		want int
+	}{{"mcp-node", http.StatusOK}, {"not-registered", http.StatusNotFound}} {
+		checked := s.admin("checkInstanceCloneConnectivity", map[string]any{"pathParams": map[string]any{"id": cloneBatchSourceID}, "body": map[string]any{"nodeId": tc.node}})
+		if mcpHTTPStatus(t, checked) != tc.want {
+			t.Fatalf("克隆预检应返回预期状态：%+v", checked)
+		}
+		if tc.want == http.StatusOK {
+			body := mcpBody(t, checked)
+			if body["reachable"] != true || body["sourceNodeId"] != "mcp-node" || body["targetNodeId"] != tc.node {
+				t.Fatalf("连通性回执应返回源节点和目标节点编号，而不是源实例编号：%+v", body)
+			}
 		}
 	}
 

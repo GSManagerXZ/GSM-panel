@@ -1926,6 +1926,63 @@ button.powerIconBtn:global(.semi-button):disabled {
   background-color: var(--semi-color-bg-1);
 }
 
+/* 克隆实例：两段式弹窗（多节点先选目标并预检，再填写与创建一致的配置） */
+
+.cloneWizard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.cloneSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.cloneSection:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+
+.cloneSectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+
+.cloneSectionTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.cloneSectionHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.cloneNotes {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.65;
+}
+
 /* 远端目录浏览弹窗 */
 
 .dirMeta {

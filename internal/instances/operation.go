@@ -107,7 +107,7 @@ func (s *Service) writeOperation(ctx context.Context, op *operationRecord, inser
 	if err != nil {
 		return err
 	}
-	if err := s.db.WriteInstanceOperation(ctx, op.ID, op.NodeID, op.InstanceID, op.Status, b, insert); err != nil {
+	if err := s.db.WriteInstanceOperation(ctx, op.ID, op.storageNode(), op.InstanceID, op.Status, b, insert); err != nil {
 		return err
 	}
 	if op.ScheduleRunID == "" {
@@ -236,7 +236,7 @@ func (op operationRecord) cloneCanCancel() bool {
 		return false
 	}
 	i := nextStep(op)
-	if i != cloneStepCopy || op.Steps[i].TaskID == "" {
+	if i < 0 || !cloneFileStep(op.Steps[i].Action) || op.Steps[i].TaskID == "" {
 		return false
 	}
 	return op.Steps[i].Status == opRunning || op.Steps[i].Status == opReview
@@ -303,6 +303,9 @@ func deletionAuditLabel(op *operationRecord, label string) string {
 // cloneAuditLabel 在操作与收尾审计中固定给出源实例、目标目录与新实例编号。
 func cloneAuditLabel(op *operationRecord) string {
 	label := "克隆实例（手动）"
+	if op.CatalogRecord != nil && op.CatalogRecord.NodeID != op.NodeID {
+		label += "，目标节点「" + op.CatalogRecord.NodeName + "」"
+	}
 	if op.ClonePlan != nil && op.ClonePlan.TargetPath != "" {
 		label += "，目标目录 " + op.ClonePlan.TargetPath
 	}

@@ -22,22 +22,28 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// 克隆操作固定步骤：目录复制（持久任务，可协作取消）、创建新实例定义、（可选）复制事件策略。
+// 目录复制可由本地任务完成，或由源节点导出、目标节点导入两个任务完成。
 const (
-	cloneStepCopy   = 0
-	cloneStepSave   = 1
-	cloneStepEvents = 2
+	cloneSaveAction   = "instance.save"
+	cloneEventsAction = "instance.events.save"
 
 	cloneExcludeTopLevel = ".gsm-mc-saves"
 )
 
 type CloneInput struct {
-	RequestID             string `json:"requestId"`
-	Name                  string `json:"name"`
-	WorkDir               string `json:"workDir"`
-	DirectoryView         string `json:"directoryView,omitempty"`
-	DirectoryGeneration   string `json:"directoryGeneration,omitempty"`
-	ExcludeMinecraftSaves *bool  `json:"excludeMinecraftSaves,omitempty"`
+	RequestID             string           `json:"requestId"`
+	Name                  string           `json:"name"`
+	WorkDir               string           `json:"workDir"`
+	DirectoryView         string           `json:"directoryView,omitempty"`
+	DirectoryGeneration   string           `json:"directoryGeneration,omitempty"`
+	ExcludeMinecraftSaves *bool            `json:"excludeMinecraftSaves,omitempty"`
+	NodeID                string           `json:"nodeId,omitempty"`
+	Mode                  string           `json:"mode,omitempty"`
+	Config                map[string]any   `json:"config,omitempty"`
+	Assignment            *AssignmentInput `json:"assignment,omitempty"`
+	GamePresetID          *string          `json:"gamePresetId,omitempty"`
+	StopInput             *string          `json:"stopInput,omitempty"`
+	CreateDirectory       *bool            `json:"createDirectory,omitempty"`
 }
 
 // clonePlan 持久保存克隆的派发意图；崩溃或回执丢失后只按原编号查证，绝不重发克隆。
@@ -49,8 +55,14 @@ type clonePlan struct {
 	// Generation 是源或目标任一端使用文件视图时核实过的授权代次；提交时原样发送。
 	Generation string `json:",omitempty"`
 	// TargetPath/TargetView 是克隆目标与视角，按入参 directoryView 原样对应。
-	TargetPath string
-	TargetView string
+	TargetPath         string
+	TargetView         string
+	TargetHost         string        `json:",omitempty"`
+	TargetGeneration   string        `json:",omitempty"`
+	SourceRegistration string        `json:",omitempty"`
+	TargetRegistration string        `json:",omitempty"`
+	Archive            *cloneArchive `json:",omitempty"`
+	ExplicitConfig     bool          `json:",omitempty"`
 	// SourceWorkDir 是源实例核实的宿主工作目录，用于改写 cwd 与 Docker 挂载。
 	SourceWorkDir string
 	// SourceRevision 是规划时核实过的源节点配置修订；派发前复核，期间被节点侧改动即放弃。
@@ -115,7 +127,11 @@ func (s *Service) Clone(ctx context.Context, a Actor, id string, in CloneInput) 
 	if err != nil {
 		return OperationView{}, err
 	}
-	defer s.lock("dirs:" + r.NodeID)()
+	targetID := in.NodeID
+	if targetID == "" {
+		targetID = r.NodeID
+	}
+	defer s.lock("dirs:" + targetID)()
 	if err := s.ensureInstanceIdle(ctx, id); err != nil {
 		return OperationView{}, err
 	}
@@ -124,11 +140,11 @@ func (s *Service) Clone(ctx context.Context, a Actor, id string, in CloneInput) 
 	} else if busy {
 		return OperationView{}, fmt.Errorf("%w：源实例仍有未结束的 Minecraft 存档操作，请先核对原存档任务", ErrConflict)
 	}
-	op, err := s.planClone(ctx, a, r, in, fingerprint)
+	op, targetCaps, err := s.planClone(ctx, a, r, in, fingerprint, targetID)
 	if err != nil {
 		return OperationView{}, err
 	}
-	return s.acceptClone(ctx, a, &op)
+	return s.acceptClone(ctx, a, &op, targetCaps)
 }
 
 func (s *Service) cloneReplay(ctx context.Context, a Actor, sourceID, requestID, digest string) (OperationView, error) {
@@ -144,7 +160,39 @@ func (s *Service) cloneReplay(ctx context.Context, a Actor, sourceID, requestID,
 }
 
 // planClone 只读取节点，不派发；端口预留与操作落库由 acceptClone 在同一事务原子完成。
-func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInput, fingerprint string) (operationRecord, error) {
+func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInput, fingerprint, targetID string) (operationRecord, instancewire.Caps, error) {
+	sourceCaps, err := s.wire.Capabilities(ctx, r.NodeID)
+	if err != nil {
+		return operationRecord{}, instancewire.Caps{}, err
+	}
+	targetCaps := sourceCaps
+	targetName := r.NodeName
+	var sourceNode, targetNode store.Node
+	if targetID != r.NodeID {
+		sourceNode, err = s.db.Node(ctx, r.NodeID)
+		if err != nil {
+			return operationRecord{}, targetCaps, err
+		}
+		targetNode, err = s.db.Node(ctx, targetID)
+		if err != nil {
+			return operationRecord{}, targetCaps, err
+		}
+		targetCaps, err = s.wire.Capabilities(ctx, targetID)
+		if err != nil {
+			return operationRecord{}, targetCaps, err
+		}
+		targetName = targetNode.Name
+	}
+	op, err := s.planCloneDefinition(ctx, a, r, in, fingerprint, targetID, targetName, sourceCaps, targetCaps)
+	if err == nil && sourceNode.ID != "" {
+		if err = s.probeClonePeer(ctx, a, sourceNode, targetNode, sourceCaps, targetCaps); err == nil {
+			op.ClonePlan.SourceRegistration, op.ClonePlan.TargetRegistration = sourceNode.Registration, targetNode.Registration
+		}
+	}
+	return op, targetCaps, err
+}
+
+func (s *Service) planCloneDefinition(ctx context.Context, a Actor, r Record, in CloneInput, fingerprint, targetID, targetName string, c, targetCaps instancewire.Caps) (operationRecord, error) {
 	if r.Deleting {
 		return operationRecord{}, fmt.Errorf("%w：源实例正在删除，不能克隆", ErrConflict)
 	}
@@ -155,26 +203,44 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 	if name == "" || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return operationRecord{}, catalogInvalid("新实例名称不能为空或包含控制字符")
 	}
-	if r.Provider == instancewire.Docker && len(name) > 512 {
+	mode := r.Mode
+	explicit := in.Config != nil || in.Mode != ""
+	cross := targetID != r.NodeID
+	if explicit || cross {
+		if in.Mode == "" || in.Config == nil || catalogProvider(in.Mode) == "" || catalogString(in.Config, "mode") != in.Mode {
+			return operationRecord{}, catalogInvalid("请为目标节点提交一致的运行方式和完整配置")
+		}
+		mode = in.Mode
+	}
+	if in.CreateDirectory != nil && !*in.CreateDirectory {
+		return operationRecord{}, catalogInvalid("克隆必须使用全新的工作目录，不会覆盖现有目录")
+	}
+	if mode == "docker" && len(name) > 512 {
 		return operationRecord{}, catalogInvalid("Docker 实例名称不能超过 512 字节")
 	}
 	if in.WorkDir == "" || !catalogAbsolute("windows", in.WorkDir) && !catalogAbsolute("linux", in.WorkDir) {
 		return operationRecord{}, catalogInvalid("克隆目标目录必须是目标节点的绝对路径")
 	}
-	c, err := s.wire.Capabilities(ctx, r.NodeID)
-	if err != nil {
-		return operationRecord{}, err
-	}
 	if _, ok := c.ByMode[r.Mode]; !ok {
 		return operationRecord{}, catalogInvalid("当前节点未确认源实例的运行方式，不能克隆")
 	}
-	if problem := c.CloneDirectoryProblem(); problem != "" {
-		return operationRecord{}, catalogInvalid(problem + "；未派发克隆")
+	if cross {
+		if err := cloneTransferProblem(c, targetCaps); err != nil {
+			return operationRecord{}, err
+		}
+	} else {
+		if problem := c.CloneDirectoryProblem(); problem != "" {
+			return operationRecord{}, catalogInvalid(problem + "；未派发克隆")
+		}
+	}
+	modeCaps, ok := targetCaps.ByMode[mode]
+	if !ok {
+		return operationRecord{}, catalogInvalid("目标节点未确认能保存所选运行方式")
 	}
 	if err := a.check(true); err != nil {
 		return operationRecord{}, err
 	}
-	if !catalogAbsolute(c.OS, in.WorkDir) {
+	if !catalogAbsolute(targetCaps.OS, in.WorkDir) {
 		return operationRecord{}, catalogInvalid("克隆目标目录必须是目标节点的绝对路径")
 	}
 	if in.DirectoryView != "" && in.DirectoryView != "host" && in.DirectoryView != "file" {
@@ -184,13 +250,13 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 	if view == "" {
 		view = "host"
 	}
-	if view == "file" && (in.DirectoryGeneration == "" || in.DirectoryGeneration != c.DirectoryGeneration) {
+	if view == "file" && (in.DirectoryGeneration == "" || in.DirectoryGeneration != targetCaps.DirectoryGeneration) {
 		return operationRecord{}, catalogInvalid("目录授权代次已变化，请重新选择目标目录")
 	}
 	if view == "host" && in.DirectoryGeneration != "" {
 		return operationRecord{}, catalogInvalid("仅文件视图可提交预览代次")
 	}
-	if c.OS == "linux" && catalogPathKey(c.OS, in.WorkDir) == "/" {
+	if targetCaps.OS == "linux" && catalogPathKey(targetCaps.OS, in.WorkDir) == "/" {
 		return operationRecord{}, catalogInvalid("不能使用授权根作为克隆目标目录，请选择根下的独立子目录")
 	}
 	call, cancel := context.WithTimeout(ctx, 12*time.Second)
@@ -204,8 +270,12 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 	}
 	// 克隆出的新实例继承源预设：本地预设必须未归档才能新绑定（与受理事务内
 	// checkActiveGamePreset 同一口径），内置预设引用不在事务守卫范围内，按源现状继承。
-	if strings.HasPrefix(r.GamePresetID, "local:") {
-		if err := s.checkPresetBinding(ctx, r.GamePresetID); err != nil {
+	preset := r.GamePresetID
+	if in.GamePresetID != nil {
+		preset = *in.GamePresetID
+	}
+	if in.GamePresetID != nil || strings.HasPrefix(preset, "local:") {
+		if err := s.checkPresetBinding(ctx, preset); err != nil {
 			return operationRecord{}, err
 		}
 	}
@@ -236,31 +306,37 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 		}
 		srcPath, srcView = str(source.Binding, "filePath"), "file"
 	}
+	if cross && str(source.Binding, "filePath") != "" {
+		srcPath, srcView = str(source.Binding, "filePath"), "file"
+	}
 	generation := ""
-	if srcView == "file" || view == "file" {
+	if cross || srcView == "file" || view == "file" {
 		generation = c.DirectoryGeneration
 	}
 	// 目标先解析出规范宿主路径，再据此做目标=源、落入源内与既有实例重叠校验；
 	// 文件视图路径与宿主路径直接比较会绕过重叠检查。
 	targetHost := in.WorkDir
-	if view == "file" {
-		parent, child, ok := catalogSplit(c.OS, in.WorkDir)
+	if cross || view == "file" {
+		parent, child, ok := catalogSplit(targetCaps.OS, in.WorkDir)
 		if !ok {
 			return operationRecord{}, catalogInvalid("克隆目标目录必须是授权根下的独立子目录")
 		}
-		resolved, err := s.catalogResolve(ctx, a, r.NodeID, c, parent, "file", in.DirectoryGeneration, false)
+		resolved, err := s.catalogResolve(ctx, a, targetID, targetCaps, parent, view, in.DirectoryGeneration, false)
 		if err != nil {
 			return operationRecord{}, err
 		}
-		targetHost = catalogJoin(c.OS, resolved.Path, child)
-		if !catalogAbsolute(c.OS, targetHost) {
+		if cross && resolved.Binding == nil {
+			return operationRecord{}, catalogInvalid("目标父目录不在节点文件授权范围内，不能接收 TAR 包")
+		}
+		targetHost = catalogJoin(targetCaps.OS, resolved.Path, child)
+		if !catalogAbsolute(targetCaps.OS, targetHost) {
 			return operationRecord{}, catalogInvalid("无法把目标目录解析为宿主路径，请重新选择目标目录")
 		}
 	}
-	if catalogOverlap(c.OS, targetHost, source.Path) {
+	if !cross && catalogOverlap(c.OS, targetHost, source.Path) {
 		return operationRecord{}, catalogInvalid("目标目录不能等于源目录或位于源目录内部")
 	}
-	if err := s.catalogDirectoryGuards(ctx, r, c.OS, []Directory{{Path: targetHost}}); err != nil {
+	if err := s.catalogDirectoryGuards(ctx, Record{NodeID: targetID}, targetCaps.OS, []Directory{{Path: targetHost}}); err != nil {
 		return operationRecord{}, err
 	}
 	records, err := s.all(ctx)
@@ -268,12 +344,12 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 		return operationRecord{}, err
 	}
 	for _, other := range records {
-		if other.NodeID != r.NodeID || other.ID == r.ID {
+		if other.NodeID != targetID || other.ID == r.ID {
 			continue
 		}
 		dirs := append([]Directory{{Path: other.WorkDir}}, other.Directories...)
 		for _, d := range dirs {
-			if catalogOverlap(c.OS, targetHost, d.Path) {
+			if catalogOverlap(targetCaps.OS, targetHost, d.Path) {
 				return operationRecord{}, catalogInvalid(fmt.Sprintf("目标目录与实例「%s」的工作目录或挂载重叠；请更换目标目录", other.Name))
 			}
 		}
@@ -284,10 +360,16 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 		Generation:            generation,
 		TargetPath:            in.WorkDir,
 		TargetView:            view,
+		TargetHost:            targetHost,
+		TargetGeneration:      targetCaps.DirectoryGeneration,
 		SourceWorkDir:         source.Path,
 		SourceRevision:        p.Revision,
 		ExcludeMinecraftSaves: cloneExclude(in.ExcludeMinecraftSaves),
-		ReplanPorts:           r.Ports != nil && (len(savedPorts(r).Assignments) > 0 || savedPorts(r).Template != nil),
+		ReplanPorts:           explicit || r.Ports != nil && (len(savedPorts(r).Assignments) > 0 || savedPorts(r).Template != nil),
+		ExplicitConfig:        explicit,
+	}
+	if !plan.ExcludeMinecraftSaves && preset != r.GamePresetID {
+		return operationRecord{}, catalogInvalid("复制 Minecraft 世界库须保留源实例游戏预设；也可以选择排除世界库")
 	}
 	if _, _, supported := minecraftSavePreset(r.GamePresetID); supported && !plan.ExcludeMinecraftSaves {
 		lib, _, _, _, _, err := s.db.SaveLibrary(ctx, r.ID)
@@ -313,26 +395,66 @@ func (s *Service) planClone(ctx context.Context, a Actor, r Record, in CloneInpu
 		}
 		plan.SourceProof = expected
 	}
-	if plan.Config, err = cloneConfigTemplate(r, p.Config); err != nil {
+	if cross && plan.SourceProof == nil {
+		return operationRecord{}, catalogInvalid("源工作目录不在文件授权范围内或无法核实目录身份，不能跨节点打包")
+	}
+	stopInput := r.StopInput
+	if explicit {
+		stopInput = ""
+		if err := s.validateEnvironmentChange(ctx, targetID, mode, targetCaps, in.Config, ""); err != nil {
+			return operationRecord{}, err
+		}
+		if mode == "docker" && !slices.Contains(targetCaps.Images, catalogString(in.Config, "image")) {
+			return operationRecord{}, catalogInvalid("目标节点未列出所选 Docker 镜像；不会自动拉取")
+		}
+		if plan.Config, err = catalogWithDirectory(targetCaps.OS, mode, in.WorkDir, targetHost, in.Config); err != nil {
+			return operationRecord{}, err
+		}
+		_, refs := catalogReferences(targetCaps.OS, plan.Config, &Directory{Path: targetHost})
+		if err := s.catalogDirectoryGuards(ctx, Record{NodeID: targetID}, targetCaps.OS, refs); err != nil {
+			return operationRecord{}, err
+		}
+	} else if plan.Config, err = cloneConfigTemplate(r, p.Config); err != nil {
 		return operationRecord{}, err
 	}
-	if plan.Events, err = s.cloneEventPolicy(ctx, r, c); err != nil {
-		return operationRecord{}, err
+	if in.StopInput != nil {
+		stopInput = *in.StopInput
+		if err := validateCatalogStopInput(mode, modeCaps, stopInput, false); err != nil {
+			return operationRecord{}, err
+		}
+	}
+	if modeCaps.Events && catalogProvider(mode) == r.Provider {
+		if plan.Events, err = s.cloneEventPolicy(ctx, r, c); err != nil {
+			return operationRecord{}, err
+		}
 	}
 	nr := Record{
-		ID: operationID(), NodeID: r.NodeID, NodeName: r.NodeName, Provider: r.Provider,
-		Mode: r.Mode, Name: name, Version: 1, GamePresetID: r.GamePresetID,
-		MinecraftModVersion: r.MinecraftModVersion, StopInput: r.StopInput, State: "stopped",
+		ID: operationID(), NodeID: targetID, NodeName: targetName, Provider: catalogProvider(mode),
+		Mode: mode, Name: name, Version: 1, GamePresetID: preset,
+		StopInput: stopInput, State: "stopped",
+	}
+	if preset == r.GamePresetID {
+		nr.MinecraftModVersion = r.MinecraftModVersion
+	}
+	if in.Assignment != nil {
+		if nr, err = s.catalogPolicy(ctx, nr, *in.Assignment); err != nil {
+			return operationRecord{}, err
+		}
 	}
 	op := s.newOperation(a, r, "clone", false)
 	op.ID, op.PayloadDigest = in.RequestID, fingerprint
 	op.CatalogRecord = &nr
 	op.ClonedInstanceID = nr.ID
 	op.ClonePlan = plan
-	op.Steps = append(op.Steps, OperationStepView{Action: instancewire.CloneDirectorySubmit, Target: plan.SourcePath, Status: opPending, RequestID: operationID()})
-	op.Steps = append(op.Steps, OperationStepView{Action: "instance.save", Target: name, Status: opPending, RequestID: op.ID})
+	if cross {
+		op.Steps = append(op.Steps, OperationStepView{Action: instancewire.CloneExportSubmit, Target: plan.SourcePath, Status: opPending, RequestID: operationID()},
+			OperationStepView{Action: instancewire.CloneImportSubmit, Target: plan.TargetPath, Status: opPending, RequestID: operationID()})
+	} else {
+		op.Steps = append(op.Steps, OperationStepView{Action: instancewire.CloneDirectorySubmit, Target: plan.SourcePath, Status: opPending, RequestID: operationID()})
+	}
+	op.Steps = append(op.Steps, OperationStepView{Action: cloneSaveAction, Target: name, Status: opPending, RequestID: op.ID})
 	if plan.Events != nil {
-		op.Steps = append(op.Steps, OperationStepView{Action: "instance.events.save", Target: name, Status: opPending, RequestID: operationID()})
+		op.Steps = append(op.Steps, OperationStepView{Action: cloneEventsAction, Target: name, Status: opPending, RequestID: operationID()})
 	}
 	return op, nil
 }
@@ -431,7 +553,7 @@ func eventPolicyCustomized(e EventPolicy) bool {
 }
 
 // acceptClone 在同一 BEGIN IMMEDIATE 事务里写入克隆操作并预留新端口，然后立即尝试首次派发。
-func (s *Service) acceptClone(ctx context.Context, a Actor, op *operationRecord) (OperationView, error) {
+func (s *Service) acceptClone(ctx context.Context, a Actor, op *operationRecord, caps instancewire.Caps) (OperationView, error) {
 	nr := *op.CatalogRecord
 	op.UpdatedAt = s.now().UTC()
 	err := s.db.ReserveCatalogOperationOnBehalfOf(ctx, portTarget(nr), op.InstanceID, op.ID, nr.GamePresetID, func(snapshot store.PortSnapshot) ([]byte, []ports.Assignment, error) {
@@ -445,9 +567,14 @@ func (s *Service) acceptClone(ctx context.Context, a Actor, op *operationRecord)
 			if err != nil {
 				return nil, nil, err
 			}
+			if op.ClonePlan.ExplicitConfig {
+				if err := instancewire.ValidateConfig(nr.Mode, config, caps); err != nil {
+					return nil, nil, catalogInvalid(err.Error())
+				}
+			}
 			op.ClonePlan.Config = config
 			target := *op.CatalogRecord
-			if len(plan.Assignments) > 0 {
+			if len(plan.Assignments) > 0 || op.ClonePlan.ExplicitConfig {
 				target.Ports = &plan.Saved
 				op.PortBindings = ports.DockerBindings(plan.Config)
 				op.PortsTracked = true
@@ -501,7 +628,7 @@ func (s *Service) advanceClone(ctx context.Context, opID, instanceID string) err
 		return s.endClone(ctx, &op, opCompleted, message)
 	}
 	if step := op.Steps[i]; step.Status == opPending {
-		if i == cloneStepEvents {
+		if step.Action == cloneEventsAction {
 			// 步骤 3 要同时锁定源实例与新实例：先释放单源锁，
 			// 由 dispatchCloneStep 按编号升序重新取得双锁并复核，避免与批删预览互相等待。
 			unlock()
@@ -510,7 +637,7 @@ func (s *Service) advanceClone(ctx context.Context, opID, instanceID string) err
 		defer unlock()
 		return s.dispatchCloneStep(ctx, &op, i)
 	}
-	if i != cloneStepCopy {
+	if !cloneFileStep(op.Steps[i].Action) {
 		// 同步步骤的结果未知时按重启恢复语义核对持久状态；没有可信回执绝不重发。
 		unlock()
 		return s.recoverCloneSyncStep(ctx, &op, i)
@@ -527,7 +654,7 @@ func (s *Service) recoverCloneSyncStep(ctx context.Context, op *operationRecord,
 		// 内联流程已经给出回执未知或待核查结论；保持原状，等管理员按原编号核查。
 		return nil
 	}
-	if i == cloneStepSave && op.CatalogRecord != nil && op.CatalogRecord.RemoteID != "" {
+	if op.Steps[i].Action == cloneSaveAction && op.CatalogRecord != nil && op.CatalogRecord.RemoteID != "" {
 		// 节点已确认保存且回执已持久化，但面板尚未发布：只补本地发布，不重发 instance.save。
 		nr := *op.CatalogRecord
 		if err := func() error {
@@ -539,31 +666,35 @@ func (s *Service) recoverCloneSyncStep(ctx context.Context, op *operationRecord,
 		if err := s.confirmStep(ctx, op, i, "已核实新实例定义并完成面板关联"); err != nil {
 			return err
 		}
-		if nextStep(*op) != cloneStepEvents {
+		if !cloneNextEvents(*op) {
 			return s.endClone(ctx, op, opCompleted, "实例克隆完成；新实例保持停止，未复制成员分配、到期策略或计划任务")
 		}
 		// 事件策略改由调度循环推进，避免在节点目录锁内再取实例锁。
 		return nil
 	}
 	message := "节点可能已受理实例保存但未取得可信回执；请按原提交编号核查，不会重发，克隆目录保留"
-	if i == cloneStepEvents {
+	if op.Steps[i].Action == cloneEventsAction {
 		message = "实例已克隆成功；事件策略同步结果未核实，请按原提交编号核查，不会重发；可在新实例事件设置中手动保存"
 	}
 	return s.setStepState(ctx, op, i, opReview, message)
 }
 
 func (s *Service) dispatchCloneStep(ctx context.Context, op *operationRecord, i int) error {
-	if i == cloneStepEvents {
+	action := op.Steps[i].Action
+	if action == cloneEventsAction {
 		return s.dispatchCloneEventsStep(ctx, op, i)
 	}
 	r, err := s.load(ctx, op.InstanceID)
+	if errors.Is(err, ErrNotFound) {
+		return s.failClone(ctx, op, i, "源实例已解除登记；未派发本步骤，已复制的目录保留")
+	}
 	if err != nil {
 		return err
 	}
 	if op.ClonePlan == nil || op.CatalogRecord == nil {
 		return s.endClone(ctx, op, opFailed, "克隆意图数据缺失；未派发任何节点动作，请重新发起克隆")
 	}
-	if i == cloneStepCopy {
+	if action == instancewire.CloneDirectorySubmit || action == instancewire.CloneExportSubmit {
 		// 源实例必须在派发时保持身份、版本与停止态；变化即放弃未派发的克隆。
 		if r.Deleting || r.NodeID != op.NodeID || r.Provider != op.Provider || r.RemoteID != op.RemoteID || r.RemoteID == "" {
 			return s.failClone(ctx, op, i, "源实例身份或状态已变化，不再克隆")
@@ -584,8 +715,12 @@ func (s *Service) dispatchCloneStep(ctx context.Context, op *operationRecord, i 
 		if err != nil {
 			return s.setStepState(ctx, op, i, opPending, "节点或提供方当前不可用，尚未派发克隆")
 		}
-		if problem := c.CloneDirectoryProblem(); problem != "" {
-			return s.failClone(ctx, op, i, problem+"；未派发克隆")
+		if action == instancewire.CloneDirectorySubmit {
+			if problem := c.CloneDirectoryProblem(); problem != "" {
+				return s.failClone(ctx, op, i, problem+"；未派发克隆")
+			}
+		} else if c.DirectoryGeneration != op.ClonePlan.Generation {
+			return s.failClone(ctx, op, i, "源节点文件授权代次已变化；未派发 TAR 打包")
 		}
 		// 派发前复核规划时的源快照：工作目录口径与 Revision 都必须与规划一致，
 		// 期间被节点侧改动（改挂载、改配置）即放弃未派发的克隆，绝不复制漂移后的目录。
@@ -598,7 +733,10 @@ func (s *Service) dispatchCloneStep(ctx context.Context, op *operationRecord, i 
 		return s.dispatchCloneCopy(ctx, op, i)
 	}
 	nr := *op.CatalogRecord
-	if i == cloneStepSave {
+	if action == instancewire.CloneImportSubmit {
+		return s.dispatchCloneImport(ctx, op, i, r)
+	}
+	if action == cloneSaveAction {
 		// 与 catalog_save 同一锁区间：从保存前复核覆盖到 instance.save 与本地发布完成，
 		// 防止并发外部发现把新远端编号抢注为外部实例。
 		defer s.lock("dirs:" + nr.NodeID)()
@@ -624,6 +762,11 @@ func (s *Service) dispatchCloneStep(ctx context.Context, op *operationRecord, i 
 		}
 		if err := s.actorCanDispatch(ctx, *op, r); err != nil {
 			return s.failClone(ctx, op, i, "原会话或账号已变化，不再派发实例保存；克隆目录保留")
+		}
+		if op.ClonePlan.ExplicitConfig {
+			if err := instancewire.ValidateConfig(nr.Mode, op.ClonePlan.Config, c); err != nil {
+				return s.failClone(ctx, op, i, "保存前目标节点已不支持所选运行配置；未保存实例，克隆目录保留")
+			}
 		}
 		digest, err := catalogConfigDigest(nr.Mode, op.ClonePlan.Config)
 		if err != nil {
@@ -716,11 +859,19 @@ func (s *Service) dispatchCloneCopy(ctx context.Context, op *operationRecord, i 
 		exclude = append(exclude, cloneExcludeTopLevel)
 	}
 	input["excludeTopLevel"] = exclude
+	if op.Steps[i].Action == instancewire.CloneExportSubmit {
+		delete(input, "target")
+		delete(input, "targetView")
+	}
+	return s.submitCloneFileStep(ctx, op, i, input)
+}
+
+func (s *Service) submitCloneFileStep(ctx context.Context, op *operationRecord, i int, input map[string]any) error {
 	if err := s.persistCloneIntent(ctx, op, i, "已写入原派发意图，尚未确认回执"); err != nil {
 		return err
 	}
 	step := &op.Steps[i]
-	taskID, err := s.wire.Submit(ctx, op.NodeID, instancewire.Files, step.Action, step.RequestID, input)
+	taskID, err := s.wire.Submit(ctx, op.cloneStepNode(i), instancewire.Files, step.Action, step.RequestID, input)
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
 	if err != nil {
@@ -745,7 +896,7 @@ func (s *Service) dispatchCloneCall(ctx context.Context, op *operationRecord, i 
 	if err := s.persistCloneIntent(ctx, op, i, "已写入原派发意图，尚未确认回执"); err != nil {
 		return err
 	}
-	out, err := s.wire.Call(ctx, op.NodeID, plugin, op.Steps[i].Action, op.Steps[i].RequestID, input)
+	out, err := s.wire.Call(ctx, op.cloneStepNode(i), plugin, op.Steps[i].Action, op.Steps[i].RequestID, input)
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
 	if err != nil {
@@ -774,7 +925,7 @@ func (s *Service) pollCloneStep(ctx context.Context, op operationRecord, i int) 
 	call, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	step := op.Steps[i]
-	result, err := s.wire.Task(call, op.NodeID, instancewire.Files, step.Action, step.RequestID, step.TaskID)
+	result, err := s.wire.Task(call, op.cloneStepNode(i), instancewire.Files, step.Action, step.RequestID, step.TaskID)
 	if err != nil {
 		result = instancewire.TaskResult{State: "unknown", TaskID: step.TaskID}
 		if status.Code(err) == codes.NotFound && !instancewire.NotDispatched(err) {
@@ -804,23 +955,44 @@ func (s *Service) applyClonePolled(ctx context.Context, before operationRecord, 
 		if err != nil {
 			return err
 		}
-		if err := s.db.WriteInstanceOperation(ctx, op.ID, op.NodeID, op.InstanceID, op.Status, b, false); err != nil {
+		if err := s.db.WriteInstanceOperation(ctx, op.ID, op.storageNode(), op.InstanceID, op.Status, b, false); err != nil {
 			return err
 		}
 	}
 	switch {
 	case result.Cancelled:
+		if op.Steps[i].Action == instancewire.CloneImportSubmit {
+			return s.cancelClone(ctx, &op, i, "目标节点确认已取消传输或解包并清理临时文件；未创建新实例，预留端口已释放，可重新检测后克隆")
+		}
 		return s.cancelClone(ctx, &op, i, "已按请求取消：节点确认原复制任务已取消；未创建新实例，源实例恢复空闲")
 	case result.State == "running":
 		msg := "正在核对原克隆任务"
+		stage := "正在复制目录"
+		switch op.Steps[i].Action {
+		case instancewire.CloneExportSubmit:
+			stage = "源节点正在打包 TAR"
+			msg = stage
+		case instancewire.CloneImportSubmit:
+			stage = "目标节点正在接收、校验或解包 TAR"
+			msg = stage
+		}
 		if p := result.Progress; p != nil && (p.GetPhase() != "" || p.GetTotalBytes() > 0) {
-			msg = "正在复制目录：" + p.GetPhase()
+			msg = stage
+			if p.GetPhase() != "" {
+				msg += "：" + p.GetPhase()
+			}
 			if p.GetTotalBytes() > 0 {
 				msg += fmt.Sprintf("，已传输 %d / %d 字节", p.GetBytesTransferred(), p.GetTotalBytes())
 			}
 		}
 		return s.setStepState(ctx, &op, i, opRunning, msg)
 	case result.State == "succeeded":
+		if op.Steps[i].Action == instancewire.CloneExportSubmit {
+			if err := applyCloneArchive(&op, result.Result); err != nil {
+				return s.setStepState(ctx, &op, i, opReview, "源节点 TAR 打包回执无法核实；请查询原操作，不会重新打包")
+			}
+			return s.confirmStep(ctx, &op, i, "已核实源节点 TAR 包的大小和摘要，等待传输到目标节点")
+		}
 		verified, err := s.applyCloneReceipt(ctx, &op, i, result.Result)
 		if err != nil {
 			return err
@@ -837,6 +1009,12 @@ func (s *Service) applyClonePolled(ctx context.Context, before operationRecord, 
 		reason := result.Message
 		if reason == "" {
 			reason = "节点报告原克隆任务失败"
+		}
+		if op.Steps[i].Action == instancewire.CloneImportSubmit {
+			return s.failClone(ctx, &op, i, "目标节点传输或解包失败："+reason+"；临时文件已清理，未创建实例，预留端口已释放。恢复后可重新检测并克隆")
+		}
+		if op.Steps[i].Action == instancewire.CloneExportSubmit {
+			return s.failClone(ctx, &op, i, "源节点 TAR 打包失败："+reason+"；尚未传输或创建目标实例，预留端口已释放")
 		}
 		return s.failClone(ctx, &op, i, "目录复制未完成："+reason+"；未创建新实例，预留端口已释放")
 	default:
@@ -859,11 +1037,21 @@ func (s *Service) applyCloneReceipt(ctx context.Context, op *operationRecord, i 
 		return false, err
 	}
 	plan := op.ClonePlan
+	if op.Steps[i].Action == instancewire.CloneImportSubmit && !instancewire.MatchesDirectoryNode(op.NodeID, str(out, "sourceNodeId")) {
+		return false, s.setStepState(ctx, op, i, opReview, "解包回执的源节点身份不符；请查询原操作，不会重新传输")
+	}
 	binding, canonical, err := validateCloneReceipt(nr.NodeID, c.OS, plan.TargetPath, plan.TargetView, c.DirectoryGeneration, out)
 	if err != nil {
 		return false, s.setStepState(ctx, op, i, opReview, "克隆回执身份或目标绑定不完整；请按原提交编号核查节点，不会重发："+err.Error())
 	}
-	plan.Config = cloneRewriteConfig(c.OS, nr.Mode, plan.Config, plan.SourceWorkDir, canonical)
+	if op.Steps[i].Action == instancewire.CloneImportSubmit && (catalogPathKey(c.OS, canonical) != catalogPathKey(c.OS, plan.TargetHost) || c.DirectoryGeneration != plan.TargetGeneration) {
+		return false, s.setStepState(ctx, op, i, opReview, "解包回执的宿主目录或授权代次已变化；未创建实例，请查询原操作")
+	}
+	oldPath := plan.SourceWorkDir
+	if plan.ExplicitConfig {
+		oldPath = plan.TargetHost
+	}
+	plan.Config = cloneRewriteConfig(c.OS, nr.Mode, plan.Config, oldPath, canonical)
 	// 最终配置在此刻才算定稿：把摘要写入新实例 Ports.Digest 并同步保存核对，
 	// 详情页才能按同一摘要还原模板变量与自动映射。
 	if nr.Ports != nil {
@@ -878,14 +1066,18 @@ func (s *Service) applyCloneReceipt(ctx context.Context, op *operationRecord, i 
 	}
 	nr.WorkDir = canonical
 	nr.FileWorkProof, _ = binding["proof"].(map[string]any)
-	nr.Directories = []Directory{{Path: canonical, Binding: binding, Owned: true}}
+	dir := Directory{Path: canonical, Binding: binding, Owned: true}
+	nr.Directories = []Directory{dir}
+	if plan.ExplicitConfig {
+		_, nr.Directories = catalogReferences(c.OS, plan.Config, &dir)
+	}
 	op.CatalogRecord = &nr
 	op.UpdatedAt = s.now().UTC()
 	b, err := json.Marshal(op)
 	if err != nil {
 		return false, err
 	}
-	if err := s.db.WriteInstanceOperation(ctx, op.ID, op.NodeID, op.InstanceID, op.Status, b, false); err != nil {
+	if err := s.db.WriteInstanceOperation(ctx, op.ID, op.storageNode(), op.InstanceID, op.Status, b, false); err != nil {
 		return false, err
 	}
 	s.syncOperationTask(ctx, *op)
@@ -955,7 +1147,7 @@ func validateCloneReceipt(node, osName, targetPath, targetView, generation strin
 // applyCloneCallReply 处理步骤 2/3 的同步回执。
 func (s *Service) applyCloneCallReply(ctx context.Context, op *operationRecord, i int, out map[string]any) error {
 	nr := *op.CatalogRecord
-	if i == cloneStepSave {
+	if op.Steps[i].Action == cloneSaveAction {
 		snap, err := instancewire.DecodeSnapshot(nr.Provider, out)
 		if err != nil || snap.Mode != nr.Mode || snap.Name != nr.Name || !stoppedState(snap.State) || snap.RunID != "" {
 			return s.setStepState(ctx, op, i, opReview, "实例保存回执未能核实，克隆目录保留；请核查原请求，不要重发")
@@ -976,7 +1168,6 @@ func (s *Service) applyCloneCallReply(ctx context.Context, op *operationRecord, 
 		nr.RemoteID = snap.ID
 		nr.Revision = snap.Revision
 		nr.State, nr.RunID, nr.RunMode = snap.State, snap.RunID, snap.RunMode
-		op.RemoteID = snap.ID
 		op.CatalogRecord = &nr
 		persist, cancel := operationPersist(ctx)
 		defer cancel()
@@ -989,7 +1180,7 @@ func (s *Service) applyCloneCallReply(ctx context.Context, op *operationRecord, 
 		if err := s.confirmStep(persist, op, i, "已核实新实例定义并完成面板关联"); err != nil {
 			return err
 		}
-		if nextStep(*op) != cloneStepEvents {
+		if !cloneNextEvents(*op) {
 			return s.endClone(persist, op, opCompleted, "实例克隆完成；新实例保持停止，未复制成员分配、到期策略或计划任务")
 		}
 		// 事件策略改由调度循环在节点目录锁外推进：步骤 3 要按编号升序同时取源与新实例锁，
@@ -1057,7 +1248,7 @@ func (s *Service) endClone(ctx context.Context, op *operationRecord, status, mes
 		return err
 	}
 	if op.PortsTracked {
-		if err := s.db.EndCatalogPorts(ctx, op.ID, op.NodeID, op.InstanceID, status, b); err != nil {
+		if err := s.db.EndCatalogPorts(ctx, op.ID, op.storageNode(), op.InstanceID, status, b); err != nil {
 			return err
 		}
 	} else if err := s.writeOperation(ctx, op, false); err != nil {
@@ -1096,7 +1287,7 @@ func (s *Service) CancelCloneOperation(ctx context.Context, a Actor, opID string
 	step := op.Steps[i]
 	call, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	result, err := s.wire.CancelTask(call, op.NodeID, instancewire.Files, step.Action, step.RequestID, step.TaskID)
+	result, err := s.wire.CancelTask(call, op.cloneStepNode(i), instancewire.Files, step.Action, step.RequestID, step.TaskID)
 	if err != nil {
 		return OperationView{}, err
 	}
@@ -1104,7 +1295,11 @@ func (s *Service) CancelCloneOperation(ctx context.Context, a Actor, opID string
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
 	if result.Cancelled {
-		if err := s.cancelClone(persist, &op, i, "已按请求取消：节点确认原复制任务已取消；未创建新实例，源实例恢复空闲"); err != nil {
+		message := "已按请求取消：节点确认原复制任务已取消；未创建新实例，源实例恢复空闲"
+		if step.Action == instancewire.CloneImportSubmit {
+			message = "目标节点确认已取消传输或解包并清理临时文件；未创建新实例，预留端口已释放，可重新检测后克隆"
+		}
+		if err := s.cancelClone(persist, &op, i, message); err != nil {
 			return OperationView{}, err
 		}
 	} else if err := s.writeOperation(persist, &op, false); err != nil {

@@ -257,7 +257,7 @@ func mcpOperationAllowed(path string, operation *openapi3.Operation) bool {
 		"getMinecraftBedrockEnvironment", "getMinecraftBedrockCatalog", "deployMinecraftBedrockServer",
 		"listTunnels", "listInstanceTunnels", "getNodeTunnelOptions", "getInstanceTunnelOptions",
 		"manageTunnelClient", "verifyTunnelTarget", "createInstanceTunnels", "manageTunnel", "getTunnelOperation",
-		"cloneInstance", "cancelInstanceOperation", "previewInstanceDeletionBatch", "deleteInstanceBatch", "getInstanceDeleteBatch":
+		"checkInstanceCloneConnectivity", "cloneInstance", "cancelInstanceOperation", "previewInstanceDeletionBatch", "deleteInstanceBatch", "getInstanceDeleteBatch":
 		name, ok := operation.Extensions["x-mcp-tool"].(string)
 		return ok && name == operation.OperationID
 	case "getHealth", "getSession", "getStatus", "getOpenAPIDocument", "getPanelVersion",

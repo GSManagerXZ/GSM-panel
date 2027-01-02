@@ -1652,7 +1652,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   );
 }
 
-function NodeOption({ node }: { node: NodeRecord }) {
+export function NodeOption({ node }: { node: NodeRecord }) {
   const meta = nodeChoiceMeta(node);
   const lastSeen =
     node.lastSeenAt === undefined
@@ -1759,7 +1759,7 @@ function NodeOptionsFacts({ options }: { options: InstanceNodeOptions }) {
   );
 }
 
-function ModeOption({ mode, options }: { mode: InstanceMode; options: InstanceNodeOptions }) {
+export function ModeOption({ mode, options }: { mode: InstanceMode; options: InstanceNodeOptions }) {
   const meta = instanceModeMeta(mode);
   const caps = options.byMode?.[mode] ?? {};
   const tags: string[] = [];
@@ -1849,7 +1849,7 @@ function limitsSummary(draft: WizardDraft): string {
   return parts.length === 0 ? '未设置' : parts.join(' · ');
 }
 
-function ConfirmationSummary({
+export function ConfirmationSummary({
   draft,
   nodeName,
   nodeId,

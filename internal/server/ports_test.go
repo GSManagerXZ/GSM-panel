@@ -67,7 +67,7 @@ func TestNodePortsRESTContract(t *testing.T) {
 			for _, body := range []string{
 				`null`, `{"tcp":[],"udp":[],"displayHost":""}`,
 				`{"version":0,"udp":[],"displayHost":""}`, `{"version":0,"tcp":[],"displayHost":""}`,
-				`{"version":0,"tcp":[],"udp":[]}`, `{"version":0,"tcp":null,"udp":[],"displayHost":""}`,
+				`{"version":0,"tcp":null,"udp":[],"displayHost":""}`,
 				`{"version":0,"tcp":[],"udp":[],"displayHost":null}`,
 				fmt.Sprintf(`{"version":%d,"tcp":[{"start":22,"end":20}],"udp":[],"displayHost":""}`, pool.Version),
 			} {
@@ -91,6 +91,10 @@ func TestNodePortsRESTContract(t *testing.T) {
 			}
 			if !writes["setNodePortPool"] || !writes["setNodeDisplayAddress"] {
 				t.Fatalf("端口池和显示地址保存未分别记录管理员业务审计：%+v", before)
+			}
+			unchanged := fmt.Sprintf(`{"version":%d,"tcp":[{"start":40000,"end":40101}],"udp":[]}`, current.Version)
+			if data := request(http.MethodPut, "/port-pool", f.adminSession, origin, unchanged, 200); !strings.Contains(string(data), `"displayHost":"games.example.com"`) {
+				t.Fatalf("端口池省略地址时不能清除接入配置：%s", data)
 			}
 			var preview ports.Preview
 			data := request(http.MethodPost, "/port-preview", f.adminSession, origin, `{"config":{"mode":"native","startCommand":"game --port {gsm_port1_tcp}"}}`, 200)

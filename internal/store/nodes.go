@@ -3,10 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/GSManagerXZ/GSM-panel/internal/paneldb"
+	"github.com/GSManagerXZ/GSM-panel/internal/ports"
 )
 
 const nodeSchema = `
@@ -46,6 +48,7 @@ type Node struct {
 	ID                      string     `json:"id"`
 	Name                    string     `json:"name"`
 	Endpoint                string     `json:"endpoint"`
+	DisplayHost             string     `json:"displayHost,omitempty"`
 	Token                   string     `json:"-"`
 	Fingerprint             string     `json:"fingerprint,omitempty"`
 	Maintenance             bool       `json:"-"`
@@ -56,11 +59,11 @@ type Node struct {
 	PanelDownloadLimitKiBps int64 `json:"-"`
 }
 
-const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns, COALESCE((SELECT directory FROM panel_node_steamcmd WHERE node_id=panel_nodes.id),''), (SELECT registration FROM panel_node_registrations WHERE node_id=panel_nodes.id), (SELECT proxy_enabled FROM panel_node_file_transfer WHERE node_id=panel_nodes.id), COALESCE((SELECT panel_download_limit_kibps FROM panel_node_file_transfer WHERE node_id=panel_nodes.id),0)`
+const nodeFields = `id, name, endpoint, token, fingerprint, maintenance, last_seen_ns, COALESCE((SELECT directory FROM panel_node_steamcmd WHERE node_id=panel_nodes.id),''), (SELECT registration FROM panel_node_registrations WHERE node_id=panel_nodes.id), (SELECT proxy_enabled FROM panel_node_file_transfer WHERE node_id=panel_nodes.id), COALESCE((SELECT panel_download_limit_kibps FROM panel_node_file_transfer WHERE node_id=panel_nodes.id),0), COALESCE((SELECT json_extract(CAST(data AS TEXT),'$.displayHost') FROM panel_node_port_pools WHERE node_id=panel_nodes.id),'')`
 
 func scanNode(row interface{ Scan(...any) error }) (n Node, err error) {
 	var seen int64
-	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen, &n.SteamCMDDirectory, &n.Registration, &n.fileProxyOverride, &n.PanelDownloadLimitKiBps)
+	err = row.Scan(&n.ID, &n.Name, &n.Endpoint, &n.Token, &n.Fingerprint, &n.Maintenance, &seen, &n.SteamCMDDirectory, &n.Registration, &n.fileProxyOverride, &n.PanelDownloadLimitKiBps, &n.DisplayHost)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNodeNotFound
 	}
@@ -104,6 +107,11 @@ func (s *Store) RegisterNode(ctx context.Context, n Node, seen time.Time, verifi
 		if err := nodeChanged(r, err, ErrNodeExists); err != nil {
 			return err
 		}
+		if n.DisplayHost != "" {
+			if err := writeNodeDisplayHost(ctx, tx, n.ID, n.DisplayHost); err != nil {
+				return err
+			}
+		}
 		if verifiedLocal {
 			if _, err := tx.ExecContext(ctx, `UPDATE panel_node_mode SET local_node_id=? WHERE id=1`, n.ID); err != nil {
 				return err
@@ -127,10 +135,19 @@ func (s *Store) RegisterNode(ctx context.Context, n Node, seen time.Time, verifi
 }
 
 func (s *Store) UpdateNode(ctx context.Context, n Node) error {
+	return s.UpdateNodeAccess(ctx, n, false)
+}
+
+func (s *Store) UpdateNodeAccess(ctx context.Context, n Node, setDisplayHost bool) error {
 	return s.sql.Write(ctx, "UpdateNode", func(tx paneldb.Tx) error {
 		r, err := tx.ExecContext(ctx, `UPDATE panel_nodes SET name=?,endpoint=?,token=?,fingerprint=? WHERE id=?`, n.Name, n.Endpoint, n.Token, n.Fingerprint, n.ID)
 		if err := nodeChanged(r, err, ErrNodeNotFound); err != nil {
 			return err
+		}
+		if setDisplayHost {
+			if err := writeNodeDisplayHost(ctx, tx, n.ID, n.DisplayHost); err != nil {
+				return err
+			}
 		}
 		if n.SteamCMDDirectory == "" {
 			_, err = tx.ExecContext(ctx, `DELETE FROM panel_node_steamcmd WHERE node_id=?`, n.ID)
@@ -139,6 +156,25 @@ func (s *Store) UpdateNode(ctx context.Context, n Node) error {
 		}
 		return err
 	})
+}
+
+// 使用原有端口池记录，避免迁移或让旧客户端与接入表单产生两份地址。
+func writeNodeDisplayHost(ctx context.Context, tx paneldb.Tx, id, host string) error {
+	pool := ports.Pool{TCP: []ports.Range{}, UDP: []ports.Range{}}
+	var data []byte
+	err := tx.QueryRowContext(ctx, `SELECT data FROM panel_node_port_pools WHERE node_id=?`, id).Scan(&data)
+	if err == nil {
+		if err = json.Unmarshal(data, &pool); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if pool.DisplayHost == host {
+		return nil
+	}
+	pool.DisplayHost, pool.Version = host, pool.Version+1
+	return writePortPool(ctx, tx, id, pool)
 }
 
 func (s *Store) SetNodeMaintenance(ctx context.Context, id string, maintenance bool) error {
@@ -155,9 +191,20 @@ func (s *Store) RemoveNode(ctx context.Context, id string) error {
 	return s.sql.Write(ctx, "RemoveNode", func(tx paneldb.Tx) error {
 		// 仅解除本地管理。保留原操作及任务编号，不将停止跟踪当作远端已结束。
 		const detached = "节点已从本面板移除，停止跟踪；未核实远端结果"
+		const crossClone = `json_extract(CAST(data AS TEXT),'$.action')='clone' AND node_id<>json_extract(CAST(data AS TEXT),'$.NodeID')`
+		const crossCloneOnNode = crossClone + ` AND (node_id=? OR json_extract(CAST(data AS TEXT),'$.NodeID')=?)`
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE status='reserved' AND operation_id IN
+ (SELECT id FROM panel_instance_operations WHERE status NOT IN ('completed','failed') AND `+crossCloneOnNode+`)`, id, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='needsReview',
+ data=CAST(json_set(CAST(data AS TEXT),'$.status','needsReview','$.Frozen',json('true'),'$.message',?,'$.updatedAt',?) AS BLOB)
+ WHERE status NOT IN ('completed','failed') AND `+crossCloneOnNode, detached, time.Now().UTC().Format(time.RFC3339Nano), id, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE panel_instance_operations SET status='failed',
  data=CASE WHEN json_valid(CAST(data AS TEXT)) THEN CAST(json_set(CAST(data AS TEXT), '$.status', 'failed', '$.message', ?, '$.updatedAt', ?) AS BLOB) ELSE data END
- WHERE node_id=? AND status NOT IN ('completed','failed')`, detached, time.Now().UTC().Format(time.RFC3339Nano), id); err != nil {
+ WHERE node_id=? AND status NOT IN ('completed','failed') AND NOT coalesce((`+crossClone+`),0)`, detached, time.Now().UTC().Format(time.RFC3339Nano), id); err != nil {
 			return err
 		}
 		// 本次解除登记只记 removeNode，不以原升级发起人的身份记录远端结果。

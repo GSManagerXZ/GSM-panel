@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button,
   Empty,
-  Input,
   InputNumber,
   Skeleton,
   Table,
@@ -29,7 +28,6 @@ import {
   emptyPoolDraft,
   isPoolVersionConflict,
   ledgerEmptyText,
-  normalizeDisplayHost,
   poolDirty,
   portStatusMeta,
   protocolNames,
@@ -96,7 +94,9 @@ function draftPortCount(rows: RangeDraft[]): number {
 }
 
 /**
- * 节点端口池：配置 TCP/UDP 多段闭区间与对外显示地址，并分页查看端口台账。
+ * 节点端口池：配置 TCP/UDP 多段闭区间，并分页查看端口台账。
+ * 对外显示地址已移到节点接入信息（NodeFormDialog），这里只维护范围并省略该字段，
+ * 避免用旧的端口池快照覆盖节点上已保存的显示地址。
  * 范围与台账都由面板保存，节点离线时仍能读取；保存带配置版本，冲突时不自动重放。
  */
 export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionProps) {
@@ -154,8 +154,8 @@ export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionP
 
   // 草稿与服务端同一版本时才算脏；刚换节点或还没应用服务端值时，不显示「未保存」
   const applied = pool !== undefined && appliedRef.current === `${nodeId}:${pool.version}`;
-  const dirty = applied && poolDirty(draft, pool);
-  const hostCheck = useMemo(() => normalizeDisplayHost(draft.displayHost), [draft.displayHost]);
+  // 对外显示地址由节点接入信息维护，不参与端口池的脏检查（避免只改显示地址就显示未保存）
+  const dirty = applied && poolDirty(pool === undefined ? draft : { ...draft, displayHost: pool.displayHost }, pool);
 
   const reloadPool = (discard: boolean) => {
     if (discard) {
@@ -171,11 +171,12 @@ export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionP
     if (pool === undefined || saving) {
       return;
     }
-    const validation = validatePoolDraft(draft);
+    // 只校验端口范围；对外显示地址已不在本区维护，不被旧快照阻塞或回写
+    const validation = validatePoolDraft({ ...draft, displayHost: '' });
     setErrors(validation.errors);
     setFeedback(null);
     if (validation.value === undefined) {
-      setFeedback({ tone: 'danger', text: '端口范围或对外显示地址还有无效内容，请按下方提示修正后再保存。' });
+      setFeedback({ tone: 'danger', text: '端口范围还有无效内容，请按下方提示修正后再保存。' });
       return;
     }
     setSaving(true);
@@ -184,10 +185,9 @@ export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionP
         version: pool.version,
         tcp: validation.value.tcp,
         udp: validation.value.udp,
-        displayHost: validation.value.displayHost,
       });
       setRefreshRequired(false);
-      onNotice('success', `已保存「${nodeName}」的端口池与对外显示地址；台账正在重新读取。`);
+      onNotice('success', `已保存「${nodeName}」的端口池；台账正在重新读取。`);
       setPage(1);
       appliedRef.current = '';
       poolResource.reload();
@@ -430,7 +430,6 @@ export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionP
 
   const totalPorts = rangePortCount(pool.tcp) + rangePortCount(pool.udp);
   const ledgerTotal = pageData?.total ?? 0;
-  const displayHostError = errors.displayHost ?? hostCheck.error;
 
   return (
     <div className={styles.poolSection}>
@@ -453,47 +452,16 @@ export function PortPoolSection({ nodeId, nodeName, onNotice }: PortPoolSectionP
       <section className={styles.subSection} aria-labelledby="node-port-range-title">
         <div className={styles.subHeadRow}>
           <h3 className={styles.subTitle} id="node-port-range-title">
-            端口范围与对外地址
+            端口范围
           </h3>
           <span className={styles.poolVersion}>
             配置版本 <span className={pageStyles.mono}>{pool.version}</span> · {totalPorts} 个池内数字
           </span>
         </div>
 
-        <div className={styles.poolField}>
-          <label className={styles.poolFieldLabel} htmlFor="node-port-display-host">
-            对外显示地址（可选）
-          </label>
-          <Input
-            id="node-port-display-host"
-            value={draft.displayHost}
-            showClear
-            disabled={saving}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="例如 game.example.com 或 203.0.113.10"
-            validateStatus={displayHostError === undefined ? 'default' : 'error'}
-            onChange={(value) => setDraft((previous) => ({ ...previous, displayHost: value }))}
-            aria-describedby="node-port-display-host-help"
-            aria-invalid={displayHostError !== undefined}
-          />
-          <p className={styles.poolFieldHint} id="node-port-display-host-help">
-            只用于拼接用户看到的游戏连接地址，不含 http://、路径或管理端口，留空可清除。未填写时使用节点接入地址里的主机；
-            节点地址是回环地址时改用浏览器访问面板的主机。它不改变节点拨号、TLS 校验或文件传输。
-          </p>
-          {displayHostError === undefined ? null : (
-            <p className={styles.poolError} role="alert">
-              {displayHostError}
-            </p>
-          )}
-          <p className={styles.poolFieldHint}>
-            {hostCheck.host === undefined
-              ? '地址格式无效，保存前请先修正。'
-              : hostCheck.host === ''
-                ? '当前未配置对外显示地址。'
-                : `将用于拼接：${hostCheck.host.includes(':') && !hostCheck.host.startsWith('[') ? `[${hostCheck.host}]` : hostCheck.host}:<分配端口>`}
-          </p>
-        </div>
+        <p className={pageStyles.sectionHint}>
+          对外显示地址（可选）已移至节点接入信息：请在节点详情的「编辑接入信息」或登记节点时填写，用于实例连接地址显示与跨节点克隆直连；这里只维护端口范围，不再提交该字段。
+        </p>
 
         <div className={styles.rangeGrid}>
           {renderRanges('tcp', 'TCP 范围')}

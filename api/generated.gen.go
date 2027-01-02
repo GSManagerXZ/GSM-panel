@@ -138,6 +138,27 @@ func (e CloneInstanceInputDirectoryView) Valid() bool {
 	}
 }
 
+// Defines values for CloneInstanceInputMode.
+const (
+	CloneInstanceInputModeDocker CloneInstanceInputMode = "docker"
+	CloneInstanceInputModeNative CloneInstanceInputMode = "native"
+	CloneInstanceInputModePty    CloneInstanceInputMode = "pty"
+)
+
+// Valid indicates whether the value is a known member of the CloneInstanceInputMode enum.
+func (e CloneInstanceInputMode) Valid() bool {
+	switch e {
+	case CloneInstanceInputModeDocker:
+		return true
+	case CloneInstanceInputModeNative:
+		return true
+	case CloneInstanceInputModePty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ComponentStatusStatus.
 const (
 	ComponentStatusStatusReady       ComponentStatusStatus = "ready"
@@ -3742,29 +3763,65 @@ type ChangeOwnPasswordRequest struct {
 	NewPassword *string `json:"newPassword,omitempty"`
 }
 
+// CloneConnectivityInput defines model for CloneConnectivityInput.
+type CloneConnectivityInput struct {
+	// NodeId 目标节点的稳定登记编号。
+	NodeId string `json:"nodeId"`
+}
+
+// CloneConnectivityView defines model for CloneConnectivityView.
+type CloneConnectivityView struct {
+	Reachable    bool   `json:"reachable"`
+	SourceNodeId string `json:"sourceNodeId"`
+	TargetNodeId string `json:"targetNodeId"`
+}
+
 // CloneInstanceInput defines model for CloneInstanceInput.
 type CloneInstanceInput struct {
-	// DirectoryGeneration file 视图时必填的授权代次，须与节点当前代次一致。
+	Assignment *InstanceInitialAssignment `json:"assignment,omitempty"`
+
+	// Config 已选类型的运行配置。面板拆分启动命令但不调用 Shell，宿主工作目录由面板核对，镜像不自动拉取。
+	Config *InstanceConfig `json:"config,omitempty"`
+
+	// CreateDirectory 克隆始终新建目标目录；省略或 true，不能使用现有目录。
+	CreateDirectory *bool `json:"createDirectory,omitempty"`
+
+	// DirectoryGeneration file 视图时必填的目标节点授权代次。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
 
 	// DirectoryView 目标目录视角，省略为 host；file 视图必须配对 directoryGeneration。
 	DirectoryView *CloneInstanceInputDirectoryView `json:"directoryView,omitempty"`
 
-	// ExcludeMinecraftSaves 默认排除顶层 .gsm-mc-saves；false 保留。始终排除 .gsm-game-backups。
+	// ExcludeMinecraftSaves 默认排除顶层 .gsm-mc-saves；false 保留且须使用同一预设。始终排除 .gsm-game-backups。
 	ExcludeMinecraftSaves *bool `json:"excludeMinecraftSaves,omitempty"`
+
+	// GamePresetId 目标实例游戏预设；省略沿用，空串取消绑定。
+	GamePresetId *string `json:"gamePresetId,omitempty"`
+
+	// Mode 在目标节点运行的方式；与 config 一同提供，跨节点必填。
+	Mode *CloneInstanceInputMode `json:"mode,omitempty"`
 
 	// Name 新实例名称，非空且不含控制字符。
 	Name string `json:"name"`
 
+	// NodeId 目标节点的稳定登记编号；省略时只克隆到源节点。
+	NodeId *string `json:"nodeId,omitempty"`
+
 	// RequestId 客户端生成的原操作 UUID；同一账号提交完全相同载荷只返回原回执，载荷变化则冲突。
 	RequestId string `json:"requestId"`
 
-	// WorkDir 克隆目标目录：目标节点的绝对路径，不能是授权根，也不得等于源目录、位于源目录内或与其他实例目录重叠。
+	// StopInput 正常停止命令；提供完整配置时不默认继承。
+	StopInput *string `json:"stopInput,omitempty"`
+
+	// WorkDir 目标节点上尚不存在的绝对路径，不能是授权根或与已登记实例目录重叠。
 	WorkDir string `json:"workDir"`
 }
 
 // CloneInstanceInputDirectoryView 目标目录视角，省略为 host；file 视图必须配对 directoryGeneration。
 type CloneInstanceInputDirectoryView string
+
+// CloneInstanceInputMode 在目标节点运行的方式；与 config 一同提供，跨节点必填。
+type CloneInstanceInputMode string
 
 // ComponentStatus defines model for ComponentStatus.
 type ComponentStatus struct {
@@ -7028,6 +7085,9 @@ type Node struct {
 	// BootId 当前 Agent 启动编号。
 	BootId *string `json:"bootId,omitempty"`
 
+	// DisplayHost 用于实例地址显示和跨节点直连的主机名或 IP，不含协议、路径或管理端口。节点互连仅在未配置时回退到接入地址；编辑时省略保留，空串清除。
+	DisplayHost *NodeDisplayHost `json:"displayHost,omitempty"`
+
 	// Endpoint 节点公布的 HTTP(S) 接入地址。
 	Endpoint string `json:"endpoint"`
 
@@ -7089,6 +7149,9 @@ type NodeCapability struct {
 
 // NodeChange defines model for NodeChange.
 type NodeChange struct {
+	// DisplayHost 用于实例地址显示和跨节点直连的主机名或 IP，不含协议、路径或管理端口。节点互连仅在未配置时回退到接入地址；编辑时省略保留，空串清除。
+	DisplayHost *NodeDisplayHost `json:"displayHost,omitempty"`
+
 	// Endpoint Agent 发布的 HTTP(S) 地址，不带管理令牌或路径。
 	Endpoint string `json:"endpoint"`
 
@@ -7105,6 +7168,9 @@ type NodeChange struct {
 	// Token 节点安装入口提供的令牌，只用于接入验证，不在响应回显。
 	Token *string `json:"token,omitempty"`
 }
+
+// NodeDisplayHost 用于实例地址显示和跨节点直连的主机名或 IP，不含协议、路径或管理端口。节点互连仅在未配置时回退到接入地址；编辑时省略保留，空串清除。
+type NodeDisplayHost = string
 
 // NodeEnvironments defines model for NodeEnvironments.
 type NodeEnvironments struct {
@@ -7470,8 +7536,8 @@ type NodePortPage struct {
 
 // NodePortPool defines model for NodePortPool.
 type NodePortPool struct {
-	// DisplayHost 用于显示游戏连接地址的主机名或 IP，不含协议、路径或管理端口；空字符串恢复自动选择。
-	DisplayHost string `json:"displayHost"`
+	// DisplayHost 节点接入信息保存的对外显示地址；旧客户端可继续设置，省略保留、空串清除。
+	DisplayHost *string `json:"displayHost,omitempty"`
 
 	// Tcp 不重叠的 TCP 端口段；空数组表示不配置 TCP。
 	Tcp []NodePortRange `json:"tcp"`
@@ -7548,6 +7614,9 @@ type NodePortRowStatus string
 
 // NodeRegistration defines model for NodeRegistration.
 type NodeRegistration struct {
+	// DisplayHost 用于实例地址显示和跨节点直连的主机名或 IP，不含协议、路径或管理端口。节点互连仅在未配置时回退到接入地址；编辑时省略保留，空串清除。
+	DisplayHost *NodeDisplayHost `json:"displayHost,omitempty"`
+
 	// Endpoint Agent 发布的 HTTP(S) 地址，不带管理令牌或路径。
 	Endpoint string `json:"endpoint"`
 
@@ -9886,6 +9955,9 @@ type DeleteInstanceBackupJSONRequestBody DeleteInstanceBackupJSONBody
 // CloneInstanceJSONRequestBody defines body for CloneInstance for application/json ContentType.
 type CloneInstanceJSONRequestBody = CloneInstanceInput
 
+// CheckInstanceCloneConnectivityJSONRequestBody defines body for CheckInstanceCloneConnectivity for application/json ContentType.
+type CheckInstanceCloneConnectivityJSONRequestBody = CloneConnectivityInput
+
 // SendInstanceConsoleCommandJSONRequestBody defines body for SendInstanceConsoleCommand for application/json ContentType.
 type SendInstanceConsoleCommandJSONRequestBody = InstanceConsoleInput
 
@@ -10620,6 +10692,9 @@ type ServerInterface interface {
 	// CloneInstance 克隆已停止的实例
 	// (POST /api/v1/instances/{id}/clone)
 	CloneInstance(c *gin.Context, id InstancePath)
+	// CheckInstanceCloneConnectivity 检测实例克隆的节点间连通性
+	// (POST /api/v1/instances/{id}/clone/connectivity)
+	CheckInstanceCloneConnectivity(c *gin.Context, id InstancePath)
 	// SendInstanceConsoleCommand 向运行中实例发送控制台命令
 	// (POST /api/v1/instances/{id}/console-input)
 	SendInstanceConsoleCommand(c *gin.Context, id InstancePath)
@@ -10908,7 +10983,7 @@ type ServerInterface interface {
 	// GetNodePortPool 读取节点端口池配置
 	// (GET /api/v1/nodes/{nodeId}/port-pool)
 	GetNodePortPool(c *gin.Context, nodeId NodePath)
-	// SetNodePortPool 按版本保存节点端口池和显示地址
+	// SetNodePortPool 按版本保存节点端口池
 	// (PUT /api/v1/nodes/{nodeId}/port-pool)
 	SetNodePortPool(c *gin.Context, nodeId NodePath)
 	// PreviewNodePorts 预览实例端口分配
@@ -12501,6 +12576,31 @@ func (siw *ServerInterfaceWrapper) CloneInstance(c *gin.Context) {
 	}
 
 	siw.Handler.CloneInstance(c, id)
+}
+
+// CheckInstanceCloneConnectivity operation middleware
+func (siw *ServerInterfaceWrapper) CheckInstanceCloneConnectivity(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CheckInstanceCloneConnectivity(c, id)
 }
 
 // SendInstanceConsoleCommand operation middleware
@@ -16772,6 +16872,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete-preview", wrapper.PreviewInstanceDeletion)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/delete", wrapper.DeleteInstance)
 	router.POST(options.BaseURL+"/api/v1/instances/:id/clone", wrapper.CloneInstance)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/clone/connectivity", wrapper.CheckInstanceCloneConnectivity)
 	router.POST(options.BaseURL+"/api/v1/instances/operations/:op/cancel", wrapper.CancelInstanceOperation)
 	router.POST(options.BaseURL+"/api/v1/instances/delete-batch/preview", wrapper.PreviewInstanceDeletionBatch)
 	router.POST(options.BaseURL+"/api/v1/instances/delete-batch", wrapper.DeleteInstanceBatch)

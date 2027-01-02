@@ -14,6 +14,7 @@ import type {
   PluginProblem,
   PluginTarget,
 } from '../../api/nodes';
+import { normalizeDisplayHost } from './portPoolModel.ts';
 
 export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
 
@@ -463,6 +464,10 @@ export interface NodeDraftInput {
   fingerprint: string;
   /** 编辑时显式清除已有指纹，提交空串；不清除时空串表示保留 */
   clearFingerprint: boolean;
+  /** 对外显示地址：只填主机名或 IP；空串表示未配置 */
+  displayHost?: string;
+  /** 编辑时已保存的对外显示地址；用于判断是否需要提交（省略保留，空串清除） */
+  originalDisplayHost?: string;
 }
 
 export interface NodeDraftErrors {
@@ -470,6 +475,7 @@ export interface NodeDraftErrors {
   endpoint?: string;
   token?: string;
   fingerprint?: string;
+  displayHost?: string;
 }
 
 const ENDPOINT_PATTERN = /^https?:\/\/\S+$/i;
@@ -508,6 +514,10 @@ export function validateNodeDraft(
   if (input.clearFingerprint && input.fingerprint.trim() !== '') {
     errors.fingerprint = '已选择清除指纹，不要再填写新指纹';
   }
+  const displayHost = normalizeDisplayHost(input.displayHost ?? '');
+  if (displayHost.error !== undefined) {
+    errors.displayHost = displayHost.error;
+  }
   return errors;
 }
 
@@ -517,6 +527,8 @@ export interface NodePayload {
   token?: string;
   /** 空串只在编辑时表示删除指纹 */
   fingerprint?: string;
+  /** 编辑时省略表示保留，空串表示清除；创建时空值省略 */
+  displayHost?: string;
 }
 
 /**
@@ -545,6 +557,18 @@ export function buildNodePayload(
     const fingerprint = input.fingerprint.trim();
     if (fingerprint !== '') {
       payload.fingerprint = fingerprint;
+    }
+  }
+  const displayHost = normalizeDisplayHost(input.displayHost ?? '').host ?? '';
+  if (mode === 'create') {
+    if (displayHost !== '') {
+      payload.displayHost = displayHost;
+    }
+  } else {
+    const original = normalizeDisplayHost(input.originalDisplayHost ?? '').host ?? '';
+    if (displayHost !== original) {
+      // 清空时提交空串；未改变时省略，保留服务端当前值
+      payload.displayHost = displayHost;
     }
   }
   return { ok: true, payload };

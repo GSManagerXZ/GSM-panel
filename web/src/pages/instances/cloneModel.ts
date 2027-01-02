@@ -6,6 +6,8 @@
 
 /** 克隆操作各步骤的中文阶段；action 与后端 clone.go 的固定步骤一一对应 */
 const CLONE_STEP_LABELS: Readonly<Record<string, string>> = {
+  'file.cloneDirectory.export.submit': '源节点打包',
+  'file.cloneDirectory.import.submit': '传输、校验并解包',
   'file.cloneDirectory.submit': '复制目录',
   'instance.save': '保存实例定义',
   'instance.events.save': '同步事件策略',

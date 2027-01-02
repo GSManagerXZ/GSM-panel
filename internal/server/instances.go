@@ -177,6 +177,16 @@ func (s *Server) CloneInstance(c *gin.Context, id string) {
 	s.instanceResponse(c, http.StatusAccepted, out, err)
 }
 
+func (s *Server) CheckInstanceCloneConnectivity(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.CloneConnectivityInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.CheckCloneConnectivity(c.Request.Context(), a, id, in)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
 func (s *Server) CancelInstanceOperation(c *gin.Context, op string) {
 	a, ok := s.instanceActor(c, true, true)
 	if !ok {

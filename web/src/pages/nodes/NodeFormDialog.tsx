@@ -11,6 +11,7 @@ import {
   transportOf,
   type NodeDraftErrors,
 } from './model';
+import { normalizeDisplayHost } from './portPoolModel';
 import styles from '../page.module.css';
 
 type FormMode = 'create' | 'edit';
@@ -86,6 +87,8 @@ export function NodeFormDialog({
         token: String(values.token ?? ''),
         fingerprint: String(values.fingerprint ?? ''),
         clearFingerprint,
+        displayHost: String(values.displayHost ?? ''),
+        originalDisplayHost: node?.displayHost ?? '',
       },
       mode,
     );
@@ -105,6 +108,7 @@ export function NodeFormDialog({
               endpoint: payload.endpoint,
               token: payload.token ?? '',
               fingerprint: payload.fingerprint,
+              ...(payload.displayHost === undefined ? {} : { displayHost: payload.displayHost }),
             })
           : await nodesApi.update(node?.id ?? '', payload);
       onSaved(saved, mode);
@@ -147,6 +151,7 @@ export function NodeFormDialog({
         initValues={{
           name: node?.name ?? '',
           endpoint: node?.endpoint ?? '',
+          displayHost: node?.displayHost ?? '',
           token: '',
           fingerprint: '',
         }}
@@ -225,6 +230,16 @@ export function NodeFormDialog({
               ? '只提交给面板后端；登记后不再回显，也不能从接口读回。'
               : '留空表示保留现有令牌；填写则替换。令牌只提交给面板后端。'
           }
+        />
+        <Form.Input
+          field="displayHost"
+          label="对外显示地址（可选）"
+          placeholder="例如 game.example.com 或 203.0.113.10"
+          disabled={locked}
+          autoComplete="off"
+          spellCheck={false}
+          validator={(value: string) => normalizeDisplayHost(value ?? '').error ?? ''}
+          extraText="用于显示实例连接地址，也用于跨节点克隆时由目标节点直连源节点：只填主机名或 IP，不要带 http://、路径或端口。留空时回退使用节点接入地址的主机；直连沿用原 Agent 管理协议与端口。不改变面板接入、TLS 校验或普通文件代理。"
         />
         <Form.Input
           field="fingerprint"

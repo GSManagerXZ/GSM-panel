@@ -505,6 +505,11 @@ export function instanceClonePath(instanceId: string): string {
   return `${instancePath(instanceId)}/clone`;
 }
 
+/** 跨节点克隆前的连通性预检：目标节点主动连接源节点的文件传输端点 */
+export function instanceCloneConnectivityPath(instanceId: string): string {
+  return `${instancePath(instanceId)}/clone/connectivity`;
+}
+
 export function instanceDeleteBatchPreviewPath(): string {
   return INSTANCE_DELETE_BATCH_PREVIEW_PATH;
 }
@@ -515,17 +520,36 @@ export function instanceDeleteBatchPath(requestId: string): string {
 
 /**
  * 克隆请求：requestId 即原操作编号，同一载荷幂等返回原回执。
+ * nodeId、mode、config、assignment、gamePresetId、stopInput 与创建实例同义；
+ * 克隆目标必须是目标节点上的全新工作目录（createDirectory 只能省略或 true）。
  * excludeMinecraftSaves 省略即 true；显式 false 才完整复制源目录顶层 .gsm-mc-saves。
  */
 export interface CloneInstanceInput {
   requestId: string;
+  nodeId: string;
   name: string;
+  mode: InstanceMode;
   workDir: string;
+  /** 省略或 true：克隆只创建全新目录，不复用已有目录 */
+  createDirectory?: true;
   /** 目标目录视角，省略为 host；file 视图必须配对 directoryGeneration */
   directoryView?: 'file' | 'host';
-  /** file 视图时必填的授权代次，须与节点当前代次一致 */
+  /** file 视图时必填的授权代次，须与目标节点当前代次一致 */
   directoryGeneration?: string;
+  config: InstanceConfig;
+  assignment: InstanceAssignment;
+  /** 可选游戏预设，仅面板元数据 */
+  gamePresetId?: string;
+  /** PTY 或 Docker 的可选停止命令，与创建接口同规则 */
+  stopInput?: string;
   excludeMinecraftSaves?: boolean;
+}
+
+/** 跨节点克隆连通性预检的成功回执；失败由标准面板错误返回 */
+export interface CloneConnectivityResult {
+  reachable: boolean;
+  sourceNodeId: string;
+  targetNodeId: string;
 }
 
 /** 批量删除单条路径核对：remove=false 表示保留并给出依据 */
@@ -638,6 +662,17 @@ export const instancesApi = {
     requestJson<InstanceOperationView>(instanceClonePath(instanceId), {
       method: 'POST',
       body: JSON.stringify(payload),
+      timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
+    }),
+
+  /**
+   * 跨节点克隆前的连通性预检：由目标节点主动连接源节点的实际文件传输端点并核对身份。
+   * 失败按标准面板错误返回；同节点不调用。
+   */
+  checkCloneConnectivity: (instanceId: string, nodeId: string) =>
+    requestJson<CloneConnectivityResult>(instanceCloneConnectivityPath(instanceId), {
+      method: 'POST',
+      body: JSON.stringify({ nodeId }),
       timeoutMs: INSTANCE_CREATE_TIMEOUT_MS,
     }),
 

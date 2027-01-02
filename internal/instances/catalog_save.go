@@ -154,25 +154,8 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	if !ok {
 		return OperationView{}, catalogInvalid("当前节点未确认能保存该运行模式的实例")
 	}
-	if in.stopInput != "" {
-		switch in.mode {
-		case "pty":
-			if !mode.GracefulStop {
-				return OperationView{}, catalogInvalid("节点未确认原生 PTY 的正常停止能力；请更新节点后重试")
-			}
-		case "docker":
-			if !mode.StopInput && (op.Action != "edit" || r.StopInput != in.stopInput) {
-				return OperationView{}, catalogInvalid("当前 Docker 插件不支持设置停止命令；更新插件后重试，或清空命令后保存")
-			}
-		default:
-			return OperationView{}, catalogInvalid("停止命令只适用于原生 PTY 或支持该能力的 Docker 实例")
-		}
-		if !utf8.ValidString(in.stopInput) || strings.ContainsRune(in.stopInput, 0) {
-			return OperationView{}, catalogInvalid("停止命令须为不含空字符的 UTF-8 文本")
-		}
-		if len(in.stopInput) > maxPTYStopInput || len(ptyStopInput(in.stopInput)) > maxPTYStopInput {
-			return OperationView{}, catalogInvalid("停止输入及加回车后的命令均不得超过 4096 字节；请缩短命令后保存")
-		}
+	if err := validateCatalogStopInput(in.mode, mode, in.stopInput, op.Action == "edit" && r.StopInput == in.stopInput); err != nil {
+		return OperationView{}, err
 	}
 	if err := actor.check(true); err != nil {
 		return OperationView{}, err
@@ -480,6 +463,31 @@ func (s *Service) catalogPublish(ctx context.Context, op *operationRecord) error
 }
 
 func catalogPolicyNotice(op *operationRecord) string { return op.Steps[len(op.Steps)-1].Message }
+
+func validateCatalogStopInput(mode string, caps instancewire.ModeCaps, input string, retained bool) error {
+	if input == "" {
+		return nil
+	}
+	switch mode {
+	case "pty":
+		if !caps.GracefulStop {
+			return catalogInvalid("节点未确认原生 PTY 的正常停止能力；请更新节点后重试")
+		}
+	case "docker":
+		if !caps.StopInput && !retained {
+			return catalogInvalid("当前 Docker 插件不支持设置停止命令；更新插件后重试，或清空命令后保存")
+		}
+	default:
+		return catalogInvalid("停止命令只适用于原生 PTY 或支持该能力的 Docker 实例")
+	}
+	if !utf8.ValidString(input) || strings.ContainsRune(input, 0) {
+		return catalogInvalid("停止命令须为不含空字符的 UTF-8 文本")
+	}
+	if len(input) > maxPTYStopInput || len(ptyStopInput(input)) > maxPTYStopInput {
+		return catalogInvalid("停止输入及加回车后的命令均不得超过 4096 字节；请缩短命令后保存")
+	}
+	return nil
+}
 
 func (s *Service) catalogRecover(ctx context.Context, node string) error {
 	ops, err := s.operations(ctx, "", true)
