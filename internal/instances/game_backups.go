@@ -271,6 +271,11 @@ func (s *Service) prepareDirectoryBackup(ctx context.Context, a Actor, id, key, 
 	if err != nil {
 		return store.SaveOp{}, err
 	}
+	if action != "delete" {
+		if err := s.checkStorageWrite(ctx, c.r); err != nil {
+			return store.SaveOp{}, err
+		}
+	}
 	if len(c.Pending) != 0 {
 		return store.SaveOp{}, fileConflict("节点已有未完成的备份操作，请先核对原编号")
 	}

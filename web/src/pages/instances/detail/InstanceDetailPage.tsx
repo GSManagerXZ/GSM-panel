@@ -62,6 +62,7 @@ import {
   type PowerAction,
 } from './model';
 import { InfoHint } from './InfoHint';
+import { StorageUsage } from './StorageUsage';
 import { TerminalPanel } from './terminal/TerminalPanel';
 import { LogsPanel } from './logs/LogsPanel';
 import { showTerminal, consoleViewOf, nextTerminalIdentity, type TerminalIdentity } from './streams';
@@ -563,6 +564,9 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
       ...(draft.portChanges === undefined || draft.portChanges.length === 0
         ? {}
         : { portChanges: draft.portChanges }),
+      ...(draft.storageQuotaMb === undefined
+        ? {}
+        : { storageQuotaMb: draft.storageQuotaMb }),
       // 只有改动过预设时才带该字段；只改预设时后端按元数据保存，不派发节点保存
       ...(draft.gamePresetId === undefined ? {} : { gamePresetId: draft.gamePresetId }),
       };
@@ -629,6 +633,33 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
         reload();
       }
     }
+  };
+
+  const handleSaveStorageQuota = async (storageQuotaMb: number | null) => {
+    if (instance === undefined) {
+      return;
+    }
+    const generation = generationRef.current;
+    const updated = await instanceDetailApi.setStorageQuota(instanceId, {
+      version: requireInstanceVersion(instance.version),
+      storageQuotaMb,
+    });
+    if (generationRef.current !== generation) {
+      return;
+    }
+    if (updated === undefined || updated === null || (updated.id ?? '') !== instance.id) {
+      throw new Error('磁盘配额保存回执与当前实例不符；请刷新后核对。');
+    }
+    const sync = updated.storage?.syncStatus;
+    const message =
+      sync === 'synced'
+        ? '磁盘配额已保存并同步到节点；是否解除锁定以最新详情为准，实例不会自动启动。'
+        : sync === 'pending'
+          ? '磁盘配额已保存，节点尚未确认同步；是否解除锁定以最新详情为准，实例不会自动启动。'
+          : '磁盘配额已保存，节点同步暂不可用；是否解除锁定以最新详情为准，实例不会自动启动。';
+    setEditing(false);
+    showNotice(sync === 'synced' ? 'success' : 'warning', message);
+    reload();
   };
 
   const handleSaveGamePreset = async (gamePresetId: string) => {
@@ -732,6 +763,15 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
   }
 
   const running = isRunningState(instance.state);
+  const storage = instance.storage;
+  const storageLocked = storage?.locked === true;
+  const rawStorageReason = (storage?.reason ?? '').trim();
+  const storageReason =
+    rawStorageReason === ''
+      ? '磁盘占用已超出配额或尚未核实。'
+      : /[。！？.!?]$/.test(rawStorageReason)
+        ? rawStorageReason
+        : `${rawStorageReason}。`;
   const hasRun = instance.runId !== undefined && instance.runId !== '';
   // 只有在办操作才屏蔽冲突动作；completed/failed/needsReview 是历史结果，不挡电源
   const operationOngoing = operationInFlight(extras.operationStatus);
@@ -1044,6 +1084,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                 forceStop={extras.forceStop === true}
                 blockedActions={blockedActions}
                 blockedReason={blockedReason}
+                storage={storage}
                 onAction={handlePower}
               />
               {isAdmin && extras.operationId !== undefined ? (
@@ -1118,6 +1159,18 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                 isAdmin
                   ? `普通用户的操作已被阻止；${expiryPolicyText(expiryMeta)}。`
                   : '本实例已到期，相关操作与长连接已关闭；请联系超级管理续期。'
+              }`}
+            />
+          ) : null}
+
+          {storageLocked ? (
+            <InlineNotice
+              type="warning"
+              title="磁盘使用受限"
+              description={`${storageReason} 文件上传与编辑、控制台输入、实例普通编辑、启动和重启已停用；仍可查看、下载、读日志和删除文件。${
+                isAdmin
+                  ? '可在「编辑实例」中仅调整磁盘配额，保存后不会自动启动实例。'
+                  : '请联系超级管理员调整配额。'
               }`}
             />
           ) : null}
@@ -1257,6 +1310,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
               </article>
             </div>
 
+            {storage === undefined ? null : <StorageUsage storage={storage} />}
+
             <div className={styles.consolePrimary}>
               <ConnectionAddresses connections={instance.connections} state={instance.state} />
               <TunnelAddresses
@@ -1274,6 +1329,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                   runId={terminalIdentity.runId === '' ? undefined : terminalIdentity.runId}
                   runMode={terminalIdentity.runMode === '' ? undefined : terminalIdentity.runMode}
                   capable={terminalAvailable}
+                  storageLocked={storageLocked}
                   onAccessLost={reload}
                   onExited={reload}
                   onStale={reload}
@@ -1481,6 +1537,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
               instanceName={instance.name}
               presetSummary={instance.gamePreset}
               instancePresetId={instance.gamePresetId ?? instance.gamePreset?.id}
+              storageLocked={storageLocked}
               leaveGuardRef={configLeaveGuardRef}
               onClose={() => setActiveView('console')}
             />
@@ -1598,6 +1655,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
           onClose={() => setEditing(false)}
           onSave={handleSaveEdit}
           onSavePreset={handleSaveGamePreset}
+          onSaveStorageQuota={handleSaveStorageQuota}
         />
       ) : null}
 
@@ -1655,6 +1713,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
           instanceId={instance.id}
           instanceName={instance.name}
           focusSignal={filesFocusSignal}
+          storage={storage}
+          onStorageChanged={reload}
           onClose={closeFiles}
         />
       ) : null}

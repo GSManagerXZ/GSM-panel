@@ -15,14 +15,16 @@ import (
 
 type OptionsView struct {
 	instancewire.Caps
-	NodeID              string `json:"nodeId"`
-	NodeName            string `json:"nodeName"`
-	BasePath            string `json:"basePath"`
-	HostBasePath        string `json:"hostBasePath,omitempty"`
-	DirectoryGeneration string `json:"directoryGeneration,omitempty"`
-	SuggestedPath       string `json:"suggestedPath"`
-	SuggestedFilePath   string `json:"suggestedFilePath,omitempty"`
-	RequestID           string `json:"requestId"`
+	NodeID                string   `json:"nodeId"`
+	NodeName              string   `json:"nodeName"`
+	BasePath              string   `json:"basePath"`
+	HostBasePath          string   `json:"hostBasePath,omitempty"`
+	DirectoryGeneration   string   `json:"directoryGeneration,omitempty"`
+	SuggestedPath         string   `json:"suggestedPath"`
+	SuggestedFilePath     string   `json:"suggestedFilePath,omitempty"`
+	RequestID             string   `json:"requestId"`
+	StorageUsageSupported bool     `json:"storageUsageSupported,omitempty"`
+	StorageQuotaModes     []string `json:"storageQuotaModes,omitempty"`
 }
 
 type DirectoryPage struct {
@@ -73,6 +75,23 @@ func (s *Service) catalogNodeOptions(ctx context.Context, actor Actor, node, nam
 		options.HostBasePath = base
 		options.SuggestedFilePath = catalogJoin(c.OS, c.FileRoot, options.RequestID)
 		options.DirectoryGeneration = c.DirectoryGeneration
+	}
+	if c.SupportsAction(instancewire.Files, storageCapabilitiesAction, false) {
+		if capability, err := s.storageCapability(ctx, node); err == nil && capability.Enabled {
+			options.StorageUsageSupported = true
+			providers := make(map[string]bool)
+			for _, mode := range c.Modes {
+				provider := catalogProvider(mode)
+				allowed, checked := providers[provider]
+				if !checked && provider != "" {
+					allowed, _ = s.storageControl(ctx, node, provider)
+					providers[provider] = allowed
+				}
+				if allowed {
+					options.StorageQuotaModes = append(options.StorageQuotaModes, mode)
+				}
+			}
+		}
 	}
 	if err := actor.check(true); err != nil {
 		return OptionsView{}, err

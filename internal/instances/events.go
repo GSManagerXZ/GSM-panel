@@ -145,6 +145,9 @@ func (s *Service) SaveEvents(ctx context.Context, actor Actor, id string, in Eve
 	if r.Deleting || r.RemoteID == "" || r.Version != in.Version {
 		return EventsView{}, ErrConflict
 	}
+	if err := s.checkStorageWrite(ctx, r); err != nil {
+		return EventsView{}, err
+	}
 	if expiredAt(r, s.now()) && (in.Events.CrashRestart.Enabled || in.Events.AutoStart.Enabled) {
 		return EventsView{}, fmt.Errorf("%w：实例已到期，禁止开启自动重启或自启动", ErrConflict)
 	}

@@ -155,6 +155,13 @@ export interface UpdateInstancePayload {
   portChanges?: PortChange[];
   /** 游戏预设：未变化时省略；空串表示清除绑定（只改 Panel 元数据，不写节点配置） */
   gamePresetId?: string;
+  /** 磁盘配额 MB：未变化时省略，显式 null 表示清空为不限制 */
+  storageQuotaMb?: number | null;
+}
+
+export interface StorageQuotaPayload {
+  version: number;
+  storageQuotaMb: number | null;
 }
 
 export interface AssignmentPayload {
@@ -270,6 +277,17 @@ export const instanceDetailApi = {
    */
   setGamePreset: (instanceId: string, payload: { version: number; gamePresetId: string }) =>
     requestJson<InstanceDetail>(`${instancePath(instanceId)}/game-preset`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      timeoutMs: 60_000,
+    }),
+
+  /**
+   * 仅更新磁盘配额：不携带运行配置或重启意图。
+   * 返回实例视图；syncStatus 区分已同步与待同步，解除锁定仍以最新 storage.locked 为准。
+   */
+  setStorageQuota: (instanceId: string, payload: StorageQuotaPayload) =>
+    requestJson<InstanceDetail>(`${instancePath(instanceId)}/storage-quota`, {
       method: 'PUT',
       body: JSON.stringify(payload),
       timeoutMs: 60_000,

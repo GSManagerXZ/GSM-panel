@@ -74,6 +74,8 @@ interface TerminalPanelProps {
   /** 该代次的实际运行方式；未知时不连接，也不按已保存方式猜 */
   runMode?: string;
   capable: boolean;
+  /** 磁盘配额锁定：仍可附着读输出，键盘输入与粘贴不发送 */
+  storageLocked?: boolean;
   onAccessLost: () => void;
   /** 程序退出后通知页面刷新详情（只通知一次） */
   onExited: () => void;
@@ -101,6 +103,7 @@ export function TerminalPanel({
   runId,
   runMode,
   capable,
+  storageLocked = false,
   onAccessLost,
   onExited,
   onStale,
@@ -165,6 +168,8 @@ export function TerminalPanel({
   const writable = terminalWritable(state, capable);
   const writableRef = useRef(false);
   writableRef.current = writable;
+  const storageLockedRef = useRef(false);
+  storageLockedRef.current = storageLocked;
   const [accessLost, setAccessLost] = useState(false);
   const attachInput: TerminalAttachInput = {
     ready,
@@ -190,6 +195,10 @@ export function TerminalPanel({
     }
     if (exitedRef.current) {
       setStatusNotice('该代次已退出，终端只读：这次输入没有发送。');
+      return;
+    }
+    if (storageLockedRef.current) {
+      setStatusNotice('磁盘使用受限：终端当前只读，这次输入没有发送。可删除文件释放空间，或由管理员调整配额。');
       return;
     }
     if (!writableRef.current) {
@@ -471,6 +480,13 @@ export function TerminalPanel({
       setStatusNotice('程序已停止，部分输入未收到回执，执行结果未知；重发需手动操作。');
     }
   }, [writable]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    if (ready && term !== null) {
+      term.options.disableStdin = storageLocked;
+    }
+  }, [ready, storageLocked]);
 
   // 建立并维持当前代次的连接；依赖里没有状态与能力位，已开的连接不因停止或能力位变化而重开
   useEffect(() => {
@@ -891,16 +907,30 @@ export function TerminalPanel({
     if (failure !== null) {
       return '终端连接失败';
     }
-    const readOnly = !writable;
+    const readOnly = !writable || storageLocked;
     switch (phase) {
       case 'loading':
         return '正在加载终端组件';
       case 'idle':
-        return attachable ? (readOnly ? '等待读取已结束代次的保留输出' : '等待附着') : '没有可附着的终端';
+        return attachable
+          ? storageLocked
+            ? '等待只读附着（磁盘使用受限）'
+            : readOnly
+              ? '等待读取已结束代次的保留输出'
+              : '等待附着'
+          : '没有可附着的终端';
       case 'connecting':
-        return readOnly ? '正在读取该代次的保留输出' : '正在附着当前运行代次';
+        return storageLocked
+          ? '正在只读附着（磁盘使用受限）'
+          : readOnly
+            ? '正在读取该代次的保留输出'
+            : '正在附着当前运行代次';
       case 'attached':
-        return readOnly ? '只读：已附着，正在回放保留输出' : '已附着';
+        return storageLocked
+          ? '只读：磁盘使用受限，可查看输出'
+          : readOnly
+            ? '只读：已附着，正在回放保留输出'
+            : '已附着';
       case 'closed':
         return '连接已断开';
       case 'exited':

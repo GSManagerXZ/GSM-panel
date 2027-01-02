@@ -104,6 +104,11 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 
 func (s *Service) issueBoundTransfer(ctx context.Context, a Actor, r Record, bound fileScope, in FileTransferInput, securePanel bool, maxBytes uint64, wire Gateway, checkNode func() error) (FileTransferTicket, error) {
 	id := r.ID
+	if in.Direction == "upload" {
+		if err := s.checkStorageWrite(ctx, r); err != nil {
+			return FileTransferTicket{}, err
+		}
+	}
 	gateway, ok := wire.(fileTransferGateway)
 	if !ok {
 		return FileTransferTicket{}, ErrConflict
@@ -316,6 +321,9 @@ func (s *Service) fileTransferAuthorized(ctx context.Context, r fileReceipt) boo
 	a := Actor{User: u, SessionID: r.Session, Recheck: func() error { return s.db.CheckInstanceSession(ctx, r.Session, u.ID) }}
 	fresh, err := s.authorized(ctx, a, r.Instance, false)
 	if err != nil || fresh.WorkDir != r.WorkDir || fresh.NodeID != r.Node || fresh.Deleting {
+		return false
+	}
+	if r.Action == "upload" && s.checkStorageWrite(ctx, fresh) != nil {
 		return false
 	}
 	if deadline, err := s.StreamExpiry(ctx, a, r.Instance); err != nil || (deadline == nil && !store.IsInstanceAPIKeyID(r.Session)) || (deadline != nil && deadline.Before(r.TransferUntil)) {

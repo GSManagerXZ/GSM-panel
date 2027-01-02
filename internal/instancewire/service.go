@@ -220,7 +220,7 @@ func (s *Service) Submit(ctx context.Context, node, plugin, action, requestID st
 		if validID(id) && wireString(task, "pluginId") == plugin && wireString(task, "action") == MinecraftBedrockDeploy && wireString(task, "requestId") == requestID {
 			return id, nil
 		}
-	} else if plugin == Files && (action == boundSubmit || action == SaveAction || action == CloneDirectorySubmit || action == CloneExportSubmit || action == CloneImportSubmit) {
+	} else if plugin == Files && (action == boundSubmit || action == SaveAction || action == CloneDirectorySubmit || action == CloneExportSubmit || action == CloneImportSubmit || action == "file.storageQuota.scan.submit") {
 		if id := reply.GetOutput().GetFields()["taskId"].GetStringValue(); id != "" {
 			return id, nil
 		}
@@ -297,6 +297,9 @@ func taskAction(plugin, action string) string {
 	}
 	if plugin == Files && action == CloneImportSubmit {
 		return CloneImportTask
+	}
+	if plugin == Files && action == "file.storageQuota.scan.submit" {
+		return "file.storageQuota.scan"
 	}
 	if plugin == Steam {
 		switch action {

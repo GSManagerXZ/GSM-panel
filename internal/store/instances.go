@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS panel_instances (
  id TEXT PRIMARY KEY, node_id TEXT NOT NULL REFERENCES panel_nodes(id), provider TEXT NOT NULL, remote_id TEXT NOT NULL, data BLOB NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS panel_instances_target ON panel_instances(node_id,provider,remote_id) WHERE remote_id<>'';
+CREATE TABLE IF NOT EXISTS panel_instance_storage (
+ instance_id TEXT PRIMARY KEY REFERENCES panel_instances(id) ON DELETE CASCADE, data BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS panel_instance_operations (
  id TEXT PRIMARY KEY, node_id TEXT NOT NULL, instance_id TEXT NOT NULL, status TEXT NOT NULL, data BLOB NOT NULL
 );

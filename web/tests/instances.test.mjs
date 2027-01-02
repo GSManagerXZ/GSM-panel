@@ -124,6 +124,13 @@ import {
 import { instanceListPath } from '../src/api/instanceListPath.ts';
 import { submissionConfig } from '../src/pages/instances/portModel.ts';
 import { resolveLocation, locationHash } from '../src/routes.ts';
+import {
+  STORAGE_QUOTA_MAX_MB,
+  formatStorageBytes,
+  parseStorageQuotaMb,
+  storageQuotaEditValue,
+  storageQuotaModeSupported,
+} from '../src/pages/instances/storageQuota.ts';
 
 const options = {
   nodeId: 'node-1',
@@ -2544,4 +2551,104 @@ test('源码结构核验：实例列表 6 列无 ID、平台图标、状态图�
   assert.match(assignDialog, /assignedMembers\.length > 0 \?/);
   assert.doesNotMatch(assignDialog, /assign-search/);
   assert.doesNotMatch(assignDialog, /memberList/);
+});
+
+test('磁盘配额解析与节点资格：空为不限额、有限值为上限内整数 MB，未知能力不显示', () => {
+  assert.deepEqual(parseStorageQuotaMb(''), { ok: true, value: null });
+  assert.deepEqual(parseStorageQuotaMb('   '), { ok: true, value: null });
+  assert.deepEqual(parseStorageQuotaMb(' 12 '), { ok: true, value: 12 });
+  assert.deepEqual(parseStorageQuotaMb(String(STORAGE_QUOTA_MAX_MB)), {
+    ok: true,
+    value: STORAGE_QUOTA_MAX_MB,
+  });
+  for (const invalid of ['0', '-1', '1.5', '1e3', '1,000', 'abc', String(STORAGE_QUOTA_MAX_MB + 1)]) {
+    const parsed = parseStorageQuotaMb(invalid);
+    assert.equal(parsed.ok, false, `${invalid} 不能通过配额校验`);
+    assert.match(parsed.error, /整数 MB/);
+  }
+
+  const quotaOptions = {
+    ...options,
+    storageUsageSupported: true,
+    storageQuotaModes: ['native', 'docker'],
+  };
+  assert.equal(storageQuotaModeSupported(quotaOptions, 'native'), true);
+  assert.equal(storageQuotaModeSupported(quotaOptions, 'docker'), true);
+  assert.equal(storageQuotaModeSupported(quotaOptions, 'pty'), false);
+  assert.equal(storageQuotaModeSupported({ ...options, storageUsageSupported: true }, 'native'), false);
+  assert.equal(storageQuotaModeSupported({ ...options, storageQuotaModes: ['native'] }, 'native'), false);
+  assert.equal(storageQuotaModeSupported(options, 'native'), false);
+  assert.equal(formatStorageBytes('1500000'), '1.5 MB');
+  assert.deepEqual(storageQuotaEditValue(100, '100'), { ok: true, value: 100, changed: false });
+  assert.deepEqual(storageQuotaEditValue(100, ''), { ok: true, value: null, changed: true });
+  assert.deepEqual(storageQuotaEditValue(null, ''), { ok: true, value: null, changed: false });
+  assert.deepEqual(storageQuotaEditValue(null, '256'), { ok: true, value: 256, changed: true });
+  assert.equal(storageQuotaEditValue(100, '0').ok, false);
+});
+
+test('创建向导磁盘配额：按当前节点与方式校验、提交，留空与旧节点省略且草稿跨切换保留', () => {
+  const quotaOptions = {
+    ...options,
+    storageUsageSupported: true,
+    storageQuotaModes: ['native', 'docker'],
+  };
+  const draft = baseDraft('native', { storageQuotaMb: '1500' });
+  const built = buildCreatePayload(draft, 'quota-1', { options: quotaOptions, nodeOs: 'linux' });
+  assert.equal(built.ok, true);
+  assert.equal(built.payload.storageQuotaMb, 1500);
+
+  const blank = buildCreatePayload(baseDraft('native', { storageQuotaMb: '   ' }), 'quota-2', {
+    options: quotaOptions,
+    nodeOs: 'linux',
+  });
+  assert.equal(blank.ok, true);
+  assert.equal('storageQuotaMb' in blank.payload, false);
+
+  const pty = buildCreatePayload(baseDraft('pty', { storageQuotaMb: '1500' }), 'quota-3', {
+    options: quotaOptions,
+    nodeOs: 'linux',
+  });
+  assert.equal(pty.ok, true);
+  assert.equal('storageQuotaMb' in pty.payload, false);
+
+  const invalid = buildCreatePayload(baseDraft('native', { storageQuotaMb: '1.5' }), 'quota-4', {
+    options: quotaOptions,
+    nodeOs: 'linux',
+  });
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.errors.storageQuotaMb, /整数 MB/);
+
+  const oldNode = buildCreatePayload(baseDraft('native', { storageQuotaMb: '1.5' }), 'quota-5', {
+    options,
+    nodeOs: 'linux',
+  });
+  assert.equal(oldNode.ok, true);
+  assert.equal('storageQuotaMb' in oldNode.payload, false);
+  assert.equal(draftWithNode(draft).storageQuotaMb, '1500');
+  assert.equal(draftWithMode(draft, 'docker').storageQuotaMb, '1500');
+});
+
+test('真实契约：磁盘配额输入、实例存储视图与独立保存接口已在 OpenAPI 声明', () => {
+  const openapi = JSON.parse(
+    readFileSync(new URL('../../api/openapi.json', import.meta.url), 'utf8'),
+  );
+  const schemas = openapi.components.schemas;
+  assert.ok(schemas.InstanceCreateInput.properties.storageQuotaMb);
+  assert.ok(schemas.InstanceEditInput.properties.storageQuotaMb);
+  assert.equal(schemas.InstanceView.properties.storage.$ref, '#/components/schemas/InstanceStorageView');
+  assert.equal(schemas.InstanceStorageQuotaMb.type, 'integer');
+  assert.equal(schemas.InstanceStorageQuotaMb.nullable, true);
+  for (const key of ['quotaMb', 'scanStatus', 'locked', 'canSetQuota', 'syncStatus']) {
+    assert.ok(schemas.InstanceStorageView.required.includes(key), `存储视图必须包含 ${key}`);
+  }
+  const quotaPath = openapi.paths['/api/v1/instances/{id}/storage-quota'];
+  assert.equal(quotaPath.put.operationId, 'setInstanceStorageQuota');
+  assert.ok(schemas.SetInstanceStorageQuotaInput.required.includes('storageQuotaMb'));
+  assert.equal(schemas.SetInstanceStorageQuotaInput.properties.version.type, 'integer');
+  assert.equal(schemas.NodeInstanceOptions.properties.storageUsageSupported.type, 'boolean');
+  assert.equal(
+    schemas.NodeInstanceOptions.properties.storageQuotaModes.items.$ref,
+    '#/components/schemas/InstanceMode',
+  );
+  assert.deepEqual(schemas.InstanceMode.enum, ['native', 'pty', 'docker']);
 });

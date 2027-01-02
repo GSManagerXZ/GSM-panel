@@ -127,6 +127,9 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 	if err != nil {
 		return MinecraftModOperation{}, err
 	}
+	if err := s.checkStorageWrite(ctx, m.record); err != nil {
+		return MinecraftModOperation{}, err
+	}
 	if m.target.InstanceID == "" || m.view.RunningState != "stopped" && m.view.RunningState != "exited" {
 		if m.view.Reason == "" {
 			m.view.Reason = "尚未确认目标实例已停止，请停服并刷新"
@@ -194,7 +197,7 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 		}()
 	}
 	abort := func(cause error) (MinecraftModOperation, error) {
-		op.Status, op.Message = "notPublished", "派发前会话或实例授权失效，未派发安装"
+		op.Status, op.Message = "notPublished", "派发前授权或磁盘配额状态已变化，未派发安装"
 		return MinecraftModOperation{}, errors.Join(cause, s.writeMinecraftMod(ctx, &row, op))
 	}
 	if err := check(); err != nil {
@@ -233,6 +236,11 @@ func (s *Service) InstallMinecraftMod(ctx context.Context, a Actor, id string, i
 		return MinecraftModOperation{}, err
 	}
 	if err := check(); err != nil {
+		return abort(err)
+	}
+	if fresh, err := s.load(ctx, id); err != nil {
+		return abort(err)
+	} else if err := s.checkStorageWrite(ctx, fresh); err != nil {
 		return abort(err)
 	}
 	task, err := m.wire.Submit(ctx, m.node.ID, instancewire.Minecraft, instancewire.MinecraftModsInstall, in.RequestID, map[string]any{"ticketId": ticketID})
@@ -533,7 +541,15 @@ func (s *Service) reconcileMinecraftMod(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	write := func() error { return s.writeMinecraftMod(ctx, &row, op) }
+	previousStatus := op.Status
+	write := func() error {
+		if previousStatus != op.Status && op.Status == "installed" && !op.AlreadyInstalled {
+			if err := s.markStorageReview(ctx, row.InstanceID, row.NodeID, op.Target.InstanceID); err != nil {
+				return err
+			}
+		}
+		return s.writeMinecraftMod(ctx, &row, op)
+	}
 	if minecraftModDone(op.Status) || op.TrackingEnded {
 		return write()
 	}

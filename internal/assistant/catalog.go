@@ -489,7 +489,7 @@ func scrubPanelValue(value any, redact func(string) string) any {
 
 func (c *conversation) resultForCall(call ToolCall, out PanelResult, redact func(string) string) string {
 	switch call.Name {
-	case "listInstances", "getInstance":
+	case "listInstances", "getInstance", "setInstanceStorageQuota":
 		result, _ := modelPanelResult(call.Name, out, redact)
 		return result
 	case "readMCPGuide":

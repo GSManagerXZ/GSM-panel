@@ -56,31 +56,33 @@ type AssignmentInput struct {
 	DeleteAfterDays int        `json:"deleteAfterDays"`
 }
 type CreateInput struct {
-	RequestID           string          `json:"requestId"`
-	GamePresetID        string          `json:"gamePresetId,omitempty"`
-	NodeID              string          `json:"nodeId"`
-	Name                string          `json:"name"`
-	Mode                string          `json:"mode"`
-	WorkDir             string          `json:"workDir"`
-	CreateDirectory     bool            `json:"createDirectory"`
-	DirectoryView       string          `json:"directoryView,omitempty"`
-	DirectoryGeneration string          `json:"directoryGeneration,omitempty"`
-	Config              map[string]any  `json:"config"`
-	Assignment          AssignmentInput `json:"assignment"`
-	StopInput           string          `json:"stopInput,omitempty"`
+	RequestID           string            `json:"requestId"`
+	GamePresetID        string            `json:"gamePresetId,omitempty"`
+	NodeID              string            `json:"nodeId"`
+	Name                string            `json:"name"`
+	Mode                string            `json:"mode"`
+	WorkDir             string            `json:"workDir"`
+	CreateDirectory     bool              `json:"createDirectory"`
+	DirectoryView       string            `json:"directoryView,omitempty"`
+	DirectoryGeneration string            `json:"directoryGeneration,omitempty"`
+	Config              map[string]any    `json:"config"`
+	Assignment          AssignmentInput   `json:"assignment"`
+	StopInput           string            `json:"stopInput,omitempty"`
+	StorageQuota        StorageQuotaInput `json:"storageQuotaMb,omitzero"`
 }
 type EditInput struct {
-	Version             int64          `json:"version"`
-	GamePresetID        *string        `json:"gamePresetId,omitempty"`
-	Name                string         `json:"name"`
-	WorkDir             string         `json:"workDir"`
-	CreateDirectory     bool           `json:"createDirectory"`
-	DirectoryView       string         `json:"directoryView,omitempty"`
-	DirectoryGeneration string         `json:"directoryGeneration,omitempty"`
-	Config              map[string]any `json:"config"`
-	Restart             bool           `json:"restart"`
-	StopInput           *string        `json:"stopInput,omitempty"`
-	PortChanges         []ports.Change `json:"portChanges,omitempty"`
+	Version             int64             `json:"version"`
+	GamePresetID        *string           `json:"gamePresetId,omitempty"`
+	Name                string            `json:"name"`
+	WorkDir             string            `json:"workDir"`
+	CreateDirectory     bool              `json:"createDirectory"`
+	DirectoryView       string            `json:"directoryView,omitempty"`
+	DirectoryGeneration string            `json:"directoryGeneration,omitempty"`
+	Config              map[string]any    `json:"config"`
+	Restart             bool              `json:"restart"`
+	StopInput           *string           `json:"stopInput,omitempty"`
+	PortChanges         []ports.Change    `json:"portChanges,omitempty"`
+	StorageQuota        StorageQuotaInput `json:"storageQuotaMb,omitzero"`
 }
 
 type Directory struct {
@@ -108,6 +110,7 @@ type Record struct {
 	DeleteAfterDays                                                                                 int
 	Directories                                                                                     []Directory
 	FileWorkProof                                                                                   map[string]any `json:",omitempty"`
+	StorageQuotaMB                                                                                  *int64         `json:"storageQuotaMb,omitempty"`
 	Ports                                                                                           *ports.Saved   `json:",omitempty"`
 	Terminal, Resources, Deleting, External                                                         bool
 }

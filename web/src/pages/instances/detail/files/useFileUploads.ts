@@ -96,6 +96,7 @@ export function useFileUploads(host: UploadHost) {
   /** 暂存只接收与当前上下文一致、且不在上传或批量写入进行中的内容；返回拒绝原因或 null */
   const stagingRefusal = (h: UploadHost): string | null => {
     if (!h.live.current) return null;
+    if (h.storageLocked) return h.storageBlockMessage;
     if (h.scope.current === undefined) return '尚未取得工作目录版本，请刷新根目录后重试；内容未加入上传清单。';
     if (runningRef.current || submittingRef.current || dialogRef.current !== null || h.busyRef.current || h.loadingRef.current) {
       return BUSY_NOTE;
@@ -122,6 +123,10 @@ export function useFileUploads(host: UploadHost) {
   }, []);
 
   const acquireLock = (h: UploadHost): string | null => {
+    if (h.storageLocked) {
+      h.setError(h.storageBlockMessage);
+      return null;
+    }
     if (h.writeLock.current.owner !== null) {
       h.setNotice(WRITE_BUSY_NOTE);
       return null;
@@ -337,6 +342,10 @@ export function useFileUploads(host: UploadHost) {
     token?: string;
   }) => {
     const h = hostRef.current;
+    if (h.storageLocked) {
+      h.setError(h.storageBlockMessage);
+      return;
+    }
     const { resolution, instanceId, directory, scopeVersion, generation, navigation, token } = params;
     let batchId: string;
     let directoryRequestIds: string[];
@@ -458,6 +467,10 @@ export function useFileUploads(host: UploadHost) {
   /** 分批预检并合并成计划；没有任何可信预检时不上传 */
   const start = useCallback(async () => {
     const h = hostRef.current;
+    if (h.storageLocked) {
+      h.setError(h.storageBlockMessage);
+      return;
+    }
     const staged = stageRef.current;
     if (!staged || staged.entries.length === 0 || submittingRef.current || runningRef.current) return;
     if (h.busyRef.current || h.loadingRef.current) return;
@@ -592,6 +605,12 @@ export function useFileUploads(host: UploadHost) {
     const state = dialogRef.current;
     if (!state || runningRef.current) return;
     const h = hostRef.current;
+    if (h.storageLocked) {
+      setDialog(null);
+      releaseLock(h, state.token);
+      h.setError(h.storageBlockMessage);
+      return;
+    }
     if (!h.live.current || h.generation.current !== state.generation || h.scope.current !== state.scopeVersion) {
       setDialog(null);
       setBatches((current) =>
@@ -612,6 +631,10 @@ export function useFileUploads(host: UploadHost) {
    */
   const startLegacy = useCallback(async (files: ArrayLike<File>) => {
     const h = hostRef.current;
+    if (h.storageLocked) {
+      h.setError(h.storageBlockMessage);
+      return;
+    }
     const picked: File[] = [];
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];

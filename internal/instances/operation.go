@@ -65,6 +65,9 @@ type operationRecord struct {
 	PortBindings                                                  map[int]ports.Mask `json:",omitempty"`
 	PortAdded, PortUpdated, PortReleased                          []int              `json:",omitempty"`
 	Automatic, Thorough                                           bool
+	StorageRevision                                               uint64 `json:",omitempty"`
+	StorageLockEpoch                                              uint64 `json:",omitempty"`
+	StorageQuotaChanged                                           bool   `json:",omitempty"`
 	ExpiresAt                                                     *time.Time
 	RunID, RunMode, StopInput, OriginalOperationID, ScheduleRunID string
 	ResultRunID, ResultRunMode                                    string
@@ -273,6 +276,8 @@ func (s *Service) operationAudit(ctx context.Context, op *operationRecord, resul
 		code, label = "forceStopInstance", "立即终止实例"
 	case "expire":
 		code, label = "expireInstance", "实例到期停机"
+	case storageStopAction:
+		code, label = "stopInstanceForStorageQuota", "实例磁盘超额正常停机"
 	case "delete":
 		code, label = "deleteInstance", deletionAuditLabel(op, "删除实例")
 	case "clone":

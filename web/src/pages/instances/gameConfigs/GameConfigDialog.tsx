@@ -79,6 +79,8 @@ export interface GameConfigDialogProps {
   instancePresetId?: string;
   /** 注册离页拦截回调，供实例详情切换视图或返回列表时提醒未保存改动 */
   leaveGuardRef?: MutableRefObject<((proceed: () => void) => void) | null>;
+  /** 磁盘使用受限时仍可查看配置，但保存与 Ctrl/⌘+S 停用 */
+  storageLocked?: boolean;
   onClose: () => void;
 }
 
@@ -110,6 +112,7 @@ export function GameConfigDialog({
   presetSummary,
   instancePresetId,
   leaveGuardRef,
+  storageLocked = false,
   onClose,
 }: GameConfigDialogProps) {
   const { resolved } = useTheme();
@@ -358,7 +361,9 @@ export function GameConfigDialog({
   const editableFields = editableNodeCount(structuredNodes);
   const blockedReason = !data
     ? ''
-    : gate.blocked
+    : storageLocked
+      ? '磁盘使用受限，当前仅可查看配置，不能保存修改。'
+      : gate.blocked
       ? gate.reason
       : blocked
         ? '保存已停止：请先「重新读取」取得新版本后再修改。'
@@ -380,7 +385,15 @@ export function GameConfigDialog({
     blockedReason === '';
 
   const save = useCallback(async () => {
-    if (selectedFile === undefined || mode === undefined || saving || blocked || !dirty || gate.blocked) {
+    if (
+      selectedFile === undefined ||
+      mode === undefined ||
+      saving ||
+      blocked ||
+      !dirty ||
+      gate.blocked ||
+      storageLocked
+    ) {
       return;
     }
     setSaveError(null);
@@ -498,6 +511,7 @@ export function GameConfigDialog({
     rawText,
     saving,
     selectedFile,
+    storageLocked,
     structuredDoc?.nodes,
   ]);
 
@@ -706,6 +720,16 @@ export function GameConfigDialog({
           </Button>
         </Space>
       </header>
+
+      {storageLocked ? (
+        <div className={styles.sectionPad}>
+          <InlineNotice
+            type="warning"
+            title="磁盘使用受限"
+            description="当前仅可查看游戏配置，不能保存修改或使用 Ctrl+S。可删除文件释放空间，或由超级管理员调整磁盘配额。"
+          />
+        </div>
+      ) : null}
 
       {resource.error === undefined ? null : (
         <div className={styles.sectionPad}>

@@ -684,6 +684,17 @@ func (s *Service) advanceSave(ctx context.Context, o store.SaveOp) error {
 		}
 		return s.savePower(ctx, o, c, a, "start")
 	}
+	if o.Kind != "delete" && o.Phase != "rotate" && o.Recovery == "" {
+		if err := s.checkStorageWrite(ctx, c.r); err != nil {
+			if o.Stopped {
+				o.Stopped, o.Resume = false, "磁盘配额未确认允许启动，原服未自动复开"
+			}
+			if o.Kind == "import" {
+				return s.queueImportCleanup(ctx, o, "failed", err.Error())
+			}
+			return s.finishSave(ctx, o, "failed", err.Error())
+		}
+	}
 	if o.Edition == store.DirectoryBackupEdition && o.Kind == "backup" && o.Recovery == "" {
 		if e := s.verifyDirectoryBackupPreset(ctx, c.r, o.PresetID, o.PresetRevision); e != nil {
 			return s.finishSave(ctx, o, "failed", "预设或绑定已变化，未执行备份；请重新读预设，定时任务需重新保存")

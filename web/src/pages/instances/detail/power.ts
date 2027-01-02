@@ -269,6 +269,35 @@ export function applyPowerBlocks(buttons: PowerButton[], blocked: PowerAction[])
   );
 }
 
+export function storagePowerBlockHint(reason?: string): string {
+  const detail = (reason ?? '').trim();
+  return detail === ''
+    ? '磁盘使用受限，当前不能启动或重启；请删除文件释放空间，或由管理员调整配额。'
+    : `${detail} 当前不能启动或重启；请删除文件或调整配额后重试。`;
+}
+
+/**
+ * 磁盘锁定只抑制启动与重启：停止、立即终止保持原判断，
+ * 不把“不能起新代次”误做成“不能停掉当前实例”。
+ */
+export function applyStoragePowerBlock(
+  buttons: PowerButton[],
+  storage: { locked: boolean; reason?: string },
+): PowerButton[] {
+  if (!storage.locked) {
+    return buttons;
+  }
+  return buttons.map((button) =>
+    button.action === 'start' || button.action === 'restart'
+      ? {
+          ...button,
+          disabled: true,
+          hint: storagePowerBlockHint(storage.reason),
+        }
+      : button,
+  );
+}
+
 /**
  * 节点离线：电源组保留原位但全部不可派发，原因统一写成节点连接事实，
  * 不借用「缺少运行代次」「旧 Runner」等能力位说法——离线时后端本就不提供控制能力。

@@ -25,8 +25,8 @@ func (s *Server) fileResponse(c *gin.Context, code int, out any, err error) {
 
 func (s *Server) CheckInstanceFileAccess(c *gin.Context, id string) {
 	if a, ok := s.instanceActor(c, false, false); ok {
-		err := s.Instances.CheckAccess(c.Request.Context(), a, id)
-		s.fileResponse(c, http.StatusOK, gin.H{"available": true}, err)
+		locked, reason, err := s.Instances.FileStorageAccess(c.Request.Context(), a, id)
+		s.fileResponse(c, http.StatusOK, gin.H{"available": true, "storageLocked": locked, "storageReason": reason}, err)
 	}
 }
 

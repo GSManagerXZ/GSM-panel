@@ -34,6 +34,7 @@ import {
 } from './directoryModel.ts';
 import { ENVIRONMENT_KEEP, withEnvironmentBinding } from './environmentBinding.ts';
 import { beijingWallClockToIso, formatChinaTime } from '../../lib/format.ts';
+import { parseStorageQuotaMb, storageQuotaModeSupported } from './storageQuota.ts';
 
 export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
 
@@ -1148,6 +1149,8 @@ export interface WizardDraft {
   directoryGeneration?: string;
   createDirectory: boolean;
   config: ConfigDraft;
+  /** 磁盘配额输入原文（MB）；空串表示不限制，提交时按当前节点/方式资格解析 */
+  storageQuotaMb: string;
   /** 可选游戏预设 ID；空串表示通用，仅作为 Panel 元数据提交 */
   gamePresetId: string;
   memberIds: string[];
@@ -1166,6 +1169,7 @@ export function newWizardDraft(): WizardDraft {
     workDirView: 'host',
     createDirectory: false,
     config: emptyConfigDraft(),
+    storageQuotaMb: '',
     gamePresetId: '',
     memberIds: [],
     autoDelete: false,
@@ -1771,6 +1775,12 @@ export function validateWizardStep(
         workDirViewOf(draft) === 'file' ? 'preview' : 'manual',
       ),
     );
+    if (storageQuotaModeSupported(context.options, draft.mode)) {
+      const quota = parseStorageQuotaMb(draft.storageQuotaMb);
+      if (!quota.ok) {
+        errors.storageQuotaMb = quota.error;
+      }
+    }
   }
   if (step === 5) {
     const now = context.now ?? new Date();
@@ -1853,6 +1863,9 @@ export function buildCreatePayload(
     return { ok: false, errors };
   }
   const features = featuresForMode(context.options, draft.mode);
+  const quota = storageQuotaModeSupported(context.options, draft.mode)
+    ? parseStorageQuotaMb(draft.storageQuotaMb)
+    : null;
   // 运行环境只对原生/PTY 生效：未指定时省略字段，Docker 永不提交该字段
   const config = withEnvironmentBinding(
     buildInstanceConfig(draft.mode, draft.config, features, draft.workDir),
@@ -1898,6 +1911,10 @@ export function buildCreatePayload(
       },
       ...((draft.mode === 'pty' || draft.mode === 'docker') && features.stopInput && draft.config.stopInput !== ''
         ? { stopInput: draft.config.stopInput }
+        : {}),
+      // 留空即不限制：创建请求省略该字段；只有当前节点声明该方式可设配额时才提交
+      ...(quota !== null && quota.ok && quota.value !== null
+        ? { storageQuotaMb: quota.value }
         : {}),
       // 预设只是 Panel 元数据；不进入节点 config，未选择时省略字段
       ...(draft.gamePresetId.trim() === '' ? {} : { gamePresetId: draft.gamePresetId.trim() }),

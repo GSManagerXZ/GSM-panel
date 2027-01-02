@@ -119,6 +119,7 @@ type View struct {
 	Deleting             bool                     `json:"deleting,omitempty"`
 	OperationID          string                   `json:"operationId,omitempty"`
 	OperationStatus      string                   `json:"operationStatus,omitempty"`
+	Storage              *StorageView             `json:"storage,omitempty"`
 }
 
 func (s *Service) catalogView(r Record, admin bool, config map[string]any, c instancewire.Caps) View {
@@ -592,6 +593,21 @@ func (s *Service) detail(ctx context.Context, actor Actor, id string, withApprov
 		return View{}, err
 	}
 	view.markNodeOffline(nodeErrors[r.NodeID])
+	st, err := s.loadStorage(ctx, r.ID)
+	if err != nil {
+		return View{}, err
+	}
+	if view.Status != StatusNodeOffline {
+		if !st.Known && r.WorkDir != "" && caps[r.NodeID].SupportsAction(instancewire.Files, storageCapabilitiesAction, false) {
+			// 刚创建的实例可先显示待统计；实际采样仍交给逐节点调度。
+			call, cancel := context.WithTimeout(ctx, 2*time.Second)
+			capability, err := s.storageCapability(call, r.NodeID)
+			cancel()
+			st.Available = err == nil && capability.Enabled
+		}
+		st = s.refreshStorageProjection(ctx, r, st)
+	}
+	view.Storage = st.view(r, admin, view.Status == StatusNodeOffline)
 	if err := s.setGamePresetSummary(ctx, &view); err != nil {
 		return View{}, err
 	}

@@ -157,6 +157,14 @@ func (s *Service) reconcileSteam(ctx context.Context, id string) error {
 			op.Error = "节点未确认原 Minecraft 安装容器已清理；保留目录与端口占用，请核查原任务，不要重发"
 		}
 	}
+	if op.Phase == "succeeded" || op.Phase == "failed" || op.Phase == "cancelled" {
+		switch op.Action {
+		case "update", "validate", "reinstall":
+			if err := s.markStorageReview(ctx, row.InstanceID, row.NodeID, op.RemoteID); err != nil {
+				return err
+			}
+		}
+	}
 	return s.writeSteam(ctx, &row, op)
 }
 

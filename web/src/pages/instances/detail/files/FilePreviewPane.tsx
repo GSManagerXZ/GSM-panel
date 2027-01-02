@@ -45,6 +45,8 @@ export interface FilePreviewPaneProps {
   preview: PreviewState | null;
   busy: boolean;
   loading: boolean;
+  /** 磁盘锁定：保留读取与删除，禁用复制/剪切/重命名/压缩/解压与保存 */
+  storageLocked: boolean;
   onClosePane: () => void;
   onOpenDirectory: (entry: FileEntry) => void;
   onRequestTextPreview: (entry: FileEntry) => void;
@@ -73,6 +75,7 @@ export function FilePreviewPane({
   preview,
   busy,
   loading,
+  storageLocked,
   onClosePane,
   onOpenDirectory,
   onRequestTextPreview,
@@ -86,6 +89,7 @@ export function FilePreviewPane({
   onDelete,
 }: FilePreviewPaneProps) {
   const disabled = busy || loading;
+  const writeDisabled = disabled || storageLocked;
 
   if (!entry) {
     const folderLabel = currentPath === '' ? '工作目录' : currentPath.split('/').pop() ?? '工作目录';
@@ -282,11 +286,11 @@ export function FilePreviewPane({
                     <Button
                       theme="solid"
                       type="primary"
-                      icon={<IconEdit />}
+                      icon={storageLocked ? <IconEyeOpened /> : <IconEdit />}
                       disabled={disabled}
                       onClick={() => onOpenEditor(entry)}
                     >
-                      编辑文本
+                      {storageLocked ? '查看文本' : '编辑文本'}
                     </Button>
                   ) : null}
                   <Button
@@ -302,7 +306,7 @@ export function FilePreviewPane({
                     <Button
                       theme="light"
                       icon={<IconBox />}
-                      disabled={disabled}
+                      disabled={writeDisabled}
                       onClick={() => onExtract(entry)}
                     >
                       解压
@@ -313,16 +317,16 @@ export function FilePreviewPane({
             </div>
 
             <div className={styles.previewQuickGrid}>
-              <Button size="small" theme="light" icon={<IconCopy />} disabled={disabled} onClick={() => onCopy(entry)}>
+              <Button size="small" theme="light" icon={<IconCopy />} disabled={writeDisabled} onClick={() => onCopy(entry)}>
                 复制
               </Button>
-              <Button size="small" theme="light" icon={<IconScissors />} disabled={disabled} onClick={() => onCut(entry)}>
+              <Button size="small" theme="light" icon={<IconScissors />} disabled={writeDisabled} onClick={() => onCut(entry)}>
                 剪切
               </Button>
-              <Button size="small" theme="light" icon={<IconEdit />} disabled={disabled} onClick={() => onRename(entry)}>
+              <Button size="small" theme="light" icon={<IconEdit />} disabled={writeDisabled} onClick={() => onRename(entry)}>
                 重命名
               </Button>
-              <Button size="small" theme="light" icon={<IconArchive />} disabled={disabled} onClick={() => onArchive(entry)}>
+              <Button size="small" theme="light" icon={<IconArchive />} disabled={writeDisabled} onClick={() => onArchive(entry)}>
                 压缩
               </Button>
               {entry.kind === 'file' && (tooLargeForText || descriptor.likelyBinary) ? (

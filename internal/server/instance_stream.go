@@ -151,7 +151,7 @@ func (s *Server) openInstanceStream(c *gin.Context, id, runID, kind, protocol st
 			if fresh.TerminalReadOnly {
 				return instances.ErrTerminalRunReadOnly
 			}
-			return nil
+			return s.Instances.CheckTerminalWriteAccess(probe, actor, id)
 		}, &use, func() {
 			s.Instances.RecordTerminal(ctx, actor, id, target.Name, "success")
 		})

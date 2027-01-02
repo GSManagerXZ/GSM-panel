@@ -435,6 +435,11 @@ func (s *Service) dispatchScheduleAction(ctx context.Context, plan store.Instanc
 		return s.cancelScheduleTail(ctx, plan, row, run, "原运行代次已变化；后续步骤未派发")
 	}
 	action := run.Actions[run.Cursor]
+	if action.Type == "start" || action.Type == "restart" || action.Type == "command" {
+		if err := s.checkStorageWrite(ctxCall, current); err != nil {
+			return s.failScheduleStep(ctx, plan, row, run, err.Error())
+		}
+	}
 	if action.Type == "backup" {
 		return s.queueScheduleBackup(ctx, plan, row, run, step, actor, action)
 	}

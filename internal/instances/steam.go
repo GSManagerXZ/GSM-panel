@@ -225,6 +225,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		if existing.MarketGameID == "" || existing.SteamDirectory == "" || existing.SteamAppID == "" || existing.Deleting || existing.RemoteID == "" {
 			return SteamView{}, catalogInvalid("只能维护已部署且未在删除中的市场实例")
 		}
+		if err := s.checkStorageWrite(ctx, existing); err != nil {
+			return SteamView{}, err
+		}
 		if err := s.ensureInstanceIdle(ctx, existing.ID); err != nil {
 			return SteamView{}, err
 		}

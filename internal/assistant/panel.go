@@ -87,24 +87,38 @@ func decodeArgs(raw json.RawMessage, value any) bool {
 }
 
 type instanceSummary struct {
-	ID              string `json:"id"`
-	NodeID          string `json:"nodeId"`
-	NodeName        string `json:"nodeName"`
-	Name            string `json:"name"`
-	Status          string `json:"status"`
-	State           string `json:"state"`
-	Mode            string `json:"mode,omitempty"`
-	RunID           string `json:"runId,omitempty"`
-	RunMode         string `json:"runMode,omitempty"`
-	Version         int64  `json:"version"`
-	GracefulStop    bool   `json:"gracefulStop"`
-	ForceStop       bool   `json:"forceStop"`
-	Terminal        bool   `json:"terminal"`
-	GamePresetID    string `json:"gamePresetId,omitempty"`
-	MinecraftCore   string `json:"minecraftCore,omitempty"`
-	SteamAppID      string `json:"steamAppId,omitempty"`
-	OperationID     string `json:"operationId,omitempty"`
-	OperationStatus string `json:"operationStatus,omitempty"`
+	ID              string                  `json:"id"`
+	NodeID          string                  `json:"nodeId"`
+	NodeName        string                  `json:"nodeName"`
+	Name            string                  `json:"name"`
+	Status          string                  `json:"status"`
+	State           string                  `json:"state"`
+	Mode            string                  `json:"mode,omitempty"`
+	RunID           string                  `json:"runId,omitempty"`
+	RunMode         string                  `json:"runMode,omitempty"`
+	Version         int64                   `json:"version"`
+	GracefulStop    bool                    `json:"gracefulStop"`
+	ForceStop       bool                    `json:"forceStop"`
+	Terminal        bool                    `json:"terminal"`
+	GamePresetID    string                  `json:"gamePresetId,omitempty"`
+	MinecraftCore   string                  `json:"minecraftCore,omitempty"`
+	SteamAppID      string                  `json:"steamAppId,omitempty"`
+	OperationID     string                  `json:"operationId,omitempty"`
+	OperationStatus string                  `json:"operationStatus,omitempty"`
+	Storage         *instanceStorageSummary `json:"storage,omitempty"`
+}
+
+type instanceStorageSummary struct {
+	QuotaMB         *int64 `json:"quotaMb"`
+	UsedBytes       string `json:"usedBytes,omitempty"`
+	ScanStatus      string `json:"scanStatus"`
+	SampledAt       string `json:"sampledAt,omitempty"`
+	Locked          bool   `json:"locked"`
+	Reason          string `json:"reason,omitempty"`
+	StopStatus      string `json:"stopStatus,omitempty"`
+	StopOperationID string `json:"stopOperationId,omitempty"`
+	CanSetQuota     bool   `json:"canSetQuota"`
+	SyncStatus      string `json:"syncStatus"`
 }
 
 func (v *instanceSummary) clean(redact func(string) string) {
@@ -114,6 +128,11 @@ func (v *instanceSummary) clean(redact func(string) string) {
 	v.GamePresetID, v.MinecraftCore, v.SteamAppID = redact(v.GamePresetID), redact(v.MinecraftCore), redact(v.SteamAppID)
 	v.OperationID, v.OperationStatus = redact(v.OperationID), redact(v.OperationStatus)
 	v.Name, v.NodeName = panelLabel(redact(v.Name)), panelLabel(redact(v.NodeName))
+	if st := v.Storage; st != nil {
+		st.UsedBytes, st.SampledAt, st.ScanStatus = redact(st.UsedBytes), redact(st.SampledAt), redact(st.ScanStatus)
+		st.Reason, st.StopStatus, st.StopOperationID = redact(st.Reason), redact(st.StopStatus), redact(st.StopOperationID)
+		st.SyncStatus = redact(st.SyncStatus)
+	}
 }
 
 func panelLabel(s string) string {
@@ -141,6 +160,9 @@ func (s *Service) preparePower(ctx context.Context, binding Binding, c *conversa
 		((action == "stop" || action == "restart") && (v.State != "running" || v.RunID == "")) ||
 		(action == "forceStop" && (v.State != "stopping" || v.RunID == "" || !v.ForceStop)) {
 		return nil, toolError("实例当前状态不适用该电源动作，未申请确认；请先核对实例状态"), nil
+	}
+	if (action == "start" || action == "restart") && v.Storage != nil && v.Storage.Locked {
+		return nil, toolError("实例有磁盘配额限制，未申请开启或重启；请先核对用量与锁定原因"), nil
 	}
 	operation, consequence := "开服", "将在该节点启动已配置的实例，并占用端口、内存等资源。"
 	if action == "stop" {
@@ -197,7 +219,7 @@ func instanceLinks(name string, out PanelResult, redact func(string) string) []P
 		return nil
 	}
 	switch name {
-	case "getInstance":
+	case "getInstance", "setInstanceStorageQuota":
 		var v instanceSummary
 		if json.Unmarshal(out.Body, &v) == nil {
 			return singleLink(v, redact)
@@ -244,7 +266,7 @@ func modelPanelResult(name string, out PanelResult, redact func(string) string) 
 			}
 			body = list
 		}
-	case "getInstance":
+	case "getInstance", "setInstanceStorageQuota":
 		var v instanceSummary
 		if json.Unmarshal(out.Body, &v) == nil && v.ID != "" {
 			v.clean(redact)

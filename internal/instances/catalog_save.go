@@ -25,6 +25,7 @@ type catalogSaveInput struct {
 	createDirectory                                                      bool
 	config                                                               map[string]any
 	portChanges                                                          []ports.Change
+	storageQuota                                                         StorageQuotaInput
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (OperationView, error) {
@@ -60,7 +61,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (Oper
 	}
 	op := s.newOperation(actor, r, "create", false)
 	op.ID, op.PayloadDigest = in.RequestID, fingerprint
-	view, err := s.catalogSave(ctx, actor, r, &op, catalogSaveInput{r.Name, in.Mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, in.StopInput, in.GamePresetID, in.CreateDirectory, in.Config, nil})
+	view, err := s.catalogSave(ctx, actor, r, &op, catalogSaveInput{r.Name, in.Mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, in.StopInput, in.GamePresetID, in.CreateDirectory, in.Config, nil, in.StorageQuota})
 	if errors.Is(err, store.ErrCatalogOperationExists) {
 		return s.catalogCreateReplay(ctx, actor, in.RequestID, fingerprint)
 	}
@@ -86,6 +87,9 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 	}
 	if r.Deleting || r.RemoteID == "" || r.Version != in.Version {
 		return OperationView{}, ErrConflict
+	}
+	if err := s.checkStorageWrite(ctx, r); err != nil {
+		return OperationView{}, err
 	}
 	presetID := r.GamePresetID
 	if in.GamePresetID != nil && *in.GamePresetID != presetID {
@@ -116,7 +120,7 @@ func (s *Service) Edit(ctx context.Context, actor Actor, id string, in EditInput
 	op := s.newOperation(actor, r, "edit", false)
 	view, err := func() (OperationView, error) {
 		defer s.lock("dirs:" + r.NodeID)()
-		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, stopInput, presetID, in.CreateDirectory, in.Config, in.PortChanges})
+		return s.catalogSave(ctx, actor, r, &op, catalogSaveInput{strings.TrimSpace(in.Name), mode, in.WorkDir, in.DirectoryView, in.DirectoryGeneration, stopInput, presetID, in.CreateDirectory, in.Config, in.PortChanges, in.StorageQuota})
 	}()
 	if err != nil || !in.Restart || view.Status != opCompleted {
 		return view, err
@@ -153,6 +157,9 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	mode, ok := c.ByMode[in.mode]
 	if !ok {
 		return OperationView{}, catalogInvalid("当前节点未确认能保存该运行模式的实例")
+	}
+	if err := s.checkStorageQuotaTarget(ctx, r, in.mode, in.storageQuota); err != nil {
+		return OperationView{}, err
 	}
 	if err := validateCatalogStopInput(in.mode, mode, in.stopInput, op.Action == "edit" && r.StopInput == in.stopInput); err != nil {
 		return OperationView{}, err
@@ -239,6 +246,10 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		}
 	}
 	r.Name, r.Mode, r.WorkDir, r.StopInput, r.GamePresetID = in.name, in.mode, d.Path, in.stopInput, in.gamePresetID
+	if in.storageQuota.Present {
+		op.StorageQuotaChanged = !storageEqual(r.StorageQuotaMB, in.storageQuota.MB)
+		r.StorageQuotaMB = in.storageQuota.MB
+	}
 	op.GamePresetID = r.GamePresetID
 	r.FileWorkProof, _ = d.Binding["proof"].(map[string]any)
 	r.Directories = catalogMergeDirectories(c.OS, r.Directories, refs)
@@ -608,6 +619,9 @@ func (s *Service) catalogEnd(ctx context.Context, a Actor, op *operationRecord, 
 		code, label = "editInstance", "编辑实例"
 	}
 	s.record(ctx, a, code, label+"："+op.NodeName+" / "+op.Name, op.NodeID+"/"+op.InstanceID+"/"+op.ID, status)
+	if status == opCompleted && op.StorageQuotaChanged {
+		s.record(ctx, a, "setInstanceStorageQuota", "修改实例磁盘配额："+op.NodeName+" / "+op.Name, op.NodeID+"/"+op.InstanceID+"/"+op.ID, "succeeded")
+	}
 	s.changed()
 	return op.OperationView, nil
 }

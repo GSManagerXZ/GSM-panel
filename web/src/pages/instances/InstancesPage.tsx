@@ -619,6 +619,9 @@ export function InstancesPage({
       ...(draft.portChanges === undefined || draft.portChanges.length === 0
         ? {}
         : { portChanges: draft.portChanges }),
+      ...(draft.storageQuotaMb === undefined
+        ? {}
+        : { storageQuotaMb: draft.storageQuotaMb }),
       ...(draft.gamePresetId === undefined ? {} : { gamePresetId: draft.gamePresetId }),
     };
     const saved = await instanceDetailApi.update(target.id, payload);
@@ -647,6 +650,30 @@ export function InstancesPage({
     }
     // 保存未确认：抛回弹窗保留输入，由用户核对后再决定
     throw new Error(outcome.text);
+  };
+
+  const handleRowSaveStorageQuota = async (storageQuotaMb: number | null) => {
+    const target = editTarget;
+    if (target === null) {
+      return;
+    }
+    const updated = await instanceDetailApi.setStorageQuota(target.id, {
+      version: requireInstanceVersion(target.version),
+      storageQuotaMb,
+    });
+    if (updated === undefined || updated === null || (updated.id ?? '') !== target.id) {
+      throw new Error('磁盘配额保存回执与当前实例不符；请刷新后核对。');
+    }
+    const sync = updated.storage?.syncStatus;
+    const message =
+      sync === 'synced'
+        ? '磁盘配额已保存并同步到节点；是否解除锁定以最新详情为准，实例不会自动启动。'
+        : sync === 'pending'
+          ? '磁盘配额已保存，节点尚未确认同步；是否解除锁定以最新详情为准，实例不会自动启动。'
+          : '磁盘配额已保存，节点同步暂不可用；是否解除锁定以最新详情为准，实例不会自动启动。';
+    setEditTarget(null);
+    setNotice({ tone: sync === 'synced' ? 'success' : 'warning', text: message });
+    reloadResource();
   };
 
   const handleRowSavePreset = async (gamePresetId: string) => {
@@ -1414,6 +1441,7 @@ export function InstancesPage({
           onClose={() => setEditTarget(null)}
           onSave={handleRowEditSave}
           onSavePreset={handleRowSavePreset}
+          onSaveStorageQuota={handleRowSaveStorageQuota}
         />
       ) : null}
 

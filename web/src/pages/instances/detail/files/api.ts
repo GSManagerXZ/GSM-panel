@@ -25,10 +25,17 @@ export interface FileListResult {
   batchVersion?: number;
 }
 
+export interface FileAccessResult {
+  available: boolean;
+  /** 节点/面板转发的当前存储写锁；旧后端缺省时回退详情里的 storage */
+  storageLocked?: boolean;
+  storageReason?: string;
+}
+
 export function fileApi(instanceId: string) {
   const base = `${instancePath(instanceId)}/files`;
   return {
-    access: () => requestJson<{ available: boolean }>(`${base}/access`, { cache: 'no-store' }),
+    access: () => requestJson<FileAccessResult>(`${base}/access`, { cache: 'no-store' }),
     list: (path: string, cursor = '', scopeVersion?: string) => requestJson<FileListResult>(`${base}${listQuery(path, cursor, scopeVersion)}`, { cache: 'no-store' }),
     text: (path: string, scopeVersion: string) => requestJson<{ text: string; revision: string }>(`${base}/text?${new URLSearchParams({ path, scopeVersion })}`, { cache: 'no-store' }),
     operation: (body: FileOperation | BatchRequest) => requestJson<Receipt>(`${base}/operations`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 60_000 }),

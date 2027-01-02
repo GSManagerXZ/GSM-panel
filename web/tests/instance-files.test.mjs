@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   archiveFormatForName,
   buildTextPreview,
@@ -223,4 +224,52 @@ test('独立浮动窗口几何约束与八向缩放保持视口边界与对边�
   assert.deepEqual(resizedTopLeft, { x: 100, y: 60, width: 900, height: 560 });
   assert.equal(resizedTopLeft.x + resizedTopLeft.width, start.x + start.width);
   assert.equal(resizedTopLeft.y + resizedTopLeft.height, start.y + start.height);
+});
+
+test('文件窗口磁盘写锁：上传与保存停用、保留草稿只读，删除继续可用', () => {
+  const filesDialog = readFileSync(
+    new URL('../src/pages/instances/detail/files/FilesDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  const previewPane = readFileSync(
+    new URL('../src/pages/instances/detail/files/FilePreviewPane.tsx', import.meta.url),
+    'utf8',
+  );
+  const uploads = readFileSync(
+    new URL('../src/pages/instances/detail/files/useFileUploads.ts', import.meta.url),
+    'utf8',
+  );
+  const batches = readFileSync(
+    new URL('../src/pages/instances/detail/files/useFileBatches.ts', import.meta.url),
+    'utf8',
+  );
+  const terminal = readFileSync(
+    new URL('../src/pages/instances/detail/terminal/TerminalPanel.tsx', import.meta.url),
+    'utf8',
+  );
+  // 打开/双击文本仍允许查看，但编辑器只读；保存按钮与 Ctrl+S 都不提交
+  assert.match(
+    filesDialog,
+    /const editorReadOnly =[\s\S]{0,220}\|\| storageLocked\);/,
+  );
+  assert.match(filesDialog, /const save = async \(\) => \{[\s\S]{0,260}if \(storageLocked\)/);
+  assert.match(filesDialog, /if \(storageLocked\) \{\s*setError\(storageBlockMessage\);\s*\} else if \(!editorReadOnly/);
+  assert.match(
+    filesDialog,
+    /disabled=\{busy \|\| loading \|\| storageLocked \|\| !dirty \|\| editor\.stale/,
+  );
+  // 上传、拖放与批量发布走同一锁，且钩子层仍拒绝新提交
+  assert.match(filesDialog, /event\.dataTransfer\.dropEffect = storageLocked \? 'none' : 'copy'/);
+  assert.match(filesDialog, /if \(storageLocked\) \{\s*setError\(storageBlockMessage\);/);
+  assert.match(uploads, /if \(h\.storageLocked\) return h\.storageBlockMessage;/);
+  assert.match(batches, /if \(action !== 'delete' && h\.storageLocked\)/);
+  // 删除入口与删除提交不附加磁盘锁条件
+  assert.match(
+    previewPane,
+    /type="danger" icon=\{<IconDelete \/>\} disabled=\{disabled\} onClick=\{\(\) => onDelete\(entry\)\}/,
+  );
+  assert.match(batches, /const runDirect = useCallback\([\s\S]{0,260}if \(action !== 'delete' && h\.storageLocked\)/);
+  // 终端仍可附着看输出，但输入在发送前被锁，不能写入
+  assert.match(terminal, /if \(storageLockedRef\.current\) \{\s*setStatusNotice\(/);
+  assert.match(terminal, /term\.options\.disableStdin = storageLocked/);
 });

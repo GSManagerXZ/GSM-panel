@@ -210,6 +210,16 @@ func (s *Server) EditInstance(c *gin.Context, id string) {
 	s.instanceResponse(c, http.StatusAccepted, out, err)
 }
 
+func (s *Server) SetInstanceStorageQuota(c *gin.Context, id string) {
+	a, ok := s.instanceActor(c, true, true)
+	var in instances.SetStorageQuotaInput
+	if !ok || !bindJSON(c, &in) {
+		return
+	}
+	out, err := s.Instances.SetStorageQuota(c.Request.Context(), a, id, in)
+	s.instanceResponse(c, http.StatusOK, out, err)
+}
+
 func (s *Server) SetInstanceAssignment(c *gin.Context, id string) {
 	a, ok := s.instanceActor(c, true, true)
 	var in instances.AssignmentInput

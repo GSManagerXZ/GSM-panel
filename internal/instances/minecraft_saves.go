@@ -233,6 +233,11 @@ func (s *Service) BackupSettings(ctx context.Context, a Actor, id string, in *Sa
 		if _, _, ok := minecraftSavePreset(r.GamePresetID); !ok {
 			return store.BackupLimit{}, fileConflict("当前预设不支持存档管理")
 		}
+		if in != nil {
+			if err := s.checkStorageWrite(ctx, r); err != nil {
+				return store.BackupLimit{}, err
+			}
+		}
 	}
 	if in == nil {
 		return s.db.BackupLimit(ctx, id)
@@ -337,6 +342,9 @@ func (s *Service) SaveCatalog(ctx context.Context, a Actor, id, key, action stri
 		}
 		return map[string]any{"levelName": c.Level, "layout": x.Layout, "layoutHint": c.hint, "createGuard": c.Exists, "replaceGuardSaveId": c.guard(), "previewToken": c.preview(a, x, s.now().Add(3*time.Minute).Unix())}, nil
 	case "update":
+		if e := s.checkStorageWrite(ctx, c.r); e != nil {
+			return nil, e
+		}
 		if e = s.saveWriteGuard(ctx, id); e != nil {
 			return nil, e
 		}
@@ -363,6 +371,11 @@ func (s *Service) prepareSave(ctx context.Context, a Actor, id, key, kind string
 	c, e := s.saveContext(ctx, a, id)
 	if e != nil {
 		return o, e
+	}
+	if kind != "delete" {
+		if err := s.checkStorageWrite(ctx, c.r); err != nil {
+			return o, err
+		}
 	}
 	if kind == "backup" && run == "" {
 		b, err := s.db.BackupLimit(ctx, id)

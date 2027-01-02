@@ -111,6 +111,19 @@ func (c Caps) HasProvider(plugin string) bool {
 	return false
 }
 
+// 插件仍在启动或重载时不能把缺动作当作明确停用。
+func (c Caps) ProviderMayBeLoading(plugin string) bool {
+	if c.actions[plugin] != nil {
+		return false
+	}
+	for _, item := range c.inventory.GetInstalled() {
+		if item.GetMetadata().GetPluginId() == plugin {
+			return item.GetEnabled()
+		}
+	}
+	return false
+}
+
 func (c Caps) unavailable(plugin string) string {
 	if _, ready := c.actions[plugin]; ready {
 		return plugin + " 未发布兼容且完整的实例动作"

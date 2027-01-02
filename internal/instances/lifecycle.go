@@ -124,6 +124,11 @@ func (s *Service) planPower(ctx context.Context, a Actor, r Record, action strin
 	}
 	call, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
+	if action == "start" || action == "restart" {
+		if err := s.checkStorageWrite(call, r); err != nil {
+			return operationRecord{}, err
+		}
+	}
 	p, err := s.freshInstance(call, r)
 	if err != nil {
 		return operationRecord{}, err

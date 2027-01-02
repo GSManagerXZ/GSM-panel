@@ -67,6 +67,10 @@ export interface FileBatchHost {
   visible: FileEntry[];
   scope: RefObject<string | undefined>;
   live: RefObject<boolean>;
+  /** 磁盘配额/账本锁定：发布类写入不再提交，读取与删除继续可用 */
+  storageLocked: boolean;
+  /** 给用户看的锁定原因与允许范围 */
+  storageBlockMessage: string;
   /** 作用域换代、窗口关闭时递增 */
   generation: RefObject<number>;
   /** 作用域换代的界面计数，用于清空旧决策 */
@@ -405,6 +409,10 @@ export function useFileBatches(host: FileBatchHost) {
   const runDirect = useCallback(
     async (action: 'delete' | 'archive', items: BatchItem[], label: string) => {
       const h = hostRef.current;
+      if (action !== 'delete' && h.storageLocked) {
+        h.setError(h.storageBlockMessage);
+        return;
+      }
       const scopeVersion = h.scope.current;
       if (!scopeVersion) {
         h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
@@ -424,6 +432,10 @@ export function useFileBatches(host: FileBatchHost) {
   const runConflictAware = useCallback(
     async (action: ConflictAction, items: BatchItem[], label: string) => {
       const h = hostRef.current;
+      if (h.storageLocked) {
+        h.setError(h.storageBlockMessage);
+        return;
+      }
       const scopeVersion = h.scope.current;
       if (!scopeVersion) {
         h.setError('尚未取得工作目录版本，请刷新根目录后重试。');
@@ -512,6 +524,13 @@ export function useFileBatches(host: FileBatchHost) {
     const state = conflictRef.current;
     if (!state) return;
     const h = hostRef.current;
+    if (h.storageLocked) {
+      setConflict(null);
+      const token = chainRef.current;
+      if (token) releaseChain(h, token);
+      h.setError(h.storageBlockMessage);
+      return;
+    }
     if (!h.live.current || h.generation.current !== state.generation || h.scope.current !== state.scopeVersion) {
       setConflict(null);
       const token = chainRef.current;
@@ -607,6 +626,10 @@ export function useFileBatches(host: FileBatchHost) {
   const putClipboard = useCallback((action: 'copy' | 'move', entries: FileEntry[]) => {
     const h = hostRef.current;
     if (h.busyRef.current || h.loadingRef.current) return;
+    if (h.storageLocked) {
+      h.setError(h.storageBlockMessage);
+      return;
+    }
     const items = entries
       .filter(selectableEntry)
       .map((entry) => ({ path: joinPath(h.directory, entry.name), name: entry.name, kind: entry.kind as 'file' | 'directory' }));
@@ -623,6 +646,10 @@ export function useFileBatches(host: FileBatchHost) {
     const h = hostRef.current;
     const current = clipboardRef.current;
     if (!current || h.busyRef.current || h.loadingRef.current) return;
+    if (h.storageLocked) {
+      h.setError(h.storageBlockMessage);
+      return;
+    }
     if (h.writeLock.current.owner !== null) {
       h.setNotice('正在处理其他文件写入操作，本次未粘贴；请等当前写入结束后重试。');
       return;
@@ -667,6 +694,10 @@ export function useFileBatches(host: FileBatchHost) {
     (action: BatchPrompt['action']) => {
       const h = hostRef.current;
       if (h.busyRef.current || h.loadingRef.current) return;
+      if (action !== 'delete' && h.storageLocked) {
+        h.setError(h.storageBlockMessage);
+        return;
+      }
       if (h.writeLock.current.owner !== null) {
         h.setNotice('正在处理其他文件写入操作，请等当前写入结束后再发起；浏览、筛选和刷新不受影响。');
         return;
@@ -699,6 +730,11 @@ export function useFileBatches(host: FileBatchHost) {
       const h = hostRef.current;
       const current = prompt;
       if (!current || h.busyRef.current || h.loadingRef.current) return;
+      if (action !== 'delete' && h.storageLocked) {
+        setPrompt(null);
+        h.setError(h.storageBlockMessage);
+        return;
+      }
       let items: BatchItem[];
       let label: string;
       if (action === 'archive') {
@@ -728,6 +764,10 @@ export function useFileBatches(host: FileBatchHost) {
       meta: { action: 'archive' | 'extract' | 'delete'; label: string; items: BatchItem[] },
     ) => {
       const h = hostRef.current;
+      if (meta.action !== 'delete' && h.storageLocked) {
+        h.setError(h.storageBlockMessage);
+        return;
+      }
       const scopeVersion = h.scope.current;
       if (!scopeVersion) {
         h.setError('尚未取得工作目录版本，请刷新根目录后重试。');

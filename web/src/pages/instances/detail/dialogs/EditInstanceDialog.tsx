@@ -27,6 +27,11 @@ import type {
 import { gamePresetsApi } from '../../../../api/gamePresets';
 import { useApiResource } from '../../../../hooks/useApiResource';
 import { messageOf } from '../../../../lib/format';
+import {
+  storageQuotaEditValue,
+  storageQuotaInputValue,
+  storageQuotaModeSupported,
+} from '../../storageQuota';
 import { PresetPicker } from '../../gameConfigs/PresetPicker';
 import { presetBindingPayload, presetEditDiff } from '../../gameConfigs/model';
 import {
@@ -95,6 +100,8 @@ export interface EditDraft {
   portChanges?: PortChange[];
   /** 仅在改动时出现：新预设 ID，空串表示清除绑定 */
   gamePresetId?: string;
+  /** 普通编辑中仅有变化时才出现；清空为 null */
+  storageQuotaMb?: number | null;
 }
 
 interface EditInstanceDialogProps {
@@ -105,6 +112,8 @@ interface EditInstanceDialogProps {
   onSave: (draft: EditDraft, restart: boolean) => Promise<void>;
   /** 只改预设时走独立接口：返回实例详情，不调用节点保存、不重启 */
   onSavePreset: (gamePresetId: string) => Promise<void>;
+  /** 磁盘锁定期间仅保存配额：请求只含版本与配额，不保存运行参数、不重启 */
+  onSaveStorageQuota: (storageQuotaMb: number | null) => Promise<void>;
 }
 
 /** 下次运行才生效的字段分组：逐项可聚焦地说明，不只放在一句总提示里 */
@@ -145,8 +154,18 @@ function modeSwitchEffectText(target: NativeMode): string {
  * 运行中保存不影响当前代次；「保存并重启」先确认保存成功再停原运行，
  * 重启失败单独报告「配置已保存」，不把两者混成一句话。
  */
-export function EditInstanceDialog({ visible, instance, onClose, onSave, onSavePreset }: EditInstanceDialogProps) {
+export function EditInstanceDialog({
+  visible,
+  instance,
+  onClose,
+  onSave,
+  onSavePreset,
+  onSaveStorageQuota,
+}: EditInstanceDialogProps) {
   const mc = useMinecraftTheme();
+  const storage = instance.storage;
+  const storageLocked = storage?.locked === true;
+  const savedStorageQuotaMb = storage?.quotaMb ?? null;
   const [name, setName] = useState(instance.name);
   const [workDir, setWorkDir] = useState(instance.workDir);
   const [workDirView, setWorkDirView] = useState<DirectoryViewMode>('host');
@@ -170,8 +189,11 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     draftsFromAssignments(instance.portAssignments ?? []),
   );
   const [failure, setFailure] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState<'save' | 'restart' | 'preset' | null>(null);
+  const [submitting, setSubmitting] = useState<'save' | 'restart' | 'preset' | 'quota' | null>(null);
   const [gamePresetId, setGamePresetId] = useState(instance.gamePresetId ?? '');
+  const [storageQuotaText, setStorageQuotaText] = useState(() =>
+    storageQuotaInputValue(savedStorageQuotaMb),
+  );
 
   const loadPresets = useCallback(() => gamePresetsApi.list(), []);
   const presetsResource = useApiResource(loadPresets, 'edit-game-presets');
@@ -223,6 +245,15 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       ? '当前节点未声明资源限额能力；已保存的限额仅回显，更新节点插件后可修改。'
       : undefined;
   const running = isRunningState(instance.state);
+  const quotaOnly = storageLocked;
+  const quotaModeEligible = storageQuotaModeSupported(options.data, targetMode);
+  const quotaFieldVisible = quotaOnly || quotaModeEligible;
+  const quotaCanEdit = quotaOnly
+    ? storage?.canSetQuota === true
+    : quotaModeEligible && storage?.canSetQuota !== false;
+  const quotaParse = storageQuotaEditValue(savedStorageQuotaMb, storageQuotaText);
+  const quotaChanged =
+    quotaCanEdit && quotaParse.ok && quotaParse.changed;
   const pty = targetMode === 'pty';
   const docker = instance.mode === 'docker';
   const dockerStopSupported = docker && options.data !== undefined && featuresForMode(options.data, 'docker').stopInput === true;
@@ -271,10 +302,11 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     setPortDrafts(draftsFromAssignments(instance.portAssignments ?? []));
     setFailure(null);
     setGamePresetId(instance.gamePresetId ?? '');
+    setStorageQuotaText(storageQuotaInputValue(savedStorageQuotaMb));
     setEnvironmentSelection(savedEnvironment);
     envAppliedRef.current = false;
     // 只在打开、实例身份或版本变化时重置；父页面轮询刷新（同一版本）不能冲掉正在编辑的内容
-  }, [visible, instance.id, instance.version, savedEnvironment]);
+  }, [visible, instance.id, instance.version, savedEnvironment, savedStorageQuotaMb]);
 
   /**
    * 环境快照到达后校正一次初始选择：已保存绑定仍就绪就保持选中，
@@ -436,6 +468,9 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       environmentBinding,
     },
   );
+  const quotaInvalid = quotaCanEdit && !quotaParse.ok;
+  const presetOnlyAction =
+    presetDiff.presetOnly && !quotaChanged && !quotaInvalid;
   // 原值未改选时（含实例原绑定的是已归档预设）不提交该字段，避免把旧 ID 当成新绑定
   const presetDelta = presetBindingPayload(instance.gamePresetId, gamePresetId);
 
@@ -475,6 +510,9 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     const nameError = validateInstanceName(name);
     if (nameError !== undefined) {
       next.name = nameError;
+    }
+    if (quotaCanEdit && !quotaParse.ok) {
+      next.storageQuotaMb = quotaParse.error;
     }
     if (workDirView === 'file') {
       const linux = /^linux/i.test((options.data?.os ?? '').trim());
@@ -615,7 +653,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       return;
     }
     // 只改了预设时不重启：面板只更新元数据，节点配置与运行代次都不变
-    const effectiveRestart = presetDiff.presetOnly ? false : restart;
+    const effectiveRestart = presetOnlyAction ? false : restart;
     // 未编辑/保持原值的宿主目录提交原始字符串，避免把合法的尾随空白静默去掉；
     // 已编辑的宿主路径维持既有校验后的 trim 行为。file 视图始终提交 / 路径+代次。
     const submittedWorkDir =
@@ -648,6 +686,9 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
           stopInput: editStopInputValue(targetMode, stopInput),
           ...(result.changes.length === 0 ? {} : { portChanges: result.changes }),
           ...(presetDelta === undefined ? {} : { gamePresetId: presetDelta }),
+          ...(quotaCanEdit && quotaChanged && quotaParse.ok
+            ? { storageQuotaMb: quotaParse.value }
+            : {}),
         },
         effectiveRestart,
       );
@@ -677,6 +718,131 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
     }
   };
 
+  // 磁盘锁定期间只保存配额：不提交名称、目录、运行参数或重启意图
+  const saveStorageQuota = async () => {
+    if (!quotaCanEdit) {
+      return;
+    }
+    setFailure(null);
+    setErrors({});
+    if (!quotaParse.ok) {
+      setErrors({ storageQuotaMb: quotaParse.error });
+      return;
+    }
+    if (!quotaChanged) {
+      return;
+    }
+    setSubmitting('quota');
+    try {
+      await onSaveStorageQuota(quotaParse.value);
+    } catch (error: unknown) {
+      setFailure(
+        `保存磁盘配额未完成：${messageOf(error)}。保留当前输入，可刷新实例核对版本、配额与同步状态后再试。`,
+      );
+    } finally {
+      setSubmitting(null);
+    }
+  };
+
+  if (quotaOnly) {
+    const lockedReason =
+      (storage?.reason ?? '').trim() || '磁盘占用已超出配额或尚未核实。';
+    return (
+      <>
+        <Modal
+          title={`调整磁盘配额：${instance.name}`}
+          visible={visible}
+          className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mcDetail)}
+          width={620}
+          style={{ maxWidth: 'calc(100vw - 24px)' }}
+          bodyStyle={{ maxHeight: '68vh', overflowY: 'auto' }}
+          maskClosable={false}
+          closeOnEsc={submitting === null}
+          onCancel={onClose}
+          footer={
+            <div className={styles.dialogFooter}>
+              <Button onClick={onClose} disabled={submitting !== null}>
+                取消
+              </Button>
+              <Button
+                theme="solid"
+                type="primary"
+                loading={submitting === 'quota'}
+                disabled={
+                  submitting !== null ||
+                  !quotaCanEdit ||
+                  (quotaParse.ok && !quotaChanged)
+                }
+                onClick={() => void saveStorageQuota()}
+              >
+                保存配额
+              </Button>
+            </div>
+          }
+        >
+          <div className={styles.inlineTags}>
+            <Tag size="small" color={modeMeta.tone}>
+              {modeMeta.label}
+            </Tag>
+            <Tag size="small" color="grey">
+              版本 {instance.version}
+            </Tag>
+            <Tag size="small" type="light" color="amber">
+              磁盘使用受限
+            </Tag>
+          </div>
+
+          <InlineNotice
+            type="warning"
+            title="当前仅可调整磁盘配额"
+            description={`${lockedReason} 此操作只保存磁盘配额，不提交运行参数，也不会启动或重启实例；是否解除限制以节点同步后的详情为准。`}
+          />
+
+          {failure === null ? null : (
+            <InlineNotice type="danger" description={failure} />
+          )}
+
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor="edit-storage-quota">
+              磁盘配额（MB）
+            </label>
+            <Input
+              id="edit-storage-quota"
+              value={storageQuotaText}
+              disabled={submitting !== null || !quotaCanEdit}
+              inputMode="numeric"
+              suffix="MB"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="留空表示不限制"
+              validateStatus={errors.storageQuotaMb === undefined ? 'default' : 'error'}
+              aria-invalid={errors.storageQuotaMb !== undefined}
+              aria-describedby={
+                errors.storageQuotaMb === undefined
+                  ? 'edit-storage-quota-help'
+                  : 'edit-storage-quota-help edit-storage-quota-error'
+              }
+              onChange={(value) => setStorageQuotaText(value)}
+            />
+            <p className={styles.fieldHint} id="edit-storage-quota-help">
+              留空表示不限制；填写 1–9223372036854 的整数 MB（1 MB = 1,000,000 字节）。保存后不会自动启动实例。
+            </p>
+            {quotaCanEdit ? null : (
+              <p className={styles.fieldHint}>
+                当前不能设置配额；可删除文件释放空间，或刷新详情后重试。
+              </p>
+            )}
+            {errors.storageQuotaMb === undefined ? null : (
+              <p className={styles.fieldError} role="alert" id="edit-storage-quota-error">
+                {errors.storageQuotaMb}
+              </p>
+            )}
+          </div>
+        </Modal>
+      </>
+    );
+  }
+
   return (
     <>
     <Modal
@@ -694,7 +860,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
           <Button onClick={onClose} disabled={submitting !== null}>
             取消
           </Button>
-          {presetDiff.presetOnly ? (
+          {presetOnlyAction ? (
             <Button
               theme="solid"
               type="primary"
@@ -764,7 +930,7 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
         hint="只改预设时只更新面板元数据，不写节点配置、不重启实例。"
       />
 
-      {presetDiff.presetOnly ? (
+      {presetOnlyAction ? (
         <InlineNotice
           type="info"
           description="已保存游戏预设，仅更新面板元数据。"
@@ -772,7 +938,11 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
       ) : presetDiff.presetChanged ? (
         <InlineNotice
           type="info"
-          description="已同时保存游戏预设与运行参数。"
+          description={
+            quotaChanged && !presetDiff.runtimeChanged
+              ? '已同时保存游戏预设与磁盘配额。'
+              : '已同时保存游戏预设与运行参数。'
+          }
         />
       ) : null}
 
@@ -792,6 +962,45 @@ export function EditInstanceDialog({ visible, instance, onClose, onSave, onSaveP
           </p>
         )}
       </div>
+
+      {quotaFieldVisible ? (
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor="edit-storage-quota">
+            磁盘配额（MB）
+          </label>
+          <Input
+            id="edit-storage-quota"
+            value={storageQuotaText}
+            disabled={submitting !== null || !quotaCanEdit}
+            inputMode="numeric"
+            suffix="MB"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="留空表示不限制"
+            validateStatus={errors.storageQuotaMb === undefined ? 'default' : 'error'}
+            aria-invalid={errors.storageQuotaMb !== undefined}
+            aria-describedby={
+              errors.storageQuotaMb === undefined
+                ? 'edit-storage-quota-help'
+                : 'edit-storage-quota-help edit-storage-quota-error'
+            }
+            onChange={(value) => setStorageQuotaText(value)}
+          />
+          <p className={styles.fieldHint} id="edit-storage-quota-help">
+            留空表示不限制；填写 1–9223372036854 的整数 MB（1 MB = 1,000,000 字节）。保存后按新配额执行，无需重启实例。
+          </p>
+          {storage?.canSetQuota === false ? (
+            <p className={styles.fieldHint}>
+              后端当前不允许从面板设置配额；已保存值保持不变，可刷新详情后重试。
+            </p>
+          ) : null}
+          {errors.storageQuotaMb === undefined ? null : (
+            <p className={styles.fieldError} role="alert" id="edit-storage-quota-error">
+              {errors.storageQuotaMb}
+            </p>
+          )}
+        </div>
+      ) : null}
 
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="edit-workdir">

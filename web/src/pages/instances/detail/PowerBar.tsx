@@ -1,7 +1,13 @@
 import { Button, Tooltip } from '@douyinfe/semi-ui';
 import { IconPlay, IconRefresh, IconStop } from '@douyinfe/semi-icons';
-import { applyPowerBlocks, powerButtons, type PowerAction } from './model';
+import {
+  applyPowerBlocks,
+  applyStoragePowerBlock,
+  powerButtons,
+  type PowerAction,
+} from './model';
 import styles from './detail.module.css';
+import type { InstanceStorageState } from '../../../api/instances';
 
 interface PowerBarProps {
   state: string | undefined;
@@ -16,6 +22,8 @@ interface PowerBarProps {
   activeAction?: PowerAction | null;
   /** 删除中等整体阻塞原因 */
   blockedReason?: string;
+  /** 磁盘配额锁定只抑制启停中的开启/重启，停服与立即终止保持可用 */
+  storage?: Pick<InstanceStorageState, 'locked' | 'reason'>;
   onAction: (action: PowerAction) => void;
 }
 
@@ -66,9 +74,10 @@ export function PowerBar({
   blockedActions,
   activeAction,
   blockedReason,
+  storage,
   onAction,
 }: PowerBarProps) {
-  const buttons = applyPowerBlocks(
+  const baseButtons = applyPowerBlocks(
     powerButtons({
       state,
       hasRun,
@@ -78,6 +87,10 @@ export function PowerBar({
     }),
     blockedActions,
   );
+  const buttons = applyStoragePowerBlock(baseButtons, {
+    locked: storage?.locked === true,
+    ...(storage?.reason === undefined ? {} : { reason: storage.reason }),
+  });
   const hint =
     blockedReason ??
     buttons.find((button) => button.disabled)?.hint ??

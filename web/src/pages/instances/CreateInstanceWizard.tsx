@@ -44,6 +44,7 @@ import {
 } from '../../state/nodeMode/model';
 import { useAssignableUsers } from './useAssignableUsers';
 import { useInstanceOptions } from './useInstanceOptions';
+import { parseStorageQuotaMb, storageQuotaModeSupported } from './storageQuota';
 import { AssignmentStep } from './AssignmentStep';
 import { DirectoryPicker } from './DirectoryPicker';
 import { InstanceConfigFields } from './InstanceConfigFields';
@@ -431,6 +432,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
   const busy = submitState === 'submitting' || submitState === 'polling';
   const ctx = { options: nodeOptions, nodeOs: nodeOptions?.os, now: new Date(), javaBindable };
   const modeFeatures = featuresForMode(nodeOptions, draft.mode);
+  const storageQuotaEligible = storageQuotaModeSupported(nodeOptions, draft.mode);
   const modes = availableModes(nodeOptions);
   const targetMeta = boundNode === undefined ? undefined : nodeChoiceMeta(boundNode);
   const submitBlockers = [
@@ -1097,6 +1099,42 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         {errors.name === undefined ? null : <p className={styles.fieldError}>{errors.name}</p>}
       </div>
 
+      {storageQuotaEligible ? (
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor="instance-storage-quota">
+            磁盘配额（MB）
+          </label>
+          <Input
+            id="instance-storage-quota"
+            value={draft.storageQuotaMb}
+            disabled={busy}
+            inputMode="numeric"
+            suffix="MB"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="留空表示不限制"
+            validateStatus={errors.storageQuotaMb === undefined ? 'default' : 'error'}
+            aria-invalid={errors.storageQuotaMb !== undefined}
+            aria-describedby={
+              errors.storageQuotaMb === undefined
+                ? 'instance-storage-quota-help'
+                : 'instance-storage-quota-help instance-storage-quota-error'
+            }
+            onChange={(value) =>
+              setDraft((previous) => ({ ...previous, storageQuotaMb: value }))
+            }
+          />
+          <p className={styles.fieldHelp} id="instance-storage-quota-help">
+            留空表示不限制；填写 1–9223372036854 的整数 MB（1 MB = 1,000,000 字节）。达到配额后，文件写入和实例启动会被暂停。
+          </p>
+          {errors.storageQuotaMb === undefined ? null : (
+            <p className={styles.fieldError} role="alert" id="instance-storage-quota-error">
+              {errors.storageQuotaMb}
+            </p>
+          )}
+        </div>
+      ) : null}
+
       <div className={styles.recap}>
         <span className={styles.fieldLabel}>工作目录</span>
         <span className={styles.mono}>{draft.workDir === '' ? '未选择' : draft.workDir}</span>
@@ -1258,6 +1296,7 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
         users={usersResource.items}
         requestId={requestId}
         networkModeSupported={modeFeatures.networkMode === true}
+        storageQuotaEligible={storageQuotaEligible}
         presetName={
           draft.gamePresetId === ''
             ? '通用（未选择游戏预设）'
@@ -1587,6 +1626,15 @@ export function CreateInstanceWizard({ onCancel, onCreated, onNeedsReview }: Cre
             <SummaryRow label="名称" step={4} disabled={busy} onJump={goToStep}>
               {draft.name.trim() === '' ? '未填写' : draft.name.trim()}
             </SummaryRow>
+            {storageQuotaEligible ? (
+              <SummaryRow label="磁盘配额" step={4} disabled={busy} onJump={goToStep}>
+                {parseStorageQuotaMb(draft.storageQuotaMb).ok
+                  ? draft.storageQuotaMb.trim() === ''
+                    ? '不限制'
+                    : `${draft.storageQuotaMb.trim()} MB`
+                  : '待修正'}
+              </SummaryRow>
+            ) : null}
             <SummaryRow label="预设" step={4} disabled={busy} onJump={goToStep}>
               {draft.gamePresetId === ''
                 ? '通用（未选择游戏预设）'
@@ -1857,6 +1905,7 @@ export function ConfirmationSummary({
   requestId,
   presetName,
   networkModeSupported,
+  storageQuotaEligible = false,
 }: {
   draft: WizardDraft;
   nodeName: string;
@@ -1866,6 +1915,8 @@ export function ConfirmationSummary({
   presetName: string;
   /** 节点声明 networkMode 能力时摘要展示所选模式；未声明时不提交该字段 */
   networkModeSupported: boolean;
+  /** 当前节点与方式支持设置磁盘配额时才展示摘要 */
+  storageQuotaEligible?: boolean;
 }) {
   const expiry = instanceExpiryMeta({
     expiresAt: draft.expiresAt === undefined ? undefined : beijingWallClockToIso(draft.expiresAt),
@@ -1914,6 +1965,11 @@ export function ConfirmationSummary({
         <Fact label="运行参数">{configSummary(draft)}</Fact>
         {draft.mode === 'docker' ? <Fact label="数据挂载">{draft.config.mounts.map((mount) => `${mount.useWorkDir ? '使用工作目录' : `宿主目录 ${mount.source}`} → 容器内 ${mount.target || '未填写'}${mount.readOnly ? '（只读）' : ''}`).join('；') || '未添加'}</Fact> : null}
         <Fact label="资源限额">{limitsSummary(draft)}</Fact>
+        {storageQuotaEligible ? (
+          <Fact label="磁盘配额">
+            {draft.storageQuotaMb.trim() === '' ? '不限制' : `${draft.storageQuotaMb.trim()} MB`}
+          </Fact>
+        ) : null}
         {draft.mode === 'native' || draft.mode === 'docker' ? (
           <Fact label="CPU 核心">
             {draft.config.cpuCores.trim() === ''

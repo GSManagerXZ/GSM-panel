@@ -829,6 +829,72 @@ button.powerBtn:global(.semi-button):disabled {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* 磁盘占用：事实卡之后的紧凑条带，两种角色都可见 */
+
+.storagePanel {
+  gap: 8px;
+}
+
+.storageHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.storageHead .panelHead {
+  margin-bottom: 0;
+}
+
+.storageTags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.storageFigures {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+}
+
+.storageUsed {
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+}
+
+.storageUsed strong {
+  color: var(--semi-color-text-0);
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.storageQuota {
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.storageProgress {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.storageMeta {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 .factTile {
   display: flex;
   align-items: center;

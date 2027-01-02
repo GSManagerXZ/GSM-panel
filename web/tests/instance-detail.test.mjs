@@ -38,9 +38,19 @@ import {
   terminalWritable,
 } from '../src/pages/instances/detail/streams.ts';
 import {
+  STORAGE_QUOTA_MAX_MB,
+  formatStorageBytes,
+  formatStorageQuotaMb,
+  storageQuotaBytes,
+  storageUsagePercent,
+  storageUsedBytes,
+  storageWriteBlockedMessage,
+} from '../src/pages/instances/storageQuota.ts';
+import {
   activeRunGeneration,
   activeRunMode,
   applyPowerBlocks,
+  applyStoragePowerBlock,
   blockPowerForOffline,
   canConfirmDelete,
   chartAreaPath,
@@ -68,6 +78,7 @@ import {
   reconcileUnconfirmedText,
   requireInstanceVersion,
   resourceCapable,
+  storagePowerBlockHint,
   terminalCapable,
   toSafeInteger,
 } from '../src/pages/instances/detail/power.ts';
@@ -1089,4 +1100,93 @@ test('核对接线：POST 原编号、无 body、单层提示、防重复与旧�
   assert.equal(operationSchema.properties.canReconcileEdit.readOnly, true);
   // 回执形状：核对返回的仍是原 InstanceOperation，不是新的目标或新编号
   assert.equal(reconcilePath.post.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/InstanceOperation');
+});
+
+test('磁盘配额展示：十进制字节字符串、未知不当零，进度仅用于展示且封顶', () => {
+  assert.equal(storageUsedBytes(undefined), null);
+  assert.equal(storageUsedBytes('0'), 0n);
+  assert.equal(storageUsedBytes('abc'), null);
+  assert.equal(storageUsedBytes('-1'), null);
+  assert.equal(storageUsedBytes('18446744073709551615'), 18446744073709551615n);
+  assert.equal(storageUsedBytes('18446744073709551616'), null);
+  assert.equal(storageQuotaBytes(null), null);
+  assert.equal(storageQuotaBytes(0), null);
+  assert.equal(storageQuotaBytes(1), 1_000_000n);
+  assert.equal(
+    storageQuotaBytes(STORAGE_QUOTA_MAX_MB),
+    BigInt(STORAGE_QUOTA_MAX_MB) * 1_000_000n,
+  );
+  assert.equal(formatStorageBytes(undefined), '—');
+  assert.equal(formatStorageBytes('0'), '0 B');
+  assert.equal(formatStorageBytes('1500000'), '1.5 MB');
+  assert.equal(formatStorageQuotaMb(null), '不限制');
+  assert.equal(formatStorageQuotaMb(1), '1 MB');
+  assert.equal(formatStorageQuotaMb(1500), '1.5 GB');
+  assert.equal(formatStorageBytes(storageQuotaBytes(STORAGE_QUOTA_MAX_MB)), '9.2 EB');
+  assert.equal(storageUsagePercent(undefined, 100), null);
+  assert.equal(storageUsagePercent('1500000', null), null);
+  assert.equal(storageUsagePercent('500000', 1), 50);
+  assert.equal(storageUsagePercent('1500000', 1), 100);
+  assert.match(storageWriteBlockedMessage(''), /仅可查看、下载和删除/);
+  assert.equal(
+    storageWriteBlockedMessage('账本暂不可用'),
+    '账本暂不可用。当前仅可查看、下载和删除文件；上传、编辑和其他写入已停用。',
+  );
+});
+
+test('磁盘锁定电源矩阵：只禁用状态换形中的开启与重启，停止和立即终止保持可用', () => {
+  const unlockCase = powerButtons({
+    state: 'running',
+    hasRun: true,
+    busy: false,
+    gracefulStop: true,
+    forceStop: true,
+  });
+  assert.equal(applyStoragePowerBlock(unlockCase, { locked: false }), unlockCase);
+  assert.match(storagePowerBlockHint(''), /不能启动或重启/);
+  assert.match(storagePowerBlockHint('账本暂不可用'), /账本暂不可用/);
+
+  const stopped = applyStoragePowerBlock(
+    powerButtons({
+      state: 'stopped',
+      hasRun: false,
+      busy: false,
+      gracefulStop: true,
+      forceStop: true,
+    }),
+    { locked: true, reason: '磁盘占用超出配额' },
+  );
+  assert.equal(stopped.find((button) => button.action === 'start')?.disabled, true);
+  assert.match(stopped.find((button) => button.action === 'start')?.hint ?? '', /磁盘占用超出配额/);
+
+  const running = applyStoragePowerBlock(
+    powerButtons({
+      state: 'running',
+      hasRun: true,
+      busy: false,
+      gracefulStop: true,
+      forceStop: true,
+    }),
+    { locked: true },
+  );
+  assert.equal(running.find((button) => button.action === 'restart')?.disabled, true);
+  assert.equal(running.find((button) => button.action === 'stop')?.disabled, false);
+
+  const stopping = applyStoragePowerBlock(
+    powerButtons({
+      state: 'stopping',
+      hasRun: true,
+      busy: false,
+      gracefulStop: true,
+      forceStop: true,
+    }),
+    { locked: true },
+  );
+  assert.equal(stopping.find((button) => button.action === 'forceStop')?.disabled, false);
+  assert.equal(stopping.find((button) => button.action === 'restart')?.disabled, true);
+
+  const existingBlocks = applyPowerBlocks(unlockCase, ['stop']);
+  const storageStillAllowsStop = applyStoragePowerBlock(existingBlocks, { locked: true });
+  assert.equal(storageStillAllowsStop.find((button) => button.action === 'stop')?.disabled, true);
+  assert.equal(storageStillAllowsStop.find((button) => button.action === 'restart')?.disabled, true);
 });

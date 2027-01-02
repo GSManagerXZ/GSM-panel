@@ -65,6 +65,9 @@ func (s *Service) SetGamePreset(ctx context.Context, a Actor, id string, in SetG
 		err := s.setBackupHistory(ctx, &v)
 		return v, err
 	}
+	if err := s.checkStorageWrite(ctx, r); err != nil {
+		return View{}, err
+	}
 	if err := s.ensureInstanceIdle(ctx, id); err != nil {
 		return View{}, err
 	}

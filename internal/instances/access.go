@@ -22,6 +22,17 @@ func (s *Service) CheckAccess(ctx context.Context, a Actor, id string) error {
 	_, err := s.StreamExpiry(ctx, a, id)
 	return err
 }
+
+func (s *Service) CheckTerminalWriteAccess(ctx context.Context, a Actor, id string) error {
+	r, err := s.authorized(ctx, a, id, false)
+	if err != nil {
+		return err
+	}
+	if err := s.checkStorageWrite(ctx, r); err != nil {
+		return errors.Join(ErrTerminalRunReadOnly, err)
+	}
+	return nil
+}
 func (s *Service) StreamExpiry(ctx context.Context, a Actor, id string) (*time.Time, error) {
 	r, err := s.authorized(ctx, a, id, false)
 	if err != nil {

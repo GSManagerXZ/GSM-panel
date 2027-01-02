@@ -215,6 +215,11 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	if err != nil {
 		return FileOperationView{}, err
 	}
+	if in.Action != "delete" && !in.Preview {
+		if err := s.checkStorageWrite(ctx, r); err != nil {
+			return FileOperationView{}, err
+		}
+	}
 	if len(in.Items) != 0 && bound.batchVersion != 1 {
 		return FileOperationView{}, fileConflict("当前节点不支持批量文件操作或冲突处理；请更新文件管理组件")
 	}

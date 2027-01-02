@@ -303,6 +303,33 @@ export interface InstanceDetail extends InstanceSummary {
   connections?: InstanceConnection[];
   /** 管理员可见的端口归属清单（含变量与用途），用于编辑时保留、释放或换号 */
   portAssignments?: InstancePortAssignment[];
+  /**
+   * 节点已安装并启用磁盘统计/配额时返回；禁用、未安装或旧节点省略。
+   * locked 是后端核实的写入/启动限制，前端不得自行用 usedBytes 与配额比较代替。
+   */
+  storage?: InstanceStorageState;
+}
+
+export type InstanceStorageScanStatus = 'pending' | 'scanning' | 'current' | 'stale' | 'failed';
+export type InstanceStorageSyncStatus = 'pending' | 'synced' | 'unavailable';
+export type InstanceStorageStopStatus = 'pending' | 'stopping' | 'stopped' | 'failed' | 'unknown';
+
+/** 面板转发的实例磁盘统计与配额状态；usedBytes 缺失表示尚未取得可信样本。 */
+export interface InstanceStorageState {
+  quotaMb: number | null;
+  /** uint64 十进制字符串；未知时省略，不能补 0 */
+  usedBytes?: string;
+  scanStatus: InstanceStorageScanStatus;
+  sampledAt?: string;
+  /** 超额或账本暂不可用时由节点/面板置为 true */
+  locked: boolean;
+  /** 锁定原因，原样展示 */
+  reason?: string;
+  stopStatus?: InstanceStorageStopStatus;
+  stopOperationId?: string;
+  /** 后端核实当前是否允许设置配额 */
+  canSetQuota: boolean;
+  syncStatus: InstanceStorageSyncStatus;
 }
 
 /** 详情里的能力表；缺省视为不展示对应管理字段 */
@@ -406,6 +433,10 @@ export interface InstanceNodeOptions {
   /** 文件视图根；Linux 为 `/`，目录预览从这里开始，不等同于宿主根 */
   fileRoot: string;
   byMode: Partial<Record<InstanceMode, InstanceModeCaps>>;
+  /** 节点已安装并启用磁盘统计/配额能力；旧节点缺省视为不支持 */
+  storageUsageSupported?: boolean;
+  /** 可设置磁盘配额的运行方式；缺省或空表示不开放配额输入 */
+  storageQuotaModes?: InstanceMode[];
 }
 
 /** 远端目录预览（只读，管理员）；只列目录 */
@@ -453,6 +484,8 @@ export interface CreateInstancePayload {
   stopInput?: string;
   /** 可选游戏预设；只是 Panel 元数据，不进入节点 config、不改变运行方式 */
   gamePresetId?: string;
+  /** 正整数 MB；留空（不限制）时省略 */
+  storageQuotaMb?: number;
 }
 
 /** 操作步骤；status 含 pending/running/completed/failed/needsReview/leftUnchanged */

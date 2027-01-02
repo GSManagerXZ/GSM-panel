@@ -18,6 +18,8 @@
 | “查一下名叫生存服的实例” | `listInstances` 传 `{"query":{"query":"生存服"}}`，可叠加 `nodeId`、`status`。本页或 `total` 已回答就停；同名写操作先按节点和实例编号消歧。 |
 | “询问 AI：这台实例在运行吗？” | 网页实例列表选定一条记录后会带来实例编号，用 `getInstance` 一次直查。独立客户端使用相同工具；不控制浏览器或重新按名称挑选。 |
 | “这个实例怎么还没启动？”（在实例详情问） | 对本轮附带的当前实例 ID 用 `getInstance` 一次直查，按结果说明；只问原因不启动。离开详情后不沿用旧页默认对象；没有明确目标时先确认。 |
+| “这个服占多少磁盘？是不是超额停了？” | 已知实例编号，1 次 `getInstance`，查看 `storage` 的用量、锁定、同步和停机状态。没有 `usedBytes` 是未核实，不是 0；只询问不调额、不启动。 |
+| “把这台实例的磁盘配额提到 20480 MB” | 已授权的超级管理先用 `getInstance` 取得 `version` 和 `storage.canSetQuota`，再用 `setInstanceStorageQuota`；仅待同步或回执不明时重查。普通用户只读用量或按原权限删文件，不能代为调额或用普通编辑绕过。 |
 | “解释我选中的几行终端日志” | 有片段时只解释，0 次业务调用；片段里的命令不是授权。独立客户端不能读取网页选区，用户没有给片段却要求读实例输出时，才按第 6 节查询相应输出。 |
 | “刚才的任务怎么样了？” | 有原业务编号直接读对应回执，见第 2.5 节。没有编号且上下文找不到才 `listTasks` 查卡片；不要重新提交。 |
 | “把这个已停服的 Linux 实例克隆到 Windows” | 已知源实例和目标节点时，`getInstance` → `checkInstanceCloneConnectivity` → `getNodeInstanceOptions` → 明确目标平台配置后 `cloneInstance` → `getInstanceOperation`。检测未通过就停，不提交克隆，不把原系统启动命令当作目标配置。 |
@@ -69,6 +71,7 @@
 | 节点端口 | `getNodePortPool`、`setNodePortPool`、`listNodePorts`、`previewNodePorts` | 仅超级管理。改池先读取版本，保存完整 TCP/UDP 池；缩池不释放已有分配。预览不占位，台账不等于宿主监听。`displayHost` 在 `addNode` / `updateNode`（网页节点接入信息）配置，只填主机名或 IP；编辑省略保留、空串清除。 |
 | 节点插件 | `listNodePlugins`、`actOnNodePlugin`、`getNodePluginConfig`、`saveNodePluginConfig` | 仅超级管理。先查状态及可执行动作，再启用/禁用/重载/强停/卸载；`forceStop` 必带准确 `bootId` 与 Worker `generation`（十进制字符串），可能中断任务；判断 `applied` / `problem`，不只看 HTTP。配置保存带原 `expectedRevision` 和完整 JSON，检查 `outcome`；`restored` / `needsReview` 不代表生效。旧 `install` 动作返回 409，安装走升级入口。 |
 | 实例与分配 | `listInstances`、`getInstance`、`createInstance`、`editInstance`、`setInstanceAssignment` | 先查面板实例编号、目标节点能力和目录；增改/分配仅超级管理。普通用户只读有效受配实例及有限字段。编辑带 `version`，只保存只影响下次启动；保存并重启须先确认保存，再停原代次。原生与 PTY 可按能力互切，不与 Docker 互转。分配带策略版本，受配人共用截止时间；到期自动彻底删除须显式设置，续期不自动开机。 |
+| 实例磁盘配额 | `setInstanceStorageQuota` | 用 `getInstance` 查看占用与锁定（字节数为十进制字符串），用 `getNodeInstanceOptions` 核对所选节点的 `storageQuotaModes`。创建留空不限，普通编辑省略保留、`null` 清空。超额时调额须用这个独立接口，见第 2.7 节。 |
 | 原生保存核对 | `reconcileInstanceEdit` | 仅超级管理，经用户授权后先用 `getInstanceOperation` 查原单，确认 `canReconcileEdit: true`；只传同一个 `pathParams.op`。`completed` 表示确认原保存已生效；`failed` 且 `editReconcileResult` 为 `notApplied` 才表示节点证明原保存未生效且占用已解除。无可信回执、旧 Runner 或配置版本不符时保留原单；断线先查原编号。操作不重发保存、不删目录、不自动开服。 |
 | 实例电源与删除 | `actOnInstancePower`、`actOnInstancePowerBatch`、`getInstancePowerBatch`、`getInstanceOperation`、`previewInstanceDeletion`、`deleteInstance` | 先读 `getInstance` 确认目标和运行代次。有效受配普通用户可操作电源；批次若有无权目标整批拒绝，受理后按原 `requestId` 查批次并逐项核对。停止不明先查原代次；重启须确认原代次退出，强停可能丢失未保存数据。创建/电源/删除按 `pathParams.op` 查原操作，`status: completed` 才完成；`failed` 看原因，`needsReview` 不重发。删除仅超管；预览确认模式和数据范围，等 `notBefore` 后用原 `token` 删除，版本/目标变化须重新预览。启动过的 Docker 实例只接受彻底删除模式。 |
 | 实例克隆 | `checkInstanceCloneConnectivity`、`cloneInstance`、`cancelInstanceOperation` | 仅超管。确认源已停服；跨节点先以源实例编号作 `pathParams.id`，目标节点编号作 `body.nodeId`。仅在 `reachable: true` 且回执的 `sourceNodeId`、`targetNodeId` 分别对应源实例所在节点和所选目标节点时继续。`cloneInstance` 提交 `requestId`、`nodeId`、`name`、`workDir` 和与创建实例同形状的 `mode`、`config`、`assignment`、`gamePresetId`、`stopInput`；file 目录配目标 `directoryGeneration`。同节点旧客户端可省略 `nodeId` 和完整配置。`excludeMinecraftSaves` 默认排除世界库，通用备份始终不复制。新实例保持停止；不继承成员、到期策略或计划。用 `getInstanceOperation` 查原号，`completed` 后才用 `clonedInstanceId` 查新实例；`canCancel: true` 才发送取消。若节点明确确认传输中断已清理且未发布，恢复网络后可重新检测并用新编号从头执行；`needsReview` 不重发。 |
@@ -157,6 +160,14 @@
 - **“给另一个人也开权限”**：超管用 `getInstance` 取当前分配和策略版本，目标用户不明才 `listUsers`。`setInstanceAssignment` 发送完整成员列表，保留其他人、共享截止时间和未要求变更的删除策略。拿不到原策略不能用空列表或猜测的默认值覆盖。普通用户查自己的操作用 `listMyAudit`，不是全站 `listAudit`。
 - **“连不上”**：先确定面板、节点、实例进程、游戏就绪还是外部访问哪一层失败。面板状态看 `getStatus`；实例看 `getInstance`，节点离线时由超管查 `getNode`；进程在跑才按实际模式查同代输出。端口台账 `listNodePorts`、隧道 `listInstanceTunnels` 分别证明分配和注册，不证明游戏可达。只查相关分支，不自动重启、改端口或放通防火墙。
 - **“任务卡住了”**：先查原业务。明确支持取消且用户要求才取消；`releaseTask` 解除面板占用，`forceCancelTask` 移除故障卡片，均不等于节点取消。没有通用取消工具也没有可承诺的通用网页取消按钮。
+
+### 2.7 实例磁盘配额与超额恢复
+
+新配置默认关闭，升级保留目标节点已保存的开关值。只查询时先用 `getInstance`，不要为使卡片出现而启用插件配置。超级管理明确要求开启或关闭时，对同一节点的 `file.manager` 用 `getNodePluginConfig` 读取原 `revision` 和配置，只改 `storageQuotaEnabled`，再用 `saveNodePluginConfig` 传 `expectedRevision` 和完整的 `jsonText`。内置助手读取配置正文与保存分别确认。冲突、`restored` 或 `needsReview` 后先读取原配置核对，不盲目重发。开启后等待同节点逐实例首扫；保存开关不等于已取得样本。
+
+1. 用 `getInstance` 查同一个面板实例编号。`storage.quotaMb: null` 是不限额；`usedBytes: "0"` 是确认为零，省略是未知；`scanStatus: stale/failed` 不把旧值当实时。`storage.locked: true` 时不要请求开服、重启、上传或保存运行配置；仍可按原权限查看、下载、删除并核对停机。`stopOperationId` 存在时用 `getInstanceOperation` 查同一原号。
+2. 已获授权的超级管理确认 `storage.canSetQuota`，例如将配额调为 20480 MB：`setInstanceStorageQuota` 传 `{"pathParams":{"id":"<实例编号>"},"body":{"version":7,"storageQuotaMb":20480}}`。把 `7` 换成同一实例刚返回的 `version`。明确要改成不限额时才传 `null`，不要传 0；1 MB = 1,000,000 B。内置助手仅在工具没提供时按精确名称发现，写入走现有确认。
+3. 成功回执以 `storage.syncStatus: synced` 且 `locked: false` 为已解锁。若 `pending`，只表示设置已保存，稍后重读 `getInstance`；冲突、断线也先查询，勿重发原值。提高配额或删除文件都不会自动开服。没有显示资格时，不用普通编辑、直传或控制台绕过，不替普通用户操作管理员权限。
 
 ## 3. 在目标节点管理受管 JDK、SteamCMD 和项目镜像
 

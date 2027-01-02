@@ -1527,6 +1527,81 @@ func (e InstanceScheduleStepType) Valid() bool {
 	}
 }
 
+// Defines values for InstanceStorageViewScanStatus.
+const (
+	InstanceStorageViewScanStatusCurrent  InstanceStorageViewScanStatus = "current"
+	InstanceStorageViewScanStatusFailed   InstanceStorageViewScanStatus = "failed"
+	InstanceStorageViewScanStatusPending  InstanceStorageViewScanStatus = "pending"
+	InstanceStorageViewScanStatusScanning InstanceStorageViewScanStatus = "scanning"
+	InstanceStorageViewScanStatusStale    InstanceStorageViewScanStatus = "stale"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStorageViewScanStatus enum.
+func (e InstanceStorageViewScanStatus) Valid() bool {
+	switch e {
+	case InstanceStorageViewScanStatusCurrent:
+		return true
+	case InstanceStorageViewScanStatusFailed:
+		return true
+	case InstanceStorageViewScanStatusPending:
+		return true
+	case InstanceStorageViewScanStatusScanning:
+		return true
+	case InstanceStorageViewScanStatusStale:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceStorageViewStopStatus.
+const (
+	InstanceStorageViewStopStatusFailed   InstanceStorageViewStopStatus = "failed"
+	InstanceStorageViewStopStatusPending  InstanceStorageViewStopStatus = "pending"
+	InstanceStorageViewStopStatusStopped  InstanceStorageViewStopStatus = "stopped"
+	InstanceStorageViewStopStatusStopping InstanceStorageViewStopStatus = "stopping"
+	InstanceStorageViewStopStatusUnknown  InstanceStorageViewStopStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStorageViewStopStatus enum.
+func (e InstanceStorageViewStopStatus) Valid() bool {
+	switch e {
+	case InstanceStorageViewStopStatusFailed:
+		return true
+	case InstanceStorageViewStopStatusPending:
+		return true
+	case InstanceStorageViewStopStatusStopped:
+		return true
+	case InstanceStorageViewStopStatusStopping:
+		return true
+	case InstanceStorageViewStopStatusUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceStorageViewSyncStatus.
+const (
+	InstanceStorageViewSyncStatusPending     InstanceStorageViewSyncStatus = "pending"
+	InstanceStorageViewSyncStatusSynced      InstanceStorageViewSyncStatus = "synced"
+	InstanceStorageViewSyncStatusUnavailable InstanceStorageViewSyncStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the InstanceStorageViewSyncStatus enum.
+func (e InstanceStorageViewSyncStatus) Valid() bool {
+	switch e {
+	case InstanceStorageViewSyncStatusPending:
+		return true
+	case InstanceStorageViewSyncStatusSynced:
+		return true
+	case InstanceStorageViewSyncStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceTerminalOutputPageMode.
 const (
 	InstanceTerminalOutputPageModeDocker InstanceTerminalOutputPageMode = "docker"
@@ -4634,6 +4709,9 @@ type InstanceCreateInput struct {
 	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；普通换行转换为终端回车，末尾自动补齐。完整独立一行的 `^C` 发送单字节 Ctrl+C（0x03），不追加回车；行内普通文本 `^C` 不转换。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
 	StopInput *string `json:"stopInput,omitempty"`
 
+	// StorageQuotaMb 正整数 MB，1 MB = 1,000,000 B；null 表示不限额。创建省略表示不限，完整编辑省略保留。
+	StorageQuotaMb *InstanceStorageQuotaMb `json:"storageQuotaMb,omitempty"`
+
 	// WorkDir 工作目录；默认按宿主绝对路径解释。
 	WorkDir string `json:"workDir"`
 }
@@ -4846,6 +4924,9 @@ type InstanceEditInput struct {
 
 	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；普通换行转换为终端回车，末尾自动补齐。完整独立一行的 `^C` 发送单字节 Ctrl+C（0x03），不追加回车；行内普通文本 `^C` 不转换。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
 	StopInput *string `json:"stopInput,omitempty"`
+
+	// StorageQuotaMb 正整数 MB，1 MB = 1,000,000 B；null 表示不限额。创建省略表示不限，完整编辑省略保留。
+	StorageQuotaMb *InstanceStorageQuotaMb `json:"storageQuotaMb,omitempty"`
 
 	// Version 读取实例时取得的版本；冲突时不覆盖。
 	Version int64 `json:"version"`
@@ -5855,6 +5936,43 @@ type InstanceScheduleUpdateInput struct {
 	Version int64 `json:"version"`
 }
 
+// InstanceStorageQuotaMb 正整数 MB，1 MB = 1,000,000 B；null 表示不限额。创建省略表示不限，完整编辑省略保留。
+type InstanceStorageQuotaMb = int64
+
+// InstanceStorageView defines model for InstanceStorageView.
+type InstanceStorageView struct {
+	// CanSetQuota 当前账号和实际运行方已核实支持调额。
+	CanSetQuota bool `json:"canSetQuota"`
+
+	// Locked 禁止新增写入和启动；不限制已有权限内的读取或删除。
+	Locked bool `json:"locked"`
+
+	// QuotaMb 正整数 MB，1 MB = 1,000,000 B；null 表示不限额。创建省略表示不限，完整编辑省略保留。
+	QuotaMb    InstanceStorageQuotaMb        `json:"quotaMb"`
+	Reason     *string                       `json:"reason,omitempty"`
+	SampledAt  *time.Time                    `json:"sampledAt,omitempty"`
+	ScanStatus InstanceStorageViewScanStatus `json:"scanStatus"`
+
+	// StopOperationId 自动正常停机的原操作编号。
+	StopOperationId *string                        `json:"stopOperationId,omitempty"`
+	StopStatus      *InstanceStorageViewStopStatus `json:"stopStatus,omitempty"`
+
+	// SyncStatus 已保存配额的节点同步状态；不是停机状态。
+	SyncStatus InstanceStorageViewSyncStatus `json:"syncStatus"`
+
+	// UsedBytes 按工作目录中已发布文件计算的逻辑字节，十进制字符串；未获可信结果时省略。
+	UsedBytes *string `json:"usedBytes,omitempty"`
+}
+
+// InstanceStorageViewScanStatus defines model for InstanceStorageView.ScanStatus.
+type InstanceStorageViewScanStatus string
+
+// InstanceStorageViewStopStatus defines model for InstanceStorageView.StopStatus.
+type InstanceStorageViewStopStatus string
+
+// InstanceStorageViewSyncStatus 已保存配额的节点同步状态；不是停机状态。
+type InstanceStorageViewSyncStatus string
+
 // InstanceTerminalOutputChunk defines model for InstanceTerminalOutputChunk.
 type InstanceTerminalOutputChunk struct {
 	// DataBase64 按原始终端字节编码的 Base64 数据。
@@ -6049,7 +6167,8 @@ type InstanceView struct {
 	SteamBranch *string `json:"steamBranch,omitempty"`
 
 	// StopInput 仅超级管理：保存的原生 PTY 或 Docker 停止命令。
-	StopInput *string `json:"stopInput,omitempty"`
+	StopInput *string              `json:"stopInput,omitempty"`
+	Storage   *InstanceStorageView `json:"storage,omitempty"`
 
 	// Terminal 当前运行可使用网页终端。
 	Terminal bool `json:"terminal"`
@@ -7336,6 +7455,12 @@ type NodeInstanceOptions struct {
 	// StopOnStdinEof 普通进程是否支持以关闭标准输入通知退出。
 	StopOnStdinEof *bool `json:"stopOnStdinEof,omitempty"`
 
+	// StorageQuotaModes 已核实支持磁盘配额执行的运行方式。
+	StorageQuotaModes *[]InstanceMode `json:"storageQuotaModes,omitempty"`
+
+	// StorageUsageSupported 当前节点已启用兼容的实例用量统计。
+	StorageUsageSupported *bool `json:"storageUsageSupported,omitempty"`
+
 	// SuggestedFilePath Linux 已核实授权根时建议的独立实例目录（文件视图 / 下），须与 file 视图和授权代次一起提交。
 	SuggestedFilePath *string `json:"suggestedFilePath,omitempty"`
 
@@ -8292,6 +8417,15 @@ type SessionResponse struct {
 
 // SessionResponseRole 账号的角色：admin 为超级管理，user 为普通用户。
 type SessionResponseRole string
+
+// SetInstanceStorageQuotaInput defines model for SetInstanceStorageQuotaInput.
+type SetInstanceStorageQuotaInput struct {
+	// StorageQuotaMb 正整数 MB，1 MB = 1,000,000 B；null 表示不限额。创建省略表示不限，完整编辑省略保留。
+	StorageQuotaMb InstanceStorageQuotaMb `json:"storageQuotaMb"`
+
+	// Version 从同一实例获取的当前编辑版本。
+	Version int64 `json:"version"`
+}
 
 // StarDownloadKeyInput defines model for StarDownloadKeyInput.
 type StarDownloadKeyInput struct {
@@ -10033,6 +10167,9 @@ type DeleteInstanceScheduleJSONRequestBody = InstanceScheduleDeleteInput
 // UpdateInstanceScheduleJSONRequestBody defines body for UpdateInstanceSchedule for application/json ContentType.
 type UpdateInstanceScheduleJSONRequestBody = InstanceScheduleUpdateInput
 
+// SetInstanceStorageQuotaJSONRequestBody defines body for SetInstanceStorageQuota for application/json ContentType.
+type SetInstanceStorageQuotaJSONRequestBody = SetInstanceStorageQuotaInput
+
 // CreateInstanceTunnelsJSONRequestBody defines body for CreateInstanceTunnels for application/json ContentType.
 type CreateInstanceTunnelsJSONRequestBody = CreateInstanceTunnelsInput
 
@@ -10854,6 +10991,9 @@ type ServerInterface interface {
 	// ListInstanceScheduleRuns 读取定时任务执行记录
 	// (GET /api/v1/instances/{id}/schedules/{scheduleId}/runs)
 	ListInstanceScheduleRuns(c *gin.Context, id InstancePath, scheduleId openapi_types.UUID)
+	// SetInstanceStorageQuota 仅修改实例磁盘配额
+	// (PUT /api/v1/instances/{id}/storage-quota)
+	SetInstanceStorageQuota(c *gin.Context, id InstancePath)
 	// GetInstanceTerminal 接回当前或最近一代的网页终端
 	// (GET /api/v1/instances/{id}/terminal)
 	GetInstanceTerminal(c *gin.Context, id InstancePath, params GetInstanceTerminalParams)
@@ -14258,6 +14398,31 @@ func (siw *ServerInterfaceWrapper) ListInstanceScheduleRuns(c *gin.Context) {
 	siw.Handler.ListInstanceScheduleRuns(c, id, scheduleId)
 }
 
+// SetInstanceStorageQuota operation middleware
+func (siw *ServerInterfaceWrapper) SetInstanceStorageQuota(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetInstanceStorageQuota(c, id)
+}
+
 // GetInstanceTerminal operation middleware
 func (siw *ServerInterfaceWrapper) GetInstanceTerminal(c *gin.Context) {
 
@@ -16827,6 +16992,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/instances", wrapper.CreateInstance)
 	router.GET(options.BaseURL+"/api/v1/instances/:id", wrapper.GetInstance)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id", wrapper.EditInstance)
+	router.PUT(options.BaseURL+"/api/v1/instances/:id/storage-quota", wrapper.SetInstanceStorageQuota)
 	router.PUT(options.BaseURL+"/api/v1/instances/:id/assignment", wrapper.SetInstanceAssignment)
 	router.POST(options.BaseURL+"/api/v1/instances/power", wrapper.ActOnInstancePowerBatch)
 	router.GET(options.BaseURL+"/api/v1/instance-power-batches/:id", wrapper.GetInstancePowerBatch)

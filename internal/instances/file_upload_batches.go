@@ -101,6 +101,9 @@ func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string,
 	if err := bound.check(id, in.ScopeVersion); err != nil {
 		return FileOperationView{}, err
 	}
+	if err := s.checkStorageWrite(ctx, r); err != nil {
+		return FileOperationView{}, err
+	}
 	if len(in.DirectoryRequestIDs) > 0 && bound.batchVersion != 1 {
 		return FileOperationView{}, fileConflict("当前节点不支持批量准备上传目录；请更新文件管理组件")
 	}

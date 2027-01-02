@@ -153,6 +153,9 @@ func (s *Service) SendConsoleCommand(ctx context.Context, a Actor, id string, in
 	if r.Deleting || r.RemoteID == "" {
 		return out, ErrConflict
 	}
+	if err := s.checkStorageWrite(ctx, r); err != nil {
+		return out, err
+	}
 	node, err := s.db.Node(ctx, r.NodeID)
 	if err != nil {
 		return out, err

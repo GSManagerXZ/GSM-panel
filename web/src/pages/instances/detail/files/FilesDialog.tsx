@@ -58,6 +58,8 @@ import {
   IconUpload,
 } from '@douyinfe/semi-icons';
 import { ApiError } from '../../../../api/http';
+import type { InstanceStorageState } from '../../../../api/instances';
+import { InlineNotice } from '../../../../components/InlineNotice';
 import { ToastNotice } from '../../../../components/ToastNotice';
 import { formatChinaTime, messageOf } from '../../../../lib/format';
 import { useTheme } from '../../../../theme/ThemeProvider';
@@ -113,6 +115,7 @@ import {
 import type { FileEntry, FileOperation, Receipt } from './model';
 import { useFileBatches } from './useFileBatches';
 import { useFileUploads } from './useFileUploads';
+import { storageWriteBlockedMessage } from '../../storageQuota';
 import styles from './files.module.css';
 
 const MonacoEditor = lazy(() => import('./MonacoEditor'));
@@ -167,11 +170,17 @@ export function FilesDialog({
   instanceId,
   instanceName,
   focusSignal = 0,
+  storage,
+  onStorageChanged,
   onClose,
 }: {
   instanceId: string;
   instanceName: string;
   focusSignal?: number;
+  /** 详情页当前磁盘状态；文件窗口打开期间继续接收轮询/调额后的新值 */
+  storage?: InstanceStorageState;
+  /** 写入完成或删除后销毁/释放配额时通知详情刷新 */
+  onStorageChanged?: () => void;
   onClose: () => void;
 }) {
   const api = useMemo(() => fileApi(instanceId), [instanceId]);
@@ -199,6 +208,10 @@ export function FilesDialog({
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [transfer, setTransfer] = useState<{ id: string; value?: Transfer } | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState<'editor' | 'window' | null>(null);
+  const [accessStorageLock, setAccessStorageLock] = useState<{
+    locked?: boolean;
+    reason?: string;
+  }>({});
 
   // 文件浏览器视图与交互状态
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -247,6 +260,19 @@ export function FilesDialog({
   const dragDepthRef = useRef(0);
 
   const dirty = editor !== null && editor.text !== editor.original;
+  const storageLocked =
+    storage?.locked === true || accessStorageLock.locked === true;
+  const storageReason =
+    (accessStorageLock.locked === true ? accessStorageLock.reason : undefined) ??
+    (storage?.locked === true ? storage.reason : undefined) ??
+    accessStorageLock.reason ??
+    storage?.reason;
+  const storageBlockMessage = storageWriteBlockedMessage(storageReason);
+  const accessCheckRef = useRef<() => void>(() => {});
+  const notifyStorageChanged = useCallback(() => {
+    onStorageChanged?.();
+    accessCheckRef.current();
+  }, [onStorageChanged]);
   const fallbackEditor = useCallback(() => setFallback(true), []);
 
   const revoke = useCallback(() => {
@@ -344,13 +370,30 @@ export function FilesDialog({
       checking = true;
       try {
         const result = await api.access();
-        if (active && !result.available) revoke();
+        if (active && !result.available) {
+          revoke();
+          return;
+        }
+        if (active && typeof result.storageLocked === 'boolean') {
+          setAccessStorageLock({
+            locked: result.storageLocked,
+            ...(result.storageReason === undefined ? {} : { reason: result.storageReason }),
+          });
+        }
       } catch (reason) {
         if (active) handleError(reason, '复核文件访问权限失败', false);
       } finally {
         checking = false;
       }
       if (active && live.current) timer = window.setTimeout(check, 4000);
+    };
+    accessCheckRef.current = () => {
+      if (!active || checking || document.visibilityState !== 'visible') return;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+      void check();
     };
     const visibility = () => {
       if (timer !== undefined) clearTimeout(timer);
@@ -360,6 +403,7 @@ export function FilesDialog({
     document.addEventListener('visibilitychange', visibility);
     return () => {
       active = false;
+      accessCheckRef.current = () => {};
       if (timer !== undefined) clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibility);
     };
@@ -445,6 +489,8 @@ export function FilesDialog({
     visible: visibleEntries,
     scope,
     live,
+    storageLocked,
+    storageBlockMessage,
     generation: batchGeneration,
     epoch: scopeReset,
     busyRef,
@@ -453,7 +499,10 @@ export function FilesDialog({
     setBusy,
     setError,
     setNotice,
-    onChanged: refresh,
+    onChanged: () => {
+      refresh();
+      notifyStorageChanged();
+    },
     onFailure: (reason: unknown, prefix: string) => handleError(reason, prefix),
     runLegacy: (body: Omit<FileOperation, 'requestId' | 'scopeVersion'>) => run(body),
   };
@@ -529,6 +578,7 @@ export function FilesDialog({
       if (result?.status === 'completed') {
         setNotice(`操作已完成（${id}）。`);
         void load(path);
+        notifyStorageChanged();
       } else if (result?.status === 'failed') {
         setNotice(`操作失败：${result.message ?? '节点未返回原因'}（${id}）。`);
       } else {
@@ -590,6 +640,7 @@ export function FilesDialog({
         setNotice(`操作已完成（${id}）。`);
         if (afterSuccess) await afterSuccess();
         void load(pathRef.current);
+        notifyStorageChanged();
         return true;
       }
       setNotice(
@@ -606,6 +657,10 @@ export function FilesDialog({
 
   const showPrompt = (value: Prompt) => {
     if (busyRef.current || loadingRef.current) return;
+    if (value.action !== 'delete' && storageLocked) {
+      setError(storageBlockMessage);
+      return;
+    }
     if (writeLock.current.owner !== null) {
       setNotice('正在处理其他文件写入操作，请稍后再试；浏览、筛选和刷新仍可使用。');
       return;
@@ -624,6 +679,11 @@ export function FilesDialog({
 
   const submitPrompt = async () => {
     if (!prompt || busyRef.current || loadingRef.current) return;
+    if (prompt.action !== 'delete' && storageLocked) {
+      setPrompt(null);
+      setError(storageBlockMessage);
+      return;
+    }
     const source = prompt.entry ? joinPath(path, prompt.entry.name) : '';
     if (prompt.action !== 'delete' && prompt.action !== 'extract' && !validName(name)) {
       setError('名称必须是单个文件名，不能留空或包含路径分隔符。');
@@ -785,6 +845,10 @@ export function FilesDialog({
 
   const save = async () => {
     if (!editor || editor.stale || textFormat(editor.original) === 'mixed') return;
+    if (storageLocked) {
+      setError(storageBlockMessage);
+      return;
+    }
     if (new TextEncoder().encode(editor.text).length > MAX_TEXT_PREVIEW_BYTES) {
       setError('文本超过 256 KiB，不能保存。');
       return;
@@ -938,6 +1002,7 @@ export function FilesDialog({
   const handleCanvasDragEnter = (event: DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
+    if (storageLocked) return;
     dragDepthRef.current += 1;
     setDropActive(true);
   };
@@ -945,7 +1010,7 @@ export function FilesDialog({
   const handleCanvasDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
+    event.dataTransfer.dropEffect = storageLocked ? 'none' : 'copy';
   };
 
   const handleCanvasDragLeave = (event: DragEvent<HTMLDivElement>) => {
@@ -961,6 +1026,10 @@ export function FilesDialog({
     dragDepthRef.current = 0;
     setDropActive(false);
     if (busyRef.current || loadingRef.current) return;
+    if (storageLocked) {
+      setError(storageBlockMessage);
+      return;
+    }
     if (capable) {
       void uploads.stageDrop(event.dataTransfer);
       return;
@@ -985,7 +1054,7 @@ export function FilesDialog({
       ) : null}
       {entry.kind === 'file' ? (
         <Dropdown.Item icon={<IconEyeOpened />} disabled={busy || loading} onClick={() => void openText(entry)}>
-          预览 / 编辑
+          {storageLocked ? '查看文本（只读）' : '预览 / 编辑'}
         </Dropdown.Item>
       ) : null}
       {!previewOpen ? (
@@ -1009,21 +1078,21 @@ export function FilesDialog({
         </Dropdown.Item>
       ) : null}
       <Dropdown.Divider />
-      <Dropdown.Item icon={<IconCopy />} disabled={busy || loading} onClick={() => setCopyItem(entry)}>
+      <Dropdown.Item icon={<IconCopy />} disabled={busy || loading || storageLocked} onClick={() => setCopyItem(entry)}>
         复制
       </Dropdown.Item>
-      <Dropdown.Item icon={<IconScissors />} disabled={busy || loading} onClick={() => setCutItem(entry)}>
+      <Dropdown.Item icon={<IconScissors />} disabled={busy || loading || storageLocked} onClick={() => setCutItem(entry)}>
         剪切
       </Dropdown.Item>
-      <Dropdown.Item icon={<IconEdit />} disabled={busy || loading || writeBusy} onClick={() => showPrompt({ action: 'rename', entry })}>
+      <Dropdown.Item icon={<IconEdit />} disabled={busy || loading || writeBusy || storageLocked} onClick={() => showPrompt({ action: 'rename', entry })}>
         重命名
       </Dropdown.Item>
       <Dropdown.Divider />
-      <Dropdown.Item icon={<IconArchive />} disabled={busy || loading || writeBusy} onClick={() => showPrompt({ action: 'archive', entry })}>
+      <Dropdown.Item icon={<IconArchive />} disabled={busy || loading || writeBusy || storageLocked} onClick={() => showPrompt({ action: 'archive', entry })}>
         压缩
       </Dropdown.Item>
       {entry.kind === 'file' && archiveFormatForName(entry.name) ? (
-        <Dropdown.Item icon={<IconBox />} disabled={busy || loading || writeBusy} onClick={() => showPrompt({ action: 'extract', entry })}>
+        <Dropdown.Item icon={<IconBox />} disabled={busy || loading || writeBusy || storageLocked} onClick={() => showPrompt({ action: 'extract', entry })}>
           解压
         </Dropdown.Item>
       ) : null}
@@ -1066,7 +1135,8 @@ export function FilesDialog({
     [editor],
   );
   const editorReadOnly =
-    editor !== null && (busy || !!editor.stale || textFormat(editor.original) === 'mixed');
+    editor !== null &&
+    (busy || !!editor.stale || textFormat(editor.original) === 'mixed' || storageLocked);
 
   const showStatusStrip =
     Boolean(notice) ||
@@ -1223,6 +1293,16 @@ export function FilesDialog({
           </div>
         </div>
 
+        {storageLocked ? (
+          <div className={styles.storageNotice}>
+            <InlineNotice
+              type="warning"
+              title="磁盘使用受限"
+              description={storageBlockMessage}
+            />
+          </div>
+        ) : null}
+
         {/* 操作工具栏 */}
         <div className={styles.actionBar}>
           <div className={styles.actionGroup}>
@@ -1231,7 +1311,7 @@ export function FilesDialog({
               theme="solid"
               type="primary"
               icon={<IconUpload />}
-              disabled={busy || loading || writeBusy}
+              disabled={busy || loading || writeBusy || storageLocked}
               onClick={() => fileInput.current?.click()}
             >
               上传文件
@@ -1240,7 +1320,7 @@ export function FilesDialog({
               size="small"
               theme="light"
               icon={<IconFile />}
-              disabled={busy || loading || writeBusy}
+              disabled={busy || loading || writeBusy || storageLocked}
               onClick={() => showPrompt({ action: 'create', kind: 'file' })}
             >
               新建文件
@@ -1249,7 +1329,7 @@ export function FilesDialog({
               size="small"
               theme="light"
               icon={<IconFolder />}
-              disabled={busy || loading || writeBusy}
+              disabled={busy || loading || writeBusy || storageLocked}
               onClick={() => showPrompt({ action: 'create', kind: 'directory' })}
             >
               新建目录
@@ -1259,7 +1339,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconFolderOpen />}
-                disabled={busy || loading || writeBusy}
+                disabled={busy || loading || writeBusy || storageLocked}
                 onClick={() => folderInput.current?.click()}
               >
                 选择文件夹
@@ -1280,6 +1360,10 @@ export function FilesDialog({
                 const picked = event.target.files ? Array.from(event.target.files) : [];
                 event.target.value = '';
                 if (picked.length === 0) return;
+                if (storageLocked) {
+                  setError(storageBlockMessage);
+                  return;
+                }
                 if (capable) uploads.stageFiles(picked);
                 else void uploads.startLegacy(picked);
               }}
@@ -1299,7 +1383,12 @@ export function FilesDialog({
               onChange={(event) => {
                 const picked = event.target.files ? Array.from(event.target.files) : [];
                 event.target.value = '';
-                if (picked.length > 0) uploads.stageFiles(picked);
+                if (picked.length === 0) return;
+                if (storageLocked) {
+                  setError(storageBlockMessage);
+                  return;
+                }
+                uploads.stageFiles(picked);
               }}
             />
 
@@ -1314,7 +1403,7 @@ export function FilesDialog({
                   size="small"
                   theme="solid"
                   type="primary"
-                  disabled={busy || loading || writeBusy}
+                  disabled={busy || loading || writeBusy || storageLocked}
                   onClick={() => void batches.paste()}
                 >
                   粘贴到此处
@@ -1373,7 +1462,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconCopy />}
-                disabled={busy || loading || batches.selectedEntries.length === 0}
+                disabled={busy || loading || storageLocked || batches.selectedEntries.length === 0}
                 onClick={() => batches.copyEntries(batches.selectedEntries)}
               >
                 复制
@@ -1382,7 +1471,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconScissors />}
-                disabled={busy || loading || batches.selectedEntries.length === 0}
+                disabled={busy || loading || storageLocked || batches.selectedEntries.length === 0}
                 onClick={() => batches.cutEntries(batches.selectedEntries)}
               >
                 剪切
@@ -1391,7 +1480,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconArchive />}
-                disabled={busy || loading || writeBusy || batches.selectedEntries.length === 0}
+                disabled={busy || loading || writeBusy || storageLocked || batches.selectedEntries.length === 0}
                 onClick={() => batches.openPrompt('archive')}
               >
                 压缩
@@ -1400,7 +1489,7 @@ export function FilesDialog({
                 size="small"
                 theme="light"
                 icon={<IconBox />}
-                disabled={busy || loading || writeBusy || !batches.selectedEntries.some((entry) => entry.kind === 'file' && archiveFormatForName(entry.name))}
+                disabled={busy || loading || writeBusy || storageLocked || !batches.selectedEntries.some((entry) => entry.kind === 'file' && archiveFormatForName(entry.name))}
                 onClick={() => batches.openPrompt('extract')}
               >
                 解压
@@ -1531,7 +1620,11 @@ export function FilesDialog({
                   <Empty
                     image={<IconFolderOpen size="extra-large" className={styles.emptyIcon} />}
                     title="此目录为空"
-                    description="可直接拖入本地文件上传，或新建文件与目录。"
+                    description={
+                      storageLocked
+                        ? '磁盘使用受限，当前仅可查看、下载和删除已有文件。'
+                        : '可直接拖入本地文件上传，或新建文件与目录。'
+                    }
                   >
                     <div className={styles.emptyActions}>
                       <Button
@@ -1539,7 +1632,7 @@ export function FilesDialog({
                         theme="solid"
                         type="primary"
                         icon={<IconUpload />}
-                        disabled={busy || loading || writeBusy}
+                        disabled={busy || loading || writeBusy || storageLocked}
                         onClick={() => fileInput.current?.click()}
                       >
                         上传文件
@@ -1548,7 +1641,7 @@ export function FilesDialog({
                         size="small"
                         theme="light"
                         icon={<IconFile />}
-                        disabled={busy || loading || writeBusy}
+                        disabled={busy || loading || writeBusy || storageLocked}
                         onClick={() => showPrompt({ action: 'create', kind: 'file' })}
                       >
                         新建文件
@@ -1557,7 +1650,7 @@ export function FilesDialog({
                         size="small"
                         theme="light"
                         icon={<IconFolder />}
-                        disabled={busy || loading || writeBusy}
+                        disabled={busy || loading || writeBusy || storageLocked}
                         onClick={() => showPrompt({ action: 'create', kind: 'directory' })}
                       >
                         新建目录
@@ -1799,6 +1892,7 @@ export function FilesDialog({
               preview={preview}
               busy={busy}
               loading={loading}
+              storageLocked={storageLocked}
               onClosePane={() => setPreviewOpen(false)}
               onOpenDirectory={(entry) => navigate(joinPath(path, entry.name))}
               onRequestTextPreview={(entry) => void fetchTextPreview(entry)}
@@ -1835,7 +1929,7 @@ export function FilesDialog({
       {/* 独立可拖拽嵌套文本编辑器窗口 */}
       {editor ? (
         <FloatingWindow
-          ariaLabel={`编辑文本：${editor.path}`}
+          ariaLabel={`${storageLocked ? '只读查看文本' : '编辑文本'}：${editor.path}`}
           icon={<IconCode size="small" />}
           title={editorFilename}
           subtitle={
@@ -1843,6 +1937,11 @@ export function FilesDialog({
           }
           headerExtra={
             <>
+              {storageLocked ? (
+                <Tag size="small" type="light" color="amber">
+                  磁盘受限（只读）
+                </Tag>
+              ) : null}
               {dirty ? (
                 <Tag size="small" type="solid" color="amber">
                   未保存
@@ -1878,10 +1977,22 @@ export function FilesDialog({
             onKeyDown={(event) => {
               if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault();
-                if (!editorReadOnly && dirty && !loading) void save();
+                if (storageLocked) {
+                  setError(storageBlockMessage);
+                } else if (!editorReadOnly && dirty && !loading) {
+                  void save();
+                }
               }
             }}
           >
+            {storageLocked ? (
+              <div className={styles.storageNotice}>
+                <InlineNotice
+                  type="warning"
+                  description="磁盘使用受限：当前只能查看，不能保存修改；已有草稿会保留，可复制后删除文件或由管理员调整配额。"
+                />
+              </div>
+            ) : null}
             <div className={styles.editorTopBar}>
               <div className={styles.editorMeta}>
                 <Tag size="small" type="light" color="blue">
@@ -1898,7 +2009,11 @@ export function FilesDialog({
                   {formatFileSize(String(editorBytes))} / 256 KiB
                 </span>
                 <span className={styles.editorStatusHint}>
-                  {editor.stale
+                  {storageLocked
+                    ? dirty
+                      ? '磁盘使用受限：修改已保留但不能保存，可复制草稿后关闭。'
+                      : '磁盘使用受限：当前仅可查看，不能保存修改。'
+                    : editor.stale
                     ? '工作目录或文件版本已变化，请手动复制文本后关闭。'
                     : textFormat(editor.original) === 'mixed'
                       ? '含混合换行或单独 CR，仅可只读预览，可下载原文件。'
@@ -1917,7 +2032,7 @@ export function FilesDialog({
                   theme="solid"
                   type="primary"
                   icon={<IconSave />}
-                  disabled={busy || loading || !dirty || editor.stale || textFormat(editor.original) === 'mixed'}
+                  disabled={busy || loading || storageLocked || !dirty || editor.stale || textFormat(editor.original) === 'mixed'}
                   loading={busy}
                   onClick={() => void save()}
                 >

@@ -5,6 +5,31 @@ import (
 	"testing"
 )
 
+func TestInstanceStorageQuotaOpenAPI(t *testing.T) {
+	spec, err := GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := spec.Paths.Find("/api/v1/instances/{id}/storage-quota")
+	if path == nil || path.Put == nil || path.Put.OperationID != "setInstanceStorageQuota" || path.Put.Extensions["x-mcp-tool"] != path.Put.OperationID {
+		t.Fatal("仅调额接口须显示声明 MCP 契约")
+	}
+	input := path.Put.RequestBody.Value.Content.Get("application/json").Schema.Value
+	if err := input.VisitJSON(map[string]any{"version": float64(7), "storageQuotaMb": nil}); err != nil {
+		t.Fatalf("允许显式清空配额：%v", err)
+	}
+	for _, value := range []map[string]any{
+		{"version": float64(7)},
+		{"version": float64(7), "storageQuotaMb": 0.0},
+		{"version": float64(7), "storageQuotaMb": 1.5},
+		{"version": float64(7), "storageQuotaMb": 50.0, "restart": true},
+	} {
+		if err := input.VisitJSON(value); err == nil {
+			t.Fatalf("不应接受无限额字段、非法限额或额外配置：%+v", value)
+		}
+	}
+}
+
 func TestInstanceOpenAPIContract(t *testing.T) {
 	spec, err := GetSpec()
 	if err != nil {

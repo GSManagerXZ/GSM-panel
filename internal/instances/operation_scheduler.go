@@ -21,6 +21,7 @@ func (s *Service) Run(ctx context.Context) {
 	files.Go(func() { s.runSchedules(ctx) })
 	files.Go(func() { s.runSteam(ctx) })
 	files.Go(func() { s.runMinecraftMods(ctx) })
+	files.Go(func() { s.runStorage(ctx) })
 	defer files.Wait()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -78,7 +79,7 @@ func (s *Service) reconcileInstance(ctx context.Context, id string) {
 		}
 	}
 	for _, op := range ops {
-		if !queuedBatchForce(op) && (isPower(op.Action) || op.Action == "expire" || op.Action == "delete" || op.Action == "clone") {
+		if !queuedBatchForce(op) && (isPower(op.Action) || op.Action == "expire" || op.Action == "delete" || op.Action == "clone" || op.Action == storageStopAction) {
 			s.lifecycleDiagnosticIf(ctx, "核对实例原操作失败", s.advanceOperation(ctx, op.ID, id))
 		}
 	}
@@ -170,7 +171,7 @@ func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
 		}
 	}
 	observation := powerUnobserved
-	if (isPower(op.Action) || op.Action == "expire") && (result.State == "unknown" || result.State == "succeeded" && !receivedStep(op, i, result.Result)) {
+	if (isPower(op.Action) || op.Action == "expire" || op.Action == storageStopAction) && (result.State == "unknown" || result.State == "succeeded" && !receivedStep(op, i, result.Result)) {
 		// 未取得任务编号时留出原提交窗口，避免在节点持久受理前收口。
 		pastSubmit := step.TaskID != "" || !s.now().Before(op.UpdatedAt.Add(time.Minute))
 		missing := status.Code(err) == codes.NotFound && !instancewire.NotDispatched(err) && pastSubmit
@@ -181,7 +182,7 @@ func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
 		done()
 		if e == nil && p.ID == op.RemoteID {
 			switch {
-			case manualPower(op) && stoppingAction(step.Action) && op.RunID != "" && p.RunID == op.RunID && p.RunMode == op.RunMode && stoppedState(p.State):
+			case (manualPower(op) || op.Action == storageStopAction) && stoppingAction(step.Action) && op.RunID != "" && p.RunID == op.RunID && p.RunMode == op.RunMode && stoppedState(p.State):
 				observation = powerOriginalExited
 			case terminal && (stoppedState(p.State) || p.State == "running" && p.RunID != ""):
 				observation = powerStable
@@ -202,7 +203,11 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 	if op.ScheduleRunID != "" && op.CreatedAt.Before(s.scheduleStartedAt) {
 		return s.rejectPending(ctx, op, i, r, "面板重启前该电源步骤尚未派发，恢复后不补发")
 	}
-	if op.Automatic {
+	if op.Action == storageStopAction {
+		if !op.Automatic || r.Deleting || op.RunID == "" {
+			return s.rejectPending(ctx, op, i, r, "没有可核实的原磁盘超额停机对象，不会派发")
+		}
+	} else if op.Automatic {
 		if !sameExpiry(*op, r) || !expiredAt(r, s.now()) || op.Action == "delete" && !deletionDue(r, s.now()) {
 			return s.rejectPending(ctx, op, i, r, "到期策略已变化，取消未派发步骤")
 		}
@@ -257,7 +262,7 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 				bindPower(op, r, p)
 			}
 			if stoppedState(p.State) && p.RunID == op.RunID {
-				if op.Action == "expire" || op.Action == "delete" {
+				if op.Action == "expire" || op.Action == "delete" || op.Action == storageStopAction {
 					return s.confirmStep(ctx, op, i, "已核实原运行已停止，无需再次提交停止")
 				}
 				return s.rejectPending(ctx, op, i, r, "原运行在派发前已退出，未执行停止或重启")
@@ -335,6 +340,25 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 		if expiredAt(r, s.now()) {
 			return s.rejectPending(ctx, op, i, r, "实例已到期，不再派发启动或重启")
 		}
+		if err := s.checkStorageWrite(call, r); err != nil {
+			return s.rejectPending(ctx, op, i, r, err.Error())
+		}
+	}
+	if op.Action == storageStopAction {
+		if op.Provider == instancewire.Docker && op.StopInput == "" {
+			return s.rejectPending(ctx, op, i, r, "未配置 Docker 正常退出命令；保留磁盘配额锁定，未发送可能强杀的停止请求")
+		}
+		if err := s.verifyStorageStop(call, r, *op); err != nil {
+			if errors.Is(err, ErrConflict) {
+				return s.rejectPending(ctx, op, i, r, err.Error())
+			}
+			return s.awaitStep(ctx, op, i, "暂未核实原磁盘配额或节点回执，尚未派发自动停机")
+		}
+	}
+	if op.Action == "delete" && isDefinitionStep(step.Action) {
+		if err := s.retireStorage(call, r); err != nil {
+			return s.awaitStep(ctx, op, i, "暂不能核实原磁盘配额已解除；保留原清单，不重发删除")
+		}
 	}
 	if !op.Automatic {
 		if err := s.actorCanDispatch(ctx, *op, r); err != nil {
@@ -396,6 +420,9 @@ func (s *Service) dispatchStep(ctx context.Context, op *operationRecord, i int) 
 	input := map[string]any{"instanceId": op.RemoteID}
 	if stoppingAction(step.Action) || step.Action == forceAction {
 		input["runId"] = op.RunID
+	}
+	if op.Action == storageStopAction && op.Provider == instancewire.Docker {
+		input["gracefulOnly"] = true
 	}
 	if gracefulStopAction(op.Provider, step.Action) && op.StopInput != "" {
 		text := ptyStopInput(op.StopInput)
@@ -641,6 +668,9 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 	case "succeeded":
 		if !receivedStep(op, i, result.Result) {
 			return s.waitOperationReceipt(ctx, &op, i, "原任务回执与清单对象、原代次或退出结果不符，未继续操作")
+		}
+		if op.Action == storageStopAction && str(result.Result, "stopMode") != "exited" {
+			return s.setStepState(ctx, &op, i, opFailed, "节点未证明正常退出；核对原任务与当前实例，不重新派发")
 		}
 		if stoppingAction(st.Action) {
 			op.StopMode = str(result.Result, "stopMode")
