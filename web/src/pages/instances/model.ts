@@ -319,6 +319,7 @@ export function instanceStatusNote(
   instance: {
     status?: string;
     deleting?: boolean;
+    canResumeDeletion?: boolean;
     state?: string;
     observedAt?: string;
     expiryPending?: boolean;
@@ -334,7 +335,12 @@ export function instanceStatusNote(
     case 'creating':
       return withNoteTail('创建操作进行中；完成后按节点实际状态展示', instance);
     case 'deleting':
-      return withNoteTail('删除操作进行中；不以从列表消失判断完成', instance);
+      return withNoteTail(
+        instance.canResumeDeletion === true
+          ? '上次彻底删除已中断，可由超级管理在「更多」菜单选择「继续清理」；原实例定义已删除，不会重做'
+          : '删除操作进行中；不以从列表消失判断完成',
+        instance,
+      );
     case 'deploying':
       return withNoteTail(
         'Steam 部署或维护操作进行中；以原操作终态为准，关闭页面后任务继续运行',

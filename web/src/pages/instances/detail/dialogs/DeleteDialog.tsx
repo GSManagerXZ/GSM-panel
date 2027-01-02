@@ -11,6 +11,7 @@ import { instanceDetailApi, previewLists, waitOperation, type DeletePreview } fr
 import {
   canConfirmDelete,
   deleteCountdown,
+  deleteOperationPollId,
   operationDetailText,
   previewMatches,
   type PreviewExpectation,
@@ -27,12 +28,15 @@ interface DeleteDialogProps {
 
 /**
  * 删除实例：默认只删实例与授权、保留数据；勾选「彻底删除」才清目录。
+ * 后端标记 canResumeDeletion 的中断删除只提供「继续清理」：固定彻底清理原清单范围，
+ * 不重做停止或删除定义，仍须预览、等待倒计时并手动确认。
  * 并发预览按请求序号收敛：换模式/换目标/重开都递增序号，乱序返回的旧预览
  * 不会被当成当前选择，确认前再核对实例与模式，提交后不允许再次确认。
  */
 export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDialogProps) {
   const mc = useMinecraftTheme();
-  const [thorough, setThorough] = useState(false);
+  const resume = instance.canResumeDeletion === true;
+  const [thorough, setThorough] = useState(resume);
   const [preview, setPreview] = useState<DeletePreview | null>(null);
   const [previewSeq, setPreviewSeq] = useState<number | null>(null);
   const [armedAt, setArmedAt] = useState(0);
@@ -45,12 +49,15 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
 
   const requestSeqRef = useRef(0);
   const previewRef = useRef<DeletePreview | null>(null);
-  const thoroughRef = useRef(false);
+  const thoroughRef = useRef(resume);
   const submittedRef = useRef(false);
   const instanceIdRef = useRef(instance.id);
 
   const loadPreview = useCallback(
     async (mode: boolean) => {
+      if (resume && !mode) {
+        return; // 续跑只对原清单做彻底清理，不提供仅删实例
+      }
       instanceIdRef.current = instance.id;
       const seq = requestSeqRef.current + 1;
       requestSeqRef.current = seq;
@@ -66,10 +73,10 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
         if (requestSeqRef.current !== seq) {
           return; // 乱序返回的旧预览：直接丢弃
         }
-        const expectation: PreviewExpectation = { seq, instanceId: instance.id, thorough: mode };
+        const expectation: PreviewExpectation = { seq, instanceId: instance.id, thorough: mode, resume };
         if (!previewMatches(expectation, result)) {
           throw new Error(
-            '预览回执与当前请求不一致（实例或删除模式不同），已丢弃；请重新读取清单',
+            '预览回执与当前请求不一致（实例、删除模式或续跑原操作不同），已丢弃；请重新读取清单',
           );
         }
         previewRef.current = result;
@@ -88,7 +95,7 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
         }
       }
     },
-    [instance.id],
+    [instance.id, resume],
   );
 
   useEffect(() => {
@@ -99,15 +106,17 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
     submittedRef.current = false;
     setOperationId(null);
     setFailure(null);
-    void loadPreview(false);
-  }, [visible, loadPreview]);
+    void loadPreview(resume);
+  }, [visible, loadPreview, resume]);
 
   const changeThorough = (mode: boolean) => {
-    if (submitting || submitted) {
+    if (submitting || submitted || resume) {
       return;
     }
     void loadPreview(mode);
   };
+
+  const resumeOperationId = resume ? (preview?.resumeOperationId ?? '').trim() : '';
 
   const countdown = deleteCountdown({ notBefore: preview?.notBefore, armedAt, now });
   const expired =
@@ -159,8 +168,25 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
     setSubmitted(true);
     try {
       const operation = await instanceDetailApi.remove(instance.id, current.token);
-      setOperationId(operation.id);
-      const result = await waitOperation(operation.id, {
+      const target = deleteOperationPollId({
+        resumeOperationId: current.resumeOperationId,
+        acceptedId: operation.id,
+      });
+      if (target.kind === 'mismatch') {
+        setFailure(
+          `提交续跑的回执操作编号（${target.acceptedId}）与原操作（${target.originalId}）不一致，已停止轮询；请按原操作编号核对节点结果，不要重复提交。`,
+        );
+        return;
+      }
+      if (target.kind === 'missing') {
+        setFailure(
+          '删除已受理，但回执与原预览都没有返回操作编号，无法查询结果；请到实例列表或审计按原操作核对，不要重复提交。',
+        );
+        return;
+      }
+      const pollId = target.id;
+      setOperationId(pollId);
+      const result = await waitOperation(pollId, {
         isCancelled: () => false,
         timeoutMs: 30_000,
       });
@@ -168,9 +194,11 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
         onDeleted(instance.name);
         return;
       }
+      const actionName = resume ? '继续清理' : '删除';
+      const operationLabel = resume ? '原操作' : '操作';
       if (result.phase === 'needsReview') {
         setFailure(
-          `删除已提交（操作 ${operation.id}），结果待核查：${
+          `${actionName}已提交（${operationLabel} ${pollId}），结果待核查：${
             operationDetailText(result.operation) === ''
               ? '请按操作编号在实例列表或审计里核对。'
               : operationDetailText(result.operation)
@@ -180,21 +208,24 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
       }
       if (result.phase === 'failed') {
         setFailure(
-          `删除失败（操作 ${operation.id}）：${
+          `${actionName}失败（${operationLabel} ${pollId}）：${
             operationDetailText(result.operation) === '' ? '节点未给出原因' : operationDetailText(result.operation)
           }。实例与数据以服务端返回的实际状态为准。`,
         );
         return;
       }
       setFailure(
-        `删除已受理（操作 ${operation.id}），但 30 秒内没有拿到终态${
+        `${actionName}已受理（${operationLabel} ${pollId}），但 30 秒内没有拿到终态${
           result.readError === undefined ? '' : `（${result.readError}）`
-        }。请按操作编号核对原任务，不要重复提交。`,
+        }。请按${operationLabel}编号核对原任务，不要重复提交。`,
       );
     } catch (error: unknown) {
       // 断线或 5xx 时不知道请求是否已到达：不承诺「没有删除」，先查原记录
+      const plannedResumeId = (current.resumeOperationId ?? '').trim();
       setFailure(
-        `提交删除的回执未知：${messageOf(error)}。无法确认服务端是否已受理这次删除，也可能已经执行；请先按实例 ID 与操作记录核对原任务，不要重复提交。`,
+        `提交${resume ? '继续清理' : '删除'}的回执未知：${messageOf(error)}。无法确认服务端是否已受理这次${resume ? '续跑' : '删除'}，也可能已经执行；请先按实例 ID ${
+          resume && plannedResumeId !== '' ? `与原操作（${plannedResumeId}）` : '与操作记录'
+        }核对原任务，不要重复提交。`,
       );
     } finally {
       setSubmitting(false);
@@ -208,7 +239,13 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
 
   return (
     <Modal
-      title={thorough ? `彻底删除实例：${instance.name}` : `删除实例：${instance.name}`}
+      title={
+        resume
+          ? `继续清理实例：${instance.name}`
+          : thorough
+            ? `彻底删除实例：${instance.name}`
+            : `删除实例：${instance.name}`
+      }
       visible={visible}
       className={joinClassNames(mc.active && mc.modalClass, mc.active && styles.mcDetail)}
       width={640}
@@ -229,14 +266,15 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
             disabled={!confirmAllowed}
             onClick={() => void handleConfirm()}
           >
-            {submitted ? '已提交，等待结果' : thorough ? '彻底删除实例' : '删除实例'}
+            {submitted ? '已提交，等待结果' : resume ? '继续清理' : thorough ? '彻底删除实例' : '删除实例'}
           </Button>
         </div>
       }
     >
       <p className={styles.dialogNote}>
-        不勾选「彻底删除」时只删除实例定义、分配与调度关系，保留游戏数据；勾选后连同该实例所属的全部目录和数据一起清理。
-        删除不可撤销，已受理的操作不能保证撤回。
+        {resume
+          ? '原实例定义已删除，本次不会重做停止或删除定义；只按原删除清单范围彻底清理剩余目录与数据。请先核对下方清单，等待倒计时结束后手动确认。'
+          : '不勾选「彻底删除」时只删除实例定义、分配与调度关系，保留游戏数据；勾选后连同该实例所属的全部目录和数据一起清理。删除不可撤销，已受理的操作不能保证撤回。'}
       </p>
 
       {failure === null ? null : (
@@ -274,21 +312,35 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
               <dt>分配</dt>
               <dd>{memberText}</dd>
             </div>
+            {resume && resumeOperationId !== '' ? (
+              <div>
+                <dt>续跑原操作</dt>
+                <dd className={styles.mono}>{resumeOperationId}</dd>
+              </div>
+            ) : null}
           </dl>
 
-          <div className={styles.field}>
-            <Checkbox
-              checked={thorough}
-              disabled={submitting || submitted}
-              onChange={(event) => changeThorough(event.target.checked === true)}
-            >
-              彻底删除
-            </Checkbox>
-            <p className={styles.fieldHint}>
-              勾选后会同时清理该实例所属的全部目录与数据；外部共享挂载、镜像与其他实例的数据不属于本实例，不会被清理。
-              切换这一项会重新读取清单并重新计时。
-            </p>
-          </div>
+          {resume ? (
+            <div className={styles.field}>
+              <p className={styles.fieldHint}>
+                本次为继续清理：固定彻底清理原清单范围，不能改为仅删除实例。原实例定义已删除，不会重做。
+              </p>
+            </div>
+          ) : (
+            <div className={styles.field}>
+              <Checkbox
+                checked={thorough}
+                disabled={submitting || submitted}
+                onChange={(event) => changeThorough(event.target.checked === true)}
+              >
+                彻底删除
+              </Checkbox>
+              <p className={styles.fieldHint}>
+                勾选后会同时清理该实例所属的全部目录与数据；外部共享挂载、镜像与其他实例的数据不属于本实例，不会被清理。
+                切换这一项会重新读取清单并重新计时。
+              </p>
+            </div>
+          )}
 
           <div className={styles.dialogLists}>
             <div className={`${styles.pathCard} ${styles.pathCardDanger}`}>
@@ -326,11 +378,13 @@ export function DeleteDialog({ visible, instance, onClose, onDeleted }: DeleteDi
 
           <p className={styles.confirmGate} role="status" aria-live="polite">
             {submitted
-              ? `已提交删除${operationId === null ? '' : `（操作 ${operationId}）`}；不能再次确认，请按操作编号核对结果。`
+              ? `${resume ? '已提交继续清理' : '已提交删除'}${
+                  operationId === null ? '' : `（${resume ? '原操作' : '操作'} ${operationId}）`
+                }；不能再次确认，请按${resume ? '原操作' : '操作'}编号核对结果。`
               : expired
-                ? '删除预览已过期，请关闭窗口重新打开以获取新清单。'
+                ? `${resume ? '清理' : '删除'}预览已过期，请关闭窗口重新打开以获取新清单。`
                 : countdown.ready
-                  ? '等待结束，可以确认删除。'
+                  ? `等待结束，可以确认${resume ? '继续清理' : '删除'}。`
                   : `请等待 ${Math.ceil(countdown.remainingMs / 1000)} 秒后再确认（服务端还会校验最早确认时间 ${
                       preview.notBefore === undefined ? '未返回' : `${formatChinaTime(preview.notBefore)}（北京时间）`
                     }）。`}

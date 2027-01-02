@@ -715,6 +715,7 @@ export function InstancesPage({
     const items = rowMenuItems(instance, isAdmin ? 'admin' : 'user');
     const menuItems = withCloneTemplate(items, instance, templatesAvailable);
     const deletingItem = menuItems.find((item) => item.action === 'delete');
+    const deleteLabel = deletingItem?.label ?? '删除';
     const deleteReason = deletingItem?.reason ?? '';
     return (
       <Dropdown.Menu>
@@ -746,8 +747,8 @@ export function InstancesPage({
               disabled={deleteReason !== '' || busy}
               onClick={() => onPick('delete')}
             >
-              <span title={deleteReason === '' ? '删除实例' : `删除（${deleteReason}）`}>
-                {deleteReason === '' ? '删除' : `删除（${deleteReason}）`}
+              <span title={deleteReason === '' ? `${deleteLabel}实例` : `${deleteLabel}（${deleteReason}）`}>
+                {deleteReason === '' ? deleteLabel : `${deleteLabel}（${deleteReason}）`}
               </span>
             </Dropdown.Item>
           </>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"reflect"
@@ -31,16 +32,17 @@ type DeletePath struct {
 }
 
 type DeletePreview struct {
-	Token      string       `json:"token"`
-	InstanceID string       `json:"instanceId"`
-	Name       string       `json:"name"`
-	NodeID     string       `json:"nodeId"`
-	NodeName   string       `json:"nodeName"`
-	Thorough   bool         `json:"thorough"`
-	NotBefore  time.Time    `json:"notBefore"`
-	ExpiresAt  time.Time    `json:"expiresAt"`
-	MemberIDs  []int64      `json:"memberIds"`
-	Paths      []DeletePath `json:"paths"`
+	Token             string       `json:"token"`
+	ResumeOperationID string       `json:"resumeOperationId,omitempty"`
+	InstanceID        string       `json:"instanceId"`
+	Name              string       `json:"name"`
+	NodeID            string       `json:"nodeId"`
+	NodeName          string       `json:"nodeName"`
+	Thorough          bool         `json:"thorough"`
+	NotBefore         time.Time    `json:"notBefore"`
+	ExpiresAt         time.Time    `json:"expiresAt"`
+	MemberIDs         []int64      `json:"memberIds"`
+	Paths             []DeletePath `json:"paths"`
 }
 
 type deleteConfirmation struct {
@@ -58,6 +60,9 @@ func (s *Service) PreviewDelete(ctx context.Context, a Actor, id string, thoroug
 	}
 	defer s.lock("dirs:" + r.NodeID)()
 	if err = s.ensureInstanceIdle(ctx, id); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return s.previewDeletionRecovery(ctx, a, r, thorough)
+		}
 		return DeletePreview{}, err
 	}
 	if err = s.checkTunnelsRevoked(ctx, id); err != nil {
@@ -77,20 +82,24 @@ func (s *Service) PreviewDelete(ctx context.Context, a Actor, id string, thoroug
 	if err != nil {
 		return DeletePreview{}, err
 	}
+	return s.saveDeletionPreview(a, r, p.Name, thorough, "", paths, digest), nil
+}
+
+func (s *Service) saveDeletionPreview(a Actor, r Record, name string, thorough bool, resume string, paths []DeletePath, digest [32]byte) DeletePreview {
 	now := s.now().UTC()
-	v := DeletePreview{Token: operationID(), InstanceID: id, Name: p.Name, NodeID: r.NodeID, NodeName: r.NodeName, Thorough: thorough, NotBefore: now.Add(deleteDelay), ExpiresAt: now.Add(deleteLifetime), MemberIDs: append([]int64{}, r.MemberIDs...), Paths: paths}
+	v := DeletePreview{Token: operationID(), InstanceID: r.ID, Name: name, NodeID: r.NodeID, NodeName: r.NodeName, Thorough: thorough, ResumeOperationID: resume, NotBefore: now.Add(deleteDelay), ExpiresAt: now.Add(deleteLifetime), MemberIDs: append([]int64{}, r.MemberIDs...), Paths: paths}
 	s.deleteMu.Lock()
 	defer s.deleteMu.Unlock()
 	if s.deletePreviews == nil {
 		s.deletePreviews = make(map[string]deleteConfirmation)
 	}
 	for token, entry := range s.deletePreviews {
-		if !now.Before(entry.view.ExpiresAt) || entry.actorID == a.User.ID && entry.sessionID == a.SessionID && entry.view.InstanceID == id {
+		if !now.Before(entry.view.ExpiresAt) || entry.actorID == a.User.ID && entry.sessionID == a.SessionID && entry.view.InstanceID == r.ID {
 			delete(s.deletePreviews, token)
 		}
 	}
 	s.deletePreviews[v.Token] = deleteConfirmation{view: v, actorID: a.User.ID, sessionID: a.SessionID, digest: digest}
-	return v, nil
+	return v
 }
 
 func (s *Service) Delete(ctx context.Context, a Actor, id, token string) (OperationView, error) {
@@ -100,14 +109,17 @@ func (s *Service) Delete(ctx context.Context, a Actor, id, token string) (Operat
 		return OperationView{}, err
 	}
 	defer s.lock("dirs:" + r.NodeID)()
+	c, err := s.confirmation(a, id, token, false)
+	if err != nil {
+		return OperationView{}, err
+	}
+	if c.view.ResumeOperationID != "" {
+		return s.resumeDeletion(ctx, a, r, c)
+	}
 	if err = s.ensureInstanceIdle(ctx, id); err != nil {
 		return OperationView{}, err
 	}
 	if err = s.checkTunnelsRevoked(ctx, id); err != nil {
-		return OperationView{}, err
-	}
-	c, err := s.confirmation(a, id, token, false)
-	if err != nil {
 		return OperationView{}, err
 	}
 	call, cancel := context.WithTimeout(ctx, 6*time.Second)

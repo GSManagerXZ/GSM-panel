@@ -191,3 +191,12 @@
 
 - 本轮执行：`npm run typecheck`、`npm run test:detail`（23 项纯逻辑：WS 帧与资源换算、实际运行代次的终端/资源能力、电源换形与能力位、节点离线时电源组统一阻断、操作阶段与在办判定、保存并重启的 action 分阶段、畸形保存回执、删除预览乱序与重复确认、int64 写请求、图表）、`npm run test:instances`（24 项，含四种面板维护状态、离线说明口径与批量离线计数）、`npm run test:schedules`（16 项：规则判别值与表单回填、间隔下限与闰日、Cron 字段、时区与夏令时、次数与同名、动作能力与新建/历史分流、请求体形状、零延迟与旧漏字段、跳过记录与合并跨度、列表文案）、`impeccable detect`（空结果）。
 - 未执行：浏览器实机、真实节点、真实 WS、真实定时执行。界面与交互由负责人验收。
+
+## 中断删除的继续清理（本轮新增）
+
+沿用现有删除入口与 Semi `Modal` / `Dropdown` / `InlineNotice`，不新增样式类、配色或独立页面：
+
+- **入口**：仅管理员视图且 `InstanceView.canResumeDeletion === true`（严格布尔）时开放。列表行菜单（右键与触屏「更多」共用 `rowMenuItems`）把删除项改为「继续清理」，保留 `type="danger"` 与分隔线；列表状态悬停说明同步提示可继续清理。详情侧栏按钮改为「继续清理实例」，删除中横幅改用 `warning` 并说明原定义已删除、不重做。其它删除中实例、非管理员、批量删除与电源/编辑/分配等保护全部不变。
+- **弹窗**：`DeleteDialog` 在续跑模式下固定彻底清理：打开即请求 `previewInstanceDeletion(thorough: true)`，不渲染「彻底删除」复选框，说明区写明原实例定义已删除、不重做停止或删除定义，只按原删除清单范围清理；预览仍展示「将删除 / 将保留」、服务端 `notBefore` 倒计时与手动确认，提交后不可再次确认。
+- **回执核对**：续跑预览必须返回非空 `resumeOperationId`，普通删除预览不得返回续跑编号，否则按预览不一致丢弃（`previewMatches`）。提交仍是 `deleteInstance(token)`，轮询固定为预览返回的原操作编号（`deleteOperationPollId`）：回执编号与原编号不一致即停止轮询并提示人工核对，两边都缺编号也不轮询、不重复提交。
+- **验证**：`npm run typecheck`；`node --test tests/instance-detail.test.mjs tests/instance-clone-batch-delete.test.mjs tests/instances.test.mjs tests/instance-templates.test.mjs tests/assistant-scenarios.test.mjs tests/game-backdrop.test.mjs` 共 231 项通过（含新增的续跑预览校验、原编号轮询、行菜单旗标与界面接线回归）。未运行浏览器实测与全量构建（由主代理统一构建）。

@@ -61,7 +61,14 @@ function combineDetail(parts: Array<string | undefined>): string {
 export function instanceListStatusView(
   instance: Pick<
     InstanceSummary,
-    'status' | 'deleting' | 'state' | 'observedAt' | 'expiryPending' | 'operationStatus' | 'deploymentError'
+    | 'status'
+    | 'deleting'
+    | 'canResumeDeletion'
+    | 'state'
+    | 'observedAt'
+    | 'expiryPending'
+    | 'operationStatus'
+    | 'deploymentError'
   >,
 ): InstanceListStatusView {
   const statusMeta = instanceStatusOf(instance);

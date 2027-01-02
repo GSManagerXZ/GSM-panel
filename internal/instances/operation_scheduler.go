@@ -339,6 +339,11 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 		return s.rejectPending(ctx, op, i, r, msg)
 	}
 	if step.Action == removeBound {
+		if op.DirectoryCleanupRetry != nil {
+			if err := s.verifyDeletedDefinition(call, *op); err != nil {
+				return s.rejectPending(ctx, op, i, r, err.Error())
+			}
+		}
 		if err := s.verifyDirectory(call, r, *op, i, caps); err != nil {
 			return s.scopeBlocked(ctx, op, i, r, err)
 		}
@@ -752,7 +757,7 @@ func (s *Service) deferUnstartedLogPurge(ctx context.Context, op *operationRecor
 
 func operationTaskDiagnostic(provider, action, message string) string {
 	if action == removeBound && strings.Contains(message, "links and child mounts are not accessible") {
-		return "节点文件组件无法核实符号链接或子挂载边界，拒绝继续清理；请先核对原目录及节点任务。"
+		return directoryBoundaryDiagnostic
 	}
 	if provider == instancewire.Docker && action == startAction {
 		// 保留 Engine 真正报告的绑定原因，但不复制可能含参数、路径或凭据的原始错误正文。

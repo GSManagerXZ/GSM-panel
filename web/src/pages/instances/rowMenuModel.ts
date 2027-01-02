@@ -17,13 +17,15 @@ export interface RowMenuItem {
 /**
  * 行内管理菜单的可用性：
  * - 离线与删除中禁用克隆（读不到能力、不能在删除流程中再派生实例）；
- * - 删除中禁用再次删除；其余入口保持可用，错误由各弹窗按后端回执说明；
+ * - 删除中默认禁用再次删除；只有后端明确标记 canResumeDeletion 的已知中断候选
+ *   才开放「继续清理」；其余入口保持可用，错误由各弹窗按后端回执说明；
  * - 「询问 AI」对有权限看到该实例的两种角色都可用，且不依赖节点在线、删除中等等待状态；
  * - 普通用户只返回「询问 AI」，不返回任何管理项。
  */
 export function rowMenuItems(instance: {
   status?: string;
   deleting?: boolean;
+  canResumeDeletion?: boolean;
 }, role: 'admin' | 'user' = 'admin'): RowMenuItem[] {
   const ask: RowMenuItem = { action: 'ask', label: '询问 AI', disabled: false, reason: '' };
   if (role !== 'admin') {
@@ -32,6 +34,7 @@ export function rowMenuItems(instance: {
   const status = (instance.status ?? '').trim().toLowerCase();
   const deleting = status === 'deleting' || instance.deleting === true;
   const offline = status === 'nodeoffline';
+  const resumable = instance.canResumeDeletion === true;
   const cloneReason = deleting
     ? '实例正在删除流程中，不能克隆。'
     : offline
@@ -42,7 +45,12 @@ export function rowMenuItems(instance: {
     { action: 'edit', label: '编辑', disabled: false, reason: '' },
     { action: 'clone', label: '克隆', disabled: cloneReason !== '', reason: cloneReason },
     { action: 'assign', label: '分配', disabled: false, reason: '' },
-    { action: 'delete', label: '删除', disabled: deleting, reason: deleting ? '实例正在删除流程中，不能重复发起删除。' : '' },
+    {
+      action: 'delete',
+      label: resumable ? '继续清理' : '删除',
+      disabled: deleting && !resumable,
+      reason: deleting && !resumable ? '实例正在删除流程中，不能重复发起删除。' : '',
+    },
   ];
 }
 

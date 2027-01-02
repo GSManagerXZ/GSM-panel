@@ -23,21 +23,22 @@ const (
 )
 
 type OperationView struct {
-	ID                  string              `json:"id"`
-	InstanceID          string              `json:"instanceId"`
-	TemplateID          string              `json:"templateId,omitempty"`
-	TemplatePreview     *TemplatePreview    `json:"templatePreview,omitempty"`
-	GamePresetID        string              `json:"gamePresetId,omitempty"`
-	Action              string              `json:"action"`
-	Status              string              `json:"status"`
-	Message             string              `json:"message"`
-	CreatedAt           time.Time           `json:"createdAt"`
-	UpdatedAt           time.Time           `json:"updatedAt"`
-	Steps               []OperationStepView `json:"steps"`
-	CanReconcileEdit    bool                `json:"canReconcileEdit,omitempty"`
-	EditReconcileResult string              `json:"editReconcileResult,omitempty"`
-	CanCancel           bool                `json:"canCancel,omitempty"`
-	ClonedInstanceID    string              `json:"clonedInstanceId,omitempty"`
+	ID                    string              `json:"id"`
+	InstanceID            string              `json:"instanceId"`
+	TemplateID            string              `json:"templateId,omitempty"`
+	TemplatePreview       *TemplatePreview    `json:"templatePreview,omitempty"`
+	GamePresetID          string              `json:"gamePresetId,omitempty"`
+	Action                string              `json:"action"`
+	Status                string              `json:"status"`
+	Message               string              `json:"message"`
+	CreatedAt             time.Time           `json:"createdAt"`
+	UpdatedAt             time.Time           `json:"updatedAt"`
+	Steps                 []OperationStepView `json:"steps"`
+	DirectoryCleanupRetry *OperationStepView  `json:"directoryCleanupRetry,omitempty"`
+	CanReconcileEdit      bool                `json:"canReconcileEdit,omitempty"`
+	EditReconcileResult   string              `json:"editReconcileResult,omitempty"`
+	CanCancel             bool                `json:"canCancel,omitempty"`
+	ClonedInstanceID      string              `json:"clonedInstanceId,omitempty"`
 }
 
 type OperationStepView struct {
@@ -187,6 +188,10 @@ func (s *Service) operations(ctx context.Context, instance string, activeOnly bo
 }
 
 func (s *Service) ensureInstanceIdle(ctx context.Context, id string) error {
+	return s.ensureInstanceIdleExcept(ctx, id, "")
+}
+
+func (s *Service) ensureInstanceIdleExcept(ctx context.Context, id, allowed string) error {
 	if ctx.Value(savePowerKey{}) == nil {
 		if e := s.saveWriteGuard(ctx, id); e != nil {
 			return e
@@ -203,8 +208,10 @@ func (s *Service) ensureInstanceIdle(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if len(ops) != 0 {
-		return ErrConflict
+	for _, op := range ops {
+		if allowed == "" || op.ID != allowed {
+			return ErrConflict
+		}
 	}
 	return nil
 }

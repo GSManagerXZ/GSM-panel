@@ -2262,6 +2262,29 @@ test('实例列表状态符号：正常只显示电源状态图标，维护异�
   assert.equal(procErr.symbol, 'anomaly-error');
 });
 
+test('列表状态说明：可续跑的删除中实例提示继续清理，普通删除中不变', () => {
+  const resumable = instanceListStatusView({
+    status: 'deleting',
+    deleting: true,
+    canResumeDeletion: true,
+    state: 'running',
+  });
+  assert.equal(resumable.category, 'anomaly');
+  assert.equal(resumable.symbol, 'anomaly-error');
+  assert.equal(resumable.title, '删除中');
+  assert.match(resumable.detail, /继续清理/);
+  assert.match(resumable.detail, /原实例定义已删除，不会重做/);
+  assert.match(resumable.ariaLabel, /继续清理/);
+
+  const plain = instanceListStatusView({ status: 'deleting', state: 'running' });
+  assert.match(plain.detail, /删除操作进行中/);
+  assert.doesNotMatch(plain.detail, /继续清理/);
+  // 非布尔真值不开放续跑提示
+  const loose = instanceListStatusView({ status: 'deleting', state: 'running', canResumeDeletion: 'true' });
+  assert.doesNotMatch(loose.detail, /继续清理/);
+  assert.match(loose.detail, /删除操作进行中/);
+});
+
 test('实例列表到期时间：有到期时间显示北京时间，没有则显示横杠 —', () => {
   const unset = instanceListExpiryView({ memberIds: [] }, true);
   assert.equal(unset.text, '—');

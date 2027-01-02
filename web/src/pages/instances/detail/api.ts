@@ -102,6 +102,8 @@ export interface InstanceViewExtras {
   deleting?: boolean;
   operationId?: string;
   operationStatus?: string;
+  /** 后端只对已知的删除中断候选给 true；界面只在为 true 时开放继续清理 */
+  canResumeDeletion?: boolean;
   /** 节点是否真的支持正常停止；旧 Runner 或离线时为 false，界面据此禁用停止/重启 */
   gracefulStop?: boolean;
   /** 节点是否支持对仍在停止中的代次立即强停 */
@@ -118,6 +120,7 @@ export function instanceExtras(instance: InstanceDetail): InstanceViewExtras {
     deleting: record.deleting === true,
     operationId: text(record.operationId),
     operationStatus: text(record.operationStatus),
+    canResumeDeletion: record.canResumeDeletion === true,
     gracefulStop: record.gracefulStop === true,
     forceStop: record.forceStop === true,
   };
@@ -136,6 +139,8 @@ export interface DeletePreview {
   expiresAt?: string;
   memberIds?: number[];
   paths?: Array<{ path: string; remove: boolean; reason?: string }>;
+  /** 续跑时返回原操作编号；普通删除预览不返回，续跑预览必须返回 */
+  resumeOperationId?: string;
 }
 
 export interface UpdateInstancePayload {

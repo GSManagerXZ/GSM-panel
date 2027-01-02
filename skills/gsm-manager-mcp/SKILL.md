@@ -46,7 +46,7 @@ description: 通过任意别名（如 gsm-test）的 GSManager 面板 MCP 查询
 | 创建空模板 | `getNodeInstanceOptions` 可核对 Windows 实例起点或 Linux 文件授权根；确认后 `createEmptyInstanceTemplate`。明确 HTTP 400 是未受理、无任务；已受理或结果未知才用原编号查 `getInstanceOperation`，不换号重发。 |
 | 用 SteamCMD 更新模板游戏 | `getInstanceTemplate` 核对 `steam` 和 `version`；如需账号用 `listSteamAccounts` 选择同节点已认证账号。经批准 `updateInstanceTemplateSteam {requestId,version,accountId?}` → 原编号 `getInstanceOperation`，到 `completed` 且 `templateId` 匹配即停止。只更新模板原游戏和原分支，不清空、不改实例。不用 `maintainSteamGame` 或 `maintainInstanceTemplate` 代替；待核查不解除占用、不重发。 |
 | 克隆为模板、Docker 模板挂载 | `getInstance` 核实源已停服，经确认后用 `cloneInstanceToTemplate`；202 只登记原号，后台核对通过才复制，按原号查到 `completed` 且有 `templateId`，源实例不变。从模板建实例时用 `getInstanceTemplate.spec` 填运行参数，Docker 主挂载可用 `useWorkDir: true` 且不填 `source`。容器内路径不变，创建时核对本机镜像，不自动拉取。 |
-| 批量控制、删除实例 | 同动作多实例用 `actOnInstancePowerBatch` → `getInstancePowerBatch` 逐项核对。单删或批删必须先对应预览，核对范围、确认并等 `notBefore`，按原操作或批次查证。 |
+| 批量控制、删除实例 | 同动作多实例用 `actOnInstancePowerBatch` → `getInstancePowerBatch` 逐项核对。单删或批删须预览，核对范围、确认并等 `notBefore` 后提交。从模板创建的实例也用实例删除工具，不删除其模板。清理中断按原号查；仅 `getInstance.canResumeDeletion: true` 时，原超级管理可用单项彻底删除预览确认 `resumeOperationId` 和剩余目录，经授权继续原操作，不解除占用或换号重发。 |
 | 定时动作、故障重启 | `listInstanceSchedules` 看动作是否可用，实际执行看 `listInstanceScheduleRuns`；崩溃重启、自启动查 `getInstanceEvents`，不靠新建计划模拟。 |
 | 浏览、改文本、传文件 | `listInstanceFiles` 读根得 `scopeVersion`，再按需 `readInstanceFileText`；写文本带原 `revision`。上传下载字节另走 HTTP GET/PUT；相对代理地址仅向同一面板发原 Key，绝对节点地址仅用票据。Minecraft 存档代理传输使用原浏览器会话。 |
 | 新建、部署、装运行环境 | 节点未定先 `listNodes`；目录能力看 `getNodeInstanceOptions`，受管 JDK、SteamCMD、项目镜像看 `getNodeEnvironments`，维护查 `getNodeEnvironmentOperation`。可管理项目镜像，不安装 Docker Engine。 |

@@ -355,6 +355,30 @@ test('离线与删除中禁用克隆并给出原因', () => {
   assert.equal(rowMenuItems({ deleting: true }).find((item) => item.action === 'delete').disabled, true);
 });
 
+test('删除中的已知中断候选仅由管理员继续清理，其余保护不变', () => {
+  const resumable = { status: 'deleting', deleting: true, canResumeDeletion: true };
+  const admin = rowMenuItems(resumable, 'admin');
+  const remove = admin.find((item) => item.action === 'delete');
+  assert.equal(remove.label, '继续清理');
+  assert.equal(remove.disabled, false);
+  assert.equal(remove.reason, '');
+  // 删除中的其它保护不变：克隆仍禁用，编辑与分配口径不动
+  assert.equal(admin.find((item) => item.action === 'clone').disabled, true);
+  assert.match(admin.find((item) => item.action === 'clone').reason, /删除流程/);
+  // 普通用户即使拿到旗标也看不到任何管理项
+  assert.deepEqual(rowMenuItems(resumable, 'user').map((item) => item.action), ['ask']);
+  // 无旗标的删除中实例仍保持原禁用与原因
+  const blocked = rowMenuItems({ status: 'deleting', deleting: true }, 'admin').find((item) => item.action === 'delete');
+  assert.equal(blocked.label, '删除');
+  assert.equal(blocked.disabled, true);
+  assert.match(blocked.reason, /不能重复发起删除/);
+  // 旗标只认严格 true
+  const loose = rowMenuItems({ status: 'deleting', deleting: true, canResumeDeletion: 'true' }, 'admin').find(
+    (item) => item.action === 'delete',
+  );
+  assert.equal(loose.disabled, true);
+});
+
 test('右键菜单坐标收进视口边界', () => {
   assert.deepEqual(clampMenuPosition(10, 10, 168, 208, 1000, 800), { x: 10, y: 10 });
   assert.deepEqual(clampMenuPosition(990, 700, 168, 208, 1000, 800), { x: 832, y: 592 });

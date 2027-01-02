@@ -119,6 +119,7 @@ type View struct {
 	PortAssignments           []ports.Assignment       `json:"portAssignments,omitempty"`
 	External                  bool                     `json:"external,omitempty"`
 	Deleting                  bool                     `json:"deleting,omitempty"`
+	CanResumeDeletion         bool                     `json:"canResumeDeletion,omitempty"`
 	OperationID               string                   `json:"operationId,omitempty"`
 	OperationStatus           string                   `json:"operationStatus,omitempty"`
 	Storage                   *StorageView             `json:"storage,omitempty"`
@@ -386,6 +387,7 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 			if seen[op.InstanceID] {
 				for i := range views {
 					if views[i].ID == op.InstanceID {
+						views[i].CanResumeDeletion = views[i].OperationID == "" && op.ActorID == actor.User.ID && deletionRecoveryStep(op) >= 0
 						views[i].OperationID, views[i].OperationStatus = op.ID, op.visibleStatus()
 						break
 					}
@@ -660,6 +662,7 @@ func (s *Service) detail(ctx context.Context, actor Actor, id string, withApprov
 		if len(ops) > 0 {
 			op := ops[len(ops)-1]
 			view.OperationID, view.OperationStatus = op.ID, op.visibleStatus()
+			view.CanResumeDeletion = len(ops) == 1 && op.ActorID == actor.User.ID && deletionRecoveryStep(op) >= 0
 		} else if r.ExpiresAt != nil && !s.now().Before(*r.ExpiresAt) {
 			ops, err = s.operations(ctx, id, false)
 			if err != nil {

@@ -57,6 +57,7 @@ import {
   chartBounds,
   chartPath,
   deleteCountdown,
+  deleteOperationPollId,
   describeEditOperation,
   describeReconcileOutcome,
   formatUptime,
@@ -694,6 +695,95 @@ test('删除预览：乱序/换模式/换实例的回执必须被丢弃', () => 
   assert.equal(canConfirmDelete({ ...gate, submitted: true }), false);
   assert.equal(canConfirmDelete({ ...gate, busy: true }), false);
   assert.equal(canConfirmDelete({ ...gate, previewToken: null }), false);
+});
+
+test('续跑预览：必须带原操作编号，普通删除预览不得夹带续跑编号', () => {
+  const resumeExpected = { seq: 4, instanceId: 'p-1', thorough: true, resume: true };
+  assert.equal(
+    previewMatches(resumeExpected, { seq: 4, instanceId: 'p-1', thorough: true, resumeOperationId: 'op-9' }),
+    true,
+  );
+  // 续跑必须彻底清理，且必须拿到非空的原操作编号
+  assert.equal(previewMatches(resumeExpected, { seq: 4, instanceId: 'p-1', thorough: false, resumeOperationId: 'op-9' }), false);
+  assert.equal(previewMatches(resumeExpected, { seq: 4, instanceId: 'p-1', thorough: true }), false);
+  assert.equal(previewMatches(resumeExpected, { seq: 4, instanceId: 'p-1', thorough: true, resumeOperationId: '  ' }), false);
+  assert.equal(previewMatches(resumeExpected, { seq: 4, instanceId: 'p-1', thorough: true, resumeOperationId: 9 }), false);
+  assert.equal(previewMatches(resumeExpected, { seq: 5, instanceId: 'p-1', thorough: true, resumeOperationId: 'op-9' }), false);
+  // 普通删除预览若意外返回续跑编号，不落到确认按钮上
+  const normalExpected = { seq: 4, instanceId: 'p-1', thorough: true, resume: false };
+  assert.equal(previewMatches(normalExpected, { seq: 4, instanceId: 'p-1', thorough: true }), true);
+  assert.equal(previewMatches(normalExpected, { seq: 4, instanceId: 'p-1', thorough: true, resumeOperationId: '' }), true);
+  assert.equal(previewMatches(normalExpected, { seq: 4, instanceId: 'p-1', thorough: true, resumeOperationId: 'op-9' }), false);
+});
+
+test('续跑轮询固定原操作编号：回执异号停止轮询，普通删除沿用回执编号', () => {
+  assert.deepEqual(deleteOperationPollId({ resumeOperationId: 'op-9', acceptedId: 'op-9' }), { kind: 'ok', id: 'op-9' });
+  // 回执缺编号时仍按预览里的原编号查询
+  assert.deepEqual(deleteOperationPollId({ resumeOperationId: 'op-9', acceptedId: '' }), { kind: 'ok', id: 'op-9' });
+  assert.deepEqual(deleteOperationPollId({ resumeOperationId: ' op-9 ', acceptedId: 'op-9' }), { kind: 'ok', id: 'op-9' });
+  // 回执换成别的编号：不冒充原操作，也不轮询新编号
+  assert.deepEqual(deleteOperationPollId({ resumeOperationId: 'op-9', acceptedId: 'op-10' }), {
+    kind: 'mismatch',
+    originalId: 'op-9',
+    acceptedId: 'op-10',
+  });
+  assert.deepEqual(deleteOperationPollId({ acceptedId: 'op-3' }), { kind: 'ok', id: 'op-3' });
+  assert.deepEqual(deleteOperationPollId({ resumeOperationId: '' }), { kind: 'missing' });
+  assert.deepEqual(deleteOperationPollId({}), { kind: 'missing' });
+  assert.deepEqual(deleteOperationPollId({ resumeOperationId: '  ', acceptedId: ' ' }), { kind: 'missing' });
+});
+
+test('续跑清理界面：仅后端旗标开放，默认彻底清理并沿用原操作编号', () => {
+  const read = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const api = read('../src/api/instances.ts');
+  assert.match(api, /canResumeDeletion\?: boolean;/);
+  const detailApi = read('../src/pages/instances/detail/api.ts');
+  assert.match(detailApi, /canResumeDeletion: record\.canResumeDeletion === true/);
+  assert.match(detailApi, /resumeOperationId\?: string;/);
+
+  // 列表行菜单（右键与触屏「更多」共用）：仅管理员、仅严格 true 的候选换成「继续清理」
+  const rowMenu = read('../src/pages/instances/rowMenuModel.ts');
+  assert.match(rowMenu, /if \(role !== 'admin'\) \{\s*return \[ask\];\s*\}/);
+  assert.match(rowMenu, /const resumable = instance\.canResumeDeletion === true;/);
+  assert.match(rowMenu, /label: resumable \? '继续清理' : '删除'/);
+  assert.match(rowMenu, /disabled: deleting && !resumable/);
+  const listPage = read('../src/pages/instances/InstancesPage.tsx');
+  assert.match(listPage, /const deleteLabel = deletingItem\?\.label \?\? '删除';/);
+  assert.match(listPage, /title=\{deleteReason === '' \? `\$\{deleteLabel\}实例` : `\$\{deleteLabel\}（\$\{deleteReason\}）`\}/);
+
+  // 详情侧栏：其它删除中保护不变，只放开「继续清理实例」入口
+  const page = read('../src/pages/instances/detail/InstanceDetailPage.tsx');
+  assert.match(page, /const resumeDelete = extras\.canResumeDeletion === true;/);
+  assert.match(page, /disabled=\{extras\.deleting && !resumeDelete\}/);
+  assert.match(page, /\{resumeDelete \? '继续清理实例' : '删除实例'\}/);
+  assert.match(page, /该实例的删除已中断，可继续清理/);
+  assert.match(page, /原实例定义已删除，不会重做停止或删除定义/);
+  assert.match(page, /const blockedReason = extras\.deleting/);
+  assert.match(page, /title=\{resumeDelete \? '该实例的删除已中断，可继续清理' : '该实例正在删除流程中'\}/);
+
+  // 弹窗：默认彻底清理、固定范围、不重做定义、沿用原操作编号轮询
+  const dialog = read('../src/pages/instances/detail/dialogs/DeleteDialog.tsx');
+  assert.match(dialog, /const resume = instance\.canResumeDeletion === true;/);
+  assert.match(dialog, /const \[thorough, setThorough\] = useState\(resume\);/);
+  assert.match(dialog, /if \(resume && !mode\) \{\s*return;/);
+  assert.match(dialog, /void loadPreview\(resume\);/);
+  assert.match(dialog, /const expectation: PreviewExpectation = \{ seq, instanceId: instance\.id, thorough: mode, resume \};/);
+  assert.match(dialog, /原实例定义已删除，本次不会重做停止或删除定义/);
+  assert.match(dialog, /固定彻底清理原清单范围，不能改为仅删除实例/);
+  // 续跑模式只显示固定范围说明，不渲染可切换的「彻底删除」勾选框
+  assert.match(dialog, /\{resume \? \([\s\S]{0,260}?固定彻底清理原清单范围[\s\S]{0,600}?\) : \([\s\S]{0,260}?<Checkbox/);
+  assert.match(dialog, /instanceDetailApi\.deletePreview\(instance\.id, mode\)/);
+  assert.match(dialog, /instanceDetailApi\.remove\(instance\.id, current\.token\)/);
+  assert.match(
+    dialog,
+    /deleteOperationPollId\(\{\s*resumeOperationId: current\.resumeOperationId,\s*acceptedId: operation\.id,\s*\}\)/,
+  );
+  assert.match(dialog, /waitOperation\(pollId, \{/);
+  assert.match(dialog, /result\.phase === 'completed'/);
+
+  // 批量删除不接入续跑
+  const batch = read('../src/pages/instances/BatchDeleteDialog.tsx');
+  assert.doesNotMatch(batch, /canResumeDeletion|resumeOperationId|继续清理/);
 });
 
 test('删除清单：delete/keep 分开，缺失原因留空', () => {

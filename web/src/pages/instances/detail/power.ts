@@ -484,6 +484,8 @@ export interface PreviewExpectation {
   seq: number;
   instanceId: string;
   thorough: boolean;
+  /** 是否续跑原删除；省略时不核对续跑编号（兼容既有调用） */
+  resume?: boolean;
 }
 
 /**
@@ -492,7 +494,7 @@ export interface PreviewExpectation {
  */
 export function previewMatches(
   expected: PreviewExpectation,
-  candidate: { seq?: number; instanceId?: string; thorough?: boolean },
+  candidate: { seq?: number; instanceId?: string; thorough?: boolean; resumeOperationId?: unknown },
 ): boolean {
   if (candidate.seq !== undefined && candidate.seq !== expected.seq) {
     return false;
@@ -503,7 +505,42 @@ export function previewMatches(
   if (candidate.thorough !== undefined && candidate.thorough !== expected.thorough) {
     return false;
   }
+  if (expected.resume !== undefined) {
+    if (candidate.resumeOperationId !== undefined && typeof candidate.resumeOperationId !== 'string') {
+      return false;
+    }
+    const resumeId = typeof candidate.resumeOperationId === 'string' ? candidate.resumeOperationId.trim() : '';
+    // 续跑预览必须带原操作编号；普通删除预览不得夹带续跑编号
+    if (expected.resume && resumeId === '') {
+      return false;
+    }
+    if (!expected.resume && resumeId !== '') {
+      return false;
+    }
+  }
   return true;
+}
+
+export type DeletePollTarget =
+  | { kind: 'ok'; id: string }
+  | { kind: 'mismatch'; originalId: string; acceptedId: string }
+  | { kind: 'missing' };
+
+/**
+ * 删除提交后轮询哪个操作编号：续跑一律按预览返回的原编号查询；
+ * 回执若另带编号且与原编号不同，停止轮询交给人工核对；普通删除沿用回执编号。
+ */
+export function deleteOperationPollId(input: {
+  resumeOperationId?: string;
+  acceptedId?: string;
+}): DeletePollTarget {
+  const original = (input.resumeOperationId ?? '').trim();
+  const accepted = (input.acceptedId ?? '').trim();
+  if (original !== '' && accepted !== '' && original !== accepted) {
+    return { kind: 'mismatch', originalId: original, acceptedId: accepted };
+  }
+  const id = original !== '' ? original : accepted;
+  return id === '' ? { kind: 'missing' } : { kind: 'ok', id };
 }
 
 export interface ConfirmGateInput {

@@ -5098,6 +5098,9 @@ type InstanceDeletePreview struct {
 	// Paths 逐项区分清理与保留的实际范围。
 	Paths []InstanceDeletePath `json:"paths"`
 
+	// ResumeOperationId 确认后继续此原删除操作；仅再次执行核实未写入的目录清理步骤。
+	ResumeOperationId *string `json:"resumeOperationId,omitempty"`
+
 	// Thorough 当前预览是否选择彻底删除。
 	Thorough bool `json:"thorough"`
 
@@ -5764,6 +5767,9 @@ type InstanceOperation struct {
 	// CreatedAt 创建操作时间。
 	CreatedAt time.Time `json:"createdAt"`
 
+	// DirectoryCleanupRetry 继续清理前的原节点失败步骤，保留旧请求和任务编号。
+	DirectoryCleanupRetry *InstanceOperationStep `json:"directoryCleanupRetry,omitempty"`
+
 	// EditReconcileResult 仅节点已证明原保存未应用且其原请求已封存时返回。其他失败不代表取得此证明。
 	EditReconcileResult *InstanceOperationEditReconcileResult `json:"editReconcileResult,omitempty"`
 
@@ -6290,8 +6296,11 @@ type InstanceView struct {
 	AutoDelete *bool `json:"autoDelete,omitempty"`
 
 	// BackupKind 预设声明的备份来源，并非节点在线能力证明。
-	BackupKind   *InstanceViewBackupKind `json:"backupKind,omitempty"`
-	Capabilities InstanceCapabilities    `json:"capabilities"`
+	BackupKind *InstanceViewBackupKind `json:"backupKind,omitempty"`
+
+	// CanResumeDeletion 原操作者可重新预览明确未清理的目录；是否可恢复以预览为准。
+	CanResumeDeletion *bool                `json:"canResumeDeletion,omitempty"`
+	Capabilities      InstanceCapabilities `json:"capabilities"`
 
 	// Config 仅超级管理：已保存的配置。
 	Config *InstanceConfig `json:"config,omitempty"`

@@ -231,6 +231,11 @@ export interface InstanceSummary {
   /** 最近一次实例操作；详情页用于续查原操作 */
   operationId?: string;
   operationStatus?: string;
+  /**
+   * 仅管理员视图返回：实例删除已中断且面板核实为可续跑的候选。
+   * 缺省或 false 不开放继续清理；真实能否续跑仍需删除预览按节点再次核对。
+   */
+  canResumeDeletion?: boolean;
   /** Panel 元数据里的游戏预设；缺省表示通用（未选择预设） */
   gamePresetId?: string;
   minecraftSaveEdition?: 'java' | 'bedrock';

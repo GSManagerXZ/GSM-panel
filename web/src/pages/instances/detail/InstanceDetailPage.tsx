@@ -808,6 +808,8 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
   const blockedReason = extras.deleting
     ? '实例正在删除流程中，不能派发电源、编辑或分配操作。'
     : undefined;
+  // 只有后端标记的已知中断删除候选才开放「继续清理」；其余删除中保护不变
+  const resumeDelete = extras.canResumeDeletion === true;
   // 终端与资源的能力在上面按实际运行代次算好，这里不再按已保存配置重复推断
   const savedModeHasTerminal = instance.mode === 'pty' || instance.mode === 'docker';
   // 保存新运行方式不改变当前代次：状态提示与资源视图按活动代次的 runMode 说当前事实
@@ -1038,10 +1040,10 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                 icon={<IconDelete />}
                 className={styles.railAction}
                 aria-haspopup="dialog"
-                disabled={extras.deleting}
+                disabled={extras.deleting && !resumeDelete}
                 onClick={() => setDeleting(true)}
               >
-                删除实例
+                {resumeDelete ? '继续清理实例' : '删除实例'}
               </Button>
             </div>
           ) : null}
@@ -1164,9 +1166,13 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
 
           {extras.deleting ? (
             <InlineNotice
-              type="danger"
-              title="该实例正在删除流程中"
-              description="已停止派发新的电源、编辑或分配操作。删除结果以删除清单与操作回执为准。"
+              type={resumeDelete ? 'warning' : 'danger'}
+              title={resumeDelete ? '该实例的删除已中断，可继续清理' : '该实例正在删除流程中'}
+              description={
+                resumeDelete
+                  ? '原实例定义已删除，不会重做停止或删除定义。可在左侧「继续清理实例」重新预览剩余范围，倒计时后手动确认；其他操作仍停用。'
+                  : '已停止派发新的电源、编辑或分配操作。删除结果以删除清单与操作回执为准。'
+              }
             />
           ) : null}
 
