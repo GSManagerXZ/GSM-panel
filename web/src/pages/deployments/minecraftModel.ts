@@ -1024,6 +1024,7 @@ export interface MinecraftDraft {
   /** 是否改写启动命令；false 时由部署结果生成推荐命令 */
   commandCustom: boolean;
   startCommand: string;
+  destination?: 'instance' | 'template';
 }
 
 export function defaultMinecraftDraft(): MinecraftDraft {
@@ -1046,6 +1047,7 @@ export function defaultMinecraftDraft(): MinecraftDraft {
     cpuCoresText: '',
     commandCustom: false,
     startCommand: '',
+    destination: 'instance',
   };
 }
 
@@ -1094,12 +1096,13 @@ export function buildMinecraftInput(input: MinecraftBuildInput): MinecraftBuildR
   if (buildError !== undefined) {
     return { error: buildError };
   }
-  const directoryError = validateMinecraftDirectory(input.directory, input.directoryView, input.platform);
+  const templateDestination = input.destination === 'template';
+  const directoryError = templateDestination ? undefined : validateMinecraftDirectory(input.directory, input.directoryView, input.platform);
   if (directoryError !== undefined) {
     return { error: directoryError };
   }
   const generation = (input.directoryGeneration ?? '').trim();
-  if (input.directoryView === 'file' && generation === '') {
+  if (!templateDestination && input.directoryView === 'file' && generation === '') {
     return {
       error: '目录来自授权根文件视图，但缺少授权代次；请重新选择目录，或改为手填宿主绝对路径。',
     };
@@ -1163,7 +1166,6 @@ export function buildMinecraftInput(input: MinecraftBuildInput): MinecraftBuildR
     instanceName: input.instanceName.trim(),
     core: input.core,
     minecraftVersion: version,
-    directory: fileView ? input.directory : input.directory.trim(),
     acceptEula: true,
     memory: { minMb: input.memoryMinMb as number, maxMb: input.memoryMaxMb as number },
     server: {
@@ -1182,7 +1184,9 @@ export function buildMinecraftInput(input: MinecraftBuildInput): MinecraftBuildR
             expectedImageId: input.runtime.expectedImageId.trim(),
           },
     instance: builtInstance.instance,
+    ...(input.destination === 'template' ? { destination: 'template' as const } : {}),
   };
+  if (!templateDestination) payload.directory = fileView ? input.directory : input.directory.trim();
   if (meta.supportsBuild) {
     if (resolvedBuild !== '') {
       // 提交本次 ready 详情解析出的准确构建，避免后端按上游默认重查成另一个构建
@@ -1193,7 +1197,7 @@ export function buildMinecraftInput(input: MinecraftBuildInput): MinecraftBuildR
       };
     }
   }
-  if (fileView) {
+  if (!templateDestination && fileView) {
     payload.directoryView = 'file';
     payload.directoryGeneration = generation;
   }
@@ -1207,6 +1211,7 @@ export function minecraftFingerprint(input: MinecraftDeploymentInput): string {
       ? ['managedJdk', input.runtime.environmentId.trim()]
       : ['image', input.runtime.engineId.trim(), input.runtime.expectedImageId.trim().toLowerCase()];
   return JSON.stringify([
+    input.destination ?? 'instance',
     input.nodeId,
     input.instanceName,
     input.core,
@@ -1260,7 +1265,7 @@ export interface MinecraftSubmitNotice {
  * 明确区分这些情况，不把“HTTP 受理”说成“节点已开始/已完成”；原编号始终保留。
  */
 export function minecraftSubmitNotice(
-  operation: Pick<DeployOperationView, 'operationId' | 'phase' | 'error' | 'instanceId'>,
+  operation: Pick<DeployOperationView, 'operationId' | 'phase' | 'error' | 'instanceId' | 'templateId' | 'destination'>,
   instanceName: string,
 ): MinecraftSubmitNotice {
   const name = instanceName.trim() === '' ? '本次部署' : `「${instanceName.trim()}」`;
@@ -1286,6 +1291,12 @@ export function minecraftSubmitNotice(
       };
     case 'succeeded': {
       // 成功但缺实例编号不能声称部署完成：以后端承诺不会发生，但界面不做误报
+      if (operation.destination === 'template') {
+        const templateId = (operation.templateId ?? '').trim();
+        return templateId === ''
+          ? { title: '回执缺少模板编号', tone: 'warning', text: `节点回执为成功，但没有返回模板编号（操作编号 ${id}）；不能据此认定模板已创建。` }
+          : { title: '模板部署已完成', tone: 'success', text: `${name}已保存为模板 ${templateId}（操作编号 ${id}）；没有创建实例，模板文件在节点独占目录中。` };
+      }
       const instanceId = (operation.instanceId ?? '').trim();
       return instanceId === ''
         ? {

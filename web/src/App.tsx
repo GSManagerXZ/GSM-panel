@@ -20,6 +20,7 @@ import { InstanceDetailPage } from './pages/instances/detail/InstanceDetailPage'
 import { NodesPage } from './pages/nodes/NodesPage';
 import { EnvironmentsPage } from './pages/environments/EnvironmentsPage';
 import { GameDeployPage } from './pages/deployments/GameDeployPage';
+import { InstanceTemplatesPage } from './pages/instanceTemplates/InstanceTemplatesPage';
 import { TunnelsPage } from './pages/tunnels/TunnelsPage';
 import { ConfigPage } from './pages/ConfigPage';
 import { PagePage } from './pages/PagePage';
@@ -39,6 +40,7 @@ import {
   isInstanceDetailLocation,
   locationHash,
   nodeHash,
+  templateHash,
   resolveLocation,
   type PanelLocation,
   type PanelRoute,
@@ -52,6 +54,7 @@ interface InstanceNotice {
 
 interface RenderCallbacks {
   onOpenInstance: (instanceId: string) => void;
+  onOpenTemplate: (nodeId: string, templateId: string) => void;
   onOpenNode: (nodeId: string) => void;
   onOpenEnvironment: (nodeId: string) => void;
   onSelectNode: (nodeId: string | null) => void;
@@ -97,6 +100,18 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
           onExternalNoticeHandled={callbacks.onInstanceNoticeHandled}
         />
       );
+    case 'instanceTemplates':
+      return role === 'admin' ? (
+        <InstanceTemplatesPage
+          explicitNodeId={location.templateNodeId}
+          explicitTemplateId={location.templateId}
+          onOpenTemplate={callbacks.onOpenTemplate}
+          onOpenInstance={callbacks.onOpenInstance}
+          onBack={() => callbacks.onNavigate('instanceTemplates')}
+        />
+      ) : (
+        <DashboardPage />
+      );
     case 'nodes':
       return role === 'admin' ? (
         <NodesPage
@@ -125,6 +140,7 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
         <GameDeployPage
           onNavigate={callbacks.onNavigate}
           onOpenInstance={callbacks.onOpenInstance}
+          onOpenTemplate={callbacks.onOpenTemplate}
           onOpenEnvironment={callbacks.onOpenEnvironment}
         />
       ) : (
@@ -215,6 +231,20 @@ function SessionGate() {
     [role],
   );
 
+  const handleOpenTemplate = useCallback(
+    (nodeId: string, templateId: string) => {
+      if (role === undefined || !canAccess('instanceTemplates', role) || nodeId.trim() === '' || templateId.trim() === '') {
+        return;
+      }
+      const next = { route: 'instanceTemplates' as const, templateNodeId: nodeId, templateId };
+      if (window.location.hash !== locationHash(next)) {
+        window.location.hash = templateHash(nodeId, templateId);
+      }
+      setLocation(next);
+    },
+    [role],
+  );
+
   const handleSelectNode = useCallback(
     (nodeId: string | null) => {
       if (nodeId === null || nodeId === '') {
@@ -297,6 +327,7 @@ function SessionGate() {
                   >
                     {renderPanelPage(location, user.role, {
                       onOpenInstance: handleOpenInstance,
+                      onOpenTemplate: handleOpenTemplate,
                       onOpenNode: handleOpenNode,
                       onOpenEnvironment: handleOpenEnvironment,
                       onSelectNode: handleSelectNode,

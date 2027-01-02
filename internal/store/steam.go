@@ -96,6 +96,33 @@ func (s *Store) FinishSteamGame(ctx context.Context, row SteamRow, provider, rem
 	})
 }
 
+// FinishTemplateDeployment 在同一个短事务里结束原部署回执并登记实例模板。
+// 只接受未终态、版本一致且未登记实例身份的部署操作；节点登记已变化或模板编号已被占用时整体回滚，
+// 调用方只能按原回执核对，不能重发下载。
+func (s *Store) FinishTemplateDeployment(ctx context.Context, row SteamRow, template InstanceTemplateRow) error {
+	if template.NodeID != row.NodeID {
+		return ErrDeploymentNodeChanged
+	}
+	return s.sql.Write(ctx, "FinishTemplateDeployment", func(tx paneldb.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE panel_steam_operations SET status='succeeded',revision=revision+1,data=? WHERE id=? AND node_id=? AND instance_id='' AND revision=? AND `+steamActive, row.Data, row.ID, row.NodeID, row.Revision)
+		if err := nodeChanged(res, err, ErrSteamBusy); err != nil {
+			return err
+		}
+		var registration string
+		err = tx.QueryRowContext(ctx, `SELECT registration FROM panel_node_registrations WHERE node_id=?`, template.NodeID).Scan(&registration)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrDeploymentNodeChanged
+		}
+		if err != nil {
+			return err
+		}
+		if registration != template.Registration {
+			return ErrDeploymentNodeChanged
+		}
+		return insertInstanceTemplate(ctx, tx, template)
+	})
+}
+
 func (s *Store) InsertSteamOperation(ctx context.Context, row SteamRow, legacySteamcmd *string, defaultPanelMode string) error {
 	return s.sql.Write(ctx, "InsertSteamOperation", func(tx paneldb.Tx) error {
 		return insertSteamOperation(ctx, tx, &row, legacySteamcmd, defaultPanelMode, nil)

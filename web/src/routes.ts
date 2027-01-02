@@ -7,6 +7,7 @@ export type PanelRoute =
   | 'dashboard'
   | 'tasks'
   | 'instances'
+  | 'instanceTemplates'
   | 'deployments'
   | 'tunnels'
   | 'nodes'
@@ -26,6 +27,7 @@ export const ROUTE_TITLES: Record<PanelRoute, string> = {
   dashboard: '概览',
   tasks: '异步任务',
   instances: '实例列表',
+  instanceTemplates: '实例模板',
   deployments: '游戏部署',
   tunnels: '内网穿透',
   nodes: '节点管理',
@@ -46,6 +48,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
   dashboard: '#/dashboard',
   tasks: '#/tasks',
   instances: '#/instances',
+  instanceTemplates: '#/instance-templates',
   deployments: '#/deployments',
   tunnels: '#/tunnels',
   nodes: '#/nodes',
@@ -64,6 +67,7 @@ export const ROUTE_HASH: Record<PanelRoute, string> = {
 
 const ADMIN_ROUTES: ReadonlySet<PanelRoute> = new Set<PanelRoute>([
   'nodes',
+  'instanceTemplates',
   'environments',
   'deployments',
   'tunnels',
@@ -93,6 +97,10 @@ export interface PanelLocation {
   route: PanelRoute;
   /** 实例详情路径里的实例 ID；仅 route=instances 时出现 */
   instanceId?: string;
+  /** 实例模板详情路径里的模板 ID；仅 route=instanceTemplates 时出现 */
+  templateId?: string;
+  /** 实例模板详情路径里的节点 ID；与 templateId 成对出现 */
+  templateNodeId?: string;
   /** 节点详情或环境管理路径里的节点 ID；route=nodes/environments 时出现 */
   nodeId?: string;
 }
@@ -119,13 +127,17 @@ function locationFromHash(hash: string): PanelLocation | null {
   if (path === '') {
     return null;
   }
-  const [first, second] = path.split('/');
-  const route = (Object.keys(ROUTE_HASH) as PanelRoute[]).find((item) => item === first);
+  const [first, second, third] = path.split('/');
+  const rawRoute = first === 'instance-templates' ? 'instanceTemplates' : first;
+  const route = (Object.keys(ROUTE_HASH) as PanelRoute[]).find((item) => item === rawRoute);
   if (route === undefined) {
     return null;
   }
   if (route === INSTANCE_ROUTE && second !== undefined && second !== '') {
     return { route, instanceId: decodeSegment(second) };
+  }
+  if (route === 'instanceTemplates' && second !== undefined && second !== '' && third !== undefined && third !== '') {
+    return { route, templateNodeId: decodeSegment(second), templateId: decodeSegment(third) };
   }
   if (route === NODE_ROUTE && second !== undefined && second !== '') {
     return { route, nodeId: decodeSegment(second) };
@@ -142,6 +154,15 @@ export function locationHash(location: PanelLocation): string {
   }
   if (location.route === NODE_ROUTE && location.nodeId !== undefined && location.nodeId !== '') {
     return `${ROUTE_HASH.nodes}/${encodeURIComponent(location.nodeId)}`;
+  }
+  if (
+    location.route === 'instanceTemplates' &&
+    location.templateNodeId !== undefined &&
+    location.templateNodeId !== '' &&
+    location.templateId !== undefined &&
+    location.templateId !== ''
+  ) {
+    return templateHash(location.templateNodeId, location.templateId);
   }
   if (
     location.route === ENVIRONMENT_ROUTE &&
@@ -163,6 +184,12 @@ export function nodeHash(nodeId: string): string {
 
 export function environmentHash(nodeId: string): string {
   return `${ROUTE_HASH.environments}/${encodeURIComponent(nodeId)}`;
+}
+
+export function templateHash(nodeId?: string, templateId?: string): string {
+  return nodeId === undefined || nodeId === '' || templateId === undefined || templateId === ''
+    ? ROUTE_HASH.instanceTemplates
+    : `${ROUTE_HASH.instanceTemplates}/${encodeURIComponent(nodeId)}/${encodeURIComponent(templateId)}`;
 }
 
 /**

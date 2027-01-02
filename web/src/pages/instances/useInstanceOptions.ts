@@ -8,6 +8,8 @@ export interface NodeOptionsState {
   phase: OptionsPhase;
   data?: InstanceNodeOptions;
   error?: string;
+  /** 本次状态对应的请求节点；切换节点后的渲染间隙不接纳旧节点的回执 */
+  nodeId?: string;
 }
 
 /**
@@ -27,20 +29,20 @@ export function useInstanceOptions(nodeId: string) {
       return;
     }
     const current = ++generation.current;
-    setState({ phase: 'loading' });
+    setState({ phase: 'loading', nodeId });
     instancesApi
       .options(nodeId)
       .then((data) => {
         if (generation.current !== current) {
           return;
         }
-        setState({ phase: 'ready', data });
+        setState({ phase: 'ready', data, nodeId });
       })
       .catch((error: unknown) => {
         if (generation.current !== current) {
           return;
         }
-        setState({ phase: 'error', error: messageOf(error) });
+        setState({ phase: 'error', error: messageOf(error), nodeId });
       });
   }, [nodeId]);
 
@@ -52,8 +54,8 @@ export function useInstanceOptions(nodeId: string) {
   }, [run]);
 
   const apply = useCallback((data: InstanceNodeOptions) => {
-    setState({ phase: 'ready', data });
-  }, []);
+    setState({ phase: 'ready', data, nodeId });
+  }, [nodeId]);
 
   return { ...state, reload: run, apply };
 }

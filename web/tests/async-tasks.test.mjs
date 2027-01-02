@@ -484,6 +484,19 @@ test('Steam 任务类型显示中文名，未知子类型有通用名', () => {
   assert.equal(taskTypeLabel('steam.deleteaccount'), 'Steam 删除账号缓存');
   assert.equal(taskTypeLabel('steam.probe'), 'Steam 环境探测');
   assert.equal(taskTypeLabel('steam.somethingElse'), 'Steam 游戏部署');
+  // 模板任务使用 instance.template.<小写动作码>；任务中心统一归为「实例模板」类别，具体动作与对象看标题和消息里带出的原操作编号。
+  for (const type of [
+    'instance.template.createemptyinstancetemplate',
+    'instance.template.cloneinstancetemplate',
+    'instance.template.createinstancefromtemplate',
+    'instance.template.previewinstancetemplatemaintenance',
+    'instance.template.updateinstancefromtemplate',
+    'instance.template.reinstallinstancefromtemplate',
+    'instance.template.deleteinstancetemplate',
+  ]) {
+    assert.equal(taskTypeLabel(type), '实例模板');
+  }
+  assert.equal(taskTypeLabel('instance.template.unexpected'), '实例模板');
   assert.equal(taskTypeLabel('instance.start'), '启动实例');
   assert.equal(taskTypeLabel(''), '异步任务');
 });

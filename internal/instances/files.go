@@ -79,20 +79,113 @@ type fileScope struct {
 	binding       map[string]any
 	os, canonical string
 	batchVersion  int
+	kind, node    string
 }
 
 func (sc fileScope) version(id string) string {
 	// 版本只供比较，不能用来授权。每次派发仍核对会话、节点及目录对象。
-	body, _ := json.Marshal([]any{id, sc.binding})
+	return FileScopeVersion("", "", id, sc.binding)
+}
+
+// FileScopeVersion 是文件票据与回执绑定的作用域串。实例沿用 [id, binding] 的既有算式，
+// 模板额外绑定目标类型、节点和模板编号，实例与模板的作用域互不通约。
+func FileScopeVersion(kind, nodeID, targetID string, binding map[string]any) string {
+	if kind == "" || kind == "instance" {
+		body, _ := json.Marshal([]any{targetID, binding})
+		digest := sha256.Sum256(body)
+		return hex.EncodeToString(digest[:])
+	}
+	body, _ := json.Marshal([]any{kind, nodeID, targetID, binding})
 	digest := sha256.Sum256(body)
 	return hex.EncodeToString(digest[:])
 }
 
+func (sc fileScope) scopeVersion(id string) string {
+	return FileScopeVersion(sc.kind, sc.node, id, sc.binding)
+}
+
 func (sc fileScope) check(id, version string) error {
-	if sc.version(id) != version {
+	if sc.scopeVersion(id) != version {
 		return fmt.Errorf("%w: %w", ErrFileScope, ErrConflict)
 	}
 	return nil
+}
+
+// fileRef 只承载服务端解出的目标类型、节点和编号；浏览器不能借此指定宿主目录或节点登记。
+type fileRef struct {
+	Kind   string // ""/"instance" 为实例；"template" 为实例模板
+	NodeID string // 仅模板：目标节点
+	ID     string // 实例编号或模板编号
+}
+
+func (ref fileRef) kind() string {
+	if ref.Kind == "" {
+		return "instance"
+	}
+	return ref.Kind
+}
+
+func fileTargetLabel(ref fileRef) string {
+	if ref.kind() == "template" {
+		return "模板"
+	}
+	return "实例"
+}
+
+// fileTarget 是文件后端观察到的一个目标。实例与模板各带自己的登记信息，不互相冒充：
+// 模板没有实例身份、分配、配额或在途实例操作，只有固定工作目录和登记/授权代次。
+type fileTarget struct {
+	kind, id     string
+	nodeID       string
+	nodeName     string
+	name         string
+	workDir      string
+	version      int64
+	registration string
+	record       *Record
+}
+
+func (t fileTarget) ref() fileRef { return fileRef{Kind: t.kind, NodeID: t.nodeID, ID: t.id} }
+
+func (s *Service) targetLock(ref fileRef) func() {
+	if ref.kind() == "template" {
+		return s.lock(templateLockKey(ref.ID))
+	}
+	return s.lock(ref.ID)
+}
+
+func (s *Service) targetWire(t fileTarget) Gateway {
+	if t.kind == "template" {
+		return s.deploymentWire(t.registration)
+	}
+	return s.wire
+}
+
+// checkTargetAccess 按目标类型复核访问：实例维持原 CheckAccess，模板由模板登记层实时查证。
+func (s *Service) checkTargetAccess(ctx context.Context, a Actor, t fileTarget) error {
+	return s.checkFileTargetAccess(ctx, a, t.ref())
+}
+
+func (s *Service) checkFileTargetAccess(ctx context.Context, a Actor, ref fileRef) error {
+	if ref.kind() == "template" {
+		_, _, err := s.authorizeTemplateFiles(ctx, a, ref.NodeID, ref.ID, false)
+		return err
+	}
+	return s.CheckAccess(ctx, a, ref.ID)
+}
+
+// targetStorageWrite 只对实例核对磁盘配额；模板不保存配额，节点仍按本机实际权限执行。
+func (s *Service) targetStorageWrite(ctx context.Context, t fileTarget) error {
+	if t.kind == "template" {
+		return nil
+	}
+	var r Record
+	if t.record != nil {
+		r = *t.record
+	} else {
+		r = Record{ID: t.id, NodeID: t.nodeID, WorkDir: t.workDir}
+	}
+	return s.checkStorageWrite(ctx, r)
 }
 
 // fileRoot 与后续派发同受实例锁保护。浏览器不用、也不能提供实际宿主路径或节点标识。
@@ -151,9 +244,13 @@ func (s *Service) fileRoot(ctx context.Context, a Actor, id string) (Record, fil
 	if previousProof != nil && !reflect.DeepEqual(previousProof, proof) {
 		return r, fileScope{}, fileConflict("实例工作目录对象已被替换；请管理员重新保存工作目录")
 	}
-	scope := fileScope{binding: bound.Binding, os: os, canonical: catalogString(out, "canonicalHostPath")}
+	scope := fileScope{binding: bound.Binding, os: os, canonical: catalogString(out, "canonicalHostPath"), kind: "instance", node: r.NodeID}
 	if directoryBackupPathProtected(strings.ReplaceAll(r.WorkDir, `\`, "/")) || directoryBackupPathProtected(strings.ReplaceAll(scope.canonical, `\`, "/")) {
 		return r, fileScope{}, fileConflict("实例工作目录不能指向受管备份库")
+	}
+	// 实例定义可能在节点模板根建立之前就指向模板目录；文件窗口同样拒绝，不能借实例接口操作受管模板目录。
+	if err := s.rejectTemplateDirectories(ctx, r.NodeID, os, []Directory{{Path: r.WorkDir, Binding: bound.Binding}, {Path: scope.canonical, Binding: bound.Binding}}); err != nil {
+		return r, fileScope{}, err
 	}
 	if probe["batchVersion"] == float64(1) {
 		scope.batchVersion = 1
@@ -243,20 +340,28 @@ func (s *Service) checkFileSharing(ctx context.Context, a Actor, r Record, scope
 }
 
 func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version string) (FilePage, error) {
+	return s.listFiles(ctx, a, fileRef{Kind: "instance", ID: id}, p, cursor, version)
+}
+
+func (s *Service) ListTemplateFiles(ctx context.Context, a Actor, node, id, p, cursor, version string) (FilePage, error) {
+	return s.listFiles(ctx, a, fileRef{Kind: "template", NodeID: node, ID: id}, p, cursor, version)
+}
+
+func (s *Service) listFiles(ctx context.Context, a Actor, ref fileRef, p, cursor, version string) (FilePage, error) {
 	if !filePath(p, true) || len(cursor) > 16<<10 || (p != "" || cursor != "") && version == "" {
-		return FilePage{}, catalogInvalid("请提供实例内的相对目录及有效分页游标")
+		return FilePage{}, catalogInvalid("请提供" + fileTargetLabel(ref) + "内的相对目录及有效分页游标")
 	}
 	if directoryBackupPathProtected(p) {
 		return FilePage{}, fileConflict("请通过「存档备份」访问受管备份库")
 	}
-	defer s.lock(id)()
+	defer s.targetLock(ref)()
 	ctx, checkNode := nodes.WithFileAccess(ctx)
-	r, bound, err := s.fileRoot(ctx, a, id)
+	t, bound, err := s.fileTargetRoot(ctx, a, ref, false)
 	if err != nil {
 		return FilePage{}, err
 	}
 	if version != "" {
-		if err := bound.check(id, version); err != nil {
+		if err := bound.check(t.id, version); err != nil {
 			return FilePage{}, err
 		}
 	}
@@ -264,11 +369,11 @@ func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version
 	if cursor != "" {
 		input["cursor"] = cursor
 	}
-	out, err := s.wire.Call(ctx, r.NodeID, instancewire.Files, fileAction, uuid.NewString(), input)
+	out, err := s.targetWire(t).Call(ctx, t.nodeID, instancewire.Files, fileAction, uuid.NewString(), input)
 	if err != nil {
 		return FilePage{}, err
 	}
-	if err := s.CheckAccess(ctx, a, id); err != nil {
+	if err := s.checkTargetAccess(ctx, a, t); err != nil {
 		return FilePage{}, err
 	}
 	if err := checkNode(); err != nil {
@@ -280,7 +385,7 @@ func (s *Service) ListFiles(ctx context.Context, a Actor, id, p, cursor, version
 			page.Entries = append(page.Entries[:i], page.Entries[i+1:]...)
 		}
 	}
-	page.ScopeVersion = bound.version(id)
+	page.ScopeVersion = bound.scopeVersion(t.id)
 	page.BatchVersion = bound.batchVersion
 	return page, err
 }
@@ -310,23 +415,31 @@ func filePage(out map[string]any) (FilePage, error) {
 }
 
 func (s *Service) ReadFileText(ctx context.Context, a Actor, id, p, version string) (FileText, error) {
+	return s.readFileText(ctx, a, fileRef{Kind: "instance", ID: id}, p, version)
+}
+
+func (s *Service) ReadTemplateFileText(ctx context.Context, a Actor, node, id, p, version string) (FileText, error) {
+	return s.readFileText(ctx, a, fileRef{Kind: "template", NodeID: node, ID: id}, p, version)
+}
+
+func (s *Service) readFileText(ctx context.Context, a Actor, ref fileRef, p, version string) (FileText, error) {
 	if !filePath(p, false) {
-		return FileText{}, catalogInvalid("请提供实例内的相对文件路径")
+		return FileText{}, catalogInvalid("请提供" + fileTargetLabel(ref) + "内的相对文件路径")
 	}
-	defer s.lock(id)()
+	defer s.targetLock(ref)()
 	ctx, checkNode := nodes.WithFileAccess(ctx)
-	r, bound, err := s.fileRoot(ctx, a, id)
+	t, bound, err := s.fileTargetRoot(ctx, a, ref, false)
 	if err != nil {
 		return FileText{}, err
 	}
-	if err := bound.check(id, version); err != nil {
+	if err := bound.check(t.id, version); err != nil {
 		return FileText{}, err
 	}
-	file, err := s.readBoundText(ctx, r, bound, p)
+	file, err := s.readTargetText(ctx, t, bound, p)
 	if err != nil {
 		return FileText{}, err
 	}
-	if err := s.CheckAccess(ctx, a, id); err != nil {
+	if err := s.checkTargetAccess(ctx, a, t); err != nil {
 		return FileText{}, err
 	}
 	if err := checkNode(); err != nil {
@@ -336,10 +449,14 @@ func (s *Service) ReadFileText(ctx context.Context, a Actor, id, p, version stri
 }
 
 func (s *Service) readBoundText(ctx context.Context, r Record, bound fileScope, p string) (FileText, error) {
+	return s.readTargetText(ctx, instanceFileTarget(r), bound, p)
+}
+
+func (s *Service) readTargetText(ctx context.Context, t fileTarget, bound fileScope, p string) (FileText, error) {
 	if directoryBackupPathProtected(p) {
 		return FileText{}, fileConflict("请通过「存档备份」访问受管备份库")
 	}
-	out, err := s.wire.Call(ctx, r.NodeID, instancewire.Files, fileAction, uuid.NewString(), map[string]any{"scope": bound.binding, "operation": "readText", "path": p})
+	out, err := s.targetWire(t).Call(ctx, t.nodeID, instancewire.Files, fileAction, uuid.NewString(), map[string]any{"scope": bound.binding, "operation": "readText", "path": p})
 	if err != nil {
 		return FileText{}, err
 	}
@@ -354,7 +471,14 @@ func (s *Service) readBoundText(ctx context.Context, r Record, bound fileScope, 
 	return FileText{Text: text, Revision: revision}, nil
 }
 
+// saveWriteGuard 是实例文件写入的既有入口；模板与实例的公共检查在 saveTargetWriteGuard。
 func (s *Service) saveWriteGuard(ctx context.Context, id string, paths ...string) error {
+	return s.saveTargetWriteGuard(ctx, fileRef{Kind: "instance", ID: id}, paths...)
+}
+
+// saveTargetWriteGuard 是文件写入的准入检查：受管备份库/存档库受保护；实例还核对存档占用、
+// 模板维护占用的持久登记，避免占用生效后仍签发、登记或派发写入。
+func (s *Service) saveTargetWriteGuard(ctx context.Context, ref fileRef, paths ...string) error {
 	for _, path := range paths {
 		if directoryBackupPathProtected(path) {
 			return fileConflict("请通过「存档备份」修改受管备份库")
@@ -365,12 +489,20 @@ func (s *Service) saveWriteGuard(ctx context.Context, id string, paths ...string
 			}
 		}
 	}
-	busy, e := s.db.SaveBusy(ctx, id)
+	if ref.kind() == "template" {
+		return nil
+	}
+	busy, e := s.db.SaveBusy(ctx, ref.ID)
 	if e != nil {
 		return e
 	}
 	if busy {
 		return fileConflict("存档管理操作尚未结束，请先核对原操作")
+	}
+	if occupied, e := s.instanceTemplateWriteBusy(ctx, ref.ID); e != nil {
+		return e
+	} else if occupied {
+		return fileConflict("实例正按模板更新、重装或克隆；请等待原操作结束后再修改文件")
 	}
 	return nil
 }

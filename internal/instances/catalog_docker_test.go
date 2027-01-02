@@ -15,11 +15,12 @@ func TestCatalogDockerUsesResolvedWorkDirForCreateEditAndDetail(t *testing.T) {
 	const cmd = `/bin/sh -c 'cd /data && exec java -jar "my server.jar" nogui'`
 	w.c.Modes = []string{"docker"}
 	w.c.ByMode = map[string]instancewire.ModeCaps{"docker": {WorkingDir: true}}
-	w.c.Images = []string{"eclipse-temurin:25-jre"}
+	w.c.Images = []string{"docker.io/library/eclipse-temurin:25-jre", "docker.io/library/ubuntu:22.04"}
 	w.c.DirectoryBinding, w.c.DirectoryGeneration = true, "root-1"
 	in.Mode, in.WorkDir = "docker", "/game"
 	in.DirectoryView, in.DirectoryGeneration = "file", "old-root"
-	in.Config = map[string]any{"mode": "docker", "image": w.c.Images[0], "startCommand": cmd, "workingDir": "/data", "mounts": []any{
+	wantImage := "eclipse-temurin:25-jre"
+	in.Config = map[string]any{"mode": "docker", "image": wantImage, "startCommand": cmd, "workingDir": "/data", "mounts": []any{
 		map[string]any{"useWorkDir": true, "target": "/data"},
 		map[string]any{"source": "/game", "target": "/other", "readOnly": true},
 	}}
@@ -41,7 +42,7 @@ func TestCatalogDockerUsesResolvedWorkDirForCreateEditAndDetail(t *testing.T) {
 		case "instance.save":
 			saves++
 			cfg := input["config"].(map[string]any)
-			if !reflect.DeepEqual(cfg["mounts"], wantMounts) || !reflect.DeepEqual(cfg["args"], wantArgs) || cfg["workingDir"] != "/data" || cfg["startCommand"] != nil || cfg["program"] != nil {
+			if !reflect.DeepEqual(cfg["mounts"], wantMounts) || !reflect.DeepEqual(cfg["args"], wantArgs) || cfg["workingDir"] != "/data" || cfg["startCommand"] != nil || cfg["program"] != nil || cfg["image"] != wantImage {
 				t.Fatal("下发 Docker 的参数或路径错误", cfg)
 			}
 			reply := catalogReply(w.saveID, saves, input)
@@ -65,14 +66,22 @@ func TestCatalogDockerUsesResolvedWorkDirForCreateEditAndDetail(t *testing.T) {
 		t.Fatal(view, err)
 	}
 	// 编辑可直接提交回显的宿主绝对路径，无须重新选择授权视图。
+	wantImage = "ubuntu:22.04"
+	view.Config["image"] = wantImage
 	edit, err := s.Edit(t.Context(), actor, view.ID, EditInput{Version: view.Version, Name: view.Name, WorkDir: view.WorkDir, Config: view.Config})
 	if err != nil || edit.Status != opCompleted || saves != 2 || resolves != 4 {
 		t.Fatal(edit, err, saves, resolves)
 	}
-	// 编辑已有实例时也可以重新从授权视图选目录，不能把旧错误来源带回节点。
+	// 列表不再有原镜像，也能原样保留，并从授权视图选目录。
+	w.c.Images = []string{"docker.io/library/ubuntu:latest"}
+	in.Config["image"] = wantImage
 	edit, err = s.Edit(t.Context(), actor, view.ID, EditInput{Version: view.Version + 1, Name: view.Name, WorkDir: in.WorkDir, DirectoryView: "file", DirectoryGeneration: "root-1", Config: in.Config})
 	if err != nil || edit.Status != opCompleted || saves != 3 || resolves != 6 {
 		t.Fatal(edit, err, saves, resolves)
+	}
+	in.Config["image"] = "ghcr.io/library/ubuntu:latest"
+	if _, err := s.Edit(t.Context(), actor, view.ID, EditInput{Version: view.Version + 2, Name: view.Name, WorkDir: view.WorkDir, Config: in.Config}); !errors.Is(err, ErrInvalid) || saves != 3 {
+		t.Fatal("其他仓库的同名镜像不能代替本机镜像", err, saves)
 	}
 }
 

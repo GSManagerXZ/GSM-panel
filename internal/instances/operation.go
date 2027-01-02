@@ -25,6 +25,8 @@ const (
 type OperationView struct {
 	ID                  string              `json:"id"`
 	InstanceID          string              `json:"instanceId"`
+	TemplateID          string              `json:"templateId,omitempty"`
+	TemplatePreview     *TemplatePreview    `json:"templatePreview,omitempty"`
 	GamePresetID        string              `json:"gamePresetId,omitempty"`
 	Action              string              `json:"action"`
 	Status              string              `json:"status"`
@@ -73,8 +75,9 @@ type operationRecord struct {
 	ResultRunID, ResultRunMode                                    string
 	StopMode                                                      string
 	Bindings                                                      map[int]map[string]any
-	DeletionReviewAudit                                           map[int]uint8 `json:",omitempty"`
-	CleanupRetryAt                                                *time.Time    `json:",omitempty"`
+	DeletionReviewAudit                                           map[int]uint8       `json:",omitempty"`
+	CleanupRetryAt                                                *time.Time          `json:",omitempty"`
+	LogPurgeDeferrals                                             []OperationStepView `json:",omitempty"`
 	// 不能证明已派发的步骤可安全继续时，持久保留原清单与关联。
 	Frozen bool
 	// DeleteBatchID 关联批量删除批次；PowerBatchID 关联批量电源批次。
@@ -84,7 +87,11 @@ type operationRecord struct {
 	// ClonedVersion 是发布新实例时的面板版本；事件同步前据此复核并发修改。
 	ClonedVersion int64 `json:",omitempty"`
 	// ClonePlan 持久保存克隆的派发意图与目标参数；崩溃后只按原编号查证，不重发。
-	ClonePlan *clonePlan `json:",omitempty"`
+	ClonePlan            *clonePlan         `json:",omitempty"`
+	TemplatePlan         *templateOperation `json:",omitempty"`
+	TemplateRequest      *templateRequest   `json:",omitempty"`
+	TemplatePreviewScope *[32]byte          `json:",omitempty"`
+	TemplatePreviewUsed  bool               `json:",omitempty"`
 	// CancelRequested 表示已向节点发出协作取消请求，等待原任务回执。
 	CancelRequested bool `json:",omitempty"`
 }
@@ -110,7 +117,17 @@ func (s *Service) writeOperation(ctx context.Context, op *operationRecord, inser
 	if err != nil {
 		return err
 	}
-	if err := s.db.WriteInstanceOperation(ctx, op.ID, op.storageNode(), op.InstanceID, op.Status, b, insert); err != nil {
+	instance := op.InstanceID
+	if op.TemplateRequest != nil {
+		// 等待预检不占用实例；预检和占用事务按实际目标再核对。
+		instance = ""
+	}
+	if insert && op.TemplateRequest != nil {
+		err = templateServiceError(s.db.QueueInstanceTemplateOperation(ctx, op.ID, op.NodeID, op.TemplateRequest.Registration, b))
+	} else {
+		err = s.db.WriteInstanceOperation(ctx, op.ID, op.storageNode(), instance, op.Status, b, insert)
+	}
+	if err != nil {
 		return err
 	}
 	if op.ScheduleRunID == "" {
@@ -196,11 +213,13 @@ func (s *Service) Operation(ctx context.Context, a Actor, opID string) (Operatio
 	if err := a.check(false); err != nil {
 		return OperationView{}, err
 	}
-	// 原号查证与正在规划的克隆共用请求锁（Clone 持有 cloneReqLock(请求号) 直到受理入库）：
-	// 规划尚未入库时提前 GET 不再在锁外得到 404，跨标签同步不会把共享待查记录误清空。
-	// 请求锁键空间与实例锁表彻底隔离，opID 是任何字符串都不会与实例锁自锁。
-	defer s.cloneReqLock(opID)()
 	op, err := s.readOperation(ctx, opID)
+	if errors.Is(err, ErrNotFound) {
+		// 兼容尚未入库的普通克隆；已入库的任务查询不等待后台预检持有的锁。
+		unlock := s.cloneReqLock(opID)
+		op, err = s.readOperation(ctx, opID)
+		unlock()
+	}
 	if err != nil {
 		return OperationView{}, err
 	}
@@ -219,6 +238,9 @@ func (op operationRecord) view(a Actor) OperationView {
 	v := op.OperationView
 	v.Status = op.visibleStatus()
 	v.ClonedInstanceID = op.ClonedInstanceID
+	if op.ActorID != a.User.ID || op.SessionID != a.SessionID || a.User.Role != "admin" || op.TemplatePreviewUsed {
+		v.TemplatePreview = nil
+	}
 	if a.User.Role == "admin" {
 		i := op.editRecoveryStep()
 		v.CanReconcileEdit = op.Provider == instancewire.Native && i >= 0 && op.Steps[i].Status == opReview

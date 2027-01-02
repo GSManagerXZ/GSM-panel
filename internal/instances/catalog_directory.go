@@ -370,6 +370,12 @@ func resolveCatalogDirectory(ctx context.Context, wire Gateway, actor Actor, nod
 }
 
 func (s *Service) catalogDirectoryGuards(ctx context.Context, r Record, os string, refs []Directory) error {
+	if err := s.rejectTemplateDirectories(ctx, r.NodeID, os, refs); err != nil {
+		return err
+	}
+	if err := s.rejectPendingTemplateInstanceDirectories(ctx, r.NodeID, os, refs, r.ID); err != nil {
+		return err
+	}
 	if len(refs) != 0 {
 		ops, err := s.operations(ctx, "", true)
 		if err != nil {

@@ -368,6 +368,12 @@ func (s *Service) planCloneDefinition(ctx context.Context, a Actor, r Record, in
 		ReplanPorts:           explicit || r.Ports != nil && (len(savedPorts(r).Assignments) > 0 || savedPorts(r).Template != nil),
 		ExplicitConfig:        explicit,
 	}
+	if err := s.rejectTemplateDirectories(ctx, targetID, targetCaps.OS, []Directory{{Path: targetHost}}); err != nil {
+		return operationRecord{}, err
+	}
+	if err := s.rejectPendingTemplateInstanceDirectories(ctx, targetID, targetCaps.OS, []Directory{{Path: targetHost}}, ""); err != nil {
+		return operationRecord{}, err
+	}
 	if !plan.ExcludeMinecraftSaves && preset != r.GamePresetID {
 		return operationRecord{}, catalogInvalid("复制 Minecraft 世界库须保留源实例游戏预设；也可以选择排除世界库")
 	}
@@ -421,7 +427,7 @@ func (s *Service) planCloneDefinition(ctx context.Context, a Actor, r Record, in
 		if err := s.catalogDirectoryGuards(ctx, Record{NodeID: targetID}, targetCaps.OS, refs); err != nil {
 			return operationRecord{}, err
 		}
-	} else if plan.Config, err = cloneConfigTemplate(r, p.Config); err != nil {
+	} else if plan.Config, err = cloneConfigTemplate(r, p.Config, true); err != nil {
 		return operationRecord{}, err
 	}
 	if in.StopInput != nil {
@@ -467,9 +473,9 @@ func (s *Service) planCloneDefinition(ctx context.Context, a Actor, r Record, in
 }
 
 // cloneConfigTemplate 把源完整配置改写为「端口待重排」的模板：
-// 原生/PTY 换回变量形式的启动命令，Docker 把端口池宿主端口改回自动分配；
+// 原生/PTY 换回变量形式的启动命令，Docker 恢复自动映射，普通克隆可重排已领用端口；
 // 源启动命令含 {gsm_port...} 变量时同样恢复模板并移除已展开的旧参数。
-func cloneConfigTemplate(r Record, config map[string]any) (map[string]any, error) {
+func cloneConfigTemplate(r Record, config map[string]any, reassignClaimedDockerPorts bool) (map[string]any, error) {
 	saved := savedPorts(r)
 	if r.Ports == nil || len(saved.Assignments) == 0 && saved.Template == nil {
 		return maps.Clone(config), nil
@@ -493,7 +499,14 @@ func cloneConfigTemplate(r Record, config map[string]any) (map[string]any, error
 				return nil, catalogInvalid("源实例的 Docker 端口配置无法核实，不能克隆")
 			}
 			m = maps.Clone(m)
-			if n := portNumberAny(m["hostPort"]); n != 0 && slices.ContainsFunc(saved.Assignments, func(a ports.Assignment) bool { return a.Port == n }) {
+			auto := false
+			if reassignClaimedDockerPorts {
+				n := portNumberAny(m["hostPort"])
+				auto = n != 0 && slices.ContainsFunc(saved.Assignments, func(a ports.Assignment) bool { return a.Port == n })
+			} else {
+				auto = slices.ContainsFunc(saved.Auto, func(binding ports.Mapping) bool { return ports.IsMapping(m, binding) })
+			}
+			if auto {
 				delete(m, "hostPort")
 				m["autoHostPort"] = true
 			}

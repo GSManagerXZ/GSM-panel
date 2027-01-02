@@ -39,6 +39,7 @@ import {
   IconSearch,
   IconServer,
   IconStop,
+  IconTemplate,
   IconUserAdd,
 } from '@douyinfe/semi-icons';
 import {
@@ -89,7 +90,9 @@ import {
 } from './listModel';
 import { InstanceModeCell } from './ModeVisual';
 import { InstancePlatformBadge } from './PlatformVisual';
-import { clampMenuPosition, rowMenuItems, type RowMenuAction } from './rowMenuModel';
+import { clampMenuPosition, rowMenuItems, withCloneTemplate, type RowMenuAction } from './rowMenuModel';
+import { useNodeMode } from '../../state/nodeMode/NodeModeProvider';
+import { CloneTemplateDialog } from '../instanceTemplates/CloneTemplateDialog';
 import { InstanceAskDialog } from './InstanceAskDialog';
 import { InstanceStatusSymbol } from './StatusSymbol';
 import { useInstanceListResources } from './useInstanceListResources';
@@ -179,6 +182,7 @@ function shouldIgnoreRowClick(event: MouseEvent): boolean {
 
 /** 行管理菜单的预估尺寸：用于把右键锚点收进视口，具体渲染交给 Semi 定位 */
 const ROW_MENU_ESTIMATED_SIZE = { width: 168, height: 208 };
+const ROW_MENU_TEMPLATE_SIZE = { width: 184, height: 288 };
 
 /** 关闭过渡期间保留最后一份目标，避免条件卸载直接跳过 Semi Modal 的退出动画 */
 function useRetainedTarget<T>(value: T | null): T | null {
@@ -199,6 +203,8 @@ function rowMenuIcon(action: RowMenuAction) {
       return <IconEdit />;
     case 'clone':
       return <IconCopy />;
+    case 'cloneToTemplate':
+      return <IconTemplate />;
     case 'assign':
       return <IconUserAdd />;
     case 'delete':
@@ -231,6 +237,7 @@ export function InstancesPage({
   const [assignTarget, setAssignTarget] = useState<InstanceDetail | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InstanceDetail | null>(null);
   const [cloneTarget, setCloneTarget] = useState<InstanceSummary | null>(null);
+  const [cloneTemplateTarget, setCloneTemplateTarget] = useState<InstanceSummary | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [resourceRefreshNonce, setResourceRefreshNonce] = useState(0);
   const [page, setPage] = useState(1);
@@ -278,6 +285,8 @@ export function InstancesPage({
     ? pageInstances.filter((instance) => selectedIds.includes(instance.id))
     : [];
   const isAdmin = role === 'admin';
+  const nodeMode = useNodeMode();
+  const templatesAvailable = isAdmin && !nodeMode.preview.active && nodeMode.view?.mode === 'multi';
   const resourceSnapshots = useInstanceListResources(
     pageInstances,
     view === 'list' && isCurrentData && resource.phase !== 'loading',
@@ -551,8 +560,8 @@ export function InstancesPage({
     const clamped = clampMenuPosition(
       event.clientX,
       event.clientY,
-      ROW_MENU_ESTIMATED_SIZE.width,
-      ROW_MENU_ESTIMATED_SIZE.height,
+      (templatesAvailable ? ROW_MENU_TEMPLATE_SIZE : ROW_MENU_ESTIMATED_SIZE).width,
+      (templatesAvailable ? ROW_MENU_TEMPLATE_SIZE : ROW_MENU_ESTIMATED_SIZE).height,
       window.innerWidth,
       window.innerHeight,
     );
@@ -574,6 +583,10 @@ export function InstancesPage({
     }
     if (action === 'clone') {
       setCloneTarget(record);
+      return;
+    }
+    if (action === 'cloneToTemplate') {
+      setCloneTemplateTarget(record);
       return;
     }
     if (rowActionLoading !== null) {
@@ -700,11 +713,12 @@ export function InstancesPage({
     onPick: (action: RowMenuAction) => void,
   ) => {
     const items = rowMenuItems(instance, isAdmin ? 'admin' : 'user');
-    const deletingItem = items.find((item) => item.action === 'delete');
+    const menuItems = withCloneTemplate(items, instance, templatesAvailable);
+    const deletingItem = menuItems.find((item) => item.action === 'delete');
     const deleteReason = deletingItem?.reason ?? '';
     return (
       <Dropdown.Menu>
-        {items
+        {menuItems
           .filter((item) => item.action !== 'delete')
           .map((item) => (
             <Dropdown.Item
@@ -1417,6 +1431,26 @@ export function InstancesPage({
               text: `已克隆出实例「${name}」，新实例保持停止；可在详情中配置分配与启动。`,
             });
             reloadResource();
+          }}
+        />
+      ) : null}
+
+      {isAdmin && cloneTemplateTarget !== null ? (
+        <CloneTemplateDialog
+          key={`clone-template-${cloneTemplateTarget.id}`}
+          visible
+          source={cloneTemplateTarget}
+          onCancel={() => setCloneTemplateTarget(null)}
+          onCompleted={(templateName) => {
+            setCloneTemplateTarget(null);
+            setNotice({ tone: 'success', text: `已创建模板「${templateName}」；源实例未改动。` });
+          }}
+          onAccepted={(templateName, operationId) => {
+            setCloneTemplateTarget(null);
+            setNotice({
+              tone: 'info',
+              text: `已受理克隆为模板「${templateName}」（原操作编号 ${operationId}）；后台正在核对并复制文件，任务中心会显示对应任务的结果与失败原因；终态前不能确认模板创建成功，源实例未改动。`,
+            });
           }}
         />
       ) : null}

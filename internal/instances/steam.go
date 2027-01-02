@@ -30,6 +30,7 @@ type SteamRequest struct {
 	StartCommand                                                                                          *string `json:",omitempty"`
 	NetworkMode                                                                                           *string `json:",omitempty"`
 	CatalogSHA256                                                                                         string  `json:",omitempty"`
+	Destination                                                                                           string  `json:"destination,omitempty"`
 }
 
 func validSteamBranch(name string) bool {
@@ -64,6 +65,8 @@ type SteamView struct {
 	Challenge        *SteamChallenge `json:"challenge,omitempty"`
 	Progress         *SteamProgress  `json:"progress,omitempty"`
 	NodeUnresponsive bool            `json:"nodeUnresponsive,omitempty"`
+	Destination      string          `json:"destination,omitempty"`
+	TemplateID       string          `json:"templateId,omitempty"`
 }
 
 type SteamProgress struct {
@@ -87,6 +90,7 @@ type steamOperation struct {
 	Minecraft                                                                              *minecraftOperation `json:",omitempty"`
 	ReceiptMissingSince                                                                    *time.Time          `json:",omitempty"`
 	SteamRegistration                                                                      string              `json:",omitempty"`
+	Template                                                                               *templateDeployment `json:",omitempty"`
 }
 
 func (op steamOperation) tracksNodeResponse() bool {
@@ -101,6 +105,12 @@ func (op steamOperation) tracksNodeResponse() bool {
 func (op steamOperation) view() SteamView {
 	v := op.SteamView
 	v.NodeUnresponsive = v.NodeUnresponsive && op.tracksNodeResponse()
+	if op.Action == "install" || isMinecraftInstall(op.Action) {
+		v.Destination, v.TemplateID = op.destination(), ""
+		if op.Template != nil {
+			v.TemplateID = op.Template.ID
+		}
+	}
 	return v
 }
 
@@ -193,6 +203,14 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	}
 	if v, err := replay(); !errors.Is(err, sql.ErrNoRows) {
 		return v, err
+	}
+	destination, derr := deploymentDestination(in.Destination)
+	if derr != nil {
+		return SteamView{}, derr
+	}
+	templateDest := destination == deployDestinationTemplate
+	if templateDest && in.Action != "install" {
+		return SteamView{}, catalogInvalid("仅首次部署可选择实例模板目的地")
 	}
 	if in.NetworkMode != nil && (in.Action != "install" || *in.NetworkMode != "host" && *in.NetworkMode != "bridge") {
 		return SteamView{}, catalogInvalid("仅首次 Docker 游戏部署可选择 Host 或桥接网络")
@@ -296,6 +314,10 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	}
 	payload := map[string]any{"environment": c.environment()}
 	row := store.SteamRow{ID: op.OperationID, OwnerID: a.User.ID, InstanceID: op.InstanceID, NodeID: op.NodeID, Revision: 1, Status: op.Phase, Registration: c.node.Registration}
+	if templateDest {
+		// 模板部署没有实例身份；任何调用方传入的实例编号都不能写进该回执。
+		row.InstanceID = ""
+	}
 	switch in.Action {
 	case "probe":
 		if !c.ProbeRequired || !c.native() {
@@ -314,29 +336,43 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		payload = map[string]any{"accountId": op.AccountID}
 	default:
 		defer s.lock("dirs:" + op.NodeID)()
-		if in.DirectoryView != "" || in.DirectoryGeneration != "" {
-			if in.DirectoryView != "file" || in.DirectoryGeneration == "" {
-				return SteamView{}, catalogInvalid("文件视图需要当前授权代次，请重新选择目录")
+		if templateDest {
+			if in.Directory != "" || in.DirectoryView != "" || in.DirectoryGeneration != "" {
+				return SteamView{}, catalogInvalid("模板部署直接使用模板目录，请省略实例目录参数")
 			}
-			if c.Platform == "linux" && catalogPathKey(c.Platform, in.Directory) == "/" {
-				return SteamView{}, catalogInvalid("不能直接使用文件授权根作为部署目录，请选择根下的独立子目录")
-			}
-			bound, e := s.catalogResolve(ctx, a, op.NodeID, c.caps, in.Directory, "file", in.DirectoryGeneration, false)
-			if status.Code(e) == codes.NotFound && c.Platform == "linux" && !maintenance {
-				// 首装由原 Steam 持久任务创建目录；这里只核实已有父目录，不提前产生文件副作用。
-				parent, child, ok := catalogSplit(c.Platform, in.Directory)
-				if !ok {
-					return SteamView{}, catalogInvalid("新部署目录须是已有目录下的单级子目录")
-				}
-				bound, e = s.catalogResolve(ctx, a, op.NodeID, c.caps, parent, "file", in.DirectoryGeneration, false)
-				if e == nil {
-					bound.Path = catalogJoin(c.Platform, bound.Path, child)
-				}
+			target, e := s.templateTargetPath(ctx, a, op.NodeID, in.RequestID, c.node.Registration)
+			if e == nil {
+				e = s.templateAcceptanceRegistration(ctx, op.NodeID, c.node.Registration)
 			}
 			if e != nil {
 				return SteamView{}, e
 			}
-			in.Directory = bound.Path
+			in.Directory = target
+		} else {
+			if in.DirectoryView != "" || in.DirectoryGeneration != "" {
+				if in.DirectoryView != "file" || in.DirectoryGeneration == "" {
+					return SteamView{}, catalogInvalid("文件视图需要当前授权代次，请重新选择目录")
+				}
+				if c.Platform == "linux" && catalogPathKey(c.Platform, in.Directory) == "/" {
+					return SteamView{}, catalogInvalid("不能直接使用文件授权根作为部署目录，请选择根下的独立子目录")
+				}
+				bound, e := s.catalogResolve(ctx, a, op.NodeID, c.caps, in.Directory, "file", in.DirectoryGeneration, false)
+				if status.Code(e) == codes.NotFound && c.Platform == "linux" && !maintenance {
+					// 首装由原 Steam 持久任务创建目录；这里只核实已有父目录，不提前产生文件副作用。
+					parent, child, ok := catalogSplit(c.Platform, in.Directory)
+					if !ok {
+						return SteamView{}, catalogInvalid("新部署目录须是已有目录下的单级子目录")
+					}
+					bound, e = s.catalogResolve(ctx, a, op.NodeID, c.caps, parent, "file", in.DirectoryGeneration, false)
+					if e == nil {
+						bound.Path = catalogJoin(c.Platform, bound.Path, child)
+					}
+				}
+				if e != nil {
+					return SteamView{}, e
+				}
+				in.Directory = bound.Path
+			}
 		}
 		if !catalogAbsolute(c.Platform, in.Directory) || strings.IndexFunc(in.Directory, unicode.IsControl) >= 0 {
 			return SteamView{}, catalogInvalid("请确认目标节点的绝对部署目录")
@@ -344,6 +380,14 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 		row.DirectoryKey = catalogPathKey(c.Platform, in.Directory)
 		if row.DirectoryKey == "/" || c.Platform == "windows" && strings.HasSuffix(row.DirectoryKey, ":") {
 			return SteamView{}, catalogInvalid("不可将卷根目录用作游戏目录")
+		}
+		if !templateDest {
+			if err := s.rejectTemplateDirectories(ctx, op.NodeID, c.Platform, []Directory{{Path: in.Directory}}); err != nil {
+				return SteamView{}, err
+			}
+		}
+		if err := s.rejectPendingTemplateInstanceDirectories(ctx, op.NodeID, c.Platform, []Directory{{Path: in.Directory}}, ""); err != nil {
+			return SteamView{}, err
 		}
 		var g market.Game
 		var p market.Preset
@@ -410,7 +454,13 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			} else {
 				p = steamDefaultLaunchPreset(p, c.Platform)
 			}
-			if op.Name == "" || len(op.Name) > 512 || strings.IndexFunc(op.Name, unicode.IsControl) >= 0 {
+			if templateDest {
+				name, _, e := templateLabels(op.Name, "")
+				if e != nil {
+					return SteamView{}, e
+				}
+				op.Name = name
+			} else if op.Name == "" || len(op.Name) > 512 || strings.IndexFunc(op.Name, unicode.IsControl) >= 0 {
 				return SteamView{}, catalogInvalid("请填写有效的实例名称，不超过 512 字节")
 			}
 			if in.LoginMode != "" && in.LoginMode != "anonymous" && in.LoginMode != "account" || (in.LoginMode == "account") != (op.AccountID != "") {
@@ -438,9 +488,11 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			} else if in.NetworkMode != nil {
 				return SteamView{}, catalogInvalid("原生游戏实例不支持 Docker 网络选择；请移除网络选项后重试")
 			}
-			op.RemoteID = operationID()
-			row.InstanceID = op.RemoteID
-			op.Ports = g.Ports
+			if !templateDest {
+				op.RemoteID = operationID()
+				row.InstanceID = op.RemoteID
+				op.Ports = g.Ports
+			}
 			op.Config = steamConfig(c, g, p, op.Directory, network)
 			if p.ProcessType != "docker" {
 				if err := instancewire.ValidateConfig(p.ProcessType, op.Config, c.caps); err != nil {
@@ -499,8 +551,24 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 				return SteamView{}, catalogInvalid("部署目录与其他实例目录或挂载重叠，请先核实独占目录")
 			}
 		}
+		if templateDest {
+			d, e := s.templateTarget(ctx, a, op.NodeID, in.RequestID, c.node.Registration)
+			if e == nil {
+				e = s.templateAcceptanceRegistration(ctx, op.NodeID, c.node.Registration)
+			}
+			if e != nil {
+				return SteamView{}, e
+			}
+			if !catalogSamePath(c.Platform, d.Path, in.Directory) || d.Binding == nil {
+				return SteamView{}, fmt.Errorf("模板目录回执与已核对的目标路径不一致；原请求 %s 的目录已保留，未受理", in.RequestID)
+			}
+			op.Template = &templateDeployment{ID: in.RequestID, Name: op.Name, Directory: d}
+		}
 	}
 	if err := a.check(true); err != nil {
+		if op.Template != nil {
+			return SteamView{}, templateRetainedError(err, in.RequestID, op.Template.Directory.Path)
+		}
 		return SteamView{}, err
 	}
 	row.Data, err = json.Marshal(op)
@@ -511,7 +579,14 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	if c.Platform == "windows" {
 		legacyTool = &c.node.SteamCMDDirectory
 	}
-	if err = s.db.InsertSteamOperation(ctx, row, legacyTool, defaultPanelMode); err != nil {
+	insertPanelMode := defaultPanelMode
+	if templateDest {
+		insertPanelMode = store.MultiNode
+	}
+	if err = s.db.InsertSteamOperation(ctx, row, legacyTool, insertPanelMode); err != nil {
+		if templateDest && (errors.Is(err, store.ErrSteamNodeModeChanged) || errors.Is(err, store.ErrDeploymentNodeChanged)) {
+			return SteamView{}, templateRetainedError(fmt.Errorf("%w：%s", ErrConflict, templateModeError(err)), in.RequestID, op.Template.Directory.Path)
+		}
 		if errors.Is(err, store.ErrSteamNodeModeChanged) || errors.Is(err, store.ErrDeploymentNodeChanged) {
 			return SteamView{}, fmt.Errorf("%w：%s", ErrConflict, err)
 		}
@@ -519,7 +594,13 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 			if v, re := replay(); !errors.Is(re, sql.ErrNoRows) {
 				return v, re
 			}
+			if templateDest {
+				return SteamView{}, templateRetainedError(fmt.Errorf("%w：%s", ErrConflict, err), in.RequestID, op.Template.Directory.Path)
+			}
 			return SteamView{}, fmt.Errorf("%w：%s", ErrConflict, err)
+		}
+		if templateDest {
+			return SteamView{}, templateRetainedError(err, in.RequestID, op.Template.Directory.Path)
 		}
 		return SteamView{}, err
 	}
@@ -532,6 +613,9 @@ func (s *Service) StartSteam(ctx context.Context, a Actor, in SteamRequest) (Ste
 	}
 	if e := a.check(true); e != nil {
 		op.Phase, op.Error = "failed", "会话已失效，未派发节点任务"
+		if op.Template != nil {
+			op.Error += "；模板目录已保留，可按原请求核对"
+		}
 	} else {
 		task, e := wire.SubmitSteam(persist, op.NodeID, spec.submit, op.OperationID, payload)
 		switch {

@@ -35,6 +35,7 @@ import {
 import { ENVIRONMENT_KEEP, withEnvironmentBinding } from './environmentBinding.ts';
 import { beijingWallClockToIso, formatChinaTime } from '../../lib/format.ts';
 import { parseStorageQuotaMb, storageQuotaModeSupported } from './storageQuota.ts';
+import { cpuLimitError, memoryLimitError, taskLimitError } from './limitsModel.ts';
 
 export type Tone = 'green' | 'amber' | 'grey' | 'blue' | 'red';
 
@@ -1015,7 +1016,7 @@ export function validateCpuCoresText(text: string, supported: boolean): string |
   return parsed.ok ? undefined : parsed.error;
 }
 
-function memoryMiBText(bytes: string | undefined): string {
+export function memoryMiBText(bytes: string | undefined): string {
   if (bytes === undefined || bytes.trim() === '') {
     return '';
   }
@@ -1514,7 +1515,7 @@ export function validateConfigDraft(
       errors.workingDir = '容器内工作目录必须是绝对 Unix 路径，留空表示保留镜像默认';
     }
     if (features.limits) {
-      const limitErrors = validateLimits(config);
+      const limitErrors = validateLimits(config, mode);
       Object.assign(errors, limitErrors);
     }
     // host 不允许端口映射：只阻止提交，端口行原样保留由用户处置
@@ -1530,7 +1531,7 @@ export function validateConfigDraft(
     errors.startCommand = '启动命令不能包含空字符';
   }
   if (mode === 'native' && features.limits) {
-    Object.assign(errors, validateLimits(config));
+    Object.assign(errors, validateLimits(config, mode));
   }
   if (workDir.trim() === '') {
     errors.workDir = '请先在「工作目录」步骤填写目录';
@@ -1554,19 +1555,20 @@ export function validateEditConfig(
   ));
 }
 
-function validateLimits(config: ConfigDraft): FieldErrors {
+/** 草稿里的 CPU 仍是毫核整数文本；Docker 与原生/PTY 的范围和错误文案由共享规则决定。 */
+function validateLimits(config: ConfigDraft, mode: InstanceMode): FieldErrors {
   const errors: FieldErrors = {};
-  if (config.cpuMillicores.trim() !== '' && parsePositive(config.cpuMillicores) === undefined) {
-    errors.cpuMillicores = 'CPU 限额必须是大于 0 的整数毫核（1000 毫核 = 1 核）';
+  const cpuError = cpuLimitError(mode, config.cpuMillicores);
+  if (cpuError !== undefined) {
+    errors.cpuMillicores = cpuError;
   }
-  if (
-    config.memoryMiB.trim() !== '' &&
-    parsePositive(config.memoryMiB, 1_048_576) === undefined
-  ) {
-    errors.memoryMiB = '内存限额必须是 1–1048576 之间的整数 MiB（上限 1 TiB）';
+  const memoryError = memoryLimitError(mode, config.memoryMiB);
+  if (memoryError !== undefined) {
+    errors.memoryMiB = memoryError;
   }
-  if (config.taskLimit.trim() !== '' && parsePositive(config.taskLimit) === undefined) {
-    errors.taskLimit = '任务数限额必须是大于 0 的整数';
+  const taskError = taskLimitError(config.taskLimit);
+  if (taskError !== undefined) {
+    errors.taskLimit = taskError;
   }
   return errors;
 }
@@ -1930,12 +1932,15 @@ export function draftWithGamePreset(draft: WizardDraft, gamePresetId: string): W
 /** 切换运行方式：清掉不适用且容易误提交的值，保留可复用字段 */
 export function draftWithMode(draft: WizardDraft, mode: InstanceMode): WizardDraft {
   const switching = mode !== draft.mode;
+  // Docker 表单按「核」、原生/PTY 按「毫核」展示；切换单位族时清空 CPU 限额，避免旧数字被当成另一种单位的数值。
+  const unitFamilyChanged = (mode === 'docker') !== (draft.mode === 'docker');
   return {
     ...draft,
     mode,
     config: {
       ...draft.config,
       ...(switching ? { stopInput: '' } : {}),
+      ...(unitFamilyChanged ? { cpuMillicores: '' } : {}),
       // Docker 不展示也不提交宿主 JDK 绑定，切过去时丢弃该草稿
       ...(mode === 'docker' ? { environmentId: '' } : {}),
     },

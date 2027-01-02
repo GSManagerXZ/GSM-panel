@@ -223,14 +223,14 @@ export function useFileUploads(host: UploadHost) {
           throw new UploadStepError('节点票据缺少编号或已过期，请重新发起上传。', true);
         }
         try {
-          const target = resolveTransferUrl(ticket.url, { instanceId: params.instanceId, transferId: ticket.id });
+          const target = resolveTransferUrl(ticket.url, h.transferBinding(ticket.id));
           return { id: ticket.id, url: target.url, expiresAt: ticket.expiresAt, route: target.mode };
         } catch (reason) {
           throw new UploadStepError(messageOf(reason), true);
         }
       },
       putFile: async (ticket, file) => {
-        const target = resolveTransferUrl(ticket.url, { instanceId: params.instanceId, transferId: ticket.id });
+        const target = resolveTransferUrl(ticket.url, h.transferBinding(ticket.id));
         // 保留原始 fetch、一次 PUT 与既有凭据/重定向约束；窗口关闭不中止已开始的发送
         const response = await trackRequestProgress(() => fetch(ticket.url, { ...transferUploadInit(target), body: file }));
         if (!response.ok) {

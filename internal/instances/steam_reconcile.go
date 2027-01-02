@@ -379,7 +379,15 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 	}
 	if !bytes.Equal(b, row.Data) {
 		row.Data, row.Status = b, op.Phase
-		if op.Phase == "succeeded" && row.InstanceID != "" {
+		if op.Phase == "succeeded" && op.Template != nil {
+			tpl, err := s.templateDeploymentRow(&op)
+			if err != nil {
+				return err
+			}
+			if err := s.db.FinishTemplateDeployment(persist, *row, tpl); err != nil {
+				return err
+			}
+		} else if op.Phase == "succeeded" && row.InstanceID != "" {
 			var creation []byte
 			var port *store.DeployPortResult
 			if op.Action == "install" || isMinecraftInstall(op.Action) {
@@ -425,14 +433,18 @@ func (s *Service) writeSteam(ctx context.Context, row *store.SteamRow, op steamO
 		row.Revision++
 		if steamDone(op.Phase) {
 			spec := steamActions[op.Action]
+			code, label, target := spec.code, spec.label, strings.Join([]string{op.NodeID, row.InstanceID, op.MarketID, op.AccountID, op.OperationID}, "/")
+			if op.Template != nil {
+				// 模板部署没有实例身份；审计以原操作、节点和模板对象核对结果。
+				code, label, target = "deployAsInstanceTemplate", "部署为实例模板", strings.Join([]string{op.NodeID, op.Template.ID, op.OperationID}, "/")
+			}
 			outcome := "failure"
 			if op.Phase == "succeeded" {
 				outcome = "success"
 			} else if op.Phase == "cancelled" {
 				outcome = "cancelled"
 			}
-			target := strings.Join([]string{op.NodeID, row.InstanceID, op.MarketID, op.AccountID, op.OperationID}, "/")
-			s.record(persist, Actor{User: op.User, IP: op.IP, ViaMCP: op.Minecraft != nil && op.Minecraft.ViaMCP}, spec.code, spec.label+"："+strings.TrimSpace(op.NodeName+" "+op.GameName+" "+op.Name), target, outcome)
+			s.record(persist, Actor{User: op.User, IP: op.IP, ViaMCP: op.Minecraft != nil && op.Minecraft.ViaMCP}, code, label+"："+strings.TrimSpace(op.NodeName+" "+op.GameName+" "+op.Name), target, outcome)
 			s.changed()
 		}
 	}
@@ -445,7 +457,11 @@ func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamO
 		return
 	}
 	spec := steamActions[op.Action]
-	title := []rune(strings.TrimSpace(spec.label + "：" + op.NodeName + " " + op.Name))
+	label := spec.label
+	if op.Template != nil {
+		label = "部署为实例模板"
+	}
+	title := []rune(strings.TrimSpace(label + "：" + op.NodeName + " " + op.Name))
 	key, kind := "steam:"+row.ID, "steam."+strings.ToLower(op.Action)
 	if isMinecraftInstall(op.Action) {
 		key, kind = "minecraft:"+row.ID, "minecraft.install"
@@ -456,6 +472,9 @@ func (s *Service) mirrorSteam(ctx context.Context, row store.SteamRow, op steamO
 		update.Status, update.Message = "queued", "已受理，等待节点调度"
 	case "savingInstance":
 		update.Message = "下载已确认，正在保存实例"
+		if op.Template != nil {
+			update.Message = "下载已确认，正在登记实例模板"
+		}
 		if op.Error != "" {
 			update.Message = op.Error
 		}

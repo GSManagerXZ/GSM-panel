@@ -33,6 +33,7 @@ import { messageOf } from '../../lib/format';
 import { DirectoryPicker } from '../instances/DirectoryPicker';
 import { InstanceConfigFields } from '../instances/InstanceConfigFields';
 import { PortPreview } from '../instances/PortPreview';
+import { DeploymentDestinationChoice } from './DeploymentDestinationChoice';
 import { MinecraftCoreIcon } from './MinecraftCoreIcons';
 import mcStyles from './minecraftTheme.module.css';
 import { featuresForMode } from '../instances/model';
@@ -351,7 +352,8 @@ export function MinecraftServerStep({
   ].join(' · ');
   const buildIssue = validateMinecraftBuild(core, draft.build);
   const directoryIssue = validateMinecraftDirectory(draft.directory, draft.directoryView, platform);
-  const generationStale = deploymentGenerationStale(
+  const templateDestination = draft.destination === 'template';
+  const generationStale = !templateDestination && deploymentGenerationStale(
     draft.directoryView,
     draft.directoryGeneration,
     options,
@@ -567,6 +569,13 @@ export function MinecraftServerStep({
       ? undefined
       : minecraftSubmitNotice(acceptedOperation, draft.instanceName);
   const acceptedPhase = (acceptedOperation?.phase ?? '').trim();
+  const acceptedIsTemplate = acceptedOperation?.destination === 'template';
+  const acceptedSucceeded =
+    acceptedOperation !== undefined &&
+    acceptedPhase === 'succeeded' &&
+    (acceptedIsTemplate
+      ? (acceptedOperation.templateId ?? '').trim() !== ''
+      : (acceptedOperation.instanceId ?? '').trim() !== '');
   const acceptedFooterHint =
     acceptedOperation === undefined
       ? ''
@@ -577,7 +586,11 @@ export function MinecraftServerStep({
           : acceptedPhase === 'cancelled'
             ? '部署已取消：原操作编号已保留，不再重复提交'
             : acceptedPhase === 'succeeded'
-              ? '已完成：实例保持停止，可在下方打开实例'
+              ? acceptedSucceeded
+                ? acceptedIsTemplate
+                  ? '已完成：仅创建模板，可在模板页打开'
+                  : '已完成：实例保持停止，可在下方打开实例'
+                : acceptedIsTemplate ? '回执缺少模板编号：不能视为模板创建完成' : '回执缺少实例编号：不能视为部署完成，请按原操作编号核对'
               : '已受理：按原操作编号继续查询，本表单不再重复提交';
   const acceptedButtonLabel =
     acceptedOperation === undefined
@@ -589,7 +602,7 @@ export function MinecraftServerStep({
           : acceptedPhase === 'cancelled'
             ? '已取消'
             : acceptedPhase === 'succeeded'
-              ? '已完成'
+              ? acceptedSucceeded ? '已完成' : '回执待核对'
               : '已受理';
 
   const canSubmit =
@@ -658,6 +671,14 @@ export function MinecraftServerStep({
           <dd>{minecraftSourceText(sourceCatalog?.source)}</dd>
         </div>
       </dl>
+
+      <div className={styles.field} style={{ marginBottom: 16 }}>
+        <DeploymentDestinationChoice
+          value={draft.destination === 'template' ? 'template' : 'instance'}
+          disabled={submitting}
+          onChange={(destination) => patch({ destination })}
+        />
+      </div>
 
       {typesLoading ? <InlineNotice type="info" description="正在读取部署类型；读取完成前不能提交。" /> : null}
 
@@ -964,7 +985,7 @@ export function MinecraftServerStep({
         <div className={styles.mcIdentityGrid}>
           <div className={styles.field}>
             <label className={styles.fieldLabel} htmlFor="mc-name">
-              实例名称
+                    {templateDestination ? '模板名称' : '实例名称'}
             </label>
             <Input
               id="mc-name"
@@ -1039,7 +1060,7 @@ export function MinecraftServerStep({
           </div>
         </div>
 
-        <div className={styles.field}>
+        <div className={styles.field} hidden={templateDestination}>
           <div className={styles.mcFieldHeader}>
             <label className={styles.fieldLabel} htmlFor="mc-directory">
               {draft.directoryView === 'file'

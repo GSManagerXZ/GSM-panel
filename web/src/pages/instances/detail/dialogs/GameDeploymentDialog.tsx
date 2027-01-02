@@ -66,7 +66,8 @@ const ACTIONS: SteamMaintenanceAction[] = ['update', 'validate', 'reinstall'];
 
 /**
  * 实例的 Steam 更新 / 校验 / 重装入库。
- * 要求实例带市场游戏 ID 且确实已停止；重装必须显式勾选确认后才能提交。
+ * 要求实例绑定可直接维护的 Steam 部署（不是仅有展示用的市场标识）且确实已停止；
+ * 重装必须显式勾选确认后才能提交。
  * 同一 requestId 只对应同一输入，输入变化才换新请求号；回执不明时保留请求号供人工核对，
  * 重发需手动操作、不把 202 当成完成。
  */
@@ -116,6 +117,7 @@ export function GameDeploymentDialog({
     status: instance.status,
     state: instance.state,
     marketGameId: instance.marketGameId,
+    steamMaintenanceAvailable: instance.steamMaintenanceAvailable,
   });
   const meta = maintenanceActionMeta(action);
   const phaseMeta = operationPhaseMeta(operation?.phase);

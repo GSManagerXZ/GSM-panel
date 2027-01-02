@@ -38,13 +38,13 @@ func (e AssistantInteractionKind) Valid() bool {
 
 // Defines values for AssistantPanelLinkKind.
 const (
-	Instance AssistantPanelLinkKind = "instance"
+	AssistantPanelLinkKindInstance AssistantPanelLinkKind = "instance"
 )
 
 // Valid indicates whether the value is a known member of the AssistantPanelLinkKind enum.
 func (e AssistantPanelLinkKind) Valid() bool {
 	switch e {
-	case Instance:
+	case AssistantPanelLinkKindInstance:
 		return true
 	default:
 		return false
@@ -1911,6 +1911,24 @@ func (e MinecraftBedrockCatalogSource) Valid() bool {
 	}
 }
 
+// Defines values for MinecraftBedrockDeploymentInputDestination.
+const (
+	MinecraftBedrockDeploymentInputDestinationInstance MinecraftBedrockDeploymentInputDestination = "instance"
+	MinecraftBedrockDeploymentInputDestinationTemplate MinecraftBedrockDeploymentInputDestination = "template"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftBedrockDeploymentInputDestination enum.
+func (e MinecraftBedrockDeploymentInputDestination) Valid() bool {
+	switch e {
+	case MinecraftBedrockDeploymentInputDestinationInstance:
+		return true
+	case MinecraftBedrockDeploymentInputDestinationTemplate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MinecraftBedrockDeploymentInputDirectoryView.
 const (
 	MinecraftBedrockDeploymentInputDirectoryViewFile MinecraftBedrockDeploymentInputDirectoryView = "file"
@@ -2109,6 +2127,24 @@ func (e MinecraftCore) Valid() bool {
 	}
 }
 
+// Defines values for MinecraftDeploymentInputDestination.
+const (
+	MinecraftDeploymentInputDestinationInstance MinecraftDeploymentInputDestination = "instance"
+	MinecraftDeploymentInputDestinationTemplate MinecraftDeploymentInputDestination = "template"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftDeploymentInputDestination enum.
+func (e MinecraftDeploymentInputDestination) Valid() bool {
+	switch e {
+	case MinecraftDeploymentInputDestinationInstance:
+		return true
+	case MinecraftDeploymentInputDestinationTemplate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MinecraftDeploymentInputDirectoryView.
 const (
 	MinecraftDeploymentInputDirectoryViewFile MinecraftDeploymentInputDirectoryView = "file"
@@ -2262,6 +2298,24 @@ func (e MinecraftModSource) Valid() bool {
 	case Curseforge:
 		return true
 	case Modrinth:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MinecraftOperationDestination.
+const (
+	MinecraftOperationDestinationInstance MinecraftOperationDestination = "instance"
+	MinecraftOperationDestinationTemplate MinecraftOperationDestination = "template"
+)
+
+// Valid indicates whether the value is a known member of the MinecraftOperationDestination enum.
+func (e MinecraftOperationDestination) Valid() bool {
+	switch e {
+	case MinecraftOperationDestinationInstance:
+		return true
+	case MinecraftOperationDestinationTemplate:
 		return true
 	default:
 		return false
@@ -2841,6 +2895,24 @@ func (e SteamDeploymentCatalogStatusSource) Valid() bool {
 	}
 }
 
+// Defines values for SteamDeploymentInputDestination.
+const (
+	SteamDeploymentInputDestinationInstance SteamDeploymentInputDestination = "instance"
+	SteamDeploymentInputDestinationTemplate SteamDeploymentInputDestination = "template"
+)
+
+// Valid indicates whether the value is a known member of the SteamDeploymentInputDestination enum.
+func (e SteamDeploymentInputDestination) Valid() bool {
+	switch e {
+	case SteamDeploymentInputDestinationInstance:
+		return true
+	case SteamDeploymentInputDestinationTemplate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SteamDeploymentInputLoginMode.
 const (
 	Account   SteamDeploymentInputLoginMode = "account"
@@ -2976,6 +3048,24 @@ func (e SteamOperationAction) Valid() bool {
 	case SteamOperationActionUpdate:
 		return true
 	case SteamOperationActionValidate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SteamOperationDestination.
+const (
+	SteamOperationDestinationInstance SteamOperationDestination = "instance"
+	SteamOperationDestinationTemplate SteamOperationDestination = "template"
+)
+
+// Valid indicates whether the value is a known member of the SteamOperationDestination enum.
+func (e SteamOperationDestination) Valid() bool {
+	switch e {
+	case SteamOperationDestinationInstance:
+		return true
+	case SteamOperationDestinationTemplate:
 		return true
 	default:
 		return false
@@ -3129,6 +3219,126 @@ func (e TaskStatus) Valid() bool {
 	case TaskStatusRunning:
 		return true
 	case TaskStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TemplateCreateInstanceInputDirectoryView.
+const (
+	TemplateCreateInstanceInputDirectoryViewFile TemplateCreateInstanceInputDirectoryView = "file"
+	TemplateCreateInstanceInputDirectoryViewHost TemplateCreateInstanceInputDirectoryView = "host"
+)
+
+// Valid indicates whether the value is a known member of the TemplateCreateInstanceInputDirectoryView enum.
+func (e TemplateCreateInstanceInputDirectoryView) Valid() bool {
+	switch e {
+	case TemplateCreateInstanceInputDirectoryViewFile:
+		return true
+	case TemplateCreateInstanceInputDirectoryViewHost:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TemplateMaintenanceMode.
+const (
+	TemplateMaintenanceModeReinstall TemplateMaintenanceMode = "reinstall"
+	TemplateMaintenanceModeUpdate    TemplateMaintenanceMode = "update"
+)
+
+// Valid indicates whether the value is a known member of the TemplateMaintenanceMode enum.
+func (e TemplateMaintenanceMode) Valid() bool {
+	switch e {
+	case TemplateMaintenanceModeReinstall:
+		return true
+	case TemplateMaintenanceModeUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TemplateMaintenancePreviewInputMode.
+const (
+	TemplateMaintenancePreviewInputModeUpdate TemplateMaintenancePreviewInputMode = "update"
+)
+
+// Valid indicates whether the value is a known member of the TemplateMaintenancePreviewInputMode enum.
+func (e TemplateMaintenancePreviewInputMode) Valid() bool {
+	switch e {
+	case TemplateMaintenancePreviewInputModeUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TemplateSourceKind.
+const (
+	TemplateSourceKindClone            TemplateSourceKind = "clone"
+	TemplateSourceKindEmpty            TemplateSourceKind = "empty"
+	TemplateSourceKindMinecraftBedrock TemplateSourceKind = "minecraftBedrock"
+	TemplateSourceKindMinecraftJava    TemplateSourceKind = "minecraftJava"
+	TemplateSourceKindSteam            TemplateSourceKind = "steam"
+)
+
+// Valid indicates whether the value is a known member of the TemplateSourceKind enum.
+func (e TemplateSourceKind) Valid() bool {
+	switch e {
+	case TemplateSourceKindClone:
+		return true
+	case TemplateSourceKindEmpty:
+		return true
+	case TemplateSourceKindMinecraftBedrock:
+		return true
+	case TemplateSourceKindMinecraftJava:
+		return true
+	case TemplateSourceKindSteam:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TemplateSpecMode.
+const (
+	TemplateSpecModeDocker TemplateSpecMode = "docker"
+	TemplateSpecModeNative TemplateSpecMode = "native"
+	TemplateSpecModePty    TemplateSpecMode = "pty"
+)
+
+// Valid indicates whether the value is a known member of the TemplateSpecMode enum.
+func (e TemplateSpecMode) Valid() bool {
+	switch e {
+	case TemplateSpecModeDocker:
+		return true
+	case TemplateSpecModeNative:
+		return true
+	case TemplateSpecModePty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TemplateViewStatus.
+const (
+	TemplateViewStatusDeleting    TemplateViewStatus = "deleting"
+	TemplateViewStatusNeedsReview TemplateViewStatus = "needsReview"
+	TemplateViewStatusReady       TemplateViewStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the TemplateViewStatus enum.
+func (e TemplateViewStatus) Valid() bool {
+	switch e {
+	case TemplateViewStatusDeleting:
+		return true
+	case TemplateViewStatusNeedsReview:
+		return true
+	case TemplateViewStatusReady:
 		return true
 	default:
 		return false
@@ -3846,8 +4056,13 @@ type CloneConnectivityInput struct {
 
 // CloneConnectivityView defines model for CloneConnectivityView.
 type CloneConnectivityView struct {
-	Reachable    bool   `json:"reachable"`
+	// Reachable 目标节点能否经已登记地址主动访问源节点并核实源身份。
+	Reachable bool `json:"reachable"`
+
+	// SourceNodeId 作为克隆源的已登记节点编号。
 	SourceNodeId string `json:"sourceNodeId"`
+
+	// TargetNodeId 发起克隆连通性检查的目标节点编号。
 	TargetNodeId string `json:"targetNodeId"`
 }
 
@@ -5558,7 +5773,7 @@ type InstanceOperation struct {
 	// Id 持久操作编号；用它核对而不是重新提交。
 	Id string `json:"id"`
 
-	// InstanceId 已关联的面板实例编号；创建尚未核实时可能为空。
+	// InstanceId 已关联的面板实例编号；创建尚未核实时可能为空。 模板操作可能为空，改看 templateId。
 	InstanceId string `json:"instanceId"`
 
 	// Message 面板核对后的操作结果或恢复提示。
@@ -5569,6 +5784,12 @@ type InstanceOperation struct {
 
 	// Steps 超级管理可见原操作逐项核对摘要；普通用户返回空数组。
 	Steps []InstanceOperationStep `json:"steps"`
+
+	// TemplateId 模板操作结果关联的实例模板编号；与 instanceId 分开核对。模板创建实例在 completed 且取得 instanceId 时才算成功；删除、维护等模板操作按 templateId 核对。
+	TemplateId *string `json:"templateId,omitempty"`
+
+	// TemplatePreview 更新影响预览完成后，仅原会话可读且未消费时返回。
+	TemplatePreview *TemplatePreview `json:"templatePreview,omitempty"`
 
 	// UpdatedAt 最近持久保存状态的时间。
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -5948,14 +6169,22 @@ type InstanceStorageView struct {
 	Locked bool `json:"locked"`
 
 	// QuotaMb 正整数 MB，1 MB = 1,000,000 B；null 表示不限额。创建省略表示不限，完整编辑省略保留。
-	QuotaMb    InstanceStorageQuotaMb        `json:"quotaMb"`
-	Reason     *string                       `json:"reason,omitempty"`
-	SampledAt  *time.Time                    `json:"sampledAt,omitempty"`
+	QuotaMb InstanceStorageQuotaMb `json:"quotaMb"`
+
+	// Reason 配额限制、扫描失败或候选清理对象暂不能核实的说明；没有特别说明时省略。
+	Reason *string `json:"reason,omitempty"`
+
+	// SampledAt 本次配额用量扫描的采样时刻；尚未采样时省略。
+	SampledAt *time.Time `json:"sampledAt,omitempty"`
+
+	// ScanStatus 配额用量扫描状态：pending 待扫描、scanning 扫描中、current 当前可信、stale 已过期、failed 失败。
 	ScanStatus InstanceStorageViewScanStatus `json:"scanStatus"`
 
 	// StopOperationId 自动正常停机的原操作编号。
-	StopOperationId *string                        `json:"stopOperationId,omitempty"`
-	StopStatus      *InstanceStorageViewStopStatus `json:"stopStatus,omitempty"`
+	StopOperationId *string `json:"stopOperationId,omitempty"`
+
+	// StopStatus 超额停机的进度：pending 待停机、stopping 停止中、stopped 已停止、failed 失败、unknown 无法核实。
+	StopStatus *InstanceStorageViewStopStatus `json:"stopStatus,omitempty"`
 
 	// SyncStatus 已保存配额的节点同步状态；不是停机状态。
 	SyncStatus InstanceStorageViewSyncStatus `json:"syncStatus"`
@@ -5964,14 +6193,29 @@ type InstanceStorageView struct {
 	UsedBytes *string `json:"usedBytes,omitempty"`
 }
 
-// InstanceStorageViewScanStatus defines model for InstanceStorageView.ScanStatus.
+// InstanceStorageViewScanStatus 配额用量扫描状态：pending 待扫描、scanning 扫描中、current 当前可信、stale 已过期、failed 失败。
 type InstanceStorageViewScanStatus string
 
-// InstanceStorageViewStopStatus defines model for InstanceStorageView.StopStatus.
+// InstanceStorageViewStopStatus 超额停机的进度：pending 待停机、stopping 停止中、stopped 已停止、failed 失败、unknown 无法核实。
 type InstanceStorageViewStopStatus string
 
 // InstanceStorageViewSyncStatus 已保存配额的节点同步状态；不是停机状态。
 type InstanceStorageViewSyncStatus string
+
+// InstanceTemplateRef defines model for InstanceTemplateRef.
+type InstanceTemplateRef struct {
+	// Id 实例绑定的模板编号。
+	Id string `json:"id"`
+
+	// Name 模板名称。
+	Name string `json:"name"`
+
+	// NodeId 模板与实例所在的节点编号；模板只可绑定同节点实例。
+	NodeId string `json:"nodeId"`
+
+	// Version 模板已保存版本，用于并发核对。
+	Version int64 `json:"version"`
+}
 
 // InstanceTerminalOutputChunk defines model for InstanceTerminalOutputChunk.
 type InstanceTerminalOutputChunk struct {
@@ -6094,6 +6338,9 @@ type InstanceView struct {
 	// Id 面板实例编号。
 	Id string `json:"id"`
 
+	// InstanceTemplate 仅超级管理可见：本实例绑定的实例模板（一实例一模板）；未绑定省略。
+	InstanceTemplate *InstanceTemplateRef `json:"instanceTemplate,omitempty"`
+
 	// MarketGameId 内置清单的 steam: 稳定键。
 	MarketGameId *string `json:"marketGameId,omitempty"`
 
@@ -6165,6 +6412,9 @@ type InstanceView struct {
 
 	// SteamBranch 仅超级管理可读取；实例当前核实的 Steam 分支名称，未记录时省略表示默认主线。
 	SteamBranch *string `json:"steamBranch,omitempty"`
+
+	// SteamMaintenanceAvailable 仅超级管理可读；市场标识只用于展示的实例（例如从模板复制）不具有实例 Steam 维护绑定。
+	SteamMaintenanceAvailable *bool `json:"steamMaintenanceAvailable,omitempty"`
 
 	// StopInput 仅超级管理：保存的原生 PTY 或 Docker 停止命令。
 	StopInput *string              `json:"stopInput,omitempty"`
@@ -6447,8 +6697,11 @@ type MinecraftBedrockDeploymentInput struct {
 	// AcceptEula 必须为 true；仅在用户已阅读并明确同意 EULA 时提交。
 	AcceptEula bool `json:"acceptEula"`
 
-	// Directory 节点上新建或空的独立目录；宿主路径必须为绝对路径，授权视图以其根为基准。
-	Directory string `json:"directory"`
+	// Destination 部署目的地：instance 创建停止态实例（省略按 instance）；template 只登记为实例模板并返回 templateId，不创建实例、不占用宿主端口、不自动开服。template 时不提交 directory、directoryView、directoryGeneration（服务端拒绝目录字段），instanceName 作为模板名称。
+	Destination *MinecraftBedrockDeploymentInputDestination `json:"destination,omitempty"`
+
+	// Directory 节点上新建或空的独立目录；宿主路径必须为绝对路径，授权视图以其根为基准。仅 destination=instance 时提交；destination=template 时不提交目录字段（服务端拒绝目录字段）。
+	Directory *string `json:"directory,omitempty"`
 
 	// DirectoryGeneration 文件视图须提交当前授权代次，宿主路径省略。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
@@ -6462,7 +6715,7 @@ type MinecraftBedrockDeploymentInput struct {
 	// ImageId 仅 Docker 必填：环境检查返回的镜像目录 ID。
 	ImageId *MinecraftBedrockDeploymentInputImageId `json:"imageId,omitempty"`
 
-	// InstanceName 非空，不超过 64 个 UTF-8 字节且没有控制字符。
+	// InstanceName 非空，不超过 64 个 UTF-8 字节且没有控制字符；destination=template 时作为实例模板名称，按模板名称校验。
 	InstanceName string `json:"instanceName"`
 
 	// Mode 实例类型，省略为 PTY；Docker 仅限 Linux x86_64。
@@ -6478,6 +6731,9 @@ type MinecraftBedrockDeploymentInput struct {
 	ServerVersion string                   `json:"serverVersion"`
 	Settings      MinecraftBedrockSettings `json:"settings"`
 }
+
+// MinecraftBedrockDeploymentInputDestination 部署目的地：instance 创建停止态实例（省略按 instance）；template 只登记为实例模板并返回 templateId，不创建实例、不占用宿主端口、不自动开服。template 时不提交 directory、directoryView、directoryGeneration（服务端拒绝目录字段），instanceName 作为模板名称。
+type MinecraftBedrockDeploymentInputDestination string
 
 // MinecraftBedrockDeploymentInputDirectoryView 授权根视图提交 file，宿主路径省略。
 type MinecraftBedrockDeploymentInputDirectoryView string
@@ -6627,8 +6883,11 @@ type MinecraftDeploymentInput struct {
 	// Core 原版、Paper、Fabric 或 Forge。
 	Core MinecraftCore `json:"core"`
 
-	// Directory 节点上独立的绝对目录；授权视图以其根为基准。
-	Directory string `json:"directory"`
+	// Destination 部署目的地：instance 创建停止态实例（省略按 instance）；template 只登记为实例模板并返回 templateId，不创建实例、不占用宿主端口、不自动开服。template 时不提交 directory、directoryView、directoryGeneration（服务端拒绝目录字段），instanceName 作为模板名称。
+	Destination *MinecraftDeploymentInputDestination `json:"destination,omitempty"`
+
+	// Directory 节点上独立的绝对目录；授权视图以其根为基准 仅 destination=instance 时提交；destination=template 时不提交目录字段（服务端拒绝目录字段）。
+	Directory *string `json:"directory,omitempty"`
 
 	// DirectoryGeneration 文件视图需提交当前授权代次。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
@@ -6637,7 +6896,7 @@ type MinecraftDeploymentInput struct {
 	DirectoryView *MinecraftDeploymentInputDirectoryView `json:"directoryView,omitempty"`
 	Instance      MinecraftInstanceInput                 `json:"instance"`
 
-	// InstanceName 不超过 64 个 UTF-8 字节且无控制字符。
+	// InstanceName 不超过 64 个 UTF-8 字节且无控制字符；destination=template 时作为实例模板名称，按模板名称校验。
 	InstanceName string `json:"instanceName"`
 
 	// Memory JVM 内存（MiB）；minMb 不大于 maxMb。
@@ -6679,6 +6938,9 @@ type MinecraftDeploymentInput struct {
 		Port int `json:"port"`
 	} `json:"server,omitempty"`
 }
+
+// MinecraftDeploymentInputDestination 部署目的地：instance 创建停止态实例（省略按 instance）；template 只登记为实例模板并返回 templateId，不创建实例、不占用宿主端口、不自动开服。template 时不提交 directory、directoryView、directoryGeneration（服务端拒绝目录字段），instanceName 作为模板名称。
+type MinecraftDeploymentInputDestination string
 
 // MinecraftDeploymentInputDirectoryView 授权根视图提交 file，宿主路径省略此字段。
 type MinecraftDeploymentInputDirectoryView string
@@ -6972,10 +7234,13 @@ type MinecraftModVersion struct {
 
 // MinecraftOperation defines model for MinecraftOperation.
 type MinecraftOperation struct {
+	// Destination 本次部署的固定目的地：instance 创建停止态实例；template 只登记实例模板。
+	Destination *MinecraftOperationDestination `json:"destination,omitempty"`
+
 	// Error 已过滤的明确原因或待核查提示。
 	Error *string `json:"error,omitempty"`
 
-	// InstanceId 仅确认创建停止态实例后返回。
+	// InstanceId 仅确认创建停止态实例后返回。 仅 instance 目的地返回；template 目的地省略并用 templateId 核对模板结果。
 	InstanceId *string `json:"instanceId,omitempty"`
 
 	// NodeId 与原操作绑定的目标节点编号。
@@ -6996,7 +7261,13 @@ type MinecraftOperation struct {
 
 	// TaskId 目标节点持久任务 UUID；未核实时省略。
 	TaskId *string `json:"taskId,omitempty"`
+
+	// TemplateId 模板目的地的唯一结果编号（等于首次受理的 requestId）；仅 template 目的地返回，与 instanceId 互斥。template 成功不要求 instanceId，也不会自动开服。
+	TemplateId *string `json:"templateId,omitempty"`
 }
+
+// MinecraftOperationDestination 本次部署的固定目的地：instance 创建停止态实例；template 只登记实例模板。
+type MinecraftOperationDestination string
 
 // MinecraftOperationPhase 原操作的核实阶段；needsReview 时只查询，不重发。
 type MinecraftOperationPhase string
@@ -8684,8 +8955,11 @@ type SteamDeploymentInput struct {
 	// CatalogSha256 从节点游戏清单读取的摘要；提供时拒绝清单已经变化的旧草稿。
 	CatalogSha256 *string `json:"catalogSha256,omitempty"`
 
-	// Directory 管理员确认的绝对路径；默认宿主视图。
-	Directory string `json:"directory"`
+	// Destination 部署目的地：instance 创建停止态实例（省略按 instance）；template 只登记为实例模板并返回 templateId，不创建实例、不占用宿主端口、不自动开服。template 时不提交 directory、directoryView、directoryGeneration（服务端拒绝目录字段），name 作为模板名称。
+	Destination *SteamDeploymentInputDestination `json:"destination,omitempty"`
+
+	// Directory 管理员确认的绝对路径；默认宿主视图 仅 destination=instance 时提交；destination=template 时不提交目录字段（服务端拒绝目录字段）。
+	Directory *string `json:"directory,omitempty"`
 
 	// DirectoryGeneration 文件视图提交实例选项或目录预览返回的授权代次。
 	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
@@ -8705,7 +8979,7 @@ type SteamDeploymentInput struct {
 	// MarketGameId 内置清单的 steam: 稳定键。
 	MarketGameId string `json:"marketGameId"`
 
-	// Name 游戏或待创建实例的名称。
+	// Name 游戏或待创建实例的名称；destination=template 时作为实例模板名称，按模板名称校验。
 	Name string `json:"name"`
 
 	// NetworkMode Linux 最终 Docker 游戏实例的网络模式，与 SteamCMD helper 无关。
@@ -8723,6 +8997,9 @@ type SteamDeploymentInput struct {
 	// StartCommand 最终实例的启动命令；省略或留空使用当前平台的游戏预设，缺少预设时使用交互命令行。非空按空白及单双引号解析程序与参数，不隐式经过 Shell；不改变 SteamCMD 安装参数。
 	StartCommand *string `json:"startCommand,omitempty"`
 }
+
+// SteamDeploymentInputDestination 部署目的地：instance 创建停止态实例（省略按 instance）；template 只登记为实例模板并返回 templateId，不创建实例、不占用宿主端口、不自动开服。template 时不提交 directory、directoryView、directoryGeneration（服务端拒绝目录字段），name 作为模板名称。
+type SteamDeploymentInputDestination string
 
 // SteamDeploymentInputLoginMode 匿名或指定账号登录。
 type SteamDeploymentInputLoginMode string
@@ -8829,10 +9106,13 @@ type SteamOperation struct {
 	Action    SteamOperationAction `json:"action"`
 	Challenge *SteamChallenge      `json:"challenge,omitempty"`
 
+	// Destination 本次部署的固定目的地：instance 创建停止态实例；template 只登记实例模板。
+	Destination *SteamOperationDestination `json:"destination,omitempty"`
+
 	// Error 已过滤的失败或未决原因。
 	Error *string `json:"error,omitempty"`
 
-	// InstanceId 关联的面板实例编号；初装仅在保存核实后提供。
+	// InstanceId 关联的面板实例编号；初装仅在保存核实后提供。 仅 instance 目的地返回；template 目的地省略并用 templateId 核对模板结果。
 	InstanceId *string `json:"instanceId,omitempty"`
 
 	// NodeId 已选目标节点的稳定编号。
@@ -8850,10 +9130,16 @@ type SteamOperation struct {
 
 	// TaskId 目标 Agent 持久任务 UUID。
 	TaskId *string `json:"taskId,omitempty"`
+
+	// TemplateId 模板目的地的唯一结果编号（等于首次受理的 requestId）；仅 template 目的地返回，与 instanceId 互斥。template 成功不要求 instanceId，也不会自动开服。
+	TemplateId *string `json:"templateId,omitempty"`
 }
 
 // SteamOperationAction 本次原操作的固定动作，校验会覆盖修改过的原版文件。
 type SteamOperationAction string
+
+// SteamOperationDestination 本次部署的固定目的地：instance 创建停止态实例；template 只登记实例模板。
+type SteamOperationDestination string
 
 // SteamOperationPhase 原操作或传输当前阶段；待核查时不重发。
 type SteamOperationPhase string
@@ -9151,6 +9437,255 @@ type TaskSummary struct {
 	// Username 创建任务的账号名；仅在管理员查看全部任务时也用于区分创建者。
 	Username string `json:"username"`
 }
+
+// TemplateCreateInstanceInput 从模板创建停止态实例的输入：与创建实例相同，另有 templateVersion；模板目的地不接受传入旧目录为新实例目录，新目录由服务端在节点上新建。
+type TemplateCreateInstanceInput struct {
+	Assignment InstanceInitialAssignment `json:"assignment"`
+
+	// Config 已选类型的运行配置。面板拆分启动命令但不调用 Shell，宿主工作目录由面板核对，镜像不自动拉取。
+	Config InstanceConfig `json:"config"`
+
+	// CreateDirectory 是否在最终提交时新建指定目录。
+	CreateDirectory bool `json:"createDirectory"`
+
+	// DirectoryGeneration 目录选项或预览返回的授权代次；切换授权根后旧草稿不得继续。
+	DirectoryGeneration *string `json:"directoryGeneration,omitempty"`
+
+	// DirectoryView workDir 使用宿主路径还是节点文件视图路径。
+	DirectoryView *TemplateCreateInstanceInputDirectoryView `json:"directoryView,omitempty"`
+
+	// GamePresetId 可选游戏预设 ID，只写面板；新增默认通用，编辑省略保留，空字符串清除。只改预设请调用 setInstanceGamePreset。
+	GamePresetId *string `json:"gamePresetId,omitempty"`
+
+	// Mode 普通原生、原生 PTY 或 Docker；能力以目标节点探测为准。
+	Mode InstanceMode `json:"mode"`
+
+	// Name 实例显示名称。
+	Name string `json:"name"`
+
+	// NodeId 登记后验明的稳定节点编号。
+	NodeId string `json:"nodeId"`
+
+	// RequestId 客户端生成的请求编号，用于查询并去重原提交。
+	RequestId string `json:"requestId"`
+
+	// StopInput 可选的原生 PTY 或兼容 Docker 正常停止命令；普通换行转换为终端回车，末尾自动补齐。完整独立一行的 `^C` 发送单字节 Ctrl+C（0x03），不追加回车；行内普通文本 `^C` 不转换。输入及转换后各最多 4096 个 UTF-8 字节，不含空字符。编辑 Docker 时省略保留原值，传空字符串清空。
+	StopInput *string `json:"stopInput,omitempty"`
+
+	// StorageQuotaMb 正整数 MB，1 MB = 1,000,000 B；null 表示不限额。创建省略表示不限，完整编辑省略保留。
+	StorageQuotaMb *InstanceStorageQuotaMb `json:"storageQuotaMb,omitempty"`
+
+	// TemplateVersion 刚读取的模板版本；模板已变更时拒绝，不按旧规格复制。
+	TemplateVersion int64 `json:"templateVersion"`
+
+	// WorkDir 工作目录；默认按宿主绝对路径解释。
+	WorkDir string `json:"workDir"`
+}
+
+// TemplateCreateInstanceInputDirectoryView workDir 使用宿主路径还是节点文件视图路径。
+type TemplateCreateInstanceInputDirectoryView string
+
+// TemplateDeleteInput defines model for TemplateDeleteInput.
+type TemplateDeleteInput struct {
+	// Confirmation previewDeleteInstanceTemplate 返回的短时确认值；绑定模板、版本、目录、操作者与会话，过期或变动即拒绝。
+	Confirmation string `json:"confirmation"`
+
+	// RequestId 本次删除的新请求 UUID，也是原操作编号；不要复用预览之外的旧编号。
+	RequestId openapi_types.UUID `json:"requestId"`
+}
+
+// TemplateDeletePreviewInput defines model for TemplateDeletePreviewInput.
+type TemplateDeletePreviewInput struct {
+	// Version 刚读取的模板版本。
+	Version int64 `json:"version"`
+}
+
+// TemplateEditInput defines model for TemplateEditInput.
+type TemplateEditInput struct {
+	// Description 模板说明，最多 4096 字节；省略保留原说明。
+	Description *string `json:"description,omitempty"`
+
+	// Name 模板名称；非空、最多 512 字节且不含控制字符。
+	Name string `json:"name"`
+
+	// Spec 完整运行规格；省略保留原规格。只更新名称和说明时不要传。
+	Spec *TemplateSpec `json:"spec,omitempty"`
+
+	// Version 刚读取的模板版本；不一致返回冲突，不覆盖新修改。
+	Version int64 `json:"version"`
+}
+
+// TemplateList defines model for TemplateList.
+type TemplateList struct {
+	// Templates 该节点的实例模板，不跨节点聚合。
+	Templates []TemplateView `json:"templates"`
+}
+
+// TemplateMaintenanceInput defines model for TemplateMaintenanceInput.
+type TemplateMaintenanceInput struct {
+	// Confirmation 仅更新必填；已完成的影响预览回执 templatePreview.confirmation。绑定实例、模板版本、目录、操作者和会话；过期、已用或变动即拒绝。
+	Confirmation *string `json:"confirmation,omitempty"`
+
+	// Confirmed 仅重装必填 true；只在用户明确同意清空工作目录（包括受管备份与存档）后提交。
+	Confirmed *bool `json:"confirmed,omitempty"`
+
+	// InstanceVersion 仅重装必填；实例详情当前 version。
+	InstanceVersion *int64 `json:"instanceVersion,omitempty"`
+
+	// Mode update 只覆盖同路径文件并补缺、保留额外文件但拒绝文件/目录类型冲突；reinstall 清空实例工作目录内全部内容（含受管备份与存档索引）后复制模板，不动外部挂载。
+	Mode TemplateMaintenanceMode `json:"mode"`
+
+	// RequestId 本次维护的新请求 UUID，也是原操作编号。
+	RequestId openapi_types.UUID `json:"requestId"`
+
+	// TemplateVersion 仅重装必填；实例详情中已绑定模板 instanceTemplate.version。
+	TemplateVersion *int64 `json:"templateVersion,omitempty"`
+}
+
+// TemplateMaintenanceMode update 只覆盖同路径文件并补缺、保留额外文件但拒绝文件/目录类型冲突；reinstall 清空实例工作目录内全部内容（含受管备份与存档索引）后复制模板，不动外部挂载。
+type TemplateMaintenanceMode string
+
+// TemplateMaintenancePreviewInput defines model for TemplateMaintenancePreviewInput.
+type TemplateMaintenancePreviewInput struct {
+	// Mode 仅更新需要影响预览；重装不调用此工具。
+	Mode TemplateMaintenancePreviewInputMode `json:"mode"`
+
+	// RequestId 本次影响预览的新请求 UUID，也是原操作编号。
+	RequestId openapi_types.UUID `json:"requestId"`
+}
+
+// TemplateMaintenancePreviewInputMode 仅更新需要影响预览；重装不调用此工具。
+type TemplateMaintenancePreviewInputMode string
+
+// TemplateNewInput defines model for TemplateNewInput.
+type TemplateNewInput struct {
+	// Description 可选模板说明，最多 4096 字节。
+	Description *string `json:"description,omitempty"`
+
+	// Name 模板名称；非空、最多 512 字节且不含控制字符。
+	Name string `json:"name"`
+
+	// RequestId 调用方生成并保存的原请求 UUID；也作为原操作编号。同账号同载荷回原单，载荷变化冲突。
+	RequestId openapi_types.UUID `json:"requestId"`
+}
+
+// TemplatePreview defines model for TemplatePreview.
+type TemplatePreview struct {
+	// Confirmation 短时确认值；仅用于对应预览对象的确认提交，不替代身份或版本核对。
+	Confirmation string `json:"confirmation"`
+
+	// ExpiresAt 确认值到期时刻；过期须重新预览。
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// InstanceCount 关联实例数；模板删除预览提供。
+	InstanceCount *int `json:"instanceCount,omitempty"`
+
+	// TemplateName 已核实的模板或源模板名称。
+	TemplateName string `json:"templateName"`
+
+	// WorkDir 将删除或维护的已核实目录。
+	WorkDir string `json:"workDir"`
+}
+
+// TemplateSource defines model for TemplateSource.
+type TemplateSource struct {
+	// Kind 模板来源：空模板、同节点克隆、Steam、Minecraft Java 或 Minecraft 基岩版。
+	Kind TemplateSourceKind `json:"kind"`
+
+	// Label 来源的显示名称（游戏名或源实例名）；空模板可省略。
+	Label *string `json:"label,omitempty"`
+}
+
+// TemplateSourceKind 模板来源：空模板、同节点克隆、Steam、Minecraft Java 或 Minecraft 基岩版。
+type TemplateSourceKind string
+
+// TemplateSpec defines model for TemplateSpec.
+type TemplateSpec struct {
+	// Config 可复用的运行规格；模板范围内的结构化路径在创建实例时按新工作目录重定位，不重写任意 shell 文本，外部挂载需在创建时显式确认。
+	Config map[string]any `json:"config"`
+
+	// GamePresetId 模板适用的面板游戏预设编号；省略表示通用。
+	GamePresetId *string `json:"gamePresetId,omitempty"`
+
+	// Mode 模板保存的运行方式；可用性以目标节点当前能力为准。
+	Mode TemplateSpecMode `json:"mode"`
+
+	// StopInput 模板保存的原生 PTY 或 Docker 正常停止命令。
+	StopInput *string `json:"stopInput,omitempty"`
+}
+
+// TemplateSpecMode 模板保存的运行方式；可用性以目标节点当前能力为准。
+type TemplateSpecMode string
+
+// TemplateSteamUpdateInput defines model for TemplateSteamUpdateInput.
+type TemplateSteamUpdateInput struct {
+	// AccountId 本次选用的同节点已认证账号编号，匿名更新省略。
+	AccountId *openapi_types.UUID `json:"accountId,omitempty"`
+
+	// RequestId 本次更新请求 UUID，也是查询原操作的编号。
+	RequestId openapi_types.UUID `json:"requestId"`
+
+	// Version 模板详情返回的当前版本。
+	Version int64 `json:"version"`
+}
+
+// TemplateSteamView defines model for TemplateSteamView.
+type TemplateSteamView struct {
+	// AppId 原部署的 Steam 专用服务端 AppID。
+	AppId string `json:"appId"`
+
+	// Branch 原部署分支；主线为 public。
+	Branch string `json:"branch"`
+
+	// RequiresAccount 原部署使用账号，本次须选择同节点已认证账号；不返回原账号。
+	RequiresAccount bool `json:"requiresAccount"`
+}
+
+// TemplateView defines model for TemplateView.
+type TemplateView struct {
+	// Description 模板说明；可选。
+	Description *string `json:"description,omitempty"`
+
+	// FileReason 模板文件暂不能核实时的说明。
+	FileReason *string `json:"fileReason,omitempty"`
+
+	// HasFiles 详情探测的服务端内容就绪提示；派发前服务端仍会重新核实节点目录与文件。
+	HasFiles *bool `json:"hasFiles,omitempty"`
+
+	// Id 实例模板编号。
+	Id string `json:"id"`
+
+	// InstanceCount 当前绑定该模板的实例数。
+	InstanceCount int `json:"instanceCount"`
+
+	// Name 模板名称。
+	Name string `json:"name"`
+
+	// NodeId 模板所属的稳定节点编号。
+	NodeId string         `json:"nodeId"`
+	Source TemplateSource `json:"source"`
+
+	// Spec 保存的运行规格；空模板尚未保存规格时省略。
+	Spec *TemplateSpec `json:"spec,omitempty"`
+
+	// Status 模板状态；deleting 或 needsReview 时不能继续文件写入或建实例，先按原操作核对。
+	Status TemplateViewStatus `json:"status"`
+
+	// Steam 详情中可核实原 Steam 部署模板时返回，不代表节点已具备更新能力。
+	Steam *TemplateSteamView `json:"steam,omitempty"`
+
+	// UpdatedAt 最近保存或状态变化的时刻。
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Version 模板保存版本；编辑、删除预览与建实例都核对它。
+	Version int64 `json:"version"`
+
+	// WorkDir 节点固定模板根下已核实并绑定目录对象证明的模板目录。
+	WorkDir string `json:"workDir"`
+}
+
+// TemplateViewStatus 模板状态；deleting 或 needsReview 时不能继续文件写入或建实例，先按原操作核对。
+type TemplateViewStatus string
 
 // TransportStatus defines model for TransportStatus.
 type TransportStatus struct {
@@ -9485,6 +10020,9 @@ type SteamOperationPath = string
 
 // TaskScope defines model for TaskScope.
 type TaskScope string
+
+// TemplatePath defines model for TemplatePath.
+type TemplatePath = string
 
 // To defines model for To.
 type To = time.Time
@@ -9915,6 +10453,27 @@ type ListNodeInstanceDirectoriesParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// ListInstanceTemplateFilesParams defines parameters for ListInstanceTemplateFiles.
+type ListInstanceTemplateFilesParams struct {
+	// Path 模板目录内 / 分隔的相对路径，根为空。
+	Path *string `form:"path,omitempty" json:"path,omitempty"`
+
+	// Cursor 上一页续页游标。
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// ScopeVersion 模板目录根版本；首次读取可省略，其余必须提供。
+	ScopeVersion *string `form:"scopeVersion,omitempty" json:"scopeVersion,omitempty"`
+}
+
+// ReadInstanceTemplateFileTextParams defines parameters for ReadInstanceTemplateFileText.
+type ReadInstanceTemplateFileTextParams struct {
+	// Path 模板目录内的相对文件路径。
+	Path string `form:"path" json:"path"`
+
+	// ScopeVersion 文件窗口首次读取模板根目录时取得的不透明版本。
+	ScopeVersion string `form:"scopeVersion" json:"scopeVersion"`
+}
+
 // SaveNodePluginConfigJSONBody defines body for SaveNodePluginConfig for application/json ContentType.
 type SaveNodePluginConfigJSONBody struct {
 	// ExpectedRevision 读取配置时取得的版本号，变化时拒绝覆盖。
@@ -10089,6 +10648,9 @@ type DeleteInstanceBackupJSONRequestBody DeleteInstanceBackupJSONBody
 // CloneInstanceJSONRequestBody defines body for CloneInstance for application/json ContentType.
 type CloneInstanceJSONRequestBody = CloneInstanceInput
 
+// CloneInstanceToTemplateJSONRequestBody defines body for CloneInstanceToTemplate for application/json ContentType.
+type CloneInstanceToTemplateJSONRequestBody = TemplateNewInput
+
 // CheckInstanceCloneConnectivityJSONRequestBody defines body for CheckInstanceCloneConnectivity for application/json ContentType.
 type CheckInstanceCloneConnectivityJSONRequestBody = CloneConnectivityInput
 
@@ -10170,6 +10732,12 @@ type UpdateInstanceScheduleJSONRequestBody = InstanceScheduleUpdateInput
 // SetInstanceStorageQuotaJSONRequestBody defines body for SetInstanceStorageQuota for application/json ContentType.
 type SetInstanceStorageQuotaJSONRequestBody = SetInstanceStorageQuotaInput
 
+// MaintainInstanceTemplateJSONRequestBody defines body for MaintainInstanceTemplate for application/json ContentType.
+type MaintainInstanceTemplateJSONRequestBody = TemplateMaintenanceInput
+
+// PreviewInstanceTemplateMaintenanceJSONRequestBody defines body for PreviewInstanceTemplateMaintenance for application/json ContentType.
+type PreviewInstanceTemplateMaintenanceJSONRequestBody = TemplateMaintenancePreviewInput
+
 // CreateInstanceTunnelsJSONRequestBody defines body for CreateInstanceTunnels for application/json ContentType.
 type CreateInstanceTunnelsJSONRequestBody = CreateInstanceTunnelsInput
 
@@ -10217,6 +10785,33 @@ type SetNodeFileTransferSettingsJSONRequestBody = NodeFileTransferSettings
 
 // SetNodeInstanceOptionsJSONRequestBody defines body for SetNodeInstanceOptions for application/json ContentType.
 type SetNodeInstanceOptionsJSONRequestBody = NodeInstanceOptionsInput
+
+// CreateEmptyInstanceTemplateJSONRequestBody defines body for CreateEmptyInstanceTemplate for application/json ContentType.
+type CreateEmptyInstanceTemplateJSONRequestBody = TemplateNewInput
+
+// DeleteInstanceTemplateJSONRequestBody defines body for DeleteInstanceTemplate for application/json ContentType.
+type DeleteInstanceTemplateJSONRequestBody = TemplateDeleteInput
+
+// UpdateInstanceTemplateJSONRequestBody defines body for UpdateInstanceTemplate for application/json ContentType.
+type UpdateInstanceTemplateJSONRequestBody = TemplateEditInput
+
+// PreviewDeleteInstanceTemplateJSONRequestBody defines body for PreviewDeleteInstanceTemplate for application/json ContentType.
+type PreviewDeleteInstanceTemplateJSONRequestBody = TemplateDeletePreviewInput
+
+// SubmitInstanceTemplateFileOperationJSONRequestBody defines body for SubmitInstanceTemplateFileOperation for application/json ContentType.
+type SubmitInstanceTemplateFileOperationJSONRequestBody = InstanceFileOperationInput
+
+// IssueInstanceTemplateFileTransferJSONRequestBody defines body for IssueInstanceTemplateFileTransfer for application/json ContentType.
+type IssueInstanceTemplateFileTransferJSONRequestBody = InstanceFileTransferInput
+
+// CreateInstanceTemplateFileUploadBatchJSONRequestBody defines body for CreateInstanceTemplateFileUploadBatch for application/json ContentType.
+type CreateInstanceTemplateFileUploadBatchJSONRequestBody = InstanceFileUploadBatchInput
+
+// CreateInstanceFromTemplateJSONRequestBody defines body for CreateInstanceFromTemplate for application/json ContentType.
+type CreateInstanceFromTemplateJSONRequestBody = TemplateCreateInstanceInput
+
+// UpdateInstanceTemplateSteamJSONRequestBody defines body for UpdateInstanceTemplateSteam for application/json ContentType.
+type UpdateInstanceTemplateSteamJSONRequestBody = TemplateSteamUpdateInput
 
 // ActOnNodePluginJSONRequestBody defines body for ActOnNodePlugin for application/json ContentType.
 type ActOnNodePluginJSONRequestBody = NodePluginAction
@@ -10829,6 +11424,9 @@ type ServerInterface interface {
 	// CloneInstance 克隆已停止的实例
 	// (POST /api/v1/instances/{id}/clone)
 	CloneInstance(c *gin.Context, id InstancePath)
+	// CloneInstanceToTemplate 将已停止实例克隆为实例模板
+	// (POST /api/v1/instances/{id}/clone-to-template)
+	CloneInstanceToTemplate(c *gin.Context, id InstancePath)
 	// CheckInstanceCloneConnectivity 检测实例克隆的节点间连通性
 	// (POST /api/v1/instances/{id}/clone/connectivity)
 	CheckInstanceCloneConnectivity(c *gin.Context, id InstancePath)
@@ -10994,6 +11592,12 @@ type ServerInterface interface {
 	// SetInstanceStorageQuota 仅修改实例磁盘配额
 	// (PUT /api/v1/instances/{id}/storage-quota)
 	SetInstanceStorageQuota(c *gin.Context, id InstancePath)
+	// MaintainInstanceTemplate 确认更新或重装已绑定的实例
+	// (POST /api/v1/instances/{id}/template-maintenance)
+	MaintainInstanceTemplate(c *gin.Context, id InstancePath)
+	// PreviewInstanceTemplateMaintenance 异步预览模板更新影响
+	// (POST /api/v1/instances/{id}/template-maintenance/preview)
+	PreviewInstanceTemplateMaintenance(c *gin.Context, id InstancePath)
 	// GetInstanceTerminal 接回当前或最近一代的网页终端
 	// (GET /api/v1/instances/{id}/terminal)
 	GetInstanceTerminal(c *gin.Context, id InstancePath, params GetInstanceTerminalParams)
@@ -11108,6 +11712,63 @@ type ServerInterface interface {
 	// SetNodeInstanceOptions 保存节点实例目录建议起点
 	// (PUT /api/v1/nodes/{nodeId}/instance-options)
 	SetNodeInstanceOptions(c *gin.Context, nodeId NodePath)
+	// ListInstanceTemplates 列出节点的实例模板
+	// (GET /api/v1/nodes/{nodeId}/instance-templates)
+	ListInstanceTemplates(c *gin.Context, nodeId NodePath)
+	// CreateEmptyInstanceTemplate 新建空实例模板
+	// (POST /api/v1/nodes/{nodeId}/instance-templates)
+	CreateEmptyInstanceTemplate(c *gin.Context, nodeId NodePath)
+	// DeleteInstanceTemplate 确认删除实例模板
+	// (DELETE /api/v1/nodes/{nodeId}/instance-templates/{templateId})
+	DeleteInstanceTemplate(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// GetInstanceTemplate 读取实例模板详情
+	// (GET /api/v1/nodes/{nodeId}/instance-templates/{templateId})
+	GetInstanceTemplate(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// UpdateInstanceTemplate 按版本更新实例模板
+	// (PATCH /api/v1/nodes/{nodeId}/instance-templates/{templateId})
+	UpdateInstanceTemplate(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// PreviewDeleteInstanceTemplate 预览实例模板删除范围
+	// (POST /api/v1/nodes/{nodeId}/instance-templates/{templateId}/delete-preview)
+	PreviewDeleteInstanceTemplate(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// ListInstanceTemplateFiles 列出模板目录下的文件
+	// (GET /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files)
+	ListInstanceTemplateFiles(c *gin.Context, nodeId NodePath, templateId TemplatePath, params ListInstanceTemplateFilesParams)
+	// CheckInstanceTemplateFileAccess 核对模板文件窗口的会话与模板状态
+	// (GET /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/access)
+	CheckInstanceTemplateFileAccess(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// SubmitInstanceTemplateFileOperation 提交实例模板文件操作
+	// (POST /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/operations)
+	SubmitInstanceTemplateFileOperation(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// GetInstanceTemplateFileOperation 核对原模板文件操作或上传批次
+	// (GET /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/operations/{op})
+	GetInstanceTemplateFileOperation(c *gin.Context, nodeId NodePath, templateId TemplatePath, op InstanceFileReceiptPath)
+	// ReadInstanceTemplateFileText 读取模板 UTF-8 文本和当前版本
+	// (GET /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/text)
+	ReadInstanceTemplateFileText(c *gin.Context, nodeId NodePath, templateId TemplatePath, params ReadInstanceTemplateFileTextParams)
+	// IssueInstanceTemplateFileTransfer 签发模板文件传输票据
+	// (POST /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/transfers)
+	IssueInstanceTemplateFileTransfer(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// GetInstanceTemplateFileTransfer 核对原模板文件传输状态
+	// (GET /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/transfers/{op})
+	GetInstanceTemplateFileTransfer(c *gin.Context, nodeId NodePath, templateId TemplatePath, op InstanceFileReceiptPath)
+	// DownloadInstanceTemplateFileViaPanel 使用原凭据与单次代理票据下载模板文件
+	// (GET /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/transfers/{op}/content)
+	DownloadInstanceTemplateFileViaPanel(c *gin.Context, nodeId NodePath, templateId TemplatePath, op InstanceFileReceiptPath)
+	// UploadInstanceTemplateFileViaPanel 使用原凭据与单次代理票据上传模板文件
+	// (PUT /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/transfers/{op}/content)
+	UploadInstanceTemplateFileViaPanel(c *gin.Context, nodeId NodePath, templateId TemplatePath, op InstanceFileReceiptPath)
+	// CreateInstanceTemplateFileUploadBatch 登记实例模板上传批次
+	// (POST /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/upload-batches)
+	CreateInstanceTemplateFileUploadBatch(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// FinishInstanceTemplateFileUploadBatch 结束模板上传批次的子项提交
+	// (POST /api/v1/nodes/{nodeId}/instance-templates/{templateId}/files/upload-batches/{op}/finish)
+	FinishInstanceTemplateFileUploadBatch(c *gin.Context, nodeId NodePath, templateId TemplatePath, op InstanceFileReceiptPath)
+	// CreateInstanceFromTemplate 从模板创建停止态实例
+	// (POST /api/v1/nodes/{nodeId}/instance-templates/{templateId}/instances)
+	CreateInstanceFromTemplate(c *gin.Context, nodeId NodePath, templateId TemplatePath)
+	// UpdateInstanceTemplateSteam 使用 SteamCMD 更新模板的游戏
+	// (POST /api/v1/nodes/{nodeId}/instance-templates/{templateId}/steam-update)
+	UpdateInstanceTemplateSteam(c *gin.Context, nodeId NodePath, templateId TemplatePath)
 	// ListNodePlugins 读取节点插件及就绪能力
 	// (GET /api/v1/nodes/{nodeId}/plugins)
 	ListNodePlugins(c *gin.Context, nodeId NodePath)
@@ -12716,6 +13377,31 @@ func (siw *ServerInterfaceWrapper) CloneInstance(c *gin.Context) {
 	}
 
 	siw.Handler.CloneInstance(c, id)
+}
+
+// CloneInstanceToTemplate operation middleware
+func (siw *ServerInterfaceWrapper) CloneInstanceToTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CloneInstanceToTemplate(c, id)
 }
 
 // CheckInstanceCloneConnectivity operation middleware
@@ -14423,6 +15109,56 @@ func (siw *ServerInterfaceWrapper) SetInstanceStorageQuota(c *gin.Context) {
 	siw.Handler.SetInstanceStorageQuota(c, id)
 }
 
+// MaintainInstanceTemplate operation middleware
+func (siw *ServerInterfaceWrapper) MaintainInstanceTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.MaintainInstanceTemplate(c, id)
+}
+
+// PreviewInstanceTemplateMaintenance operation middleware
+func (siw *ServerInterfaceWrapper) PreviewInstanceTemplateMaintenance(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id InstancePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PreviewInstanceTemplateMaintenance(c, id)
+}
+
 // GetInstanceTerminal operation middleware
 func (siw *ServerInterfaceWrapper) GetInstanceTerminal(c *gin.Context) {
 
@@ -15383,6 +16119,725 @@ func (siw *ServerInterfaceWrapper) SetNodeInstanceOptions(c *gin.Context) {
 	}
 
 	siw.Handler.SetNodeInstanceOptions(c, nodeId)
+}
+
+// ListInstanceTemplates operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceTemplates(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceTemplates(c, nodeId)
+}
+
+// CreateEmptyInstanceTemplate operation middleware
+func (siw *ServerInterfaceWrapper) CreateEmptyInstanceTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateEmptyInstanceTemplate(c, nodeId)
+}
+
+// DeleteInstanceTemplate operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInstanceTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteInstanceTemplate(c, nodeId, templateId)
+}
+
+// GetInstanceTemplate operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceTemplate(c, nodeId, templateId)
+}
+
+// UpdateInstanceTemplate operation middleware
+func (siw *ServerInterfaceWrapper) UpdateInstanceTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateInstanceTemplate(c, nodeId, templateId)
+}
+
+// PreviewDeleteInstanceTemplate operation middleware
+func (siw *ServerInterfaceWrapper) PreviewDeleteInstanceTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PreviewDeleteInstanceTemplate(c, nodeId, templateId)
+}
+
+// ListInstanceTemplateFiles operation middleware
+func (siw *ServerInterfaceWrapper) ListInstanceTemplateFiles(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInstanceTemplateFilesParams
+
+	// ------------- Optional query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "path", c.Request.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter path: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", c.Request.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter cursor: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "scopeVersion" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scopeVersion", c.Request.URL.Query(), &params.ScopeVersion, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scopeVersion: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListInstanceTemplateFiles(c, nodeId, templateId, params)
+}
+
+// CheckInstanceTemplateFileAccess operation middleware
+func (siw *ServerInterfaceWrapper) CheckInstanceTemplateFileAccess(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CheckInstanceTemplateFileAccess(c, nodeId, templateId)
+}
+
+// SubmitInstanceTemplateFileOperation operation middleware
+func (siw *ServerInterfaceWrapper) SubmitInstanceTemplateFileOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SubmitInstanceTemplateFileOperation(c, nodeId, templateId)
+}
+
+// GetInstanceTemplateFileOperation operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceTemplateFileOperation(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceTemplateFileOperation(c, nodeId, templateId, op)
+}
+
+// ReadInstanceTemplateFileText operation middleware
+func (siw *ServerInterfaceWrapper) ReadInstanceTemplateFileText(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReadInstanceTemplateFileTextParams
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "path", c.Request.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter path: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "scopeVersion" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "scopeVersion", c.Request.URL.Query(), &params.ScopeVersion, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scopeVersion: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ReadInstanceTemplateFileText(c, nodeId, templateId, params)
+}
+
+// IssueInstanceTemplateFileTransfer operation middleware
+func (siw *ServerInterfaceWrapper) IssueInstanceTemplateFileTransfer(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.IssueInstanceTemplateFileTransfer(c, nodeId, templateId)
+}
+
+// GetInstanceTemplateFileTransfer operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceTemplateFileTransfer(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInstanceTemplateFileTransfer(c, nodeId, templateId, op)
+}
+
+// DownloadInstanceTemplateFileViaPanel operation middleware
+func (siw *ServerInterfaceWrapper) DownloadInstanceTemplateFileViaPanel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DownloadInstanceTemplateFileViaPanel(c, nodeId, templateId, op)
+}
+
+// UploadInstanceTemplateFileViaPanel operation middleware
+func (siw *ServerInterfaceWrapper) UploadInstanceTemplateFileViaPanel(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UploadInstanceTemplateFileViaPanel(c, nodeId, templateId, op)
+}
+
+// CreateInstanceTemplateFileUploadBatch operation middleware
+func (siw *ServerInterfaceWrapper) CreateInstanceTemplateFileUploadBatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateInstanceTemplateFileUploadBatch(c, nodeId, templateId)
+}
+
+// FinishInstanceTemplateFileUploadBatch operation middleware
+func (siw *ServerInterfaceWrapper) FinishInstanceTemplateFileUploadBatch(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "op" -------------
+	var op InstanceFileReceiptPath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "op", c.Param("op"), &op, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter op: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.FinishInstanceTemplateFileUploadBatch(c, nodeId, templateId, op)
+}
+
+// CreateInstanceFromTemplate operation middleware
+func (siw *ServerInterfaceWrapper) CreateInstanceFromTemplate(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateInstanceFromTemplate(c, nodeId, templateId)
+}
+
+// UpdateInstanceTemplateSteam operation middleware
+func (siw *ServerInterfaceWrapper) UpdateInstanceTemplateSteam(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId NodePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", c.Param("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter nodeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "templateId" -------------
+	var templateId TemplatePath
+
+	err = runtime.BindStyledParameterWithOptions("simple", "templateId", c.Param("templateId"), &templateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter templateId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateInstanceTemplateSteam(c, nodeId, templateId)
 }
 
 // ListNodePlugins operation middleware
@@ -17162,4 +18617,26 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/tunnels/client", wrapper.ManageTunnelClient)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/tunnels/targets", wrapper.SaveTunnelTarget)
 	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/tunnels/targets/:targetId/verify", wrapper.VerifyTunnelTarget)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates", wrapper.ListInstanceTemplates)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates", wrapper.CreateEmptyInstanceTemplate)
+	router.DELETE(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId", wrapper.DeleteInstanceTemplate)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId", wrapper.GetInstanceTemplate)
+	router.PATCH(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId", wrapper.UpdateInstanceTemplate)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/steam-update", wrapper.UpdateInstanceTemplateSteam)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/delete-preview", wrapper.PreviewDeleteInstanceTemplate)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/instances", wrapper.CreateInstanceFromTemplate)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/clone-to-template", wrapper.CloneInstanceToTemplate)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/template-maintenance/preview", wrapper.PreviewInstanceTemplateMaintenance)
+	router.POST(options.BaseURL+"/api/v1/instances/:id/template-maintenance", wrapper.MaintainInstanceTemplate)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/access", wrapper.CheckInstanceTemplateFileAccess)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files", wrapper.ListInstanceTemplateFiles)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/text", wrapper.ReadInstanceTemplateFileText)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/operations", wrapper.SubmitInstanceTemplateFileOperation)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/operations/:op", wrapper.GetInstanceTemplateFileOperation)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/upload-batches", wrapper.CreateInstanceTemplateFileUploadBatch)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/upload-batches/:op/finish", wrapper.FinishInstanceTemplateFileUploadBatch)
+	router.POST(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/transfers", wrapper.IssueInstanceTemplateFileTransfer)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/transfers/:op", wrapper.GetInstanceTemplateFileTransfer)
+	router.GET(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/transfers/:op/content", wrapper.DownloadInstanceTemplateFileViaPanel)
+	router.PUT(options.BaseURL+"/api/v1/nodes/:nodeId/instance-templates/:templateId/files/transfers/:op/content", wrapper.UploadInstanceTemplateFileViaPanel)
 }

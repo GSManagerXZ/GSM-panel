@@ -1,5 +1,6 @@
 import { requestJson } from '../../../../api/http';
 import { instancePath } from '../../../../api/instances';
+import { templateFilesPath } from '../../../../api/instanceTemplates';
 import type { BatchRequest } from './batchModel';
 import { listQuery, type FileEntry, type FileOperation, type Receipt } from './model';
 import type { UploadBatchCreateRequest } from './uploadFlow';
@@ -32,8 +33,22 @@ export interface FileAccessResult {
   storageReason?: string;
 }
 
-export function fileApi(instanceId: string) {
-  const base = `${instancePath(instanceId)}/files`;
+/** 同一文件窗口服务两种受管目录；URL 由稳定编号生成，票据仍分别签发。 */
+export type FileScope =
+  | { kind: 'instance'; id: string }
+  | { kind: 'template'; nodeId: string; id: string };
+
+export function fileScopeKey(scope: FileScope): string {
+  return scope.kind === 'template' ? `template:${scope.nodeId}:${scope.id}` : `instance:${scope.id}`;
+}
+
+export function fileApi(scope: FileScope | string) {
+  const base =
+    typeof scope === 'string'
+      ? `${instancePath(scope)}/files`
+      : scope.kind === 'template'
+        ? templateFilesPath(scope.nodeId, scope.id)
+        : `${instancePath(scope.id)}/files`;
   return {
     access: () => requestJson<FileAccessResult>(`${base}/access`, { cache: 'no-store' }),
     list: (path: string, cursor = '', scopeVersion?: string) => requestJson<FileListResult>(`${base}${listQuery(path, cursor, scopeVersion)}`, { cache: 'no-store' }),

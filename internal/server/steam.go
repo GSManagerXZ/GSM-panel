@@ -129,7 +129,10 @@ func (s *Server) DeploySteamGame(c *gin.Context) {
 	if !ok || !bindJSON(c, &in) {
 		return
 	}
-	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: in.Directory, Branch: steamOptionalString(in.Branch), StartCommand: in.StartCommand, Runtime: steamOptionalRuntime(in.Runtime)}
+	r := instances.SteamRequest{RequestID: in.RequestId, Action: "install", NodeID: in.NodeId, Name: in.Name, MarketGameID: in.MarketGameId, Directory: steamOptionalString(in.Directory), Branch: steamOptionalString(in.Branch), StartCommand: in.StartCommand, Runtime: steamOptionalRuntime(in.Runtime)}
+	if in.Destination != nil {
+		r.Destination = string(*in.Destination)
+	}
 	r.CatalogSHA256 = steamOptionalString(in.CatalogSha256)
 	if in.NetworkMode != nil {
 		network := string(*in.NetworkMode)

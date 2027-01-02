@@ -20,6 +20,7 @@ type TaskWait struct {
 type taskAwait struct {
 	view                  TaskWait
 	read, node, instance  string
+	template              string
 	action                string
 	args                  json.RawMessage
 	activity              ToolActivity
@@ -28,9 +29,10 @@ type taskAwait struct {
 }
 
 type taskReceipt struct {
-	ID, OperationID, NodeID, InstanceID, Action, Status, Phase, Message string
-	Bytes, TotalBytes                                                   string
-	Progress                                                            *struct{ Phase, Bytes, TotalBytes string }
+	ID, OperationID, NodeID, InstanceID, TemplateID, Destination, Action, Status, Phase, Message string
+	Bytes, TotalBytes                                                                            string
+	Progress                                                                                     *struct{ Phase, Bytes, TotalBytes string }
+	TemplatePreview                                                                              *struct{ Confirmation string }
 }
 
 func (r taskReceipt) stage() string {
@@ -54,7 +56,7 @@ func (w *taskAwait) matches(r taskReceipt) bool {
 		id = r.ID
 	}
 	return id == w.view.RequestID && (w.node == "" || w.node == r.NodeID) &&
-		(w.instance == "" || w.instance == r.InstanceID) && (w.action == "" || w.action == r.Action)
+		(w.instance == "" || w.instance == r.InstanceID) && (w.template == "" || w.template == r.TemplateID) && (w.action == "" || w.action == r.Action)
 }
 
 func (w *taskAwait) update(r taskReceipt, redact func(string) string) {
@@ -132,6 +134,27 @@ func (s *Service) awaitAcceptedTask(p *pendingInteraction, args json.RawMessage,
 	case "submitInstanceFileOperation", "saveInstanceGameConfig":
 		w.read = "getInstanceFileOperation"
 		path["id"], path["op"] = p.targetID, requestID
+	case "submitInstanceTemplateFileOperation":
+		w.read = "getInstanceTemplateFileOperation"
+		node, template := in.PathParams["nodeId"], in.PathParams["templateId"]
+		if !validPanelID(node) || !validPanelID(template) || redact(node) != node || redact(template) != template {
+			return nil
+		}
+		path["nodeId"], path["templateId"], path["op"] = node, template, requestID
+	case "createEmptyInstanceTemplate", "createInstanceFromTemplate", "cloneInstanceToTemplate", "deleteInstanceTemplate", "maintainInstanceTemplate":
+		// 模板业务统一按原 requestId 查 getInstanceOperation；模板结果可能没有 instanceId，不据此过滤。
+		w.read = "getInstanceOperation"
+		path["op"] = w.view.RequestID
+	case "previewInstanceTemplateMaintenance":
+		w.read, w.instance, w.action = "getInstanceOperation", p.targetID, "previewInstanceTemplateMaintenance"
+		path["op"] = w.view.RequestID
+	case "updateInstanceTemplateSteam":
+		w.read, w.action = "getInstanceOperation", "updateInstanceTemplateSteam"
+		w.template = in.PathParams["templateId"]
+		if !validPanelID(w.template) || redact(w.template) != w.template {
+			return nil
+		}
+		path["op"] = w.view.RequestID
 	case "installMinecraftMod", "cancelMinecraftMaintenanceOperation":
 		w.read, w.instance = "getMinecraftMaintenanceOperation", p.targetID
 		if p.calls[0].Name == "cancelMinecraftMaintenanceOperation" {
@@ -212,17 +235,36 @@ func (s *Service) pollTask(ctx context.Context, binding Binding, c *conversation
 		result = c.resultForCall(ToolCall{Name: w.read, Arguments: w.args}, out, redact)
 		expected := "succeeded"
 		switch w.read {
-		case "getInstanceOperation", "getInstanceFileOperation":
+		case "getInstanceOperation", "getInstanceFileOperation", "getInstanceTemplateFileOperation":
 			expected = "completed"
 		case "getMinecraftMaintenanceOperation":
 			expected = "installed"
 		}
 		switch r.stage() {
 		case expected:
-			if (w.read == "getMinecraftOperation" || w.read == "getSteamDeploymentOperation" && w.activity.Name == "deploySteamGame") && !validPanelID(r.InstanceID) {
-				result = toolError("原回执没有可信的实例编号，不能确认部署已完成；请到任务中心核对，不要重发")
-				reply.Notice = "原回执未能核实已登记实例，请按原编号核对。"
-			} else {
+			// 部署回执按目的地分别核对：模板部署只有 templateId，不要求 instanceId，也不建立实例入口。
+			targetUnverified := false
+			if w.read == "getMinecraftOperation" || w.read == "getSteamDeploymentOperation" && w.activity.Name == "deploySteamGame" {
+				if r.Destination == "template" || r.TemplateID != "" {
+					if r.Destination != "template" || r.InstanceID != "" || !validPanelID(r.TemplateID) {
+						targetUnverified = true
+						result = toolError("原回执没有可信的模板编号，不能确认模板部署已完成；请到任务中心核对，不要重发")
+						reply.Notice = "原回执未能核实已登记实例模板，请按原编号核对。"
+					}
+				} else if !validPanelID(r.InstanceID) {
+					targetUnverified = true
+					result = toolError("原回执没有可信的实例编号，不能确认部署已完成；请到任务中心核对，不要重发")
+					reply.Notice = "原回执未能核实已登记实例，请按原编号核对。"
+				}
+			} else if w.activity.Name == "createInstanceFromTemplate" && !validPanelID(r.InstanceID) {
+				targetUnverified = true
+				result = toolError("原回执没有可信的实例编号，不能确认从模板创建实例已完成；请到任务中心核对，不要重发")
+				reply.Notice = "原回执未能核实新实例，请按原编号核对。"
+			} else if w.activity.Name == "previewInstanceTemplateMaintenance" && (r.TemplatePreview == nil || r.TemplatePreview.Confirmation == "") {
+				targetUnverified = true
+				result = toolError("原回执没有可用的更新影响预览，请核对原编号；未执行更新")
+			}
+			if !targetUnverified {
 				w.activity.Status = toolStatus(result)
 				switch w.activity.Name {
 				case "probeSteamDeployment", "installNodeSteamcmd", "installNodeDockerImage", "removeNodeDockerImage":
@@ -234,7 +276,7 @@ func (s *Service) pollTask(ctx context.Context, binding Binding, c *conversation
 		default:
 			reply.Notice = "原任务需要进一步核对或人工处理，已停止自动等待；请勿重复提交。"
 		}
-		if w.activity.Status == "success" && validPanelID(r.InstanceID) {
+		if w.activity.Status == "success" && validPanelID(r.InstanceID) && w.activity.Name != "previewInstanceTemplateMaintenance" {
 			linkCtx, linkCancel := context.WithTimeout(ctx, 8*time.Second)
 			if target, ok := s.instanceTarget(linkCtx, binding, r.InstanceID); ok && (w.node == "" || target.NodeID == w.node) {
 				reply.Links = singleLink(target.instanceSummary, redact)

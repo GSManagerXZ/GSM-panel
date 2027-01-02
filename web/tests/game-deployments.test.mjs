@@ -769,35 +769,55 @@ test('实例维护动作文案与重装二次确认', () => {
   assert.equal(directoryOwnerText('', ''), '未命名实例 · （目录未读取）');
 });
 
-test('维护可用性：必须带市场游戏 ID 且确实已停止', () => {
+test('维护可用性：认后端明确的 Steam 绑定判据，展示用市场标识不再单独放行，且确实已停止', () => {
+  assert.deepEqual(
+    maintenanceBlockers({ status: 'normal', state: 'stopped', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true }),
+    [],
+  );
+  assert.deepEqual(
+    maintenanceBlockers({ status: 'normal', state: 'exited', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true }),
+    [],
+  );
+  // 模板派生的存量实例会继承展示用市场标识，但后端明确 false 时不能出现 Steam 维护入口
+  const templateDerived = maintenanceBlockers({
+    status: 'normal',
+    state: 'stopped',
+    marketGameId: 'steam:terraria',
+    steamMaintenanceAvailable: false,
+  });
+  assert.equal(templateDerived.length, 1);
+  assert.match(templateDerived[0], /模板派生/);
+  assert.match(templateDerived[0], /按模板维护/);
+  assert.doesNotMatch(templateDerived[0], /没有市场游戏 ID/);
+  // 旧后端缺省该字段时仍按原市场标识兼容
   assert.deepEqual(
     maintenanceBlockers({ status: 'normal', state: 'stopped', marketGameId: 'steam:terraria' }),
     [],
   );
   assert.deepEqual(
-    maintenanceBlockers({ status: 'normal', state: 'exited', marketGameId: 'steam:terraria' }),
+    maintenanceBlockers({ status: 'normal', state: 'stopped', marketGameId: 'steam:terraria', steamMaintenanceAvailable: undefined }),
     [],
   );
   assert.match(maintenanceBlockers({ status: 'normal', state: 'stopped' })[0], /没有市场游戏 ID/);
   assert.match(
-    maintenanceBlockers({ status: 'normal', state: 'running', marketGameId: 'steam:terraria' })[0],
+    maintenanceBlockers({ status: 'normal', state: 'running', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true })[0],
     /要求实例已停止/,
   );
   assert.match(
-    maintenanceBlockers({ status: 'normal', state: 'unknown', marketGameId: 'steam:terraria' })[0],
+    maintenanceBlockers({ status: 'normal', state: 'unknown', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true })[0],
     /不能当作已停止/,
   );
-  const offline = maintenanceBlockers({ status: 'nodeOffline', state: 'unknown', marketGameId: 'steam:terraria' });
+  const offline = maintenanceBlockers({ status: 'nodeOffline', state: 'unknown', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true });
   assert.equal(offline.length, 2);
   assert.match(offline[0], /节点离线/);
-  const deploying = maintenanceBlockers({ status: 'deploying', state: 'stopped', marketGameId: 'steam:terraria' });
+  const deploying = maintenanceBlockers({ status: 'deploying', state: 'stopped', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true });
   assert.match(deploying[0], /已有 Steam 部署\/维护操作/);
   assert.match(
-    maintenanceBlockers({ status: 'deleting', state: 'stopped', marketGameId: 'steam:terraria' })[0],
+    maintenanceBlockers({ status: 'deleting', state: 'stopped', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true })[0],
     /删除流程/,
   );
   assert.match(
-    maintenanceBlockers({ status: 'creating', state: 'stopped', marketGameId: 'steam:terraria' })[0],
+    maintenanceBlockers({ status: 'creating', state: 'stopped', marketGameId: 'steam:terraria', steamMaintenanceAvailable: true })[0],
     /创建中/,
   );
   assert.deepEqual(maintenanceBlockers(undefined), ['实例详情尚未读取']);

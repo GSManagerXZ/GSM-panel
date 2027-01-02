@@ -149,7 +149,7 @@ CREATE TABLE IF NOT EXISTS user_login_state (
  generation INTEGER NOT NULL
 );
 `
-	if _, err := tx.Exec(schema + nodeSchema + nodeResourcesSchema + nodeUpgradeSchema + releaseUpgradeSchema + pluginSigningSchema + instanceSchema + portSchema + gamePresetSchema + steamSchema + environmentSchema + minecraftModsSchema + taskReleaseSchema + minecraftSavesSchema + assistantSchema + tunnelSchema + userPreferencesSchema); err != nil {
+	if _, err := tx.Exec(schema + nodeSchema + nodeResourcesSchema + nodeUpgradeSchema + releaseUpgradeSchema + pluginSigningSchema + instanceSchema + instanceTemplateSchema + portSchema + gamePresetSchema + steamSchema + environmentSchema + minecraftModsSchema + taskReleaseSchema + minecraftSavesSchema + assistantSchema + tunnelSchema + userPreferencesSchema); err != nil {
 		return fmt.Errorf("初始化 SQLite 表失败：%w", err)
 	}
 	var version int

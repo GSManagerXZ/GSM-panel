@@ -32,6 +32,7 @@ interface OperationCardProps {
   engine?: 'steam' | 'minecraft' | 'bedrock';
   onRemove?: () => void;
   onOpenInstance?: (instanceId: string) => void;
+  onOpenTemplate?: (nodeId: string, templateId: string) => void;
   onNavigateTasks?: () => void;
 }
 
@@ -49,6 +50,7 @@ export function OperationCard({
   engine = 'steam',
   onRemove,
   onOpenInstance,
+  onOpenTemplate,
   onNavigateTasks,
 }: OperationCardProps) {
   const tracker = useSteamOperation(read, active);
@@ -71,6 +73,7 @@ export function OperationCard({
   const progressIndeterminate = operationProgressIndeterminate(operation, percent);
   const label = actionLabel ?? operationActionLabel(operation.action);
   const preservedNote = minecraftPreservedNote(operation);
+  const templateDestination = operation.destination === 'template' || ((operation.templateId ?? '') !== '' && (operation.instanceId ?? '') === '');
 
   return (
     <article className={`${pageStyles.surfaceCard} ${styles.operationCard}`} aria-live="polite">
@@ -182,7 +185,21 @@ export function OperationCard({
       ) : null}
 
       {meta.success ? (
-        engine !== 'steam' && (operation.instanceId ?? '').trim() === '' ? (
+        templateDestination ? (
+          (operation.templateId ?? '').trim() === '' ? (
+            <InlineNotice
+              type="warning"
+              title="回执缺少模板编号"
+              description="节点回执为成功，但没有返回模板编号；请按操作编号与模板列表核对，不能据此认定模板已创建。"
+            />
+          ) : (
+            <InlineNotice
+              type="success"
+              title={`${label}已完成`}
+              description="已按原操作回执确认部署为模板；模板使用独立目录，没有创建实例，也不会占用实例名或宿主端口。"
+            />
+          )
+        ) : engine !== 'steam' && (operation.instanceId ?? '').trim() === '' ? (
           <InlineNotice
             type="warning"
             title="回执缺少实例编号"
@@ -210,11 +227,16 @@ export function OperationCard({
       <div className={styles.operationFoot}>
         {operationTaskNote(operation) === '' ? <span /> : <span>{operationTaskNote(operation)}</span>}
         <span className={pageStyles.actions}>
-          {operation.instanceId === undefined || operation.instanceId === '' || onOpenInstance === undefined ? null : (
-            <Button size="small" onClick={() => onOpenInstance(operation.instanceId ?? '')}>
+          {templateDestination && (operation.templateId ?? '') !== '' && onOpenTemplate !== undefined ? (
+            <Button size="small" onClick={() => onOpenTemplate(operation.nodeId, operation.templateId ?? '')}>
+              打开模板
+            </Button>
+          ) : null}
+          {!templateDestination && (operation.instanceId ?? '') !== '' && onOpenInstance !== undefined ? (
+            <Button size="small" onClick={() => onOpenInstance?.(operation.instanceId ?? '')}>
               打开实例
             </Button>
-          )}
+          ) : null}
           {onNavigateTasks === undefined ? null : (
             <Button size="small" theme="borderless" onClick={onNavigateTasks}>
               打开异步任务

@@ -260,7 +260,7 @@ func TestInstanceFileMoveAcceptsSyncAndAsyncReceipts(t *testing.T) {
 func TestInstanceFilePollingDoesNotDeferBackgroundCheck(t *testing.T) {
 	s, w, a, _, record, _ := fileFixture(t)
 	ctx := t.Context()
-	r := newFileReceipt(a, record, uuid.NewString(), "extract")
+	r := newFileReceipt(a, instanceFileTarget(record), uuid.NewString(), "extract")
 	r.TaskID, r.Status, r.Message, r.CheckTask, r.TrackTask = "original-task", opRunning, "节点正在处理原文件任务", true, true
 	now := s.now()
 	if added, err := s.addFileReceipt(ctx, r, now.Add(time.Hour), &now); err != nil || !added {
@@ -306,7 +306,7 @@ func TestInstanceFileRepairUsesStoredOutcomeWithoutContactingNode(t *testing.T) 
 		{opFailed, "failed", false},
 		{opRunning, "running", true},
 	} {
-		r := newFileReceipt(a, record, uuid.NewString(), "archive")
+		r := newFileReceipt(a, instanceFileTarget(record), uuid.NewString(), "archive")
 		r.Status, r.TrackTask, r.CheckTask, r.FilePath = opRunning, true, tc.checkTask, "versions"
 		task, err := s.db.SyncExternalTask(ctx, *fileOperationTaskUpdate(r))
 		if err != nil {

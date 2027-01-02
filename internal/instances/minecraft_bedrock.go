@@ -55,6 +55,7 @@ type MinecraftBedrockRequest struct {
 	Mode                string                   `json:"mode,omitempty"`
 	ImageID             string                   `json:"imageId,omitempty"`
 	ExpectedImageID     string                   `json:"expectedImageId,omitempty"`
+	Destination         string                   `json:"destination,omitempty"`
 }
 
 var minecraftBedrockVersion = regexp.MustCompile(`^[0-9][0-9.]{0,31}$`)
@@ -101,6 +102,22 @@ func (r MinecraftBedrockRequest) validate() error {
 func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in MinecraftBedrockRequest) (MinecraftView, error) {
 	if err := a.check(true); err != nil {
 		return MinecraftView{}, err
+	}
+	destination, derr := deploymentDestination(in.Destination)
+	if derr != nil {
+		return MinecraftView{}, derr
+	}
+	templateDest := destination == deployDestinationTemplate
+	if templateDest {
+		// 节点部署回执以部署名称核对实例模板，沿用 64 字节的部署名称限制。
+		name, _, err := templateLabels(in.InstanceName, "")
+		if err != nil {
+			return MinecraftView{}, err
+		}
+		if len(name) > 64 {
+			return MinecraftView{}, catalogInvalid("Minecraft 模板部署的模板名称不能超过 64 字节（节点部署名称限制），请缩短后重试")
+		}
+		in.InstanceName = name
 	}
 	if err := in.validate(); err != nil {
 		return MinecraftView{}, err
@@ -173,7 +190,18 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 	if v, err := replay(); !errors.Is(err, sql.ErrNoRows) {
 		return v, err
 	}
-	directory, err := minecraftDirectory(ctx, wire, a, caps, MinecraftRequest{NodeID: in.NodeID, Directory: in.Directory, DirectoryView: in.DirectoryView, DirectoryGeneration: in.DirectoryGeneration})
+	var directory string
+	if templateDest {
+		if in.Directory != "" || in.DirectoryView != "" || in.DirectoryGeneration != "" {
+			return MinecraftView{}, catalogInvalid("模板部署直接使用模板目录，请省略实例目录参数")
+		}
+		directory, err = s.templateTargetPath(ctx, a, in.NodeID, in.RequestID, node.Registration)
+		if err == nil {
+			err = s.templateAcceptanceRegistration(ctx, in.NodeID, node.Registration)
+		}
+	} else {
+		directory, err = minecraftDirectory(ctx, wire, a, caps, MinecraftRequest{NodeID: in.NodeID, Directory: in.Directory, DirectoryView: in.DirectoryView, DirectoryGeneration: in.DirectoryGeneration})
+	}
 	if err != nil {
 		return MinecraftView{}, err
 	}
@@ -186,8 +214,20 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 			return MinecraftView{}, catalogInvalid("部署目录与其他实例工作目录或挂载重叠，请选择独占目录")
 		}
 	}
+	if !templateDest {
+		if err := s.rejectTemplateDirectories(ctx, in.NodeID, env.Platform, []Directory{{Path: directory}}); err != nil {
+			return MinecraftView{}, err
+		}
+	}
+	if err := s.rejectPendingTemplateInstanceDirectories(ctx, in.NodeID, env.Platform, []Directory{{Path: directory}}, ""); err != nil {
+		return MinecraftView{}, err
+	}
 	settings := in.Settings
-	op := steamOperation{SteamView: SteamView{OperationID: in.RequestID, NodeID: in.NodeID, Action: minecraftBedrockInstall, Phase: "pending"}, Digest: digest, User: a.User, IP: a.IP, NodeName: node.Name, Platform: env.Platform, Provider: catalogProvider(mode), RemoteID: operationID(), Name: in.InstanceName, Directory: directory, GameName: "Minecraft Bedrock " + in.ServerVersion, Minecraft: &minecraftOperation{Registration: node.Registration, Core: "bedrock", Version: in.ServerVersion, StopInput: minecraftStopInput, BedrockSettings: &settings, ViaMCP: a.ViaMCP || store.IsInstanceAPIKeyID(a.SessionID)}}
+	remoteID := ""
+	if !templateDest {
+		remoteID = operationID()
+	}
+	op := steamOperation{SteamView: SteamView{OperationID: in.RequestID, NodeID: in.NodeID, Action: minecraftBedrockInstall, Phase: "pending"}, Digest: digest, User: a.User, IP: a.IP, NodeName: node.Name, Platform: env.Platform, Provider: catalogProvider(mode), RemoteID: remoteID, Name: in.InstanceName, Directory: directory, GameName: "Minecraft Bedrock " + in.ServerVersion, Minecraft: &minecraftOperation{Registration: node.Registration, Core: "bedrock", Version: in.ServerVersion, StopInput: minecraftStopInput, BedrockSettings: &settings, ViaMCP: a.ViaMCP || store.IsInstanceAPIKeyID(a.SessionID)}}
 	if mode == "docker" {
 		runtime := image.runtime()
 		op.Minecraft.Runtime = &runtime
@@ -201,8 +241,40 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 	if err := a.check(true); err != nil {
 		return MinecraftView{}, err
 	}
+	if templateDest {
+		d, e := s.templateTarget(ctx, a, in.NodeID, in.RequestID, node.Registration)
+		if e == nil {
+			e = s.templateAcceptanceRegistration(ctx, in.NodeID, node.Registration)
+		}
+		if e != nil {
+			return MinecraftView{}, e
+		}
+		if !catalogSamePath(env.Platform, d.Path, directory) || d.Binding == nil {
+			return MinecraftView{}, fmt.Errorf("模板目录回执与已核对的目标路径不一致；原请求 %s 的目录已保留，未受理", in.RequestID)
+		}
+		op.Template = &templateDeployment{ID: in.RequestID, Name: op.Name, Directory: d}
+		directory = d.Path
+	}
 	row := store.SteamRow{ID: in.RequestID, OwnerID: a.User.ID, InstanceID: op.RemoteID, NodeID: in.NodeID, Revision: 1, Status: op.Phase, DirectoryKey: catalogPathKey(env.Platform, directory), Registration: node.Registration}
-	if mode == "docker" {
+	if templateDest {
+		// 模板不分配实例端口：保留规格里的默认映射，创建实例时仍按节点规则重新认领。
+		row.Data, err = json.Marshal(op)
+		if err == nil {
+			err = s.db.InsertSteamOperation(ctx, row, nil, store.MultiNode)
+		}
+		if err != nil {
+			if errors.Is(err, store.ErrSteamNodeModeChanged) || errors.Is(err, store.ErrDeploymentNodeChanged) {
+				return MinecraftView{}, templateRetainedError(fmt.Errorf("%w：%s", ErrConflict, templateModeError(err)), in.RequestID, op.Template.Directory.Path)
+			}
+			if errors.Is(err, store.ErrSteamBusy) {
+				if v, e := replay(); !errors.Is(e, sql.ErrNoRows) {
+					return v, e
+				}
+				return MinecraftView{}, templateRetainedError(fmt.Errorf("%w：%s", ErrConflict, err), in.RequestID, op.Template.Directory.Path)
+			}
+			return MinecraftView{}, templateRetainedError(err, in.RequestID, op.Template.Directory.Path)
+		}
+	} else if mode == "docker" {
 		target := store.PortTarget{Node: row.NodeID, ID: row.InstanceID, Name: op.Name, Remote: op.RemoteID, Provider: op.Provider}
 		err = s.db.ReserveSteamPorts(ctx, &row, target, func(snapshot store.PortSnapshot) ([]byte, []ports.Assignment, error) {
 			plan, err := ports.Build(op.Config, snapshot.Pool, snapshot.Blocked(target), ports.Saved{}, nil)
@@ -236,6 +308,9 @@ func (s *Service) StartMinecraftBedrock(ctx context.Context, a Actor, in Minecra
 	s.mirrorSteam(persist, row, op)
 	if err := a.check(true); err != nil {
 		op.Phase, op.Error = "failed", "会话已失效，未派发节点任务"
+		if op.Template != nil {
+			op.Error += "；模板目录已保留，可按原请求核对"
+		}
 	} else {
 		payload := map[string]any{"serverVersion": in.ServerVersion, "directory": directory, "acceptEula": true, "settings": settings, "instanceName": in.InstanceName}
 		task, err := wire.Submit(persist, in.NodeID, instancewire.Minecraft, instancewire.MinecraftBedrockSubmit, in.RequestID, payload)

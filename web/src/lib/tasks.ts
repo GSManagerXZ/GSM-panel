@@ -489,6 +489,10 @@ export function taskTypeLabel(type: string): string {
   if (trimmed.startsWith('steam.')) {
     return STEAM_TASK_TYPE_LABELS[trimmed] ?? 'Steam 游戏部署';
   }
+  // 模板任务类型为 instance.template.<小写动作码>：任务中心统一归为「实例模板」类别，具体动作看任务标题，原操作编号见任务消息与失败原因。
+  if (trimmed.startsWith('instance.template.')) {
+    return '实例模板';
+  }
   return TASK_TYPE_LABELS[trimmed] ?? trimmed;
 }
 

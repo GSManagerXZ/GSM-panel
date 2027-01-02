@@ -148,6 +148,7 @@ type Service struct {
 	deleteMu                sync.Mutex
 	deletePreviews          map[string]deleteConfirmation
 	deleteBatchPreviews     map[string]deleteBatchConfirmation
+	templatePreviews        map[string]templateConfirmation
 	fileProxyTickets        sync.Map // Panel 操作编号 → *fileProxyTicket，只保存未消费的短期票据
 	fileProxyUploads        sync.Map // 批次及节点登记 → 同批非空上传的短期连接池
 	scheduleStartedAt       time.Time

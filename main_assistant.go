@@ -28,23 +28,25 @@ type assistantMCPContext struct {
 
 // 以下读取会把文件/配置/日志原文或审计导出交给外部模型，需人工确认后才读取。
 var assistantApprovalReadTools = map[string]bool{
-	"downloadPanelLog":          true,
-	"exportAudit":               true,
-	"getInstanceGameConfigs":    true,
-	"getInstanceLogs":           true,
-	"getInstanceTerminalOutput": true,
-	"getNodePluginConfig":       true,
-	"readInstanceFileText":      true,
+	"downloadPanelLog":             true,
+	"exportAudit":                  true,
+	"getInstanceGameConfigs":       true,
+	"getInstanceLogs":              true,
+	"getInstanceTerminalOutput":    true,
+	"getNodePluginConfig":          true,
+	"readInstanceFileText":         true,
+	"readInstanceTemplateFileText": true,
 }
 
-// 这些操作必须直接提交密码、验证码或领取原始传输票据 URL；助手只列名并引导到网页。
+// 这些操作必须直接提交密码、验证码、预览确认值或领取原始传输票据 URL；助手只列名并引导到网页。
 var assistantBrowserOnlyTools = map[string]bool{
-	"addNode":                    true,
-	"createUser":                 true,
-	"issueInstanceFileTransfer":  true,
-	"issueMinecraftSaveTransfer": true,
-	"resetUserPassword":          true,
-	"respondSteamAuth":           true,
+	"addNode":                           true,
+	"createUser":                        true,
+	"issueInstanceFileTransfer":         true,
+	"issueInstanceTemplateFileTransfer": true,
+	"issueMinecraftSaveTransfer":        true,
+	"resetUserPassword":                 true,
+	"respondSteamAuth":                  true,
 }
 
 // 目录与分发共用同一分类：非 GET 一律审批，敏感 GET 单独要求审批，凭据类操作仅网页可用。

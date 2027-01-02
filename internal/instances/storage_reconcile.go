@@ -640,6 +640,10 @@ func (s *Service) verifyStorageStop(ctx context.Context, r Record, op operationR
 // Steam 等维护任务不是受作用域的文件发布；在已核实原任务后为原实例安排一次校核。
 func (s *Service) markStorageReview(ctx context.Context, id, node, remote string) error {
 	defer s.lock(id)()
+	return s.markStorageReviewLocked(ctx, id, node, remote)
+}
+
+func (s *Service) markStorageReviewLocked(ctx context.Context, id, node, remote string) error {
 	r, err := s.load(ctx, id)
 	if errors.Is(err, ErrNotFound) || err == nil && (r.NodeID != node || r.RemoteID != remote || r.Deleting) {
 		return nil

@@ -103,6 +103,7 @@ function blockerText(blocker: { code?: string; message?: string }): string {
 export interface GameDeployPageProps {
   onNavigate: (route: PanelRoute) => void;
   onOpenInstance: (instanceId: string) => void;
+  onOpenTemplate: (nodeId: string, templateId: string) => void;
   /** 打开当前节点的环境管理，带明确节点编号 */
   onOpenEnvironment: (nodeId: string) => void;
 }
@@ -120,6 +121,7 @@ const MAX_TRACKED = 6;
 export function GameDeployPage({
   onNavigate,
   onOpenInstance,
+  onOpenTemplate,
   onOpenEnvironment,
 }: GameDeployPageProps) {
   const nodeMode = useNodeMode();
@@ -1317,6 +1319,7 @@ export function GameDeployPage({
                   : undefined
             }
             onOpenInstance={onOpenInstance}
+            onOpenTemplate={onOpenTemplate}
             onNavigateTasks={() => onNavigate('tasks')}
             onRemove={() =>
               setTracked((previous) =>

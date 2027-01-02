@@ -91,6 +91,16 @@ import {
   withCpuCores,
 } from '../src/pages/instances/model.ts';
 import {
+  cpuLimitError,
+  cpuLimitFieldConfig,
+  cpuMillicoresForDisplay,
+  cpuMillicoresFromInput,
+  memoryLimitError,
+  memoryMinMiB,
+  taskLimitError,
+  validateInstanceLimits,
+} from '../src/pages/instances/limitsModel.ts';
+import {
   defaultDirectoryView,
   directoryRootOf,
   editableInstanceDirectory,
@@ -2651,4 +2661,137 @@ test('真实契约：磁盘配额输入、实例存储视图与独立保存接�
     '#/components/schemas/InstanceMode',
   );
   assert.deepEqual(schemas.InstanceMode.enum, ['native', 'pty', 'docker']);
+});
+
+test('CPU 单位：Docker 表单按「核」展示并换算回毫核，原生/PTY 仍按毫核；已有合法毫核精确往返', () => {
+  const dockerField = cpuLimitFieldConfig('docker');
+  assert.equal(dockerField.label, 'CPU（核）');
+  assert.equal(dockerField.suffix, '核');
+  assert.equal(dockerField.min, 0.01);
+  assert.equal(dockerField.max, 92233.72);
+  assert.equal(dockerField.precision, 3);
+  const nativeField = cpuLimitFieldConfig('native');
+  assert.equal(nativeField.label, 'CPU（毫核）');
+  assert.equal(nativeField.suffix, '毫核');
+  assert.equal(nativeField.min, 1);
+  assert.equal(nativeField.max, 4294967295);
+  assert.equal(nativeField.precision, 0);
+  assert.equal(cpuLimitFieldConfig('pty').label, 'CPU（毫核）');
+
+  // 显示：wire / 草稿的毫核整数 → Docker 输入框的核（125 → 0.125，2 核 → 2000 毫核）。
+  assert.equal(cpuMillicoresForDisplay('docker', 125), 0.125);
+  assert.equal(cpuMillicoresForDisplay('docker', 2000), 2);
+  assert.equal(cpuMillicoresForDisplay('docker', 10), 0.01);
+  assert.equal(cpuMillicoresForDisplay('docker', 92233720), 92233.72);
+  assert.equal(cpuMillicoresForDisplay('docker', undefined), undefined);
+  assert.equal(cpuMillicoresForDisplay('native', 125), 125);
+  assert.equal(cpuMillicoresForDisplay('pty', 2), 2);
+  // 提交：输入框的核 → 毫核整数（0.125 → 125，2 → 2000，0.01 → 10）。
+  assert.equal(cpuMillicoresFromInput('docker', 0.125), 125);
+  assert.equal(cpuMillicoresFromInput('docker', 2), 2000);
+  assert.equal(cpuMillicoresFromInput('docker', 0.01), 10);
+  assert.equal(cpuMillicoresFromInput('docker', 0.29), 290);
+  assert.equal(cpuMillicoresFromInput('docker', undefined), undefined);
+  assert.equal(cpuMillicoresFromInput('native', 2), 2);
+  assert.equal(cpuMillicoresFromInput('pty', 1500), 1500);
+
+  // 草稿中的毫核文本往返：2 核进入草稿是 '2000'，不会变成 '2'；125 毫核仍是 '125'。
+  const twoCores = cpuMillicoresFromInput('docker', 2);
+  assert.equal(String(twoCores), '2000');
+  assert.equal(cpuMillicoresForDisplay('docker', Number('2000')), 2);
+  const roundtripped = configDraftFromValue(
+    'docker',
+    configValueFromDraft('docker', {
+      ...dockerDraft().config,
+      cpuMillicores: '2000',
+      memoryMiB: '2048',
+    }),
+    dockerDraft().config,
+  );
+  assert.equal(roundtripped.cpuMillicores, '2000');
+  assert.equal(roundtripped.memoryMiB, '2048');
+});
+
+test('Docker 限额范围：CPU 最低 10 毫核（0.01 核）、内存最低 6 MiB；原生/PTY 规则不变；编辑载荷校验共享', () => {
+  // 旧载荷 cpuMillicores:2 在 Docker 下必须被本地拦截；2 核输入换算为 2000 后合法。
+  assert.match(cpuLimitError('docker', '2'), /0\.01–92233\.72 核/);
+  assert.match(cpuLimitError('docker', '9'), /10–92233720 毫核/);
+  assert.equal(cpuLimitError('docker', '10'), undefined);
+  assert.equal(cpuLimitError('docker', '125'), undefined);
+  assert.equal(cpuLimitError('docker', '2000'), undefined);
+  assert.equal(cpuLimitError('docker', '92233720'), undefined);
+  assert.match(cpuLimitError('docker', '92233721'), /0\.01–92233\.72 核/);
+  assert.match(cpuLimitError('docker', '1.5'), /0\.01–92233\.72 核/);
+  assert.equal(cpuLimitError('docker', ''), undefined);
+  assert.equal(cpuLimitError('native', '1'), undefined);
+  assert.equal(cpuLimitError('native', '2'), undefined);
+  assert.equal(cpuLimitError('native', '4294967295'), undefined);
+  assert.match(cpuLimitError('native', '4294967296'), /整数毫核/);
+  assert.equal(cpuLimitError('pty', '1'), undefined);
+
+  assert.equal(memoryMinMiB('docker'), 6);
+  assert.equal(memoryMinMiB('native'), 1);
+  assert.equal(memoryMinMiB('pty'), 1);
+  assert.match(memoryLimitError('docker', '5'), /6–1048576.*最低 6 MiB/);
+  assert.equal(memoryLimitError('docker', '6'), undefined);
+  assert.equal(memoryLimitError('docker', '2048'), undefined);
+  assert.match(memoryLimitError('docker', '1048577'), /6–1048576/);
+  assert.equal(memoryLimitError('native', '1'), undefined);
+  assert.match(memoryLimitError('native', '0'), /1–1048576/);
+  assert.equal(memoryLimitError('docker', ''), undefined);
+  assert.equal(taskLimitError('1'), undefined);
+  assert.match(taskLimitError('0'), /1–4294967295/);
+  assert.match(taskLimitError('4294967296'), /1–4294967295/);
+
+  // 完整创建校验：Docker 草稿 2 毫核 / 1 MiB 被字段级拦截；2 核（2000 毫核）/ 2048 MiB 通过。
+  const options = { os: 'linux', modes: ['docker'], byMode: { docker: { limits: true } }, limits: ['docker'] };
+  const features = featuresForMode(options, 'docker');
+  const invalidDraft = dockerDraft({ config: { ...dockerDraft().config, cpuMillicores: '2', memoryMiB: '1' } });
+  const invalidErrors = validateConfigDraft(
+    'docker', invalidDraft.name, invalidDraft.config, features, invalidDraft.workDir, 'linux', 'manual',
+  );
+  assert.match(invalidErrors.cpuMillicores, /Docker 的 CPU 限额必须是 0\.01–92233\.72 核/);
+  assert.match(invalidErrors.memoryMiB, /Docker 的内存限额必须是 6–1048576/);
+  const validDraft = dockerDraft({ config: { ...dockerDraft().config, cpuMillicores: '2000', memoryMiB: '2048' } });
+  const validErrors = validateConfigDraft(
+    'docker', validDraft.name, validDraft.config, features, validDraft.workDir, 'linux', 'manual',
+  );
+  assert.equal(validErrors.cpuMillicores, undefined);
+  assert.equal(validErrors.memoryMiB, undefined);
+  const built = buildInstanceConfig('docker', validDraft.config, featuresForMode({
+    ...options, byMode: { docker: { limits: true, udp: true, env: true, workingDir: true } },
+  }, 'docker'), validDraft.workDir);
+  assert.equal(built.limits.cpuMillicores, 2000);
+  assert.equal(built.limits.memoryBytes, '2147483648');
+
+  // 编辑载荷（InstanceConfig.limits）用同一规则校验；合法旧值如 125 毫核与 2048 MiB 不误报。
+  assert.match(validateInstanceLimits('docker', { cpuMillicores: 2 }).cpuMillicores, /0\.01–92233\.72 核/);
+  assert.equal(validateInstanceLimits('docker', { cpuMillicores: 125 }).cpuMillicores, undefined);
+  assert.equal(validateInstanceLimits('docker', { cpuMillicores: 2000, memoryBytes: '2147483648' }).memoryMiB, undefined);
+  assert.match(validateInstanceLimits('docker', { memoryBytes: '6291455' }).memoryMiB, /最低 6 MiB/);
+  assert.equal(validateInstanceLimits('docker', { memoryBytes: '6291456' }).memoryMiB, undefined);
+  assert.match(validateInstanceLimits('docker', { taskLimit: 0 }).taskLimit, /1–4294967295/);
+  assert.equal(validateInstanceLimits('native', { cpuMillicores: 2, memoryBytes: '1048576' }).cpuMillicores, undefined);
+  assert.equal(validateInstanceLimits('native', { memoryBytes: '1048576' }).memoryMiB, undefined);
+});
+
+test('切换运行方式单位族时清空 CPU 限额草稿，不让旧数字被当作另一种单位的数值', () => {
+  const native = baseDraft('native', { config: { ...baseDraft().config, cpuMillicores: '2000', memoryMiB: '512' } });
+  const toDocker = draftWithMode(native, 'docker');
+  assert.equal(toDocker.config.cpuMillicores, '');
+  assert.equal(toDocker.config.memoryMiB, '512');
+  // 原生 ↔ PTY 单位相同，保留数值。
+  const toPty = draftWithMode(native, 'pty');
+  assert.equal(toPty.config.cpuMillicores, '2000');
+  const docker = dockerDraft({ config: { ...dockerDraft().config, cpuMillicores: '2000' } });
+  assert.equal(draftWithMode(docker, 'docker').config.cpuMillicores, '2000');
+  assert.equal(draftWithMode(docker, 'pty').config.cpuMillicores, '');
+  // 未知方式（''）切到 Docker 也按单位族变化清空。
+  assert.equal(draftWithMode({ ...native, mode: '' }, 'docker').config.cpuMillicores, '');
+  // 模板规格弹窗切换单位族同样清空草稿（源码约定）。
+  const specDialog = readFileSync(
+    new URL('../src/pages/instanceTemplates/TemplateSpecDialog.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(specDialog, /\(next === 'docker'\) !== \(mode === 'docker'\)[\s\S]*cpuMillicores: ''/);
 });

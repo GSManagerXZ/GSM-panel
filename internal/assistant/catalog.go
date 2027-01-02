@@ -227,13 +227,25 @@ func (s *Service) handleTool(ctx context.Context, binding Binding, c *conversati
 		if c.reads[key] {
 			return nil, toolError("本轮已处理相同的读取。请使用原结果；写入后如需核对，阅读当前文件仍需新的确认。"), nil
 		}
-		target, targetID := "当前面板", ""
+		target, targetID, reinstallScope := "当前面板", "", ""
 		if id := instancePathID(t, in); id != "" {
 			prepareCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			v, ok := s.instanceTarget(prepareCtx, binding, id)
 			cancel()
 			if !ok {
 				return nil, toolError("无法核实目标实例或当前权限，未申请执行；请重新核对"), nil
+			}
+			if call.Name == "maintainInstanceTemplate" && in.Body["mode"] == "reinstall" {
+				iv, _ := in.Body["instanceVersion"].(json.Number)
+				tv, _ := in.Body["templateVersion"].(json.Number)
+				instanceVersion, _ := iv.Int64()
+				templateVersion, _ := tv.Int64()
+				tpl := v.InstanceTemplate
+				if tpl == nil || v.WorkDir == "" || v.Status != "normal" || v.State != "stopped" && v.State != "exited" ||
+					instanceVersion < 1 || templateVersion < 1 || instanceVersion != v.Version || templateVersion != tpl.Version {
+					return nil, toolError("无法核实已停止的实例、当前工作目录与两项版本，未申请重装；请刷新实例详情"), nil
+				}
+				reinstallScope = "将清空工作目录「" + v.WorkDir + "」内的全部文件（含备份和存档），然后复制模板「" + tpl.Name + "」。不修改实例配置，不触碰外部挂载。"
 			}
 			links = singleLink(v.instanceSummary, redact)
 			v.clean(redact)
@@ -251,12 +263,15 @@ func (s *Service) handleTool(ctx context.Context, binding Binding, c *conversati
 		}
 		preview, prepared, ok := c.approvalArguments(call, in)
 		if !ok {
-			return nil, toolError("原预览凭证无效，请重新读取并核对原预览；未提交修改"), nil
+			return nil, toolError("确认参数或原预览凭证无效；更新应重新预览，重装须明确确认清空且不能使用预览凭证。未提交修改"), nil
 		}
 		if !json.Valid(prepared) || len(prepared) > 16<<10 {
 			return nil, toolError("核对后的工具参数超过限制，未提交；请缩小本次范围"), nil
 		}
 		consequence := t.Description
+		if reinstallScope != "" {
+			consequence = reinstallScope
+		}
 		if t.Method == http.MethodGet {
 			consequence += " 批准后，本次读取内容的相应部分会发送给已配置的模型服务；如含秘密，请拒绝并从原页面查看。"
 		} else {
@@ -361,8 +376,8 @@ func instancePathID(t Tool, args panelArguments) string {
 }
 
 type previewCredential struct {
-	tool, key, value, detail, instanceID string
-	until                                time.Time
+	tool, key, value, detail, instanceID, nodeID, templateID, mode string
+	until                                                          time.Time
 }
 
 func (c *conversation) approvalArguments(call ToolCall, in panelArguments) (string, json.RawMessage, bool) {
@@ -372,32 +387,78 @@ func (c *conversation) approvalArguments(call ToolCall, in panelArguments) (stri
 		key = "token"
 	case "activateMinecraftSave":
 		key = "previewToken"
+	case "maintainInstanceTemplate":
+		if in.Body["mode"] == "reinstall" {
+			return "", call.Arguments, in.Body["confirmed"] == true && in.Body["confirmation"] == nil
+		}
+		key = "confirmation"
+	case "deleteInstanceTemplate":
+		// 确认值只对应签发它的那个预览；模型只见到别名，真实确认值在批准时才替换回来。
+		key = "confirmation"
 	default:
 		return "", call.Arguments, true
 	}
 	alias, _ := in.Body[key].(string)
 	v, ok := c.previews[alias]
-	if !ok || v.tool != call.Name || v.key != key || v.instanceID != in.PathParams["id"] || time.Now().After(v.until) {
+	if !ok || v.tool != call.Name || v.key != key || time.Now().After(v.until) {
 		return "", nil, false
+	}
+	switch call.Name {
+	case "deleteInstanceTemplate":
+		if v.instanceID != "" || v.nodeID != in.PathParams["nodeId"] || v.templateID != in.PathParams["templateId"] || v.mode != "" {
+			return "", nil, false
+		}
+	case "maintainInstanceTemplate":
+		mode, _ := in.Body["mode"].(string)
+		if v.instanceID != in.PathParams["id"] || v.nodeID != "" || v.templateID != "" || v.mode == "" || v.mode != mode {
+			return "", nil, false
+		}
+	default:
+		if v.instanceID != in.PathParams["id"] || v.nodeID != "" || v.templateID != "" || v.mode != "" {
+			return "", nil, false
+		}
 	}
 	in.Body[key] = v.value
 	out, err := json.Marshal(in)
 	return v.detail, out, err == nil
 }
 
-func (c *conversation) savePreview(name string, body map[string]any, instanceID string, redact func(string) string) {
+func (c *conversation) savePreview(name string, body map[string]any, in panelArguments, redact func(string) string) {
 	var key, tool string
+	var cred previewCredential
 	switch name {
 	case "previewInstanceDeletion":
 		key, tool = "token", "deleteInstance"
+		cred.instanceID = in.PathParams["id"]
+		if !validPanelID(cred.instanceID) {
+			return
+		}
 	case "previewMinecraftSaveActivation":
 		key, tool = "previewToken", "activateMinecraftSave"
+		cred.instanceID = in.PathParams["id"]
+		if !validPanelID(cred.instanceID) {
+			return
+		}
+	case "previewDeleteInstanceTemplate":
+		key, tool = "confirmation", "deleteInstanceTemplate"
+		cred.nodeID, cred.templateID = in.PathParams["nodeId"], in.PathParams["templateId"]
+		if !validPanelID(cred.nodeID) || !validPanelID(cred.templateID) {
+			return
+		}
+	case "previewInstanceTemplateMaintenance":
+		key, tool = "confirmation", "maintainInstanceTemplate"
+		cred.instanceID = in.PathParams["id"]
+		mode, _ := in.Body["mode"].(string)
+		if !validPanelID(cred.instanceID) || mode != "update" {
+			return
+		}
+		cred.mode = mode
 	default:
 		return
 	}
 	value, _ := body[key].(string)
 	delete(body, key)
-	if value == "" || !validPanelID(instanceID) {
+	if value == "" {
 		return
 	}
 	scrubPanelValue(body, redact)
@@ -410,7 +471,25 @@ func (c *conversation) savePreview(name string, body map[string]any, instanceID 
 		c.previews = make(map[string]previewCredential)
 	}
 	alias := "panel-preview-" + uuid.NewString()
-	c.previews[alias] = previewCredential{tool: tool, key: key, value: value, detail: detail, instanceID: instanceID, until: time.Now().Add(approvalTTL)}
+	cred.tool, cred.key, cred.value, cred.detail, cred.until = tool, key, value, detail, time.Now().Add(approvalTTL)
+	if name == "previewInstanceTemplateMaintenance" {
+		expires, _ := body["expiresAt"].(string)
+		until, err := time.Parse(time.RFC3339, expires)
+		if err != nil || !time.Now().Before(until) {
+			return
+		}
+		if until.Before(cred.until) {
+			cred.until = until
+		}
+		// 再次读取同一个原号时保留原别名，不重复积累凭证。
+		for alias, saved := range c.previews {
+			if saved.tool == tool && saved.instanceID == cred.instanceID && saved.value == value && time.Now().Before(saved.until) {
+				body[key] = alias
+				return
+			}
+		}
+	}
+	c.previews[alias] = cred
 	body[key] = alias
 }
 
@@ -512,10 +591,23 @@ func (c *conversation) resultForCall(call ToolCall, out PanelResult, redact func
 		if dec.Decode(&value) != nil {
 			result["error"] = "面板回执结构未能核实"
 		} else {
-			if body, ok := value.(map[string]any); ok && out.HTTPStatus < 300 &&
-				(call.Name == "previewInstanceDeletion" || call.Name == "previewMinecraftSaveActivation") {
+			if body, ok := value.(map[string]any); ok && call.Name == "getInstanceOperation" && out.HTTPStatus == http.StatusOK {
+				if nested, ok := body["templatePreview"].(map[string]any); ok {
+					in, _ := parsePanelArguments(call.Arguments)
+					id, _ := body["id"].(string)
+					instance, _ := body["instanceId"].(string)
+					if id == in.PathParams["op"] && validPanelID(id) && validPanelID(instance) && body["action"] == "previewInstanceTemplateMaintenance" && body["status"] == "completed" {
+						c.savePreview("previewInstanceTemplateMaintenance", nested, panelArguments{PathParams: map[string]string{"id": instance}, Body: map[string]any{"mode": "update"}}, redact)
+					} else {
+						delete(body, "templatePreview")
+					}
+				}
+				result["body"] = scrubPanelValue(body, redact)
+			} else if body, ok := value.(map[string]any); ok && out.HTTPStatus < 300 &&
+				(call.Name == "previewInstanceDeletion" || call.Name == "previewMinecraftSaveActivation" ||
+					call.Name == "previewDeleteInstanceTemplate") {
 				in, _ := parsePanelArguments(call.Arguments)
-				c.savePreview(call.Name, body, in.PathParams["id"], redact)
+				c.savePreview(call.Name, body, in, redact)
 				result["body"] = body
 			} else {
 				result["body"] = scrubPanelValue(value, redact)

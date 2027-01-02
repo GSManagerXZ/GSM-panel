@@ -59,6 +59,8 @@ import { archiveFormatForName, joinPath, requestId, type FileEntry, type FileOpe
 export interface FileBatchHost {
   api: ReturnType<typeof fileApi>;
   instanceId: string;
+  /** 当前作用域的票据校验绑定；实例与模板各用精确路径，不能互换。 */
+  transferBinding: (transferId: string) => import('./model').TransferTicketBinding;
   /** 节点返回 batchVersion=1 */
   capable: boolean;
   directory: string;

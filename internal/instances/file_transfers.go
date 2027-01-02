@@ -47,8 +47,33 @@ type fileTransferGateway interface {
 	FileTransferStatus(context.Context, string, string) (*pb.TransferStatus, error)
 }
 
-func (s *Service) fileTransferDeadline(ctx context.Context, a Actor, id string, now time.Time) (time.Time, error) {
-	deadline, err := s.StreamExpiry(ctx, a, id)
+// targetDeadline 返回本次会话/归属的授权截止时间。实例沿用 StreamExpiry；模板只认会话与节点状态。
+func (s *Service) targetDeadline(ctx context.Context, a Actor, t fileTarget) (*time.Time, error) {
+	if t.kind != "template" {
+		return s.StreamExpiry(ctx, a, t.id)
+	}
+	n, err := s.db.Node(ctx, t.nodeID)
+	if err != nil {
+		return nil, err
+	}
+	if n.Maintenance {
+		return nil, store.ErrNodeMaintenance
+	}
+	var deadline *time.Time
+	if a.SessionID != "" {
+		until, err := s.db.InstanceSessionUntil(ctx, a.SessionID, a.User.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !until.IsZero() {
+			deadline = &until
+		}
+	}
+	return deadline, nil
+}
+
+func (s *Service) fileTransferDeadline(ctx context.Context, a Actor, t fileTarget, now time.Time) (time.Time, error) {
+	deadline, err := s.targetDeadline(ctx, a, t)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -66,8 +91,16 @@ func (s *Service) fileTransferDeadline(ctx context.Context, a Actor, id string, 
 }
 
 func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in FileTransferInput, securePanel bool) (FileTransferTicket, error) {
+	return s.issueFileTransfer(ctx, a, fileRef{Kind: "instance", ID: id}, in, securePanel)
+}
+
+func (s *Service) IssueTemplateFileTransfer(ctx context.Context, a Actor, node, id string, in FileTransferInput, securePanel bool) (FileTransferTicket, error) {
+	return s.issueFileTransfer(ctx, a, fileRef{Kind: "template", NodeID: node, ID: id}, in, securePanel)
+}
+
+func (s *Service) issueFileTransfer(ctx context.Context, a Actor, ref fileRef, in FileTransferInput, securePanel bool) (FileTransferTicket, error) {
 	if !filePath(in.Path, false) || (in.Direction != "upload" && in.Direction != "download") {
-		return FileTransferTicket{}, catalogInvalid("请选择上传或下载及实例内的相对文件路径")
+		return FileTransferTicket{}, catalogInvalid("请选择上传或下载及" + fileTargetLabel(ref) + "内的相对文件路径")
 	}
 	if directoryBackupPathProtected(in.Path) {
 		return FileTransferTicket{}, fileConflict("请通过「存档备份」下载受管备份，不允许普通上传或下载")
@@ -82,30 +115,36 @@ func (s *Service) IssueFileTransfer(ctx context.Context, a Actor, id string, in 
 	if !ok {
 		return FileTransferTicket{}, fileConflict("面板未配置节点文件传输")
 	}
-	defer s.lock(id)()
+	defer s.targetLock(ref)()
 	ctx, checkNode := nodes.WithFileAccess(ctx)
-	r, bound, err := s.fileRoot(ctx, a, id)
+	t, bound, err := s.fileTargetRoot(ctx, a, ref, in.Direction == "upload")
 	if err != nil {
 		return FileTransferTicket{}, err
 	}
-	if err := bound.check(id, in.ScopeVersion); err != nil {
+	if err := bound.check(t.id, in.ScopeVersion); err != nil {
 		return FileTransferTicket{}, err
 	}
 	if in.Revision != "" && bound.batchVersion != 1 {
 		return FileTransferTicket{}, fileConflict("当前节点不支持上传替换；请更新文件管理组件")
 	}
 	if in.Direction == "upload" {
-		if e := s.saveWriteGuard(ctx, id, in.Path); e != nil {
+		if e := s.saveTargetWriteGuard(ctx, ref, in.Path); e != nil {
 			return FileTransferTicket{}, e
 		}
 	}
-	return s.issueBoundTransfer(ctx, a, r, bound, in, securePanel, 0, s.wire, checkNode)
+	return s.issueTargetTransfer(ctx, a, t, bound, in, securePanel, 0, s.targetWire(t), checkNode)
 }
 
+// issueBoundTransfer 保持实例备份与存档特用票据的既有调用形状；内部按实例目标处理，
+// 同样记录文件作用域串，供模板维护按 scope 退休旧票据。
 func (s *Service) issueBoundTransfer(ctx context.Context, a Actor, r Record, bound fileScope, in FileTransferInput, securePanel bool, maxBytes uint64, wire Gateway, checkNode func() error) (FileTransferTicket, error) {
-	id := r.ID
+	return s.issueTargetTransfer(ctx, a, instanceFileTarget(r), bound, in, securePanel, maxBytes, wire, checkNode)
+}
+
+func (s *Service) issueTargetTransfer(ctx context.Context, a Actor, t fileTarget, bound fileScope, in FileTransferInput, securePanel bool, maxBytes uint64, wire Gateway, checkNode func() error) (FileTransferTicket, error) {
+	id := t.id
 	if in.Direction == "upload" {
-		if err := s.checkStorageWrite(ctx, r); err != nil {
+		if err := s.targetStorageWrite(ctx, t); err != nil {
 			return FileTransferTicket{}, err
 		}
 	}
@@ -114,23 +153,24 @@ func (s *Service) issueBoundTransfer(ctx context.Context, a Actor, r Record, bou
 		return FileTransferTicket{}, ErrConflict
 	}
 	now := s.now()
-	deadline, err := s.fileTransferDeadline(ctx, a, id, now)
+	deadline, err := s.fileTransferDeadline(ctx, a, t, now)
 	if err != nil {
 		return FileTransferTicket{}, err
 	}
 	var bytesPerSecond uint64
 	if in.Direction == "download" && a.User.Role == "user" {
-		limit, err := s.db.NodeUserFileDownloadLimit(ctx, r.NodeID)
+		limit, err := s.db.NodeUserFileDownloadLimit(ctx, t.nodeID)
 		if err != nil {
 			s.lifecycleDiagnosticIf(ctx, "读取节点的普通用户文件下载限速失败", err)
 			return FileTransferTicket{}, fileConflict("无法读取所属节点的普通用户文件下载限速，未签发票据；请检查节点登记或稍后重试")
 		}
 		bytesPerSecond = uint64(limit) * 1024
 	}
-	receipt := newFileReceipt(a, r, uuid.NewString(), in.Direction)
+	receipt := newFileReceipt(a, t, uuid.NewString(), in.Direction)
 	receipt.FilePath = in.Path
+	receipt.Scope = bound.scopeVersion(id)
 	if in.BatchID != "" {
-		batch, err := s.activeUploadBatch(ctx, a, r, in.ScopeVersion, in.BatchID)
+		batch, err := s.activeUploadBatch(ctx, a, t, in.ScopeVersion, in.BatchID)
 		if err != nil {
 			return FileTransferTicket{}, err
 		}
@@ -166,9 +206,9 @@ func (s *Service) issueBoundTransfer(ctx context.Context, a Actor, r Record, bou
 		if !ok {
 			return FileTransferTicket{}, ErrConflict
 		}
-		granted, err = limited.CreateLimitedFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, maxBytes, in.Revision)
+		granted, err = limited.CreateLimitedFileTransfer(ctx, t.nodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, maxBytes, in.Revision)
 	} else {
-		granted, err = gateway.CreateFileTransfer(ctx, r.NodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, in.Revision)
+		granted, err = gateway.CreateFileTransfer(ctx, t.nodeID, in.Path, bound.binding, in.Direction == "upload", securePanel, now, deadline, bytesPerSecond, in.Revision)
 	}
 	if errors.Is(err, instancewire.ErrFileMixedContent) || errors.Is(err, instancewire.ErrFileDownloadRateUnsupported) {
 		return FileTransferTicket{}, fileConflict(err.Error())
@@ -185,7 +225,7 @@ func (s *Service) issueBoundTransfer(ctx context.Context, a Actor, r Record, bou
 		_ = s.controlFileTransfer(persist, receipt, "Revoke")
 		receipt.TransferID = ""
 	}
-	if err := s.CheckAccess(ctx, a, id); err != nil {
+	if err := s.checkTargetAccess(ctx, a, t); err != nil {
 		abandon()
 		return FileTransferTicket{}, err
 	}
@@ -212,9 +252,17 @@ func (s *Service) issueBoundTransfer(ctx context.Context, a Actor, r Record, bou
 	url := granted.URL
 	if granted.Proxy != nil {
 		s.rememberFileProxyTicket(receipt.ID, granted)
-		url = "/api/v1/instances/" + id + "/files/transfers/" + receipt.ID + "/content"
+		url = fileTransferContentPath(t, receipt.ID)
 	}
 	return FileTransferTicket{ID: receipt.ID, URL: url, ExpiresAt: granted.ExpiresAt}, nil
+}
+
+// fileTransferContentPath 是签发代理票据时返回的相对面板地址；实例与模板路径互不通用。
+func fileTransferContentPath(t fileTarget, op string) string {
+	if t.kind == "template" {
+		return "/api/v1/nodes/" + t.nodeID + "/instance-templates/" + t.id + "/files/transfers/" + op + "/content"
+	}
+	return "/api/v1/instances/" + t.id + "/files/transfers/" + op + "/content"
 }
 
 func (s *Service) TransferStatus(ctx context.Context, a Actor, id, operation string) (FileTransferView, error) {
@@ -226,26 +274,47 @@ func (s *Service) TransferStatus(ctx context.Context, a Actor, id, operation str
 	if err != nil {
 		return FileTransferView{}, err
 	}
-	if r.Instance != id || r.ActorID != a.User.ID || r.TransferState == nil {
+	if r.targetKind() != "instance" || r.Instance != id || r.ActorID != a.User.ID || r.TransferState == nil {
 		return FileTransferView{}, ErrNotFound
 	}
+	view, err := s.transferObservation(ctx, r)
+	return view, errors.Join(err, s.CheckAccess(ctx, a, id))
+}
+
+// TemplateFileTransferStatus 只按原编号核对模板文件传输状态，不重签票据、不接受跨目标或跨节点查询。
+func (s *Service) TemplateFileTransferStatus(ctx context.Context, a Actor, node, id, operation string) (FileTransferView, error) {
+	if err := a.check(true); err != nil {
+		return FileTransferView{}, err
+	}
+	defer s.lock("file-receipt:" + operation)()
+	r, err := s.readFileReceipt(ctx, operation)
+	if err != nil {
+		return FileTransferView{}, err
+	}
+	if !r.targets(fileRef{Kind: "template", NodeID: node, ID: id}) || r.ActorID != a.User.ID || r.TransferState == nil {
+		return FileTransferView{}, ErrNotFound
+	}
+	return s.transferObservation(ctx, r)
+}
+
+func (s *Service) transferObservation(ctx context.Context, r fileReceipt) (FileTransferView, error) {
 	if r.TransferState.Status == uploadIssuing {
-		return FileTransferView{Status: opReview, BytesTransferred: "0", Message: "尚未确认签票，请核对原上传批次"}, s.CheckAccess(ctx, a, id)
+		return FileTransferView{Status: opReview, BytesTransferred: "0", Message: "尚未确认签票，请核对原上传批次"}, nil
 	}
 	if !transferFinished(r.TransferState.Status) {
 		var ok bool
 		r, ok = s.observeFileTransfer(ctx, r, false)
 		if !ok {
-			return FileTransferView{Status: opReview, BytesTransferred: r.TransferState.BytesTransferred, Message: "传输结果未核实；请查询原编号，不要另行上传"}, s.CheckAccess(ctx, a, id)
+			return FileTransferView{Status: opReview, BytesTransferred: r.TransferState.BytesTransferred, Message: "传输结果未核实；请查询原编号，不要另行上传"}, nil
 		}
 	}
-	return *r.TransferState, s.CheckAccess(ctx, a, id)
+	return *r.TransferState, nil
 }
 
 func transferFinished(state string) bool { return state != "ready" && state != opRunning }
 
 func (s *Service) observeFileTransfer(ctx context.Context, r fileReceipt, mirrorProgress bool) (fileReceipt, bool) {
-	gateway, ok := s.wire.(fileTransferGateway)
+	gateway, ok := s.receiptWire(r).(fileTransferGateway)
 	if !ok {
 		return r, false
 	}
@@ -309,7 +378,7 @@ func (s *Service) finishFileTransfer(ctx context.Context, r *fileReceipt, outcom
 }
 
 func (s *Service) controlFileTransfer(ctx context.Context, r fileReceipt, verb string) error {
-	_, err := s.wire.Call(ctx, r.Node, instancewire.Files, "file.instanceTransfer"+verb, uuid.NewString(), map[string]any{"transferId": r.TransferID})
+	_, err := s.receiptWire(r).Call(ctx, r.Node, instancewire.Files, "file.instanceTransfer"+verb, uuid.NewString(), map[string]any{"transferId": r.TransferID})
 	return err
 }
 
@@ -319,6 +388,9 @@ func (s *Service) fileTransferAuthorized(ctx context.Context, r fileReceipt) boo
 		return false
 	}
 	a := Actor{User: u, SessionID: r.Session, Recheck: func() error { return s.db.CheckInstanceSession(ctx, r.Session, u.ID) }}
+	if r.targetKind() == "template" {
+		return s.templateTransferAuthorized(ctx, a, r)
+	}
 	fresh, err := s.authorized(ctx, a, r.Instance, false)
 	if err != nil || fresh.WorkDir != r.WorkDir || fresh.NodeID != r.Node || fresh.Deleting {
 		return false
@@ -326,11 +398,48 @@ func (s *Service) fileTransferAuthorized(ctx context.Context, r fileReceipt) boo
 	if r.Action == "upload" && s.checkStorageWrite(ctx, fresh) != nil {
 		return false
 	}
+	// 实例按模板更新、重装或克隆的持久占用生效后，原票据不再续租、领取或写入。
+	if busy, err := s.instanceTemplateWriteBusy(ctx, r.Instance); err != nil || busy {
+		return false
+	}
 	if deadline, err := s.StreamExpiry(ctx, a, r.Instance); err != nil || (deadline == nil && !store.IsInstanceAPIKeyID(r.Session)) || (deadline != nil && deadline.Before(r.TransferUntil)) {
 		// 缩短期限时撤销旧票，不让旧票活到缩短后的截止时刻。
 		return false
 	}
 	return u.Role == "admin" || s.checkFileSharing(ctx, a, fresh, fileScope{os: r.OS, canonical: r.Canonical}) == nil
+}
+
+// templateTransferAuthorized 只沿签发时的节点登记与模板作用域复核；模式、权限或目录对象变化即停止续租。
+func (s *Service) templateTransferAuthorized(ctx context.Context, a Actor, r fileReceipt) bool {
+	if r.Registration == "" || r.Scope == "" {
+		return false
+	}
+	n, err := s.db.Node(ctx, r.Node)
+	if err != nil || n.Maintenance || n.Registration != r.Registration {
+		return false
+	}
+	row, dir, err := s.authorizeTemplateFiles(ctx, a, r.Node, r.Instance, r.Action == "upload")
+	if err != nil || row.ID != r.Instance || row.NodeID != r.Node || row.Registration != r.Registration || dir.Binding == nil {
+		return false
+	}
+	if r.Scope != FileScopeVersion("template", r.Node, r.Instance, dir.Binding) {
+		return false
+	}
+	if deadline, err := s.targetDeadline(ctx, a, fileTarget{kind: "template", id: r.Instance, nodeID: r.Node}); err != nil ||
+		(deadline == nil && !store.IsInstanceAPIKeyID(r.Session)) || (deadline != nil && deadline.Before(r.TransferUntil)) {
+		return false
+	}
+	return true
+}
+
+// receiptNodeCurrent 判断能否按回执向原登记节点撤销/核对；原实例或原登记已解除时不联系新登记。
+func (s *Service) receiptNodeCurrent(ctx context.Context, r fileReceipt) bool {
+	if r.targetKind() == "template" {
+		n, err := s.db.Node(ctx, r.Node)
+		return err == nil && !n.Maintenance && r.Registration != "" && n.Registration == r.Registration
+	}
+	fresh, err := s.load(ctx, r.Instance)
+	return err == nil && fresh.NodeID == r.Node
 }
 
 func (s *Service) renewFileTransfer(ctx context.Context, id string) {
@@ -342,7 +451,7 @@ func (s *Service) renewFileTransfer(ctx context.Context, id string) {
 	if !s.fileTransferAuthorized(ctx, r) {
 		// 原实例登记已解除时不联系节点；即使节点重新登记，旧票也只等短租约到期。
 		s.fileProxyTickets.Delete(id)
-		if fresh, err := s.load(ctx, r.Instance); err == nil && fresh.NodeID == r.Node {
+		if s.receiptNodeCurrent(ctx, r) {
 			_ = s.controlFileTransfer(ctx, r, "Revoke")
 			if checked, ok := s.observeFileTransfer(ctx, r, false); ok && transferFinished(checked.TransferState.Status) {
 				return

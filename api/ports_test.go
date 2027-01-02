@@ -33,10 +33,14 @@ func TestNodePortsOpenAPIContract(t *testing.T) {
 		}
 	}
 	pool := spec.Components.Schemas["NodePortPool"].Value
-	for _, field := range []string{"version", "tcp", "udp", "displayHost"} {
+	for _, field := range []string{"version", "tcp", "udp"} {
 		if !slices.Contains(pool.Required, field) || pool.Properties[field] == nil {
 			t.Errorf("保存端口池必须完整提交 %s", field)
 		}
+	}
+	// displayHost 已移至节点接入信息：保留旧兼容字段，但省略须保留原值，不能再要求提交。
+	if pool.Properties["displayHost"] == nil || slices.Contains(pool.Required, "displayHost") {
+		t.Error("displayHost 应为可选旧兼容字段，省略保留原值")
 	}
 	mapping := spec.Components.Schemas["InstancePort"].Value
 	if mapping.Properties["autoHostPort"] == nil || slices.Contains(mapping.Required, "hostPort") {

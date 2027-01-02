@@ -191,11 +191,11 @@ test('真实 OpenAPI 契约：Bedrock 路径、输入与完整 settings 字段�
     'requestId',
     'nodeId',
     'instanceName',
-    'directory',
     'serverVersion',
     'acceptEula',
     'settings',
   ]);
+  assert.deepEqual(input.properties.destination.enum, ['instance', 'template']);
   const settings = openapi.components.schemas.MinecraftBedrockSettings;
   assert.equal(settings.additionalProperties, false);
   const settingKeys = [

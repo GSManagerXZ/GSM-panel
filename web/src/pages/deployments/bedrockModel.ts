@@ -718,6 +718,7 @@ export interface BedrockDraft {
   mode: MinecraftBedrockMode;
   /** 用户显式确认过的镜像键（目录项 ID + 完整镜像 ID）；唯一镜像自动采用时为空 */
   dockerImageKey: string;
+  destination?: 'instance' | 'template';
 }
 
 export function defaultBedrockDraft(nodeId = ''): BedrockDraft {
@@ -731,6 +732,7 @@ export function defaultBedrockDraft(nodeId = ''): BedrockDraft {
     settings: { ...MINECRAFT_BEDROCK_DEFAULT_SETTINGS },
     mode: 'pty',
     dockerImageKey: '',
+    destination: 'instance',
   };
 }
 
@@ -784,12 +786,13 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
   if (versionError !== undefined) {
     return { error: versionError };
   }
-  const directoryError = validateBedrockDirectory(input.directory, input.directoryView, input.platform);
+  const templateDestination = input.destination === 'template';
+  const directoryError = templateDestination ? undefined : validateBedrockDirectory(input.directory, input.directoryView, input.platform);
   if (directoryError !== undefined) {
     return { error: directoryError };
   }
   const generation = (input.directoryGeneration ?? '').trim();
-  if (input.directoryView === 'file' && generation === '') {
+  if (!templateDestination && input.directoryView === 'file' && generation === '') {
     return {
       error: '目录来自授权根文件视图，但缺少授权代次；请重新选择目录，或改为手填宿主绝对路径。',
     };
@@ -825,10 +828,10 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
     requestId: input.requestId,
     nodeId,
     instanceName: input.instanceName.trim(),
-    directory: fileView ? input.directory : input.directory.trim(),
     serverVersion: (input.serverVersion ?? '').trim(),
     mode,
     acceptEula: true,
+    ...(input.destination === 'template' ? { destination: 'template' as const } : {}),
     settings: {
       serverName: settings.serverName,
       levelName: settings.levelName,
@@ -844,7 +847,8 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
       enableLanVisibility: settings.enableLanVisibility === true,
     },
   };
-  if (fileView) {
+  if (!templateDestination) payload.directory = fileView ? input.directory : input.directory.trim();
+  if (!templateDestination && fileView) {
     payload.directoryView = 'file';
     payload.directoryGeneration = generation;
   }
@@ -859,6 +863,7 @@ export function buildBedrockInput(input: BedrockBuildInput): BedrockBuildResult 
 export function bedrockFingerprint(input: MinecraftBedrockDeploymentInput): string {
   const settings = input.settings;
   return JSON.stringify([
+    input.destination ?? 'instance',
     input.nodeId,
     input.instanceName,
     input.directory,
@@ -934,11 +939,13 @@ export function bedrockReceiptMatches(
 
 /** 只有 succeeded 且带非空实例编号才是部署成功；缺实例编号不能显示“已完成” */
 export function bedrockAcceptedSucceeded(
-  operation: Pick<MinecraftOperation, 'phase' | 'instanceId'>,
+  operation: Pick<MinecraftOperation, 'phase' | 'instanceId' | 'templateId' | 'destination'>,
 ): boolean {
   return (
     (operation.phase ?? '').trim() === 'succeeded' &&
-    (operation.instanceId ?? '').trim() !== ''
+    (operation.destination === 'template'
+      ? (operation.templateId ?? '').trim() !== ''
+      : (operation.instanceId ?? '').trim() !== '')
   );
 }
 
@@ -952,7 +959,7 @@ export interface BedrockSubmitNotice {
 
 /** 202 只是 HTTP 受理；按回执阶段提示，未知或缺少实例编号都不能说成部署成功 */
 export function bedrockSubmitNotice(
-  operation: Pick<DeployOperationView, 'operationId' | 'phase' | 'error' | 'instanceId'>,
+  operation: Pick<DeployOperationView, 'operationId' | 'phase' | 'error' | 'instanceId' | 'templateId' | 'destination'>,
   instanceName: string,
 ): BedrockSubmitNotice {
   const name = instanceName.trim() === '' ? '本次部署' : `「${instanceName.trim()}」`;
@@ -977,6 +984,12 @@ export function bedrockSubmitNotice(
         text: `提交回执需要人工核查（操作编号 ${id}）：面板不因此认定节点已受理或已开始安装；请按原编号与任务号核对节点实际状态。`,
       };
     case 'succeeded': {
+      if (operation.destination === 'template') {
+        const templateId = (operation.templateId ?? '').trim();
+        return templateId === ''
+          ? { title: '回执缺少模板编号', tone: 'warning', text: `节点回执为成功，但没有返回模板编号（操作编号 ${id}）；不能据此认定模板已创建。` }
+          : { title: '模板部署已完成', tone: 'success', text: `${name}已保存为模板 ${templateId}（操作编号 ${id}）；没有创建实例，模板文件在节点独占目录中。` };
+      }
       const instanceId = (operation.instanceId ?? '').trim();
       return instanceId === ''
         ? {

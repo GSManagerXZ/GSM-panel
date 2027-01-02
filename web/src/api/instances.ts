@@ -242,7 +242,11 @@ export interface InstanceSummary {
   hasDirectoryBackups?: boolean;
   /** 预设摘要；归档或被删定义的实例仍可能返回，界面不据此猜可编辑性 */
   gamePreset?: GamePresetSummary;
-  /** 市场游戏稳定 ID（首期 steam:<清单键>）；手动创建或旧实例省略，不按名称/路径推断 */
+  /**
+   * 市场游戏稳定 ID（首期 steam:<清单键>）；只用于展示、标签与外观。
+   * 从 Steam 模板派生的存量实例也会继承该展示标识，不能据此判断 Steam 部署绑定或维护资格；
+   * 手动创建或旧实例省略，不按名称/路径推断。
+   */
   marketGameId?: string;
   /** 市场清单显示名；只用于展示与标签，不参与能力判断 */
   marketGameName?: string;
@@ -252,8 +256,23 @@ export interface InstanceSummary {
   steamAccountId?: string;
   /** 实例当前核实的 Steam 分支；仅超级管理可见，缺省表示默认主线（public） */
   steamBranch?: string;
+  /**
+   * 是否绑定可直接维护的 Steam 部署；仅带市场标识的管理员视图返回。
+   * 新后端明确 true/false（模板派生的存量实例为 false）；缺省表示旧后端，按原市场标识兼容。
+   * 只控制维护入口与实例绑定说明，不影响市场外观、名称与图标的展示。
+   */
+  steamMaintenanceAvailable?: boolean;
   /** 最近一次部署/维护失败原因；仅超级管理可读取 */
   deploymentError?: string;
+  /** 仅超级管理且实例已绑定时返回；普通用户的读取不携带模板信息 */
+  instanceTemplate?: InstanceTemplateBinding;
+}
+
+export interface InstanceTemplateBinding {
+  id: string;
+  nodeId: string;
+  name: string;
+  version: number;
 }
 
 export interface InstanceRun {
@@ -498,6 +517,16 @@ export interface InstanceOperationStep {
   taskId?: string;
 }
 
+/** 模板维护更新预览在异步操作终态给出的确认结果（只有 update 预览携带）。 */
+export interface TemplatePreviewView {
+  confirmation: string;
+  expiresAt: string;
+  templateName: string;
+  workDir: string;
+  instanceCount?: number;
+  removesManagedBackups?: boolean;
+}
+
 /**
  * 创建、克隆与其它异步操作的视图。
  * POST 返回 202 受理；只以本视图的终态为准，不把 202 当成功。
@@ -505,6 +534,10 @@ export interface InstanceOperationStep {
 export interface InstanceOperationView {
   id: string;
   instanceId?: string;
+  /** 模板类操作可信成功后的模板编号；无该编号不显示模板成功 */
+  templateId?: string;
+  /** 更新模板维护影响预览：仅 completed 的预览操作携带，其余状态不能据此授权覆盖 */
+  templatePreview?: TemplatePreviewView;
   action?: string;
   /** pending | running | needsReview | completed | failed */
   status: string;
@@ -738,9 +771,11 @@ export const instancesApi = {
       timeoutMs: INSTANCE_READ_TIMEOUT_MS,
     }),
 
-  operation: (operationId: string) =>
+  /** 按原操作编号只读查询；可选 signal 仅作用于本次请求，便于轮询逐次超时或取消。 */
+  operation: (operationId: string, options?: { signal?: AbortSignal }) =>
     requestJson<InstanceOperationView>(instanceOperationPath(operationId), {
       timeoutMs: INSTANCE_READ_TIMEOUT_MS,
+      ...(options?.signal === undefined ? {} : { signal: options.signal }),
     }),
 
   options: (nodeId: string) =>

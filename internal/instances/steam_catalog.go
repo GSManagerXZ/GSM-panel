@@ -49,6 +49,7 @@ type SteamCatalog struct {
 	node                       store.Node
 	caps                       instancewire.Caps
 	rootLayout                 bool
+	templateUpdate             bool
 	steamcmdConfigToken        string
 }
 
@@ -252,6 +253,7 @@ func (s *Service) steamEnvironment(ctx context.Context, a Actor, node, runtime s
 	}
 	c.SupportsBetaBranch = c.caps.SteamBranch && (c.native() || env["betaBranch"] == true)
 	c.rootLayout = !c.native() && env["rootLayout"] == true
+	c.templateUpdate = env["templateUpdate"] == true
 	c.SupportsBranchLookup = c.caps.SteamBranchesQuery && (c.native() || env["inspectAppInfo"] == true)
 	if !c.SupportsBetaBranch {
 		if !c.caps.SteamBranch {

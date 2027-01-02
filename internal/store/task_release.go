@@ -21,6 +21,7 @@ CREATE VIEW panel_task_release_candidates AS
  SELECT 'environment:'||id AS external_key FROM panel_environment_ops WHERE terminal=0
  UNION ALL SELECT 'node-upgrade:'||batch_id||':'||node_id FROM panel_node_upgrade_targets WHERE ` + activeNodeUpgrade + `
  UNION ALL SELECT 'instance-op:'||id FROM panel_instance_operations WHERE status NOT IN ('completed','failed')
+ AND CASE WHEN json_valid(CAST(data AS TEXT)) THEN COALESCE(json_extract(CAST(data AS TEXT),'$.action'),'')!='updateInstanceTemplateSteam' ELSE 1 END
  UNION ALL SELECT 'instance-power-batch:'||id FROM panel_instance_power_batches WHERE settled=0
  UNION ALL SELECT 'instance-delete-batch:'||id FROM panel_instance_delete_batches WHERE settled=0
  UNION ALL SELECT (CASE WHEN json_extract(CAST(data AS TEXT),'$.action') IN ('minecraftInstall','minecraftBedrockInstall') THEN 'minecraft:' ELSE 'steam:' END)||id
@@ -54,6 +55,16 @@ func (s *Store) ReleaseTask(ctx context.Context, taskID int64, key string) (task
 			return err
 		}
 		if !active && !released {
+			if id, ok := strings.CutPrefix(key, "instance-op:"); ok {
+				var updating bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_instance_operations WHERE id=? AND status NOT IN ('completed','failed')
+ AND json_valid(CAST(data AS TEXT)) AND json_extract(CAST(data AS TEXT),'$.action')='updateInstanceTemplateSteam')`, id).Scan(&updating); err != nil {
+					return err
+				}
+				if updating {
+					return ErrTaskReleaseUnsupported
+				}
+			}
 			if id, ok := strings.CutPrefix(key, "release-upgrade:"); ok {
 				var handoff bool
 				if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM panel_release_upgrades WHERE id=? AND phase='panelHandoff')`, id).Scan(&handoff); err != nil {

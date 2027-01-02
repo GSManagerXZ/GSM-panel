@@ -852,6 +852,7 @@ export interface DeploymentDraftInput {
   catalogSha256?: string;
   /** 节点平台，仅用于目录路径规则 */
   nodeOs?: string;
+  destination?: 'instance' | 'template';
 }
 
 export function validateDeploymentDraft(input: DeploymentDraftInput): string | undefined {
@@ -863,11 +864,11 @@ export function validateDeploymentDraft(input: DeploymentDraftInput): string | u
     return nameError;
   }
   // Linux 默认起点由节点脚本授权根提供；未核实到起点时仍允许手填合法绝对路径
-  if (input.basePath !== undefined && input.basePath.trim() === '' && !isLinuxOs(input.nodeOs)) {
+  if (input.destination !== 'template' && input.basePath !== undefined && input.basePath.trim() === '' && !isLinuxOs(input.nodeOs)) {
     return '请先在「环境与目录」保存该节点的实例目录起点；未配置起点时不能提交首次部署。';
   }
   const fileView = input.directoryView === 'file';
-  const directoryError =
+  const directoryError = input.destination === 'template' ? undefined :
     fileView && isLinuxOs(input.nodeOs)
       ? validateVirtualDirectory(input.directory)
       : validateDeploymentDirectory(input.directory, input.nodeOs);
@@ -928,9 +929,13 @@ export function buildDeploymentInput(
     nodeId: input.nodeId,
     marketGameId: input.game.marketGameId,
     name: input.name.trim(),
-    directory,
     login,
   };
+  if (input.destination !== 'template') {
+    payload.directory = directory;
+  } else {
+    payload.destination = 'template';
+  }
   if (input.runtime === 'native') {
     payload.runtime = 'native';
   }
@@ -954,7 +959,7 @@ export function buildDeploymentInput(
     }
   }
   // 文件视图选择必须成对提交，由后端解析为真实宿主目录；手填路径不携带
-  if (input.directoryView === 'file' && (input.directoryGeneration ?? '').trim() !== '') {
+  if (input.destination !== 'template' && input.directoryView === 'file' && (input.directoryGeneration ?? '').trim() !== '') {
     payload.directoryView = 'file';
     payload.directoryGeneration = (input.directoryGeneration ?? '').trim();
   }
@@ -967,6 +972,7 @@ export function buildDeploymentInput(
   if (catalogSha256 !== '') {
     payload.catalogSha256 = catalogSha256;
   }
+  if (input.destination === 'instance') payload.destination = 'instance';
   return { payload };
 }
 
@@ -986,6 +992,7 @@ export function deploymentFingerprint(payload: SteamDeploymentInput): string {
     // 网络类型与分支参与指纹：重试必须沿用同一原配置，修改时刷新 requestId
     payload.networkMode ?? '',
     payload.branch ?? '',
+    payload.destination ?? '',
     // 清单摘要参与指纹：同一草稿重试沿用原摘要，换清单后必须重新选择而不是沿用旧请求号
     payload.catalogSha256 ?? '',
   ]);
@@ -1291,7 +1298,10 @@ export function challengeExpired(deadline: number | undefined, nowMs: number): b
   return deadline !== undefined && deadline <= nowMs;
 }
 
-/** 实例的市场游戏标签；手动创建或旧实例没有该字段 */
+/**
+ * 实例的市场游戏标签；手动创建或旧实例没有该字段。
+ * 模板派生的存量实例也会继承展示标识，调用方不能据此判断 Steam 部署绑定或维护资格。
+ */
 export function instanceMarketTag(
   instance: Pick<InstanceSummary, 'marketGameId' | 'marketGameName'>,
 ): { id: string; label: string } | undefined {
@@ -1340,12 +1350,15 @@ export interface MaintenanceContext {
   status?: string;
   state?: string;
   marketGameId?: string;
+  /** 后端明确给出时优先于市场标识：false 表示模板派生等没有 Steam 部署绑定的实例 */
+  steamMaintenanceAvailable?: boolean;
   memberIds?: number[];
   workDir?: string;
 }
 
 /**
- * 更新/校验/重装的可用性：只允许带市场游戏 ID 且运行事实为已停止的实例。
+ * 更新/校验/重装的可用性：只允许绑定可直接维护的 Steam 部署且运行事实为已停止的实例。
+ * 新后端以 steamMaintenanceAvailable 明确判定；缺省表示旧后端，仍按市场游戏 ID 兼容。
  * 未知状态不能被当成已停止；部署中、删除中、离线都给出具体原因。
  */
 export function maintenanceBlockers(instance: MaintenanceContext | undefined): string[] {
@@ -1353,7 +1366,11 @@ export function maintenanceBlockers(instance: MaintenanceContext | undefined): s
     return ['实例详情尚未读取'];
   }
   const blockers: string[] = [];
-  if ((instance.marketGameId ?? '').trim() === '') {
+  if (instance.steamMaintenanceAvailable === false) {
+    blockers.push(
+      '该实例未绑定可直接维护的 Steam 部署（模板派生的实例请在实例侧栏用「更新/重装」按模板维护），不能使用 Steam 更新、校验或重装。',
+    );
+  } else if ((instance.marketGameId ?? '').trim() === '') {
     blockers.push('该实例没有市场游戏 ID（手动创建或旧实例），不能使用更新、校验或重装。');
   }
   const status = (instance.status ?? '').trim();

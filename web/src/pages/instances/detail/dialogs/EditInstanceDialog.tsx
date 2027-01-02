@@ -34,6 +34,7 @@ import {
 } from '../../storageQuota';
 import { PresetPicker } from '../../gameConfigs/PresetPicker';
 import { presetBindingPayload, presetEditDiff } from '../../gameConfigs/model';
+import { validateInstanceLimits } from '../../limitsModel';
 import {
   cpuCoresSubmission,
   cpuCoresText,
@@ -67,6 +68,7 @@ import { isRunningState } from '../power';
 import { InstanceConfigFields } from '../../InstanceConfigFields';
 import { DirectoryPicker } from '../../DirectoryPicker';
 import { useInstanceOptions } from '../../useInstanceOptions';
+import { imageListStateFromOptions } from '../../imageOptions';
 import { useNodeEnvironments } from '../../../../hooks/useNodeEnvironments';
 import {
   ENVIRONMENT_KEEP,
@@ -177,6 +179,7 @@ export function EditInstanceDialog({
   const dirAppliedRef = useRef('');
   const dirDirtyRef = useRef(false);
   const options = useInstanceOptions(visible ? instance.nodeId : '');
+  const imageList = imageListStateFromOptions(options, instance.nodeId);
   const directoryRoot = directoryRootOf(options.data);
   const [config, setConfig] = useState<InstanceConfig | undefined>(instance.config);
   /** 每种原生方式最近一次未保存的草稿；切回原选项时不丢已填内容 */
@@ -584,6 +587,10 @@ export function EditInstanceDialog({
         next,
         validateEditConfig(config, name, features, validatedWorkDir, validatedSource),
       );
+      // 限额表单可见可改时才在本地按方式校验；能力未声明时已保存限额只回显，不因旧值阻塞其他编辑。
+      if (config.limits !== undefined && features.limits === true) {
+        Object.assign(next, validateInstanceLimits(config.mode, config.limits));
+      }
       Object.assign(next, validateDockerPorts(config));
       // host 网络不允许端口映射；先在本窗口提示，避免提交后才被节点拒绝
       const networkError = validateDockerNetwork(config);
@@ -1239,6 +1246,8 @@ export function EditInstanceDialog({
             errors={errors}
             workDir={workDir}
             workDirSource={workDirView === 'file' ? 'preview' : 'manual'}
+            imageList={imageList}
+            onReloadImages={options.reload}
             disabled={submitting !== null}
             idPrefix="edit-config"
             selectDropdownClassName={mc.active ? mc.dropdownClass : undefined}

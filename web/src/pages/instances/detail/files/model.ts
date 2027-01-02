@@ -561,8 +561,11 @@ export function directTransferUrl(value: string): string {
 }
 
 export interface TransferTicketBinding {
-  /** 当前文件对话框绑定的实例编号 */
-  instanceId: string;
+  /** 实例文件作用域；模板票据不得使用该分支 */
+  instanceId?: string;
+  /** 模板文件作用域的节点与模板编号 */
+  nodeId?: string;
+  templateId?: string;
   /** 本次签发票据/操作编号 */
   transferId: string;
 }
@@ -591,8 +594,16 @@ function safeTransferPathId(value: string): boolean {
  * 不接受其他同源路径、查询、片段、额外层级、协议相对地址或转义后的路径分隔符。
  */
 export function proxyTransferUrl(value: string, binding: TransferTicketBinding): string {
-  const { instanceId, transferId } = binding;
-  if (!safeTransferPathId(instanceId) || !safeTransferPathId(transferId)) {
+  const { instanceId, nodeId, templateId, transferId } = binding;
+  const isTemplate = templateId !== undefined;
+  if (!safeTransferPathId(transferId)) {
+    throw new Error('面板代理传输地址缺少可核对的操作编号。');
+  }
+  if (isTemplate) {
+    if (!safeTransferPathId(nodeId ?? '') || !safeTransferPathId(templateId)) {
+      throw new Error('模板代理传输地址缺少可核对的节点或模板编号。');
+    }
+  } else if (!safeTransferPathId(instanceId ?? '')) {
     throw new Error('面板代理传输地址缺少可核对的实例或操作编号。');
   }
   if (
@@ -602,20 +613,16 @@ export function proxyTransferUrl(value: string, binding: TransferTicketBinding):
   ) {
     throw new Error('面板代理传输地址格式无效。');
   }
-  const expected = [
-    '',
-    'api',
-    'v1',
-    'instances',
-    instanceId,
-    'files',
-    'transfers',
-    transferId,
-    'content',
-  ];
+  const expected = isTemplate
+    ? ['', 'api', 'v1', 'nodes', nodeId!, 'instance-templates', templateId!, 'files', 'transfers', transferId, 'content']
+    : ['', 'api', 'v1', 'instances', instanceId!, 'files', 'transfers', transferId, 'content'];
   const segments = value.split('/');
   if (segments.length !== expected.length || segments.some((segment, index) => segment !== expected[index])) {
-    throw new Error('面板代理传输地址与当前实例或本次传输编号不匹配，不能使用。');
+    throw new Error(
+      isTemplate
+        ? '面板代理传输地址与当前模板节点、模板或本次传输编号不匹配，不能使用。'
+        : '面板代理传输地址与当前实例或本次传输编号不匹配，不能使用。',
+    );
   }
   return value;
 }

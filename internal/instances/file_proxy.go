@@ -53,6 +53,14 @@ func (s *Service) rememberFileProxyTicket(op string, ticket instancewire.FileTic
 }
 
 func (s *Service) ClaimFileProxy(ctx context.Context, a Actor, id, op, method string) (FileProxyClaim, error) {
+	return s.claimFileProxy(ctx, a, fileRef{Kind: "instance", ID: id}, op, method)
+}
+
+func (s *Service) ClaimTemplateFileProxy(ctx context.Context, a Actor, node, id, op, method string) (FileProxyClaim, error) {
+	return s.claimFileProxy(ctx, a, fileRef{Kind: "template", NodeID: node, ID: id}, op, method)
+}
+
+func (s *Service) claimFileProxy(ctx context.Context, a Actor, ref fileRef, op, method string) (FileProxyClaim, error) {
 	var claim FileProxyClaim
 	// 浏览器会话行号和 API Key 行号互不通用；票据只能由签发时绑定的同一凭据消费。
 	if a.SessionID == "" {
@@ -62,7 +70,7 @@ func (s *Service) ClaimFileProxy(ctx context.Context, a Actor, id, op, method st
 	if err != nil {
 		return claim, err
 	}
-	if r.Instance != id || r.ActorID != a.User.ID || r.Session != a.SessionID || r.TransferState == nil ||
+	if !r.targets(ref) || r.ActorID != a.User.ID || r.Session != a.SessionID || r.TransferState == nil ||
 		!(r.Action == "download" && method == http.MethodGet || r.Action == "upload" && method == http.MethodPut) {
 		return claim, ErrNotFound
 	}
@@ -82,6 +90,9 @@ func (s *Service) ClaimFileProxy(ctx context.Context, a Actor, id, op, method st
 	n, err := s.db.Node(ctx, r.Node)
 	if err != nil || n.Maintenance || p.Registration == "" || n.Registration != p.Registration || n.Endpoint != p.Endpoint || n.Fingerprint != p.Fingerprint {
 		return claim, fileConflict("节点登记、接入配置或维护状态已变化，未开始代理传输；请先核对原编号")
+	}
+	if r.targetKind() == "template" && (r.Registration == "" || r.Registration != p.Registration) {
+		return claim, fileConflict("模板票据的节点登记与签发时不符，未开始代理传输")
 	}
 	if !s.now().Before(ticket.ExpiresAt) || !s.fileProxyTickets.CompareAndDelete(op, ticket) {
 		return claim, unavailable

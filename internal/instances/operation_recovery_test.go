@@ -216,10 +216,12 @@ func TestLifecycleCleanupUncertainDispatchNeverReturnsToPending(t *testing.T) {
 			t.Fatal(action, key, id)
 		}
 		state := "unknown"
+		message := ""
 		if polls == 2 {
 			state = "failed"
+			message = "系统或文件执行器拒绝访问：links and child mounts are not accessible"
 		}
-		return instancewire.TaskResult{State: state, TaskID: "original-cleanup"}, nil
+		return instancewire.TaskResult{State: state, TaskID: "original-cleanup", Message: message}, nil
 	}
 	s = New(s.db, w, nil, nil)
 	s.now = func() time.Time { return *now }
@@ -230,11 +232,101 @@ func TestLifecycleCleanupUncertainDispatchNeverReturnsToPending(t *testing.T) {
 		}
 	}
 	got, err := s.readOperation(ctx, op.ID)
-	if err != nil || !got.Frozen || got.Status != opReview || got.Steps[1].TaskID != "original-cleanup" || calls != 1 || polls != 2 {
+	if err != nil || !got.Frozen || got.Status != opReview || got.Steps[1].TaskID != "original-cleanup" || calls != 1 || polls != 2 || !strings.Contains(got.Message, "符号链接或子挂载") {
 		t.Fatal(got, calls, polls, err)
 	}
 	if _, err = s.load(ctx, r.ID); err != nil {
 		t.Fatal("可能部分执行，必须保持实例关联", err)
+	}
+}
+
+func TestLifecycleTemporaryTaskReadTimeoutKeepsOriginalOperationRunning(t *testing.T) {
+	s, w, r, _ := newLifecycle(t)
+	ctx := t.Context()
+	op, binding := sinceDefinitionDeletion(t, s, Actor{}, r)
+	w.submit = func(action, key string, input map[string]any) (string, error) {
+		return "original-cleanup", nil
+	}
+	if err := s.dispatchStep(ctx, &op, 1); err != nil {
+		t.Fatal(err)
+	}
+	w.submit = func(string, string, map[string]any) (string, error) {
+		t.Fatal("读取超时不能重新派发")
+		return "", nil
+	}
+	polls := 0
+	w.task = func(action, key, id string) (instancewire.TaskResult, error) {
+		polls++
+		if action != removeBound || key != op.Steps[1].RequestID || id != "original-cleanup" {
+			t.Fatal(action, key, id)
+		}
+		if polls == 1 {
+			return instancewire.TaskResult{}, status.Error(codes.DeadlineExceeded, "查询超时")
+		}
+		return instancewire.TaskResult{State: "succeeded", TaskID: id, Result: map[string]any{"nodeId": r.NodeID, "expected": binding, "removed": float64(1)}}, nil
+	}
+	if err := s.advanceOperation(ctx, op.ID, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := s.readOperation(ctx, op.ID)
+	if taskState, _ := instanceOperationProgress(waiting); err != nil || taskState != "running" || !strings.Contains(waiting.Message, "节点暂不可达") {
+		t.Fatal(waiting, err)
+	}
+	for range 2 {
+		if err := s.advanceOperation(ctx, op.ID, r.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.readOperation(ctx, op.ID)
+	if err != nil || got.Status != opCompleted || polls != 2 {
+		t.Fatal(got, polls, err)
+	}
+}
+
+func TestNativeDeletionOnlyRetriesKnownPreWriteLogDrain(t *testing.T) {
+	for _, message := range []string{nativeLogsDraining, "日志有未清项；已清理部分不回退，按原实例核对"} {
+		t.Run(message, func(t *testing.T) {
+			s, w, r, _ := newLifecycle(t)
+			ctx := t.Context()
+			r.Provider, r.Deleting = instancewire.Native, true
+			if err := s.put(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			op := s.newOperation(Actor{}, r, "delete", false)
+			op.Thorough = true
+			i := addStep(&op, deleteNative, "")
+			op.Steps[i].Status = opCompleted
+			i = addStep(&op, purgeNative, "")
+			addStep(&op, removeBound, r.WorkDir)
+			if err := s.enqueueOperation(ctx, &op); err != nil {
+				t.Fatal(err)
+			}
+			w.submit = func(action, key string, input map[string]any) (string, error) { return "original-log-task", nil }
+			if err := s.dispatchStep(ctx, &op, i); err != nil {
+				t.Fatal(err)
+			}
+			w.task = func(action, key, id string) (instancewire.TaskResult, error) {
+				return instancewire.TaskResult{State: "failed", TaskID: id, Message: message}, nil
+			}
+			if err := s.advanceOperation(ctx, op.ID, r.ID); err != nil {
+				t.Fatal(err)
+			}
+			out, err := s.readOperation(ctx, op.ID)
+			if err != nil || out.Steps[0] != op.Steps[0] || out.Steps[2] != op.Steps[2] {
+				t.Fatal(out, err)
+			}
+			if message != nativeLogsDraining {
+				if !out.Frozen || out.Status != opReview || out.Steps[i].RequestID != op.Steps[i].RequestID || len(out.LogPurgeDeferrals) != 0 {
+					t.Fatal(out)
+				}
+				return
+			}
+			if out.Frozen || out.Status != opRunning || out.CleanupRetryAt == nil || nextStep(out) != i || out.Steps[i].Status != opPending ||
+				out.Steps[i].TaskID != "" || out.Steps[i].RequestID == op.Steps[i].RequestID || len(out.LogPurgeDeferrals) != 1 ||
+				out.LogPurgeDeferrals[0].TaskID != "original-log-task" || out.LogPurgeDeferrals[0].RequestID != op.Steps[i].RequestID {
+				t.Fatal(out)
+			}
+		})
 	}
 }
 

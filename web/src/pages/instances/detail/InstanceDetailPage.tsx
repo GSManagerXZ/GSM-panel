@@ -37,6 +37,7 @@ import {
   IconServer,
   IconSetting,
   IconSync,
+  IconTemplate,
   IconTerminal,
   IconUserGroup,
 } from '@douyinfe/semi-icons';
@@ -78,6 +79,8 @@ import { OperationDialog } from './dialogs/OperationDialog';
 import { FilesDialog } from './files/FilesDialog';
 import { EventsDialog } from './dialogs/EventsDialog';
 import { GameDeploymentDialog } from './dialogs/GameDeploymentDialog';
+import { TemplateMaintenanceDialog } from './dialogs/TemplateMaintenanceDialog';
+import { useNodeMode } from '../../../state/nodeMode/NodeModeProvider';
 import { SavesDialog } from './saves/SavesDialog';
 import { DirectoryBackupsDialog } from './directoryBackups/DirectoryBackupsDialog';
 import { directoryBackupEntryVisible } from './directoryBackups/model';
@@ -158,6 +161,7 @@ function renderMinecraftAvatarIcon(instance: InstanceDetail) {
 export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnels }: InstanceDetailPageProps) {
   const { state: sessionState } = useSession();
   const isAdmin = sessionState.user?.role === 'admin';
+  const nodeMode = useNodeMode();
 
   const load = useCallback(() => instancesApi.get(instanceId), [instanceId]);
   const detail = useApiResource(load, instanceId);
@@ -188,6 +192,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
   const [tunnelsMounted, setTunnelsMounted] = useState(false);
   const [tunnelRefresh, setTunnelRefresh] = useState(0);
   const [deploymentOpen, setDeploymentOpen] = useState(false);
+  const [templateMaintenanceOpen, setTemplateMaintenanceOpen] = useState(false);
   const [filesFocusSignal, setFilesFocusSignal] = useState(0);
   const fileTriggerRef = useRef<HTMLElement | null>(null);
   const closeFiles = useCallback(() => {
@@ -350,6 +355,11 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
   const offline = statusMeta.offline;
   const modeMeta = instanceModeMeta(instance?.mode);
   const marketTag = instance === undefined ? undefined : instanceMarketTag(instance);
+  /**
+   * 市场名称/外观继续按展示标识呈现；Steam 维护入口、维护弹窗与实例绑定说明只认后端明确的
+   * 绑定判据。新后端对模板派生实例返回 false，缺省（旧后端）才按市场标识兼容。
+   */
+  const steamMaintenanceAvailable = isAdmin && marketTag !== undefined && instance?.steamMaintenanceAvailable !== false;
   const expiryMeta = useMemo(
     () =>
       instanceExpiryMeta({
@@ -970,7 +980,23 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
           </div>
           {isAdmin ? (
             <div className={styles.railActions}>
-              {marketTag === undefined ? null : (
+              {instance.instanceTemplate !== undefined &&
+              nodeMode.view?.mode === 'multi' &&
+              !nodeMode.preview.active ? (
+                <Button
+                  theme="borderless"
+                  icon={<IconTemplate />}
+                  className={styles.railAction}
+                  aria-haspopup="dialog"
+                  aria-expanded={templateMaintenanceOpen}
+                  disabled={extras.deleting}
+                  onClick={() => setTemplateMaintenanceOpen(true)}
+                >
+                  更新/重装
+                  <IconChevronRight className={styles.railChevron} aria-hidden="true" />
+                </Button>
+              ) : null}
+              {steamMaintenanceAvailable ? (
                 <Button
                   theme="borderless"
                   icon={<IconSync />}
@@ -983,7 +1009,7 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                   更新 / 校验 / 重装
                   <IconChevronRight className={styles.railChevron} aria-hidden="true" />
                 </Button>
-              )}
+              ) : null}
               <Button
                 theme="borderless"
                 icon={<IconEdit />}
@@ -1507,20 +1533,24 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
                             {marketTag.label} <span className={styles.mono}>{marketTag.id}</span>
                           </dd>
                         </div>
-                        <div>
-                          <dt>Steam 账号</dt>
-                          <dd className={styles.mono}>
-                            {(instance.steamAccountId ?? '').trim() === ''
-                              ? '未绑定节点账号'
-                              : instance.steamAccountId}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Steam 分支</dt>
-                          <dd className={styles.mono}>
-                            {steamBranchDisplayLabel(instance.steamBranch)}
-                          </dd>
-                        </div>
+                        {steamMaintenanceAvailable ? (
+                          <>
+                            <div>
+                              <dt>Steam 账号</dt>
+                              <dd className={styles.mono}>
+                                {(instance.steamAccountId ?? '').trim() === ''
+                                  ? '未绑定节点账号'
+                                  : instance.steamAccountId}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Steam 分支</dt>
+                              <dd className={styles.mono}>
+                                {steamBranchDisplayLabel(instance.steamBranch)}
+                              </dd>
+                            </div>
+                          </>
+                        ) : null}
                       </>
                     )}
                   </dl>
@@ -1615,13 +1645,24 @@ export function InstanceDetailPage({ instanceId, onBack, onDeleted, onOpenTunnel
         />
       ) : null}
 
-      {isAdmin && marketTag !== undefined ? (
+      {isAdmin && steamMaintenanceAvailable ? (
         <GameDeploymentDialog
           key={`game-deployment-${instance.id}`}
           visible={deploymentOpen}
           instance={instance}
           nodeOs={directoryOptions.data?.os}
           onClose={() => setDeploymentOpen(false)}
+          onRefresh={reload}
+        />
+      ) : null}
+
+      {isAdmin && instance.instanceTemplate !== undefined &&
+      nodeMode.view?.mode === 'multi' && !nodeMode.preview.active ? (
+        <TemplateMaintenanceDialog
+          key={`template-maintenance-${instance.id}-${instance.instanceTemplate.version}`}
+          visible={templateMaintenanceOpen}
+          instance={instance}
+          onClose={() => setTemplateMaintenanceOpen(false)}
           onRefresh={reload}
         />
       ) : null}

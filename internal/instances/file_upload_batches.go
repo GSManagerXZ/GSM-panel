@@ -69,13 +69,21 @@ func (in FileUploadBatchInput) validate() error {
 }
 
 func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string, in FileUploadBatchInput) (FileOperationView, error) {
+	return s.createFileUploadBatch(ctx, a, fileRef{Kind: "instance", ID: id}, in)
+}
+
+func (s *Service) CreateTemplateFileUploadBatch(ctx context.Context, a Actor, node, id string, in FileUploadBatchInput) (FileOperationView, error) {
+	return s.createFileUploadBatch(ctx, a, fileRef{Kind: "template", NodeID: node, ID: id}, in)
+}
+
+func (s *Service) createFileUploadBatch(ctx context.Context, a Actor, ref fileRef, in FileUploadBatchInput) (FileOperationView, error) {
 	if err := in.validate(); err != nil {
 		return FileOperationView{}, err
 	}
 	payload, _ := json.Marshal(in)
 	digest := sha256.Sum256(payload)
-	defer s.lock(id)()
-	if err := s.CheckAccess(ctx, a, id); err != nil {
+	defer s.targetLock(ref)()
+	if err := s.checkFileTargetAccess(ctx, a, ref); err != nil {
 		return FileOperationView{}, err
 	}
 	readExisting := func() (FileOperationView, error) {
@@ -83,7 +91,7 @@ func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string,
 		if err != nil {
 			return FileOperationView{}, err
 		}
-		if previous.UploadBatch == nil || previous.Instance != id || previous.ActorID != a.User.ID ||
+		if previous.UploadBatch == nil || !previous.targets(ref) || previous.ActorID != a.User.ID ||
 			previous.Session != a.SessionID || previous.RequestDigest != digest {
 			return FileOperationView{}, fileConflict("批次编号已使用；未登记新的上传批次")
 		}
@@ -94,28 +102,29 @@ func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string,
 		return previous, err
 	}
 	ctx, checkNode := nodes.WithFileAccess(ctx)
-	r, bound, err := s.fileRoot(ctx, a, id)
+	t, bound, err := s.fileTargetRoot(ctx, a, ref, true)
 	if err != nil {
 		return FileOperationView{}, err
 	}
-	if err := bound.check(id, in.ScopeVersion); err != nil {
+	if err := bound.check(t.id, in.ScopeVersion); err != nil {
 		return FileOperationView{}, err
 	}
-	if err := s.checkStorageWrite(ctx, r); err != nil {
+	if err := s.targetStorageWrite(ctx, t); err != nil {
 		return FileOperationView{}, err
 	}
 	if len(in.DirectoryRequestIDs) > 0 && bound.batchVersion != 1 {
 		return FileOperationView{}, fileConflict("当前节点不支持批量准备上传目录；请更新文件管理组件")
 	}
-	if err := s.saveWriteGuard(ctx, id, in.Paths...); err != nil {
+	if err := s.saveTargetWriteGuard(ctx, ref, in.Paths...); err != nil {
 		return FileOperationView{}, err
 	}
 	now := s.now()
-	deadline, err := s.fileTransferDeadline(ctx, a, id, now)
+	deadline, err := s.fileTransferDeadline(ctx, a, t, now)
 	if err != nil {
 		return FileOperationView{}, err
 	}
-	batch := newFileReceipt(a, r, in.RequestID, "uploadBatch")
+	batch := newFileReceipt(a, t, in.RequestID, "uploadBatch")
+	batch.Scope = bound.scopeVersion(t.id)
 	batch.RequestDigest, batch.TransferUntil = digest, deadline
 	batch.Status, batch.Message = opPending, "等待开始批量上传"
 	batch.UploadBatch = &fileUploadBatch{ScopeVersion: in.ScopeVersion, DirectoryRequestIDs: in.DirectoryRequestIDs}
@@ -143,15 +152,15 @@ func (s *Service) CreateFileUploadBatch(ctx context.Context, a Actor, id string,
 	return view, nil
 }
 
-func (s *Service) activeUploadBatch(ctx context.Context, a Actor, r Record, scope, id string) (fileReceipt, error) {
+func (s *Service) activeUploadBatch(ctx context.Context, a Actor, t fileTarget, scope, id string) (fileReceipt, error) {
 	batch, err := s.readFileReceipt(ctx, id)
 	if err != nil {
 		return fileReceipt{}, err
 	}
-	if batch.UploadBatch == nil || batch.ActorID != a.User.ID || batch.Session != a.SessionID || batch.Instance != r.ID {
+	if batch.UploadBatch == nil || batch.ActorID != a.User.ID || batch.Session != a.SessionID || !batch.targets(t.ref()) {
 		return fileReceipt{}, ErrNotFound
 	}
-	if batch.Node != r.NodeID || batch.WorkDir != r.WorkDir || batch.UploadBatch.ScopeVersion != scope {
+	if batch.Node != t.nodeID || batch.WorkDir != t.workDir || batch.UploadBatch.ScopeVersion != scope {
 		return fileReceipt{}, ErrFileScope
 	}
 	if batch.UploadBatch.Closed || !s.now().Before(batch.TransferUntil) {
@@ -168,9 +177,27 @@ func (s *Service) FinishFileUploadBatch(ctx context.Context, a Actor, id, operat
 	if err != nil {
 		return FileOperationView{}, err
 	}
-	if r.UploadBatch == nil || r.Instance != id || r.ActorID != a.User.ID {
+	if r.UploadBatch == nil || r.targetKind() != "instance" || r.Instance != id || r.ActorID != a.User.ID {
 		return FileOperationView{}, ErrNotFound
 	}
+	return s.finishUploadBatch(ctx, a, r)
+}
+
+func (s *Service) FinishTemplateFileUploadBatch(ctx context.Context, a Actor, node, id, operation string) (FileOperationView, error) {
+	if err := a.check(true); err != nil {
+		return FileOperationView{}, err
+	}
+	r, err := s.readFileReceipt(ctx, operation)
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	if r.UploadBatch == nil || !r.targets(fileRef{Kind: "template", NodeID: node, ID: id}) || r.ActorID != a.User.ID {
+		return FileOperationView{}, ErrNotFound
+	}
+	return s.finishUploadBatch(ctx, a, r)
+}
+
+func (s *Service) finishUploadBatch(ctx context.Context, a Actor, r fileReceipt) (FileOperationView, error) {
 	persist, cancel := operationPersist(ctx)
 	defer cancel()
 	closed, err := s.db.CloseInstanceUploadBatch(persist, r.ID)

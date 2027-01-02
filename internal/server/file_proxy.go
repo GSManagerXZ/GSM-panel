@@ -28,6 +28,13 @@ func (s *Server) UploadInstanceFileViaPanel(c *gin.Context, id, op string) {
 }
 
 func (s *Server) proxyInstanceFile(c *gin.Context, id, op string, upload bool) {
+	s.proxyFile(c, op, func(a instances.Actor, method string) (instances.FileProxyClaim, error) {
+		return s.Instances.ClaimFileProxy(c.Request.Context(), a, id, op, method)
+	}, upload)
+}
+
+// proxyFile 是实例与模板共用的单次代理正文通道；票据只能由签发时的同一凭据与同一目标领取。
+func (s *Server) proxyFile(c *gin.Context, op string, claimTicket func(instances.Actor, string) (instances.FileProxyClaim, error), upload bool) {
 	a, ok := s.fileProxyActor(c, upload)
 	if !ok {
 		return
@@ -46,7 +53,7 @@ func (s *Server) proxyInstanceFile(c *gin.Context, id, op string, upload bool) {
 		writeError(c, http.StatusBadRequest, "文件代理地址不接受查询参数，未消费此次票据")
 		return
 	}
-	claim, err := s.Instances.ClaimFileProxy(c.Request.Context(), a, id, op, c.Request.Method)
+	claim, err := claimTicket(a, c.Request.Method)
 	if err != nil {
 		s.fileResponse(c, http.StatusOK, nil, err)
 		return

@@ -31,6 +31,7 @@ import {
 import type { InstanceNodeOptions } from '../../api/instances';
 import { messageOf } from '../../lib/format';
 import { DirectoryPicker } from '../instances/DirectoryPicker';
+import { DeploymentDestinationChoice } from './DeploymentDestinationChoice';
 import mcStyles from './minecraftTheme.module.css';
 import {
   directoryRootOf,
@@ -328,7 +329,8 @@ export function BedrockServerStep({
   const settingErrors = bedrockSettingErrors(draft.settings);
   const settingsIssue = validateBedrockSettings(draft.settings);
   const directoryIssue = validateBedrockDirectory(draft.directory, draft.directoryView, platform);
-  const generationStale = deploymentGenerationStale(
+  const templateDestination = draft.destination === 'template';
+  const generationStale = !templateDestination && deploymentGenerationStale(
     draft.directoryView,
     draft.directoryGeneration,
     options,
@@ -359,10 +361,14 @@ export function BedrockServerStep({
           ? '结果需人工核查：按原操作编号只读核对，本表单不再提交'
           : acceptedPhase === 'cancelled'
             ? '部署已取消：原操作编号已保留，不再重复提交'
-            : acceptedSucceeded
-              ? '已完成：实例保持停止，可在下方打开实例'
+              : acceptedSucceeded
+              ? draft.destination === 'template'
+                ? '已完成：仅创建模板，可在模板页打开'
+                : '已完成：实例保持停止，可在下方打开实例'
               : acceptedPhase === 'succeeded'
-                ? '回执缺少实例编号：不能视为部署完成，请按原操作编号核对'
+                ? draft.destination === 'template'
+                  ? '回执缺少模板编号：不能视为模板创建完成，请按原操作编号核对'
+                  : '回执缺少实例编号：不能视为部署完成，请按原操作编号核对'
                 : '已受理：按原操作编号继续查询，本表单不再重复提交';
   const acceptedButtonLabel =
     acceptedOperation === undefined
@@ -389,9 +395,9 @@ export function BedrockServerStep({
           ? (runnerNotice ?? runner.requirement ?? '目标节点环境未声明可用的运行方式，提交已禁用')
           : optionsPhase === 'loading'
             ? '正在重新读取节点目录选项与授权代次'
-            : optionsPhase === 'error' && draft.directoryView === 'file'
+            : !templateDestination && optionsPhase === 'error' && draft.directoryView === 'file'
               ? '读取节点目录授权失败，请重新检测节点或改用宿主绝对路径'
-              : generationStale
+              : !templateDestination && generationStale
                 ? '文件授权代次已变化，请重新选择目录'
                 : catalogPending
                   ? '正在读取官方当前稳定版'
@@ -403,7 +409,7 @@ export function BedrockServerStep({
                         ? runnerNotice
                         : nameIssue ??
                           settingsIssue ??
-                          directoryIssue ??
+                          (templateDestination ? undefined : directoryIssue) ??
                           (draft.acceptEula ? undefined : '请先阅读并勾选同意 Minecraft EULA');
   const formLocked = submitting || acceptedOperation !== undefined || uncertain;
   const canSubmit = submitBlockReason === undefined && !formLocked;
@@ -643,6 +649,14 @@ export function BedrockServerStep({
           <dd>{runnerFactText}</dd>
         </div>
       </dl>
+
+      <div className={styles.field} style={{ marginBottom: 16 }}>
+        <DeploymentDestinationChoice
+          value={draft.destination === 'template' ? 'template' : 'instance'}
+          disabled={submitting}
+          onChange={(destination) => patch({ destination })}
+        />
+      </div>
 
       {typesLoading ? <InlineNotice type="info" description="正在读取部署类型；读取完成前不能提交。" /> : null}
 
@@ -914,7 +928,7 @@ export function BedrockServerStep({
 
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor="bedrock-name">
-            实例名称
+                {templateDestination ? '模板名称' : '实例名称'}
           </label>
           <Input
             id="bedrock-name"
@@ -935,7 +949,7 @@ export function BedrockServerStep({
           {fieldError(nameIssue)}
         </div>
 
-        <div className={styles.field}>
+        <div className={styles.field} hidden={templateDestination}>
           <div className={styles.mcFieldHeader}>
             <label className={styles.fieldLabel} htmlFor="bedrock-directory">
               {draft.directoryView === 'file'

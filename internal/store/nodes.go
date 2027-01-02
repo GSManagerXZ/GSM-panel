@@ -191,7 +191,8 @@ func (s *Store) RemoveNode(ctx context.Context, id string) error {
 	return s.sql.Write(ctx, "RemoveNode", func(tx paneldb.Tx) error {
 		// 仅解除本地管理。保留原操作及任务编号，不将停止跟踪当作远端已结束。
 		const detached = "节点已从本面板移除，停止跟踪；未核实远端结果"
-		const crossClone = `json_extract(CAST(data AS TEXT),'$.action')='clone' AND node_id<>json_extract(CAST(data AS TEXT),'$.NodeID')`
+		// 旧回执不一定是 JSON，解除登记仍应停止其跟踪，不能因解析异常留下节点关联。
+		const crossClone = `CASE WHEN json_valid(CAST(data AS TEXT)) THEN json_extract(CAST(data AS TEXT),'$.action')='clone' AND node_id<>json_extract(CAST(data AS TEXT),'$.NodeID') ELSE 0 END`
 		const crossCloneOnNode = crossClone + ` AND (node_id=? OR json_extract(CAST(data AS TEXT),'$.NodeID')=?)`
 		if _, err := tx.ExecContext(ctx, `UPDATE panel_port_claims SET status='needsReview' WHERE status='reserved' AND operation_id IN
  (SELECT id FROM panel_instance_operations WHERE status NOT IN ('completed','failed') AND `+crossCloneOnNode+`)`, id, id); err != nil {

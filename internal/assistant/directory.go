@@ -38,7 +38,7 @@ func withAssistantDirectoryDefault(tool Tool) Tool {
 	if required, ok := body["required"].([]any); ok {
 		body["required"] = slices.DeleteFunc(required, func(v any) bool { return v == field || field == "workDir" && v == "createDirectory" })
 		tool.Schema = json.RawMessage(toolOutput(schema))
-		tool.Description += " 未指定工作目录时省略此字段，由面板选择该节点的独立目录并在审批中展示。"
+		tool.Description += " 未指定工作目录时省略此字段，由面板选择该节点的独立目录并在审批中展示；destination=template 时不提交目录字段，模板目录由服务端在模板根下创建。"
 	}
 	return tool
 }
@@ -47,6 +47,10 @@ func withAssistantDirectoryDefault(tool Tool) Tool {
 func (s *Service) applyDirectoryDefault(ctx context.Context, binding Binding, c *conversation, call *ToolCall, in panelArguments, redact func(string) string) (directory string, message string) {
 	key := directoryDefaultField(call.Name)
 	if key == "" {
+		return "", ""
+	}
+	// 模板部署不创建实例目录：目的地为 template 时不得把自动工作目录、视图或授权代次写进请求。
+	if destination, _ := in.Body["destination"].(string); key == "directory" && destination == "template" {
 		return "", ""
 	}
 	if raw, exists := in.Body[key]; exists && raw != "" {

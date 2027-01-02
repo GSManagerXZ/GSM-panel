@@ -28,6 +28,35 @@ type catalogSaveInput struct {
 	storageQuota                                                         StorageQuotaInput
 }
 
+// 比较 Docker 默认补全的引用，不改写实际保存的镜像，也不把其他仓库当成 Docker Hub。
+func dockerImageReference(ref string) string {
+	if len(ref) == 64 && minecraftImageID.MatchString("sha256:"+ref) {
+		return "sha256:" + ref
+	}
+	if strings.HasPrefix(ref, "sha256:") || strings.ContainsRune(ref, '@') {
+		return ref
+	}
+	registry, repo := "docker.io", ref
+	if first, rest, ok := strings.Cut(ref, "/"); ok && (first == "localhost" || strings.ContainsAny(first, ".:")) {
+		registry, repo = first, rest
+	}
+	if registry == "index.docker.io" {
+		registry = "docker.io"
+	}
+	if registry == "docker.io" && !strings.ContainsRune(repo, '/') {
+		repo = "library/" + repo
+	}
+	if !strings.ContainsRune(repo[strings.LastIndexByte(repo, '/')+1:], ':') {
+		repo += ":latest"
+	}
+	return registry + "/" + repo
+}
+
+func dockerImageListed(images []string, image string) bool {
+	ref := dockerImageReference(image)
+	return slices.ContainsFunc(images, func(value string) bool { return dockerImageReference(value) == ref })
+}
+
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (OperationView, error) {
 	if err := actor.check(true); err != nil {
 		return OperationView{}, err
@@ -201,7 +230,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 		return OperationView{}, err
 	}
 	image := catalogString(in.config, "image")
-	if in.mode == "docker" && image != oldImage && !slices.Contains(c.Images, image) {
+	if in.mode == "docker" && image != oldImage && !dockerImageListed(c.Images, image) {
 		return OperationView{}, catalogInvalid("节点本机未列出所选镜像；请刷新镜像列表，不会自动拉取")
 	}
 	if c.OS == "linux" && in.directoryView == "file" && catalogPathKey(c.OS, in.work) == "/" {
@@ -324,7 +353,7 @@ func (s *Service) catalogSave(ctx context.Context, actor Actor, r Record, op *op
 	}
 	if in.createDirectory || d.Binding != nil {
 		fresh, e := s.wire.Capabilities(ctx, r.NodeID)
-		if e != nil || instancewire.ValidateConfig(in.mode, cfg, fresh) != nil || d.Binding != nil && fresh.DirectoryGeneration != c.DirectoryGeneration || in.mode == "docker" && image != oldImage && !slices.Contains(fresh.Images, image) {
+		if e != nil || instancewire.ValidateConfig(in.mode, cfg, fresh) != nil || d.Binding != nil && fresh.DirectoryGeneration != c.DirectoryGeneration || in.mode == "docker" && image != oldImage && !dockerImageListed(fresh.Images, image) {
 			return s.catalogEnd(ctx, actor, op, index, opFailed, "保存前能力或文件授权已变化；未派发实例保存，目录保留")
 		}
 		if d.Binding != nil {

@@ -8,7 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GSManagerXZ/GSM-panel/internal/agentclient"
 	"github.com/GSManagerXZ/GSM-panel/internal/instancewire"
+	"github.com/GSManagerXZ/GSM-panel/internal/nodes"
 	"github.com/GSManagerXZ/GSM-panel/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -22,6 +24,7 @@ func (s *Service) Run(ctx context.Context) {
 	files.Go(func() { s.runSteam(ctx) })
 	files.Go(func() { s.runMinecraftMods(ctx) })
 	files.Go(func() { s.runStorage(ctx) })
+	files.Go(func() { s.runTemplateOperations(ctx) })
 	defer files.Wait()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -188,6 +191,10 @@ func (s *Service) advanceOperation(ctx context.Context, opID, id string) error {
 				observation = powerStable
 			}
 		}
+	}
+	if observation == powerUnobserved && result.State == "unknown" &&
+		(agentclient.TransportUnavailable(ctx, err) || errors.Is(err, nodes.ErrOffline) || errors.Is(err, store.ErrNodeMaintenance)) {
+		result.State = "pollUnavailable"
 	}
 	return s.applyPolled(ctx, op, i, result, observation)
 }
@@ -365,7 +372,14 @@ func (s *Service) advancePending(ctx context.Context, op *operationRecord, i int
 			return s.rejectPending(ctx, op, i, r, "原会话或授权已失效，未派发")
 		}
 	}
-	return s.dispatchStep(call, op, i)
+	if call.Err() != nil {
+		return s.awaitStep(ctx, op, i, "派发前核对已超时，尚未向节点提交本步骤")
+	}
+	cancel()
+	// 预检和实际提交各有自己的预算；提交超时仍只按原键核对，不重发。
+	dispatch, done := context.WithTimeout(ctx, 6*time.Second)
+	defer done()
+	return s.dispatchStep(dispatch, op, i)
 }
 
 func (s *Service) scopeBlocked(ctx context.Context, op *operationRecord, i int, r Record, err error) error {
@@ -663,6 +677,11 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		}
 	}
 	switch result.State {
+	case "pollUnavailable":
+		if op.Status == opReview {
+			return nil
+		}
+		return s.setStepState(ctx, &op, i, opRunning, "节点暂不可达，继续按原任务编号查询，不会重新派发")
 	case "running":
 		return s.setStepState(ctx, &op, i, opRunning, "正在核对原持久任务，未视为完成")
 	case "succeeded":
@@ -684,6 +703,9 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 		}
 		return s.confirmStep(ctx, &op, i, "已核实原任务回执与目标")
 	case "failed":
+		if retry, err := s.deferUnstartedLogPurge(ctx, &op, i, result); retry || err != nil {
+			return err
+		}
 		msg := operationTaskDiagnostic(op.Provider, st.Action, result.Message) + "原持久任务明确失败，未继续下一步；请结合原任务编号核对节点"
 		keepRejected := st.Action == deleteDockerKeep && result.Message == dockerKeepRejected
 		if op.Action == "delete" && !keepRejected && (isDefinitionStep(st.Action) || deletionBegan(op)) {
@@ -703,7 +725,35 @@ func (s *Service) applyPolled(ctx context.Context, before operationRecord, i int
 	}
 }
 
+const nativeLogsDraining = "实例日志采集尚未收尾，请等结束后重试"
+
+func (s *Service) deferUnstartedLogPurge(ctx context.Context, op *operationRecord, i int, result instancewire.TaskResult) (bool, error) {
+	st := &op.Steps[i]
+	if op.Action != "delete" || op.Provider != instancewire.Native || st.Action != purgeNative || result.Cancelled ||
+		result.Message != nativeLogsDraining || st.TaskID == "" || result.TaskID != st.TaskID || len(op.LogPurgeDeferrals) >= 12 {
+		return false, nil
+	}
+	found := false
+	for _, prior := range op.Steps[:i] {
+		found = found || prior.Action == deleteNative && prior.Status == opCompleted
+	}
+	if !found {
+		return false, nil
+	}
+	// 节点在删除任何日志前明确拒绝了这项子任务；保留旧回执，只重新安排这一子步骤。
+	old := *st
+	old.Status, old.Message = opFailed, nativeLogsDraining
+	op.LogPurgeDeferrals = append(op.LogPurgeDeferrals, old)
+	st.Status, st.TaskID, st.RequestID, st.Message = opPending, "", operationID(), nativeLogsDraining
+	next := s.now().UTC().Add(cleanupRetryInterval)
+	op.CleanupRetryAt = &next
+	return true, s.recordOperationState(ctx, op, opRunning, "等待节点收尾原生实例日志；本次未清理日志，保留原删除编号")
+}
+
 func operationTaskDiagnostic(provider, action, message string) string {
+	if action == removeBound && strings.Contains(message, "links and child mounts are not accessible") {
+		return "节点文件组件无法核实符号链接或子挂载边界，拒绝继续清理；请先核对原目录及节点任务。"
+	}
 	if provider == instancewire.Docker && action == startAction {
 		// 保留 Engine 真正报告的绑定原因，但不复制可能含参数、路径或凭据的原始错误正文。
 		m := strings.ToLower(message)
@@ -726,6 +776,8 @@ const dockerKeepRejected = "此实例已有容器或未决容器归属，无法�
 func taskDiagnostic(message string) string {
 	// 节点底层错误可含运行参数或宿主路径，只显示已识别的原因，不复制原正文。
 	switch {
+	case message == nativeLogsDraining:
+		return "节点报告日志采集尚未收尾，本次未删除日志。"
 	case message == dockerKeepRejected:
 		return "存在原容器或未决容器归属，无法保留可写层；未删除任何对象。"
 	case strings.Contains(message, "等待原 Docker 运行代次退出超时"):

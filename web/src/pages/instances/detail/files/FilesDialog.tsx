@@ -63,7 +63,7 @@ import { InlineNotice } from '../../../../components/InlineNotice';
 import { ToastNotice } from '../../../../components/ToastNotice';
 import { formatChinaTime, messageOf } from '../../../../lib/format';
 import { useTheme } from '../../../../theme/ThemeProvider';
-import { fileApi, type Transfer } from './api';
+import { fileApi, fileScopeKey, type FileScope, type Transfer } from './api';
 import {
   BatchPromptModal,
   BatchResultModal,
@@ -168,13 +168,16 @@ function transferStatusLabel(status?: Transfer['status']): string {
 
 export function FilesDialog({
   instanceId,
+  fileScope,
   instanceName,
   focusSignal = 0,
   storage,
   onStorageChanged,
   onClose,
 }: {
-  instanceId: string;
+  instanceId?: string;
+  /** 模板目录传入独立节点与模板编号；实例仍沿用 instanceId。 */
+  fileScope?: FileScope;
   instanceName: string;
   focusSignal?: number;
   /** 详情页当前磁盘状态；文件窗口打开期间继续接收轮询/调额后的新值 */
@@ -183,7 +186,24 @@ export function FilesDialog({
   onStorageChanged?: () => void;
   onClose: () => void;
 }) {
-  const api = useMemo(() => fileApi(instanceId), [instanceId]);
+  const scopeKind = fileScope?.kind ?? 'instance';
+  const scopeNodeId = fileScope?.kind === 'template' ? fileScope.nodeId : '';
+  const scopeObjectId = fileScope?.id ?? instanceId ?? '';
+  const scopeDescriptor: FileScope = useMemo(
+    () => scopeKind === 'template'
+      ? { kind: 'template', nodeId: scopeNodeId, id: scopeObjectId }
+      : { kind: 'instance', id: scopeObjectId },
+    [scopeKind, scopeNodeId, scopeObjectId],
+  );
+  const scopeId = useMemo(() => fileScopeKey(scopeDescriptor), [scopeDescriptor]);
+  const api = useMemo(() => fileApi(scopeDescriptor), [scopeDescriptor]);
+  const transferBinding = useCallback(
+    (transferId: string) =>
+      scopeDescriptor.kind === 'template'
+        ? { nodeId: scopeDescriptor.nodeId, templateId: scopeDescriptor.id, transferId }
+        : { instanceId: scopeDescriptor.id, transferId },
+    [scopeDescriptor],
+  );
   const { resolved } = useTheme();
   const stageRef = useRef<HTMLDivElement>(null);
 
@@ -482,7 +502,8 @@ export function FilesDialog({
   // 每次渲染重建：两个流程钩子把它存进 ref，调用时始终读到最新的目录、条目与回调
   const host = {
     api,
-    instanceId,
+    instanceId: scopeId,
+    transferBinding,
     capable,
     directory: path,
     entries,
@@ -913,7 +934,7 @@ export function FilesDialog({
         throw new Error('节点票据缺少编号或已过期，请重新申请。');
       }
       // 代理路径必须与本实例、本次票据编号同时匹配；不匹配时抛错，不退回另一条链路。
-      const target = resolveTransferUrl(ticket.url, { instanceId, transferId: ticket.id });
+      const target = resolveTransferUrl(ticket.url, transferBinding(ticket.id));
       targetMode = target.mode;
       transferContext.current = {
         id: ticket.id,
@@ -1166,7 +1187,7 @@ export function FilesDialog({
         }
         headerExtra={
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <DocsGuideButton articleId="instance-files" variant="icon" />
+            {scopeDescriptor.kind === 'instance' ? <DocsGuideButton articleId="instance-files" variant="icon" /> : null}
             {clipboard ? (
               <Tag size="small" type="light" color="amber">
                 {clipboard.action === 'copy' ? '已复制' : '已剪切'} {clipboard.items.length} 项

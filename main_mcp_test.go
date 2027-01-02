@@ -148,8 +148,10 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 		}
 	}
 	t.Logf("%d 个工具的入参结构合计 %d 字节", len(operations), total)
-	if total > 128<<10 {
-		t.Fatalf("入参结构合计 %d 字节，超过给调用方保留上下文的上限", total)
+	// 176 KiB：HEAD 60f899f 的 169 个既有工具（含全部实例文件/部署参数说明）已约 138 KiB，原 128 KiB 门限不足；
+	// 实例模板新增 19 个工具后约 161 KiB（不含操作说明正文）。保留明确上限，不用删减有效参数说明来压体积。
+	if total > 176<<10 {
+		t.Fatalf("入参结构合计 %d 字节，超过给调用方保留上下文的上限（176 KiB）", total)
 	}
 
 	for _, name := range []string{"getInstanceLogs", "getInstanceTerminalOutput"} {
@@ -240,15 +242,24 @@ func TestMCPToolSchemasDescribeTheirOwnInputs(t *testing.T) {
 
 	deploy := schemaOf(t, "deploySteamGame")
 	body := property(t, property(t, deploy, "properties"), "body")
-	for _, name := range []string{"requestId", "nodeId", "marketGameId", "name", "directory"} {
+	for _, name := range []string{"requestId", "nodeId", "marketGameId", "name"} {
 		if !member(body["required"], name) {
 			t.Fatalf("deploySteamGame 的 body 应要求 %s：%v", name, body["required"])
 		}
+	}
+	if member(body["required"], "directory") {
+		t.Fatalf("deploySteamGame 的目录仅实例目的地必填，不应恒为必填：%v", body["required"])
 	}
 	if !member(deploy["required"], "body") {
 		t.Fatalf("请求体必填的操作应在顶层要求 body：%v", deploy["required"])
 	}
 	steamFields := property(t, body, "properties")
+	if destination := property(t, steamFields, "destination"); fmt.Sprint(destination["enum"]) != "[instance template]" || member(body["required"], "destination") {
+		t.Fatalf("deploySteamGame 应支持可选目的地 instance|template：%v", destination)
+	}
+	if directory := property(t, steamFields, "directory"); directory["type"] != "string" || member(body["required"], "directory") {
+		t.Fatalf("deploySteamGame 的 directory 应在实例目的地时由调用方提交，模板目的地不传：%v", directory)
+	}
 	launch := property(t, steamFields, "startCommand")
 	if member(body["required"], "startCommand") || !strings.Contains(fmt.Sprint(launch["description"]), "交互命令行") {
 		t.Fatalf("Steam 启动命令应保持可选，且说明命令行回退：%v", launch)

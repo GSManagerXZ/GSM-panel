@@ -87,25 +87,32 @@ func decodeArgs(raw json.RawMessage, value any) bool {
 }
 
 type instanceSummary struct {
-	ID              string                  `json:"id"`
-	NodeID          string                  `json:"nodeId"`
-	NodeName        string                  `json:"nodeName"`
-	Name            string                  `json:"name"`
-	Status          string                  `json:"status"`
-	State           string                  `json:"state"`
-	Mode            string                  `json:"mode,omitempty"`
-	RunID           string                  `json:"runId,omitempty"`
-	RunMode         string                  `json:"runMode,omitempty"`
-	Version         int64                   `json:"version"`
-	GracefulStop    bool                    `json:"gracefulStop"`
-	ForceStop       bool                    `json:"forceStop"`
-	Terminal        bool                    `json:"terminal"`
-	GamePresetID    string                  `json:"gamePresetId,omitempty"`
-	MinecraftCore   string                  `json:"minecraftCore,omitempty"`
-	SteamAppID      string                  `json:"steamAppId,omitempty"`
-	OperationID     string                  `json:"operationId,omitempty"`
-	OperationStatus string                  `json:"operationStatus,omitempty"`
-	Storage         *instanceStorageSummary `json:"storage,omitempty"`
+	ID               string                   `json:"id"`
+	NodeID           string                   `json:"nodeId"`
+	NodeName         string                   `json:"nodeName"`
+	Name             string                   `json:"name"`
+	Status           string                   `json:"status"`
+	State            string                   `json:"state"`
+	Mode             string                   `json:"mode,omitempty"`
+	RunID            string                   `json:"runId,omitempty"`
+	RunMode          string                   `json:"runMode,omitempty"`
+	Version          int64                    `json:"version"`
+	GracefulStop     bool                     `json:"gracefulStop"`
+	ForceStop        bool                     `json:"forceStop"`
+	Terminal         bool                     `json:"terminal"`
+	GamePresetID     string                   `json:"gamePresetId,omitempty"`
+	MinecraftCore    string                   `json:"minecraftCore,omitempty"`
+	SteamAppID       string                   `json:"steamAppId,omitempty"`
+	OperationID      string                   `json:"operationId,omitempty"`
+	OperationStatus  string                   `json:"operationStatus,omitempty"`
+	Storage          *instanceStorageSummary  `json:"storage,omitempty"`
+	InstanceTemplate *instanceTemplateSummary `json:"instanceTemplate,omitempty"`
+}
+
+type instanceTemplateSummary struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version int64  `json:"version"`
 }
 
 type instanceStorageSummary struct {
@@ -128,6 +135,9 @@ func (v *instanceSummary) clean(redact func(string) string) {
 	v.GamePresetID, v.MinecraftCore, v.SteamAppID = redact(v.GamePresetID), redact(v.MinecraftCore), redact(v.SteamAppID)
 	v.OperationID, v.OperationStatus = redact(v.OperationID), redact(v.OperationStatus)
 	v.Name, v.NodeName = panelLabel(redact(v.Name)), panelLabel(redact(v.NodeName))
+	if tpl := v.InstanceTemplate; tpl != nil {
+		tpl.ID, tpl.Name = redact(tpl.ID), panelLabel(redact(tpl.Name))
+	}
 	if st := v.Storage; st != nil {
 		st.UsedBytes, st.SampledAt, st.ScanStatus = redact(st.UsedBytes), redact(st.SampledAt), redact(st.ScanStatus)
 		st.Reason, st.StopStatus, st.StopOperationID = redact(st.Reason), redact(st.StopStatus), redact(st.StopOperationID)
@@ -182,7 +192,8 @@ func (s *Service) preparePower(ctx context.Context, binding Binding, c *conversa
 
 type targetInstance struct {
 	instanceSummary
-	Revision int64 `json:"revision"`
+	Revision int64  `json:"revision"`
+	WorkDir  string `json:"workDir"`
 }
 
 func (s *Service) instanceTarget(ctx context.Context, binding Binding, id string) (targetInstance, bool) {

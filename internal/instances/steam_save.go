@@ -14,6 +14,11 @@ import (
 )
 
 func (s *Service) saveSteamInstance(ctx context.Context, row *store.SteamRow, op *steamOperation) error {
+	if op.Template != nil {
+		// 模板部署没有实例身份，不锁实例编号；目录锁仍与模板维护、其他部署互斥。
+		defer s.lock("dirs:" + row.NodeID)()
+		return s.saveTemplateDeployment(ctx, row, op)
+	}
 	defer s.lock(row.InstanceID)()
 	defer s.lock("dirs:" + row.NodeID)()
 	fail := func(phase, message string) error {

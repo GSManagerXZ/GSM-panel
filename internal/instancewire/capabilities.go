@@ -287,6 +287,11 @@ func (c Caps) canCreateWithID(provider string) bool {
 	return id["type"] == "string" && id["format"] == "uuid"
 }
 
+// SupportsCreateID 表示节点能使用面板预分配的身份保存，并允许在回执丢失后读取原对象。
+func (c Caps) SupportsCreateID(provider string) bool {
+	return c.canCreateWithID(provider) && c.SupportsAction(provider, "instance.get", false)
+}
+
 func (c Caps) minecraftProblem() string {
 	if !c.SupportsAction(Minecraft, "environment.get", false) || !c.SupportsAction(Minecraft, "catalog.get", false) || !c.SupportsAction(Minecraft, MinecraftDeploy, true) {
 		return c.unavailable(Minecraft)

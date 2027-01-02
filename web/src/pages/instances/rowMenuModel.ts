@@ -4,7 +4,7 @@
  * 不依赖 React、不发请求，便于用 `node --test` 直接覆盖。
  */
 
-export type RowMenuAction = 'ask' | 'edit' | 'clone' | 'assign' | 'delete';
+export type RowMenuAction = 'ask' | 'edit' | 'clone' | 'cloneToTemplate' | 'assign' | 'delete';
 
 export interface RowMenuItem {
   action: RowMenuAction;
@@ -68,4 +68,33 @@ export function clampMenuPosition(
     x: Math.min(Math.max(0, safeX), maxX),
     y: Math.min(Math.max(0, safeY), maxY),
   };
+}
+
+/**
+ * 实例模板只在正式多节点出现；不改单节点/预览的固定菜单。
+ * 插在「克隆」之后，继续由右键与触屏「更多」共用。
+ */
+export function withCloneTemplate(
+  items: RowMenuItem[],
+  instance: { status?: string; deleting?: boolean },
+  visible: boolean,
+): RowMenuItem[] {
+  if (!visible) return items;
+  const status = (instance.status ?? '').trim().toLowerCase();
+  const deleting = status === 'deleting' || instance.deleting === true;
+  const reason = deleting
+    ? '实例正在删除流程中，不能克隆为模板。'
+    : status === 'nodeoffline'
+      ? '节点离线，不能读取目录或创建模板。'
+      : status === 'deploying'
+        ? '实例正在部署或维护，请等待结束后再克隆为模板。'
+        : '';
+  const item: RowMenuItem = {
+    action: 'cloneToTemplate',
+    label: '克隆为模板',
+    disabled: reason !== '',
+    reason,
+  };
+  const index = items.findIndex((entry) => entry.action === 'clone');
+  return index < 0 ? [...items, item] : [...items.slice(0, index + 1), item, ...items.slice(index + 1)];
 }

@@ -120,7 +120,7 @@ function initWithNewWorkDir(
  * 挂载源相对工作目录的位置：等于工作目录返回空串，严格位于其下返回以 / 开头的相对后缀；
  * 其余（含仅前缀相同的兄弟路径，如 /srv/game2 之于 /srv/game）返回 undefined。
  */
-function workDirRelativePart(source: string, workDir: string): string | undefined {
+export function workDirRelativePart(source: string, workDir: string): string | undefined {
   const base = trimTrailingSeparators(workDir);
   const value = trimTrailingSeparators(source);
   if (base === '' || base === '/' || value === '') {

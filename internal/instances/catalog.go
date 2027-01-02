@@ -73,53 +73,55 @@ type InstanceCapabilitiesView struct {
 }
 
 type View struct {
-	MinecraftCore        string                   `json:"minecraftCore,omitempty"`
-	MarketGameID         string                   `json:"marketGameId,omitempty"`
-	MarketGameName       string                   `json:"marketGameName,omitempty"`
-	MarketGameImageURL   string                   `json:"marketGameImageUrl,omitempty"`
-	SteamAppID           string                   `json:"steamAppId,omitempty"`
-	SteamAccountID       string                   `json:"steamAccountId,omitempty"`
-	SteamBranch          string                   `json:"steamBranch,omitempty"`
-	DeploymentError      string                   `json:"deploymentError,omitempty"`
-	ID                   string                   `json:"id"`
-	NodeID               string                   `json:"nodeId"`
-	NodeName             string                   `json:"nodeName"`
-	Provider             string                   `json:"provider"`
-	Name                 string                   `json:"name"`
-	Mode                 string                   `json:"mode"`
-	Status               Status                   `json:"status"`
-	State                string                   `json:"state"`
-	RunID                string                   `json:"runId,omitempty"`
-	RunMode              string                   `json:"runMode,omitempty"`
-	Terminal             bool                     `json:"terminal"`
-	Resources            bool                     `json:"resources"`
-	GracefulStop         bool                     `json:"gracefulStop"`
-	ForceStop            bool                     `json:"forceStop"`
-	Capabilities         InstanceCapabilitiesView `json:"capabilities"`
-	Version              int64                    `json:"version"`
-	Revision             int64                    `json:"revision,omitempty"`
-	ObservedAt           *time.Time               `json:"observedAt,omitempty"`
-	ExpiresAt            *time.Time               `json:"expiresAt,omitempty"`
-	ExpiryPending        bool                     `json:"expiryPending,omitempty"`
-	WorkDir              string                   `json:"workDir,omitempty"`
-	StopInput            string                   `json:"stopInput,omitempty"`
-	MemberIDs            *[]int64                 `json:"memberIds,omitempty"`
-	AutoDelete           *bool                    `json:"autoDelete,omitempty"`
-	DeleteAfterDays      int                      `json:"deleteAfterDays,omitempty"`
-	Config               map[string]any           `json:"config,omitempty"`
-	MinecraftSaveEdition string                   `json:"minecraftSaveEdition,omitempty"`
-	BackupKind           string                   `json:"backupKind,omitempty"`
-	HasGameConfigFiles   *bool                    `json:"hasGameConfigFiles,omitempty"`
-	HasDirectoryBackups  bool                     `json:"hasDirectoryBackups,omitempty"`
-	GamePresetID         string                   `json:"gamePresetId,omitempty"`
-	GamePreset           *gamepresets.Summary     `json:"gamePreset,omitempty"`
-	Connections          []ports.Connection       `json:"connections,omitempty"`
-	PortAssignments      []ports.Assignment       `json:"portAssignments,omitempty"`
-	External             bool                     `json:"external,omitempty"`
-	Deleting             bool                     `json:"deleting,omitempty"`
-	OperationID          string                   `json:"operationId,omitempty"`
-	OperationStatus      string                   `json:"operationStatus,omitempty"`
-	Storage              *StorageView             `json:"storage,omitempty"`
+	MinecraftCore             string                   `json:"minecraftCore,omitempty"`
+	MarketGameID              string                   `json:"marketGameId,omitempty"`
+	MarketGameName            string                   `json:"marketGameName,omitempty"`
+	MarketGameImageURL        string                   `json:"marketGameImageUrl,omitempty"`
+	SteamAppID                string                   `json:"steamAppId,omitempty"`
+	SteamAccountID            string                   `json:"steamAccountId,omitempty"`
+	SteamBranch               string                   `json:"steamBranch,omitempty"`
+	SteamMaintenanceAvailable *bool                    `json:"steamMaintenanceAvailable,omitempty"`
+	DeploymentError           string                   `json:"deploymentError,omitempty"`
+	ID                        string                   `json:"id"`
+	NodeID                    string                   `json:"nodeId"`
+	NodeName                  string                   `json:"nodeName"`
+	Provider                  string                   `json:"provider"`
+	Name                      string                   `json:"name"`
+	Mode                      string                   `json:"mode"`
+	Status                    Status                   `json:"status"`
+	State                     string                   `json:"state"`
+	RunID                     string                   `json:"runId,omitempty"`
+	RunMode                   string                   `json:"runMode,omitempty"`
+	Terminal                  bool                     `json:"terminal"`
+	Resources                 bool                     `json:"resources"`
+	GracefulStop              bool                     `json:"gracefulStop"`
+	ForceStop                 bool                     `json:"forceStop"`
+	Capabilities              InstanceCapabilitiesView `json:"capabilities"`
+	Version                   int64                    `json:"version"`
+	Revision                  int64                    `json:"revision,omitempty"`
+	ObservedAt                *time.Time               `json:"observedAt,omitempty"`
+	ExpiresAt                 *time.Time               `json:"expiresAt,omitempty"`
+	ExpiryPending             bool                     `json:"expiryPending,omitempty"`
+	WorkDir                   string                   `json:"workDir,omitempty"`
+	StopInput                 string                   `json:"stopInput,omitempty"`
+	MemberIDs                 *[]int64                 `json:"memberIds,omitempty"`
+	AutoDelete                *bool                    `json:"autoDelete,omitempty"`
+	DeleteAfterDays           int                      `json:"deleteAfterDays,omitempty"`
+	Config                    map[string]any           `json:"config,omitempty"`
+	MinecraftSaveEdition      string                   `json:"minecraftSaveEdition,omitempty"`
+	BackupKind                string                   `json:"backupKind,omitempty"`
+	HasGameConfigFiles        *bool                    `json:"hasGameConfigFiles,omitempty"`
+	HasDirectoryBackups       bool                     `json:"hasDirectoryBackups,omitempty"`
+	GamePresetID              string                   `json:"gamePresetId,omitempty"`
+	GamePreset                *gamepresets.Summary     `json:"gamePreset,omitempty"`
+	InstanceTemplate          *TemplateReference       `json:"instanceTemplate,omitempty"`
+	Connections               []ports.Connection       `json:"connections,omitempty"`
+	PortAssignments           []ports.Assignment       `json:"portAssignments,omitempty"`
+	External                  bool                     `json:"external,omitempty"`
+	Deleting                  bool                     `json:"deleting,omitempty"`
+	OperationID               string                   `json:"operationId,omitempty"`
+	OperationStatus           string                   `json:"operationStatus,omitempty"`
+	Storage                   *StorageView             `json:"storage,omitempty"`
 }
 
 func (s *Service) catalogView(r Record, admin bool, config map[string]any, c instancewire.Caps) View {
@@ -140,6 +142,10 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 		v.SteamAppID = r.SteamAppID
 		v.SteamAccountID = r.SteamAccountID
 		v.SteamBranch = r.SteamBranch
+		if r.MarketGameID != "" {
+			available := r.SteamDirectory != "" && r.SteamAppID != ""
+			v.SteamMaintenanceAvailable = &available
+		}
 	}
 	if r.Deleting {
 		v.Status = StatusDeleting
@@ -163,6 +169,15 @@ func (s *Service) catalogView(r Record, admin bool, config map[string]any, c ins
 }
 
 func (s *Service) steamProjection(ctx context.Context, v *View, admin bool) error {
+	if v.MarketGameID == "" && !v.Deleting {
+		if err := s.templateSteamProjection(ctx, v); err != nil {
+			return err
+		}
+		if admin && v.MarketGameID != "" {
+			available := false
+			v.SteamMaintenanceAvailable = &available
+		}
+	}
 	if v.MarketGameID == "" || v.Deleting {
 		return nil
 	}
@@ -375,7 +390,7 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (ListPage,
 						break
 					}
 				}
-			} else if op.Action == "create" {
+			} else if op.Action == "create" || op.Action == templateInstantiate {
 				views = append(views, s.catalogPending(op))
 			}
 		}
@@ -510,6 +525,13 @@ func (s *Service) catalogDiscover(ctx context.Context, actor Actor, observed map
 						if pending {
 							continue
 						}
+						pending, err = s.db.InstanceTemplateCreating(ctx, node.ID, snap.ID)
+						if err != nil {
+							return err
+						}
+						if pending {
+							continue
+						}
 						r = Record{ID: uuid.NewString(), NodeID: node.ID, NodeName: node.Name, Provider: provider, RemoteID: snap.ID, Version: 1, External: true}
 						r = s.catalogObserve(r, snap, c)
 						r.WorkDir, r.Directories = catalogReferences(c.OS, snap.Config, nil)
@@ -567,7 +589,7 @@ func (s *Service) detail(ctx context.Context, actor Actor, id string, withApprov
 				return View{}, e
 			}
 			for _, op := range ops {
-				if op.Action == "create" {
+				if op.Action == "create" || op.Action == templateInstantiate {
 					view := s.catalogPending(op)
 					if s.wire != nil {
 						_, nodeErr := s.wire.Capabilities(ctx, op.NodeID)
@@ -618,6 +640,19 @@ func (s *Service) detail(ctx context.Context, actor Actor, id string, withApprov
 		return View{}, err
 	}
 	if admin {
+		mode, err := s.db.PanelNodeMode(ctx)
+		if err != nil {
+			return View{}, err
+		}
+		if mode.Mode == store.MultiNode {
+			t, err := s.db.InstanceTemplateLink(ctx, id)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return View{}, err
+			}
+			if err == nil {
+				view.InstanceTemplate = &TemplateReference{ID: t.ID, NodeID: t.NodeID, Name: t.Name, Version: t.Version}
+			}
+		}
 		ops, err := s.operations(ctx, id, true)
 		if err != nil {
 			return View{}, err

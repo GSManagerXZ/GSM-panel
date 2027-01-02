@@ -29,8 +29,20 @@ import {
   type FieldErrors,
   type WorkDirSource,
 } from './model';
+import {
+  MEMORY_MAX_MIB,
+  cpuLimitFieldConfig,
+  cpuMillicoresForDisplay,
+  cpuMillicoresFromInput,
+  memoryMinMiB,
+} from './limitsModel';
 import { autoPortHint } from './portModel';
 import { EnvironmentBindingField, type EnvironmentBindingFieldProps } from './EnvironmentBindingField';
+import {
+  imageFieldStatus,
+  imageListKey,
+  type ImageListState,
+} from './imageOptions';
 import styles from './instances.module.css';
 
 /** CPU 核心绑定的输入区：原文留在调用方，提交时才解析成数组 */
@@ -67,6 +79,13 @@ export interface InstanceConfigFieldsProps {
   workDirSource?: WorkDirSource;
   /** Docker 镜像候选：节点本机已有镜像；不传时仍可手填 */
   imageOptions?: string[];
+  /**
+   * 带状态的 Docker 镜像候选（编辑等异步读取场景）。给出时优先于 imageOptions；
+   * 读取中、失败或节点未确认列表都不会被当成“节点当前未列出”。
+   */
+  imageList?: ImageListState;
+  /** 重新读取节点镜像列表；仅在列表读取失败或节点未确认时显示 */
+  onReloadImages?: () => void;
   /** 当前方式是否提供 CPU 核心绑定；PTY 不适用，不传即不渲染 */
   cpuCores?: CpuCoresFieldProps;
   /**
@@ -191,6 +210,8 @@ export function InstanceConfigFields({
   workDir,
   workDirSource,
   imageOptions = [],
+  imageList,
+  onReloadImages,
   cpuCores,
   limitsUnsupportedReason,
   environment,
@@ -361,6 +382,32 @@ export function InstanceConfigFields({
     };
     const patch = (next: Partial<DockerInstanceConfig>) =>
       onChange(updateDocker(value, next));
+    const imageValue = docker.image;
+    const effectiveImageList: ImageListState = imageList ?? { status: 'ready', images: imageOptions };
+    // 只有显式传入 imageList（编辑等异步读取）才按状态换 key 重新挂载；
+    // 旧调用方沿用原有挂载行为，普通重渲染不触发重挂载。
+    const imageSelectKey = imageList === undefined ? undefined : imageListKey(effectiveImageList);
+    const listedImages = effectiveImageList.status === 'ready' ? effectiveImageList.images : [];
+    const imageState = imageFieldStatus(imageValue, effectiveImageList);
+    const imageReloadable =
+      effectiveImageList.status === 'error' || effectiveImageList.status === 'unavailable';
+    const imageEmptyContent =
+      effectiveImageList.status === 'ready'
+        ? '节点没有列出镜像；仍可输入本机已有的完整镜像名'
+        : effectiveImageList.status === 'loading'
+          ? '正在读取节点本机镜像列表'
+          : '未读取到节点本机镜像列表；当前镜像可原样保留，请重试读取';
+    // 当前镜像即使不在节点列表中也是真实已选值：作为选项加入，避免被当成未选中占位显示。
+    // 只有节点已确认列表且确实没有该镜像时才标注“未列出”；其余状态仅原样保留引用。
+    const imageSelectOptions = [
+      ...listedImages.map((image) => ({ value: image, label: image })),
+      ...(imageValue !== '' && !listedImages.includes(imageValue)
+        ? [{
+            value: imageValue,
+            label: imageState === 'unlisted' ? `${imageValue}（节点当前未列出）` : imageValue,
+          }]
+        : []),
+    ];
     const workDirText = (workDir ?? '').trim();
     const hasWorkDirMount =
       workDirText !== '' &&
@@ -375,10 +422,11 @@ export function InstanceConfigFields({
           <Field
             id={`${prefix}-image`}
             label="镜像"
-            help="只使用节点本机已有镜像，提交拉取需手动操作；镜像名不能包含空格。"
+            help="只使用节点本机已有镜像，提交拉取需手动操作；镜像名不能包含空格。当前镜像未出现在节点列表时仍会原样显示并提交，由节点核对。"
             error={errors.image}
           >
             <Select
+              key={imageSelectKey}
               id={`${prefix}-image`}
               dropdownClassName={selectDropdownClassName}
               value={docker.image}
@@ -386,12 +434,35 @@ export function InstanceConfigFields({
               filter
               allowCreate
               showClear
+              loading={effectiveImageList.status === 'loading'}
               placeholder="选择本机已有镜像，或输入完整镜像名"
               style={{ width: '100%' }}
-              optionList={imageOptions.map((image) => ({ value: image, label: image }))}
-              emptyContent="节点没有列出镜像；仍可输入本机已有的完整镜像名"
+              optionList={imageSelectOptions}
+              emptyContent={imageEmptyContent}
               onChange={(next) => patch({ image: String(next ?? '') })}
             />
+            {effectiveImageList.status === 'loading' ? (
+              <p className={styles.fieldHelp} role="status">
+                正在读取实例所属节点的本机镜像列表；读取完成前不判断当前镜像是否在列，已保存的镜像名保持不变。
+              </p>
+            ) : imageReloadable ? (
+              <div className={styles.fieldHelp}>
+                <p className={styles.fieldWarning} role="status">
+                  {effectiveImageList.status === 'error' ? '读取节点本机镜像列表失败' : '节点当前未确认本机镜像列表'}
+                  {effectiveImageList.reason === undefined ? '' : `：${effectiveImageList.reason}`}
+                  。当前镜像名保持不变，不会自动改写；可重试读取后再改选本机已有镜像。
+                </p>
+                {onReloadImages === undefined ? null : (
+                  <Button size="small" disabled={disabled} onClick={onReloadImages}>
+                    重试读取镜像
+                  </Button>
+                )}
+              </div>
+            ) : imageState === 'unlisted' ? (
+              <p className={styles.fieldHelp}>
+                当前镜像未出现在节点镜像列表中（不代表本机一定不存在）；提交或创建时仍由节点核对，不会自动拉取或改写镜像名。
+              </p>
+            ) : null}
           </Field>
         )}
 
@@ -805,7 +876,7 @@ export function InstanceConfigFields({
           </Field>
         ) : null}
 
-        {features.limits ? renderLimits(docker, patch, undefined, disabled, prefix, errors) : null}
+        {features.limits ? renderLimits(docker, patch, undefined, disabled, prefix, errors, mode) : null}
 
         {renderCpuCores()}
       </div>
@@ -857,7 +928,7 @@ export function InstanceConfigFields({
       ) : null}
 
       {mode === 'native' && (features.limits || limitsUnsupportedReason !== undefined)
-        ? renderLimits(native, patchNative, limitsUnsupportedReason, disabled, prefix, errors)
+        ? renderLimits(native, patchNative, limitsUnsupportedReason, disabled, prefix, errors, mode)
         : null}
 
       {renderCpuCores()}
@@ -872,10 +943,13 @@ function renderLimits(
   disabled: boolean,
   prefix: string,
   errors: FieldErrors,
+  mode: InstanceMode,
 ) {
   const limits = value.limits ?? {};
   // 节点未确认限额能力时只回显已保存的值：不回写、不丢值
   const locked = disabled || unsupportedReason !== undefined;
+  const cpuField = cpuLimitFieldConfig(mode);
+  const cpuValue = cpuMillicoresForDisplay(mode, limits.cpuMillicores);
   const memoryRaw = limits.memoryBytes;
   const memoryMiB =
     memoryRaw === undefined ? undefined : Math.round(Number(memoryRaw) / (1024 * 1024));
@@ -899,32 +973,38 @@ function renderLimits(
       </legend>
       {unsupportedReason === undefined ? null : <p className={styles.fieldHelp}>{unsupportedReason}</p>}
       <div className={styles.limitsGrid}>
-        <Field id={`${prefix}-cpu`} label="CPU（毫核）" error={errors.cpuMillicores}>
+        <Field id={`${prefix}-cpu`} label={cpuField.label} error={errors.cpuMillicores}>
           <InputNumber
             id={`${prefix}-cpu`}
-            value={limits.cpuMillicores}
+            value={cpuValue}
             disabled={locked}
-            min={1}
-            precision={0}
+            min={cpuField.min}
+            max={cpuField.max}
+            step={cpuField.step}
+            precision={cpuField.precision}
             innerButtons
-            suffix="毫核"
+            suffix={cpuField.suffix}
             style={{ width: '100%' }}
-            placeholder="1000 = 1 核"
+            placeholder={cpuField.placeholder}
             onChange={(next) =>
               update({
                 ...limits,
-                cpuMillicores: typeof next === 'number' ? next : undefined,
+                cpuMillicores: cpuMillicoresFromInput(
+                  mode,
+                  typeof next === 'number' ? next : undefined,
+                ),
               })
             }
           />
+          {mode === 'docker' ? <p className={styles.fieldHelp}>{cpuField.help}</p> : null}
         </Field>
         <Field id={`${prefix}-memory`} label="内存（MiB）" error={errors.memoryMiB}>
           <InputNumber
             id={`${prefix}-memory`}
             value={Number.isFinite(memoryMiB) ? memoryMiB : undefined}
             disabled={locked}
-            min={1}
-            max={1048576}
+            min={memoryMinMiB(mode)}
+            max={MEMORY_MAX_MIB}
             precision={0}
             innerButtons
             suffix="MiB"

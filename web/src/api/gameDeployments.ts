@@ -194,7 +194,7 @@ export interface SteamDeploymentInput {
    * 目录：文件视图下为 `/` 开头的授权根内路径，宿主视图下为节点宿主绝对路径。
    * 省略 directoryView 时仍按宿主路径解释，兼容旧调用。
    */
-  directory: string;
+  directory?: string;
   /**
    * 授权根内手填或目录选择时显式提交 `file`；高级宿主路径省略。
    * 后端按授权代次把文件视图路径解析为真实宿主目录，前端不自行转换。
@@ -223,6 +223,8 @@ export interface SteamDeploymentInput {
    * 后端发现当前清单已变化时返回 409，页面须重新读取清单并重新选择。
    */
   catalogSha256?: string;
+  /** 部署前显式二选一；省略为创建实例，template 只返回模板结果 */
+  destination?: 'instance' | 'template';
 }
 
 export type DeploySteamGameInput = SteamDeploymentInput;
@@ -292,6 +294,8 @@ export interface SteamOperation {
   action: SteamOperationAction | string;
   taskId?: string;
   instanceId?: string;
+  templateId?: string;
+  destination?: 'instance' | 'template';
   accountId?: string;
   challenge?: SteamChallenge;
   error?: string;
@@ -315,6 +319,8 @@ export interface DeployOperationView {
   action?: string;
   taskId?: string;
   instanceId?: string;
+  templateId?: string;
+  destination?: 'instance' | 'template';
   error?: string;
   progress?: SteamProgress;
   serverPropertiesPreserved?: true;
@@ -435,7 +441,7 @@ export interface MinecraftDeploymentInput {
   minecraftVersion: string;
   /** 可选覆盖；原版不传，Paper 最多 9 位数字，Fabric/Forge 最多 32 个版本字符 */
   build?: string;
-  directory: string;
+  directory?: string;
   /** Linux 授权根内路径显式提交 file 与代次；高级宿主绝对路径省略两个字段 */
   directoryView?: 'file';
   directoryGeneration?: string;
@@ -447,6 +453,7 @@ export interface MinecraftDeploymentInput {
   /** 本次部署显式绑定的运行环境；不再接受任意 Java 可执行文件路径 */
   runtime: MinecraftRuntimeSelection;
   instance: MinecraftInstanceInput;
+  destination?: 'instance' | 'template';
 }
 
 export type MinecraftOperation = DeployOperationView;
@@ -518,7 +525,7 @@ export interface MinecraftBedrockDeploymentInput {
   nodeId: string;
   instanceName: string;
   /** 节点上新建或为空的独立目录；宿主绝对路径，或授权根内路径 */
-  directory: string;
+  directory?: string;
   /** 仅授权根内路径携带 file 与当前授权代次；宿主路径省略两项 */
   directoryView?: 'file';
   directoryGeneration?: string;
@@ -533,6 +540,7 @@ export interface MinecraftBedrockDeploymentInput {
   imageId?: MinecraftBedrockImageCatalogId;
   /** 仅 Docker：环境检查返回的完整镜像 ID，提交时原样回送以便绑定同一构建 */
   expectedImageId?: string;
+  destination?: 'instance' | 'template';
 }
 
 export function steamCatalogPath(nodeId: string, options: { runtime?: 'native' } = {}): string {

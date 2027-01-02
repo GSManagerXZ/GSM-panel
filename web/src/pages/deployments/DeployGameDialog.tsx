@@ -59,6 +59,7 @@ import {
 import pageStyles from '../page.module.css';
 import styles from './deployments.module.css';
 import { DirectoryPicker } from '../instances/DirectoryPicker';
+import { DeploymentDestinationChoice, type DeploymentDestination } from './DeploymentDestinationChoice';
 
 interface DeployGameDialogProps {
   visible: boolean;
@@ -111,6 +112,7 @@ export function DeployGameDialog({
   onSubmitted,
 }: DeployGameDialogProps) {
   const [name, setName] = useState('');
+  const [destination, setDestination] = useState<DeploymentDestination>('instance');
   const [directory, setDirectory] = useState('');
   const [directoryView, setDirectoryView] = useState<DirectoryViewMode>('host');
   const [directoryGeneration, setDirectoryGeneration] = useState('');
@@ -168,6 +170,7 @@ export function DeployGameDialog({
     // 因此不会覆盖已编辑的名称、目录、登录方式和命令
     const preferred = initialLoginRef.current;
     setName(game.name);
+    setDestination('instance');
     setDirectory(suggestion.directory);
     setDirectoryView(suggestion.view);
     setDirectoryGeneration(suggestion.generation ?? '');
@@ -412,6 +415,7 @@ export function DeployGameDialog({
       deploymentMode,
       preview: previewActive,
       nodeOs: (catalog.platform ?? '').trim() === '' ? node.os : catalog.platform,
+      destination,
     };
     const invalid = validateDeploymentDraft(draft);
     if (invalid !== undefined) {
@@ -480,7 +484,7 @@ export function DeployGameDialog({
     <Modal
       visible={visible}
       zIndex={zIndex}
-      title={`部署 ${game.name}`}
+      title={destination === 'template' ? `部署为模板：${game.name}` : `部署 ${game.name}`}
       width={640}
       style={{ maxWidth: 'calc(100vw - 24px)' }}
       // 字段变多后内容可能超出视口：正文自己滚动，页脚按钮和关闭入口始终可见
@@ -515,7 +519,7 @@ export function DeployGameDialog({
             }
             onClick={() => void submit()}
           >
-            {uncertain ? '结果未确认' : '开始部署'}
+            {uncertain ? '结果未确认' : destination === 'template' ? '开始部署并创建为模板' : '开始部署并创建实例'}
           </Button>
         </div>
       }
@@ -563,12 +567,15 @@ export function DeployGameDialog({
           </div>
         ) : null}
       </dl>
+      <div className={styles.field} style={{ marginTop: 12 }}>
+        <DeploymentDestinationChoice value={destination} onChange={(next) => { setDestination(next); setError(null); }} disabled={submitting} />
+      </div>
 
       {(game.hint ?? '').trim() === '' ? null : <p className={styles.dialogHint}>{game.hint}</p>}
 
       <div className={styles.field}>
         <label className={styles.fieldLabel} htmlFor="steam-deploy-name">
-          实例名称
+          {destination === 'template' ? '模板名称' : '实例名称'}
         </label>
         <Input
           id="steam-deploy-name"
@@ -583,7 +590,7 @@ export function DeployGameDialog({
         <p className={pageStyles.fieldDesc}>只在你确认后才创建正式实例；名称不影响市场游戏标识。</p>
       </div>
 
-      <div className={styles.field}>
+      <div className={styles.field} hidden={destination === 'template'}>
         <label className={styles.fieldLabel} htmlFor="steam-deploy-directory">
           {directoryView === 'file'
             ? '游戏部署目录（授权根内路径）'

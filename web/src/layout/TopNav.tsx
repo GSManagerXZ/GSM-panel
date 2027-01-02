@@ -13,6 +13,7 @@ import {
   IconInfoCircle,
   IconServer,
   IconSetting,
+  IconTemplate,
   IconUserGroup,
   IconVersionStroked,
 } from '@douyinfe/semi-icons';
@@ -35,6 +36,7 @@ interface MenuSection {
 
 const DASHBOARD: NavLeaf = { key: 'dashboard', label: '概览', icon: <IconHome /> };
 const INSTANCES: NavLeaf = { key: 'instances', label: '实例', icon: <IconAppCenter /> };
+const INSTANCE_TEMPLATES: NavLeaf = { key: 'instanceTemplates', label: '实例模板', icon: <IconTemplate /> };
 const DEPLOYMENTS: NavLeaf = { key: 'deployments', label: '游戏部署', icon: <IconBox /> };
 const TUNNELS: NavLeaf = { key: 'tunnels', label: '内网穿透', icon: <IconGlobe /> };
 const ENVIRONMENTS: NavLeaf = { key: 'environments', label: '环境管理', icon: <IconServer /> };
@@ -83,9 +85,11 @@ interface TopNavProps {
  */
 export function TopNav({ route, role, onNavigate }: TopNavProps) {
   const isAdmin = role === 'admin';
-  const { view, preview } = useNodeMode();
+  const { view, viewPhase, preview } = useNodeMode();
   const { openGuide } = useDocsGuide();
   const singleNodeView = isAdmin && (preview.active || view?.mode === 'single');
+  const templatesVisible =
+    isAdmin && viewPhase === 'ready' && preview.active !== true && view?.mode === 'multi';
   const nodeSection: MenuSection = {
     title: NODE_SECTION_TITLE,
     items: [
@@ -121,6 +125,7 @@ export function TopNav({ route, role, onNavigate }: TopNavProps) {
     <nav className={styles.nav} aria-label="主导航">
       {renderLeaf(DASHBOARD)}
       {renderLeaf(INSTANCES)}
+      {templatesVisible ? renderLeaf(INSTANCE_TEMPLATES) : null}
       {isAdmin ? renderLeaf(DEPLOYMENTS) : null}
       {isAdmin ? renderLeaf(TUNNELS) : null}
       {isAdmin && singleNodeView ? renderLeaf(ENVIRONMENTS) : null}

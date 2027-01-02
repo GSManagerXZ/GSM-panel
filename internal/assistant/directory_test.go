@@ -54,3 +54,25 @@ func TestOnlyAssistantToolAllowsOmittingDirectory(t *testing.T) {
 		t.Fatal("仅内置助手放宽自动填入的字段，公共工具契约和其他必填参数不变")
 	}
 }
+
+// 模板部署目的地不创建实例目录，自动目录不得写入模板请求（否则服务端会按目录字段拒绝）。
+func TestAssistantTemplateDeploymentSkipsAutomaticDirectory(t *testing.T) {
+	var options int
+	s := New(nil, nil, nil, func(context.Context, Binding, string, json.RawMessage, *PowerApproval) PanelResult {
+		options++
+		return PanelResult{}
+	}, []Tool{{Name: "getNodeInstanceOptions", Method: http.MethodGet}}, "")
+	c := &conversation{}
+	redact := func(s string) string { return s }
+	for _, name := range []string{"deploySteamGame", "deployMinecraftGame", "deployMinecraftBedrockServer"} {
+		body := `{"body":{"nodeId":"linux-node","requestId":"r1","destination":"template","name":"模板"}}`
+		call := ToolCall{Name: name, Arguments: json.RawMessage(body)}
+		in, _ := parsePanelArguments(call.Arguments)
+		dir, msg := s.applyDirectoryDefault(t.Context(), Binding{}, c, &call, in, redact)
+		updated, _ := parsePanelArguments(call.Arguments)
+		if dir != "" || msg != "" || string(call.Arguments) != body || options != 0 ||
+			updated.Body["directory"] != nil || updated.Body["directoryView"] != nil || updated.Body["directoryGeneration"] != nil {
+			t.Fatalf("%s 模板目的地不应查询或填入工作目录：%v %q %s", name, msg, dir, call.Arguments)
+		}
+	}
+}

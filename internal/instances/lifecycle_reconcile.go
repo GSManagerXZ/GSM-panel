@@ -43,6 +43,10 @@ func (s *Service) verifyDeleteScope(ctx context.Context, r Record, op operationR
 }
 
 func (s *Service) freshDirectoryReferences(ctx context.Context, r Record, caps instancewire.Caps) ([]Directory, error) {
+	return s.freshDirectoryReferencesFrom(ctx, s.wire, r, caps)
+}
+
+func (s *Service) freshDirectoryReferencesFrom(ctx context.Context, wire Gateway, r Record, caps instancewire.Caps) ([]Directory, error) {
 	refs, err := s.directoryReferences(ctx, r)
 	if err != nil {
 		return nil, err
@@ -57,7 +61,7 @@ func (s *Service) freshDirectoryReferences(ctx context.Context, r Record, caps i
 		if !caps.SupportsAction(provider, "instance.list", false) {
 			return nil, fmt.Errorf("%w：同节点的 %s 无可用实例清单，未清理目录", ErrConflict, provider)
 		}
-		items, err := s.wire.List(ctx, r.NodeID, provider)
+		items, err := wire.List(ctx, r.NodeID, provider)
 		if err != nil {
 			return nil, err
 		}

@@ -153,6 +153,10 @@ func ValidateConfig(mode string, config map[string]any, caps Caps) error {
 		if err := only(limits, "cpuMillicores", "memoryBytes", "taskLimit"); err != nil {
 			return err
 		}
+		const dockerMaxMillicores = math.MaxInt64 / 100_000_000_000
+		if cpu, has := limits["cpuMillicores"]; has && mode == "docker" && !integer(cpu, 10, dockerMaxMillicores) {
+			return fmt.Errorf("Docker CPU 限额 cpuMillicores 需为 10–%d 整数毫核（1000 毫核 = 1 核）；请修改后重试", dockerMaxMillicores)
+		}
 		for _, key := range []string{"cpuMillicores", "taskLimit"} {
 			if v, has := limits[key]; has && !integer(v, 1, math.MaxUint32) {
 				return badField(key)
@@ -161,12 +165,12 @@ func ValidateConfig(mode string, config map[string]any, caps Caps) error {
 		if memory, has := limits["memoryBytes"]; has {
 			s, _ := memory.(string)
 			bytes, err := strconv.ParseUint(s, 10, 64)
-			if err != nil || bytes == 0 || len(s) > 20 || mode == "docker" && (bytes < 6*1024*1024 || bytes > math.MaxInt64) {
+			if mode == "docker" && (err != nil || len(s) > 20 || bytes < 6*1024*1024 || bytes > math.MaxInt64) {
+				return fmt.Errorf("Docker 内存限额 memoryBytes 需为十进制字节字符串，范围为 6 MiB 至 %d 字节；请修改后重试", int64(math.MaxInt64))
+			}
+			if err != nil || bytes == 0 || len(s) > 20 {
 				return badField("memoryBytes")
 			}
-		}
-		if cpu, has := limits["cpuMillicores"]; has && mode == "docker" && !integer(cpu, 10, math.MaxInt64/100_000_000_000) {
-			return badField("cpuMillicores")
 		}
 	}
 	return nil

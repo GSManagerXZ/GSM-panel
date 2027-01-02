@@ -61,12 +61,32 @@ type fileReceipt struct {
 	TransferState                     *FileTransferView
 	UploadBatchID                     string           `json:",omitempty"`
 	UploadBatch                       *fileUploadBatch `json:",omitempty"`
+	// Target 是目标类型：空或 instance 为实例工作目录，template 为实例模板目录；编号仍在 Instance。
+	Target       string `json:",omitempty"`
+	Registration string `json:",omitempty"`
+	// Scope 是签发时绑定的文件作用域串（见 FileScopeVersion）；升级前的实例回执可能为空。
+	Scope string `json:",omitempty"`
 }
 
-func newFileReceipt(a Actor, r Record, id, action string) fileReceipt {
+func (r fileReceipt) targetKind() string {
+	if r.Target == "" {
+		return "instance"
+	}
+	return r.Target
+}
+
+func (r fileReceipt) targets(ref fileRef) bool {
+	if r.targetKind() != ref.kind() || r.Instance != ref.ID {
+		return false
+	}
+	return r.targetKind() != "template" || r.Node == ref.NodeID
+}
+
+func newFileReceipt(a Actor, t fileTarget, id, action string) fileReceipt {
 	return fileReceipt{FileOperationView: FileOperationView{ID: id, Status: opReview},
 		ActorID: a.User.ID, ActorName: a.User.Username, ActorRole: a.User.Role, Session: a.SessionID, IP: a.IP,
-		Instance: r.ID, Name: r.Name, Node: r.NodeID, NodeName: r.NodeName, Action: action, WorkDir: r.WorkDir}
+		Instance: t.id, Target: t.kind, Name: t.name, Node: t.nodeID, NodeName: t.nodeName, Action: action, WorkDir: t.workDir,
+		Registration: t.registration}
 }
 
 func (s *Service) saveFileReceipt(ctx context.Context, r fileReceipt, renewAt *time.Time) error {
@@ -119,7 +139,12 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 		"finishUploadBatch": {"finishInstanceFileUploadBatch", "结束实例上传批次提交"},
 	}
 	if op, ok := ops[operation]; ok {
-		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP, SessionID: r.Session}, op[0], op[1]+"："+r.NodeName+" / "+r.Name, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
+		label := op[1]
+		if r.targetKind() == "template" {
+			// 模板文件实际写入沿用现有的独立稳定操作码，只把面向查看者的对象名改为模板。
+			label = strings.ReplaceAll(label, "实例", "模板")
+		}
+		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP, SessionID: r.Session}, op[0], label+"："+r.NodeName+" / "+r.Name, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
 	}
 }
 
@@ -179,20 +204,40 @@ func (s *Service) FileOperation(ctx context.Context, a Actor, id string, in File
 	return s.fileOperation(ctx, a, id, in.RequestID, in.ScopeVersion, in, nil, func(Record, fileScope) (FileOperationInput, error) { return in, nil })
 }
 
+func (s *Service) TemplateFileOperation(ctx context.Context, a Actor, node, id string, in FileOperationInput) (FileOperationView, error) {
+	if _, _, err := in.params(); err != nil {
+		return FileOperationView{}, err
+	}
+	ref := fileRef{Kind: "template", NodeID: node, ID: id}
+	return s.fileOperationFor(ctx, a, ref, in.RequestID, in.ScopeVersion, in, nil, func(fileTarget, fileScope) (FileOperationInput, error) { return in, nil })
+}
+
+// fileOperation 是实例与配置预设共用的既有入口；模板走 fileOperationFor，不依赖 Record。
 func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, scopeVersion string, request any, guard *store.GameConfigGuard, prepare func(Record, fileScope) (FileOperationInput, error)) (FileOperationView, error) {
+	ref := fileRef{Kind: "instance", ID: id}
+	return s.fileOperationFor(ctx, a, ref, requestID, scopeVersion, request, guard, func(t fileTarget, bound fileScope) (FileOperationInput, error) {
+		var r Record
+		if t.record != nil {
+			r = *t.record
+		}
+		return prepare(r, bound)
+	})
+}
+
+func (s *Service) fileOperationFor(ctx context.Context, a Actor, ref fileRef, requestID, scopeVersion string, request any, guard *store.GameConfigGuard, prepare func(fileTarget, fileScope) (FileOperationInput, error)) (FileOperationView, error) {
 	// 只持久化请求摘要，保存文本从不进入回执或审计。
 	payload, err := json.Marshal(request)
 	if err != nil {
 		return FileOperationView{}, err
 	}
 	digest := sha256.Sum256(payload)
-	defer s.lock(id)()
+	defer s.targetLock(ref)()
 	defer s.lock("file-receipt:" + requestID)()
-	if err := s.CheckAccess(ctx, a, id); err != nil {
+	if err := s.checkFileTargetAccess(ctx, a, ref); err != nil {
 		return FileOperationView{}, err
 	}
 	if previous, err := s.readFileReceipt(ctx, requestID); err == nil {
-		if previous.Instance != id || previous.ActorID != a.User.ID || previous.TransferID != "" || previous.RequestDigest != digest {
+		if !previous.targets(ref) || previous.ActorID != a.User.ID || previous.TransferID != "" || previous.RequestDigest != digest {
 			return FileOperationView{}, fileConflict("操作编号已使用；未提交新的文件操作")
 		}
 		return previous.FileOperationView, nil
@@ -200,14 +245,14 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 		return FileOperationView{}, err
 	}
 	ctx, _ = nodes.WithFileAccess(ctx)
-	r, bound, err := s.fileRoot(ctx, a, id)
+	t, bound, err := s.fileTargetRoot(ctx, a, ref, true)
 	if err != nil {
 		return FileOperationView{}, err
 	}
-	if err := bound.check(id, scopeVersion); err != nil {
+	if err := bound.check(t.id, scopeVersion); err != nil {
 		return FileOperationView{}, err
 	}
-	in, err := prepare(r, bound)
+	in, err := prepare(t, bound)
 	if err != nil {
 		return FileOperationView{}, err
 	}
@@ -216,7 +261,7 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 		return FileOperationView{}, err
 	}
 	if in.Action != "delete" && !in.Preview {
-		if err := s.checkStorageWrite(ctx, r); err != nil {
+		if err := s.targetStorageWrite(ctx, t); err != nil {
 			return FileOperationView{}, err
 		}
 	}
@@ -233,16 +278,17 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	for _, decision := range in.Decisions {
 		paths = append(paths, decision.Path)
 	}
-	if err := s.saveWriteGuard(ctx, id, paths...); err != nil {
+	if err := s.saveTargetWriteGuard(ctx, ref, paths...); err != nil {
 		return FileOperationView{}, err
 	}
-	receipt := newFileReceipt(a, r, in.RequestID, in.Action)
+	receipt := newFileReceipt(a, t, in.RequestID, in.Action)
+	receipt.Scope = bound.scopeVersion(t.id)
 	receipt.CheckTask, receipt.TrackTask, receipt.FilePath, receipt.RequestDigest = task, task && !in.Preview, in.Path, digest
 	receipt.BatchCount, receipt.Preview = len(in.Items), in.Preview
 	receipt.Message = "无法确认原文件操作的结果，请刷新列表核对，不要重复提交"
 	expires := s.now().Add(30 * 24 * time.Hour)
 	if in.BatchID != "" {
-		batch, err := s.activeUploadBatch(ctx, a, r, scopeVersion, in.BatchID)
+		batch, err := s.activeUploadBatch(ctx, a, t, scopeVersion, in.BatchID)
 		if err != nil {
 			return FileOperationView{}, err
 		}
@@ -259,7 +305,11 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 		if marshalErr != nil {
 			return FileOperationView{}, marshalErr
 		}
-		guard.InstanceID, guard.InstanceVersion = id, r.Version
+		r := Record{ID: t.id, Version: t.version}
+		if t.record != nil {
+			r = *t.record
+		}
+		guard.InstanceID, guard.InstanceVersion = ref.ID, r.Version
 		inserted, err = s.db.AddGameConfigReceipt(ctx, requestID, expires, data, *guard)
 	}
 	if err != nil {
@@ -268,11 +318,11 @@ func (s *Service) fileOperation(ctx context.Context, a Actor, id, requestID, sco
 	if !inserted {
 		return FileOperationView{}, fileConflict("操作编号已使用；未提交新的文件操作")
 	}
-	if err := s.CheckAccess(ctx, a, id); err != nil {
+	if err := s.checkTargetAccess(ctx, a, t); err != nil {
 		return FileOperationView{}, err
 	}
 	params["scope"] = bound.binding
-	out, callErr := s.wire.Call(ctx, r.NodeID, instancewire.Files, fileAction, in.RequestID, params)
+	out, callErr := s.targetWire(t).Call(ctx, t.nodeID, instancewire.Files, fileAction, in.RequestID, params)
 	switch {
 	case callErr != nil:
 		if instancewire.DefiniteRejection(callErr) {
@@ -302,15 +352,33 @@ func (s *Service) FileOperationStatus(ctx context.Context, a Actor, id, operatio
 	if err != nil {
 		return FileOperationView{}, err
 	}
-	if r.Instance != id || r.ActorID != a.User.ID || r.TransferID != "" {
+	if r.targetKind() != "instance" || r.Instance != id || r.ActorID != a.User.ID || r.TransferID != "" {
 		return FileOperationView{}, ErrNotFound
 	}
+	view, err := s.fileOperationObservation(ctx, r)
+	return view, errors.Join(err, s.CheckAccess(ctx, a, id))
+}
+
+// TemplateFileOperationStatus 只按原编号核对已受理的模板文件操作状态；不补派、不重新签发，
+// 切换模式后仍可由原超级管理操作者查证，但不会联系新登记的节点。
+func (s *Service) TemplateFileOperationStatus(ctx context.Context, a Actor, node, id, operation string) (FileOperationView, error) {
+	if err := a.check(true); err != nil {
+		return FileOperationView{}, err
+	}
+	defer s.lock("file-receipt:" + operation)()
+	r, err := s.readFileReceipt(ctx, operation)
+	if err != nil {
+		return FileOperationView{}, err
+	}
+	if !r.targets(fileRef{Kind: "template", NodeID: node, ID: id}) || r.Instance != id || r.ActorID != a.User.ID || r.TransferID != "" {
+		return FileOperationView{}, ErrNotFound
+	}
+	return s.fileOperationObservation(ctx, r)
+}
+
+func (s *Service) fileOperationObservation(ctx context.Context, r fileReceipt) (FileOperationView, error) {
 	if r.UploadBatch != nil {
-		view, err := s.reconcileUploadBatch(ctx, r.ID)
-		if err != nil {
-			return FileOperationView{}, err
-		}
-		return view, s.CheckAccess(ctx, a, id)
+		return s.reconcileUploadBatch(ctx, r.ID)
 	}
 	if r.TransferState != nil {
 		return FileOperationView{}, ErrNotFound
@@ -318,7 +386,7 @@ func (s *Service) FileOperationStatus(ctx context.Context, a Actor, id, operatio
 	if r.CheckTask {
 		r = s.observeFileTask(ctx, r, false)
 	}
-	return r.FileOperationView, s.CheckAccess(ctx, a, id)
+	return r.FileOperationView, nil
 }
 
 func (s *Service) nextFileTaskCheck(r fileReceipt) *time.Time {
@@ -335,7 +403,7 @@ func (s *Service) nextFileTaskCheck(r fileReceipt) *time.Time {
 // 只核对原任务，浏览器关闭、会话撤销也不影响终态审计。
 func (s *Service) observeFileTask(ctx context.Context, r fileReceipt, fromSchedule bool) fileReceipt {
 	oldTaskID, oldStatus, oldMessage, oldCheck := r.TaskID, r.Status, r.Message, r.CheckTask
-	t, err := s.wire.Task(ctx, r.Node, instancewire.Files, fileTask, r.ID, r.TaskID)
+	t, err := s.receiptWire(r).Task(ctx, r.Node, instancewire.Files, fileTask, r.ID, r.TaskID)
 	switch {
 	case errors.Is(err, store.ErrNodeNotFound), errors.Is(err, nodes.ErrIdentity):
 		r.Status, r.Message, r.CheckTask = opReview, "原节点已移除或身份不符，无法核实原文件任务", false

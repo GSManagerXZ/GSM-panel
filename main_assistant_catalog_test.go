@@ -65,21 +65,23 @@ func TestAssistantToolCatalogCoversRegisteredMCPTools(t *testing.T) {
 	}
 
 	approvalReads := map[string]bool{
-		"readInstanceFileText":      true,
-		"getInstanceGameConfigs":    true,
-		"getNodePluginConfig":       true,
-		"getInstanceLogs":           true,
-		"getInstanceTerminalOutput": true,
-		"downloadPanelLog":          true,
-		"exportAudit":               true,
+		"readInstanceFileText":         true,
+		"readInstanceTemplateFileText": true,
+		"getInstanceGameConfigs":       true,
+		"getNodePluginConfig":          true,
+		"getInstanceLogs":              true,
+		"getInstanceTerminalOutput":    true,
+		"downloadPanelLog":             true,
+		"exportAudit":                  true,
 	}
 	browserOnly := map[string]bool{
-		"createUser":                 true,
-		"resetUserPassword":          true,
-		"addNode":                    true,
-		"respondSteamAuth":           true,
-		"issueInstanceFileTransfer":  true,
-		"issueMinecraftSaveTransfer": true,
+		"createUser":                        true,
+		"resetUserPassword":                 true,
+		"addNode":                           true,
+		"respondSteamAuth":                  true,
+		"issueInstanceFileTransfer":         true,
+		"issueInstanceTemplateFileTransfer": true,
+		"issueMinecraftSaveTransfer":        true,
 	}
 	for _, name := range []string{"listInstanceFiles", "updateNode", "addSteamAccount", "getInstanceFileTransfer",
 		"getInstanceFileOperation", "getMinecraftSaveOperation", "getSteamAuthOperation", "getPanelVersion", alias, mcpGuideTool} {

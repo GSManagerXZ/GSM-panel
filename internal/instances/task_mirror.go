@@ -24,6 +24,17 @@ func (s *Service) syncOperationTask(ctx context.Context, op operationRecord) {
 	title := actionLabel + "：" + name
 	status, progress := instanceOperationProgress(op)
 	msg := instanceOperationMessage(op)
+	if strings.HasPrefix(taskType, "instance.template.") {
+		msg = "原操作编号：" + op.ID + "。" + msg
+		if op.Status == opCompleted {
+			switch op.Action {
+			case templateClone, templateEmpty:
+				msg += "。模板编号：" + op.TemplateID
+			case templateInstantiate:
+				msg += "。实例编号：" + op.InstanceID
+			}
+		}
+	}
 	errText := ""
 	if status == "failed" || status == "interrupted" {
 		errText = msg
@@ -79,6 +90,10 @@ func instanceOperationMeta(op operationRecord) (taskType, label string) {
 	case "clone":
 		return "instance.clone", "克隆实例"
 	default:
+		if label := templateOperationLabel(op.Action); label != "" {
+			// 业务动作仍对外使用原操作码；任务中心只接受小写类型名。
+			return "instance.template." + strings.ToLower(op.Action), label
+		}
 		return "", ""
 	}
 }
@@ -107,6 +122,9 @@ func instanceOperationProgress(op operationRecord) (status string, progress int)
 	case opFailed:
 		return "failed", 0
 	case opReview:
+		if i := nextStep(op); i >= 0 && canRecheckCleanup(op, i) {
+			return "running", 20 + (i*70)/len(op.Steps)
+		}
 		return "interrupted", 0
 	default:
 		return "running", 30
