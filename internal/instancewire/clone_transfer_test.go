@@ -9,6 +9,7 @@ func TestCloneTransferAddressPrefersDisplayHost(t *testing.T) {
 		{"http://[::1]:4941", "2001:db8::1", "http://[2001:db8::1]:4941"},
 		{"https://agent.example.test", "2001:db8::2", "https://[2001:db8::2]"},
 		{"http://127.0.0.1:4941", "", "http://127.0.0.1:4941"},
+		{"https://agent.example.test:4941", "", "https://agent.example.test:4941"},
 	} {
 		got, err := cloneTicketAddress(tc.endpoint, tc.host, tc.endpoint+path)
 		if err != nil || got != tc.want+path {

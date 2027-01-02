@@ -38,7 +38,7 @@ description: 通过任意别名（如 gsm-test）的 GSManager 面板 MCP 查询
 | --- | --- |
 | 找实例、查运行情况 | `listInstances` 传 `query.query`（名称等关键词），可加 `nodeId`、`status`。已知实例 ID 用 `getInstance`。同名按节点消歧，不把离线当停服。 |
 | 启停、查日志、发命令 | `getInstance` 核实当前代次 → 授权后 `actOnInstancePower` → `getInstanceOperation`。普通原生读 `getInstanceLogs`，PTY/Docker 读 `getInstanceTerminalOutput`，只读相应一种。`sendInstanceConsoleCommand` 绑定 `runId`，先看顶层 `text`，无回显不重发。 |
-| 跨节点克隆、复制或迁移实例 | 仅超管。用 `getInstance` 核实源已停服，`checkInstanceCloneConnectivity` 用原实例 ID 和目标 `nodeId` 核实直连；回执的源/目标编号都是节点编号。不连通或编号不符就停，通过后按目标能力填完整创建配置，再 `cloneInstance` → `getInstanceOperation`。默认不复制世界库，始终排除通用备份。不换平台运行文件、不启动新实例、不移除原实例；`needsReview` 不重发，确认传输失败并清理后才用新请求从头重试。 |
+| 跨节点克隆、复制或迁移实例 | 仅超管。用 `getInstance` 核实源已停服，`checkInstanceCloneConnectivity` 用原实例 ID 和目标 `nodeId` 核实直连；回执的源/目标编号都是节点编号。预检失败按返回的阶段核对地址、实际监听、证书或文件服务，更正后只重新检测；不连通或编号不符就停。通过后按目标能力填完整创建配置，再 `cloneInstance` → `getInstanceOperation`。默认不复制世界库，始终排除通用备份。不换平台运行文件、不启动新实例、不移除原实例；`needsReview` 不重发，确认传输失败并清理后才用新请求从头重试。 |
 | 批量控制、删除实例 | 同动作多实例用 `actOnInstancePowerBatch` → `getInstancePowerBatch` 逐项核对。单删或批删必须先对应预览，核对范围、确认并等 `notBefore`，按原操作或批次查证。 |
 | 定时动作、故障重启 | `listInstanceSchedules` 看动作是否可用，实际执行看 `listInstanceScheduleRuns`；崩溃重启、自启动查 `getInstanceEvents`，不靠新建计划模拟。 |
 | 浏览、改文本、传文件 | `listInstanceFiles` 读根得 `scopeVersion`，再按需 `readInstanceFileText`；写文本带原 `revision`。上传下载字节另走 HTTP GET/PUT；相对代理地址仅向同一面板发原 Key，绝对节点地址仅用票据。Minecraft 存档代理传输使用原浏览器会话。 |

@@ -83,7 +83,7 @@ func (s *Server) instanceError(c *gin.Context, err error) {
 		status, message = http.StatusNotFound, err.Error()
 	case errors.Is(err, store.ErrInstanceScheduleAuthorization):
 		status, message = http.StatusForbidden, err.Error()
-	case errors.Is(err, instances.ErrConflict), errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale),
+	case errors.Is(err, instances.ErrCloneConnectivity), errors.Is(err, instances.ErrConflict), errors.Is(err, store.ErrNodeMaintenance), errors.Is(err, nodes.ErrIdentity), errors.Is(err, nodes.ErrStale),
 		errors.Is(err, store.ErrInstanceScheduleConflict), errors.Is(err, store.ErrInstanceScheduleRequest), errors.Is(err, store.ErrInstanceScheduleName), errors.Is(err, store.ErrInstanceScheduleLimit):
 		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, nodes.ErrUnverified):

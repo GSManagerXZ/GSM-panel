@@ -211,7 +211,7 @@ func newPowerRaceFixture(t *testing.T, targets []powerRaceTarget) *powerRaceFixt
 		f.gateway.states[target.Remote] = powerRaceState{state: "stopped"}
 	}
 	f.gateway.probe = instancewire.New(func(_ context.Context, _ string, fn func(store.Node, *agentclient.Client) error) error {
-		return fn(store.Node{ID: "probe"}, &agentclient.Client{Node: cloneBatchCapsNode{}, Plugins: cloneBatchInventory{}, Invoke: cloneBatchProbes()})
+		return fn(store.Node{ID: "probe"}, &agentclient.Client{Node: cloneBatchCapsNode{}, Plugins: cloneBatchInventory{}, Invoke: cloneBatchProbes("mcp-node")})
 	})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	f.app = &server.Server{Store: f.db, Instances: instances.New(f.db, f.gateway, f.history, logger), Audit: f.history, Logger: logger}

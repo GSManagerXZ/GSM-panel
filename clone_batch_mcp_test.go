@@ -60,6 +60,8 @@ func (cloneBatchCapsNode) ListCapabilities(context.Context, *emptypb.Empty, ...g
 			{Name: "file.list"}, {Name: "file.directoryCapabilities"}, {Name: "file.resolveDirectory"}, {Name: "file.createBoundDirectory"},
 			{Name: "file.removeBoundDirectory.submit"}, {Name: "file.removeBoundDirectory", Asynchronous: true},
 			{Name: instancewire.CloneDirectorySubmit}, {Name: instancewire.CloneDirectoryTask, Asynchronous: true},
+			{Name: instancewire.CloneDirectoryProbe}, {Name: instancewire.CloneExportSubmit}, {Name: instancewire.CloneExportTask, Asynchronous: true},
+			{Name: instancewire.CloneImportSubmit}, {Name: instancewire.CloneImportTask, Asynchronous: true},
 		}},
 	}}, nil
 }
@@ -78,12 +80,12 @@ func (f cloneBatchInvoke) Invoke(_ context.Context, req *pb.InvokeRequest, _ ...
 	return f(req)
 }
 
-func cloneBatchProbes() cloneBatchInvoke {
+func cloneBatchProbes(node string) cloneBatchInvoke {
 	return func(req *pb.InvokeRequest) (*pb.InvokeReply, error) {
 		out := map[string]any{}
 		switch req.GetAction() {
 		case "file.directoryCapabilities":
-			out = map[string]any{"nodeId": "mcp-node", "generation": cloneBatchGeneration, "bindingVersion": float64(1), "cloneVersion": float64(1)}
+			out = map[string]any{"nodeId": node, "generation": cloneBatchGeneration, "bindingVersion": float64(1), "cloneVersion": float64(1)}
 		case "instance.list":
 			out = map[string]any{"instances": []any{}}
 		case "instance.controlCapabilities":
@@ -206,7 +208,14 @@ func (g *cloneBatchGateway) Get(_ context.Context, _, _, id string) (instancewir
 	return g.onGet(id)
 }
 
+func (g *cloneBatchGateway) CloneDownloadTicket(context.Context, string, string, string) (string, string, error) {
+	return "http://127.0.0.1:4941/gsm/file-transfer/private-test-ticket", "", nil
+}
+
 func (g *cloneBatchGateway) Call(ctx context.Context, node, _, action, key string, input map[string]any) (map[string]any, error) {
+	if action == instancewire.CloneDirectoryProbe {
+		return nil, status.Errorf(codes.Unavailable, "连接源节点失败，请核对对外主机和端口后重试：%v", input["url"])
+	}
 	if action == "instance.save" {
 		return map[string]any{"instanceId": cloneBatchNewRemote, "name": wireString(input, "name"), "config": input["config"], "revision": float64(1), "state": "stopped"}, nil
 	}
@@ -308,8 +317,8 @@ func newCloneBatchFixture(t *testing.T) *cloneBatchFixture {
 	if err := db.SaveInstance(t.Context(), source.ID, source.NodeID, source.Provider, source.RemoteID, encoded); err != nil {
 		t.Fatal(err)
 	}
-	gateway := &cloneBatchGateway{probe: instancewire.New(func(_ context.Context, _ string, fn func(store.Node, *agentclient.Client) error) error {
-		return fn(store.Node{ID: "mcp-node"}, &agentclient.Client{Node: cloneBatchCapsNode{}, Plugins: cloneBatchInventory{}, Invoke: cloneBatchProbes()})
+	gateway := &cloneBatchGateway{probe: instancewire.New(func(_ context.Context, node string, fn func(store.Node, *agentclient.Client) error) error {
+		return fn(store.Node{ID: node}, &agentclient.Client{Node: cloneBatchCapsNode{}, Plugins: cloneBatchInventory{}, Invoke: cloneBatchProbes(node)})
 	}), cloneTargets: map[string]string{}, runningClones: map[string]bool{}, removals: map[string]any{}, purgeTarget: map[string]string{}}
 	gateway.onGet = func(id string) (instancewire.Snapshot, error) {
 		remote := map[string]string{source.RemoteID: cloneBatchSource, cloneBatchNewRemote: cloneBatchTarget}
@@ -432,6 +441,16 @@ func TestCloneBatchMCPContract(t *testing.T) {
 				t.Fatalf("连通性回执应返回源节点和目标节点编号，而不是源实例编号：%+v", body)
 			}
 		}
+	}
+
+	if err := f.app.Store.AddNode(t.Context(), store.Node{ID: "mcp-peer", Name: "Linux"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	probeFailed := s.admin("checkInstanceCloneConnectivity", map[string]any{"pathParams": map[string]any{"id": cloneBatchSourceID}, "body": map[string]any{"nodeId": "mcp-peer"}})
+	message := wireString(mcpBody(t, probeFailed), "error")
+	if mcpHTTPStatus(t, probeFailed) != http.StatusConflict || !strings.Contains(message, "探测使用了回环地址") ||
+		strings.Contains(message, "实例状态已变化") || strings.Contains(fmt.Sprint(probeFailed), "private-test-ticket") {
+		t.Fatalf("跨节点检测应保留可操作的 409 提示且不返回票据：%+v", probeFailed)
 	}
 
 	// 管理员参数校验：空名称 400。

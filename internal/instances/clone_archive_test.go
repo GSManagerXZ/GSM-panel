@@ -37,6 +37,8 @@ type peerCloneWire struct {
 	paths          map[string]string
 	trace          []string
 	probeWrong     bool
+	probeErr       error
+	ticketURL      string
 	probeBarrier   func()
 	transferBreak  bool
 	lostImport     bool
@@ -49,6 +51,9 @@ func (w *peerCloneWire) Capabilities(ctx context.Context, node string) (instance
 func (w *peerCloneWire) CloneDownloadTicket(_ context.Context, node, registration, path string) (string, string, error) {
 	if node != w.source || registration == "" || (!strings.HasPrefix(path, "gsm-clone-probe:") && !strings.HasPrefix(path, "gsm-clone-export:")) {
 		w.testing.Fatal("源节点签票参数不符", node, registration, path)
+	}
+	if w.ticketURL != "" {
+		return w.ticketURL, strings.Repeat("1", 64), nil
 	}
 	return "https://peer.test/gsm/file-transfer/secret-only-on-wire", strings.Repeat("1", 64), nil
 }
@@ -67,6 +72,9 @@ func (w *peerCloneWire) Call(ctx context.Context, node, plugin, action, request 
 		}
 		if node != w.target || in["sourceNodeId"] != w.source || in["nodeId"] != w.target || !cloneHex(str(in, "nonce"), 32) {
 			w.testing.Fatal("应从目标节点探测源节点", node, in)
+		}
+		if w.probeErr != nil {
+			return nil, w.probeErr
 		}
 		if w.probeWrong {
 			return map[string]any{"nodeId": node, "sourceNodeId": "another-node", "reachable": true}, nil
@@ -162,13 +170,16 @@ func TestCloneArchiveRoutesBothPlatforms(t *testing.T) {
 			f, w, in := peerCloneFixture(t, platform)
 			ctx := t.Context()
 			w.probeWrong = true
-			if _, err := f.s.CheckCloneConnectivity(ctx, f.admin, f.source.ID, CloneConnectivityInput{NodeID: in.NodeID}); !errors.Is(err, ErrConflict) {
+			if _, err := f.s.CheckCloneConnectivity(ctx, f.admin, f.source.ID, CloneConnectivityInput{NodeID: in.NodeID}); !errors.Is(err, ErrCloneConnectivity) || !strings.Contains(err.Error(), "匹配的连通性回执") {
 				t.Fatal("仅端口可达，源身份不符时必须拒绝", err)
 			}
-			if _, err := f.s.Clone(ctx, f.admin, f.source.ID, in); !errors.Is(err, ErrConflict) {
+			if _, err := f.s.Clone(ctx, f.admin, f.source.ID, in); !errors.Is(err, ErrCloneConnectivity) {
 				t.Fatal("跳过网页预检也不能受理", err)
 			}
 			w.probeWrong = false
+			if got, err := f.s.CheckCloneConnectivity(ctx, f.admin, f.source.ID, CloneConnectivityInput{NodeID: in.NodeID}); err != nil || !got.Reachable || got.SourceNodeID != w.source || got.TargetNodeID != w.target {
+				t.Fatalf("探测须返回已核实的双端节点身份：%+v %v", got, err)
+			}
 			w.trace = nil
 			expires := f.now.Add(time.Hour)
 			in.Assignment = &AssignmentInput{ExpiresAt: &expires, AutoDelete: true, DeleteAfterDays: 5}
@@ -189,6 +200,29 @@ func TestCloneArchiveRoutesBothPlatforms(t *testing.T) {
 				t.Fatal("不能保存短时传输 URL", err)
 			}
 		})
+	}
+}
+
+func TestCloneConnectivityReportsSafeFailureStage(t *testing.T) {
+	f, w, in := peerCloneFixture(t, "windows")
+	for _, tc := range []struct{ origin, agentMessage, want string }{
+		{"http://127.0.0.1:4941", "连接源节点失败，请核对对外主机和端口后重试：", "探测使用了回环地址"},
+		{"https://[::1]:4941", "从目标连接源节点超时，请检查对外地址、端口和防火墙后重试", "探测使用了回环地址"},
+		{"https://source.test:4941", "连接源节点失败，请核对对外主机和端口后重试：", "实际监听地址和防火墙"},
+		{"https://source.test:4941", "源节点 TLS 握手失败，请核对登记证书指纹或系统信任证书后重试", "证书校验失败"},
+		{"https://source.test:4941", "预检响应不是指定源节点，请核对对外地址和端口", "节点身份不符"},
+		{"https://source.test:4941", "文件执行器不支持跨节点克隆，请同批更新文件插件和执行器后重试", "目标节点文件执行器不支持"},
+		{"https://source.test:4941", "源节点传输返回 HTTP 404，不跟随重定向", "返回 HTTP 404"},
+		{"https://source.test:4941", "worker call failed", "未取得目标节点的有效检测结果"},
+	} {
+		const secret = "test-secret-not-for-browser-or-mcp"
+		w.ticketURL = tc.origin + "/gsm/file-transfer/" + secret
+		w.probeErr = status.Error(codes.Unavailable, tc.agentMessage+" "+w.ticketURL)
+		out, err := f.s.CheckCloneConnectivity(t.Context(), f.admin, f.source.ID, CloneConnectivityInput{NodeID: in.NodeID})
+		if out.Reachable || !errors.Is(err, ErrCloneConnectivity) || !strings.Contains(err.Error(), tc.want) ||
+			!strings.Contains(err.Error(), tc.origin) || strings.Contains(err.Error(), secret) {
+			t.Errorf("应返回不含票据的具体失败阶段：%+v %v", out, err)
+		}
 	}
 }
 
