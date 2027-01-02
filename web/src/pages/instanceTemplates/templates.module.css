@@ -1,10 +1,340 @@
+/* 实例模板页面与弹窗：严格使用 Semi 语义变量，零硬编码色值 */
+
+.toolbarCard {
+  gap: 10px;
+}
+
 .nodeBar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 12px 16px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
 }
+
+.nodeBarLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.nodeLabel {
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.nodeSelect {
+  width: 300px;
+  max-width: 100%;
+}
+
+.searchInput {
+  width: 260px;
+  max-width: 100%;
+  flex: 0 1 260px;
+}
+
+.policyHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* 全宽列表容器：确保 Semi List、Spin、ul 与每个 List.Item 全部占满整个容器宽度 */
+
+.templateList {
+  width: 100%;
+  min-width: 0;
+}
+
+.templateList :global(.semi-spin),
+.templateList :global(.semi-spin-children),
+.templateList :global(.semi-list-items) {
+  width: 100%;
+  min-width: 0;
+}
+
+.templateList :global(.semi-list-items) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.templateListItem {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.cardAnchor {
+  width: 100%;
+  min-width: 0;
+}
+
+.templateCard {
+  width: 100%;
+  min-width: 0;
+}
+
+.templateCard:hover {
+  border-color: color-mix(in srgb, var(--semi-color-primary) 30%, var(--semi-color-border));
+}
+
+.templateCardFocused {
+  border-color: var(--semi-color-primary);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--semi-color-primary) 18%, transparent),
+    0 4px 14px color-mix(in srgb, var(--semi-color-black) 5%, transparent);
+}
+
+.templateCard :global(.semi-card-header) {
+  padding: 16px 20px;
+}
+
+.templateCard :global(.semi-card-body) {
+  padding: 16px 20px 18px;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+}
+
+.cardIdentity {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.cardIconBox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background-color: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+}
+
+.cardIconBox[data-ready='false'] {
+  background-color: var(--semi-color-warning-light-default);
+  color: var(--semi-color-warning);
+}
+
+.cardTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cardTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.cardTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cardMetaRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.metaDot {
+  color: var(--semi-color-text-3);
+}
+
+.cardActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 auto;
+}
+
+.tooltipAnchor {
+  display: inline-flex;
+  border-radius: 6px;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+.cardDescription {
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.factsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.factItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.factItemWide {
+  min-width: 0;
+}
+
+.factItem dt {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.factItem dd {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.blockedHint {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* 模板卡片内嵌 Steam 更新区 */
+
+.steamPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 10px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.steamHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+
+.steamTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.steamTitle {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.steamFacts {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.steamFact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.steamFact dt {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.steamFact dd {
+  margin: 0;
+  color: var(--semi-color-text-0);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.steamDesc {
+  margin: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.emptyCard {
+  align-items: center;
+  text-align: center;
+  padding: 28px 20px;
+}
+
+.skeletonStack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+/* 弹窗内共用样式（含 SteamTemplateUpdateDialog 与删除确认弹窗） */
 
 .facts {
   display: grid;
@@ -26,14 +356,24 @@
 
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
 .dialogFooter {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.dialogNote {
+  margin-right: auto;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
 }
 
 .accountPicker {
@@ -41,4 +381,43 @@
   flex-direction: column;
   gap: 12px;
   margin-top: 16px;
+}
+
+@media (max-width: 960px) {
+  .factsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .factItemWide {
+    grid-column: 1 / -1;
+  }
+
+  .steamFacts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cardActions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .nodeSelect,
+  .searchInput {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .templateCard :global(.semi-card-header) {
+    padding: 14px 16px;
+  }
+
+  .templateCard :global(.semi-card-body) {
+    padding: 14px 16px 16px;
+  }
+
+  .factsGrid,
+  .steamFacts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

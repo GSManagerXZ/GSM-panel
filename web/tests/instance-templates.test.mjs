@@ -37,6 +37,15 @@ import {
   steamUpdateReceiptTrustError,
   TEMPLATE_STEAM_UPDATE_ACTION,
 } from '../src/pages/instanceTemplates/steamUpdateModel.ts';
+import {
+  matchesTemplateKeyword,
+  mergeTemplateWithDetail,
+  orderTemplateIdsForDetailFetch,
+  sourceLabel,
+  templateCanCreate,
+  templateFilesBadge,
+  templateStatusMeta,
+} from '../src/pages/instanceTemplates/templateListModel.ts';
 
 const root = new URL('../', import.meta.url);
 const source = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -99,23 +108,93 @@ test('模板路由按稳定 ID 编码，仅 admin 路由层可达', () => {
   assert.deepEqual(resolveLocation('#/instance-templates/only-one', 'admin'), { route: 'instanceTemplates' });
 });
 
-test('模板页从正式多节点状态得权，空规格/无文件阻断创建，不借用预览目标', () => {
+test('模板页从正式多节点状态得权，单页全宽列表内联全部管理动作，空规格/无文件阻断创建，不借用预览目标', () => {
   const page = source('src/pages/instanceTemplates/InstanceTemplatesPage.tsx');
+  const card = source('src/pages/instanceTemplates/TemplateListCard.tsx');
+  const model = source('src/pages/instanceTemplates/templateListModel.ts');
+  const css = source('src/pages/instanceTemplates/templates.module.css');
   const top = source('src/layout/TopNav.tsx');
   assert.match(page, /nodeMode\.view\?\.mode === 'multi'/);
   assert.match(page, /nodeMode\.preview\.active !== true/);
-  assert.match(page, /template\.spec === undefined/);
-  assert.match(page, /template\.hasFiles !== true/);
+  assert.match(model, /template\.spec === undefined/);
+  assert.match(model, /template\.hasFiles !== true/);
   assert.match(page, /成功[^。；\n]*解绑|解除/);
   assert.match(page, /只在对应实例详情维护/);
   assert.match(page, /instanceTemplatesApi\.previewDelete/);
+  assert.match(page, /instanceTemplatesApi\.get\(nodeId, templateId\)/);
   assert.match(top, /preview\.active !== true && view\?\.mode === 'multi'/);
+  // 不再使用详情子页面与固定 840px 宽度的表格；每个模板项直接呈现全部管理操作并占满容器宽度
+  assert.doesNotMatch(page, /返回列表|模板详情未读取成功|正在读取模板详情|scroll=\{\{\s*x:\s*840/);
+  assert.match(page, /<List<TemplateView>/);
+  assert.match(page, /<TemplateListCard/);
+  assert.match(card, /管理模板文件/);
+  assert.match(card, /编辑运行规格/);
+  assert.match(card, /创建实例并绑定/);
+  assert.match(card, /删除模板/);
+  assert.match(css, /\.templateList\s*\{[\s\S]*?width:\s*100%/);
+  assert.match(css, /\.templateListItem\s*\{[\s\S]*?width:\s*100%/);
+  assert.match(css, /\.templateCard\s*\{[\s\S]*?width:\s*100%/);
   const wizard = source('src/pages/instanceTemplates/CreateFromTemplateWizard.tsx');
   assert.match(wizard, /template\.nodeId/);
   assert.match(wizard, /createDirectory: true/);
   assert.match(wizard, /InstanceConfigFields/);
   assert.match(wizard, /verifyTargetContext\(/);
   assert.doesNotMatch(wizard, /boundTarget/);
+});
+
+test('模板列表项模型：同节点详情合并、版本保鲜、创建阻断与定位优先顺序正确', () => {
+  const base = {
+    id: 'tpl-1',
+    nodeId: 'node-1',
+    name: '原版模板',
+    description: '基础存档环境',
+    version: 2,
+    workDir: '/srv/templates/node-1/tpl-1',
+    source: { kind: 'steam' },
+    spec: { mode: 'native', config: { mode: 'native', startCommand: './run.sh' } },
+    status: 'ready',
+    updatedAt: '2027-01-02T00:00:00Z',
+    instanceCount: 1,
+  };
+  const detail = {
+    ...base,
+    hasFiles: true,
+    steam: { appId: '730', branch: 'public', requiresAccount: false },
+  };
+  assert.deepEqual(mergeTemplateWithDetail(base, { phase: 'ready', nodeId: 'node-1', data: detail }), detail);
+  // 跨节点或不同 ID 的详情不会被合并到当前项
+  assert.deepEqual(
+    mergeTemplateWithDetail(base, { phase: 'ready', nodeId: 'node-2', data: { ...detail, nodeId: 'node-2' } }),
+    base,
+  );
+  // 列表版本更新时不被旧详情覆盖，同时不把旧 hasFiles 当作新版本已核实
+  const newerList = { ...base, version: 3, name: '新版模板' };
+  const mergedNewer = mergeTemplateWithDetail(newerList, { phase: 'loading', nodeId: 'node-1', data: detail });
+  assert.equal(mergedNewer.name, '新版模板');
+  assert.equal(mergedNewer.version, 3);
+  assert.equal(mergedNewer.hasFiles, undefined);
+  assert.deepEqual(mergedNewer.steam, detail.steam);
+
+  // 创建门禁：核实中给出等待提示；无文件/无规格/非 ready 全部阻断；全部满足放行
+  assert.match(templateCanCreate(base, 'loading') ?? '', /正在核实模板文件状态/);
+  assert.match(templateCanCreate({ ...base, hasFiles: false }, 'ready') ?? '', /尚无可用文件/);
+  assert.match(templateCanCreate({ ...detail, spec: undefined }, 'ready') ?? '', /尚未配置启动规格/);
+  assert.match(templateCanCreate({ ...detail, status: 'deleting' }, 'ready') ?? '', /模板当前不可用/);
+  assert.equal(templateCanCreate(detail, 'ready'), undefined);
+
+  assert.equal(templateFilesBadge(detail, { phase: 'ready', nodeId: 'node-1', data: detail }).label, '已有内容');
+  assert.equal(templateFilesBadge(base, { phase: 'loading', nodeId: 'node-1' }).label, '核实文件中…');
+  assert.equal(templateFilesBadge(base, { phase: 'error', nodeId: 'node-1', error: '超时' }).label, '文件未核实');
+  assert.equal(templateStatusMeta('ready').label, '就绪');
+  assert.equal(sourceLabel('steam'), 'Steam 部署');
+
+  assert.deepEqual(
+    orderTemplateIdsForDetailFetch([{ id: 'a' }, { id: 'b' }, { id: 'c' }], 'b'),
+    ['b', 'a', 'c'],
+  );
+  assert.equal(matchesTemplateKeyword(base, 'Steam'), true);
+  assert.equal(matchesTemplateKeyword(base, 'tpl-1'), true);
+  assert.equal(matchesTemplateKeyword(base, '不存在'), false);
 });
 
 test('部署提交前显式二选一：模板不发送实例目录，不把两种目的地混用', () => {
@@ -1012,7 +1091,7 @@ test('模板 Steam 更新回执：只认原请求号与当前模板，只有 com
 });
 
 test('模板 Steam 更新入口：只在后端给出可信目标时出现，更新自身、沿用分支并复用原号回执', () => {
-  const page = source('src/pages/instanceTemplates/InstanceTemplatesPage.tsx');
+  const card = source('src/pages/instanceTemplates/TemplateListCard.tsx');
   const dialog = source('src/pages/instanceTemplates/SteamTemplateUpdateDialog.tsx');
   const api = source('src/api/instanceTemplates.ts');
   assert.match(api, /export interface TemplateSteamTarget \{[\s\S]*?appId: string;[\s\S]*?branch\?: string;[\s\S]*?requiresAccount: boolean;/);
@@ -1024,14 +1103,14 @@ test('模板 Steam 更新入口：只在后端给出可信目标时出现，更�
   assert.match(steamUpdateApi, /method: 'POST'/);
   assert.match(api, /export interface SteamTemplateUpdateInput \{[\s\S]*?requestId: string;[\s\S]*?version: number;[\s\S]*?accountId\?: string;/);
 
-  // 模板页只在详情返回 steam 时渲染卡片与弹窗；非 ready 禁用入口
-  assert.match(page, /\{detail\.steam === undefined \? null : \(\s*<section/);
-  assert.match(page, /更新模板游戏/);
-  assert.match(page, /只更新模板，已创建实例保持原状，模板目录不会被清空/);
-  assert.match(page, /\{detail\.steam\.requiresAccount \? '需要节点已认证账号' : '支持匿名更新'\}/);
-  assert.match(page, /disabled=\{detail\.status !== 'ready'\}/);
-  assert.match(page, /steamBranchDisplayLabel\(detail\.steam\.branch\)/);
-  assert.match(page, /<SteamTemplateUpdateDialog[\s\S]*?visible=\{steamOpen\}/);
+  // 模板列表卡片只在后端返回 steam 时渲染更新区与弹窗；非 ready 禁用入口
+  assert.match(card, /\{template\.steam === undefined \? null : \(\s*<section/);
+  assert.match(card, /更新模板游戏/);
+  assert.match(card, /只更新模板，已创建实例保持原状，模板目录不会被清空/);
+  assert.match(card, /\{template\.steam\.requiresAccount \? '需要节点已认证账号' : '支持匿名更新'\}/);
+  assert.match(card, /disabled=\{template\.status !== 'ready'\}/);
+  assert.match(card, /steamBranchDisplayLabel\(template\.steam\.branch\)/);
+  assert.match(card, /<SteamTemplateUpdateDialog[\s\S]*?visible=\{steamOpen\}/);
 
   // 弹窗复用已有节点账号面板（列表、选择、添加认证与删除），不自建账号输入，不收集密码
   assert.match(dialog, /<SteamAccountsPanel\s+embedded\s+selectable/);

@@ -105,9 +105,9 @@ function renderPanelPage(location: PanelLocation, role: string, callbacks: Rende
         <InstanceTemplatesPage
           explicitNodeId={location.templateNodeId}
           explicitTemplateId={location.templateId}
-          onOpenTemplate={callbacks.onOpenTemplate}
           onOpenInstance={callbacks.onOpenInstance}
-          onBack={() => callbacks.onNavigate('instanceTemplates')}
+          onClearFocus={() => callbacks.onNavigate('instanceTemplates')}
+          onExitUnavailable={() => callbacks.onNavigate('dashboard')}
         />
       ) : (
         <DashboardPage />

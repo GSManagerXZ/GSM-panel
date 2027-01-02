@@ -97,9 +97,9 @@ export interface PanelLocation {
   route: PanelRoute;
   /** 实例详情路径里的实例 ID；仅 route=instances 时出现 */
   instanceId?: string;
-  /** 实例模板详情路径里的模板 ID；仅 route=instanceTemplates 时出现 */
+  /** 实例模板定位路径里的模板 ID；仅 route=instanceTemplates 时出现，用于列表内定位高亮 */
   templateId?: string;
-  /** 实例模板详情路径里的节点 ID；与 templateId 成对出现 */
+  /** 实例模板定位路径里的节点 ID；与 templateId 成对出现 */
   templateNodeId?: string;
   /** 节点详情或环境管理路径里的节点 ID；route=nodes/environments 时出现 */
   nodeId?: string;
