@@ -242,12 +242,25 @@ test('Notification 全局通知判定：入队、成功、失败、已中断触�
   assert.equal(classifyTaskNotification('running', { ...running, progress: 80 }), null);
 
   // 终态：成功 / 失败 / 已中断（任务卡统一用通用口径，不按类型推断为待核查）
-  assert.equal(classifyTaskNotification('running', succeeded)?.level, 'success');
-  assert.equal(classifyTaskNotification('running', failed)?.level, 'error');
-  assert.match(classifyTaskNotification('running', failed)?.detail ?? '', /端口占用/);
-  assert.equal(classifyTaskNotification('running', interrupted)?.level, 'warning');
-  assert.equal(classifyTaskNotification('running', interrupted)?.title, '异步任务已中断');
-  assert.equal(classifyTaskNotification(undefined, interrupted)?.title, '异步任务已中断');
+  const successNote = classifyTaskNotification('running', succeeded);
+  assert.equal(successNote?.level, 'success');
+  assert.equal(successNote?.title, '启动实例：MC Java - 成功');
+  assert.equal(successNote?.detail, '');
+  assert.equal(successNote?.actionLabel, undefined);
+
+  const failedNote = classifyTaskNotification('running', failed);
+  assert.equal(failedNote?.level, 'error');
+  assert.equal(failedNote?.title, '启动实例：MC Java - 失败');
+  assert.equal(failedNote?.detail, '');
+  assert.equal(failedNote?.actionLabel, '查看任务详情');
+  assert.doesNotMatch(JSON.stringify(failedNote), /端口占用/);
+
+  const interruptedNote = classifyTaskNotification('running', interrupted);
+  assert.equal(interruptedNote?.level, 'warning');
+  assert.equal(interruptedNote?.title, '启动实例：MC Java - 已中断');
+  assert.equal(interruptedNote?.detail, '');
+  assert.equal(interruptedNote?.actionLabel, '查看任务详情');
+  assert.equal(classifyTaskNotification(undefined, interrupted)?.title, '启动实例：MC Java - 已中断');
   assert.equal(taskStatusMeta('interrupted').label, '已中断');
   assert.equal(taskStatusMeta('needsReview').label, 'needsReview');
   assert.equal(taskErrorMeta('interrupted').title, '中断说明');
@@ -255,7 +268,10 @@ test('Notification 全局通知判定：入队、成功、失败、已中断触�
 
   // 秒级完成的任务首次即到达终态时直接弹出结果通知
   assert.equal(classifyTaskNotification(undefined, succeeded)?.level, 'success');
+  assert.equal(classifyTaskNotification(undefined, succeeded)?.title, '启动实例：MC Java - 成功');
   assert.equal(classifyTaskNotification(undefined, failed)?.level, 'error');
+  assert.equal(classifyTaskNotification(undefined, failed)?.title, '启动实例：MC Java - 失败');
+  assert.equal(classifyTaskNotification(undefined, { ...succeeded, title: '  ' })?.title, '任务 #10 - 成功');
 
   // 实例创建、编辑与单台电源操作的结果由实例页提示，全局不重复弹入队与成功；失败、中断仍提醒
   for (const type of [
@@ -402,6 +418,9 @@ test('界面结构核验：左上角异步任务抽屉、Notification 通知与�
   assert.match(provider, /Notification\.close\(notificationId\)/);
   assert.match(provider, /Notification\.success\(/);
   assert.match(provider, /Notification\.info\(/);
+  assert.match(provider, /spec\.detail === '' && spec\.actionLabel === undefined/);
+  assert.match(provider, /\{spec\.actionLabel\}/);
+  assert.doesNotMatch(provider, /查看异步任务/);
   assert.match(provider, /theme: 'light'/);
   assert.doesNotMatch(provider, /showToastNotice|Toast\.close/);
   assert.match(main, /Notification\.config\(\{ zIndex: 2050 \}\)/);

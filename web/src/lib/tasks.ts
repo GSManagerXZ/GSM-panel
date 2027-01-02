@@ -129,6 +129,8 @@ export interface TaskNotificationSpec {
   level: 'info' | 'success' | 'warning' | 'error';
   title: string;
   detail: string;
+  /** 终态失败或已中断时展示的详情入口；成功与进行中不展示 */
+  actionLabel?: string;
   duration: number;
 }
 
@@ -704,7 +706,9 @@ export function mergeSnapshotTasks(
 /**
  * 判定某次任务状态变化是否需要触发全局 Semi Notification：
  * - 新任务入队/运行：触发 info「已加入异步任务」；
- * - 首次到达成功/失败/已中断（或从旧状态迁移至这些状态）：分别触发 success / error / warning；
+ * - 首次到达成功/失败/已中断（或从旧状态迁移至这些状态）：分别触发 success / error / warning，
+ *   只显示「任务名 - 结果」，不展开进度说明或错误详情；
+ * - 失败与已中断保留查看任务详情入口，成功不展示额外操作；
  * - queued -> running 或仅进度递增不重复弹窗，避免打扰。
  */
 export function classifyTaskNotification(
@@ -712,8 +716,6 @@ export function classifyTaskNotification(
   task: TaskSummary,
 ): TaskNotificationSpec | null {
   const title = taskTitleText(task);
-  const message = task.message.trim();
-  const error = task.error.trim();
 
   if (
     QUIET_SUCCESS_TASK_TYPES.has(task.type.trim()) &&
@@ -722,68 +724,42 @@ export function classifyTaskNotification(
     return null;
   }
 
-  if (previousStatus === undefined) {
-    switch (task.status) {
-      case 'queued':
-      case 'running':
-        return {
-          level: 'info',
-          title: '已加入异步任务',
-          detail: message === '' ? title : `${title} · ${message}`,
-          duration: 3.5,
-        };
-      case 'succeeded':
-        return {
-          level: 'success',
-          title: '异步任务已完成',
-          detail: message === '' ? title : `${title} · ${message}`,
-          duration: 4,
-        };
-      case 'failed':
-        return {
-          level: 'error',
-          title: '异步任务失败',
-          detail: error === '' ? title : `${title}：${error}`,
-          duration: 6,
-        };
-      case 'interrupted':
-        return {
-          level: 'warning',
-          title: '异步任务已中断',
-          detail: error === '' ? title : `${title}：${error}`,
-          duration: 6,
-        };
-      default:
-        return null;
-    }
-  }
-
   if (previousStatus === task.status) {
     return null;
   }
 
+  const terminalNotification = (
+    level: 'success' | 'error' | 'warning',
+    resultLabel: string,
+    duration: number,
+  ): TaskNotificationSpec => ({
+    level,
+    title: `${title} - ${resultLabel}`,
+    detail: '',
+    ...(level === 'success' ? {} : { actionLabel: '查看任务详情' }),
+    duration,
+  });
+
   switch (task.status) {
     case 'succeeded':
-      return {
-        level: 'success',
-        title: '异步任务已完成',
-        detail: message === '' ? title : `${title} · ${message}`,
-        duration: 4,
-      };
+      return terminalNotification('success', '成功', 4);
     case 'failed':
-      return {
-        level: 'error',
-        title: '异步任务失败',
-        detail: error === '' ? title : `${title}：${error}`,
-        duration: 6,
-      };
+      return terminalNotification('error', '失败', 6);
     case 'interrupted':
+      return terminalNotification('warning', '已中断', 6);
+    case 'queued':
+    case 'running': {
+      if (previousStatus !== undefined) {
+        return null;
+      }
+      const message = task.message.trim();
       return {
-        level: 'warning',
-        title: '异步任务已中断',
-        detail: error === '' ? title : `${title}：${error}`,
-        duration: 6,
+        level: 'info',
+        title: '已加入异步任务',
+        detail: message === '' ? title : `${title} · ${message}`,
+        duration: 3.5,
       };
+    }
     default:
       return null;
   }

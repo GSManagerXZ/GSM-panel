@@ -206,23 +206,26 @@ export function AsyncTasksProvider({
         theme: 'light',
         duration: spec.duration,
         title: spec.title,
-        content: (
-          <>
-            <span>{spec.detail}</span>
-            <button
-              type="button"
-              className={styles.action}
-              onClick={(event) => {
-                event.stopPropagation();
-                Notification.close(notificationId);
-                setDrawerOpen(true);
-                openTaskDetail(task);
-              }}
-            >
-              查看异步任务
-            </button>
-          </>
-        ),
+        content:
+          spec.detail === '' && spec.actionLabel === undefined ? undefined : (
+            <>
+              {spec.detail === '' ? null : <span>{spec.detail}</span>}
+              {spec.actionLabel === undefined ? null : (
+                <button
+                  type="button"
+                  className={styles.action}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    Notification.close(notificationId);
+                    setDrawerOpen(true);
+                    openTaskDetail(task);
+                  }}
+                >
+                  {spec.actionLabel}
+                </button>
+              )}
+            </>
+          ),
       });
     },
     [openTaskDetail],
