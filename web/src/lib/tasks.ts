@@ -183,6 +183,7 @@ const TASK_TYPE_LABELS: Readonly<Record<string, string>> = {
   'instance-file.upload': '上传文件',
   'instance-file.upload-batch': '批量上传文件',
   'instance-file.download': '下载文件',
+  'instance-file.permissions': '递归修改文件权限',
   'environment.java': 'JDK 安装',
   'environment.docker': '项目镜像安装',
   'environment.steamcmd': 'SteamCMD 安装',

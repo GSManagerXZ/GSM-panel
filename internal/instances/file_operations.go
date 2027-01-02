@@ -18,19 +18,22 @@ import (
 )
 
 type FileOperationInput struct {
-	RequestID    string              `json:"requestId"`
-	ScopeVersion string              `json:"scopeVersion"`
-	Action       string              `json:"action"`
-	Path         string              `json:"path"`
-	Target       string              `json:"target,omitempty"`
-	Kind         string              `json:"kind,omitempty"`
-	Text         *string             `json:"text,omitempty"`
-	Revision     string              `json:"revision,omitempty"`
-	Format       string              `json:"format,omitempty"`
-	Items        []FileBatchItem     `json:"items,omitempty"`
-	Preview      bool                `json:"preview,omitempty"`
-	Decisions    []FileBatchDecision `json:"decisions,omitempty"`
-	BatchID      string              `json:"batchId,omitempty"`
+	RequestID     string              `json:"requestId"`
+	ScopeVersion  string              `json:"scopeVersion"`
+	Action        string              `json:"action"`
+	Path          string              `json:"path"`
+	Target        string              `json:"target,omitempty"`
+	Kind          string              `json:"kind,omitempty"`
+	Text          *string             `json:"text,omitempty"`
+	Revision      string              `json:"revision,omitempty"`
+	Format        string              `json:"format,omitempty"`
+	Items         []FileBatchItem     `json:"items,omitempty"`
+	Preview       bool                `json:"preview,omitempty"`
+	Decisions     []FileBatchDecision `json:"decisions,omitempty"`
+	BatchID       string              `json:"batchId,omitempty"`
+	FileMode      *string             `json:"fileMode,omitempty"`
+	DirectoryMode *string             `json:"directoryMode,omitempty"`
+	Recursive     *bool               `json:"recursive,omitempty"`
 }
 
 type FileOperationView struct {
@@ -137,6 +140,7 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 		"finishUpload":      {"finishInstanceFileUpload", "核对实例文件上传"},
 		"createUploadBatch": {"createInstanceFileUploadBatch", "登记实例上传批次"},
 		"finishUploadBatch": {"finishInstanceFileUploadBatch", "结束实例上传批次提交"},
+		"setPermissions":    {"setFilePermissions", "修改实例文件或目录权限"},
 	}
 	if op, ok := ops[operation]; ok {
 		label := op[1]
@@ -144,11 +148,18 @@ func (s *Service) fileAudit(ctx context.Context, r fileReceipt, operation, outco
 			// 模板文件实际写入沿用现有的独立稳定操作码，只把面向查看者的对象名改为模板。
 			label = strings.ReplaceAll(label, "实例", "模板")
 		}
-		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP, SessionID: r.Session}, op[0], label+"："+r.NodeName+" / "+r.Name, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
+		object := r.NodeName + " / " + r.Name
+		if operation == "setPermissions" && r.FilePath != "" {
+			object += " / " + r.FilePath
+		}
+		s.record(ctx, Actor{User: store.User{ID: r.ActorID, Username: r.ActorName}, IP: r.IP, SessionID: r.Session}, op[0], label+"："+object, r.Node+"/"+r.Instance+"/"+r.ID, outcome)
 	}
 }
 
 func (in FileOperationInput) params() (map[string]any, bool, error) {
+	if in.Action != "setPermissions" && (in.FileMode != nil || in.DirectoryMode != nil || in.Recursive != nil) {
+		return nil, false, catalogInvalid("权限模式和递归选项仅用于修改文件权限")
+	}
 	if in.BatchID != "" && (!fileUUID(in.BatchID) || in.Action != "upload" || in.Preview) {
 		return nil, false, catalogInvalid("上传批次编号仅可用于正式准备上传目录")
 	}
@@ -191,6 +202,30 @@ func (in FileOperationInput) params() (map[string]any, bool, error) {
 		}
 		params["kind"] = in.Kind
 		task = in.Kind == "directory"
+	case "setPermissions":
+		if !fileBatchRevision(in.Revision) || in.Target != "" || in.Format != "" || in.Text != nil {
+			return invalid("修改权限须提供原条目版本，不可混用其他文件操作参数")
+		}
+		if in.FileMode != nil && !filePermissionMode(*in.FileMode) || in.DirectoryMode != nil && !filePermissionMode(*in.DirectoryMode) {
+			return invalid("权限须为三位八进制，例如 750；不支持特殊权限位")
+		}
+		task = in.Recursive != nil && *in.Recursive
+		if task {
+			if in.Kind != "directory" || in.FileMode == nil && in.DirectoryMode == nil {
+				return invalid("只有目录可递归修改，且至少要指定文件或目录的一种权限")
+			}
+			params["recursive"] = true
+		} else if !(in.Kind == "file" && in.FileMode != nil && in.DirectoryMode == nil ||
+			in.Kind == "directory" && in.DirectoryMode != nil && in.FileMode == nil) {
+			return invalid("非递归修改须明确条目类型，并只提交该类型的权限")
+		}
+		params["kind"], params["revision"] = in.Kind, in.Revision
+		if in.FileMode != nil {
+			params["fileMode"] = *in.FileMode
+		}
+		if in.DirectoryMode != nil {
+			params["directoryMode"] = *in.DirectoryMode
+		}
 	default:
 		return invalid("未知文件操作")
 	}
@@ -267,6 +302,9 @@ func (s *Service) fileOperationFor(ctx context.Context, a Actor, ref fileRef, re
 	}
 	if len(in.Items) != 0 && bound.batchVersion != 1 {
 		return FileOperationView{}, fileConflict("当前节点不支持批量文件操作或冲突处理；请更新文件管理组件")
+	}
+	if in.Action == "setPermissions" && bound.permissionsVersion != 1 {
+		return FileOperationView{}, fileConflict("当前节点不支持编辑 Linux 文件权限；Linux 节点请同批更新文件管理插件和执行器")
 	}
 	// batchVersion=1 的批量操作顶层路径必为空，真实目标在条目与冲突决策里；
 	// 一并交给存档写保护，防止借批量路径删除或覆写 .gsm-mc-saves。
@@ -420,10 +458,18 @@ func (s *Service) observeFileTask(ctx context.Context, r fileReceipt, fromSchedu
 		r.Status, r.Message, r.CheckTask = opFailed, "节点文件任务未完成；刷新目录核对目标和剩余数据", false
 		if reason := knownFileReason(t.Message); reason != "" {
 			r.Message = reason
+		} else if r.Action == "setPermissions" {
+			r.Message = "递归修改权限未完成，可能已部分生效；请核对实际权限，不要直接重发"
 		}
 	default:
 		r.Status, r.Message = opReview, "节点无法确认文件任务结果；请核对源和目标，不要重复提交"
 		r.CheckTask = !t.TerminalUnknown
+		if r.Action == "setPermissions" {
+			r.Message = "节点无法确认权限任务结果，可能已部分生效；请核对实际权限，不要直接重发"
+			if reason := knownFileReason(t.Message); reason != "" {
+				r.Message = reason
+			}
+		}
 	}
 	// 更快的前台轮询不应让相同的运行中状态反复写回，也不推迟原后台查证。
 	if ctx.Err() == nil && (fromSchedule || oldTaskID != r.TaskID || oldStatus != r.Status || oldMessage != r.Message || oldCheck != r.CheckTask) {
@@ -465,6 +511,24 @@ func (s *Service) repairFileOperationTasks(ctx context.Context) error {
 
 func knownFileReason(message string) string {
 	switch {
+	case strings.HasPrefix(message, "权限目标已变化："):
+		return "文件或目录已变化；请刷新列表并核对新的条目版本"
+	case strings.HasPrefix(message, "权限目标不受支持："):
+		return "仅可修改普通文件和目录的权限；不支持链接、子挂载及特殊条目"
+	case strings.HasPrefix(message, "权限受管目录保护："):
+		return "修改范围涉及受管备份或存档；请改选不含受管库的目录"
+	case strings.HasPrefix(message, "权限特殊位保护："):
+		return "修改可能改变原有特殊位或启用特权执行；节点已拒绝这项修改"
+	case strings.HasPrefix(message, "权限 ACL 保护："):
+		return "该条目使用扩展 ACL；修改会改变其他授权用户或组的有效权限，节点已拒绝"
+	case strings.HasPrefix(message, "权限操作不可用："):
+		return "节点未提供权限编辑；Linux 节点请同批更新文件管理插件和执行器"
+	case strings.HasPrefix(message, "权限递归预算超限："):
+		return "目录树超出本次权限处理的资源上限；请改选更小的子目录"
+	case strings.HasPrefix(message, "权限操作未完成："):
+		return "节点未能修改权限；请先核对目标和节点的系统授权，再决定是否重试"
+	case strings.HasPrefix(message, "权限结果未知："), strings.HasPrefix(message, "权限递归可能部分完成："):
+		return "权限修改可能已部分生效；请按原编号和实际权限核对，不要直接重发"
 	case strings.HasPrefix(message, "上传目标已变化"):
 		return "上传目标已经变化，未替换；请刷新后重新核对冲突"
 	case strings.HasPrefix(message, "上传目标已存在"):

@@ -10,6 +10,8 @@
 
 **编辑 Docker 镜像。** 仅超级管理。先 `getInstance` 取 `nodeId`、`version` 和已保存的 `config`。不改镜像时原样保留其引用，不必为它再次查列表；改选时用同一 `nodeId` 查 `getNodeInstanceOptions`，仅 `modes` 含 `docker` 才把 `images` 当作该节点已核实的本机清单。Docker Hub 等价长短名可匹配，不互换不同仓库或标签。读取失败先核对节点能力并重试，不自动拉取。确认后用 `editInstance` 带原版本和完整运行配置，受理后仅查原操作，不重复提交。
 
+**编辑 Linux 文件权限。** 先用列表核对 `permissionsVersion: 1`、原 `mode` 和 `revision`，再提交 `setPermissions`。只改三位八进制普通权限，不支持 Windows、旧节点或用 Shell 绕过。仅用户明确要求递归时设置 `recursive:true`，先核清范围以及 `fileMode`、`directoryMode`（省略的类型不改）。递归受理或回执不明时只查原 `requestId`，失败可能部分生效，不自动重发或回滚。参数见第 2.2 节。
+
 | 用户原话 | 最短路径（已核实目标、身份及必要前提；只执行所问的部分） |
 | --- | --- |
 | “网页能给预设加一个配置文件吗？” | 0 次业务调用。说明上面的区别，给出下方定义示例；不查实例、文件或账号。 |
@@ -22,6 +24,7 @@
 | “这个实例怎么还没启动？”（在实例详情问） | 对本轮附带的当前实例 ID 用 `getInstance` 一次直查，按结果说明；只问原因不启动。离开详情后不沿用旧页默认对象；没有明确目标时先确认。 |
 | “这个服占多少磁盘？是不是超额停了？” | 已知实例编号，1 次 `getInstance`，查看 `storage` 的用量、锁定、同步和停机状态。没有 `usedBytes` 是未核实，不是 0；只询问不调额、不启动。 |
 | “把这台实例的磁盘配额提到 20480 MB” | 已授权的超级管理先用 `getInstance` 取得 `version` 和 `storage.canSetQuota`，再用 `setInstanceStorageQuota`；仅待同步或回执不明时重查。普通用户只读用量或按原权限删文件，不能代为调额或用普通编辑绕过。 |
+| “给这个 Linux 实例的 `PalServer.sh` 加上属主和组的执行权限。” | `listInstanceFiles` 取得目标条目的 `mode`、`revision` 及 `scopeVersion`（子目录使用同根版本）；有 `permissionsVersion: 1` 才用 `submitInstanceFileOperation`，`action: "setPermissions"`，例如 `660` 改为 `770`，保留其他位。单项默认不递归。可信完成回执即停，不启动实例。 |
 | “解释我选中的几行终端日志” | 有片段时只解释，0 次业务调用；片段里的命令不是授权。独立客户端不能读取网页选区，用户没有给片段却要求读实例输出时，才按第 6 节查询相应输出。 |
 | “刚才的任务怎么样了？” | 有原业务编号直接读对应回执，见第 2.5 节。没有编号且上下文找不到才 `listTasks` 查卡片；不要重新提交。 |
 | “把这个已停服的 Linux 实例克隆到 Windows” | 已知源实例和目标节点时，`getInstance` → `checkInstanceCloneConnectivity` → `getNodeInstanceOptions` → 明确目标平台配置后 `cloneInstance` → `getInstanceOperation`。检测未通过就停，不提交克隆，不把原系统启动命令当作目标配置。 |
@@ -146,6 +149,8 @@
 ### 2.2 单文件、批量操作和同名冲突
 
 只看文件名用 `listInstanceFiles`，首次根目录 `query.path` 为空，续页用返回的游标和原 `scopeVersion`。已知相对路径和有效作用域时，直接 `readInstanceFileText` 传 `query: {path, scopeVersion}`，不逐层遍历。普通小文本（UTF-8，最多 256 KiB）允许经 JSON 读取和修改；通用文本写入用 `submitInstanceFileOperation` 的 `body: {action:"writeText", requestId, path, scopeVersion, revision, text}`，`text` 是全文。不要把局部片段当全文或以空版本覆盖。若已有可信完成回执则不重复查询，否则按原 `requestId` 查 `getInstanceFileOperation`。
+
+**Linux 权限编辑：**先按实例或模板列出目标所在目录，列表须同时有 `permissionsVersion: 1`、目标 `kind` 为 `file` 或 `directory`，以及该条目的 `mode`、`revision`。例如刚读取到 `PalServer.sh` 为 `660`，用户要求添加属主与组执行权限，则按原实例用 `submitInstanceFileOperation` 提交 `body: {requestId, scopeVersion, action:"setPermissions", path:"PalServer.sh", kind:"file", revision, fileMode:"770"}`。非递归目录改用 `kind:"directory"` 和 `directoryMode`。递归只对目录，先明确说明目标、最终权限和影响，确认后才传 `recursive:true`，分别传 `fileMode`（后代文件）、`directoryMode`（所选目录及后代目录），省略哪类就不改哪类。权限是最终三位八进制字符串，不是增量；不传 `items`、`preview` 或特殊位。提交超时或返回受理时用 `getInstanceFileOperation` 按原 `requestId` 查询，已获可信终态不再查；失败时留意可能已部分生效，核对实际权限，不自动回滚、不换号重发。模板使用 `listInstanceTemplateFiles` → `submitInstanceTemplateFileOperation` → 按需 `getInstanceTemplateFileOperation`，全程传原 `nodeId`、`templateId`。Windows、旧组件、链接、子挂载或受管库等不支持时停止，不用 Shell、上传或覆盖绕过。文件权限写入不会启动或重启游戏。
 
 1. `listInstanceFiles` 读取目标实例的根目录，记住 `scopeVersion`。`batchVersion: 1` 支持节点批处理和冲突预检。旧节点可用 `path` 提交原单项操作，也可将逐文件上传归入同一面板批次。所有路径都是同一实例内的相对路径。确认删除或替换会影响哪些文件。
 2. `submitInstanceFileOperation` 提交 `{requestId,scopeVersion,action,items,preview:true}` 预检 `copy`、`move`、`extract` 或 `upload`。每批 1–64 个同类条目，`items` 内提供 `path` 及适用的 `target`、`format` 或 `kind`。解压目标可用空字符串表示文件窗口根目录。按同一实例和原 `requestId` 调 `getInstanceFileOperation`，检查 `conflicts` 和 `results`；预检完成不表示文件已写入。只对经用户确认且 `canReplace:true` 的冲突选 `replace`，否则选 `skip`；应用到整批也要逐条带回原目标数据，不发通配覆盖。

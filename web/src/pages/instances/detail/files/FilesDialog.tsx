@@ -49,6 +49,7 @@ import {
   IconGridView,
   IconHome,
   IconListView,
+  IconLock,
   IconMore,
   IconRefresh,
   IconSave,
@@ -92,6 +93,7 @@ import {
 import { FilePreviewPane, type PreviewState } from './FilePreviewPane';
 import { FileVisual } from './FileVisual';
 import { FloatingWindow } from './FloatingWindow';
+import { PermissionModal } from './PermissionModal';
 import { DocsGuideButton } from '../../../../components/docsGuide/DocsGuideButton';
 import {
   archiveFormatForName,
@@ -113,6 +115,13 @@ import {
   type SortField,
 } from './model';
 import type { FileEntry, FileOperation, Receipt } from './model';
+import {
+  openPermissionDraft,
+  permissionEditable,
+  permissionsCapable,
+  type PermissionDraft,
+  type PermissionOperation,
+} from './permissionsModel';
 import { useFileBatches } from './useFileBatches';
 import { useFileUploads } from './useFileUploads';
 import { storageWriteBlockedMessage } from '../../storageQuota';
@@ -215,7 +224,9 @@ export function FilesDialog({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [capable, setCapable] = useState(false);
+  const [permissionCapable, setPermissionCapable] = useState(false);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [permissionDraft, setPermissionDraft] = useState<PermissionDraft | null>(null);
   const [name, setName] = useState('');
   const [format, setFormat] = useState<'zip' | '7z' | 'tar' | 'tar.gz'>('zip');
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -304,6 +315,7 @@ export function FilesDialog({
     setEntries([]);
     setEditor(null);
     setPrompt(null);
+    setPermissionDraft(null);
     setReceipt(null);
     setTransfer(null);
     setSelectedName(null);
@@ -353,6 +365,7 @@ export function FilesDialog({
         pathRef.current = '';
         setEntries([]);
         setPrompt(null);
+        setPermissionDraft(null);
         setCursor(undefined);
         setPath('');
         setSelectedName(null);
@@ -450,6 +463,7 @@ export function FilesDialog({
         }
         scope.current = result.scopeVersion;
         setCapable(batchCapable(result));
+        setPermissionCapable(permissionsCapable(result));
         setEntries((previous) => (next ? [...previous, ...result.entries] : result.entries));
         setCursor(result.nextCursor);
       } catch (reason) {
@@ -1066,6 +1080,41 @@ export function FilesDialog({
     void uploads.startLegacy(dropped);
   };
 
+  /** 仅权限能力 1 且条目带合法 mode/revision 时开放；打开时固定目标、版本与当前权限。 */
+  const openPermissions = (entry: FileEntry) => {
+    if (busyRef.current || loadingRef.current) return;
+    if (!permissionEditable(entry, permissionCapable)) return;
+    if (storageLocked) {
+      setError(storageBlockMessage);
+      return;
+    }
+    if (writeLock.current.owner !== null) {
+      setNotice('正在处理其他文件写入操作，请稍后再试；浏览、筛选和刷新仍可使用。');
+      return;
+    }
+    const draft = openPermissionDraft(joinPath(path, entry.name), entry);
+    if (!draft) return;
+    setError('');
+    setPermissionDraft(draft);
+  };
+
+  /** 关闭弹窗后沿用原提交与回执链路：先受理后按原编号查询，网络或 5xx 不重发。 */
+  const submitPermissions = async (body: PermissionOperation) => {
+    if (busyRef.current || loadingRef.current) return;
+    if (storageLocked) {
+      setPermissionDraft(null);
+      setError(storageBlockMessage);
+      return;
+    }
+    if (writeLock.current.owner !== null) {
+      setPermissionDraft(null);
+      setNotice('正在处理其他文件写入操作，请稍后再试；浏览、筛选和刷新仍可使用。');
+      return;
+    }
+    setPermissionDraft(null);
+    await run(body);
+  };
+
   const menu = (entry: FileEntry) => (
     <Dropdown.Menu>
       {entry.kind === 'directory' ? (
@@ -1108,6 +1157,15 @@ export function FilesDialog({
       <Dropdown.Item icon={<IconEdit />} disabled={busy || loading || writeBusy || storageLocked} onClick={() => showPrompt({ action: 'rename', entry })}>
         重命名
       </Dropdown.Item>
+      {permissionEditable(entry, permissionCapable) ? (
+        <Dropdown.Item
+          icon={<IconLock />}
+          disabled={busy || loading || writeBusy || storageLocked}
+          onClick={() => openPermissions(entry)}
+        >
+          编辑权限
+        </Dropdown.Item>
+      ) : null}
       <Dropdown.Divider />
       <Dropdown.Item icon={<IconArchive />} disabled={busy || loading || writeBusy || storageLocked} onClick={() => showPrompt({ action: 'archive', entry })}>
         压缩
@@ -2243,6 +2301,15 @@ export function FilesDialog({
           </p>
         ) : null}
       </Modal>
+
+      {permissionDraft ? (
+        <PermissionModal
+          draft={permissionDraft}
+          onChange={setPermissionDraft}
+          onCancel={() => setPermissionDraft(null)}
+          onSubmit={(body) => void submitPermissions(body)}
+        />
+      ) : null}
 
       <Modal
         title={confirmDiscard === 'window' && !dirty ? '关闭文件管理' : '放弃未保存的修改'}

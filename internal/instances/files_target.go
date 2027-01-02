@@ -108,9 +108,7 @@ func (s *Service) templateFileRoot(ctx context.Context, a Actor, nodeID, id stri
 		return fileTarget{}, fileScope{}, fileConflict("模板工作目录不能指向受管备份库")
 	}
 	scope := fileScope{binding: dir.Binding, os: os, canonical: canonical, kind: "template", node: nodeID}
-	if probe["batchVersion"] == float64(1) {
-		scope.batchVersion = 1
-	}
+	scope.readCapabilities(probe)
 	// 实时复核：node 在线、授权与模式仍在有效期内；不修改作用域。
 	if err := s.checkTargetAccess(ctx, a, fileTarget{kind: "template", id: id, nodeID: nodeID}); err != nil {
 		return fileTarget{}, fileScope{}, err

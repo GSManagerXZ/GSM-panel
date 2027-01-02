@@ -34,14 +34,16 @@ type FileEntry struct {
 	Kind       string `json:"kind"`
 	Size       string `json:"size"`
 	Revision   string `json:"revision,omitempty"`
+	Mode       string `json:"mode,omitempty"`
 	ModifiedMS *int64 `json:"modifiedMs,omitempty"`
 }
 
 type FilePage struct {
-	Entries      []FileEntry `json:"entries"`
-	NextCursor   string      `json:"nextCursor,omitempty"`
-	ScopeVersion string      `json:"scopeVersion"`
-	BatchVersion int         `json:"batchVersion,omitempty"`
+	Entries            []FileEntry `json:"entries"`
+	NextCursor         string      `json:"nextCursor,omitempty"`
+	ScopeVersion       string      `json:"scopeVersion"`
+	BatchVersion       int         `json:"batchVersion,omitempty"`
+	PermissionsVersion int         `json:"permissionsVersion,omitempty"`
 }
 
 type FileText struct {
@@ -67,6 +69,11 @@ func filePath(p string, root bool) bool {
 	return true
 }
 
+func filePermissionMode(mode string) bool {
+	return len(mode) == 3 && mode[0] >= '0' && mode[0] <= '7' &&
+		mode[1] >= '0' && mode[1] <= '7' && mode[2] >= '0' && mode[2] <= '7'
+}
+
 func fileRootError(err error) error {
 	switch status.Code(err) {
 	case codes.NotFound, codes.InvalidArgument, codes.PermissionDenied, codes.FailedPrecondition, codes.Unimplemented:
@@ -76,10 +83,20 @@ func fileRootError(err error) error {
 }
 
 type fileScope struct {
-	binding       map[string]any
-	os, canonical string
-	batchVersion  int
-	kind, node    string
+	binding            map[string]any
+	os, canonical      string
+	batchVersion       int
+	permissionsVersion int
+	kind, node         string
+}
+
+func (sc *fileScope) readCapabilities(probe map[string]any) {
+	if probe["batchVersion"] == float64(1) {
+		sc.batchVersion = 1
+	}
+	if sc.os == "linux" && probe["permissionsVersion"] == float64(1) {
+		sc.permissionsVersion = 1
+	}
 }
 
 func (sc fileScope) version(id string) string {
@@ -252,9 +269,7 @@ func (s *Service) fileRoot(ctx context.Context, a Actor, id string) (Record, fil
 	if err := s.rejectTemplateDirectories(ctx, r.NodeID, os, []Directory{{Path: r.WorkDir, Binding: bound.Binding}, {Path: scope.canonical, Binding: bound.Binding}}); err != nil {
 		return r, fileScope{}, err
 	}
-	if probe["batchVersion"] == float64(1) {
-		scope.batchVersion = 1
-	}
+	scope.readCapabilities(probe)
 	if a.User.Role != "admin" {
 		if os == "windows" && !catalogAbsolute(os, scope.canonical) {
 			return r, fileScope{}, fileConflict("节点未确认工作目录的 Windows 实际路径，无法验证实例间的隔离")
@@ -383,10 +398,13 @@ func (s *Service) listFiles(ctx context.Context, a Actor, ref fileRef, p, cursor
 	for i := len(page.Entries) - 1; i >= 0; i-- {
 		if directoryBackupPathProtected(page.Entries[i].Name) {
 			page.Entries = append(page.Entries[:i], page.Entries[i+1:]...)
+		} else if bound.permissionsVersion != 1 || page.Entries[i].Kind == "other" || !fileBatchRevision(page.Entries[i].Revision) {
+			page.Entries[i].Mode = ""
 		}
 	}
 	page.ScopeVersion = bound.scopeVersion(t.id)
 	page.BatchVersion = bound.batchVersion
+	page.PermissionsVersion = bound.permissionsVersion
 	return page, err
 }
 
@@ -405,6 +423,9 @@ func filePage(out map[string]any) (FilePage, error) {
 		}
 		if !filePath(e.Name, false) {
 			e.Kind = "other"
+		}
+		if mode := catalogString(v, "mode"); filePermissionMode(mode) {
+			e.Mode = mode
 		}
 		if ts, err := time.Parse(time.RFC3339, catalogString(v, "modifiedAt")); err == nil {
 			e.ModifiedMS = new(ts.UnixMilli())

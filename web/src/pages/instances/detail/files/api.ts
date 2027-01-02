@@ -24,6 +24,8 @@ export interface FileListResult {
   scopeVersion: string;
   /** 为 1 时节点支持批量操作与冲突处理；旧节点不返回 */
   batchVersion?: number;
+  /** 为 1 时节点支持 Linux 九项权限编辑；旧节点与 Windows 不返回 */
+  permissionsVersion?: number;
 }
 
 export interface FileAccessResult {

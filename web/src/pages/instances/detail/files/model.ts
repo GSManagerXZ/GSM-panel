@@ -4,9 +4,11 @@ export interface FileEntry {
   size: string;
   modifiedMs?: number;
   revision?: string;
+  /** Linux 文件能力下普通文件/目录的三位八进制权限，如 755；旧节点与 Windows 不返回 */
+  mode?: string;
 }
 
-export type FileAction = 'create' | 'writeText' | 'move' | 'copy' | 'delete' | 'archive' | 'extract';
+export type FileAction = 'create' | 'writeText' | 'move' | 'copy' | 'delete' | 'archive' | 'extract' | 'setPermissions';
 export type ArchiveFormat = 'zip' | '7z' | 'tar' | 'tar.gz' | 'tar.xz' | 'tar.bz2' | 'gz' | 'rar';
 
 export function archiveFormatForName(name: string): ArchiveFormat | undefined {
@@ -26,6 +28,10 @@ export interface FileOperation {
   text?: string;
   revision?: string;
   format?: ArchiveFormat;
+  /** 仅 setPermissions：递归时可选、非递归按目标类型二选一 */
+  fileMode?: string;
+  directoryMode?: string;
+  recursive?: boolean;
 }
 export interface Receipt {
   id?: string;

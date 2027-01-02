@@ -29,16 +29,17 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// mcpFilesWire 模拟节点文件插件与传输管理接口，只保留 MCP 签票和代理消费所需响应。
+// mcpFilesWire 模拟节点文件权限及传输接口，面板端仍走真实 MCP 和 HTTP 路由。
 type mcpFilesWire struct {
 	instances.Gateway
-	db         *store.Store
-	node       string
-	workDir    string
-	token      string
-	mu         sync.Mutex
-	transfers  map[string]*pb.TransferStatus
-	createSeen int
+	db                 *store.Store
+	node               string
+	workDir            string
+	token              string
+	mu                 sync.Mutex
+	transfers          map[string]*pb.TransferStatus
+	createSeen         int
+	permissionRequests []string
 }
 
 func (w *mcpFilesWire) Get(_ context.Context, node, _, remote string) (instancewire.Snapshot, error) {
@@ -48,24 +49,41 @@ func (w *mcpFilesWire) Get(_ context.Context, node, _, remote string) (instancew
 	return instancewire.Snapshot{ID: remote, Config: map[string]any{"cwd": w.workDir}}, nil
 }
 
-func (w *mcpFilesWire) Call(_ context.Context, node, _, action, _ string, in map[string]any) (map[string]any, error) {
+func (w *mcpFilesWire) Call(_ context.Context, node, _, action, request string, in map[string]any) (map[string]any, error) {
 	if node != w.node {
 		return nil, fmt.Errorf("意外访问其他节点 %s", node)
 	}
 	switch action {
 	case "file.instanceCapabilities":
-		return map[string]any{"version": float64(1), "batchVersion": float64(1), "os": "linux", "nodeId": node, "generation": "mcp-files"}, nil
+		return map[string]any{"version": float64(1), "batchVersion": float64(1), "permissionsVersion": float64(1), "os": "linux", "nodeId": node, "generation": "mcp-files"}, nil
 	case "file.resolveDirectory":
 		return map[string]any{"nodeId": node, "binding": map[string]any{
 			"hostPath": w.workDir, "filePath": "/sandbox", "generation": "mcp-files", "canRemove": false,
 			"proof": map[string]any{"identity": "mcp-files-sandbox", "birth": "known"},
 		}}, nil
 	case "file.instance":
-		if in["operation"] == "list" {
-			return map[string]any{"entries": []any{}}, nil
+		switch in["operation"] {
+		case "list":
+			return map[string]any{"entries": []any{map[string]any{"name": "scripts", "kind": "directory", "size": "0", "mode": "750", "revision": "dir-v1"}}}, nil
+		case "setPermissions":
+			if in["path"] == "scripts" && in["kind"] == "directory" && in["revision"] == "dir-v1" && in["fileMode"] == "750" && in["recursive"] == true && in["directoryMode"] == nil {
+				w.mu.Lock()
+				w.permissionRequests = append(w.permissionRequests, request)
+				w.mu.Unlock()
+				return map[string]any{"taskId": "permissions-task"}, nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("意外节点调用 %s：%v", action, in)
+}
+
+func (w *mcpFilesWire) Task(_ context.Context, node, plugin, action, request, task string) (instancewire.TaskResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if node != w.node || plugin != instancewire.Files || action != "file.instance.task" || task != "permissions-task" || len(w.permissionRequests) != 1 || request != w.permissionRequests[0] {
+		return instancewire.TaskResult{}, fmt.Errorf("非原权限任务：%s / %s", request, task)
+	}
+	return instancewire.TaskResult{State: "succeeded", TaskID: task}, nil
 }
 
 func (w *mcpFilesWire) CreateFileTransfer(ctx context.Context, node, _ string, _ map[string]any, _, _ bool, now, until time.Time, _ uint64, _ string) (instancewire.FileTicket, error) {
@@ -168,7 +186,7 @@ func (n *mcpFilesNode) counts() (int, int) {
 	return n.gets, n.puts
 }
 
-func TestMCPFilesIssueTicketAndConsumeWithSameKeyOverHTTP(t *testing.T) {
+func TestMCPFilesPermissionsAndTransfersOverHTTP(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	dir := t.TempDir()
 	data, err := store.Open(filepath.Join(dir, "panel.sqlite"))
@@ -241,7 +259,7 @@ func TestMCPFilesIssueTicketAndConsumeWithSameKeyOverHTTP(t *testing.T) {
 	}
 	panel := httptest.NewServer(router)
 	t.Cleanup(panel.Close)
-	for _, tool := range []string{"listInstanceFiles", "issueInstanceFileTransfer", "getInstanceFileTransfer"} {
+	for _, tool := range []string{"listInstanceFiles", "submitInstanceFileOperation", "getInstanceFileOperation", "issueInstanceFileTransfer", "getInstanceFileTransfer"} {
 		found := false
 		for _, name := range app.MCPTools {
 			if name == tool {
@@ -312,7 +330,10 @@ func TestMCPFilesIssueTicketAndConsumeWithSameKeyOverHTTP(t *testing.T) {
 		return body
 	}
 
-	// 1. 真实 MCP JSON-RPC 读取 scopeVersion 并分别签发下载、上传代理票。
+	if code, guide := call(key.Key, 10, "readMCPGuide", map[string]any{}); code != http.StatusOK || !strings.Contains(fmt.Sprint(guide), "setPermissions") {
+		t.Fatal("在线指南须说明如何调用权限编辑", code)
+	}
+	// 1. 真实 MCP JSON-RPC 读取权限能力和 scopeVersion。
 	code, reply := call(key.Key, 1, "listInstanceFiles", map[string]any{"pathParams": map[string]any{"id": record.ID}})
 	if code != http.StatusOK {
 		t.Fatalf("MCP listInstanceFiles HTTP %d：%v", code, reply)
@@ -322,6 +343,36 @@ func TestMCPFilesIssueTicketAndConsumeWithSameKeyOverHTTP(t *testing.T) {
 	if scopeVersion == "" {
 		t.Fatalf("MCP listInstanceFiles 未返回 scopeVersion：%v", page)
 	}
+	entries, _ := page["entries"].([]any)
+	if page["permissionsVersion"] != float64(1) || len(entries) != 1 {
+		t.Fatalf("MCP 未返回 Linux 权限能力或条目：%v", page)
+	}
+	entry := entries[0].(map[string]any)
+	if entry["mode"] != "750" || entry["revision"] != "dir-v1" {
+		t.Fatal(entry)
+	}
+	requestID := uuid.NewString()
+	perm := map[string]any{"requestId": requestID, "scopeVersion": scopeVersion, "path": entry["name"], "kind": entry["kind"], "revision": entry["revision"], "action": "setPermissions", "fileMode": "750", "recursive": true}
+	permissionsArgs := map[string]any{"pathParams": map[string]any{"id": record.ID}, "body": perm}
+	_, reply = call(key.Key, 11, "submitInstanceFileOperation", permissionsArgs)
+	if receipt := bodyOf("submitInstanceFileOperation", structured("submitInstanceFileOperation", reply), 202); receipt["status"] != "pending" || receipt["id"] != requestID {
+		t.Fatal(receipt)
+	}
+	_, reply = call(key.Key, 12, "getInstanceFileOperation", map[string]any{"pathParams": map[string]any{"id": record.ID, "op": requestID}})
+	if receipt := bodyOf("getInstanceFileOperation", structured("getInstanceFileOperation", reply), 200); receipt["status"] != "completed" || receipt["id"] != requestID {
+		t.Fatal(receipt)
+	}
+	perm["requestId"], perm["kind"] = uuid.NewString(), "file"
+	_, reply = call(key.Key, 13, "submitInstanceFileOperation", permissionsArgs)
+	bodyOf("submitInstanceFileOperation", structured("submitInstanceFileOperation", reply), 400)
+	wire.mu.Lock()
+	permissionCount := len(wire.permissionRequests)
+	wire.mu.Unlock()
+	if permissionCount != 1 {
+		t.Fatal("误把文件作为递归根时不得派发", permissionCount)
+	}
+
+	// 分别签发下载、上传代理票。
 	issue := func(id int, direction string) (string, string) {
 		t.Helper()
 		code, reply := call(key.Key, id, "issueInstanceFileTransfer", map[string]any{

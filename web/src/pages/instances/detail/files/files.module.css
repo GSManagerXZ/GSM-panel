@@ -2029,3 +2029,248 @@
     display: none;
   }
 }
+
+/* 文件权限编辑弹窗 */
+
+.permDialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.permSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--semi-color-fill-0);
+}
+
+.permSummaryHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.permSummaryIcon {
+  flex: none;
+  color: var(--semi-color-text-2);
+}
+
+.permSummaryName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+}
+
+.permSummaryMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--semi-color-text-1);
+}
+
+.permCode {
+  font-weight: 600;
+  color: var(--semi-color-text-0);
+}
+
+.permPath {
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+}
+
+.permRecursive {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.permNote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--semi-color-text-2);
+}
+
+.permEditors {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.permCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 8px;
+  background-color: var(--semi-color-bg-1);
+}
+
+.permCardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--semi-color-text-0);
+}
+
+.permCardDesc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+}
+
+.permCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.permModeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+}
+
+.permOctField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 120px;
+}
+
+.permFieldLabel {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--semi-color-text-1);
+}
+
+.permOctInput {
+  width: 100%;
+}
+
+.permOctInput input {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.permSymbolic {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.permSymbolicValue {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--semi-border-radius-small);
+  background-color: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.permTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12.5px;
+  color: var(--semi-color-text-1);
+}
+
+.permTable th,
+.permTable td {
+  padding: 5px 0;
+  text-align: center;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.permTable thead th {
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+}
+
+.permTable thead th:first-child,
+.permTable tbody th {
+  width: 72px;
+}
+
+.permTable tbody th {
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--semi-color-text-1);
+}
+
+.permTable tbody tr + tr th,
+.permTable tbody tr + tr td {
+  border-top: 1px solid color-mix(in srgb, var(--semi-color-border) 60%, transparent);
+}
+
+.permBitLetter {
+  margin-left: 3px;
+  font-size: 11px;
+  color: var(--semi-color-text-3);
+}
+
+.permHint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--semi-color-text-2);
+}
+
+.permError {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--semi-color-danger);
+}
+
+.permScopeNote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--semi-color-text-2);
+}
+
+.permSrOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 480px) {
+  .permCard {
+    padding: 10px 12px;
+  }
+
+  .permTable thead th:first-child,
+  .permTable tbody th {
+    width: 64px;
+  }
+}

@@ -26,6 +26,7 @@ import {
   textFormat,
   type FileEntry,
 } from './model';
+import { isPermissionMode, modeSymbolic } from './permissionsModel';
 import styles from './files.module.css';
 
 export interface PreviewState {
@@ -346,6 +347,14 @@ export function FilePreviewPane({
             <dt>类型</dt>
             <dd>{descriptor.typeLabel}</dd>
           </div>
+          {entry.kind !== 'other' && isPermissionMode(entry.mode) ? (
+            <div>
+              <dt>权限</dt>
+              <dd className={styles.mono}>
+                {entry.mode}（{modeSymbolic(entry.mode)}）
+              </dd>
+            </div>
+          ) : null}
           {entry.kind === 'file' ? (
             <div>
               <dt>大小</dt>

@@ -875,14 +875,15 @@ func (e InstanceFileOperationStatus) Valid() bool {
 
 // Defines values for InstanceFileOperationInputAction.
 const (
-	InstanceFileOperationInputActionArchive   InstanceFileOperationInputAction = "archive"
-	InstanceFileOperationInputActionCopy      InstanceFileOperationInputAction = "copy"
-	InstanceFileOperationInputActionCreate    InstanceFileOperationInputAction = "create"
-	InstanceFileOperationInputActionDelete    InstanceFileOperationInputAction = "delete"
-	InstanceFileOperationInputActionExtract   InstanceFileOperationInputAction = "extract"
-	InstanceFileOperationInputActionMove      InstanceFileOperationInputAction = "move"
-	InstanceFileOperationInputActionUpload    InstanceFileOperationInputAction = "upload"
-	InstanceFileOperationInputActionWriteText InstanceFileOperationInputAction = "writeText"
+	InstanceFileOperationInputActionArchive        InstanceFileOperationInputAction = "archive"
+	InstanceFileOperationInputActionCopy           InstanceFileOperationInputAction = "copy"
+	InstanceFileOperationInputActionCreate         InstanceFileOperationInputAction = "create"
+	InstanceFileOperationInputActionDelete         InstanceFileOperationInputAction = "delete"
+	InstanceFileOperationInputActionExtract        InstanceFileOperationInputAction = "extract"
+	InstanceFileOperationInputActionMove           InstanceFileOperationInputAction = "move"
+	InstanceFileOperationInputActionSetPermissions InstanceFileOperationInputAction = "setPermissions"
+	InstanceFileOperationInputActionUpload         InstanceFileOperationInputAction = "upload"
+	InstanceFileOperationInputActionWriteText      InstanceFileOperationInputAction = "writeText"
 )
 
 // Valid indicates whether the value is a known member of the InstanceFileOperationInputAction enum.
@@ -899,6 +900,8 @@ func (e InstanceFileOperationInputAction) Valid() bool {
 	case InstanceFileOperationInputActionExtract:
 		return true
 	case InstanceFileOperationInputActionMove:
+		return true
+	case InstanceFileOperationInputActionSetPermissions:
 		return true
 	case InstanceFileOperationInputActionUpload:
 		return true
@@ -5328,13 +5331,16 @@ type InstanceFileEntry struct {
 	// Kind 普通文件、目录或本窗口不可操作的其他条目。
 	Kind InstanceFileEntryKind `json:"kind"`
 
+	// Mode 与 revision 同时读取的 Linux 九位普通权限，以三位八进制表示。
+	Mode *string `json:"mode,omitempty"`
+
 	// ModifiedMs Unix 毫秒。
 	ModifiedMs *int64 `json:"modifiedMs,omitempty"`
 
 	// Name 条目的单级名称。
 	Name string `json:"name"`
 
-	// Revision 不透明条目版本；保存文本以正文读取的版本为准。
+	// Revision 不透明条目版本；保存文本以正文读取的版本为准，修改权限使用列表的条目版本。
 	Revision *string `json:"revision,omitempty"`
 
 	// Size 十进制字节数。
@@ -5391,7 +5397,7 @@ type InstanceFileOperationStatus string
 
 // InstanceFileOperationInput defines model for InstanceFileOperationInput.
 type InstanceFileOperationInput struct {
-	// Action upload 在预检时接受文件及目录，执行只准备目录，不能通过此操作传正文。
+	// Action upload 执行只准备目录；setPermissions 修改 Linux 九位普通权限，不接受批量 items 或预检选项。
 	Action InstanceFileOperationInputAction `json:"action"`
 
 	// BatchId 仅正式准备上传目录时使用。requestId 须预先登记在该批次中。
@@ -5400,25 +5406,34 @@ type InstanceFileOperationInput struct {
 	// Decisions 执行复制、移动或解压时传入逐项决策。没有决定或版本已变的冲突不覆盖。
 	Decisions *[]InstanceFileDecision `json:"decisions,omitempty"`
 
+	// DirectoryMode 仅修改权限。目录最终的九位读写执行权限，例如 750。递归时包括所选目录；省略表示不改目录。
+	DirectoryMode *string `json:"directoryMode,omitempty"`
+
+	// FileMode 仅修改权限。普通文件最终的九位读写执行权限，例如 750。递归时省略表示不改文件。
+	FileMode *string `json:"fileMode,omitempty"`
+
 	// Format 创建支持前四种，其余仅可解压。
 	Format *InstanceFileOperationInputFormat `json:"format,omitempty"`
 
 	// Items 同一类批量操作。传 items 时不要传单项 path、target、kind、format、text 或 revision。
 	Items *[]InstanceFileBatchItem `json:"items,omitempty"`
 
-	// Kind 新建和删除时必填，用于确认条目是文件还是目录。
+	// Kind 新建、删除和修改权限时必填，用于确认条目类型。
 	Kind *InstanceFileOperationInputKind `json:"kind,omitempty"`
 
-	// Path 旧版单项操作的实例内非空相对路径。
+	// Path 单项目标的非空相对路径。
 	Path *string `json:"path,omitempty"`
 
 	// Preview 仅核对复制、移动、解压或上传冲突，不发布内容；与 decisions 分开提交。
 	Preview *bool `json:"preview,omitempty"`
 
+	// Recursive 仅目录权限操作可设为 true，至少指定文件、目录的一种模式；默认仅改所选条目且只传该类型的模式。
+	Recursive *bool `json:"recursive,omitempty"`
+
 	// RequestId 客户端生成的 UUID v4，供核查原操作。
 	RequestId string `json:"requestId"`
 
-	// Revision 保存时回送此前读取的文件版本。
+	// Revision 保存文本回送正文版本；修改权限回送目录列表中该条目的原版本。
 	Revision *string `json:"revision,omitempty"`
 
 	// ScopeVersion 首次从根目录读取的版本。
@@ -5432,13 +5447,13 @@ type InstanceFileOperationInput struct {
 	union json.RawMessage
 }
 
-// InstanceFileOperationInputAction upload 在预检时接受文件及目录，执行只准备目录，不能通过此操作传正文。
+// InstanceFileOperationInputAction upload 执行只准备目录；setPermissions 修改 Linux 九位普通权限，不接受批量 items 或预检选项。
 type InstanceFileOperationInputAction string
 
 // InstanceFileOperationInputFormat 创建支持前四种，其余仅可解压。
 type InstanceFileOperationInputFormat string
 
-// InstanceFileOperationInputKind 新建和删除时必填，用于确认条目是文件还是目录。
+// InstanceFileOperationInputKind 新建、删除和修改权限时必填，用于确认条目类型。
 type InstanceFileOperationInputKind string
 
 // InstanceFileOperationInput0 defines model for InstanceFileOperationInput.0.
@@ -5457,6 +5472,9 @@ type InstanceFilePage struct {
 
 	// NextCursor 有下一页时返回的游标。
 	NextCursor *string `json:"nextCursor,omitempty"`
+
+	// PermissionsVersion 为 1 时 Linux 节点支持文件权限编辑及显式递归；不支持时省略。
+	PermissionsVersion *int `json:"permissionsVersion,omitempty"`
 
 	// ScopeVersion 文件窗口绑定的不透明目录版本。
 	ScopeVersion string `json:"scopeVersion"`
@@ -11024,6 +11042,20 @@ func (t InstanceFileOperationInput) MarshalJSON() ([]byte, error) {
 		}
 	}
 
+	if t.DirectoryMode != nil {
+		object["directoryMode"], err = runtime.JSONMarshal(t.DirectoryMode)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'directoryMode': %w", err)
+		}
+	}
+
+	if t.FileMode != nil {
+		object["fileMode"], err = runtime.JSONMarshal(t.FileMode)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'fileMode': %w", err)
+		}
+	}
+
 	if t.Format != nil {
 		object["format"], err = runtime.JSONMarshal(t.Format)
 		if err != nil {
@@ -11056,6 +11088,13 @@ func (t InstanceFileOperationInput) MarshalJSON() ([]byte, error) {
 		object["preview"], err = runtime.JSONMarshal(t.Preview)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'preview': %w", err)
+		}
+	}
+
+	if t.Recursive != nil {
+		object["recursive"], err = runtime.JSONMarshal(t.Recursive)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'recursive': %w", err)
 		}
 	}
 
@@ -11125,6 +11164,20 @@ func (t *InstanceFileOperationInput) UnmarshalJSON(b []byte) error {
 		}
 	}
 
+	if raw, found := object["directoryMode"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.DirectoryMode)
+		if err != nil {
+			return fmt.Errorf("error reading 'directoryMode': %w", err)
+		}
+	}
+
+	if raw, found := object["fileMode"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.FileMode)
+		if err != nil {
+			return fmt.Errorf("error reading 'fileMode': %w", err)
+		}
+	}
+
 	if raw, found := object["format"]; found {
 		err = runtime.JSONUnmarshal(raw, &t.Format)
 		if err != nil {
@@ -11157,6 +11210,13 @@ func (t *InstanceFileOperationInput) UnmarshalJSON(b []byte) error {
 		err = runtime.JSONUnmarshal(raw, &t.Preview)
 		if err != nil {
 			return fmt.Errorf("error reading 'preview': %w", err)
+		}
+	}
+
+	if raw, found := object["recursive"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Recursive)
+		if err != nil {
+			return fmt.Errorf("error reading 'recursive': %w", err)
 		}
 	}
 

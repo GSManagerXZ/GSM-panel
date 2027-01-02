@@ -49,6 +49,7 @@ description: 通过任意别名（如 gsm-test）的 GSManager 面板 MCP 查询
 | 批量控制、删除实例 | 同动作多实例用 `actOnInstancePowerBatch` → `getInstancePowerBatch` 逐项核对。单删或批删须预览，核对范围、确认并等 `notBefore` 后提交。从模板创建的实例也用实例删除工具，不删除其模板。清理中断按原号查；仅 `getInstance.canResumeDeletion: true` 时，原超级管理可用单项彻底删除预览确认 `resumeOperationId` 和剩余目录，经授权继续原操作，不解除占用或换号重发。 |
 | 定时动作、故障重启 | `listInstanceSchedules` 看动作是否可用，实际执行看 `listInstanceScheduleRuns`；崩溃重启、自启动查 `getInstanceEvents`，不靠新建计划模拟。 |
 | 浏览、改文本、传文件 | `listInstanceFiles` 读根得 `scopeVersion`，再按需 `readInstanceFileText`；写文本带原 `revision`。上传下载字节另走 HTTP GET/PUT；相对代理地址仅向同一面板发原 Key，绝对节点地址仅用票据。Minecraft 存档代理传输使用原浏览器会话。 |
+| 修改 Linux 读写、执行权限，或递归修改目录权限 | `listInstanceFiles` 核对 `permissionsVersion: 1`、目标 `kind`、`mode` 和 `revision` → `submitInstanceFileOperation` 的 `setPermissions`。默认单项；只有用户明确同意递归及影响范围时分别设置文件和目录权限。已终态不重复查，待核查按原号 `getInstanceFileOperation`，不重发。模板用对应模板文件工具。Windows、旧节点、链接或受保护条目不换 Shell 绕过。 |
 | 新建、部署、装运行环境 | 节点未定先 `listNodes`；目录能力看 `getNodeInstanceOptions`，受管 JDK、SteamCMD、项目镜像看 `getNodeEnvironments`，维护查 `getNodeEnvironmentOperation`。可管理项目镜像，不安装 Docker Engine。 |
 | Steam 游戏 | `getSteamDeploymentCatalog` 带 `query.nodeId`、`query.search`；按需才查分支、账号或探测。部署和维护查 `getSteamDeploymentOperation`。改用 Linux 原生前明确运行库风险并征得同意。 |
 | Minecraft 部署、模组 | Java 用 `getMinecraftEnvironment`、`getMinecraftCatalog`：PTY 绑定匹配的 `managedJdk`，Docker 绑定同节点核实的 Java 项目镜像；基岩版用 `getMinecraftBedrockEnvironment`、`getMinecraftBedrockCatalog`，不装 JDK。须本人明确同意 EULA，均查 `getMinecraftOperation`。模组从 `getMinecraftMaintenance` 核实预设、版本、停止状态，安装落盘不等于加载。 |

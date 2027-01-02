@@ -250,6 +250,8 @@ func fileOpTaskMeta(action string) (string, string) {
 		return "instance-file.upload-directories", "准备上传目录"
 	case "delete":
 		return "instance-file.delete", "删除文件或目录"
+	case "setPermissions":
+		return "instance-file.permissions", "递归修改文件权限"
 	default:
 		return "", ""
 	}
